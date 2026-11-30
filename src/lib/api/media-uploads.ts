@@ -49,6 +49,26 @@ export interface CompleteResponse {
   deduped: boolean;
 }
 
+/** One upload a person has open. `stuck` = still open hours after it started: its tab was closed or its connection died, it will never finish. */
+export interface OpenUpload {
+  id: string;
+  name: string;
+  sizeBytes: number;
+  startedAt: string;
+  state: "running" | "stuck";
+}
+
+/** `running` counts toward the limit; `stuck` does not. */
+export interface OpenUploads {
+  limit: number;
+  running: number;
+  stuck: number;
+  uploads: OpenUpload[];
+}
+
+export const listOpenUploads = () => api.get<OpenUploads>(`/v1/media/uploads`);
+export const clearStuckUploads = () => api.post<{ cleared: number; failed: number }>(`/v1/media/uploads/clear-stuck`, {});
+
 export const initiateUpload = (body: InitiateRequest) => api.post<InitiateResponse>(`/v1/media/uploads`, body);
 export const resumeUpload = (uploadId: string) => api.get<ResumeResponse>(`/v1/media/uploads/${uploadId}`);
 export const completeUpload = (uploadId: string) => api.post<CompleteResponse>(`/v1/media/uploads/${uploadId}/complete`, {});
