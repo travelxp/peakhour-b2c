@@ -74,9 +74,9 @@ export function SignalStepView(p: SignalStepViewProps) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>4 &middot; Tell the platforms which sales are yours</CardTitle>
+        <CardTitle>4 &middot; Tell the platforms which sales are yours (recommended)</CardTitle>
         <CardDescription>
-          Meta and Google bid on the sales they are told about. Switch the signal on for each platform you connected.
+          Meta and Google bid on the sales they are told about, so conversion tracking (the Meta Pixel or dataset) helps them find buyers. It is recommended, not required: you can run without it, and campaigns you create yourself never need it.
           {p.focusLabel ? ` ${SIGNAL_FOCUS_NOTE(p.focusLabel)}` : ""}
         </CardDescription>
       </CardHeader>

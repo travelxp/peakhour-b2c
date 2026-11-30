@@ -281,10 +281,10 @@ const SEND_SENTENCE: Record<string, string> = {
   SIGNAL_NOT_READY: "Finish setting up the conversion signal (or accept running without one) before the plan can be confirmed.",
   NO_TIME_ZONE: "Set your time zone first: ceilings, batching and quiet hours all read it.",
   ALREADY_ACTIVE: "This business already has a plan running. Change it from Goals.",
-  NO_VERIFIED_CONTACT: "Verify your WhatsApp number in Settings first; the confirmation link and code go to it.",
+  NO_VERIFIED_CONTACT: "Verify your WhatsApp number in Settings first; the confirmation link and code go to it. Creating Meta campaigns yourself does not need it.",
   UNKNOWN_APPROVER: "Every approver must be a verified contact of this business.",
   LINK_BUSY: "Another confirmation request for this business is in progress. Use the link it sent, or try again in a moment.",
-  SEND_FAILED: "The confirmation message could not be sent on WhatsApp. Try again shortly.",
+  SEND_FAILED: "The confirmation message could not be sent on WhatsApp. Check your WhatsApp number is verified in Settings, then try again.",
 };
 
 export function sendErrorMessage(err: unknown): string {

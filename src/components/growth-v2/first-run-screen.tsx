@@ -41,6 +41,7 @@ import { patchErrorMessage } from "@/lib/growth-v2-rules";
 import { startingFromWords } from "@/lib/growth-v2-starting-from";
 import { PageHead } from "./page-head";
 import { PageShell } from "@/components/dashboard/page-shell";
+import { MetaQuickStart } from "./meta-quick-start";
 import { SignalStep } from "./signal-step";
 import { ShareResultsOptIn } from "./share-results-opt-in";
 import { ToneBadge } from "./tone";
@@ -140,6 +141,7 @@ export function FirstRunScreen() {
           />
         }
         shareStep={<ShareResultsOptIn />}
+        metaStep={<MetaQuickStart />}
         blockedReason={stale ?? planBlockedReason(draft, answers, signalDone)}
         sending={confirm.isPending}
         sent={confirm.isSuccess}
@@ -212,6 +214,8 @@ export interface FirstRunViewProps {
   signalStep: React.ReactNode;
   /** The shared-network opt-in on the plan card (PL-6). A slot for the same reason; absent, the card has none. */
   shareStep?: React.ReactNode;
+  /** The way straight to a Meta campaign, for a merchant who skips Growth setup. A slot, so the view renders without the api. */
+  metaStep?: React.ReactNode;
   /** Why the plan cannot be sent yet; undefined = it can. */
   blockedReason: string | undefined;
   sending?: boolean;
@@ -256,7 +260,7 @@ export function FirstRunView(p: FirstRunViewProps) {
   if (!draft) {
     return (
       <>
-        <PageHead title="Let's get you more of what matters" description="Three questions, then Peakhour drafts your first plan. Nothing spends until you confirm on WhatsApp." />
+        <PageHead title="Let's get you more of what matters" description="Optional: three questions, then Peakhour drafts your first plan. Nothing spends until you confirm on WhatsApp." />
         {p.loadFailed ? (
           <Card>
             <CardContent role="alert" className="py-8 text-center text-sm">
@@ -314,8 +318,10 @@ export function FirstRunView(p: FirstRunViewProps) {
     <>
       <PageHead
         title={unit ? `Let's get you more ${unit.many}` : "Let's get you more of what matters"}
-        description={`${linesMode ? "Four steps" : "Three questions"}, then Peakhour drafts your first plan from the ${draft.playbook?.title ?? "right"} playbook. Nothing spends until you confirm on WhatsApp.`}
+        description={`Optional. ${linesMode ? "Four steps" : "Three questions"}, then Peakhour drafts your first plan from the ${draft.playbook?.title ?? "right"} playbook. Nothing spends until you confirm on WhatsApp. You can skip all of this and create campaigns yourself.`}
       />
+      {p.metaStep}
+      <Progress current={p.sent ? 3 : p.blockedReason ? 1 : 2} />
 
       {p.buildingType ? (
         <p role="status" data-testid="building-new-type" className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
@@ -375,7 +381,7 @@ export function FirstRunView(p: FirstRunViewProps) {
 
           <div className="grid gap-2">
             <label htmlFor="first-run-ceiling" className="font-mono text-micro uppercase tracking-[0.2em] text-muted-foreground">
-              2 &middot; Your monthly ceiling
+              2 &middot; Your monthly ceiling (all campaigns together)
             </label>
             <div className="flex flex-wrap items-center gap-2.5">
               <span className="text-sm text-muted-foreground">{currency}</span>
@@ -394,7 +400,7 @@ export function FirstRunView(p: FirstRunViewProps) {
               ))}
             </div>
             {ceiling !== undefined ? <b className="text-2xl tabular-nums">{formatMoney(ceiling, currency)}</b> : null}
-            <p className="text-xs text-muted-foreground">Peakhour can never spend more than this in a month.</p>
+            <p className="text-xs text-muted-foreground">Peakhour can never spend more than this in a month. {BUDGET_TERMS}</p>
             {ceiling !== undefined && minimum !== undefined && ceiling < minimum ? (
               <p role="status" className="text-xs text-warning-on-tint">
                 This is under the {draft.playbook?.title} playbook&apos;s usual minimum of {formatMoney(minimum, currency)}. It can still run, with fewer channels and slower learning.
@@ -487,13 +493,18 @@ export function FirstRunView(p: FirstRunViewProps) {
         {p.sent ? (
           <div role="status" className="mx-6 mb-4 grid gap-1 rounded-lg border border-success/30 bg-success/10 p-4 text-sm">
             <b>Check WhatsApp</b>
-            <p>We sent you a message with a link. Open it, enter the six-digit code we text you, and the plan starts. The link works for 24 hours. Until then nothing spends.</p>
+            <p>We sent you a message on WhatsApp with a link. Open it, enter the six-digit code we text you, and the plan starts. The link works for 24 hours. Until then nothing spends.</p>
           </div>
         ) : null}
         {p.sendError ? (
-          <p role="alert" className="px-6 pb-2 text-right text-sm text-destructive-on-tint">
-            {p.sendError}
-          </p>
+          <div role="alert" className="grid gap-1 px-6 pb-2 text-right text-sm text-destructive-on-tint">
+            <p>{p.sendError}</p>
+            <p className="text-xs text-muted-foreground">
+              WhatsApp is only needed to start this plan. Check your number in{" "}
+              <Link href="/dashboard/settings/whatsapp" className="underline underline-offset-2">Settings</Link>, then send it again, or{" "}
+              <Link href="/dashboard/ads?channel=meta" className="underline underline-offset-2">manage Meta campaigns</Link> without it.
+            </p>
+          </div>
         ) : null}
         <div className="flex flex-wrap items-center justify-end gap-2 border-t px-6 pt-4">
           {p.blockedReason ? <span className="text-xs text-muted-foreground">{p.blockedReason}</span> : null}
@@ -551,6 +562,26 @@ function FocusPicker({ offer, chosen, onFocus, currency, id = "first-run-focus" 
       </select>
       <p className="text-xs text-muted-foreground">Peakhour counts, bids on and reports only this part. Everything else is still shown, but never counted toward your goal.</p>
     </div>
+  );
+}
+
+/** The three money words, said once wherever the ceiling is asked, so none is mistaken for another. */
+const BUDGET_TERMS =
+  "This is not a campaign's budget (you set that on each campaign), and not what one lead costs: the target below is what you would like one result to cost, never a fee.";
+
+const PROGRESS_STEPS = ["Answer the questions", "Review your plan", "Confirm on WhatsApp"] as const;
+
+/** Where the merchant is in First run; the one step they are on is named. */
+function Progress({ current }: { current: 1 | 2 | 3 }) {
+  return (
+    <ol aria-label="Progress" className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+      {PROGRESS_STEPS.map((label, i) => (
+        <li key={label} aria-current={i + 1 === current ? "step" : undefined} className={i + 1 === current ? "font-medium text-foreground" : undefined}>
+          {i + 1}. {label}
+          {i + 1 < current ? " (done)" : ""}
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -615,7 +646,7 @@ function LinesQuestions(p: FirstRunViewProps) {
 
         <div className="grid gap-2">
           <label htmlFor="first-run-ceiling" className={LEGEND}>
-            3 &middot; Your monthly ceiling{lines.length > 1 ? ", split between your goals" : ""}
+            3 &middot; Your monthly ceiling (all campaigns together){lines.length > 1 ? ", split between your goals" : ""}
           </label>
           <div className="flex flex-wrap items-center gap-2.5">
             <span className="text-sm text-muted-foreground">{currency}</span>
@@ -633,7 +664,7 @@ function LinesQuestions(p: FirstRunViewProps) {
               </Button>
             ))}
           </div>
-          <p className="text-xs text-muted-foreground">Peakhour can never spend more than this in a month.</p>
+          <p className="text-xs text-muted-foreground">Peakhour can never spend more than this in a month. {BUDGET_TERMS}</p>
           {lines.length > 1 ? (
             <div className="grid gap-2 rounded-lg border p-3">
               <p className="text-xs text-muted-foreground">

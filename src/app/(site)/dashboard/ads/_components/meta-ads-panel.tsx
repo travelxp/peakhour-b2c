@@ -3,6 +3,7 @@
 import { CHOOSE_AD_ACCOUNTS, PAUSE_ONLY_NOTICE } from "@/lib/ad-account-copy";
 import { Fragment, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ChevronDown, ChevronRight, Megaphone, RefreshCw, Target } from "lucide-react";
@@ -209,6 +210,8 @@ function ReconnectBanner() {
  */
 function ConnectedView() {
   const { business } = useAuth();
+  // `?new=1` (the Growth page's "Create a Meta campaign") opens the New campaign dialog straight away.
+  const openNewCampaign = useSearchParams().get("new") === "1";
   const accounts = useQuery({
     // Scoped by business, like the signal step's: another business's answer is never served for this one.
     queryKey: ["meta-ads-accounts", business?._id ?? "none"],
@@ -363,6 +366,7 @@ function ConnectedView() {
                 preferredPageId={adsPageId}
                 promote={promote}
                 onPromoteClose={() => setPromote(null)}
+                openOnMount={openNewCampaign}
                 onCreated={(campaignId, accountId) => {
                   setJustCreated((prev) => new Set(prev).add(campaignId));
                   // Created in another account than the one filtered to: show that account, or the new campaign is nowhere to be seen.
