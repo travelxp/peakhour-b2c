@@ -9,6 +9,7 @@ import {
   type StockHealth,
   type InventoryItem,
 } from "@/hooks/use-inventory";
+import { attentionRow, stockNotCountedNote } from "@/lib/stock-count";
 
 const HEALTH_META: Record<
   StockHealth,
@@ -75,6 +76,7 @@ export function InventoryPanel() {
   }
 
   const attention = data.items.filter((i) => i.health === "at_risk" || i.health === "slow");
+  const notCountedNote = stockNotCountedNote(data.stockUnknown);
   const diagnosisText = diagnose.data?.diagnosis;
 
   return (
@@ -101,6 +103,7 @@ export function InventoryPanel() {
       <p className="text-xs text-muted-foreground">
         Across {data.scanned}
         {data.truncated ? "+" : ""} active products over the last {data.windowDays} days.
+        {notCountedNote ? ` ${notCountedNote}` : ""}
       </p>
 
       {/* AI diagnosis */}
@@ -161,18 +164,17 @@ export function InventoryPanel() {
 
 function AttentionRow({ item }: { item: InventoryItem }) {
   const m = HEALTH_META[item.health];
+  const row = attentionRow(item, m.label);
   return (
     <li className="flex items-center justify-between gap-3 px-4 py-3">
       <div className="min-w-0">
         <p className="truncate text-sm font-medium">{item.title || "Untitled product"}</p>
-        <p className="text-xs text-muted-foreground">
-          {item.stock === null ? "Stock untracked" : `${item.stock} in stock`} ·{" "}
-          {item.unitsSold} sold
-          {item.daysOfCover !== null ? ` · ~${item.daysOfCover}d cover` : ""}
-        </p>
+        <p className="text-xs text-muted-foreground">{row.detail}</p>
       </div>
-      <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${m.chip}`}>
-        {m.label}
+      <span
+        className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${row.tone === "neutral" ? "bg-muted text-muted-foreground" : m.chip}`}
+      >
+        {row.chip}
       </span>
     </li>
   );

@@ -17,6 +17,8 @@ export interface InventoryItem {
   sourceProductId: string;
   title: string;
   stock: number | null;
+  /** CF-7: false when this product's stock is not counted (`stock` is then null, not zero). Optional: an api that predates it sends none, and absent reads as counted. */
+  stockKnown?: boolean;
   unitsSold: number;
   daysOfCover: number | null;
   health: StockHealth;
@@ -27,6 +29,8 @@ export interface InventorySummary {
   scanned: number;
   truncated: boolean;
   counts: Record<StockHealth, number>;
+  /** CF-7: how many of the products scanned have stock that is not counted. They are judged on sales alone and are already inside `counts`. Optional for the same reason. */
+  stockUnknown?: number;
   items: InventoryItem[];
 }
 
