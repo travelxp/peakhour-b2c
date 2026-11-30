@@ -284,7 +284,7 @@ const SEND_SENTENCE: Record<string, string> = {
   NO_VERIFIED_CONTACT: "Verify your WhatsApp number in Settings first; the confirmation link and code go to it.",
   UNKNOWN_APPROVER: "Every approver must be a verified contact of this business.",
   LINK_BUSY: "Another confirmation request for this business is in progress. Use the link it sent, or try again in a moment.",
-  SEND_FAILED: "The confirmation message could not be sent on WhatsApp. Try again shortly.",
+  SEND_FAILED: "The confirmation message could not be sent on WhatsApp. Check your WhatsApp number is verified in Settings, then try again.",
 };
 
 export function sendErrorMessage(err: unknown): string {

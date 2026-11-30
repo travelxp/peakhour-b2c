@@ -1,8 +1,9 @@
 "use client";
 
 import { CHOOSE_AD_ACCOUNTS, PAUSE_ONLY_NOTICE } from "@/lib/ad-account-copy";
-import { Fragment, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ChevronDown, ChevronRight, Megaphone, RefreshCw, Target } from "lucide-react";
@@ -209,6 +210,18 @@ function ReconnectBanner() {
  */
 function ConnectedView() {
   const { business } = useAuth();
+  // `?new=1` (the Growth page's "Create a Meta campaign") opens the New campaign dialog straight away.
+  // Read once, then dropped from the URL, so closing the dialog, a reload or Back never reopens it.
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const [openNewCampaign] = useState(() => params.get("new") === "1");
+  useEffect(() => {
+    if (params.get("new") !== "1") return;
+    const next = new URLSearchParams(params.toString());
+    next.delete("new");
+    router.replace(`${pathname}?${next.toString()}`, { scroll: false });
+  }, [params, pathname, router]);
   const accounts = useQuery({
     // Scoped by business, like the signal step's: another business's answer is never served for this one.
     queryKey: ["meta-ads-accounts", business?._id ?? "none"],
@@ -363,6 +376,7 @@ function ConnectedView() {
                 preferredPageId={adsPageId}
                 promote={promote}
                 onPromoteClose={() => setPromote(null)}
+                openOnMount={openNewCampaign}
                 onCreated={(campaignId, accountId) => {
                   setJustCreated((prev) => new Set(prev).add(campaignId));
                   // Created in another account than the one filtered to: show that account, or the new campaign is nowhere to be seen.

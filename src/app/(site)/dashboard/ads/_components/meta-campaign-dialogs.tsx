@@ -118,6 +118,7 @@ export function NewCampaignDialog({
   preferredPageId,
   promote,
   onPromoteClose,
+  openOnMount,
   onCreated,
 }: {
   /** The business's enabled ad accounts: never empty (the caller renders no dialog without one). */
@@ -133,6 +134,8 @@ export function NewCampaignDialog({
   /** "Promote a post": opens the dialog with this existing post, from this Page, as the ad. Closing it calls `onPromoteClose`. */
   promote?: { pageId: string; post: MetaPagePost } | null;
   onPromoteClose?: () => void;
+  /** Starts with the dialog open: the Growth page's "Create a Meta campaign" lands here with `?new=1`. */
+  openOnMount?: boolean;
   /** The new campaign's id and the account it was created in, so the list can open it. */
   onCreated: (campaignId: string, accountId: string) => void;
 }) {
@@ -143,7 +146,7 @@ export function NewCampaignDialog({
     accounts.find((a) => a.id === defaultAccountId) ??
     accounts[0]!;
   const queryClient = useQueryClient();
-  const [ownOpen, setOpen] = useState(false);
+  const [ownOpen, setOpen] = useState(Boolean(openOnMount));
   const open = ownOpen || Boolean(promote);
   const closeDialog = () => {
     setOpen(false);
