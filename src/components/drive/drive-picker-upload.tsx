@@ -24,6 +24,7 @@ import type { DriveFile } from "@/lib/drive/files";
 import { assetOf } from "@/lib/drive/asset-of";
 import { probeDimensions, probeDuration, probeVideo } from "@/lib/drive/probe-file";
 import { uploadErrorMessage, uploadToDrive, UploadAborted, UploadFailed, type UploadedFile, type UploadOptions } from "@/lib/drive/upload-engine";
+import { OpenUploadsNotice, atLimit, useOpenUploads } from "@/components/drive/open-uploads-notice";
 import { acceptOf, aloneProblem, judgeFile, kindOfMime, roomLeft, takesLine, useMediaRule, verdictText, type FileFacts, type MediaDestination, type MediaRule } from "@/lib/media-rules";
 
 export type UploadSeam = Pick<UploadOptions, "deps"> & {
@@ -234,6 +235,7 @@ export function UploadTab({
   seam?: UploadSeam;
 }) {
   const [rows, setRows] = useState<UploadRowState[]>([]);
+  const { data: open, refresh: refreshOpen } = useOpenUploads();
   const next = useRef(0);
   const controller = useRef(new AbortController());
   /** One controller per tile, so Cancel on a tile ends that file and nothing else. */
@@ -276,9 +278,11 @@ export function UploadTab({
         },
       );
       reserved.current = Math.max(0, reserved.current - reserve);
+      // What is running changed: the count shown (and whether another file may start) is read again.
+      refreshOpen();
       if (done.length > 0 && !controller.current.signal.aborted) onDoneRef.current(done);
     },
-    [rule, single, alongside, attached, visibility, requirePublicUrl, seam, patch],
+    [rule, single, alongside, attached, visibility, requirePublicUrl, seam, patch, refreshOpen],
   );
 
   // Sent to the primitive as a plain rejection so a file the type or size refuses still gets a tile that says why.
@@ -302,21 +306,25 @@ export function UploadTab({
   const accept = useMemo(() => acceptOf(rule), [rule]);
   const line = takesLine(rule);
   const full = room <= 0;
+  // Told before a file is chosen, not after the api has turned it away: at the most uploads running at once, nothing more can start.
+  const capped = atLimit(open);
+  const blocked = full || capped;
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-4" data-testid="upload-tab">
-      <FileUpload accept={accept} multiple={room > 1} disabled={full} onFileValidate={validate} onFileReject={reject} onAccept={(files) => void start(files)} className="w-full">
+      <OpenUploadsNotice data={open} onChanged={refreshOpen} />
+      <FileUpload accept={accept} multiple={room > 1} disabled={blocked} onFileValidate={validate} onFileReject={reject} onAccept={(files) => void start(files)} className="w-full">
         <FileUploadDropzone
           className={cn(
             "flex flex-col items-center justify-center gap-0 rounded-lg border-2 border-dashed bg-muted/30 px-6 py-12 text-center transition-colors motion-reduce:transition-none",
             "data-[dragging]:border-primary data-[dragging]:bg-primary/5",
-            full && "opacity-60",
+            blocked && "opacity-60",
           )}
         >
           <Upload className="size-6 text-muted-foreground" aria-hidden />
-          <p className="mt-3 text-sm font-medium">{full ? `${single || rule.maxCount === 1 ? "One file is" : `${rule.maxCount} files are`} already chosen for ${single ? "this" : rule.label}.` : "Drop files here, or choose them."}</p>
+          <p className="mt-3 text-sm font-medium">{full ? `${single || rule.maxCount === 1 ? "One file is" : `${rule.maxCount} files are`} already chosen for ${single ? "this" : rule.label}.` : capped ? "Uploading is paused until some uploads finish." : "Drop files here, or choose them."}</p>
           {line && <p className="mt-1 text-xs text-muted-foreground">{line}</p>}
           <p className="mt-1 text-xs text-muted-foreground">Large files are sent in pieces, and carry on if your connection drops.</p>
-          {!full && (
+          {!blocked && (
             <FileUploadTrigger render={<Button type="button" variant="outline" size="sm" className="mt-4 gap-1.5" />}>
               <Upload className="size-3.5" aria-hidden /> Choose {room > 1 ? "files" : "a file"}
             </FileUploadTrigger>
