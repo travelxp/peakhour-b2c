@@ -29,7 +29,8 @@ const html = (s: InventorySummary) => {
 describe("InventoryPanel and stock not counted", () => {
   it("a product with stock not counted reads 'Stock not counted' and never in stock, out of stock or 0", () => {
     const out = html({ ...base, stockUnknown: 12 });
-    const row = out.slice(out.indexOf("Mug"));
+    const row = out.split("</li>").find((li) => li.includes("Mug")) ?? "";
+    expect(row).not.toBe("");
     expect(row).toContain("Stock not counted");
     expect(row).toContain("sales band: Slow / dead");
     expect(row).not.toMatch(/in stock|out of stock|restock/i);
