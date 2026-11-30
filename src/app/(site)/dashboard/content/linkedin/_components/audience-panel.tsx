@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
@@ -29,6 +29,7 @@ import {
 import {
   linkedInContentApi,
   type EngagerScore,
+  type EngagersResponse,
   type LinkedInAuthor,
   type LinkedInIdentity,
   type LinkedInReactionType,
@@ -216,10 +217,44 @@ export function AudiencePanel() {
   );
 }
 
+/**
+ * Top engagers' own window — separate from the pulse's 7/30/90 because it reads
+ * two different stores (see `AudiencePanel`'s note on one control for all).
+ *
+ *  - 90 days: everyone seen in that time, ranked on every comment, reshare and
+ *    mention we have recorded from them. This answers "who are my most engaged
+ *    followers", so it is the default.
+ *  - 48 hours: the comments themselves — text, reply and react in place — for
+ *    the active Page. LinkedIn lets us keep comment content no longer.
+ */
+const ENGAGER_WINDOWS = [
+  { days: 90, label: "90 days" },
+  { days: 2, label: "48 hours" },
+] as const;
+
+/** The line under "Top engagers". Exported for tests. */
+export function engagersSummary(data: EngagersResponse): string {
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  if (data.source === "long_window") {
+    const parts = [
+      data.totalComments > 0 ? plural(data.totalComments, "comment") : null,
+      (data.totalReposts ?? 0) > 0 ? plural(data.totalReposts ?? 0, "repost") : null,
+      (data.totalMentions ?? 0) > 0 ? plural(data.totalMentions ?? 0, "mention") : null,
+    ].filter(Boolean);
+    return `${plural(data.distinctActors, "person").replace("persons", "people")} active in the last ${formatLookback(data.lookbackDays)}${parts.length ? ` · ${parts.join(", ")}` : ""}`;
+  }
+  return `${plural(data.totalComments, "comment")} across ${plural(data.distinctActors, "engager")} in the last ${formatLookback(data.lookbackDays)}`;
+}
+
 function TopEngagersBlock() {
+  const [days, setDays] = useState<number>(ENGAGER_WINDOWS[0].days);
   const { data, isLoading, isError, error } = useQuery({
-    queryKey: ["linkedin-engagers"],
-    queryFn: () => linkedInContentApi.engagers(),
+    queryKey: ["linkedin-engagers", days],
+    queryFn: () => linkedInContentApi.engagers({ days }),
+    // Switching window keeps the current list on screen until the other
+    // arrives, so the toggle never drops the panel to a skeleton under the
+    // finger that pressed it.
+    placeholderData: keepPreviousData,
     retry: (failureCount, err) => {
       // 403 (no business selected) is expected — render the empty
       // state. Transient errors get the default retry.
@@ -259,19 +294,38 @@ function TopEngagersBlock() {
     return <AudiencePanelSkeleton />;
   }
 
+  // In every branch below, so the toggle never disappears — an empty 48-hour
+  // list must still offer the way back to 90 days.
+  const controls = (
+    <div className="flex items-center gap-1">
+      {ENGAGER_WINDOWS.map((w) => (
+        <Button
+          key={w.days}
+          type="button"
+          size="sm"
+          variant={days === w.days ? "secondary" : "ghost"}
+          className="h-7 px-2.5 text-xs"
+          onClick={() => setDays(w.days)}
+        >
+          {w.label}
+        </Button>
+      ))}
+    </div>
+  );
+
   if (isError) {
     if (error instanceof ApiError && error.status === 403) {
       return (
-        <PanelShell>
+        <PanelShell controls={controls}>
           <EmptyBody
             title="Pick a business to see your top engagers"
-            body="Once a business is selected, we'll rank the people who've been commenting on its LinkedIn posts."
+            body="Once a business is selected, we'll rank the people who comment on, reshare and mention its LinkedIn posts."
           />
         </PanelShell>
       );
     }
     return (
-      <PanelShell>
+      <PanelShell controls={controls}>
         <EmptyBody
           title="Couldn't load engagers"
           body="Try refreshing in a moment. If the problem persists, check your LinkedIn connection."
@@ -280,21 +334,25 @@ function TopEngagersBlock() {
     );
   }
 
+  const longWindow = data?.source === "long_window";
+
   if (!data || data.engagers.length === 0) {
     return (
-      <PanelShell>
+      <PanelShell controls={controls}>
         <EmptyBody
           title="No engagers yet"
-          body="Once your LinkedIn posts attract comments, we'll surface your top engagers here, ranked by how often and how recently they engage."
+          body={
+            days !== 2
+              ? "When people comment on, reshare or mention your LinkedIn posts, they'll show here, ranked by how often and how recently they engage."
+              : "No comments in the last 48 hours. Switch to 90 days to see everyone who has engaged."
+          }
         />
       </PanelShell>
     );
   }
 
   return (
-    <PanelShell
-      summary={`${data.totalComments} comment${data.totalComments === 1 ? "" : "s"} across ${data.distinctActors} engager${data.distinctActors === 1 ? "" : "s"} in the last ${formatLookback(data.lookbackDays)}`}
-    >
+    <PanelShell controls={controls} summary={engagersSummary(data)}>
       {/* The kill switch, said once at the top rather than implied by a
           list of "A member" rows. Off is a different fact from expired,
           and only the server knows which — see EngagersResponse.
@@ -313,11 +371,21 @@ function TopEngagersBlock() {
           <EngagerRow key={engager.actorUrn} engager={engager} rank={i + 1} identity={identity} />
         ))}
       </ol>
-      <RetentionFootnote>
-        Comments are scored over the lookback window LinkedIn permits (48
-        hours by default). Names are held for 24 hours, so the older half of
-        this list shows as &ldquo;A member&rdquo;.
-      </RetentionFootnote>
+      {longWindow ? (
+        <RetentionFootnote>
+          Everyone active in the last {formatLookback(data.lookbackDays)}, across
+          all your Pages, ranked on every comment, reshare and mention we have
+          recorded from them. Likes aren&rsquo;t counted: LinkedIn doesn&rsquo;t
+          say who liked a post. LinkedIn lets us keep names for 24 hours, so most
+          people here show as &ldquo;A member&rdquo;.
+        </RetentionFootnote>
+      ) : (
+        <RetentionFootnote>
+          Comments are scored over the lookback window LinkedIn permits (48
+          hours). Names are held for 24 hours, so the older half of this list
+          shows as &ldquo;A member&rdquo;.
+        </RetentionFootnote>
+      )}
     </PanelShell>
   );
 }
@@ -337,24 +405,29 @@ function formatLookback(days: number): string {
 function PanelShell({
   children,
   summary,
+  controls,
 }: {
   children: React.ReactNode;
   summary?: string;
+  controls?: React.ReactNode;
 }) {
   return (
     <Card>
       <CardHeader className="pb-3">
-        <div className="flex items-center justify-between gap-3">
-          <h3 className="text-base leading-none font-semibold">
-            Top engagers
-          </h3>
-          <Badge
-            variant="outline"
-            className="text-micro uppercase tracking-wide"
-            title="Tier C floor — frequency, recency, and comment reactions, scored over the lookback window LinkedIn's data-retention rules permit (48 hours by default). Profile enrichment (job title, seniority, ICP match) ships next."
-          >
-            AQS · rules
-          </Badge>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <h3 className="text-base leading-none font-semibold">
+              Top engagers
+            </h3>
+            <Badge
+              variant="outline"
+              className="text-micro uppercase tracking-wide"
+              title="Ranked on how often and how recently people engage — comments, reshares and mentions — and the reactions their comments earn. Profile enrichment (job title, seniority, ICP match) ships next."
+            >
+              AQS · rules
+            </Badge>
+          </div>
+          {controls}
         </div>
         {summary ? (
           <p className="mt-1 text-xs text-muted-foreground">{summary}</p>
@@ -512,12 +585,33 @@ function EngagerRow({
           </p>
         ) : null}
         <div className="flex flex-wrap gap-x-3 gap-y-1 text-micro text-muted-foreground">
-          <span>
-            <span className="font-medium text-foreground">
-              {engager.signals.commentCount}
-            </span>{" "}
-            comment{engager.signals.commentCount === 1 ? "" : "s"}
-          </span>
+          {/* The 48-hour view is comments only, so its count always shows;
+              the long view hides a zero so a reshare-only person does not
+              read "0 comments" first. */}
+          {engager.signals.commentCount > 0 || engager.signals.repostCount === undefined ? (
+            <span>
+              <span className="font-medium text-foreground">
+                {engager.signals.commentCount}
+              </span>{" "}
+              comment{engager.signals.commentCount === 1 ? "" : "s"}
+            </span>
+          ) : null}
+          {(engager.signals.repostCount ?? 0) > 0 ? (
+            <span>
+              <span className="font-medium text-foreground">
+                {engager.signals.repostCount}
+              </span>{" "}
+              repost{engager.signals.repostCount === 1 ? "" : "s"}
+            </span>
+          ) : null}
+          {(engager.signals.mentionCount ?? 0) > 0 ? (
+            <span>
+              <span className="font-medium text-foreground">
+                {engager.signals.mentionCount}
+              </span>{" "}
+              mention{engager.signals.mentionCount === 1 ? "" : "s"}
+            </span>
+          ) : null}
           {engager.signals.totalReactions > 0 ? (
             <span>
               <span className="font-medium text-foreground">
