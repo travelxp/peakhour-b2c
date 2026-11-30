@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { ApiError } from "@/lib/api";
-import { engageErrorMessage, buildEngageAsOptions } from "./audience-panel";
+import { engageErrorMessage, buildEngageAsOptions, engagersSummary } from "./audience-panel";
 
 const identity = (over: Partial<{ scopes: string[]; name: string | null; pages: Array<{ id: string; name: string }> }> = {}) => ({
   scopes: over.scopes ?? ["w_member_social", "w_organization_social"],
@@ -82,5 +82,33 @@ describe("engageErrorMessage", () => {
   it("handles a non-ApiError throwable", () => {
     expect(engageErrorMessage(new Error("boom"))).toMatch(/couldn't reach linkedin/i);
     expect(engageErrorMessage("string error")).toMatch(/couldn't reach linkedin/i);
+  });
+});
+
+describe("engagersSummary", () => {
+  const base = { engagers: [], distinctActors: 3, totalComments: 4, lookbackDays: 90 };
+
+  it("★the long window counts people and every kind of engagement it has", () => {
+    expect(
+      engagersSummary({ ...base, source: "long_window", totalReposts: 2, totalMentions: 0 }),
+    ).toBe("3 people active in the last 90 days · 4 comments, 2 reposts");
+  });
+
+  it("a single person, reposts only", () => {
+    expect(
+      engagersSummary({ ...base, distinctActors: 1, totalComments: 0, source: "long_window", totalReposts: 1 }),
+    ).toBe("1 person active in the last 90 days · 1 repost");
+  });
+
+  it("the 48-hour view keeps its comment wording", () => {
+    expect(engagersSummary({ ...base, lookbackDays: 2, source: "recent" })).toBe(
+      "4 comments across 3 engagers in the last 48 hours",
+    );
+  });
+
+  it("an api that predates `source` reads as the 48-hour view", () => {
+    expect(engagersSummary({ ...base, lookbackDays: 14 })).toBe(
+      "4 comments across 3 engagers in the last 14 days",
+    );
   });
 });
