@@ -342,7 +342,9 @@ function TopEngagersBlock() {
         <EmptyBody
           title="No engagers yet"
           body={
-            days !== 2
+            // From the RESPONSE, not the toggle: while the other window loads,
+            // `keepPreviousData` still shows this one's result.
+            (data?.lookbackDays ?? days) > 2
               ? "When people comment on, reshare or mention your LinkedIn posts, they'll show here, ranked by how often and how recently they engage."
               : "No comments in the last 48 hours. Switch to 90 days to see everyone who has engaged."
           }
