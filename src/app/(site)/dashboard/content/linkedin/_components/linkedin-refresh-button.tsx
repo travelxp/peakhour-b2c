@@ -15,12 +15,18 @@ import { linkedInContentApi } from "@/lib/api/linkedin-content";
  *
  *  - `linkedin-feed`          the Library: posts and their engagement totals.
  *  - `linkedin-interactions`  the Feed: individual comments, the reply queue and its counts.
+ *  - `linkedin-engagers`      the Audience tab's Top engagers, whose counts the comment poll feeds.
  *
- * ★BOTH, ALWAYS. The sync writes `soc_linkedin_posts` AND `soc_linkedin_interactions`
- * in one run. A Refresh that re-read only the Library's key left the Feed on its
- * previous rows — the post synced on one tab and not the other.
+ * ★ALL, ALWAYS. One sync writes `soc_linkedin_posts`, `soc_linkedin_interactions`
+ * and the per-person aggregate in one run. A Refresh that re-read only the
+ * Library's key left the Feed on its previous rows — the post synced on one tab
+ * and not the other.
  */
-export const LINKEDIN_SYNCED_QUERY_KEYS = [["linkedin-feed"], ["linkedin-interactions"]] as const;
+export const LINKEDIN_SYNCED_QUERY_KEYS = [
+  ["linkedin-feed"],
+  ["linkedin-interactions"],
+  ["linkedin-engagers"],
+] as const;
 
 /**
  * "Refresh from LinkedIn" — one button for every LinkedIn page.

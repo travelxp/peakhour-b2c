@@ -252,6 +252,12 @@ export interface EngagerScore {
      *  lets the panel default "engage as the brand page" when it's an org post
      *  the user manages. `""` for legacy rows. */
     lastParentPostAuthorUrn: string;
+    /** Reshares of the business's posts. Long-window ranking only — the
+     *  48-hour view cannot know it, so absent there means "not counted",
+     *  never zero. */
+    repostCount?: number;
+    /** Times they mentioned the Page in their own post. Long-window only. */
+    mentionCount?: number;
   };
 }
 
@@ -279,6 +285,13 @@ export interface EngagersResponse {
   /** Always true. Names come from a 24-hour cache over a 48-hour ranking
    *  window, so a fully-named list is the exception, not the target. */
   namesAreBestEffort?: boolean;
+  /** Which store answered. "recent" — comments in the last 48 hours, for the
+   *  active Page. "long_window" — everyone seen in the window with their
+   *  LIFETIME comment, repost and mention counts, across every Page. Absent on
+   *  an api that predates the long window (it served "recent" then). */
+  source?: "recent" | "long_window";
+  totalReposts?: number;
+  totalMentions?: number;
 }
 
 /** Shared TanStack Query cache key for the LinkedIn suggested-drafts
