@@ -499,11 +499,11 @@ export function FirstRunView(p: FirstRunViewProps) {
         {p.sendError ? (
           <div role="alert" className="grid gap-1 px-6 pb-2 text-right text-sm text-destructive-on-tint">
             <p>{p.sendError}</p>
-            <p className="text-xs text-muted-foreground">
+            {/WhatsApp/.test(p.sendError) ? <p className="text-xs text-muted-foreground">
               WhatsApp is only needed to start this plan. Check your number in{" "}
               <Link href="/dashboard/settings/whatsapp" className="underline underline-offset-2">Settings</Link>, then send it again, or{" "}
               <Link href="/dashboard/ads?channel=meta" className="underline underline-offset-2">manage Meta campaigns</Link> without it.
-            </p>
+            </p> : null}
           </div>
         ) : null}
         <div className="flex flex-wrap items-center justify-end gap-2 border-t px-6 pt-4">
@@ -567,7 +567,7 @@ function FocusPicker({ offer, chosen, onFocus, currency, id = "first-run-focus" 
 
 /** The three money words, said once wherever the ceiling is asked, so none is mistaken for another. */
 const BUDGET_TERMS =
-  "This is not a campaign's budget (you set that on each campaign), and not what one lead costs: the target below is what you would like one result to cost, never a fee.";
+  "This is not a campaign's budget (you set that on each campaign), and not what one lead costs: the target is what you would like one result to cost, never a fee.";
 
 const PROGRESS_STEPS = ["Answer the questions", "Review your plan", "Confirm on WhatsApp"] as const;
 

@@ -6,7 +6,7 @@ import { Megaphone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { api } from "@/lib/api";
-import { connectedAdsProviderKeys, type AdsIntegrationRow } from "@/app/(site)/dashboard/ads/ads-channels";
+import { getAdsChannel, panelConnection, type AdsIntegrationRow } from "@/app/(site)/dashboard/ads/ads-channels";
 
 /** Where "Create a Meta campaign" goes: the Meta tab of Ad campaigns, with the New campaign dialog already open. */
 export const CREATE_META_CAMPAIGN_HREF = "/dashboard/ads?channel=meta&new=1";
@@ -17,7 +17,7 @@ export const CONNECT_META_HREF = "/dashboard/integrations";
  * automatic plan; a campaign made by hand needs none of it, nor Google Ads, nor WhatsApp. So wherever Growth asks for setup, a
  * merchant with Meta Ads connected is also offered the way straight to a new campaign (it is saved paused: nothing spends).
  */
-export function MetaQuickStartView({ state }: { state: "connected" | "not_connected" }) {
+export function MetaQuickStartView({ state }: { state: "connected" | "needs_reauth" | "not_connected" }) {
   const connected = state === "connected";
   return (
     <Card data-testid="meta-quick-start">
@@ -34,7 +34,7 @@ export function MetaQuickStartView({ state }: { state: "connected" | "not_connec
       </CardHeader>
       <CardContent>
         <Button asChild>
-          <Link href={connected ? CREATE_META_CAMPAIGN_HREF : CONNECT_META_HREF}>{connected ? "Create a Meta campaign" : "Connect Meta"}</Link>
+          <Link href={connected ? CREATE_META_CAMPAIGN_HREF : CONNECT_META_HREF}>{connected ? "Create a Meta campaign" : state === "needs_reauth" ? "Reconnect Meta" : "Connect Meta"}</Link>
         </Button>
       </CardContent>
     </Card>
@@ -49,6 +49,7 @@ export function MetaQuickStart() {
     staleTime: 30_000,
   });
   if (!integrations.data) return null;
-  const connected = connectedAdsProviderKeys(integrations.data.integrations).has("meta_ads");
-  return <MetaQuickStartView state={connected ? "connected" : "not_connected"} />;
+  const { isConnected, needsReauth } = panelConnection(integrations.data.integrations, getAdsChannel("meta"));
+  // A stale connection cannot create anything: say reconnect, not "create".
+  return <MetaQuickStartView state={!isConnected ? "not_connected" : needsReauth ? "needs_reauth" : "connected"} />;
 }
