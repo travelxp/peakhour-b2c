@@ -20,7 +20,33 @@ const mocks = vi.hoisted(() => ({
   editAdSet: vi.fn(),
   listAdSets: vi.fn(),
   toastSuccess: vi.fn(),
+  settings: vi.fn(),
 }));
+
+// DC-2: the gate reads the growth settings; the card is its own tested module, here a button that "saves" the declaration.
+vi.mock("@/lib/api/growth", () => ({ growthApi: { settings: mocks.settings } }));
+vi.mock("@/providers/auth-provider", () => ({
+  useAuth: () => ({ business: { _id: "b1" }, org: { _id: "o1" }, orgs: [{ _id: "o1", role: "owner" }] }),
+}));
+vi.mock("@/components/ads/advertising-declaration-card", async () => {
+  const { useQueryClient } = await import("@tanstack/react-query");
+  return {
+    AdvertisingDeclarationCard: ({ onDeclared }: { onDeclared?: (r: unknown) => void }) => {
+      const qc = useQueryClient();
+      return (
+        <button
+          type="button"
+          data-testid="save-declaration"
+          onClick={() => {
+            const res = { settings: {}, declarationStatus: { state: "ok" } };
+            qc.setQueryData(["growth-settings"], res);
+            onDeclared?.(res);
+          }}
+        />
+      );
+    },
+  };
+});
 
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { success: mocks.toastSuccess, error: vi.fn() }) }));
 vi.mock("@/lib/api/meta-ads", async (orig) => {
@@ -149,6 +175,7 @@ beforeEach(() => {
   root = createRoot(host);
   Object.values(mocks).forEach((m) => m.mockReset());
   mocks.listPages.mockResolvedValue(PAGES);
+  mocks.settings.mockResolvedValue({ settings: {} });
   mocks.uploadImage.mockResolvedValue({ imageHash: "hash1" });
   mocks.launchCampaign.mockResolvedValue({ campaignId: "c1", adSetId: "s1", adId: "a1" });
 });
@@ -357,6 +384,58 @@ describe("New campaign dialog", () => {
       expect(bodies.ad("s1")).toMatchObject({ status: "PAUSED", creative: { objectStoryId: "9002_77" } });
       expect(bodies.campaign.status).toBe("PAUSED");
       expect(onPromoteClose).toHaveBeenCalled();
+    });
+
+    describe("DC-2: the declaration comes before the form (Meta refuses on any not-ok state)", () => {
+      const promoteProps = { pageId: "9001", post: { id: "9001_5", message: "Big sale" } };
+      const mountPromote = (onPromoteClose = vi.fn()) =>
+        mount(<NewCampaignDialog accounts={[ACCOUNT]} defaultAccountId={ACCOUNT.id} onCreated={vi.fn()} promote={promoteProps} onPromoteClose={onPromoteClose} />);
+
+      it.each(["missing", "superseded", "incomplete"])("%s: shows the declaration first, then the SAME promoted post's form after saving", async (state) => {
+        mocks.settings.mockResolvedValue({ settings: {}, declarationStatus: { state } });
+        const onPromoteClose = vi.fn();
+        mountPromote(onPromoteClose);
+        await flush();
+        expect(q("[data-testid=save-declaration]")).not.toBeNull();
+        expect(q("#mc-name")).toBeNull();
+        click(q("[data-testid=save-declaration]"));
+        await flush();
+        expect(q("[data-testid=save-declaration]")).toBeNull();
+        expect(document.body.textContent).toContain("Promote this post");
+        expect(q('[data-testid="promoted-post"]')?.textContent).toContain("Big sale");
+        expect(onPromoteClose).not.toHaveBeenCalled();
+      });
+      it("ok: goes straight to the form", async () => {
+        mocks.settings.mockResolvedValue({ settings: {}, declarationStatus: { state: "ok" } });
+        mountPromote();
+        await flush();
+        expect(q("#mc-name")).not.toBeNull();
+        expect(q("[data-testid=save-declaration]")).toBeNull();
+      });
+      it("field absent: does not gate", async () => {
+        mountPromote();
+        await flush();
+        expect(q("#mc-name")).not.toBeNull();
+      });
+      it("while the status loads shows neither the form nor the declaration", async () => {
+        mocks.settings.mockReturnValue(new Promise(() => undefined));
+        mountPromote();
+        await flush();
+        expect(q("#mc-name")).toBeNull();
+        expect(q("[data-testid=save-declaration]")).toBeNull();
+        expect(document.body.textContent).toContain("Checking your advertising declaration");
+      });
+      it("cancelling the declaration closes the flow", async () => {
+        mocks.settings.mockResolvedValue({ settings: {}, declarationStatus: { state: "missing" } });
+        const onPromoteClose = vi.fn();
+        mountPromote(onPromoteClose);
+        await flush();
+        act(() => {
+          document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        });
+        await flush();
+        expect(onPromoteClose).toHaveBeenCalled();
+      });
     });
 
     it("will not promote a post from a Page the login can no longer advertise for", async () => {

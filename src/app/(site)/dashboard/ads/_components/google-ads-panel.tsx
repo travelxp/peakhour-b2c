@@ -6,7 +6,9 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Megaphone, Plus, RefreshCw } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
+import { DeclarationRefusalButton } from "@/components/ads/declaration-refusal-button";
+import { isDeclarationRefusal } from "@/lib/ads-declaration-gate";
 import { useAuth } from "@/providers/auth-provider";
 import { CHOOSE_AD_ACCOUNTS } from "@/lib/ad-account-copy";
 import { enabledAccounts } from "@/lib/ad-account-choice";
@@ -724,7 +726,11 @@ const EMPTY_FORM = {
 function CreateCampaignCard({ account }: { account: GoogleAdAccount }) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
+  // ★NOT GATED UP FRONT (DC-2): the api accepts the per-campaign "not political" tick, and refuses only with no current declaration
+  // AND no tick, so blocking the form would stop a create the api allows. The refusal carries a button instead.
   const [form, setForm] = useState(EMPTY_FORM);
+  // DC-2 safety net: a DECLARATION_REQUIRED refusal (no current business declaration and no tick) gets a button to the same dialog.
+  const [declarationRefused, setDeclarationRefused] = useState(false);
   // G-14b: the bidding control's draft; DEFAULT sends no choice.
   const [bidding, setBidding] = useState(EMPTY_BIDDING_DRAFT);
   // G14c: the ad group's name, as typed; empty names it after the campaign.
@@ -734,6 +740,7 @@ function CreateCampaignCard({ account }: { account: GoogleAdAccount }) {
   //  campaign — the declaration tick included — one click from a duplicate.
   const closeAndClear = () => {
     setOpen(false);
+    setDeclarationRefused(false);
     setForm(EMPTY_FORM);
     setBidding(EMPTY_BIDDING_DRAFT);
     setAdGroupName("");
@@ -801,7 +808,9 @@ function CreateCampaignCard({ account }: { account: GoogleAdAccount }) {
       // A 202 too: the row is in the list, with its "don't create it again".
       closeAndClear();
     },
+    onMutate: () => setDeclarationRefused(false),
     onError: (err) => {
+      setDeclarationRefused(err instanceof ApiError && isDeclarationRefusal(err.code));
       toast.error(googleAdsErrorMessage(err, "We couldn't create the campaign. Try again in a moment."));
       // ★It may exist on Google (rounds 1–2, the api's own marker): close and
       //  clear, so nothing invites the second create. Any other refusal keeps
@@ -951,6 +960,12 @@ function CreateCampaignCard({ account }: { account: GoogleAdAccount }) {
           </span>
         </label>
         {problem ? <p className="text-sm text-muted-foreground">{problem}</p> : null}
+        {declarationRefused ? (
+          <div className="flex items-center gap-2 text-sm">
+            <span>Google needs your advertising declaration for this campaign.</span>
+            <DeclarationRefusalButton onDeclared={() => setDeclarationRefused(false)} />
+          </div>
+        ) : null}
         <div className="flex gap-2">
           <Button
             disabled={!!problem || !!biddingProblem || (!pmax && !!googleAdGroupNameProblem(adGroupName)) || create.isPending}

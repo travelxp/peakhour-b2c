@@ -39,6 +39,7 @@ import { PlanBadge } from "@/components/dashboard/plan-badge";
 import { AttentionBell } from "@/components/dashboard/attention-bell";
 import { TrialExpiryBanner } from "@/components/dashboard/trial-expiry-banner";
 import { BalanceChip } from "@/components/dashboard/balance-chip";
+import { AdvertisingDeclarationBanner } from "@/components/dashboard/advertising-declaration-banner";
 import { CreditCapBanner } from "@/components/dashboard/credits-cap-banner";
 import { CommandMenu } from "@/components/molecules/command-menu";
 import { SidebarStorageMeter } from "@/components/dashboard/sidebar-storage-meter";
@@ -645,6 +646,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
           <div className="mx-auto mb-4 flex w-full max-w-360 flex-col gap-2 empty:hidden sm:mb-6">
             <TrialExpiryBanner />
             <CreditCapBanner />
+            <AdvertisingDeclarationBanner />
           </div>
           {pillarTabs && (
             <PillarTabs

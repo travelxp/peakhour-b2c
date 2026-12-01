@@ -25,6 +25,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { OAuthConnectResult } from "@/components/integrations/oauth-connect-result";
 import { BusinessProfileSummary } from "@/components/audience/business-profile-summary";
+import { AdvertisingDeclarationSection } from "@/components/ads/advertising-declaration-section";
 import { GuardrailsCard } from "@/components/ads/guardrails-card";
 import { CreativesReviewEntry } from "@/components/ads/creatives-review-entry";
 import { AudienceExclusionsCard } from "@/components/ads/audience-exclusions-card";
@@ -201,6 +202,10 @@ function AdsHub() {
           channel panel it would read as a LinkedIn setting and would need
           copying for every channel added afterwards — and still not a new route
           off the hub (ads-hub-single-surface). */}
+      {/* DC-2: the advertising declaration governs EVERY channel and the autonomous creates, so it sits above the tabs, where a
+          Meta-only business finds it (it used to live on the LinkedIn tab). First, so a wording change is the first thing seen. */}
+      <AdvertisingDeclarationSection />
+
       <BusinessProfileSummary />
 
       {/* D-05: the merchant's guardrails. Channel-neutral, so above the tabs

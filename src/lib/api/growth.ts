@@ -110,6 +110,12 @@ export interface GrowthSettingsResponse {
   settings: GrowthSettings;
   currentNoticeVersion?: string;
   /**
+   * DC-1: the api's own verdict on whether a campaign create would be refused for want of a declaration. ★READ, NEVER RECOMPUTED:
+   * the version comparison lives in the api, so this app cannot disagree with the refusal it is trying to forestall.
+   * Optional because an api without DC-1 omits it, and absent means "unknown", which gates nothing (the refusal stays the net).
+   */
+  declarationStatus?: { state: "ok" | "missing" | "superseded" | "incomplete"; reason?: string };
+  /**
    * ★★THE WORDING THE VERSION MEANS, SERVED RATHER THAN LOOKED UP.
    *
    * This file used to hold a `Record<version, string>` and resolve the text
