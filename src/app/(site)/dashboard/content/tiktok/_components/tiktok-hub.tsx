@@ -13,7 +13,7 @@ import { ApiError } from "@/lib/api";
 import type { TikTokCreatorInfo } from "@/lib/api/tiktok-content";
 import { reconnectHref } from "@/lib/integrations-connect";
 import { useTikTokAvailable, useTikTokCreatorInfo, useTikTokItems } from "@/hooks/use-tiktok-content";
-import { TIKTOK_PATH, TIKTOK_PROVIDER, tiktokAccountState, tiktokStatusView } from "@/lib/tiktok-content-view";
+import { TIKTOK_PATH, TIKTOK_PROVIDER, isSupersededCopy, tiktokAccountState, tiktokStatusView } from "@/lib/tiktok-content-view";
 import type { ScheduledItemDto } from "@/lib/scheduler/types";
 
 // Lazy: both sheets draw only after a click, and the route stays small.
@@ -118,7 +118,8 @@ function Ready({ creator }: { creator: TikTokCreatorInfo }) {
     }
   }
 
-  const list = items.data?.items ?? [];
+  // A row a reschedule replaced is a copy, not a post: only the live row shows.
+  const list = (items.data?.items ?? []).filter((i) => !isSupersededCopy(i));
   return (
     <div className="space-y-6">
       <Card>

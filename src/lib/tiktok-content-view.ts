@@ -151,7 +151,7 @@ export function isVideoItem(item: Pick<ScheduledItemDto, "payload">): boolean {
 
 // -- Status -------------------------------------------------------------------------------------------
 
-export type TikTokStatus = "saved" | "approved" | "waiting" | "choose_privacy" | "only_me" | "in_inbox" | "sending" | "retrying" | "published" | "failed" | "cancelled" | "attention";
+export type TikTokStatus = "saved" | "approved" | "waiting" | "choose_privacy" | "private_account" | "in_inbox" | "sending" | "retrying" | "published" | "failed" | "cancelled" | "attention";
 
 export interface TikTokStatusView {
   status: TikTokStatus;
@@ -165,11 +165,15 @@ export interface TikTokStatusView {
 
 export const COMING_SOON_CODE = "tiktok_coming_soon";
 export const PRIVACY_REQUIRED_CODE = "tiktok_privacy_required";
-/** The api's TIKTOK_NOT_APPROVED_CODE: TikTok refused a public post because it has not audited Peakhour yet. "Only me" posts still go out. */
+/**
+ * The api's TIKTOK_NOT_APPROVED_CODE, TikTok's `unaudited_client_can_only_post_to_private_accounts`: until TikTok audits Peakhour it takes posts
+ * only from a TikTok account that is itself set to Private. Choosing "Only me" on the post is not enough; the account setting is what counts.
+ */
 export const NOT_APPROVED_PUBLIC_CODE = "tiktok_not_approved_public";
 /** The api's TIKTOK_SENT_TO_INBOX_CODE: TikTok put the post in the creator's inbox as a draft. */
 export const SENT_TO_INBOX_CODE = "tiktok_sent_to_inbox";
-export const ONLY_ME_FOR_NOW_MESSAGE = "TikTok has not approved Peakhour for public posts yet. Until it does, a post can go out only as “Only me”.";
+export const PRIVATE_ACCOUNT_MESSAGE =
+  "Until TikTok approves Peakhour, TikTok takes posts only from a private TikTok account. In the TikTok app, open Settings and privacy, then Privacy, and turn on Private account. Then press Post again.";
 
 /** True once the post sheet has saved this item's privacy level. */
 export function hasSavedChoices(item: Partial<Pick<ScheduledItemDto, "payload">>): boolean {
@@ -211,7 +215,7 @@ export function tiktokStatusView(item: Pick<ScheduledItemDto, "status"> & Partia
         return { status: "choose_privacy", label: "Choose who can watch it", detail: "TikTok needs to know who can see this post.", tone: "warning", action: "open" };
       }
       if (code === NOT_APPROVED_PUBLIC_CODE) {
-        return { status: "only_me", label: "Post as “Only me” for now", detail: ONLY_ME_FOR_NOW_MESSAGE, tone: "warning", action: "open" };
+        return { status: "private_account", label: "Set your TikTok account to private", detail: PRIVATE_ACCOUNT_MESSAGE, tone: "warning", action: "open" };
       }
       if (code === SENT_TO_INBOX_CODE) {
         return { status: "in_inbox", label: "In your TikTok inbox", detail: "TikTok saved this post as a draft in your TikTok inbox. Open TikTok to finish posting it.", tone: "info", action: null };
@@ -245,6 +249,14 @@ export function tiktokItemsInMotion(items: ReadonlyArray<Pick<ScheduledItemDto, 
     }
     return false;
   });
+}
+
+/**
+ * A row the api cancelled because a reschedule replaced it (each Post moves the item to now, which makes a successor). It is a copy, not a post the
+ * merchant cancelled, so the list does not show it.
+ */
+export function isSupersededCopy(item: Pick<ScheduledItemDto, "status"> & Partial<Pick<ScheduledItemDto, "cancellationReason">>): boolean {
+  return item.status === "cancelled" && item.cancellationReason === "superseded_by_reschedule";
 }
 
 /** Where a link to an item lands: the channel page opens the sheet on `?post=<id>`. */
@@ -282,7 +294,7 @@ export function postAnswer(answer: PublishNowAnswer | null): PostAnswer {
       return { kind: "choose_privacy", text: "TikTok needs to know who can watch this post. Choose an audience above, then press Post again." };
     }
     if (answer.code === NOT_APPROVED_PUBLIC_CODE) {
-      return { kind: "choose_privacy", text: `${ONLY_ME_FOR_NOW_MESSAGE} Choose “Only me” above, then press Post again.` };
+      return { kind: "choose_privacy", text: PRIVATE_ACCOUNT_MESSAGE };
     }
     if (answer.code === SENT_TO_INBOX_CODE) {
       return { kind: "waiting", text: "TikTok saved this post as a draft in your TikTok inbox. Open TikTok to finish posting it." };
