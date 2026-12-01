@@ -4,6 +4,8 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
+import { AdvertisingDeclarationDialog } from "@/components/ads/advertising-declaration-dialog";
+import { isDeclarationRefusal } from "@/lib/ads-declaration-gate";
 import { LeadFormPicker } from "@/components/ads/lead-form-picker";
 import { growthApi } from "@/lib/api/growth";
 import { POLITICAL_DECLARATION_POLICY_URL, stampableNoticeText } from "@/lib/ads-copy";
@@ -98,6 +100,8 @@ export function BoostCampaignDialog({
   defaultName: string;
 }) {
   const queryClient = useQueryClient();
+  // DC-2 safety net: a refusal for the declaration (stale status) opens the same declaration dialog from the toast.
+  const [declareOpen, setDeclareOpen] = useState(false);
   const [name, setName] = useState(defaultName);
   const [objective, setObjective] = useState<BoostObjective>("engagement");
   const [askId, setAskId] = useState<string>("");
@@ -397,6 +401,10 @@ export function BoostCampaignDialog({
           err,
           "Boosting isn't possible on this ad account.",
         );
+      } else if (isDeclarationRefusal(code)) {
+        toast.error((err as ApiError).message, {
+          action: { label: "Confirm declaration", onClick: () => setDeclareOpen(true) },
+        });
       } else if (code === "NO_AD_ACCOUNT") {
         toast.error(
           "Your LinkedIn Ads connection has no ad account — reconnect it, or create an ad account in LinkedIn Campaign Manager first.",
@@ -481,6 +489,8 @@ export function BoostCampaignDialog({
       : null;
 
   return (
+    <>
+    <AdvertisingDeclarationDialog open={declareOpen} onOpenChange={setDeclareOpen} />
     <Dialog
       open={open}
       onOpenChange={(next) => {
@@ -718,5 +728,6 @@ export function BoostCampaignDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+    </>
   );
 }

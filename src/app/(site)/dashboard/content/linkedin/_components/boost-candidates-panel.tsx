@@ -20,6 +20,7 @@ import {
   linkedInContentApi,
   type BoostCandidate,
 } from "@/lib/api/linkedin-content";
+import { DeclarationFirst } from "@/components/ads/advertising-declaration-dialog";
 import { BoostCampaignDialog } from "./boost-campaign-dialog";
 import { RetentionFootnote } from "./retention-footnote";
 
@@ -335,14 +336,15 @@ function BoostCandidateRow({
           <Rocket className="mr-1 size-3" />
           Boost
         </Button>
-        {boostOpen ? (
+        {/* DC-2: the declaration is asked for before the boost form, not refused after it. */}
+        <DeclarationFirst open={boostOpen} onOpenChange={setBoostOpen}>
           <BoostCampaignDialog
             open={boostOpen}
             onOpenChange={setBoostOpen}
             postUrn={candidate.linkedInPostUrn}
             defaultName={`Boost: ${candidate.hookExcerpt.slice(0, 80)}`}
           />
-        ) : null}
+        </DeclarationFirst>
       </div>
     </li>
   );

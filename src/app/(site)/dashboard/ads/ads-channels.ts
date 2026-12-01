@@ -288,3 +288,9 @@ export function resolveAdsChannel(
   const connected = ADS_CHANNELS.find((c) => connectedProviderKeys.has(c.providerKey));
   return (connected ?? ADS_CHANNELS[0]).key;
 }
+
+/** DC-2: whether ANY ad channel is connected, by the same rule that picks the hub's tab (so a Meta login counts through its capability rows). */
+export function hasAnyAdsChannelConnected(integrations: readonly AdsIntegrationRow[]): boolean {
+  const keys = connectedAdsProviderKeys(integrations);
+  return ADS_CHANNELS.some((c) => keys.has(c.providerKey));
+}

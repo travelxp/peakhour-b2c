@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { AdvertisingDeclarationDialog } from "@/components/ads/advertising-declaration-dialog";
+import { useAdvertisingDeclarationStatus } from "@/hooks/use-advertising-declaration-status";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -724,6 +726,9 @@ const EMPTY_FORM = {
 function CreateCampaignCard({ account }: { account: GoogleAdAccount }) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
+  // DC-2: the business declaration comes BEFORE the form. The form's state lives in this component, so swapping it for the
+  // dialog loses nothing, and the form is back the moment the declaration is saved.
+  const { needsConfirming } = useAdvertisingDeclarationStatus({ enabled: open });
   const [form, setForm] = useState(EMPTY_FORM);
   // G-14b: the bidding control's draft; DEFAULT sends no choice.
   const [bidding, setBidding] = useState(EMPTY_BIDDING_DRAFT);
@@ -812,6 +817,9 @@ function CreateCampaignCard({ account }: { account: GoogleAdAccount }) {
     onSettled: () => void queryClient.invalidateQueries({ queryKey: ["google-ads-campaigns"] }),
   });
 
+  if (open && needsConfirming) {
+    return <AdvertisingDeclarationDialog open onOpenChange={(next) => !next && setOpen(false)} />;
+  }
   if (!open) {
     return (
       <Button variant="outline" onClick={() => setOpen(true)}>

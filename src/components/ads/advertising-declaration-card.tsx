@@ -27,7 +27,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { DeclaredReadOnly, PoliticalDeclarationReadOnly } from "@/components/ads/advertising-declaration-readonly";
 import { DeclarationForm } from "@/components/ads/advertising-declaration-form";
 import { ApiError } from "@/lib/api";
-import { growthApi } from "@/lib/api/growth";
+import { growthApi, type GrowthSettingsResponse } from "@/lib/api/growth";
+import { growthSettingsQueryOptions, GROWTH_SETTINGS_QUERY_KEY } from "@/hooks/use-advertising-declaration-status";
 import {
   declarationState,
   selectedCategories,
@@ -54,7 +55,12 @@ const WithdrawDeclarationDialog = dynamic(() =>
   import("@/components/ads/advertising-declaration-readonly").then((m) => m.WithdrawDeclarationDialog),
 );
 
-export function AdvertisingDeclarationCard() {
+export function AdvertisingDeclarationCard({
+  onDeclared,
+}: {
+  /** DC-2: called with the saved envelope after a declaration (not a withdrawal) is stored, so a create that was waiting can go on. */
+  onDeclared?: (res: GrowthSettingsResponse) => void;
+} = {}) {
   const queryClient = useQueryClient();
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   // ★★THE CATEGORY QUESTION HAS TO BE REACHABLE AFTER DECLARING, and it was
@@ -142,12 +148,7 @@ export function AdvertisingDeclarationCard() {
 
   // Shares the cache key with the guardrails card, so declaring on either
   // surface updates both without a refetch.
-  const settings = useQuery({
-    queryKey: ["growth-settings"],
-    queryFn: () => growthApi.settings(),
-    staleTime: 60_000,
-    refetchOnWindowFocus: false,
-  });
+  const settings = useQuery(growthSettingsQueryOptions);
 
   const save = useMutation({
     // ★THE DECLARATION IS ONE SUBMISSION. The political answer and the
@@ -170,7 +171,7 @@ export function AdvertisingDeclarationCard() {
       // PATCH returns the same envelope as GET (currentNoticeVersion +
       // declaredByName included), so writing it straight into the cache
       // cannot blank the version and flip this card to "unknown".
-      queryClient.setQueryData(["growth-settings"], res);
+      queryClient.setQueryData(GROWTH_SETTINGS_QUERY_KEY, res);
       setConfirmed(null);
       setCategories(null);
       setCountryText(null);
@@ -190,6 +191,7 @@ export function AdvertisingDeclarationCard() {
             )
           : "Declaration withdrawn.",
       );
+      if (declared) onDeclared?.(res);
     },
     onError: (err) =>
       toast.error(saveErrorMessage(err instanceof ApiError ? err.code : undefined)),

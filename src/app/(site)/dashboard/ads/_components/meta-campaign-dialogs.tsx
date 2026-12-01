@@ -45,6 +45,11 @@ import {
   type MetaCampaignEdit,
   type MetaPagePost,
 } from "@/lib/api/meta-ads";
+import { ApiError } from "@/lib/api";
+import { AdvertisingDeclarationDialog } from "@/components/ads/advertising-declaration-dialog";
+import { DeclarationRefusalButton } from "@/components/ads/declaration-refusal-button";
+import { useAdvertisingDeclarationStatus } from "@/hooks/use-advertising-declaration-status";
+import { isDeclarationRefusal } from "@/lib/ads-declaration-gate";
 import { adImageUploadFailure, metaAdAccountOptionLabel, metaAdsErrorMessage, metaAdsNeedsReconnect, metaBudgetLabel, metaCreatesInLine, metaInLine } from "@/lib/meta-ads-view";
 import {
   EMPTY_NEW_CAMPAIGN,
@@ -148,6 +153,14 @@ export function NewCampaignDialog({
   const queryClient = useQueryClient();
   const [ownOpen, setOpen] = useState(Boolean(openOnMount));
   const open = ownOpen || Boolean(promote);
+  // ★DC-2: THE DECLARATION COMES BEFORE THE FORM. However the dialog was asked for (its button, `?new=1`, "Promote a post"),
+  // while the api says a create would be refused the declaration is shown INSTEAD of the form, and the moment it is saved the
+  // cache says ok and the form opens in its place. Derived from `open`, so no entry point can forget to ask.
+  const { needsConfirming } = useAdvertisingDeclarationStatus({ enabled: open });
+  const askDeclaration = open && needsConfirming;
+  const formOpen = open && !needsConfirming;
+  // The refusal that got through anyway (a stale status): the api's message plus a way to fix it.
+  const [declarationRefused, setDeclarationRefused] = useState(false);
   const closeDialog = () => {
     setOpen(false);
     onPromoteClose?.();
@@ -195,6 +208,7 @@ export function NewCampaignDialog({
     setForm(EMPTY_NEW_CAMPAIGN);
     setShowErrors(false);
     setFailure(null);
+    setDeclarationRefused(false);
     setPickedAccountId(null);
     setPickedPageId(null);
     uploaded.current = null;
@@ -236,6 +250,8 @@ export function NewCampaignDialog({
       onCreated(made.campaignId, target.id);
     },
     onError: (err: unknown, target) => {
+      const refusal = err instanceof MetaLaunchError ? err.cause : err;
+      setDeclarationRefused(refusal instanceof ApiError && isDeclarationRefusal(refusal.code));
       if (err instanceof MetaLaunchError) {
         const base = metaAdsErrorMessage(err.cause, "Meta didn't accept that campaign.");
         setFailure(
@@ -257,13 +273,23 @@ export function NewCampaignDialog({
   const submit = () => {
     setShowErrors(true);
     setFailure(null);
+    setDeclarationRefused(false);
     if (Object.keys(errors).length > 0 || !pageRow) return;
     create.mutate(account);
   };
 
   return (
+    <>
+    {askDeclaration ? (
+      <AdvertisingDeclarationDialog
+        open
+        onOpenChange={(next) => {
+          if (!next) closeDialog();
+        }}
+      />
+    ) : null}
     <Dialog
-      open={open}
+      open={formOpen}
       onOpenChange={(next) => {
         if (create.isPending) return;
         // A closed dialog starts clean: no old form, and no old "may be in your Meta account" warning.
@@ -568,6 +594,7 @@ export function NewCampaignDialog({
               {failure}
             </p>
           ) : null}
+          {failure && declarationRefused ? <DeclarationRefusalButton /> : null}
         </div>
 
         <DialogFooter className="sm:items-center">
@@ -591,6 +618,7 @@ export function NewCampaignDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+    </>
   );
 }
 
