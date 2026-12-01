@@ -29,7 +29,7 @@ vi.mock("@/components/ads/advertising-declaration-card", () => ({
 }));
 
 import { useAdvertisingDeclarationStatus } from "@/hooks/use-advertising-declaration-status";
-import { AdvertisingDeclarationDialog, DeclarationFirst } from "./advertising-declaration-dialog";
+import { AdvertisingDeclarationDialog } from "./advertising-declaration-dialog";
 import { DeclarationRefusalButton } from "./declaration-refusal-button";
 import { AdvertisingDeclarationBanner } from "@/components/dashboard/advertising-declaration-banner";
 
@@ -79,7 +79,6 @@ function Probe() {
 
 const probe = () => document.querySelector("[data-testid=probe]")?.textContent;
 const card = () => document.querySelector("[data-testid=declaration-card]");
-const form = () => document.querySelector("[data-testid=campaign-form]");
 
 describe("useAdvertisingDeclarationStatus", () => {
   it("reads the api's verdict and its reason", async () => {
@@ -96,33 +95,6 @@ describe("useAdvertisingDeclarationStatus", () => {
     h.settings.mockResolvedValue({ settings: {}, declarationStatus: { state: "ok" } });
     await mount(<Probe />);
     expect(probe()).toBe("ok|false|");
-  });
-});
-
-describe("DeclarationFirst (the create gate)", () => {
-  const child = <div data-testid="campaign-form" />;
-  it("shows the declaration, not the form, while it is not ok", async () => {
-    h.settings.mockResolvedValue({ settings: {}, declarationStatus: { state: "missing" } });
-    await mount(<DeclarationFirst open onOpenChange={() => {}}>{child}</DeclarationFirst>);
-    expect(document.body.textContent).toContain("Confirm your advertising declaration");
-    expect(card()).not.toBeNull();
-    expect(form()).toBeNull();
-  });
-  it("goes straight to the form when ok", async () => {
-    h.settings.mockResolvedValue({ settings: {}, declarationStatus: { state: "ok" } });
-    await mount(<DeclarationFirst open onOpenChange={() => {}}>{child}</DeclarationFirst>);
-    expect(form()).not.toBeNull();
-    expect(card()).toBeNull();
-  });
-  it("does not gate when the field is absent (the api refusal is the net)", async () => {
-    h.settings.mockResolvedValue({ settings: {} });
-    await mount(<DeclarationFirst open onOpenChange={() => {}}>{child}</DeclarationFirst>);
-    expect(form()).not.toBeNull();
-  });
-  it("renders nothing while closed", async () => {
-    h.settings.mockResolvedValue({ settings: {}, declarationStatus: { state: "missing" } });
-    await mount(<DeclarationFirst open={false} onOpenChange={() => {}}>{child}</DeclarationFirst>);
-    expect(document.body.textContent).toBe("");
   });
 });
 
@@ -160,6 +132,25 @@ describe("AdvertisingDeclarationBanner", () => {
     await mount(<AdvertisingDeclarationBanner />);
     expect(document.body.textContent).toContain("Your advertising declaration needs confirming before new ads can run");
     expect(document.querySelector("a")?.getAttribute("href")).toBe("/dashboard/ads#advertising-declaration");
+  });
+  it("says Meta when only Meta creates are blocked (incomplete)", async () => {
+    h.settings.mockResolvedValue({ settings: {}, declarationStatus: { state: "incomplete" } });
+    h.get.mockResolvedValue({ integrations: [{ provider: "facebook", connected: true, account: { extra: { adAccounts: [{ id: "a" }] } } }] });
+    await mount(<AdvertisingDeclarationBanner />);
+    expect(document.body.textContent).toContain("before new Meta ads can run");
+  });
+  it("is hidden when only a non-Meta channel is connected and the state is incomplete", async () => {
+    h.settings.mockResolvedValue({ settings: {}, declarationStatus: { state: "incomplete" } });
+    h.get.mockResolvedValue(connected);
+    await mount(<AdvertisingDeclarationBanner />);
+    expect(document.body.textContent).toBe("");
+  });
+  it("is hidden from a member who cannot declare", async () => {
+    h.role = "member";
+    h.settings.mockResolvedValue({ settings: {}, declarationStatus: { state: "missing" } });
+    h.get.mockResolvedValue(connected);
+    await mount(<AdvertisingDeclarationBanner />);
+    expect(document.body.textContent).toBe("");
   });
   it("is hidden with no ads channel connected", async () => {
     h.settings.mockResolvedValue({ settings: {}, declarationStatus: { state: "missing" } });

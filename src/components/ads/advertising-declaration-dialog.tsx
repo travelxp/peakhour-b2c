@@ -7,7 +7,6 @@
  * categories, countries), the consent wording and the save; this only puts it in a dialog and says what to do next.
  */
 
-import type { ReactNode } from "react";
 import { ShieldAlert } from "lucide-react";
 import { AdvertisingDeclarationCard } from "@/components/ads/advertising-declaration-card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -22,7 +21,7 @@ import type { GrowthSettingsResponse } from "@/lib/api/growth";
 import { useAuth } from "@/providers/auth-provider";
 
 /** The active org's role for the signed-in member, or null when it is not known. */
-function useOrgRole(): string | null {
+export function useOrgRole(): string | null {
   const { org, orgs } = useAuth();
   return orgs?.find((o) => o._id === org?._id)?.role ?? null;
 }
@@ -56,8 +55,10 @@ export function AdvertisingDeclarationDialog({
             onDeclared={(res: GrowthSettingsResponse) => {
               // The api's verdict on the saved record, not ours: a save can leave a question open (`incomplete`).
               if (declarationNeedsConfirming(declarationGateState(res.declarationStatus))) return;
+              // ★NOT CLOSED HERE. A create gate passes its parent's close handler, and closing would end the whole create flow
+              // (a promoted post included). The saved envelope flips the status, the gate's derived `open` goes false, and the
+              // form takes this dialog's place. A caller that has no form to show (the refusal button) closes in `onDeclared`.
               onDeclared?.();
-              onOpenChange(false);
             }}
           />
         ) : (
@@ -69,24 +70,4 @@ export function AdvertisingDeclarationDialog({
       </DialogContent>
     </Dialog>
   );
-}
-
-/**
- * Wraps a create form that is mounted only while open (the LinkedIn boost dialog). While the api says a create would be refused,
- * the declaration is shown INSTEAD of the form; the moment it is saved the cache says ok and the form takes its place, so the
- * merchant goes straight on. `unknown` renders the form: the api refusal is the net.
- */
-export function DeclarationFirst({
-  open,
-  onOpenChange,
-  children,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  children: ReactNode;
-}) {
-  const { needsConfirming } = useAdvertisingDeclarationStatus({ enabled: open });
-  if (!open) return null;
-  if (needsConfirming) return <AdvertisingDeclarationDialog open onOpenChange={onOpenChange} />;
-  return <>{children}</>;
 }

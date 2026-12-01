@@ -16,7 +16,7 @@ export function AdvertisingDeclarationSection() {
       {needsConfirming ? (
         <div role="status">
           <h2 className="text-base font-semibold">Confirm your advertising declaration</h2>
-          <p className="text-sm text-muted-foreground">{declarationWhyLine(state)} New ads can&apos;t run until you do.</p>
+          <p className="text-sm text-muted-foreground">{declarationWhyLine(state)}</p>
         </div>
       ) : null}
       <AdvertisingDeclarationCard />

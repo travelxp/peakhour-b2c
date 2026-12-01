@@ -2,8 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { AdvertisingDeclarationDialog } from "@/components/ads/advertising-declaration-dialog";
-import { useAdvertisingDeclarationStatus } from "@/hooks/use-advertising-declaration-status";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -728,9 +726,8 @@ const EMPTY_FORM = {
 function CreateCampaignCard({ account }: { account: GoogleAdAccount }) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
-  // DC-2: the business declaration comes BEFORE the form. The form's state lives in this component, so swapping it for the
-  // dialog loses nothing, and the form is back the moment the declaration is saved.
-  const { needsConfirming } = useAdvertisingDeclarationStatus({ enabled: open });
+  // ★NOT GATED UP FRONT (DC-2): the api accepts the per-campaign "not political" tick, and refuses only with no current declaration
+  // AND no tick, so blocking the form would stop a create the api allows. The refusal carries a button instead.
   const [form, setForm] = useState(EMPTY_FORM);
   // DC-2 safety net: a DECLARATION_REQUIRED refusal (no current business declaration and no tick) gets a button to the same dialog.
   const [declarationRefused, setDeclarationRefused] = useState(false);
@@ -811,6 +808,7 @@ function CreateCampaignCard({ account }: { account: GoogleAdAccount }) {
       // A 202 too: the row is in the list, with its "don't create it again".
       closeAndClear();
     },
+    onMutate: () => setDeclarationRefused(false),
     onError: (err) => {
       setDeclarationRefused(err instanceof ApiError && isDeclarationRefusal(err.code));
       toast.error(googleAdsErrorMessage(err, "We couldn't create the campaign. Try again in a moment."));
@@ -823,9 +821,6 @@ function CreateCampaignCard({ account }: { account: GoogleAdAccount }) {
     onSettled: () => void queryClient.invalidateQueries({ queryKey: ["google-ads-campaigns"] }),
   });
 
-  if (open && needsConfirming) {
-    return <AdvertisingDeclarationDialog open onOpenChange={(next) => !next && setOpen(false)} />;
-  }
   if (!open) {
     return (
       <Button variant="outline" onClick={() => setOpen(true)}>
@@ -968,7 +963,7 @@ function CreateCampaignCard({ account }: { account: GoogleAdAccount }) {
         {declarationRefused ? (
           <div className="flex items-center gap-2 text-sm">
             <span>Google needs your advertising declaration for this campaign.</span>
-            <DeclarationRefusalButton />
+            <DeclarationRefusalButton onDeclared={() => setDeclarationRefused(false)} />
           </div>
         ) : null}
         <div className="flex gap-2">

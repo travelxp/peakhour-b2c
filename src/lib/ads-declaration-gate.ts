@@ -26,6 +26,32 @@ export function declarationNeedsConfirming(state: DeclarationGateState): boolean
   return state === "missing" || state === "superseded" || state === "incomplete";
 }
 
+export type DeclarationChannel = "meta" | "google" | "linkedin";
+
+/**
+ * ★CHANNEL-AWARE: a create is stopped up front only where THAT channel's create refuses on the declaration.
+ *   - meta: `resolveSpecialAdCategories` refuses missing, superseded and incomplete, so any not-ok state gates.
+ *   - google: the api accepts the per-campaign "not political" tick, and refuses (DECLARATION_REQUIRED) only with no current
+ *     declaration AND no tick, so the form is never blocked; the refusal carries a button instead.
+ *   - linkedin: the boost dialog carries its own answer, so it is never blocked either; a refusal toast carries the button.
+ */
+export function declarationGateFor(channel: DeclarationChannel, state: DeclarationGateState): boolean {
+  return channel === "meta" && declarationNeedsConfirming(state);
+}
+
+/**
+ * What the dashboard banner blocks, or null when it should not show. "meta": Meta creates are refused. "all": autonomous creates
+ * on any connected channel go NOT_DECLARED (missing/superseded). Only for a business that has such a channel connected.
+ */
+export function declarationBannerScope(
+  state: DeclarationGateState,
+  connected: { meta: boolean; any: boolean },
+): "meta" | "all" | null {
+  if ((state === "missing" || state === "superseded") && connected.any) return "all";
+  if (declarationGateFor("meta", state) && connected.meta) return "meta";
+  return null;
+}
+
 /** The one line under "Confirm your advertising declaration": why, in the merchant's words. */
 export function declarationWhyLine(state: DeclarationGateState): string {
   switch (state) {
