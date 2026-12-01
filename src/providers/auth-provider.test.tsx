@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const push = vi.fn();
 let path = "/dashboard";
+const toastSuccess = vi.fn();
+vi.mock("sonner", () => ({ toast: { success: (m: string) => toastSuccess(m) } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }), usePathname: () => path }));
 vi.mock("@/lib/auth", () => ({
   getMe: vi.fn(() => new Promise(() => {})), // module-eval primeMe() calls it once; never settles
@@ -201,6 +203,21 @@ describe("AuthProvider", () => {
     await flush();
     expect(seen.isAuthenticated).toBe(true);
     expect(getMeMock).toHaveBeenCalledTimes(1);
+  });
+
+  describe("workspace switch toast (CX-1)", () => {
+    it("a business switch says 'Now working in <Business> (<Organization>)'", async () => {
+      getMeMock.mockResolvedValue(meOf(BIZ, [BIZ, { ...BIZ, _id: "b2", name: "Other" }]));
+      switchMock.mockResolvedValue(undefined as never);
+      toastSuccess.mockReset();
+      await mount();
+      await flush();
+      getMeMock.mockResolvedValue(meOf({ ...BIZ, _id: "b2", name: "Other" }, [BIZ, { ...BIZ, _id: "b2", name: "Other" }]));
+      await act(async () => {
+        await seen.switchBusiness("b2");
+      });
+      expect(toastSuccess).toHaveBeenCalledWith("Now working in Other (Org)");
+    });
   });
 
   describe("single-business auto-resolve", () => {

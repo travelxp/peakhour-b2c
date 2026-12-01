@@ -43,6 +43,12 @@ export interface AuthOrg {
   businessType?: string | null;
   onboarding?: { completed: boolean };
   currency?: string | null;
+  /**
+   * True for Peakhour's own platform organization (CX-1). NOT SENT BY THE API
+   * YET: /v1/auth/me must add it (from PEAKHOUR_PLATFORM_ORG_ID) before the
+   * connect confirm's platform warning can ever show.
+   */
+  isPlatformOrg?: boolean;
 }
 
 export interface OrgSummary {

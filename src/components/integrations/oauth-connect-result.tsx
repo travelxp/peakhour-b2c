@@ -7,6 +7,8 @@ import { toast } from "sonner";
 import { formatProviderName } from "@/lib/provider-names";
 import { stripReturnParams } from "@/lib/strip-return-params";
 import { metaConnectNoticeMessage } from "@/lib/meta-connect-notice";
+import { connectedToastMessage } from "@/lib/connect-target";
+import { useOptionalAuth } from "@/providers/auth-provider";
 
 /**
  * Post-OAuth confirmation for any surface the connect flow can return to.
@@ -40,6 +42,11 @@ export function OAuthConnectResult() {
   const pathname = usePathname();
   const router = useRouter();
   const queryClient = useQueryClient();
+  // The toast names the business the connect landed in (CX-1). It waits for /me,
+  // so a cold load announces once the name is known, not before.
+  const auth = useOptionalAuth();
+  const authReady = auth ? !auth.isLoading : true;
+  const businessName = auth?.business?.name ?? null;
   // A ref, not state: React 18 double-invokes effects in dev, and the
   // router.replace below is async — without this the toast fires twice.
   const announced = useRef(false);
@@ -47,6 +54,7 @@ export function OAuthConnectResult() {
   useEffect(() => {
     if (announced.current) return;
     if (searchParams?.get("integration") !== "connected") return;
+    if (!authReady) return;
     announced.current = true;
 
     const provider = searchParams.get("provider") ?? "";
@@ -55,7 +63,7 @@ export function OAuthConnectResult() {
     // Held on screen: it asks the merchant to do something.
     const notice = metaConnectNoticeMessage(searchParams.get("meta_notice"));
     if (notice) toast.warning(notice, { duration: 20_000 });
-    else toast.success(`${formatProviderName(provider)} connected.`);
+    else toast.success(connectedToastMessage(formatProviderName(provider), businessName));
 
     // Same keys the settings page invalidates on connect.
     queryClient.invalidateQueries({ queryKey: ["content-hub-integrations"] });
@@ -68,7 +76,7 @@ export function OAuthConnectResult() {
     // onto a different channel than the user left.
     const qs = stripReturnParams(searchParams, ["integration", "provider", "meta_notice"]);
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-  }, [searchParams, pathname, router, queryClient]);
+  }, [searchParams, pathname, router, queryClient, authReady, businessName]);
 
   return null;
 }

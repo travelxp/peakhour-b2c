@@ -9,6 +9,8 @@ import {
   useRef,
 } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { switchedToastMessage } from "@/lib/connect-target";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type AuthUser,
@@ -191,6 +193,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // in-flight fetch from the OLD scope can't land post-clear and
   // re-populate the cache; then clear() drops everything; then refresh
   // pulls the new auth state which the next render's queries pick up.
+  // CX-1: say where the user now is, from the /me the switch just refetched.
+  // A switched-to org with several businesses has no pinned business yet, so
+  // it names the organization alone.
+  const announceWorkspace = useCallback(() => {
+    const fresh = queryClient.getQueryData<{ org?: AuthOrg | null; business?: AuthBusiness | null }>(ME_KEY);
+    toast.success(switchedToastMessage(fresh?.business?.name, fresh?.org?.name));
+  }, [queryClient]);
+
   const switchOrg = useCallback(
     async (orgId: string) => {
       await cancelScopedQueries(queryClient);
@@ -200,8 +210,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // business org that needs its own pinning round-trip.
       autoResolveAttempted.current = false;
       await refreshUser();
+      announceWorkspace();
     },
-    [refreshUser, queryClient]
+    [refreshUser, queryClient, announceWorkspace]
   );
 
   const switchBusiness = useCallback(
@@ -214,8 +225,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // business remains, auto-resolve should be free to recover.
       autoResolveAttempted.current = false;
       await refreshUser();
+      announceWorkspace();
     },
-    [refreshUser, queryClient]
+    [refreshUser, queryClient, announceWorkspace]
   );
 
   const blocked =
@@ -265,6 +277,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       ) : null}
     </AuthContext.Provider>
   );
+}
+
+/** `useAuth` for a component that also renders without an AuthProvider (a null answer, not a throw). */
+export function useOptionalAuth(): AuthContextValue | null {
+  return useContext(AuthContext);
 }
 
 export function useAuth() {

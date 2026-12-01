@@ -29,6 +29,8 @@ import { stripReturnParams } from "@/lib/strip-return-params";
 import { OverseasAckDialog } from "@/components/integrations/overseas-ack-dialog";
 import { ACK_UNAVAILABLE_MESSAGE, ACK_REDIRECT_PARAMS, ackPromptFor, ackPromptForRedirect, isAckRequiredRedirect, withOverseasAck } from "@/lib/overseas-ack";
 import { IntegrationCard } from "./_components/integration-card";
+import { ConnectTargetDialog } from "@/components/integrations/connect-target-dialog";
+import { formatProviderName } from "@/lib/provider-names";
 
 // Lazy: the integrations page is near its bundle budget, and the card only draws for a connected TikTok Ads row.
 const TikTokTrackingCard = dynamic(() => import("@/components/integrations/tiktok-tracking-card").then((m) => m.TikTokTrackingCard), { ssr: false });
@@ -187,6 +189,8 @@ export default function IntegrationsPage() {
   // version, so Radix runs its close and returns focus to the Connect button.
   const [ackPending, setAckPending] = useState<{ provider: string; version: string } | null>(null);
   const [ackOpen, setAckOpen] = useState(false);
+  // An OAuth connect waiting for the "Connect X to <business> in <org>?" confirm (CX-1).
+  const [targetPending, setTargetPending] = useState<{ provider: string; authType: string; ackVersion?: string } | null>(null);
   const ackRedirect = isAckRequiredRedirect(searchParams);
   const ackAsked = useRef(false);
   // The mount effect's fetch, shared with the ack redirect handler.
@@ -290,7 +294,7 @@ export default function IntegrationsPage() {
     return { metaLogin: row?.metaLogin, metaConnections: row?.metaConnections };
   }
 
-  async function handleConnect(provider: string, authType: string, ackVersion?: string) {
+  async function handleConnect(provider: string, authType: string, ackVersion?: string, targetConfirmed = false) {
     // The api flags a provider that needs an acknowledgement first. Ask,
     // and come back here with the accepted version.
     const ackPrompt = ackPromptFor(integrations, provider);
@@ -330,6 +334,12 @@ export default function IntegrationsPage() {
       return;
     }
     if (authType === "oauth2") {
+      // Say which business and organization this connect lands in BEFORE
+      // leaving: the api attaches it to whatever the session is pinned to (CX-1).
+      if (!targetConfirmed) {
+        setTargetPending({ provider, authType, ackVersion });
+        return;
+      }
       // Compare against BOTH the card's own key and the resolved OAuth
       // provider. The Meta cards are virtual — `facebook_pages`,
       // `instagram`, `meta_ads` and `whatsapp` all resolve to `facebook` —
@@ -751,6 +761,7 @@ export default function IntegrationsPage() {
                   key={item.provider}
                   integration={item}
                   onConnect={() => handleConnect(item.provider, item.authType)}
+                  onConnectConfirmed={() => handleConnect(item.provider, item.authType, undefined, true)}
                   onDisconnect={() => handleDisconnect(item.provider)}
                   onRefresh={() => handleRefresh(item.provider)}
                   onSync={() => handleSync(item.provider)}
@@ -791,6 +802,17 @@ export default function IntegrationsPage() {
 
       {/* X messages (Inbox lane I3g): renders nothing until the api says they are released. */}
       <XDmConnect />
+
+      <ConnectTargetDialog
+        open={targetPending !== null}
+        providerName={targetPending ? (integrations.find((i) => i.provider === targetPending.provider)?.name ?? formatProviderName(resolveProvider(targetPending.provider))) : ""}
+        onCancel={() => setTargetPending(null)}
+        onConfirm={() => {
+          const pending = targetPending;
+          setTargetPending(null);
+          if (pending) void handleConnect(pending.provider, pending.authType, pending.ackVersion, true);
+        }}
+      />
 
       {/* Beehiiv connect modal */}
       <BeehiivConnectModal
