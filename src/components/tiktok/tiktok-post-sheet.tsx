@@ -24,7 +24,7 @@ import {
   isVideoItem,
   lastErrorCode,
   NOT_APPROVED_PUBLIC_CODE,
-  ONLY_ME_FOR_NOW_MESSAGE,
+  PRIVATE_ACCOUNT_MESSAGE,
   type VideoLength,
   postProblems,
   privacyDisabled,
@@ -133,6 +133,8 @@ function PostForm({ item, creator, onNewPost }: { item: ScheduledItemDto; creato
   const [length, setLength] = useState<VideoLength>({ state: "checking" });
   const [result, setResult] = useState<{ answer: PostAnswer; link: string | undefined } | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  /** The row this sheet acts on. Starts as the opened item, and follows each reschedule to the successor row the api made. */
+  const [liveId, setLiveId] = useState(item._id);
 
   const choices = { privacy, commercial, yourBrand, brandedContent };
   const problems = postProblems(choices, media.length === 0 ? { kind: "none" } : video ? { kind: "video", length } : { kind: "photos" }, creator.maxVideoPostDurationSec);
@@ -142,7 +144,7 @@ function PostForm({ item, creator, onNewPost }: { item: ScheduledItemDto; creato
   // TikTok has not approved Peakhour, so the api parks the item itself (tiktok_coming_soon) without calling TikTok; this sheet claims nothing it was not told.
   const save = useMutation({
     mutationFn: async (): Promise<{ answer: PostAnswer; link: string | undefined }> => {
-      await scheduler.editItemPayload(item._id, {
+      await scheduler.editItemPayload(liveId, {
         channelOptions: {
           privacyLevel: privacy,
           allowComment: comments && !creator.commentDisabled,
@@ -152,13 +154,18 @@ function PostForm({ item, creator, onNewPost }: { item: ScheduledItemDto; creato
           brandedContent: commercial && brandedContent,
         },
       });
-      await scheduler.rescheduleItem(item._id, { scheduledAtUtc: new Date(), mode: "item" });
+      // ★RESCHEDULE REPLACES THE ROW: the api cancels this item (superseded_by_reschedule) and returns its successor in movedItemIds. Publish-now,
+      // the link lookup and any second press must use the successor: on the cancelled id publish-now failed, so the sheet said "will go out
+      // shortly" and the post waited for the next scheduler tick.
+      const moved = await scheduler.rescheduleItem(liveId, { scheduledAtUtc: new Date(), mode: "item" });
+      const nextId = moved.movedItemIds[0] ?? liveId;
+      setLiveId(nextId);
       // A refused or failed publish-now is not an error here: the choices are saved and the next tick sends or parks the item.
-      const raw = await scheduler.publishItemNow(item._id).catch(() => null);
+      const raw = await scheduler.publishItemNow(nextId).catch(() => null);
       let link: string | undefined;
       if (raw?.published === true) {
         const { items } = await scheduler.listItems({ channel: "tiktok", planId: item.planId, limit: 20 }).catch(() => ({ items: [] }));
-        link = items.find((i) => i._id === item._id)?.externalUrl;
+        link = items.find((i) => i._id === nextId)?.externalUrl;
       }
       return { answer: postAnswer(raw), link };
     },
@@ -179,8 +186,8 @@ function PostForm({ item, creator, onNewPost }: { item: ScheduledItemDto; creato
   const done = result !== null && ["posted", "waiting", "saved", "failed"].includes(result.answer.kind);
 
   const options = creator.privacyLevelOptions;
-  // TikTok refused this post as public because it has not approved Peakhour yet; "Only me" still goes out. Shown until another audience is answered.
-  const onlyMeForNow = lastErrorCode(item) === NOT_APPROVED_PUBLIC_CODE && privacy !== SELF_ONLY;
+  // TikTok refused this post: until it approves Peakhour it takes posts only from a PRIVATE TikTok account (an account setting, not this post's audience).
+  const privateAccountNeeded = lastErrorCode(item) === NOT_APPROVED_PUBLIC_CODE && result === null;
   const nickname = creator.nickname ?? "your TikTok account";
 
   return (
@@ -273,9 +280,9 @@ function PostForm({ item, creator, onNewPost }: { item: ScheduledItemDto; creato
             </option>
           ))}
         </select>
-        {onlyMeForNow ? (
-          <p role="alert" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-on-tint" data-testid="tiktok-only-me">
-            {ONLY_ME_FOR_NOW_MESSAGE} Choose &ldquo;Only me&rdquo; here, then press Post again.
+        {privateAccountNeeded ? (
+          <p role="alert" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-on-tint" data-testid="tiktok-private-account">
+            {PRIVATE_ACCOUNT_MESSAGE}
           </p>
         ) : null}
         <p id={`${id}-privacy-help`} className="text-xs text-muted-foreground">

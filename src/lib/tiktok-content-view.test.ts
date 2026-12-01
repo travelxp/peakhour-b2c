@@ -11,6 +11,7 @@ import {
   tiktokAccountState,
   tiktokAvailable,
   tiktokItemsInMotion,
+  isSupersededCopy,
   tiktokStatusView,
 } from "./tiktok-content-view";
 
@@ -121,10 +122,19 @@ describe("postAnswer", () => {
 });
 
 describe("postAnswer for a public post TikTok refused", () => {
-  it("asks for Only me and lets Post be pressed again", () => {
+  it("says to set the TikTok account to private and lets Post be pressed again", () => {
     const a = postAnswer({ outcome: "needs_action", code: "tiktok_not_approved_public" } as never);
     expect(a.kind).toBe("choose_privacy");
-    expect(a.text).toContain("Only me");
+    expect(a.text).toContain("Private account");
+  });
+});
+
+describe("isSupersededCopy", () => {
+  it("is true only for a row a reschedule replaced", () => {
+    expect(isSupersededCopy({ status: "cancelled", cancellationReason: "superseded_by_reschedule" } as never)).toBe(true);
+    expect(isSupersededCopy({ status: "cancelled", cancellationReason: "user_cancelled" } as never)).toBe(false);
+    expect(isSupersededCopy({ status: "cancelled" } as never)).toBe(false);
+    expect(isSupersededCopy({ status: "needs_action" } as never)).toBe(false);
   });
 });
 
@@ -180,10 +190,10 @@ describe("tiktokStatusView", () => {
     expect([v.label, v.action]).toEqual(["Choose who can watch it", "open"]);
   });
 
-  it("needs_action tiktok_not_approved_public asks for Only me, with Open", () => {
+  it("needs_action tiktok_not_approved_public asks for a private TikTok account, with Open", () => {
     const v = tiktokStatusView(parked("tiktok_not_approved_public"));
-    expect([v.status, v.label, v.action]).toEqual(["only_me", "Post as “Only me” for now", "open"]);
-    expect(v.detail).toContain("not approved Peakhour for public posts");
+    expect([v.status, v.label, v.action]).toEqual(["private_account", "Set your TikTok account to private", "open"]);
+    expect(v.detail).toContain("turn on Private account");
   });
 
   it("needs_action tiktok_sent_to_inbox says the draft is in the TikTok inbox, with no button", () => {

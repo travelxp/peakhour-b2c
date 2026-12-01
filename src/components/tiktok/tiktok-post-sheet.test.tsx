@@ -124,7 +124,8 @@ beforeEach(() => {
   h.get.mockReset();
   h.commit.mockReset();
   h.edit.mockReset().mockResolvedValue({});
-  h.resched.mockReset().mockResolvedValue({});
+  // The api replaces the row on a reschedule: item1 is cancelled and item2 is its successor.
+  h.resched.mockReset().mockResolvedValue({ movedItemIds: ["item2"], cancelledItemIds: ["item1"], skippedItemIds: [], deltaMs: 0 });
   h.publish.mockReset().mockResolvedValue({ published: false });
   h.list.mockReset();
   host = document.createElement("div");
@@ -288,7 +289,10 @@ describe("TikTokPostSheet", () => {
     });
     expect(h.resched).toHaveBeenCalledTimes(1);
     expect(h.resched.mock.calls[0][1].mode).toBe("item");
-    expect(h.publish).toHaveBeenCalledWith("item1");
+    expect(h.edit.mock.calls[0][0]).toBe("item1");
+    expect(h.resched.mock.calls[0][0]).toBe("item1");
+    // publish-now goes to the successor the reschedule made, never to the row it just cancelled
+    expect(h.publish).toHaveBeenCalledWith("item2");
     expect(h.edit.mock.invocationCallOrder[0]).toBeLessThan(h.resched.mock.invocationCallOrder[0]);
     expect(h.resched.mock.invocationCallOrder[0]).toBeLessThan(h.publish.mock.invocationCallOrder[0]);
     expect(answerOf()?.getAttribute("data-kind")).toBe("waiting");
@@ -300,7 +304,8 @@ describe("TikTokPostSheet", () => {
 
   it("published reads Posted to TikTok, with the link when the item has one", async () => {
     h.publish.mockResolvedValue({ outcome: "published", published: true });
-    h.list.mockResolvedValue({ items: [{ _id: "item1", externalUrl: "https://www.tiktok.com/@a/video/1" }] });
+    // the link is read from the successor row the reschedule made (item2), not the cancelled item1
+    h.list.mockResolvedValue({ items: [{ _id: "item1" }, { _id: "item2", externalUrl: "https://www.tiktok.com/@a/video/1" }] });
     await mount(PHOTOS);
     await choose("PUBLIC_TO_EVERYONE");
     await click(postButton());
@@ -387,12 +392,12 @@ describe("TikTokPostSheet", () => {
     expect(onNewPost).toHaveBeenCalledTimes(1);
   });
 
-  it("a post TikTok refused as public asks for Only me, and the note goes once Only me is chosen", async () => {
+  it("a post TikTok refused while Peakhour is unaudited says to set the TikTok account to private, whatever audience is chosen", async () => {
     const refused = { ...(VIDEO as object), status: "needs_action", attempts: [{ errorCode: "tiktok_not_approved_public" }] };
     await mount(refused);
-    expect(q('[data-testid="tiktok-only-me"]')?.textContent).toContain("Only me");
+    expect(q('[data-testid="tiktok-private-account"]')?.textContent).toContain("Private account");
     await choose("SELF_ONLY");
-    expect(q('[data-testid="tiktok-only-me"]')).toBeNull();
+    expect(q('[data-testid="tiktok-private-account"]')?.textContent).toContain("Private account");
   });
 
   it("Edit reopens with the saved choices", async () => {
