@@ -55,12 +55,13 @@ const postButton = () => [...document.body.querySelectorAll("button")].find((b) 
 const select = () => document.body.querySelector("select") as HTMLSelectElement;
 const sw = (label: string) => document.body.querySelector(`[role="switch"][id$="-${label}"]`) as HTMLButtonElement | null;
 
+const onNewPost = vi.fn();
 async function mount(item: unknown = VIDEO) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await act(async () => {
     root.render(
       <QueryClientProvider client={client}>
-        <TikTokPostSheet item={item as never} onOpenChange={() => {}} />
+        <TikTokPostSheet item={item as never} onOpenChange={() => {}} onNewPost={onNewPost} />
       </QueryClientProvider>,
     );
   });
@@ -78,7 +79,7 @@ async function mountWithList(item: unknown) {
     return (
       <>
         <TikTokStatusList items={items.data?.items ?? []} />
-        <TikTokPostSheet item={item as never} onOpenChange={() => {}} />
+        <TikTokPostSheet item={item as never} onOpenChange={() => {}} onNewPost={onNewPost} />
       </>
     );
   }
@@ -371,13 +372,19 @@ describe("TikTokPostSheet", () => {
     expect(postButton().disabled).toBe(true);
   });
 
-  it("a stored link that does not load sends the merchant back to choose the file again", async () => {
+  it("a stored link that does not load offers a new post, and the button opens the composer", async () => {
+    onNewPost.mockClear();
     await mount();
     await act(async () => {
       (q("video") as HTMLVideoElement).dispatchEvent(new Event("error"));
     });
-    expect(q('[data-testid="tiktok-media-broken"]')?.textContent).toContain("Open the post to choose the video again");
-    expect(q('[data-testid="tiktok-media-broken"] a')?.getAttribute("href")).toContain("/dashboard/content/tiktok");
+    expect(q('[data-testid="tiktok-media-broken"]')?.textContent).toContain("Make a new post to choose the video again");
+    // A button, not a link to ?compose=1: the link left this sheet open over the composer, so the click looked dead.
+    expect(q('[data-testid="tiktok-media-broken"] a')).toBeNull();
+    await act(async () => {
+      (q('[data-testid="tiktok-media-broken"] button') as HTMLButtonElement).click();
+    });
+    expect(onNewPost).toHaveBeenCalledTimes(1);
   });
 
   it("Edit reopens with the saved choices", async () => {

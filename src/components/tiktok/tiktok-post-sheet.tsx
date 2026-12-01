@@ -1,7 +1,6 @@
 "use client";
 
 import { useId, useState } from "react";
-import Link from "next/link";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
@@ -39,6 +38,8 @@ export interface TikTokPostSheetProps {
   /** The approved item to post. Null closes the sheet. */
   item: ScheduledItemDto | null;
   onOpenChange: (open: boolean) => void;
+  /** Closes this sheet and opens the new-post composer: the way to choose a video or photos again. */
+  onNewPost: () => void;
 }
 
 /**
@@ -48,7 +49,7 @@ export interface TikTokPostSheetProps {
  * POST SAVES THE CHOICES, SCHEDULES THE ITEM FOR NOW AND RUNS PUBLISH-NOW, then says what the api answered: posted, waiting for TikTok approval
  * (only when the api parked it as tiktok_coming_soon), what is still needed, or that the choices are saved. It claims nothing the api did not say.
  */
-export function TikTokPostSheet({ item, onOpenChange }: TikTokPostSheetProps) {
+export function TikTokPostSheet({ item, onOpenChange, onNewPost }: TikTokPostSheetProps) {
   return (
     <Sheet open={item !== null} onOpenChange={onOpenChange}>
       <SheetContent className="flex w-full flex-col gap-0 overflow-y-auto p-0 sm:max-w-xl">
@@ -56,13 +57,13 @@ export function TikTokPostSheet({ item, onOpenChange }: TikTokPostSheetProps) {
           <SheetTitle className="text-base">Post to TikTok</SheetTitle>
           <SheetDescription className="text-xs">Check how this post will look and choose who can see it.</SheetDescription>
         </SheetHeader>
-        {item ? <SheetBody key={item._id} item={item} /> : null}
+        {item ? <SheetBody key={item._id} item={item} onNewPost={onNewPost} /> : null}
       </SheetContent>
     </Sheet>
   );
 }
 
-function SheetBody({ item }: { item: ScheduledItemDto }) {
+function SheetBody({ item, onNewPost }: { item: ScheduledItemDto; onNewPost: () => void }) {
   const creator = useTikTokCreatorInfo();
 
   if (creator.isLoading) {
@@ -101,10 +102,10 @@ function SheetBody({ item }: { item: ScheduledItemDto }) {
       </div>
     );
   }
-  return <PostForm item={item} creator={creator.data} />;
+  return <PostForm item={item} creator={creator.data} onNewPost={onNewPost} />;
 }
 
-function PostForm({ item, creator }: { item: ScheduledItemDto; creator: TikTokCreatorInfo }) {
+function PostForm({ item, creator, onNewPost }: { item: ScheduledItemDto; creator: TikTokCreatorInfo; onNewPost: () => void }) {
   const id = useId();
   const media = item.payload.mediaUrls ?? [];
   const video = isVideoItem(item) && media.length > 0;
@@ -122,8 +123,8 @@ function PostForm({ item, creator }: { item: ScheduledItemDto; creator: TikTokCr
   const [commercial, setCommercial] = useState(flag("brandOrganic") || flag("brandedContent"));
   const [yourBrand, setYourBrand] = useState(flag("brandOrganic"));
   const [brandedContent, setBrandedContent] = useState(flag("brandedContent"));
-  // The stored link did not load (a Private Drive link that has expired, or a file that was removed). The payload carries no asset id to fetch a
-  // fresh link by, so the merchant is sent back to choose the file again.
+  // The stored link did not load (a file that was removed from Drive, or one the browser cannot play). The payload carries no asset id to fetch
+  // a fresh link by, so the merchant is offered a new post to choose the file again.
   const [mediaBroken, setMediaBroken] = useState(false);
   // A video's length is read from the file itself: Post stays off until it is known, and an unreadable file says so.
   const [length, setLength] = useState<VideoLength>({ state: "checking" });
@@ -199,9 +200,9 @@ function PostForm({ item, creator }: { item: ScheduledItemDto; creator: TikTokCr
         {media.length === 0 ? (
           <p className="text-sm text-muted-foreground" data-testid="tiktok-no-media">
             This post has no video or photos yet.{" "}
-            <Link href={`${TIKTOK_PATH}?compose=1`} className="font-medium underline underline-offset-2">
+            <button type="button" onClick={onNewPost} className="font-medium underline underline-offset-2">
               Make a new post
-            </Link>
+            </button>
           </p>
         ) : video ? (
           <video
@@ -231,10 +232,10 @@ function PostForm({ item, creator }: { item: ScheduledItemDto; creator: TikTokCr
         )}
         {mediaBroken ? (
           <p role="alert" className="text-sm text-muted-foreground" data-testid="tiktok-media-broken">
-            This file did not load, so it may have expired. Open the post to choose the {video ? "video" : "photos"} again:{" "}
-            <Link href={`${TIKTOK_PATH}?compose=1`} className="font-medium underline underline-offset-2">
-              Open the post
-            </Link>
+            This {video ? "video" : "file"} did not load. It may have been removed from Drive. Make a new post to choose the {video ? "video" : "photos"} again:{" "}
+            <button type="button" onClick={onNewPost} className="font-medium underline underline-offset-2">
+              Make a new post
+            </button>
           </p>
         ) : null}
         <p className="whitespace-pre-wrap rounded-md border p-3 text-sm" data-testid="tiktok-caption">
