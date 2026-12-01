@@ -206,17 +206,37 @@ describe("AuthProvider", () => {
   });
 
   describe("workspace switch toast (CX-1)", () => {
-    it("a business switch says 'Now working in <Business> (<Organization>)'", async () => {
-      getMeMock.mockResolvedValue(meOf(BIZ, [BIZ, { ...BIZ, _id: "b2", name: "Other" }]));
+    const B2 = { ...BIZ, _id: "b2", name: "Other" };
+    async function ready() {
+      getMeMock.mockResolvedValue(meOf(BIZ, [BIZ, B2]));
       switchMock.mockResolvedValue(undefined as never);
       toastSuccess.mockReset();
       await mount();
       await flush();
-      getMeMock.mockResolvedValue(meOf({ ...BIZ, _id: "b2", name: "Other" }, [BIZ, { ...BIZ, _id: "b2", name: "Other" }]));
+    }
+    it("an opted-in business switch says 'Now working in <Business> (<Organization>)' after the confirmed refresh", async () => {
+      await ready();
+      getMeMock.mockResolvedValue(meOf(B2, [BIZ, B2]));
+      await act(async () => {
+        await seen.switchBusiness("b2", { announce: true });
+      });
+      expect(toastSuccess).toHaveBeenCalledWith("Now working in Other (Org)");
+    });
+    it("is silent unless the caller opts in", async () => {
+      await ready();
+      getMeMock.mockResolvedValue(meOf(B2, [BIZ, B2]));
       await act(async () => {
         await seen.switchBusiness("b2");
       });
-      expect(toastSuccess).toHaveBeenCalledWith("Now working in Other (Org)");
+      expect(toastSuccess).not.toHaveBeenCalled();
+    });
+    it("never names the old workspace when the refresh did not land on the requested one", async () => {
+      await ready();
+      // /me still answers with the OLD business (a failed or stale refetch)
+      await act(async () => {
+        await seen.switchBusiness("b2", { announce: true });
+      });
+      expect(toastSuccess).not.toHaveBeenCalled();
     });
   });
 

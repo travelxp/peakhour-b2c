@@ -6,8 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 
+type Biz = { _id: string; name: string; planActive?: boolean };
 const h = vi.hoisted(() => ({
-  auth: null as null | { org: { name: string; isPlatformOrg?: boolean } | null; business: { name: string } | null },
+  auth: null as null | Record<string, unknown>,
+  switchBusiness: vi.fn(),
+  switchOrg: vi.fn(),
 }));
 vi.mock("@/providers/auth-provider", () => ({ useOptionalAuth: () => h.auth }));
 
@@ -25,7 +28,16 @@ beforeEach(() => {
   root = createRoot(container);
   onConfirm.mockReset();
   onCancel.mockReset();
-  h.auth = { org: { name: "Table Story Ltd" }, business: { name: "Table Story" } };
+  h.switchBusiness.mockReset();
+  h.switchOrg.mockReset();
+  h.auth = {
+    org: { _id: "o1", name: "Table Story Ltd" },
+    orgs: [{ _id: "o1", name: "Table Story Ltd" }, { _id: "o2", name: "Quests" }],
+    business: { _id: "b1", name: "Table Story" },
+    businesses: [{ _id: "b1", name: "Table Story" }, { _id: "b2", name: "Cafe", planActive: true }, { _id: "b3", name: "Locked", planActive: false }] as Biz[],
+    switchBusiness: h.switchBusiness,
+    switchOrg: h.switchOrg,
+  };
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -51,7 +63,7 @@ describe("ConnectTargetDialog", () => {
   });
 
   it("warns when the active organization is Peakhour's own platform organization", () => {
-    h.auth = { org: { name: "Peakhour Platform", isPlatformOrg: true }, business: { name: "Peakhour" } };
+    h.auth = { ...h.auth, org: { _id: "o1", name: "Peakhour Platform", isPlatformOrg: true }, business: { _id: "b1", name: "Peakhour" } };
     show();
     expect(document.body.querySelector('[data-testid="connect-target-platform"]')?.textContent).toContain(
       "This is Peakhour's own platform organization, not a merchant.",
@@ -71,14 +83,43 @@ describe("ConnectTargetDialog", () => {
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
-  it("Switch business closes the confirm and asks the sidebar to open its switcher", () => {
-    const opened = vi.fn();
-    window.addEventListener("peakhour:open-workspace-switcher", opened);
+  it("Switch business expands the picker in the dialog; a pick switches (announced) and the dialog stays open on the new names", async () => {
+    h.switchBusiness.mockImplementation(async () => {
+      h.auth = { ...h.auth, business: { _id: "b2", name: "Cafe" } };
+    });
+    show();
+    expect(document.body.querySelector('[data-testid="workspace-picker"]')).toBeNull();
+    act(() => button("Switch business").click());
+    expect(document.body.querySelector('[data-testid="workspace-picker"]')).not.toBeNull();
+    // a business without a plan is locked, and the active one is not a target
+    expect((document.body.querySelector('[data-testid="pick-business-b3"]') as HTMLButtonElement).disabled).toBe(true);
+    expect((document.body.querySelector('[data-testid="pick-business-b1"]') as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => {
+      (document.body.querySelector('[data-testid="pick-business-b2"]') as HTMLButtonElement).click();
+    });
+    expect(h.switchBusiness).toHaveBeenCalledWith("b2", { announce: true });
+    show(); // the provider re-renders the dialog with the new /me
+    expect(document.body.querySelector('[data-testid="connect-target-line"]')?.textContent).toContain("Connect Facebook to Cafe in Table Story Ltd?");
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it("another organization is picked in the same list", async () => {
     show();
     act(() => button("Switch business").click());
-    window.removeEventListener("peakhour:open-workspace-switcher", opened);
-    expect(onCancel).toHaveBeenCalled();
-    expect(opened).toHaveBeenCalledTimes(1);
-    expect(onConfirm).not.toHaveBeenCalled();
+    await act(async () => {
+      (document.body.querySelector('[data-testid="pick-org-o2"]') as HTMLButtonElement).click();
+    });
+    expect(h.switchOrg).toHaveBeenCalledWith("o2", { announce: true });
+  });
+
+  it("Reconnect wording on the title, the line and the button", () => {
+    act(() => {
+      root.render(<ConnectTargetDialog open verb="Reconnect" providerName="Facebook" onConfirm={onConfirm} onCancel={onCancel} />);
+    });
+    expect(document.body.textContent).toContain("Reconnect Facebook?");
+    expect(document.body.querySelector('[data-testid="connect-target-line"]')?.textContent).toContain("Reconnect Facebook to Table Story");
+    act(() => button("Reconnect").click());
+    expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 });

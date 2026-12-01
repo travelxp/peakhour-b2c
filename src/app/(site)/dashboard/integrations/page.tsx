@@ -187,7 +187,7 @@ export default function IntegrationsPage() {
   // A connect waiting on the overseas acknowledgement (TikTok for an Indian
   // business). `ackOpen` closes the dialog while `ackPending` keeps its
   // version, so Radix runs its close and returns focus to the Connect button.
-  const [ackPending, setAckPending] = useState<{ provider: string; version: string } | null>(null);
+  const [ackPending, setAckPending] = useState<{ provider: string; version: string; targetConfirmed: boolean } | null>(null);
   const [ackOpen, setAckOpen] = useState(false);
   // An OAuth connect waiting for the "Connect X to <business> in <org>?" confirm (CX-1).
   const [targetPending, setTargetPending] = useState<{ provider: string; authType: string; ackVersion?: string } | null>(null);
@@ -233,7 +233,7 @@ export default function IntegrationsPage() {
       const rows = await initialRows.current;
       const prompt = ackPromptForRedirect(searchParams, rows);
       if (prompt.kind === "ask") {
-        setAckPending({ provider: prompt.provider!, version: prompt.version });
+        setAckPending({ provider: prompt.provider!, version: prompt.version, targetConfirmed: false });
         setAckOpen(true);
       } else if (prompt.kind === "unavailable") {
         setError(ACK_UNAVAILABLE_MESSAGE);
@@ -304,7 +304,8 @@ export default function IntegrationsPage() {
       return;
     }
     if (ackPrompt.kind === "ask" && !ackVersion) {
-      setAckPending({ provider, version: ackPrompt.version });
+      // Carry whether the target was already confirmed, so it is not asked twice.
+      setAckPending({ provider, version: ackPrompt.version, targetConfirmed });
       setAckOpen(true);
       return;
     }
@@ -859,7 +860,7 @@ export default function IntegrationsPage() {
           setAckOpen(false);
           // The row's own authType: confirm continues down its normal path.
           const row = pending && integrations.find((i) => i.provider === pending.provider);
-          if (pending && row) void handleConnect(pending.provider, row.authType, version);
+          if (pending && row) void handleConnect(pending.provider, row.authType, version, pending.targetConfirmed);
         }}
       />
 

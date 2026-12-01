@@ -1,7 +1,8 @@
 "use client";
 
-import type React from "react";
-import { TriangleAlert } from "lucide-react";
+import { useState } from "react";
+import { Check, Loader2, Lock, TriangleAlert } from "lucide-react";
+import { toast } from "sonner";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -12,13 +13,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
 import { useOptionalAuth } from "@/providers/auth-provider";
-import {
-  OPEN_WORKSPACE_SWITCHER_EVENT,
-  PLATFORM_ORG_WARNING,
-  connectTargetNames,
-  type ConnectTarget,
-} from "@/lib/connect-target";
+import { PLATFORM_ORG_WARNING, connectTargetNames, type ConnectTarget } from "@/lib/connect-target";
+
+export type ConnectVerb = "Connect" | "Reconnect";
 
 /** The active workspace, read from /me. */
 export function useConnectTarget(): ConnectTarget {
@@ -30,45 +30,108 @@ export function useConnectTarget(): ConnectTarget {
   };
 }
 
-export function openWorkspaceSwitcher() {
-  window.dispatchEvent(new Event(OPEN_WORKSPACE_SWITCHER_EVENT));
+/**
+ * The organization -> business list, with the workspace switcher's rules: a
+ * workspace whose plan is not active (`planActive === false`) is shown locked
+ * and is not switched into from here (the sidebar menu owns that purchase
+ * path), and picking the active one does nothing. A switch re-reads /me, so
+ * whoever renders this re-renders with the new names.
+ */
+export function WorkspacePicker() {
+  const auth = useOptionalAuth();
+  const [switching, setSwitching] = useState<string | null>(null);
+  if (!auth) return null;
+  const { org, orgs, business, businesses, switchOrg, switchBusiness } = auth;
+  const otherOrgs = orgs.filter((o) => o._id !== org?._id);
+
+  async function run(id: string, go: () => Promise<void>) {
+    if (switching) return;
+    setSwitching(id);
+    try {
+      await go();
+    } catch {
+      toast.error("Couldn't switch. Please try again.");
+    } finally {
+      setSwitching(null);
+    }
+  }
+
+  const row = "flex w-full items-center gap-2 rounded-md border px-3 py-2 text-left text-sm disabled:opacity-60";
+  return (
+    <div className="space-y-2" data-testid="workspace-picker">
+      <p className="text-xs text-muted-foreground">{org?.name ?? "Organization"}</p>
+      {businesses.map((b) => {
+        const isActive = b._id === business?._id;
+        const isLocked = b.planActive === false;
+        return (
+          <button
+            key={b._id}
+            type="button"
+            data-testid={`pick-business-${b._id}`}
+            className={row}
+            disabled={isLocked || isActive || switching !== null}
+            onClick={() => void run(b._id, () => switchBusiness(b._id, { announce: true }))}
+          >
+            <span className="truncate">{b.name}</span>
+            {isLocked ? (
+              <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
+                <Lock className="size-3.5" aria-hidden /> No plan
+              </span>
+            ) : switching === b._id ? (
+              <Loader2 className="ml-auto size-4 animate-spin" aria-hidden />
+            ) : isActive ? (
+              <Check className="ml-auto size-4" aria-hidden />
+            ) : null}
+          </button>
+        );
+      })}
+      {otherOrgs.length > 0 ? <p className="pt-1 text-xs text-muted-foreground">Other organizations</p> : null}
+      {otherOrgs.map((o) => (
+        <button
+          key={o._id}
+          type="button"
+          data-testid={`pick-org-${o._id}`}
+          className={row}
+          disabled={switching !== null}
+          onClick={() => void run(o._id, () => switchOrg(o._id, { announce: true }))}
+        >
+          <span className="truncate">{o.name}</span>
+          {switching === o._id ? <Loader2 className="ml-auto size-4 animate-spin" aria-hidden /> : null}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 /**
  * "Connect <Provider> to <Business> in <Organization>?" with the names in bold,
  * the platform-organization warning when it applies, and a "Switch business"
- * link. One component for every connect: the confirm dialog below wraps it, and
- * the WhatsApp Embedded Signup card (which has no redirect to confirm before)
- * shows it inline above its button.
+ * control the caller wires (the confirm dialog expands the picker in place).
+ * Shared by the confirm dialog and the WhatsApp Embedded Signup card.
  */
 export function ConnectTargetLine({
   providerName,
   target,
   onSwitch,
+  verb = "Connect",
   question = true,
 }: {
   providerName: string;
   target: ConnectTarget;
-  /** Called before the switcher opens (a dialog closes itself here). */
-  onSwitch?: () => void;
+  onSwitch: () => void;
+  verb?: ConnectVerb;
   /** "Connect X to Y in Z?" (a confirm) or the statement "Connecting X to Y in Z." */
   question?: boolean;
 }) {
   const { business, org } = connectTargetNames(target);
+  const lead = question ? verb : verb === "Connect" ? "Connecting" : "Reconnecting";
   return (
     <div className="space-y-2" data-testid="connect-target">
       <p data-testid="connect-target-line">
-        {question ? "Connect" : "Connecting"} {providerName} to <strong className="font-semibold text-foreground">{business}</strong> in{" "}
+        {lead} {providerName} to <strong className="font-semibold text-foreground">{business}</strong> in{" "}
         <strong className="font-semibold text-foreground">{org}</strong>
         {question ? "?" : "."}{" "}
-        <button
-          type="button"
-          className="underline underline-offset-2"
-          onClick={() => {
-            onSwitch?.();
-            openWorkspaceSwitcher();
-          }}
-        >
+        <button type="button" className="underline underline-offset-2" onClick={onSwitch}>
           Switch business
         </button>
       </p>
@@ -82,9 +145,29 @@ export function ConnectTargetLine({
   );
 }
 
+/** The picker on its own, for a surface with no dialog to expand it in (the WhatsApp inline line). */
+export function WorkspacePickerDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  return (
+    <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Switch business</DialogTitle>
+          <DialogDescription>Everything you connect next goes to the business you pick here.</DialogDescription>
+        </DialogHeader>
+        <WorkspacePicker />
+        <DialogFooter>
+          <Button onClick={onClose}>Done</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /**
  * The confirm step before leaving for a provider. Cancel stays on the page;
- * only Connect calls `onConfirm` (which is what navigates).
+ * only the confirm button calls `onConfirm` (which is what navigates). "Switch
+ * business" expands the organization -> business picker inside this dialog,
+ * which stays open on the new names until Connect or Cancel.
  */
 export function ConnectTargetDialog({
   open,
@@ -92,7 +175,7 @@ export function ConnectTargetDialog({
   onConfirm,
   onCancel,
   extra,
-  confirmLabel = "Connect",
+  verb = "Connect",
 }: {
   open: boolean;
   providerName: string;
@@ -100,24 +183,43 @@ export function ConnectTargetDialog({
   onCancel: () => void;
   /** Provider-specific copy shown under the target line (for example the reconnect warning). */
   extra?: React.ReactNode;
-  confirmLabel?: string;
+  verb?: ConnectVerb;
 }) {
   const target = useConnectTarget();
+  const [picking, setPicking] = useState(false);
   return (
-    <AlertDialog open={open} onOpenChange={(next) => { if (!next) onCancel(); }}>
+    <AlertDialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) {
+          setPicking(false);
+          onCancel();
+        }
+      }}
+    >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Connect {providerName}?</AlertDialogTitle>
+          <AlertDialogTitle>
+            {verb} {providerName}?
+          </AlertDialogTitle>
           <AlertDialogDescription asChild>
             <div className="space-y-2">
-              <ConnectTargetLine providerName={providerName} target={target} onSwitch={onCancel} />
+              <ConnectTargetLine providerName={providerName} target={target} verb={verb} onSwitch={() => setPicking((p) => !p)} />
+              {picking ? <WorkspacePicker /> : null}
               {extra ? <div>{extra}</div> : null}
             </div>
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction onClick={onConfirm}>{confirmLabel}</AlertDialogAction>
+          <AlertDialogAction
+            onClick={() => {
+              setPicking(false);
+              onConfirm();
+            }}
+          >
+            {verb}
+          </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

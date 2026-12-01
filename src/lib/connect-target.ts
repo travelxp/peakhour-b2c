@@ -36,6 +36,3 @@ export function switchedToastMessage(businessName: string | null | undefined, or
   if (businessName && orgName) return `Now working in ${businessName} (${orgName})`;
   return `Now working in ${businessName ?? orgName ?? "your workspace"}`;
 }
-
-/** The event the "Switch business" link raises; the sidebar's WorkspaceSwitcher opens on it. */
-export const OPEN_WORKSPACE_SWITCHER_EVENT = "peakhour:open-workspace-switcher";

@@ -367,7 +367,7 @@ export function IntegrationCard({
                 <ConnectTargetDialog
                   open={reconnectOpen}
                   providerName={integration.name}
-                  confirmLabel="Reconnect"
+                  verb="Reconnect"
                   onCancel={() => setReconnectOpen(false)}
                   onConfirm={() => {
                     setReconnectOpen(false);

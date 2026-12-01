@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import dynamic from "next/dynamic";
 import { toast } from "sonner";
 import { Building2, Check, ChevronsUpDown, Loader2, Lock, Plus } from "lucide-react";
@@ -17,7 +17,6 @@ import { PlanLimitDialog } from "@/components/upgrade/plan-limit-dialog";
 import { useEverOpened } from "@/hooks/use-ever-opened";
 import { useAuth } from "@/providers/auth-provider";
 import { cn } from "@/lib/utils";
-import { OPEN_WORKSPACE_SWITCHER_EVENT } from "@/lib/connect-target";
 
 // Both dialogs open only from this menu, so they are their own chunks (they are ~15 KB of the dashboard
 // shell otherwise). The chunks are requested when the menu opens, which is before a click can land on them.
@@ -69,13 +68,6 @@ const UpgradePlanDialog = dynamic(loadUpgradePlanDialog, { ssr: false });
 export function WorkspaceSwitcher() {
   const { org, orgs, business, businesses, switchOrg, switchBusiness } = useAuth();
   const [switching, setSwitching] = useState<string | null>(null);
-  // Controlled so the connect confirm's "Switch business" link can open it (CX-1).
-  const [menuOpen, setMenuOpen] = useState(false);
-  useEffect(() => {
-    const open = () => setMenuOpen(true);
-    window.addEventListener(OPEN_WORKSPACE_SWITCHER_EVENT, open);
-    return () => window.removeEventListener(OPEN_WORKSPACE_SWITCHER_EVENT, open);
-  }, []);
   const [locked, setLocked] = useState<{ id: string; name: string } | null>(null);
   const [adding, setAdding] = useState(false);
   // The plan picker for a padlocked workspace, opened once it is switched in.
@@ -115,7 +107,7 @@ export function WorkspaceSwitcher() {
     }
     setSwitching(id);
     try {
-      await switchBusiness(id);
+      await switchBusiness(id, { announce: true });
     } finally {
       setSwitching(null);
     }
@@ -125,7 +117,7 @@ export function WorkspaceSwitcher() {
     if (id === org?._id || switching) return;
     setSwitching(id);
     try {
-      await switchOrg(id);
+      await switchOrg(id, { announce: true });
     } finally {
       setSwitching(null);
     }
@@ -172,9 +164,7 @@ export function WorkspaceSwitcher() {
     <SidebarMenu>
       <SidebarMenuItem>
         <DropdownMenu
-          open={menuOpen}
           onOpenChange={(next) => {
-            setMenuOpen(next);
             if (!next) return;
             void loadAddBusinessDialog();
             void loadUpgradePlanDialog();
