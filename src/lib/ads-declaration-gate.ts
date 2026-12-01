@@ -78,6 +78,19 @@ export function isDeclarationRefusal(code: string | undefined | null): boolean {
   return !!code && DECLARATION_REFUSALS.has(code);
 }
 
+/**
+ * DC-2/DC-1: why saving the declaration "for future campaigns" failed. The api refuses a CHANGE from a non-owner/admin with a 403
+ * FORBIDDEN, and that is not DECLARATION_INCOMPLETE: it gets the api's own sentence rather than the incomplete copy.
+ */
+export function futureDeclarationFailure(err: unknown): { forbidden: boolean; message?: string } {
+  const e = err as { status?: number; code?: string; message?: string } | null | undefined;
+  if (e && (e.status === 403 || e.code === "FORBIDDEN")) return { forbidden: true, message: e.message };
+  return { forbidden: false };
+}
+
+export const FUTURE_DECLARATION_OWNER_ONLY =
+  "Only an owner or admin can set the declaration for future campaigns. This campaign carries your answer either way.";
+
 /** Only an owner or an admin can declare for the business (same rule as the other business-level settings). Unknown role: show the form, the api decides. */
 export function canDeclareForBusiness(role: string | null | undefined): boolean {
   return role == null || role === "owner" || role === "admin";

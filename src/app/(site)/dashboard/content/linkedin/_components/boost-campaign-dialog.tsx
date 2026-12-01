@@ -4,8 +4,13 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
-import { AdvertisingDeclarationDialog } from "@/components/ads/advertising-declaration-dialog";
-import { isDeclarationRefusal } from "@/lib/ads-declaration-gate";
+import { AdvertisingDeclarationDialog, useOrgRole } from "@/components/ads/advertising-declaration-dialog";
+import {
+  canDeclareForBusiness,
+  FUTURE_DECLARATION_OWNER_ONLY,
+  futureDeclarationFailure,
+  isDeclarationRefusal,
+} from "@/lib/ads-declaration-gate";
 import { LeadFormPicker } from "@/components/ads/lead-form-picker";
 import { growthApi } from "@/lib/api/growth";
 import { POLITICAL_DECLARATION_POLICY_URL, stampableNoticeText } from "@/lib/ads-copy";
@@ -102,6 +107,8 @@ export function BoostCampaignDialog({
   const queryClient = useQueryClient();
   // DC-2 safety net: a refusal for the declaration (stale status) opens the same declaration dialog from the toast.
   const [declareOpen, setDeclareOpen] = useState(false);
+  // The api lets only an owner or admin CHANGE the stored declaration, so anyone else is not offered "apply to future campaigns".
+  const canSetFuture = canDeclareForBusiness(useOrgRole());
   const [name, setName] = useState(defaultName);
   const [objective, setObjective] = useState<BoostObjective>("engagement");
   const [askId, setAskId] = useState<string>("");
@@ -278,6 +285,8 @@ export function BoostCampaignDialog({
       // Local to this success, not state: it is read once, in the toast a few
       // lines below, and a re-render must not resurrect it.
       let durableWriteFailed = false;
+      // The api's own sentence when the write was refused for role (403), instead of the incomplete-declaration copy below.
+      let durableForbiddenMessage: string | undefined;
       // The Ads Manager list must show the new campaign even within
       // its staleTime window.
       queryClient.invalidateQueries({
@@ -288,7 +297,7 @@ export function BoostCampaignDialog({
       // answer on its own create call, so a settings write that fails costs
       // the user nothing they can see. Silent by design — a toast about a
       // settings write would bury the one that matters.
-      if (vars.applyToFuture && vars.notPolitical) {
+      if (vars.applyToFuture && vars.notPolitical && canSetFuture) {
         // NOT fire-and-forget. The success toast offers "Open Ads Manager",
         // which is a full-document navigation — that aborts an in-flight
         // request, so a user who ticked this and clicked through would land on
@@ -310,7 +319,9 @@ export function BoostCampaignDialog({
         const write = growthApi
           .updateSettings({ politicalIntent: "NOT_POLITICAL" })
           .then((res) => queryClient.setQueryData(["growth-settings"], res))
-          .catch(() => {
+          .catch((err: unknown) => {
+            const failure = futureDeclarationFailure(err);
+            if (failure.forbidden) durableForbiddenMessage = failure.message ?? FUTURE_DECLARATION_OWNER_ONLY;
             // ⚠️★SWALLOWED, BUT NO LONGER UNREPORTED.
             //
             // A second error TOAST would bury the one that matters, and that
@@ -334,7 +345,9 @@ export function BoostCampaignDialog({
       }
       onOpenChange(false);
       toast.success("Draft campaign created on LinkedIn.", {
-        description: durableWriteFailed
+        description: durableForbiddenMessage
+          ? `It won't spend until you activate it. ${durableForbiddenMessage}`
+          : durableWriteFailed
           ? // ⏸"Check", not "finish": the refusal can be a 409 on a business
             // with a STANDING political declaration, which lands on the card's
             // read-only branch where there is nothing to finish — the record is
@@ -668,7 +681,12 @@ export function BoostCampaignDialog({
               left this opt-in enabled underneath a label saying the wording
               cannot be shown — offering to persist a declaration that is not
               being made. The named condition is the one this always wanted. */}
-          {declares && !noticeUnavailable ? (
+          {declares && !noticeUnavailable && !canSetFuture ? (
+            <p className="pl-3 text-micro text-muted-foreground" data-testid="future-owner-only">
+              {FUTURE_DECLARATION_OWNER_ONLY}
+            </p>
+          ) : null}
+          {declares && !noticeUnavailable && canSetFuture ? (
             <div className="flex items-start gap-2 pl-3">
               <Checkbox
                 id="boost-apply-future"
@@ -714,7 +732,7 @@ export function BoostCampaignDialog({
           </Button>
           <Button
             type="button"
-            onClick={() => boost.mutate({ notPolitical: declares, applyToFuture })}
+            onClick={() => boost.mutate({ notPolitical: declares, applyToFuture: applyToFuture && canSetFuture })}
             disabled={!valid || boost.isPending || blocked !== null}
           >
             {boost.isPending
