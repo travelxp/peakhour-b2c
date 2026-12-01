@@ -15,7 +15,12 @@ export interface ConnectTarget {
   orgName: string | null;
   /** True when the active organization is Peakhour's own platform organization. */
   platformOrg: boolean;
+  /** False when /me is loaded and no business is pinned: nothing to connect to yet. */
+  businessPinned?: boolean;
 }
+
+/** One line under the target when no business is pinned. */
+export const CHOOSE_BUSINESS_FIRST = "Choose a business first";
 
 /** What the confirm step says about Peakhour's own platform organization. */
 export const PLATFORM_ORG_WARNING =

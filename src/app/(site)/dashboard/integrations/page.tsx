@@ -191,6 +191,17 @@ export default function IntegrationsPage() {
   const [ackOpen, setAckOpen] = useState(false);
   // An OAuth connect waiting for the "Connect X to <business> in <org>?" confirm (CX-1).
   const [targetPending, setTargetPending] = useState<{ provider: string; authType: string; ackVersion?: string } | null>(null);
+  // No connect continues across a business switch: the rows, the overseas
+  // acknowledgement and the Meta purpose here belong to the OLD business (CX-1).
+  const businessId = business?._id ?? null;
+  const lastBusinessId = useRef(businessId);
+  useEffect(() => {
+    if (lastBusinessId.current === businessId) return;
+    lastBusinessId.current = businessId;
+    setTargetPending(null);
+    setAckPending(null);
+    setAckOpen(false);
+  }, [businessId]);
   const ackRedirect = isAckRequiredRedirect(searchParams);
   const ackAsked = useRef(false);
   // The mount effect's fetch, shared with the ack redirect handler.

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, Loader2, Lock, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -16,7 +16,7 @@ import {
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { useOptionalAuth } from "@/providers/auth-provider";
-import { PLATFORM_ORG_WARNING, connectTargetNames, type ConnectTarget } from "@/lib/connect-target";
+import { CHOOSE_BUSINESS_FIRST, PLATFORM_ORG_WARNING, connectTargetNames, type ConnectTarget } from "@/lib/connect-target";
 
 export type ConnectVerb = "Connect" | "Reconnect";
 
@@ -27,6 +27,8 @@ export function useConnectTarget(): ConnectTarget {
     businessName: auth?.business?.name ?? null,
     orgName: auth?.org?.name ?? null,
     platformOrg: auth?.org?.isPlatformOrg === true,
+    // Without a provider (a bare render) there is nothing to say about it.
+    businessPinned: auth ? Boolean(auth.business) : true,
   };
 }
 
@@ -37,7 +39,7 @@ export function useConnectTarget(): ConnectTarget {
  * path), and picking the active one does nothing. A switch re-reads /me, so
  * whoever renders this re-renders with the new names.
  */
-export function WorkspacePicker() {
+export function WorkspacePicker({ onSwitched }: { onSwitched?: () => void } = {}) {
   const auth = useOptionalAuth();
   const [switching, setSwitching] = useState<string | null>(null);
   if (!auth) return null;
@@ -49,6 +51,7 @@ export function WorkspacePicker() {
     setSwitching(id);
     try {
       await go();
+      onSwitched?.();
     } catch {
       toast.error("Couldn't switch. Please try again.");
     } finally {
@@ -118,7 +121,8 @@ export function ConnectTargetLine({
 }: {
   providerName: string;
   target: ConnectTarget;
-  onSwitch: () => void;
+  /** Omitted for a Reconnect: a reconnect is tied to one row, so there is nothing to switch. */
+  onSwitch?: () => void;
   verb?: ConnectVerb;
   /** "Connect X to Y in Z?" (a confirm) or the statement "Connecting X to Y in Z." */
   question?: boolean;
@@ -131,10 +135,17 @@ export function ConnectTargetLine({
         {lead} {providerName} to <strong className="font-semibold text-foreground">{business}</strong> in{" "}
         <strong className="font-semibold text-foreground">{org}</strong>
         {question ? "?" : "."}{" "}
-        <button type="button" className="underline underline-offset-2" onClick={onSwitch}>
-          Switch business
-        </button>
+        {onSwitch ? (
+          <button type="button" className="underline underline-offset-2" onClick={onSwitch}>
+            Switch business
+          </button>
+        ) : null}
       </p>
+      {target.businessPinned === false ? (
+        <p data-testid="connect-target-choose" className="text-warning-on-tint">
+          {CHOOSE_BUSINESS_FIRST}
+        </p>
+      ) : null}
       {target.platformOrg ? (
         <p role="alert" data-testid="connect-target-platform" className="flex items-start gap-2 text-warning-on-tint">
           <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
@@ -154,7 +165,7 @@ export function WorkspacePickerDialog({ open, onClose }: { open: boolean; onClos
           <DialogTitle>Switch business</DialogTitle>
           <DialogDescription>Everything you connect next goes to the business you pick here.</DialogDescription>
         </DialogHeader>
-        <WorkspacePicker />
+        <WorkspacePicker onSwitched={onClose} />
         <DialogFooter>
           <Button onClick={onClose}>Done</Button>
         </DialogFooter>
@@ -166,8 +177,11 @@ export function WorkspacePickerDialog({ open, onClose }: { open: boolean; onClos
 /**
  * The confirm step before leaving for a provider. Cancel stays on the page;
  * only the confirm button calls `onConfirm` (which is what navigates). "Switch
- * business" expands the organization -> business picker inside this dialog,
- * which stays open on the new names until Connect or Cancel.
+ * business" expands the organization -> business picker; a pick switches the
+ * workspace and CANCELS this connect (the merchant presses Connect again on the
+ * reloaded page), because no connect may continue across a switch: the page's
+ * rows, acknowledgement and Meta purpose belong to the old business. A
+ * Reconnect has no switch. Connect is disabled while no business is pinned.
  */
 export function ConnectTargetDialog({
   open,
@@ -187,14 +201,26 @@ export function ConnectTargetDialog({
 }) {
   const target = useConnectTarget();
   const [picking, setPicking] = useState(false);
+  // Pressing Connect closes the dialog too, and that close must not read as a cancel.
+  const confirmed = useRef(false);
+  useEffect(() => {
+    if (open) confirmed.current = false;
+  }, [open]);
+  const cancel = () => {
+    setPicking(false);
+    onCancel();
+  };
   return (
     <AlertDialog
       open={open}
       onOpenChange={(next) => {
-        if (!next) {
+        if (next) return;
+        if (confirmed.current) {
+          confirmed.current = false;
           setPicking(false);
-          onCancel();
+          return;
         }
+        cancel();
       }}
     >
       <AlertDialogContent>
@@ -204,8 +230,8 @@ export function ConnectTargetDialog({
           </AlertDialogTitle>
           <AlertDialogDescription asChild>
             <div className="space-y-2">
-              <ConnectTargetLine providerName={providerName} target={target} verb={verb} onSwitch={() => setPicking((p) => !p)} />
-              {picking ? <WorkspacePicker /> : null}
+              <ConnectTargetLine providerName={providerName} target={target} verb={verb} onSwitch={verb === "Connect" ? () => setPicking((p) => !p) : undefined} />
+              {picking && verb === "Connect" ? <WorkspacePicker onSwitched={cancel} /> : null}
               {extra ? <div>{extra}</div> : null}
             </div>
           </AlertDialogDescription>
@@ -213,7 +239,9 @@ export function ConnectTargetDialog({
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
           <AlertDialogAction
+            disabled={target.businessPinned === false}
             onClick={() => {
+              confirmed.current = true;
               setPicking(false);
               onConfirm();
             }}

@@ -202,7 +202,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Only on an opted-in switch (`announce`), only when the cached /me really
   // is the workspace that was asked for (a failed refetch leaves the OLD one
   // cached, and that must never be named), and for an org switch only once
-  // the business is known: pinned, or the org's only business.
+  // the business is known: pinned, or the org's only business; an org with
+  // several unpinned businesses names the organization alone.
   const announceWorkspace = useCallback(
     (want: { orgId?: string; businessId?: string }) => {
       const fresh = queryClient.getQueryData<{

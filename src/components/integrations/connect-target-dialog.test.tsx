@@ -83,12 +83,8 @@ describe("ConnectTargetDialog", () => {
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
-  it("Switch business expands the picker in the dialog; a pick switches (announced) and the dialog stays open on the new names", async () => {
-    h.switchBusiness.mockImplementation(async () => {
-      h.auth = { ...h.auth, business: { _id: "b2", name: "Cafe" } };
-    });
+  it("a pick in the picker switches (announced) and CANCELS the connect: nothing continues across a switch", async () => {
     show();
-    expect(document.body.querySelector('[data-testid="workspace-picker"]')).toBeNull();
     act(() => button("Switch business").click());
     expect(document.body.querySelector('[data-testid="workspace-picker"]')).not.toBeNull();
     // a business without a plan is locked, and the active one is not a target
@@ -98,9 +94,7 @@ describe("ConnectTargetDialog", () => {
       (document.body.querySelector('[data-testid="pick-business-b2"]') as HTMLButtonElement).click();
     });
     expect(h.switchBusiness).toHaveBeenCalledWith("b2", { announce: true });
-    show(); // the provider re-renders the dialog with the new /me
-    expect(document.body.querySelector('[data-testid="connect-target-line"]')?.textContent).toContain("Connect Facebook to Cafe in Table Story Ltd?");
-    expect(onCancel).not.toHaveBeenCalled();
+    expect(onCancel).toHaveBeenCalledTimes(1);
     expect(onConfirm).not.toHaveBeenCalled();
   });
 
@@ -111,6 +105,30 @@ describe("ConnectTargetDialog", () => {
       (document.body.querySelector('[data-testid="pick-org-o2"]') as HTMLButtonElement).click();
     });
     expect(h.switchOrg).toHaveBeenCalledWith("o2", { announce: true });
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it("a Reconnect has no Switch business", () => {
+    act(() => {
+      root.render(<ConnectTargetDialog open verb="Reconnect" providerName="Facebook" onConfirm={onConfirm} onCancel={onCancel} />);
+    });
+    expect(button("Switch business")).toBeUndefined();
+  });
+
+  it("Connect is disabled, with one line why, while no business is pinned", () => {
+    h.auth = { ...h.auth, business: null };
+    show();
+    expect(button("Connect").disabled).toBe(true);
+    expect(document.body.querySelector('[data-testid="connect-target-choose"]')?.textContent).toBe("Choose a business first");
+    act(() => button("Connect").click());
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it("pressing Connect proceeds and does not also report a cancel", () => {
+    show();
+    act(() => button("Connect").click());
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(onCancel).not.toHaveBeenCalled();
   });
 
   it("Reconnect wording on the title, the line and the button", () => {
