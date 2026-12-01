@@ -232,7 +232,8 @@ export function tiktokStatusView(item: Pick<ScheduledItemDto, "status"> & Partia
 }
 
 /**
- * True while an item is on its way and TikTok's answer is minutes away: sending, retrying, or saved with choices and due within ten minutes.
+ * True while an item is on its way and TikTok's answer is minutes away: sending, retrying, or saved with choices and due between 30 minutes ago
+ * and ten minutes ahead. An item overdue for longer is stuck, not moving, and polling would never change it.
  * The list polls while this holds, so "Saved. Sending soon." turns into what TikTok answered without a reload.
  */
 export function tiktokItemsInMotion(items: ReadonlyArray<Pick<ScheduledItemDto, "status"> & Partial<Pick<ScheduledItemDto, "payload" | "scheduledAtUtc">>>, now = Date.now()): boolean {
@@ -240,7 +241,7 @@ export function tiktokItemsInMotion(items: ReadonlyArray<Pick<ScheduledItemDto, 
     if (i.status === "in_flight" || i.status === "awaiting_retry") return true;
     if ((i.status === "queued" || i.status === "ready") && hasSavedChoices(i)) {
       const at = i.scheduledAtUtc ? new Date(i.scheduledAtUtc).getTime() : NaN;
-      return Number.isFinite(at) && at <= now + 10 * 60_000;
+      return Number.isFinite(at) && at <= now + 10 * 60_000 && at >= now - 30 * 60_000;
     }
     return false;
   });

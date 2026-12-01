@@ -140,6 +140,8 @@ describe("tiktokItemsInMotion", () => {
     expect(tiktokItemsInMotion([{ status: "needs_action" }, { status: "published" }] as never, now)).toBe(false);
     expect(tiktokItemsInMotion([{ status: "queued", payload: {}, scheduledAtUtc: "2026-12-01T05:59:00Z" }] as never, now)).toBe(false);
     expect(tiktokItemsInMotion([{ status: "queued", payload: saved, scheduledAtUtc: "2026-12-08T05:00:00Z" }] as never, now)).toBe(false);
+    // overdue by days: stuck, not moving, so no endless polling
+    expect(tiktokItemsInMotion([{ status: "queued", payload: saved, scheduledAtUtc: "2026-11-28T05:00:00Z" }] as never, now)).toBe(false);
   });
 });
 
