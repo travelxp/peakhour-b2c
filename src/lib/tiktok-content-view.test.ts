@@ -10,6 +10,7 @@ import {
   privacyDisabled,
   tiktokAccountState,
   tiktokAvailable,
+  tiktokItemsInMotion,
   tiktokStatusView,
 } from "./tiktok-content-view";
 
@@ -119,6 +120,29 @@ describe("postAnswer", () => {
   });
 });
 
+describe("postAnswer for a public post TikTok refused", () => {
+  it("asks for Only me and lets Post be pressed again", () => {
+    const a = postAnswer({ outcome: "needs_action", code: "tiktok_not_approved_public" } as never);
+    expect(a.kind).toBe("choose_privacy");
+    expect(a.text).toContain("Only me");
+  });
+});
+
+describe("tiktokItemsInMotion", () => {
+  const now = Date.parse("2026-12-01T06:00:00Z");
+  const saved = { channelOptions: { privacyLevel: "SELF_ONLY" } };
+  it("is true while sending or retrying, and for a saved item due within ten minutes", () => {
+    expect(tiktokItemsInMotion([{ status: "in_flight" }] as never, now)).toBe(true);
+    expect(tiktokItemsInMotion([{ status: "awaiting_retry" }] as never, now)).toBe(true);
+    expect(tiktokItemsInMotion([{ status: "queued", payload: saved, scheduledAtUtc: "2026-12-01T05:59:00Z" }] as never, now)).toBe(true);
+  });
+  it("is false for an answered item, one with no choices, and one due later", () => {
+    expect(tiktokItemsInMotion([{ status: "needs_action" }, { status: "published" }] as never, now)).toBe(false);
+    expect(tiktokItemsInMotion([{ status: "queued", payload: {}, scheduledAtUtc: "2026-12-01T05:59:00Z" }] as never, now)).toBe(false);
+    expect(tiktokItemsInMotion([{ status: "queued", payload: saved, scheduledAtUtc: "2026-12-08T05:00:00Z" }] as never, now)).toBe(false);
+  });
+});
+
 describe("commercialLabel", () => {
   it("names the label TikTok shows", () => {
     expect(commercialLabel(none)).toBeNull();
@@ -152,6 +176,17 @@ describe("tiktokStatusView", () => {
   it("needs_action tiktok_privacy_required reads Choose who can watch it, with Open", () => {
     const v = tiktokStatusView(parked("tiktok_privacy_required"));
     expect([v.label, v.action]).toEqual(["Choose who can watch it", "open"]);
+  });
+
+  it("needs_action tiktok_not_approved_public asks for Only me, with Open", () => {
+    const v = tiktokStatusView(parked("tiktok_not_approved_public"));
+    expect([v.status, v.label, v.action]).toEqual(["only_me", "Post as “Only me” for now", "open"]);
+    expect(v.detail).toContain("not approved Peakhour for public posts");
+  });
+
+  it("needs_action tiktok_sent_to_inbox says the draft is in the TikTok inbox, with no button", () => {
+    const v = tiktokStatusView(parked("tiktok_sent_to_inbox"));
+    expect([v.label, v.action]).toEqual(["In your TikTok inbox", null]);
   });
 
   it("any other parked reason is not called waiting for approval", () => {

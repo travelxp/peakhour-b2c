@@ -22,6 +22,9 @@ import {
   TIKTOK_PROVIDER,
   commercialLabel,
   isVideoItem,
+  lastErrorCode,
+  NOT_APPROVED_PUBLIC_CODE,
+  ONLY_ME_FOR_NOW_MESSAGE,
   type VideoLength,
   postProblems,
   privacyDisabled,
@@ -176,6 +179,8 @@ function PostForm({ item, creator, onNewPost }: { item: ScheduledItemDto; creato
   const done = result !== null && ["posted", "waiting", "saved", "failed"].includes(result.answer.kind);
 
   const options = creator.privacyLevelOptions;
+  // TikTok refused this post as public because it has not approved Peakhour yet; "Only me" still goes out. Shown until another audience is answered.
+  const onlyMeForNow = lastErrorCode(item) === NOT_APPROVED_PUBLIC_CODE && privacy !== SELF_ONLY;
   const nickname = creator.nickname ?? "your TikTok account";
 
   return (
@@ -268,6 +273,11 @@ function PostForm({ item, creator, onNewPost }: { item: ScheduledItemDto; creato
             </option>
           ))}
         </select>
+        {onlyMeForNow ? (
+          <p role="alert" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-on-tint" data-testid="tiktok-only-me">
+            {ONLY_ME_FOR_NOW_MESSAGE} Choose &ldquo;Only me&rdquo; here, then press Post again.
+          </p>
+        ) : null}
         <p id={`${id}-privacy-help`} className="text-xs text-muted-foreground">
           {commercial && brandedContent
             ? "“Only me” is not available for branded content, because a paid partnership cannot be private."
