@@ -17,7 +17,7 @@ class FakeApiError extends Error {
     super(message);
   }
 }
-const h = vi.hoisted(() => ({ integrationsFail: false, integrations: [] as unknown[], creatorInfo: vi.fn(), listItems: vi.fn(), search: "" }));
+const h = vi.hoisted(() => ({ integrationsFail: false, integrations: [] as unknown[], creatorInfo: vi.fn(), insights: vi.fn(), listItems: vi.fn(), search: "" }));
 vi.mock("@/lib/api", () => ({
   api: {
     get: vi.fn(async () => {
@@ -28,7 +28,7 @@ vi.mock("@/lib/api", () => ({
   ApiError: FakeApiError,
   API_BASE_URL: "https://api.example",
 }));
-vi.mock("@/lib/api/tiktok-content", () => ({ tiktokContentApi: { creatorInfo: h.creatorInfo } }));
+vi.mock("@/lib/api/tiktok-content", () => ({ tiktokContentApi: { creatorInfo: h.creatorInfo, insights: h.insights } }));
 vi.mock("@/lib/scheduler/client", () => ({ scheduler: { listItems: h.listItems } }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(h.search) }));
 // The sheets are lazy in the page; here they are stood in for by markers, they have their own tests.
@@ -47,7 +47,11 @@ vi.mock("next/link", () => ({
   ),
 }));
 vi.mock("@/hooks/use-locale", () => ({
-  useLocale: () => ({ formatDate: (d: Date) => d.toISOString().slice(0, 10) }),
+  useLocale: () => ({
+    formatDate: (d: Date) => d.toISOString().slice(0, 10),
+    formatDateTime: (d: string) => String(d),
+    formatNumber: (n: number) => String(n),
+  }),
 }));
 vi.mock("@/components/integrations/oauth-connect-result", () => ({ OAuthConnectResult: () => null }));
 
@@ -75,6 +79,15 @@ const item = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+const INSIGHTS = {
+  account: { username: "acmebakes", followerCount: 12, followingCount: 3, likesCount: 40, videoCount: 2 },
+  videos: [
+    { id: "7714300039291553806", title: "Fresh loaves today", createTime: 1796124288, shareUrl: "https://www.tiktok.com/@acmebakes/video/7714300039291553806", viewCount: 41, likeCount: 5, commentCount: 1, shareCount: 0 },
+  ],
+  missingScopes: [],
+  readAt: "2026-12-01T12:00:00.000Z",
+};
+
 let host: HTMLDivElement;
 let root: Root;
 const text = () => host.textContent ?? "";
@@ -99,6 +112,7 @@ beforeEach(() => {
   h.integrationsFail = false;
   h.creatorInfo.mockReset().mockResolvedValue(CREATOR);
   h.listItems.mockReset().mockResolvedValue({ items: [] });
+  h.insights.mockReset().mockResolvedValue(INSIGHTS);
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -246,5 +260,69 @@ describe("TikTok page", () => {
     expect(text()).toContain("We could not reach TikTok");
     expect(host.querySelector("a")).toBeNull();
     expect(buttons().some((b) => b.textContent === "Try again")).toBe(true);
+  });
+});
+
+describe("TikTok numbers on Results", () => {
+  it("shows the account's followers, following, likes and videos, and each video's views, likes, comments and shares", async () => {
+    await mount(<TikTokResults />);
+    expect(host.querySelector('[data-testid="tiktok-stat-followers"]')?.textContent).toBe("12");
+    expect(host.querySelector('[data-testid="tiktok-stat-following"]')?.textContent).toBe("3");
+    expect(host.querySelector('[data-testid="tiktok-stat-likes"]')?.textContent).toBe("40");
+    expect(host.querySelector('[data-testid="tiktok-stat-videos"]')?.textContent).toBe("2");
+    const row = host.querySelector('[data-testid="tiktok-video-row"]')!;
+    expect([...row.querySelectorAll("td")].slice(1).map((td) => td.textContent)).toEqual(["41", "5", "1", "0"]);
+    expect(row.querySelector("a")?.getAttribute("href")).toBe("https://www.tiktok.com/@acmebakes/video/7714300039291553806");
+    expect(text()).toContain("@acmebakes");
+  });
+
+  it("shows a dash, never 0, for a count TikTok did not send", async () => {
+    h.insights.mockResolvedValue({ ...INSIGHTS, account: { followerCount: 7 }, videos: [{ id: "1", title: "x" }] });
+    await mount(<TikTokResults />);
+    expect(host.querySelector('[data-testid="tiktok-stat-likes"]')?.textContent).toBe("–");
+    const row = host.querySelector('[data-testid="tiktok-video-row"]')!;
+    expect([...row.querySelectorAll("td")].slice(1).map((td) => td.textContent)).toEqual(["–", "–", "–", "–"]);
+  });
+
+  it("a connection made before these permissions asks for a reconnect, with no numbers", async () => {
+    h.insights.mockResolvedValue({ account: null, videos: [], missingScopes: ["user.info.stats", "video.list"], readAt: null });
+    await mount(<TikTokResults />);
+    expect(host.querySelector('[data-testid="tiktok-insights-reconnect"]')).not.toBeNull();
+    expect(text()).toContain("Reconnect TikTok to see your numbers");
+    expect(host.querySelector('[data-testid="tiktok-stat-followers"]')).toBeNull();
+  });
+
+  it("NEEDS_REAUTH asks for a reconnect too", async () => {
+    h.insights.mockRejectedValue(new FakeApiError("NEEDS_REAUTH", "reconnect", 409));
+    await mount(<TikTokResults />);
+    expect(host.querySelector('[data-testid="tiktok-insights-reconnect"]')).not.toBeNull();
+  });
+
+  it("no videos listed: says why, in words", async () => {
+    h.insights.mockResolvedValue({ ...INSIGHTS, videos: [] });
+    await mount(<TikTokResults />);
+    expect(host.querySelector('[data-testid="tiktok-videos-empty"]')?.textContent).toMatch(/Only me may not be listed/);
+  });
+
+  it("not connected and no posts: Results draws nothing", async () => {
+    h.insights.mockRejectedValue(new FakeApiError("NOT_CONNECTED", "no", 409));
+    await mount(<TikTokResults />);
+    expect(text()).toBe("");
+  });
+
+  it("a failed read offers Try again, which reads again", async () => {
+    h.insights.mockRejectedValueOnce(new FakeApiError("TIKTOK_UNAVAILABLE", "down", 502));
+    await mount(<TikTokResults />);
+    expect(text()).toContain("We could not load your TikTok numbers just now.");
+    await act(async () => {
+      buttons().find((b) => b.textContent === "Try again")!.click();
+    });
+    for (let i = 0; i < 4; i++) {
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 0));
+      });
+    }
+    expect(h.insights).toHaveBeenCalledTimes(2);
+    expect(host.querySelector('[data-testid="tiktok-stat-followers"]')?.textContent).toBe("12");
   });
 });

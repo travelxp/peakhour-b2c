@@ -18,6 +18,40 @@ export interface TikTokCreatorInfo {
   maxVideoPostDurationSec?: number;
 }
 
+/** The account's counts, as TikTok sent them: a count TikTok did not send is absent, never 0. */
+export interface TikTokAccountStats {
+  displayName?: string;
+  username?: string;
+  avatarUrl?: string;
+  profileUrl?: string;
+  followerCount?: number;
+  followingCount?: number;
+  likesCount?: number;
+  videoCount?: number;
+}
+
+/** One recent video with its counts. `createTime` is Unix seconds. */
+export interface TikTokVideoStats {
+  id: string;
+  title?: string;
+  createTime?: number;
+  coverImageUrl?: string;
+  shareUrl?: string;
+  viewCount?: number;
+  likeCount?: number;
+  commentCount?: number;
+  shareCount?: number;
+}
+
+/** `GET /v1/tiktok/content/insights`. `missingScopes` non-empty: the connection predates these permissions, reconnect to read them. */
+export interface TikTokInsights {
+  account: TikTokAccountStats | null;
+  videos: TikTokVideoStats[];
+  missingScopes: string[];
+  readAt: string | null;
+}
+
 export const tiktokContentApi = {
   creatorInfo: () => api.get<TikTokCreatorInfo>("/v1/tiktok/content/creator-info"),
+  insights: () => api.get<TikTokInsights>("/v1/tiktok/content/insights"),
 };

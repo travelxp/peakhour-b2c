@@ -22,6 +22,18 @@ export function useTikTokCreatorInfo() {
   });
 }
 
+/** The account's and its videos' numbers for Results, read live from TikTok. Refreshed on demand; TikTok's counts move slowly. */
+export function useTikTokInsights(enabled: boolean) {
+  return useQuery({
+    queryKey: ["tiktok", "insights"],
+    queryFn: () => tiktokContentApi.insights(),
+    enabled,
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+}
+
 /** The key the TikTok items live under. The compose and post sheets invalidate it. */
 export const TIKTOK_ITEMS_KEY = ["scheduler:items", "tiktok"] as const;
 
