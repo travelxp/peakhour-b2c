@@ -387,6 +387,14 @@ describe("TikTokPostSheet", () => {
     expect(onNewPost).toHaveBeenCalledTimes(1);
   });
 
+  it("a post TikTok refused as public asks for Only me, and the note goes once Only me is chosen", async () => {
+    const refused = { ...(VIDEO as object), status: "needs_action", attempts: [{ errorCode: "tiktok_not_approved_public" }] };
+    await mount(refused);
+    expect(q('[data-testid="tiktok-only-me"]')?.textContent).toContain("Only me");
+    await choose("SELF_ONLY");
+    expect(q('[data-testid="tiktok-only-me"]')).toBeNull();
+  });
+
   it("Edit reopens with the saved choices", async () => {
     const saved = { ...(PHOTOS as { payload: object }), payload: { ...(PHOTOS as { payload: object }).payload, channelOptions: { mediaType: "photo", privacyLevel: "FOLLOWER_OF_CREATOR", allowComment: true, brandedContent: true } } };
     await mount(saved);

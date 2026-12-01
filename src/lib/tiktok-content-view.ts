@@ -151,7 +151,7 @@ export function isVideoItem(item: Pick<ScheduledItemDto, "payload">): boolean {
 
 // -- Status -------------------------------------------------------------------------------------------
 
-export type TikTokStatus = "saved" | "approved" | "waiting" | "choose_privacy" | "sending" | "retrying" | "published" | "failed" | "cancelled" | "attention";
+export type TikTokStatus = "saved" | "approved" | "waiting" | "choose_privacy" | "only_me" | "in_inbox" | "sending" | "retrying" | "published" | "failed" | "cancelled" | "attention";
 
 export interface TikTokStatusView {
   status: TikTokStatus;
@@ -165,6 +165,11 @@ export interface TikTokStatusView {
 
 export const COMING_SOON_CODE = "tiktok_coming_soon";
 export const PRIVACY_REQUIRED_CODE = "tiktok_privacy_required";
+/** The api's TIKTOK_NOT_APPROVED_CODE: TikTok refused a public post because it has not audited Peakhour yet. "Only me" posts still go out. */
+export const NOT_APPROVED_PUBLIC_CODE = "tiktok_not_approved_public";
+/** The api's TIKTOK_SENT_TO_INBOX_CODE: TikTok put the post in the creator's inbox as a draft. */
+export const SENT_TO_INBOX_CODE = "tiktok_sent_to_inbox";
+export const ONLY_ME_FOR_NOW_MESSAGE = "TikTok has not approved Peakhour for public posts yet. Until it does, a post can go out only as “Only me”.";
 
 /** True once the post sheet has saved this item's privacy level. */
 export function hasSavedChoices(item: Partial<Pick<ScheduledItemDto, "payload">>): boolean {
@@ -205,6 +210,12 @@ export function tiktokStatusView(item: Pick<ScheduledItemDto, "status"> & Partia
       if (code === PRIVACY_REQUIRED_CODE) {
         return { status: "choose_privacy", label: "Choose who can watch it", detail: "TikTok needs to know who can see this post.", tone: "warning", action: "open" };
       }
+      if (code === NOT_APPROVED_PUBLIC_CODE) {
+        return { status: "only_me", label: "Post as “Only me” for now", detail: ONLY_ME_FOR_NOW_MESSAGE, tone: "warning", action: "open" };
+      }
+      if (code === SENT_TO_INBOX_CODE) {
+        return { status: "in_inbox", label: "In your TikTok inbox", detail: "TikTok saved this post as a draft in your TikTok inbox. Open TikTok to finish posting it.", tone: "info", action: null };
+      }
       return { status: "attention", label: "Needs attention", detail: "TikTok needs something from you before this can go out.", tone: "warning", action: null };
     }
     case "failed":
@@ -218,6 +229,22 @@ export function tiktokStatusView(item: Pick<ScheduledItemDto, "status"> & Partia
         ? { status: "saved", label: "Saved. Sending soon.", detail: "Your choices are saved. You can still edit them.", tone: "info", action: "edit" }
         : { status: "approved", label: "Approved. Choose how it posts.", detail: "Open it to choose who can see it.", tone: "info", action: "post" };
   }
+}
+
+/**
+ * True while an item is on its way and TikTok's answer is minutes away: sending, retrying, or saved with choices and due between 30 minutes ago
+ * and ten minutes ahead. An item overdue for longer is stuck, not moving, and polling would never change it.
+ * The list polls while this holds, so "Saved. Sending soon." turns into what TikTok answered without a reload.
+ */
+export function tiktokItemsInMotion(items: ReadonlyArray<Pick<ScheduledItemDto, "status"> & Partial<Pick<ScheduledItemDto, "payload" | "scheduledAtUtc">>>, now = Date.now()): boolean {
+  return items.some((i) => {
+    if (i.status === "in_flight" || i.status === "awaiting_retry") return true;
+    if ((i.status === "queued" || i.status === "ready") && hasSavedChoices(i)) {
+      const at = i.scheduledAtUtc ? new Date(i.scheduledAtUtc).getTime() : NaN;
+      return Number.isFinite(at) && at <= now + 10 * 60_000 && at >= now - 30 * 60_000;
+    }
+    return false;
+  });
 }
 
 /** Where a link to an item lands: the channel page opens the sheet on `?post=<id>`. */
@@ -253,6 +280,12 @@ export function postAnswer(answer: PublishNowAnswer | null): PostAnswer {
     if (answer.code === COMING_SOON_CODE) return { kind: "waiting", text: TIKTOK_COMING_SOON_MESSAGE };
     if (answer.code === PRIVACY_REQUIRED_CODE) {
       return { kind: "choose_privacy", text: "TikTok needs to know who can watch this post. Choose an audience above, then press Post again." };
+    }
+    if (answer.code === NOT_APPROVED_PUBLIC_CODE) {
+      return { kind: "choose_privacy", text: `${ONLY_ME_FOR_NOW_MESSAGE} Choose “Only me” above, then press Post again.` };
+    }
+    if (answer.code === SENT_TO_INBOX_CODE) {
+      return { kind: "waiting", text: "TikTok saved this post as a draft in your TikTok inbox. Open TikTok to finish posting it." };
     }
     return { kind: "needs_attention", text: "TikTok needs something from you before this can go out. Your choices are saved; open the post on the calendar to see what." };
   }

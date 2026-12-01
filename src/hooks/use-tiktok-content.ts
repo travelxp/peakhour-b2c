@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { contentHubIntegrationsQuery } from "@/lib/nav-queries";
 import { tiktokContentApi } from "@/lib/api/tiktok-content";
 import { scheduler } from "@/lib/scheduler/client";
-import { TIKTOK_CHANNEL, tiktokAvailable } from "@/lib/tiktok-content-view";
+import { TIKTOK_CHANNEL, tiktokAvailable, tiktokItemsInMotion } from "@/lib/tiktok-content-view";
 
 /** Whether the Content engine shows TikTok to this org: the api's `tiktok` row says `available` (a preview org). Everyone else keeps the coming-soon card. */
 export function useTikTokAvailable(): { available: boolean; loading: boolean; error: boolean; refetch: () => void } {
@@ -43,5 +43,7 @@ export function useTikTokItems(enabled: boolean) {
     },
     staleTime: 30_000,
     refetchOnWindowFocus: false,
+    // While a post is on its way, ask again every 10 s so the row shows what TikTok answered (posted, refused, inbox) without a reload.
+    refetchInterval: (query) => (tiktokItemsInMotion(query.state.data?.items ?? []) ? 10_000 : false),
   });
 }
