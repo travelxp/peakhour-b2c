@@ -75,6 +75,9 @@ function buildCsp(req: NextRequest): { csp: string; reqHeaders: Headers } {
     scriptSrc,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https:",
+    // <video>/<audio>: without media-src they fall back to default-src 'self', and every Drive video (media.peakhour.ai, a different origin)
+    // is blocked before it loads: the TikTok preview said "did not load" for a file that had just been uploaded. Same allowance as img-src.
+    "media-src 'self' blob: https:",
     "font-src 'self' data:",
     // Allow framing https subresources — the LinkedIn carousel preview renders
     // a PDF served from the R2 media origin in an <iframe>. Consistent with the

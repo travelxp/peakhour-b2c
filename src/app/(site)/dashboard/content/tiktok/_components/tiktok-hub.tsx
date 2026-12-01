@@ -170,7 +170,14 @@ function Ready({ creator }: { creator: TikTokCreatorInfo }) {
       </section>
 
       {composing ? <TikTokNewPostSheet open onOpenChange={setComposing} /> : null}
-      <TikTokPostSheet item={posting} onOpenChange={(o) => !o && setPosting(null)} />
+      <TikTokPostSheet
+        item={posting}
+        onOpenChange={(o) => !o && setPosting(null)}
+        onNewPost={() => {
+          setPosting(null);
+          setComposing(true);
+        }}
+      />
     </div>
   );
 }
