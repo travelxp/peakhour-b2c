@@ -1,9 +1,11 @@
 "use client";
 
+import { useState } from "react";
 import { useLocale } from "@/hooks/use-locale";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ConfirmDialog } from "@/components/molecules/confirm-dialog";
+import { ConnectTargetDialog } from "@/components/integrations/connect-target-dialog";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Plug, CheckCircle, AlertCircle, ExternalLink, Unplug, RefreshCw, Loader2, Download } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -19,6 +21,7 @@ import { metaAdsCardServed } from "@/lib/integrations-meta";
 export function IntegrationCard({
   integration,
   onConnect,
+  onConnectConfirmed,
   onDisconnect,
   onRefresh,
   onSync,
@@ -34,6 +37,8 @@ export function IntegrationCard({
 }: {
   integration: Integration;
   onConnect: () => void;
+  /** Reconnect confirmed in the card's own dialog, which already names the target (CX-1): the page skips its connect confirm. */
+  onConnectConfirmed?: () => void;
   onDisconnect: () => void;
   onRefresh: () => void;
   onSync: () => void;
@@ -54,6 +59,7 @@ export function IntegrationCard({
   repairingWebhook: boolean;
 }) {
   const { formatDate, formatDateTime } = useLocale();
+  const [reconnectOpen, setReconnectOpen] = useState(false);
   const Icon = PROVIDER_ICONS[integration.provider] || Plug;
   const tile = PROVIDER_TILES[integration.provider];
   // A connection that already has a token but isn't `active` (stale scope /
@@ -327,6 +333,7 @@ export function IntegrationCard({
           <div className="space-y-1.5">
             {offerReconnect ? (
               <>
+                {resolveProvider(integration.provider) === "shopify" ? (
                 <ConfirmDialog
                   trigger={
                     <Button size="sm" className="w-full gap-1.5 h-8 text-xs">
@@ -351,6 +358,25 @@ export function IntegrationCard({
                   confirmLabel="Reconnect"
                   onConfirm={onConnect}
                 />
+                ) : (
+                  <>
+                <Button size="sm" className="w-full gap-1.5 h-8 text-xs" onClick={() => setReconnectOpen(true)}>
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  Reconnect
+                </Button>
+                <ConnectTargetDialog
+                  open={reconnectOpen}
+                  providerName={integration.name}
+                  verb="Reconnect"
+                  onCancel={() => setReconnectOpen(false)}
+                  onConfirm={() => {
+                    setReconnectOpen(false);
+                    (onConnectConfirmed ?? onConnect)();
+                  }}
+                  extra="This starts a fresh sign-in and replaces the current access token — the provider invalidates the previous one. Only reconnect if posting is actually failing; repeated reconnects are what break the connection."
+                />
+                  </>
+                )}
                 {integration.lastError && (
                   <p className="text-micro text-destructive truncate">{integration.lastError}</p>
                 )}

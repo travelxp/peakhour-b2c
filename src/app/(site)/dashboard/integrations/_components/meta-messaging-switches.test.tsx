@@ -118,7 +118,7 @@ describe("MetaMessagingSwitches", () => {
   it("a missing permission or a connection that needs signing in again offers Reconnect Meta, even if the channel looks available", async () => {
     await mount(status({ missingPermissions: { instagram: ["instagram_manage_messages"] } }));
     expect(why("instagram")).toContain("Meta did not give Peakhour messaging access.");
-    expect(container.querySelector('[data-testid="dm-why-instagram"] a')).not.toBeNull();
+    expect(container.querySelector('[data-testid="dm-why-instagram"] button')).not.toBeNull();
     await remount(status({ needsReauth: true }));
     expect(why("instagram")).toContain("Reconnect Meta");
     expect(sw("instagram")!.disabled).toBe(true);
@@ -179,16 +179,18 @@ describe("MetaMessagingSwitches", () => {
     await mount(status({ pages: [page({ messenger: { available: false, enabled: false } })] }));
     expect(sw("messenger")!.disabled).toBe(true);
     expect(why("messenger")).toContain("Meta did not give Peakhour messaging access.");
-    const link = container.querySelector('[data-testid="dm-why-messenger"] a') as HTMLAnchorElement;
+    // CX-1: Reconnect Meta asks "Connect Meta to <business> in <org>?" before it leaves, so it is a button now.
+    const link = container.querySelector('[data-testid="dm-why-messenger"] button') as HTMLButtonElement;
     expect(link.textContent).toBe("Reconnect Meta");
-    expect(link.getAttribute("href")).toBe("https://api.example/v1/integrations/facebook/authorize?messaging=1&returnTo=%2Fdashboard%2Fintegrations");
+    await act(async () => link.click());
+    expect(document.body.querySelector('[data-testid="connect-target-line"]')?.textContent).toContain("Connect Meta to");
   });
 
   it("another Peakhour business uses the Page: disabled with that line and no Reconnect", async () => {
     await mount(status({ pages: [page({ messenger: { available: true, enabled: false, otherBusiness: true } })] }));
     expect(sw("messenger")!.disabled).toBe(true);
     expect(why("messenger")).toContain("Another Peakhour business");
-    expect(container.querySelector('[data-testid="dm-why-messenger"] a')).toBeNull();
+    expect(container.querySelector('[data-testid="dm-why-messenger"] button')).toBeNull();
   });
 
   it("an enabled channel can always be switched off, and shows no reason", async () => {

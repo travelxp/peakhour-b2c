@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, API_BASE_URL } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { ConnectTargetDialog } from "@/components/integrations/connect-target-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -116,6 +117,8 @@ export function XDmConnectView({ status, busy, error, onGrant, onSwitch, onCap }
 export function XDmConnect() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The scope grant is a fresh X sign-in: name the business and organization first (CX-1).
+  const [confirmGrant, setConfirmGrant] = useState(false);
   const query = useQuery({
     queryKey: STATUS_KEY,
     queryFn: () => api.get<XDmStatus>("/v1/x/dm/status"),
@@ -165,16 +168,27 @@ export function XDmConnect() {
   }
 
   return (
+    <>
+    <ConnectTargetDialog
+      open={confirmGrant}
+      providerName="X"
+      onCancel={() => setConfirmGrant(false)}
+      onConfirm={() => {
+        setConfirmGrant(false);
+        window.location.href = xMessagesAuthorizeUrl();
+      }}
+    />
     <XDmConnectView
       status={query.data}
       busy={busy}
       error={error}
       onGrant={() => {
         if (busy) return;
-        window.location.href = xMessagesAuthorizeUrl();
+        setConfirmGrant(true);
       }}
       onSwitch={(on) => void run(() => api.post(on ? "/v1/x/dm/enable" : "/v1/x/dm/disable", {}))}
       onCap={(cap) => void run(() => api.put("/v1/x/dm/cap", { monthlyCap: cap }))}
     />
+    </>
   );
 }

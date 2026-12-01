@@ -15,6 +15,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { WhatsAppIcon } from "@/components/brand/brand-icons";
 import { CheckCircle2, AlertCircle, Loader2, Sparkles } from "lucide-react";
 import { BRAND_COLORS } from "@/components/brand/brand-colors";
+import { useOptionalAuth } from "@/providers/auth-provider";
+import { ConnectTargetLine, WorkspacePickerDialog, useConnectTarget } from "@/components/integrations/connect-target-dialog";
 
 const APP_ID = process.env.NEXT_PUBLIC_META_APP_ID;
 const CONFIG_ID = process.env.NEXT_PUBLIC_META_ES_CONFIG_ID;
@@ -201,12 +203,32 @@ function watchdogHint(d: EsDiag): string {
   return "Some events arrived but completion never triggered — inspect the [wa-es] trace above.";
 }
 
-export function WhatsAppEmbeddedSignup({
+/**
+ * Keyed on the active business, so a switch remounts the card and its phase,
+ * connection and needs-reauth state load again for the NEW business (CX-1).
+ */
+export function WhatsAppEmbeddedSignup(props: WhatsAppEmbeddedSignupProps) {
+  const businessId = useOptionalAuth()?.business?._id ?? "none";
+  return <WhatsAppEmbeddedSignupForBusiness key={businessId} {...props} />;
+}
+
+export interface WhatsAppEmbeddedSignupProps {
+  onConnected?: (result: ConnectResult) => void;
+  /** Set by a host that is a modal: it closes itself and shows the business picker (CX-1). */
+  onSwitchBusiness?: () => void;
+  shop?: string;
+  source?: ConnectSource;
+}
+
+function WhatsAppEmbeddedSignupForBusiness({
   onConnected,
+  onSwitchBusiness,
   shop,
   source = "peakhour",
 }: {
   onConnected?: (result: ConnectResult) => void;
+  /** Set by a host that is a modal: it closes itself and shows the business picker (CX-1). */
+  onSwitchBusiness?: () => void;
   /** When launched from a Shopify store (deep link carries ?shop=…): the store
    *  domain, used to resolve + bind the WABA to the store's business rather
    *  than the ambient session business. */
@@ -215,6 +237,8 @@ export function WhatsAppEmbeddedSignup({
   source?: ConnectSource;
 }) {
   const sdkState = useFacebookSdk(APP_ID);
+  const connectTarget = useConnectTarget();
+  const [pickingBusiness, setPickingBusiness] = useState(false);
   const configured = Boolean(APP_ID && CONFIG_ID);
 
   const [phase, setPhase] = useState<Phase>("checking");
@@ -788,7 +812,7 @@ export function WhatsAppEmbeddedSignup({
 
   // ── Connect card (idle / launching / connecting) ─────────────
   const busy = phase === "launching" || phase === "connecting";
-  const disabled = !configured || sdkState !== "ready" || busy;
+  const disabled = !configured || sdkState !== "ready" || busy || connectTarget.businessPinned === false;
   // Shop flow must have a resolved target before the button is usable (guards
   // the brief window between mount and the resolver settling).
   const awaitingTarget = Boolean(shop) && target.phase !== "ok";
@@ -846,6 +870,25 @@ export function WhatsAppEmbeddedSignup({
                 .
               </>
             )}
+          </div>
+        )}
+
+        {/* No shop passed: the connect lands in the session's workspace, so
+            name it right above the button (CX-1). */}
+        {target.phase === "na" && (
+          <div className="rounded-md border border-border bg-muted/40 p-3 text-sm text-muted-foreground">
+            <ConnectTargetLine
+              providerName="WhatsApp"
+              target={connectTarget}
+              question={false}
+              onSwitch={() => {
+                // A host that is itself a modal closes first (its own picker
+                // outlives it); a plain page opens the picker right here.
+                if (onSwitchBusiness) onSwitchBusiness();
+                else setPickingBusiness(true);
+              }}
+            />
+            {!onSwitchBusiness && <WorkspacePickerDialog open={pickingBusiness} onClose={() => setPickingBusiness(false)} />}
           </div>
         )}
 

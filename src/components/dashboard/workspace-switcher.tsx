@@ -107,7 +107,7 @@ export function WorkspaceSwitcher() {
     }
     setSwitching(id);
     try {
-      await switchBusiness(id);
+      await switchBusiness(id, { announce: true });
     } finally {
       setSwitching(null);
     }
@@ -117,7 +117,7 @@ export function WorkspaceSwitcher() {
     if (id === org?._id || switching) return;
     setSwitching(id);
     try {
-      await switchOrg(id);
+      await switchOrg(id, { announce: true });
     } finally {
       setSwitching(null);
     }

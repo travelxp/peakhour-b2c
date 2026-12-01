@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { api } from "@/lib/api";
 import { Switch } from "@/components/ui/switch";
+import { ConnectTargetDialog } from "@/components/integrations/connect-target-dialog";
 import {
   DM_COPY,
   DM_STATUS_KEY,
@@ -31,6 +32,8 @@ function ChannelSwitch({ status, page, channel, checked, disabled, onToggle }: R
   const why = dmWhyNot(status, page, channel);
   const label = channel === "messenger" ? DM_COPY.messenger : DM_COPY.instagram(page.instagramUsername);
   const id = `dm-switch-${page.pageId}-${channel}`;
+  // The Meta sign-in lands in the session's business: name it first (CX-1).
+  const [confirmReconnect, setConfirmReconnect] = useState(false);
   return (
     <div className="space-y-0.5" data-testid={`dm-row-${channel}`}>
       <div className="flex items-center justify-between gap-2">
@@ -52,13 +55,22 @@ function ChannelSwitch({ status, page, channel, checked, disabled, onToggle }: R
           {why.reconnect ? (
             <>
               {" "}
-              <a href={metaMessagingAuthorizeUrl()} className="underline underline-offset-2">
+              <button type="button" onClick={() => setConfirmReconnect(true)} className="underline underline-offset-2">
                 {DM_COPY.reconnect}
-              </a>
+              </button>
             </>
           ) : null}
         </p>
       ) : null}
+      <ConnectTargetDialog
+        open={confirmReconnect}
+        providerName="Meta"
+        onCancel={() => setConfirmReconnect(false)}
+        onConfirm={() => {
+          setConfirmReconnect(false);
+          window.location.href = metaMessagingAuthorizeUrl();
+        }}
+      />
     </div>
   );
 }

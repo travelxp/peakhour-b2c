@@ -5,6 +5,7 @@ import { ApiError } from "@/lib/api";
 import { appLabel, appsFlyerAppId, listBusinessApps, platformLabel, splitApps, type BusinessApp } from "@/lib/api/business-apps";
 import { Button } from "@/components/ui/button";
 import { WhatsAppEmbeddedSignup } from "@/components/integrations/whatsapp-embedded-signup";
+import { WorkspacePickerDialog } from "@/components/integrations/connect-target-dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -32,7 +33,12 @@ export function WhatsAppConnectModal({
   onClose: () => void;
   onConnected: () => void;
 }) {
+  // "Switch business" closes this modal first (a modal blocks the picker), then
+  // the picker opens from here, which outlives the modal's content (CX-1).
+  const [picking, setPicking] = useState(false);
   return (
+    <>
+    <WorkspacePickerDialog open={picking} onClose={() => setPicking(false)} />
     <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
@@ -47,9 +53,16 @@ export function WhatsAppConnectModal({
           connected. The component stays mounted showing its own success
           state; the merchant closes the dialog when ready.
         */}
-        <WhatsAppEmbeddedSignup onConnected={onConnected} />
+        <WhatsAppEmbeddedSignup
+          onConnected={onConnected}
+          onSwitchBusiness={() => {
+            onClose();
+            setPicking(true);
+          }}
+        />
       </DialogContent>
     </Dialog>
+    </>
   );
 }
 
