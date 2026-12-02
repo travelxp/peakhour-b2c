@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Zap, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useCreditsBalance, getCapStatus, spendableCap, capRecoveryCta } from "@/hooks/use-credits";
+import { useCreditsBalance, getCapStatus, spendableCap, capRecoveryCta, isNoPlan, NO_PLAN_COPY, NO_PLAN_HREF } from "@/hooks/use-credits";
 
 /**
  * Dismissible banner that surfaces when an org approaches or hits its
@@ -32,6 +32,25 @@ export function CreditCapBanner() {
 
   if (isLoading || !balance || balance.unlimited) return null;
 
+  // A business with no active plan has no cap and no reset date: say so, never "limit reached until <date>".
+  if (isNoPlan(balance)) {
+    return (
+      <div
+        className="flex flex-col gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-destructive-on-tint sm:flex-row sm:items-center sm:gap-3"
+        role="alert"
+        aria-live="assertive"
+      >
+        <AlertTriangle className="size-4 shrink-0" />
+        <div className="flex-1 text-sm">
+          <span className="font-medium">{NO_PLAN_COPY}</span> Your store&apos;s assistant is not answering shoppers, and new AI work will not start.
+        </div>
+        <Button size="sm" variant="destructive" asChild>
+          <Link href={NO_PLAN_HREF}>Choose a plan</Link>
+        </Button>
+      </div>
+    );
+  }
+
   const capStatus = getCapStatus(balance);
   if (capStatus === "none") return null;
   if (capStatus === "soft" && softDismissed) return null;
@@ -45,10 +64,9 @@ export function CreditCapBanner() {
   // it is rather than calling a topped-up wallet "your monthly Peaks".
   const walletNoun =
     balance.topUpUsable && balance.topUpBalance > 0 ? "available Peaks" : "monthly Peaks";
-  const resetDate = new Date(balance.resetAt).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-  });
+  const resetDate = balance.resetAt
+    ? new Date(balance.resetAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })
+    : "your Peaks reset";
 
   if (capStatus === "hard") {
     return (

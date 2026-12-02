@@ -318,7 +318,7 @@ describe("asking", () => {
 
 describe("the words", () => {
   it("every failure names the merchant's position in plain words, never an internal seat", () => {
-    const codes = ["CREDITS_EXHAUSTED", "COUNCIL_UNAVAILABLE", "COUNCIL_FAILED", "COUNCIL_NOT_RELEASED", "PRICE_UNAVAILABLE", "QUOTE_NOT_HONOURED", "ACT_ALREADY_RUNNING", "VALIDATION_ERROR", "SOMETHING_ELSE"];
+    const codes = ["CREDITS_EXHAUSTED", "COUNCIL_UNAVAILABLE", "COUNCIL_FAILED", "COUNCIL_NOT_RELEASED", "PRICE_UNAVAILABLE", "QUOTE_NOT_HONOURED", "ACT_ALREADY_RUNNING", "VALIDATION_ERROR", "PLAN_INACTIVE", "SOMETHING_ELSE"];
     for (const code of codes) {
       const line = summitErrorLine(new ApiError(code, "m", 500));
       expect(line.text, code).not.toMatch(/council|strategist|critic|chair|mandate|intent|[₹£$]|AI credits/i);

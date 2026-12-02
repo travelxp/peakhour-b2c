@@ -46,6 +46,8 @@ export function describeErrorLine(err: unknown): { text: string; topUp: boolean 
   switch (code) {
     case "CREDITS_EXHAUSTED":
       return { text: "You don't have enough Peaks for this. Nothing was started and nothing was charged.", topUp: true };
+    case "PLAN_INACTIVE":
+      return { text: "Your plan isn't active. Choose a plan to use this. Nothing was started and you were not charged.", topUp: false };
     case "FORBIDDEN":
       return { text: DESCRIBE_EDITOR_ONLY, topUp: false };
     case "PRICE_UNAVAILABLE":

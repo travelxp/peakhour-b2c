@@ -3,6 +3,8 @@ import {
   getCapStatus,
   spendableCap,
   capRecoveryCta,
+  isNoPlan,
+  NO_PLAN_COPY,
   type MeteredBalance,
 } from "./use-credits";
 
@@ -131,5 +133,24 @@ describe("capRecoveryCta — the action that actually resumes AI", () => {
     // above them to upgrade to. `topUpUsable` now comes from `isPaidPlanRow`.
     const cta = capRecoveryCta(suite({ plan: "enterprise", blocked: true, topUpUsable: true }));
     expect(cta.label).toBe("Buy Peaks");
+  });
+});
+
+describe("no active plan (A1)", () => {
+  const noPlan = (): MeteredBalance => {
+    const { windowStartAt: _w, resetAt: _r, ...rest } = suite({ state: "no_plan", hardCap: 0, softCap: 0, remaining: 0, blocked: true, topUpBalance: 400, topUpUsable: false });
+    return rest;
+  };
+  it("is recognised from the api's state, and only from it", () => {
+    expect(isNoPlan(noPlan())).toBe(true);
+    expect(isNoPlan(suite({ blocked: true, remaining: 0 }))).toBe(false); // an empty wallet is not 'no plan'
+    expect(isNoPlan(undefined)).toBe(false);
+    expect(isNoPlan({ unlimited: true, plan: "internal_platform" })).toBe(false);
+  });
+  it("an older api (no state, with a reset date) still reads as before", () => {
+    expect(isNoPlan(suite())).toBe(false);
+  });
+  it("the copy is the one sentence", () => {
+    expect(NO_PLAN_COPY).toBe("No active plan. Choose a plan to resume.");
   });
 });

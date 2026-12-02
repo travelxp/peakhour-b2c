@@ -43,6 +43,8 @@ export function summitErrorLine(err: unknown): { text: string; topUp: boolean; r
     case "COUNCIL_UNAVAILABLE":
     case "COUNCIL_FAILED":
       return { text: `${SUMMIT} could not meet just now. ${NOT_CHARGED}`, topUp: false, retry: true };
+    case "PLAN_INACTIVE":
+      return { text: "Your plan isn't active. Choose a plan to use this. Nothing was started and nothing was charged.", topUp: false, retry: false };
     case "FORBIDDEN":
       return { text: EDITOR_ONLY, topUp: false, retry: false };
     case "COUNCIL_NOT_RELEASED":

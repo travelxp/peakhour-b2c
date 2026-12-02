@@ -27,6 +27,9 @@ import {
 import Link from "next/link";
 import {
   useCreditsBalance,
+  isNoPlan,
+  NO_PLAN_COPY,
+  NO_PLAN_HREF,
   useCreditsRateCard,
   useCreditsHistory,
   getCapStatus,
@@ -460,7 +463,7 @@ export default function PeaksPage() {
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="text-base">Your Balance</CardTitle>
-            {balance && !balance.unlimited && (
+            {balance && !balance.unlimited && !isNoPlan(balance) && balance.resetAt && (
               <CardDescription>
                 Resets on {fmtResetDate(balance.resetAt)}
               </CardDescription>
@@ -475,6 +478,19 @@ export default function PeaksPage() {
               <div className="flex items-center gap-3">
                 <span className="text-4xl font-bold tracking-tight">∞</span>
                 <span className="text-muted-foreground">Unlimited Peaks</span>
+              </div>
+            ) : isNoPlan(balance) ? (
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-sm text-muted-foreground">
+                  {NO_PLAN_COPY}
+                  {balance.topUpBalance > 0 ? ` The ${fmtPeaks(balance.topUpBalance)} Peaks you bought are kept and can be spent again once a plan is active.` : ""}
+                </p>
+                <Button size="sm" variant="outline" asChild className="gap-1">
+                  <Link href={NO_PLAN_HREF}>
+                    Choose a plan
+                    <ArrowUpRight className="size-3" />
+                  </Link>
+                </Button>
               </div>
             ) : (
               <div className="space-y-3">

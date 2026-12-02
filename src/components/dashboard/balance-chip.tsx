@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Zap, Infinity as InfinityIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useCreditsBalance, getCapStatus, spendableCap } from "@/hooks/use-credits";
+import { useCreditsBalance, getCapStatus, spendableCap, isNoPlan, NO_PLAN_COPY, NO_PLAN_HREF } from "@/hooks/use-credits";
 
 /**
  * Peaks balance in the dashboard top bar, as a fuel gauge.
@@ -72,6 +72,19 @@ export function BalanceChip() {
         <Zap className="size-3.5 text-brand-strong" aria-hidden />
         <InfinityIcon className="size-3.5" aria-hidden />
         <span>Peaks</span>
+      </Link>
+    );
+  }
+
+  if (isNoPlan(balance)) {
+    return (
+      <Link
+        href={NO_PLAN_HREF}
+        title={NO_PLAN_COPY}
+        className="hidden items-center gap-1.5 rounded-full border border-destructive/45 px-2.5 py-1 text-xs font-medium text-destructive-on-tint transition-colors hover:border-destructive/75 sm:inline-flex"
+      >
+        <Zap className="size-3.5" aria-hidden />
+        <span>No active plan</span>
       </Link>
     );
   }

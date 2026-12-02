@@ -9,6 +9,9 @@ import type { ChargePage } from "@/lib/charge-record";
 
 export type MeteredBalance = {
   unlimited: false;
+  /** `"no_plan"`: the business holds no active plan (no plan, trial ended, cancelled, the store ended it). Nothing is spendable; bought Peaks are kept but not
+   *  spendable until a plan is active. Absent on every other balance, and on an api that predates it. */
+  state?: "no_plan";
   plan: string;
   metric: string;
   hardCap: number;
@@ -25,8 +28,9 @@ export type MeteredBalance = {
    *  Read this to render a pause; never re-derive it from the numbers. */
   blocked: boolean;
   remaining: number;
-  windowStartAt: string;
-  resetAt: string;
+  /** Absent for `state: "no_plan"` (there is no wallet window). Never read them without a guard. */
+  windowStartAt?: string;
+  resetAt?: string;
   boostAddonKey: string | null;
   /** Depleting Peaks bought as a top-up pack. Durable — NOT part of the
    *  rolling window, and consumed only once the window allowance is spent.
@@ -44,6 +48,16 @@ export type MeteredBalance = {
 };
 
 export type CreditsBalance = { unlimited: true; plan: string } | MeteredBalance;
+
+/** True when the api says the business has no active plan (balance `state: "no_plan"`). */
+export function isNoPlan(balance: CreditsBalance | undefined): boolean {
+  return !!balance && !balance.unlimited && balance.state === "no_plan";
+}
+
+/** The one line shown wherever a no-plan balance would otherwise print a cap or a reset date. */
+export const NO_PLAN_COPY = "No active plan. Choose a plan to resume.";
+/** The existing plan link (the same page `capRecoveryCta` sends a business with no paid plan to). */
+export const NO_PLAN_HREF = "/dashboard/settings/billing";
 
 export interface RateCardUseCase {
   useCase: string;
