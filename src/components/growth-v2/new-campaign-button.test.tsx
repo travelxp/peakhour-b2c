@@ -26,7 +26,13 @@ describe("New campaign button (NC-1)", () => {
     expect(out).toContain("Connect");
     expect(out).toContain("TikTok ads aren&#x27;t in Peakhour yet");
     expect(out).toContain("Not available yet");
-    expect(out).toContain("Saved paused. Nothing spends until you turn it on. No Growth plan needed.");
+    expect(out).toContain("Nothing spends until you turn it on: campaigns are saved paused, LinkedIn boosts as drafts. No Growth setup needed.");
+  });
+
+  it("with no rows and no error (not loaded) says nothing about connections", () => {
+    const out = renderToStaticMarkup(<NewCampaignMenuBody options={undefined} />);
+    expect(out).not.toContain("couldn");
+    expect(out).not.toContain("Not connected");
   });
 
   it("on an error says the connections could not be read, and never says not connected", () => {
@@ -34,6 +40,6 @@ describe("New campaign button (NC-1)", () => {
     expect(out).toContain("couldn&#x27;t read your connections");
     expect(out).not.toContain("Not connected");
     expect(out).not.toContain("Connect<");
-    expect(out).toContain("Saved paused");
+    expect(out).toContain("No Growth setup needed");
   });
 });

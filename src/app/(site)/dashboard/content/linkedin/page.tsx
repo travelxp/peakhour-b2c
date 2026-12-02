@@ -205,7 +205,7 @@ function LinkedInTabs({
   // reload or Back never forces it (the ads panels' `?new=1` rule).
   const [boostOpened, setBoostOpened] = useState(() => params.get("tab") === "boost");
   useEffect(() => {
-    if (!params.get("tab")) return;
+    if (params.get("tab") !== "boost") return;
     const next = new URLSearchParams(params.toString());
     next.delete("tab");
     const qs = next.toString();

@@ -260,6 +260,8 @@ function ConnectedView({ channelKey }: { channelKey: AdsChannelKey }) {
   const account = [...list, ...others].find((a) => a.id === accountId);
 
   // S3: a query still waiting for the business has no data and no error: that is loading, not "no accounts".
+  // With no form to open (no account chosen, or a pause-only one) the request is spent, so a later switch to an enabled account does not open it.
+  if (wantsNew && accounts.data && (!account || pauseOnly)) setWantsNew(false);
   if (!accounts.data && !accounts.isError) return <SkeletonStack />;
   // A failed read is NOT "no ad accounts".
   if (accounts.isError) {

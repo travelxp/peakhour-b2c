@@ -36,7 +36,7 @@ const ORDER: Array<{ key: NewCampaignChannelKey; label: string; query?: string }
 ];
 
 /** The one sentence under the New campaign button. True for every row: Meta, Google and X save paused, LinkedIn saves a draft. */
-export const NEW_CAMPAIGN_SAVE_NOTE = "Saved paused. Nothing spends until you turn it on. No Growth plan needed.";
+export const NEW_CAMPAIGN_SAVE_NOTE = "Nothing spends until you turn it on: campaigns are saved paused, LinkedIn boosts as drafts. No Growth setup needed.";
 
 /**
  * One row per channel, always the same five in the same order. A live connection opens the create flow; a stale one says Reconnect

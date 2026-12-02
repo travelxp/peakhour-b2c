@@ -10,7 +10,7 @@ export const GROWTH: HubContent = {
   ],
   eyebrow: "Growth",
   directAnswer:
-    "Plan your growth and approve every ad. Peakhour drafts a strategy, creates, shows and pauses your Meta ads, creates and pauses X ads, and manages your LinkedIn posts. In beta, Peakhour Summit reviews growth decisions before you make them. Google Ads and LinkedIn Ads are coming soon.",
+    "Plan your growth and approve every ad. Peakhour drafts a strategy, shows and pauses your Meta ads, creates and pauses X ads, and manages your LinkedIn posts. In beta, Peakhour Summit reviews growth decisions before you make them. Google Ads and LinkedIn Ads are coming soon.",
   items: [
     liveItem("growth.peakhour_summit.reviews_proposals", "web", "Peakhour Summit"),
     liveItem("growth.campaign_planning.plan_for_approval", "web", "Growth strategy", 0),
@@ -41,7 +41,7 @@ export const GROWTH: HubContent = {
     },
     {
       q: "Can it create Meta campaigns?",
-      a: "Yes. From Ad campaigns you can create a Meta campaign, with its ad set and ad. It is saved paused, so nothing spends until you turn it on, and a Growth plan is optional. You can also list your campaigns with results, and pause or resume them.",
+      a: "Not from the dashboard panel today. It lists your Meta campaigns, ad sets and ads with results, and lets you pause or resume them.",
     },
     {
       q: "Does it spend my budget on its own?",

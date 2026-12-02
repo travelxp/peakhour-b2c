@@ -116,6 +116,16 @@ function AdsHub() {
   // way; `isPending` is false on error in TanStack v5, so check both.
   const connectionStateKnown = !integrations.isPending && !integrations.isError;
 
+  // NC-1: the header's New campaign button can point at the channel already on screen (same route, only `new=1` appears). The panels
+  // read `?new=1` once, on mount, so each arrival of it remounts the panel (a rising edge, adjusted during render like `pendingChannel`).
+  const urlWantsNew = params.get("new") === "1";
+  const [seenNew, setSeenNew] = useState(urlWantsNew);
+  const [newSeq, setNewSeq] = useState(0);
+  if (urlWantsNew !== seenNew) {
+    setSeenNew(urlWantsNew);
+    if (urlWantsNew) setNewSeq((n) => n + 1);
+  }
+
   const paramChannel = params.get(ADS_CHANNEL_PARAM);
   const hasExplicitChannel = isAdsChannelKey(paramChannel);
 
@@ -257,7 +267,7 @@ function AdsHub() {
             const Panel = PANELS[c.key];
             return (
               <TabsContent key={c.key} value={c.key} className="mt-6">
-                <Panel channelKey={c.key} />
+                <Panel key={newSeq} channelKey={c.key} />
               </TabsContent>
             );
           })}

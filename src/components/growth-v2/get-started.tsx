@@ -91,8 +91,9 @@ export function GetStartedView(p: GetStartedViewProps) {
 
 /** "Create a campaign yourself": a button per connected channel, or a way to connect one. */
 export function ManualCampaignCard({ links, hasConnection = false }: { links: NewCampaignOption[] | undefined; hasConnection?: boolean }) {
-  // Only live channels get a button here; the rest (reconnect, connect, TikTok) are in the New campaign menu, which reads the same rows.
-  const ready = links?.filter((l) => l.state === "connected");
+  // Only live account-based channels get a button here; the rest (LinkedIn, reconnect, connect, TikTok) are in the New campaign menu, which reads the same rows.
+  // LinkedIn is left to the menu: it starts from a post, not from an account, budget and ad.
+  const ready = links?.filter((l) => l.state === "connected" && l.key !== "linkedin");
   return (
     <Card data-testid="create-yourself">
       <CardHeader>
@@ -110,7 +111,7 @@ export function ManualCampaignCard({ links, hasConnection = false }: { links: Ne
         ) : (
           ready.map((l) => (
             <Button key={l.key} asChild variant="outline">
-              <Link href={l.href ?? ADS_ROUTE}>{l.key === "linkedin" ? "Boost a LinkedIn post" : `New ${l.label} campaign`}</Link>
+              <Link href={l.href ?? ADS_ROUTE}>{`New ${l.label} campaign`}</Link>
             </Button>
           ))
         )}
