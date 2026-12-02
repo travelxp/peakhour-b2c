@@ -12,7 +12,7 @@ describe("Growth home before setup (GM-2)", () => {
     expect(out).toContain("Let Peakhour run your ads");
     expect(out).toContain("It ends with Start plan");
     expect(out).not.toContain("one confirmation on WhatsApp");
-    expect(out).toContain("Nothing spends until you press it");
+    expect(out).toContain("Nothing spends until it is pressed");
     expect(out).toContain("Create a campaign yourself");
     expect(out).toContain("No Growth setup and no WhatsApp");
     expect(out).toContain("saved paused");

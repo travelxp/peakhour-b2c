@@ -33,10 +33,16 @@ describe("useCanSpend has three answers", () => {
       as(r);
       expect(probe(), r).toBe(false);
     }
-    as(undefined);
+    // still loading: no organisations yet
+    h.orgs = [];
     expect(probe()).toBeUndefined();
     h.orgs = undefined;
     expect(probe()).toBeUndefined();
+    // loaded, but this organisation or its role cannot be found: false, never a button dead forever with no reason
+    h.orgs = [{ _id: "other-org", role: "owner" }];
+    expect(probe()).toBe(false);
+    h.orgs = [{ _id: "org-1", role: "" }];
+    expect(probe()).toBe(false);
   });
 });
 

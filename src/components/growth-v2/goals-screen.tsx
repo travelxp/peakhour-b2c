@@ -48,7 +48,7 @@ import { PageShell } from "@/components/dashboard/page-shell";
 import { PendingChangeNote, PlanChangeDialog } from "./plan-change";
 import { ChangeNote } from "./change-note";
 import { useCanSpend } from "@/hooks/use-can-spend";
-import { dialogWords, endGoalNote } from "@/lib/growth-v2-role";
+import { endGoalNote } from "@/lib/growth-v2-role";
 import { QueryBoundary } from "./query-boundary";
 import { ToneBadge, type Tone } from "./tone";
 
@@ -343,7 +343,7 @@ function EndGoalDialog({ m, goal, onClose }: { m: MandateView; goal: MandateGoal
   const rest = activeGoals(m).filter((g) => g.goalId !== goal.goalId);
   const canSpend = useCanSpend();
   return (
-    <PlanChangeDialog title={`End ${goal.label}`} build={() => endGoalPatch(m, goal)} onClose={onClose} submitLabel={canSpend === true ? "End goal" : canSpend === false ? "End goal and send for confirmation" : dialogWords(canSpend).label}>
+    <PlanChangeDialog title={`End ${goal.label}`} build={() => endGoalPatch(m, goal)} onClose={onClose} submitLabel={canSpend === false ? "End goal and send for confirmation" : "End goal"}>
       <p className="text-sm">
         {endGoalNote(goal.label, canSpend)} It stays on this page as ended{goal.campaignIds?.length ? ", with its campaigns left as they are" : ""}.
       </p>

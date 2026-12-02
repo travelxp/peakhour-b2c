@@ -70,7 +70,7 @@ export function GetStartedView(p: GetStartedViewProps) {
                 Let Peakhour run your ads
               </CardTitle>
               <CardDescription>
-                Answer three questions and Peakhour drafts a plan: what you want more of, what you can spend, where to run it. It ends with Start plan. Nothing spends until you press it.
+                Answer three questions and Peakhour drafts a plan: what you want more of, what you can spend, where to run it. It ends with Start plan, which an owner or admin presses. Nothing spends until it is pressed.
               </CardDescription>
             </CardHeader>
             <CardContent>
