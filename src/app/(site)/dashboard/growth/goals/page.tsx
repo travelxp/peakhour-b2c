@@ -1,5 +1,10 @@
+import { RequirePlan } from "@/components/growth-v2/require-plan";
 import { GoalsScreen } from "@/components/growth-v2/goals-screen";
 
 export default function GrowthGoalsPage() {
-  return <GoalsScreen />;
+  return (
+    <RequirePlan>
+      <GoalsScreen />
+    </RequirePlan>
+  );
 }

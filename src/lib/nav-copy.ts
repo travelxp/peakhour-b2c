@@ -212,6 +212,10 @@ export const SUB_COPY: Record<string, NavCopy> = {
     description: "Set your goals and limits so Growth can begin.",
     aliases: ["First run"],
   },
+  "/dashboard/ads": {
+    label: "Ad campaigns",
+    description: "Create and manage your ad campaigns yourself.",
+  },
 
   // Commerce
   "/dashboard/commerce": {

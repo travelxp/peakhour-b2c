@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
+import { ceilingRefusalFixOf } from "@/lib/ads-ceiling-refusal";
 import { AdvertisingDeclarationDialog, useOrgRole } from "@/components/ads/advertising-declaration-dialog";
 import {
   canDeclareForBusiness,
@@ -414,6 +415,10 @@ export function BoostCampaignDialog({
           err,
           "Boosting isn't possible on this ad account.",
         );
+      } else if (code === "BUDGET_ENVELOPE_EXCEEDED") {
+        // GM-2: the api's own sentence, and one button to where it is fixed (none for a missing exchange rate).
+        const fix = ceilingRefusalFixOf(err);
+        toast.error((err as ApiError).message, fix ? { action: { label: fix.label, onClick: () => { window.location.href = fix.href; } } } : undefined);
       } else if (isDeclarationRefusal(code)) {
         toast.error((err as ApiError).message, {
           action: { label: "Confirm declaration", onClick: () => setDeclareOpen(true) },

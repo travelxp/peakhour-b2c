@@ -7,6 +7,8 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
+import { CeilingRefusalButton } from "@/components/ads/ceiling-refusal-button";
+import { ceilingRefusalFixOf, type CeilingRefusalFix } from "@/lib/ads-ceiling-refusal";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -165,6 +167,15 @@ function ConnectedView({ channelKey }: { channelKey: AdsChannelKey }) {
   const params = useSearchParams();
   const queryClient = useQueryClient();
   const queryAccountId = params.get(ACCOUNT_PARAM) ?? null;
+  // `?new=1` (Growth's "Create a campaign yourself") opens the Create campaign dialog straight away. Read once, then dropped from
+  // the URL, so closing it, a reload or Back never reopens it (the Meta panel's rule).
+  const [openNewCampaign, setOpenNewCampaign] = useState(() => params.get("new") === "1");
+  useEffect(() => {
+    if (params.get("new") !== "1") return;
+    const next = new URLSearchParams(params.toString());
+    next.delete("new");
+    router.replace(`${pathname}?${next.toString()}`, { scroll: false });
+  }, [params, pathname, router]);
 
   const accounts = useQuery({
     queryKey: ["x-ads-accounts"],
@@ -431,6 +442,8 @@ function ConnectedView({ channelKey }: { channelKey: AdsChannelKey }) {
           <CreateCampaignDialog
             key={accountId}
             accountId={accountId}
+            defaultOpen={openNewCampaign}
+            onDismiss={() => setOpenNewCampaign(false)}
             onCreated={() =>
               queryClient.invalidateQueries({ queryKey: ["x-ads-campaigns", accountId] })
             }
@@ -614,16 +627,21 @@ function CampaignRow({
 function CreateCampaignDialog({
   accountId,
   onCreated,
+  defaultOpen = false,
+  onDismiss,
 }: {
   accountId: string;
   onCreated: () => void;
+  defaultOpen?: boolean;
+  /** The dialog was closed once: a remount (another account) must not open it again. */
+  onDismiss?: () => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const [name, setName] = useState("");
   const [fundingId, setFundingId] = useState<string>("");
   const [dailyBudget, setDailyBudget] = useState("10");
   const [error, setError] = useState<string | null>(null);
-
+  const [ceilingFix, setCeilingFix] = useState<CeilingRefusalFix | undefined>();
   const fundingInstruments = useQuery({
     queryKey: ["x-ads-funding", accountId],
     queryFn: () => xAdsApi.listFundingInstruments(accountId),
@@ -643,6 +661,7 @@ function CreateCampaignDialog({
   // must show the result. cancelRefetch: false joins a fetch already running.
   const onOpenChange = (next: boolean) => {
     setOpen(next);
+    if (!next) onDismiss?.();
     if (next) void fundingInstruments.refetch({ cancelRefetch: false });
   };
 
@@ -661,11 +680,13 @@ function CreateCampaignDialog({
       setName("");
       setFundingId("");
       setDailyBudget("10");
+      setCeilingFix(undefined);
       setError(null);
       onCreated();
     },
     onError: (err: unknown) => {
       setError(err instanceof ApiError ? err.message : "Failed to create campaign.");
+      setCeilingFix(ceilingRefusalFixOf(err));
       // The card changed between load and submit (peakhour-api#1557): the
       // message above says so, and a fresh list shows what can be billed now.
       if (
@@ -804,6 +825,7 @@ function CreateCampaignDialog({
           {error && (
             <p className="text-sm text-destructive" role="status">{error}</p>
           )}
+          {error && ceilingFix ? <CeilingRefusalButton fix={ceilingFix} /> : null}
         </div>
 
         <DialogFooter>

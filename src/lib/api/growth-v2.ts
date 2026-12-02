@@ -2,6 +2,7 @@ import { useRef } from "react";
 import { keepPreviousData, useInfiniteQuery, useMutation, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, newActionKey } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
+import { rememberPendingPlan } from "@/lib/growth-v2-pending";
 import { CREDITS_KEY } from "@/hooks/use-credits";
 import { isDraftingNewType, newTypeRefetchInterval } from "@/lib/growth-v2-firstrun";
 import { seriesFromHome, type HomeSeries, type PacingSeries } from "@/lib/growth-v2-series";
@@ -1069,9 +1070,15 @@ export function useFirstRunDraft(body: FirstRunDraftRequest, opts: { enabled?: b
 /** Send the plan to WhatsApp for confirmation. Nothing is written to the mandate until the link's code is accepted. */
 export function useConfirmPlan() {
   const qc = useQueryClient();
+  const { business } = useAuth();
+  const businessId = business?._id;
   return useMutation({
     mutationFn: (body: ConfirmPlanBody) => growthV2Api.confirm(body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["growth-v2"] }),
+    onSuccess: (_res, body) => {
+      // GM-2: the api does not report a pending first plan, so Growth home is told here, whichever screen sent it.
+      rememberPendingPlan(businessId, body);
+      return qc.invalidateQueries({ queryKey: ["growth-v2"] });
+    },
   });
 }
 

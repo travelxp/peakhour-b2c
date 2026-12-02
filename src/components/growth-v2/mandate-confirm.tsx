@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleCheck, LinkIcon, ShieldCheck } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { FlowButton, FlowCard, FlowHead, FlowNotice, FlowPage, FlowSpinner, flowFacts } from "@/components/marketing/flow/flow-kit";
@@ -24,7 +24,9 @@ export function MandateConfirm({ token }: { token: string }) {
   // from someone who holds a valid code in WhatsApp.
   const [asked, setAsked] = useState(false);
   const send = useMutation({ mutationFn: () => growthLinkApi.sendCode(token), onSuccess: () => setAsked(true) });
-  const confirm = useMutation({ mutationFn: (c: string) => growthLinkApi.confirm(token, cleanCode(c)) });
+  const queryClient = useQueryClient();
+  // GM-2: the plan now exists, and Growth home and the sidebar read "is there a plan" from a cache that is up to a minute old.
+  const confirm = useMutation({ mutationFn: (c: string) => growthLinkApi.confirm(token, cleanCode(c)), onSuccess: () => queryClient.invalidateQueries({ queryKey: ["growth-v2"] }) });
 
   const link = described.data;
   // Asking for a new code clears the last wrong one (below), so what is shown is always the newest answer: a stale "not right"
