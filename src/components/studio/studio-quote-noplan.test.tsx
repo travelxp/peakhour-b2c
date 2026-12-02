@@ -31,3 +31,45 @@ describe("the Studio price line with no active plan (A1)", () => {
     expect(renderToStaticMarkup(<C />)).toBe("<i>null</i>");
   });
 });
+
+describe("Studio confirms with no active plan (A1)", () => {
+  const noPlanBalance = { ...base, state: "no_plan", remaining: 0, blocked: true, hardCap: 0, softCap: 0, topUpUsable: false, resetAt: undefined, windowStartAt: undefined };
+
+  it("a FREE step keeps the word Free (free work is not gated by the plan)", () => {
+    h.balance = noPlanBalance;
+    const html = renderToStaticMarkup(
+      <StudioNoPlanProvider>
+        <QuoteBlock state="quote" free kind="total" left={null} />
+      </StudioNoPlanProvider>,
+    );
+    expect(html).not.toContain("No active plan");
+    expect(html).toMatch(/Free/);
+  });
+
+  it("the Make final bar drops the price and holds Make; a free step keeps its button", async () => {
+    const { MakeFinalBarView } = await import("./make-final");
+    h.balance = noPlanBalance;
+    const bar = (free: boolean) =>
+      renderToStaticMarkup(
+        <StudioNoPlanProvider>
+          <MakeFinalBarView count={2} final="on" quote={{ state: "quote", peaks: 120, free }} canMake onMake={() => {}} />
+        </StudioNoPlanProvider>,
+      );
+    const paid = bar(false);
+    expect(paid).not.toContain("120 Peaks");
+    expect(paid).toMatch(/<button[^>]*disabled=""[^>]*>[^<]*Make/);
+    expect(bar(true)).not.toMatch(/<button[^>]*disabled=""[^>]*>[^<]*Make/);
+  });
+
+  it("an ordinary business keeps its price and a live Make", async () => {
+    const { MakeFinalBarView } = await import("./make-final");
+    h.balance = base;
+    const html = renderToStaticMarkup(
+      <StudioNoPlanProvider>
+        <MakeFinalBarView count={2} final="on" quote={{ state: "quote", peaks: 120 }} canMake onMake={() => {}} />
+      </StudioNoPlanProvider>,
+    );
+    expect(html).toContain("120 Peaks");
+    expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>[^<]*Make/);
+  });
+});

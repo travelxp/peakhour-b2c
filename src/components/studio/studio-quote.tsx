@@ -33,6 +33,10 @@ export function useNoPlan(): boolean {
  * presentational panel) taking the balance as a prop. Outside the provider the answer is false: a panel rendered alone prices as it always did.
  */
 const NoPlanContext = createContext(false);
+/** True inside the Studio layout (or a flow wrapped in the provider) when the business holds no active plan. Presentational panels read it to hold their confirm buttons. */
+export function useStudioNoPlan(): boolean {
+  return useContext(NoPlanContext);
+}
 export function StudioNoPlanProvider({ children }: { children: React.ReactNode }) {
   return <NoPlanContext.Provider value={useNoPlan()}>{children}</NoPlanContext.Provider>;
 }
@@ -87,7 +91,8 @@ export function QuoteBlock({ state, peaks = 0, kind = "total", units, free, left
           )}
         </div>
       )}
-      {state === "quote" && noPlan && (
+      {/* Free work is not gated by the plan (the charged press runs a free price without a balance read), so a free step keeps the word Free. */}
+      {state === "quote" && noPlan && !free && (
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" role="status">
           {NO_PLAN_COPY}
           <Link href={NO_PLAN_HREF} className="font-medium underline underline-offset-2">
@@ -95,7 +100,7 @@ export function QuoteBlock({ state, peaks = 0, kind = "total", units, free, left
           </Link>
         </p>
       )}
-      {state === "quote" && !noPlan && (
+      {state === "quote" && !(noPlan && !free) && (
         <>
           <p className="text-base font-semibold">{headline}</p>
           {left !== null && <p className="text-sm text-muted-foreground">{Q.left(formatPeaks(left))}</p>}

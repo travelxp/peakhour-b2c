@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useCallback, useMemo, useRef } from "react";
+import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api, ApiError, newActionKey } from "@/lib/api";
@@ -265,6 +266,7 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
   // after this component's early returns, a react-hooks/rules-of-hooks
   // violation).
   const queryClient = useQueryClient();
+  const router = useRouter();
   const [generatingPlaceholderIdx, setGeneratingPlaceholderIdx] = useState<number | null>(null);
   // Per-placeholder resolution busy index (paste-URL / library pick).
   const [resolvingPlaceholderIdx, setResolvingPlaceholderIdx] = useState<number | null>(null);
@@ -509,7 +511,7 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
     } catch (err) {
       // Refused before it started (too few credits, already running): nothing was charged, and the api says what to do.
       const refusal = err instanceof ApiError ? chargedTaskRefusal(err.code, err.message) : undefined;
-      if (refusal) toastChargedRefusal(refusal);
+      if (refusal) toastChargedRefusal(refusal, (href) => router.push(href));
       else if (err instanceof ApiError && err.code === "QUOTE_NOT_HONOURED") {
         // The receipt for the price shown has lapsed: nothing ran. Drop it so the price is asked for again, then press again.
         queryClient.resetQueries({ queryKey: ["peaks-quote"] });

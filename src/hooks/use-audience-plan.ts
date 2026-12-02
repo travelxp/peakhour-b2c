@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
 import { NO_PLAN_COPY, NO_PLAN_HREF, NO_PLAN_ACTION, PLAN_INACTIVE_CODE } from "@/lib/no-plan";
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
@@ -36,6 +37,7 @@ import {
  */
 export function useAudiencePlan(opts?: { onPlanned?: (res: AudiencePlanResponse) => void }) {
   const queryClient = useQueryClient();
+  const router = useRouter();
 
   return useMutation({
     mutationFn: ({
@@ -137,7 +139,7 @@ export function useAudiencePlan(opts?: { onPlanned?: (res: AudiencePlanResponse)
       // charged, and the api's sentence says what to do next (add credits, or wait for the first run to finish).
       const refusal = chargedTaskRefusal(code, err instanceof ApiError ? err.message : undefined);
       if (refusal) {
-        toastChargedRefusal(refusal);
+        toastChargedRefusal(refusal, (href) => router.push(href));
         return;
       }
       /**
@@ -191,21 +193,30 @@ export function useAudiencePlan(opts?: { onPlanned?: (res: AudiencePlanResponse)
 }
 
 /**
+ * The toast for a refused charged task: the title and the sentence, with the plan action when the refusal is "no active plan" (one toast, kept until dismissed, since its button is the
+ * way forward). One place, so every site shows it alike. `go` is the caller's router push, so the plan page opens without a full reload.
+ */
+export function toastChargedRefusal(
+  refusal: { title: string; description: string; action?: { label: string; href: string } },
+  go?: (href: string) => void,
+): void {
+  const action = refusal.action;
+  toast.error(refusal.title, {
+    description: refusal.description,
+    ...(action ? { id: "plan-inactive", duration: Infinity, action: { label: action.label, onClick: () => (go ? go(action.href) : window.location.assign(action.href)) } } : {}),
+  });
+}
+
+/**
  * The two refusals a CHARGED task can answer before it starts (peakhour-api `chargedAct`): too few Peaks for its price
  * (429 CREDITS_EXHAUSTED) and the same task already running for this business (409 ACT_ALREADY_RUNNING). Neither ran the model
  * and neither charged anything. The api's message already names the price, what is left and what to do, so it is rendered, not
  * replaced; the title says what happened. Any other code is not ours: undefined.
  */
-/** The toast for a refused charged task: the title and the api's sentence, with the plan action when the refusal is "no active plan". One place, so every site shows it alike. */
-export function toastChargedRefusal(refusal: { title: string; description: string; action?: { label: string; href: string } }): void {
-  const action = refusal.action;
-  toast.error(refusal.title, { description: refusal.description, ...(action ? { action: { label: action.label, onClick: () => window.location.assign(action.href) } } : {}) });
-}
-
 export function chargedTaskRefusal(code: string | undefined, message: string | undefined): { title: string; description: string; action?: { label: string; href: string } } | undefined {
   // A1: no active plan: the plan is the way forward, not Peaks, and the api's sentence is about a different refusal.
   if (code === PLAN_INACTIVE_CODE) {
-    return { title: "No active plan.", description: NO_PLAN_COPY, action: { label: NO_PLAN_ACTION, href: NO_PLAN_HREF } };
+    return { title: "No active plan.", description: "Choose a plan to resume. Nothing was charged.", action: { label: NO_PLAN_ACTION, href: NO_PLAN_HREF } };
   }
   if (code === "CREDITS_EXHAUSTED") {
     return { title: "You don't have enough Peaks for this.", description: message || "Add Peaks, or wait for your allowance to reset. Nothing was started and nothing was charged." };

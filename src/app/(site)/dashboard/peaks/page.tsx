@@ -154,7 +154,7 @@ function UsageHistorySheet({ open, onOpenChange }: { open: boolean; onOpenChange
 
 // ── Buy more Peaks ─────────────────────────────────────────────────────────
 
-function BuyPeaks({ noPlan = false }: { noPlan?: boolean }) {
+function BuyPeaks({ noPlan = false, balanceLoading = false }: { noPlan?: boolean; /** The balance is not known yet: buying waits, so a no-plan business never sees a live Buy that turns off a moment later. */ balanceLoading?: boolean }) {
   const qc = useQueryClient();
   const search = useSearchParams();
   const { data, isLoading, isError } = usePeaksPacks();
@@ -313,8 +313,8 @@ function BuyPeaks({ noPlan = false }: { noPlan?: boolean }) {
         ? "Peaks packs are coming soon in your country."
         : null;
   // A1: Peaks bought now could not be spent: there is no plan to spend them on. Buying is off, and the card says why with the plan link beside it.
-  const cardBlocked = noPlan ? "Peaks can't be spent without an active plan, so buying more is switched off." : cardReason(countryBlocked, data.packs);
-  const canBuy = (p: PeaksPack) => p.purchasable && countryBlocked === null && !noPlan;
+  const cardBlocked = noPlan ? "Peaks can't be spent without an active plan, so buying is switched off." : cardReason(countryBlocked, data.packs);
+  const canBuy = (p: PeaksPack) => p.purchasable && countryBlocked === null && !noPlan && !balanceLoading;
   // Same rule as the public /peaks page (lowest price per 1,000 Peaks, derived,
   // never stored), ranked among the packs this org can BUY: a badge on a
   // greyed-out button points the buyer at the one pack they can't have.
@@ -344,7 +344,6 @@ function BuyPeaks({ noPlan = false }: { noPlan?: boolean }) {
             {noPlan ? (
               <>
                 {" "}
-                {NO_PLAN_COPY}{" "}
                 <Link href={NO_PLAN_HREF} className="underline underline-offset-2">
                   {NO_PLAN_ACTION}
                 </Link>
@@ -565,7 +564,7 @@ export default function PeaksPage() {
         {/* Suspense: BuyPeaks reads useSearchParams (the ?pack= deep link and
             Stripe's ?session_id= return), which Next requires a boundary for. */}
         <Suspense fallback={null}>
-          <BuyPeaks noPlan={isNoPlan(balance)} />
+          <BuyPeaks noPlan={isNoPlan(balance)} balanceLoading={balanceLoading} />
         </Suspense>
 
         {/* ── Storage: its own line, apart from AI work ────────────── */}

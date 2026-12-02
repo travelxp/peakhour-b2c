@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 const h = vi.hoisted(() => ({ balance: undefined as unknown }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
+vi.mock("@tanstack/react-query", async (orig) => ({ ...(await orig<typeof import("@tanstack/react-query")>()), useQueryClient: () => ({ invalidateQueries: vi.fn() }) }));
 vi.mock("@/hooks/use-explain", () => ({
   useExplain: () => ({ query: { isLoading: false, data: { available: true, narration: null, stale: false } }, generate: { isPending: false, mutate: vi.fn() } }),
 }));

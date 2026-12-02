@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
  * A1: the Peaks page for a business with no active plan, rendered through the real page: one sentence and the plan link, no cap, no reset date,
  * and the pack cards present but switched off with the reason (Peaks bought now could not be spent).
  */
-const h = vi.hoisted(() => ({ balance: undefined as unknown }));
+const h = vi.hoisted(() => ({ balance: undefined as unknown, loading: false }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
 vi.mock("@tanstack/react-query", async (orig) => ({ ...(await orig<typeof import("@tanstack/react-query")>()), useQueryClient: () => ({ invalidateQueries: vi.fn() }) }));
@@ -24,7 +24,7 @@ vi.mock("@/hooks/use-peaks-packs", async (orig) => ({
 }));
 vi.mock("@/hooks/use-credits", async (orig) => ({
   ...(await orig<typeof import("@/hooks/use-credits")>()),
-  useCreditsBalance: () => ({ data: h.balance, isLoading: false }),
+  useCreditsBalance: () => ({ data: h.loading ? undefined : h.balance, isLoading: h.loading }),
   useCreditsRateCard: () => ({ data: { useCases: [] }, isLoading: false }),
   useCreditsHistory: () => ({ data: undefined, isLoading: false }),
 }));
@@ -46,7 +46,16 @@ describe("the Peaks page with no active plan (A1)", () => {
   it("switches buying off with the reason and does not sell packs that cannot be spent", () => {
     h.balance = noPlan;
     const html = renderToStaticMarkup(<PeaksPage />);
-    expect(html).toContain("Peaks can&#x27;t be spent without an active plan, so buying more is switched off.");
+    expect(html).toContain("Peaks can&#x27;t be spent without an active plan, so buying is switched off.");
+    expect(html.match(/buying is switched off/g)).toHaveLength(1); // the description says it once
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Buy<\/button>/);
+  });
+
+  it("buying waits for the balance: while it loads, Buy is disabled (never live and then off)", () => {
+    h.loading = true;
+    h.balance = base;
+    const html = renderToStaticMarkup(<PeaksPage />);
+    h.loading = false;
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Buy<\/button>/);
   });
 

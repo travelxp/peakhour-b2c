@@ -7,7 +7,8 @@ import { Sparkles, RefreshCw, Loader2, Lightbulb, Zap } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
-import { useCreditsBalance, useCreditsRateCard, getCapStatus, isNoPlan } from "@/hooks/use-credits";
+import { useCreditsBalance, useCreditsRateCard, getCapStatus, isNoPlan, CREDITS_KEY } from "@/hooks/use-credits";
+import { useQueryClient } from "@tanstack/react-query";
 import { NO_PLAN_COPY, NO_PLAN_HREF, NO_PLAN_ACTION, PLAN_INACTIVE_CODE } from "@/lib/no-plan";
 import { peaksCostSentence } from "@/lib/peaks-price-label";
 import { useExplain, type ExplainSurface, type ExplainNarration } from "@/hooks/use-explain";
@@ -32,10 +33,9 @@ const ACCENT: Record<ExplainNarration["sentiment"], string> = {
 export function ExplainCard({ surface, resource }: { surface: ExplainSurface; resource?: string }) {
   const { query, generate } = useExplain(surface, resource);
   const { data: balance } = useCreditsBalance();
+  const queryClient = useQueryClient();
   const { data: rateCard } = useCreditsRateCard();
   const [outOfPeaks, setOutOfPeaks] = useState(false);
-  // A1: no active plan (from the balance, or from a PLAN_INACTIVE refusal): the nudge says so, not "out of Peaks".
-  const [planInactive, setPlanInactive] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const data = query.data;
@@ -47,7 +47,8 @@ export function ExplainCard({ surface, resource }: { surface: ExplainSurface; re
   const pending = generate.isPending;
   // Pre-flight: don't let the click fail into a 429 if we already know they're
   // capped (also shows the nudge proactively, not just reactively).
-  const noPlan = isNoPlan(balance) || planInactive;
+  // A1: no active plan comes from the balance alone (a PLAN_INACTIVE refusal re-reads it), so it clears itself when a plan is chosen.
+  const noPlan = isNoPlan(balance);
   const hardCapped = getCapStatus(balance) === "hard" || outOfPeaks || noPlan;
 
   // True cost from the rate card, NOT a hard-coded guess — the price lives in
@@ -71,7 +72,7 @@ export function ExplainCard({ surface, resource }: { surface: ExplainSurface; re
           // Peaks hard cap (requireUnderFairUse → 429) — meter, don't paywall:
           // an honest top-up nudge, never a raw error.
           if (err instanceof ApiError && err.code === PLAN_INACTIVE_CODE) {
-            setPlanInactive(true);
+            void queryClient.invalidateQueries({ queryKey: [CREDITS_KEY] });
           } else if (err instanceof ApiError && (err.code === "CREDITS_EXHAUSTED" || err.status === 429)) {
             setOutOfPeaks(true);
           } else {

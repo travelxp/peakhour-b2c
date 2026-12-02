@@ -69,17 +69,7 @@ export function AddSpacePanel(p: AddSpacePanelProps) {
     );
   }
 
-  // A1: no active plan. A pack is paid in Peaks, and Peaks cannot be spent without a plan, so no price, no shortfall, no top-up: one sentence and the plan link.
-  if (p.noPlan && p.step !== "cancel") {
-    return (
-      <p className="text-sm">
-        {NO_PLAN_COPY}{" "}
-        <Link href={NO_PLAN_HREF} className="underline">{NO_PLAN_ACTION}</Link>
-      </p>
-    );
-  }
-
-  if (p.step === "confirm" && offer) {
+  if (p.step === "confirm" && offer && !p.noPlan) {
     return (
       <div className="space-y-4">
         <div className="rounded-lg border p-4">
@@ -108,7 +98,14 @@ export function AddSpacePanel(p: AddSpacePanelProps) {
 
   return (
     <div className="space-y-5">
-      {usage.canBuyPacks && usage.catalog.length > 0 ? (
+      {p.noPlan ? (
+        // A1: no active plan. A pack is paid in Peaks, and Peaks cannot be spent without a plan, so no price, no shortfall, no top-up: one sentence and the plan link. The packs the
+        // business already holds stay listed below, with their Cancel.
+        <p className="text-sm">
+          {NO_PLAN_COPY}{" "}
+          <Link href={NO_PLAN_HREF} className="underline">{NO_PLAN_ACTION}</Link>
+        </p>
+      ) : usage.canBuyPacks && usage.catalog.length > 0 ? (
         <section aria-label="Choose a pack" className="space-y-3">
           <p className="text-sm text-muted-foreground">
             Your Peaks: <span className="font-medium tabular-nums text-foreground">{p.balance === null ? "—" : peaksText(p.balance)}</span>

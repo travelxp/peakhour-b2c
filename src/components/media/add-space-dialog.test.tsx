@@ -201,6 +201,13 @@ describe("Add space with no active plan (A1)", () => {
     expect(out).toContain('href="/dashboard/settings/billing"');
     expect(out).not.toMatch(/Top up|more Peaks|Your Peaks:|Continue/);
   });
+  it("keeps 'Your packs' with their Cancel: only the Choose-a-pack part becomes the no-plan line", () => {
+    const out = panel(usage({ packs: [owned()] }), { noPlan: true, balance: null });
+    expect(out).toContain("No active plan. Choose a plan to resume.");
+    expect(out).toContain("Your packs");
+    expect(out).toContain("Cancel");
+    expect(out).not.toContain("Choose a pack");
+  });
   it("an ordinary business is unchanged", () => {
     expect(panel(usage(), { noPlan: false })).toContain("Your Peaks:");
   });
