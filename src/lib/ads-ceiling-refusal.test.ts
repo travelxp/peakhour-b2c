@@ -33,6 +33,7 @@ describe("NC-3 committed campaigns", () => {
       { platform: "linkedin", name: "TEST CAMPAIGN", status: "paused" },
       { platform: "meta", name: " ", status: "active" },
       { platform: "weird", name: "skipped" },
+      { platform: "constructor", name: "proto" },
     ],
   };
   it("lists the named campaigns as links to their channel tab, and keeps the Change ceiling button", () => {

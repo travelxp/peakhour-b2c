@@ -31,7 +31,7 @@ export function committedCampaignLinks(details: unknown): CommittedCampaignLink[
   const out: CommittedCampaignLink[] = [];
   for (const raw of list) {
     const c = raw as { platform?: unknown; name?: unknown; status?: unknown } | null;
-    if (!c || typeof c.platform !== "string" || !(c.platform in PLATFORM_LABEL)) continue;
+    if (!c || typeof c.platform !== "string" || !Object.hasOwn(PLATFORM_LABEL, c.platform)) continue;
     const name = typeof c.name === "string" && c.name.trim() !== "" ? c.name.trim() : "Unnamed campaign";
     const status = typeof c.status === "string" && c.status !== "" ? ` · ${c.status}` : "";
     out.push({ label: `${PLATFORM_LABEL[c.platform]} · ${name}${status}`, href: `${ADS_ROUTE}?channel=${c.platform}` });
