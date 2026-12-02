@@ -119,7 +119,7 @@ describe("Ads > Google: no enabled account", () => {
     // S1: the account Select (with the login's other accounts) and the pause-only view are still there, so a running campaign can be paused
     expect(container.querySelector('[aria-label="Google Ads account"]')).not.toBeNull();
     expect(container.textContent).toContain("Peakhour does not run new spend in this account.");
-    expect(container.textContent).not.toContain("New campaign");
+    expect(container.textContent).not.toContain("New Google campaign");
     expect(container.textContent).not.toContain("Conversion tracking");
   });
 
@@ -180,10 +180,62 @@ describe("Ads > Google: the account in ?customer=", () => {
     h.listAdAccounts.mockResolvedValue(answer(["1111111111"], "1111111111"));
     h.listCampaigns.mockResolvedValue({ campaigns: [camp("c1", "Diwali", "1111111111", "paused")] });
     await mount();
-    expect(container.textContent).toContain("New campaign");
+    expect(container.textContent).toContain("New Google campaign");
     expect(container.querySelector('[data-testid="callouts"]')).not.toBeNull();
     expect(container.textContent).toContain("Targeting");
     expect(container.textContent).toContain("Resume");
+  });
+});
+
+describe("Ads > Google: ?new=1 (NC-1)", () => {
+  it("opens the New campaign form, focuses its first field, and drops ?new=1 from the URL", async () => {
+    h.search.value = "channel=google&customer=1111111111&new=1";
+    h.listAdAccounts.mockResolvedValue(answer(["1111111111"], "1111111111"));
+    await mount();
+    expect(container.textContent).toContain("New Search campaign");
+    expect(container.querySelector("#google-new-campaign")).not.toBeNull();
+    expect(document.activeElement && container.querySelector("#google-new-campaign")!.contains(document.activeElement)).toBe(true);
+    const urls = h.replace.mock.calls.map((c) => String(c[0]));
+    expect(urls.some((u) => !u.includes("new=1"))).toBe(true);
+  });
+
+  it("opens when ?new=1 appears while the panel is already on screen, without a remount", async () => {
+    h.search.value = "channel=google&customer=1111111111";
+    h.listAdAccounts.mockResolvedValue(answer(["1111111111"], "1111111111"));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    // A fresh element each time: the same element object would bail out of the re-render.
+    const ui = () => (
+      <QueryClientProvider client={client}>
+        <GoogleAdsPanel channelKey="google" />
+      </QueryClientProvider>
+    );
+    await act(async () => root.render(ui()));
+    await settle();
+    expect(container.querySelector("#google-new-campaign")).toBeNull();
+    h.search.value = "channel=google&customer=1111111111&new=1";
+    await act(async () => root.render(ui()));
+    await settle();
+    expect(container.textContent).toContain("New Search campaign");
+  });
+
+  it("strips ?new=1 and pins the account in ONE replace, so neither write is lost", async () => {
+    h.search.value = "channel=google&new=1";
+    h.listAdAccounts.mockResolvedValue(answer(["1111111111"], "1111111111"));
+    await mount();
+    const last = String(h.replace.mock.calls.at(-1)![0]);
+    expect(last).toContain("customer=1111111111");
+    expect(last).not.toContain("new=1");
+  });
+
+  it("with no form (a pause-only account) shows what the panel always shows, and still drops ?new=1", async () => {
+    h.search.value = "channel=google&customer=3333333333&new=1";
+    h.listAdAccounts.mockResolvedValue(answer(["1111111111"], "1111111111"));
+    h.listCampaigns.mockResolvedValue({ campaigns: [] });
+    await mount();
+    expect(container.querySelector("#google-new-campaign")).toBeNull();
+    expect(container.textContent).toContain("Peakhour does not run new spend in this account.");
+    expect(h.replace).toHaveBeenCalled();
+    expect(h.replace.mock.calls.every((c) => !String(c[0]).includes("new=1"))).toBe(true);
   });
 });
 
@@ -215,7 +267,7 @@ describe("Ads > Google: an account the business did not enable is pause-only", (
     expect(buttons).toContain("Pause");
     expect(buttons).toContain("Manage");
     for (const word of ["Targeting", "Bidding", "Start", "Resume"]) expect(buttons).not.toContain(word);
-    expect(container.textContent).not.toContain("New campaign");
+    expect(container.textContent).not.toContain("New Google campaign");
     expect(container.querySelector('[data-testid="callouts"]')).toBeNull();
     expect(container.querySelector('[data-testid="web-conv"]')).toBeNull();
     expect(container.textContent).not.toContain("Conversion tracking");

@@ -6,13 +6,14 @@ import { LEARNING_TABS, RULES_TABS, activeSubHref, growthNav, isNotSetUp, mandat
 const labels = (s: MandateState) => growthNav(s).map((i) => i.label);
 
 describe("Growth nav", () => {
-  it("is the six screens in order, in the words the merchant sees (PL-3 added Goals)", () => {
-    expect(labels("present")).toEqual(["Growth home", "Suggested actions", "Ad channels & budget", "What's working", "Goals", "Guardrails"]);
+  it("is the screens in order, in the words the merchant sees (PL-3 added Goals, NC-1 put Ad campaigns second)", () => {
+    expect(labels("present")).toEqual(["Growth home", "Ad campaigns", "Suggested actions", "Ad channels & budget", "What's working", "Goals", "Guardrails"]);
   });
 
   it("points each screen at its route", () => {
     expect(growthNav("present").map((i) => i.href)).toEqual([
       "/dashboard/growth",
+      "/dashboard/ads",
       "/dashboard/growth/decisions",
       "/dashboard/growth/channels",
       "/dashboard/growth/learning",
@@ -89,8 +90,9 @@ describe("activeSubHref", () => {
     expect(at("/dashboard/growth/learning/signals")).toBe("/dashboard/growth/learning");
   });
 
-  it("lights Channels & money on campaign management", () => {
-    expect(at("/dashboard/ads")).toBe("/dashboard/growth/channels");
+  it("lights Ad campaigns on campaign management, and Ad channels & budget only on its own page (NC-1)", () => {
+    expect(at("/dashboard/ads")).toBe("/dashboard/ads");
+    expect(at("/dashboard/growth/channels")).toBe("/dashboard/growth/channels");
   });
 
   it("does not light a sibling whose name merely starts the same", () => {

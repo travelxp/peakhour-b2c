@@ -4,11 +4,12 @@ import { GetStartedView, ManualCampaignCard } from "./get-started";
 import type { PendingPlan } from "@/lib/growth-v2-pending";
 
 const pending: PendingPlan = { sentAt: 1, body: { goals: [], currency: "INR", monthlyCeiling: 1 } };
-const metaLink = { key: "meta" as const, label: "Create a Meta campaign", href: "/dashboard/ads?channel=meta&new=1" };
+const metaLink = { key: "meta" as const, label: "Meta", state: "connected" as const, href: "/dashboard/ads?channel=meta&new=1", note: "" };
 
 describe("Growth home before setup (GM-2)", () => {
   it("offers both ways, side by side, in the owner's words", () => {
-    const out = renderToStaticMarkup(<GetStartedView links={[metaLink]} />);
+    const out = renderToStaticMarkup(<GetStartedView links={[metaLink]} newCampaign={<button>New campaign</button>} />);
+    expect(out).toContain("New campaign");
     expect(out).toContain("Let Peakhour run your ads");
     expect(out).toContain("It ends with Start plan");
     expect(out).not.toContain("one confirmation on WhatsApp");
@@ -22,11 +23,11 @@ describe("Growth home before setup (GM-2)", () => {
   });
 
   it("a button per connected channel, or Connect an ad account when there is none", () => {
-    const two = renderToStaticMarkup(<ManualCampaignCard links={[metaLink, { key: "x", label: "Create an X campaign", href: "/dashboard/ads?channel=x&new=1" }]} />);
-    expect(two).toContain("Create a Meta campaign");
-    expect(two).toContain("Create an X campaign");
+    const two = renderToStaticMarkup(<ManualCampaignCard links={[metaLink, { key: "x" as const, label: "X", state: "connected" as const, href: "/dashboard/ads?channel=x&new=1", note: "" }]} />);
+    expect(two).toContain("New Meta campaign");
+    expect(two).toContain("New X campaign");
     expect(two).not.toContain("Connect an ad account");
-    const none = renderToStaticMarkup(<ManualCampaignCard links={[]} />);
+    const none = renderToStaticMarkup(<ManualCampaignCard links={[{ ...metaLink, state: "connect" as const, href: "/dashboard/integrations" }]} />);
     expect(none).toContain("Connect an ad account");
     expect(none).toContain('href="/dashboard/integrations"');
   });
@@ -34,7 +35,7 @@ describe("Growth home before setup (GM-2)", () => {
   it("claims nothing while the connections load", () => {
     const out = renderToStaticMarkup(<ManualCampaignCard links={undefined} />);
     expect(out).not.toContain("Connect an ad account");
-    expect(out).not.toContain("Create a Meta campaign");
+    expect(out).not.toContain("New Meta campaign");
   });
 
   it("with a plan waiting: says so, offers Resend and Change answers, keeps the manual card under it", () => {

@@ -8,7 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { api } from "@/lib/api";
 import { getAdsChannel, panelConnection, type AdsIntegrationRow } from "@/app/(site)/dashboard/ads/ads-channels";
 
-/** Where "Create a Meta campaign" goes: the Meta tab of Ad campaigns, with the New campaign dialog already open. */
+/** Where "New Meta campaign" goes: the Meta tab of Ad campaigns, with the New campaign dialog already open. */
 export const CREATE_META_CAMPAIGN_HREF = "/dashboard/ads?channel=meta&new=1";
 export const CONNECT_META_HREF = "/dashboard/integrations";
 
@@ -34,7 +34,7 @@ export function MetaQuickStartView({ state }: { state: "connected" | "needs_reau
       </CardHeader>
       <CardContent>
         <Button asChild>
-          <Link href={connected ? CREATE_META_CAMPAIGN_HREF : CONNECT_META_HREF}>{connected ? "Create a Meta campaign" : state === "needs_reauth" ? "Reconnect Meta" : "Connect Meta"}</Link>
+          <Link href={connected ? CREATE_META_CAMPAIGN_HREF : CONNECT_META_HREF}>{connected ? "New Meta campaign" : state === "needs_reauth" ? "Reconnect Meta" : "Connect Meta"}</Link>
         </Button>
       </CardContent>
     </Card>

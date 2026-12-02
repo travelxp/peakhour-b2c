@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { PageShell } from "@/components/dashboard/page-shell";
 import { useQuery } from "@tanstack/react-query";
 import { OAuthConnectResult } from "@/components/integrations/oauth-connect-result";
@@ -159,7 +160,10 @@ export default function LinkedInDashboardPage() {
         </Card>
       )}
 
-      <LinkedInTabs identity={identity} enabledIdentity={enabledIdentity} />
+      {/* useSearchParams (the Boost tab's `?tab=boost`) needs a Suspense boundary or the route bails out of static rendering. */}
+      <Suspense fallback={null}>
+        <LinkedInTabs identity={identity} enabledIdentity={enabledIdentity} />
+      </Suspense>
     </LinkedInPageShell>
   );
 }
@@ -181,6 +185,9 @@ function LinkedInTabs({
   identity: ReturnType<typeof useLinkedInIdentity>;
   enabledIdentity: ReturnType<typeof useLinkedInIdentity> | null;
 }) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
   // ★Library · Scheduled · Feed · Audience · Boost is the settled shape.
   // Library holds drafting AND the published archive — you write the next post
   // from how the last one did, and splitting those across tabs meant navigating
@@ -190,11 +197,20 @@ function LinkedInTabs({
   // "what is queued, and can I change it".
   const [tab, setTab] = useState<
     "library" | "scheduled" | "feed" | "audience" | "boost"
-  >("library");
+  >(() => (params.get("tab") === "boost" ? "boost" : "library"));
   const [scheduledOpened, setScheduledOpened] = useState(false);
   const [feedOpened, setFeedOpened] = useState(false);
   const [audienceOpened, setAudienceOpened] = useState(false);
-  const [boostOpened, setBoostOpened] = useState(false);
+  // NC-1: `?tab=boost` (the one New campaign button's LinkedIn row) opens the Boost tab. Read once, then dropped from the URL, so a
+  // reload or Back never forces it (the ads panels' `?new=1` rule).
+  const [boostOpened, setBoostOpened] = useState(() => params.get("tab") === "boost");
+  useEffect(() => {
+    if (params.get("tab") !== "boost") return;
+    const next = new URLSearchParams(params.toString());
+    next.delete("tab");
+    const qs = next.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  }, [params, pathname, router]);
   // Composer seed text — set when the user clicks "Use this draft" on
   // the Suggested Drafts panel. PostComposer accepts this as a prop and
   // seeds its internal text state when the value changes (tracked via
