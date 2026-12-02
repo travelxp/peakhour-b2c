@@ -26,6 +26,7 @@
     "contentRefresh": ["content_refresh"],
     "fixSearchText": ["seo.meta_draft", "seo.shorten"],
     "fixMetaDescription": ["seo.meta_draft"],
-    "fixProductDetails": ["commerce.product_enrich"]
+    "fixProductDetails": ["commerce.product_enrich"],
+    "growthSummit": ["growth.summit_review"]
   }
 }
