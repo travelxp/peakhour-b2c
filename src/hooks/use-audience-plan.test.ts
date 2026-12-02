@@ -5,6 +5,12 @@ import { chargedTaskRefusal } from "./use-audience-plan";
  * C7: a charged task that did not start says so in the api's words. Both refusals happen before the model is called, so the
  * merchant is told nothing was charged (the api's sentence does), and the title says what happened.
  */
+describe("chargedTaskRefusal with no active plan (A1)", () => {
+  it("PLAN_INACTIVE is the no-plan sentence with the plan link, whatever the api's own message says", () => {
+    expect(chargedTaskRefusal("PLAN_INACTIVE", "api words")).toEqual({ title: "No active plan.", description: "No active plan. Choose a plan to resume.", action: { label: "Choose a plan", href: "/dashboard/settings/billing" } });
+  });
+});
+
 describe("chargedTaskRefusal", () => {
   it("too few credits: the title says it, and the api's sentence (price, what is left, what to do) is the description", () => {
     const msg = "This takes 175 Peaks and you have 40 left. Nothing was started and nothing was charged. Add Peaks, or wait for your allowance to reset.";

@@ -54,10 +54,7 @@ export function isNoPlan(balance: CreditsBalance | undefined): boolean {
   return !!balance && !balance.unlimited && balance.state === "no_plan";
 }
 
-/** The one line shown wherever a no-plan balance would otherwise print a cap or a reset date. */
-export const NO_PLAN_COPY = "No active plan. Choose a plan to resume.";
-/** The existing plan link (the same page `capRecoveryCta` sends a business with no paid plan to). */
-export const NO_PLAN_HREF = "/dashboard/settings/billing";
+export { NO_PLAN_COPY, NO_PLAN_HREF, NO_PLAN_ACTION } from "@/lib/no-plan";
 
 export interface RateCardUseCase {
   useCase: string;

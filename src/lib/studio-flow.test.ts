@@ -78,6 +78,14 @@ const quote = (over: Partial<PressQuote> = {}): PressQuote => ({
   ...over,
 });
 
+import { ApiError as PlanApiError } from "@/lib/api";
+describe("studioRefusal with no active plan (A1)", () => {
+  it("PLAN_INACTIVE is the one no-plan sentence with the choose-a-plan action, not Add Peaks", () => {
+    const r = studioRefusal(new PlanApiError("PLAN_INACTIVE", "api words", 402));
+    expect(r).toMatchObject({ code: "PLAN_INACTIVE", tone: "error", text: "No active plan. Choose a plan to resume.", action: "choose_plan" });
+  });
+});
+
 describe("studioRefusal (spec 4.2)", () => {
   it("a switched-off use case is the not-released state: never a toast, never a charge", () => {
     const r = studioRefusal(err("CREATIVE_NOT_RELEASED", 409), "Making previews");

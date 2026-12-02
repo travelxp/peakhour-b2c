@@ -7,7 +7,8 @@ import { Sparkles, RefreshCw, Loader2, Lightbulb, Zap } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
-import { useCreditsBalance, useCreditsRateCard, getCapStatus } from "@/hooks/use-credits";
+import { useCreditsBalance, useCreditsRateCard, getCapStatus, isNoPlan } from "@/hooks/use-credits";
+import { NO_PLAN_COPY, NO_PLAN_HREF, NO_PLAN_ACTION, PLAN_INACTIVE_CODE } from "@/lib/no-plan";
 import { peaksCostSentence } from "@/lib/peaks-price-label";
 import { useExplain, type ExplainSurface, type ExplainNarration } from "@/hooks/use-explain";
 
@@ -33,6 +34,8 @@ export function ExplainCard({ surface, resource }: { surface: ExplainSurface; re
   const { data: balance } = useCreditsBalance();
   const { data: rateCard } = useCreditsRateCard();
   const [outOfPeaks, setOutOfPeaks] = useState(false);
+  // A1: no active plan (from the balance, or from a PLAN_INACTIVE refusal): the nudge says so, not "out of Peaks".
+  const [planInactive, setPlanInactive] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const data = query.data;
@@ -44,7 +47,8 @@ export function ExplainCard({ surface, resource }: { surface: ExplainSurface; re
   const pending = generate.isPending;
   // Pre-flight: don't let the click fail into a 429 if we already know they're
   // capped (also shows the nudge proactively, not just reactively).
-  const hardCapped = getCapStatus(balance) === "hard" || outOfPeaks;
+  const noPlan = isNoPlan(balance) || planInactive;
+  const hardCapped = getCapStatus(balance) === "hard" || outOfPeaks || noPlan;
 
   // True cost from the rate card, NOT a hard-coded guess — the price lives in
   // cfg_ai_models and ops can retune it. Falls back to unit-less copy rather
@@ -66,7 +70,9 @@ export function ExplainCard({ surface, resource }: { surface: ExplainSurface; re
         onError: (err) => {
           // Peaks hard cap (requireUnderFairUse → 429) — meter, don't paywall:
           // an honest top-up nudge, never a raw error.
-          if (err instanceof ApiError && (err.code === "CREDITS_EXHAUSTED" || err.status === 429)) {
+          if (err instanceof ApiError && err.code === PLAN_INACTIVE_CODE) {
+            setPlanInactive(true);
+          } else if (err instanceof ApiError && (err.code === "CREDITS_EXHAUSTED" || err.status === 429)) {
             setOutOfPeaks(true);
           } else {
             // Any other failure (model hiccup / network) — surface it, don't
@@ -116,12 +122,12 @@ export function ExplainCard({ surface, resource }: { surface: ExplainSurface; re
         {hardCapped && (
           <div className="flex items-center justify-between gap-3 rounded-md border border-warning/30 bg-warning/10 p-3 text-sm">
             <span className="text-warning-on-tint">
-              You&apos;re out of Peaks for now — top up to generate more explanations.
+              {noPlan ? NO_PLAN_COPY : "You're out of Peaks for now — top up to generate more explanations."}
             </span>
             <Button asChild size="sm" variant="outline">
-              <Link href="/dashboard/peaks">
+              <Link href={noPlan ? NO_PLAN_HREF : "/dashboard/peaks"}>
                 <Zap className="mr-1.5 h-3.5 w-3.5" />
-                Peaks
+                {noPlan ? NO_PLAN_ACTION : "Peaks"}
               </Link>
             </Button>
           </div>

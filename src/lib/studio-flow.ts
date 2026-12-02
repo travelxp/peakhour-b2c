@@ -1,4 +1,5 @@
 import { ApiError } from "@/lib/api";
+import { NO_PLAN_COPY } from "@/lib/no-plan";
 import { formatPeaks } from "@/lib/pricing";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import type { KitColor } from "@/lib/api/brand-kit";
@@ -37,7 +38,7 @@ export const STUDIO_PATHS = {
 
 // ── Errors: one function for every charged or changing call (spec 4.2) ────────────────────────────────────────
 
-export type RefusalAction = "add_peaks" | "see_progress" | "retry" | "new_plan" | "requote";
+export type RefusalAction = "choose_plan" | "add_peaks" | "see_progress" | "retry" | "new_plan" | "requote";
 
 export interface StudioRefusal {
   code: string;
@@ -78,6 +79,8 @@ export function studioRefusal(error: unknown, what = "That"): StudioRefusal {
         ...(left !== undefined ? { left } : {}),
       };
     }
+    case "PLAN_INACTIVE":
+      return { code: error.code, tone: "error", text: NO_PLAN_COPY, action: "choose_plan" };
     case "ACT_ALREADY_RUNNING":
     case "DUPLICATE_REQUEST":
       return { code: error.code, tone: "error", text: C.alreadyRunning, action: "see_progress" };

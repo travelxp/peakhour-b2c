@@ -371,7 +371,6 @@ describe("failures say the merchant was not charged", () => {
     ["QUOTE_NOT_HONOURED", 409],
     ["VALIDATION_ERROR", 400],
     ["NO_PLAN", 409],
-    ["PLAN_INACTIVE", 402],
   ])("%s", (code, status) => {
     const { text: t } = describeErrorLine(new ApiError(code, "x", status));
     expect(t).toContain("not charged");
