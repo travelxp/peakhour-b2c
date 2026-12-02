@@ -213,6 +213,8 @@ function ConnectedView({ channelKey }: { channelKey: AdsChannelKey }) {
   }, [isActiveChannel, accounts.data, queryAccountId, accountId, listedIds, setAccountParam]);
   // The selected account is not one this business runs new spend in: pause switches and analytics only.
   const pauseOnly = !choice.selectedEnabled;
+  // With no dialog to open (no account, or a pause-only one) a New campaign request is spent, so a later switch never opens it unasked.
+  if (openNewCampaign && accounts.data && (!accountId || pauseOnly)) newRequest.consume();
 
   const campaigns = useQuery({
     queryKey: ["x-ads-campaigns", accountId],
@@ -629,6 +631,7 @@ function CreateCampaignDialog({
   useEffect(() => {
     if (!openRequest) return;
     setOpen(true);
+    void fundingInstruments.refetch({ cancelRefetch: false });
     onRequestSpent?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- a request is spent when it opens the dialog
   }, [openRequest]);

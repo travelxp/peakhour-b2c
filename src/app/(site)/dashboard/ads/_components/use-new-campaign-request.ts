@@ -37,10 +37,11 @@ export function useNewCampaignRequest(channelKey: string) {
 
   const urlWantsNew = params.get("new") === "1";
   const [seenNew, setSeenNew] = useState(urlWantsNew);
-  const [requested, setRequested] = useState(urlWantsNew);
+  // Only a request for THIS channel: a panel still mounted for a beat after a switch never takes another channel's request.
+  const [requested, setRequested] = useState(urlWantsNew && isActiveChannel);
   if (urlWantsNew !== seenNew) {
     setSeenNew(urlWantsNew);
-    if (urlWantsNew) setRequested(true);
+    if (urlWantsNew && isActiveChannel) setRequested(true);
   }
   const consume = useCallback(() => setRequested(false), []);
 

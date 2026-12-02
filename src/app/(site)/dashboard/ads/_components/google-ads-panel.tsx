@@ -729,16 +729,17 @@ function CreateCampaignCard({ account, openRequest = false, onRequestSpent }: { 
   const [open, setOpen] = useState(openRequest);
   // The request is spent once it has opened the form (switching account starts a closed form again), then the form is scrolled to and
   // focused. The sections above it are still loading, so the scroll is repeated as they settle (unless the merchant has moved on).
-  const [reveal, setReveal] = useState(openRequest);
+  // A count, not a flag: the effect below never sets state, so its re-scroll timers are not cleared by its own re-render.
+  const [reveal, setReveal] = useState(openRequest ? 1 : 0);
   useEffect(() => {
     if (!openRequest) return;
     setOpen(true);
-    setReveal(true);
+    setReveal((n) => n + 1);
     onRequestSpent?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- a request is spent when it opens the form
   }, [openRequest]);
   useEffect(() => {
-    if (!reveal || !open) return;
+    if (reveal === 0 || !open) return;
     const card = document.getElementById(NEW_CAMPAIGN_CARD_ID);
     card?.scrollIntoView({ block: "center" });
     card?.querySelector<HTMLElement>("button, input, textarea, select")?.focus();
@@ -748,7 +749,6 @@ function CreateCampaignCard({ account, openRequest = false, onRequestSpent }: { 
         if (el?.contains(document.activeElement)) el.scrollIntoView({ block: "center" });
       }, ms),
     );
-    setReveal(false);
     return () => timers.forEach((t) => window.clearTimeout(t));
   }, [reveal, open]);
   // ★NOT GATED UP FRONT (DC-2): the api accepts the per-campaign "not political" tick, and refuses only with no current declaration

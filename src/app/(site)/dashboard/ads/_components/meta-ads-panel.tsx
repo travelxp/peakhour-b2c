@@ -260,6 +260,8 @@ function ConnectedView() {
     );
   }
 
+  // With no enabled account there is no New campaign dialog: a request is spent, so enabling one later never opens it unasked.
+  if (openNewCampaign && accounts.data && noAccountToCreateIn) newRequest.consume();
   if (list.length === 0) {
     return (
       <EmptyState
