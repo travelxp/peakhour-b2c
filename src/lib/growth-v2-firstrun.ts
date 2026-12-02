@@ -281,6 +281,7 @@ const SEND_SENTENCE: Record<string, string> = {
   SIGNAL_NOT_READY: "Finish setting up the conversion signal (or accept running without one) before the plan can be confirmed.",
   NO_TIME_ZONE: "Set your time zone first: ceilings, batching and quiet hours all read it.",
   ALREADY_ACTIVE: "This business already has a plan running. Change it from Goals.",
+  NOT_AUTHORISED: "Only an owner or admin can start the plan.",
   NO_VERIFIED_CONTACT: "Verify your WhatsApp number in Settings first; the confirmation link and code go to it.",
   UNKNOWN_APPROVER: "Every approver must be a verified contact of this business.",
   LINK_BUSY: "Another confirmation request for this business is in progress. Use the link it sent, or try again in a moment.",
@@ -290,7 +291,7 @@ const SEND_SENTENCE: Record<string, string> = {
 export function sendErrorMessage(err: unknown): string {
   if (err instanceof ApiError && err.code && SEND_SENTENCE[err.code]) return SEND_SENTENCE[err.code]!;
   if (err instanceof ApiError && err.code === "VALIDATION_ERROR") return "That plan is not one we can start. Check the ceiling and the target.";
-  return "We could not send the plan. Try again in a moment.";
+  return "We could not start the plan. Try again in a moment.";
 }
 
 /** PL-5b: how often First run asks again while the api builds a playbook for a new business type. */

@@ -6,19 +6,21 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { usePatchRules, type MandatePatch, type RulesResponse } from "@/lib/api/growth-v2";
 import { formatDate } from "@/lib/growth-v2-figure";
 import { SENT_FOR_CONFIRMATION, patchErrorMessage } from "@/lib/growth-v2-rules";
+import { useCanSpend } from "@/hooks/use-can-spend";
 
 /**
- * A change to the plan, confirmed on WhatsApp (plan 2.1; PL-3's Goals page and the Guardrails ceiling). ONE flow for every plan
- * change: the form builds a `mandate` patch, `PATCH /rules` stores it pending and sends the link, and this says so. Nothing
- * changes until the merchant opens the link and enters the code (`/growth/confirm/[token]`).
+ * A change to the plan (plan 2.1; PL-3's Goals page and the Guardrails ceiling). ONE flow for every plan change: the form builds a
+ * `mandate` patch and `PATCH /rules` sends it. GM-3: for an owner or admin, saving IS the confirmation, so the change applies at once
+ * and the dialog says so; anyone else's is stored pending with a link to their WhatsApp, and nothing changes until they open the link
+ * and enter the code (`/growth/confirm/[token]`).
  */
 export function PlanChangeDialog({
   title,
-  description = "We send a link to your WhatsApp. Your plan changes only when you open it and enter the code.",
+  description,
   build,
   onClose,
   onSent,
-  submitLabel = "Send for confirmation",
+  submitLabel,
   children,
 }: {
   title: string;
@@ -33,16 +35,20 @@ export function PlanChangeDialog({
 }) {
   const [error, setError] = useState<string>();
   const patch = usePatchRules();
+  const canSpend = useCanSpend();
   const sent = patch.isSuccess && patch.data.mandateChange !== undefined;
+  const applied = patch.isSuccess && patch.data.mandateApplied !== undefined;
   // A 200 that started no change leaves nothing to wait for: say so rather than sit there looking dead.
-  const notSent = patch.isSuccess && !sent;
+  const notSent = patch.isSuccess && !sent && !applied;
+  const words = description ?? (canSpend ? "Your plan changes as soon as you save." : "We send a link to your WhatsApp. Your plan changes only when you open it and enter the code.");
+  const label = submitLabel ?? (canSpend ? "Save change" : "Send for confirmation");
 
   function submit() {
     const p = build();
     if (p === undefined) return setError("Nothing is different from your plan.");
     if ("error" in p) return setError(p.error);
     setError(undefined);
-    patch.mutate({ mandate: p }, { onSuccess: (r) => (r.mandateChange ? onSent?.() : undefined) });
+    patch.mutate({ mandate: p }, { onSuccess: (r) => (r.mandateChange || r.mandateApplied ? onSent?.() : undefined) });
   }
 
   return (
@@ -50,11 +56,11 @@ export function PlanChangeDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
+          <DialogDescription>{words}</DialogDescription>
         </DialogHeader>
-        {sent ? (
+        {sent || applied ? (
           <p role="status" className="rounded-lg border border-success/30 bg-success/10 p-3 text-sm">
-            {SENT_FOR_CONFIRMATION}
+            {applied ? APPLIED : SENT_FOR_CONFIRMATION}
           </p>
         ) : (
           <div className="grid gap-4">
@@ -68,11 +74,11 @@ export function PlanChangeDialog({
         )}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose}>
-            {sent ? "Close" : "Cancel"}
+            {sent || applied ? "Close" : "Cancel"}
           </Button>
-          {sent ? null : (
+          {sent || applied ? null : (
             <Button type="button" onClick={submit} disabled={patch.isPending}>
-              {submitLabel}
+              {label}
             </Button>
           )}
         </DialogFooter>
@@ -80,6 +86,9 @@ export function PlanChangeDialog({
     </Dialog>
   );
 }
+
+/** Shown once an owner or admin's change is saved: it is already in the plan. */
+const APPLIED = "Saved. Your plan now says this.";
 
 /** A plan change waiting for its link and code; the same note on Guardrails and Goals. */
 export function PendingChangeNote({ change }: { change: NonNullable<RulesResponse["pendingChange"]> }) {

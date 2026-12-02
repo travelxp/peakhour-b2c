@@ -54,7 +54,7 @@ export function RulesBody({ rules, preview }: { rules: RulesResponse; preview: b
           <CardContent className="space-y-3 py-8 text-center">
             <p className="font-medium">Peakhour is off for this business.</p>
             <p className="mx-auto max-w-prose text-sm text-muted-foreground">
-              There is no plan yet. Answer a few questions and confirm on WhatsApp, and Peakhour starts by watching and proposing.
+              There is no plan yet. Answer a few questions and press Start plan, and Peakhour starts by watching and proposing.
             </p>
             <Button asChild>
               <Link href={`${GROWTH_HOME}/start`}>Start the first run</Link>
@@ -185,7 +185,7 @@ function NeverCrossed({ lines }: { lines: string[] }) {
 
 /**
  * The plan summary (PL-3): the ceiling, the goals in one line each with a link to Goals, and who approves. The goals' outcomes and
- * targets are changed on Goals; the ceiling is the plan's own, changed here with the same WhatsApp code.
+ * targets are changed on Goals; the ceiling is the plan's own, changed here (applied at once for an owner or admin).
  */
 function PlanCard({ mandate: m, preview }: { mandate: MandateView; preview: boolean }) {
   const [open, setOpen] = useState(false);
@@ -227,7 +227,7 @@ function PlanCard({ mandate: m, preview }: { mandate: MandateView; preview: bool
           </Row>
         </dl>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs text-muted-foreground">Each goal&apos;s outcome, target and share are on Goals. A change is confirmed on WhatsApp first, as your plan was.</p>
+          <p className="text-xs text-muted-foreground">Each goal&apos;s outcome, target and share are on Goals. A change you save applies right away.</p>
           <Button asChild size="sm" variant="outline">
             <Link href={GOALS_ROUTE}>Open Goals</Link>
           </Button>

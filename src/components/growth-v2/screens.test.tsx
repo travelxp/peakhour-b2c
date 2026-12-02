@@ -673,20 +673,36 @@ describe("First run", () => {
     expect(out).toMatch(/<button[^>]* disabled=""[^>]*>Save time zone/);
   });
 
-  it("keeps Send to WhatsApp off, with the reason, until the plan can be sent", () => {
+  it("keeps Start plan off, with the reason, until the plan can be started", () => {
     const off = html(<FirstRunView {...firstRun({ blockedReason: "Finish step 4 first: switch on your signal, or accept running without one." })} />);
-    expect(off).toMatch(/<button[^>]* disabled=""[^>]*>Send to WhatsApp to confirm/);
+    expect(off).toMatch(/<button[^>]* disabled=""[^>]*>Start plan/);
     expect(off).toContain("Finish step 4 first");
     const on = html(<FirstRunView {...firstRun()} />);
-    expect(on).not.toMatch(/<button[^>]* disabled=""[^>]*>Send to WhatsApp to confirm/);
-    expect(on).toContain("Send to WhatsApp to confirm");
+    expect(on).not.toMatch(/<button[^>]* disabled=""[^>]*>Start plan/);
+    expect(on).toContain("Start plan");
   });
 
-  it("after the send, says Check WhatsApp and that nothing spends yet", () => {
+  it("GM-3: nothing is sent to WhatsApp to confirm, and the copy says Start plan is what starts it", () => {
+    const out = html(<FirstRunView {...firstRun()} />);
+    expect(out).not.toContain("Send to WhatsApp to confirm");
+    expect(out).not.toContain("confirm on WhatsApp");
+    expect(out).toContain("Nothing spends until you press Start plan");
+  });
+
+  it("GM-3: a user without the spend role sees Start plan off, with 'Only an owner or admin can start the plan.'", () => {
+    const out = html(<FirstRunView {...firstRun({ canStart: false })} />);
+    expect(out).toMatch(/<button[^>]* disabled=""[^>]*>Start plan/);
+    expect(out).toContain("Only an owner or admin can start the plan.");
+    // an owner or admin (or a view that does not say) is not told so
+    expect(html(<FirstRunView {...firstRun({ canStart: true })} />)).not.toContain("Only an owner or admin");
+  });
+
+  it("after Start plan, says the plan has started (and no link was sent)", () => {
     const out = html(<FirstRunView {...firstRun({ sent: true })} />);
-    expect(out).toContain("Check WhatsApp");
-    expect(out).toContain("Until then nothing spends");
-    expect(out).toContain("Send the link again");
+    expect(out).toContain("Your plan has started");
+    expect(out).not.toContain("Check WhatsApp");
+    expect(out).not.toContain("Send the link again");
+    expect(out).toMatch(/<button[^>]* disabled=""[^>]*>Start plan/);
   });
 
   it("says why a send failed", () => {
