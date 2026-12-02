@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
+import { NO_PLAN_HREF, NO_PLAN_ACTION } from "@/lib/no-plan";
 import Link from "next/link";
 import { Check, ExternalLink, Loader2, ScrollText } from "lucide-react";
 import { toast } from "sonner";
@@ -532,6 +533,7 @@ function WriteSection({ type, markets, dirty, answersVersion, rows, onSplit }: {
   const [written, setWritten] = useState<{ response: Extract<GenerateResponse, { drafted: true }>; at: number; n: number } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [topUp, setTopUp] = useState(false);
+  const [plan, setPlan] = useState(false);
   // what the api says exists for this policy: a draft written earlier and the live entry, so both survive a reload
   const refs = policyEntryRefs(rows, markets);
   const suggestions = useKbSuggestions();
@@ -558,6 +560,7 @@ function WriteSection({ type, markets, dirty, answersVersion, rows, onSplit }: {
       const line = generateErrorLine(e);
       setMessage(line.message);
       setTopUp(line.topUp);
+      setPlan(!!line.plan);
       if (line.refreshPrice) void price.refetch();
     }
   };
@@ -581,6 +584,11 @@ function WriteSection({ type, markets, dirty, answersVersion, rows, onSplit }: {
           {topUp && (
             <Link href={TOP_UP_HREF} className="font-medium underline underline-offset-2">
               Add Peaks
+            </Link>
+          )}
+          {plan && (
+            <Link href={NO_PLAN_HREF} className="font-medium underline underline-offset-2">
+              {NO_PLAN_ACTION}
             </Link>
           )}
         </p>

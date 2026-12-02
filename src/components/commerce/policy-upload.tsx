@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
+import { NO_PLAN_HREF, NO_PLAN_ACTION } from "@/lib/no-plan";
 import Link from "next/link";
 import { FileText, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -23,6 +24,7 @@ export default function UploadPanel() {
   const [url, setUrl] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [topUp, setTopUp] = useState(false);
+  const [plan, setPlan] = useState(false);
   const [result, setResult] = useState<UploadSummary | null>(null);
   const urlId = useId();
 
@@ -45,6 +47,7 @@ export default function UploadPanel() {
       const line = uploadErrorLine(e);
       setMessage(line.message);
       setTopUp(line.topUp);
+      setPlan(!!line.plan);
       if (line.refreshPrice) void price.refetch();
     }
   };
@@ -107,6 +110,11 @@ export default function UploadPanel() {
             {topUp && (
               <Link href={TOP_UP_HREF} className="font-medium underline underline-offset-2">
                 Add Peaks
+              </Link>
+            )}
+            {plan && (
+              <Link href={NO_PLAN_HREF} className="font-medium underline underline-offset-2">
+                {NO_PLAN_ACTION}
               </Link>
             )}
           </p>

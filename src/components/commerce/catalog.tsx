@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useRef, useState } from "react";
+import { StudioNoPlanProvider } from "@/components/studio/studio-quote";
 import dynamic from "next/dynamic";
 import type { ColumnDef } from "@tanstack/react-table";
 import { PackageSearch, Store } from "lucide-react";
@@ -269,11 +270,13 @@ function CatalogBody() {
       />
 
       {pricing && (
-        <BatchStartFlow
-          open
-          initialIds={chosen}
-          onClose={() => setPricing(false)}
-        />
+        <StudioNoPlanProvider>
+          <BatchStartFlow
+            open
+            initialIds={chosen}
+            onClose={() => setPricing(false)}
+          />
+        </StudioNoPlanProvider>
       )}
 
       <ListingDrawer item={selected} money={money} onClose={() => setSelected(null)} />

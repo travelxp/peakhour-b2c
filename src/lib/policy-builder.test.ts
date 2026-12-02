@@ -61,6 +61,15 @@ const price = (over: Partial<PolicyPrice> = {}): PolicyPrice => ({
   ...over,
 });
 
+import { generateErrorLine as planGen, uploadErrorLine as planUp } from "./policy-builder";
+describe("policy refusals with no active plan (A1)", () => {
+  it("both the write and the upload say it, carry the plan flag, and never offer Add Peaks", () => {
+    for (const line of [planGen({ code: "PLAN_INACTIVE", message: "x" }), planUp({ code: "PLAN_INACTIVE", message: "x" })]) {
+      expect(line).toEqual({ message: "No active plan. Choose a plan to resume.", topUp: false, refreshPrice: false, plan: true });
+    }
+  });
+});
+
 describe("policy status", () => {
   it("is not started with no row, answers saved with only a draft, live with an active row", () => {
     expect(policyStatus(undefined)).toBe("not_started");

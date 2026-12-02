@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -11,7 +12,7 @@ import { linkedInContentApi, type HookVariant, type LinkedInAuthor, type LinkedI
 import { emptyPoll, isPollValid, type PollState } from "./poll-editor";
 import { buildCommentarySegments, type ResolvedMention } from "./commentary-segments";
 import { ApiError } from "@/lib/api";
-import { chargedTaskRefusal } from "@/hooks/use-audience-plan";
+import { chargedTaskRefusal, toastChargedRefusal } from "@/hooks/use-audience-plan";
 import { rewriteContent, createDraft, updateDraft, type ComposerDraftRef } from "@/lib/api/content";
 import { insertAtCaret } from "@/lib/composer/caret";
 import {
@@ -69,6 +70,7 @@ type ComposerMode = "compose" | "schedule";
 
 export function PostComposer({ identity, seedText, brief }: Props) {
   const queryClient = useQueryClient();
+  const router = useRouter();
   const [text, setText] = useState("");
   const [caret, setCaret] = useState(0);
   const [mode, setMode] = useState<ComposerMode>("compose");
@@ -296,6 +298,8 @@ export function PostComposer({ identity, seedText, brief }: Props) {
       const refusal = err instanceof ApiError ? chargedTaskRefusal(err.code, err.message) : undefined;
       const message = refusal ? `${refusal.title} ${refusal.description}` : err instanceof ApiError ? err.message : "Couldn't build the carousel preview.";
       setFeedback({ kind: "error", message });
+      // No active plan: the inline line has no button, so the plan action rides on a toast.
+      if (refusal?.action) toastChargedRefusal(refusal, (href) => router.push(href));
     },
   });
 

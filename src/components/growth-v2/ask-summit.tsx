@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { NO_PLAN_COPY, NO_PLAN_HREF, NO_PLAN_ACTION } from "@/lib/no-plan";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { Sparkles } from "lucide-react";
@@ -35,7 +36,7 @@ const BUY_PEAKS_HREF = "/dashboard/peaks";
 const NOT_CHARGED = "You were not charged.";
 
 /** What a refused or failed ask says. A short balance is `topUp`: the way forward is a purchase, not a retry, and it is not an alarming error. */
-export function summitErrorLine(err: unknown): { text: string; topUp: boolean; retry: boolean } {
+export function summitErrorLine(err: unknown): { text: string; topUp: boolean; retry: boolean; plan?: boolean } {
   const code = err instanceof ApiError ? err.code : undefined;
   switch (code) {
     case "CREDITS_EXHAUSTED":
@@ -43,6 +44,8 @@ export function summitErrorLine(err: unknown): { text: string; topUp: boolean; r
     case "COUNCIL_UNAVAILABLE":
     case "COUNCIL_FAILED":
       return { text: `${SUMMIT} could not meet just now. ${NOT_CHARGED}`, topUp: false, retry: true };
+    case "PLAN_INACTIVE":
+      return { text: NO_PLAN_COPY, topUp: false, retry: false, plan: true };
     case "FORBIDDEN":
       return { text: EDITOR_ONLY, topUp: false, retry: false };
     case "COUNCIL_NOT_RELEASED":
@@ -168,6 +171,13 @@ export function AskSummitDialog({ open, onOpenChange }: { open: boolean; onOpenC
               <div>
                 <Button asChild variant="outline" size="sm">
                   <Link href={BUY_PEAKS_HREF}>Buy Peaks</Link>
+                </Button>
+              </div>
+            ) : null}
+            {failure.plan ? (
+              <div>
+                <Button asChild variant="outline" size="sm">
+                  <Link href={NO_PLAN_HREF}>{NO_PLAN_ACTION}</Link>
                 </Button>
               </div>
             ) : null}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { NO_PLAN_COPY, NO_PLAN_HREF, NO_PLAN_ACTION } from "@/lib/no-plan";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -41,11 +42,13 @@ export function unclearQuestion(err: unknown): string | undefined {
 }
 
 /** What a refused or failed attempt says. A short balance is `topUp`: the way forward is a purchase, not a retry. */
-export function describeErrorLine(err: unknown): { text: string; topUp: boolean } {
+export function describeErrorLine(err: unknown): { text: string; topUp: boolean; plan?: boolean } {
   const code = err instanceof ApiError ? err.code : undefined;
   switch (code) {
     case "CREDITS_EXHAUSTED":
       return { text: "You don't have enough Peaks for this. Nothing was started and nothing was charged.", topUp: true };
+    case "PLAN_INACTIVE":
+      return { text: NO_PLAN_COPY, topUp: false, plan: true };
     case "FORBIDDEN":
       return { text: DESCRIBE_EDITOR_ONLY, topUp: false };
     case "PRICE_UNAVAILABLE":
@@ -140,6 +143,13 @@ export function DescribeGoal({ ready, onDraft }: { ready: boolean; onDraft: (goa
             <div>
               <Button asChild variant="outline" size="sm">
                 <Link href={BUY_PEAKS_HREF}>Buy Peaks</Link>
+              </Button>
+            </div>
+          ) : null}
+          {failure.plan ? (
+            <div>
+              <Button asChild variant="outline" size="sm">
+                <Link href={NO_PLAN_HREF}>{NO_PLAN_ACTION}</Link>
               </Button>
             </div>
           ) : null}

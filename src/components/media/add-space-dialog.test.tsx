@@ -5,6 +5,7 @@ import type { StoragePackView, StorageUsage } from "@/lib/api/media";
 vi.mock("@/lib/api", () => ({ api: { get: vi.fn(), post: vi.fn(), delete: vi.fn() }, ApiError: class extends Error {}, API_BASE_URL: "https://api.example" }));
 vi.mock("@/hooks/use-credits", () => ({ useCreditsBalance: vi.fn() }));
 
+vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
 const { AddSpacePanel } = await import("./add-space-dialog");
 const { StorageMeter } = await import("@/components/drive/storage-meter");
 const { StoragePeaksView } = await import("./storage-peaks-card");
@@ -190,5 +191,24 @@ describe("the meter and the Peaks page line", () => {
     expect(out).toContain("1,500 Peaks a month");
     expect(out).not.toContain("5,250");
     expect(out).not.toContain("Add space");
+  });
+});
+
+describe("Add space with no active plan (A1)", () => {
+  it("says no active plan with the plan link, and no price, shortfall or top-up", () => {
+    const out = panel(usage(), { noPlan: true, balance: null });
+    expect(out).toContain("No active plan. Choose a plan to resume.");
+    expect(out).toContain('href="/dashboard/settings/billing"');
+    expect(out).not.toMatch(/Top up|more Peaks|Your Peaks:|Continue/);
+  });
+  it("keeps 'Your packs' with their Cancel: only the Choose-a-pack part becomes the no-plan line", () => {
+    const out = panel(usage({ packs: [owned()] }), { noPlan: true, balance: null });
+    expect(out).toContain("No active plan. Choose a plan to resume.");
+    expect(out).toContain("Your packs");
+    expect(out).toContain("Cancel");
+    expect(out).not.toContain("Choose a pack");
+  });
+  it("an ordinary business is unchanged", () => {
+    expect(panel(usage(), { noPlan: false })).toContain("Your Peaks:");
   });
 });

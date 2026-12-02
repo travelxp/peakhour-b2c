@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { NO_PLAN_HREF, NO_PLAN_ACTION } from "@/lib/no-plan";
 import { Button } from "@/components/ui/button";
 import { STUDIO_ROUTES } from "@/lib/studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
@@ -30,6 +31,11 @@ export function RefusalNote({
     <div role="alert" data-slot="studio-refusal" data-code={refusal.code} className={cn("space-y-2 rounded-lg border p-3 text-sm", className)}>
       <p>{refusal.text}</p>
       <div className="flex flex-wrap items-center gap-2">
+        {refusal.action === "choose_plan" && (
+          <Button asChild size="sm" variant="outline" className="h-11 sm:h-8">
+            <Link href={NO_PLAN_HREF}>{NO_PLAN_ACTION}</Link>
+          </Button>
+        )}
         {refusal.action === "add_peaks" && (
           <Button asChild size="sm" variant="outline" className="h-11 sm:h-8">
             <Link href={STUDIO_PATHS.buyPeaks}>{R.addPeaks}</Link>

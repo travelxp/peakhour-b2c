@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { ComingSoon } from "@/components/studio/coming-soon";
 import { ProductPicker } from "@/components/studio/product-picker";
-import { QuoteBlock, usePeaksLeft, type QuoteBlockState } from "@/components/studio/studio-quote";
+import { QuoteBlock, usePeaksLeft, useStudioNoPlan, type QuoteBlockState } from "@/components/studio/studio-quote";
 import { RefusalNote } from "@/components/studio/refusal-note";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useStudioAvailability, useStudioPrefs } from "@/hooks/use-studio";
@@ -64,6 +64,8 @@ export interface BatchConfirmViewProps {
  * price is in. A switched-off use case is the designed coming-soon card; a short balance offers "Make {k} instead".
  */
 export function BatchConfirmView(p: BatchConfirmViewProps) {
+  // A1: no active plan: Make is held (the quote line already says why).
+  const noPlan = useStudioNoPlan();
   if (p.comingSoon) {
     return (
       <div className="space-y-3" data-slot="studio-batch-confirm">
@@ -108,7 +110,7 @@ export function BatchConfirmView(p: BatchConfirmViewProps) {
         <Button type="button" variant="ghost" className="h-12" onClick={p.onBack}>
           {B.back}
         </Button>
-        <Button type="button" className="h-12 flex-1" disabled={!ready || !p.canMake || p.pending || !!p.blocked} aria-busy={p.pending} onClick={p.onMake}>
+        <Button type="button" className="h-12 flex-1" disabled={!ready || !p.canMake || p.pending || !!p.blocked || noPlan} aria-busy={p.pending} onClick={p.onMake}>
           {p.pending ? B.starting : B.make(p.products)}
         </Button>
       </div>

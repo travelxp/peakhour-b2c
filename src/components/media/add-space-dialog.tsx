@@ -7,7 +7,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { buyStoragePack, cancelStoragePack, getStorageUsage, type StoragePackOffer, type StorageUsage } from "@/lib/api/media";
-import { CREDITS_KEY, useCreditsBalance } from "@/hooks/use-credits";
+import { CREDITS_KEY, useCreditsBalance, isNoPlan } from "@/hooks/use-credits";
+import { NO_PLAN_COPY, NO_PLAN_HREF, NO_PLAN_ACTION } from "@/lib/no-plan";
 import { ADD_SPACE_EVENT } from "@/lib/add-space-event";
 import { onePress } from "@/lib/one-press";
 import { CONFIRM_BUY, USD_NOTE, gbText, longDate, packCostLine, packErrorMessage, peaksText, renewalLine, shortBy } from "@/lib/storage-copy";
@@ -27,6 +28,8 @@ export interface AddSpacePanelProps {
   usage: StorageUsage;
   /** Spendable Peaks, or null when unknown / unlimited. */
   balance: number | null;
+  /** A1: the business holds no active plan: packs cannot be bought, and the panel says so instead of a shortfall or a top-up. */
+  noPlan?: boolean;
   step: AddSpaceStep;
   /** The pack picked in "choose" and shown in "confirm". */
   selectedGb: number | null;
@@ -66,7 +69,7 @@ export function AddSpacePanel(p: AddSpacePanelProps) {
     );
   }
 
-  if (p.step === "confirm" && offer) {
+  if (p.step === "confirm" && offer && !p.noPlan) {
     return (
       <div className="space-y-4">
         <div className="rounded-lg border p-4">
@@ -95,7 +98,14 @@ export function AddSpacePanel(p: AddSpacePanelProps) {
 
   return (
     <div className="space-y-5">
-      {usage.canBuyPacks && usage.catalog.length > 0 ? (
+      {p.noPlan ? (
+        // A1: no active plan. A pack is paid in Peaks, and Peaks cannot be spent without a plan, so no price, no shortfall, no top-up: one sentence and the plan link. The packs the
+        // business already holds stay listed below, with their Cancel.
+        <p className="text-sm">
+          {NO_PLAN_COPY}{" "}
+          <Link href={NO_PLAN_HREF} className="underline">{NO_PLAN_ACTION}</Link>
+        </p>
+      ) : usage.canBuyPacks && usage.catalog.length > 0 ? (
         <section aria-label="Choose a pack" className="space-y-3">
           <p className="text-sm text-muted-foreground">
             Your Peaks: <span className="font-medium tabular-nums text-foreground">{p.balance === null ? "—" : peaksText(p.balance)}</span>
@@ -181,7 +191,8 @@ export function AddSpaceDialog() {
   // only data read AFTER the dialog opened is shown: a cached copy up to a minute old could offer a pack that was just cancelled
   const usage = cached && dataUpdatedAt >= openedAt ? cached : undefined;
   const { data: credits } = useCreditsBalance();
-  const balance = credits ? (credits.unlimited ? null : credits.remaining) : null;
+  const balance = credits ? (credits.unlimited || credits.state === "no_plan" ? null : credits.remaining) : null;
+  const noPlan = isNoPlan(credits);
 
   useEffect(() => {
     const show = () => {
@@ -270,6 +281,7 @@ export function AddSpaceDialog() {
           <AddSpacePanel
             usage={usage}
             balance={balance}
+            noPlan={noPlan}
             step={step}
             selectedGb={selectedGb}
             cancelId={cancelId}

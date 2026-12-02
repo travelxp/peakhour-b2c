@@ -27,6 +27,10 @@ import {
 import Link from "next/link";
 import {
   useCreditsBalance,
+  isNoPlan,
+  NO_PLAN_COPY,
+  NO_PLAN_HREF,
+  NO_PLAN_ACTION,
   useCreditsRateCard,
   useCreditsHistory,
   getCapStatus,
@@ -150,7 +154,7 @@ function UsageHistorySheet({ open, onOpenChange }: { open: boolean; onOpenChange
 
 // ── Buy more Peaks ─────────────────────────────────────────────────────────
 
-function BuyPeaks() {
+function BuyPeaks({ noPlan = false, balanceLoading = false }: { noPlan?: boolean; /** The balance is not known yet: buying waits, so a no-plan business never sees a live Buy that turns off a moment later. */ balanceLoading?: boolean }) {
   const qc = useQueryClient();
   const search = useSearchParams();
   const { data, isLoading, isError } = usePeaksPacks();
@@ -308,8 +312,9 @@ function BuyPeaks() {
       : data.countryStatus !== "live"
         ? "Peaks packs are coming soon in your country."
         : null;
-  const cardBlocked = cardReason(countryBlocked, data.packs);
-  const canBuy = (p: PeaksPack) => p.purchasable && countryBlocked === null;
+  // A1: Peaks bought now could not be spent: there is no plan to spend them on. Buying is off, and the card says why with the plan link beside it.
+  const cardBlocked = noPlan ? "Peaks can't be spent without an active plan, so buying is switched off." : cardReason(countryBlocked, data.packs);
+  const canBuy = (p: PeaksPack) => p.purchasable && countryBlocked === null && !noPlan && !balanceLoading;
   // Same rule as the public /peaks page (lowest price per 1,000 Peaks, derived,
   // never stored), ranked among the packs this org can BUY: a badge on a
   // greyed-out button points the buyer at the one pack they can't have.
@@ -336,6 +341,14 @@ function BuyPeaks() {
           <CardDescription className="mt-1">
             {cardBlocked ??
               "One-time top-ups. Bought Peaks don't expire and are used after your monthly allowance."}
+            {noPlan ? (
+              <>
+                {" "}
+                <Link href={NO_PLAN_HREF} className="underline underline-offset-2">
+                  {NO_PLAN_ACTION}
+                </Link>
+              </>
+            ) : null}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -348,7 +361,7 @@ function BuyPeaks() {
               // same reason the card already says it once — repeating it under
               // each button turned one message into N+1 identical sentences,
               // which is what the card-level line existed to avoid.
-              const reasonText = packReason(countryBlocked, p.blockedReason);
+              const reasonText = noPlan ? cardBlocked : packReason(countryBlocked, p.blockedReason);
               const reason = reasonText === cardBlocked ? null : reasonText;
               const reasonId = `pack-reason-${p.key.replace(/[^a-z0-9]/gi, "-")}`;
               return (
@@ -442,7 +455,11 @@ export default function PeaksPage() {
         <PageHeader
           icon={<Zap className="mt-0.5 size-6" />}
           title="Peaks"
-          description="The Peaks that power every feature. Resets monthly on your billing date."
+          description={
+            isNoPlan(balance)
+              ? "The Peaks that power every feature. Your Peaks are available once a plan is active."
+              : "The Peaks that power every feature. Resets monthly on your billing date."
+          }
           actions={
             <Button
               variant="outline"
@@ -460,7 +477,7 @@ export default function PeaksPage() {
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="text-base">Your Balance</CardTitle>
-            {balance && !balance.unlimited && (
+            {balance && !balance.unlimited && !isNoPlan(balance) && balance.resetAt && (
               <CardDescription>
                 Resets on {fmtResetDate(balance.resetAt)}
               </CardDescription>
@@ -475,6 +492,19 @@ export default function PeaksPage() {
               <div className="flex items-center gap-3">
                 <span className="text-4xl font-bold tracking-tight">∞</span>
                 <span className="text-muted-foreground">Unlimited Peaks</span>
+              </div>
+            ) : isNoPlan(balance) ? (
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-sm text-muted-foreground">
+                  {NO_PLAN_COPY}
+                  {balance.topUpBalance > 0 ? ` The ${fmtPeaks(balance.topUpBalance)} Peaks you bought are kept and can be spent again once a plan is active.` : ""}
+                </p>
+                <Button size="sm" variant="outline" asChild className="gap-1">
+                  <Link href={NO_PLAN_HREF}>
+                    Choose a plan
+                    <ArrowUpRight className="size-3" />
+                  </Link>
+                </Button>
               </div>
             ) : (
               <div className="space-y-3">
@@ -534,7 +564,7 @@ export default function PeaksPage() {
         {/* Suspense: BuyPeaks reads useSearchParams (the ?pack= deep link and
             Stripe's ?session_id= return), which Next requires a boundary for. */}
         <Suspense fallback={null}>
-          <BuyPeaks />
+          <BuyPeaks noPlan={isNoPlan(balance)} balanceLoading={balanceLoading} />
         </Suspense>
 
         {/* ── Storage: its own line, apart from AI work ────────────── */}
