@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useNewCampaignRequest } from "./use-new-campaign-request";
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Megaphone, Plus, RefreshCw } from "lucide-react";
@@ -87,7 +87,7 @@ import {
   googleConversionStateSentence,
 } from "@/lib/google-conversion-view";
 import { googleStartTargetingHint } from "@/lib/google-targeting-view";
-import { ADS_CHANNEL_PARAM, getAdsChannel, panelConnection, type AdsChannelKey } from "../ads-channels";
+import { getAdsChannel, panelConnection, type AdsChannelKey } from "../ads-channels";
 import { GoogleTargetingDialog } from "./google-targeting-dialog";
 import { GoogleBiddingDialog } from "./google-bidding-dialog";
 import { GoogleCampaignManageDialog } from "./google-campaign-manage-dialog";
@@ -206,21 +206,14 @@ function ReconnectBanner() {
 }
 
 function ConnectedView({ channelKey }: { channelKey: AdsChannelKey }) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const params = useSearchParams();
+  // NC-1: `?new=1` (the New campaign button) opens the New campaign form below, scrolls to it and focuses its first field, on arrival and
+  // whenever it appears while this panel is on screen. It is dropped from the URL in the same replace as the account pin, so neither
+  // write is lost. With no form to open (no account chosen, or a pause-only account) the panel shows what it always shows.
+  const newRequest = useNewCampaignRequest(channelKey);
+  const wantsNew = newRequest.requested;
+  const { params, isActiveChannel, replaceSearch } = newRequest;
   const queryAccountId = params.get(ACCOUNT_PARAM);
   const { business } = useAuth();
-  // NC-1: `?new=1` (the one New campaign button, Get started) opens the New campaign form below, scrolls to it and focuses its first
-  // field. Read once, then dropped from the URL, so closing it, a reload or Back never reopens it (the Meta and X panels' rule).
-  // With no form to open (no account chosen, or a pause-only account) the panel shows what it always shows.
-  const [wantsNew, setWantsNew] = useState(() => params.get("new") === "1");
-  useEffect(() => {
-    if (params.get("new") !== "1") return;
-    const next = new URLSearchParams(params.toString());
-    next.delete("new");
-    router.replace(`${pathname}?${next.toString()}`, { scroll: false });
-  }, [params, pathname, router]);
 
   const accounts = useQuery({
     // Scoped by business, like Meta's: another business's answer is never served for this one.
@@ -233,15 +226,7 @@ function ConnectedView({ channelKey }: { channelKey: AdsChannelKey }) {
 
   // The X and Meta panels' rule: build the URL from useSearchParams, and write
   // nothing until the hub has pinned `?channel=`.
-  const isActiveChannel = params.get(ADS_CHANNEL_PARAM) === channelKey;
-  const setAccountParam = useCallback(
-    (next: string) => {
-      const search = new URLSearchParams(params.toString());
-      search.set(ACCOUNT_PARAM, next);
-      router.replace(`${pathname}?${search.toString()}`, { scroll: false });
-    },
-    [params, pathname, router],
-  );
+  const setAccountParam = useCallback((next: string) => replaceSearch((search) => search.set(ACCOUNT_PARAM, next)), [replaceSearch]);
 
   // ★THE ACCOUNTS THE BUSINESS ENABLED, its default first (MR-G2): the api refuses new spend in any other. The login's other accounts
   // are listed apart and open a PAUSE-ONLY view (stopping or lowering spend is never refused, so a running campaign in an account
@@ -261,7 +246,7 @@ function ConnectedView({ channelKey }: { channelKey: AdsChannelKey }) {
 
   // S3: a query still waiting for the business has no data and no error: that is loading, not "no accounts".
   // With no form to open (no account chosen, or a pause-only one) the request is spent, so a later switch to an enabled account does not open it.
-  if (wantsNew && accounts.data && (!account || pauseOnly)) setWantsNew(false);
+  if (wantsNew && accounts.data && (!account || pauseOnly)) newRequest.consume();
   if (!accounts.data && !accounts.isError) return <SkeletonStack />;
   // A failed read is NOT "no ad accounts".
   if (accounts.isError) {
@@ -348,7 +333,7 @@ function ConnectedView({ channelKey }: { channelKey: AdsChannelKey }) {
           <GoogleWebsiteConversionSection key={`web-conv-${account.id}`} account={account} />
           <CampaignsSection account={account} />
           {/* Keyed by account: switching accounts starts a fresh, empty form. */}
-          <CreateCampaignCard key={account.id} account={account} openOnMount={wantsNew} onOpened={() => setWantsNew(false)} />
+          <CreateCampaignCard key={account.id} account={account} openRequest={wantsNew} onRequestSpent={newRequest.consume} />
           {/* G-14e: account-level callouts (RMF C.75), in their own file. */}
           <GoogleCalloutsSection key={`callouts-${account.id}`} account={account} />
         </>
@@ -739,18 +724,33 @@ const EMPTY_FORM = {
 
 const NEW_CAMPAIGN_CARD_ID = "google-new-campaign";
 
-function CreateCampaignCard({ account, openOnMount = false, onOpened }: { account: GoogleAdAccount; /** NC-1: `?new=1` opens the form on arrival, scrolls to it and focuses its first field. */ openOnMount?: boolean; onOpened?: () => void }) {
+function CreateCampaignCard({ account, openRequest = false, onRequestSpent }: { account: GoogleAdAccount; /** NC-1: the `?new=1` request: opens the form, scrolls to it and focuses its first field. */ openRequest?: boolean; onRequestSpent?: () => void }) {
   const queryClient = useQueryClient();
-  const [open, setOpen] = useState(openOnMount);
+  const [open, setOpen] = useState(openRequest);
+  // The request is spent once it has opened the form (switching account starts a closed form again), then the form is scrolled to and
+  // focused. The sections above it are still loading, so the scroll is repeated as they settle (unless the merchant has moved on).
+  const [reveal, setReveal] = useState(openRequest);
   useEffect(() => {
-    if (!openOnMount) return;
+    if (!openRequest) return;
+    setOpen(true);
+    setReveal(true);
+    onRequestSpent?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a request is spent when it opens the form
+  }, [openRequest]);
+  useEffect(() => {
+    if (!reveal || !open) return;
     const card = document.getElementById(NEW_CAMPAIGN_CARD_ID);
     card?.scrollIntoView({ block: "center" });
     card?.querySelector<HTMLElement>("button, input, textarea, select")?.focus();
-    // Consumed: switching account starts a closed form again.
-    onOpened?.();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on mount
-  }, []);
+    const timers = [600, 1800].map((ms) =>
+      window.setTimeout(() => {
+        const el = document.getElementById(NEW_CAMPAIGN_CARD_ID);
+        if (el?.contains(document.activeElement)) el.scrollIntoView({ block: "center" });
+      }, ms),
+    );
+    setReveal(false);
+    return () => timers.forEach((t) => window.clearTimeout(t));
+  }, [reveal, open]);
   // ★NOT GATED UP FRONT (DC-2): the api accepts the per-campaign "not political" tick, and refuses only with no current declaration
   // AND no tick, so blocking the form would stop a create the api allows. The refusal carries a button instead.
   const [form, setForm] = useState(EMPTY_FORM);
@@ -858,7 +858,7 @@ function CreateCampaignCard({ account, openOnMount = false, onOpened }: { accoun
     return (
       <Button variant="outline" onClick={() => setOpen(true)}>
         <Plus className="mr-2 h-4 w-4" />
-        New campaign
+        New Google campaign
       </Button>
     );
   }

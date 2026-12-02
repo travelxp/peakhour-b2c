@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useNewCampaignRequest } from "./use-new-campaign-request";
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
@@ -162,20 +163,13 @@ export function XAdsPanel({ channelKey }: { channelKey: AdsChannelKey }) {
 }
 
 function ConnectedView({ channelKey }: { channelKey: AdsChannelKey }) {
-  const router = useRouter();
-  const pathname = usePathname();
   const params = useSearchParams();
   const queryClient = useQueryClient();
   const queryAccountId = params.get(ACCOUNT_PARAM) ?? null;
-  // `?new=1` (Growth's "Create a campaign yourself") opens the New campaign dialog straight away. Read once, then dropped from
-  // the URL, so closing it, a reload or Back never reopens it (the Meta panel's rule).
-  const [openNewCampaign, setOpenNewCampaign] = useState(() => params.get("new") === "1");
-  useEffect(() => {
-    if (params.get("new") !== "1") return;
-    const next = new URLSearchParams(params.toString());
-    next.delete("new");
-    router.replace(`${pathname}?${next.toString()}`, { scroll: false });
-  }, [params, pathname, router]);
+  // `?new=1` (the New campaign button) opens the New campaign dialog straight away, on arrival and whenever it appears while this
+  // panel is on screen. It is dropped from the URL, so closing it, a reload or Back never reopens it (the Meta panel's rule).
+  const newRequest = useNewCampaignRequest(channelKey);
+  const openNewCampaign = newRequest.requested;
 
   const accounts = useQuery({
     queryKey: ["x-ads-accounts"],
@@ -193,14 +187,8 @@ function ConnectedView({ channelKey }: { channelKey: AdsChannelKey }) {
   // is about to add. (A switch AWAY from X is handled by the hub unmounting this
   // panel synchronously via its pendingChannel state, not by this guard.)
   const isActiveChannel = params.get(ADS_CHANNEL_PARAM) === channelKey;
-  const setAccountParam = useCallback(
-    (next: string) => {
-      const search = new URLSearchParams(params.toString());
-      search.set(ACCOUNT_PARAM, next);
-      router.replace(`${pathname}?${search.toString()}`, { scroll: false });
-    },
-    [params, pathname, router],
-  );
+  const replaceSearch = newRequest.replaceSearch;
+  const setAccountParam = useCallback((next: string) => replaceSearch((search) => search.set(ACCOUNT_PARAM, next)), [replaceSearch]);
 
   // ★THE BUSINESS'S OWN CHOICE COMES FROM THE API WITH THE LIST (`enabledIds`, `defaultId`), and the page opens on its default,
   // never the first listed (MR-G3). Enabled accounts get full controls; every OTHER account on the login stays reachable in a
@@ -442,8 +430,8 @@ function ConnectedView({ channelKey }: { channelKey: AdsChannelKey }) {
           <CreateCampaignDialog
             key={accountId}
             accountId={accountId}
-            defaultOpen={openNewCampaign}
-            onDismiss={() => setOpenNewCampaign(false)}
+            openRequest={openNewCampaign}
+            onRequestSpent={newRequest.consume}
             onCreated={() =>
               queryClient.invalidateQueries({ queryKey: ["x-ads-campaigns", accountId] })
             }
@@ -627,16 +615,23 @@ function CampaignRow({
 function CreateCampaignDialog({
   accountId,
   onCreated,
-  defaultOpen = false,
-  onDismiss,
+  openRequest = false,
+  onRequestSpent,
 }: {
   accountId: string;
   onCreated: () => void;
-  defaultOpen?: boolean;
-  /** The dialog was closed once: a remount (another account) must not open it again. */
-  onDismiss?: () => void;
+  /** Opens the dialog, on mount or whenever it turns true (the `?new=1` request). */
+  openRequest?: boolean;
+  /** The request opened the dialog: spent, so a remount (another account) never opens it again. */
+  onRequestSpent?: () => void;
 }) {
-  const [open, setOpen] = useState(defaultOpen);
+  const [open, setOpen] = useState(openRequest);
+  useEffect(() => {
+    if (!openRequest) return;
+    setOpen(true);
+    onRequestSpent?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a request is spent when it opens the dialog
+  }, [openRequest]);
   const [name, setName] = useState("");
   const [fundingId, setFundingId] = useState<string>("");
   const [dailyBudget, setDailyBudget] = useState("10");
@@ -661,7 +656,6 @@ function CreateCampaignDialog({
   // must show the result. cancelRefetch: false joins a fetch already running.
   const onOpenChange = (next: boolean) => {
     setOpen(next);
-    if (!next) onDismiss?.();
     if (next) void fundingInstruments.refetch({ cancelRefetch: false });
   };
 
@@ -724,7 +718,7 @@ function CreateCampaignDialog({
       <DialogTrigger asChild>
         <Button>
           <Plus className="size-4 mr-1.5" />
-          New campaign
+          New X campaign
         </Button>
       </DialogTrigger>
       <DialogContent>

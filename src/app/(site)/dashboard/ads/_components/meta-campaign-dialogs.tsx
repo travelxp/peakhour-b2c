@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Loader2, Pencil, Plus } from "lucide-react";
@@ -126,6 +126,7 @@ export function NewCampaignDialog({
   promote,
   onPromoteClose,
   openOnMount,
+  onOpenedOnMount,
   onCreated,
 }: {
   /** The business's enabled ad accounts: never empty (the caller renders no dialog without one). */
@@ -141,8 +142,10 @@ export function NewCampaignDialog({
   /** "Promote a post": opens the dialog with this existing post, from this Page, as the ad. Closing it calls `onPromoteClose`. */
   promote?: { pageId: string; post: MetaPagePost } | null;
   onPromoteClose?: () => void;
-  /** Starts with the dialog open: the Growth page's "Create a Meta campaign" lands here with `?new=1`. */
+  /** Opens the dialog, on mount or whenever it turns true: the New campaign button lands here with `?new=1`. */
   openOnMount?: boolean;
+  /** Called once the dialog was opened for `openOnMount`, so the request is spent. */
+  onOpenedOnMount?: () => void;
   /** The new campaign's id and the account it was created in, so the list can open it. */
   onCreated: (campaignId: string, accountId: string) => void;
 }) {
@@ -154,6 +157,12 @@ export function NewCampaignDialog({
     accounts[0]!;
   const queryClient = useQueryClient();
   const [ownOpen, setOpen] = useState(Boolean(openOnMount));
+  useEffect(() => {
+    if (!openOnMount) return;
+    setOpen(true);
+    onOpenedOnMount?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a request is spent when it opens the dialog
+  }, [openOnMount]);
   const open = ownOpen || Boolean(promote);
   // ★DC-2: THE DECLARATION COMES BEFORE THE FORM. However the dialog was asked for (its button, `?new=1`, "Promote a post"),
   // while the api says a create would be refused the declaration is shown INSTEAD of the form, and the moment it is saved the

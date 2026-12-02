@@ -18,7 +18,7 @@ describe("New campaign button (NC-1)", () => {
   });
 
   it("lists the five channels with the right action, and the one-line promise", () => {
-    const out = renderToStaticMarkup(<NewCampaignMenuBody options={newCampaignOptions([live("google_ads"), live("linkedin_ads")])} />);
+    const out = renderToStaticMarkup(<NewCampaignMenuBody options={newCampaignOptions([live("google_ads"), live("linkedin_ads"), live("linkedin_content")])} />);
     for (const name of ["Meta", "Google", "X", "LinkedIn", "TikTok"]) expect(out).toContain(`>${name}<`);
     expect(out).toContain('href="/dashboard/ads?channel=google&amp;new=1"');
     expect(out).toContain("Boost a post");

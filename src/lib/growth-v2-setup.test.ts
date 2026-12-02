@@ -35,14 +35,33 @@ describe("newCampaignOptions", () => {
     expect(newCampaignActionLabel(rowOf(o, "x"))).toBe("New campaign");
   });
 
+  it("on the Ads hub, a channel's row keeps the account being looked at, and nothing else", () => {
+    const here = new URLSearchParams("channel=google&customer=2222222222&adAccount=act_9&account=a1&utm=x");
+    const o = newCampaignOptions([meta, live("google_ads"), live("x_ads")], here);
+    expect(rowOf(o, "google").href).toBe("/dashboard/ads?channel=google&customer=2222222222&new=1");
+    expect(rowOf(o, "meta").href).toBe("/dashboard/ads?channel=meta&adAccount=act_9&new=1");
+    expect(rowOf(o, "x").href).toBe("/dashboard/ads?channel=x&account=a1&new=1");
+  });
+
+  it("LinkedIn needs BOTH connections: the posts page (linkedin_content) and the ads that boost them (linkedin_ads)", () => {
+    const row = (rows: Parameters<typeof newCampaignOptions>[0]) => rowOf(newCampaignOptions(rows), "linkedin");
+    expect(row([live("linkedin_ads")])).toMatchObject({ state: "connect", href: "/dashboard/integrations", note: "Connect your LinkedIn posts to boost one" });
+    expect(row([live("linkedin_content")])).toMatchObject({ state: "connect", note: "Connect LinkedIn Ads to boost a post" });
+    expect(row([stale("linkedin_ads"), live("linkedin_content")])).toMatchObject({ state: "reconnect", href: "/dashboard/integrations" });
+    expect(row([stale("linkedin_ads")]).state).toBe("connect");
+    // a stale content connection still shows the page (with its banner), so it does not block a boost
+    expect(row([live("linkedin_ads"), stale("linkedin_content")]).state).toBe("connected");
+    expect(row([live("linkedin_ads"), live("linkedin_content")]).state).toBe("connected");
+  });
+
   it("a live LinkedIn opens the Boost tab and says it starts from a post", () => {
-    const r = rowOf(newCampaignOptions([live("linkedin_ads")]), "linkedin");
+    const r = rowOf(newCampaignOptions([live("linkedin_ads"), live("linkedin_content")]), "linkedin");
     expect(r).toMatchObject({ state: "connected", href: "/dashboard/content/linkedin?tab=boost", note: "Starts from one of your LinkedIn posts" });
     expect(newCampaignActionLabel(r)).toBe("Boost a post");
   });
 
   it("a stale connection says Reconnect and goes to Connected accounts, never to the create form", () => {
-    const o = newCampaignOptions([stale("x_ads"), stale("google_ads"), stale("linkedin_ads")]);
+    const o = newCampaignOptions([stale("x_ads"), stale("google_ads"), stale("linkedin_ads"), live("linkedin_content")]);
     for (const k of ["x", "google", "linkedin"]) {
       expect(rowOf(o, k)).toMatchObject({ state: "reconnect", href: "/dashboard/integrations" });
       expect(newCampaignActionLabel(rowOf(o, k))).toBe("Reconnect");
@@ -51,7 +70,7 @@ describe("newCampaignOptions", () => {
   });
 
   it("TikTok is unavailable whatever is connected", () => {
-    expect(rowOf(newCampaignOptions([meta, live("google_ads"), live("x_ads"), live("linkedin_ads"), live("tiktok")]), "tiktok").state).toBe("unavailable");
+    expect(rowOf(newCampaignOptions([meta, live("google_ads"), live("x_ads"), live("linkedin_ads"), live("linkedin_content"), live("tiktok")]), "tiktok").state).toBe("unavailable");
   });
 });
 

@@ -55,7 +55,7 @@ const ACTIONS: QuickAction[] = [
     icon: Sparkles,
   },
   {
-    label: "New campaign",
+    label: "Ad campaigns",
     description: "Put budget behind it",
     href: "/dashboard/ads",
     icon: Megaphone,

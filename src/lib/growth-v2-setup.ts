@@ -27,10 +27,10 @@ export interface NewCampaignOption {
  * the Ads hub (`?new=1`); LinkedIn has no create on the hub (a campaign there is a boosted post), so it opens the Boost tab; TikTok
  * has no ad channel at all.
  */
-const ORDER: Array<{ key: NewCampaignChannelKey; label: string; query?: string }> = [
-  { key: "meta", label: "Meta", query: "channel=meta&new=1" },
-  { key: "google", label: "Google", query: "channel=google&new=1" },
-  { key: "x", label: "X", query: "channel=x&new=1" },
+const ORDER: Array<{ key: NewCampaignChannelKey; label: string; hub?: boolean }> = [
+  { key: "meta", label: "Meta", hub: true },
+  { key: "google", label: "Google", hub: true },
+  { key: "x", label: "X", hub: true },
   { key: "linkedin", label: "LinkedIn" },
   { key: "tiktok", label: "TikTok" },
 ];
@@ -39,19 +39,39 @@ const ORDER: Array<{ key: NewCampaignChannelKey; label: string; query?: string }
 export const NEW_CAMPAIGN_SAVE_NOTE = "Nothing spends until you turn it on: campaigns are saved paused, LinkedIn boosts as drafts. No Growth setup needed.";
 
 /**
+ * The Ads hub URL that opens a channel's create form. On the hub, `hubSearch` is the current URL: the channel's own params (the
+ * account the merchant is looking at) are kept, so the form opens on THAT account and not the default. Everything else is dropped.
+ */
+function hubHref(key: AdsChannelKey, hubSearch?: { get(name: string): string | null }): string {
+  const search = new URLSearchParams({ channel: key });
+  for (const owned of ADS_CHANNELS.find((c) => c.key === key)?.ownedParams ?? []) {
+    const v = hubSearch?.get(owned);
+    if (v) search.set(owned, v);
+  }
+  search.set("new", "1");
+  return `${ADS_ROUTE}?${search.toString()}`;
+}
+
+/**
  * One row per channel, always the same five in the same order. A live connection opens the create flow; a stale one says Reconnect
  * and an absent one says Connect (both to Connected accounts); TikTok is never available. The caller decides what to show while the
  * connections load or failed to load: this never claims "not connected" for connections it was not given.
  */
-export function newCampaignOptions(integrations: readonly AdsIntegrationRow[]): NewCampaignOption[] {
+export function newCampaignOptions(integrations: readonly AdsIntegrationRow[], hubSearch?: { get(name: string): string | null }): NewCampaignOption[] {
   return ORDER.map((o): NewCampaignOption => {
     if (o.key === "tiktok") return { key: "tiktok", label: o.label, state: "unavailable", href: undefined, note: "TikTok ads aren't in Peakhour yet" };
     const channel = ADS_CHANNELS.find((c) => c.key === o.key);
     const conn = channel ? adsChannelConnectionState(integrations, channel) : "absent";
-    if (conn === "connected") {
-      return o.key === "linkedin"
-        ? { key: o.key, label: o.label, state: "connected", href: LINKEDIN_BOOST_HREF, note: "Starts from one of your LinkedIn posts" }
-        : { key: o.key, label: o.label, state: "connected", href: `${ADS_ROUTE}?${o.query}`, note: "" };
+    if (o.key === "linkedin") {
+      // ★A BOOST NEEDS BOTH LINKEDIN CONNECTIONS. The page it opens lists the posts published through the content connection
+      // (`linkedin_content`; without it the page is a Connect screen), and the boost itself is created through the ads connection
+      // (`linkedin_ads`; the api refuses it without an active one). A stale content connection still shows the page, with its banner.
+      const posts = adsChannelConnectionState(integrations, { providerKey: "linkedin_content" });
+      if (posts === "absent" && conn !== "absent") return { key: o.key, label: o.label, state: "connect", href: CONNECT_AD_ACCOUNT_HREF, note: "Connect your LinkedIn posts to boost one" };
+      if (conn === "absent" && posts !== "absent") return { key: o.key, label: o.label, state: "connect", href: CONNECT_AD_ACCOUNT_HREF, note: "Connect LinkedIn Ads to boost a post" };
+      if (conn === "connected") return { key: o.key, label: o.label, state: "connected", href: LINKEDIN_BOOST_HREF, note: "Starts from one of your LinkedIn posts" };
+    } else if (conn === "connected") {
+      return { key: o.key, label: o.label, state: "connected", href: hubHref(o.key as AdsChannelKey, hubSearch), note: "" };
     }
     if (conn === "needs_reauth") return { key: o.key, label: o.label, state: "reconnect", href: CONNECT_AD_ACCOUNT_HREF, note: "The connection needs renewing" };
     return { key: o.key, label: o.label, state: "connect", href: CONNECT_AD_ACCOUNT_HREF, note: "Not connected yet" };
