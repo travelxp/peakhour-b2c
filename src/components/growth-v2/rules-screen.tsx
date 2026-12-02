@@ -10,9 +10,9 @@ import { Switch } from "@/components/ui/switch";
 import { useGrowthV2Rules, usePatchRules, type MandateView, type RulesResponse } from "@/lib/api/growth-v2";
 import { GOALS_ROUTE, GROWTH_HOME } from "@/lib/growth-v2-nav";
 import { PREVIEW_NOW } from "@/lib/growth-v2-fixtures";
-import { PLATFORM_COLOR, PLATFORM_LABEL, formatDate, formatMoney } from "@/lib/growth-v2-figure";
+import { PLATFORM_COLOR, PLATFORM_LABEL, formatMoney } from "@/lib/growth-v2-figure";
 import { activeGoals, pctOf } from "@/lib/growth-v2-goals";
-import { DEFAULT_QUIET_HOURS, ceilingPatchFor, channelAllowed, guardrailPatchFor, patchErrorMessage, type GuardrailChange } from "@/lib/growth-v2-rules";
+import { DEFAULT_QUIET_HOURS, ceilingPatchFor, channelAllowed, guardrailPatchFor, patchErrorMessage, startedLine, type GuardrailChange } from "@/lib/growth-v2-rules";
 import { AutonomyLadder } from "./autonomy-ladder";
 import { BilledInLabel } from "./billed-in-label";
 import { PendingChangeNote, PlanChangeDialog } from "./plan-change";
@@ -198,7 +198,7 @@ function PlanCard({ mandate: m, preview }: { mandate: MandateView; preview: bool
       <CardHeader>
         <CardTitle>Your plan</CardTitle>
         <CardDescription>
-          Confirmed with a one-time code on {formatDate(m.confirmation.at)}. Renews on {formatDate(m.confirmation.renewsAt)}.
+          {startedLine(m.confirmation)}
         </CardDescription>
         <CardAction>
           <Button
