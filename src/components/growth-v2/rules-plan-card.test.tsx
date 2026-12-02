@@ -46,6 +46,7 @@ async function render(rules: RulesResponse) {
 const text = () => document.body.textContent ?? "";
 
 afterEach(() => {
+  qc.clear();
   act(() => root.unmount());
   host.remove();
   document.body.innerHTML = "";
@@ -64,11 +65,21 @@ describe("the plan card's start line", () => {
   it.each([
     ["a Peakhour user", confirmation({ actor: { kind: "peakhour_user" } })],
     ["a plan confirmed before the record named anyone", confirmation({})],
-    ["a plan confirmed by the link and code", confirmation({ via: "signed_link_otp" })],
   ])("says Started in Peakhour for %s", async (_label, c) => {
     await render(rulesWith(c));
     expect(text()).toContain("Started in Peakhour, 2 Dec 2026.");
     expect(text()).not.toContain("Shopify by the store owner");
+  });
+
+  it("keeps saying a one-time code confirmed a plan the link and code confirmed (the actor is for in-app starts)", async () => {
+    await render(rulesWith(confirmation({ via: "signed_link_otp" })));
+    expect(text()).toContain("Confirmed with a one-time code on 2 Dec 2026.");
+    expect(text()).not.toContain("Started in");
+  });
+
+  it("an actor kind this page does not know is not called Peakhour", () => {
+    const future = { kind: "agency_staff", shop: "x" } as unknown as MandateView["confirmation"]["actor"];
+    expect(startedLine(confirmation({ actor: future }))).toBe("Started on 2 Dec 2026. Renews on 2 Dec 2027.");
   });
 
   it("keeps the renewal date", () => {
