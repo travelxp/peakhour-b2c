@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { TimeZoneCombobox } from "@/components/ui/time-zone-combobox";
 import { LockedGoalCards, NothingMeasurable } from "./locked-goals";
+import { ChangeNote } from "./change-note";
 import { useFirstRunDraft, useStartPlan, usePatchRules, type DraftLine, type DraftOffer, type FirstRunDraftResponse, type OutcomeKind } from "@/lib/api/growth-v2";
 import { useSignalReadiness } from "@/lib/api/growth-v2-signal";
 import { canContinue } from "@/lib/growth-v2-signal";
@@ -120,7 +121,7 @@ export function FirstRunScreen() {
   // ★A DRAFT THAT IS NOT THE ANSWER TO THE LATEST ANSWERS IS NOT SENT: while the next one loads (the old one stays on screen so the
   // page does not blink), and when it failed, the plan on screen was drafted for different answers than the ones given.
   const stale = query.isPlaceholderData ? "Updating your plan for that answer." : query.isError && draft ? "We could not update your plan for that answer. Reload the page to try again." : undefined;
-  // Any answer changed after the send is a new plan: the started state no longer describe what is on screen.
+  // Any answer changed after the send is a new plan: the started state no longer describes what is on screen.
   const edited = <A extends unknown[]>(fn: (...a: A) => void) => (...a: A) => {
     if (confirm.isSuccess || confirm.isError) confirm.reset();
     fn(...a);
@@ -149,7 +150,7 @@ export function FirstRunScreen() {
         shareStep={<ShareResultsOptIn />}
         metaStep={<MetaQuickStart />}
         blockedReason={stale ?? planBlockedReason(draft, answers, signalDone)}
-        canStart={canStart}
+        canStart={canStart ?? null}
         sending={confirm.isPending}
         sent={confirm.isSuccess}
         sendError={confirm.isError ? sendErrorMessage(confirm.error) : undefined}
@@ -223,8 +224,8 @@ export interface FirstRunViewProps {
   shareStep?: React.ReactNode;
   /** The way straight to a Meta campaign, for a merchant who skips Growth setup. A slot, so the view renders without the api. */
   metaStep?: React.ReactNode;
-  /** GM-3: may this user start the plan (an owner or admin)? Absent = yes; the api refuses anyone else. */
-  canStart?: boolean;
+  /** GM-3: may this user start the plan (an owner or admin)? Absent = yes; the api refuses anyone else. `null` = not known yet: off, with no reason. */
+  canStart?: boolean | null;
   /** Why the plan cannot be sent yet; undefined = it can. */
   blockedReason: string | undefined;
   sending?: boolean;
@@ -290,7 +291,7 @@ export function FirstRunView(p: FirstRunViewProps) {
         <PageHead title="Your plan is already running" description="Peakhour is running growth for this business." />
         <Card>
           <CardContent className="space-y-3 py-8 text-center">
-            <p className="text-sm text-muted-foreground">To change a goal, its target or its share of the ceiling, use Goals. A change you save applies right away.</p>
+            <p className="text-sm text-muted-foreground">To change a goal, its target or its share of the ceiling, use Goals. <ChangeNote /></p>
             <Button asChild>
               <Link href={`${GROWTH_HOME}/goals`}>Open Goals</Link>
             </Button>
@@ -515,7 +516,7 @@ export function FirstRunView(p: FirstRunViewProps) {
         ) : null}
         <div className="flex flex-wrap items-center justify-end gap-2 border-t px-6 pt-4">
           {p.canStart === false ? <span className="text-xs text-muted-foreground">{CANNOT_START_PLAN}</span> : p.blockedReason ? <span className="text-xs text-muted-foreground">{p.blockedReason}</span> : null}
-          <Button type="button" onClick={p.onSend} disabled={p.canStart === false || p.blockedReason !== undefined || p.sending || p.sent}>
+          <Button type="button" onClick={p.onSend} disabled={p.canStart === false || p.canStart === null || p.blockedReason !== undefined || p.sending || p.sent}>
             Start plan
           </Button>
         </div>

@@ -32,7 +32,7 @@ export interface GetStartedViewProps {
 
 /**
  * Growth home before there is a plan (GM-2): ONE screen, two ways in. Peakhour runs the ads (First run, ending in one WhatsApp
- * confirmation), or the merchant creates a campaign themselves (no Growth setup, no WhatsApp, saved paused).
+ * Start plan press), or the merchant creates a campaign themselves (no Growth setup, no WhatsApp, saved paused).
  *
  * While a sent plan waits for its confirmation the first choice becomes that waiting, with Resend and Change answers, and the
  * manual card stays under it.
@@ -70,7 +70,7 @@ export function GetStartedView(p: GetStartedViewProps) {
                 Let Peakhour run your ads
               </CardTitle>
               <CardDescription>
-                Answer three questions and Peakhour drafts a plan: what you want more of, what you can spend, where to run it. It ends with one confirmation on WhatsApp. Nothing spends until you give it.
+                Answer three questions and Peakhour drafts a plan: what you want more of, what you can spend, where to run it. It ends with Start plan, which an owner or admin presses. Nothing spends until it is pressed.
               </CardDescription>
             </CardHeader>
             <CardContent>

@@ -7,6 +7,7 @@ import { usePatchRules, type MandatePatch, type RulesResponse } from "@/lib/api/
 import { formatDate } from "@/lib/growth-v2-figure";
 import { SENT_FOR_CONFIRMATION, patchErrorMessage } from "@/lib/growth-v2-rules";
 import { useCanSpend } from "@/hooks/use-can-spend";
+import { dialogWords } from "@/lib/growth-v2-role";
 
 /**
  * A change to the plan (plan 2.1; PL-3's Goals page and the Guardrails ceiling). ONE flow for every plan change: the form builds a
@@ -40,8 +41,8 @@ export function PlanChangeDialog({
   const applied = patch.isSuccess && patch.data.mandateApplied !== undefined;
   // A 200 that started no change leaves nothing to wait for: say so rather than sit there looking dead.
   const notSent = patch.isSuccess && !sent && !applied;
-  const words = description ?? (canSpend ? "Your plan changes as soon as you save." : "We send a link to your WhatsApp. Your plan changes only when you open it and enter the code.");
-  const label = submitLabel ?? (canSpend ? "Save change" : "Send for confirmation");
+  const words = description ?? dialogWords(canSpend).description;
+  const label = submitLabel ?? dialogWords(canSpend).label;
 
   function submit() {
     const p = build();
@@ -77,7 +78,7 @@ export function PlanChangeDialog({
             {sent || applied ? "Close" : "Cancel"}
           </Button>
           {sent || applied ? null : (
-            <Button type="button" onClick={submit} disabled={patch.isPending}>
+            <Button type="button" onClick={submit} disabled={patch.isPending || canSpend === undefined}>
               {label}
             </Button>
           )}
