@@ -27,6 +27,7 @@ import { OAuthConnectResult } from "@/components/integrations/oauth-connect-resu
 import { BusinessProfileSummary } from "@/components/audience/business-profile-summary";
 import { AdvertisingDeclarationSection } from "@/components/ads/advertising-declaration-section";
 import { GuardrailsCard } from "@/components/ads/guardrails-card";
+import { NewCampaignButton } from "@/components/growth-v2/new-campaign-button";
 import { CreativesReviewEntry } from "@/components/ads/creatives-review-entry";
 import { AudienceExclusionsCard } from "@/components/ads/audience-exclusions-card";
 import {
@@ -272,6 +273,7 @@ function HubHeader({ description }: { description?: string }) {
     <PageHeader
       title="Ad campaigns"
       description={description ?? "Manage paid campaigns across your connected ad channels."}
+      actions={<NewCampaignButton />}
     />
   );
 }

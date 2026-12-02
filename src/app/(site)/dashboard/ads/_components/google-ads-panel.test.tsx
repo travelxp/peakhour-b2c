@@ -187,6 +187,30 @@ describe("Ads > Google: the account in ?customer=", () => {
   });
 });
 
+describe("Ads > Google: ?new=1 (NC-1)", () => {
+  it("opens the New campaign form, focuses its first field, and drops ?new=1 from the URL", async () => {
+    h.search.value = "channel=google&customer=1111111111&new=1";
+    h.listAdAccounts.mockResolvedValue(answer(["1111111111"], "1111111111"));
+    await mount();
+    expect(container.textContent).toContain("New Search campaign");
+    expect(container.querySelector("#google-new-campaign")).not.toBeNull();
+    expect(document.activeElement && container.querySelector("#google-new-campaign")!.contains(document.activeElement)).toBe(true);
+    const urls = h.replace.mock.calls.map((c) => String(c[0]));
+    expect(urls.some((u) => !u.includes("new=1"))).toBe(true);
+  });
+
+  it("with no form (a pause-only account) shows what the panel always shows, and still drops ?new=1", async () => {
+    h.search.value = "channel=google&customer=3333333333&new=1";
+    h.listAdAccounts.mockResolvedValue(answer(["1111111111"], "1111111111"));
+    h.listCampaigns.mockResolvedValue({ campaigns: [] });
+    await mount();
+    expect(container.querySelector("#google-new-campaign")).toBeNull();
+    expect(container.textContent).toContain("Peakhour does not run new spend in this account.");
+    expect(h.replace).toHaveBeenCalled();
+    expect(h.replace.mock.calls.every((c) => !String(c[0]).includes("new=1"))).toBe(true);
+  });
+});
+
 describe("Ads > Google: an account the business did not enable is pause-only", () => {
   const open = async (status: string) => {
     h.search.value = "channel=google&customer=3333333333";

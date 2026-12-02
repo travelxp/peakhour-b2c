@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { Bot, MousePointerClick } from "lucide-react";
@@ -11,19 +11,22 @@ import { api } from "@/lib/api";
 import { useConfirmPlan } from "@/lib/api/growth-v2";
 import { sendErrorMessage } from "@/lib/growth-v2-firstrun";
 import { ADS_ROUTE, FIRST_RUN_ROUTE } from "@/lib/growth-v2-nav";
-import { CONNECT_AD_ACCOUNT_HREF, hasAdConnection, manualCampaignLinks, type ManualCampaignLink } from "@/lib/growth-v2-setup";
+import { CONNECT_AD_ACCOUNT_HREF, hasAdConnection, newCampaignOptions, type NewCampaignOption } from "@/lib/growth-v2-setup";
 import { readPendingPlan, type PendingPlan } from "@/lib/growth-v2-pending";
 import type { AdsIntegrationRow } from "@/app/(site)/dashboard/ads/ads-channels";
 import { useAuth } from "@/providers/auth-provider";
 import { PageHead } from "./page-head";
+import { NewCampaignButtonView } from "./new-campaign-button";
 
 export interface GetStartedViewProps {
   /** Present while a plan was sent and its WhatsApp confirmation has not come back. */
   pending?: PendingPlan;
-  /** One per connected channel; `undefined` while the connections load (nothing is claimed either way). */
-  links: ManualCampaignLink[] | undefined;
+  /** One row per ad channel (NC-1, `newCampaignOptions`); `undefined` while the connections load (nothing is claimed either way). */
+  links: NewCampaignOption[] | undefined;
   /** An ad connection exists even though no channel has a New campaign entry (LinkedIn, or a stale one). */
   hasConnection?: boolean;
+  /** The New campaign button (NC-1), handed in so this view stays free of the connections query. */
+  newCampaign?: ReactNode;
   onResend?: () => void;
   resending?: boolean;
   resent?: boolean;
@@ -40,7 +43,7 @@ export interface GetStartedViewProps {
 export function GetStartedView(p: GetStartedViewProps) {
   return (
     <PageShell width="wide">
-      <PageHead title="Get started" description="Two ways to run ads. Pick one now; you can use the other any time." />
+      <PageHead title="Get started" description="Two ways to run ads. Pick one now; you can use the other any time." actions={p.newCampaign} />
       {p.pending ? (
         <Card data-testid="waiting-for-whatsapp">
           <CardHeader>
@@ -87,7 +90,9 @@ export function GetStartedView(p: GetStartedViewProps) {
 }
 
 /** "Create a campaign yourself": a button per connected channel, or a way to connect one. */
-export function ManualCampaignCard({ links, hasConnection = false }: { links: ManualCampaignLink[] | undefined; hasConnection?: boolean }) {
+export function ManualCampaignCard({ links, hasConnection = false }: { links: NewCampaignOption[] | undefined; hasConnection?: boolean }) {
+  // Only live channels get a button here; the rest (reconnect, connect, TikTok) are in the New campaign menu, which reads the same rows.
+  const ready = links?.filter((l) => l.state === "connected");
   return (
     <Card data-testid="create-yourself">
       <CardHeader>
@@ -98,14 +103,14 @@ export function ManualCampaignCard({ links, hasConnection = false }: { links: Ma
         <CardDescription>No Growth setup and no WhatsApp. Choose your account, set a budget, add your ad. It&apos;s saved paused, so nothing runs or costs anything until you turn it on.</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-wrap gap-2">
-        {links === undefined ? null : links.length === 0 ? (
+        {ready === undefined ? null : ready.length === 0 ? (
           <Button asChild variant="outline">
             {hasConnection ? <Link href={ADS_ROUTE}>Open Ad campaigns</Link> : <Link href={CONNECT_AD_ACCOUNT_HREF}>Connect an ad account</Link>}
           </Button>
         ) : (
-          links.map((l) => (
+          ready.map((l) => (
             <Button key={l.key} asChild variant="outline">
-              <Link href={l.href}>{l.label}</Link>
+              <Link href={l.href ?? ADS_ROUTE}>{l.key === "linkedin" ? "Boost a LinkedIn post" : `New ${l.label} campaign`}</Link>
             </Button>
           ))
         )}
@@ -128,7 +133,7 @@ export function GetStarted() {
     staleTime: 30_000,
   });
   const confirm = useConfirmPlan();
-  const links = integrations.data ? manualCampaignLinks(integrations.data.integrations) : undefined;
+  const links = integrations.data ? newCampaignOptions(integrations.data.integrations) : undefined;
   const hasConnection = integrations.data ? hasAdConnection(integrations.data.integrations) : false;
   const resend = () => {
     if (!pending) return;
@@ -142,6 +147,7 @@ export function GetStarted() {
     <GetStartedView
       pending={pending}
       links={links}
+      newCampaign={<NewCampaignButtonView integrations={integrations.data?.integrations} loading={integrations.isPending} error={integrations.isError && !integrations.data} />}
       hasConnection={hasConnection}
       onResend={resend}
       resending={confirm.isPending}

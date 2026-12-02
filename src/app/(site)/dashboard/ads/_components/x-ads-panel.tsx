@@ -167,7 +167,7 @@ function ConnectedView({ channelKey }: { channelKey: AdsChannelKey }) {
   const params = useSearchParams();
   const queryClient = useQueryClient();
   const queryAccountId = params.get(ACCOUNT_PARAM) ?? null;
-  // `?new=1` (Growth's "Create a campaign yourself") opens the Create campaign dialog straight away. Read once, then dropped from
+  // `?new=1` (Growth's "Create a campaign yourself") opens the New campaign dialog straight away. Read once, then dropped from
   // the URL, so closing it, a reload or Back never reopens it (the Meta panel's rule).
   const [openNewCampaign, setOpenNewCampaign] = useState(() => params.get("new") === "1");
   useEffect(() => {
@@ -724,12 +724,12 @@ function CreateCampaignDialog({
       <DialogTrigger asChild>
         <Button>
           <Plus className="size-4 mr-1.5" />
-          Create campaign
+          New campaign
         </Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Create campaign</DialogTitle>
+          <DialogTitle>New campaign</DialogTitle>
           <DialogDescription>
             Starts paused so you can attach line items and promoted tweets before going live.
           </DialogDescription>

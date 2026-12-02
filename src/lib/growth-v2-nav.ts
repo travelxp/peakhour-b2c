@@ -57,7 +57,7 @@ export function isNotSetUp(state: MandateState): boolean {
 }
 
 /**
- * GM-2: setup comes first. With a plan, the whole Growth nav. Without one (or while that is still being asked), only the two
+ * GM-2: setup comes first. With a plan, the whole Growth nav (Ad campaigns right after Growth home, NC-1). Without one (or while that is still being asked), only the two
  * ways in: Get started, and Ad campaigns (a manual campaign needs no setup). First run is no entry of its own: Get started starts it.
  */
 export function growthNav(state: MandateState): GrowthNavSub[] {
@@ -69,9 +69,10 @@ export function growthNav(state: MandateState): GrowthNavSub[] {
   }
   return [
     { href: GROWTH_HOME, label: "Growth home" },
+    // NC-1: Ad campaigns is in the nav in every state, so a manual campaign is one click away with a plan too.
+    { href: ADS_ROUTE, label: "Ad campaigns" },
     { href: `${GROWTH_HOME}/decisions`, label: "Suggested actions" },
-    // Campaign management stays at /dashboard/ads; Channels & money links to it.
-    { href: `${GROWTH_HOME}/channels`, label: "Ad channels & budget", matches: [ADS_ROUTE] },
+    { href: `${GROWTH_HOME}/channels`, label: "Ad channels & budget" },
     { href: LEARNING_ROUTE, label: "What's working" },
     { href: GOALS_ROUTE, label: "Goals" },
     { href: RULES_ROUTE, label: "Guardrails" },

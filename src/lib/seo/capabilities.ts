@@ -1035,14 +1035,14 @@ export const CAPABILITIES: readonly Capability[] = [
         catalogKeys: ["meta_ads"],
         verifiedAt: VERIFIED_AT,
         limitations: [
-          "Campaigns cannot be created from the dashboard panel; it lists, expands, pauses and resumes.",
+          "From Ad campaigns you can create a campaign, ad set and ad, saved paused; a Growth plan is optional. It also lists, expands, pauses and resumes.",
           "Meta write paths have not yet run against a live ad account.",
           "It runs through your single Facebook (Meta) connection.",
         ],
       },
     ],
     approvedClaims: [
-      claim("growth.meta_ads", "list_and_pause", "Lists your Meta campaigns, ad sets and ads with results, and lets you pause or resume them.", "live"),
+      claim("growth.meta_ads", "list_and_pause", "Lists your Meta campaigns, ad sets and ads with results, lets you pause or resume them, and lets you create a campaign, ad set and ad from Ad campaigns, saved paused.", "live"),
     ],
   },
   {

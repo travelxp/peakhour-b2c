@@ -89,7 +89,8 @@ describe("no navigation destination is lost", () => {
   });
 
   it("adds no destination that was not there before", () => {
-    const before = new Set([...BEFORE_TOP, ...BEFORE_SUBS, "/dashboard/ask"]);
+    // NC-1: Ad campaigns (/dashboard/ads) joined Growth's nav with a plan; it was already there without one.
+    const before = new Set([...BEFORE_TOP, ...BEFORE_SUBS, "/dashboard/ask", "/dashboard/ads"]);
     const now = [...items(PILLAR_NAV).map((i) => i.href), ...subHrefs(PILLAR_NAV)];
     for (const h of now) expect(before.has(h), h).toBe(true);
   });
@@ -207,8 +208,8 @@ describe("pillar tabs", () => {
     expect(activeTab("/dashboard/inbox", settings)).toBeUndefined();
   });
 
-  it("honours `matches`: /dashboard/ads lights Ad channels & budget", () => {
-    expect(activeTab("/dashboard/ads/campaigns", growth)?.href).toBe("/dashboard/growth/channels");
+  it("lights Ad campaigns on /dashboard/ads (NC-1: its own entry, not Ad channels & budget)", () => {
+    expect(activeTab("/dashboard/ads/campaigns", growth)?.href).toBe("/dashboard/ads");
   });
 
   it("a nested Growth page lights Rules, not Overview", () => {

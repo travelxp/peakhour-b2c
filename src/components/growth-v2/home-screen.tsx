@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -29,6 +29,7 @@ import { LiftBand } from "./lift-band";
 import { OutcomeFunnel } from "./outcome-funnel";
 import { PacingBadge, PacingChart } from "./pacing-chart";
 import { PageHead } from "./page-head";
+import { NewCampaignButton } from "./new-campaign-button";
 import { PageShell } from "@/components/dashboard/page-shell";
 import { QueryBoundary } from "./query-boundary";
 import { cn } from "@/lib/utils";
@@ -61,7 +62,7 @@ export function HomeScreen() {
       )}
       <div aria-busy={query.isPlaceholderData} className={cn("transition-opacity", query.isPlaceholderData && "opacity-60")}>
         {/* A refusal returned above, so what the boundary hands on is a page. */}
-        <QueryBoundary query={query as UseQueryResult<HomeScreenData>}>{(r) => <HomeBody result={r} openDecisions={open} />}</QueryBoundary>
+        <QueryBoundary query={query as UseQueryResult<HomeScreenData>}>{(r) => <HomeBody result={r} openDecisions={open} newCampaign={<NewCampaignButton />} />}</QueryBoundary>
       </div>
     </PageShell>
   );
@@ -90,7 +91,8 @@ function sparkNote(spark: Figure[] | undefined): string | undefined {
   return run ? `Trend covers the last ${run.length} weeks we could read in a row.` : "Not enough recent weeks to draw a trend.";
 }
 
-export function HomeBody({ result, openDecisions }: { result: HomeScreenData; openDecisions: number | undefined }) {
+/** `newCampaign` is the New campaign button (NC-1), handed in so this view stays free of the connections query. */
+export function HomeBody({ result, openDecisions, newCampaign }: { result: HomeScreenData; openDecisions: number | undefined; newCampaign?: ReactNode }) {
   const home: HomeResponse = result.data;
   const currency = currencyOf(home.pacing.monthlyCeiling, home.pacing.spentThisMonth);
   const unit = unitFor(home.outcome.kind);
@@ -117,6 +119,7 @@ export function HomeBody({ result, openDecisions }: { result: HomeScreenData; op
         description={`${home.outcome.label} for ${words.title}, what Peakhour caused, and what it costs you. ${home.pacing.daysLeft} days left in the month.`}
         actions={
           <>
+            {newCampaign}
             <PacingBadge spent={home.pacing.spentThisMonth} ceiling={home.pacing.monthlyCeiling} daysLeft={home.pacing.daysLeft} daysInMonth={daysInMonth} />
             <Button asChild variant="outline" size="sm">
               <Link href={`${GROWTH_HOME}/decisions`}>

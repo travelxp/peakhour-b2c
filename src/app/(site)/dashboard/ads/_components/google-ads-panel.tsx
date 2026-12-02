@@ -211,6 +211,16 @@ function ConnectedView({ channelKey }: { channelKey: AdsChannelKey }) {
   const params = useSearchParams();
   const queryAccountId = params.get(ACCOUNT_PARAM);
   const { business } = useAuth();
+  // NC-1: `?new=1` (the one New campaign button, Get started) opens the New campaign form below, scrolls to it and focuses its first
+  // field. Read once, then dropped from the URL, so closing it, a reload or Back never reopens it (the Meta and X panels' rule).
+  // With no form to open (no account chosen, or a pause-only account) the panel shows what it always shows.
+  const [wantsNew, setWantsNew] = useState(() => params.get("new") === "1");
+  useEffect(() => {
+    if (params.get("new") !== "1") return;
+    const next = new URLSearchParams(params.toString());
+    next.delete("new");
+    router.replace(`${pathname}?${next.toString()}`, { scroll: false });
+  }, [params, pathname, router]);
 
   const accounts = useQuery({
     // Scoped by business, like Meta's: another business's answer is never served for this one.
@@ -336,7 +346,7 @@ function ConnectedView({ channelKey }: { channelKey: AdsChannelKey }) {
           <GoogleWebsiteConversionSection key={`web-conv-${account.id}`} account={account} />
           <CampaignsSection account={account} />
           {/* Keyed by account: switching accounts starts a fresh, empty form. */}
-          <CreateCampaignCard key={account.id} account={account} />
+          <CreateCampaignCard key={account.id} account={account} openOnMount={wantsNew} onOpened={() => setWantsNew(false)} />
           {/* G-14e: account-level callouts (RMF C.75), in their own file. */}
           <GoogleCalloutsSection key={`callouts-${account.id}`} account={account} />
         </>
@@ -725,9 +735,20 @@ const EMPTY_FORM = {
   youtubeChannels: ["youtube_in_stream", "youtube_in_feed", "youtube_shorts"] as GoogleYoutubeChannel[],
 };
 
-function CreateCampaignCard({ account }: { account: GoogleAdAccount }) {
+const NEW_CAMPAIGN_CARD_ID = "google-new-campaign";
+
+function CreateCampaignCard({ account, openOnMount = false, onOpened }: { account: GoogleAdAccount; /** NC-1: `?new=1` opens the form on arrival, scrolls to it and focuses its first field. */ openOnMount?: boolean; onOpened?: () => void }) {
   const queryClient = useQueryClient();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(openOnMount);
+  useEffect(() => {
+    if (!openOnMount) return;
+    const card = document.getElementById(NEW_CAMPAIGN_CARD_ID);
+    card?.scrollIntoView({ block: "center" });
+    card?.querySelector<HTMLElement>("button, input, textarea, select")?.focus();
+    // Consumed: switching account starts a closed form again.
+    onOpened?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on mount
+  }, []);
   // ★NOT GATED UP FRONT (DC-2): the api accepts the per-campaign "not political" tick, and refuses only with no current declaration
   // AND no tick, so blocking the form would stop a create the api allows. The refusal carries a button instead.
   const [form, setForm] = useState(EMPTY_FORM);
@@ -840,7 +861,7 @@ function CreateCampaignCard({ account }: { account: GoogleAdAccount }) {
     );
   }
   return (
-    <Card>
+    <Card id={NEW_CAMPAIGN_CARD_ID}>
       <CardHeader>
         <CardTitle>New {googleChannelTypeLabel(form.channelType)} campaign</CardTitle>
         <CardDescription>

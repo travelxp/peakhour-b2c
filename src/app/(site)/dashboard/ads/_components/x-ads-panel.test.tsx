@@ -119,12 +119,12 @@ const switches = () => [...container.querySelectorAll<HTMLButtonElement>('button
 const hasButton = (label: string) => [...container.querySelectorAll("button")].some((b) => b.textContent?.includes(label));
 
 describe("enabled account: full controls", () => {
-  it("opens on the DEFAULT (never the first listed), with Create campaign and a switch per campaign", async () => {
+  it("opens on the DEFAULT (never the first listed), with New campaign and a switch per campaign", async () => {
     h.listAccounts.mockResolvedValue({ accounts: [A1, A2, OTHER], enabledIds: ["a1", "a2"], defaultId: "a2" });
     await mount();
     expect(h.replace).toHaveBeenCalledWith(expect.stringContaining("account=a2"), expect.anything());
     expect(h.listCampaigns).toHaveBeenCalledWith("a2");
-    expect(hasButton("Create campaign")).toBe(true);
+    expect(hasButton("New campaign")).toBe(true);
     expect(text()).not.toContain("does not run new spend");
     expect(text()).toContain("campaign creation are live");
     expect(switches().every((s) => !s.disabled)).toBe(true);
@@ -145,7 +145,7 @@ describe("pause-only view", () => {
     h.listAccounts.mockResolvedValue({ accounts: [A1, OTHER], enabledIds: ["a1"], defaultId: "a1" });
     await mount();
     expect(h.listCampaigns).toHaveBeenCalledWith("a3");
-    expect(hasButton("Create campaign")).toBe(false);
+    expect(hasButton("New campaign")).toBe(false);
     expect(text()).toContain("Peakhour does not run new spend in this account. You can pause what is running.");
     expect(text()).not.toContain("campaign creation are live");
     // the running campaign can be paused; the paused one cannot be activated
@@ -170,7 +170,7 @@ describe("pause-only view", () => {
     await mount();
     expect(text()).toContain("Choose your X ad accounts");
     expect(h.listCampaigns).toHaveBeenCalledWith("a1");
-    expect(hasButton("Create campaign")).toBe(false);
+    expect(hasButton("New campaign")).toBe(false);
     expect(switches().length).toBe(2);
     expect(text()).toContain("You can pause what is running.");
   });
@@ -241,7 +241,7 @@ describe("U1: the budget line never pairs a new amount with an old conversion", 
       // Fake timers only now: the debounce below is the thing under test.
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       await act(async () => {
-        [...container.querySelectorAll("button")].find((b) => b.textContent?.includes("Create campaign"))!.click();
+        [...container.querySelectorAll("button")].find((b) => b.textContent?.includes("New campaign"))!.click();
       });
       // choose the funding source (Radix Select: open it, then pick the option)
       await act(async () => {
