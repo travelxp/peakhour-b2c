@@ -2,7 +2,7 @@ import { useRef } from "react";
 import { keepPreviousData, useInfiniteQuery, useMutation, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, newActionKey } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
-import { rememberPendingPlan } from "@/lib/growth-v2-pending";
+import { forgetPendingPlan, rememberPendingPlan } from "@/lib/growth-v2-pending";
 import { CREDITS_KEY } from "@/hooks/use-credits";
 import { isDraftingNewType, newTypeRefetchInterval } from "@/lib/growth-v2-firstrun";
 import { seriesFromHome, type HomeSeries, type PacingSeries } from "@/lib/growth-v2-series";
@@ -552,6 +552,8 @@ export type SignalStateView = "ready" | "untracked_accepted" | "needed" | "needs
 /** `PATCH /v1/growth/v2/rules` (H5): the rules as they now stand, and the mandate change it started, if any. */
 export interface RulesPatchResponse extends RulesResponse {
   mandateChange?: { decisionId: string; linkSent: true; via: "signed_link_otp" };
+  /** GM-3: an owner or admin's change applied at once (no link, no code); `RulesResponse` already shows it. */
+  mandateApplied?: { via: "in_app" };
 }
 
 /** The guardrail edit of `PATCH /rules`: a key left out keeps what is stored; null, [] or false clears. */
@@ -760,6 +762,15 @@ export interface OnboardingConfirmResponse {
   via: "signed_link_otp";
 }
 
+/** `POST /onboarding/start` (GM-3): the signed-in owner or admin pressed Start plan, so the plan is on. */
+export interface OnboardingStartResponse {
+  activated: true;
+  via: "in_app";
+  holdout: { started: true; method: "geo" | "switchback" } | { started: false; reason: string };
+  /** Whether the WhatsApp copy of the plan went (best effort: false with no verified number). */
+  noticeSent: boolean;
+}
+
 // -- The client ----------------------------------------------------------------------------
 
 const BASE = "/v1/growth/v2";
@@ -794,6 +805,7 @@ export const growthV2Api = {
   patchRules: (body: RulesPatchBody) => api.patch<RulesPatchResponse>(`${BASE}/rules`, body),
   draft: (body: FirstRunDraftRequest) => api.post<FirstRunDraftResponse>(`${BASE}/onboarding/draft`, body),
   confirm: (body: ConfirmPlanBody) => api.post<OnboardingConfirmResponse>(`${BASE}/onboarding/confirm`, body),
+  start: (body: ConfirmPlanBody) => api.post<OnboardingStartResponse>(`${BASE}/onboarding/start`, body),
 };
 
 /**
@@ -1083,7 +1095,25 @@ export function useConfirmPlan() {
 }
 
 /**
- * Edit the rules: a guardrail change is saved at once, and a mandate change sends a confirmation link and writes nothing.
+ * GM-3: press Start plan. The signed-in owner or admin IS the confirmation, so the plan is on when this resolves. A link someone sent
+ * earlier is finished business, so the remembered send is forgotten, and every Growth v2 read (the nav among them) is fetched again.
+ */
+export function useStartPlan() {
+  const qc = useQueryClient();
+  const { business } = useAuth();
+  const businessId = business?._id;
+  return useMutation({
+    mutationFn: (body: ConfirmPlanBody) => growthV2Api.start(body),
+    onSuccess: () => {
+      forgetPendingPlan(businessId);
+      return qc.invalidateQueries({ queryKey: ["growth-v2"] });
+    },
+  });
+}
+
+/**
+ * Edit the rules: a guardrail change is saved at once. A mandate change by an owner or admin is saved at once too (GM-3); anyone else's
+ * sends a confirmation link and writes nothing.
  * Either way the answer is the rules as they now stand, so the screen is set from it and not from a guess.
  */
 export function usePatchRules() {

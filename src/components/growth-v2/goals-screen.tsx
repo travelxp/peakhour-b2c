@@ -53,7 +53,7 @@ import { ToneBadge, type Tone } from "./tone";
  * Goals (PL-3): every goal of the plan, past, present and scheduled, with its share of the ceiling, its target and this month's
  * results, and which goal each campaign serves.
  *
- * ★EVERY ACTION IS A PLAN CHANGE CONFIRMED ON WHATSAPP (`PlanChangeDialog`, the one flow the Guardrails ceiling uses too).
+ * ★EVERY ACTION IS A PLAN CHANGE (applied at once for an owner or admin, confirmed on WhatsApp for anyone else) (`PlanChangeDialog`, the one flow the Guardrails ceiling uses too).
  * ★THE MONEY FOLLOWS THE CAMPAIGNS: Peakhour moves a campaign's budget only inside the goal it belongs to, so a campaign with no
  * goal in a plan of several goals is left exactly as it is. A suggested goal is only pre-selected; it is sent when you save.
  */
@@ -87,7 +87,7 @@ export function GoalsBody({ rules, preview, results }: { rules: RulesResponse; p
       <Card>
         <CardContent className="space-y-3 py-8 text-center">
           <p className="font-medium">There is no plan yet.</p>
-          <p className="mx-auto max-w-prose text-sm text-muted-foreground">Answer a few questions and confirm on WhatsApp, and your goals appear here.</p>
+          <p className="mx-auto max-w-prose text-sm text-muted-foreground">Answer a few questions and press Start plan, and your goals appear here.</p>
           <Button asChild>
             <Link href={`${GROWTH_HOME}/start`}>Start the first run</Link>
           </Button>
@@ -109,7 +109,7 @@ export function GoalsBody({ rules, preview, results }: { rules: RulesResponse; p
         <CardHeader>
           <CardTitle>Your goals</CardTitle>
           <CardDescription>
-            {formatMoney(m.monthlyCeiling, m.currency)} a month, split between {active.length === 1 ? "one goal" : `${active.length} goals`}. A change is confirmed on WhatsApp first.
+            {formatMoney(m.monthlyCeiling, m.currency)} a month, split between {active.length === 1 ? "one goal" : `${active.length} goals`}. A change you save applies right away.
           </CardDescription>
           <CardAction>
             <Button type="button" size="sm" disabled={preview || m.goals.length >= GOAL_MAX} onClick={() => setOpen({ kind: "add" })}>
@@ -339,7 +339,7 @@ function EditGoalDialog({ m, goal, onClose }: { m: MandateView; goal: MandateGoa
 function EndGoalDialog({ m, goal, onClose }: { m: MandateView; goal: MandateGoalView; onClose: () => void }) {
   const rest = activeGoals(m).filter((g) => g.goalId !== goal.goalId);
   return (
-    <PlanChangeDialog title={`End ${goal.label}`} build={() => endGoalPatch(m, goal)} onClose={onClose} submitLabel="End goal and send for confirmation">
+    <PlanChangeDialog title={`End ${goal.label}`} build={() => endGoalPatch(m, goal)} onClose={onClose} submitLabel="End goal">
       <p className="text-sm">
         {goal.label} stops spending once you confirm. It stays on this page as ended{goal.campaignIds?.length ? ", with its campaigns left as they are" : ""}.
       </p>

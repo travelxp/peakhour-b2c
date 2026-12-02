@@ -249,6 +249,20 @@ describe("a goal comes back: it fills the form and is never sent on its own", ()
     expect((body as { mandate: { add: Record<string, unknown> } }).mandate.add).toMatchObject({ lineId: "hotels", share: 0.25, target: { kind: "cost_per_outcome", value: 1500 }, targetSource: "merchant" });
     expect(text()).toContain("WhatsApp");
   });
+  it("GM-3: an owner saves the same add at once: 'Save change', then 'Saved', and nothing about WhatsApp", async () => {
+    h.role = "owner";
+    h.patch.mockResolvedValue({ ...FIXTURE_RULES, mandateApplied: { via: "in_app" } });
+    h.post.mockImplementation(async (path: string) => (path === "/v1/growth/v2/onboarding/draft" ? DRAFT : PARSED));
+    await mount();
+    await openAdd();
+    await type(SENTENCE);
+    await click(FILL);
+    expect(text()).not.toContain("Send for confirmation");
+    await click("Save change");
+    expect(h.patch).toHaveBeenCalledTimes(1);
+    expect(text()).toContain("Saved. Your plan now says this.");
+    expect(text()).not.toContain("WhatsApp");
+  });
   it("a draft with dates carries them into the add", async () => {
     h.post.mockImplementation(async (path: string) =>
       path === "/v1/growth/v2/onboarding/draft" ? DRAFT : { ...PARSED, goal: { ...PARSED.goal, status: "scheduled", startsAt: "2026-11-30T18:30:00.000Z" } },

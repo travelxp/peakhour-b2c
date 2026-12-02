@@ -32,9 +32,11 @@ vi.mock("@/lib/api/growth-v2", async (orig) => ({
     const d = body.customersVisitInPerson ? draft([VISITS, LEADS]) : draft([LEADS]);
     return { data: h.override ? h.override(d) : d, isError: false, isPlaceholderData: false };
   },
-  useConfirmPlan: () => ({ isSuccess: false, isError: false, isPending: false, reset: vi.fn(), mutate: vi.fn() }),
+  useStartPlan: () => ({ isSuccess: false, isError: false, isPending: false, reset: vi.fn(), mutate: vi.fn() }),
   usePatchRules: () => ({ isPending: false, isError: false, mutate: vi.fn() }),
 }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "biz-1" }, org: { _id: "org-1" }, orgs: [{ _id: "org-1", role: "owner" }] }) }));
 vi.mock("@/lib/api/growth-v2-signal", () => ({ useSignalReadiness: () => ({ data: undefined }) }));
 vi.mock("./signal-step", () => ({ SignalStep: () => null }));
 vi.mock("./share-results-opt-in", () => ({ ShareResultsOptIn: () => null }));

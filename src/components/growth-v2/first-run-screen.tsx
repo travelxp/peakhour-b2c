@@ -2,15 +2,19 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Building2, MapPin, MessageSquare, Phone, ShoppingCart, Smartphone, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { TimeZoneCombobox } from "@/components/ui/time-zone-combobox";
 import { LockedGoalCards, NothingMeasurable } from "./locked-goals";
-import { useConfirmPlan, useFirstRunDraft, usePatchRules, type DraftLine, type DraftOffer, type FirstRunDraftResponse, type OutcomeKind } from "@/lib/api/growth-v2";
+import { useFirstRunDraft, useStartPlan, usePatchRules, type DraftLine, type DraftOffer, type FirstRunDraftResponse, type OutcomeKind } from "@/lib/api/growth-v2";
 import { useSignalReadiness } from "@/lib/api/growth-v2-signal";
 import { canContinue } from "@/lib/growth-v2-signal";
+import { CANNOT_START_PLAN } from "@/lib/growth-v2-role";
+import { GROWTH_HOME } from "@/lib/growth-v2-nav";
+import { useCanSpend } from "@/hooks/use-can-spend";
 import { OUTCOME_UNIT, PLATFORM_COLOR, PLATFORM_LABEL, formatMoney } from "@/lib/growth-v2-figure";
 import {
   asksForCampaigns,
@@ -36,7 +40,6 @@ import {
   type FirstRunAnswers,
   type GoalAnswers,
 } from "@/lib/growth-v2-firstrun";
-import { GROWTH_HOME } from "@/lib/growth-v2-nav";
 import { patchErrorMessage } from "@/lib/growth-v2-rules";
 import { startingFromWords } from "@/lib/growth-v2-starting-from";
 import { PageHead } from "./page-head";
@@ -56,8 +59,9 @@ import { ToneBadge } from "./tone";
  * ★PL-3: "WHAT DO YOU SELL?" FIRST, when the playbook has lines: the lines the catalog and profile point to are pre-ticked, then one
  * goal per ticked line, the ceiling with a suggested split, and each goal's target; a plan of several goals ends by giving each
  * campaign its goal. A playbook with no lines asks the three questions as before.
- * ★NOTHING SPENDS FROM HERE. "Send to WhatsApp to confirm" stores the plan pending and sends a signed link; the plan starts
- * only when the one-time code on that link's page is accepted (`/growth/confirm/[token]`).
+ * ★NOTHING SPENDS UNTIL THE OWNER PRESSES "Start plan" (GM-3): the signed-in owner or admin IS the confirmation, so the plan is on when it
+ * is pressed and WhatsApp only gets a copy. A user without the spend role sees the button off, with the reason. The link and one-time code
+ * path (`/growth/confirm/[token]`) still exists for a plan someone sent by link, and Growth home keeps its "waiting" state for it.
  */
 
 const ICON: Record<OutcomeKind, LucideIcon> = { bookings: Building2, leads: MessageSquare, sales: ShoppingCart, calls: Phone, store_visits: MapPin, app_installs: Smartphone };
@@ -87,7 +91,9 @@ export function FirstRunScreen() {
 
   const query = useFirstRunDraft({ ...(playbookId ? { playbookId } : {}), ...(inPerson !== undefined ? { customersVisitInPerson: inPerson } : {}) });
   const signalDone = canContinue(useSignalReadiness().data);
-  const confirm = useConfirmPlan();
+  const confirm = useStartPlan();
+  const canStart = useCanSpend();
+  const router = useRouter();
   const saveZone = usePatchRules();
   const draft = query.data;
   const buildingType = useBuildingNewType(draft);
@@ -114,7 +120,7 @@ export function FirstRunScreen() {
   // ★A DRAFT THAT IS NOT THE ANSWER TO THE LATEST ANSWERS IS NOT SENT: while the next one loads (the old one stays on screen so the
   // page does not blink), and when it failed, the plan on screen was drafted for different answers than the ones given.
   const stale = query.isPlaceholderData ? "Updating your plan for that answer." : query.isError && draft ? "We could not update your plan for that answer. Reload the page to try again." : undefined;
-  // Any answer changed after the send is a new plan: the sent state, and its Check WhatsApp, no longer describe what is on screen.
+  // Any answer changed after the send is a new plan: the started state no longer describe what is on screen.
   const edited = <A extends unknown[]>(fn: (...a: A) => void) => (...a: A) => {
     if (confirm.isSuccess || confirm.isError) confirm.reset();
     fn(...a);
@@ -143,6 +149,7 @@ export function FirstRunScreen() {
         shareStep={<ShareResultsOptIn />}
         metaStep={<MetaQuickStart />}
         blockedReason={stale ?? planBlockedReason(draft, answers, signalDone)}
+        canStart={canStart}
         sending={confirm.isPending}
         sent={confirm.isSuccess}
         sendError={confirm.isError ? sendErrorMessage(confirm.error) : undefined}
@@ -192,7 +199,7 @@ export function FirstRunScreen() {
           const tz = (zone ?? suggestedZone).trim();
           if (tz) saveZone.mutate({ guardrails: { timeZone: tz } });
         }}
-        onSend={() => body && confirm.mutate(body)}
+        onSend={() => body && confirm.mutate(body, { onSuccess: () => router.push(GROWTH_HOME) })}
       />
     </PageShell>
   );
@@ -216,6 +223,8 @@ export interface FirstRunViewProps {
   shareStep?: React.ReactNode;
   /** The way straight to a Meta campaign, for a merchant who skips Growth setup. A slot, so the view renders without the api. */
   metaStep?: React.ReactNode;
+  /** GM-3: may this user start the plan (an owner or admin)? Absent = yes; the api refuses anyone else. */
+  canStart?: boolean;
   /** Why the plan cannot be sent yet; undefined = it can. */
   blockedReason: string | undefined;
   sending?: boolean;
@@ -260,7 +269,7 @@ export function FirstRunView(p: FirstRunViewProps) {
   if (!draft) {
     return (
       <>
-        <PageHead title="Let's get you more of what matters" description="Optional: three questions, then Peakhour drafts your first plan. Nothing spends until you confirm on WhatsApp." />
+        <PageHead title="Let's get you more of what matters" description="Optional: three questions, then Peakhour drafts your first plan. Nothing spends until you press Start plan." />
         {p.loadFailed ? (
           <Card>
             <CardContent role="alert" className="py-8 text-center text-sm">
@@ -281,7 +290,7 @@ export function FirstRunView(p: FirstRunViewProps) {
         <PageHead title="Your plan is already running" description="Peakhour is running growth for this business." />
         <Card>
           <CardContent className="space-y-3 py-8 text-center">
-            <p className="text-sm text-muted-foreground">To change a goal, its target or its share of the ceiling, use Goals. A change is confirmed on WhatsApp, as your plan was.</p>
+            <p className="text-sm text-muted-foreground">To change a goal, its target or its share of the ceiling, use Goals. A change you save applies right away.</p>
             <Button asChild>
               <Link href={`${GROWTH_HOME}/goals`}>Open Goals</Link>
             </Button>
@@ -318,7 +327,7 @@ export function FirstRunView(p: FirstRunViewProps) {
     <>
       <PageHead
         title={unit ? `Let's get you more ${unit.many}` : "Let's get you more of what matters"}
-        description={`Optional. ${linesMode ? "Four steps" : "Three questions"}, then Peakhour drafts your first plan from the ${draft.playbook?.title ?? "right"} playbook. Nothing spends until you confirm on WhatsApp. You can skip all of this and create campaigns yourself.`}
+        description={`Optional. ${linesMode ? "Four steps" : "Three questions"}, then Peakhour drafts your first plan from the ${draft.playbook?.title ?? "right"} playbook. Nothing spends until you press Start plan. You can skip all of this and create campaigns yourself.`}
       />
       {p.metaStep}
       <Progress current={p.sent ? 3 : p.blockedReason ? 1 : 2} />
@@ -492,24 +501,22 @@ export function FirstRunView(p: FirstRunViewProps) {
         </CardContent>
         {p.sent ? (
           <div role="status" className="mx-6 mb-4 grid gap-1 rounded-lg border border-success/30 bg-success/10 p-4 text-sm">
-            <b>Check WhatsApp</b>
-            <p>We sent you a message on WhatsApp with a link. Open it, enter the six-digit code we text you, and the plan starts. The link works for 24 hours. Until then nothing spends.</p>
+            <b>Your plan has started</b>
+            <p>Peakhour is now working to this plan. If you have a verified WhatsApp number, we are also sending you a copy there.</p>
           </div>
         ) : null}
         {p.sendError ? (
           <div role="alert" className="grid gap-1 px-6 pb-2 text-right text-sm text-destructive-on-tint">
             <p>{p.sendError}</p>
-            {/WhatsApp/.test(p.sendError) ? <p className="text-xs text-muted-foreground">
-              WhatsApp is only needed to start this plan. Check your number in{" "}
-              <Link href="/dashboard/settings/whatsapp" className="underline underline-offset-2">Settings</Link>, then send it again, or{" "}
-              <Link href="/dashboard/ads?channel=meta" className="underline underline-offset-2">manage Meta campaigns</Link> without it.
-            </p> : null}
+            <p className="text-xs text-muted-foreground">
+              You can also <Link href="/dashboard/ads?channel=meta" className="underline underline-offset-2">manage Meta campaigns</Link> yourself without a plan.
+            </p>
           </div>
         ) : null}
         <div className="flex flex-wrap items-center justify-end gap-2 border-t px-6 pt-4">
-          {p.blockedReason ? <span className="text-xs text-muted-foreground">{p.blockedReason}</span> : null}
-          <Button type="button" onClick={p.onSend} disabled={p.blockedReason !== undefined || p.sending}>
-            {p.sent ? "Send the link again" : "Send to WhatsApp to confirm"}
+          {p.canStart === false ? <span className="text-xs text-muted-foreground">{CANNOT_START_PLAN}</span> : p.blockedReason ? <span className="text-xs text-muted-foreground">{p.blockedReason}</span> : null}
+          <Button type="button" onClick={p.onSend} disabled={p.canStart === false || p.blockedReason !== undefined || p.sending || p.sent}>
+            Start plan
           </Button>
         </div>
       </Card>
@@ -569,7 +576,7 @@ function FocusPicker({ offer, chosen, onFocus, currency, id = "first-run-focus" 
 const BUDGET_TERMS =
   "This is not a campaign's budget (you set that on each campaign), and not what one lead costs: the target is what you would like one result to cost, never a fee.";
 
-const PROGRESS_STEPS = ["Answer the questions", "Review your plan", "Confirm on WhatsApp"] as const;
+const PROGRESS_STEPS = ["Answer the questions", "Review your plan", "Start your plan"] as const;
 
 /** Where the merchant is in First run; the one step they are on is named. */
 function Progress({ current }: { current: 1 | 2 | 3 }) {
