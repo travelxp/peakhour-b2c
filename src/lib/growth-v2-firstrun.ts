@@ -276,16 +276,13 @@ export function buildPlanBody(draft: FirstRunDraftResponse, answers: FirstRunAns
   };
 }
 
-/** What a failed send says. Codes the api writes for the merchant show their sentence; anything else is generic. */
+/** What a failed Start plan says (the codes `POST /onboarding/start` can return). Codes the api writes for the merchant show their sentence; anything else is generic. */
 const SEND_SENTENCE: Record<string, string> = {
-  SIGNAL_NOT_READY: "Finish setting up the conversion signal (or accept running without one) before the plan can be confirmed.",
+  SIGNAL_NOT_READY: "Finish setting up the conversion signal (or accept running without one) before the plan can start.",
   NO_TIME_ZONE: "Set your time zone first: ceilings, batching and quiet hours all read it.",
   ALREADY_ACTIVE: "This business already has a plan running. Change it from Goals.",
   NOT_AUTHORISED: "Only an owner or admin can start the plan.",
-  NO_VERIFIED_CONTACT: "Verify your WhatsApp number in Settings first; the confirmation link and code go to it.",
   UNKNOWN_APPROVER: "Every approver must be a verified contact of this business.",
-  LINK_BUSY: "Another confirmation request for this business is in progress. Use the link it sent, or try again in a moment.",
-  SEND_FAILED: "The confirmation message could not be sent on WhatsApp. Check your WhatsApp number is verified in Settings, then try again.",
 };
 
 export function sendErrorMessage(err: unknown): string {

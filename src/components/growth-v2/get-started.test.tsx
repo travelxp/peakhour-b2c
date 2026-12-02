@@ -10,8 +10,9 @@ describe("Growth home before setup (GM-2)", () => {
   it("offers both ways, side by side, in the owner's words", () => {
     const out = renderToStaticMarkup(<GetStartedView links={[metaLink]} />);
     expect(out).toContain("Let Peakhour run your ads");
-    expect(out).toContain("one confirmation on WhatsApp");
-    expect(out).toContain("Nothing spends until you give it");
+    expect(out).toContain("It ends with Start plan");
+    expect(out).not.toContain("one confirmation on WhatsApp");
+    expect(out).toContain("Nothing spends until you press it");
     expect(out).toContain("Create a campaign yourself");
     expect(out).toContain("No Growth setup and no WhatsApp");
     expect(out).toContain("saved paused");

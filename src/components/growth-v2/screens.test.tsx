@@ -697,6 +697,12 @@ describe("First run", () => {
     expect(html(<FirstRunView {...firstRun({ canStart: true })} />)).not.toContain("Only an owner or admin");
   });
 
+  it("GM-3b: while the role is not known Start plan is off and says nothing about who may press it", () => {
+    const out = html(<FirstRunView {...firstRun({ canStart: null })} />);
+    expect(out).toMatch(/<button[^>]* disabled=""[^>]*>Start plan/);
+    expect(out).not.toContain("Only an owner or admin");
+  });
+
   it("after Start plan, says the plan has started (and no link was sent)", () => {
     const out = html(<FirstRunView {...firstRun({ sent: true })} />);
     expect(out).toContain("Your plan has started");

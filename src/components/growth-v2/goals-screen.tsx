@@ -46,6 +46,9 @@ import { LockedGoalCards } from "./locked-goals";
 import { PageHead } from "./page-head";
 import { PageShell } from "@/components/dashboard/page-shell";
 import { PendingChangeNote, PlanChangeDialog } from "./plan-change";
+import { ChangeNote } from "./change-note";
+import { useCanSpend } from "@/hooks/use-can-spend";
+import { dialogWords, endGoalNote } from "@/lib/growth-v2-role";
 import { QueryBoundary } from "./query-boundary";
 import { ToneBadge, type Tone } from "./tone";
 
@@ -109,7 +112,7 @@ export function GoalsBody({ rules, preview, results }: { rules: RulesResponse; p
         <CardHeader>
           <CardTitle>Your goals</CardTitle>
           <CardDescription>
-            {formatMoney(m.monthlyCeiling, m.currency)} a month, split between {active.length === 1 ? "one goal" : `${active.length} goals`}. A change you save applies right away.
+            {formatMoney(m.monthlyCeiling, m.currency)} a month, split between {active.length === 1 ? "one goal" : `${active.length} goals`}. <ChangeNote />
           </CardDescription>
           <CardAction>
             <Button type="button" size="sm" disabled={preview || m.goals.length >= GOAL_MAX} onClick={() => setOpen({ kind: "add" })}>
@@ -338,10 +341,11 @@ function EditGoalDialog({ m, goal, onClose }: { m: MandateView; goal: MandateGoa
 
 function EndGoalDialog({ m, goal, onClose }: { m: MandateView; goal: MandateGoalView; onClose: () => void }) {
   const rest = activeGoals(m).filter((g) => g.goalId !== goal.goalId);
+  const canSpend = useCanSpend();
   return (
-    <PlanChangeDialog title={`End ${goal.label}`} build={() => endGoalPatch(m, goal)} onClose={onClose} submitLabel="End goal">
+    <PlanChangeDialog title={`End ${goal.label}`} build={() => endGoalPatch(m, goal)} onClose={onClose} submitLabel={canSpend === true ? "End goal" : canSpend === false ? "End goal and send for confirmation" : dialogWords(canSpend).label}>
       <p className="text-sm">
-        {goal.label} stops spending once you confirm. It stays on this page as ended{goal.campaignIds?.length ? ", with its campaigns left as they are" : ""}.
+        {endGoalNote(goal.label, canSpend)} It stays on this page as ended{goal.campaignIds?.length ? ", with its campaigns left as they are" : ""}.
       </p>
       {goal.status === "active" && rest.length > 0 ? <SplitPreview m={m} pcts={rebalance(rest, {})} /> : null}
     </PlanChangeDialog>

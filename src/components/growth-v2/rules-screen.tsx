@@ -16,6 +16,7 @@ import { DEFAULT_QUIET_HOURS, ceilingPatchFor, channelAllowed, guardrailPatchFor
 import { AutonomyLadder } from "./autonomy-ladder";
 import { BilledInLabel } from "./billed-in-label";
 import { PendingChangeNote, PlanChangeDialog } from "./plan-change";
+import { ChangeNote } from "./change-note";
 import { PageHead } from "./page-head";
 import { PageShell } from "@/components/dashboard/page-shell";
 import { QueryBoundary } from "./query-boundary";
@@ -227,7 +228,7 @@ function PlanCard({ mandate: m, preview }: { mandate: MandateView; preview: bool
           </Row>
         </dl>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs text-muted-foreground">Each goal&apos;s outcome, target and share are on Goals. A change you save applies right away.</p>
+          <p className="text-xs text-muted-foreground">Each goal&apos;s outcome, target and share are on Goals. <ChangeNote /></p>
           <Button asChild size="sm" variant="outline">
             <Link href={GOALS_ROUTE}>Open Goals</Link>
           </Button>
