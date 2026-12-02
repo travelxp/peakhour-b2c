@@ -9,15 +9,17 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import {
   useGrowthV2DecisionCounts,
   useGrowthV2Home,
+  useGrowthV2Rules,
   type Figure,
   type HomeCompare,
   type HomeResponse,
   type HomeScreenData,
   type HomeWindowKey,
 } from "@/lib/api/growth-v2";
-import { GOALS_ROUTE, GROWTH_HOME } from "@/lib/growth-v2-nav";
+import { GOALS_ROUTE, GROWTH_HOME, isNotSetUp, mandateStateOf } from "@/lib/growth-v2-nav";
 import { absentReason, unitFor, currencyOf, figureText, figureValue, formatCount, formatMoney, homeHeadline, moneyText, WINDOWS } from "@/lib/growth-v2-figure";
 import { sparkValues } from "@/lib/growth-v2-series";
+import { GetStarted } from "./get-started";
 import { NotSetUp } from "./not-set-up";
 import { ActivityFeed } from "./activity-feed";
 import { EfficiencyBullet } from "./efficiency-bullet";
@@ -42,6 +44,10 @@ export function HomeScreen() {
   // The api's own count of open decisions, not a count of one loaded page.
   const counts = useGrowthV2DecisionCounts();
   const open = counts.data?.data.open;
+  // GM-2: setup comes first. Either read can say "no plan": the rules answer (also what the sidebar reads), or the home refusal.
+  // An error is neither: it keeps the page's own error handling below, never "not set up" (Console Blueprint S1).
+  const rules = useGrowthV2Rules();
+  if (isNotSetUp(mandateStateOf(rules.data)) || (query.data && "refusal" in query.data && query.data.refusal === "NO_MANDATE")) return <GetStarted />;
   if (query.data && "refusal" in query.data) return <NotSetUp code={query.data.refusal} />;
   // The prototype's sample is one fixed window: controls that cannot change it would only contradict the page.
   const preview = query.data?.preview === true;

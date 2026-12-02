@@ -9,6 +9,8 @@ import { Megaphone, Plus, RefreshCw } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { DeclarationRefusalButton } from "@/components/ads/declaration-refusal-button";
 import { isDeclarationRefusal } from "@/lib/ads-declaration-gate";
+import { CeilingRefusalButton } from "@/components/ads/ceiling-refusal-button";
+import { ceilingRefusalFixOf, type CeilingRefusalFix } from "@/lib/ads-ceiling-refusal";
 import { useAuth } from "@/providers/auth-provider";
 import { CHOOSE_AD_ACCOUNTS } from "@/lib/ad-account-copy";
 import { enabledAccounts } from "@/lib/ad-account-choice";
@@ -731,6 +733,7 @@ function CreateCampaignCard({ account }: { account: GoogleAdAccount }) {
   const [form, setForm] = useState(EMPTY_FORM);
   // DC-2 safety net: a DECLARATION_REQUIRED refusal (no current business declaration and no tick) gets a button to the same dialog.
   const [declarationRefused, setDeclarationRefused] = useState(false);
+  const [ceilingFix, setCeilingFix] = useState<{ fix: CeilingRefusalFix; message: string } | undefined>();
   // G-14b: the bidding control's draft; DEFAULT sends no choice.
   const [bidding, setBidding] = useState(EMPTY_BIDDING_DRAFT);
   // G14c: the ad group's name, as typed; empty names it after the campaign.
@@ -741,6 +744,7 @@ function CreateCampaignCard({ account }: { account: GoogleAdAccount }) {
   const closeAndClear = () => {
     setOpen(false);
     setDeclarationRefused(false);
+    setCeilingFix(undefined);
     setForm(EMPTY_FORM);
     setBidding(EMPTY_BIDDING_DRAFT);
     setAdGroupName("");
@@ -808,10 +812,16 @@ function CreateCampaignCard({ account }: { account: GoogleAdAccount }) {
       // A 202 too: the row is in the list, with its "don't create it again".
       closeAndClear();
     },
-    onMutate: () => setDeclarationRefused(false),
+    onMutate: () => {
+      setDeclarationRefused(false);
+      setCeilingFix(undefined);
+    },
     onError: (err) => {
       setDeclarationRefused(err instanceof ApiError && isDeclarationRefusal(err.code));
-      toast.error(googleAdsErrorMessage(err, "We couldn't create the campaign. Try again in a moment."));
+      const message = googleAdsErrorMessage(err, "We couldn't create the campaign. Try again in a moment.");
+      const fix = ceilingRefusalFixOf(err);
+      setCeilingFix(fix ? { fix, message } : undefined);
+      toast.error(message);
       // ★It may exist on Google (rounds 1–2, the api's own marker): close and
       //  clear, so nothing invites the second create. Any other refusal keeps
       //  the form, to fix and retry as its message asks.
@@ -964,6 +974,12 @@ function CreateCampaignCard({ account }: { account: GoogleAdAccount }) {
           <div className="flex items-center gap-2 text-sm">
             <span>Google needs your advertising declaration for this campaign.</span>
             <DeclarationRefusalButton onDeclared={() => setDeclarationRefused(false)} />
+          </div>
+        ) : null}
+        {ceilingFix ? (
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span>{ceilingFix.message}</span>
+            <CeilingRefusalButton fix={ceilingFix.fix} />
           </div>
         ) : null}
         <div className="flex gap-2">

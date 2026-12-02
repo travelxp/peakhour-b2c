@@ -112,9 +112,15 @@ export function contentSubs(): NavSub[] {
   ];
 }
 
+const SETUP_DESCRIPTIONS: Record<string, string | undefined> = {
+  [GROWTH_HOME]: SUB_COPY["/dashboard/growth/start"]?.description,
+  "/dashboard/ads": SUB_COPY["/dashboard/ads"]?.description,
+};
+
 /** Growth sub-items for a mandate state, in the copy's words. */
 export function growthSubs(state: MandateState): NavSub[] {
-  return growthNav(state).map((g) => sub(g.href, g.label, { matches: g.matches }));
+  // Before setup (GM-2) the two entries carry their own words: "Get started" is at the Growth home href, whose copy says "Growth overview".
+  return growthNav(state).map((g) => sub(g.href, g.label, { matches: g.matches, ...(state === "present" ? {} : { label: g.label, description: SETUP_DESCRIPTIONS[g.href] }) }));
 }
 
 /**
@@ -143,7 +149,7 @@ export const PILLAR_NAV: NavGroup[] = [
           sub("/dashboard/studio/learned", "What we've learned"),
         ],
       }),
-      pillar(GROWTH_HOME, "Growth", TrendingUp, { subItems: growthSubs("unknown") }),
+      pillar(GROWTH_HOME, "Growth", TrendingUp, { subItems: growthSubs("present") }),
       pillar("/dashboard/commerce", "Commerce", ShoppingBag, {
         feature: "commerce.nav",
         upsellTagline: "Autonomous merchandising, inventory and pricing across your storefronts.",

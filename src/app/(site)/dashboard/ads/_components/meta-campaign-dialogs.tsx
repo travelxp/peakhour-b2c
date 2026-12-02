@@ -48,6 +48,8 @@ import {
 import { ApiError } from "@/lib/api";
 import { AdvertisingDeclarationDialog } from "@/components/ads/advertising-declaration-dialog";
 import { DeclarationRefusalButton } from "@/components/ads/declaration-refusal-button";
+import { CeilingRefusalButton } from "@/components/ads/ceiling-refusal-button";
+import { ceilingRefusalFixOf, type CeilingRefusalFix } from "@/lib/ads-ceiling-refusal";
 import { useAdvertisingDeclarationStatus } from "@/hooks/use-advertising-declaration-status";
 import { declarationGateFor, isDeclarationRefusal } from "@/lib/ads-declaration-gate";
 import { adImageUploadFailure, metaAdAccountOptionLabel, metaAdsErrorMessage, metaAdsNeedsReconnect, metaBudgetLabel, metaCreatesInLine, metaInLine } from "@/lib/meta-ads-view";
@@ -163,6 +165,7 @@ export function NewCampaignDialog({
   const formOpen = open && !declaration.isLoading && !declarationGateFor("meta", declaration.state);
   // The refusal that got through anyway (a stale status): the api's message plus a way to fix it.
   const [declarationRefused, setDeclarationRefused] = useState(false);
+  const [ceilingFix, setCeilingFix] = useState<CeilingRefusalFix | undefined>();
   const closeDialog = () => {
     setOpen(false);
     onPromoteClose?.();
@@ -211,6 +214,7 @@ export function NewCampaignDialog({
     setShowErrors(false);
     setFailure(null);
     setDeclarationRefused(false);
+    setCeilingFix(undefined);
     setPickedAccountId(null);
     setPickedPageId(null);
     uploaded.current = null;
@@ -254,6 +258,7 @@ export function NewCampaignDialog({
     onError: (err: unknown, target) => {
       const refusal = err instanceof MetaLaunchError ? err.cause : err;
       setDeclarationRefused(refusal instanceof ApiError && isDeclarationRefusal(refusal.code));
+      setCeilingFix(ceilingRefusalFixOf(refusal));
       if (err instanceof MetaLaunchError) {
         const base = metaAdsErrorMessage(err.cause, "Meta didn't accept that campaign.");
         setFailure(
@@ -276,6 +281,7 @@ export function NewCampaignDialog({
     setShowErrors(true);
     setFailure(null);
     setDeclarationRefused(false);
+    setCeilingFix(undefined);
     if (Object.keys(errors).length > 0 || !pageRow) return;
     create.mutate(account);
   };
@@ -607,6 +613,7 @@ export function NewCampaignDialog({
             </p>
           ) : null}
           {failure && declarationRefused ? <DeclarationRefusalButton /> : null}
+          {failure && ceilingFix ? <CeilingRefusalButton fix={ceilingFix} /> : null}
         </div>
 
         <DialogFooter className="sm:items-center">
