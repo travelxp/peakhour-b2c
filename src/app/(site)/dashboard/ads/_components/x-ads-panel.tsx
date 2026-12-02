@@ -169,7 +169,7 @@ function ConnectedView({ channelKey }: { channelKey: AdsChannelKey }) {
   const queryAccountId = params.get(ACCOUNT_PARAM) ?? null;
   // `?new=1` (Growth's "Create a campaign yourself") opens the Create campaign dialog straight away. Read once, then dropped from
   // the URL, so closing it, a reload or Back never reopens it (the Meta panel's rule).
-  const [openNewCampaign] = useState(() => params.get("new") === "1");
+  const [openNewCampaign, setOpenNewCampaign] = useState(() => params.get("new") === "1");
   useEffect(() => {
     if (params.get("new") !== "1") return;
     const next = new URLSearchParams(params.toString());
@@ -443,6 +443,7 @@ function ConnectedView({ channelKey }: { channelKey: AdsChannelKey }) {
             key={accountId}
             accountId={accountId}
             defaultOpen={openNewCampaign}
+            onDismiss={() => setOpenNewCampaign(false)}
             onCreated={() =>
               queryClient.invalidateQueries({ queryKey: ["x-ads-campaigns", accountId] })
             }
@@ -627,10 +628,13 @@ function CreateCampaignDialog({
   accountId,
   onCreated,
   defaultOpen = false,
+  onDismiss,
 }: {
   accountId: string;
   onCreated: () => void;
   defaultOpen?: boolean;
+  /** The dialog was closed once: a remount (another account) must not open it again. */
+  onDismiss?: () => void;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const [name, setName] = useState("");
@@ -657,6 +661,7 @@ function CreateCampaignDialog({
   // must show the result. cancelRefetch: false joins a fetch already running.
   const onOpenChange = (next: boolean) => {
     setOpen(next);
+    if (!next) onDismiss?.();
     if (next) void fundingInstruments.refetch({ cancelRefetch: false });
   };
 

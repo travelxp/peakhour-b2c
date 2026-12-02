@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ConfirmPlanBody } from "@/lib/api/growth-v2";
-import { PENDING_PLAN_TTL_MS, manualCampaignLinks, parsePendingPlan, pendingPlanKey, serializePendingPlan } from "./growth-v2-setup";
+import { PENDING_PLAN_TTL_MS, hasAdConnection, manualCampaignLinks, parsePendingPlan, pendingPlanKey, serializePendingPlan } from "./growth-v2-setup";
 
 const live = (provider: string) => ({ provider, connected: true });
 const stale = (provider: string) => ({ provider, connected: false, status: "needs_reauth" });
@@ -50,5 +50,13 @@ describe("the remembered pending plan", () => {
     expect(parsePendingPlan(serializePendingPlan(body, now + 5000), now)).toBeUndefined();
     expect(parsePendingPlan(JSON.stringify({ sentAt: now, body: { goals: "x" } }), now)).toBeUndefined();
     expect(parsePendingPlan(JSON.stringify({ sentAt: now }), now)).toBeUndefined();
+  });
+});
+
+describe("hasAdConnection", () => {
+  it("counts a connection that has no New campaign entry, or a stale one", () => {
+    expect(hasAdConnection([])).toBe(false);
+    expect(hasAdConnection([live("linkedin_ads")])).toBe(true);
+    expect(hasAdConnection([stale("x_ads")])).toBe(true);
   });
 });

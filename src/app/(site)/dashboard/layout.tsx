@@ -46,9 +46,10 @@ import { SidebarStorageMeter } from "@/components/dashboard/sidebar-storage-mete
 import { AskContextProvider } from "@/providers/ask-context-provider";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ASK_ENABLED } from "@/lib/flags";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { HOME_ROUTE } from "@/lib/nav-home";
 import { activeSubHref, mandateStateOf } from "@/lib/growth-v2-nav";
+import { forgetPendingPlan } from "@/lib/growth-v2-setup";
 import { navGroupsFor, pillarForPath, STUDIO_FEATURE, type NavBadgeKey } from "@/lib/dashboard-nav";
 import { PillarTabs } from "@/components/dashboard/pillar-tabs";
 import { MobileTabBar } from "@/components/dashboard/mobile-tab-bar";
@@ -231,7 +232,7 @@ function DashboardShellSkeleton() {
 
 function DashboardShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { user, org, logout, isLoading, isAuthenticated, entitlements } = useAuth();
+  const { user, org, logout, isLoading, isAuthenticated, entitlements, business } = useAuth();
   // Whether a mandate exists decides whether Growth shows First run. The same
   // query feeds the Rules screen, so this is one request, not two.
   const rules = useGrowthV2Rules();
@@ -240,6 +241,11 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   const intentProps = useNavIntent();
   const mandateState = mandateStateOf(rules.data);
   const navGroups = navGroupsFor(mandateState);
+  // GM-2: once the api reports a plan, the remembered "plan sent, waiting for WhatsApp" is finished.
+  const planBusinessId = business?._id;
+  useEffect(() => {
+    if (mandateState === "present") forgetPendingPlan(planBusinessId);
+  }, [mandateState, planBusinessId]);
   // Which pillars the reader has opened or closed by hand. Unset = follow the
   // route: the pillar you are in is open, the rest are collapsed, so the first
   // view is the pillars, not every sub-link of every pillar.

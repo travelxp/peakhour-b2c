@@ -10,44 +10,19 @@ import { PageShell } from "@/components/dashboard/page-shell";
 import { api } from "@/lib/api";
 import { useConfirmPlan } from "@/lib/api/growth-v2";
 import { sendErrorMessage } from "@/lib/growth-v2-firstrun";
-import { FIRST_RUN_ROUTE } from "@/lib/growth-v2-nav";
-import {
-  CONNECT_AD_ACCOUNT_HREF,
-  manualCampaignLinks,
-  parsePendingPlan,
-  pendingPlanKey,
-  serializePendingPlan,
-  type ManualCampaignLink,
-  type PendingPlan,
-} from "@/lib/growth-v2-setup";
+import { ADS_ROUTE, FIRST_RUN_ROUTE } from "@/lib/growth-v2-nav";
+import { CONNECT_AD_ACCOUNT_HREF, hasAdConnection, manualCampaignLinks, readPendingPlan, type ManualCampaignLink, type PendingPlan } from "@/lib/growth-v2-setup";
 import type { AdsIntegrationRow } from "@/app/(site)/dashboard/ads/ads-channels";
 import { useAuth } from "@/providers/auth-provider";
 import { PageHead } from "./page-head";
-
-/** Remember that a plan was sent for confirmation (GM-2). The api does not say so; see `PENDING_PLAN_TTL_MS`. Never throws. */
-export function rememberPendingPlan(businessId: string | undefined, body: Parameters<typeof serializePendingPlan>[0]): void {
-  if (!businessId) return;
-  try {
-    window.localStorage.setItem(pendingPlanKey(businessId), serializePendingPlan(body, Date.now()));
-  } catch {
-    // Private window or blocked storage: the confirmation still works, Growth home just cannot say it is waiting.
-  }
-}
-
-function readPendingPlan(businessId: string | undefined): PendingPlan | undefined {
-  if (!businessId) return undefined;
-  try {
-    return parsePendingPlan(window.localStorage.getItem(pendingPlanKey(businessId)), Date.now());
-  } catch {
-    return undefined;
-  }
-}
 
 export interface GetStartedViewProps {
   /** Present while a plan was sent and its WhatsApp confirmation has not come back. */
   pending?: PendingPlan;
   /** One per connected channel; `undefined` while the connections load (nothing is claimed either way). */
   links: ManualCampaignLink[] | undefined;
+  /** An ad connection exists even though no channel has a New campaign entry (LinkedIn, or a stale one). */
+  hasConnection?: boolean;
   onResend?: () => void;
   resending?: boolean;
   resent?: boolean;
@@ -104,14 +79,14 @@ export function GetStartedView(p: GetStartedViewProps) {
             </CardContent>
           </Card>
         )}
-        <ManualCampaignCard links={p.links} />
+        <ManualCampaignCard links={p.links} hasConnection={p.hasConnection} />
       </div>
     </PageShell>
   );
 }
 
 /** "Create a campaign yourself": a button per connected channel, or a way to connect one. */
-export function ManualCampaignCard({ links }: { links: ManualCampaignLink[] | undefined }) {
+export function ManualCampaignCard({ links, hasConnection = false }: { links: ManualCampaignLink[] | undefined; hasConnection?: boolean }) {
   return (
     <Card data-testid="create-yourself">
       <CardHeader>
@@ -124,7 +99,7 @@ export function ManualCampaignCard({ links }: { links: ManualCampaignLink[] | un
       <CardContent className="flex flex-wrap gap-2">
         {links === undefined ? null : links.length === 0 ? (
           <Button asChild variant="outline">
-            <Link href={CONNECT_AD_ACCOUNT_HREF}>Connect an ad account</Link>
+            {hasConnection ? <Link href={ADS_ROUTE}>Open Ad campaigns</Link> : <Link href={CONNECT_AD_ACCOUNT_HREF}>Connect an ad account</Link>}
           </Button>
         ) : (
           links.map((l) => (
@@ -153,11 +128,11 @@ export function GetStarted() {
   });
   const confirm = useConfirmPlan();
   const links = integrations.data ? manualCampaignLinks(integrations.data.integrations) : undefined;
+  const hasConnection = integrations.data ? hasAdConnection(integrations.data.integrations) : false;
   const resend = () => {
     if (!pending) return;
     confirm.mutate(pending.body, {
       onSuccess: () => {
-        rememberPendingPlan(businessId, pending.body);
         setStamp((n) => n + 1);
       },
     });
@@ -166,6 +141,7 @@ export function GetStarted() {
     <GetStartedView
       pending={pending}
       links={links}
+      hasConnection={hasConnection}
       onResend={resend}
       resending={confirm.isPending}
       resent={confirm.isSuccess}

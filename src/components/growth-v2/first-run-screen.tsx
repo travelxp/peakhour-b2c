@@ -42,8 +42,6 @@ import { startingFromWords } from "@/lib/growth-v2-starting-from";
 import { PageHead } from "./page-head";
 import { PageShell } from "@/components/dashboard/page-shell";
 import { MetaQuickStart } from "./meta-quick-start";
-import { rememberPendingPlan } from "./get-started";
-import { useAuth } from "@/providers/auth-provider";
 import { SignalStep } from "./signal-step";
 import { ShareResultsOptIn } from "./share-results-opt-in";
 import { ToneBadge } from "./tone";
@@ -90,7 +88,6 @@ export function FirstRunScreen() {
   const query = useFirstRunDraft({ ...(playbookId ? { playbookId } : {}), ...(inPerson !== undefined ? { customersVisitInPerson: inPerson } : {}) });
   const signalDone = canContinue(useSignalReadiness().data);
   const confirm = useConfirmPlan();
-  const { business } = useAuth();
   const saveZone = usePatchRules();
   const draft = query.data;
   const buildingType = useBuildingNewType(draft);
@@ -195,7 +192,7 @@ export function FirstRunScreen() {
           const tz = (zone ?? suggestedZone).trim();
           if (tz) saveZone.mutate({ guardrails: { timeZone: tz } });
         }}
-        onSend={() => body && confirm.mutate(body, { onSuccess: () => rememberPendingPlan(business?._id, body) })}
+        onSend={() => body && confirm.mutate(body)}
       />
     </PageShell>
   );

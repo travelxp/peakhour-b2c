@@ -26,6 +26,11 @@ const ENTRY: Partial<Record<AdsChannelKey, { label: string; query: string }>> = 
   x: { label: "Create an X campaign", query: "channel=x&new=1" },
 };
 
+/** True when ANY ad channel has a connection, even a stale one or one with no manual entry (LinkedIn): "Connect an ad account" would be wrong. */
+export function hasAdConnection(integrations: readonly AdsIntegrationRow[]): boolean {
+  return ADS_CHANNELS.some((c) => adsChannelConnectionState(integrations, c) !== "absent");
+}
+
 /** One link per CONNECTED channel that has a way in, in the hub's selector order. A stale connection cannot create, so it is not offered. */
 export function manualCampaignLinks(integrations: readonly AdsIntegrationRow[]): ManualCampaignLink[] {
   const links: ManualCampaignLink[] = [];
@@ -71,5 +76,34 @@ export function parsePendingPlan(raw: string | null | undefined, now: number): P
     return { sentAt: v.sentAt, body: v.body };
   } catch {
     return undefined;
+  }
+}
+
+/** Remember that a plan was sent (called by the confirm mutation itself, so it does not depend on a screen staying mounted). Never throws. */
+export function rememberPendingPlan(businessId: string | undefined, body: ConfirmPlanBody): void {
+  if (!businessId || typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(pendingPlanKey(businessId), serializePendingPlan(body, Date.now()));
+  } catch {
+    // Private window or blocked storage: the confirmation still works, Growth home just cannot say it is waiting.
+  }
+}
+
+export function readPendingPlan(businessId: string | undefined): PendingPlan | undefined {
+  if (!businessId || typeof window === "undefined") return undefined;
+  try {
+    return parsePendingPlan(window.localStorage.getItem(pendingPlanKey(businessId)), Date.now());
+  } catch {
+    return undefined;
+  }
+}
+
+/** Once the api reports a plan, the remembered send is finished business. */
+export function forgetPendingPlan(businessId: string | undefined): void {
+  if (!businessId || typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(pendingPlanKey(businessId));
+  } catch {
+    // nothing to forget
   }
 }

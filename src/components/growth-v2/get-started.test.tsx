@@ -51,3 +51,12 @@ describe("Growth home before setup (GM-2)", () => {
     expect(out).toContain("We could not send the plan.");
   });
 });
+
+describe("a connection with no New campaign entry (LinkedIn, or a stale one)", () => {
+  it("opens Ad campaigns instead of telling them to connect an account they have", () => {
+    const out = renderToStaticMarkup(<ManualCampaignCard links={[]} hasConnection />);
+    expect(out).toContain("Open Ad campaigns");
+    expect(out).toContain('href="/dashboard/ads"');
+    expect(out).not.toContain("Connect an ad account");
+  });
+});

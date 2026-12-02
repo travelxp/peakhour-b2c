@@ -39,7 +39,6 @@ vi.mock("@/lib/api/growth-v2-signal", () => ({ useSignalReadiness: () => ({ data
 vi.mock("./signal-step", () => ({ SignalStep: () => null }));
 vi.mock("./share-results-opt-in", () => ({ ShareResultsOptIn: () => null }));
 vi.mock("./meta-quick-start", () => ({ MetaQuickStart: () => null }));
-vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "biz-1" } }) }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
 
 const { FirstRunScreen } = await import("./first-run-screen");
