@@ -215,16 +215,16 @@ export const INTEGRATION_CONTENT: Record<string, { content: IntegrationContent; 
     evidenceId: "growth.meta_ads",
     claimIds: ["growth.meta_ads.list_and_pause", "growth.campaign_planning.plan_for_approval"],
     directAnswer:
-      "Connect Meta and Peakhour lists your campaigns, ad sets and ads with their results, and lets you pause or resume them. It cannot create a campaign from the dashboard panel. New campaigns are planned in Growth, and nothing is created or spent without your approval.",
+      "Connect Meta and Peakhour lists your campaigns, ad sets and ads with their results, and lets you pause or resume them. You can also create a new campaign, with its ad set and ad. It is saved paused, so nothing spends until you turn it on.",
     limitations: [
-      "The dashboard panel lists, expands, pauses and resumes. It does not create campaigns.",
+      "A new campaign is saved paused. You turn it on yourself.",
       "Pause and resume are new: check the campaign in Meta after you change it.",
       "It runs through your single Facebook (Meta) connection.",
     ],
     does: [
       "Lists your Meta campaigns, ad sets and ads with their results.",
       "Pauses or resumes any of them.",
-      "Leaves new campaigns to Growth planning, where nothing is created or spent without your approval.",
+      "Creates a new campaign, ad set and ad, saved paused until you turn it on.",
     ],
     data: [
       { name: "Your Meta campaigns, ad sets and ads", why: "To show them to you and let you pause or resume." },
@@ -233,10 +233,10 @@ export const INTEGRATION_CONTENT: Record<string, { content: IntegrationContent; 
     steps: [
       { title: "Connect Facebook", body: "In the Peakhour dashboard, go to Integrations and connect your Facebook (Meta) account." },
       { title: "Open Ads", body: "Choose Ads to see your campaigns, ad sets and ads." },
-      { title: "Pause or resume", body: "Pause or resume any campaign, ad set or ad from the list." },
+      { title: "Create or change", body: "Choose New campaign to create one, saved paused, or pause and resume any campaign, ad set or ad from the list." },
     ],
     faqs: [
-      { q: "Can I create a Meta campaign in Peakhour?", a: "Not from the dashboard panel. It lists, expands, pauses and resumes. New campaigns go through Growth planning, with your approval." },
+      { q: "Can I create a Meta campaign in Peakhour?", a: "Yes. Choose New campaign in Ad campaigns. Peakhour creates the campaign, ad set and ad, saved paused, and you don't need to set up Growth first." },
       { q: "Will Peakhour spend my budget on its own?", a: "No. Nothing is created or spent without your approval." },
       { q: "Does a pause show up in Meta?", a: "Pause and resume are new, so check the campaign in Meta after you change it." },
     ],

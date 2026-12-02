@@ -1035,7 +1035,7 @@ export const CAPABILITIES: readonly Capability[] = [
         catalogKeys: ["meta_ads"],
         verifiedAt: VERIFIED_AT,
         limitations: [
-          "Campaigns cannot be created from the dashboard panel; it lists, expands, pauses and resumes.",
+          "A new campaign is saved paused; the merchant turns it on.",
           "Meta write paths have not yet run against a live ad account.",
           "It runs through your single Facebook (Meta) connection.",
         ],
