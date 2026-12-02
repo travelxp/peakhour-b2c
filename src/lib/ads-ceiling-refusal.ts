@@ -5,13 +5,38 @@
  * (`noMandate`, `noTimeZone`, `noExchangeRate`, or none of them for "over the ceiling"). The message says what is wrong; this
  * says where to go. ONE mapping, shared by the Meta, Google, LinkedIn and X create dialogs, so they cannot drift apart.
  */
-import { GROWTH_HOME, RULES_ROUTE } from "@/lib/growth-v2-nav";
+import { ADS_ROUTE, GROWTH_HOME, RULES_ROUTE } from "@/lib/growth-v2-nav";
 
 export const CEILING_REFUSAL_CODE = "BUDGET_ENVELOPE_EXCEEDED";
 
 export interface CeilingRefusalFix {
   label: string;
   href: string;
+  /** NC-3: the campaigns the api named as holding the budget, each linking to its channel tab of Ad campaigns. */
+  committed?: CommittedCampaignLink[];
+}
+
+export interface CommittedCampaignLink {
+  /** "LinkedIn · TEST CAMPAIGN · paused" */
+  label: string;
+  href: string;
+}
+
+const PLATFORM_LABEL: Record<string, string> = { meta: "Meta", google: "Google", x: "X", linkedin: "LinkedIn" };
+
+/** The campaigns a ceiling refusal names (`details.committedCampaigns`, NC-3), as links; [] when the api sent none or something unreadable. */
+export function committedCampaignLinks(details: unknown): CommittedCampaignLink[] {
+  const list = details && typeof details === "object" ? (details as { committedCampaigns?: unknown }).committedCampaigns : undefined;
+  if (!Array.isArray(list)) return [];
+  const out: CommittedCampaignLink[] = [];
+  for (const raw of list) {
+    const c = raw as { platform?: unknown; name?: unknown; status?: unknown } | null;
+    if (!c || typeof c.platform !== "string" || !(c.platform in PLATFORM_LABEL)) continue;
+    const name = typeof c.name === "string" && c.name.trim() !== "" ? c.name.trim() : "Unnamed campaign";
+    const status = typeof c.status === "string" && c.status !== "" ? ` · ${c.status}` : "";
+    out.push({ label: `${PLATFORM_LABEL[c.platform]} · ${name}${status}`, href: `${ADS_ROUTE}?channel=${c.platform}` });
+  }
+  return out;
 }
 
 /**
@@ -25,7 +50,8 @@ export function ceilingRefusalFix(code: string | undefined | null, details: unkn
   if (d.noMandate === true) return { label: "Set up Growth", href: GROWTH_HOME };
   if (d.noExchangeRate === true) return undefined;
   // Over the ceiling. The monthly ceiling is edited on Rules (its "Your plan" card); Goals only splits it between goals.
-  return { label: "Change ceiling", href: RULES_ROUTE };
+  const committed = committedCampaignLinks(d);
+  return { label: "Change ceiling", href: RULES_ROUTE, ...(committed.length > 0 ? { committed } : {}) };
 }
 
 /** The same, from whatever an error handler caught. */

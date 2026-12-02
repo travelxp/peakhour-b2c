@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ceilingRefusalFix, ceilingRefusalFixOf } from "./ads-ceiling-refusal";
+import { ceilingRefusalFix, ceilingRefusalFixOf, committedCampaignLinks } from "./ads-ceiling-refusal";
 
 describe("ceilingRefusalFix", () => {
   it("sends a missing time zone to Rules", () => {
@@ -23,5 +23,28 @@ describe("ceilingRefusalFix", () => {
     expect(ceilingRefusalFixOf({ code: "BUDGET_ENVELOPE_EXCEEDED", details: { noTimeZone: true } })?.href).toBe("/dashboard/growth/rules");
     expect(ceilingRefusalFixOf(new Error("x"))).toBeUndefined();
     expect(ceilingRefusalFixOf(null)).toBeUndefined();
+  });
+});
+
+describe("NC-3 committed campaigns", () => {
+  const details = {
+    monthlyCeiling: 300,
+    committedCampaigns: [
+      { platform: "linkedin", name: "TEST CAMPAIGN", status: "paused" },
+      { platform: "meta", name: " ", status: "active" },
+      { platform: "weird", name: "skipped" },
+    ],
+  };
+  it("lists the named campaigns as links to their channel tab, and keeps the Change ceiling button", () => {
+    const fix = ceilingRefusalFix("BUDGET_ENVELOPE_EXCEEDED", details)!;
+    expect(fix.label).toBe("Change ceiling");
+    expect(fix.committed).toEqual([
+      { label: "LinkedIn · TEST CAMPAIGN · paused", href: "/dashboard/ads?channel=linkedin" },
+      { label: "Meta · Unnamed campaign · active", href: "/dashboard/ads?channel=meta" },
+    ]);
+  });
+  it("tolerates garbage", () => {
+    expect(committedCampaignLinks({ committedCampaigns: "x" })).toEqual([]);
+    expect(committedCampaignLinks(null)).toEqual([]);
   });
 });
