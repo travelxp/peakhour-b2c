@@ -7,7 +7,7 @@ import { api, ApiError, newActionKey } from "@/lib/api";
 import { usePeaksQuote, quoteTokenFor } from "@/hooks/use-peaks-quote";
 import { PEAKS_ACTIONS } from "@/lib/api/peaks";
 import { PriceLine } from "@/components/audience/discover-audiences-dialog";
-import { chargedTaskRefusal } from "@/hooks/use-audience-plan";
+import { chargedTaskRefusal, toastChargedRefusal } from "@/hooks/use-audience-plan";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { ActionCost } from "@/components/dashboard/action-cost";
@@ -509,7 +509,7 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
     } catch (err) {
       // Refused before it started (too few credits, already running): nothing was charged, and the api says what to do.
       const refusal = err instanceof ApiError ? chargedTaskRefusal(err.code, err.message) : undefined;
-      if (refusal) toast.error(refusal.title, { description: refusal.description });
+      if (refusal) toastChargedRefusal(refusal);
       else if (err instanceof ApiError && err.code === "QUOTE_NOT_HONOURED") {
         // The receipt for the price shown has lapsed: nothing ran. Drop it so the price is asked for again, then press again.
         queryClient.resetQueries({ queryKey: ["peaks-quote"] });

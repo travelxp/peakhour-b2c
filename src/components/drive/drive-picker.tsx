@@ -28,7 +28,7 @@ import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
 import { PEAKS_ACTIONS } from "@/lib/api/peaks";
 import { usePeaksQuote, quoteTokenFor } from "@/hooks/use-peaks-quote";
-import { chargedTaskRefusal } from "@/hooks/use-audience-plan";
+import { chargedTaskRefusal, toastChargedRefusal } from "@/hooks/use-audience-plan";
 import { PriceLine } from "@/components/audience/discover-audiences-dialog";
 import { generateImageToDrive, GeneratedPrivateError } from "@/lib/drive/generate";
 import { Button } from "@/components/ui/button";
@@ -726,7 +726,7 @@ function GenerateTab({
         // Made, and kept as the Private file that already held those bytes: it is in the Drive tab, not handed back (a Private file has no public link).
         void queryClient.invalidateQueries({ queryKey: ["drive-picker"] });
         toast.info("Already in Drive", { description: err.message });
-      } else if (refusal) toast.error(refusal.title, { description: refusal.description });
+      } else if (refusal) toastChargedRefusal(refusal);
       else if (err instanceof ApiError && err.code === "QUOTE_NOT_HONOURED") {
         // The receipt for the price shown has lapsed: nothing ran. Ask for the price again, then press again.
         queryClient.resetQueries({ queryKey: ["peaks-quote"] });

@@ -1,5 +1,9 @@
-import { describe, expect, it } from "vitest";
-import { chargedTaskRefusal } from "./use-audience-plan";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const toastError = vi.hoisted(() => vi.fn());
+vi.mock("sonner", () => ({ toast: { error: toastError, success: vi.fn(), info: vi.fn() } }));
+
+import { chargedTaskRefusal, toastChargedRefusal } from "./use-audience-plan";
 
 /**
  * C7: a charged task that did not start says so in the api's words. Both refusals happen before the model is called, so the
@@ -24,5 +28,20 @@ describe("chargedTaskRefusal", () => {
   });
   it("any other code is not ours (the PASS case: the generic handlers still get it)", () => {
     for (const code of ["RATE_LIMITED", "NOT_CONNECTED", "QUOTE_NOT_HONOURED", undefined]) expect(chargedTaskRefusal(code, "x")).toBeUndefined();
+  });
+});
+
+describe("toastChargedRefusal (the one toast every charged-task site shows)", () => {
+  beforeEach(() => toastError.mockClear());
+  it("no active plan: the toast carries the Choose a plan action", () => {
+    toastChargedRefusal(chargedTaskRefusal("PLAN_INACTIVE", "api words")!);
+    const [title, opts] = toastError.mock.calls[0] as [string, { description: string; action?: { label: string } }];
+    expect(title).toBe("No active plan.");
+    expect(opts.description).toBe("No active plan. Choose a plan to resume.");
+    expect(opts.action?.label).toBe("Choose a plan");
+  });
+  it("any other refusal has no action", () => {
+    toastChargedRefusal(chargedTaskRefusal("ACT_ALREADY_RUNNING", undefined)!);
+    expect((toastError.mock.calls[0] as [string, { action?: unknown }])[1].action).toBeUndefined();
   });
 });

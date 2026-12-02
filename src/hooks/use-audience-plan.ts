@@ -137,7 +137,7 @@ export function useAudiencePlan(opts?: { onPlanned?: (res: AudiencePlanResponse)
       // charged, and the api's sentence says what to do next (add credits, or wait for the first run to finish).
       const refusal = chargedTaskRefusal(code, err instanceof ApiError ? err.message : undefined);
       if (refusal) {
-        toast.error(refusal.title, { description: refusal.description, ...(refusal.action ? { action: { label: refusal.action.label, onClick: () => window.location.assign(refusal.action!.href) } } : {}) });
+        toastChargedRefusal(refusal);
         return;
       }
       /**
@@ -196,6 +196,12 @@ export function useAudiencePlan(opts?: { onPlanned?: (res: AudiencePlanResponse)
  * and neither charged anything. The api's message already names the price, what is left and what to do, so it is rendered, not
  * replaced; the title says what happened. Any other code is not ours: undefined.
  */
+/** The toast for a refused charged task: the title and the api's sentence, with the plan action when the refusal is "no active plan". One place, so every site shows it alike. */
+export function toastChargedRefusal(refusal: { title: string; description: string; action?: { label: string; href: string } }): void {
+  const action = refusal.action;
+  toast.error(refusal.title, { description: refusal.description, ...(action ? { action: { label: action.label, onClick: () => window.location.assign(action.href) } } : {}) });
+}
+
 export function chargedTaskRefusal(code: string | undefined, message: string | undefined): { title: string; description: string; action?: { label: string; href: string } } | undefined {
   // A1: no active plan: the plan is the way forward, not Peaks, and the api's sentence is about a different refusal.
   if (code === PLAN_INACTIVE_CODE) {
