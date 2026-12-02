@@ -2,7 +2,7 @@ import { useRef } from "react";
 import { keepPreviousData, useInfiniteQuery, useMutation, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, newActionKey } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
-import { rememberPendingPlan } from "@/lib/growth-v2-setup";
+import { rememberPendingPlan } from "@/lib/growth-v2-pending";
 import { CREDITS_KEY } from "@/hooks/use-credits";
 import { isDraftingNewType, newTypeRefetchInterval } from "@/lib/growth-v2-firstrun";
 import { seriesFromHome, type HomeSeries, type PacingSeries } from "@/lib/growth-v2-series";

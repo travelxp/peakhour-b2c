@@ -49,7 +49,7 @@ import { ASK_ENABLED } from "@/lib/flags";
 import { useEffect, useState } from "react";
 import { HOME_ROUTE } from "@/lib/nav-home";
 import { activeSubHref, mandateStateOf } from "@/lib/growth-v2-nav";
-import { forgetPendingPlan } from "@/lib/growth-v2-setup";
+import { forgetPendingPlan } from "@/lib/growth-v2-pending";
 import { navGroupsFor, pillarForPath, STUDIO_FEATURE, type NavBadgeKey } from "@/lib/dashboard-nav";
 import { PillarTabs } from "@/components/dashboard/pillar-tabs";
 import { MobileTabBar } from "@/components/dashboard/mobile-tab-bar";

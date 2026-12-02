@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { GetStartedView, ManualCampaignCard } from "./get-started";
-import type { PendingPlan } from "@/lib/growth-v2-setup";
+import type { PendingPlan } from "@/lib/growth-v2-pending";
 
 const pending: PendingPlan = { sentAt: 1, body: { goals: [], currency: "INR", monthlyCeiling: 1 } };
 const metaLink = { key: "meta" as const, label: "Create a Meta campaign", href: "/dashboard/ads?channel=meta&new=1" };
