@@ -1,6 +1,7 @@
 import { ApiError } from "@/lib/api";
 import type { AdPlatform, GuardrailsPatch, MandatePatch, MandateView, RulesResponse } from "@/lib/api/growth-v2";
 import { parseAmount } from "@/lib/growth-v2-firstrun";
+import { formatDate } from "@/lib/growth-v2-figure";
 
 /**
  * Rules (plan 1 and 2.10, row H5): turning a switch or an edit into the request the api takes, and saying what came back.
@@ -13,6 +14,18 @@ import { parseAmount } from "@/lib/growth-v2-firstrun";
  */
 
 type Guardrails = RulesResponse["guardrails"];
+
+/**
+ * GM-6: the line under "Your plan" says who actually pressed Start plan. The Shopify store owner is named as such (a store owner is not the Peakhour account's
+ * owner, and in an account an agency has claimed they are different people), and every other plan, a Peakhour user's or one confirmed before the record named
+ * anyone, was started in Peakhour. The sentence never names the person: the plan's own record keeps the name and email for the account's owner.
+ */
+export function startedLine(c: MandateView["confirmation"]): string {
+  const date = formatDate(c.at);
+  const renews = formatDate(c.renewsAt);
+  const started = c.actor?.kind === "shopify_store_owner" ? `Started in Shopify by the store owner, ${date}.` : `Started in Peakhour, ${date}.`;
+  return `${started} Renews on ${renews}.`;
+}
 
 export const DEFAULT_QUIET_HOURS = { start: "22:00", end: "07:00" } as const;
 

@@ -100,6 +100,9 @@ export interface GoalCampaignView {
   suggested?: { goalId: string; why: string };
 }
 
+/** GM-6: who pressed Start plan (the api's `confirmation.actor`). */
+export type ConfirmationActor = { kind: "peakhour_user" } | { kind: "shopify_store_owner"; shop: string; name?: string; email?: string };
+
 export interface MandateView {
   /** PL-2: every goal of the plan, in the plan's order. The Goals page reads these. */
   goals: MandateGoalView[];
@@ -118,7 +121,11 @@ export interface MandateView {
     clearedDecisions: number;
     lastDemotion?: { at: string; decisionId: string; reason: string };
   };
-  confirmation: { at: string; via: "signed_link_otp"; renewsAt: string };
+  /**
+   * How the plan was confirmed: by the link and one-time code (`signed_link_otp`) or by a signed-in person pressing Start plan (`in_app`). GM-6: `actor` says WHO pressed (absent
+   * on a plan confirmed before GM-6 and on a link-and-code one): a Peakhour user, or the Shopify store owner, with the store and what Shopify gave for their name and email.
+   */
+  confirmation: { at: string; via: "signed_link_otp" | "in_app"; renewsAt: string; actor?: ConfirmationActor };
   approvers: string[];
 }
 
