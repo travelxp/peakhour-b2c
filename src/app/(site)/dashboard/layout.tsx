@@ -39,7 +39,6 @@ import { PlanBadge } from "@/components/dashboard/plan-badge";
 import { AttentionBell } from "@/components/dashboard/attention-bell";
 import { TrialExpiryBanner } from "@/components/dashboard/trial-expiry-banner";
 import { BalanceChip } from "@/components/dashboard/balance-chip";
-import { AdvertisingDeclarationBanner } from "@/components/dashboard/advertising-declaration-banner";
 import { CreditCapBanner } from "@/components/dashboard/credits-cap-banner";
 import { CommandMenu } from "@/components/molecules/command-menu";
 import { SidebarStorageMeter } from "@/components/dashboard/sidebar-storage-meter";
@@ -76,6 +75,11 @@ import { LockedNavItem } from "@/components/dashboard/locked-nav-item";
 // chunk, fetched after hydration, so the dashboard's shared first-load JS does
 // not carry them (AI SDK, upload machinery, Stripe-adjacent dialogs). They
 // render nothing until loaded, so layout does not shift.
+// DC-2: the declaration banner pulls the declaration dialog, the ads-channel helpers and the gate into the layout's import path; it needs a query before it shows anything, so it loads after first paint (FX-1b).
+const AdvertisingDeclarationBanner = dynamic(
+  () => import("@/components/dashboard/advertising-declaration-banner").then((m) => m.AdvertisingDeclarationBanner),
+  { ssr: false },
+);
 const AddSpaceDialog = dynamic(
   () => import("@/components/media/add-space-dialog").then((m) => m.AddSpaceDialog),
   { ssr: false },
