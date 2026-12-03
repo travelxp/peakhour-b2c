@@ -500,6 +500,16 @@ describe("New campaign dialog", () => {
     expect(alert?.textContent).toContain("Nothing was created");
   });
 
+  it("shows the reason Meta gave for the user, and that nothing was created", async () => {
+    const why = "Meta says: Budget Is Too Low. Raise your daily budget. (Meta error 100/2446375)";
+    mocks.launchCampaign.mockRejectedValue(new MetaLaunchError(new ApiError("META_REFUSED", why, 400), null, false));
+    await open();
+    await fillValidForm();
+    click(byText("button", "Create paused campaign"));
+    await flush();
+    expect(byText('[role="alert"]', /Budget Is Too Low/)?.textContent).toContain(`${why} Nothing was created.`);
+  });
+
   it("does not show raw error text from an unlisted code", async () => {
     mocks.launchCampaign.mockRejectedValue(
       new MetaLaunchError(new ApiError("CREATE_FAILED", "(#100) Invalid parameter act_111", 400), null, false),
