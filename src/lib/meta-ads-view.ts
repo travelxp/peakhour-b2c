@@ -240,6 +240,8 @@ export const META_MERCHANT_FACING_CODES: ReadonlySet<string> = new Set([
   "RATE_LIMITED",
   "IMAGE_TOO_LARGE",
   "IMAGE_INVALID",
+  // A write Meta refused and explained: the api sends only the text Meta wrote for the user, and Meta's error code.
+  "META_REFUSED",
   // MR-H1: the Page rules, written for the merchant.
   "PAGE_NOT_ADVERTISABLE",
   "PAGE_PERMISSION_MISSING",
