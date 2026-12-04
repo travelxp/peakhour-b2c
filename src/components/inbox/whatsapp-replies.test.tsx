@@ -3,8 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { doneToast, handoverAction } from "@/lib/inbox-view";
-import { handBackToast, RESUME_DRAFT_BODY_ORDER_ONLY } from "@/lib/wa-inbox-reply";
+import { doneToast, handoverAction, type Channel } from "@/lib/inbox-view";
+import { handBackToast, RESUME_DRAFT_BODY_NO_ASSISTANT } from "@/lib/wa-inbox-reply";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 /** "WhatsApp replies" (Order messages only), driven through the real hooks with only the api and the signed-in business replaced. */
 
@@ -15,6 +17,7 @@ vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "o1"
 
 const { WhatsappRepliesControl } = await import("./whatsapp-replies");
 const { AssistantPageDescription } = await import("@/components/commerce/assistant-page-description");
+const { useChatAssistant } = await import("@/hooks/use-inbox-desk");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const copy = { title: "TITLE-API", on: "ON-API", off: "OFF-API", keepOutTitle: "KEEP-TITLE-API", keepOut: "KEEP-API", note: "NOTE-API" };
@@ -144,10 +147,45 @@ describe("while Order messages only is on, nothing says the assistant replies on
   it("a WhatsApp chat's hand-back words promise no assistant reply", () => {
     expect(handoverAction("escalated", false)?.label).toBe("Hand back");
     expect(handBackToast(false)).toBe("Handed back.");
-    expect(doneToast(true, true, false)).toBe("Marked done.");
-    expect(RESUME_DRAFT_BODY_ORDER_ONLY).not.toContain("assistant");
+    expect(RESUME_DRAFT_BODY_NO_ASSISTANT).not.toContain("assistant");
     // and the usual words everywhere else
     expect(handoverAction("escalated")?.label).toBe("Return to AI");
     expect(handBackToast(true)).toBe("Handed back — the assistant will reply again.");
+  });
+
+  it("Mark done says what the next customer message really does", () => {
+    const back = "Marked done. If the customer writes back, it will return to your Open list.";
+    expect(doneToast(true, true, "quiet")).toBe(back);
+    expect(doneToast(true, false, "quiet")).toBe(back);
+    for (const resumed of [true, false]) expect(doneToast(true, resumed, "quiet_kept_out")).toContain("only if it is about an order Peakhour asked about");
+    expect(doneToast(true, true, "unknown")).toBe("Marked done.");
+    expect(doneToast(true, true, "replies")).toContain("The assistant will answer again");
+    expect(doneToast(false, false, "quiet_kept_out")).toBe("Reopened.");
+  });
+
+  function Probe({ channel }: { channel: Channel }) {
+    return <>{useChatAssistant(channel)}</>;
+  }
+  it.each([
+    ["the settings have not answered", () => new Promise(() => {}), "unknown"],
+    ["the read failed", () => Promise.reject(new Error("down")), "unknown"],
+    ["the api is older", async () => ({ settings: {} }), "replies"],
+    ["the mode is off", async () => answer(), "replies"],
+    ["the mode is on", async () => ({ ...answer(), whatsappOrderOnly: { on: true, keepOtherChatsOut: false } }), "quiet"],
+    ["other chats are kept out", async () => ({ ...answer(), whatsappOrderOnly: { on: true, keepOtherChatsOut: true } }), "quiet_kept_out"],
+  ])("on a WhatsApp chat, when %s", async (_n, read, said) => {
+    h.get.mockImplementation(read);
+    await mount(<Probe channel="whatsapp" />);
+    expect(text()).toBe(said);
+  });
+  it.each(["storefront", "messenger", "instagram", "x"] as const)("a %s chat keeps its usual words while nothing is known", async (channel) => {
+    h.get.mockImplementation(() => new Promise(() => {}));
+    await mount(<Probe channel={channel} />);
+    expect(text()).toBe("replies");
+  });
+  it("the pane and the composer both ask for the open chat", () => {
+    const src = (f: string) => readFileSync(join(process.cwd(), "src/components/inbox", f), "utf8");
+    expect(src("conversations-pane.tsx")).toContain("useChatAssistant(openChannel)");
+    expect(src("wa-composer.tsx")).toMatch(/useChatAssistant\(channelOfThreadKey\(threadId\)\);\s+const showTakesOver = mode\.kind !== "readonly" && mode\.takesOver && assistant === "replies";/);
   });
 });

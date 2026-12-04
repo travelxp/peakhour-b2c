@@ -781,12 +781,12 @@ export function sentToast(channel: "whatsapp" | "storefront" | "messenger" | "in
 export const RESUME_DRAFT_TITLE = "Hand back with a reply unsent?";
 export const RESUME_DRAFT_BODY =
   "You have a reply written that has not been sent. If you hand this conversation back now, the assistant carries on and your draft will not be sent.";
-/** The same warning on a WhatsApp chat while "Order messages only" is on: no assistant carries on there. */
-export const RESUME_DRAFT_BODY_ORDER_ONLY = "You have a reply written that has not been sent. If you hand this conversation back now, your draft will not be sent.";
+/** The same warning where no assistant may be promised: a WhatsApp chat while "Order messages only" is on, or not yet known to be off. */
+export const RESUME_DRAFT_BODY_NO_ASSISTANT = "You have a reply written that has not been sent. If you hand this conversation back now, your draft will not be sent.";
 export const RESUME_DRAFT_KEEP = "Keep writing";
 export const RESUME_DRAFT_CONFIRM = "Hand back anyway";
 
-/** What a person is told once a conversation is handed back. `assistantReplies` is false on WhatsApp while "Order messages only" is on. */
+/** What a person is told once a conversation is handed back. `assistantReplies` is false on WhatsApp unless "Order messages only" is known to be off. */
 export function handBackToast(assistantReplies: boolean): string {
   return assistantReplies ? "Handed back — the assistant will reply again." : "Handed back.";
 }
