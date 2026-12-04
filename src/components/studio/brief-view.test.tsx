@@ -60,7 +60,7 @@ const base = (over: Partial<BriefViewProps> = {}): BriefViewProps => ({
 });
 const render = (over: Partial<BriefViewProps> = {}) => renderToStaticMarkup(<BriefView {...base(over)} />);
 /** The primary button's tag, to read whether it is disabled. */
-const makeButton = (html: string, label: string) => new RegExp(`<button[^>]*>${label}</button>`).exec(html)?.[0] ?? "";
+const makeButton = (html: string, label: string) => new RegExp(`<button[^>]*>${label}(?:<span[^>]*>[^<]*</span>)?</button>`).exec(html)?.[0] ?? "";
 
 describe("the plan (S3): the rows", () => {
   it("shows the plan with every row, the idea's placeholder and the sticky price bar", () => {

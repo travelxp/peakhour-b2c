@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { StudioSettingsButton } from "@/components/studio/settings-sheet";
 import { StudioStrip } from "@/components/studio/studio-strip";
 import { useStudioAbilities } from "@/hooks/use-studio-flow";
@@ -10,6 +11,8 @@ import { useStudioAbilities } from "@/hooks/use-studio-flow";
  */
 export function StudioToolbar() {
   const { canMake } = useStudioAbilities();
+  // Make has its own "Running now" block, so the strip would say the same thing twice.
+  const onMake = usePathname() === "/dashboard/studio";
   return (
     <>
       {canMake && (
@@ -17,7 +20,7 @@ export function StudioToolbar() {
           <StudioSettingsButton />
         </div>
       )}
-      <StudioStrip />
+      {!onMake && <StudioStrip />}
     </>
   );
 }

@@ -63,11 +63,11 @@ describe("memory page states", () => {
   });
   it("error: an error with Retry, never the empty state", () => {
     const html = render({ status: "error", data: undefined });
-    expect(html).toContain("couldn&#x27;t load what we&#x27;ve learned about you");
-    expect(html).toContain("Retry");
+    expect(html).toContain("Couldn&#x27;t load what we&#x27;ve learned about you");
+    expect(html).toContain("Try again");
     expect(html).not.toContain("Nothing learned yet");
   });
-  it("ready with no data is also an error, never a blank page", () => expect(render({ data: undefined })).toContain("Retry"));
+  it("ready with no data is also an error, never a blank page", () => expect(render({ data: undefined })).toContain("Try again"));
   it("offline: says so", () => expect(render({ status: "offline", data: undefined })).toContain("offline"));
   it("empty: the spec's words, with See ideas; the rules and privacy still show", () => {
     const html = render({ data: data({ lines: [] }) });
@@ -140,14 +140,14 @@ describe("learned lines", () => {
 describe("rules that always win", () => {
   it("are shown apart, with no edit or stop control, and a link to the Brand Kit", () => {
     const html = render({ proTools: true });
-    const rules = html.slice(html.indexOf("Rules that always win"), html.indexOf("Is it getting better?"));
+    const rules = html.slice(html.indexOf("Rules that always win"), html.indexOf("Privacy"));
     expect(rules).toContain("Your logo and legal text stay as they are.");
     expect(rules).toContain("Health claims follow IN rules.");
     expect(rules).toContain("Learning never overrides these.");
     expect(rules).toContain('href="/dashboard/drive?tab=brand"');
     expect(rules).not.toContain("Stop using");
     expect(rules).not.toContain(">Edit<");
-    expect(rules.match(/Change in Brand Kit/g)).toHaveLength(1);
+    expect(rules.match(/Edit in Brand Kit/g)).toHaveLength(1);
   });
   it("two rules with the same words both draw", () => {
     const rule = { text: "Same words.", changeIn: null } as const;
@@ -211,13 +211,13 @@ describe("trend and privacy", () => {
   it("Export and Wipe are there; a viewer cannot wipe or change the switch", () => {
     const html = render();
     expect(html).toContain("Export");
-    expect(html).toContain("Wipe everything we&#x27;ve learned");
+    expect(html).toContain("Forget everything Studio learned");
     const viewer = render({ canChange: false });
-    const wipe = viewer.slice(viewer.lastIndexOf("<button", viewer.indexOf("Wipe everything")), viewer.indexOf("Wipe everything"));
+    const wipe = viewer.slice(viewer.lastIndexOf("<button", viewer.indexOf("Forget everything Studio learned")), viewer.indexOf("Forget everything Studio learned"));
     expect(wipe).toContain('disabled=""');
   });
   it("the wipe confirmation says it cannot be undone and the Library is untouched", () => {
-    expect(STUDIO_COPY.learned.wipeBody).toBe("This can't be undone. Your Library isn't touched.");
+    expect(STUDIO_COPY.learned.wipeBody).toBe("This can't be undone. Your files in Drive stay.");
   });
 });
 

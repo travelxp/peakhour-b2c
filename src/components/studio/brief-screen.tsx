@@ -68,14 +68,17 @@ const emptyForm = (kind: Form["kind"] = "image"): Form => ({ kind, productIds: [
  * is asked of the saved plan. While previews are not available nothing is saved until "Save this plan" is pressed, so no plan piles up
  * for a screen nobody can use. The price is asked when the bar is on screen; the receipts go back on the press.
  */
-export function BriefScreen() {
+export function BriefScreen({ embeddedIdeaId }: { embeddedIdeaId?: string } = {}) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
-  const ideaId = params.get("idea");
-  const productsParam = params.get("products");
-  const kindParam = params.get("kind");
-  const savedId = params.get("c");
+  // Embedded in Make (the idea picked in the list): the idea is the prop, and the address holds none of the plan (no `?c=`), so picking
+  // another idea never reopens the last one's saved plan.
+  const embedded = embeddedIdeaId !== undefined;
+  const ideaId = embedded ? embeddedIdeaId : params.get("idea");
+  const productsParam = embedded ? null : params.get("products");
+  const kindParam = embedded ? null : params.get("kind");
+  const savedId = embedded ? null : params.get("c");
 
   const availability = useStudioAvailability();
   const { proTools } = useStudioPrefs();
@@ -231,9 +234,11 @@ export function BriefScreen() {
             setWarnings(r.warnings);
             setServerNoAi(r.brief.noAiPeople);
             setServerPlatform(r.brief.platform ?? null);
-            const next = new URLSearchParams(params.toString());
-            next.set("c", r.creativeId);
-            router.replace(`${pathname}?${next.toString()}`);
+            if (!embedded) {
+              const next = new URLSearchParams(params.toString());
+              next.set("c", r.creativeId);
+              router.replace(`${pathname}?${next.toString()}`);
+            }
           } else {
             const { kind: _kind, platform: _platform, ...rest } = body;
             void _kind;
@@ -305,10 +310,12 @@ export function BriefScreen() {
       setCreativeId(null);
       setSynced(null);
       setWarnings([]);
-      const next = new URLSearchParams(params.toString());
-      next.delete("c");
-      const qs = next.toString();
-      router.replace(qs ? `${pathname}?${qs}` : pathname);
+      if (!embedded) {
+        const next = new URLSearchParams(params.toString());
+        next.delete("c");
+        const qs = next.toString();
+        router.replace(qs ? `${pathname}?${qs}` : pathname);
+      }
     }
   };
 
@@ -404,6 +411,7 @@ export function BriefScreen() {
         refusal={refusal}
         makeInstead={makeInstead}
         brandNudge={brandEmpty}
+        embedded={embedded}
         onLine={(line) => setForm((f) => ({ ...f, line }))}
         onLanguage={(language) => setForm((f) => ({ ...f, language }))}
         onFormat={(format) => setForm((f) => ({ ...f, format }))}
