@@ -65,7 +65,7 @@ describe("badges", () => {
     expect(renderToStaticMarkup(<StatusPill status="active" />)).toContain("Active");
   });
   it("the channel chip names the channel, and the unread dot is announced", () => {
-    expect(renderToStaticMarkup(<ChannelChip channel="storefront" />)).toContain("Storefront");
+    expect(renderToStaticMarkup(<ChannelChip channel="storefront" />)).toContain("Website chat");
     expect(renderToStaticMarkup(<ChannelChip channel="whatsapp" />)).toContain("WhatsApp");
     expect(renderToStaticMarkup(<UnreadDot />)).toContain('aria-label="Unread"');
   });
@@ -109,7 +109,7 @@ describe("the thread header on a phone", () => {
     exporting: false,
     onExport: () => {},
     handover: null,
-    done: { label: "Mark done", pending: false, disabled: false, onClick: () => {} },
+    done: { label: "Done", pending: false, disabled: false, onClick: () => {} },
   };
   const html = (over: Partial<Props> = {}) => renderToStaticMarkup(<ThreadHeader {...base} {...over} />);
 
@@ -133,12 +133,12 @@ describe("the thread header on a phone", () => {
     expect(more).toContain("lg:hidden");
     expect(more).toContain('aria-label="More actions"');
   });
-  it("★there is no 'Take over' button anywhere; 'Return to AI' shows on a held thread and 'Mark done' is the main action otherwise", () => {
+  it("★there is no 'Take over' button anywhere; 'Hand back to assistant' shows on a held thread and 'Done' is the main action otherwise", () => {
     expect(html()).not.toContain("Take over");
-    expect(html()).toContain("Mark done");
-    const back = html({ handover: { label: "Return to AI", variant: "outline", pending: false, disabled: false, onClick: () => {} } });
-    expect(back).toContain("Return to AI");
-    expect(back).toContain("Mark done");
+    expect(html()).toContain("Done");
+    const back = html({ handover: { label: "Hand back to assistant", variant: "outline", pending: false, disabled: false, onClick: () => {} } });
+    expect(back).toContain("Hand back to assistant");
+    expect(back).toContain("Done");
     expect(back).not.toContain("Take over");
   });
   it("a Done conversation offers Reopen, and says Done", () => {
@@ -149,8 +149,8 @@ describe("the thread header on a phone", () => {
   });
   it("a viewer is offered no Mark done and no Return to AI", () => {
     const h = html({ done: null, handover: null });
-    expect(h).not.toContain("Mark done");
-    expect(h).not.toContain("Return to AI");
+    expect(h).not.toContain("Done");
+    expect(h).not.toContain("Hand back to assistant");
   });
   it("the merchant's own test chat is labelled Test, and an ordinary one is not", () => {
     expect(html({ channel: "storefront", test: true })).toContain('data-testid="test-chip"');
@@ -172,8 +172,8 @@ describe("the thread header on a phone", () => {
   it("a storefront chat has no hand-over button at all", () => {
     const h = html({ channel: "storefront", handover: null });
     expect(h).not.toContain("Take over");
-    expect(h).not.toContain("Return to AI");
-    expect(h).toContain("Storefront");
+    expect(h).not.toContain("Hand back to assistant");
+    expect(h).toContain("Website chat");
   });
   it("someone who may neither hold nor export gets no menu and no wide actions", () => {
     const h = html({ hold: { available: false, label: "", start: () => {} }, canExport: false });

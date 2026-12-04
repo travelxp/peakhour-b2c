@@ -85,7 +85,6 @@ describe("pages read the same objects the prefetch warms", () => {
   const cases: Array<[string, string]> = [
     ["components/content/unified-composer.tsx", "useQuery(contentHubIntegrationsQuery)"],
     [`${DASH}/content/plan/page.tsx`, "useQuery(pipelineIdeasQuery)"],
-    [`${DASH}/inbox/page.tsx`, "useQuery(inboxReviewsQuery)"],
     // the Conversations lane: its first-render state is INBOX_FIRST_VIEW (nav-prefetch.ts)
     ["components/inbox/conversations-pane.tsx", "useState<StatusFilter>(DEFAULT_STATUS_FILTER)"],
     ["components/inbox/conversations-pane.tsx", "useWaConversations({ expiringOnly, assignee, tag, priority, topic: q ? null : topic, ...(q ? { q } : { status }) })"],

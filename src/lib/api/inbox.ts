@@ -43,6 +43,8 @@ export interface InboxLeadPayload {
   riskFlags?: string[];
   suggestedNextStep?: string;
   outcomeBilled?: boolean;
+  /** A test lead (Campaign Manager's test tool): it is in the list but is not counted as a win. */
+  testLead?: boolean;
 }
 
 export interface InboxItem {
@@ -75,6 +77,8 @@ export interface InboxItem {
     breached?: boolean;
   };
   status: InboxStatus;
+  /** Who the item is assigned to (a user id), when someone holds it. */
+  assignedToId?: string;
   createdAt: string;
 }
 

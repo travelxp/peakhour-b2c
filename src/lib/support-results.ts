@@ -206,3 +206,50 @@ export function barWidths(counts: readonly number[]): number[] {
   const max = Math.max(0, ...counts);
   return counts.map((c) => (max === 0 ? 0 : Math.round((c / max) * 100)));
 }
+
+/** The window's `YYYY-MM-DD` pair as the api's params, with the channel and zone; the Console's window picker feeds it. */
+export function paramsOfWindow(from: string | null, to: string | null, channel: SupportChannel, timeZone: string): SupportParams {
+  return { from: from ?? "", to: to ?? "", channel, timeZone };
+}
+
+/**
+ * "What changed" as sentences, from this window against the one before. Only what both windows measured is said (a null is silence, never
+ * a zero), and only a move big enough to mean something: 2 points on the assistant's share, a fifth on the first-reply time, a tenth of a
+ * star on the rating.
+ */
+export function whatChanged(now: SupportMetrics, prior: SupportMetrics | undefined): string[] {
+  if (!prior) return [];
+  const out: string[] = [];
+  const a = now.aiResolved.share;
+  const b = prior.aiResolved.share;
+  if (a !== null && b !== null && Math.abs(a - b) * 100 >= 2) {
+    const pts = Math.round(Math.abs(a - b) * 100);
+    out.push(`The assistant resolved ${pts} ${pts === 1 ? "point" : "points"} ${a > b ? "more" : "fewer"} conversations than in the window before.`);
+  }
+  const f = now.firstReply.medianMs;
+  const g = prior.firstReply.medianMs;
+  if (f !== null && g !== null && g > 0 && Math.abs(f - g) / g >= 0.2) {
+    out.push(`A person's first reply took ${formatWait(f)}, ${f < g ? "faster" : "slower"} than ${formatWait(g)} before.`);
+  }
+  const r = now.csat.average;
+  const q = prior.csat.average;
+  if (r !== null && q !== null && Math.abs(r - q) >= 0.1) {
+    out.push(`The customer rating ${r > q ? "rose" : "fell"} from ${q.toFixed(1)} to ${r.toFixed(1)}.`);
+  }
+  const hi = now.handOver.rate;
+  const hp = prior.handOver.rate;
+  if (hi !== null && hp !== null && Math.abs(hi - hp) * 100 >= 2) {
+    out.push(`${Math.round(hi * 100)}% of conversations were handed to your team, ${hi > hp ? "up" : "down"} from ${Math.round(hp * 100)}%.`);
+  }
+  return out;
+}
+
+/** The busiest hour and its count, for the chart's description; null when no message was counted. */
+export function busiestHour(byHour: SupportMetrics["volume"]["byHour"]): { hour: number; count: number } | null {
+  let best: { hour: number; count: number } | null = null;
+  for (const h of byHour) {
+    const count = h.whatsapp + h.storefront;
+    if (count > 0 && (best === null || count > best.count)) best = { hour: h.hour, count };
+  }
+  return best;
+}

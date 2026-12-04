@@ -1,22 +1,20 @@
-import Link from "next/link";
+import { Suspense } from "react";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import { NotAvailableYet } from "@/components/console";
-import { Button } from "@/components/ui/button";
+import { LoadingState, WindowPicker } from "@/components/console";
+import { ResultsView } from "@/components/inbox/results-view";
 
-/**
- * Placeholder for a route of the Console redesign (docs/ux/console-redesign/MAP.md). It exists so the navigation never 404s.
- * The page lane that owns this directory replaces this file.
- */
+/** Inbox › Support results (T3): one window for the whole page, four tiles, messages by hour, a table by channel and what changed. */
 export default function Page() {
   return (
-    <PageShell width="standard">
-      <PageHeader title="Support results" description="How fast and how well questions are answered." />
-      <NotAvailableYet what="the support results, which are rebuilt from the Inbox figures" />
-      <div>
-        <Button asChild variant="outline" size="sm">
-          <Link href="/dashboard/inbox?tab=insights">Open the current version</Link>
-        </Button>
-      </div>
+    <PageShell width="wide">
+      <PageHeader
+        title="Support results"
+        description="How fast customers got answers, and how many the assistant handled. Every number follows the window."
+        actions={<Suspense fallback={null}><WindowPicker /></Suspense>}
+      />
+      <Suspense fallback={<LoadingState shape="tiles" label="Loading support results" />}>
+        <ResultsView />
+      </Suspense>
     </PageShell>
   );
 }

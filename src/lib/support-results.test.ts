@@ -184,3 +184,32 @@ describe("the copy a merchant reads", () => {
     expect(DEFINITIONS.find((d) => d.term === "Test chats")!.text).toBe("Your own Test on your store chats are never counted.");
   });
 });
+
+describe("what changed and the busiest hour", () => {
+  const base = (over: Record<string, unknown> = {}) =>
+    ({
+      aiResolved: { count: 5, settled: 10, share: 0.5 },
+      firstReply: { count: 4, medianMs: 600_000, p90Ms: 900_000 },
+      csat: { average: 4.5, responses: 3, asked: 4, distribution: { 1: 0, 2: 0, 3: 0, 4: 1, 5: 2 }, byResolvedBy: { ai: { responses: 1, average: 4 }, human: { responses: 2, average: 5 } } },
+      handOver: { count: 2, rate: 0.2, reasons: [] },
+      volume: { byChannel: { whatsapp: 3, storefront: 0 }, byHour: [{ hour: 9, whatsapp: 1, storefront: 0 }, { hour: 20, whatsapp: 2, storefront: 1 }] },
+      ...over,
+    }) as unknown as import("./support-results").SupportMetrics;
+  it("says nothing without a prior window or when nothing moved", async () => {
+    const { whatChanged } = await import("./support-results");
+    expect(whatChanged(base(), undefined)).toEqual([]);
+    expect(whatChanged(base(), base())).toEqual([]);
+  });
+  it("names the moves in points, time and stars, and skips a figure either window did not measure", async () => {
+    const { whatChanged } = await import("./support-results");
+    const out = whatChanged(base(), base({ aiResolved: { count: 4, settled: 10, share: 0.4 }, firstReply: { count: 4, medianMs: 1_200_000, p90Ms: 1 }, csat: { ...base().csat, average: null } }));
+    expect(out[0]).toBe("The assistant resolved 10 points more conversations than in the window before.");
+    expect(out[1]).toContain("faster than");
+    expect(out).toHaveLength(2);
+  });
+  it("finds the busiest hour, or none", async () => {
+    const { busiestHour } = await import("./support-results");
+    expect(busiestHour(base().volume.byHour)).toEqual({ hour: 20, count: 3 });
+    expect(busiestHour([{ hour: 1, whatsapp: 0, storefront: 0 }])).toBeNull();
+  });
+});

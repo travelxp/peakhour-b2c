@@ -1,0 +1,53 @@
+import type { EngagerScore, EngagersResponse } from "@/lib/api/linkedin-content";
+
+/**
+ * Leads › Companies paying attention (read only). The api ranks LinkedIn engagers by actor (`GET /v1/linkedin/content/engagers`); an
+ * engager that is a company Page (`actorType: "org"`) is a company by definition, so those are the radar's rows. A PERSON's employer is
+ * not in that read (their headline is free text), so people are never grouped into companies by guessing: that part needs an endpoint
+ * that resolves each person's current company (api gap).
+ */
+export interface CompanyRow {
+  id: string;
+  name: string;
+  /** Comments, reactions, reposts and mentions in the window. Reposts and mentions are absent on the 48-hour view, which never counts them. */
+  engagements: number;
+  comments: number;
+  reactions: number;
+  reposts: number | null;
+  mentions: number | null;
+  headline: string | null;
+  lastCommentedAt: string | null;
+  /** Their latest comment, while LinkedIn's 48-hour rule lets it be shown; empty after. */
+  lastComment: string | null;
+}
+
+export function companiesFromEngagers(data: EngagersResponse | undefined): CompanyRow[] {
+  return (data?.engagers ?? [])
+    .filter((e): e is EngagerScore => e.actorType === "org")
+    .map((e) => {
+      const s = e.signals;
+      return {
+        id: e.actorUrn,
+        name: e.actorProfile?.displayName?.trim() || "A company Page",
+        engagements: s.commentCount + s.totalReactions + (s.repostCount ?? 0) + (s.mentionCount ?? 0),
+        comments: s.commentCount,
+        reactions: s.totalReactions,
+        reposts: s.repostCount ?? null,
+        mentions: s.mentionCount ?? null,
+        headline: e.actorProfile?.headline ?? null,
+        lastCommentedAt: s.lastCommentedAt || null,
+        lastComment: s.lastCommentText?.trim() || null,
+      };
+    })
+    .sort((a, b) => b.engagements - a.engagements || a.name.localeCompare(b.name));
+}
+
+/** How many of the ranked engagers are people (whose company is not read), for the "where this comes from" line. */
+export function peopleNotGrouped(data: EngagersResponse | undefined): number {
+  return (data?.engagers ?? []).filter((e) => e.actorType !== "org").length;
+}
+
+export function kindsLine(r: Pick<CompanyRow, "comments" | "reactions" | "reposts" | "mentions">): string {
+  const part = (n: number | null, one: string, many: string) => (n === null || n === 0 ? null : `${n} ${n === 1 ? one : many}`);
+  return [part(r.reactions, "reaction", "reactions"), part(r.comments, "comment", "comments"), part(r.reposts, "share", "shares"), part(r.mentions, "mention", "mentions")].filter(Boolean).join(" · ") || "No engagement counted";
+}

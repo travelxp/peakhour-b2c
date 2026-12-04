@@ -145,11 +145,10 @@ describe("while Order messages only is on, nothing says the assistant replies on
     expect(text()).not.toContain("WhatsApp");
   });
   it("a WhatsApp chat's hand-back words promise no assistant reply", () => {
-    expect(handoverAction("escalated", false)?.label).toBe("Hand back");
     expect(handBackToast(false)).toBe("Handed back.");
     expect(RESUME_DRAFT_BODY_NO_ASSISTANT).not.toContain("assistant");
-    // and the usual words everywhere else
-    expect(handoverAction("escalated")?.label).toBe("Return to AI");
+    // the button reads the same everywhere (and is always confirmed)
+    expect(handoverAction("escalated")?.label).toBe("Hand back to assistant");
     expect(handBackToast(true)).toBe("Handed back — the assistant will reply again.");
   });
 

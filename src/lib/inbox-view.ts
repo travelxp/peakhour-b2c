@@ -12,7 +12,7 @@ import type { Priority, ResponseTimer, ThreadAssignee, Viewer } from "@/lib/inbo
 // ── the one subtitle ───────────────────────────────────────────────────────────────────────────────────────────────
 
 /** The line under the page title. It names no channel: WhatsApp, Messenger, Instagram, X and storefront chats share this list, each behind its own release switch, so a list of names would be wrong somewhere. */
-export const INBOX_SUBTITLE = "Messages from every channel you have connected, plus leads and reviews, in one place.";
+export const INBOX_SUBTITLE = "Private messages from customers, from every channel you have connected.";
 
 // ── channels ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -22,7 +22,7 @@ export type ChannelFilter = "all" | Channel;
 /** The channels the conversations list (`/meta/whatsapp/conversations`) carries; the storefront list is its own. */
 export type DmChannel = "whatsapp" | "messenger" | "instagram" | "x";
 
-export const CHANNEL_LABEL: Record<Channel, string> = { whatsapp: "WhatsApp", storefront: "Storefront", messenger: "Messenger", instagram: "Instagram", x: "X" };
+export const CHANNEL_LABEL: Record<Channel, string> = { whatsapp: "WhatsApp", storefront: "Website chat", messenger: "Messenger", instagram: "Instagram", x: "X" };
 
 export const CHANNEL_FILTERS: Array<{ value: ChannelFilter; label: string }> = [
   { value: "all", label: "All" },
@@ -58,7 +58,30 @@ export const STATUS_FILTERS: Array<{ value: StatusFilter; label: string }> = [
   { value: "waiting", label: "Waiting" },
   { value: "done", label: "Done" },
 ];
-export const DEFAULT_STATUS_FILTER: StatusFilter = "open";
+export const DEFAULT_STATUS_FILTER: StatusFilter = "needs_you";
+
+/**
+ * The Console's filter chips (prototype inbox-conversations): Needs you, Waiting on customer, Done, Mine. Mine is not a status: it is
+ * "open and assigned to me", so it maps to the status "open" plus the assignee filter "mine".
+ */
+export type ConversationChip = "needs_you" | "waiting" | "done" | "mine";
+export const CONVERSATION_CHIPS: Array<{ key: ConversationChip; label: string }> = [
+  { key: "needs_you", label: "Needs you" },
+  { key: "waiting", label: "Waiting on customer" },
+  { key: "done", label: "Done" },
+  { key: "mine", label: "Mine" },
+];
+
+/** The chip a filter state lights: Mine wins over the status; "open" (a saved view's) lights none. */
+export function chipOfFilters(status: StatusFilter, assignee: string): ConversationChip | "open" {
+  if (assignee === "mine") return "mine";
+  return status === "open" ? "open" : status;
+}
+
+/** The filters a chip sets. Choosing a status chip also drops "Mine", so the two never combine into an empty list by surprise. */
+export function filtersOfChip(chip: ConversationChip): { status: StatusFilter; assignee: "mine" | "all" } {
+  return chip === "mine" ? { status: "open", assignee: "mine" } : { status: chip, assignee: "all" };
+}
 
 /** The shortest search sent to the api: one character matches everyone and is not a search. */
 export const SEARCH_MIN = 2;
@@ -477,8 +500,8 @@ export function markRead(marks: ReadMarks, row: Pick<InboxRow, "threadId" | "act
  * "Return to AI" on a thread a person holds. ★THERE IS NO "TAKE OVER" BUTTON (Inbox phase 2): typing and sending a reply takes the
  * conversation over, so the one hand-over step left is the way back. Null when the assistant holds the thread.
  */
-export function handoverAction(status: string, assistantReplies = true): { kind: "return"; label: string; variant: "outline" } | null {
-  return status === "escalated" ? { kind: "return", label: assistantReplies ? "Return to AI" : "Hand back", variant: "outline" } : null;
+export function handoverAction(status: string): { kind: "return"; label: string; variant: "outline" } | null {
+  return status === "escalated" ? { kind: "return", label: "Hand back to assistant", variant: "outline" } : null;
 }
 
 /**
@@ -487,7 +510,7 @@ export function handoverAction(status: string, assistantReplies = true): { kind:
  */
 export function doneAction(state: InboxState, canChange: boolean): { kind: "done" | "reopen"; label: string } | null {
   if (!canChange) return null;
-  return state === "done" ? { kind: "reopen", label: "Reopen" } : { kind: "done", label: "Mark done" };
+  return state === "done" ? { kind: "reopen", label: "Reopen" } : { kind: "done", label: "Done" };
 }
 
 /**

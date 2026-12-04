@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
  * No item selected shows the first one (when `selectFirst`, default) or `placeholder`.
  * Example: `<QueueSplit items={threads} itemKey={(t) => t.id} renderItem={(t) => <b>{t.name}</b>} renderDetail={(t) => <Thread t={t} />} />`
  */
-export function QueueSplit<T>({ items, itemKey, renderItem, renderDetail, placeholder = "Pick an item from the list.", selectFirst = true, listLabel = "Queue", className }: {
+export function QueueSplit<T>({ items, itemKey, renderItem, renderDetail, placeholder = "Pick an item from the list.", selectFirst = true, listLabel = "Queue", className, listHeader, listFooter, listClassName, detailClassName, selectedKey: controlledKey, renderUnlisted }: {
   items: T[];
   itemKey: (item: T) => string;
   renderItem: (item: T, selected: boolean) => React.ReactNode;
@@ -19,11 +19,21 @@ export function QueueSplit<T>({ items, itemKey, renderItem, renderDetail, placeh
   selectFirst?: boolean;
   listLabel?: string;
   className?: string;
+  /** Additive (L2): states above the rows (loading, error, empty) and below them (Show more). When set the list column wraps the `<ul>`. */
+  listHeader?: React.ReactNode;
+  listFooter?: React.ReactNode;
+  /** Additive (L2): classes for the list column, e.g. `max-lg:hidden` while a conversation is open on a phone. */
+  listClassName?: string;
+  detailClassName?: string;
+  /** Additive (L2): a caller that reads the selection from more than one address key (`?item=` or an old `?thread=`) passes it here. */
+  selectedKey?: string | null;
+  /** Additive (L2): the detail for a selected key that is not in `items` (a deep link outside the current filter). */
+  renderUnlisted?: (key: string) => React.ReactNode;
 }) {
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname() ?? "";
-  const wanted = params?.get("item") ?? null;
+  const wanted = controlledKey !== undefined ? controlledKey : (params?.get("item") ?? null);
   const selected = items.find((i) => itemKey(i) === wanted) ?? (selectFirst ? items[0] : undefined);
   const selectedKey = selected ? itemKey(selected) : undefined;
   const pick = (key: string) => {
@@ -31,9 +41,8 @@ export function QueueSplit<T>({ items, itemKey, renderItem, renderDetail, placeh
     p.set("item", key);
     router.replace(`${pathname}?${p.toString()}`, { scroll: false });
   };
-  return (
-    <div data-slot="queue-split" className={cn("grid items-start gap-3.5 lg:grid-cols-[340px_minmax(0,1fr)]", className)}>
-      <ul aria-label={listLabel} className="overflow-hidden rounded-lg border bg-card">
+  const list = (
+    <ul aria-label={listLabel} className="overflow-hidden rounded-lg border bg-card">
         {items.map((it) => {
           const k = itemKey(it);
           const on = k === selectedKey;
@@ -46,7 +55,15 @@ export function QueueSplit<T>({ items, itemKey, renderItem, renderDetail, placeh
           );
         })}
       </ul>
-      <div data-slot="queue-detail" className="flex min-w-0 flex-col gap-3">{selected ? renderDetail(selected) : placeholder}</div>
+  );
+  return (
+    <div data-slot="queue-split" className={cn("grid items-start gap-3.5 lg:grid-cols-[340px_minmax(0,1fr)]", className)}>
+      <div data-slot="queue-list" className={cn("min-w-0", listClassName)}>
+        {listHeader}
+        {(items.length > 0 || !(listHeader || listFooter)) && list}
+        {listFooter}
+      </div>
+      <div data-slot="queue-detail" className={cn("flex min-w-0 flex-col gap-3", detailClassName)}>{selected ? renderDetail(selected) : wanted && renderUnlisted ? renderUnlisted(wanted) : placeholder}</div>
     </div>
   );
 }

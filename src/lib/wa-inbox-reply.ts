@@ -255,7 +255,7 @@ export type ComposerMode =
  * no separate "Take over" step to find first. The api escalates the thread in the same act as the send (`sendHumanReply`), and says
  * so; "Return to AI" is the way back.
  */
-export const TAKES_OVER_NOTE = "Sending a reply pauses the assistant on this conversation until you press Return to AI.";
+export const TAKES_OVER_NOTE = "Sending a reply pauses the assistant on this conversation until you press Hand back to assistant.";
 
 /**
  * X has no reply window (its api answers `replyWindowEndsAt: null`), so an X thread must never read as "the 24 hours have passed" and

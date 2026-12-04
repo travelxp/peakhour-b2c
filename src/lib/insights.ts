@@ -156,7 +156,7 @@ export const LEGACY_QUESTIONS_FILTER: InsightFilter = "missing_info";
 
 /** The address of Insights, optionally on one chip. The default chip is left out of the address. */
 export function insightsHref(filter: InsightFilter = DEFAULT_INSIGHT_FILTER): string {
-  return filter === DEFAULT_INSIGHT_FILTER ? "/dashboard/inbox?tab=insights" : `/dashboard/inbox?tab=insights&type=${filter}`;
+  return filter === DEFAULT_INSIGHT_FILTER ? "/dashboard/inbox/asks" : `/dashboard/inbox/asks?type=${filter}`;
 }
 
 

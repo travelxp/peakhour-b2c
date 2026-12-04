@@ -1,22 +1,24 @@
-import Link from "next/link";
+import { Suspense } from "react";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import { NotAvailableYet } from "@/components/console";
-import { Button } from "@/components/ui/button";
+import { LoadingState, WindowPicker } from "@/components/console";
+import { AsksView } from "@/components/inbox/asks-view";
+import { AskYourInbox } from "@/components/whatsapp/ask-your-inbox";
 
-/**
- * Placeholder for a route of the Console redesign (docs/ux/console-redesign/MAP.md). It exists so the navigation never 404s.
- * The page lane that owns this directory replaces this file.
- */
+/** Inbox › What customers ask about: the topic queue (replaces the Insights tab), with "Ask your inbox" below it. */
 export default function Page() {
   return (
-    <PageShell width="standard">
-      <PageHeader title="What customers ask about" description="The questions that keep coming up, and what to answer." />
-      <NotAvailableYet what="the questions queue, which is rebuilt from the Inbox topics" />
-      <div>
-        <Button asChild variant="outline" size="sm">
-          <Link href="/dashboard/inbox?tab=insights">Open the current version</Link>
-        </Button>
-      </div>
+    <PageShell width="wide">
+      <PageHeader
+        title="What customers ask about"
+        description="The questions customers asked most in their messages. Answer them once so the Shopper assistant can handle them next time."
+        actions={<Suspense fallback={null}><WindowPicker /></Suspense>}
+      />
+      <Suspense fallback={<LoadingState shape="split" label="Loading what customers ask about" />}>
+        <AsksView />
+      </Suspense>
+      <section id="ask-your-inbox" aria-label="Ask your inbox" className="scroll-mt-24">
+        <AskYourInbox />
+      </section>
     </PageShell>
   );
 }

@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, ChevronRight, Lightbulb, Store } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -10,10 +9,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/molecules/empty-state";
 import { AdminLink } from "@/components/commerce/demand-insights";
-import { SupportResultsPanel } from "@/components/inbox/support-results-panel";
-import { useInsightDismissal, useInsights } from "@/hooks/use-insights";
+import { useInsightDismissal } from "@/hooks/use-insights";
 import { useNavIntent } from "@/hooks/use-nav-intent";
-import { useCommerceStores } from "@/hooks/use-commerce-stores";
 import {
   INSIGHT_FILTERS,
   typeLabel,
@@ -26,14 +23,11 @@ import {
   conversationsLinkable,
   expiredNote,
   impactLine,
-  insightFilterFromSearch,
-  insightsState,
   itemsForFilter,
   canDismiss,
   knowledgeGapsRow,
   secondActionFor,
   showsKnowledgeGaps,
-  shopOf,
   surfacesLine,
   topPriorityItems,
   trendText,
@@ -45,36 +39,6 @@ import {
 
 export const INSIGHTS_HEADING = "What customers are telling you";
 export const INSIGHTS_EMPTY = "Nothing needs your attention yet. Insights appear once several customers raise the same thing.";
-
-/**
- * Inbox -> Insights. What customers keep raising with your assistant, each with why it matters and the one thing to do about it.
- * Rows are normalised topics and counts: no customer's message, name or contact is shown on a card.
- *
- * The tab holds the chip in the address (`?type=`), so a reload, a bookmark and the old Commerce link all land on the same view.
- */
-export function InsightsPane() {
-  const params = useSearchParams();
-  const router = useRouter();
-  const pathname = usePathname();
-  const filter = insightFilterFromSearch(params.get("tab"), params.get("type"));
-  const q = useInsights();
-  const stores = useCommerceStores();
-  const state = insightsState(q);
-
-  function pick(next: InsightFilter) {
-    const search = new URLSearchParams(params.toString());
-    search.set("tab", "insights");
-    search.set("type", next);
-    router.replace(`${pathname}?${search.toString()}`, { scroll: false });
-  }
-
-  return (
-    <div className="space-y-6">
-      <InsightsView state={state} filter={filter} onPick={pick} onRetry={() => void q.refetch()} shop={shopOf(stores.data)} />
-      <SupportResultsPanel />
-    </div>
-  );
-}
 
 /** The part of the tab for a state. No hooks beyond the cards' own, so every state is renderable and testable. */
 export function InsightsView({

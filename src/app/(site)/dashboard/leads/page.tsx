@@ -1,15 +1,26 @@
+import { Suspense } from "react";
+import Link from "next/link";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import { NotAvailableYet } from "@/components/console";
+import { LoadingState } from "@/components/console";
+import { Button } from "@/components/ui/button";
+import { LeadsView } from "@/components/leads/leads-view";
 
-/**
- * Placeholder for a route of the Console redesign (docs/ux/console-redesign/MAP.md). It exists so the navigation never 404s.
- * The page lane that owns this directory replaces this file.
- */
+/** Leads (T2 work queue): one queue for LinkedIn lead forms and buying comments, with the companies radar one click away. */
 export default function Page() {
   return (
-    <PageShell width="standard">
-      <PageHeader title="Leads" description="People who asked to hear from you, with a next step for each." />
-      <NotAvailableYet what="the list of leads. No leads read exists yet" />
+    <PageShell width="wide">
+      <PageHeader
+        title="Leads"
+        description="People and companies who might buy, from buying questions in comments and your LinkedIn lead forms."
+        actions={
+          <Button asChild variant="outline" size="sm">
+            <Link href="/dashboard/leads/companies">Companies paying attention</Link>
+          </Button>
+        }
+      />
+      <Suspense fallback={<LoadingState shape="split" label="Loading leads" />}>
+        <LeadsView />
+      </Suspense>
     </PageShell>
   );
 }
