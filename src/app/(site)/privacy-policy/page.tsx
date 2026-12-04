@@ -164,13 +164,12 @@ export default function PrivacyPolicyPage() {
           <section>
             <h2 id="ai-processing" className="text-lg font-semibold text-foreground scroll-mt-24">4. AI Processing</h2>
             <p className="mt-2">
-              Our Service uses artificial intelligence — including our proprietary AI/ML
-              models and third-party AI providers — to analyze your content, generate ad
+              Our Service uses artificial intelligence from third-party AI providers to analyze your content, generate ad
               creatives, and optimize campaigns. When processing your content through AI:
             </p>
             <ul className="mt-2 list-disc space-y-1 pl-6">
               <li>
-                Content may be processed by our proprietary models and/or third-party AI
+                Content may be processed by third-party AI
                 providers solely for the purpose of delivering the Service to you.
               </li>
               <li>
@@ -185,128 +184,29 @@ export default function PrivacyPolicyPage() {
                 member profiles, Company Page content, comments, reactions, engagement and
                 analytics — is processed only to deliver the LinkedIn features you enabled,
                 in your account and for your organization. It is never used to train,
-                fine-tune, evaluate or otherwise improve our proprietary models or any
-                shared platform model, and it is never submitted to a third-party AI
-                provider for training purposes. This applies on every plan tier, including
-                Community and free trial accounts.
+                fine-tune, evaluate or otherwise improve any AI model, and it is never
+                submitted to a third-party AI provider for training purposes.
               </li>
             </ul>
 
-            <h3 id="how-anonymized-data-improves-the-platform-for-everyone" className="mt-6 font-medium text-foreground scroll-mt-24">
-              4.1 How Anonymized Data Improves the Platform for Everyone
+            <h3 id="no-model-training" className="mt-6 font-medium text-foreground scroll-mt-24">
+              4.1 We Do Not Train AI Models
             </h3>
             <p className="mt-2">
-              Peakhour.ai gets smarter over time. As more campaigns run across the platform,
-              our AI learns which ad angles perform best for different industries, which
-              headlines drive higher engagement, and which optimization patterns deliver
-              the best results. This means every user benefits from the collective
-              intelligence of the platform — better ad scoring, smarter creative
-              suggestions, and more accurate performance predictions from day one.
+              We do not train or fine-tune AI models, and we do not use your content, your
+              personal information or data from the platforms you connect to do so. This
+              applies on every plan, including free trials.
             </p>
-            <p className="mt-2">
-              To make this possible, we use aggregated, anonymized, and de-identified
-              data to train and improve our proprietary models. Here is exactly what that
-              means and what protections are in place:
-            </p>
-            <ul className="mt-2 list-disc space-y-1 pl-6">
-              <li>
-                <strong>All PII is permanently removed.</strong> Before any data enters
-                our training pipeline, all personally identifiable information — including
-                names, email addresses, account identifiers, organization names, and any
-                other data that could identify an individual or business — is
-                irreversibly stripped.
-              </li>
-              <li>
-                <strong>Data is aggregated across the platform.</strong> We work with
-                patterns and trends across many accounts, not individual content. For
-                example, we may learn that &quot;question-based headlines outperform
-                statement headlines in B2B SaaS ads&quot; — but we never know which
-                specific account that insight came from.
-              </li>
-              <li>
-                <strong>No reverse-engineering is possible.</strong> The anonymization
-                process is one-way. The resulting dataset cannot be used to recover
-                original content, identify its source, or link it back to any user or
-                organization.
-              </li>
-              <li>
-                <strong>Your content is never shared.</strong> Raw customer content,
-                PII, or organization-identifiable data is never used to train any model.
-                Your individual content is never shown to other customers, used in
-                outputs for other accounts, or made publicly available.
-              </li>
-              <li>
-                <strong>LinkedIn data is excluded entirely.</strong> Data obtained through
-                the LinkedIn APIs is out of scope for everything described in this section.
-                It does not enter the training pipeline in any form — not raw, not
-                aggregated, and not anonymized or de-identified — and it does not contribute
-                to the shared platform model on any plan tier. Nothing in this section, and
-                nothing in the plan-tier terms in Section 4.2, permits LinkedIn member or
-                Company Page data to be used to train or improve our models. See Section
-                12.4.
-              </li>
-            </ul>
 
-            <h3 id="plan-tiers-and-data-processing" className="mt-6 font-medium text-foreground scroll-mt-24">
-              4.2 Plan Tiers and Data Processing
+            <h3 id="benchmarks" className="mt-6 font-medium text-foreground scroll-mt-24">
+              4.2 Optional Benchmarks
             </h3>
             <p className="mt-2">
-              How your data is processed depends on your chosen plan tier. We offer three
-              tiers, each with different data handling and AI model access:
-            </p>
-
-            <p className="mt-4 font-medium text-foreground">Community</p>
-            <p className="mt-1">
-              Community plans are offered at the lowest price point. By choosing a
-              Community plan, you agree that your anonymized, de-identified usage patterns
-              will be included in aggregate training data for the shared platform model.
-              This is what enables Community pricing — your participation directly
-              improves the platform for everyone. Data contribution is a condition of
-              Community pricing and cannot be disabled while on a Community plan. You
-              receive access to the shared platform model, which benefits from the
-              collective intelligence of all Community users.
-            </p>
-
-            <p className="mt-4 font-medium text-foreground">Professional</p>
-            <p className="mt-1">
-              Professional plans are offered at standard pricing and exclude data
-              contribution entirely. Your anonymized usage patterns will not be included
-              in any aggregate training data. You still receive access to the shared
-              platform model (trained on Community tier data), but your own data remains
-              completely private.
-            </p>
-
-            <p className="mt-4 font-medium text-foreground">Enterprise</p>
-            <p className="mt-1">
-              Enterprise plans provide the highest level of data privacy and AI
-              customization. Your data does not contribute to the shared model. In
-              addition, you receive a dedicated private AI model that is trained
-              exclusively on your organization&apos;s own data. This private model learns
-              your specific industry patterns, audience behaviors, brand voice, and
-              campaign performance over time — delivering increasingly personalized and
-              accurate results. Your private model data is fully isolated and never
-              mixed with data from other organizations or the shared platform model.
-            </p>
-
-            <p className="mt-4 font-medium text-foreground">Free Trial</p>
-            <p className="mt-1">
-              Free trial accounts include data contribution as a condition of the trial.
-              By activating a free trial, you agree that your anonymized, de-identified
-              usage patterns will be included in aggregate training data during the trial
-              period. This allows us to offer the trial at no cost while improving the
-              platform for all users. Trial accounts are subject to usage limits as
-              described on our pricing page. At the end of your trial, you may choose any
-              paid plan tier.
-            </p>
-
-            <p className="mt-4">
-              You can upgrade or change your plan at any time from your account settings.
-              Plan changes take effect at your next billing cycle. If you switch from
-              Community or a free trial to Professional or Enterprise, data contribution
-              ceases at the plan change date; previously contributed anonymized data
-              remains part of the aggregate dataset as it cannot be individually
-              identified or extracted. If you downgrade from Enterprise, your private
-              model is decommissioned at the end of your billing cycle.
+              If you choose to share your results, we combine banded, de-identified figures
+              from your store, website and search data with those of other businesses, so
+              that you can compare yourself with similar businesses. These are statistics,
+              not model training. Nothing is shared unless you opt in, and you can withdraw
+              at any time. Meta and LinkedIn platform data is not part of these benchmarks.
             </p>
           </section>
 
@@ -769,10 +669,7 @@ export default function PrivacyPolicyPage() {
               as your processor. We use it only to deliver the features you switched on — for
               example, sending a cash-on-delivery confirmation about that order. We do not sell
               it, we do not use it for our own advertising, we do not build independent
-              profiles of your shoppers, and we do not use it to train AI models. In particular,
-              your shoppers&apos; personal details are never part of the aggregate training data
-              described in Section 4 — that contribution is anonymised usage patterns, never
-              customer contact details.
+              profiles of your shoppers, and we do not use it to train AI models.
             </p>
             <p className="mt-2">
               <strong>Why we need the postcode, and what we do with it.</strong> We use the
