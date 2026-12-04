@@ -43,30 +43,6 @@ export const PAGE_INTRO_COPY = {
     body: "Websites and feeds you trust. Peakhour reads them to write accurate posts, and shows where each fact came from.",
     next: "Add a site you already follow.",
   },
-  "commerce-autopilot": {
-    href: "/dashboard/commerce/autopilot",
-    title: "What is Auto-merchandising?",
-    body: "A helper that suggests changes to your products and listings, and asks before it does anything important. You choose how much it may do on its own.",
-    next: "Review what is waiting for your OK.",
-  },
-  knowledge: {
-    href: "/dashboard/commerce/knowledge",
-    title: "What are Assistant answers?",
-    body: "Answers about your business that are not in your product list, such as delivery times and returns. Your assistant uses them to reply to shoppers, and asks you here when it does not know.",
-    next: "Answer any open questions, then add the things shoppers ask most.",
-  },
-  "win-back": {
-    href: "/dashboard/commerce/win-back",
-    title: "What is Abandoned carts?",
-    body: "Sends a WhatsApp reminder to shoppers who left items in their cart, with a link to finish buying. Only people who agreed to hear from you get one.",
-    next: "Switch it on and choose how long to wait before the reminder.",
-  },
-  broadcasts: {
-    href: "/dashboard/commerce/broadcasts",
-    title: "What are Promo messages?",
-    body: "Send an offer to your customers on WhatsApp in one go, then see who opened it and who bought. Only customers who agreed to hear from you receive it.",
-    next: "Choose a message and review it. Nothing sends until you confirm.",
-  },
   "growth-rules": {
     href: "/dashboard/growth/rules",
     title: "What are Guardrails?",
