@@ -2,7 +2,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PageShell } from "@/components/dashboard/page-shell";
 
-export default function InsightsLoading() {
+export default function WebsiteLoading() {
   return (
     <PageShell>
       <div className="space-y-2">

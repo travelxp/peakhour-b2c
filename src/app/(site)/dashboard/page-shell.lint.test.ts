@@ -55,8 +55,14 @@ export const DELEGATES: Record<string, string> = {
   "growth/goals/page.tsx": "components/growth-v2/goals-screen.tsx",
   "growth/start/page.tsx": "components/growth-v2/first-run-screen.tsx",
   // Presence.
-  "presence/page.tsx": "components/presence/presence-home.tsx",
-  "presence/review-poster/page.tsx": "components/presence/review-poster.tsx",
+  "presence/page.tsx": "components/presence/presence-overview.tsx",
+  "presence/listing/page.tsx": "components/presence/listing-page.tsx",
+  "presence/reviews/page.tsx": "components/presence/reviews-page.tsx",
+  "presence/requests/page.tsx": "components/presence/requests-page.tsx",
+  // Website.
+  "website/traffic/page.tsx": "components/website/traffic-view.tsx",
+  "website/search/page.tsx": "components/website/search-view.tsx",
+  "website/pages/page.tsx": "components/website/web-pages-view.tsx",
 };
 
 /**
@@ -292,7 +298,9 @@ describe("every page has a shell", () => {
     const pageSource = readFileSync(join(DASH, page), "utf8");
     const base = component.replace(/^components\//, "@/components/").replace(/\.tsx$/, "");
     expect(pageSource, `${page} should import ${base}`).toContain(base);
-    expect(hasJsx(parse(readFileSync(join(SRC, component), "utf8")), "PageShell"), `${component} must render <PageShell>`).toBe(true);
+    // PresenceFrame is the Presence pages' one frame: it renders PageShell and PageHeader for each of them.
+    const sf = parse(readFileSync(join(SRC, component), "utf8"));
+    expect(hasJsx(sf, "PageShell") || hasJsx(sf, "PresenceFrame"), `${component} must render <PageShell>`).toBe(true);
   });
 });
 

@@ -281,12 +281,12 @@ describe("how the panel is wired (pinned as text: b2c vitest renders no DOM)", (
   const flat = (rel: string) => readFileSync(join(SRC, rel), "utf8").replace(/\s+/g, " ");
   const card = () => flat("components/presence/edit/photos-card.tsx");
   it("the Presence page draws the card only for a network that declares photos, with the id on a wrapper, KEYED by place and network", () => {
-    const home = flat("components/presence/presence-home.tsx");
-    expect(home).toContain("const photosOn = listingOn && drawsPhotos(aboutNetwork);");
+    const home = flat("components/presence/listing-page.tsx");
+    expect(flat("hooks/use-presence-scope.ts")).toContain("photosOn: listingOn && drawsPhotos(aboutNetwork),");
     expect(home).toContain('<div id="photos-card">');
-    expect(home).toContain('<PhotosCard key={`${panelLocation ?? ""}|${panelNetwork ?? ""}`} location={panelLocation} network={panelNetwork} />');
+    expect(home).toContain('<PhotosCard key={`photos|${key}`} location={location} network={network} />');
     expect(card()).not.toContain('id="photos-card"');
-    expect(home).toContain('if (field === "media") {');
+    expect(flat("components/presence/presence-overview.tsx")).toContain('"photos-card"');
   });
   it("no card keeps a change list of its own: each section points at Your requests instead", () => {
     for (const f of ["edit-listing-card", "extra-panel", "photos-card"]) {

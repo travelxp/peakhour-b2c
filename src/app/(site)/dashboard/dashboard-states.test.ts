@@ -6,9 +6,11 @@ import { NOT_FOUND_DESTINATIONS } from "@/lib/dashboard-not-found";
 import { navLabel } from "@/lib/nav-copy";
 
 const DASH = __dirname;
+// Folders that only redirect to their new home (Website, Presence): no screen of their own, so no boundary of their own.
+const REDIRECT_ONLY = ["insights", "pages"];
 // Pillar folders only: a dynamic segment such as the `[...missing]` catch-all
 // is a route, not a section, and is covered by dashboard/error.tsx.
-const pillars = readdirSync(DASH).filter((n) => statSync(path.join(DASH, n)).isDirectory() && !n.startsWith("["));
+const pillars = readdirSync(DASH).filter((n) => statSync(path.join(DASH, n)).isDirectory() && !n.startsWith("[") && !REDIRECT_ONLY.includes(n));
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const n of readdirSync(dir)) {

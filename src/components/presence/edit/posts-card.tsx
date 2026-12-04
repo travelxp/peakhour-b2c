@@ -185,7 +185,7 @@ function PostForm({
       )}
       <div className="flex gap-2">
         <Button size="sm" disabled={busy || !canEdit} onClick={() => void go()}>
-          {busy ? "Preparing..." : "Review change"}
+          {busy ? "Sending..." : "Send for approval · free"}
         </Button>
         <Button size="sm" variant="outline" disabled={busy} onClick={onCancel}>
           Cancel

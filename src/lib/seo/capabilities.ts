@@ -737,7 +737,7 @@ export const CAPABILITIES: readonly Capability[] = [
           "peakhour-api:src/v1/jobs/handlers/presence-change-apply.ts",
           "peakhour-api:src/v1/routes/presence/media.ts",
           "peakhour-api:src/v1/routes/shopify-presence.ts",
-          "peakhour-b2c:src/components/presence/presence-home.tsx",
+          "peakhour-b2c:src/components/presence/presence-overview.tsx",
         ],
         verifiedAt: VERIFIED_AT,
         limitations: [

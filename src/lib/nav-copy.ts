@@ -395,26 +395,6 @@ export const SUB_COPY: Record<string, NavCopy> = {
     description: "Pages Peakhour writes and publishes for your business.",
     aliases: ["Pages"],
   },
-  // Pre-redesign routes that still render.
-  "/dashboard/pages": {
-    label: "Web pages",
-    description: "Pages on your website that Peakhour writes and keeps fresh.",
-    aliases: ["Pages"],
-    legacy: true,
-  },
-  "/dashboard/insights/analytics": {
-    label: "Website traffic",
-    description: "Visitors, where they came from and what they did.",
-    aliases: ["Web Analytics", "Google Analytics"],
-    legacy: true,
-  },
-  "/dashboard/insights/search-console": {
-    label: "Google search",
-    description: "How your site appears in Google results and which queries.",
-    aliases: ["Search Console"],
-    legacy: true,
-  },
-
   // Pre-redesign Content routes that still render (Plan, Results and Comments replace them).
   "/dashboard/content/sources": {
     label: "Content sources",

@@ -33,8 +33,8 @@ export function posterHref(location?: string, network?: string): string {
   const q = new URLSearchParams();
   if (location) q.set("location", location);
   if (network) q.set("network", network);
-  const s = q.toString();
-  return `/dashboard/presence/review-poster${s ? `?${s}` : ""}`;
+  q.set("poster", "1");
+  return `/dashboard/presence/reviews?${q.toString()}`;
 }
 
 export const REVIEW_KIT_QUERY_KEY = ["presence", "reviews", "kit"] as const;
@@ -91,7 +91,7 @@ export function copyLabel(state: "idle" | "copied" | "failed"): string {
  * action, the button says nothing about a price and cannot be pressed (the api refuses an unpriced draft too). "Free" is a price.
  */
 export function draftButton(cost: ActionCost, hasSuggestion = false): { text: string; available: boolean } {
-  const label = hasSuggestion ? "Draft again" : "Draft a reply";
+  const label = hasSuggestion ? "Draft again" : "Draft reply";
   const short = actionCostShort(cost);
   return short ? { text: `${label} · ${short}`, available: true } : { text: label, available: false };
 }
