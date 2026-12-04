@@ -57,6 +57,8 @@ interface ConnectResult {
   phoneNumberId: string;
   appSubscribed: boolean;
   phoneRegistered: boolean;
+  /** Why the number isn't registered yet and whose move it is, from the api. */
+  registrationMessage?: string;
   account: {
     name: string;
     phoneNumbers: Array<{ id: string; displayPhoneNumber: string; verifiedName: string }>;
@@ -70,6 +72,7 @@ interface StatusResult {
   name?: string;
   phoneNumber?: string;
   phoneRegistered?: boolean;
+  registrationMessage?: string;
 }
 
 /** Onboarding surface — drives F5 attribution and (for shopify) the store→
@@ -102,6 +105,7 @@ interface ConnectionInfo {
   name?: string;
   phoneNumber?: string;
   phoneRegistered: boolean;
+  registrationMessage?: string;
 }
 
 type Phase =
@@ -360,6 +364,7 @@ function WhatsAppEmbeddedSignupForBusiness({
             name: s.name,
             phoneNumber: s.phoneNumber,
             phoneRegistered: Boolean(s.phoneRegistered),
+            registrationMessage: s.registrationMessage,
           });
           setPhase("connected");
         } else {
@@ -404,6 +409,7 @@ function WhatsAppEmbeddedSignupForBusiness({
         name: res.account.name,
         phoneNumber: res.account.phoneNumbers[0]?.displayPhoneNumber,
         phoneRegistered: res.phoneRegistered,
+        registrationMessage: res.registrationMessage,
       });
       setNeedsReauth(false);
       setPhase("connected");
@@ -744,8 +750,8 @@ function WhatsAppEmbeddedSignupForBusiness({
           </p>
           {connection && !connection.phoneRegistered && (
             <p className="text-warning-on-tint">
-              We’re finishing your number setup in the background — if sending
-              isn’t available yet, give it a minute.
+              {connection.registrationMessage ??
+                "Your WhatsApp number isn’t registered with Meta yet, so sending may not work."}
             </p>
           )}
           <Button
