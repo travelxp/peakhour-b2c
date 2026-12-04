@@ -222,7 +222,7 @@ export type InsightAction =
   | { kind: "conversations"; label: string; href: string }
   | { kind: "none" };
 
-export const KNOWLEDGE_HREF = "/dashboard/commerce/knowledge";
+export const KNOWLEDGE_HREF = "/dashboard/commerce/assistant?tab=answers";
 
 /**
  * What the primary button does, from `nextStep.kind`. A KIND THAT CANNOT BE HONOURED IS NO BUTTON, never a dead one: a product kind

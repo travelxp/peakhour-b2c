@@ -71,7 +71,7 @@ export const INTENT_QUERIES: Record<string, (ctx: PrefetchContext, search: URLSe
   // The store list gates the whole commerce subtree behind a loading screen.
   "/dashboard/commerce": (c) => (c.businessId ? [commerceStoresQuery(c.businessId)] : []),
   "/dashboard/integrations": (c) => [integrationsListQuery(c.orgId, c.businessId)],
-  "/dashboard/tasks": () => [jobsListQuery("recent")],
+  "/dashboard/activity": () => [jobsListQuery("recent")],
 };
 
 interface ConnectionLike {

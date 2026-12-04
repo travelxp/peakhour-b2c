@@ -57,7 +57,7 @@ describe("createIntentScheduler", () => {
   it("is skipped on saveData", () => {
     const run = vi.fn();
     const s = createIntentScheduler(run, () => shouldSkipPrefetch({ saveData: true }));
-    s.schedule("/dashboard/tasks");
+    s.schedule("/dashboard/activity");
     vi.advanceTimersByTime(1000);
     expect(run).not.toHaveBeenCalled();
   });
@@ -80,10 +80,10 @@ describe("shouldSkipPrefetch", () => {
 describe("prefetchDestinationData", () => {
   it("warms the page's key, and a second call inside staleTime does not refetch", async () => {
     const qc = new QueryClient();
-    prefetchDestinationData(qc, "/dashboard/tasks", ctx);
+    prefetchDestinationData(qc, "/dashboard/activity", ctx);
     await vi.waitFor(() => expect(qc.getQueryData(jobsListQuery("recent").queryKey)).toBeDefined());
-    prefetchDestinationData(qc, "/dashboard/tasks", ctx);
-    prefetchDestinationData(qc, "/dashboard/tasks", ctx);
+    prefetchDestinationData(qc, "/dashboard/activity", ctx);
+    prefetchDestinationData(qc, "/dashboard/activity", ctx);
     await Promise.resolve();
     expect(get).toHaveBeenCalledTimes(1);
   });
@@ -136,7 +136,7 @@ describe("prefetchDestinationData", () => {
 
   it("does nothing signed out, or for a link with no registered query", () => {
     const qc = new QueryClient();
-    prefetchDestinationData(qc, "/dashboard/tasks", { ...ctx, isAuthenticated: false });
+    prefetchDestinationData(qc, "/dashboard/activity", { ...ctx, isAuthenticated: false });
     prefetchDestinationData(qc, "/dashboard/settings", ctx);
     expect(get).not.toHaveBeenCalled();
   });
@@ -149,6 +149,7 @@ describe("prefetchDestinationData", () => {
   it("registers the eight data destinations (Home is route-only)", () => {
     expect(Object.keys(INTENT_QUERIES).sort()).toMatchInlineSnapshot(`
       [
+        "/dashboard/activity",
         "/dashboard/commerce",
         "/dashboard/content/create",
         "/dashboard/content/plan",
@@ -156,7 +157,6 @@ describe("prefetchDestinationData", () => {
         "/dashboard/inbox",
         "/dashboard/inbox/asks",
         "/dashboard/integrations",
-        "/dashboard/tasks",
       ]
     `);
   });
@@ -235,7 +235,7 @@ describe("a filtered Inbox link warms the view the page builds for that address"
   });
 
   it("another destination with a query string still resolves by its path", () => {
-    expect(keysOf("/dashboard/tasks?x=1")).toEqual([jobsListQuery("recent").queryKey]);
+    expect(keysOf("/dashboard/activity?x=1")).toEqual([jobsListQuery("recent").queryKey]);
   });
 });
 
