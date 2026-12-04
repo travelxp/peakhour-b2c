@@ -1,22 +1,220 @@
+"use client";
+
+import { Suspense, useMemo, useState } from "react";
 import Link from "next/link";
+import { useQuery } from "@tanstack/react-query";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import { NotAvailableYet } from "@/components/console";
 import { Button } from "@/components/ui/button";
+import { PageIntro } from "@/components/dashboard/page-intro";
+import { ComposeSheetProvider } from "@/components/compose/compose-sheet-provider";
+import { WhatChangedCard } from "@/components/content/what-changed-card";
+import {
+  BreakdownTable,
+  ChannelLogo,
+  NotAvailableYet,
+  Tile,
+  TileGrid,
+  WindowPicker,
+  deltaOf,
+  useWindow,
+  type BreakdownColumn,
+} from "@/components/console";
+import { useHomeSummary } from "@/hooks/use-home-summary";
+import { sumPair, useContentNumbers, type ChannelNumbers } from "@/hooks/use-content-numbers";
+import { linkedInContentApi } from "@/lib/api/linkedin-content";
+import { tiktokContentApi } from "@/lib/api/tiktok-content";
+import { channelName } from "@/lib/channel-catalogue";
+import {
+  CHANNEL_PAGE,
+  CONTENT_CHANNEL_KEYS,
+  contentChannelKey,
+  engagementRate,
+  figure,
+  inDayRange,
+  type ContentChannelKey,
+} from "@/lib/content-console";
+import { resultsCsv, topPosts, type PostRow } from "@/lib/content-results";
+import { WebPagesLedger } from "./_components/web-pages-ledger";
 
 /**
- * Placeholder for a route of the Console redesign (docs/ux/console-redesign/MAP.md). It exists so the navigation never 404s.
- * The page lane that owns this directory replaces this file.
+ * Content Results (template T3): window and compare, five tiles, a table by channel or by post, best posts, what changed.
+ * Organic only: boosts and ads are counted in Growth. A figure no endpoint gives (site visits, leads and sales per post) says why
+ * instead of showing 0. The old Results (web page clicks) is the "Web pages you published" block at the bottom.
  */
-export default function Page() {
+export default function ContentResultsPage() {
   return (
-    <PageShell width="standard">
-      <PageHeader title="Results" description="What your published content earned: visits, leads and sales." />
-      <NotAvailableYet what="sales, leads and visits per post. Only web page clicks are counted today" />
-      <div>
-        <Button asChild variant="outline" size="sm">
-          <Link href="/dashboard/content/ledger">Open the current version</Link>
-        </Button>
+    <Suspense fallback={null}>
+      <ContentResults />
+    </Suspense>
+  );
+}
+
+type Seg = "channel" | "post";
+
+function ContentResults() {
+  const w = useWindow();
+  const summary = useHomeSummary();
+  const connected = useMemo(() => {
+    if (!summary.data) return null;
+    const s = new Set<ContentChannelKey>();
+    for (const c of summary.data.channels) {
+      const k = contentChannelKey(c.key);
+      if (k && c.health !== "disconnected") s.add(k);
+    }
+    return s;
+  }, [summary.data]);
+  const numbers = useContentNumbers(w, connected);
+  const [seg, setSeg] = useState<Seg>("channel");
+
+  const views = sumPair(numbers, (r) => r.views, (r) => r.prevViews);
+  const eng = sumPair(numbers, (r) => r.engagements, (r) => r.prevEngagements);
+  const loading = connected === null || numbers.some((r) => r.status === "loading");
+  const rate = engagementRate(eng.now, views.now);
+
+  const li = useQuery({ queryKey: ["content-numbers", "linkedin"], enabled: connected?.has("linkedin") ?? false, staleTime: 5 * 60_000, queryFn: () => linkedInContentApi.feed({ limit: 50 }) });
+  const tt = useQuery({ queryKey: ["content-numbers", "tiktok"], enabled: connected?.has("tiktok") ?? false, staleTime: 5 * 60_000, queryFn: () => tiktokContentApi.insights() });
+
+  const posts: PostRow[] = useMemo(() => {
+    const out: PostRow[] = [];
+    for (const p of li.data?.posts ?? []) {
+      if (p.deletedFromLinkedIn || !inDayRange(p.publishedAt, w.from, w.to)) continue;
+      out.push({
+        id: `li-${p.id}`, channel: "linkedin", title: p.content, publishedAt: p.publishedAt, views: p.performance.impressions,
+        engagements: p.performance.likes + p.performance.comments + p.performance.shares + p.performance.clicks,
+      });
+    }
+    for (const v of tt.data?.videos ?? []) {
+      const at = v.createTime ? new Date(v.createTime * 1000).toISOString() : null;
+      if (!inDayRange(at, w.from, w.to)) continue;
+      out.push({ id: `tt-${v.id}`, channel: "tiktok", title: v.title ?? "", publishedAt: at, views: v.viewCount ?? null, engagements: null });
+    }
+    return out;
+  }, [li.data, tt.data, w.from, w.to]);
+  const best = topPosts(posts, 3);
+
+  const channelRows = CONTENT_CHANNEL_KEYS.map((k) => numbers.find((n) => n.key === k)).filter((r): r is ChannelNumbers => !!r);
+  const channelCols: BreakdownColumn<ChannelNumbers>[] = [
+    { key: "channel", header: "Channel", render: (r) => <ChannelLink k={r.key} /> },
+    { key: "followers", header: "Followers", numeric: true, render: (r) => (r.followers == null ? "—" : figure(r.followers)), sortValue: (r) => r.followers ?? -1 },
+    { key: "views", header: "Views", numeric: true, render: (r) => (r.status === "ok" ? (r.views == null ? "—" : figure(r.views)) : <span className="text-muted-foreground">{r.status === "loading" ? "…" : r.reason}</span>), sortValue: (r) => r.views ?? -1 },
+    { key: "engagements", header: "Engagements", numeric: true, render: (r) => (r.engagements == null ? "—" : figure(r.engagements)), sortValue: (r) => r.engagements ?? -1 },
+    { key: "rate", header: "Eng. rate", numeric: true, render: (r) => { const v = engagementRate(r.engagements, r.views); return v == null ? "—" : `${v}%`; }, sortValue: (r) => engagementRate(r.engagements, r.views) ?? -1 },
+  ];
+  const postCols: BreakdownColumn<PostRow>[] = [
+    { key: "title", header: "Post", render: (r) => <span className="line-clamp-1">{r.title || "Post with no text"}</span>, sortValue: (r) => r.title },
+    { key: "channel", header: "Channel", render: (r) => <ChannelLink k={r.channel} /> },
+    { key: "published", header: "Published", sortValue: (r) => r.publishedAt ?? "", render: (r) => (r.publishedAt ? r.publishedAt.slice(0, 10) : "—") },
+    { key: "views", header: "Views", numeric: true, render: (r) => (r.views == null ? "—" : figure(r.views)), sortValue: (r) => r.views ?? -1 },
+    { key: "engagements", header: "Engagements", numeric: true, render: (r) => (r.engagements == null ? "—" : figure(r.engagements)), sortValue: (r) => r.engagements ?? -1 },
+  ];
+  const segs = [{ key: "channel", label: "Channel" }, { key: "post", label: "Post" }];
+  const onSeg = (k: string) => setSeg(k === "post" ? "post" : "channel");
+
+  const download = () => {
+    const blob = new Blob([resultsCsv(channelRows.map((n) => ({ channel: channelName(n.key), views: n.views, engagements: n.engagements, followers: n.followers })), posts)], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `content-results-${w.from}-to-${w.to}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <PageShell width="wide">
+      <PageHeader
+        title="Results"
+        description="What your posts earned. Organic only: boosts and ads are counted in Growth."
+        actions={
+          <>
+            <WindowPicker />
+            <Button type="button" variant="outline" onClick={download} disabled={loading}>Download CSV</Button>
+          </>
+        }
+      />
+
+      <PageIntro id="ledger" />
+
+      <TileGrid>
+        {loading ? (
+          <Tile label="Views" value="…" />
+        ) : views.now === null ? (
+          <Tile label="Views" na="No channel has shared views yet" source="channels that report views" />
+        ) : (
+          <Tile label="Views" value={figure(views.now)} delta={deltaOf(views.now, views.prev, { vs: w.compareLabel })} source="channels that report views" />
+        )}
+        {loading ? (
+          <Tile label="Engagements" value="…" />
+        ) : eng.now === null ? (
+          <Tile label="Engagements" na="No channel has shared engagements yet" />
+        ) : (
+          <Tile label="Engagements" value={figure(eng.now)} delta={deltaOf(eng.now, eng.prev, { vs: w.compareLabel })} source={rate === null ? undefined : `${rate}% of views`} />
+        )}
+        <Tile label="Site visits" na="Not available yet: visits from tagged post links" />
+        <Tile label="Leads" na="Not available yet: leads credited to posts" />
+        <Tile label="Sales" na="Not available yet: sales credited to post links" />
+      </TileGrid>
+
+      <NotAvailableYet what="sales by week. No endpoint credits orders to organic post links yet" title="Sales by week" />
+
+      {seg === "channel" ? (
+        <BreakdownTable
+          caption="Results by channel"
+          segs={segs}
+          seg={seg}
+          onSeg={onSeg}
+          columns={channelCols}
+          rows={channelRows}
+          rowKey={(r) => r.key}
+          initialSort={{ key: "views", dir: "desc" }}
+        />
+      ) : (
+        <BreakdownTable
+          caption="Results by post"
+          segs={segs}
+          seg={seg}
+          onSeg={onSeg}
+          columns={postCols}
+          rows={posts}
+          rowKey={(r) => r.id}
+          initialSort={{ key: "views", dir: "desc" }}
+          empty={<p className="p-4 text-sm text-muted-foreground">No posts from channels that share per-post numbers were published in this window.</p>}
+        />
+      )}
+
+      <div className="grid gap-3.5 lg:grid-cols-2">
+        <section className="flex flex-col gap-2.5 rounded-lg border bg-card px-4 py-3.5" aria-labelledby="best-posts">
+          <h2 id="best-posts" className="font-display text-[0.9375rem] font-semibold">Best posts</h2>
+          {best.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No post with views in this window yet. LinkedIn and TikTok posts appear here; the other channels share totals only.</p>
+          ) : (
+            <ul className="divide-y">
+              {best.map((p) => (
+                <li key={p.id} className="flex items-center gap-3 py-2 text-sm">
+                  <span className="min-w-0 flex-1">
+                    <b className="line-clamp-1 block font-medium">{p.title || "Post with no text"}</b>
+                    <span className="text-muted-foreground">{channelName(p.channel)} · {p.publishedAt?.slice(0, 10)}</span>
+                  </span>
+                  <span className="shrink-0 text-muted-foreground">{p.views == null ? "" : `${figure(p.views)} views`}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        <ComposeSheetProvider>
+          <WhatChangedCard />
+        </ComposeSheetProvider>
       </div>
+
+      <WebPagesLedger />
     </PageShell>
+  );
+}
+
+function ChannelLink({ k }: { k: ContentChannelKey }) {
+  return (
+    <Link href={CHANNEL_PAGE[k]} className="inline-flex items-center gap-1.5 font-medium hover:underline">
+      <ChannelLogo channel={k} showName />
+    </Link>
   );
 }

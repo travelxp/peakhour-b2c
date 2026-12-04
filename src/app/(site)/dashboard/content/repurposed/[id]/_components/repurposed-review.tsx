@@ -75,7 +75,8 @@ export function approveSummary(effects: VariantEffect[]): string {
   return `Approving sends ${out} of ${total} drafts out; the others will not be published (see each one below). Approving is free.`;
 }
 
-export function RepurposedReview({ id }: { id: string }) {
+/** `embedded`: drawn inside the Needs your OK detail, so no back link and no page title (the detail has its own). */
+export function RepurposedReview({ id, embedded = false }: { id: string; embedded?: boolean }) {
   const { data: batch, isLoading, isError, error, refetch } = useRepurposedBatch(id);
   const decide = useDecideRepurposedBatch(id);
   const rules = useMediaRules();
@@ -88,7 +89,7 @@ export function RepurposedReview({ id }: { id: string }) {
   const [announcement, setAnnouncement] = useState("");
   const statusRef = useRef<HTMLParagraphElement>(null);
 
-  const back = (
+  const back = embedded ? null : (
     <Button asChild variant="ghost" size="sm" className="-ml-2 w-fit">
       <Link href={NEEDS_OK_HREF}>
         <ArrowLeft className="size-4" />
@@ -101,7 +102,7 @@ export function RepurposedReview({ id }: { id: string }) {
     return (
       <>
         {back}
-        <PageHeader title="Repurposed posts" />
+        {embedded ? null : <PageHeader title="Repurposed posts" />}
         <Skeleton className="h-64 w-full rounded-lg" />
       </>
     );
@@ -112,7 +113,7 @@ export function RepurposedReview({ id }: { id: string }) {
     return (
       <>
         {back}
-        <PageHeader title="Repurposed posts" />
+        {embedded ? null : <PageHeader title="Repurposed posts" />}
         <EmptyState
           icon={Repeat2}
           title="Could not load these drafts"
@@ -126,7 +127,7 @@ export function RepurposedReview({ id }: { id: string }) {
     return (
       <>
         {back}
-        <PageHeader title="Repurposed posts" />
+        {embedded ? null : <PageHeader title="Repurposed posts" />}
         <EmptyState
           icon={Repeat2}
           title="Drafts not found"
@@ -180,10 +181,14 @@ export function RepurposedReview({ id }: { id: string }) {
   return (
     <>
       {back}
-      <PageHeader
-        title="Repurposed posts"
-        description={`Drafts made from “${batch.title}”, one per channel. Each one below says whether approving sends it out.`}
-      />
+      {embedded ? (
+        <p className="text-sm text-muted-foreground">Drafts made from “{batch.title}”, one per channel. Each one below says whether approving sends it out.</p>
+      ) : (
+        <PageHeader
+          title="Repurposed posts"
+          description={`Drafts made from “${batch.title}”, one per channel. Each one below says whether approving sends it out.`}
+        />
+      )}
       {batch.mediaUrls.length > 0 && (
         <ul aria-label="Pictures" className="flex flex-wrap gap-2">
           {batch.mediaUrls.map((u, i) => (
@@ -239,12 +244,12 @@ export function RepurposedReview({ id }: { id: string }) {
               <ConfirmDialog
                 trigger={
                   <Button variant="outline" disabled={pending}>
-                    Reject
+                    Not now
                   </Button>
                 }
-                title="Reject these drafts?"
+                title="Set these drafts aside?"
                 description="Nothing from this set goes out. To get new drafts, repurpose the source again."
-                confirmLabel="Reject"
+                confirmLabel="Not now"
                 variant="destructive"
                 confirmDisabled={pending}
                 onConfirm={() => run("reject")}
@@ -261,7 +266,7 @@ export function RepurposedReview({ id }: { id: string }) {
           </div>
         ) : (
           <p className="rounded-lg border bg-muted/40 p-4 text-sm">
-            Only an editor, admin or owner can approve or reject these drafts. Ask one of them to open this page, or to reply YES on WhatsApp.
+            Only an editor, admin or owner can approve or set aside these drafts. Ask one of them to open this page, or to reply YES on WhatsApp.
           </p>
         )
       ) : (

@@ -140,12 +140,12 @@ describe("calendar tabs", () => {
     expect(panel()).toBe("recurring");
     expect(h.listItems).not.toHaveBeenCalled();
   });
-  it("the calendar tab fetches, and its trigger controls a real tabpanel", async () => {
+  it("the Schedule tab fetches and is the current tab", async () => {
     await mount("");
     expect(h.listItems).toHaveBeenCalled();
-    const trigger = [...host.querySelectorAll('[role="tab"]')].find((x) => x.textContent === "Calendar")!;
-    const panelEl = [...host.querySelectorAll('[role="tabpanel"]')].find((e) => e.getAttribute("data-state") === "active")!;
-    expect(trigger.getAttribute("aria-controls")).toBe(panelEl.id);
+    const trigger = [...host.querySelectorAll("nav button")].find((x) => x.textContent === "Schedule")!;
+
+    expect(trigger.getAttribute("aria-current")).toBe("page");
   });
   it("a link to the same route with another ?tab= changes the tab", async () => {
     await mount("");
@@ -170,15 +170,15 @@ describe("calendar tabs", () => {
   it("pressing a tab writes it to the URL with router.replace and switches to it; Calendar clears it", async () => {
     await mount("");
     const press = async (name: string) => {
-      const tab = [...host.querySelectorAll('[role="tab"]')].find((x) => x.textContent === name)!;
+      const tab = [...host.querySelectorAll("nav button")].find((x) => x.textContent === name)!;
       await act(async () => {
-        tab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+        tab.dispatchEvent(new MouseEvent("click", { bubbles: true }));
       });
     };
-    await press("Recurring");
+    await press("Recurring rules");
     expect(h.replace).toHaveBeenLastCalledWith("/dashboard/calendar?tab=recurring");
     expect(panel()).toBe("recurring");
-    await press("Calendar");
+    await press("Schedule");
     expect(h.replace).toHaveBeenLastCalledWith("/dashboard/calendar");
     expect(panel()).toBeNull();
   });

@@ -7,7 +7,7 @@ import { navCopy } from "@/lib/nav-copy";
  */
 const HREFS = [
   "/dashboard/overview",
-  "/dashboard/strategist",
+  "/dashboard/content/plan",
   "/dashboard/content",
   "/dashboard/growth",
   "/dashboard/integrations",

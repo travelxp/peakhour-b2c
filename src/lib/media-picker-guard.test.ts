@@ -28,7 +28,7 @@ const ALLOWED = new Map<string, string>([
   ["src/components/drive/drive-picker-upload.tsx", "the picker module: the Upload tab's dropzone and the Link tab's address box"],
   ["src/app/(site)/dashboard/drive/page.tsx", "Drive's own page: its source of files"],
   ["src/components/drive/replace-file.tsx", "Drive's own page: replacing a file in place keeps its address, so it is not 'add a file to a place'"],
-  ["src/app/(site)/dashboard/content/sources/components/add-source-drawer.tsx", "an OPML or XML import of feed sources: a list of feeds, not media"],
+  ["src/app/(site)/dashboard/content/plan/sources/components/add-source-drawer.tsx", "an OPML or XML import of feed sources: a list of feeds, not media"],
   ["src/app/(site)/dashboard/integrations/_components/connect-modals.tsx", "the Apple .p8 key: a credential, which must never enter Drive"],
 ]);
 

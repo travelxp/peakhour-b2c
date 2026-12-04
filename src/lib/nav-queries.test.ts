@@ -83,9 +83,8 @@ describe("prefetched queries keep their keys", () => {
 
 describe("pages read the same objects the prefetch warms", () => {
   const cases: Array<[string, string]> = [
-    [`${DASH}/content/create/page.tsx`, "useQuery(contentHubIntegrationsQuery)"],
-    [`${DASH}/content/create/page.tsx`, "useQuery(contentHubCatalogQuery)"],
-    [`${DASH}/strategist/page.tsx`, "useQuery(pipelineIdeasQuery)"],
+    ["components/content/unified-composer.tsx", "useQuery(contentHubIntegrationsQuery)"],
+    [`${DASH}/content/plan/page.tsx`, "useQuery(pipelineIdeasQuery)"],
     [`${DASH}/inbox/page.tsx`, "useQuery(inboxReviewsQuery)"],
     // the Conversations lane: its first-render state is INBOX_FIRST_VIEW (nav-prefetch.ts)
     ["components/inbox/conversations-pane.tsx", "useState<StatusFilter>(DEFAULT_STATUS_FILTER)"],

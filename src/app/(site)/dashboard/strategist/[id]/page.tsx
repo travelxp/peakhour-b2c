@@ -93,11 +93,11 @@ export default function IdeaDetailPage() {
       {/* Back + Header */}
       <div>
         <button
-          onClick={() => router.push("/dashboard/strategist")}
+          onClick={() => router.push("/dashboard/content/plan")}
           className="mb-4 flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
         >
           <ArrowLeft className="h-4 w-4" />
-          Back to Pipeline
+          Back to Plan
         </button>
 
         <div className="mb-2 flex items-center gap-2">
@@ -118,7 +118,7 @@ export default function IdeaDetailPage() {
               size="md"
               onChanged={(change) => {
                 if (change.deleted) {
-                  router.push("/dashboard/strategist");
+                  router.push("/dashboard/content/plan");
                 } else {
                   queryClient.invalidateQueries({ queryKey: ["idea-detail", ideaId] });
                 }

@@ -146,10 +146,10 @@ describe("prefetchDestinationData", () => {
       [
         "/dashboard/commerce",
         "/dashboard/content/create",
+        "/dashboard/content/plan",
         "/dashboard/growth",
         "/dashboard/inbox",
         "/dashboard/integrations",
-        "/dashboard/strategist",
         "/dashboard/tasks",
       ]
     `);

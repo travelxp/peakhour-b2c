@@ -415,37 +415,6 @@ export const SUB_COPY: Record<string, NavCopy> = {
     legacy: true,
   },
 
-  // Pre-redesign Content routes that still render (Plan, Results and Comments replace them).
-  "/dashboard/content/sources": {
-    label: "Content sources",
-    description: "Sites and feeds Peakhour reads to ground what it writes.",
-    aliases: ["Sources"],
-    legacy: true,
-  },
-  "/dashboard/content/news": {
-    label: "Industry news",
-    description: "News in your field that you can react to or write about.",
-    aliases: ["News Desk"],
-    legacy: true,
-  },
-  "/dashboard/strategist": {
-    label: "Content plan",
-    description: "The topics and angles Peakhour plans to cover next.",
-    aliases: ["Strategist"],
-    legacy: true,
-  },
-  "/dashboard/content/ledger": {
-    label: "Results",
-    description: "What your published content earned: visits, leads and sales.",
-    aliases: ["Ledger"],
-    legacy: true,
-  },
-  "/dashboard/content/seasonal-events": {
-    label: "Holidays & events",
-    description: "Seasonal moments Peakhour should plan content around.",
-    aliases: ["Seasonal Events"],
-    legacy: true,
-  },
   "/dashboard/studio/library": {
     label: "Library",
     description: "What you've made, and the product photos Studio uses.",

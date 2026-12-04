@@ -54,6 +54,14 @@ export const DELEGATES: Record<string, string> = {
   "growth/rules/page.tsx": "components/growth-v2/rules-screen.tsx",
   "growth/goals/page.tsx": "components/growth-v2/goals-screen.tsx",
   "growth/start/page.tsx": "components/growth-v2/first-run-screen.tsx",
+  // Content channel pages (T4): ChannelPage owns the shell, the header and the Overview tab.
+  "content/facebook/page.tsx": "components/content/channel-page.tsx",
+  "content/instagram/page.tsx": "components/content/channel-page.tsx",
+  "content/linkedin/page.tsx": "components/content/channel-page.tsx",
+  "content/threads/page.tsx": "components/content/channel-page.tsx",
+  "content/tiktok/page.tsx": "components/content/channel-page.tsx",
+  "content/whatsapp/page.tsx": "components/content/channel-page.tsx",
+  "content/x/page.tsx": "components/content/channel-page.tsx",
   // Presence.
   "presence/page.tsx": "components/presence/presence-home.tsx",
   "presence/review-poster/page.tsx": "components/presence/review-poster.tsx",
@@ -64,12 +72,7 @@ export const DELEGATES: Record<string, string> = {
  * these pages; never add one.
  */
 export const LEGACY_NO_HEADER = [
-  "calendar/page.tsx",
-  "content/linkedin/page.tsx",
-  "content/repurposed/[id]/page.tsx",
-  "content/whatsapp/page.tsx",
   "content/whatsapp/templates/page.tsx",
-  "content/x/page.tsx",
   "inbox/page.tsx",
   "overview/page.tsx",
 ];

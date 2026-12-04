@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { Suspense, useEffect, useMemo, useState } from "react";
-import { PageShell } from "@/components/dashboard/page-shell";
+import { ChannelPage } from "@/components/content/channel-page";
 import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -276,32 +276,27 @@ function XContentDashboardInner() {
  */
 function XPageShell({ children, loading }: { children?: React.ReactNode; loading?: boolean }) {
   return (
-    <PageShell width="standard">
+    <ChannelPage
+      channel="x"
+      width="standard"
+      description="Publish posts, track engagement, and manage your mentions inbox."
+      headerActions={<NewPostButton channel="x" />}
+      manageLabel="Posts and mentions"
+    >
       <ComposeSheetProvider>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          {/* h1: this was the page's only heading and it was an h2, so the
-              route had no page title in the document outline at all. */}
-          <h1 className="text-2xl font-semibold tracking-tight">X (Twitter)</h1>
-          <p className="text-muted-foreground">
-            Publish tweets, track engagement, and manage your mentions inbox.
-          </p>
-        </div>
-        <NewPostButton channel="x" />
-      </div>
-      {loading ? (
-        <div className="space-y-4">
-          <Skeleton className="h-24 w-full" />
-          <Skeleton className="h-64 w-full" />
-        </div>
-      ) : (
-        <>
-          <WhatChangedCard channel="x" />
-          {children}
-        </>
-      )}
+        {loading ? (
+          <div className="space-y-4">
+            <Skeleton className="h-24 w-full" />
+            <Skeleton className="h-64 w-full" />
+          </div>
+        ) : (
+          <div className="flex flex-col gap-4">
+            <WhatChangedCard channel="x" />
+            {children}
+          </div>
+        )}
       </ComposeSheetProvider>
-    </PageShell>
+    </ChannelPage>
   );
 }
 

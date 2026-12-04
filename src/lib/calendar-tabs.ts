@@ -3,9 +3,9 @@ export const CALENDAR_TABS = ["calendar", "ideas", "recurring"] as const;
 export type CalendarTab = (typeof CALENDAR_TABS)[number];
 
 export const CALENDAR_TAB_LABELS: Record<CalendarTab, string> = {
-  calendar: "Calendar",
+  calendar: "Schedule",
   ideas: "Planned ideas",
-  recurring: "Recurring",
+  recurring: "Recurring rules",
 };
 
 export function parseCalendarTab(raw: string | null | undefined): CalendarTab {

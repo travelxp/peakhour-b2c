@@ -8,7 +8,6 @@ import { commerceStoresQuery } from "@/hooks/use-commerce-stores";
 import { jobsListQuery } from "@/hooks/use-jobs";
 import { growthV2HomeQuery } from "@/lib/api/growth-v2";
 import {
-  contentHubCatalogQuery,
   contentHubIntegrationsQuery,
   deskTagsQuery,
   insightsQuery,
@@ -73,8 +72,8 @@ export const INTENT_QUERIES: Record<string, (ctx: PrefetchContext, search: URLSe
       : []),
     ...(c.orgId && c.businessId ? [insightsQuery(c.orgId, c.businessId)] : []),
   ],
-  "/dashboard/content/create": () => [contentHubIntegrationsQuery, contentHubCatalogQuery],
-  "/dashboard/strategist": () => [pipelineIdeasQuery],
+  "/dashboard/content/create": () => [contentHubIntegrationsQuery],
+  "/dashboard/content/plan": () => [pipelineIdeasQuery],
   [GROWTH_HOME]: (c) => (c.businessId ? [growthV2HomeQuery(c.businessId)] : []),
   // The store list gates the whole commerce subtree behind a loading screen.
   "/dashboard/commerce": (c) => (c.businessId ? [commerceStoresQuery(c.businessId)] : []),

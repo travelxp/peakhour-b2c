@@ -16,8 +16,6 @@ const DASHBOARD = __dirname;
 
 /** route -> why the page title is allowed to differ from its nav label. */
 const ALLOWLIST: Record<string, string> = {
-  // The Console sidebar names it "Calendar" (MAP A2); the page still carries its old title until the Content lane rebuilds it.
-  "/dashboard/calendar": "Page says Publishing calendar, nav says Calendar: the Content lane retitles it in the calendar rebuild.",
   // Found once the check could see titles behind an icon prop. Lane L9 (Settings) retitles it "Team" per the Console redesign; then delete this line.
   "/dashboard/settings/team": "Page says Team & Permissions, nav says Team: L9 retitles it in the Settings rebuild.",
 };
