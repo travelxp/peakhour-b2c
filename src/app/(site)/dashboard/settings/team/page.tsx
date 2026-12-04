@@ -14,6 +14,7 @@ import {
   type PendingInvite,
 } from "@/lib/auth";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { NotAvailableYet } from "@/components/console";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -214,7 +215,7 @@ export default function TeamPage() {
             <ArrowLeft className="h-4 w-4" />
           </Link>
         }
-        title="Team & Permissions"
+        title="Team"
         description={`${members.length} member${members.length !== 1 ? "s" : ""} in ${org?.name || "your organization"}`}
         actions={
           isAdmin && (
@@ -396,6 +397,16 @@ export default function TeamPage() {
               );
             })}
           </div>
+        </CardContent>
+      </Card>
+
+      {/* Areas decide who sees and is told about the Inbox, Leads and Comments queues. */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">Areas</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <NotAvailableYet what="Areas (Support, Sales, Content, Owner) and who is told about each queue: Peakhour does not store an Area for a member yet" />
         </CardContent>
       </Card>
 

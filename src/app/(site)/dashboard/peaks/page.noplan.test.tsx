@@ -13,6 +13,7 @@ vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock("@/components/upgrade/payment-modal-lazy", () => ({ PaymentModal: () => null }));
 vi.mock("@/components/media/storage-peaks-card", () => ({ StoragePeaksCard: () => null }));
 vi.mock("@/components/dashboard/shopper-cap-card", () => ({ ShopperCapCard: () => null }));
+vi.mock("@/components/peaks/peaks-overview", () => ({ PeaksOverview: () => null }));
 vi.mock("@/components/peaks/charge-record-card", () => ({ ChargeRecordCard: () => null }));
 vi.mock("@/hooks/use-peaks-packs", async (orig) => ({
   ...(await orig<typeof import("@/hooks/use-peaks-packs")>()),
@@ -48,7 +49,7 @@ describe("the Peaks page with no active plan (A1)", () => {
     const html = renderToStaticMarkup(<PeaksPage />);
     expect(html).toContain("Peaks can&#x27;t be spent without an active plan, so buying is switched off.");
     expect(html.match(/buying is switched off/g)).toHaveLength(1); // the description says it once
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Buy<\/button>/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Buy · [^<]*<\/button>/);
   });
 
   it("buying waits for the balance: while it loads, Buy is disabled (never live and then off)", () => {
@@ -56,7 +57,7 @@ describe("the Peaks page with no active plan (A1)", () => {
     h.balance = base;
     const html = renderToStaticMarkup(<PeaksPage />);
     h.loading = false;
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Buy<\/button>/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Buy · [^<]*<\/button>/);
   });
 
   it("an ordinary balance is unchanged: its cap, its reset date and a live Buy", () => {
@@ -65,6 +66,6 @@ describe("the Peaks page with no active plan (A1)", () => {
     expect(html).toMatch(/remaining/);
     expect(html).toContain("Resets monthly on your billing date.");
     expect(html).not.toContain("No active plan");
-    expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>Buy<\/button>/);
+    expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>Buy · [^<]*<\/button>/);
   });
 });

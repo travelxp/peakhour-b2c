@@ -8,7 +8,14 @@ import { navLabel } from "@/lib/nav-copy";
 const DASH = __dirname;
 // Pillar folders only: a dynamic segment such as the `[...missing]` catch-all
 // is a route, not a section, and is covered by dashboard/error.tsx.
-const pillars = readdirSync(DASH).filter((n) => statSync(path.join(DASH, n)).isDirectory() && !n.startsWith("["));
+// A folder whose page only redirects (tasks moved into Activity) renders nothing of its own, so it needs no boundary.
+const redirectOnly = (n: string) => {
+  const page = path.join(DASH, n, "page.tsx");
+  if (!existsSync(page)) return false;
+  const src = readFileSync(page, "utf8");
+  return src.includes("redirect(") && !src.includes('"use client"') && src.length < 1200;
+};
+const pillars = readdirSync(DASH).filter((n) => statSync(path.join(DASH, n)).isDirectory() && !n.startsWith("[") && !redirectOnly(n));
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const n of readdirSync(dir)) {

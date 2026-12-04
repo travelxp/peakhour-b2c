@@ -54,6 +54,8 @@ import { onePress } from "@/lib/one-press";
 import { StoragePeaksCard } from "@/components/media/storage-peaks-card";
 import { ShopperCapCard } from "@/components/dashboard/shopper-cap-card";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
+import { ConfirmAction } from "@/components/console";
+import { PeaksOverview } from "@/components/peaks/peaks-overview";
 
 // ── Formatting helpers ────────────────────────────────────────────────────
 
@@ -160,6 +162,8 @@ function BuyPeaks({ noPlan = false, balanceLoading = false }: { noPlan?: boolean
   const { data, isLoading, isError } = usePeaksPacks();
   const [checkout, setCheckout] = useState<CheckoutResult | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  // The pack waiting on the confirm: buying spends real money, so it asks first (rule E4).
+  const [confirming, setConfirming] = useState<PeaksPack | null>(null);
   // ★ONE PRESS (owner answer 4: a double click on Pay never pays twice):
   //  lib/one-press.ts, while the purchase POST is in flight; while a payment
   //  payload is open, Buy is disabled and refuses by STATE (`checkout`).
@@ -335,9 +339,21 @@ function BuyPeaks({ noPlan = false, balanceLoading = false }: { noPlan?: boolean
         }}
       />
 
+      <ConfirmAction
+        open={confirming !== null}
+        onOpenChange={(o) => { if (!o) setConfirming(null); }}
+        title={confirming ? `Buy ${fmtPeaks(confirming.credits)} Peaks?` : "Buy Peaks?"}
+        what={confirming ? `You pay ${fmtPrice(confirming.amount, confirming.currency)} once and ${confirming.credits.toLocaleString()} Peaks are added to your balance.` : ""}
+        stops="Bought Peaks do not expire. They are used after your monthly allowance."
+        cost={confirming ? `${fmtPrice(confirming.amount, confirming.currency)}, charged to your payment method` : undefined}
+        confirmLabel={confirming ? `Yes, pay ${fmtPrice(confirming.amount, confirming.currency)}` : "Pay"}
+        cancelLabel="Not now"
+        onConfirm={() => { if (confirming) void start(confirming.key); }}
+      />
+
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-base">Buy more Peaks</CardTitle>
+          <CardTitle className="text-base">Buy Peaks</CardTitle>
           <CardDescription className="mt-1">
             {cardBlocked ??
               "One-time top-ups. Bought Peaks don't expire and are used after your monthly allowance."}
@@ -395,9 +411,9 @@ function BuyPeaks({ noPlan = false, balanceLoading = false }: { noPlan?: boolean
                       disabled={!canBuy(p) || busyKey !== null || checkout !== null}
                       aria-busy={busyKey === p.key}
                       {...(reason && !canBuy(p) ? { "aria-describedby": reasonId } : {})}
-                      onClick={() => void start(p.key)}
+                      onClick={() => setConfirming(p)}
                     >
-                      {busyKey === p.key ? "Opening…" : "Buy"}
+                      {busyKey === p.key ? "Opening…" : `Buy · ${fmtPrice(p.amount, p.currency)}`}
                     </Button>
                   </div>
                   {/* Per-pack reason, so a mixed catalogue explains each greyed
@@ -472,6 +488,8 @@ export default function PeaksPage() {
             </Button>
           }
         />
+
+        <PeaksOverview />
 
         {/* ── Balance card ──────────────────────────────────────────── */}
         <Card>
@@ -579,7 +597,7 @@ export default function PeaksPage() {
           <CardHeader className="pb-3">
             <div className="flex items-center justify-between">
               <div>
-                <CardTitle className="text-base">Rate Card</CardTitle>
+                <CardTitle className="text-base">Rate card</CardTitle>
                 <CardDescription className="mt-1">
                   {/* ⚠️"Actual usage varies by output length" was here, and
                       it is false: `peaksForUsageRow` charges the row's price

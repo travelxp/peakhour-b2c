@@ -113,13 +113,6 @@ export const PILLAR_COPY: Record<string, NavCopy> = {
     label: "Ask Peakhour",
     description: "Ask a question or give an instruction in plain words.",
   },
-  // Still renders at its old route until the Account lane redirects it to Activity.
-  "/dashboard/tasks": {
-    label: "Activity",
-    description: "Work Peakhour is doing for you right now, and what finished.",
-    aliases: ["Tasks"],
-    legacy: true,
-  },
 };
 
 /**
