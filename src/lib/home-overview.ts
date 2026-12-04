@@ -5,7 +5,7 @@
  * rendering anything.
  */
 import { isRecoverableStatus } from "@/lib/integration-card-state";
-import { flattenMetaIntegration, META_VIRTUAL_CARDS, isMetaVirtual, type MetaLoginInfo } from "@/lib/integrations-meta";
+import { capabilitySwitchedOff, flattenMetaIntegration, META_VIRTUAL_CARDS, isMetaVirtual, type MetaLoginInfo } from "@/lib/integrations-meta";
 import { CONTENT_CREATE } from "@/lib/content-nav";
 
 // ── Connected accounts ─────────────────────────────────────
@@ -38,7 +38,7 @@ function metaCardNeverHeld(r: HomeIntegrationRow): boolean {
   if (!isMetaVirtual(r.provider)) return false;
   const card = META_VIRTUAL_CARDS.find((c) => c.virtualProvider === r.provider);
   const extra = r.account?.extra ?? {};
-  return !card || !card.hasResources(extra) || extra.capabilities?.[card.capabilityKey]?.enabled === false;
+  return !card || !card.hasResources(extra) || capabilitySwitchedOff(card, extra);
 }
 
 /**
