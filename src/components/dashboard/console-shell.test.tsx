@@ -8,7 +8,7 @@ vi.mock("@/hooks/use-needs-you", () => ({ useNeedsYou: () => needs }));
 vi.mock("@/hooks/use-feedback", () => ({ useMyTickets: () => ({ data: [] }) }));
 vi.mock("@/hooks/use-jobs", () => ({ useRunningJobCount: () => 0 }));
 vi.mock("@/components/dashboard/locked-nav-item", () => ({ LockedNavItem: ({ label }: { label: string }) => <li>locked:{label}</li> }));
-vi.mock("@/components/dashboard/balance-chip", () => ({ BalanceChip: () => <a href="/dashboard/peaks">balance</a> }));
+vi.mock("@/components/dashboard/balance-chip", () => ({ BalanceChip: () => <span data-href="/dashboard/peaks">balance</span> }));
 vi.mock("@/components/dashboard/workspace-switcher", () => ({ WorkspaceSwitcher: () => <span>switcher</span> }));
 vi.mock("@/components/dashboard/user-avatar", () => ({ UserAvatar: () => <span>avatar</span> }));
 vi.mock("@/components/molecules/feedback-widget", () => ({ FeedbackWidget: () => <span>feedback</span> }));
