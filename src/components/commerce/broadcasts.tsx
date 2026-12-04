@@ -14,6 +14,7 @@ import { useMemo } from "react";
 import { BreakdownTable, ConfirmAction, EmptyState, ErrorState, LoadingState, QueueSplit, Toolbar } from "@/components/console";
 import { CommerceGate } from "@/components/commerce/commerce-states";
 import { useUrlParam } from "@/components/commerce/use-url-param";
+import { useLocale } from "@/hooks/use-locale";
 import { filterPromos, promoCounts, rateOf, type PromoFilter } from "@/lib/commerce-console";
 import {
   useBroadcasts,
@@ -136,17 +137,19 @@ function PromosBody() {
 }
 
 function PromoDetail({ b, currency }: { b: Broadcast; currency: string | null }) {
+  const { formatNumber } = useLocale();
   const cancel = useCancelBroadcast();
   return (
     <>
       <BroadcastRow b={b} currency={currency} busy={cancel.isPending} onCancel={() => { cancel.reset(); cancel.mutate(b.id); }} />
-      {b.estimate && <p className="text-micro text-muted-foreground">About {moneyMinor(b.estimate.totalMinor, b.estimate.currency)} billed by Meta to your WhatsApp account. No Peaks are used.</p>}
+      {b.estimate && <p className="text-micro text-muted-foreground">About {moneyMinor(b.estimate.totalMinor, b.estimate.currency, formatNumber)} billed by Meta to your WhatsApp account. No Peaks are used.</p>}
       {cancel.isError && <p role="alert" className="text-sm text-destructive">{cancel.error instanceof Error ? cancel.error.message : "We could not cancel that."}</p>}
     </>
   );
 }
 
 function SentTable({ rows, currency }: { rows: Broadcast[]; currency: string | null }) {
+  const { formatNumber, formatDate } = useLocale();
   const sent = rows.filter((b) => b.status === "sending" || b.status === "sent");
   if (sent.length === 0) return null;
   return (
@@ -158,12 +161,12 @@ function SentTable({ rows, currency }: { rows: Broadcast[]; currency: string | n
         rows={sent}
         columns={[
           { key: "name", header: "Promo", render: (b: Broadcast) => b.name },
-          { key: "when", header: "Sent", render: (b: Broadcast) => `${new Date(b.startedAt ?? b.scheduledFor).toLocaleDateString("en-IN", { day: "numeric", month: "short" })} · ${b.counts.sent}`, sortValue: (b: Broadcast) => b.startedAt ?? b.scheduledFor },
+          { key: "when", header: "Sent", render: (b: Broadcast) => `${formatDate(b.startedAt ?? b.scheduledFor, { day: "numeric", month: "short" })} · to ${formatNumber(b.counts.sent)}`, sortValue: (b: Broadcast) => b.startedAt ?? b.scheduledFor },
           { key: "delivered", header: "Delivered", numeric: true, render: (b: Broadcast) => rateOf(b.counts.delivered, b.counts.sent), sortValue: (b: Broadcast) => (b.counts.sent ? b.counts.delivered / b.counts.sent : -1) },
           { key: "read", header: "Read", numeric: true, render: (b: Broadcast) => rateOf(b.counts.read, b.counts.sent), sortValue: (b: Broadcast) => (b.counts.sent ? b.counts.read / b.counts.sent : -1) },
           { key: "replied", header: "Replied", numeric: true, render: (b: Broadcast) => rateOf(b.counts.replied, b.counts.sent), sortValue: (b: Broadcast) => (b.counts.sent ? b.counts.replied / b.counts.sent : -1) },
-          { key: "orders", header: "Orders within 7 days", numeric: true, render: (b: Broadcast) => `${b.counts.attributedOrders}${b.counts.attributedMinor > 0 && currency ? ` · ${moneyMinor(b.counts.attributedMinor, currency)}` : ""}`, sortValue: (b: Broadcast) => b.counts.attributedOrders },
-          { key: "fee", header: "Meta fee", numeric: true, render: (b: Broadcast) => (b.estimate ? <span>{moneyMinor(b.estimate.totalMinor, b.estimate.currency)} <span className="text-muted-foreground">estimated, billed by Meta</span></span> : "?"), sortValue: (b: Broadcast) => b.estimate?.totalMinor ?? -1 },
+          { key: "orders", header: "Orders within 7 days", numeric: true, render: (b: Broadcast) => `${b.counts.attributedOrders}${b.counts.attributedMinor > 0 && currency ? ` · ${moneyMinor(b.counts.attributedMinor, currency, formatNumber)}` : ""}`, sortValue: (b: Broadcast) => b.counts.attributedOrders },
+          { key: "fee", header: "Meta fee", numeric: true, render: (b: Broadcast) => (b.estimate ? <span>{moneyMinor(b.estimate.totalMinor, b.estimate.currency, formatNumber)} <span className="text-muted-foreground">estimated, billed by Meta</span></span> : "?"), sortValue: (b: Broadcast) => b.estimate?.totalMinor ?? -1 },
         ]}
       />
     </section>
@@ -201,6 +204,7 @@ function SwitchCard({ on }: { on: boolean }) {
 }
 
 function Composer({ ratesAsOf, blocked }: { ratesAsOf: string; blocked: string | null }) {
+  const { formatNumber, formatDateTime } = useLocale();
   const templates = useWaTemplates(true);
   const [name, setName] = useState("");
   const [tpl, setTpl] = useState("");
@@ -229,7 +233,7 @@ function Composer({ ratesAsOf, blocked }: { ratesAsOf: string; blocked: string |
   }
 
   function draft(): BroadcastDraft | string {
-    if (!name.trim()) return "Give the broadcast a name.";
+    if (!name.trim()) return "Give the promo a name.";
     if (!chosen) return "Choose a template.";
     const audience: BroadcastDraft["audience"] =
       kind === "purchased_recent" ? { kind, days: Number(daysText) } : kind === "bought_product" ? { kind, sourceProductId: productId } : { kind };
@@ -268,8 +272,8 @@ function Composer({ ratesAsOf, blocked }: { ratesAsOf: string; blocked: string |
     }
     try {
       const r = await createM.mutateAsync({ draft: preview.draft, expectedAudienceSize: preview.value.audienceSize });
-      setNotice({ tone: "ok", text: r.duplicate ? "That broadcast was already set up. Nothing new was sent." : `Done. The broadcast is set up for ${r.audienceSize} ${r.audienceSize === 1 ? "shopper" : "shoppers"} and will start ${preview.draft.scheduledFor ? "at the time you chose" : "shortly"}.` });
-      // The whole form starts fresh: a second review of the same template and audience would be the same broadcast.
+      setNotice({ tone: "ok", text: r.duplicate ? "That promo was already set up. Nothing new was sent." : `Done. The promo is set up for ${r.audienceSize} ${r.audienceSize === 1 ? "shopper" : "shoppers"} and will start ${preview.draft.scheduledFor ? "at the time you chose" : "shortly"}.` });
+      // The whole form starts fresh: a second review of the same template and audience would be the same promo.
       setPreview(null);
       setName("");
       setTpl("");
@@ -282,7 +286,7 @@ function Composer({ ratesAsOf, blocked }: { ratesAsOf: string; blocked: string |
       setAt("");
     } catch (err) {
       // A 409 (the group changed) and any other refusal both say nothing was sent; show the group again.
-      setNotice({ tone: "bad", text: err instanceof Error ? err.message : "We could not set that broadcast up. Nothing was sent." });
+      setNotice({ tone: "bad", text: err instanceof Error ? err.message : "We could not set that promo up. Nothing was sent." });
       setPreview(null);
     }
   }
@@ -365,7 +369,7 @@ function Composer({ ratesAsOf, blocked }: { ratesAsOf: string; blocked: string |
           <div className="space-y-3 rounded-lg border p-4" data-broadcast-review>
             <p className="font-medium">
               Reaches {preview.value.audienceSize} {preview.value.audienceSize === 1 ? "shopper" : "shoppers"}
-              {preview.value.estimate && <> · about {moneyMinor(preview.value.estimate.totalMinor, preview.value.estimate.currency)}</>}
+              {preview.value.estimate && <> · about {moneyMinor(preview.value.estimate.totalMinor, preview.value.estimate.currency, formatNumber)}</>}
             </p>
             <p className="text-sm text-muted-foreground">{preview.value.estimateLine} Rates as of {ratesAsOf}.</p>
             <p className="whitespace-pre-wrap rounded-md border bg-muted/40 p-3 text-sm">{preview.value.message}</p>
@@ -381,10 +385,10 @@ function Composer({ ratesAsOf, blocked }: { ratesAsOf: string; blocked: string |
                   open={confirming}
                   onOpenChange={setConfirming}
                   title={`${preview.draft.scheduledFor ? "Schedule" : "Send"} to ${preview.value.audienceSize} ${preview.value.audienceSize === 1 ? "shopper" : "shoppers"}${preview.draft.scheduledFor ? "" : " now"}?`}
-                  what={confirmSentence(preview.value.audienceSize, "", preview.draft.scheduledFor ? new Date(preview.draft.scheduledFor) : null).trim()}
+                  what={confirmSentence(preview.value.audienceSize, "", preview.draft.scheduledFor ? new Date(preview.draft.scheduledFor) : null, (d) => formatDateTime(d)).trim()}
                   where="WhatsApp, to shoppers who agreed to hear about offers"
                   stops={NOT_UNDOABLE}
-                  cost={preview.value.estimate ? `About ${moneyMinor(preview.value.estimate.totalMinor, preview.value.estimate.currency)} billed by Meta to your WhatsApp account. No Peaks are used.` : "Billed by Meta to your WhatsApp account. No Peaks are used."}
+                  cost={preview.value.estimate ? `About ${moneyMinor(preview.value.estimate.totalMinor, preview.value.estimate.currency, formatNumber)} billed by Meta to your WhatsApp account. No Peaks are used.` : "Billed by Meta to your WhatsApp account. No Peaks are used."}
                   confirmLabel={preview.draft.scheduledFor ? "Schedule send" : "Send now"}
                   pending={createM.isPending}
                   onConfirm={() => void onConfirm()}
@@ -399,6 +403,7 @@ function Composer({ ratesAsOf, blocked }: { ratesAsOf: string; blocked: string |
 }
 
 export function BroadcastRow({ b, currency, busy = false, onCancel }: { b: Broadcast; currency: string | null; busy?: boolean; onCancel: () => void }) {
+  const { formatNumber, formatDateTime } = useLocale();
   const notSent = notSentLine(b.counts);
   return (
     <Card>
@@ -408,7 +413,7 @@ export function BroadcastRow({ b, currency, busy = false, onCancel }: { b: Broad
         </CardTitle>
         <CardDescription>
           {audienceSentence(b.audience)} · {b.audienceSize} {b.audienceSize === 1 ? "shopper" : "shoppers"}
-          {b.status === "scheduled" ? ` · starts ${new Date(b.scheduledFor).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}` : ""}
+          {b.status === "scheduled" ? ` · starts ${formatDateTime(b.scheduledFor)}` : ""}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -423,12 +428,12 @@ export function BroadcastRow({ b, currency, busy = false, onCancel }: { b: Broad
             ))}
           </dl>
         )}
-        {b.counts.attributedMinor > 0 && currency && <p className="text-xs text-muted-foreground">Orders placed within 7 days of the message by the people it reached: {moneyMinor(b.counts.attributedMinor, currency)}. Measured from your store&apos;s orders; it shows who bought after, not proof the message caused it.</p>}
+        {b.counts.attributedMinor > 0 && currency && <p className="text-xs text-muted-foreground">Orders placed within 7 days of the message by the people it reached: {moneyMinor(b.counts.attributedMinor, currency, formatNumber)}. Measured from your store&apos;s orders; it shows who bought after, not proof the message caused it.</p>}
         {notSent && <p className="text-xs text-muted-foreground">{notSent}.</p>}
         {b.canCancel ? (
           <ConfirmDialog
-            trigger={<Button variant="outline" size="sm" disabled={busy}>Cancel broadcast</Button>}
-            title="Cancel this broadcast?"
+            trigger={<Button variant="outline" size="sm" disabled={busy}>Cancel promo</Button>}
+            title="Cancel this promo?"
             description="Nothing has been sent yet. Cancelling stops it for everyone. After it starts, it cannot be cancelled."
             confirmLabel="Yes, cancel it"
             cancelLabel="Keep it"

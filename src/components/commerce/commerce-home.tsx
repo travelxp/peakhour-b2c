@@ -5,7 +5,8 @@ import { useMemo } from "react";
 import { Boxes, Percent, Star } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { ErrorState, LoadingState, NotAvailableYet, StatusPill, Tile, TileGrid, WorkLog, type WorkLogRow } from "@/components/console";
+import { ErrorState, LoadingState, NotAvailableYet, Tile, TileGrid, WorkLog, type WorkLogRow } from "@/components/console";
+import { ApproveRecButton } from "@/components/commerce/approve-rec-button";
 import { CommerceGate } from "@/components/commerce/commerce-states";
 import { useCommerceMoney } from "@/hooks/use-commerce-money";
 import { useLocale } from "@/hooks/use-locale";
@@ -76,7 +77,7 @@ function NeedsYouCard() {
       <div className="flex flex-wrap items-baseline gap-2">
         <h2 className="font-display text-[0.9375rem] font-semibold">Needs you</h2>
         <span className="ml-auto text-sm text-muted-foreground">
-          {summary} · <Link href="/dashboard/commerce/pricing" className="underline-offset-2 hover:underline">See all</Link>
+          {summary} · <Link href={items.length === 0 && waiting > 0 ? "/dashboard/commerce/reviews" : "/dashboard/commerce/pricing"} className="underline-offset-2 hover:underline">See all</Link>
         </span>
       </div>
       {recs.isPending ? (
@@ -96,7 +97,7 @@ function NeedsYouCard() {
                   <span className="font-semibold">{rec.title}</span>
                   {rec.reasonSummary ? <span className="text-micro text-muted-foreground">{rec.reasonSummary}</span> : null}
                 </span>
-                <Button size="sm" disabled={busy} onClick={() => act(rec, "approve")}>Approve</Button>
+                <ApproveRecButton rec={rec} decide={decide} />
                 <Button size="sm" variant="outline" disabled={busy} onClick={() => act(rec, "reject")}>Not now</Button>
               </li>
             );
@@ -139,7 +140,7 @@ function HomeTiles() {
   else {
     const r = wa.data.recovery;
     recovered = {
-      value: r.recoveredRevenue.length === 0 ? "None yet" : r.recoveredRevenue.map((x) => moneyMinor(x.minor, x.currency)).join(" + "),
+      value: r.recoveredRevenue.length === 0 ? "None yet" : r.recoveredRevenue.map((x) => moneyMinor(x.minor, x.currency, formatNumber)).join(" + "),
       source: `${formatNumber(r.counts.recovered)} carts · after a reminder · last ${r.windowDays} days`,
     };
   }
@@ -204,7 +205,6 @@ function StoresCard() {
             <span className="text-sm text-muted-foreground">{store.platform === "woocommerce" ? "WooCommerce" : "Shopify"} · {store.shopDomain}</span>
             <span className="font-display text-2xl font-semibold leading-tight">Connected</span>
             <span className="text-micro text-muted-foreground">{store.name}</span>
-            <span><StatusPill tone="ok">Healthy</StatusPill></span>
           </div>
         )}
         <Tile

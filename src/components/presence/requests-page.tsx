@@ -64,6 +64,9 @@ function Body({ scope }: { scope: PresenceScope }) {
 
   if (listingQ.isError && !listingQ.data) return <ErrorState what="your listing" onRetry={() => void listingQ.refetch()} />;
   if (changesQ.isError || caps.isError) return <ErrorState what="your requests" reason="This is a problem loading the list, not an empty one." onRetry={() => { void changesQ.refetch(); void caps.refetch(); }} />;
+  if (!listingQ.isPending && (!listingQ.data?.listing?.id || !entry)) {
+    return <EmptyState title="No listing to show requests for yet" text="Requests appear once your listing is connected and has synced." action={<Button asChild size="sm"><Link href="/dashboard/presence">Check connection</Link></Button>} />;
+  }
   if (listingQ.isPending || changesQ.isPending || caps.isPending || !rows) return <LoadingState shape="split" label="Loading requests" />;
 
   const counts = (f: Filter) => (f === "all" ? rows.length : rows.filter((r) => requestChip(r.st) === f).length);

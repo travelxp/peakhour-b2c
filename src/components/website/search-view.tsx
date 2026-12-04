@@ -205,7 +205,7 @@ export function SearchView() {
           ) : (
             <ul className="flex flex-col divide-y">{data.actions.map((a, i) => <ActionRow key={`${a.query}-${i}`} n={i + 1} a={a} property={data.siteUrl ?? property} />)}</ul>
           )}
-          {data.locked > 0 ? <p className="text-micro text-muted-foreground"><b>{data.locked} more</b> ranked actions are ready on the Content subscription. <Link className="underline" href="/dashboard/plans">See subscriptions</Link></p> : null}
+          {data.locked > 0 ? <p className="text-micro text-muted-foreground"><b>{data.locked} more</b> ranked actions are ready on the Content subscription. <Link className="underline" href="/dashboard/settings/billing">See subscriptions</Link></p> : null}
         </ListCard>
 
         <NotAvailableYet what="the Top searches table (searches, clicks, times shown, click rate and position for every search); the api sends only the ranked worklist above" />

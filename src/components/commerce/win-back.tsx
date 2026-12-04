@@ -11,6 +11,7 @@ import { CommerceGate } from "@/components/commerce/commerce-states";
 import { useSaveWaSettings, useWaOverview } from "@/hooks/use-wa-marketing";
 import { CART_INTRO, FEES_NOTE, moneyMinor, readinessCopy, winBackPatch, type WaOverview } from "@/lib/wa-marketing";
 import { rateOf } from "@/lib/commerce-console";
+import { useLocale } from "@/hooks/use-locale";
 
 const DELAYS = [30, 60, 120, 360, 1440];
 const delayLabel = (m: number) => (m === 1440 ? "24 hours" : m % 60 === 0 ? (m === 60 ? "1 hour" : `${m / 60} hours`) : `${m} minutes`);
@@ -39,6 +40,7 @@ function CartsBody() {
 
 export function WinBackView({ data }: { data: WaOverview }) {
   const save = useSaveWaSettings();
+  const { formatNumber } = useLocale();
   const c = data.settings.cartRecovery;
   const f = data.settings.frequencyCap;
   const [enabled, setEnabled] = useState(c.enabled);
@@ -78,7 +80,7 @@ export function WinBackView({ data }: { data: WaOverview }) {
         <Tile label="Carts watched" value={String(r.counts.watching)} source={`left with a phone number and consent · last ${r.windowDays} days`} />
         <Tile label="Reminders sent" value={String(r.counts.reminded)} source={`up to ${second ? 2 : 1} per cart`} />
         <Tile label="Carts recovered" value={String(r.counts.recovered)} source={`${rateOf(r.counts.recovered, r.counts.watching)} of carts watched · after a reminder`} />
-        <Tile label="Recovered sales" value={r.recoveredRevenue.length === 0 ? "None yet" : r.recoveredRevenue.map((x) => moneyMinor(x.minor, x.currency)).join(" + ")} source="Measured from Shopify's completed checkouts · counted in store sales, not Growth" />
+        <Tile label="Recovered sales" value={r.recoveredRevenue.length === 0 ? "None yet" : r.recoveredRevenue.map((x) => moneyMinor(x.minor, x.currency, formatNumber)).join(" + ")} source="Measured from Shopify's completed checkouts · counted in store sales, not Growth" />
       </TileGrid>
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5">

@@ -17,7 +17,6 @@ import { INBOX_FIRST_VIEW, inboxViewFromParams } from "./nav-prefetch";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { conversationsHref } from "./insights";
-import { INBOX_REVIEWS_HREF } from "./review-summary";
 import { deskViewFromParams } from "./desk-list-params";
 import { deskKeys } from "@/hooks/use-inbox-desk";
 import { deskTagsQuery } from "./nav-queries";
@@ -208,7 +207,7 @@ describe("a filtered Inbox link warms the view the page builds for that address"
     ["Insights on a chip", "/dashboard/inbox?tab=insights&type=missing_info"],
     ["the Shopify app's link", "/dashboard/inbox?tab=insights&type=product_demand"],
     ["the old Questions lane", "/dashboard/inbox?tab=questions"],
-    ["Reviews", INBOX_REVIEWS_HREF],
+    ["Reviews", "/dashboard/inbox?tab=reviews"],
     ["Leads", "/dashboard/inbox?tab=leads"],
   ])("%s: only the tab badges the page always reads, never the Conversations lists", (_name, href) => {
     const keys = keysOf(href);
@@ -247,7 +246,6 @@ describe("one parser, and the filtered links use it", () => {
 
   it.each([
     "components/inbox/insights-pane.tsx",
-    "components/presence/review-places-card.tsx",
   ])("%s spreads the intent handlers on its Inbox links", (rel) => {
     const src = read(rel);
     expect(src).toContain("useNavIntent()");
