@@ -28,7 +28,7 @@ The owner asked on 2026-12-05 for the redesigned B2C Console to be built end to 
 
 | Row | Pages (prototype ids) | Lane | Status | Commit |
 |---|---|---|---|---|
-| L1 | home, ask | Home + Ask | building | |
+| L1 | home, ask | Home + Ask | merged | 99146b0e |
 | L2 | inbox-conversations, inbox-asks, inbox-results, leads, leads-companies | Inbox + Leads | building | |
 | L3 | content-home, content-results, content-plan, content-create, content-needs-ok, content-comments, content-calendar, content-channel | Content | building | |
 | L4 | studio-make, studio-shortlist, studio-learned, acct-drive | Studio + Drive | merged | 46763145 |
@@ -76,3 +76,8 @@ The owner asked on 2026-12-05 for the redesigned B2C Console to be built end to 
   - Files carry no Studio marker, so the filter uses `source=ai_generated`.
   - There is no Content Plan ideas feed into Make.
   - The preview count is limited to 3 or 4 by the api.
+- **Home and Ask (L1):**
+  - There is no cross-pillar sales split, so Home shows store sales and says ads and posts are not counted yet.
+  - The Leads and Sales tiles have no prior-window delta.
+  - The setup step "test lead delivered" has no source.
+  - The Ask "Switch to <business>" card needs a tool result of kind `switch_business`.
