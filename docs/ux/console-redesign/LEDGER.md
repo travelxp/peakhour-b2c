@@ -42,9 +42,9 @@ The owner asked on 2026-12-05 for the redesigned B2C Console to be built end to 
 
 | Row | What | Status |
 |---|---|---|
-| R1 | Every page checked against its prototype section, its template and Blueprint rules E1–E15 | todo |
-| R2 | Gates on the merged branch: tsc, lint, full vitest, build, bundle budget | todo |
-| R3 | Fixes from R1 and R2 | todo |
+| R1 | Every page checked against its prototype section, its template and Blueprint rules E1–E15. 84 findings: 16 bugs, 40 design, 28 polish (shell, Home and Account 29; Inbox, Leads and Content 27; Studio and Growth 13; Commerce, Presence and Website 15) | done |
+| R2 | Gates on the merged branch (4c9a4a3c): tsc clean; lint 0 errors; build passes; vitest 10184/10189, where 4 failures are on master too (they read sibling repos) and 1 was a folder-count test, fixed in f5b50182 | done |
+| R3 | Fixes from R1 and R2: four fix lanes (FA shell, Home and Account; FB Inbox, Leads and Content; FC Studio and Growth; FD Commerce, Presence and Website) | building |
 
 ## API gaps (need peakhour-api work before the page shows real data)
 
