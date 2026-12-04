@@ -29,8 +29,8 @@ The owner asked on 2026-12-05 for the redesigned B2C Console to be built end to 
 | Row | Pages (prototype ids) | Lane | Status | Commit |
 |---|---|---|---|---|
 | L1 | home, ask | Home + Ask | merged | 99146b0e |
-| L2 | inbox-conversations, inbox-asks, inbox-results, leads, leads-companies | Inbox + Leads | building | |
-| L3 | content-home, content-results, content-plan, content-create, content-needs-ok, content-comments, content-calendar, content-channel | Content | building | |
+| L2 | inbox-conversations, inbox-asks, inbox-results, leads, leads-companies | Inbox + Leads | merged | be2b7e89 |
+| L3 | content-home, content-results, content-plan, content-create, content-needs-ok, content-comments, content-calendar, content-channel | Content | merged | d446bc33 |
 | L4 | studio-make, studio-shortlist, studio-learned, acct-drive | Studio + Drive | merged | 46763145 |
 | L5 | growth-overview, growth-decisions, growth-campaigns, growth-working, growth-goals | Growth core | building | |
 | L6 | growth-new, growth-plan, growth-started, growth-campaign-edit, growth-audiences, growth-creatives, growth-tracking | Campaign builder | building | |
@@ -93,3 +93,14 @@ The owner asked on 2026-12-05 for the redesigned B2C Console to be built end to 
   - Search: no Top searches table, and no window parameter.
   - Web pages: no published or sent-back lists with visits.
   - Home: no "How customers found you" meters.
+- **Content (L3):**
+  - No endpoint gives sales, leads or site visits credited to a post.
+  - LinkedIn and Facebook have no follower series.
+  - X and Beehiiv have no views.
+  - No endpoint ranks posts across channels.
+  - Not done: the Beehiiv T4 frame, the Calendar "This week" and "Gaps" cards, and the Comments category chips.
+- **Inbox and Leads (L2):**
+  - Leads: no "Send a test lead" endpoint, no website form leads, no lead reply or draft endpoint, no owner assignment, and no lead value.
+  - Support results: no By person breakdown.
+  - Companies: no employer grouping and no "Start a lead".
+  - No needs-you count for Inbox.
