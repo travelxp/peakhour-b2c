@@ -1,15 +1,26 @@
 import type { Metadata } from "next";
-import { CommerceReviews } from "@/components/commerce/reviews";
+import Link from "next/link";
+import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
+import { ReviewsPage } from "@/components/commerce/reviews-page";
 
 export const metadata: Metadata = {
-  title: "Reviews · Commerce",
+  title: "Product reviews · Commerce",
 };
 
-/**
- * Commerce → Reviews (P2.8). The Reputation agent's read-out: top issues,
- * sentiment + rating breakdowns, PDP-fix intents for recurring negative themes,
- * and per-review AI-drafted replies. Platform-agnostic (Shopify + WooCommerce).
- */
-export default function CommerceReviewsPage() {
-  return <CommerceReviews />;
+/** Commerce › Product reviews (T2 with tiles): reviews shoppers leave on your store's product pages. Google reviews live in Presence. */
+export default function Page() {
+  return (
+    <PageShell width="standard">
+      <PageHeader
+        title="Product reviews"
+        description={
+          <>
+            Reviews shoppers leave on your store&apos;s product pages. Google reviews are answered in{" "}
+            <Link href="/dashboard/presence/reviews" className="underline">Presence › Reviews</Link>.
+          </>
+        }
+      />
+      <ReviewsPage />
+    </PageShell>
+  );
 }

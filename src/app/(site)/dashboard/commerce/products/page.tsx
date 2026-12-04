@@ -1,22 +1,21 @@
-import Link from "next/link";
+import type { Metadata } from "next";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import { NotAvailableYet } from "@/components/console";
-import { Button } from "@/components/ui/button";
+import { ProductsHeaderActions, ProductsPage } from "@/components/commerce/products-page";
 
-/**
- * Placeholder for a route of the Console redesign (docs/ux/console-redesign/MAP.md). It exists so the navigation never 404s.
- * The page lane that owns this directory replaces this file.
- */
+export const metadata: Metadata = {
+  title: "Products · Commerce",
+};
+
+/** Commerce › Products (T2, table form): every product with its listing health and whether Google shows it. */
 export default function Page() {
   return (
     <PageShell width="standard">
-      <PageHeader title="Products" description="Your product listings, titles and descriptions." />
-      <NotAvailableYet what="the rebuilt products table" />
-      <div>
-        <Button asChild variant="outline" size="sm">
-          <Link href="/dashboard/commerce/catalog">Open the current version</Link>
-        </Button>
-      </div>
+      <PageHeader
+        title="Products"
+        description="Every product in your store, with how good its listing is and whether Google shows it."
+        actions={<ProductsHeaderActions />}
+      />
+      <ProductsPage />
     </PageShell>
   );
 }

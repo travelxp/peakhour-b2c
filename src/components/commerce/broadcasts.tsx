@@ -9,6 +9,12 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { ConfirmDialog } from "@/components/molecules/confirm-dialog";
+import Link from "next/link";
+import { useMemo } from "react";
+import { BreakdownTable, ConfirmAction, EmptyState, ErrorState, LoadingState, QueueSplit, Toolbar } from "@/components/console";
+import { CommerceGate } from "@/components/commerce/commerce-states";
+import { useUrlParam } from "@/components/commerce/use-url-param";
+import { filterPromos, promoCounts, rateOf, type PromoFilter } from "@/lib/commerce-console";
 import {
   useBroadcasts,
   useCancelBroadcast,
@@ -40,29 +46,38 @@ import {
 const field = "block h-9 w-full max-w-md rounded-md border bg-background px-3 text-sm";
 
 /**
- * Commerce -> Broadcasts (lane I3d). Compose from a marketing template Meta has approved, pick who gets it, SEE the audience
- * size and an estimated Meta cost, confirm, then watch it send. Off until the merchant switches broadcasts on.
- *
- * Journey: Review (a read, sends nothing) -> Confirm (a dialog that says how many people and that it cannot be undone) ->
- * sent throttled by the server. A group that changed while the merchant was reviewing is refused (nothing sent) and re-shown.
+ * Commerce › Promo messages (T2). Drafts are never stored: a promo is reviewed (a read that sends nothing), confirmed, then sent or scheduled,
+ * so the list holds scheduled, sending and sent promos and the composer is the detail ("New promo", `?new=1`). Sending asks first and states
+ * the reach and the Meta fee, marked billed by Meta. Off until the merchant switches promos on.
  */
-export function BroadcastsPanel() {
-  const overview = useWaOverview();
-  if (overview.isPending) return <Skeleton className="h-64 w-full" />;
-  if (overview.isError || !overview.data) {
-    return (
-      <div role="alert" className="space-y-3">
-        <p className="text-sm text-destructive">We could not load your broadcasts. Nothing was sent.</p>
-        <Button variant="outline" onClick={() => void overview.refetch()}>Try again</Button>
-      </div>
-    );
-  }
-  const d = overview.data;
-  // Broadcasts need the stop to be off and WhatsApp connected; the cart reminder's template approval is not their concern.
-  const banner = d.stopped ? readinessCopy("ready", true) : d.recovery.ready === "no_whatsapp" ? readinessCopy("no_whatsapp", false) : null;
+export function PromosPage() {
   return (
-    <div className="space-y-6" data-broadcasts="ready">
-      <p className="text-sm text-muted-foreground">{BROADCAST_INTRO} {FEES_NOTE}</p>
+    <CommerceGate name="Promo messages">
+      <PromosBody />
+    </CommerceGate>
+  );
+}
+
+function PromosBody() {
+  const overview = useWaOverview();
+  const list = useBroadcasts();
+  const [composing, setComposing] = useUrlParam("new", "");
+  const [filter, setFilter] = useState<PromoFilter>("all");
+  const [q, setQ] = useState("");
+  const rows = list.data;
+  const counts = useMemo(() => promoCounts(rows ?? []), [rows]);
+  const shown = useMemo(() => filterPromos(rows ?? [], filter, q), [rows, filter, q]);
+
+  if (overview.isPending) return <LoadingState shape="split" label="Loading your promo messages" />;
+  if (overview.isError || !overview.data) return <ErrorState what="your promo messages" reason="Nothing was sent." onRetry={() => void overview.refetch()} />;
+  const d = overview.data;
+  // Promos need the stop to be off and WhatsApp connected; the cart reminder's template approval is not their concern.
+  const banner = d.stopped ? readinessCopy("ready", true) : d.recovery.ready === "no_whatsapp" ? readinessCopy("no_whatsapp", false) : null;
+  const blocked = d.stopped ? "Your emergency stop is on, so a promo cannot be sent." : d.recovery.ready === "no_whatsapp" ? "Connect WhatsApp to send a promo." : null;
+
+  return (
+    <div className="flex flex-col gap-4" data-broadcasts="ready">
+      <p className="max-w-prose text-sm text-muted-foreground">{BROADCAST_INTRO} {FEES_NOTE}</p>
       {banner && (
         <div role="status" className="rounded-lg border bg-muted/40 p-4">
           <p className="font-medium">{banner.heading}</p>
@@ -70,9 +85,88 @@ export function BroadcastsPanel() {
         </div>
       )}
       <SwitchCard on={d.settings.broadcasts.enabled} />
-      {d.settings.broadcasts.enabled && <Composer ratesAsOf={d.ratesAsOf} blocked={d.stopped ? "Your emergency stop is on, so a broadcast cannot be sent." : d.recovery.ready === "no_whatsapp" ? "Connect WhatsApp to send a broadcast." : null} />}
-      <History currency={d.currency} />
+      {composing && d.settings.broadcasts.enabled ? (
+        <div className="flex flex-col gap-2">
+          <div><Button variant="ghost" size="sm" onClick={() => setComposing("")}>‹ Back to promos</Button></div>
+          <Composer ratesAsOf={d.ratesAsOf} blocked={blocked} />
+        </div>
+      ) : (
+        <>
+          {composing && <p role="status" className="text-sm text-muted-foreground">Turn promos on above to write a new one.</p>}
+          <Toolbar
+            chips={[
+              { key: "all", label: "All", count: rows ? counts.all : "?" },
+              { key: "scheduled", label: "Scheduled", count: rows ? counts.scheduled : "?" },
+              { key: "sent", label: "Sent", count: rows ? counts.sent : "?" },
+            ]}
+            value={filter}
+            onChange={(k) => setFilter(k as PromoFilter)}
+            search={{ value: q, onChange: setQ, placeholder: "Search promos…" }}
+          />
+          {list.isPending ? (
+            <LoadingState shape="split" label="Loading your promos" />
+          ) : list.isError || !rows ? (
+            <ErrorState what="your promos" reason="This is a problem reading them, not an empty list." onRetry={() => void list.refetch()} />
+          ) : rows.length === 0 ? (
+            <EmptyState title="No promos yet" text="When you send or schedule one, its results appear here." action={d.settings.broadcasts.enabled ? <Button asChild size="sm"><Link href="/dashboard/commerce/promos?new=1">New promo</Link></Button> : undefined} />
+          ) : shown.length === 0 ? (
+            <EmptyState title="No promos in this view" text="Change the filter or the search to see more." />
+          ) : (
+            <QueueSplit
+              listLabel="Promo messages"
+              items={shown}
+              itemKey={(b: Broadcast) => b.id}
+              renderItem={(b: Broadcast) => (
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-baseline gap-2"><b className="line-clamp-1 font-semibold">{b.name}</b><span className="ml-auto text-micro text-muted-foreground">{STATUS_LABEL[b.status]}</span></span>
+                  <span className="block text-micro text-muted-foreground">{audienceSentence(b.audience)} · {b.audienceSize} {b.audienceSize === 1 ? "shopper" : "shoppers"}{b.counts.sent > 0 ? ` · sent to ${b.counts.sent}` : ""}</span>
+                </span>
+              )}
+              renderDetail={(b: Broadcast) => <PromoDetail b={b} currency={d.currency} />}
+            />
+          )}
+          <SentTable rows={rows ?? []} currency={d.currency} />
+          {rows && counts.scheduled === 0 && (
+            <EmptyState title="Nothing scheduled" text='Promos you schedule appear here with their send time and reach. Pick "Schedule" when you write one.' />
+          )}
+        </>
+      )}
     </div>
+  );
+}
+
+function PromoDetail({ b, currency }: { b: Broadcast; currency: string | null }) {
+  const cancel = useCancelBroadcast();
+  return (
+    <>
+      <BroadcastRow b={b} currency={currency} busy={cancel.isPending} onCancel={() => { cancel.reset(); cancel.mutate(b.id); }} />
+      {b.estimate && <p className="text-micro text-muted-foreground">About {moneyMinor(b.estimate.totalMinor, b.estimate.currency)} billed by Meta to your WhatsApp account. No Peaks are used.</p>}
+      {cancel.isError && <p role="alert" className="text-sm text-destructive">{cancel.error instanceof Error ? cancel.error.message : "We could not cancel that."}</p>}
+    </>
+  );
+}
+
+function SentTable({ rows, currency }: { rows: Broadcast[]; currency: string | null }) {
+  const sent = rows.filter((b) => b.status === "sending" || b.status === "sent");
+  if (sent.length === 0) return null;
+  return (
+    <section className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-baseline gap-2"><h2 className="font-display text-[0.9375rem] font-semibold">Sent</h2><span className="ml-auto text-sm text-muted-foreground">orders counted within 7 days of the message</span></div>
+      <BreakdownTable
+        caption="Sent promos"
+        rowKey={(b: Broadcast) => b.id}
+        rows={sent}
+        columns={[
+          { key: "name", header: "Promo", render: (b: Broadcast) => b.name },
+          { key: "when", header: "Sent", render: (b: Broadcast) => `${new Date(b.startedAt ?? b.scheduledFor).toLocaleDateString("en-IN", { day: "numeric", month: "short" })} · ${b.counts.sent}`, sortValue: (b: Broadcast) => b.startedAt ?? b.scheduledFor },
+          { key: "delivered", header: "Delivered", numeric: true, render: (b: Broadcast) => rateOf(b.counts.delivered, b.counts.sent), sortValue: (b: Broadcast) => (b.counts.sent ? b.counts.delivered / b.counts.sent : -1) },
+          { key: "read", header: "Read", numeric: true, render: (b: Broadcast) => rateOf(b.counts.read, b.counts.sent), sortValue: (b: Broadcast) => (b.counts.sent ? b.counts.read / b.counts.sent : -1) },
+          { key: "replied", header: "Replied", numeric: true, render: (b: Broadcast) => rateOf(b.counts.replied, b.counts.sent), sortValue: (b: Broadcast) => (b.counts.sent ? b.counts.replied / b.counts.sent : -1) },
+          { key: "orders", header: "Orders within 7 days", numeric: true, render: (b: Broadcast) => `${b.counts.attributedOrders}${b.counts.attributedMinor > 0 && currency ? ` · ${moneyMinor(b.counts.attributedMinor, currency)}` : ""}`, sortValue: (b: Broadcast) => b.counts.attributedOrders },
+          { key: "fee", header: "Meta fee", numeric: true, render: (b: Broadcast) => (b.estimate ? <span>{moneyMinor(b.estimate.totalMinor, b.estimate.currency)} <span className="text-muted-foreground">estimated, billed by Meta</span></span> : "?"), sortValue: (b: Broadcast) => b.estimate?.totalMinor ?? -1 },
+        ]}
+      />
+    </section>
   );
 }
 
@@ -80,14 +174,28 @@ function SwitchCard({ on }: { on: boolean }) {
   const save = useSaveWaSettings();
   // The value the merchant chose stays on screen until the refetch confirms it, so it does not flick back and look unsaved.
   const [chosen, setChosen] = useState<boolean | null>(null);
+  const [confirmOff, setConfirmOff] = useState(false);
+  const apply = (v: boolean) => { setChosen(v); save.mutate({ broadcasts: { enabled: v } }, { onError: () => setChosen(null) }); };
   return (
     <Card>
       <CardContent className="flex flex-wrap items-center gap-3 pt-6">
-        <Switch id="bc-enabled" checked={chosen ?? on} disabled={save.isPending} onCheckedChange={(v) => { setChosen(v); save.mutate({ broadcasts: { enabled: v } }, { onError: () => setChosen(null) }); }} />
-        <Label htmlFor="bc-enabled">Allow broadcasts</Label>
+        <Switch id="bc-enabled" checked={chosen ?? on} disabled={save.isPending} onCheckedChange={(v) => (v ? apply(true) : setConfirmOff(true))} />
+        <Label htmlFor="bc-enabled">Allow promo messages</Label>
         <span className="text-sm text-muted-foreground">Off until you turn it on. Only shoppers who opted in are ever messaged, and each can reply STOP.</span>
         {save.isError && <span role="alert" className="text-sm text-destructive">We could not save that. Nothing was changed.</span>}
       </CardContent>
+      <ConfirmAction
+        open={confirmOff}
+        onOpenChange={setConfirmOff}
+        title="Turn off promo messages?"
+        what="You will not be able to send or schedule a promo until you turn this back on. Promos already scheduled are not cancelled."
+        where="WhatsApp, on your store's number"
+        stops="Off until you turn it on again here."
+        cost="No Peaks are used"
+        confirmLabel="Turn off"
+        destructive
+        onConfirm={() => apply(false)}
+      />
     </Card>
   );
 }
@@ -105,6 +213,7 @@ function Composer({ ratesAsOf, blocked }: { ratesAsOf: string; blocked: string |
   const [at, setAt] = useState("");
   const [preview, setPreview] = useState<{ draft: BroadcastDraft; value: Preview } | null>(null);
   const [notice, setNotice] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
+  const [confirming, setConfirming] = useState(false);
   const products = useWaProducts(productQ, kind === "bought_product");
   const previewM = usePreviewBroadcast();
   const createM = useCreateBroadcast();
@@ -181,7 +290,7 @@ function Composer({ ratesAsOf, blocked }: { ratesAsOf: string; blocked: string |
   return (
     <Card>
       <CardHeader>
-        <CardTitle>New broadcast</CardTitle>
+        <CardTitle>New promo</CardTitle>
         <CardDescription>Nothing is sent until you review and confirm.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -267,12 +376,17 @@ function Composer({ ratesAsOf, blocked }: { ratesAsOf: string; blocked: string |
             ) : (
               <>
                 <p className="text-sm">{NOT_UNDOABLE}</p>
-                <ConfirmDialog
-                  trigger={<Button disabled={createM.isPending}>{createM.isPending ? "Setting up…" : "Confirm and send"}</Button>}
-                  title="Send this broadcast?"
-                  description={confirmSentence(preview.value.audienceSize, preview.value.estimateLine, preview.draft.scheduledFor ? new Date(preview.draft.scheduledFor) : null)}
-                  confirmLabel="Yes, send it"
-                  cancelLabel="Not yet"
+                <Button disabled={createM.isPending} onClick={() => setConfirming(true)}>{createM.isPending ? "Setting up…" : preview.draft.scheduledFor ? "Schedule…" : "Send…"}</Button>
+                <ConfirmAction
+                  open={confirming}
+                  onOpenChange={setConfirming}
+                  title={`${preview.draft.scheduledFor ? "Schedule" : "Send"} to ${preview.value.audienceSize} ${preview.value.audienceSize === 1 ? "shopper" : "shoppers"}${preview.draft.scheduledFor ? "" : " now"}?`}
+                  what={confirmSentence(preview.value.audienceSize, "", preview.draft.scheduledFor ? new Date(preview.draft.scheduledFor) : null).trim()}
+                  where="WhatsApp, to shoppers who agreed to hear about offers"
+                  stops={NOT_UNDOABLE}
+                  cost={preview.value.estimate ? `About ${moneyMinor(preview.value.estimate.totalMinor, preview.value.estimate.currency)} billed by Meta to your WhatsApp account. No Peaks are used.` : "Billed by Meta to your WhatsApp account. No Peaks are used."}
+                  confirmLabel={preview.draft.scheduledFor ? "Schedule send" : "Send now"}
+                  pending={createM.isPending}
                   onConfirm={() => void onConfirm()}
                 />
               </>
@@ -281,31 +395,6 @@ function Composer({ ratesAsOf, blocked }: { ratesAsOf: string; blocked: string |
         )}
       </CardContent>
     </Card>
-  );
-}
-
-function History({ currency }: { currency: string | null }) {
-  const q = useBroadcasts();
-  const cancel = useCancelBroadcast();
-  if (q.isPending) return <Skeleton className="h-24 w-full" />;
-  if (q.isError) {
-    return (
-      <div role="alert" className="space-y-2">
-        <p className="text-sm text-destructive">We could not load your past broadcasts.</p>
-        <Button variant="outline" onClick={() => void q.refetch()}>Try again</Button>
-      </div>
-    );
-  }
-  const rows = q.data ?? [];
-  if (rows.length === 0) return <p className="text-sm text-muted-foreground" data-broadcasts="empty">No broadcasts yet. When you send one, its results appear here.</p>;
-  return (
-    <section aria-labelledby="bc-history" className="space-y-3">
-      <h2 id="bc-history" className="text-lg font-semibold">Your broadcasts</h2>
-      {cancel.isError && <p role="alert" className="text-sm text-destructive">{cancel.error instanceof Error ? cancel.error.message : "We could not cancel that."}</p>}
-      {rows.map((b) => (
-        <BroadcastRow key={b.id} b={b} currency={currency} busy={cancel.isPending} onCancel={() => { cancel.reset(); cancel.mutate(b.id); }} />
-      ))}
-    </section>
   );
 }
 

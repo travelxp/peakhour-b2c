@@ -2,6 +2,7 @@
 
 import { useState, useCallback } from "react";
 import { api } from "@/lib/api";
+import { useActiveStore } from "@/providers/active-store-provider";
 
 export interface PreviewMessage {
   role: "user" | "assistant";
@@ -16,6 +17,8 @@ export interface PreviewMessage {
  * catalog. Non-streaming request/response (simple + good enough for a preview).
  */
 export function useCommercePreview() {
+  // One store per preview: a business with two stores answers from the one the picker names, never the first.
+  const store = useActiveStore();
   const [messages, setMessages] = useState<PreviewMessage[]>([]);
   const [isLoading, setIsLoading] = useState(false);
 
@@ -34,7 +37,7 @@ export function useCommercePreview() {
       setIsLoading(true);
 
       try {
-        const res = await api.post<{ reply: string }>("/v1/commerce/assistant/preview", {
+        const res = await api.post<{ reply: string }>(store.path("/v1/commerce/assistant/preview"), {
           message: trimmed,
           history,
         });
@@ -56,7 +59,7 @@ export function useCommercePreview() {
         setIsLoading(false);
       }
     },
-    [messages],
+    [messages, store],
   );
 
   const reset = useCallback(() => setMessages([]), []);

@@ -314,50 +314,6 @@ export const SUB_COPY: Record<string, NavCopy> = {
     description: "Send an offer or announcement to your customers.",
     aliases: ["Broadcasts"],
   },
-  // Pre-redesign Commerce routes that still render.
-  "/dashboard/commerce/channels": {
-    label: "Sales channels",
-    description: "The storefronts and marketplaces connected to Peakhour.",
-    aliases: ["Channels"],
-    legacy: true,
-  },
-  "/dashboard/commerce/autopilot": {
-    label: "Auto-merchandising",
-    description: "Let Peakhour reorder, retitle and promote products for you.",
-    aliases: ["Autopilot", "Commerce Autopilot"],
-    legacy: true,
-  },
-  "/dashboard/commerce/catalog": {
-    label: "Products",
-    description: "Your product listings, titles and descriptions.",
-    aliases: ["Catalog"],
-    legacy: true,
-  },
-  "/dashboard/commerce/inventory": {
-    label: "Stock",
-    description: "What is in stock, what is low and what is running out.",
-    aliases: ["Inventory"],
-    legacy: true,
-  },
-  "/dashboard/commerce/knowledge": {
-    label: "Assistant answers",
-    description: "Facts and policies the shopper assistant answers from.",
-    aliases: ["Knowledge base"],
-    legacy: true,
-  },
-  "/dashboard/commerce/win-back": {
-    label: "Abandoned carts",
-    description: "Follow up with shoppers who left without buying.",
-    aliases: ["Win back carts", "Win-back"],
-    legacy: true,
-  },
-  "/dashboard/commerce/broadcasts": {
-    label: "Promo messages",
-    description: "Send an offer or announcement to your customers.",
-    aliases: ["Broadcasts"],
-    legacy: true,
-  },
-
   // Presence
   "/dashboard/presence": {
     label: "Home",

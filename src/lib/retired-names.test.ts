@@ -65,10 +65,6 @@ export const ALLOWED: Record<string, { names: string[]; why: string }> = {
   },
   "src/components/inbox/insights-pane.tsx": { names: ["Insights"], why: "Inbox insights, not the Reports pillar" },
   "src/components/inbox/team-desk-card.tsx": { names: ["Insights"], why: "Inbox insights, not the Reports pillar" },
-  "src/components/commerce/knowledge-base.tsx": {
-    names: ["Insights"],
-    why: "the link goes to Inbox insights (/dashboard/inbox?tab=insights)",
-  },
   "src/app/(site)/dashboard/inbox/page.tsx": { names: ["Insights"], why: "the Inbox Insights tab" },
   "src/app/(site)/dashboard/content/sources/page.tsx": {
     names: ["Insights"],

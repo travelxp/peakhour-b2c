@@ -4,8 +4,6 @@ import { useEffect, useState } from "react";
 import { BookOpen, Check, ClipboardCheck, ExternalLink, Loader2, MessageCircleQuestion, Plus } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { insightsHref } from "@/lib/insights";
-import { useNavIntent } from "@/hooks/use-nav-intent";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -92,38 +90,58 @@ import { Highlighted } from "@/components/commerce/highlighted";
  * entry. Imported store policies are shown read-only (they refresh from
  * Shopify); take one over to write your own version.
  */
-export function KnowledgeBase() {
+/**
+ * The Shopper assistant page's Answers tab: what your assistant knows beyond the catalog. Suggested answers to approve come first, then
+ * coverage, your policies, conversation starters, the policy check and the entries. (The questions it could not answer have their own tab.)
+ * The answers are given on your storefront, and on WhatsApp unless "Order messages only" is on. Imported store policies are shown read-only
+ * (they refresh from Shopify); take one over to write your own version.
+ */
+export function AnswersTab() {
   return (
     <div className="space-y-8">
-      <Questions />
+      <Suggestions />
       <CoverageMap />
       <PolicyBuilder />
       <ConversationStarters />
-      <Suggestions />
       <PolicyHealth />
       <Entries />
     </div>
   );
 }
 
-function Questions() {
-  const intent = useNavIntent();
-  const insightsLink = insightsHref("missing_info");
-  const { data, isLoading, isError } = useKbRequests();
-  if (isLoading) return <Skeleton className="h-6 w-64" />;
-  if (isError) return <p className="text-sm text-destructive">Could not load the questions to answer. Please refresh.</p>;
-  // no answer yet (offline, or nothing asked): say nothing rather than "no questions are waiting"
+/** The "Questions it couldn't answer" tab: what shoppers asked that the assistant could not answer. Answering one writes an entry it uses from then on. */
+export function UnansweredTab() {
+  const { data, isLoading, isError, refetch } = useKbRequests();
+  if (isLoading) return <Skeleton className="h-24 w-full" />;
+  if (isError) {
+    return (
+      <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+        Couldn&apos;t load the questions it couldn&apos;t answer. This is a problem reading them, not an empty list.
+        <Button size="sm" variant="outline" onClick={() => void refetch()}>Try again</Button>
+      </div>
+    );
+  }
   if (!data) return null;
-  const n = data.requests.length;
-  // ONE LINE: the questions themselves are answered under Insights in the Inbox, with the rest of what customers keep raising.
+  const open = data.requests.filter((r) => r.status === "open");
+  if (open.length === 0) {
+    return (
+      <p data-kb-questions className="flex flex-wrap items-center gap-2 text-sm">
+        <MessageCircleQuestion className="size-4" aria-hidden="true" />
+        No questions are waiting for an answer.
+      </p>
+    );
+  }
   return (
-    <p data-kb-questions className="flex flex-wrap items-center gap-2 text-sm">
-      <MessageCircleQuestion className="size-4" aria-hidden="true" />
-      {n === 0 ? "No questions are waiting for an answer." : n === 1 ? "1 question is waiting for your answer." : `${n} questions are waiting for your answer.`}
-      <Link href={insightsLink} {...intent(insightsLink)} className="font-medium underline underline-offset-2">
-        See them in Insights
-      </Link>
-    </p>
+    <section aria-label="Questions it couldn't answer" className="space-y-3">
+      <p data-kb-questions className="text-sm text-muted-foreground">
+        Add an answer so your assistant can give it next time.
+      </p>
+      <ul className="space-y-3">
+        {open.map((r) => (
+          <QuestionCard key={r.id} request={r} answerLabel="Add answer" dismissLabel="Not now" />
+        ))}
+      </ul>
+    </section>
   );
 }
 

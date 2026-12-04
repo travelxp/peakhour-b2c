@@ -1,0 +1,52 @@
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+/**
+ * Source-level checks for the Commerce rebuild. The pages render through hooks and the router, so these read the files for the rules that
+ * must hold on every page: no literal Peaks figure, no hardcoded currency symbol, the retired words, and the redirect stubs.
+ */
+const SRC = join(__dirname, "..", "..");
+const read = (p: string) => readFileSync(join(SRC, p), "utf8");
+const PAGES = ["commerce-home", "products-page", "stock-page", "pricing-page", "reviews-page", "assistant-page", "assistant-preview", "win-back", "broadcasts"].map((n) => `components/commerce/${n}.tsx`);
+
+describe("Commerce pages follow the Console rules", () => {
+  it.each(PAGES)("%s has no literal Peaks price, currency symbol or retired word", (file) => {
+    const src = read(file).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+    expect(src, "a literal 'N Peaks' price").not.toMatch(/\b\d+\s*Peaks\b/);
+    expect(src, "a hardcoded rupee sign").not.toContain("\u20B9");
+    expect(src).not.toMatch(/AI credits|Guardrails|Kill switch|Ship it|\bSignals\b/);
+  });
+
+  it("every page body sits behind the Commerce feature gate and says when a read failed", () => {
+    for (const f of ["products-page", "stock-page", "pricing-page", "reviews-page", "assistant-page", "win-back", "broadcasts", "commerce-home"]) {
+      expect(read(`components/commerce/${f}.tsx`), f).toContain("<CommerceGate");
+    }
+    for (const f of ["products-page", "stock-page", "pricing-page", "reviews-page", "win-back", "broadcasts"]) {
+      expect(read(`components/commerce/${f}.tsx`), f).toContain("<ErrorState");
+    }
+  });
+
+  it("the customer sends and live price changes ask first", () => {
+    expect(read("components/commerce/broadcasts.tsx")).toMatch(/<ConfirmAction[\s\S]*billed by Meta/);
+    expect(read("components/commerce/pricing-page.tsx")).toContain('title="Start this price test?"');
+    expect(read("components/commerce/win-back.tsx")).toContain('title="Turn off cart reminders?"');
+  });
+});
+
+describe("old Commerce routes redirect", () => {
+  const cases: Array<[string, string]> = [
+    ["catalog", "/dashboard/commerce/products"],
+    ["inventory", "/dashboard/commerce/stock"],
+    ["win-back", "/dashboard/commerce/carts"],
+    ["broadcasts", "/dashboard/commerce/promos"],
+    ["channels", "/dashboard/commerce"],
+    ["autopilot", "/dashboard/settings/autonomy"],
+    ["knowledge", "/dashboard/commerce/assistant?tab=answers"],
+  ];
+  it.each(cases)("%s -> %s", (route, target) => {
+    const src = read(`app/(site)/dashboard/commerce/${route}/page.tsx`);
+    expect(src).toContain(`redirectTarget("${target}"`);
+    expect(src).not.toContain("PageShell");
+  });
+});

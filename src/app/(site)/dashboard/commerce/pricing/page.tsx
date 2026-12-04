@@ -1,16 +1,23 @@
 import type { Metadata } from "next";
-import { CommercePricing } from "@/components/commerce/pricing";
+import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
+import { PricingHeaderActions, PricingPage, PricingProvider } from "@/components/commerce/pricing-page";
 
 export const metadata: Metadata = {
-  title: "Pricing & Promotions · Commerce",
+  title: "Pricing · Commerce",
 };
 
-/**
- * Commerce → Pricing & Promotions (P2.5). The Pricer's guardrail-bounded
- * markdown plan (price grid) plus pricer-owned promotion recommendations as
- * intent cards — projected revenue and approve/reject, with the discount ceiling
- * and margin floor always visible. Platform-agnostic (Shopify + WooCommerce).
- */
-export default function CommercePricingPage() {
-  return <CommercePricing />;
+/** Commerce › Pricing (T2): small, timed price tests on slow products, each limited by your discount ceiling and margin floor. */
+export default function Page() {
+  return (
+    <PageShell width="standard">
+      <PricingProvider>
+        <PageHeader
+          title="Pricing"
+          description="Small, timed price tests on slow products. Each test stops if it would go below your margin floor."
+          actions={<PricingHeaderActions />}
+        />
+        <PricingPage />
+      </PricingProvider>
+    </PageShell>
+  );
 }
