@@ -325,18 +325,25 @@ export default function PrivacyPolicyPage() {
                 sub-processors are:
                 <ul className="mt-2 list-disc space-y-1 pl-6">
                   <li><strong>Vercel</strong> — application hosting and serverless compute</li>
-                  <li><strong>MongoDB Atlas</strong> — database hosting and search</li>
+                  <li><strong>MongoDB Atlas</strong> — database hosting, search and text embeddings (Voyage AI models)</li>
                   <li><strong>Cloudflare R2</strong> — object storage for uploaded media</li>
                   <li>
                     <strong>Vercel AI Gateway</strong> — routing to AI model providers,
-                    currently <strong>Anthropic</strong> and <strong>Google</strong>
+                    currently <strong>Anthropic</strong>, <strong>Google</strong> and{" "}
+                    <strong>OpenAI</strong> for text and voice transcription, and{" "}
+                    <strong>Google</strong>, <strong>Black Forest Labs</strong>,{" "}
+                    <strong>Alibaba</strong>, <strong>Microsoft</strong> and{" "}
+                    <strong>Topaz Labs</strong> for images and video
                   </li>
                   <li><strong>ZeptoMail (Zoho)</strong> — transactional email delivery</li>
                   <li>
                     <strong>Meta (WhatsApp Business Platform)</strong> — delivering and
                     receiving WhatsApp messages where you enable that channel
                   </li>
-                  <li><strong>Upstash</strong> — managed Redis for caching and rate limiting</li>
+                  <li>
+                    <strong>fal</strong> — image and video generation for some creative
+                    features
+                  </li>
                   <li>
                     <strong>Tavily</strong> — web search and page extraction used by research
                     and onboarding features
@@ -558,7 +565,10 @@ export default function PrivacyPolicyPage() {
               and Developer Policies. Meta Platform Data is used solely to provide the
               publishing, analytics, advertising and WhatsApp Business features you enable; it
               is never sold, and it is not used for any purpose other than delivering those
-              features to you. You may revoke our access at any time from your Meta account
+              features to you. Some of those features use AI, for example drafting or sending
+              replies to messages, transcribing voice notes, repurposing posts and analysing
+              campaign results. For these, the relevant Meta Platform Data is processed by
+              the AI providers listed in Section 5, acting as our sub-processors. You may revoke our access at any time from your Meta account
               settings, and you may request deletion of data we hold via our{" "}
               <Link href="/data-deletion" className="text-foreground underline">
                 Data Deletion
