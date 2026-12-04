@@ -150,7 +150,7 @@ export function AskConversation({
   /** Re-opens a saved thread. */
   initialMessages?: UIMessage[];
 }) {
-  const { messages, sendMessage, status, error } = useAsk(threadId, { usePage, initialMessages });
+  const { messages, sendMessage, status, error } = useAsk(threadId, { initialMessages });
   // The Presence pages get their own examples (the same route key the server's engine activates on).
   const onPresence = isPresenceRoute(routeKeyFromPath(usePathname() ?? ""));
   const suggestions = onPresence ? PRESENCE_SUGGESTIONS : SUGGESTIONS;
@@ -173,7 +173,7 @@ export function AskConversation({
     const text = input.trim();
     if (!text || busy) return;
     setInput("");
-    void sendMessage({ text });
+    void sendMessage({ text }, { body: { usePage } });
   }
 
   function handleKeyDown(e: React.KeyboardEvent) {

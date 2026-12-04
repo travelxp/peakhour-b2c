@@ -9,7 +9,7 @@
  * body so the server activates the right engines.
  */
 
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useMemo } from "react";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { API_BASE_URL, getCsrfToken } from "@/lib/api";
@@ -19,19 +19,11 @@ import { useAskContext } from "@/providers/ask-context-provider";
 export const WHOLE_ORG_CONTEXT = { routeKey: "dashboard" } as const;
 
 /**
- * `usePage` is the "Using: this page" chip: on, the page the member is on goes along as a hint; off, the question is whole-org.
- * `initialMessages` re-opens a saved thread.
+ * `initialMessages` re-opens a saved thread. The "Using: this page" chip is sent with each message as `body.usePage`: on (default), the page
+ * the member is on goes along as a hint; off, the question is whole-org.
  */
-export function useAsk(threadId: string, opts: { usePage?: boolean; initialMessages?: UIMessage[] } = {}) {
+export function useAsk(threadId: string, opts: { initialMessages?: UIMessage[] } = {}) {
   const { getPageContext } = useAskContext();
-  const usePageRef = useRef(opts.usePage ?? true);
-  const usePage = opts.usePage ?? true;
-  useEffect(() => {
-    usePageRef.current = usePage;
-  }, [usePage]);
-  // Read at send time, never during render, so the transport stays one object while the chip is toggled.
-  const contextForSend = useCallback(() => (usePageRef.current ? getPageContext() : WHOLE_ORG_CONTEXT), [getPageContext]);
-
   const transport = useMemo(
     () =>
       new DefaultChatTransport({
@@ -47,11 +39,12 @@ export function useAsk(threadId: string, opts: { usePage?: boolean; initialMessa
         },
         // Shape the request body to the /v1/ask contract: the client thread id,
         // the UIMessage[] transcript, and the current page context.
-        prepareSendMessagesRequest: ({ messages, id }) => ({
-          body: { id, messages, context: contextForSend() },
+        prepareSendMessagesRequest: ({ messages, id, body }) => ({
+          // `usePage` rides on each send (see AskConversation), so toggling the chip needs no new transport.
+          body: { id, messages, context: (body as { usePage?: boolean } | undefined)?.usePage === false ? WHOLE_ORG_CONTEXT : getPageContext() },
         }),
       }),
-    [contextForSend],
+    [getPageContext],
   );
 
   return useChat({ id: threadId, transport, ...(opts.initialMessages ? { messages: opts.initialMessages } : {}) });
