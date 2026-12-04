@@ -922,7 +922,7 @@ export const CAPABILITIES: readonly Capability[] = [
           "peakhour-api:src/v1/services/commerce/demand-signal.ts",
           "peakhour-api:src/v1/services/support/support-analytics.ts",
           "peakhour-api:src/v1/services/commerce/demand-digest.ts",
-          "peakhour-b2c:src/components/inbox/insights-pane.tsx",
+          "peakhour-b2c:src/components/inbox/asks-view.tsx",
         ],
         catalogKeys: ["support.inbox"],
         verifiedAt: VERIFIED_AT,

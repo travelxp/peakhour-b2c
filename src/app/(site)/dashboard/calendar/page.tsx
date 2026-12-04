@@ -64,12 +64,11 @@ import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { parseComposeParam } from "@/lib/compose-channel";
 import { ComposeSheetProvider, useComposeSheet } from "@/components/compose/compose-sheet-provider";
 import { NewPostButton } from "@/components/compose/new-post-button";
-import { CALENDAR_TAB_LABELS, CALENDAR_TABS, parseCalendarTab } from "@/lib/calendar-tabs";
+import { CALENDAR_IDEAS_MOVED_TO, CALENDAR_TAB_LABELS, CALENDAR_TABS, parseCalendarTab } from "@/lib/calendar-tabs";
 
 // Opened on demand (item click / compose button), so neither ships in the first load.
 const CalendarItemDrawer = dynamic(() => import("./_components/calendar-item-drawer").then((mod) => mod.CalendarItemDrawer));
 // The two tabs that are not shown first load on demand too.
-const IdeasPanel = dynamic(() => import("./_components/ideas-panel").then((mod) => mod.IdeasPanel));
 const RecurringPanel = dynamic(() => import("./_components/recurring-panel").then((mod) => mod.RecurringPanel));
 
 type Mode = "week" | "month";
@@ -173,6 +172,11 @@ function CalendarPageBody() {
   const router = useRouter();
   const pathname = usePathname();
   const tab = parseCalendarTab(searchParams.get("tab"));
+  // the Planned ideas tab moved to Content, Plan: an old link follows it
+  const ideasMoved = searchParams.get("tab") === "ideas";
+  useEffect(() => {
+    if (ideasMoved) router.replace(CALENDAR_IDEAS_MOVED_TO);
+  }, [ideasMoved, router]);
   const setTab = (next: string) => {
     const params = new URLSearchParams(searchParams.toString());
     const value = parseCalendarTab(next);
@@ -567,9 +571,6 @@ function CalendarPageBody() {
 
       <Tabs value={tab} onValueChange={setTab}>
         <TabsStrip pinnedTitle="Calendar" tabs={CALENDAR_TABS.map((t) => ({ key: t, label: CALENDAR_TAB_LABELS[t] }))} />
-        <TabsContent value="ideas" className="mt-4">
-          <IdeasPanel />
-        </TabsContent>
         <TabsContent value="recurring" className="mt-4">
           <RecurringPanel />
         </TabsContent>

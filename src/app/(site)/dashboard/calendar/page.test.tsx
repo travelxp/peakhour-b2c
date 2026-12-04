@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * The calendar page: ?compose=<channel> reaches the sheet, the Planned ideas and Recurring pages are tabs (so nothing is reachable by
+ * The calendar page: ?compose=<channel> reaches the sheet, the Recurring page is a tab (so nothing is reachable by
  * typing a URL), and an empty calendar offers New post and Connect a channel rather than links that lead elsewhere.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -70,7 +70,6 @@ vi.mock("@/components/compose/compose-new-sheet", () => ({
     return props.open ? <div data-sheet data-channel={props.channel ?? ""} /> : null;
   },
 }));
-vi.mock("./_components/ideas-panel", () => ({ IdeasPanel: () => <div data-panel="ideas" /> }));
 vi.mock("./_components/recurring-panel", () => ({ RecurringPanel: () => <div data-panel="recurring" /> }));
 
 const { default: CalendarPage } = await import("./page");
@@ -151,21 +150,25 @@ describe("calendar tabs", () => {
     await mount("");
     expect(panel()).toBeNull();
     await act(async () => {
-      window.history.replaceState(null, "", "/dashboard/calendar?tab=ideas");
+      window.history.replaceState(null, "", "/dashboard/calendar?tab=recurring");
       notifyUrl();
     });
-    expect(panel()).toBe("ideas");
+    expect(panel()).toBe("recurring");
   });
   it("opens on the calendar", async () => {
     await mount("");
     expect(panel()).toBeNull();
-    expect(host.textContent).toContain("Planned ideas");
+    expect(host.textContent).not.toContain("Planned ideas");
     expect(host.textContent).toContain("Recurring");
   });
-  it.each(["ideas", "recurring"])("?tab=%s opens that tab", async (t) => {
-    await mount(`?tab=${t}`);
-    expect(panel()).toBe(t);
+  it("?tab=recurring opens that tab", async () => {
+    await mount("?tab=recurring");
+    expect(panel()).toBe("recurring");
     expect(host.textContent).not.toContain("Nothing scheduled yet");
+  });
+  it("the retired ?tab=ideas sends the person to Content, Plan", async () => {
+    await mount("?tab=ideas");
+    expect(h.replace).toHaveBeenCalledWith("/dashboard/content/plan");
   });
   it("pressing a tab writes it to the URL with router.replace and switches to it; Calendar clears it", async () => {
     await mount("");

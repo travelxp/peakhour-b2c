@@ -181,7 +181,7 @@ describe("the copy a merchant reads", () => {
       "A WhatsApp or storefront conversation the assistant passed to the team, because the customer asked for a person, could not be answered twice running, was upset more than once, or raised a payment, refund or discount problem. The rate is of the conversations in the range. A person taking a conversation over on their own is not a hand-over.",
     );
     expect(all).not.toMatch(/grounded/i);
-    expect(DEFINITIONS.find((d) => d.term === "Test chats")!.text).toBe("Your own Test on your store chats are never counted.");
+    expect(DEFINITIONS.find((d) => d.term === "Test chats")!.text).toBe("Your own test messages in your store chat are never counted.");
   });
 });
 

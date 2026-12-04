@@ -17,12 +17,12 @@ export const STUDIO_KEYS = {
  * The caller derives its state with `ideasFeedStatus` (lib/studio.ts), never from `isLoading`: a paused (offline) query is not loading,
  * and a refetch clears `error` on a query that holds no data.
  */
-export function usePostIdeas() {
+export function usePostIdeas(opts: { enabled?: boolean } = {}) {
   const { isAuthenticated, org, business } = useAuth();
   return useQuery<PostIdeasResponse>({
     queryKey: [STUDIO_KEYS.ideas, org?._id ?? null, business?._id ?? null],
     queryFn: () => creativeApi.postIdeas(),
-    enabled: isAuthenticated && !!org?._id && !!business?._id,
+    enabled: (opts.enabled ?? true) && isAuthenticated && !!org?._id && !!business?._id,
     staleTime: 60_000,
     retry: false,
   });

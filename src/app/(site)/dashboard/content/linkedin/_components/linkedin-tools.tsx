@@ -1,7 +1,6 @@
 "use client";
 
-import { Suspense, createContext, useContext, useEffect, useMemo, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { createContext, useContext, useMemo, useState } from "react";
 import { PageShell } from "@/components/dashboard/page-shell";
 import { useQuery } from "@tanstack/react-query";
 import { OAuthConnectResult } from "@/components/integrations/oauth-connect-result";
@@ -9,26 +8,18 @@ import { reconnectHref, LINKEDIN_CONTENT_PROVIDER } from "@/lib/integrations-con
 import { api, ApiError } from "@/lib/api";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { EmptyState } from "@/components/molecules/empty-state";
 import { NewPostButton } from "@/components/compose/new-post-button";
 import { WhatChangedCard } from "@/components/content/what-changed-card";
 import { ComposeSheetProvider } from "@/components/compose/compose-sheet-provider";
-import {
-  CalendarClock,
-  MessageSquare,
-  Newspaper,
-  RefreshCw,
-  Rocket,
-  Users,
-} from "lucide-react";
+import { MessageSquare, RefreshCw } from "lucide-react";
 import { PostComposer } from "./post-composer";
 import {
   PostComposerSkeleton,
   useLinkedInIdentity,
 } from "./composer-identity";
 import { AudiencePanel } from "./audience-panel";
-import { BoostCandidatesPanel } from "./boost-candidates-panel";
 import { LibraryPanel } from "./library-panel";
 import { CommunityFeedPanel } from "./community-feed-panel";
 import type {
@@ -73,15 +64,15 @@ interface ApiIntegration {
 /** Inside the T4 channel page the tools drop their own page header and shell: the frame already has one. */
 const EmbeddedContext = createContext(false);
 
-export function LinkedInTools({ embedded = false }: { embedded?: boolean }) {
+export function LinkedInTools({ embedded = false, section = "posts" }: { embedded?: boolean; section?: string }) {
   return (
     <EmbeddedContext.Provider value={embedded}>
-      <LinkedInToolsBody />
+      <LinkedInToolsBody section={section} />
     </EmbeddedContext.Provider>
   );
 }
 
-function LinkedInToolsBody() {
+function LinkedInToolsBody({ section }: { section: string }) {
   // Mirror the X hub's pattern — read /v1/integrations once for the
   // top-level connect gate, then defer to /linkedin/content/me for
   // the picker data. Two queries because the integrations endpoint
@@ -171,104 +162,44 @@ function LinkedInToolsBody() {
         </Card>
       )}
 
-      {/* useSearchParams (the Boost tab's `?tab=boost`) needs a Suspense boundary or the route bails out of static rendering. */}
-      <Suspense fallback={null}>
-        <LinkedInTabs identity={identity} enabledIdentity={enabledIdentity} />
-      </Suspense>
+      <LinkedInTabs identity={identity} enabledIdentity={enabledIdentity} section={section} />
     </LinkedInPageShell>
   );
 }
 
 /**
- * Tabs shell — lifts the Tabs state into React so we can lazy-mount
- * the Audience tab. Radix's <TabsContent> eagerly mounts every child
- * (just toggles `hidden`), which would fire the engagers query on
- * every page load even for users who never open the tab. Tracking
- * "has the user ever opened Audience" in state lets us skip the
- * mount until the user actually asks for it; on subsequent switches
- * the mounted-once component handles its own visibility (and TanStack
- * Query keeps the data warm via staleTime).
+ * The sections' content. The channel frame owns the one tab strip (Posts, Scheduled, Feed, Audience; E7) and tells this which is open.
+ * Radix's <TabsContent> eagerly mounts every child (just toggles `hidden`), which would fire the engagers query on every page load even
+ * for people who never open the section. Tracking "has the section ever been opened" in state skips the mount until it is asked for; on later
+ * switches the mounted-once component handles its own visibility (and TanStack Query keeps the data warm via staleTime).
+ *
+ * ★Boosts are chosen, approved, paid and measured in Growth only (E6), so there is no Boost section here.
  */
 function LinkedInTabs({
   identity,
   enabledIdentity,
+  section,
 }: {
   identity: ReturnType<typeof useLinkedInIdentity>;
   enabledIdentity: ReturnType<typeof useLinkedInIdentity> | null;
+  section: string;
 }) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const params = useSearchParams();
-  // ★Library · Scheduled · Feed · Audience · Boost is the settled shape.
-  // Library holds drafting AND the published archive — you write the next post
-  // from how the last one did, and splitting those across tabs meant navigating
-  // in order to learn. Scheduled sits between them because it is the same
-  // timeline's middle: written, not yet out. It was previously only reachable as
-  // chips on /dashboard/calendar's month grid, which answers "when" but not
-  // "what is queued, and can I change it".
-  const [tab, setTab] = useState<
-    "library" | "scheduled" | "feed" | "audience" | "boost"
-  >(() => (params.get("tab") === "boost" ? "boost" : "library"));
-  const [scheduledOpened, setScheduledOpened] = useState(false);
-  const [feedOpened, setFeedOpened] = useState(false);
-  const [audienceOpened, setAudienceOpened] = useState(false);
-  // NC-1: `?tab=boost` (the one New campaign button's LinkedIn row) opens the Boost tab. Read once, then dropped from the URL, so a
-  // reload or Back never forces it (the ads panels' `?new=1` rule).
-  const [boostOpened, setBoostOpened] = useState(() => params.get("tab") === "boost");
-  useEffect(() => {
-    if (params.get("tab") !== "boost") return;
-    const next = new URLSearchParams(params.toString());
-    next.delete("tab");
-    const qs = next.toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-  }, [params, pathname, router]);
+  const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set([section]));
+  // adjusting state while rendering (React's documented pattern): a section stays mounted once it has been opened
+  if (!opened.has(section)) setOpened(new Set(opened).add(section));
   // Composer seed text — set when the user clicks "Use this draft" on
   // the Suggested Drafts panel. PostComposer accepts this as a prop and
   // seeds its internal text state when the value changes (tracked via
   // ref inside the composer so re-renders don't blow away edits).
   const [composerSeed, setComposerSeed] = useState<string | undefined>(undefined);
-
-  function handleTabChange(value: string) {
-    if (
-      value === "library" ||
-      value === "scheduled" ||
-      value === "feed" ||
-      value === "audience" ||
-      value === "boost"
-    ) {
-      setTab(value);
-      if (value === "scheduled") setScheduledOpened(true);
-      if (value === "feed") setFeedOpened(true);
-      // Radix TabsContent mounts eagerly, so each non-default tab stays
-      // gated on having been opened once. A tab that skips this fires its
-      // query on every page load — which, against a ~500-requests/day
-      // app-wide LinkedIn budget, is not a style preference.
-      if (value === "audience") setAudienceOpened(true);
-      if (value === "boost") setBoostOpened(true);
-    }
-  }
+  const seen = (key: string) => opened.has(key);
+  const scheduledOpened = seen("scheduled");
+  const feedOpened = seen("feed");
+  const audienceOpened = seen("audience");
 
   return (
-    <Tabs value={tab} onValueChange={handleTabChange}>
-      <TabsList>
-        <TabsTrigger value="library" className="gap-1.5">
-          <Newspaper className="size-4" /> Library
-        </TabsTrigger>
-        <TabsTrigger value="scheduled" className="gap-1.5">
-          <CalendarClock className="size-4" /> Scheduled
-        </TabsTrigger>
-        <TabsTrigger value="feed" className="gap-1.5">
-          <MessageSquare className="size-4" /> Feed
-        </TabsTrigger>
-        <TabsTrigger value="audience" className="gap-1.5">
-          <Users className="size-4" /> Audience
-        </TabsTrigger>
-        <TabsTrigger value="boost" className="gap-1.5">
-          <Rocket className="size-4" /> Boost
-        </TabsTrigger>
-      </TabsList>
-
-      <TabsContent value="library" className="mt-4 space-y-4">
+    <Tabs value={section}>
+      <TabsContent value="posts" className="mt-4 space-y-4">
         <SuggestedDraftsPanel onUseDraft={setComposerSeed} />
         <Card>
           <CardContent className="p-5">
@@ -303,7 +234,7 @@ function LinkedInTabs({
         <p className="mt-3 text-xs text-muted-foreground">
           Everything written but not yet published, soonest first. Open a post to
           rewrite it, swap its media, move it, publish it early, or call it off.
-          Published posts move to Library.
+          Published posts move to Posts.
         </p>
       </TabsContent>
 
@@ -324,13 +255,6 @@ function LinkedInTabs({
         {audienceOpened ? <AudiencePanel /> : null}
         <p className="mt-3 text-xs text-muted-foreground">
           We rank commenters on your LinkedIn posts by frequency, recency, and reactions. Names and titles will appear once profile enrichment lands.
-        </p>
-      </TabsContent>
-
-      <TabsContent value="boost" className="mt-4">
-        {boostOpened ? <BoostCandidatesPanel /> : null}
-        <p className="mt-3 text-xs text-muted-foreground">
-          We rank your recent posts by boost-worthiness — velocity, audience quality, hook strength, and freshness. Autonomous ad-spend ships in a follow-up; today this is a recommendation surface.
         </p>
       </TabsContent>
     </Tabs>

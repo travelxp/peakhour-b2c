@@ -59,12 +59,7 @@ export const ALLOWED: Record<string, { names: string[]; why: string }> = {
     names: ["Ledger"],
     why: "the WhatsApp settings activity feed, a different feature from the Results page",
   },
-  "src/components/inbox/insights-pane.tsx": { names: ["Insights"], why: "Inbox insights, not the Reports pillar" },
   "src/components/inbox/team-desk-card.tsx": { names: ["Insights"], why: "Inbox insights, not the Reports pillar" },
-  "src/app/(site)/dashboard/content/plan/sources/page.tsx": {
-    names: ["Insights"],
-    why: "the Insights tab of the content-sources citation stats, not the Reports pillar",
-  },
   "src/app/(site)/dashboard/content/plan/sources/components/insights-panel.tsx": {
     names: ["Insights"],
     why: "the same sources Insights tab",

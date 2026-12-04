@@ -20,11 +20,11 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DeltaChip } from "@/components/viz/delta-chip";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ApiError } from "@/lib/api";
 import { reconnectHref } from "@/lib/integrations-connect";
 import { useLocale } from "@/hooks/use-locale";
 import { navLabel } from "@/lib/nav-copy";
+import { CONTENT_COMMENTS } from "@/lib/content-nav";
 import {
   metaContentApi,
   type MetaInstagramListed,
@@ -237,7 +237,7 @@ function MetaHubBody({ channel }: { channel: MetaHubChannel }) {
         <div className="flex items-center gap-2">
           <NewPostButton channel={channel} disabled={postTarget !== null} />
           <Button asChild variant="outline" size="sm">
-            <Link href={`${copy.path}/comments`}>
+            <Link href={`${CONTENT_COMMENTS}?channel=${channel}`}>
               <MessageSquare className="size-4" /> Comments
             </Link>
           </Button>
@@ -246,19 +246,16 @@ function MetaHubBody({ channel }: { channel: MetaHubChannel }) {
 
       {postTarget ? <PostTargetNote channel={channel} target={postTarget} /> : null}
 
-      <Tabs defaultValue="overview">
-        <TabsList>
-          <TabsTrigger value="overview">Overview</TabsTrigger>
-          <TabsTrigger value="posts">Posts</TabsTrigger>
-        </TabsList>
-        <TabsContent value="overview" className="mt-4">
-          <Overview channel={channel} subjectId={subject.id} days={days} onDays={setDays} />
-        </TabsContent>
-        <TabsContent value="posts" className="mt-4">
-          <p className="mb-3 text-xs text-muted-foreground">{copy.postsHelp}</p>
-          <Posts channel={channel} subjectId={subject.id} postTarget={postTarget} />
-        </TabsContent>
-      </Tabs>
+      {/* One tab strip per page (E7): the channel frame owns it. The account numbers and the posts are two stacked sections. */}
+      <section aria-labelledby="meta-numbers" className="flex flex-col gap-3">
+        <h2 id="meta-numbers" className="font-display text-[0.9375rem] font-semibold">How {copy.name} is doing</h2>
+        <Overview channel={channel} subjectId={subject.id} days={days} onDays={setDays} />
+      </section>
+      <section aria-labelledby="meta-posts" className="flex flex-col gap-3">
+        <h2 id="meta-posts" className="font-display text-[0.9375rem] font-semibold">Posts</h2>
+        <p className="text-xs text-muted-foreground">{copy.postsHelp}</p>
+        <Posts channel={channel} subjectId={subject.id} postTarget={postTarget} />
+      </section>
     </div>
   );
 }

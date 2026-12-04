@@ -88,7 +88,7 @@ describe("prefetchDestinationData", () => {
     expect(get).toHaveBeenCalledTimes(1);
   });
 
-  it("Inbox warms the Conversations lane (both paged lists, tags, insights) under the keys the pane reads", async () => {
+  it("Inbox warms the Conversations view (both paged lists and tags) under the keys the pane reads", async () => {
     // the app's own default (providers/query-provider.tsx): the paged lists set no staleTime of their own
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000 } } });
     prefetchDestinationData(qc, "/dashboard/inbox", ctx);
@@ -98,9 +98,10 @@ describe("prefetchDestinationData", () => {
       expect(qc.getQueryData(wa)).toBeDefined();
       expect(qc.getQueryData(sf)).toBeDefined();
       expect(qc.getQueryData(["inbox-desk", "tags", "b1"])).toBeDefined();
-      expect(qc.getQueryData(["insights", "o1", "b1", 30])).toBeDefined();
-      expect(qc.getQueryData(["inbox-reviews"])).toBeDefined();
     });
+    // reviews left the Inbox and asks have their own page: neither is warmed here
+    expect(qc.getQueryData(["inbox-reviews"])).toBeUndefined();
+    expect(qc.getQueryData(["insights", "o1", "b1", 30])).toBeUndefined();
     // the first render of the pane is a cache hit, not a request
     const calls = get.mock.calls.length;
     prefetchDestinationData(qc, "/dashboard/inbox", ctx);
@@ -115,15 +116,20 @@ describe("prefetchDestinationData", () => {
     expect(deskTagsQuery("b1").queryKey).toEqual(deskKeys.tags("b1"));
   });
 
-  it("Inbox without a business warms only what needs none", () => {
+  it("Inbox without a business warms nothing", () => {
     const keys = INTENT_QUERIES["/dashboard/inbox"]({ ...ctx, businessId: undefined, orgId: undefined }, none).map((q) => q.queryKey);
-    expect(keys).toEqual([["inbox-reviews"]]);
+    expect(keys).toEqual([]);
+  });
+
+  it("What customers ask about warms its insights read, and only with an org and a business", () => {
+    expect(INTENT_QUERIES["/dashboard/inbox/asks"](ctx, none).map((q) => q.queryKey)).toEqual([["insights", "o1", "b1", 30]]);
+    expect(INTENT_QUERIES["/dashboard/inbox/asks"]({ ...ctx, businessId: undefined }, none)).toEqual([]);
   });
 
   it("a scope switch clears what a prefetch put in the cache", async () => {
     const qc = new QueryClient();
     prefetchDestinationData(qc, "/dashboard/inbox", ctx);
-    await vi.waitFor(() => expect(qc.getQueryData(["inbox-reviews"])).toBeDefined());
+    await vi.waitFor(() => expect(qc.getQueryData(["inbox-desk", "tags", "b1"])).toBeDefined());
     removeScopedQueries(qc);
     expect(qc.getQueryCache().getAll()).toHaveLength(0);
   });
@@ -140,7 +146,7 @@ describe("prefetchDestinationData", () => {
     expect(INTENT_QUERIES["/dashboard/commerce"]({ ...ctx, businessId: undefined }, none)).toEqual([]);
   });
 
-  it("registers the seven data destinations (Home is route-only)", () => {
+  it("registers the eight data destinations (Home is route-only)", () => {
     expect(Object.keys(INTENT_QUERIES).sort()).toMatchInlineSnapshot(`
       [
         "/dashboard/commerce",
@@ -148,6 +154,7 @@ describe("prefetchDestinationData", () => {
         "/dashboard/content/plan",
         "/dashboard/growth",
         "/dashboard/inbox",
+        "/dashboard/inbox/asks",
         "/dashboard/integrations",
         "/dashboard/tasks",
       ]
@@ -209,9 +216,8 @@ describe("a filtered Inbox link warms the view the page builds for that address"
     ["the old Questions lane", "/dashboard/inbox?tab=questions"],
     ["Reviews", "/dashboard/inbox?tab=reviews"],
     ["Leads", "/dashboard/inbox?tab=leads"],
-  ])("%s: only the tab badges the page always reads, never the Conversations lists", (_name, href) => {
-    const keys = keysOf(href);
-    expect(keys).toEqual([["inbox-reviews"], ["insights", "o1", "b1", 30]]);
+  ])("%s: the page redirects, so nothing is warmed here", (_name, href) => {
+    expect(keysOf(href)).toEqual([]);
   });
 
   it("the bare link and `?tab=conversations` warm the same first view", () => {
@@ -245,7 +251,6 @@ describe("one parser, and the filtered links use it", () => {
   });
 
   it.each([
-    "components/inbox/insights-pane.tsx",
   ])("%s spreads the intent handlers on its Inbox links", (rel) => {
     const src = read(rel);
     expect(src).toContain("useNavIntent()");

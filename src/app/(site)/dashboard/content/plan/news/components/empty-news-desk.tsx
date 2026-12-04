@@ -102,7 +102,7 @@ export function EmptyNewsDesk() {
         </div>
 
         <Button asChild size="sm" className="shrink-0 gap-1.5">
-          <Link href="/dashboard/content/sources">
+          <Link href="/dashboard/content/plan/sources">
             {hasSources ? "Manage sources" : "Add your first source"}
             <ArrowRight className="size-3.5" aria-hidden />
           </Link>

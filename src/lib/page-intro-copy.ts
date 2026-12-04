@@ -25,12 +25,6 @@ export const PAGE_INTRO_COPY = {
     body: "Short posts about news in your industry, written in your brand's voice. Each one is backed by more than one trusted source, and nothing goes out until you approve it.",
     next: "Open a post and approve the ones you like.",
   },
-  ledger: {
-    href: "/dashboard/content/results",
-    title: "What are Results?",
-    body: "A record of everything you published through Peakhour, and how much traffic and how many sales each page brought in. Use it to spot what is worth doing again.",
-    next: "Pick a time range at the top to see how you did.",
-  },
   "seasonal-events": {
     href: "/dashboard/content/plan",
     title: "What are Holidays & events in your plan?",

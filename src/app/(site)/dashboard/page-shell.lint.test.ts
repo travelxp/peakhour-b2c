@@ -73,9 +73,7 @@ export const DELEGATES: Record<string, string> = {
  * Pages with their own <PageShell> that render no PageHeader yet. The page lanes of the Console redesign remove entries as they rebuild
  * these pages; never add one.
  */
-export const LEGACY_NO_HEADER = [
-  "content/whatsapp/templates/page.tsx",
-];
+export const LEGACY_NO_HEADER: string[] = [];
 
 /** Every target route of the redesign that did not exist before F0 (MAP section C). Each must have a page.tsx. */
 export const NEW_ROUTES = [

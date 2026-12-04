@@ -6,7 +6,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { ErrorState, EmptyState, LoadingState, QueueSplit, StatusPill, Toolbar, useWindow } from "@/components/console";
 import { AdminLink } from "@/components/commerce/demand-insights";
-import { KnowledgeGapsRow } from "@/components/inbox/insights-pane";
+import { Card, CardContent } from "@/components/ui/card";
 import { useInsightDismissal, useInsights } from "@/hooks/use-insights";
 import { useCommerceStores } from "@/hooks/use-commerce-stores";
 import { useNavIntent } from "@/hooks/use-nav-intent";
@@ -106,6 +106,21 @@ const EMPTY_TEXT = {
   answered: "A topic moves here once you add an answer or fix the page.",
   not_now: "Topics you set aside with Not now wait here, and come back by themselves if they are asked twice as often.",
 } as const;
+
+/** The ONE row for questions the assistant could not answer: the api's count, opening Knowledge, where they are answered and dismissed. No Dismiss here. */
+function KnowledgeGapsRow({ label, href }: { label: string; href: string }) {
+  const intent = useNavIntent();
+  return (
+    <Card data-insights="knowledge-gaps">
+      <CardContent className="flex flex-wrap items-center justify-between gap-2 p-4">
+        <p className="font-medium">{label}</p>
+        <Button size="sm" asChild>
+          <Link href={href} {...intent(href)}>Answer on Knowledge</Link>
+        </Button>
+      </CardContent>
+    </Card>
+  );
+}
 
 function TopicRow({ topic }: { topic: Insight }) {
   const pill = trendPill(topic.trend);

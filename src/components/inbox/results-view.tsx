@@ -61,7 +61,7 @@ const rowOf = (key: string, channel: string, m: SupportMetrics): ChannelRow => (
 
 const COLUMNS: BreakdownColumn<ChannelRow>[] = [
   { key: "channel", header: "Channel" },
-  { key: "conversations", header: "Conversations", numeric: true, render: (r) => r.conversations.toLocaleString("en-IN") },
+  { key: "conversations", header: "Conversations", numeric: true, render: (r) => r.conversations.toLocaleString() },
   { key: "resolved", header: "Resolved by the assistant", numeric: true, render: (r) => formatPercent(r.resolved) },
   { key: "firstReply", header: "First reply by a person", numeric: true, sortValue: (r) => r.firstReplyMs ?? Number.POSITIVE_INFINITY, render: (r) => (r.firstReplyMs === null ? "None yet" : formatWait(r.firstReplyMs)) },
   { key: "rating", header: "Rating", numeric: true, render: (r) => (r.rating === null ? "None yet" : r.rating.toFixed(1)) },
@@ -128,7 +128,7 @@ export function ResultsView() {
         <Button type="button" size="sm" variant="outline" onClick={exportCsv} disabled={exporting}>
           <Download aria-hidden="true" /> {exporting ? "Preparing…" : "Download CSV"}
         </Button>
-        <span className="text-xs text-muted-foreground">Your own Test on your store chats are never counted.</span>
+        <span className="text-xs text-muted-foreground">Your own test messages in your store chat are never counted.</span>
       </div>
       {exportMessage && <p role="alert" className="text-sm text-destructive-on-tint">{exportMessage}</p>}
       {m.truncated && (
@@ -143,14 +143,14 @@ export function ResultsView() {
           value={formatPercent(m.aiResolved.share)}
           na={m.aiResolved.share === null ? resolvedNote(m) : undefined}
           delta={deltaOf(m.aiResolved.share === null ? null : m.aiResolved.share * 100, pm?.aiResolved.share == null ? null : pm.aiResolved.share * 100, { asPoints: true, vs })}
-          source={m.aiResolved.share === null ? undefined : `${m.aiResolved.count.toLocaleString("en-IN")} of ${m.aiResolved.settled.toLocaleString("en-IN")} settled conversations`}
+          source={m.aiResolved.share === null ? undefined : `${m.aiResolved.count.toLocaleString()} of ${m.aiResolved.settled.toLocaleString()} settled conversations`}
         />
         <Tile
           label="First reply by a person"
           value={formatWait(m.firstReply.medianMs)}
           na={m.firstReply.medianMs === null ? firstReplyNote(m.firstReply) : undefined}
           delta={deltaOf(m.firstReply.medianMs, pm?.firstReply.medianMs, { higherIsBetter: false, vs })}
-          source={m.firstReply.medianMs === null ? undefined : `median, ${m.firstReply.count.toLocaleString("en-IN")} conversations a person answered`}
+          source={m.firstReply.medianMs === null ? undefined : `median, ${m.firstReply.count.toLocaleString()} conversations a person answered`}
         />
         <Tile
           label="Customer rating"
@@ -162,7 +162,7 @@ export function ResultsView() {
         {outcomes.isError ? (
           <Tile label="Orders the assistant helped with" na="Couldn't load this number. Try again from the page menu." />
         ) : outcomes.data ? (
-          <Tile label="Orders the assistant helped with" value={outcomes.data.assisted.count.toLocaleString("en-IN")} unit="orders" source={`WhatsApp conversations, last ${outcomes.data.windowDays} days`} />
+          <Tile label="Orders the assistant helped with" value={outcomes.data.assisted.count.toLocaleString()} unit="orders" source={`WhatsApp conversations, last ${outcomes.data.windowDays} days`} />
         ) : (
           <Tile label="Orders the assistant helped with" na="Loading…" />
         )}
@@ -172,7 +172,7 @@ export function ResultsView() {
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-semibold">Messages by hour of day</h2>
           <span className="text-xs text-muted-foreground">
-            {total.toLocaleString("en-IN")} messages · WhatsApp {m.volume.byChannel.whatsapp.toLocaleString("en-IN")} · Website chat {m.volume.byChannel.storefront.toLocaleString("en-IN")} · hours in {m.timeZone}
+            {total.toLocaleString()} messages · WhatsApp {m.volume.byChannel.whatsapp.toLocaleString()} · Website chat {m.volume.byChannel.storefront.toLocaleString()} · hours in {m.timeZone}
           </span>
         </div>
         {total === 0 ? (
@@ -236,9 +236,9 @@ export function ResultsView() {
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="rounded-lg border bg-card p-4">
           <h2 className="text-base font-semibold">Handed over</h2>
-          <p className="mt-2 font-display text-2xl font-semibold tabular-nums">{m.handOver.count.toLocaleString("en-IN")}</p>
+          <p className="mt-2 font-display text-2xl font-semibold tabular-nums">{m.handOver.count.toLocaleString()}</p>
           <p className="text-xs text-muted-foreground">
-            {m.handOver.rate === null ? "No conversations in this window." : `${formatPercent(m.handOver.rate)} of ${m.conversations.total.toLocaleString("en-IN")} conversations.`}
+            {m.handOver.rate === null ? "No conversations in this window." : `${formatPercent(m.handOver.rate)} of ${m.conversations.total.toLocaleString()} conversations.`}
           </p>
           <ul className="mt-3 space-y-1 text-sm">
             {m.handOver.reasons.length === 0 && <li className="text-muted-foreground">Nothing was handed over in this window.</li>}
@@ -253,7 +253,7 @@ export function ResultsView() {
           <p className="text-xs text-muted-foreground">
             {m.resolution.count === 0
               ? "No conversation was marked done by a person in this window."
-              : `Middle time from a customer's first message to a person marking it done (${m.resolution.count.toLocaleString("en-IN")} conversations). 9 in 10 took less than ${formatWait(m.resolution.p90Ms)}.`}
+              : `Middle time from a customer's first message to a person marking it done (${m.resolution.count.toLocaleString()} conversations). 9 in 10 took less than ${formatWait(m.resolution.p90Ms)}.`}
           </p>
         </section>
         <section className="rounded-lg border bg-card p-4">
@@ -288,7 +288,7 @@ export function ResultsView() {
           </p>
         </div>
         <TileGrid>
-          {outcomes.data ? <Tile label="Resolved conversations" value={outcomes.data.resolved.count.toLocaleString("en-IN")} source="WhatsApp conversations" /> : <Tile label="Resolved conversations" na={outcomes.isError ? "Couldn't load this number." : "Loading…"} />}
+          {outcomes.data ? <Tile label="Resolved conversations" value={outcomes.data.resolved.count.toLocaleString()} source="WhatsApp conversations" /> : <Tile label="Resolved conversations" na={outcomes.isError ? "Couldn't load this number." : "Loading…"} />}
         </TileGrid>
       </section>
 

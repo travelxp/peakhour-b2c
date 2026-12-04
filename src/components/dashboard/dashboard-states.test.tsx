@@ -42,7 +42,7 @@ describe("PageIntro", () => {
     expect(store.isPageIntroDismissed("news")).toBe(true);
     store.resetPageIntroSession();
     expect(store.isPageIntroDismissed("news")).toBe(true); // from storage
-    expect(store.isPageIntroDismissed("ledger")).toBe(false);
+    expect(store.isPageIntroDismissed("sources")).toBe(false);
   });
 
   it("survives storage that throws: renders, and dismissal holds for the session", () => {

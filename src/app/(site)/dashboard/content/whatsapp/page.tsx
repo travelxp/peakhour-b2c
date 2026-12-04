@@ -49,7 +49,7 @@ export default async function WhatsAppConnectPage({ searchParams }: Props) {
           Support results, resolved conversations, and orders your assistant helped with. These are figures for your information.
         </p>
         <Link
-          href="/dashboard/inbox?tab=insights"
+          href="/dashboard/inbox/results"
           className="mt-2 inline-block text-sm font-medium text-primary hover:underline"
         >
           See how conversations are going →

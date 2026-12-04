@@ -9,6 +9,11 @@ const h = vi.hoisted(() => ({ source: "s2" as string | null, rows: [] as unknown
 vi.mock("next/navigation", () => ({
   useSearchParams: () => ({ get: (k: string) => (k === "source" ? h.source : null) }),
 }));
+// the tab lives in the URL in the app; here it is plain state so the test can follow it
+vi.mock("@/hooks/use-url-param", async () => {
+  const { useState } = await import("react");
+  return { useUrlParam: (_name: string, fallback: string) => useState(fallback) };
+});
 // The Plan strip scrolls its tab into view, which jsdom cannot do; it is not what this test is about.
 vi.mock("./api", () => ({
   listSources: async () => ({ rows: h.rows, total: h.rows.length }),
