@@ -45,8 +45,10 @@ The owner asked on 2026-12-05 for the redesigned B2C Console to be built end to 
 | R1 | Every page checked against its prototype section, its template and Blueprint rules E1–E15. 84 findings: 16 bugs, 40 design, 28 polish (shell, Home and Account 29; Inbox, Leads and Content 27; Studio and Growth 13; Commerce, Presence and Website 15) | done |
 | R2 | Gates on the merged branch (4c9a4a3c): tsc clean; lint 0 errors; build passes; vitest 10184/10189, where 4 failures are on master too (they read sibling repos) and 1 was a folder-count test, fixed in f5b50182 | done |
 | R3 | Fixes from R1 and R2: four fix lanes, all merged. FA (66c9fcb6) fixed 28 of 29; Activity stays as cards. FB (fb79e2b8) fixed 26 of 27; the Facebook and Instagram hide or delete tab stays, because Comments cannot hide or delete. FC (76c1a822) fixed 13 of 13. FD (c75a2f68) fixed 14 of 15; the Commerce home card cannot use the one-verb `NeedsYouList`. Remaining old-route links were repointed in 77550a50 | merged |
-| R4 | Final gates (c049c07f): tsc clean; lint 0 errors; build passes; vitest 10146/10151, where the 4 failures fail on master too (they read sibling repos) and one stale test was fixed. Bundle budget FAILS: the dashboard floor is 1357KB against a 905KB budget | fix |
-| R5 | Win back the dashboard bundle floor (lane FE): lazy-load the shell's Ask panel, console barrel and charts | building |
+| R4 | Final gates (c049c07f): tsc clean; lint 0 errors; build passes; vitest 10146/10151, where the 4 failures fail on master too (they read sibling repos) and one stale test was fixed. The bundle budget failed (dashboard floor 1357KB against 905KB) and was fixed in R5 | done |
+| R5 | Bundle floor won back (FE, 84827dca): 1357KB → 885KB against a 905KB budget, with no route violations and no budget or baseline edits. Ask and Feedback are lazy again, 92 files import console parts per file instead of through the barrel, and the heavy tabs on Studio, Facebook, Instagram and Shopper assistant are lazy. After this, tsc, lint, build and budget pass, and vitest is 10147/10151 (the 4 failures are on master too) | done |
+
+**Rule for later work:** import `@/components/console/<file>`, never the `@/components/console` barrel, because each barrel import costs bytes on its route.
 
 ## API gaps (need peakhour-api work before the page shows real data)
 
