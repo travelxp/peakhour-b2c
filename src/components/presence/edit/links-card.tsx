@@ -121,7 +121,7 @@ function LinksBody({ ctx }: { ctx: PanelContext<LinksResponse> }) {
           )}
           <div className="flex gap-2">
             <Button size="sm" disabled={busy || !canEdit} onClick={() => void review()}>
-              {busy ? "Preparing..." : "Review change"}
+              {busy ? "Sending..." : "Send for approval · free"}
             </Button>
             <Button size="sm" variant="outline" disabled={busy} onClick={() => { setDraft(null); setMessage(null); }}>
               Cancel

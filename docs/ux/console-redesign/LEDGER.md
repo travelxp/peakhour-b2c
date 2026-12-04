@@ -35,7 +35,7 @@ The owner asked on 2026-12-05 for the redesigned B2C Console to be built end to 
 | L5 | growth-overview, growth-decisions, growth-campaigns, growth-working, growth-goals | Growth core | building | |
 | L6 | growth-new, growth-plan, growth-started, growth-campaign-edit, growth-audiences, growth-creatives, growth-tracking | Campaign builder | building | |
 | L7 | commerce-overview, products, stock, pricing, reviews, assistant, carts, promos | Commerce | merged | 583a523f |
-| L8 | presence-overview, listing, reviews, requests, web-traffic, web-search, web-pages | Presence + Website | building | |
+| L8 | presence-overview, listing, reviews, requests, web-traffic, web-search, web-pages | Presence + Website | merged | c0104250 |
 | L9 | activity, acct-accounts, acct-peaks, acct-general, acct-team, acct-autonomy, acct-billing | Account + Autonomy | merged | 8e9e89d2 |
 
 ## Phase 2: Re-audit
@@ -81,3 +81,9 @@ The owner asked on 2026-12-05 for the redesigned B2C Console to be built end to 
   - The Leads and Sales tiles have no prior-window delta.
   - The setup step "test lead delivered" has no source.
   - The Ask "Switch to <business>" card needs a tool result of kind `switch_business`.
+- **Presence and Website (L8):**
+  - Reviews: no all-time star distribution, and no "ask in delivery email" toggle.
+  - Traffic: no orders matched to visits, and no window or compare parameter on analytics-insights.
+  - Search: no Top searches table, and no window parameter.
+  - Web pages: no published or sent-back lists with visits.
+  - Home: no "How customers found you" meters.

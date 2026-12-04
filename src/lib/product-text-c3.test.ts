@@ -15,17 +15,16 @@ const flat = (rel: string) =>
     .replace(/\s+/g, " ");
 
 describe("Presence says what it does", () => {
-  const home = flat("components/presence/presence-home.tsx");
+  const home = flat("components/presence/presence-overview.tsx");
   const card = flat("components/presence/network-connect-card.tsx");
 
   it("the header: what the page does today, and that a change is prepared here and approved by a person", () => {
-    expect(home).toContain("See your listing, how customers use it, and your reviews. You can prepare changes to your listing here. A person approves each one before it is sent.");
+    expect(home).toContain("See your listing, how customers use it, and your reviews. A person approves each change before it is sent.");
     expect(home).not.toContain("use Google for now");
     expect(home).not.toContain("Connect your Google Business Profile listing and answer");
   });
 
   it("the header no longer says 'everywhere'", () => {
-    expect(home).toContain("Your listing and reviews, in one place");
     expect(home).not.toContain("Be found, accurate");
   });
 
@@ -47,8 +46,6 @@ describe("Presence says what it does", () => {
     expect(home).not.toContain("Coming with Presence");
     expect(home).not.toContain("we keep them in sync across every network");
     expect(home).not.toContain("Explain this");
-    expect(home).toContain("<ListingPanel location={panelLocation} network={panelNetwork} label={fallbackLabel} />");
-    expect(home).toContain("<InsightsPanel location={panelLocation} network={panelNetwork} label={fallbackLabel} capabilities={aboutNetwork?.capabilities} />");
   });
 });
 
@@ -62,12 +59,12 @@ describe("the X page says what the composer does", () => {
 });
 
 describe("Approve & publish says where the page goes", () => {
-  const actions = flat("app/(site)/dashboard/pages/components/web-page-actions.tsx");
+  const actions = flat("components/website/web-pages-view.tsx");
   it("on Peakhour's own site, not the merchant's website", () => {
     expect(actions).toContain(
-      "This publishes the page on Peakhour’s own site, not on your website; connecting your own domain isn’t available yet.",
+      "It does not appear on your own website, which is not available yet.",
     );
-    expect(actions).toContain("Published on Peakhour’s site at /${res.slug}");
+    expect(actions).toContain("Published at ${webPageAddress(res.slug)}");
   });
   it("no promise that it is live on the merchant's website", () => {
     expect(actions).not.toContain("live on your website");

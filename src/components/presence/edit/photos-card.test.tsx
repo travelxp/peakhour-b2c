@@ -124,7 +124,7 @@ describe("the photos card", () => {
 
   it("another network's photo change is not listed here, and does not hold this network's tile", () => {
     const html = render({ changes: [change({ network: "net_b", id: "other" })] });
-    expect(html).not.toContain("Waiting: see Your requests");
+    expect(html).not.toContain("Waiting: see Requests");
     expect(html.match(/>Remove</g)).toHaveLength(1);
   });
 
@@ -171,12 +171,12 @@ describe("the photos card", () => {
 
   it("★a photo request is pointed at from the card even when the photo read has not answered, and the card keeps no list of its own", () => {
     const html = render({ data: null, changes: [change({ status: "validated" })] });
-    expect(html).toContain("Waiting: see Your requests");
-    expect(html).toContain('href="#request-c1"');
+    expect(html).toContain("Waiting: see Requests");
+    expect(html).toContain('href="/dashboard/presence/requests?item=c1"');
     for (const gone of ["Photo changes", "Awaiting your approval", "Remove this photo", "Undo (needs approval)"]) expect(html).not.toContain(gone);
   });
 
   it("a settled photo request leaves no waiting line", () => {
-    expect(render({ changes: [change({ status: "live" })] })).not.toContain("Waiting: see Your requests");
+    expect(render({ changes: [change({ status: "live" })] })).not.toContain("Waiting: see Requests");
   });
 });

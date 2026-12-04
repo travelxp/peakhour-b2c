@@ -41,69 +41,57 @@ describe("the insights panel", () => {
   });
 });
 
-describe("the Presence home", () => {
-  const home = flat("components/presence/presence-home.tsx");
+describe("the Presence scope and frame", () => {
+  const scope = flat("hooks/use-presence-scope.ts");
+  const frame = flat("components/presence/presence-frame.tsx");
   it("reads no panel before the capabilities and the connection statuses have settled", () => {
-    expect(home).toContain("const baseReady = !capsQ.isPending && statusQs.every((q) => !q.isPending);");
-    expect(home).toContain("const panelsReady = baseReady &&");
-    expect(home).toContain("useListingQuery(undefined, panelNetwork, panelsReady)");
-    // the panels sit in the branch that is drawn only once ready
-    expect(home.indexOf("{!panelsReady ? (")).toBeLessThan(home.indexOf("<ListingPanel"));
+    expect(scope).toContain("const baseReady = !capsQ.isPending && statusQs.every((q) => !q.isPending);");
+    expect(scope).toContain("const panelsReady = baseReady &&");
+    expect(scope).toContain("useListingQuery(undefined, panelNetwork, panelsReady)");
+    // the page body is drawn only once the scope is ready
+    expect(frame).toContain("!scope.panelsReady ? (");
+    expect(frame.indexOf("!scope.panelsReady ? (")).toBeLessThan(frame.indexOf("children(scope)"));
   });
   it("takes the default network from the connections, never the head of a sorted list", () => {
-    expect(home).not.toContain("networks[0]");
-    expect(home).toContain("networkSwitcher(connected, chosenNetwork, defaultQ.data?.connection?.network)");
-    expect(home).not.toContain("isDefault ? undefined");
+    expect(scope).not.toContain("networks[0]");
+    expect(scope).toContain("networkSwitcher(connected, chosenNetwork, defaultQ.data?.connection?.network)");
+    expect(scope).not.toContain("isDefault ? undefined");
   });
-  it("draws the listing, score, edit, insights and review cards only for the network the panels read, called with the network itself (PE-16)", () => {
-    expect(home).toContain("const reviewsOn = drawsReviews(aboutNetwork);");
-    expect(home).toContain("const listingOn = drawsListing(aboutNetwork);");
-    expect(home).toContain("const editOn = listingOn && aboutNetwork?.capabilities.edit !== false;");
+  it("draws the listing, edit and review cards only for the network the pages read, called with the network itself (PE-16)", () => {
+    expect(scope).toContain("reviewsOn: drawsReviews(aboutNetwork)");
+    expect(scope).toContain("const listingOn = drawsListing(aboutNetwork);");
+    expect(scope).toContain("editOn: listingOn && aboutNetwork?.capabilities.edit !== false");
     // the network judged is the network read
-    expect(home).toContain("const panelNetwork = aboutNetwork?.network;");
-    expect(home.indexOf("{listingOn ? (")).toBeLessThan(home.indexOf("<ListingScoreCard"));
-    expect(home.indexOf("{editOn ? (")).toBeLessThan(home.indexOf("<EditListingCard"));
-    expect(home.indexOf("<EditListingCard")).toBeLessThan(home.indexOf("<InsightsPanel"));
-    expect(home).toContain("capabilities={aboutNetwork?.capabilities}");
+    expect(scope).toContain("const panelNetwork = aboutNetwork?.network;");
+    const hooks = flat("hooks/use-presence-edit.ts");
+    expect(hooks).toContain('presenceEditKeys.offers(listingId ?? "", network ?? "")');
+    expect(hooks).toContain('presenceEditKeys.categories(listingId ?? "", network ?? "", q)');
   });
-  it("clears a pending form request when the network changes, and says a status read that failed", () => {
-    expect(home).toMatch(/setChosen\(undefined\); setReviewsPicked\(undefined\); \/\/ a form opened for one network's listing is not a request for another's setEditRequest\(null\);/);
-    expect(home).toContain("unreadableNetworks(networks, statusQs)");
-    expect(home).toContain("<UnreadableNote networks={unreadable} />");
+  it("keeps the network and listing in the address, and clears the listing when the network changes", () => {
+    expect(scope).toContain('params?.get("network")');
+    expect(scope).toContain('params?.get("location")');
+    expect(scope).toContain("chooseNetwork: (value: string) => setParams({ network: value, location: undefined })");
   });
-  it("offers connected networks only: cards come from every connectable network, the switcher from the connected", () => {
-    expect(home).toContain("networks.map((n) => ( <NetworkConnectCard");
-    expect(home).toContain("connectedNetworks(networks, statusOf)");
+  it("says a status read that failed, and offers connected networks only", () => {
+    expect(scope).toContain("unreadableNetworks(networks, statusQs)");
+    expect(frame).toContain("<UnreadableNote networks={unreadable} />");
+    expect(frame).toContain("networks.map((n) => <NetworkConnectCard");
+    expect(scope).toContain("connectedNetworks(networks, statusOf)");
   });
-  it("draws the review cards only for a network that declares reviews, and passes the network to the kit", () => {
-    expect(home).toContain("{reviewsOn && !listAnswer.isPending ? (");
-    // the reviews wait for the listing read that says whether there are several places
-    expect(home).toContain("{reviewsOn && listAnswer.isPending ? <Skeleton");
-    expect(home).toContain("<ReviewSummaryCard location={reviewsPlace ?? location} network={panelNetwork}");
-    // PE-R: the kit is drawn for any network with reviews; a network with no listing draws it only when its link exists
-    expect(home).toContain("{reviewsOn && !listAnswer.isPending ? <ReviewKitCard location={location} network={panelNetwork} hideUnlessReady={!listingOn} /> : null}");
+  it("each page draws its panels for what the network declares, keyed by place and network", () => {
+    const listing = flat("components/presence/listing-page.tsx");
+    expect(listing).toContain("scope.editOn ? (");
+    expect(listing).toContain("scope.photosOn ? (");
+    for (const [card, key] of [["PostsCard", "posts"], ["ServicesCard", "services"], ["DetailsCard", "details"], ["LinksCard", "links"]]) {
+      expect(listing).toContain(`<${card} key={\`${key}|\${key}\`}`);
+    }
+    const reviews = flat("components/presence/reviews-page.tsx");
+    expect(reviews).toContain("<ReviewKitCard location={scope.panelLocation} network={scope.panelNetwork} hideUnlessReady={!scope.listingOn} />");
   });
-  it("PE-R: a business with several places starts from every place side by side, and picking one narrows the whole page to it", () => {
-    expect(home).toContain("wantsPlacesView({ hasSwitcher: !!switcher, narrowed: reviewsPlace !== undefined })");
-    expect(home).toContain("<ReviewPlacesCard");
-    // the places card's pick, and the listing switcher's choice, both narrow
-    // ★THE LISTING SELECT AND THE REVIEWS' SCOPE ARE TWO CONTROLS: picking a place for the reviews never changes the listing, and the
-    // listing select never offers "All locations" (an edit must not appear to apply to all of them)
-    expect(home).toContain("onPick={(place) => setReviewsPicked(place)}");
-    expect(home).toContain("onChange={(e) => setChosen(e.target.value)}");
-    expect(home).not.toMatch(/id="presence-location"[\s\S]{0,400}All locations/);
-    // the select itself offers "All locations", so narrowing is always reversible, and it says which place the other panels show
-    expect(home).toContain('<option value={ALL_LOCATIONS}>All locations</option>');
-    expect(home).toContain("value={reviewsPlace ?? ALL_LOCATIONS}");
-    expect(home).toContain('id="presence-reviews-scope"');
-    expect(home).toContain("show this one listing");
-    // and a way back to all of them from the narrowed card
-    expect(home).toContain("onShowAll={switcher ? () => setReviewsPicked(undefined) : undefined}");
-    // and the places card is keyed by network, so one network's rows are never another's while it loads
-    expect(home).toContain('key={panelNetwork ?? "default"}');
-  });
-  it("falls back to the chosen network's label so nothing says 'nothing is connected' beside a connected card", () => {
-    expect(home).toContain("label={fallbackLabel}");
+  it("a business with several places can see every place side by side, and pick one", () => {
+    const reviews = flat("components/presence/reviews-page.tsx");
+    expect(reviews).toContain("<ReviewPlacesCard");
+    expect(reviews).toContain("onPick={(place) => scope.chooseLocation(place)}");
   });
 });
 
@@ -122,14 +110,14 @@ describe("the review kit and the edit queries carry the network", () => {
 });
 
 describe("the one publishing status (GBP Issue 1)", () => {
-  const home = flat("components/presence/presence-home.tsx");
-  it("is drawn once, where changes can be made, above every panel it speaks for", () => {
-    expect(home.match(/<PublishingStatus /g)).toHaveLength(1);
-    // photos are drawn on their own declaration, so a network with photos and no edit forms still gets the status
-    expect(home).toContain("{editOn || photosOn ? <PublishingStatus location={panelLocation} network={panelNetwork} onRedo={openForm} canRedo={(f) => editOn || f === \"media\"} /> : null}");
-    for (const panel of ["<ListingScoreCard", "<EditListingCard", "<PhotosCard", "<PostsCard", "<ServicesCard", "<DetailsCard", "<LinksCard"]) {
-      expect(home.indexOf("<PublishingStatus "), panel).toBeLessThan(home.indexOf(panel));
+  it("is drawn once on the Listing page, above every panel it speaks for, and once on Requests", () => {
+    const listing = flat("components/presence/listing-page.tsx");
+    expect(listing.match(/<PublishingStatus /g)).toHaveLength(1);
+    expect(listing).toContain("{scope.editOn || scope.photosOn ? <PublishingStatus location={location} network={network} /> : null}");
+    for (const panel of ["<ListingPanel", "<EditListingCard", "<PhotosCard", "<PostsCard", "<ServicesCard", "<DetailsCard", "<LinksCard"]) {
+      expect(listing.indexOf("<PublishingStatus "), panel).toBeLessThan(listing.indexOf(panel));
     }
+    expect(flat("components/presence/requests-page.tsx").match(/<PublishingStatus /g)).toHaveLength(1);
   });
   it("no panel says it again: the per-panel switch-off notice is not rendered anywhere", () => {
     for (const f of ["components/presence/edit/edit-listing-card.tsx", "components/presence/edit/extra-panel.tsx", "components/presence/edit/photos-card.tsx"]) {
@@ -143,49 +131,29 @@ describe("the one publishing status (GBP Issue 1)", () => {
     const s = flat("components/presence/publishing-status.tsx");
     expect(s).toContain("useListingQuery(location, network)");
     expect(s).toContain("publishingBanner(entry, caps.data.can)");
-    // the requests list reads the same changes the edit card reads (one query key), and says every stage through requestStatus
-    expect(s).toContain("useListingChanges(listing?.id)");
-    expect(flat("components/presence/requests-list.tsx")).toContain("requestStatus(change, label, can, publishing, { when, now })");
     expect(s).not.toContain('role="status"');
+  });
+  it("the Requests page reads the same changes the edit card reads (one query key), and says every stage through requestStatus", () => {
+    const s = flat("components/presence/requests-page.tsx");
+    expect(s).toContain("useListingChanges(listingQ.data?.listing?.id)");
+    expect(s).toContain("requestStatus(c, entry.label, caps.data.can, entry.publishing ?? null");
+    // sending anything to the network is confirmed first
+    expect(s).toContain('confirmLabel="Approve and send"');
   });
   it("the prepared notice reads held from the same publishing answer as the status", () => {
     expect(flat("components/presence/edit/edit-listing-card.tsx")).toContain("preparedWords(r.notChecked.length, cap!, primaryEntry(listingQ.data)?.publishing)");
   });
 });
 
-describe("the one summary line (GBP L7)", () => {
-  const home = flat("components/presence/presence-home.tsx");
-  it("is drawn once, above the reviews, the status and every panel, and only for a network with a listing", () => {
-    expect(home.match(/<PresenceSummary /g)).toHaveLength(1);
-    expect(home).toContain("{listingOn ? <PresenceSummary location={panelLocation} network={panelNetwork} writes={editOn || photosOn} nameAskHref={nameAsk.show ? `#${nameAsk.anchor}` : undefined} /> : null}");
-    for (const part of ["<ReviewSummaryCard", "<PublishingStatus ", "<ListingScoreCard", "<EditListingCard"]) {
-      expect(home.indexOf("<PresenceSummary "), part).toBeLessThan(home.indexOf(part));
-    }
-  });
-  it("the question 'Is this your business?' is drawn once per network, right under the line and above every panel", () => {
-    expect(home.match(/<NameAskPanel /g)).toHaveLength(1);
-    expect(home).toContain("<NameAskPanel key={n.network} network={n} />");
-    expect(home.indexOf("<PresenceSummary ")).toBeLessThan(home.indexOf("<NameAskPanel "));
-    for (const part of ["<ReviewSummaryCard", "<PublishingStatus ", "<ListingScoreCard", "<EditListingCard"]) {
-      expect(home.indexOf("<NameAskPanel "), part).toBeLessThan(home.indexOf(part));
-    }
-    // the summary counts it from the same read the panel draws from
-    expect(home).toContain("useNameAsk(aboutNetwork)");
+describe("the question 'Is this your business?' (GBP L14)", () => {
+  const frame = flat("components/presence/presence-frame.tsx");
+  it("is drawn once per network, on Home, from the same read as the connect card", () => {
+    expect(frame.match(/<NameAskPanel /g)).toHaveLength(1);
+    expect(frame).toContain("<NameAskPanel key={n.network} network={n} />");
+    expect(flat("hooks/use-presence-scope.ts")).toContain("useNameAsk(aboutNetwork)");
     expect(flat("components/presence/name-ask-panel.tsx")).toContain("id={ask.anchor}");
     // no network is named in the panel
     expect(flat("components/presence/name-ask-panel.tsx")).not.toMatch(/Google/);
-  });
-  it("every anchor the line links to exists on the page", () => {
-    expect(home).toContain('<div id="listing-score">');
-    expect(flat("components/presence/publishing-status.tsx")).toContain('<section id="publishing-status"');
-    expect(flat("components/presence/requests-list.tsx")).toContain("id={SUMMARY_ANCHORS.requests}");
-    expect(flat("components/presence/requests-list.tsx")).toContain("id={requestRowId(change.id)}");
-  });
-  it("adds no request: it reads the keys the status, the score card and the edit card read, and decides nothing itself", () => {
-    const s = flat("components/presence/presence-summary.tsx");
-    for (const read of ["useListingQuery(location, network)", "useEditCapabilities()", "useListingChanges(listingQ.data?.listing?.id)", "useListingScore(location, network)"]) expect(s).toContain(read);
-    expect(s).toContain("summaryLine({");
-    expect(s).not.toMatch(/Google|publishingBanner|requestStatus/);
   });
   it("the sections keep no status of their own: no card draws a request's stage or buttons", () => {
     for (const f of ["edit-listing-card", "extra-panel", "photos-card"]) {
