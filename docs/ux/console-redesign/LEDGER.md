@@ -34,7 +34,7 @@ The owner asked on 2026-12-05 for the redesigned B2C Console to be built end to 
 | L4 | studio-make, studio-shortlist, studio-learned, acct-drive | Studio + Drive | building | |
 | L5 | growth-overview, growth-decisions, growth-campaigns, growth-working, growth-goals | Growth core | building | |
 | L6 | growth-new, growth-plan, growth-started, growth-campaign-edit, growth-audiences, growth-creatives, growth-tracking | Campaign builder | building | |
-| L7 | commerce-overview, products, stock, pricing, reviews, assistant, carts, promos | Commerce | building | |
+| L7 | commerce-overview, products, stock, pricing, reviews, assistant, carts, promos | Commerce | merged | 583a523f |
 | L8 | presence-overview, listing, reviews, requests, web-traffic, web-search, web-pages | Presence + Website | building | |
 | L9 | activity, acct-accounts, acct-peaks, acct-general, acct-team, acct-autonomy, acct-billing | Account + Autonomy | building | |
 
@@ -51,3 +51,13 @@ The owner asked on 2026-12-05 for the redesigned B2C Console to be built end to 
 - **Needs you (CB-2):** one endpoint is missing. `useNeedsYou` composes `/v1/attention`, `/v1/home/summary` and `/v1/content/needs-ok`. There are no waiting counts for Inbox, Leads or Google reviews, so `alsoWaiting.inbox`, `alsoWaiting.leads` and `alsoWaiting.googleReviews` are null and those badges are hidden.
 - **Work log (CB-3):** there is no single feed, so `useWorkLog` composes the existing activity and jobs reads.
 - **Logos:** `public/brands/messenger.svg` is a stand-in glyph and must be swapped for the official Messenger file. Email has no official asset and uses the lucide `Mail` glyph.
+- **Commerce (L7):**
+  - Overview: sales by owner.
+  - Windowed and prior-period reads on Overview, Reviews, Carts and Assistant.
+  - Products: fix listing, Shopify re-sync, and sold, category and stock per product.
+  - Stock: supplier lead time.
+  - Pricing: stop a test, "Not now" on a suggestion, per-product margin, and the tests-at-once limit.
+  - Reviews: publish a reply, and Done.
+  - Assistant: answered and handed-to-team counts.
+  - Carts: weekly recovered chart and the by-reminder table.
+  - Promos: drafts, "Send a test to me", and rewrite.
