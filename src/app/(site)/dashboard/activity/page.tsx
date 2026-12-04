@@ -1,22 +1,15 @@
-import Link from "next/link";
+import { Suspense } from "react";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import { NotAvailableYet } from "@/components/console";
-import { Button } from "@/components/ui/button";
+import { LoadingState } from "@/components/console";
+import { ActivityScreen } from "./_components/activity-screen";
 
-/**
- * Placeholder for a route of the Console redesign (docs/ux/console-redesign/MAP.md). It exists so the navigation never 404s.
- * The page lane that owns this directory replaces this file.
- */
 export default function Page() {
   return (
     <PageShell width="standard">
-      <PageHeader title="Activity" description="Work Peakhour is doing for you right now, and what finished." />
-      <NotAvailableYet what="the one activity feed. Running work is on the current page" />
-      <div>
-        <Button asChild variant="outline" size="sm">
-          <Link href="/dashboard/tasks">Open the current version</Link>
-        </Button>
-      </div>
+      <PageHeader title="Activity" description="Work Peakhour is doing for you right now, what it did, and what did not finish." />
+      <Suspense fallback={<LoadingState shape="list" />}>
+        <ActivityScreen />
+      </Suspense>
     </PageShell>
   );
 }

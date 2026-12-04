@@ -72,7 +72,7 @@ export default function FeedbackAdminPage() {
             </Link>
           </Button>
         }
-        title="Feedback Tickets"
+        title="Feedback tickets"
         description="Review user feedback with AI-powered triage."
       />
 

@@ -129,14 +129,14 @@ export default function BillingPage() {
           );
           toast.success(
             res?.activated
-              ? "Payment confirmed — your plan is now active."
-              : "Payment received — activating your plan…",
+              ? "Payment confirmed — your subscription is now active."
+              : "Payment received — activating your subscription…",
             res?.activated
               ? undefined
               : { description: "This can take a few seconds to reflect." },
           );
         } else {
-          toast.success("Payment received — activating your plan…");
+          toast.success("Payment received — activating your subscription…");
         }
       } catch {
         // Best-effort: the webhook remains the backstop. Never alarm the buyer.
@@ -155,7 +155,7 @@ export default function BillingPage() {
             the query resolved. */}
         <PageHeader
           title="Billing"
-          description="Manage your plan, usage, and payment details"
+          description="Your subscription, how you pay, and your invoices."
         />
         <div className="flex justify-center py-12">
           <div className="h-8 w-8 animate-spin rounded-full border-4 border-muted border-t-primary" />
@@ -236,7 +236,7 @@ export default function BillingPage() {
     <PageShell width="narrow">
       <PageHeader
         title="Billing"
-        description="Manage your plan, usage, and payment details"
+        description="Your subscription, how you pay, and your invoices."
       />
 
       {/* The measure now comes from PageShell (narrow, CENTRED). This block
@@ -258,7 +258,7 @@ export default function BillingPage() {
               {/* h2, not h3: PageHeader now emits the page's <h1>, so a
                   section heading at h3 would skip a level (axe
                   `heading-order`). Visual weight is unchanged. */}
-              <h2 className="font-semibold">Current Plan</h2>
+              <h2 className="font-semibold">Subscription</h2>
               {/* The badge describes what the BUSINESS owns: its own state,
                   named by its own lines (`planHeadline`, api#1510). */}
               <Badge
@@ -305,7 +305,7 @@ export default function BillingPage() {
               bare "No plan" chip. */}
           {headline.padlocked ? (
             <p className="mb-4 text-sm text-warning-on-tint">
-              Your business has no plan. Buy Peakhour Suite or Agency to keep
+              Your business has no subscription. Buy Peakhour Suite or Agency to keep
               using Peakhour.
             </p>
           ) : null}
@@ -373,7 +373,7 @@ export default function BillingPage() {
             least one. */}
         {products.length > 0 && (
           <div className="rounded-2xl border bg-muted/30 px-5 pt-4 pb-5">
-            <h2 className="mb-3 font-semibold">Your plans</h2>
+            <h2 className="mb-3 font-semibold">Your subscriptions</h2>
             <ul className="space-y-2">
               {products.map((p) => (
                 <li
@@ -474,7 +474,7 @@ export default function BillingPage() {
           </div>
         )}
 
-        {/* Features unlocked on this plan — sourced from the entitlements
+        {/* Features unlocked on this subscription — sourced from the entitlements
             snapshot so it reflects whatever cfg_plans currently grants,
             not a hardcoded enumeration that would drift from the seed. */}
         {features.length > 0 ? (
@@ -482,7 +482,7 @@ export default function BillingPage() {
             <CardHeader>
               <CardTitle className="text-base">Features included</CardTitle>
               <CardDescription>
-                Resolved from your plan + any add-ons or platform grants.
+                Resolved from your subscription + any add-ons or platform grants.
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -506,7 +506,7 @@ export default function BillingPage() {
         {/* Payment method */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Payment Method</CardTitle>
+            <CardTitle className="text-base">Payment method</CardTitle>
             <CardDescription>
               Manage your payment details and billing address
             </CardDescription>
