@@ -173,7 +173,7 @@ export function useAudiencePlan(opts?: { onPlanned?: (res: AudiencePlanResponse)
             onClick: () => {
               // The ads hub is one surface with a `?channel=` parameter, so the
               // return path follows the platform too.
-              const returnTo = `/dashboard/ads?channel=${encodeURIComponent(platform)}`;
+              const returnTo = `/dashboard/growth/campaigns?channel=${encodeURIComponent(platform)}`;
               window.location.href = reconnectHref(
                 platform === "linkedin" ? ADS_LINKEDIN_PATH : returnTo,
                 adsProviderFor(platform) ?? LINKEDIN_ADS_PROVIDER,

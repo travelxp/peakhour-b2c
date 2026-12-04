@@ -128,8 +128,7 @@ describe("the sidebar is the Console map (MAP A2)", () => {
     const groups = navGroupsFor("present");
     const OLD = [
       "/dashboard/strategist", "/dashboard/content/news", "/dashboard/content/seasonal-events", "/dashboard/content/sources", "/dashboard/content/ledger",
-      "/dashboard/content/repurposed/abc", "/dashboard/ads", "/dashboard/growth/channels", "/dashboard/growth/learning", "/dashboard/growth/learning/creatives",
-      "/dashboard/growth/learning/signals", "/dashboard/growth/rules", "/dashboard/growth/rules/audiences/x", "/dashboard/growth/rules/business", "/dashboard/growth/start",
+      "/dashboard/content/repurposed/abc", "/dashboard/growth/start",
       "/dashboard/commerce/catalog", "/dashboard/commerce/inventory", "/dashboard/commerce/win-back", "/dashboard/commerce/broadcasts", "/dashboard/commerce/knowledge",
       "/dashboard/commerce/channels", "/dashboard/commerce/autopilot", "/dashboard/insights/analytics", "/dashboard/insights/search-console", "/dashboard/pages", "/dashboard/pages/abc",
       "/dashboard/studio/library", "/dashboard/studio/new", "/dashboard/tasks", "/dashboard/presence/review-poster", "/dashboard/presence/edit",
@@ -250,16 +249,14 @@ describe("pillar tabs", () => {
     expect(activeTab("/dashboard/inbox", settings)).toBeUndefined();
   });
 
-  it("lights Campaigns on the old ads page and on the pages that became its tabs", () => {
-    expect(activeTab("/dashboard/ads/campaigns", growth)?.href).toBe("/dashboard/growth/campaigns");
-    expect(activeTab("/dashboard/growth/channels", growth)?.href).toBe("/dashboard/growth/campaigns");
+  it("lights Campaigns on the pages that became its tabs (the old routes only redirect)", () => {
     expect(activeTab("/dashboard/growth/campaigns/tracking", growth)?.href).toBe("/dashboard/growth/campaigns");
-    expect(activeTab("/dashboard/growth/rules/audiences", growth)?.href).toBe("/dashboard/growth/campaigns");
-    expect(activeTab("/dashboard/growth/learning/creatives", growth)?.href).toBe("/dashboard/growth/campaigns");
+    expect(activeTab("/dashboard/growth/campaigns/audiences/abc", growth)?.href).toBe("/dashboard/growth/campaigns");
+    expect(activeTab("/dashboard/growth/campaigns/creatives", growth)?.href).toBe("/dashboard/growth/campaigns");
   });
 
-  it("a nested Growth page lights Goals (the old limits), not Home", () => {
-    expect(activeTab("/dashboard/growth/rules", growth)?.href).toBe("/dashboard/growth/goals");
+  it("a nested Goals page lights Goals, not Home", () => {
+    expect(activeTab("/dashboard/growth/goals", growth)?.href).toBe("/dashboard/growth/goals");
   });
 
   it("finds the pillar only for multi-page pillars", () => {

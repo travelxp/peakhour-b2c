@@ -7,8 +7,6 @@ import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { Button } from "@/components/ui/button";
 import { OAuthConnectResult } from "@/components/integrations/oauth-connect-result";
 import { AdvertisingDeclarationSection } from "@/components/ads/advertising-declaration-section";
-import { BusinessProfileSummary } from "@/components/audience/business-profile-summary";
-import { AudienceExclusionsCard } from "@/components/ads/audience-exclusions-card";
 import {
   BreakdownTable,
   ChannelLogoStack,
@@ -52,7 +50,9 @@ export function CampaignsScreen() {
   const w = useWindow();
   const gw = growthWindow(w);
   const q = useGrowthV2Channels(gw.key);
-  const data = q.data && "data" in q.data ? q.data.data : undefined;
+  // A sample (501 NOT_BUILT) is not the merchant's data: never map its campaigns, spend or CSV (the gap is stated below).
+  const isSample = !!q.data && "data" in q.data && q.data.preview === true;
+  const data = q.data && "data" in q.data && !isSample ? q.data.data : undefined;
   const refused = q.data && "refusal" in q.data ? q.data.refusal : undefined;
   const [filter, setFilter] = useState<CampaignFilter>("all");
   const [search, setSearch] = useState("");
@@ -106,6 +106,8 @@ export function CampaignsScreen() {
         <ErrorState what="your campaigns" onRetry={() => void q.refetch()} />
       ) : !q.data ? (
         <LoadingState shape="table" label="Loading your campaigns" />
+      ) : isSample ? (
+        <NotAvailableYet what="the campaigns table. The campaigns read is not built yet, so nothing here is your own data. You can still create and manage campaigns on each channel below" />
       ) : refused ? (
         <NotAvailableYet
           what={
@@ -126,8 +128,6 @@ export function CampaignsScreen() {
       ) : null}
 
       <CampaignManage />
-      <BusinessProfileSummary />
-      <AudienceExclusionsCard />
     </PageShell>
   );
 }
@@ -142,7 +142,7 @@ function CampaignTable({ data, rows }: { data: ChannelsResponse; rows: CampaignR
       header: "Campaign",
       sortValue: (c) => c.name.toLowerCase(),
       render: (c) => (
-        <Link href={`${CAMPAIGNS_ROUTE}?channel=${PLATFORM_PANEL[c.platform]}#manage-campaigns`} className="font-semibold hover:underline" aria-label={`${c.name}: manage on ${PLATFORM_APPS[c.platform].label}`}>
+        <Link href={`${CAMPAIGNS_ROUTE}/${encodeURIComponent(c.id)}?channel=${PLATFORM_PANEL[c.platform]}`} className="font-semibold hover:underline" aria-label={`${c.name}: manage on ${PLATFORM_APPS[c.platform].label}`}>
           {c.name}
         </Link>
       ),
@@ -188,7 +188,7 @@ function CampaignTable({ data, rows }: { data: ChannelsResponse; rows: CampaignR
       key: "manage",
       header: "Manage",
       render: (c) => (
-        <Link href={`${CAMPAIGNS_ROUTE}?channel=${PLATFORM_PANEL[c.platform]}#manage-campaigns`} className="text-state-info-on-tint hover:underline">
+        <Link href={`${CAMPAIGNS_ROUTE}/${encodeURIComponent(c.id)}?channel=${PLATFORM_PANEL[c.platform]}`} className="text-state-info-on-tint hover:underline">
           Start, pause or edit
         </Link>
       ),

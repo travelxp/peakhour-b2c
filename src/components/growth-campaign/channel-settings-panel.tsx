@@ -81,7 +81,7 @@ export function ChannelSettingsPanel({ plan, money, onOverride }: { plan: Campai
   const on = new Set(activeChannels(plan));
   const tabs = SETTINGS_CHANNEL_ORDER.map((k) => {
     const spec = CHANNEL_SETTINGS_SPEC[k];
-    return { key: k, label: spec.label, count: !spec.available ? "not yet" : on.has(k) ? "on" : "off" };
+    return { key: k, label: spec.label, icon: <ChannelLogoStack channels={spec.logos} size={14} />, count: !spec.available ? "not yet" : on.has(k) ? "on" : "off" };
   });
   const asked = params?.get("tab");
   const current: SettingsChannelKey = (SETTINGS_CHANNEL_ORDER as readonly string[]).includes(asked ?? "") ? (asked as SettingsChannelKey) : "meta";

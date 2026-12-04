@@ -1,4 +1,3 @@
-export { AutonomyLadder, PROMOTE_TO_L2_AFTER, PROMOTE_TO_L3_WEEKS, weeksAtLevel } from "./autonomy-ladder";
 export { BenchmarkRows } from "./benchmark-rows";
 export { CreativeLeaderboard, rankPatterns } from "./creative-leaderboard";
 export { DecisionCard } from "./decision-card";

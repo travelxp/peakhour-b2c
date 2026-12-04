@@ -100,9 +100,9 @@ describe("Add space: choose", () => {
     expect(out).not.toContain("Peaks a month");
   });
 
-  it("always carries the note that dollar amounts are about, at the list price, and that usage is never charged", () => {
+  it("always carries the note that usage is never charged, and no dollar figure", () => {
     const out = panel(usage());
-    expect(out).toContain("about, at the list price of $1 per 1,000 Peaks");
+    expect(out).not.toMatch(/\$|list price/);
     expect(out).toContain("Nothing is charged for the space you use");
   });
 });

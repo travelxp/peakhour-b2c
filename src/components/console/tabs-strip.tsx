@@ -11,6 +11,8 @@ export interface TabItem {
   /** Sub-route tab: a link. Omit to keep the tab in `?tab=`. */
   href?: string;
   count?: number | string;
+  /** Optional leading icon (a channel logo), drawn before the label. Decorative: the label says the name. */
+  icon?: React.ReactNode;
 }
 
 /** Which tab is active: an href tab whose path is the longest prefix of `pathname`, else the `?tab=` value, else the first tab. Exported for tests. */
@@ -71,6 +73,7 @@ export function TabsStrip({ tabs, pinnedTitle, label = "Page sections", classNam
             const on = t.key === active;
             const inner = (
               <>
+                {t.icon ? <span aria-hidden className="mr-1.5 inline-flex align-middle">{t.icon}</span> : null}
                 {t.label}
                 {t.count !== undefined && <span className="ml-1 rounded-full bg-muted px-1.5 text-micro">{t.count}</span>}
               </>

@@ -232,7 +232,7 @@ describe("First run", () => {
       expect(out.indexOf(">Leads<")).toBeLessThan(out.indexOf('data-testid="locked-goals"'));
       expect(out).toContain(NEED_CAT.sentence);
       expect(out).toContain(NEED_STORE.sentence);
-      expect(out).toContain('href="/dashboard/growth/rules/business"');
+      expect(out).toContain('href="/dashboard/growth/campaigns/audiences/business"');
       expect(out).toContain('href="/dashboard/integrations"');
       expect(out).toContain("opacity-70");
     });
@@ -303,7 +303,7 @@ describe("First run", () => {
     expect(out).toContain("63%");
     expect(out).toContain("₹37,500");
     expect(out).toContain("Not connected yet");
-    expect(out).toContain("Left out because you turned them off in Guardrails: X");
+    expect(out).toContain("Left out because you turned them off in Autonomy settings: X");
   });
 
   it("asks for the time zone while there is none, prefilled with the suggestion", () => {

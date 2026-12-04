@@ -23,8 +23,7 @@ export interface NewCampaignOption {
 }
 
 /**
- * NC-1: where each channel's New campaign opens, in the order the merchant sees them. Meta, Google and X open their create form on
- * the Ads hub (`?new=1`); LinkedIn has no create on the hub (a campaign there is a boosted post), so it opens the Boost tab; TikTok
+ * NC-1: where each channel's New campaign opens, in the order the merchant sees them. Meta, Google and X open the plan builder; LinkedIn has no create on the hub (a campaign there is a boosted post), so it opens the Boost tab; TikTok
  * has no ad channel at all.
  */
 const ORDER: Array<{ key: NewCampaignChannelKey; label: string; hub?: boolean }> = [
@@ -38,26 +37,15 @@ const ORDER: Array<{ key: NewCampaignChannelKey; label: string; hub?: boolean }>
 /** The one sentence under the New campaign button. True for every row: Meta, Google and X save paused, LinkedIn saves a draft. */
 export const NEW_CAMPAIGN_SAVE_NOTE = "Nothing spends until you turn it on: campaigns are saved paused, LinkedIn boosts as drafts. No Growth setup needed.";
 
-/**
- * The Ads hub URL that opens a channel's create form. On the hub, `hubSearch` is the current URL: the channel's own params (the
- * account the merchant is looking at) are kept, so the form opens on THAT account and not the default. Everything else is dropped.
- */
-function hubHref(key: AdsChannelKey, hubSearch?: { get(name: string): string | null }): string {
-  const search = new URLSearchParams({ channel: key });
-  for (const owned of ADS_CHANNELS.find((c) => c.key === key)?.ownedParams ?? []) {
-    const v = hubSearch?.get(owned);
-    if (v) search.set(owned, v);
-  }
-  search.set("new", "1");
-  return `${CAMPAIGNS_ROUTE}?${search.toString()}`;
-}
+/** Where every connected channel's New campaign goes: the plan builder (one creation flow). */
+const NEW_CAMPAIGN_HREF = `${CAMPAIGNS_ROUTE}/new`;
 
 /**
  * One row per channel, always the same five in the same order. A live connection opens the create flow; a stale one says Reconnect
  * and an absent one says Connect (both to Connected accounts); TikTok is never available. The caller decides what to show while the
  * connections load or failed to load: this never claims "not connected" for connections it was not given.
  */
-export function newCampaignOptions(integrations: readonly AdsIntegrationRow[], hubSearch?: { get(name: string): string | null }): NewCampaignOption[] {
+export function newCampaignOptions(integrations: readonly AdsIntegrationRow[]): NewCampaignOption[] {
   return ORDER.map((o): NewCampaignOption => {
     if (o.key === "tiktok") return { key: "tiktok", label: o.label, state: "unavailable", href: undefined, note: "TikTok ads aren't in Peakhour yet" };
     const channel = ADS_CHANNELS.find((c) => c.key === o.key);
@@ -71,7 +59,7 @@ export function newCampaignOptions(integrations: readonly AdsIntegrationRow[], h
       if (conn === "absent" && posts !== "absent") return { key: o.key, label: o.label, state: "connect", href: CONNECT_AD_ACCOUNT_HREF, note: "Connect LinkedIn Ads to boost a post" };
       if (conn === "connected") return { key: o.key, label: o.label, state: "connected", href: LINKEDIN_BOOST_HREF, note: "Starts from one of your LinkedIn posts" };
     } else if (conn === "connected") {
-      return { key: o.key, label: o.label, state: "connected", href: hubHref(o.key as AdsChannelKey, hubSearch), note: "" };
+      return { key: o.key, label: o.label, state: "connected", href: NEW_CAMPAIGN_HREF, note: "" };
     }
     if (conn === "needs_reauth") return { key: o.key, label: o.label, state: "reconnect", href: CONNECT_AD_ACCOUNT_HREF, note: "The connection needs renewing" };
     return { key: o.key, label: o.label, state: "connect", href: CONNECT_AD_ACCOUNT_HREF, note: "Not connected yet" };

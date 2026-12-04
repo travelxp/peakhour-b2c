@@ -9,6 +9,7 @@ import {
   ChannelLogoStack,
   ErrorState,
   LoadingState,
+  NotAvailableYet,
   NeedsYouList,
   StatusPill,
   TileGrid,
@@ -193,7 +194,9 @@ const HEALTH_PILL: Record<ChannelsResponse["health"][number]["state"], { tone: "
 
 function ChannelTiles({ windowKey }: { windowKey: "7d" | "month" | "90d" }) {
   const q = useGrowthV2Channels(windowKey);
-  const data = q.data && "data" in q.data ? q.data : undefined;
+  // A sample (501 NOT_BUILT) is not the merchant's data: say so instead of showing its tiles.
+  const isSample = !!q.data && "data" in q.data && q.data.preview === true;
+  const data = q.data && "data" in q.data && !isSample ? q.data : undefined;
   return (
     <section className="flex flex-col gap-2.5 rounded-lg border bg-card px-4 py-3.5" data-slot="channel-tiles">
       <div className="flex flex-wrap items-baseline gap-2">
@@ -206,6 +209,8 @@ function ChannelTiles({ windowKey }: { windowKey: "7d" | "month" | "90d" }) {
         <ErrorState what="your ad channels" onRetry={() => void q.refetch()} />
       ) : !q.data ? (
         <LoadingState shape="tiles" label="Loading your ad channels" />
+      ) : isSample ? (
+        <NotAvailableYet what="your channel results. The channels read is not built yet" />
       ) : !data ? (
         <p className="text-sm text-muted-foreground">Not available yet: channels show once your ads plan is set up.</p>
       ) : (

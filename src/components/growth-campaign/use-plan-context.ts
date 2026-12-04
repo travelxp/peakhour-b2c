@@ -18,14 +18,16 @@ const PLATFORM_CHANNEL: Record<string, SettingsChannelKey> = { meta: "meta", goo
 /** Real reads the builder needs: connections, declaration, what is left of the monthly limit, campaigns already running, approved ads. */
 export function usePlanContext(plan: CampaignPlan | null) {
   const { org } = useAuth();
-  const { formatCurrency } = useLocale();
+  const { formatCurrency, formatNumber } = useLocale();
   const integrations = useQuery({ queryKey: ["content-hub-integrations"], queryFn: () => api.get<{ integrations: IntegrationRow[] }>("/v1/integrations"), staleTime: 30_000 });
   const declaration = useAdvertisingDeclarationStatus();
   const channels = useQuery({ queryKey: ["growth-v2", "channels", "month"], queryFn: () => growthV2Api.channels("month"), staleTime: 60_000, retry: false });
   const creatives = useQuery({ queryKey: ["growth-creatives", "approved-by-channel"], queryFn: () => growthApi.listCreatives({ status: ["approved", "deployed"], limit: 100 }), staleTime: 60_000, retry: false });
 
   const connections: ConnectionMap | null = useMemo(() => (integrations.data ? connectionsFrom(integrations.data.integrations) : null), [integrations.data]);
-  const currency = org?.currency ?? "USD";
+  // Unknown store currency: undefined, and amounts show as plain numbers (never a guessed "USD").
+  const currency = org?.currency || undefined;
+  const money = useMemo(() => (currency ? formatCurrency : (n: number) => formatNumber(n, { maximumFractionDigits: 2 })), [currency, formatCurrency, formatNumber]);
 
   const monthlyLeft = useMemo(() => {
     const p = channels.data?.pacing;
@@ -63,5 +65,5 @@ export function usePlanContext(plan: CampaignPlan | null) {
     approvedCreativesByChannel: approvedByChannel,
   };
 
-  return { connections, connectionsLoading: integrations.isPending, connectionsError: integrations.isError, refetchConnections: integrations.refetch, currency, money: formatCurrency, ctx };
+  return { connections, connectionsLoading: integrations.isPending, connectionsError: integrations.isError, refetchConnections: integrations.refetch, currency, money, ctx };
 }
