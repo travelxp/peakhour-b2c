@@ -87,3 +87,9 @@ The owner asked on 2026-12-05 for the redesigned B2C Console to be built end to 
   - Search: no Top searches table, and no window parameter.
   - Web pages: no published or sent-back lists with visits.
   - Home: no "How customers found you" meters.
+- **Presence and Website (L8):**
+  - Reviews: no all-time star distribution, and no "ask in delivery email" toggle.
+  - Traffic: no orders matched to visits, and no window or compare parameter on analytics-insights.
+  - Search: no Top searches table, and no window parameter.
+  - Web pages: no published or sent-back lists with visits.
+  - Home: no "How customers found you" meters.
