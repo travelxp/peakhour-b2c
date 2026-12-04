@@ -31,7 +31,7 @@ The owner asked on 2026-12-05 for the redesigned B2C Console to be built end to 
 | L1 | home, ask | Home + Ask | building | |
 | L2 | inbox-conversations, inbox-asks, inbox-results, leads, leads-companies | Inbox + Leads | building | |
 | L3 | content-home, content-results, content-plan, content-create, content-needs-ok, content-comments, content-calendar, content-channel | Content | building | |
-| L4 | studio-make, studio-shortlist, studio-learned, acct-drive | Studio + Drive | building | |
+| L4 | studio-make, studio-shortlist, studio-learned, acct-drive | Studio + Drive | merged | 46763145 |
 | L5 | growth-overview, growth-decisions, growth-campaigns, growth-working, growth-goals | Growth core | building | |
 | L6 | growth-new, growth-plan, growth-started, growth-campaign-edit, growth-audiences, growth-creatives, growth-tracking | Campaign builder | building | |
 | L7 | commerce-overview, products, stock, pricing, reviews, assistant, carts, promos | Commerce | merged | 583a523f |
@@ -70,3 +70,9 @@ The owner asked on 2026-12-05 for the redesigned B2C Console to be built end to 
   - Failed jobs: the failure reason is dropped by `projectJobForUser`, there is no charge field, and there is no job retry endpoint.
   - Team Areas are not stored.
   - Billing: no Cancel subscription and no replace-payment-method flow.
+- **Studio and Drive (L4):**
+  - There is no per-preview "why" reason.
+  - There are no separate privacy switches for hearts and finals.
+  - Files carry no Studio marker, so the filter uses `source=ai_generated`.
+  - There is no Content Plan ideas feed into Make.
+  - The preview count is limited to 3 or 4 by the api.
