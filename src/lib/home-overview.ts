@@ -1,12 +1,13 @@
 /**
  * The pure decisions behind the merchant Home page (/dashboard/overview):
- * which accounts are listed, which headline figures render, and what the one
- * setup list contains. Kept out of the page so each can be tested without
+ * which accounts count as connected, the Needs you order, the money line, and
+ * the five-step setup card. Kept out of the page so each can be tested without
  * rendering anything.
  */
 import { isRecoverableStatus } from "@/lib/integration-card-state";
 import { capabilitySwitchedOff, flattenMetaIntegration, META_VIRTUAL_CARDS, isMetaVirtual, type MetaLoginInfo } from "@/lib/integrations-meta";
-import { CONTENT_CREATE } from "@/lib/content-nav";
+import { minorToMajor } from "@/lib/money";
+import type { NeedsYouItem, Pillar } from "@/hooks/use-needs-you";
 
 // ── Connected accounts ─────────────────────────────────────
 
@@ -79,169 +80,75 @@ export function connectedAccounts(rows: readonly HomeIntegrationRow[] | undefine
   );
 }
 
-// ── Headline figures ───────────────────────────────────────
+// ── Needs you, grouped by pillar ───────────────────────────
 
-export interface HomeStatsSlice {
-  content: { total: number; tagged: number; highPotential: number };
-  campaigns: { active: number; total: number };
-  connections: { linkedinAds: boolean };
+/** The order Home lists pillars in: decisions that move money first, accounts last (as the prototype does). */
+export const HOME_PILLAR_ORDER: readonly Pillar[] = ["growth", "content", "commerce", "website", "studio", "presence", "inbox", "leads", "account"];
+
+/** Every row from `useNeedsYou().byPillar`, in Home's pillar order, each keeping its own order inside its pillar. */
+export function homeNeedsRows(byPillar: Record<Pillar, NeedsYouItem[]>): NeedsYouItem[] {
+  return HOME_PILLAR_ORDER.flatMap((p) => byPillar[p] ?? []);
 }
 
-export interface HomeSummarySlice {
-  kpis: { publishedThisWeek: number; scheduledUpcoming: number };
-  commerce: { connected: boolean; productCount: number | null } | null;
+/** "17 decisions across 7 pillars", or "?" when the count cannot be read. Queues are named as uncounted. */
+export function needsYouSummary(total: number | null, byPillar: Record<Pillar, NeedsYouItem[]>): string {
+  if (total === null) return "? waiting · queues like Inbox and Comments keep their own counts";
+  const pillars = HOME_PILLAR_ORDER.filter((p) => (byPillar[p]?.length ?? 0) > 0).length;
+  const what = total === 1 ? "1 decision" : `${total} decisions`;
+  const across = pillars > 1 ? ` across ${pillars} pillars` : "";
+  return `${what}${across} · queues like Inbox and Comments keep their own counts`;
 }
 
-export type GlanceKey = "products" | "published" | "scheduled" | "content" | "adReady" | "campaigns";
+// ── Sales line ─────────────────────────────────────────────
 
-export interface GlanceFigure {
-  key: GlanceKey;
-  label: string;
-  value: number;
-  meaning: string;
-  action: string;
-  href: string;
+/** A money amount from minor units in the store currency, in the member's number format. Never a hardcoded symbol. */
+export function formatStoreMoney(minor: number, currency: string, locale?: string): string {
+  const major = minorToMajor(minor, currency);
+  try {
+    return new Intl.NumberFormat(locale, { style: "currency", currency, maximumFractionDigits: major % 1 === 0 ? 0 : 2 }).format(major);
+  } catch {
+    return `${major.toLocaleString(locale)} ${currency}`;
+  }
 }
 
-export const MAX_GLANCE_CARDS = 4;
-
-/**
- * Headline figures that have a real data source, in priority order, capped at
- * four. A figure with no source for this business is omitted, never shown as
- * a dash: no store connected means no products card, no LinkedIn Ads
- * connection means no campaigns card, nothing in the library means no content
- * cards (the setup list already asks for it).
- */
-export function glanceFigures(
-  stats: HomeStatsSlice | undefined,
-  home: HomeSummarySlice | undefined,
-): GlanceFigure[] {
-  const cards: GlanceFigure[] = [];
-
-  const products = home?.commerce?.connected ? home.commerce.productCount : null;
-  if (products != null) {
-    cards.push({
-      key: "products",
-      label: "Products in your store",
-      value: products,
-      meaning: products > 0 ? "Peakhour can write about and promote these" : "No products found in your store yet",
-      action: "Open your store",
-      href: "/dashboard/commerce",
-    });
-  }
-
-  if (home) {
-    const { publishedThisWeek, scheduledUpcoming } = home.kpis;
-    cards.push({
-      key: "published",
-      label: "Published this week",
-      value: publishedThisWeek,
-      meaning:
-        publishedThisWeek > 0
-          ? "Posts that went out on your connected accounts"
-          : "Nothing has gone out this week yet",
-      action: publishedThisWeek > 0 ? "See your calendar" : "Create a post",
-      href: publishedThisWeek > 0 ? "/dashboard/calendar" : "/dashboard/calendar?compose=1",
-    });
-    cards.push({
-      key: "scheduled",
-      label: "Coming up",
-      value: scheduledUpcoming,
-      meaning:
-        scheduledUpcoming > 0 ? "Posts scheduled to go out next" : "Nothing is scheduled to go out",
-      action: scheduledUpcoming > 0 ? "Review the schedule" : "Schedule a post",
-      href: scheduledUpcoming > 0 ? "/dashboard/calendar" : "/dashboard/calendar?compose=1",
-    });
-  }
-
-  if (stats && stats.content.total > 0) {
-    cards.push({
-      key: "content",
-      label: "Content library",
-      value: stats.content.total,
-      meaning: stats.content.tagged
-        ? `${stats.content.tagged} reviewed by AI and ready to reuse`
-        : "Peakhour is reading these now. Results appear here automatically.",
-      action: "Open library",
-      href: "/dashboard/content/beehiiv",
-    });
-    if (stats.content.highPotential > 0) {
-      cards.push({
-        key: "adReady",
-        label: "Strong ad candidates",
-        value: stats.content.highPotential,
-        meaning: "Your best-scoring pieces, the ones most worth putting budget behind",
-        action: "Turn one into an ad",
-        href: "/dashboard/content/beehiiv",
-      });
-    }
-  }
-
-  // The count is LinkedIn Ads only, so it is labelled as such and shown only
-  // when that connection exists. A real zero is a true answer there.
-  if (stats?.connections.linkedinAds) {
-    cards.push({
-      key: "campaigns",
-      label: "LinkedIn campaigns running",
-      value: stats.campaigns.active,
-      meaning: stats.campaigns.total
-        ? `${stats.campaigns.total} created in total`
-        : "None yet. Your first can run off content you already have.",
-      action: stats.campaigns.active ? "Review performance" : "Launch your first",
-      href: "/dashboard/ads?channel=linkedin",
-    });
-  }
-
-  return cards.slice(0, MAX_GLANCE_CARDS);
-}
-
-// ── One setup list ─────────────────────────────────────────
+// ── Setup card: five steps ─────────────────────────────────
 
 export interface HomeSetupStep {
+  key: "store" | "accounts" | "leadform" | "limits" | "team";
   label: string;
   detail: string;
-  done: boolean;
+  /** `true` done, `false` not done, `null` no source says (shown as a to-do, never counted done). */
+  done: boolean | null;
   href: string;
+  /** Button words for a step that is not done. */
+  action: string;
 }
 
 /**
- * The single setup list. It merges the old "Set up your AI engine" bar
- * (profile, channel, content) with the "AI engine" card (business analysed,
- * content imported, budget). Profile and content were in both, so they appear
- * once. The budget row is dropped: it only matters to a merchant running paid
- * ads, so as a Home step it kept every other merchant on an unfinishable list.
- *
- * `hasAccount` should come from the real integrations list when it has
- * loaded; pass the stats flag only as a fallback.
+ * The one setup card (design: "2 of 5 done"). Each step's state comes from a real read; a step nothing can read stays `null` and is shown as to-do.
+ * The lead-form step has no source yet (api gap), so it is never counted done.
  */
 export function setupSteps(input: {
-  hasProfile: boolean;
-  hasAccount: boolean;
-  hasContent: boolean;
+  hasStore: boolean | null;
+  hasAccounts: boolean | null;
+  hasLimits: boolean | null;
+  hasTeam: boolean | null;
 }): HomeSetupStep[] {
   return [
-    {
-      label: "Tell us about your business",
-      detail: "What you sell and who for. Everything Peakhour writes is based on this.",
-      done: input.hasProfile,
-      href: "/dashboard/growth/rules/business",
-    },
-    {
-      label: "Connect an account",
-      detail: "Your store, website, Google Business Profile or social page. One is enough to start.",
-      done: input.hasAccount,
-      href: "/dashboard/integrations",
-    },
-    {
-      label: "Bring in your content",
-      detail: "Import or write your first piece so there is something to work with.",
-      done: input.hasContent,
-      href: CONTENT_CREATE,
-    },
+    { key: "store", label: "Connect your store", detail: "So Peakhour can see your products and orders.", done: input.hasStore, href: "/dashboard/integrations", action: "Connect store" },
+    { key: "accounts", label: "Connect your social and ad accounts", detail: "One is enough to start. Each one lets Peakhour post, reply and measure.", done: input.hasAccounts, href: "/dashboard/integrations", action: "Connect accounts" },
+    { key: "leadform", label: "Check your lead form works", detail: "A test lead shows whether forms reach you.", done: null, href: "/dashboard/leads", action: "Open Leads" },
+    { key: "limits", label: "Set limits for each agent", detail: "Budgets and the Emergency stop live in one place.", done: input.hasLimits, href: "/dashboard/settings/autonomy", action: "Open Autonomy" },
+    { key: "team", label: "Give your team their areas", detail: "Who is told about what, by area.", done: input.hasTeam, href: "/dashboard/settings/team", action: "Open Team" },
   ];
 }
 
-/** True while at least one step is outstanding. */
+/** How many steps are known to be done. */
+export function setupDoneCount(steps: readonly HomeSetupStep[]): number {
+  return steps.filter((s) => s.done === true).length;
+}
+
+/** True while at least one step is not known to be done. */
 export function setupOutstanding(steps: readonly HomeSetupStep[]): boolean {
-  return steps.some((s) => !s.done);
+  return steps.some((s) => s.done !== true);
 }

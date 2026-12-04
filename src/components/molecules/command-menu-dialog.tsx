@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   CommandDialog,
@@ -30,9 +31,12 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { PILLAR_COPY, SUB_COPY, type NavCopy } from "@/lib/nav-copy";
+import { openAsk } from "@/lib/dashboard-events";
+
+const ASK_HREF = "/dashboard/ask";
 
 // The hand-written list only sets the ORDER and the ICON of the pages a merchant jumps to most; every label comes from nav-copy.
-// Ask is first: this menu is the "Ask or go to..." box in the header, and /dashboard/ask is where a typed question goes.
+// Ask is first: this menu is the "Ask or go to..." box in the header. Choosing Ask Peakhour (or "Ask: <what you typed>") opens the docked Ask panel.
 const PAGES = [
   { label: "Ask Peakhour", href: "/dashboard/ask", icon: Sparkles, group: "Navigation" },
   { label: "Home", href: "/dashboard/overview", icon: LayoutDashboard, group: "Navigation" },
@@ -115,18 +119,34 @@ export function CommandMenuDialog({
 }) {
   const router = useRouter();
 
+  const [query, setQuery] = useState("");
+
   const runCommand = (href: string) => {
     onOpenChange(false);
-    router.push(href);
+    if (href === ASK_HREF) openAsk();
+    else router.push(href);
+  };
+  const askTyped = () => {
+    onOpenChange(false);
+    openAsk(query.trim());
   };
 
   const groups = [...new Set(ENTRIES.map((p) => p.group))];
 
   return (
     <CommandDialog open={open} onOpenChange={onOpenChange}>
-      <CommandInput placeholder="Ask or go to…" />
+      <CommandInput placeholder="Ask or go to…" value={query} onValueChange={setQuery} />
       <CommandList>
-        <CommandEmpty>No results found.</CommandEmpty>
+        <CommandEmpty>No page matches. Press Enter to ask Peakhour instead.</CommandEmpty>
+        {query.trim().length > 2 && (
+          <CommandGroup heading="Ask">
+            {/* forceMount keeps it listed whatever the page filter does; it never sends, it fills the Ask box. */}
+            <CommandItem forceMount value={`ask-typed ${query}`} onSelect={askTyped}>
+              <Sparkles className="mr-2 size-4" />
+              <span className="truncate">Ask Peakhour: {query.trim()}</span>
+            </CommandItem>
+          </CommandGroup>
+        )}
         {groups.map((group, idx) => (
           <div key={group}>
             {idx > 0 && <CommandSeparator />}

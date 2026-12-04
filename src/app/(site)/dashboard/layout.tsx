@@ -21,6 +21,7 @@ import { PeakhourMark, PeakhourWordmark } from "@/components/shared/peakhour-log
 import { TrialExpiryBanner } from "@/components/dashboard/trial-expiry-banner";
 import { CreditCapBanner } from "@/components/dashboard/credits-cap-banner";
 import { CommandMenu } from "@/components/molecules/command-menu";
+import { AskLauncher } from "@/components/ask/ask-launcher";
 import { SidebarStorageMeter } from "@/components/dashboard/sidebar-storage-meter";
 import { SidebarNav } from "@/components/dashboard/sidebar-nav";
 import { ConsoleHeader } from "@/components/dashboard/console-header";
@@ -269,6 +270,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
 
       {/* ── Cmd+K Command Menu ─────────────────────────────── */}
       <CommandMenu />
+      <AskLauncher />
       <UploadTrayHost />
 
       {/* ── Main Content ──────────────────────────────────── */}

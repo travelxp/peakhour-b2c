@@ -6,6 +6,7 @@
  */
 export const OPEN_COMMAND_MENU_EVENT = "ph:open-command-menu";
 export const OPEN_FEEDBACK_EVENT = "ph:open-feedback";
+export const OPEN_ASK_EVENT = "ph:open-ask";
 
 function fire(name: string): void {
   if (typeof window === "undefined") return;
@@ -14,3 +15,9 @@ function fire(name: string): void {
 
 export const openCommandMenu = (): void => fire(OPEN_COMMAND_MENU_EVENT);
 export const openFeedback = (): void => fire(OPEN_FEEDBACK_EVENT);
+
+/** Open the docked Ask Peakhour panel; `question` seeds the composer (it never sends by itself). */
+export const openAsk = (question?: string): void => {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent<{ question?: string }>(OPEN_ASK_EVENT, { detail: { question } }));
+};

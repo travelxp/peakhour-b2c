@@ -11,13 +11,19 @@
 
 import { useMemo } from "react";
 import { useChat } from "@ai-sdk/react";
-import { DefaultChatTransport } from "ai";
+import { DefaultChatTransport, type UIMessage } from "ai";
 import { API_BASE_URL, getCsrfToken } from "@/lib/api";
 import { useAskContext } from "@/providers/ask-context-provider";
 
-export function useAsk(threadId: string) {
-  const { getPageContext } = useAskContext();
+/** The page context sent when the "this page" chip is off: the whole org, no page hint. */
+export const WHOLE_ORG_CONTEXT = { routeKey: "dashboard" } as const;
 
+/**
+ * `initialMessages` re-opens a saved thread. The "Using: this page" chip is sent with each message as `body.usePage`: on (default), the page
+ * the member is on goes along as a hint; off, the question is whole-org.
+ */
+export function useAsk(threadId: string, opts: { initialMessages?: UIMessage[] } = {}) {
+  const { getPageContext } = useAskContext();
   const transport = useMemo(
     () =>
       new DefaultChatTransport({
@@ -33,12 +39,13 @@ export function useAsk(threadId: string) {
         },
         // Shape the request body to the /v1/ask contract: the client thread id,
         // the UIMessage[] transcript, and the current page context.
-        prepareSendMessagesRequest: ({ messages, id }) => ({
-          body: { id, messages, context: getPageContext() },
+        prepareSendMessagesRequest: ({ messages, id, body }) => ({
+          // `usePage` rides on each send (see AskConversation), so toggling the chip needs no new transport.
+          body: { id, messages, context: (body as { usePage?: boolean } | undefined)?.usePage === false ? WHOLE_ORG_CONTEXT : getPageContext() },
         }),
       }),
     [getPageContext],
   );
 
-  return useChat({ id: threadId, transport });
+  return useChat({ id: threadId, transport, ...(opts.initialMessages ? { messages: opts.initialMessages } : {}) });
 }

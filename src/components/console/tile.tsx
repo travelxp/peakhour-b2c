@@ -19,8 +19,8 @@ export interface TileProps {
   unit?: string;
   delta?: TileDelta;
   /** Where the number comes from, one line ("31 orders · organic post links only"). */
-  source?: string;
-  /** Makes the whole tile a link. */
+  source?: React.ReactNode;
+  /** Makes the whole tile a link. Do not put links in `source` when set. */
   href?: string;
   /** The reason there is no number ("TikTok shares views after its review"). Shows instead of the value, never 0 (rule E2). */
   na?: string;
