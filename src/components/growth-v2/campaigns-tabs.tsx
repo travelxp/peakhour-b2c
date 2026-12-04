@@ -1,6 +1,6 @@
 "use client";
 
-import { TabsStrip, type TabItem } from "@/components/console";
+import { TabsStrip, type TabItem } from "@/components/console/tabs-strip";
 import { CAMPAIGNS_ROUTE } from "@/lib/growth-v2-nav";
 
 export type CampaignsTabKey = "campaigns" | "audiences" | "creatives" | "tracking";

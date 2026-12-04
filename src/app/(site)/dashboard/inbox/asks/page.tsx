@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import { LoadingState, WindowPicker } from "@/components/console";
+import { LoadingState } from "@/components/console/page-states";
+import { WindowPicker } from "@/components/console/window-picker";
 import { AsksView } from "@/components/inbox/asks-view";
 import { AskYourInbox } from "@/components/whatsapp/ask-your-inbox";
 

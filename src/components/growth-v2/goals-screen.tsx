@@ -18,7 +18,7 @@ import {
   type RulesResponse,
 } from "@/lib/api/growth-v2";
 import { CAMPAIGNS_ROUTE, GROWTH_HOME } from "@/lib/growth-v2-nav";
-import { StatusPill, type StatusTone } from "@/components/console";
+import { StatusPill, type StatusTone } from "@/components/console/status-pill";
 import { PLATFORM_LABEL, figureText, formatMoney, unitFor } from "@/lib/growth-v2-figure";
 import { GOAL_MAX, offerKey } from "@/lib/growth-v2-firstrun";
 import {

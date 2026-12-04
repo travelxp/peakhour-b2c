@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import { LoadingState } from "@/components/console";
+import { LoadingState } from "@/components/console/page-states";
 import { Button } from "@/components/ui/button";
 import { LeadsView } from "@/components/leads/leads-view";
 

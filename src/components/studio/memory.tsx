@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { creativeApi, type MemoryLine, type MemoryPage } from "@/lib/api/creative";
-import { ConfirmAction } from "@/components/console";
+import { ConfirmAction } from "@/components/console/confirm-action";
 import { driveAbilities } from "@/lib/drive/files-state";
 import { useStudioPrefs } from "@/hooks/use-studio";
 import { MEMORY_KEY, useMemory } from "@/hooks/use-studio-memory";

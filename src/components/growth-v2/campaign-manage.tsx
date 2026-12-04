@@ -13,7 +13,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-import { ChannelLogoStack, ErrorState, Toolbar } from "@/components/console";
+import { ChannelLogoStack } from "@/components/console/channel-logo";
+import { ErrorState } from "@/components/console/page-states";
+import { Toolbar } from "@/components/console/toolbar";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   ADS_CHANNELS,

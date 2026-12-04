@@ -1,7 +1,7 @@
 "use client";
 
 import type * as React from "react";
-import { ErrorState, LoadingState, type LoadingShape } from "@/components/console";
+import { ErrorState, LoadingState, type LoadingShape } from "@/components/console/page-states";
 import { PreviewBanner } from "./preview-banner";
 
 /** What the boundary reads of a query: a plain query, or an infinite one with a `select` (the Decisions screen). */

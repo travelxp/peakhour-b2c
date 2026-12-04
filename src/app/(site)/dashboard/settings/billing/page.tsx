@@ -17,7 +17,8 @@ import { cn } from "@/lib/utils";
 import { featureLabel } from "@/lib/pricing";
 import { useQueryClient } from "@tanstack/react-query";
 import { PageShell, PageHeader } from "@/components/dashboard/page-shell";
-import { ConfirmAction, ErrorState, NotAvailableYet } from "@/components/console";
+import { ConfirmAction } from "@/components/console/confirm-action";
+import { ErrorState, NotAvailableYet } from "@/components/console/page-states";
 import { TaxAndInvoices } from "@/components/settings-tax-invoices";
 import { UpgradePlanDialog } from "@/components/upgrade/upgrade-plan-dialog";
 import {

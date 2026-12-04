@@ -2,10 +2,11 @@
 
 import { useMemo } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { Lightbulb, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { EmptyState, ErrorState, LoadingState, QueueSplit } from "@/components/console";
-import { BriefScreen } from "@/components/studio/brief-screen";
+import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
+import { QueueSplit } from "@/components/console/queue-split";
 import { useIdeaNotNow } from "@/hooks/use-idea-not-now";
 import { useCancelJob, useJobs } from "@/hooks/use-jobs";
 import { useStudioAbilities, useShortlistCount } from "@/hooks/use-studio-flow";
@@ -17,6 +18,9 @@ import { goodUntil, ideasFeedStatus, STUDIO_ROUTES } from "@/lib/studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { STUDIO_PATHS } from "@/lib/studio-flow";
 import { jobLine, studioJobs, workHref } from "@/lib/studio-strip";
+
+// The brief opens beside a chosen idea, so its picker and form load after the list paints.
+const BriefScreen = dynamic(() => import("@/components/studio/brief-screen").then((m) => m.BriefScreen), { ssr: false });
 
 /** The row title of an idea: its first product, or the kind of idea when it names none. */
 export function ideaTitle(idea: PostIdea): string {

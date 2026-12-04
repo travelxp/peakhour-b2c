@@ -21,7 +21,6 @@ import { PeakhourMark, PeakhourWordmark } from "@/components/shared/peakhour-log
 import { TrialExpiryBanner } from "@/components/dashboard/trial-expiry-banner";
 import { CreditCapBanner } from "@/components/dashboard/credits-cap-banner";
 import { CommandMenu } from "@/components/molecules/command-menu";
-import { AskLauncher } from "@/components/ask/ask-launcher";
 import { SidebarStorageMeter } from "@/components/dashboard/sidebar-storage-meter";
 import { SidebarNav } from "@/components/dashboard/sidebar-nav";
 import { ConsoleHeader } from "@/components/dashboard/console-header";
@@ -43,6 +42,11 @@ import { useNavIntent } from "@/hooks/use-nav-intent";
 // DC-2: the declaration banner pulls the declaration dialog, the ads-channel helpers and the gate into the layout's import path; it needs a query before it shows anything, so it loads after first paint (FX-1b).
 const AdvertisingDeclarationBanner = dynamic(
   () => import("@/components/dashboard/advertising-declaration-banner").then((m) => m.AdvertisingDeclarationBanner),
+  { ssr: false },
+);
+// The Ask panel pulls the AI SDK and the conversation UI; it only opens on the header box or Cmd+K (openAsk() in lib/dashboard-events is a window event, so nothing needs the panel's code until it is used), so it loads after first paint.
+const AskLauncher = dynamic(
+  () => import("@/components/ask/ask-launcher").then((m) => m.AskLauncher),
   { ssr: false },
 );
 const AddSpaceDialog = dynamic(

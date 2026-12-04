@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { Check, MessageCircle, Undo2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { ConfirmAction } from "@/components/console";
+import { ConfirmAction } from "@/components/console/confirm-action";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { DecisionAction, DecisionStepView, DecisionView } from "@/lib/api/growth-v2";
 import {

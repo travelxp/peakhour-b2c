@@ -3,7 +3,8 @@
 import * as React from "react";
 import { useSearchParams } from "next/navigation";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import { EmptyState, ErrorState, LoadingState, NotAvailableYet, StatusPill } from "@/components/console";
+import { EmptyState, ErrorState, LoadingState, NotAvailableYet } from "@/components/console/page-states";
+import { StatusPill } from "@/components/console/status-pill";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PLAN_API_GAPS, preflight, type CampaignPlan } from "@/lib/api/campaign-plan";

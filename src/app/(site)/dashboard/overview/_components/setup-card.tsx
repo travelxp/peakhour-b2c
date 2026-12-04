@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
-import { StatusPill } from "@/components/console";
+import { StatusPill } from "@/components/console/status-pill";
 import { setupDoneCount, type HomeSetupStep } from "@/lib/home-overview";
 
 /**

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { ConfirmAction } from "@/components/console";
+import { ConfirmAction } from "@/components/console/confirm-action";
 import { useDecideRecommendation, type Recommendation } from "@/hooks/use-commerce-recommendations";
 
 /** Recommendation types that change a live price (the Pricer's). Approving one asks first (rule E4). */

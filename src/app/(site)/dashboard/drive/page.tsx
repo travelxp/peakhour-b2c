@@ -7,7 +7,7 @@ import { Upload } from "lucide-react";
 import { useAuth } from "@/providers/auth-provider";
 import { Button } from "@/components/ui/button";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import { TabsStrip } from "@/components/console";
+import { TabsStrip } from "@/components/console/tabs-strip";
 import { BrandKitTab } from "@/components/brand-kit/brand-kit-tab";
 import { CleanupView } from "@/components/drive/cleanup-view";
 import { FilesView, NewCollectionButton } from "@/components/drive/files-view";

@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import { EmptyState, LoadingState, NotAvailableYet, StatusPill } from "@/components/console";
+import { EmptyState, LoadingState, NotAvailableYet } from "@/components/console/page-states";
+import { StatusPill } from "@/components/console/status-pill";
 import { Button } from "@/components/ui/button";
 import { PLAN_API_GAPS } from "@/lib/api/campaign-plan";
 import { BackLink, PlanCard, Steps } from "./ui-bits";

@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import { LoadingState } from "@/components/console";
+import { LoadingState } from "@/components/console/page-states";
 import { ShortlistHeaderActions, ShortlistPage } from "@/components/studio/shortlist-page";
 
 /** Studio › Shortlist (T2): previews you hearted, grouped by the post they are for. "Make final · N Peaks" is on the page, not only in a bar. */

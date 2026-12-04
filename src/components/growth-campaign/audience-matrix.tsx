@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { ChannelLogo, ChannelLogoStack, StatusPill } from "@/components/console";
+import { ChannelLogo, ChannelLogoStack } from "@/components/console/channel-logo";
+import { StatusPill } from "@/components/console/status-pill";
 import type { AudienceChannel, AudienceSet } from "@/lib/api/audiences";
 import { REACH_FORMAT, originLabel, reachReading } from "@/lib/audience-library-rules";
 

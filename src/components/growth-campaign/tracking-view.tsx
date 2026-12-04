@@ -1,7 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { ErrorState, NotAvailableYet, StatusPill, Tile, TileGrid, ChannelLogo } from "@/components/console";
+import { ErrorState, NotAvailableYet } from "@/components/console/page-states";
+import { StatusPill } from "@/components/console/status-pill";
+import { Tile, TileGrid } from "@/components/console/tile";
+import { ChannelLogo } from "@/components/console/channel-logo";
 import { MeasurementHealthPanel } from "@/components/growth/measurement-health-panel";
 import { useSignals, useSiteTag } from "@/hooks/use-signals";
 import { useLocale } from "@/hooks/use-locale";

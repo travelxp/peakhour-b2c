@@ -5,7 +5,11 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/providers/auth-provider";
-import { EmptyState, ErrorState, LoadingState, NotAvailableYet, QueueSplit, StatusPill, Toolbar, useWindow } from "@/components/console";
+import { EmptyState, ErrorState, LoadingState, NotAvailableYet } from "@/components/console/page-states";
+import { QueueSplit } from "@/components/console/queue-split";
+import { StatusPill } from "@/components/console/status-pill";
+import { Toolbar } from "@/components/console/toolbar";
+import { useWindow } from "@/components/console/window-picker";
 import { linkedInContentApi } from "@/lib/api/linkedin-content";
 import { companiesFromEngagers, kindsLine, peopleNotGrouped, type CompanyRow } from "@/lib/companies";
 

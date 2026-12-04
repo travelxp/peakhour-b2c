@@ -24,7 +24,7 @@ import { RequestReviewButton } from "@/components/integrations/request-review-bu
 import { CreateWorkspaceButton } from "@/components/integrations/create-workspace-button";
 import { ContactSupportDialog } from "@/components/support/contact-support-dialog";
 import { Badge } from "@/components/ui/badge";
-import { ErrorState, NotAvailableYet } from "@/components/console";
+import { ErrorState, NotAvailableYet } from "@/components/console/page-states";
 import { useCommerceSummary } from "@/hooks/use-commerce-summary";
 import { DrivePrivacyCard } from "@/components/drive/drive-privacy-card";
 import { driveAbilities } from "@/lib/drive/files-state";

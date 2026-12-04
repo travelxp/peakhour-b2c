@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { StatusPill } from "@/components/console";
+import { StatusPill } from "@/components/console/status-pill";
 import { useNeedsYou } from "@/hooks/use-needs-you";
 
 /** The header's right side: how many conversations wait on you (a count only once it is known) and the way to Support results. */

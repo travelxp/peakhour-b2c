@@ -9,7 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { MediaImage } from "@/components/shared/media-image";
 import { ComingSoon } from "@/components/studio/coming-soon";
-import { PriceButton } from "@/components/console";
+import { PriceButton } from "@/components/console/price-button";
 import { QuoteBlock, useStudioNoPlan, type QuoteBlockState } from "@/components/studio/studio-quote";
 import { RefusalNote } from "@/components/studio/refusal-note";
 import type { PostFormat } from "@/lib/api/creative";

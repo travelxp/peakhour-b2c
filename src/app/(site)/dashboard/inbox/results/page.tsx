@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import { LoadingState, WindowPicker } from "@/components/console";
+import { LoadingState } from "@/components/console/page-states";
+import { WindowPicker } from "@/components/console/window-picker";
 import { ResultsView } from "@/components/inbox/results-view";
 
 /** Inbox › Support results (T3): one window for the whole page, four tiles, messages by hour, a table by channel and what changed. */

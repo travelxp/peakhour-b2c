@@ -1,5 +1,5 @@
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import { NotAvailableYet } from "@/components/console";
+import { NotAvailableYet } from "@/components/console/page-states";
 import { CampaignsTabs } from "@/components/growth-v2/campaigns-tabs";
 import { AudiencesView } from "@/components/growth-campaign/audiences-view";
 

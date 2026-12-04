@@ -8,7 +8,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/components/dashboard/page-shell", () => ({ PageHeader: () => null, PageShell: () => null }));
 vi.mock("@/components/inbox/conversations-actions", () => ({ ConversationsActions: () => null }));
 vi.mock("@/components/inbox/conversations-body", () => ({ ConversationsBody: () => null }));
-vi.mock("@/components/console", () => ({ LoadingState: () => null }));
+vi.mock("@/components/console/page-states", () => ({ LoadingState: () => null }));
 
 const { default: InboxPage } = await import("./page");
 const go = (sp: Record<string, string>) => InboxPage({ searchParams: Promise.resolve(sp) });

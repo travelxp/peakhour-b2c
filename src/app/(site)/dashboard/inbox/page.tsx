@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { ConversationsActions } from "@/components/inbox/conversations-actions";
 import { ConversationsBody } from "@/components/inbox/conversations-body";
-import { LoadingState } from "@/components/console";
+import { LoadingState } from "@/components/console/page-states";
 import { INBOX_SUBTITLE } from "@/lib/inbox-view";
 import { legacyInboxTarget } from "@/lib/inbox-routes";
 import { withQuery } from "@/lib/redirect-with-query";

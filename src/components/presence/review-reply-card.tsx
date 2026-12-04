@@ -8,7 +8,7 @@ import { Star } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { ConfirmAction } from "@/components/console";
+import { ConfirmAction } from "@/components/console/confirm-action";
 import { SavedReplyPicker, appendReply } from "@/components/inbox/saved-reply-picker";
 import { ApiError } from "@/lib/api";
 import { inboxApi, type InboxItem } from "@/lib/api/inbox";

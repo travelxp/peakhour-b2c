@@ -3,7 +3,9 @@
 import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { ConfirmAction, ErrorState, LoadingState, NotAvailableYet, StatusPill } from "@/components/console";
+import { ConfirmAction } from "@/components/console/confirm-action";
+import { ErrorState, LoadingState, NotAvailableYet } from "@/components/console/page-states";
+import { StatusPill } from "@/components/console/status-pill";
 import { AiPauseView } from "@/components/inbox/ai-pause";
 import { WhatsappRepliesControl } from "@/components/inbox/whatsapp-replies";
 import { useAutoWrite } from "@/components/content/auto-write-card";

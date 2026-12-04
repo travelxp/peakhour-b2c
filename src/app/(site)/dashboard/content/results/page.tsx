@@ -7,18 +7,11 @@ import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { Button } from "@/components/ui/button";
 import { ComposeSheetProvider } from "@/components/compose/compose-sheet-provider";
 import { WhatChangedCard } from "@/components/content/what-changed-card";
-import {
-  BreakdownTable,
-  ChannelLogo,
-  ErrorState,
-  NotAvailableYet,
-  Tile,
-  TileGrid,
-  WindowPicker,
-  deltaOf,
-  useWindow,
-  type BreakdownColumn,
-} from "@/components/console";
+import { BreakdownTable, type BreakdownColumn } from "@/components/console/breakdown-table";
+import { ChannelLogo } from "@/components/console/channel-logo";
+import { ErrorState, NotAvailableYet } from "@/components/console/page-states";
+import { Tile, TileGrid, deltaOf } from "@/components/console/tile";
+import { WindowPicker, useWindow } from "@/components/console/window-picker";
 import { useHomeSummary } from "@/hooks/use-home-summary";
 import { sumPair, useContentNumbers, type ChannelNumbers } from "@/hooks/use-content-numbers";
 import { linkedInContentApi } from "@/lib/api/linkedin-content";

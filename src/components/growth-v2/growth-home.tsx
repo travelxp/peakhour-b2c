@@ -5,21 +5,13 @@ import { CircleDot } from "lucide-react";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { Button } from "@/components/ui/button";
-import {
-  ChannelLogoStack,
-  ErrorState,
-  LoadingState,
-  NotAvailableYet,
-  NeedsYouList,
-  StatusPill,
-  TileGrid,
-  Tile,
-  WindowPicker,
-  WorkLog,
-  useWindow,
-  type NeedsYouRow,
-  type WorkLogRow,
-} from "@/components/console";
+import { ChannelLogoStack } from "@/components/console/channel-logo";
+import { ErrorState, LoadingState, NotAvailableYet } from "@/components/console/page-states";
+import { NeedsYouList, type NeedsYouRow } from "@/components/console/needs-you-list";
+import { StatusPill } from "@/components/console/status-pill";
+import { TileGrid, Tile } from "@/components/console/tile";
+import { WindowPicker, useWindow } from "@/components/console/window-picker";
+import { WorkLog, type WorkLogRow } from "@/components/console/work-log";
 import { useNeedsYou } from "@/hooks/use-needs-you";
 import {
   useGrowthV2Channels,

@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { PageHeader, PageShell, type PageShellWidth } from "@/components/dashboard/page-shell";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { EmptyState, ErrorState, LoadingState } from "@/components/console";
+import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
 import { FeatureGate } from "@/components/upgrade/feature-gate";
 import { NetworkConnectCard } from "@/components/presence/network-connect-card";
 import { NameAskPanel } from "@/components/presence/name-ask-panel";

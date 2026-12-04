@@ -1,7 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { ErrorState, LoadingState, NotAvailableYet, Tile, TileGrid, TrendChart } from "@/components/console";
+import { ErrorState, LoadingState, NotAvailableYet } from "@/components/console/page-states";
+import { Tile, TileGrid } from "@/components/console/tile";
+import { TrendChart } from "@/components/console/trend-chart";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useCreditCharges, useCreditsBalance, useCreditsHistory, useCreditsRateCard, spendableCap } from "@/hooks/use-credits";
 import { paceOf, peaksByPillar, weeklyPeaks } from "@/lib/peaks-overview";

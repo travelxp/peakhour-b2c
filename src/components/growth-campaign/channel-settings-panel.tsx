@@ -2,7 +2,9 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { TabsStrip, ChannelLogoStack, StatusPill } from "@/components/console";
+import { TabsStrip } from "@/components/console/tabs-strip";
+import { ChannelLogoStack } from "@/components/console/channel-logo";
+import { StatusPill } from "@/components/console/status-pill";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useSearchParams } from "next/navigation";

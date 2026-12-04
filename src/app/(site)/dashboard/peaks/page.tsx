@@ -45,7 +45,7 @@ import { onePress } from "@/lib/one-press";
 import { StoragePeaksCard } from "@/components/media/storage-peaks-card";
 import { ShopperCapCard } from "@/components/dashboard/shopper-cap-card";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import { ConfirmAction } from "@/components/console";
+import { ConfirmAction } from "@/components/console/confirm-action";
 import { PeaksOverview } from "@/components/peaks/peaks-overview";
 
 // ── Formatting helpers ────────────────────────────────────────────────────

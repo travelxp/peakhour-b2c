@@ -25,7 +25,11 @@ import { decisionNotice, isAnswerable, QUEUE_TABS, recheckNotice, TAB_QUEUE, typ
 import { formatDay, unitFor } from "@/lib/growth-v2-figure";
 import { goalUnit } from "@/lib/growth-v2-goals";
 import { cn } from "@/lib/utils";
-import { ChannelLogoStack, EmptyState, QueueSplit, Toolbar, channelName } from "@/components/console";
+import { ChannelLogoStack } from "@/components/console/channel-logo";
+import { EmptyState } from "@/components/console/page-states";
+import { QueueSplit } from "@/components/console/queue-split";
+import { Toolbar } from "@/components/console/toolbar";
+import { channelName } from "@/lib/channel-catalogue";
 import { PLATFORM_APPS } from "@/lib/growth-console";
 import { AskSummit } from "./ask-summit";
 import { DecisionAsk } from "./decision-ask";

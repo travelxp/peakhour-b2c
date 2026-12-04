@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { ArrowLeftRight, Bell, LogOut, MessageSquarePlus, Settings, Sparkles } from "lucide-react";
 import {
   DropdownMenu,
@@ -15,7 +16,6 @@ import { SidebarTrigger } from "@/components/ui/sidebar";
 import { BalanceChip } from "@/components/dashboard/balance-chip";
 import { WorkspaceSwitcher } from "@/components/dashboard/workspace-switcher";
 import { UserAvatar } from "@/components/dashboard/user-avatar";
-import { FeedbackWidget } from "@/components/molecules/feedback-widget";
 import { useNeedsYou } from "@/hooks/use-needs-you";
 import { useDashboardOrg } from "@/hooks/use-dashboard-org";
 import { useAuth } from "@/providers/auth-provider";
@@ -24,6 +24,12 @@ import { needsYouAria, needsYouCount, needsYouLabel } from "@/lib/needs-you-labe
 import { openCommandMenu, openFeedback } from "@/lib/dashboard-events";
 import { activeBusiness, planDisplayName, planState, upgradeCta } from "@/lib/plan-status";
 import { cn } from "@/lib/utils";
+
+// The feedback dialog only opens on a click (openFeedback() is a window event), so its form and queries load after first paint.
+const FeedbackWidget = dynamic(
+  () => import("@/components/molecules/feedback-widget").then((m) => m.FeedbackWidget),
+  { ssr: false },
+);
 
 /**
  * Header crumb: `Pillar › Page`, the last part bold (MAP A3). One part is just the pillar. Text only: the page's own title is

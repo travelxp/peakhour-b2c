@@ -5,7 +5,10 @@ import { useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/providers/auth-provider";
-import { EmptyState, ErrorState, LoadingState, NotAvailableYet, QueueSplit, StatusPill, Toolbar } from "@/components/console";
+import { EmptyState, ErrorState, LoadingState, NotAvailableYet } from "@/components/console/page-states";
+import { QueueSplit } from "@/components/console/queue-split";
+import { StatusPill } from "@/components/console/status-pill";
+import { Toolbar } from "@/components/console/toolbar";
 import { useLeads, useLeadStatus } from "@/hooks/use-leads";
 import { previewTime } from "@/lib/inbox-view";
 import {

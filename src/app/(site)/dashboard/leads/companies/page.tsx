@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import { LoadingState, WindowPicker } from "@/components/console";
+import { LoadingState } from "@/components/console/page-states";
+import { WindowPicker } from "@/components/console/window-picker";
 import { CompaniesView } from "@/components/leads/companies-view";
 
 /** Leads › Companies paying attention (T2, read only): the company radar, moved here from the LinkedIn channel page. */
