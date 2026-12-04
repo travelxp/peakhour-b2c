@@ -47,10 +47,6 @@ export const RETIRED: Record<string, RegExp> = {
  * reason. Add an entry only with a reason a reviewer can check.
  */
 export const ALLOWED: Record<string, { names: string[]; why: string }> = {
-  "src/components/molecules/command-menu-dialog.tsx": {
-    names: ["Strategist", "Integrations"],
-    why: "legacy fallback labels; at runtime the nav-copy label replaces them and the old name stays searchable as an alias",
-  },
   "src/components/support/contact-support-dialog.tsx": {
     names: ["Integrations"],
     why: "a support topic (problems with integrations), not the page name",

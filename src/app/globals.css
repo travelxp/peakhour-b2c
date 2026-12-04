@@ -87,6 +87,15 @@
   --color-brand-contrast: var(--brand-contrast);
   --color-brand-label: var(--brand-label);
   --font-serif: var(--font-fraunces);
+  /* Console display face (h1-h3, tile values). Space Grotesk is already loaded in (site)/layout.tsx. */
+  --font-display: var(--font-space-grotesk), ui-sans-serif, system-ui, sans-serif;
+  /* Pillar colours are ALIASES of the validated chart tokens, mapped by pillar (MAP A4), never a second palette:
+     1 Commerce, 2 Content, 3 Growth, 4 Support (Inbox, Leads), 5 Presence. Utilities: bg-pillar-content, text-pillar-growth ... */
+  --color-pillar-commerce: var(--chart-1);
+  --color-pillar-content: var(--chart-2);
+  --color-pillar-growth: var(--chart-3);
+  --color-pillar-support: var(--chart-4);
+  --color-pillar-presence: var(--chart-5);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);

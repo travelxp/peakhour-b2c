@@ -54,10 +54,28 @@ const CAP_STYLES: Record<
   },
 };
 
-export function BalanceChip() {
-  const { data: balance } = useCreditsBalance();
+/**
+ * `compact` is the phone bar's version: the glyph and the number, no gauge and no word (the link says "Peaks" to a reader).
+ * The chip is visible at EVERY width (Console redesign, header spec): a merchant on a phone must still see what is left.
+ * While the balance loads it holds its place; when it cannot be read it says so ("Peaks ?"), never a made-up number.
+ */
+export function BalanceChip({ compact = false }: { compact?: boolean }) {
+  const { data: balance, isError } = useCreditsBalance();
 
-  if (!balance) return null;
+  if (!balance) {
+    return (
+      <Link
+        href="/dashboard/peaks"
+        title={isError ? "Couldn't read your Peaks balance. Open Peaks." : "Loading your Peaks balance"}
+        className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1 text-xs font-medium text-muted-foreground"
+      >
+        <Zap className="size-3.5" aria-hidden />
+        <span className="tabular-nums">{isError ? "?" : "…"}</span>
+        {!compact && <span>Peaks</span>}
+        <span className="sr-only">{isError ? "Peaks balance could not be read" : "Peaks balance loading"}</span>
+      </Link>
+    );
+  }
 
   const capStatus = getCapStatus(balance);
   const styles = CAP_STYLES[capStatus];
@@ -67,11 +85,11 @@ export function BalanceChip() {
       <Link
         href="/dashboard/peaks"
         title="Unlimited Peaks — click for the rate card"
-        className="hidden items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:border-brand/50 hover:text-foreground sm:inline-flex"
+        className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:border-brand/50 hover:text-foreground"
       >
         <Zap className="size-3.5 text-brand-strong" aria-hidden />
         <InfinityIcon className="size-3.5" aria-hidden />
-        <span>Peaks</span>
+        <span className={compact ? "sr-only" : undefined}>Peaks</span>
       </Link>
     );
   }
@@ -81,10 +99,10 @@ export function BalanceChip() {
       <Link
         href={NO_PLAN_HREF}
         title={NO_PLAN_COPY}
-        className="hidden items-center gap-1.5 rounded-full border border-destructive/45 px-2.5 py-1 text-xs font-medium text-destructive-on-tint transition-colors hover:border-destructive/75 sm:inline-flex"
+        className="inline-flex items-center gap-1.5 rounded-lg border border-destructive/45 px-2.5 py-1 text-xs font-medium text-destructive-on-tint transition-colors hover:border-destructive/75"
       >
         <Zap className="size-3.5" aria-hidden />
-        <span>No active plan</span>
+        <span className={compact ? "sr-only" : undefined}>No active plan</span>
       </Link>
     );
   }
@@ -102,20 +120,20 @@ export function BalanceChip() {
       href="/dashboard/peaks"
       title={`${balance.remaining.toLocaleString()} of ${cap.toLocaleString()} Peaks remaining`}
       className={cn(
-        "group hidden flex-col gap-1 rounded-lg border px-2.5 py-1 transition-colors sm:flex",
+        "group flex flex-col gap-1 rounded-lg border px-2.5 py-1 transition-colors",
         styles.ring,
       )}
     >
       <span className={cn("flex items-center gap-1.5 text-xs font-medium leading-none", styles.text)}>
         <Zap className="size-3.5" aria-hidden />
-        <span className="tabular-nums">{fmt(balance.remaining)}</span>
-        <span className="text-muted-foreground">Peaks</span>
+        <span className="tabular-nums">{compact ? fmt(balance.remaining) : balance.remaining.toLocaleString()}</span>
+        <span className={cn("text-muted-foreground", compact && "sr-only")}>Peaks</span>
       </span>
       {/* The gauge. `aria-hidden` because the accessible answer is already in
           the link's title and its text — a progressbar role here would make a
           screen reader announce the same figure twice, once as prose and once
           as a percentage. */}
-      <span aria-hidden className="h-1 w-full overflow-hidden rounded-full bg-muted">
+      <span aria-hidden className={cn("h-1 w-full overflow-hidden rounded-full bg-muted", compact && "hidden")}>
         <span
           className={cn("block h-full rounded-full transition-[width] duration-500 ease-brand", styles.bar)}
           style={{ width: `${width}%` }}

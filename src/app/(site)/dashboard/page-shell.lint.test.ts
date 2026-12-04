@@ -13,6 +13,10 @@
  *      delegates to is itself checked to render <PageShell>. Rules 1 and 2
  *      alone let a new page with no shell and no frame classes pass.
  *
+ *   4. (Console redesign, rule E7) A page that renders its own <PageShell> must also render <PageHeader> (or PageHead): no hand-rolled
+ *      h1 or headerless page. Pages that predate this are listed in LEGACY_NO_HEADER, which only ever shrinks (a stale entry fails).
+ *      Every route of the redesign map (NEW_ROUTES) must exist and be a PageShell + PageHeader page, or a redirect.
+ *
  * Read from the AST (as growth-v2-copy.test.ts does), never from text, so a
  * class named in a comment or a string that is not a className is not a hit.
  * Branches of a ternary are alternatives, not siblings: two headers in the
@@ -54,6 +58,50 @@ export const DELEGATES: Record<string, string> = {
   "presence/page.tsx": "components/presence/presence-home.tsx",
   "presence/review-poster/page.tsx": "components/presence/review-poster.tsx",
 };
+
+/**
+ * Pages with their own <PageShell> that render no PageHeader yet. The page lanes of the Console redesign remove entries as they rebuild
+ * these pages; never add one.
+ */
+export const LEGACY_NO_HEADER = [
+  "calendar/page.tsx",
+  "content/linkedin/page.tsx",
+  "content/repurposed/[id]/page.tsx",
+  "content/whatsapp/page.tsx",
+  "content/whatsapp/templates/page.tsx",
+  "content/x/page.tsx",
+  "inbox/page.tsx",
+  "overview/page.tsx",
+];
+
+/** Every target route of the redesign that did not exist before F0 (MAP section C). Each must have a page.tsx. */
+export const NEW_ROUTES = [
+  "leads/page.tsx",
+  "leads/companies/page.tsx",
+  "inbox/asks/page.tsx",
+  "inbox/results/page.tsx",
+  "content/results/page.tsx",
+  "content/plan/page.tsx",
+  "content/comments/page.tsx",
+  "growth/campaigns/page.tsx",
+  "growth/working/page.tsx",
+  "growth/campaigns/new/page.tsx",
+  "growth/campaigns/audiences/page.tsx",
+  "growth/campaigns/creatives/page.tsx",
+  "growth/campaigns/tracking/page.tsx",
+  "commerce/products/page.tsx",
+  "commerce/stock/page.tsx",
+  "commerce/carts/page.tsx",
+  "commerce/promos/page.tsx",
+  "presence/listing/page.tsx",
+  "presence/reviews/page.tsx",
+  "presence/requests/page.tsx",
+  "website/traffic/page.tsx",
+  "website/search/page.tsx",
+  "website/pages/page.tsx",
+  "settings/autonomy/page.tsx",
+  "activity/page.tsx",
+];
 
 const walk = (dir: string): string[] =>
   readdirSync(dir).flatMap((f) => {
@@ -180,6 +228,12 @@ const hasJsx = (sf: ts.SourceFile, tag: string) => {
   return found;
 };
 
+/** True when the file renders a page header (PageHeader, or growth-v2's PageHead which delegates to it). */
+export const rendersHeader = (source: string) => {
+  const sf = parse(source);
+  return hasJsx(sf, "PageHeader") || hasJsx(sf, "PageHead");
+};
+
 /** True when the file renders any JSX at all. */
 const rendersJsx = (sf: ts.SourceFile) => {
   let found = false;
@@ -242,6 +296,27 @@ describe("every page has a shell", () => {
   });
 });
 
+describe("every PageShell page has a PageHeader (Console redesign)", () => {
+  it.each(PAGES.filter((p) => shellKind(p.source) === "shell").map((p) => [p.file, p.source] as const))("%s renders a PageHeader", (file, source) => {
+    if (LEGACY_NO_HEADER.includes(file)) return;
+    expect(rendersHeader(source), `${file} renders <PageShell> but no <PageHeader>: use the shared header`).toBe(true);
+  });
+
+  it.each(LEGACY_NO_HEADER)("%s is still headerless (else remove it from LEGACY_NO_HEADER)", (file) => {
+    const page = PAGES.find((p) => p.file === file);
+    expect(page, `${file} no longer exists: remove it from LEGACY_NO_HEADER`).toBeDefined();
+    expect(shellKind(page!.source) === "shell" && !rendersHeader(page!.source), `${file} now has a header: remove it from LEGACY_NO_HEADER`).toBe(true);
+  });
+
+  it.each(NEW_ROUTES)("new route %s exists and uses the shared frame", (file) => {
+    const page = PAGES.find((p) => p.file === file);
+    expect(page, `${file} must exist so the navigation never 404s`).toBeDefined();
+    const kind = shellKind(page!.source);
+    if (kind === "shell") expect(rendersHeader(page!.source), `${file} needs <PageHeader>`).toBe(true);
+    else expect(kind === "redirect" || DELEGATES[file] !== undefined, `${file} must render <PageShell>, redirect, or be an allowlisted delegate`).toBe(true);
+  });
+});
+
 describe("the checks themselves", () => {
   const page = (body: string) => `export default function P() { return ${body}; }`;
   it("flags a root that opens its own frame", () => {
@@ -270,6 +345,11 @@ describe("the checks themselves", () => {
     expect(shellKind(page(`<Delegated />`))).toBe("none");
     // a redirect that also renders is not a bare redirect
     expect(shellKind(`export default function P() { if (a) redirect("/x"); return <div />; }`)).toBe("none");
+  });
+  it("finds a header by PageHeader or PageHead only", () => {
+    expect(rendersHeader(page(`<PageShell><PageHeader title="a" /></PageShell>`))).toBe(true);
+    expect(rendersHeader(page(`<PageShell><PageHead title="a" /></PageShell>`))).toBe(true);
+    expect(rendersHeader(page(`<PageShell><h1>a</h1></PageShell>`))).toBe(false);
   });
   it("counts two headings in one render path, not in alternative arms", () => {
     expect(maxH1In(page(`<PageShell><h1>a</h1><PageHeader title="b" /></PageShell>`))).toBe(2);

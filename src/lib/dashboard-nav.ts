@@ -1,7 +1,6 @@
 import {
   Gauge,
   LayoutDashboard,
-  Sparkles,
   FileText,
   TrendingUp,
   Plug,
@@ -11,35 +10,56 @@ import {
   MessagesSquare,
   ShoppingBag,
   MapPin,
-  LineChart,
+  Globe,
   HardDrive,
   Palette,
+  Users,
   type LucideIcon,
 } from "lucide-react";
-import { ASK_ENABLED } from "@/lib/flags";
-import { OUTCOMES_HOME, funnelNav } from "@/lib/nav-home";
 import { GROWTH_HOME, activeSubHref, growthNav, type MandateState } from "@/lib/growth-v2-nav";
-import { PILLAR_COPY, PLAN_COPY, SUB_COPY, pillarLabel, subLabel } from "@/lib/nav-copy";
+import { PILLAR_COPY, SUB_COPY, pillarLabel, subLabel } from "@/lib/nav-copy";
 import {
   CONTENT_CALENDAR,
+  CONTENT_COMMENTS,
   CONTENT_CREATE,
+  CONTENT_HOME,
+  CONTENT_LINKEDIN,
   CONTENT_NEEDS_OK,
+  CONTENT_PLAN,
   CONTENT_RESULTS,
-  CREATE_MATCHES,
+  CONTENT_LEDGER,
+  OLD_COMMENT_HREFS,
+  OTHER_CHANNEL_HREFS,
   PLAN_HREFS,
 } from "@/lib/content-nav";
 
 /**
  * The dashboard navigation as DATA. It used to live inside dashboard/layout.tsx
- * (a Next layout cannot export it), which left the sidebar, the pillar tabs, the
- * mobile bar and the tests each unable to see the same list. Nothing here renders:
- * a badge is named by key and the layout maps the key to a component.
+ * (a Next layout cannot export it), which left the sidebar, the mobile bar and
+ * the tests each unable to see the same list. Nothing here renders: a badge is
+ * named by key and the layout maps the key to a component.
  *
- * Labels and descriptions come from nav-copy.ts. Routes, the OUTCOMES_HOME
- * switch and the funnel partition are exactly what they were.
+ * Labels and descriptions come from nav-copy.ts. Console redesign (MAP A2): four groups, Today, Grow, Store, Account; a
+ * pillar's sub-items show only while that pillar is active. The OUTCOMES_HOME funnel regrouping is retired with the old list:
+ * the four groups are the grouping now (HOME_ROUTE still reads the flag).
  */
 
-export type NavBadgeKey = "running-jobs" | "open-tickets" | "studio-shortlist";
+/**
+ * What a sidebar count is counting. The layout turns a key into a component; `navBadgeCount` turns it into a number.
+ * Pillar counts are hidden while their pillar is active (the page shows the same number itself).
+ */
+export type NavBadgeKey =
+  | "running-jobs"
+  | "open-tickets"
+  | "studio-shortlist"
+  | "inbox"
+  | "leads"
+  | "content"
+  | "content-needs-ok"
+  | "content-comments"
+  | "studio"
+  | "growth"
+  | "growth-decisions";
 
 export interface NavSub {
   href: string;
@@ -61,6 +81,8 @@ export interface NavItem {
   hideWhenLocked?: boolean;
   /** Shown in the upgrade drawer when the gated pillar is rendered locked. */
   upsellTagline?: string;
+  /** Extra path prefixes that light this pillar (its sub-items' own hrefs always do). */
+  matches?: string[];
   subItems?: NavSub[];
 }
 
@@ -93,102 +115,137 @@ const pillar = (
 });
 
 /**
- * Content's five items: Plan, Create, Needs your OK, Calendar, Results. Plan is
- * a group, not a page: its link goes to the first planning page and it lights
- * for all four (PLAN_HREFS). Create lights for web pages and every channel page.
+ * Content's sub-items (MAP A2): Home, Plan, Create, Needs your OK, Comments, Calendar, Results, LinkedIn. The pre-redesign
+ * pages stay lit under the entry that replaces them (the four planning pages under Plan, the ledger under Results, the old
+ * comment pages under Comments, the other channel pages and the reuse-set review under Home and Needs your OK).
  */
 export function contentSubs(): NavSub[] {
   return [
-    {
-      href: PLAN_HREFS[0],
-      label: PLAN_COPY.label,
-      description: PLAN_COPY.description,
-      matches: PLAN_HREFS.slice(1),
-    },
-    sub(CONTENT_CREATE, "Create", { matches: [...CREATE_MATCHES] }),
-    sub(CONTENT_NEEDS_OK, "Needs your OK"),
+    sub(CONTENT_HOME, "Home", { matches: [...OTHER_CHANNEL_HREFS] }),
+    sub(CONTENT_PLAN, "Plan", { matches: [...PLAN_HREFS] }),
+    sub(CONTENT_CREATE, "Create"),
+    sub(CONTENT_NEEDS_OK, "Needs your OK", { matches: ["/dashboard/content/repurposed"], badge: "content-needs-ok" }),
+    sub(CONTENT_COMMENTS, "Comments", { matches: [...OLD_COMMENT_HREFS], badge: "content-comments" }),
     sub(CONTENT_CALENDAR, "Calendar"),
-    sub(CONTENT_RESULTS, "Results"),
+    sub(CONTENT_RESULTS, "Results", { matches: [CONTENT_LEDGER] }),
+    sub(CONTENT_LINKEDIN, "LinkedIn"),
   ];
 }
 
 const SETUP_DESCRIPTIONS: Record<string, string | undefined> = {
   [GROWTH_HOME]: SUB_COPY["/dashboard/growth/start"]?.description,
-  "/dashboard/ads": SUB_COPY["/dashboard/ads"]?.description,
 };
 
 /** Growth sub-items for a mandate state, in the copy's words. */
 export function growthSubs(state: MandateState): NavSub[] {
-  // Before setup (GM-2) the two entries carry their own words: "Get started" is at the Growth home href, whose copy says "Growth overview".
-  return growthNav(state).map((g) => sub(g.href, g.label, { matches: g.matches, ...(state === "present" ? {} : { label: g.label, description: SETUP_DESCRIPTIONS[g.href] }) }));
+  // Before setup (GM-2) the first entry carries its own words: "Get started" is at the Growth home href, whose copy says "Home".
+  return growthNav(state).map((g) =>
+    sub(g.href, g.label, {
+      matches: g.matches,
+      ...(state === "present" ? {} : g.href === GROWTH_HOME ? { label: g.label, description: SETUP_DESCRIPTIONS[g.href] } : {}),
+      ...(g.href === `${GROWTH_HOME}/decisions` ? { badge: "growth-decisions" as const } : {}),
+    }),
+  );
 }
 
 /**
- * ★THE ORDER IS THE WEEK, NOT THE ORG CHART: Home → Connected accounts → Inbox →
- * Content → Studio → Growth → Commerce → Local presence → Reports, then the assistant,
- * the activity log, files, Peaks and Settings. (The long argument for this
- * order lived in the layout; it is unchanged.)
+ * ★FOUR GROUPS, ONE COLUMN OF THE WEEK: Today (Home, Inbox, Leads), Grow (Content, Studio, Growth), Store (Commerce,
+ * Presence, Website), Account (Activity, Connected accounts, Drive, Peaks, Settings). Ask is in the header, not here.
  */
 export const PILLAR_NAV: NavGroup[] = [
   {
-    label: "",
+    label: "Today",
     items: [
-      pillar("/dashboard/overview", "Overview", LayoutDashboard),
-      pillar("/dashboard/integrations", "Integrations", Plug),
-      pillar("/dashboard/inbox", "Inbox", MessagesSquare),
-      pillar("/dashboard/content", "Content", FileText, {
-        subItems: contentSubs(),
+      pillar("/dashboard/overview", "Home", LayoutDashboard),
+      pillar("/dashboard/inbox", "Inbox", MessagesSquare, {
+        badge: "inbox",
+        subItems: [
+          sub("/dashboard/inbox", "Conversations", { badge: "inbox" }),
+          sub("/dashboard/inbox/asks", "What customers ask about"),
+          sub("/dashboard/inbox/results", "Support results"),
+        ],
       }),
+      pillar("/dashboard/leads", "Leads", Users, {
+        badge: "leads",
+        subItems: [
+          sub("/dashboard/leads", "Leads", { badge: "leads" }),
+          sub("/dashboard/leads/companies", "Companies paying attention"),
+        ],
+      }),
+    ],
+  },
+  {
+    label: "Grow",
+    items: [
+      pillar("/dashboard/content", "Content", FileText, { badge: "content", subItems: contentSubs() }),
       pillar("/dashboard/studio", "Studio", Palette, {
         feature: STUDIO_FEATURE,
         hideWhenLocked: true,
+        badge: "studio",
+        matches: ["/dashboard/studio/library"],
         subItems: [
-          sub("/dashboard/studio", "Ideas"),
+          sub("/dashboard/studio", "Make", { matches: ["/dashboard/studio/library"] }),
           sub("/dashboard/studio/shortlist", "Shortlist", { badge: "studio-shortlist" }),
-          sub("/dashboard/studio/library", "Library"),
           sub("/dashboard/studio/learned", "What we've learned"),
         ],
       }),
-      pillar(GROWTH_HOME, "Growth", TrendingUp, { subItems: growthSubs("present") }),
+      pillar(GROWTH_HOME, "Growth", TrendingUp, { badge: "growth", subItems: growthSubs("present") }),
+    ],
+  },
+  {
+    label: "Store",
+    items: [
       pillar("/dashboard/commerce", "Commerce", ShoppingBag, {
         feature: "commerce.nav",
         upsellTagline: "Autonomous merchandising, inventory and pricing across your storefronts.",
         subItems: [
-          sub("/dashboard/commerce", "Command Center"),
-          sub("/dashboard/commerce/channels", "Channels"),
-          sub("/dashboard/commerce/autopilot", "Autopilot"),
-          sub("/dashboard/commerce/catalog", "Catalog"),
-          sub("/dashboard/commerce/inventory", "Inventory"),
+          sub("/dashboard/commerce", "Home", { matches: ["/dashboard/commerce/channels", "/dashboard/commerce/autopilot"] }),
+          sub("/dashboard/commerce/products", "Products", { matches: ["/dashboard/commerce/catalog"] }),
+          sub("/dashboard/commerce/stock", "Stock", { matches: ["/dashboard/commerce/inventory"] }),
           sub("/dashboard/commerce/pricing", "Pricing"),
-          sub("/dashboard/commerce/reviews", "Reviews"),
-          sub("/dashboard/commerce/assistant", "Assistant"),
-          sub("/dashboard/commerce/knowledge", "Knowledge base"),
-          sub("/dashboard/commerce/win-back", "Win back carts"),
-          sub("/dashboard/commerce/broadcasts", "Broadcasts"),
+          sub("/dashboard/commerce/reviews", "Product reviews"),
+          sub("/dashboard/commerce/assistant", "Shopper assistant", { matches: ["/dashboard/commerce/knowledge"] }),
+          sub("/dashboard/commerce/carts", "Abandoned carts", { matches: ["/dashboard/commerce/win-back"] }),
+          sub("/dashboard/commerce/promos", "Promo messages", { matches: ["/dashboard/commerce/broadcasts"] }),
         ],
       }),
       pillar("/dashboard/presence", "Presence", MapPin, {
         feature: "presence.nav",
         upsellTagline: "Own your Google Business Profile, listings and local reviews from one place.",
-      }),
-      pillar("/dashboard/insights/analytics", "Insights", LineChart, {
         subItems: [
-          sub("/dashboard/insights/analytics", "Web Analytics"),
-          sub("/dashboard/insights/search-console", "Search Console"),
+          sub("/dashboard/presence", "Home", { matches: ["/dashboard/presence/edit"] }),
+          sub("/dashboard/presence/listing", "Listing"),
+          sub("/dashboard/presence/reviews", "Reviews", { matches: ["/dashboard/presence/review-poster"] }),
+          sub("/dashboard/presence/requests", "Requests"),
         ],
       }),
-      ...(ASK_ENABLED ? [pillar("/dashboard/ask", "Ask Peakhour", Sparkles)] : []),
-      pillar("/dashboard/tasks", "Tasks", ListChecks, { badge: "running-jobs" }),
+      pillar("/dashboard/website/traffic", "Website", Globe, {
+        matches: ["/dashboard/website"],
+        subItems: [
+          sub("/dashboard/website/traffic", "Traffic", { matches: ["/dashboard/insights/analytics"] }),
+          sub("/dashboard/website/search", "Google search", { matches: ["/dashboard/insights/search-console"] }),
+          sub("/dashboard/website/pages", "Web pages", { matches: ["/dashboard/pages"] }),
+        ],
+      }),
+    ],
+  },
+  {
+    label: "Account",
+    items: [
+      pillar("/dashboard/activity", "Activity", ListChecks, { badge: "running-jobs", matches: ["/dashboard/tasks"] }),
+      pillar("/dashboard/integrations", "Connected accounts", Plug),
       pillar("/dashboard/drive", "Drive", HardDrive),
       pillar("/dashboard/peaks", "Peaks", Zap),
       pillar("/dashboard/settings", "Settings", Settings, {
         subItems: [
           sub("/dashboard/settings", "General"),
-          sub("/dashboard/settings/preferences", "Preferences"),
           sub("/dashboard/settings/team", "Team"),
-          sub("/dashboard/settings/whatsapp", "Peakhour on WhatsApp"),
+          sub("/dashboard/settings/autonomy", "Autonomy"),
           sub("/dashboard/settings/billing", "Billing"),
-          sub("/dashboard/settings/tickets", "Tickets", { badge: "open-tickets" }),
+          // Not drawn in the prototype; kept under Settings (Blueprint).
+          sub("/dashboard/settings/preferences", "Preferences"),
+          sub("/dashboard/settings/whatsapp", "Peakhour on WhatsApp"),
+          sub("/dashboard/settings/tickets", "Support tickets", { badge: "open-tickets" }),
         ],
       }),
     ],
@@ -198,10 +255,8 @@ export const PILLAR_NAV: NavGroup[] = [
 /** NOT `TrendingUp` (Growth's icon in the pillar list): the stub must not be mistaken for it. */
 export const GROWTH_HOME_ITEM: NavItem = pillar(GROWTH_HOME, "Growth", Gauge);
 
-/** The default is today's navigation: OUTCOMES_HOME is unset everywhere. */
-export const NAV_GROUPS: NavGroup[] = OUTCOMES_HOME
-  ? funnelNav(PILLAR_NAV, GROWTH_HOME_ITEM)
-  : PILLAR_NAV;
+/** The navigation. (The OUTCOMES_HOME funnel regrouping is retired: the four groups replace it.) */
+export const NAV_GROUPS: NavGroup[] = PILLAR_NAV;
 
 /** Items with their Growth sub-items filled in for the current mandate state. */
 export function navGroupsFor(state: MandateState): NavGroup[] {
@@ -211,9 +266,77 @@ export function navGroupsFor(state: MandateState): NavGroup[] {
   }));
 }
 
-/** The multi-page pillar a pathname sits in, if any (drives PillarTabs). */
+const under = (pathname: string, prefix: string) => pathname === prefix || pathname.startsWith(prefix + "/");
+
+/** True when `pathname` is inside the pillar: its own href, an extra `matches` prefix, or any sub-item's href or matches. */
+export function isPillarActive(pathname: string, item: NavItem): boolean {
+  if (item.subItems && activeSubHref(pathname, item.subItems) !== undefined) return true;
+  return [item.href, ...(item.matches ?? [])].some((p) => under(pathname, p));
+}
+
+/** The pillar a pathname sits in (any pillar, with or without sub-items). Drives the header crumb and which sub-list is open. */
+export function activePillar(pathname: string, groups: NavGroup[]): NavItem | undefined {
+  const all = groups.flatMap((g) => g.items);
+  // The longest matching prefix wins, so /dashboard/growth/campaigns is Growth, not a pillar whose href is a shorter prefix.
+  let best: { item: NavItem; len: number } | undefined;
+  for (const item of all) {
+    const prefixes = [item.href, ...(item.matches ?? []), ...(item.subItems ?? []).flatMap((s) => [s.href, ...(s.matches ?? [])])];
+    for (const p of prefixes) {
+      if (under(pathname, p) && (!best || p.length > best.len)) best = { item, len: p.length };
+    }
+  }
+  return best?.item;
+}
+
+/** The multi-page pillar a pathname sits in, if any. */
 export function pillarForPath(pathname: string, groups: NavGroup[]): NavItem | undefined {
   return groups
     .flatMap((g) => g.items)
     .find((i) => i.subItems && i.subItems.length > 1 && activeSubHref(pathname, i.subItems) !== undefined);
+}
+
+/**
+ * The header crumb for a pathname: `["Content", "Needs your OK"]`, a single part for a pillar's home page or a pillar with no
+ * sub-items, `[]` when the path is in no pillar. The last part is drawn bold.
+ */
+export function crumbFor(pathname: string, groups: NavGroup[]): string[] {
+  const item = activePillar(pathname, groups);
+  if (!item) return [];
+  const subs = item.subItems ?? [];
+  const href = subs.length > 0 ? activeSubHref(pathname, subs) : undefined;
+  const current = subs.find((s) => s.href === href);
+  // A pillar's home page (sub-item "Home", "Get started", or one named like the pillar) reads as the pillar alone.
+  if (!current || current.label === item.label || current.label === "Home" || current.label === "Get started") return [item.label];
+  return [item.label, current.label];
+}
+
+/**
+ * How many a badge counts, from the merged "Needs you" read. `null` means nothing to show (zero or unreadable): a badge is
+ * never "0" and never a guess. Pillar counts: Content = drafts and fixes plus comments (queue), Inbox and Leads = their queues.
+ */
+export function navBadgeCount(
+  key: NavBadgeKey,
+  needs: { byPillar: Record<string, unknown[]>; alsoWaiting: { inbox: number | null; leads: number | null; comments: number | null } },
+): number | null {
+  const n = (v: number | null | undefined) => (v && v > 0 ? v : null);
+  const len = (p: string) => needs.byPillar[p]?.length ?? 0;
+  switch (key) {
+    case "inbox":
+      return n(needs.alsoWaiting.inbox);
+    case "leads":
+      return n(needs.alsoWaiting.leads);
+    case "content":
+      return n(len("content") + (needs.alsoWaiting.comments ?? 0));
+    case "content-needs-ok":
+      return n(len("content"));
+    case "content-comments":
+      return n(needs.alsoWaiting.comments);
+    case "studio":
+      return n(len("studio"));
+    case "growth":
+    case "growth-decisions":
+      return n(len("growth"));
+    default:
+      return null; // running-jobs, open-tickets and studio-shortlist have their own sources
+  }
 }

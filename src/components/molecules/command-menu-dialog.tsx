@@ -23,8 +23,6 @@ import {
   LineChart,
   Search,
   Building2,
-  Users,
-  Coins,
   Lightbulb,
   ShieldCheck,
   Target,
@@ -33,27 +31,27 @@ import {
 } from "lucide-react";
 import { PILLAR_COPY, SUB_COPY, type NavCopy } from "@/lib/nav-copy";
 
+// The hand-written list only sets the ORDER and the ICON of the pages a merchant jumps to most; every label comes from nav-copy.
+// Ask is first: this menu is the "Ask or go to..." box in the header, and /dashboard/ask is where a typed question goes.
 const PAGES = [
-  { label: "Overview", href: "/dashboard/overview", icon: LayoutDashboard, group: "Navigation" },
+  { label: "Ask Peakhour", href: "/dashboard/ask", icon: Sparkles, group: "Navigation" },
+  { label: "Home", href: "/dashboard/overview", icon: LayoutDashboard, group: "Navigation" },
   { label: "Content", href: "/dashboard/content", icon: FileText, group: "Navigation" },
   { label: "Drive", href: "/dashboard/drive", icon: HardDrive, group: "Navigation" },
-  { label: "Strategist", href: "/dashboard/strategist", icon: Brain, group: "Navigation" },
+  { label: "Plan", href: "/dashboard/content/plan", icon: Brain, group: "Navigation" },
   { label: "Calendar", href: "/dashboard/calendar", icon: Calendar, group: "Navigation" },
-  // ★THE SECOND NAVIGATION SURFACE, AND IT WAS MISSED BY BOTH G1 AND G2 — on a
-  // pair of pages whose entire thesis is that nobody could find them.
+  // ★THE SECOND NAVIGATION SURFACE: the only way to reach a page that has no sidebar entry.
   { label: "Your Business", href: "/dashboard/growth/rules/business", icon: Building2, group: "Navigation" },
-  { label: "Audiences", href: "/dashboard/growth/rules/audiences", icon: Users, group: "Navigation" },
-  { label: "Ads", href: "/dashboard/ads", icon: Megaphone, group: "Navigation" },
+  { label: "Campaigns", href: "/dashboard/growth/campaigns", icon: Megaphone, group: "Navigation" },
   { label: "Growth home", href: "/dashboard/growth", icon: TrendingUp, group: "Navigation" },
-  { label: "Suggested actions", href: "/dashboard/growth/decisions", icon: Sparkles, group: "Navigation" },
-  { label: "Ad channels & budget", href: "/dashboard/growth/channels", icon: Coins, group: "Navigation" },
-  { label: "What's working", href: "/dashboard/growth/learning", icon: Lightbulb, group: "Navigation" },
+  { label: "Decisions", href: "/dashboard/growth/decisions", icon: Sparkles, group: "Navigation" },
+  { label: "What's working", href: "/dashboard/growth/working", icon: Lightbulb, group: "Navigation" },
   { label: "Goals", href: "/dashboard/growth/goals", icon: Target, group: "Navigation" },
-  { label: "Guardrails", href: "/dashboard/growth/rules", icon: ShieldCheck, group: "Navigation" },
-  { label: "Web Analytics", href: "/dashboard/insights/analytics", icon: LineChart, group: "Navigation" },
-  { label: "Search Console", href: "/dashboard/insights/search-console", icon: Search, group: "Navigation" },
-  { label: "Integrations", href: "/dashboard/integrations", icon: Plug, group: "Settings" },
+  { label: "Website traffic", href: "/dashboard/website/traffic", icon: LineChart, group: "Navigation" },
+  { label: "Google search", href: "/dashboard/website/search", icon: Search, group: "Navigation" },
+  { label: "Connected accounts", href: "/dashboard/integrations", icon: Plug, group: "Settings" },
   { label: "Settings", href: "/dashboard/settings", icon: Settings, group: "Settings" },
+  { label: "Autonomy", href: "/dashboard/settings/autonomy", icon: ShieldCheck, group: "Settings" },
 ] as const;
 
 interface PageEntry {
@@ -80,23 +78,30 @@ export const ENTRIES: PageEntry[] = (() => {
     seen.add(p.href);
     const c = copyFor(p.href);
     return {
-      label: c?.label ?? p.label,
+      label: c?.menuLabel ?? c?.label ?? p.label,
       href: p.href,
       icon: p.icon,
       group: p.group,
       description: c?.description,
-      keywords: [p.label, ...(c?.aliases ?? [])],
+      keywords: [p.label, ...(PILLAR_COPY[p.href] ? [PILLAR_COPY[p.href].label] : []), ...(c?.label ? [c.label] : []), ...(c?.aliases ?? [])],
     };
   });
-  const extra: PageEntry[] = Object.entries({ ...PILLAR_COPY, ...SUB_COPY })
-    .filter(([href]) => !seen.has(href))
-    .map(([href, c]) => ({
-      label: c.label,
+  // Every other page in nav-copy, EXCEPT the legacy ones (a page that still renders at its old route: its name is an alias of the
+  // new entry, so searching it still finds somewhere to go). The sidebar label wins over the pillar's where both exist at one href.
+  const extra: PageEntry[] = Object.keys({ ...PILLAR_COPY, ...SUB_COPY })
+    .filter((href) => !seen.has(href))
+    .map((href) => {
+      const c = copyFor(href)!;
+      return { href, c };
+    })
+    .filter(({ c }) => !c.legacy)
+    .map(({ href, c }) => ({
+      label: c.menuLabel ?? c.label,
       href,
       icon: ChevronRight,
       group: "Navigation",
       description: c.description,
-      keywords: c.aliases ?? [],
+      keywords: [c.label, ...(PILLAR_COPY[href] ? [PILLAR_COPY[href].label] : []), ...(c.aliases ?? [])],
     }));
   return [...listed, ...extra];
 })();
@@ -119,7 +124,7 @@ export function CommandMenuDialog({
 
   return (
     <CommandDialog open={open} onOpenChange={onOpenChange}>
-      <CommandInput placeholder="Type a command or search..." />
+      <CommandInput placeholder="Ask or go to…" />
       <CommandList>
         <CommandEmpty>No results found.</CommandEmpty>
         {groups.map((group, idx) => (

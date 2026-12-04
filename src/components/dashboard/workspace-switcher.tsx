@@ -65,7 +65,7 @@ const UpgradePlanDialog = dynamic(loadUpgradePlanDialog, { ssr: false });
  * org whose plan already covers another workspace (Enterprise, D16) is sent
  * to onboarding's add-another from the dialog.
  */
-export function WorkspaceSwitcher() {
+export function WorkspaceSwitcher({ variant = "sidebar" }: { variant?: "sidebar" | "header" } = {}) {
   const { org, orgs, business, businesses, switchOrg, switchBusiness } = useAuth();
   const [switching, setSwitching] = useState<string | null>(null);
   const [locked, setLocked] = useState<{ id: string; name: string } | null>(null);
@@ -151,7 +151,19 @@ export function WorkspaceSwitcher() {
     </>
   );
 
-  const trigger = (
+  const header = variant === "header";
+  const trigger = header ? (
+    // The header chip (Console redesign): the business name and a caret, one line, never wider than a phone bar can spare.
+    <button
+      type="button"
+      className="inline-flex max-w-[14rem] items-center gap-1.5 rounded-lg border bg-background px-2.5 py-1 text-sm font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring data-[state=open]:bg-muted"
+      aria-label={`Business: ${activeName}. Switch business`}
+    >
+      {switching ? <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden /> : <Building2 className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />}
+      <span className="truncate">{activeName}</span>
+      <ChevronsUpDown className="size-3.5 shrink-0 opacity-60" aria-hidden />
+    </button>
+  ) : (
     <SidebarMenuButton
       size="lg"
       className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
@@ -159,10 +171,12 @@ export function WorkspaceSwitcher() {
       {face}
     </SidebarMenuButton>
   );
+  const Wrap = header ? "div" : SidebarMenu;
+  const Item = header ? "div" : SidebarMenuItem;
 
   return (
-    <SidebarMenu>
-      <SidebarMenuItem>
+    <Wrap>
+      <Item>
         <DropdownMenu
           onOpenChange={(next) => {
             if (!next) return;
@@ -172,7 +186,7 @@ export function WorkspaceSwitcher() {
         >
           <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
           <DropdownMenuContent
-            align="start"
+            align={header ? "end" : "start"}
             side="bottom"
             sideOffset={4}
             className="w-(--radix-dropdown-menu-trigger-width) min-w-60 rounded-lg"
@@ -243,7 +257,7 @@ export function WorkspaceSwitcher() {
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-      </SidebarMenuItem>
+      </Item>
 
       <PlanLimitDialog
         open={locked !== null}
@@ -269,6 +283,6 @@ export function WorkspaceSwitcher() {
           freePathHref="/onboarding/add-business?another=1"
         />
       )}
-    </SidebarMenu>
+    </Wrap>
   );
 }

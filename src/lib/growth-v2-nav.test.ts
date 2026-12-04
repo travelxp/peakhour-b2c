@@ -6,26 +6,24 @@ import { LEARNING_TABS, RULES_TABS, activeSubHref, growthNav, isNotSetUp, mandat
 const labels = (s: MandateState) => growthNav(s).map((i) => i.label);
 
 describe("Growth nav", () => {
-  it("is the screens in order, in the words the merchant sees (PL-3 added Goals, NC-1 put Ad campaigns second)", () => {
-    expect(labels("present")).toEqual(["Growth home", "Ad campaigns", "Suggested actions", "Ad channels & budget", "What's working", "Goals", "Guardrails"]);
+  it("is the screens in order, in the words the merchant sees (Console redesign: Home, Decisions, Campaigns, What's working, Goals)", () => {
+    expect(labels("present")).toEqual(["Home", "Decisions", "Campaigns", "What's working", "Goals"]);
   });
 
   it("points each screen at its route", () => {
     expect(growthNav("present").map((i) => i.href)).toEqual([
       "/dashboard/growth",
-      "/dashboard/ads",
       "/dashboard/growth/decisions",
-      "/dashboard/growth/channels",
-      "/dashboard/growth/learning",
+      "/dashboard/growth/campaigns",
+      "/dashboard/growth/working",
       "/dashboard/growth/goals",
-      "/dashboard/growth/rules",
     ]);
   });
 
-  it.each<MandateState>(["absent", "not_built", "unknown"])("with the plan %s: only Get started and Ad campaigns (GM-2)", (state) => {
-    expect(growthNav(state)).toEqual([
-      { href: "/dashboard/growth", label: "Get started" },
-      { href: "/dashboard/ads", label: "Ad campaigns" },
+  it.each<MandateState>(["absent", "not_built", "unknown"])("with the plan %s: only Get started and Campaigns (GM-2)", (state) => {
+    expect(growthNav(state).map((i) => [i.href, i.label])).toEqual([
+      ["/dashboard/growth", "Get started"],
+      ["/dashboard/growth/campaigns", "Campaigns"],
     ]);
   });
 
@@ -38,7 +36,7 @@ describe("Growth nav", () => {
 
   it("hides every page that needs a plan until there is one", () => {
     for (const s of ["absent", "not_built", "unknown"] as const) {
-      for (const gone of ["Suggested actions", "What's working", "Goals", "Guardrails", "Ad channels & budget", "Growth home"]) expect(labels(s)).not.toContain(gone);
+      for (const gone of ["Decisions", "What's working", "Goals", "Home"]) expect(labels(s)).not.toContain(gone);
     }
   });
 
@@ -49,9 +47,9 @@ describe("Growth nav", () => {
     expect(isNotSetUp("present")).toBe(false);
   });
 
-  it("carries none of the pre-v2 entries", () => {
+  it("carries none of the pre-v2 or pre-redesign names", () => {
     const all = growthNav("present").map((i) => i.label);
-    for (const gone of ["Outcomes", "Optimizer", "Ads", "Audiences", "Your Business", "Ad creatives", "Signals"]) expect(all).not.toContain(gone);
+    for (const gone of ["Outcomes", "Optimizer", "Ads", "Audiences", "Your Business", "Ad creatives", "Signals", "Guardrails", "Suggested actions", "Ad campaigns"]) expect(all).not.toContain(gone);
   });
 });
 
@@ -77,22 +75,19 @@ describe("activeSubHref", () => {
   it("lights the screen itself", () => {
     expect(at("/dashboard/growth")).toBe("/dashboard/growth");
     expect(at("/dashboard/growth/decisions")).toBe("/dashboard/growth/decisions");
+    expect(at("/dashboard/growth/working")).toBe("/dashboard/growth/working");
   });
 
-  it("lights Rules, not Growth home, on the pages that became its tabs", () => {
-    expect(at("/dashboard/growth/rules/audiences")).toBe("/dashboard/growth/rules");
-    expect(at("/dashboard/growth/rules/audiences/abc123")).toBe("/dashboard/growth/rules");
-    expect(at("/dashboard/growth/rules/business")).toBe("/dashboard/growth/rules");
+  it("lights Campaigns on the old ads page, the ad channels page and the pages that became its tabs", () => {
+    for (const p of ["/dashboard/ads", "/dashboard/growth/channels", "/dashboard/growth/campaigns/tracking", "/dashboard/growth/rules/audiences/abc123", "/dashboard/growth/learning/creatives", "/dashboard/growth/learning/signals"]) {
+      expect(at(p), p).toBe("/dashboard/growth/campaigns");
+    }
   });
 
-  it("lights Learning on Ad creatives and Signals", () => {
-    expect(at("/dashboard/growth/learning/creatives")).toBe("/dashboard/growth/learning");
-    expect(at("/dashboard/growth/learning/signals")).toBe("/dashboard/growth/learning");
-  });
-
-  it("lights Ad campaigns on campaign management, and Ad channels & budget only on its own page (NC-1)", () => {
-    expect(at("/dashboard/ads")).toBe("/dashboard/ads");
-    expect(at("/dashboard/growth/channels")).toBe("/dashboard/growth/channels");
+  it("lights What's working on the old Learning page, and Goals on the old limits pages", () => {
+    expect(at("/dashboard/growth/learning")).toBe("/dashboard/growth/working");
+    expect(at("/dashboard/growth/rules")).toBe("/dashboard/growth/goals");
+    expect(at("/dashboard/growth/rules/business")).toBe("/dashboard/growth/goals");
   });
 
   it("does not light a sibling whose name merely starts the same", () => {
@@ -174,7 +169,7 @@ describe("activeSubHref, before setup (GM-2)", () => {
     expect(activeSubHref("/dashboard/growth", nav)).toBe("/dashboard/growth");
     expect(activeSubHref("/dashboard/growth/start", nav)).toBe("/dashboard/growth");
   });
-  it("lights Ad campaigns on the ads hub", () => {
-    expect(activeSubHref("/dashboard/ads", nav)).toBe("/dashboard/ads");
+  it("lights Campaigns on the ads hub", () => {
+    expect(activeSubHref("/dashboard/ads", nav)).toBe("/dashboard/growth/campaigns");
   });
 });

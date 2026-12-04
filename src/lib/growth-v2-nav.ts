@@ -56,26 +56,35 @@ export function isNotSetUp(state: MandateState): boolean {
   return state === "absent" || state === "not_built";
 }
 
+/** Console redesign: the new Growth routes. The pre-v2 routes above stay until the Growth lanes redirect them. */
+export const DECISIONS_ROUTE = `${GROWTH_HOME}/decisions`;
+export const CAMPAIGNS_ROUTE = `${GROWTH_HOME}/campaigns`;
+export const WORKING_ROUTE = `${GROWTH_HOME}/working`;
+
 /**
- * GM-2: setup comes first. With a plan, the whole Growth nav (Ad campaigns right after Growth home, NC-1). Without one (or while that is still being asked), only the two
- * ways in: Get started, and Ad campaigns (a manual campaign needs no setup). First run is no entry of its own: Get started starts it.
+ * GM-2: setup comes first. With a plan, the whole Growth nav: Home, Decisions, Campaigns, What's working, Goals (Console
+ * redesign, MAP A2). Without one (or while that is still being asked), only the two ways in: Get started (Growth home), and
+ * Campaigns (a manual campaign needs no setup). First run is no entry of its own: Get started starts it.
+ *
+ * `matches` keeps every pre-redesign route lit under the entry that replaces it, so no page that still renders is nav-less:
+ * Ad campaigns, Ad channels and the audiences, creatives and tracking pages light Campaigns; Learning lights What's working;
+ * Guardrails and Your Business light Goals until Settings > Autonomy takes the limits over.
  */
 export function growthNav(state: MandateState): GrowthNavSub[] {
+  const campaigns: GrowthNavSub = {
+    href: CAMPAIGNS_ROUTE,
+    label: "Campaigns",
+    matches: [ADS_ROUTE, `${GROWTH_HOME}/channels`, `${RULES_ROUTE}/audiences`, `${LEARNING_ROUTE}/creatives`, `${LEARNING_ROUTE}/signals`],
+  };
   if (state !== "present") {
-    return [
-      { href: GROWTH_HOME, label: "Get started" },
-      { href: ADS_ROUTE, label: "Ad campaigns" },
-    ];
+    return [{ href: GROWTH_HOME, label: "Get started", matches: [FIRST_RUN_ROUTE] }, campaigns];
   }
   return [
-    { href: GROWTH_HOME, label: "Growth home" },
-    // NC-1: Ad campaigns is in the nav in every state, so a manual campaign is one click away with a plan too.
-    { href: ADS_ROUTE, label: "Ad campaigns" },
-    { href: `${GROWTH_HOME}/decisions`, label: "Suggested actions" },
-    { href: `${GROWTH_HOME}/channels`, label: "Ad channels & budget" },
-    { href: LEARNING_ROUTE, label: "What's working" },
-    { href: GOALS_ROUTE, label: "Goals" },
-    { href: RULES_ROUTE, label: "Guardrails" },
+    { href: GROWTH_HOME, label: "Home", matches: [FIRST_RUN_ROUTE] },
+    { href: DECISIONS_ROUTE, label: "Decisions" },
+    campaigns,
+    { href: WORKING_ROUTE, label: "What's working", matches: [LEARNING_ROUTE] },
+    { href: GOALS_ROUTE, label: "Goals", matches: [RULES_ROUTE] },
   ];
 }
 

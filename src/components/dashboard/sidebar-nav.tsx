@@ -1,0 +1,203 @@
+"use client";
+
+import Link from "next/link";
+import dynamic from "next/dynamic";
+import {
+  SidebarContent,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
+} from "@/components/ui/sidebar";
+import { LockedNavItem } from "@/components/dashboard/locked-nav-item";
+import { activeSubHref } from "@/lib/growth-v2-nav";
+import { isPillarActive, navBadgeCount, type NavBadgeKey, type NavGroup } from "@/lib/dashboard-nav";
+import { useNeedsYou } from "@/hooks/use-needs-you";
+import { useMyTickets } from "@/hooks/use-feedback";
+import { useRunningJobCount } from "@/hooks/use-jobs";
+import type { NavIntentProps } from "@/hooks/use-nav-intent";
+
+// Studio's shortlist count: its hooks are only fetched after first paint.
+const StudioShortlistBadgeLazy = dynamic(
+  () => import("@/components/studio/studio-shortlist-badge").then((m) => m.StudioShortlistBadge),
+  { ssr: false },
+);
+
+/**
+ * A sidebar count that says what it is counting.
+ *
+ * ★A BARE NUMBER IN A NAV IS A RIDDLE. "Tasks · 3" does not say whether three things are running, three have failed, or three
+ * are waiting on the reader. So the digit stays (a glanceable shape, the dark pill of the prototype) and the sentence rides
+ * along in `title` for the pointer and in visually-hidden text for the reader. The exact figure goes in both, because "9+" is
+ * a display convenience and should never be the only number anyone can get.
+ */
+export function NavCountBadge({ count, description }: { count: number; description: string }) {
+  return (
+    <span className="ml-auto flex items-center" title={description}>
+      <span
+        aria-hidden
+        className="flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-micro font-semibold text-primary-foreground"
+      >
+        {count > 9 ? "9+" : count}
+      </span>
+      <span className="sr-only">{description}</span>
+    </span>
+  );
+}
+
+/** What each count counts, in the reader's words. */
+export const BADGE_DESCRIPTION: Partial<Record<NavBadgeKey, (n: number) => string>> = {
+  inbox: (n) => `${n} ${n === 1 ? "conversation is" : "conversations are"} waiting on you`,
+  leads: (n) => `${n} new ${n === 1 ? "lead" : "leads"} to follow up`,
+  content: (n) => `${n} ${n === 1 ? "thing" : "things"} waiting in Content: drafts to approve and comments to answer`,
+  "content-needs-ok": (n) => `${n} ${n === 1 ? "draft is" : "drafts are"} waiting for your OK`,
+  "content-comments": (n) => `${n} ${n === 1 ? "comment is" : "comments are"} waiting for a reply`,
+  studio: (n) => `${n} ${n === 1 ? "preview is" : "previews are"} waiting in Studio`,
+  growth: (n) => `${n} ${n === 1 ? "decision is" : "decisions are"} waiting on you`,
+  "growth-decisions": (n) => `${n} ${n === 1 ? "decision is" : "decisions are"} waiting on you`,
+};
+
+/** A count that comes from the merged Needs you read (inbox, leads, content, studio, growth). */
+function NeedsBadge({ badge }: { badge: NavBadgeKey }) {
+  const needs = useNeedsYou();
+  const count = navBadgeCount(badge, needs);
+  if (!count) return null;
+  return <NavCountBadge count={count} description={BADGE_DESCRIPTION[badge]?.(count) ?? `${count} waiting`} />;
+}
+
+/** Badge showing count of open tickets: fetches lazily. */
+function OpenTicketBadge() {
+  const { data: tickets } = useMyTickets();
+  const openCount = tickets?.filter((t) => t.status !== "resolved" && t.status !== "closed").length;
+  if (!openCount) return null;
+  return (
+    <NavCountBadge
+      count={openCount}
+      description={`${openCount} support ${openCount === 1 ? "ticket" : "tickets"} still open: open Support tickets to read the replies`}
+    />
+  );
+}
+
+/** Badge showing count of running or pending background jobs for this business. */
+function RunningJobsBadge() {
+  const count = useRunningJobCount();
+  if (!count) return null;
+  return (
+    <NavCountBadge
+      count={count}
+      description={`${count} ${count === 1 ? "job is" : "jobs are"} running for you right now: open Activity to watch progress. Nothing is waiting on you.`}
+    />
+  );
+}
+
+function renderBadge(key: NavBadgeKey) {
+  switch (key) {
+    case "running-jobs":
+      return <RunningJobsBadge />;
+    case "open-tickets":
+      return <OpenTicketBadge />;
+    case "studio-shortlist":
+      return <StudioShortlistBadgeLazy Badge={NavCountBadge} />;
+    default:
+      return <NeedsBadge badge={key} />;
+  }
+}
+
+/**
+ * The Console sidebar body (MAP A2): four groups with their labels, each pillar a link, and a sub-list for the ACTIVE pillar
+ * only. A pillar's own count is hidden while it is active (the page and its sub-items show the same numbers). Gated pillars
+ * keep their locked upsell or stay hidden (Studio). Every link is `prefetch={false}` with hover intent.
+ */
+export function SidebarNav({
+  groups,
+  pathname,
+  features,
+  intentProps,
+}: {
+  groups: NavGroup[];
+  pathname: string;
+  /** cfg_features keys the org holds. */
+  features: string[] | undefined;
+  intentProps: (href: string) => NavIntentProps;
+}) {
+  return (
+    <SidebarContent role="navigation" aria-label="Dashboard">
+      {groups.map((group) => (
+        <SidebarGroup key={group.label}>
+          <SidebarGroupLabel className="text-micro font-semibold uppercase tracking-[0.09em]">{group.label}</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {group.items.map((item) => {
+                // A gated pillar the org is not entitled to renders locked with an upsell, or not at all (Studio).
+                if (item.feature && !features?.includes(item.feature)) {
+                  if (item.hideWhenLocked) return null;
+                  return (
+                    <LockedNavItem
+                      key={item.href}
+                      icon={item.icon}
+                      label={item.label}
+                      description={item.description}
+                      featureKey={item.feature}
+                      tagline={item.upsellTagline}
+                    />
+                  );
+                }
+                const Icon = item.icon;
+                const active = isPillarActive(pathname, item);
+                const activeSub = item.subItems ? activeSubHref(pathname, item.subItems) : undefined;
+                return (
+                  <SidebarMenuItem key={item.href}>
+                    <SidebarMenuButton
+                      asChild
+                      isActive={active && !item.subItems}
+                      tooltip={item.description ? `${item.label}: ${item.description}` : item.label}
+                      className={active ? "font-semibold" : undefined}
+                    >
+                      <Link
+                        href={item.href}
+                        prefetch={false}
+                        {...intentProps(item.href)}
+                        title={item.description}
+                        aria-current={active && (!item.subItems || activeSub === item.href) ? "page" : undefined}
+                      >
+                        <Icon aria-hidden />
+                        <span>{item.label}</span>
+                        {/* The pillar's count is hidden while the pillar is active (prototype .pill-on em). */}
+                        {item.badge && !active && renderBadge(item.badge)}
+                      </Link>
+                    </SidebarMenuButton>
+                    {active && item.subItems && (
+                      <SidebarMenuSub>
+                        {item.subItems.map((s) => (
+                          <SidebarMenuSubItem key={s.href}>
+                            <SidebarMenuSubButton asChild isActive={activeSub === s.href}>
+                              <Link
+                                href={s.href}
+                                prefetch={false}
+                                {...intentProps(s.href)}
+                                title={s.description}
+                                aria-current={activeSub === s.href ? "page" : undefined}
+                              >
+                                <span>{s.label}</span>
+                                {s.badge && renderBadge(s.badge)}
+                              </Link>
+                            </SidebarMenuSubButton>
+                          </SidebarMenuSubItem>
+                        ))}
+                      </SidebarMenuSub>
+                    )}
+                  </SidebarMenuItem>
+                );
+              })}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      ))}
+    </SidebarContent>
+  );
+}
