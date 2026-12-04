@@ -9,6 +9,8 @@ export interface TileDelta {
   tone: DeltaTone;
   /** Words after it, usually the window's `compareLabel` ("vs prior 28 days"). */
   vs?: string;
+  /** What a screen reader hears after the delta; defaults from the tone ("better", "worse", "no change"). Pass "" when the delta is not a change (a "5,000 left" line). */
+  srWord?: string;
 }
 
 export interface TileProps {
@@ -53,7 +55,7 @@ export function Tile({ label, value, unit, delta, source, href, na, className }:
           <span aria-hidden>{ARROW[delta.tone]} </span>
           {delta.value}
           {delta.vs ? ` ${delta.vs}` : ""}
-          <span className="sr-only"> ({TONE_WORD[delta.tone]})</span>
+          {(delta.srWord ?? TONE_WORD[delta.tone]) ? <span className="sr-only"> ({delta.srWord ?? TONE_WORD[delta.tone]})</span> : null}
         </span>
       )}
       {source && <span className="text-micro text-muted-foreground">{source}</span>}

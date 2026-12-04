@@ -102,6 +102,8 @@ export function AutonomyScreen() {
   const [stopOpen, setStopOpen] = useState(false);
   const [raiseOpen, setRaiseOpen] = useState(false);
   const [pauseOpen, setPauseOpen] = useState(false);
+  // Lifting a stop lets money be spent again, so it asks first and only an owner or admin may (E4, E10).
+  const [restart, setRestart] = useState<"ads" | "commerce" | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -187,6 +189,9 @@ export function AutonomyScreen() {
         out.push(`Growth ads: the monthly ad spend ceiling rises to ${formatMoney(p.monthlyCeiling, mandate.currency)} ad spend.`);
       }
     }
+    // Turning these off loosens what Growth ads may do with money: it is a raise too.
+    if (rules?.guardrails.approvedAssetsOnly && edits.approvedOnly === false) out.push("Growth ads may use creatives you have not approved.");
+    if (rules?.guardrails.quietHours && edits.quiet === false) out.push("Growth ads may launch during quiet hours.");
     if (write) {
       const capN = Number(cap.replace(/,/g, ""));
       for (const [job, on] of Object.entries(edits.jobs)) {
@@ -196,7 +201,7 @@ export function AutonomyScreen() {
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [edits, board, mandate, write, discount, margin, cap]);
+  }, [edits, board, mandate, write, discount, margin, cap, rules]);
 
   function validate(): string | null {
     if (edits.discount !== undefined && edits.discount.trim() !== "" && parsePercent(edits.discount) === null) return "The discount ceiling is a percent from 0 to 100.";
@@ -347,17 +352,19 @@ export function AutonomyScreen() {
             {rules.guardrails.adsHalted ? (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm">
                 <span>Advertising is stopped. No campaign runs and no new ad starts.</span>
-                <Button size="sm" variant="outline" disabled={haltAds.isPending} onClick={() => haltAds.mutate(false, { onSuccess: () => toast.success("Advertising can run again."), onError: () => toast.error("Could not start advertising again.") })}>Start ads again</Button>
+                <Button size="sm" variant="outline" disabled={haltAds.isPending || !canRaise} onClick={() => setRestart("ads")}>Start ads again</Button>
+                {!canRaise ? <span className="basis-full text-micro text-muted-foreground">Only an owner or admin starts it again.</span> : null}
               </div>
             ) : null}
             <Field label="Monthly ad spend budget" hint={canRaise ? `In ${mandate.currency}. Peakhour can never spend more than this in a month.` : "Only an owner or admin changes the budget."}>
               <Input inputMode="numeric" className="tabular-nums" aria-label="Monthly ad spend budget" disabled={!canRaise} value={ceiling} onChange={(e) => set({ ceiling: e.target.value })} />
             </Field>
-            <SwitchRow label="Only use creatives I approved" on={edits.approvedOnly ?? rules.guardrails.approvedAssetsOnly} onChange={(v) => set({ approvedOnly: v })} />
+            <SwitchRow label="Only use creatives I approved" on={edits.approvedOnly ?? rules.guardrails.approvedAssetsOnly} disabled={!canRaise && rules.guardrails.approvedAssetsOnly} hint={!canRaise && rules.guardrails.approvedAssetsOnly ? "Only an owner or admin turns this off." : undefined} onChange={(v) => set({ approvedOnly: v })} />
             <SwitchRow
               label="Quiet hours"
-              hint={rules.guardrails.quietHours ? `No launches ${rules.guardrails.quietHours.start} to ${rules.guardrails.quietHours.end}` : undefined}
+              hint={rules.guardrails.quietHours ? `No launches ${rules.guardrails.quietHours.start} to ${rules.guardrails.quietHours.end}${!canRaise ? ". Only an owner or admin turns this off." : ""}` : undefined}
               on={edits.quiet ?? rules.guardrails.quietHours !== null}
+              disabled={!canRaise && rules.guardrails.quietHours !== null}
               onChange={(v) => set({ quiet: v })}
             />
             <NotAvailableYet what="a daily spend limit and a largest budget change, which the plan does not hold yet" />
@@ -373,7 +380,8 @@ export function AutonomyScreen() {
           {board?.killSwitch ? (
             <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm">
               <span>Commerce is stopped. No price or collection changes happen. Drafts and suggestions still appear.</span>
-              <Button size="sm" variant="outline" disabled={killSwitch.isPending} onClick={() => killSwitch.mutate(false, { onSuccess: () => toast.success("Commerce can act again."), onError: () => toast.error("Could not start Commerce again.") })}>Start Commerce again</Button>
+              <Button size="sm" variant="outline" disabled={killSwitch.isPending || !canRaise} onClick={() => setRestart("commerce")}>Start Commerce again</Button>
+              {!canRaise ? <span className="basis-full text-micro text-muted-foreground">Only an owner or admin starts it again.</span> : null}
             </div>
           ) : null}
           <AgentCard agent="pricing">
@@ -460,6 +468,28 @@ export function AutonomyScreen() {
         )}
       </AgentCard>
       <ConfirmAction
+        open={restart === "ads"}
+        onOpenChange={(o) => { if (!o) setRestart(null); }}
+        title="Start advertising again?"
+        what="Campaigns can run and spend again, up to your monthly ad spend budget."
+        stops="Until you stop it again here."
+        cost="ad spend, within your budget"
+        confirmLabel="Yes, start ads"
+        cancelLabel="Not now"
+        onConfirm={() => haltAds.mutate(false, { onSuccess: () => toast.success("Advertising can run again."), onError: () => toast.error("Could not start advertising again.") })}
+      />
+      <ConfirmAction
+        open={restart === "commerce"}
+        onOpenChange={(o) => { if (!o) setRestart(null); }}
+        title="Start Commerce again?"
+        what="Price and collection changes can happen again, within the limits above."
+        stops="Until you stop it again here."
+        cost="free"
+        confirmLabel="Yes, start Commerce"
+        cancelLabel="Not now"
+        onConfirm={() => killSwitch.mutate(false, { onSuccess: () => toast.success("Commerce can act again."), onError: () => toast.error("Could not start Commerce again.") })}
+      />
+      <ConfirmAction
         open={pauseOpen}
         onOpenChange={setPauseOpen}
         title="Pause the shopper assistant?"
@@ -479,7 +509,7 @@ export function AutonomyScreen() {
       <ConfirmAction
         open={raiseOpen}
         onOpenChange={setRaiseOpen}
-        title={raises.length === 1 ? "Let this act on its own?" : "Let these act on their own?"}
+        title={raises.length === 1 ? "Allow this change?" : "Allow these changes?"}
         what={raises.join(" ")}
         stops="You can lower any of these here at any time."
         confirmLabel="Yes, save"

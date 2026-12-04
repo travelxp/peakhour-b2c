@@ -307,8 +307,8 @@ describe("no active plan (PLAN_INACTIVE)", () => {
     expect(errorToast).toHaveBeenCalledTimes(1);
     const [title, opts] = errorToast.mock.calls[0] as [string, { description?: string; action?: { label: string } }];
     expect(title).toBe("Couldn't write the article.");
-    expect(opts.description).toBe("No active plan. Choose a plan to resume.");
-    expect(opts.action?.label).toBe("Choose a plan");
+    expect(opts.description).toBe("No active subscription. Choose a subscription to resume.");
+    expect(opts.action?.label).toBe("Choose a subscription");
     expect(opts.description).not.toMatch(/support|reference|try again|Peaks to continue/i);
   });
 });
@@ -343,10 +343,10 @@ describe("the cap banner and the Peaks page say what is actually paused", () => 
     const banner = read("../components/dashboard/credits-cap-banner.tsx");
     const page = read("../app/(site)/dashboard/peaks/page.tsx");
     expect(banner).not.toContain("AI features are paused until");
-    expect(banner).toContain("Your store&apos;s assistant is not answering shoppers, and new AI work will not start{resetDate ? `, until ${resetDate}` : \"\"}.");
+    expect(banner).toContain("Your store&apos;s assistant is not answering shoppers, and new work will not start{resetDate ? `, until ${resetDate}` : \"\"}.");
     expect(page).not.toContain("AI features are paused until");
     expect(page).not.toContain("AI features pause when");
     expect(banner).not.toContain("AI features will pause");
-    expect(page).toContain("Your store's assistant is not answering shoppers, and new AI work will not start, until your Peaks reset.");
+    expect(page).toContain("Your store's assistant is not answering shoppers, and new work will not start, until your Peaks reset.");
   });
 });

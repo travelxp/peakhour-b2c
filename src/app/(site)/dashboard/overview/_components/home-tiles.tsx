@@ -24,7 +24,8 @@ export function HomeTiles() {
   const { user } = useAuth();
   const locale = user?.preferences?.numberFormat || undefined;
   const commerce = useCommerceSummary();
-  const work = useHomeWork(Math.min(Math.max(w.days, 1), 90));
+  const workDays = Math.min(Math.max(w.days, 1), 90);
+  const work = useHomeWork(workDays);
   const ga = useAnalyticsInsights();
   const credits = useCreditsBalance();
   const nf = (n: number) => n.toLocaleString(locale);
@@ -79,7 +80,8 @@ export function HomeTiles() {
         label="Leads"
         value={leads !== undefined ? nf(leads) : undefined}
         na={work.isPending ? "Reading…" : leadsNa}
-        source={`captured by Peakhour · ${w.label}`}
+        // A custom range is not passed on: the feed counts back from today, up to 90 days, and the tile says so.
+        source={`captured by Peakhour · ${w.window === "custom" ? `last ${workDays} days` : w.label}`}
         href="/dashboard/leads"
       />
       <Tile
@@ -95,7 +97,7 @@ export function HomeTiles() {
         value={c ? (c.unlimited ? "Unlimited" : nf(c.used)) : undefined}
         unit={c && !c.unlimited ? "Peaks" : undefined}
         na={credits.isPending ? "Reading…" : peaksNa}
-        delta={c && !c.unlimited ? { value: `${nf(Math.max(c.remaining, 0))} left this month`, tone: "flat" } : undefined}
+        delta={c && !c.unlimited ? { value: `${nf(Math.max(c.remaining, 0))} left this month`, tone: "flat", srWord: "" } : undefined}
         source={c && !c.unlimited ? `used since ${c.windowStartAt ? new Date(c.windowStartAt).toLocaleDateString(locale, { day: "numeric", month: "short" }) : "the month began"}` : undefined}
         href="/dashboard/peaks"
       />

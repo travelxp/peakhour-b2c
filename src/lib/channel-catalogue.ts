@@ -76,6 +76,9 @@ const ALIASES: Record<string, ChannelKey> = {
   gbp: "google_business",
   whatsapp_business: "whatsapp",
   newsletter: "beehiiv",
+  tiktok_ads: "tiktok",
+  x_ads: "x",
+  meta_ads: "facebook",
   meta_instagram: "instagram",
   meta_facebook: "facebook",
 };

@@ -1,8 +1,8 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense } from "react";
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { ArrowLeft, MessageCircle } from "lucide-react";
 import { useAuth } from "@/providers/auth-provider";
 import { PageShell, PageHeader } from "@/components/dashboard/page-shell";
@@ -13,7 +13,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { TabsStrip } from "@/components/console";
 import { VerifiedNumbers } from "@/components/control-plane/verified-numbers";
 import { RoutingMatrix } from "@/components/control-plane/routing-matrix";
 import { ActivityLedger } from "@/components/control-plane/activity-ledger";
@@ -26,7 +26,6 @@ import {
   WHATSAPP_CONVERSATION_TAB,
   WHATSAPP_SETTINGS_TAB,
   WHATSAPP_TAB_PARAM,
-  type WhatsAppTab,
 } from "@/lib/control-plane";
 import {
   useMerchantContacts,
@@ -123,7 +122,6 @@ function LoadingState() {
 
 function WhatsAppSettings() {
   const { user, orgs, org, business } = useAuth();
-  const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
 
@@ -143,31 +141,9 @@ function WhatsAppSettings() {
   //  value is a typo, not another tab. See `whatsappTabFromParam`.
   const urlTab = whatsappTabFromParam(params.get(WHATSAPP_TAB_PARAM));
 
-  // ⚠️★★THE TAB THE MERCHANT JUST CLICKED, HELD UNTIL THE URL CATCHES UP.
-  //  `router.replace` commits in a transition, during which `useSearchParams`
-  //  still returns the OLD params — so a `value` read only from the URL leaves
-  //  the tab visibly unchanged for a beat after the click. ★`dashboard/ads`
-  //  carries the same held value for the same reason.
-  const [pendingTab, setPendingTab] = useState<WhatsAppTab | null>(null);
-  // ★CLEARED DURING RENDER the moment the URL agrees, which is React's
-  //  documented pattern for state derived from a changing input — a `setState`
-  //  in an effect body cascades an extra render and the lint rejects it.
-  //  ★Equality is the only rule needed: by the time Back is reachable the
-  //  navigation has long since committed.
-  if (pendingTab !== null && urlTab === pendingTab) setPendingTab(null);
-  const tab = pendingTab ?? urlTab;
-
-  // ★`replace`, NOT `push`. A tab is not a place: pushing would make Back walk
-  //  a merchant through every tab they clicked before leaving the page.
-  //  ★And the settings tab DROPS the parameter rather than writing
-  //  `?tab=settings`, so the canonical URL is the one that has always existed.
-  function selectTab(value: string) {
-    // Radix hands back a string; read it the way the URL is read, so a value
-    // outside the known tabs can never be held as a tab the URL cannot match.
-    const next = whatsappTabFromParam(value);
-    setPendingTab(next);
-    router.replace(whatsappTabHref(pathname, params.toString(), next), { scroll: false });
-  }
+  // The shared sticky TabsStrip writes `?tab=` itself (the first tab drops the parameter, so the canonical URL is the one that has
+  // always existed) and the panel follows the address.
+  const tab = urlTab;
 
   // ⚠️★★THE MATRIX NEEDS A BUSINESS AND THE REGISTRY DOES NOT — the api draws
   //  that line and this page keeps it. `plt_routing.businessId` is REQUIRED, so
@@ -231,25 +207,18 @@ function WhatsAppSettings() {
         </CardHeader>
       </Card>
 
-      <Tabs
-        value={tab}
-        onValueChange={selectTab}
-        // ⚠️★MANUAL ACTIVATION. With Radix's default "automatic", arrowing
-        //  across the tab list selects on every focus move — and each selection
-        //  here is a `router.replace`, so an arrow-key user would fire a
-        //  navigation per keypress. Focus moves freely; Enter or Space commits.
-        //  ★`dashboard/ads` sets it for exactly this reason.
-        activationMode="manual"
-      >
-        <TabsList>
-          <TabsTrigger value={WHATSAPP_SETTINGS_TAB}>
-            Numbers &amp; routing
-          </TabsTrigger>
-          <TabsTrigger value={WHATSAPP_ACTIVITY_TAB}>Activity</TabsTrigger>
-          <TabsTrigger value={WHATSAPP_CONVERSATION_TAB}>Conversation</TabsTrigger>
-        </TabsList>
+      <TabsStrip
+        pinnedTitle="Peakhour on WhatsApp"
+        tabs={[
+          { key: WHATSAPP_SETTINGS_TAB, label: "Numbers & routing" },
+          { key: WHATSAPP_ACTIVITY_TAB, label: "Activity" },
+          { key: WHATSAPP_CONVERSATION_TAB, label: "Conversation" },
+        ]}
+      />
 
-        <TabsContent value={WHATSAPP_SETTINGS_TAB} className="space-y-6">
+      <div className="space-y-6">
+        {tab === WHATSAPP_SETTINGS_TAB && (
+        <div className="space-y-6">
           {isLoading && <LoadingState />}
 
           {!isLoading && error && (
@@ -292,9 +261,11 @@ function WhatsAppSettings() {
               )}
             </>
           )}
-        </TabsContent>
+        </div>
+        )}
 
-        <TabsContent value={WHATSAPP_ACTIVITY_TAB}>
+        {tab === WHATSAPP_ACTIVITY_TAB && (
+        <div>
           {/* ⚠️★★THE LEDGER DOES NOT WAIT ON THE OTHER TAB'S FOUR READS, and it
               must not: a matrix that 500s is not a reason to hide a record of
               refusals. ★It takes the domain REGISTRY because a row's group is a
@@ -305,9 +276,11 @@ function WhatsAppSettings() {
             domains={domains.data ?? []}
             timeZonePreference={user?.preferences?.timezone}
           />
-        </TabsContent>
+        </div>
+        )}
 
-        <TabsContent value={WHATSAPP_CONVERSATION_TAB}>
+        {tab === WHATSAPP_CONVERSATION_TAB && (
+        <div>
           {/* WA M6. Like the ledger, it does not wait on the settings tab's
               reads; it reads the contacts itself, only to say why it is empty. */}
           <ConversationThread
@@ -316,8 +289,9 @@ function WhatsAppSettings() {
             isAdmin={isAdmin}
             numbersHref={whatsappTabHref(pathname, params.toString(), WHATSAPP_SETTINGS_TAB)}
           />
-        </TabsContent>
-      </Tabs>
+        </div>
+        )}
+      </div>
     </PageShell>
   );
 }

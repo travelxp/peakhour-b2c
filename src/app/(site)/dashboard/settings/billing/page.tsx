@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { featureLabel } from "@/lib/pricing";
 import { useQueryClient } from "@tanstack/react-query";
 import { PageShell, PageHeader } from "@/components/dashboard/page-shell";
+import { ConfirmAction, ErrorState, NotAvailableYet } from "@/components/console";
 import { TaxAndInvoices } from "@/components/settings-tax-invoices";
 import { UpgradePlanDialog } from "@/components/upgrade/upgrade-plan-dialog";
 import {
@@ -64,14 +65,16 @@ function money(amount: number, currency: string | null): string {
 export default function BillingPage() {
   const queryClient = useQueryClient();
   const { formatDate } = useLocale();
-  const { data: details, isLoading } = useDashboardOrg();
+  const { data: details, isLoading, isError: detailsError, refetch: refetchDetails } = useDashboardOrg();
   const { entitlements, business } = useAuth();
   const active = activeBusiness(entitlements, business);
-  const { data: summary } = useBillingSummary();
-  const { data: orders } = useBillingOrders();
+  const { data: summary, isError: summaryError, refetch: refetchSummary } = useBillingSummary();
+  const { data: orders, isError: ordersError, refetch: refetchOrders } = useBillingOrders();
   const cancelProduct = useCancelProduct();
   const extend = useExtendTrial();
   const [upgradeOpen, setUpgradeOpen] = useState(false);
+  // The subscription line waiting on the cancel confirm (rule E4: it stops a paid line, so it asks first).
+  const [cancelling, setCancelling] = useState<{ productKey: string; label: string } | null>(null);
   const arriveAtAddedBusiness = useAddedBusinessArrival();
 
   // Both billing reads must move together. The page states a combined total and a
@@ -160,6 +163,16 @@ export default function BillingPage() {
         <div className="flex justify-center py-12">
           <div className="h-8 w-8 animate-spin rounded-full border-4 border-muted border-t-primary" />
         </div>
+      </PageShell>
+    );
+  }
+
+  // A failed read is an error, never "no subscription" (E1): the totals, the lines and the padlock text all read from these.
+  if (detailsError && !details) {
+    return (
+      <PageShell width="narrow">
+        <PageHeader title="Billing" description="Your subscription, how you pay, and your invoices." />
+        <ErrorState what="your subscription" onRetry={() => void refetchDetails()} />
       </PageShell>
     );
   }
@@ -305,36 +318,40 @@ export default function BillingPage() {
               bare "No plan" chip. */}
           {headline.padlocked ? (
             <p className="mb-4 text-sm text-warning-on-tint">
-              Your business has no subscription. Buy Peakhour Suite or Agency to keep
+              Your business has no subscription. Choose a subscription to keep
               using Peakhour.
             </p>
           ) : null}
           {/* Fixed labels. An earlier draft flipped the first column between
               "Monthly total" and "Organization" depending on whether a total had
               resolved — a label that changes meaning is worse than an em dash. */}
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div>
-              {/* One fixed label for every period (P3.1a): "₹4,999/mo", or
-                  "₹74,997/quarter" for a quarterly Agency business, which a
-                  "Monthly total" of ₹0 would have misstated. */}
-              <p className="text-xs text-muted-foreground">Recurring total</p>
-              <p className="text-sm font-medium">{recurringTotal}</p>
+          {summaryError && !summary ? (
+            <ErrorState what="your billing totals" onRetry={() => void refetchSummary()} />
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div>
+                {/* One fixed label for every period (P3.1a): "₹4,999/mo", or
+                    "₹74,997/quarter" for a quarterly Agency business, which a
+                    "Monthly total" of ₹0 would have misstated. */}
+                <p className="text-xs text-muted-foreground">Recurring total</p>
+                <p className="text-sm font-medium">{recurringTotal}</p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Next charge</p>
+                <p className="text-sm font-medium">
+                  {summary?.nextChargeAt
+                    ? formatDate(summary.nextChargeAt)
+                    : trialActive && trialEndsAt
+                      ? formatDate(trialEndsAt.toISOString())
+                      : "—"}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Organization</p>
+                <p className="text-sm font-medium">{details?.name || "—"}</p>
+              </div>
             </div>
-            <div>
-              <p className="text-xs text-muted-foreground">Next charge</p>
-              <p className="text-sm font-medium">
-                {summary?.nextChargeAt
-                  ? formatDate(summary.nextChargeAt)
-                  : trialActive && trialEndsAt
-                    ? formatDate(trialEndsAt.toISOString())
-                    : "—"}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">Organization</p>
-              <p className="text-sm font-medium">{details?.name || "—"}</p>
-            </div>
-          </div>
+          )}
 
           {/* The combined-charge promise, stated only when it is actually true —
               i.e. the server confirmed every product rides one subscription. */}
@@ -434,34 +451,8 @@ export default function BillingPage() {
                         disabled={cancellingKey === p.productKey}
                         onClick={() => {
                           if (!p.productKey) return;
-                          const label = p.name || p.tier;
-                          // Removing a paid product stops access and changes what
-                          // they pay — confirm before, not a toast after.
-                          if (
-                            !window.confirm(
-                              `Cancel ${label}? You'll keep access until the end of the current period, and your monthly total will drop.`,
-                            )
-                          ) {
-                            return;
-                          }
-                          cancelProduct.mutate(p.productKey, {
-                            onSuccess: () => {
-                              toast.success(`${label} cancelled`, {
-                                description:
-                                  "Your subscription and monthly total have been updated.",
-                              });
-                              refreshBilling();
-                            },
-                            onError: (err: Error) => {
-                              // The server refuses a Shopify-billed product on
-                              // purpose — surfacing its message tells the merchant
-                              // WHERE to cancel instead of failing blankly.
-                              toast.error("Couldn't cancel", {
-                                description:
-                                  err.message ?? "Please try again or contact support.",
-                              });
-                            },
-                          });
+                          // Removing a paid product stops access and changes what they pay: confirm before, not a toast after.
+                          setCancelling({ productKey: p.productKey, label: p.name || p.tier || "this subscription" });
                         }}
                       >
                         {cancellingKey === p.productKey ? "Cancelling…" : "Cancel"}
@@ -512,9 +503,14 @@ export default function BillingPage() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <p className="text-sm text-muted-foreground">
-              No payment method on file. Contact us to set up billing.
-            </p>
+            {summary?.paymentMethod ? (
+              <p className="text-sm text-muted-foreground">
+                Paid through {summary.paymentMethod.gateway ?? "your payment provider"}
+                {summary.paymentMethod.status ? ` (${summary.paymentMethod.status})` : ""}. To change it, contact support.
+              </p>
+            ) : (
+              <NotAvailableYet what="your saved payment method (Peakhour cannot show it here yet)" />
+            )}
             <Button variant="outline" size="sm" className="mt-3" asChild>
               <a href="mailto:hello@peakhour.ai">Contact support</a>
             </Button>
@@ -526,7 +522,9 @@ export default function BillingPage() {
             on every plan, the first charge (and so the first invoice) is two
             weeks out, and until now the customer saw only an empty Invoices
             table and concluded nothing had happened. */}
-        {orders && orders.length > 0 ? (
+        {ordersError && !orders ? (
+          <ErrorState what="your order confirmations" onRetry={() => void refetchOrders()} />
+        ) : orders && orders.length > 0 ? (
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Orders</CardTitle>
@@ -568,6 +566,32 @@ export default function BillingPage() {
         {/* Tax details + self-issued invoices */}
         <TaxAndInvoices />
       </div>
+
+      <ConfirmAction
+        open={cancelling !== null}
+        onOpenChange={(o) => { if (!o) setCancelling(null); }}
+        title={cancelling ? `Cancel ${cancelling.label}?` : "Cancel subscription?"}
+        what="You keep access until the end of the current period, and your monthly total drops."
+        stops="At the end of the current period"
+        cost="free"
+        destructive
+        confirmLabel="Yes, cancel it"
+        cancelLabel="Not now"
+        onConfirm={() => {
+          if (!cancelling) return;
+          const { productKey, label } = cancelling;
+          cancelProduct.mutate(productKey, {
+            onSuccess: () => {
+              toast.success(`${label} cancelled`, { description: "Your subscription and monthly total have been updated." });
+              refreshBilling();
+            },
+            onError: (err: Error) => {
+              // The server refuses a Shopify-billed product on purpose: surfacing its message tells the merchant WHERE to cancel.
+              toast.error("Couldn't cancel", { description: err.message ?? "Please try again or contact support." });
+            },
+          });
+        }}
+      />
 
       <UpgradePlanDialog
         open={upgradeOpen}

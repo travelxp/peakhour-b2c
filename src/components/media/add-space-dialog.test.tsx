@@ -197,13 +197,13 @@ describe("the meter and the Peaks page line", () => {
 describe("Add space with no active plan (A1)", () => {
   it("says no active plan with the plan link, and no price, shortfall or top-up", () => {
     const out = panel(usage(), { noPlan: true, balance: null });
-    expect(out).toContain("No active plan. Choose a plan to resume.");
+    expect(out).toContain("No active subscription. Choose a subscription to resume.");
     expect(out).toContain('href="/dashboard/settings/billing"');
     expect(out).not.toMatch(/Top up|more Peaks|Your Peaks:|Continue/);
   });
   it("keeps 'Your packs' with their Cancel: only the Choose-a-pack part becomes the no-plan line", () => {
     const out = panel(usage({ packs: [owned()] }), { noPlan: true, balance: null });
-    expect(out).toContain("No active plan. Choose a plan to resume.");
+    expect(out).toContain("No active subscription. Choose a subscription to resume.");
     expect(out).toContain("Your packs");
     expect(out).toContain("Cancel");
     expect(out).not.toContain("Choose a pack");

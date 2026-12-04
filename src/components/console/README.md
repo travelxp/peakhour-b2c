@@ -63,6 +63,5 @@ Sources and gaps (api rows CB-2, CB-3) are documented at the top of each hook fi
 
 ## Shell, nav and header (F0, for reference)
 - Navigation data: `src/lib/dashboard-nav.ts` (`PILLAR_NAV`: Today, Grow, Store, Account), words in `src/lib/nav-copy.ts`. Page lanes never edit them. A `legacy: true` nav-copy entry marks a route that still renders at its old address; delete the entry when you turn that route into a `redirect()`.
-- Header: `components/dashboard/console-header.tsx` (crumb from `crumbFor`, Ask or go to, `Needs you · N`, Peaks chip, business switcher, account chip). Phones get a title row, a bar of icons, and the bottom bar (`lib/mobile-tabs.ts`).
-- Placeholders: each new route has a `page.tsx` with `PageShell` + `PageHeader` + `NotAvailableYet`. Replace the file; keep the `PageHeader` title equal to the nav label (`page-titles.test.ts`).
+- Header: `components/dashboard/console-header.tsx` (crumb from `crumbFor`, Ask or go to, `Needs you · N`, Peaks chip, business switcher, account chip). Phones get a title row, a bar of icons, and the bottom bar (`lib/mobile-tabs.ts`: Home, Inbox, Content, Growth, More; Growth never drops off for a Commerce org and Store is under More).
 - The dashboard scroll area is `[data-slot="dashboard-scroll"]`; its padding sits on an inner column so `TabsStrip` sticks flush at the top.

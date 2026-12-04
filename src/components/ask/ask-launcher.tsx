@@ -10,7 +10,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { ExternalLink, Plus, Sparkles, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -19,6 +19,7 @@ import { AskWorkspace, newThreadId } from "./ask-workspace";
 
 export function AskLauncher() {
   const pathname = usePathname();
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   // Minted on first open (client only, so no hydration mismatch). Kept while closed so the conversation survives.
   const [threadId, setThreadId] = useState<string | null>(null);
@@ -28,6 +29,12 @@ export function AskLauncher() {
   useEffect(() => {
     const show = (e: Event) => {
       const q = (e as CustomEvent<{ question?: string }>).detail?.question;
+      // The full Ask page already hosts the conversation and the panel is not drawn over it, so open that page (with the typed
+      // question) instead of opening a panel nobody can see, which would then pop open on the next page.
+      if (window.location.pathname === "/dashboard/ask") {
+        router.push(q ? `/dashboard/ask?q=${encodeURIComponent(q)}` : "/dashboard/ask");
+        return;
+      }
       setThreadId((id) => id ?? newThreadId());
       if (q) {
         // A typed question starts a fresh conversation with the question in the composer.
@@ -39,7 +46,7 @@ export function AskLauncher() {
     };
     window.addEventListener(OPEN_ASK_EVENT, show);
     return () => window.removeEventListener(OPEN_ASK_EVENT, show);
-  }, []);
+  }, [router]);
 
   // Escape closes it, like the dialogs around it.
   useEffect(() => {

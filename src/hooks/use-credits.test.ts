@@ -151,6 +151,6 @@ describe("no active plan (A1)", () => {
     expect(isNoPlan(suite())).toBe(false);
   });
   it("the copy is the one sentence", () => {
-    expect(NO_PLAN_COPY).toBe("No active plan. Choose a plan to resume.");
+    expect(NO_PLAN_COPY).toBe("No active subscription. Choose a subscription to resume.");
   });
 });

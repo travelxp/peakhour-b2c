@@ -22,9 +22,9 @@ describe("the Explain card with no active plan (A1)", () => {
   it("says no active plan with the plan link, disables the button, and never says out of Peaks or top up", () => {
     h.balance = { ...base, state: "no_plan", blocked: true, remaining: 0, hardCap: 0, softCap: 0, topUpUsable: false };
     const html = renderToStaticMarkup(<ExplainCard surface={"overview" as never} />);
-    expect(html).toContain("No active plan. Choose a plan to resume.");
+    expect(html).toContain("No active subscription. Choose a subscription to resume.");
     expect(html).toContain('href="/dashboard/settings/billing"');
-    expect(html).toContain("Choose a plan");
+    expect(html).toContain("Choose a subscription");
     expect(html).toMatch(/<button[^>]*disabled[^>]*>[\s\S]*Explain this week/);
     expect(html).not.toMatch(/out of Peaks|top up/i);
   });

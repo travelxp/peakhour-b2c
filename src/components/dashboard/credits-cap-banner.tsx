@@ -42,10 +42,10 @@ export function CreditCapBanner() {
       >
         <AlertTriangle className="size-4 shrink-0" />
         <div className="flex-1 text-sm">
-          <span className="font-medium">{NO_PLAN_COPY}</span> Your store&apos;s assistant is not answering shoppers, and new AI work will not start.
+          <span className="font-medium">{NO_PLAN_COPY}</span> Your store&apos;s assistant is not answering shoppers, and new work will not start.
         </div>
         <Button size="sm" variant="destructive" asChild>
-          <Link href={NO_PLAN_HREF}>Choose a plan</Link>
+          <Link href={NO_PLAN_HREF}>Choose a subscription</Link>
         </Button>
       </div>
     );
@@ -77,7 +77,7 @@ export function CreditCapBanner() {
         <AlertTriangle className="size-4 shrink-0" />
         <div className="flex-1 text-sm">
           <span className="font-medium">Monthly Peaks limit reached.</span>{" "}
-          Your store&apos;s assistant is not answering shoppers, and new AI work will not start{resetDate ? `, until ${resetDate}` : ""}. {cta.verb} to resume immediately.
+          Your store&apos;s assistant is not answering shoppers, and new work will not start{resetDate ? `, until ${resetDate}` : ""}. {cta.verb} to resume immediately.
         </div>
         <Button size="sm" variant="destructive" asChild>
           <Link href={cta.href}>{cta.label}</Link>

@@ -16,7 +16,7 @@ import { OTHER_CHANNEL_HREFS, OLD_COMMENT_HREFS, PLAN_HREFS } from "./content-na
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { activeTab, nextTabIndex } from "./pillar-tabs";
-import { primaryTabs, isTabActive, STORE_LABEL } from "./mobile-tabs";
+import { primaryTabs, isTabActive } from "./mobile-tabs";
 import { growthNav } from "./growth-v2-nav";
 
 const items = (groups: NavGroup[]) => groups.flatMap((g) => g.items);
@@ -358,35 +358,29 @@ describe("which pillar is active, the crumb, and the counts", () => {
 });
 
 describe("mobile bottom bar", () => {
-  const keys = (hasCommerce: boolean) => primaryTabs({ hasCommerce, homeHref: "/dashboard/overview" }).map((t) => t.key);
+  const tabs = () => primaryTabs({ homeHref: "/dashboard/overview" });
   const labelOf = (t: ReturnType<typeof primaryTabs>[number]) => t.shortLabel ?? PILLAR_COPY[t.copyHref].label;
 
-  it("is Home, Inbox, Content, then Growth, or Store for an org with Commerce (More is added by the bar)", () => {
-    expect(keys(false)).toEqual(["home", "inbox", "content", "growth"]);
-    expect(keys(true)).toEqual(["home", "inbox", "content", "commerce"]);
+  it("is Home, Inbox, Content, Growth (More is added by the bar): Growth never drops off, for a Commerce org too", () => {
+    expect(tabs().map((t) => t.key)).toEqual(["home", "inbox", "content", "growth"]);
   });
 
-  it("Commerce reads Store, never Shop, and Studio is not a cell", () => {
-    const commerce = primaryTabs({ hasCommerce: true, homeHref: "/dashboard/overview" }).find((t) => t.key === "commerce")!;
-    expect(labelOf(commerce)).toBe(STORE_LABEL);
-    expect(STORE_LABEL).toBe("Store");
-    for (const hasCommerce of [true, false]) {
-      expect(primaryTabs({ hasCommerce, homeHref: "/dashboard/overview" }).map(labelOf)).not.toContain("Shop");
-      expect(keys(hasCommerce)).not.toContain("studio");
-    }
+  it("never reads Shop, and Studio is not a cell", () => {
+    expect(tabs().map(labelOf)).not.toContain("Shop");
+    expect(tabs().map((t) => t.key)).not.toContain("studio");
   });
 
   it("every bar destination has nav copy", () => {
-    for (const t of primaryTabs({ hasCommerce: true, homeHref: "/dashboard/overview" })) {
+    for (const t of tabs()) {
       expect(PILLAR_COPY[t.copyHref], t.key).toBeDefined();
     }
   });
 
   it("lights Content for its sub-pages, and Growth for the old ads page", () => {
-    const tabs = primaryTabs({ hasCommerce: false, homeHref: "/dashboard/overview" });
-    expect(isTabActive("/dashboard/strategist", tabs[2])).toBe(true);
-    expect(isTabActive("/dashboard/contentious", tabs[2])).toBe(false);
-    expect(isTabActive("/dashboard/ads", tabs[3])).toBe(true);
+    const t = tabs();
+    expect(isTabActive("/dashboard/strategist", t[2])).toBe(true);
+    expect(isTabActive("/dashboard/contentious", t[2])).toBe(false);
+    expect(isTabActive("/dashboard/ads", t[3])).toBe(true);
   });
 });
 
@@ -418,9 +412,7 @@ describe("no two destinations share a label where a merchant sees them together"
   });
 
   it("the mobile bar", () => {
-    for (const hasCommerce of [true, false]) {
-      const labels = [...primaryTabs({ hasCommerce, homeHref: "/dashboard/overview" }).map((t) => t.shortLabel ?? PILLAR_COPY[t.copyHref].label), "More"];
-      expect(new Set(labels).size).toBe(labels.length);
-    }
+    const labels = [...primaryTabs({ homeHref: "/dashboard/overview" }).map((t) => t.shortLabel ?? PILLAR_COPY[t.copyHref].label), "More"];
+    expect(new Set(labels).size).toBe(labels.length);
   });
 });

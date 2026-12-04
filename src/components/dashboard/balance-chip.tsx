@@ -102,7 +102,7 @@ export function BalanceChip({ compact = false }: { compact?: boolean }) {
         className="inline-flex items-center gap-1.5 rounded-lg border border-destructive/45 px-2.5 py-1 text-xs font-medium text-destructive-on-tint transition-colors hover:border-destructive/75"
       >
         <Zap className="size-3.5" aria-hidden />
-        <span className={compact ? "sr-only" : undefined}>No active plan</span>
+        <span className={compact ? "sr-only" : undefined}>No active subscription</span>
       </Link>
     );
   }
