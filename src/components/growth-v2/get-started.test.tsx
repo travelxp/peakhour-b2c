@@ -4,7 +4,7 @@ import { GetStartedView, ManualCampaignCard } from "./get-started";
 import type { PendingPlan } from "@/lib/growth-v2-pending";
 
 const pending: PendingPlan = { sentAt: 1, body: { goals: [], currency: "INR", monthlyCeiling: 1 } };
-const metaLink = { key: "meta" as const, label: "Meta", state: "connected" as const, href: "/dashboard/growth/campaigns?channel=meta&new=1", note: "" };
+const metaLink = { key: "meta" as const, label: "Meta", state: "connected" as const, href: "/dashboard/growth/campaigns/new", note: "" };
 
 describe("Growth home before setup (GM-2)", () => {
   it("offers both ways, side by side, in the owner's words", () => {
@@ -18,7 +18,7 @@ describe("Growth home before setup (GM-2)", () => {
     expect(out).toContain("No Growth setup and no WhatsApp");
     expect(out).toContain("saved paused");
     expect(out).toContain('href="/dashboard/growth/start"');
-    expect(out).toContain('href="/dashboard/growth/campaigns?channel=meta&amp;new=1"');
+    expect(out).toContain('href="/dashboard/growth/campaigns/new"');
     expect(out).not.toContain("Waiting for your confirmation");
   });
 
@@ -55,9 +55,9 @@ describe("Growth home before setup (GM-2)", () => {
 });
 
 describe("a connection with no New campaign entry (LinkedIn, or a stale one)", () => {
-  it("opens Ad campaigns instead of telling them to connect an account they have", () => {
+  it("opens Campaigns instead of telling them to connect an account they have", () => {
     const out = renderToStaticMarkup(<ManualCampaignCard links={[]} hasConnection />);
-    expect(out).toContain("Open Ad campaigns");
+    expect(out).toContain("Open Campaigns");
     expect(out).toContain('href="/dashboard/growth/campaigns"');
     expect(out).not.toContain("Connect an ad account");
   });

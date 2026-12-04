@@ -24,11 +24,12 @@ describe("old Growth routes redirect into Campaigns", () => {
   });
   it("rules/audiences/[id] keeps the id", async () => {
     const { default: Page } = await import("./rules/audiences/[id]/page");
-    expect(await target(() => Page({ params: Promise.resolve({ id: "abc 1" }) }))).toBe("/dashboard/growth/campaigns/audiences/abc%201");
+    expect(await target(() => Page({ params: Promise.resolve({ id: "abc 1" }), searchParams: Promise.resolve({ q: "x" }) }))).toBe("/dashboard/growth/campaigns/audiences/abc%201?q=x");
   });
-  it("rules/business moves beside Audiences", async () => {
+  it("rules/business moves beside Audiences and keeps its query string", async () => {
     const { default: Page } = await import("./rules/business/page");
-    expect(await target(() => Page())).toBe("/dashboard/growth/campaigns/audiences/business");
+    expect(await target(() => Page({ searchParams: Promise.resolve({}) }))).toBe("/dashboard/growth/campaigns/audiences/business");
+    expect(await target(() => Page({ searchParams: Promise.resolve({ returnTo: "/x" }) }))).toBe("/dashboard/growth/campaigns/audiences/business?returnTo=%2Fx");
   });
   it("learning/creatives and learning/signals become the Ad creatives and Tracking tabs", async () => {
     const c = await import("./learning/creatives/page");

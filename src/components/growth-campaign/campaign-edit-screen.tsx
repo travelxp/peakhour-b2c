@@ -25,8 +25,9 @@ import { cn } from "@/lib/utils";
 import { BackLink } from "./ui-bits";
 import { useCampaignDetail, type CampaignDetail } from "./use-campaign-detail";
 
-function moneyIn(currency: string) {
-  return (n: number) => new Intl.NumberFormat(undefined, { style: "currency", currency, minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(n);
+function moneyIn(currency: string | undefined) {
+  // Unknown currency: the number alone, never a guessed symbol.
+  return (n: number) => new Intl.NumberFormat(undefined, currency ? { style: "currency", currency, minimumFractionDigits: 0, maximumFractionDigits: 2 } : { maximumFractionDigits: 2 }).format(n);
 }
 
 const FIELD_LABEL: Record<keyof CampaignChanges, string> = { name: "Name", dailyBudget: "Daily budget", lifetimeBudget: "Total budget", endDate: "End date", startDate: "Start date", countries: "Countries", ageMin: "Youngest age", ageMax: "Oldest age" };
@@ -87,7 +88,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
   const save = useMutation({
     mutationFn: async () => {
       if (detail.channel === "meta") {
-        const b = metaEditBodies(eff, detail.currency);
+        const b = metaEditBodies(eff, detail.currency ?? "");
         if (b.campaign) await metaAdsApi.editCampaign(detail.id, b.campaign);
         if (b.adSet && detail.adSetId) await metaAdsApi.editAdSet(detail.adSetId, b.adSet);
       } else if (detail.channel === "google") {

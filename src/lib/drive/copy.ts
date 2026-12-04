@@ -106,7 +106,7 @@ export function usedInHref(e: UsedInEntry): string | null {
     case "idea":
       return `/dashboard/strategist/${e.refId}`;
     case "ad_creative":
-      return "/dashboard/ads";
+      return "/dashboard/growth/campaigns";
     case "scheduled_item":
     case "social_post":
       return "/dashboard/calendar";

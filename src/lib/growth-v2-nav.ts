@@ -9,9 +9,6 @@
 
 export const GROWTH_HOME = "/dashboard/growth";
 
-/** Where the pre-v2 pages live now. They keep their pages; only the routes moved. */
-export const RULES_ROUTE = `${GROWTH_HOME}/rules`;
-export const LEARNING_ROUTE = `${GROWTH_HOME}/learning`;
 /** PL-3: every goal of the plan, with Add, Edit and End. */
 export const GOALS_ROUTE = `${GROWTH_HOME}/goals`;
 
@@ -24,8 +21,6 @@ export interface GrowthNavSub {
   badge?: undefined;
 }
 
-/** Where manual campaigns are made and managed: they need no Growth setup (GM-1 makes the api agree). */
-export const ADS_ROUTE = "/dashboard/ads";
 /** The first-run wizard. Not in the nav any more (GM-2): Growth home starts it. */
 export const FIRST_RUN_ROUTE = `${GROWTH_HOME}/start`;
 
@@ -56,7 +51,7 @@ export function isNotSetUp(state: MandateState): boolean {
   return state === "absent" || state === "not_built";
 }
 
-/** Console redesign: the new Growth routes. The pre-v2 routes above stay until the Growth lanes redirect them. */
+/** Console redesign: the Growth routes. The pre-v2 routes (ads, channels, rules, learning) only redirect to these. */
 export const DECISIONS_ROUTE = `${GROWTH_HOME}/decisions`;
 export const CAMPAIGNS_ROUTE = `${GROWTH_HOME}/campaigns`;
 export const WORKING_ROUTE = `${GROWTH_HOME}/working`;
@@ -66,15 +61,13 @@ export const WORKING_ROUTE = `${GROWTH_HOME}/working`;
  * redesign, MAP A2). Without one (or while that is still being asked), only the two ways in: Get started (Growth home), and
  * Campaigns (a manual campaign needs no setup). First run is no entry of its own: Get started starts it.
  *
- * `matches` keeps every pre-redesign route lit under the entry that replaces it, so no page that still renders is nav-less:
- * Ad campaigns, Ad channels and the audiences, creatives and tracking pages light Campaigns; Learning lights What's working;
- * Guardrails and Your Business light Goals until Settings > Autonomy takes the limits over.
+ * The pre-redesign routes (Ad campaigns, Ad channels, Rules, Learning) are redirects now, so no entry needs `matches` for them;
+ * the audiences, creatives and tracking pages sit under Campaigns' own path.
  */
 export function growthNav(state: MandateState): GrowthNavSub[] {
   const campaigns: GrowthNavSub = {
     href: CAMPAIGNS_ROUTE,
     label: "Campaigns",
-    matches: [ADS_ROUTE, `${GROWTH_HOME}/channels`, `${RULES_ROUTE}/audiences`, `${LEARNING_ROUTE}/creatives`, `${LEARNING_ROUTE}/signals`],
   };
   if (state !== "present") {
     return [{ href: GROWTH_HOME, label: "Get started", matches: [FIRST_RUN_ROUTE] }, campaigns];
@@ -83,23 +76,10 @@ export function growthNav(state: MandateState): GrowthNavSub[] {
     { href: GROWTH_HOME, label: "Home", matches: [FIRST_RUN_ROUTE] },
     { href: DECISIONS_ROUTE, label: "Decisions" },
     campaigns,
-    { href: WORKING_ROUTE, label: "What's working", matches: [LEARNING_ROUTE] },
-    { href: GOALS_ROUTE, label: "Goals", matches: [RULES_ROUTE] },
+    { href: WORKING_ROUTE, label: "What's working" },
+    { href: GOALS_ROUTE, label: "Goals" },
   ];
 }
-
-/** The sub-tabs under Rules and Learning. The first tab of each is the screen itself. */
-export const RULES_TABS: GrowthNavSub[] = [
-  { href: RULES_ROUTE, label: "Guardrails" },
-  { href: `${RULES_ROUTE}/audiences`, label: "Audiences" },
-  { href: `${RULES_ROUTE}/business`, label: "Your Business" },
-];
-
-export const LEARNING_TABS: GrowthNavSub[] = [
-  { href: LEARNING_ROUTE, label: "What's working" },
-  { href: `${LEARNING_ROUTE}/creatives`, label: "Ad creatives" },
-  { href: `${LEARNING_ROUTE}/signals`, label: "Signals" },
-];
 
 const under = (pathname: string, prefix: string) => pathname === prefix || pathname.startsWith(prefix + "/");
 

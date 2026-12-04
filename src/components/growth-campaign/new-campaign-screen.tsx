@@ -39,7 +39,7 @@ export function NewCampaignScreen() {
   const tokens = React.useMemo(() => parseBrief(text), [text]);
 
   function draft() {
-    if (!store || !planCtx.connections) return;
+    if (!store || !planCtx.connections || !planCtx.currency) return;
     const now = new Date();
     const n = Number(budget);
     const plan = draftPlan(
@@ -96,7 +96,7 @@ export function NewCampaignScreen() {
           <div className="grid gap-3 sm:grid-cols-2">
             {budgetOpen && (
               <label className="space-y-1 text-sm">
-                <span className="font-medium">Total budget ({planCtx.currency})</span>
+                <span className="font-medium">Total budget{planCtx.currency ? ` (${planCtx.currency})` : ""}</span>
                 <Input inputMode="decimal" value={budget} onChange={(e) => setBudget(e.target.value.replace(/[^0-9.]/g, ""))} placeholder="For the whole campaign" />
               </label>
             )}
@@ -110,7 +110,7 @@ export function NewCampaignScreen() {
         )}
         <div className="flex flex-wrap items-center gap-3 border-t pt-3">
           <p className="min-w-0 flex-1 text-sm text-muted-foreground">Peakhour recommends the channels and ads. You choose on the next step.</p>
-          <PriceButton price={0} onClick={draft} disabled={!store || !planCtx.connections}>Draft the plan</PriceButton>
+          <PriceButton price={0} onClick={draft} disabled={!store || !planCtx.connections || !planCtx.currency}>Draft the plan</PriceButton>
         </div>
         {planCtx.connectionsLoading && <LoadingState shape="form" label="Checking your connected accounts" className="sr-only" />}
         {planCtx.connectionsError && <ErrorState what="your connected accounts" reason="Peakhour needs them to recommend channels." onRetry={() => void planCtx.refetchConnections()} />}

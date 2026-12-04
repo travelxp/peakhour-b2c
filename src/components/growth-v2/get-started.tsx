@@ -106,7 +106,7 @@ export function ManualCampaignCard({ links, hasConnection = false }: { links: Ne
       <CardContent className="flex flex-wrap gap-2">
         {ready === undefined ? null : ready.length === 0 ? (
           <Button asChild variant="outline">
-            {hasConnection ? <Link href={CAMPAIGNS_ROUTE}>Open Ad campaigns</Link> : <Link href={CONNECT_AD_ACCOUNT_HREF}>Connect an ad account</Link>}
+            {hasConnection ? <Link href={CAMPAIGNS_ROUTE}>Open Campaigns</Link> : <Link href={CONNECT_AD_ACCOUNT_HREF}>Connect an ad account</Link>}
           </Button>
         ) : (
           ready.map((l) => (

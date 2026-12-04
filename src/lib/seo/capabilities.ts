@@ -1246,7 +1246,6 @@ export const CAPABILITIES: readonly Capability[] = [
           "peakhour-api:src/v1/services/commerce/store-writes.ts",
           "peakhour-api:src/v1/routes/shopify-autopilot.ts",
           "peakhour-api:src/v1/cron/wp-autopilot.ts",
-          "peakhour-b2c:src/components/growth-v2/autonomy-ladder.tsx",
         ],
         catalogKeys: ["commerce.autopilot", "scheduler.auto_approve"],
         verifiedAt: VERIFIED_AT,

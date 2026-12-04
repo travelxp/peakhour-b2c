@@ -388,7 +388,7 @@ export function PostStep({
       setAdError(missing.length > 0 ? P.adNotFor(missing.map(channelLabel).join(", ")) : undefined);
       const names = r.adCreatives.length > 1 ? r.adCreatives.map((a) => adPlatformLabel(a.platform)).join(", ") : "";
       const shortened = shortenedLines(r.shortenedFor ?? []);
-      setAdNote({ text: r.adCreatives.length > 1 ? P.adAddedFor(names) : P.adAdded, growthHref: "/dashboard/ads", ...(shortened.length > 0 ? { shortened } : {}) });
+      setAdNote({ text: r.adCreatives.length > 1 ? P.adAddedFor(names) : P.adAdded, growthHref: "/dashboard/growth/campaigns", ...(shortened.length > 0 ? { shortened } : {}) });
     },
     onError: (e) => setAdError(apiMessage(e, STUDIO_COPY.refusal.wentWrong)),
   });

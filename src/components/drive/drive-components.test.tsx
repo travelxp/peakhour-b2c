@@ -144,7 +144,7 @@ describe("the file panel", () => {
     );
     expect(html).toContain('href="/dashboard/pages/p1"');
     expect(html).toContain('href="/dashboard/strategist/i1"');
-    expect(html).toContain('href="/dashboard/ads"');
+    expect(html).toContain('href="/dashboard/growth/campaigns"');
     expect(flat(html)).toContain("Page: Our story");
     expect(flat(html)).toContain("Ad, live");
     expect(flat(html)).toMatch(/Used in/);

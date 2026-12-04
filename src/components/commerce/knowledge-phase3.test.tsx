@@ -20,7 +20,7 @@ const { BenchmarksView, ConversationStarters, CoverageMap, CoverageView, Evidenc
 
 describe("benchmarks card", () => {
   it("links the benchmarks page when not joined, and says the figures are not advice when they are shown", () => {
-    expect(renderToStaticMarkup(<BenchmarksView standing={{ state: "unavailable", reason: "not_consented" }} />)).toContain('<a href="/dashboard/growth/learning">Go to Benchmarks</a>');
+    expect(renderToStaticMarkup(<BenchmarksView standing={{ state: "unavailable", reason: "not_consented" }} />)).toContain('<a href="/dashboard/growth/working">Go to Benchmarks</a>');
     const out = renderToStaticMarkup(
       <BenchmarksView standing={{ state: "ready", figures: [{ state: "compared", key: "return_window", label: "your return window", sentence: "Most stores like yours give 15 to 30 days for returns; you give 14." }] }} />,
     );

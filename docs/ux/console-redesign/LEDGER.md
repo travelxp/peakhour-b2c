@@ -111,6 +111,8 @@ The owner asked on 2026-12-05 for the redesigned B2C Console to be built end to 
   - The channels api refuses without a Growth plan (NO_MANDATE), so the table shows Not available yet and manual campaigns are reached through the manage panels.
 - **Campaign builder (L6):**
   - Plan-draft endpoint (CA-1): drafts are saved on the device only.
+  - Plan drafts are per device and Start creates nothing yet (CA-3), so `/campaigns/[id]/started` is reached only by address: known, do not re-report.
+  - "Draft the plan" reads `free` because drafting runs in the browser; when CA-1 lands its price must come from `usePeaksQuote` / `useCreditsRateCard`.
   - Sentence-to-plan (CA-2).
   - Profit-guard limit per order (CA-4).
   - Forecast (CA-6).

@@ -489,7 +489,7 @@ export function FirstRunView(p: FirstRunViewProps) {
             </div>
           ))}
           {draft.excludedByGuardrails.length > 0 ? (
-            <p className="py-3 text-xs text-muted-foreground">Left out because you turned them off in Guardrails: {draft.excludedByGuardrails.map((x) => PLATFORM_LABEL[x]).join(", ")}.</p>
+            <p className="py-3 text-xs text-muted-foreground">Left out because you turned them off in Autonomy settings: {draft.excludedByGuardrails.map((x) => PLATFORM_LABEL[x]).join(", ")}.</p>
           ) : null}
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-3">
             <div>

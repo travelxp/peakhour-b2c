@@ -20,7 +20,8 @@ export interface CampaignDetail {
   /** Lower-case status word the channel reports: active, paused, ... */
   status: string;
   objective?: string;
-  currency: string;
+  /** The channel's own currency, or undefined when it did not report one (amounts then show without a symbol). */
+  currency?: string;
   current: CampaignCurrent;
   spent?: number;
   ads: Array<{ id: string; name: string; status: string }>;
@@ -40,7 +41,7 @@ async function loadMeta(id: string, account: string | undefined): Promise<Campai
   const accounts = await metaAdsApi.listAdAccounts();
   const acct = account ?? accounts.defaultId ?? accounts.enabledIds[0] ?? accounts.accounts[0]?.id;
   if (!acct) return null;
-  const currency = accounts.accounts.find((a) => a.id === acct)?.currency ?? "USD";
+  const currency = accounts.accounts.find((a) => a.id === acct)?.currency;
   const { campaigns } = await metaAdsApi.listCampaigns(acct);
   const c = campaigns.find((x) => x.id === id);
   if (!c) return null;
@@ -48,7 +49,7 @@ async function loadMeta(id: string, account: string | undefined): Promise<Campai
   const adSet = adSets[0];
   const ads = adSet ? (await metaAdsApi.listAds(acct, adSet.id)).ads : [];
   const geo = (adSet?.targeting?.geo_locations as { countries?: string[] } | undefined)?.countries;
-  const major = (v?: string) => (v ? minorToMajor(Number(v), currency) : undefined);
+  const major = (v?: string) => (v ? minorToMajor(Number(v), currency ?? "") : undefined);
   const daily = major(c.dailyBudget) ?? major(adSet?.dailyBudget);
   const lifetime = major(c.lifetimeBudget) ?? major(adSet?.lifetimeBudget);
   return {
@@ -79,7 +80,7 @@ async function loadLinkedIn(id: string): Promise<CampaignDetail | null> {
   const c = campaigns.find((x) => x._id === id);
   if (!c) return null;
   return {
-    channel: "linkedin", id, name: c.name, status: String(c.status).toLowerCase(), objective: c.objective, currency: c.currency ?? "USD",
+    channel: "linkedin", id, name: c.name, status: String(c.status).toLowerCase(), objective: c.objective, currency: c.currency,
     current: { name: c.name, dailyBudget: c.budget?.daily, lifetimeBudget: c.budget?.total, endDate: day(c.schedule?.endsAt) ?? null, startDate: day(c.schedule?.activatedAt ?? c.schedule?.launchedAt) },
     spent: c.budget?.spent, ads: (c.linkedCreativeUrns ?? []).map((u) => ({ id: u, name: "Ad", status: String(c.status).toLowerCase() })),
   };
@@ -93,7 +94,7 @@ async function loadX(id: string, account: string | undefined): Promise<CampaignD
   const c = campaigns.find((x) => x.id === id);
   if (!c) return null;
   return {
-    channel: "x", id, account: acct, name: c.name, status: c.status.toLowerCase(), currency: (await xAdsApi.listFundingInstruments(acct).catch(() => []))[0]?.currency ?? "USD",
+    channel: "x", id, account: acct, name: c.name, status: c.status.toLowerCase(), currency: (await xAdsApi.listFundingInstruments(acct).catch(() => []))[0]?.currency,
     current: { name: c.name, dailyBudget: microsToDollars(c.dailyBudgetAmountLocalMicro), lifetimeBudget: c.totalBudgetAmountLocalMicro ? microsToDollars(c.totalBudgetAmountLocalMicro) : undefined, startDate: day(c.startTime), endDate: day(c.endTime) ?? null },
     ads: [],
   };

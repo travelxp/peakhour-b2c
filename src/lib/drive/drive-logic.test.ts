@@ -106,7 +106,7 @@ describe("the links from 'Used in'", () => {
   it("go to the page, the idea, or the screen that lists the rest", () => {
     expect(usedInHref({ kind: "page", refId: "p1" })).toBe("/dashboard/pages/p1");
     expect(usedInHref({ kind: "idea", refId: "i1" })).toBe("/dashboard/strategist/i1");
-    expect(usedInHref({ kind: "ad_creative", refId: "x" })).toBe("/dashboard/ads");
+    expect(usedInHref({ kind: "ad_creative", refId: "x" })).toBe("/dashboard/growth/campaigns");
     expect(usedInHref({ kind: "scheduled_item", refId: "x" })).toBe("/dashboard/calendar");
     expect(usedInHref({ kind: "social_post", refId: "x" })).toBe("/dashboard/calendar");
     expect(usedInHref({ kind: "draft", refId: "x" })).toBe("/dashboard/content");
@@ -130,7 +130,7 @@ describe("the links from 'Used in'", () => {
     const routes: Array<[string, string]> = [
       ["/dashboard/pages/p1", "src/app/(site)/dashboard/pages/[id]/page.tsx"],
       ["/dashboard/strategist/i1", "src/app/(site)/dashboard/strategist/[id]/page.tsx"],
-      ["/dashboard/ads", "src/app/(site)/dashboard/ads/page.tsx"],
+      ["/dashboard/growth/campaigns", "src/app/(site)/dashboard/growth/campaigns/page.tsx"],
       ["/dashboard/calendar", "src/app/(site)/dashboard/calendar/page.tsx"],
       ["/dashboard/content", "src/app/(site)/dashboard/content/page.tsx"],
       ["/dashboard/presence", "src/app/(site)/dashboard/presence/page.tsx"],

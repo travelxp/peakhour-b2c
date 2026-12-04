@@ -11,7 +11,7 @@ import { GROWTH_HOME, isNotSetUp, mandateStateOf } from "@/lib/growth-v2-nav";
  * ★ONLY AN ANSWER OF "NO PLAN" REDIRECTS. While the rules read is loading nothing renders (so a refused screen never flashes), and
  * when it ERRORS the page renders as it always has, with its own error handling: an error is not "not set up" (Console Blueprint S1).
  *
- * NOT for a page the wizard or a manual campaign needs: Guardrails (the business time zone, and "Open Rules" from a refused
+ * NOT for a page the wizard or a manual campaign needs: Autonomy settings (the business time zone, and "Open Autonomy" from a refused
  * create), its Audiences and Your Business tabs, and Ad creatives and Signals stay reachable without a plan.
  */
 export function RequirePlan({ children }: { children: React.ReactNode }) {

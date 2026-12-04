@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync, existsSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { LEARNING_TABS, RULES_TABS, activeSubHref, growthNav, isNotSetUp, mandateStateOf, type MandateState } from "./growth-v2-nav";
+import { activeSubHref, growthNav, isNotSetUp, mandateStateOf, type MandateState } from "./growth-v2-nav";
 
 const labels = (s: MandateState) => growthNav(s).map((i) => i.label);
 
@@ -78,34 +78,15 @@ describe("activeSubHref", () => {
     expect(at("/dashboard/growth/working")).toBe("/dashboard/growth/working");
   });
 
-  it("lights Campaigns on the old ads page, the ad channels page and the pages that became its tabs", () => {
-    for (const p of ["/dashboard/ads", "/dashboard/growth/channels", "/dashboard/growth/campaigns/tracking", "/dashboard/growth/rules/audiences/abc123", "/dashboard/growth/learning/creatives", "/dashboard/growth/learning/signals"]) {
+  it("lights Campaigns on the pages that became its tabs", () => {
+    for (const p of ["/dashboard/growth/campaigns/tracking", "/dashboard/growth/campaigns/audiences/abc123", "/dashboard/growth/campaigns/creatives"]) {
       expect(at(p), p).toBe("/dashboard/growth/campaigns");
     }
-  });
-
-  it("lights What's working on the old Learning page, and Goals on the old limits pages", () => {
-    expect(at("/dashboard/growth/learning")).toBe("/dashboard/growth/working");
-    expect(at("/dashboard/growth/rules")).toBe("/dashboard/growth/goals");
-    expect(at("/dashboard/growth/rules/business")).toBe("/dashboard/growth/goals");
   });
 
   it("does not light a sibling whose name merely starts the same", () => {
     expect(at("/dashboard/growthx")).toBeUndefined();
     expect(at("/dashboard/settings")).toBeUndefined();
-  });
-});
-
-describe("the sub-tabs", () => {
-  it("put the screen first and the moved pages after it", () => {
-    expect(RULES_TABS.map((t) => t.label)).toEqual(["Guardrails", "Audiences", "Your Business"]);
-    expect(LEARNING_TABS.map((t) => t.label)).toEqual(["What's working", "Ad creatives", "Signals"]);
-  });
-
-  it("light exactly one tab on each of their pages", () => {
-    expect(activeSubHref("/dashboard/growth/rules", RULES_TABS)).toBe("/dashboard/growth/rules");
-    expect(activeSubHref("/dashboard/growth/rules/audiences/x", RULES_TABS)).toBe("/dashboard/growth/rules/audiences");
-    expect(activeSubHref("/dashboard/growth/learning/signals", LEARNING_TABS)).toBe("/dashboard/growth/learning/signals");
   });
 });
 
@@ -169,7 +150,7 @@ describe("activeSubHref, before setup (GM-2)", () => {
     expect(activeSubHref("/dashboard/growth", nav)).toBe("/dashboard/growth");
     expect(activeSubHref("/dashboard/growth/start", nav)).toBe("/dashboard/growth");
   });
-  it("lights Campaigns on the ads hub", () => {
-    expect(activeSubHref("/dashboard/ads", nav)).toBe("/dashboard/growth/campaigns");
+  it("lights Campaigns on the campaigns page", () => {
+    expect(activeSubHref("/dashboard/growth/campaigns", nav)).toBe("/dashboard/growth/campaigns");
   });
 });
