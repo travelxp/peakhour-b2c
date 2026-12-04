@@ -298,6 +298,19 @@ export function isMetaVirtual(provider: string): boolean {
 }
 
 /**
+ * Whether a card's capability has been switched off in `extra.capabilities`.
+ * WhatsApp has no such switch (it is connected or not), so its flag is ignored.
+ */
+export function capabilitySwitchedOff(
+  card: Pick<MetaVirtualCard, "capabilityKey">,
+  extra: Record<string, unknown> | undefined,
+): boolean {
+  if (card.capabilityKey === "whatsapp") return false;
+  const caps = (extra?.capabilities ?? {}) as Record<string, { enabled?: boolean } | undefined>;
+  return caps[card.capabilityKey]?.enabled === false;
+}
+
+/**
  * Expand a `facebook` row into 4 virtual rows (Pages / Instagram / Meta
  * Ads / WhatsApp). Non-Meta rows pass through unchanged.
  *
@@ -325,15 +338,9 @@ export function flattenMetaIntegration<T extends BaseIntegration>(
     }
 
     const extra = item.account?.extra || {};
-    const capabilities = (extra.capabilities || {}) as Record<
-      string,
-      { enabled?: boolean }
-    >;
-
     for (const card of META_VIRTUAL_CARDS) {
       const hasRes = item.connected === true && card.hasResources(extra);
-      const capConfig = capabilities[card.capabilityKey];
-      const isEnabled = capConfig?.enabled !== false; // default enabled
+      const isEnabled = !capabilitySwitchedOff(card, extra);
 
       // ★The card's OWN row decides whether it needs reconnecting: the merged
       // facebook row prefers an active row, so a broken Growth row beside a
