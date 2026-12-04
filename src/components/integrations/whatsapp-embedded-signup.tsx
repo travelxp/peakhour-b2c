@@ -748,11 +748,8 @@ function WhatsAppEmbeddedSignupForBusiness({
             You’re live. You can reply to customers right away; sending campaigns
             needs an approved message template.
           </p>
-          {connection && !connection.phoneRegistered && (
-            <p className="text-warning-on-tint">
-              {connection.registrationMessage ??
-                "Your WhatsApp number isn’t registered with Meta yet, so sending may not work."}
-            </p>
+          {connection?.registrationMessage && (
+            <p className="text-warning-on-tint">{connection.registrationMessage}</p>
           )}
           <Button
             variant="outline"
