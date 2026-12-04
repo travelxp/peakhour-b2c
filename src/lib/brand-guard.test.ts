@@ -46,7 +46,6 @@ const ALLOWED_LABELS = new Map<string, { labels: string[]; reason: string }>([
   ["src/app/(site)/shopify/connect/_components/shopify-connect-status.tsx", { labels: ["Peakhour.ai"], reason: "an instruction naming the app as Shopify's Apps list shows it (shopify.app.toml name)" }],
   ["src/app/(site)/data-deletion/page.tsx", { labels: ["Peakhour.ai"], reason: "an instruction naming the app as Facebook's settings show it" }],
   ["src/components/marketing/shopify/shopify-owner-chat.tsx", { labels: ["Peakhour"], reason: "the contact name in a WhatsApp chat header mock-up; WhatsApp shows it as text (the avatar is the mark)" }],
-  ["src/components/growth-v2/decisions-screen.tsx", { labels: ["Peakhour"], reason: "the contact name in a WhatsApp chat header preview; WhatsApp shows it as text (the avatar is the mark)" }],
 ]);
 
 function sourceFiles(dir: string): string[] {

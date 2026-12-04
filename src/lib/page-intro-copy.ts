@@ -67,12 +67,6 @@ export const PAGE_INTRO_COPY = {
     body: "Send an offer to your customers on WhatsApp in one go, then see who opened it and who bought. Only customers who agreed to hear from you receive it.",
     next: "Choose a message and review it. Nothing sends until you confirm.",
   },
-  "growth-rules": {
-    href: "/dashboard/growth/rules",
-    title: "What are Guardrails?",
-    body: "The limits you set for Peakhour's growth helper: what it may do by itself, what needs your OK, and what it must never do.",
-    next: "Read through them once, and change anything you are not comfortable with.",
-  },
 } as const satisfies Record<string, PageIntroCopy>;
 
 export type PageIntroId = keyof typeof PAGE_INTRO_COPY;

@@ -8,7 +8,7 @@ import { ChevronDown, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { api } from "@/lib/api";
-import { ADS_ROUTE } from "@/lib/growth-v2-nav";
+import { CAMPAIGNS_ROUTE } from "@/lib/growth-v2-nav";
 import { NEW_CAMPAIGN_SAVE_NOTE, newCampaignActionLabel, newCampaignOptions, type NewCampaignOption } from "@/lib/growth-v2-setup";
 import type { AdsIntegrationRow } from "@/app/(site)/dashboard/ads/ads-channels";
 
@@ -55,7 +55,7 @@ export function NewCampaignMenuBody({ options, error, onNavigate }: { options: N
 /** The button and its menu, with the connections handed in. `loading` disables it; `error` keeps it usable and says why there are no rows. */
 export function NewCampaignButtonView({ integrations, loading = false, error = false }: { integrations: readonly AdsIntegrationRow[] | undefined; loading?: boolean; error?: boolean }) {
   // On the Ads hub the rows keep the account the merchant is looking at (the channel's own params), read when the menu opens.
-  const onHub = usePathname() === ADS_ROUTE;
+  const onHub = usePathname() === CAMPAIGNS_ROUTE;
   const [hubSearch, setHubSearch] = useState<URLSearchParams | undefined>();
   const options = integrations ? newCampaignOptions(integrations, onHub ? hubSearch : undefined) : undefined;
   // Closed on a pick: the header outlives a same-route navigation (Ads hub), so an open menu would cover the form it just opened.

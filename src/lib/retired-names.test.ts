@@ -59,10 +59,6 @@ export const ALLOWED: Record<string, { names: string[]; why: string }> = {
     names: ["Ledger"],
     why: "the WhatsApp settings activity feed, a different feature from the Results page",
   },
-  "src/components/growth-v2/learning-screen.tsx": {
-    names: ["Ledger"],
-    why: "'Experiment ledger' is a card title in What's working, not the Results page",
-  },
   "src/components/inbox/insights-pane.tsx": { names: ["Insights"], why: "Inbox insights, not the Reports pillar" },
   "src/components/inbox/team-desk-card.tsx": { names: ["Insights"], why: "Inbox insights, not the Reports pillar" },
   "src/components/commerce/knowledge-base.tsx": {

@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
+import { ConfirmAction } from "@/components/console";
 import {
   Select,
   SelectContent,
@@ -889,6 +890,8 @@ function NodeRow({
 }) {
   const toggle = metaStatusToggle(status);
   const level = depth === 0 ? "campaign" : depth === 1 ? "ad set" : "ad";
+  // CA-0a: starting spend is confirmed; pausing is not (anyone can pause, at once).
+  const [confirmingStart, setConfirmingStart] = useState(false);
   return (
     <TableRow>
       <TableCell className={`sticky left-0 z-10 bg-background ${INDENT[depth]}`}>
@@ -927,12 +930,26 @@ function NodeRow({
       </TableCell>
       <TableCell className="text-right">
         {toggle && !(pauseOnly && toggle.next === "ACTIVE") ? (
-          <Switch
-            checked={status === "ACTIVE"}
-            onCheckedChange={() => onToggle(toggle.next)}
-            disabled={pending}
-            aria-label={`${toggle.next === "ACTIVE" ? "Activate" : "Pause"} ${level} ${name}`}
-          />
+          <>
+            <Switch
+              checked={status === "ACTIVE"}
+              onCheckedChange={() => (toggle.next === "ACTIVE" ? setConfirmingStart(true) : onToggle(toggle.next))}
+              disabled={pending}
+              aria-label={`${toggle.next === "ACTIVE" ? "Activate" : "Pause"} ${level} ${name}`}
+            />
+            <ConfirmAction
+              open={confirmingStart}
+              onOpenChange={setConfirmingStart}
+              title={`Start ${level} "${name}"?`}
+              what={`It starts spending on Instagram and Facebook at ${budget && budget !== "—" ? budget : "its set budget"}.`}
+              where="Billed by Meta to your ad account"
+              stops="Until you pause it, or it reaches its end date"
+              cost={`${budget && budget !== "—" ? `${budget} ad spend` : "Ad spend at its set budget"}, billed by Meta`}
+              confirmLabel="Yes, start it"
+              pending={pending}
+              onConfirm={() => onToggle(toggle.next)}
+            />
+          </>
         ) : null}
       </TableCell>
     </TableRow>

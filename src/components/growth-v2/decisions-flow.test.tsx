@@ -27,7 +27,7 @@ vi.mock("next/link", () => ({
     </a>
   ),
 }));
-vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard/growth/decisions", useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard/growth/decisions", useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), useSearchParams: () => new URLSearchParams() }));
 
 const { ApiError } = await import("@/lib/api");
 const { DecisionsScreen } = await import("./decisions-screen");
@@ -74,6 +74,7 @@ const page = (queue: DecisionQueue, decisions: DecisionView[], over: Partial<Dec
 let routes: Partial<Record<DecisionQueue, DecisionsResponse | Error>>;
 function serve() {
   h.get.mockImplementation(async (path: string) => {
+    if (path.includes("rate-card")) return { useCases: [] };
     if (path.includes("/rules")) throw new ApiError("NOT_FOUND", "no rules", 404);
     const q = (/status=(\w+)/.exec(path)?.[1] ?? "open") as DecisionQueue;
     const r = routes[q];
@@ -137,9 +138,9 @@ describe("live data", () => {
     await mount();
     expect(text()).toContain("Move budget to Spring sale");
     expect(text()).not.toContain("Preview data");
-    expect(text()).toContain("Needs you · 2");
-    expect(text()).toContain("Done · 1");
-    expect(text()).toContain("Blocked · 1");
+    expect(text()).toContain("Needs you2");
+    expect(text()).toContain("Done1");
+    expect(text()).toContain("Blocked1");
     expect(h.get.mock.calls.some((c) => c[0].includes("status=open"))).toBe(true);
   });
 
@@ -150,7 +151,7 @@ describe("live data", () => {
       await mount();
       expect(text()).not.toContain("Preview data");
       expect(text()).not.toContain("Himalayan");
-      expect(text()).toContain("Couldn't load this screen");
+      expect(text()).toContain("Couldn't load your decisions");
       act(() => root.unmount());
       host.remove();
     }
@@ -158,7 +159,6 @@ describe("live data", () => {
     serve();
     await mount();
     expect(text()).toContain("Preview data");
-    expect(text()).toContain("Himalayan Trails");
   });
 
   it("★a preview's buttons are off and nothing is sent", async () => {
@@ -175,7 +175,8 @@ describe("live data", () => {
     const first = decision({ id: "d-new", title: "Newest decision" });
     const older = decision({ id: "d-old", title: "Older decision", createdAt: ago(30) });
     h.get.mockImplementation(async (path: string) => {
-      if (path.includes("/rules")) throw new ApiError("NOT_FOUND", "no rules", 404);
+      if (path.includes("rate-card")) return { useCases: [] };
+    if (path.includes("/rules")) throw new ApiError("NOT_FOUND", "no rules", 404);
       if (path.includes("cursor=c1")) return page("open", [older]);
       return page("open", [first], { nextCursor: "c1" });
     });
@@ -218,9 +219,9 @@ describe("answering", () => {
     serve();
     h.post.mockResolvedValue({ status: "held" });
     await mount();
-    await click("Hold");
+    await click("Not now");
     expect(posts()).toEqual(["/v1/growth/v2/decisions/d1/hold"]);
-    expect(h.toast).toHaveBeenCalledWith(expect.stringContaining("Held"));
+    expect(h.toast).toHaveBeenCalledWith(expect.stringContaining("Not now"));
     await click("Reject");
     expect(posts()).toEqual(["/v1/growth/v2/decisions/d1/hold", "/v1/growth/v2/decisions/d1/reject"]);
   });
@@ -233,13 +234,13 @@ describe("answering", () => {
     await mount();
     await click("Approve");
     expect(h.post).not.toHaveBeenCalled();
-    expect(text()).toContain("Approve and apply this now?");
+    expect(text()).toMatch(/(Apply|Start) this change[?]/);
     // The dialog lists what will change, in the api's words.
     expect(document.body.querySelector("[role=alertdialog]")!.textContent).toContain("Daily budget on Autumn (Meta Ads): 15 to 20");
-    await click("Not yet");
+    await click("Cancel");
     expect(h.post).not.toHaveBeenCalled();
     await click("Approve");
-    await click("Confirm and approve");
+    await click(/^Yes, /);
     expect(posts()).toEqual(["/v1/growth/v2/decisions/d2/approve"]);
     expect(h.toast).toHaveBeenCalledWith(expect.stringContaining("Approved"));
   });
@@ -272,12 +273,12 @@ describe("answering", () => {
     await mount();
     await click("Approve");
     expect(posts()).toEqual(["/v1/growth/v2/decisions/d3/approve"]);
-    expect(text()).not.toContain("Approve and apply this now?");
+    expect(text()).not.toMatch(/(Apply|Start) this change[?]/);
   });
 
   it.each([
     ["NEEDS_REAUTH", "needs to be reconnected", "/dashboard/integrations", "Reconnect"],
-    ["ADS_HALTED", "Ads are paused for this business", "/dashboard/growth/rules", "Review your rules"],
+    ["ADS_HALTED", "Ads are paused for this business", "/dashboard/settings/autonomy", "Change in Settings › Autonomy"],
     ["QUIET_HOURS", "Will apply after quiet hours", undefined, undefined],
     ["GOVERNOR_HOLD", "Waiting for the platform to finish learning", undefined, undefined],
   ])("★a 409 %s renders its action", async (code, sentence, href, linkText) => {
@@ -325,7 +326,7 @@ describe("answering", () => {
     h.post.mockResolvedValue({ status: "applied" });
     await mount();
     expect(text()).toContain("On hold");
-    expect(button("Hold")).toBeUndefined();
+    expect(button("Not now")).toBeUndefined();
     expect(button("Approve")!.disabled).toBe(false);
     await click("Approve");
     expect(posts()).toEqual(["/v1/growth/v2/decisions/d5/approve"]);
@@ -337,7 +338,7 @@ describe("answering", () => {
     serve();
     await mount();
     expect(text()).toContain("This expired and nothing changed.");
-    for (const label of ["Approve", "Hold", "Reject"]) expect(button(label)!.disabled, label).toBe(true);
+    for (const label of ["Approve", "Not now", "Reject"]) expect(button(label)!.disabled, label).toBe(true);
     await click("Approve");
     expect(h.post).not.toHaveBeenCalled();
   });

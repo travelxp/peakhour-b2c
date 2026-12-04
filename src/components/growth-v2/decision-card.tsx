@@ -3,17 +3,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Check, MessageCircle, Undo2, X } from "lucide-react";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { ConfirmAction } from "@/components/console";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { DecisionAction, DecisionStepView, DecisionView } from "@/lib/api/growth-v2";
 import {
@@ -31,6 +22,7 @@ import {
 } from "@/lib/growth-v2-decisions";
 import { formatDay, formatMoney, hoursUntil } from "@/lib/growth-v2-figure";
 import { SUMMIT } from "@/lib/growth-v2-copy";
+import { PLATFORM_APPS, spendCommitment, spendConfirmLabel } from "@/lib/growth-console";
 import { cn } from "@/lib/utils";
 import { ToneBadge, TONE_CLASS, type Tone } from "./tone";
 
@@ -92,6 +84,7 @@ export function DecisionCard({ decision: d, currency, unit, now, onAction, actio
   const pickedAccount = picked?.id === d.id && d.adAccount?.options?.some((o) => o.id === picked.account) ? picked.account : undefined;
   const confirmAccount = d.adAccount?.required ? d.adAccount.options?.find((o) => o.id === pickedAccount)?.label : d.adAccount?.label;
   const needsPick = d.adAccount?.required === true && pickedAccount === undefined;
+  const commitment = isSpendDecision(d.kind) ? spendCommitment(d, currency) : undefined;
   const impact = d.impact ? describeImpact(d.impact, currency, unit) : undefined;
   const answerable = isAnswerable(d);
   const left = d.expiresAt ? hoursUntil(d.expiresAt, now) : undefined;
@@ -222,7 +215,7 @@ export function DecisionCard({ decision: d, currency, unit, now, onAction, actio
           </Button>
           {d.status === "proposed" ? (
             <Button variant="outline" disabled={off || !canHold(d, now)} onClick={() => onAction?.("hold")}>
-              Hold
+              Not now
             </Button>
           ) : null}
           <Button variant="ghost" disabled={off || expired} onClick={() => onAction?.("reject")}>
@@ -264,29 +257,18 @@ export function DecisionCard({ decision: d, currency, unit, now, onAction, actio
         </p>
       ) : null}
 
-      <AlertDialog open={confirming} onOpenChange={setConfirming}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Approve and apply this now?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {isSpendDecision(d.kind) ? "This changes spend on your ad accounts" : "This changes your campaigns"} as soon as you confirm. You can undo it for
-              24 hours afterwards.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {confirmAccount ? <p className="text-sm font-medium">Runs in {confirmAccount}</p> : null}
-          <ul className="space-y-1 text-sm">
-            {d.ops.map((op, i) => (
-              <li key={`${op.platform}-${op.campaignRef}-${op.op}-${i}`}>{opLine(op)}</li>
-            ))}
-          </ul>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Not yet</AlertDialogCancel>
-            <AlertDialogAction disabled={needsPick} onClick={() => onAction?.("approve", pickedAccount)}>
-              Confirm and approve
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmAction
+        open={confirming}
+        onOpenChange={setConfirming}
+        title={commitment ? "Start this change?" : "Apply this change?"}
+        what={commitment ? `Peakhour will spend ${formatMoney(commitment.amount, commitment.currency)} a day in ad spend: ${d.ops.map(opLine).join("; ")}.` : `${d.ops.map(opLine).join("; ")}.`}
+        where={confirmAccount ? `Runs in ${confirmAccount}` : [...new Set(d.ops.map((op) => PLATFORM_APPS[op.platform].label))].join(", ")}
+        stops="You can undo it for 24 hours afterwards"
+        cost={commitment ? `${formatMoney(commitment.amount, commitment.currency)} ad spend a day, billed by the ad platform` : "No extra ad spend"}
+        confirmLabel={spendConfirmLabel(commitment)}
+        pending={needsPick}
+        onConfirm={() => onAction?.("approve", pickedAccount)}
+      />
     </article>
   );
 }

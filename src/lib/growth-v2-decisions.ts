@@ -182,7 +182,7 @@ export interface DecisionNotice {
 }
 
 const INTEGRATIONS = "/dashboard/integrations";
-const RULES = "/dashboard/growth/rules";
+const RULES = "/dashboard/settings/autonomy";
 type NoticeRoute = typeof INTEGRATIONS | typeof RULES;
 const NOTHING_CHANGED = "That didn't go through. Nothing changed.";
 
@@ -223,13 +223,13 @@ export function decisionNotice(err: unknown, action: DecisionAction): DecisionNo
     case "AD_ACCOUNT_FORBIDDEN":
       return { tone: "warn", text: "The ad account didn't allow this change. Check the access you gave Peakhour, then approve again.", link: { label: "Check the connection", href: INTEGRATIONS } };
     case "ADS_HALTED":
-      return { tone: "warn", text: "Ads are paused for this business.", link: { label: "Review your rules", href: RULES } };
+      return { tone: "warn", text: "Ads are paused for this business.", link: { label: "Change in Settings › Autonomy", href: RULES } };
     case "QUIET_HOURS":
       return { tone: "warn", text: "Will apply after quiet hours. Approve it again once they end." };
     case "BLACKOUT":
-      return { tone: "warn", text: "A blackout date you set is in effect. Approve it again after it ends.", link: { label: "Review your rules", href: RULES } };
+      return { tone: "warn", text: "A blackout date you set is in effect. Approve it again after it ends.", link: { label: "Change in Settings › Autonomy", href: RULES } };
     case "CHANNEL_DENIED":
-      return { tone: "warn", text: "Your guardrails keep this channel off.", link: { label: "Review your rules", href: RULES } };
+      return { tone: "warn", text: "Your guardrails keep this channel off.", link: { label: "Change in Settings › Autonomy", href: RULES } };
     case "GOVERNOR_HOLD":
       return { tone: "warn", text: "Waiting for the platform to finish learning. Approve it again in a few days." };
     case "EXPIRED":
