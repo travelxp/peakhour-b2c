@@ -4,7 +4,7 @@
  * Ask Peakhour — shared conversation surface (message list + composer).
  * Driven by the `useAsk` (Vercel AI SDK `useChat`) hook, rendering v7 UIMessage
  * `parts`: text as prose and tool calls as compact "reading…" chips. Used by
- * both the floating launcher and the full-page /dashboard/ask surface.
+ * both the docked panel and the full-page /dashboard/ask surface.
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -19,6 +19,7 @@ import { usePathname } from "next/navigation";
 import { isPresenceRoute, routeKeyFromPath } from "@/providers/ask-context-provider";
 import { ListingChangeCard } from "@/components/ask/listing-change-card";
 import { uniqueCards } from "@/lib/presence-change-card";
+import { SwitchBusinessCardView, switchCardsFrom } from "@/components/ask/switch-business-card";
 
 /** Friendly labels for the analytics tools (falls back to a prettified name). */
 const TOOL_LABELS: Record<string, string> = {
@@ -109,6 +110,11 @@ function MessageView({ message }: { message: UIMessage }) {
             return CARD_TOOLS.has(name) && p.state === "output-available" ? [p.output] : [];
           }),
         ).map((c) => <ListingChangeCard key={c.id} card={c} />)}
+      {/* Answer cards for another business: "Switch to <business> · free". */}
+      {!isUser &&
+        switchCardsFrom(toolParts.filter((p) => p.state === "output-available").map((p) => p.output)).map((c) => (
+          <SwitchBusinessCardView key={c.businessId} card={c} />
+        ))}
       {textParts.map((p, i) => (
         <div
           key={i}
@@ -131,14 +137,20 @@ export function AskConversation({
   className,
   autoFocus = true,
   initialInput,
+  usePage = true,
+  initialMessages,
 }: {
   threadId: string;
   className?: string;
   autoFocus?: boolean;
   /** Seed the composer (e.g. from an "Ask about this" deep-link). */
   initialInput?: string;
+  /** The "Using: this page" chip: send the current page as a hint (default), or ask the whole org. */
+  usePage?: boolean;
+  /** Re-opens a saved thread. */
+  initialMessages?: UIMessage[];
 }) {
-  const { messages, sendMessage, status, error } = useAsk(threadId);
+  const { messages, sendMessage, status, error } = useAsk(threadId, { usePage, initialMessages });
   // The Presence pages get their own examples (the same route key the server's engine activates on).
   const onPresence = isPresenceRoute(routeKeyFromPath(usePathname() ?? ""));
   const suggestions = onPresence ? PRESENCE_SUGGESTIONS : SUGGESTIONS;
@@ -180,7 +192,7 @@ export function AskConversation({
             <p className="text-sm">
               {onPresence
                 ? "Ask about your listings and reviews, or ask for a change. You approve every change before anything is sent."
-                : "Ask about your analytics, search, and pages — grounded in your real data."}
+                : "Ask about your whole business: sales, content, customers, search. Answers come from your real data."}
             </p>
             <div className="mt-2 flex flex-wrap justify-center gap-1.5">
               {suggestions.map((q) => (
@@ -230,7 +242,7 @@ export function AskConversation({
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Ask about your traffic, search, pages…"
+            placeholder="Ask anything about your business…"
             rows={1}
             className="max-h-30 min-h-9 resize-none text-sm"
             disabled={busy}
@@ -240,7 +252,7 @@ export function AskConversation({
           </Button>
         </div>
         <p className="mt-1.5 px-1 text-micro text-muted-foreground">
-          Ask Peakhour answers only from your connected data — it won&apos;t make numbers up.
+          Ask Peakhour answers only from your connected data. It won&apos;t make numbers up.
         </p>
         <ActionCost action="ask" className="mt-0.5 block px-1 text-micro" />
       </div>

@@ -71,7 +71,6 @@ export const LEGACY_NO_HEADER = [
   "content/whatsapp/templates/page.tsx",
   "content/x/page.tsx",
   "inbox/page.tsx",
-  "overview/page.tsx",
 ];
 
 /** Every target route of the redesign that did not exist before F0 (MAP section C). Each must have a page.tsx. */
