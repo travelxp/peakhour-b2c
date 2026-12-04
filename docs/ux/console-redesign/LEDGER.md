@@ -36,7 +36,7 @@ The owner asked on 2026-12-05 for the redesigned B2C Console to be built end to 
 | L6 | growth-new, growth-plan, growth-started, growth-campaign-edit, growth-audiences, growth-creatives, growth-tracking | Campaign builder | building | |
 | L7 | commerce-overview, products, stock, pricing, reviews, assistant, carts, promos | Commerce | merged | 583a523f |
 | L8 | presence-overview, listing, reviews, requests, web-traffic, web-search, web-pages | Presence + Website | building | |
-| L9 | activity, acct-accounts, acct-peaks, acct-general, acct-team, acct-autonomy, acct-billing | Account + Autonomy | building | |
+| L9 | activity, acct-accounts, acct-peaks, acct-general, acct-team, acct-autonomy, acct-billing | Account + Autonomy | merged | 8e9e89d2 |
 
 ## Phase 2: Re-audit
 
@@ -61,3 +61,12 @@ The owner asked on 2026-12-05 for the redesigned B2C Console to be built end to 
   - Assistant: answered and handed-to-team counts.
   - Carts: weekly recovered chart and the by-reminder table.
   - Promos: drafts, "Send a test to me", and rewrite.
+- **Account and Autonomy (L9):**
+  - Growth ads dial: Growth autonomy is earned, so the dial is read-only; setting it needs an endpoint.
+  - No daily ad spend limit or "largest budget change" field.
+  - No per-agent monthly Peaks budget for Pricing, Merchandising, Shopper assistant or Inbox replies.
+  - No hand-to-Support rules and no never-promise list.
+  - Content dial: derived and read-only.
+  - Failed jobs: the failure reason is dropped by `projectJobForUser`, there is no charge field, and there is no job retry endpoint.
+  - Team Areas are not stored.
+  - Billing: no Cancel subscription and no replace-payment-method flow.
