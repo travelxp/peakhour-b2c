@@ -39,7 +39,7 @@ const humanize = (s: string): string => s.replace(/-/g, " ").replace(/\b\w/g, (c
  */
 export function summarize(r: GenerateResult): { kind: "success" | "info" | "error"; msg: string; action?: { label: string; href: string } } {
   if (r.groundingSource === "empty") {
-    return { kind: "info", msg: "Peakhour doesn't know what your business offers yet. Pages are only written from things we can point to.", action: { label: "Add it on Your business", href: "/dashboard/growth/rules/business" } };
+    return { kind: "info", msg: "Peakhour doesn't know what your business offers yet. Pages are only written from things we can point to.", action: { label: "Add it on Your business", href: "/dashboard/growth/campaigns/audiences/business" } };
   }
   const created = r.outcomes.filter((o) => o.draftId && !o.error && !o.replaced).length;
   const rewritten = r.outcomes.filter((o) => o.draftId && !o.error && o.replaced).length;
@@ -224,7 +224,7 @@ export function WebPagesView() {
       </div>
 
       <p className="text-micro text-muted-foreground">
-        Pages are written only from what we know about your business, with no invented claims. <Link href="/dashboard/growth/rules/business" className="underline">Check what we know</Link>.
+        Pages are written only from what we know about your business, with no invented claims. <Link href="/dashboard/growth/campaigns/audiences/business" className="underline">Check what we know</Link>.
       </p>
 
       <GeneratePagesDialog open={generateOpen} onOpenChange={setGenerateOpen} onGenerate={runGenerate} seed={seed} />

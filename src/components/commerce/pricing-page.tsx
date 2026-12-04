@@ -5,6 +5,7 @@ import { createContext, useCallback, useContext, useMemo, useState, type ReactNo
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { BreakdownTable, ConfirmAction, EmptyState, ErrorState, LoadingState, PriceButton, QueueSplit, StatusPill, Tile, TileGrid, Toolbar, type StatusTone } from "@/components/console";
+import { ApproveRecButton } from "@/components/commerce/approve-rec-button";
 import { CommerceGate, ConnectStore, isNoStore } from "@/components/commerce/commerce-states";
 import { useCommercePrice } from "@/hooks/use-commerce-price";
 import { useCommerceMoney } from "@/hooks/use-commerce-money";
@@ -67,6 +68,7 @@ function PricingBody() {
   const chains = useMemo(() => (testRows ? chainsOf(testRows) : []), [testRows]);
   const running = chains.filter((c) => c.running);
   const finished = chains.filter((c) => !c.running);
+  const unread = tests.isPending || tests.isError || !testRows;
 
   if (plan.isPending) return <LoadingState shape="split" label="Loading your pricing" />;
   if (!plan.data) {
@@ -95,7 +97,7 @@ function PricingBody() {
         <TileGrid>
           <Tile label="Biggest discount" value={g.maxDiscountPct != null ? `${g.maxDiscountPct}%` : undefined} na={g.maxDiscountPct == null ? "Not set" : undefined} source="no test goes further" />
           <Tile label="Margin floor" value={g.marginFloorPct != null ? `${g.marginFloorPct}%` : undefined} na={g.marginFloorPct == null ? "Not set" : undefined} source="a test stops before it would go below" />
-          <Tile label="Tests running now" value={tests.isError ? undefined : String(running.length)} na={tests.isError ? "Couldn't read your tests" : undefined} source="one test covers a few slow products" />
+          <Tile label="Tests running now" value={unread ? undefined : String(running.length)} na={tests.isPending ? "Loading" : unread ? "Couldn't read your tests" : undefined} source="one test covers a few slow products" />
         </TileGrid>
         <span className="text-micro text-muted-foreground">Read only here, so there is one place to change it.</span>
       </section>
@@ -103,8 +105,8 @@ function PricingBody() {
       <Toolbar
         chips={[
           { key: "suggested", label: "Suggested", count: data.proposals.length },
-          { key: "running", label: "Running", count: tests.isError ? "?" : running.length },
-          { key: "finished", label: "Finished", count: tests.isError ? "?" : finished.length },
+          { key: "running", label: "Running", count: unread ? "?" : running.length },
+          { key: "finished", label: "Finished", count: unread ? "?" : finished.length },
         ]}
         value={tab}
         onChange={(k) => setTab(k as PricingTab)}
@@ -330,7 +332,7 @@ function Promotions() {
                 <span className="font-semibold">{r.title} · {r.suggestedDiscount}% off</span>
                 <span className="text-micro text-muted-foreground">{r.reasonSummary}{range ? ` · estimated lift ${formatNumber(range.min, { style: "currency", currency: range.currency, maximumFractionDigits: 0 })} to ${formatNumber(range.max, { style: "currency", currency: range.currency, maximumFractionDigits: 0 })}` : ""}</span>
               </span>
-              <Button size="sm" disabled={busy} onClick={() => decide.mutate({ id: r.id, decision: "approve" }, { onSuccess: () => toast.success("Promotion approved"), onError: () => toast.error("Couldn't approve", { description: "Nothing was changed. Try again." }) })}>Approve</Button>
+              <ApproveRecButton rec={r} decide={decide} doneText="Promotion approved" />
               <Button size="sm" variant="outline" disabled={busy} onClick={() => decide.mutate({ id: r.id, decision: "reject" }, { onError: () => toast.error("Couldn't update", { description: "Nothing was changed. Try again." }) })}>Not now</Button>
             </li>
           );

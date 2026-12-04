@@ -8,7 +8,6 @@ import { ExternalLink } from "lucide-react";
 import { api } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { BreakdownTable, EmptyState, ErrorState, LoadingState, Tile, TileGrid, TrendChart, deltaOf } from "@/components/console";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { ExplainCard } from "@/components/dashboard/explain-card";
@@ -20,7 +19,6 @@ import { useLocale } from "@/hooks/use-locale";
 import { growthApi } from "@/lib/api/growth";
 import { analyticsActions } from "@/lib/analytics-actions";
 import { splitPeriods } from "@/lib/period-series";
-import { ASK_ENABLED } from "@/lib/flags";
 import { countedIn, sourceLabel, syncedWords } from "@/lib/website-console";
 import { useSetAskEntityIds } from "@/providers/ask-context-provider";
 
@@ -250,22 +248,6 @@ export function TrafficView() {
       {status?.lastError ? <p role="status" className="rounded-md border border-warning/30 bg-warning/10 p-3 text-sm text-warning-on-tint"><strong>Last sync note:</strong> {status.lastError}</p> : null}
       {body}
       {winOpen ? <WhatCountsAsAWinDialog open={winOpen} onOpenChange={setWinOpen} /> : null}
-
-      {ASK_ENABLED ? (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Ask Peakhour about your traffic</CardTitle>
-            <p className="text-sm text-muted-foreground">Answers come from this property&apos;s real Analytics and Search Console data.</p>
-          </CardHeader>
-          <CardContent className="flex flex-wrap gap-2">
-            {["How's my website traffic and search doing?", "What should I do to get more search traffic?", "Which pages get the most visitors?"].map((q) => (
-              <Button key={q} asChild variant="outline" size="sm">
-                <Link href={`/dashboard/ask?q=${encodeURIComponent(q)}`}>{q}</Link>
-              </Button>
-            ))}
-          </CardContent>
-        </Card>
-      ) : null}
 
       <details className="rounded-lg border bg-card">
         <summary className="cursor-pointer list-none px-4 py-3 text-sm font-medium">

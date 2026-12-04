@@ -9,7 +9,7 @@ import { useCommerceSummary } from "@/hooks/use-commerce-summary";
 import { useActiveStore } from "@/providers/active-store-provider";
 
 /** Chips fill the box; they never send, so a chip never spends Peaks on its own (rule E3). */
-const SUGGESTIONS = ["What do you sell?", "Show me something under 1000", "Is this available in small?"];
+const SUGGESTIONS = ["What do you sell?", "Show me something cheap", "Is this available in small?"];
 
 /**
  * "Try it as a shopper": the same catalog-grounded assistant that answers shoppers, run against your connected store. Each test message
@@ -43,7 +43,7 @@ export function CommerceAssistantPreview() {
       <div className="flex flex-wrap items-baseline gap-2">
         <h2 className="font-display text-[0.9375rem] font-semibold">Try it as a shopper</h2>
         <span className="ml-auto">
-          <StatusPill tone="gold">{label ? `Each test message ${label.replace(/^· /, "· ")}` : "Each test message uses Peaks"}</StatusPill>
+          <StatusPill tone="gold">{label ? `Each test message ${label}` : "Each test message uses Peaks"}</StatusPill>
         </span>
       </div>
       <p className="text-micro text-muted-foreground">

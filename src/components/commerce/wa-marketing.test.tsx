@@ -14,6 +14,13 @@ vi.mock("@/hooks/use-wa-marketing", () => ({
   useWaProducts: () => ({}),
   useWaTemplates: () => ({}),
 }));
+vi.mock("@/hooks/use-locale", () => ({
+  useLocale: () => ({
+    formatNumber: (n: number, o?: Intl.NumberFormatOptions) => new Intl.NumberFormat("en-US", o).format(n),
+    formatDate: (d: string) => d,
+    formatDateTime: (d: string) => d,
+  }),
+}));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
 
 const { WinBackView } = await import("./win-back");
@@ -79,7 +86,7 @@ describe("a broadcast row", () => {
   it("a scheduled one can be cancelled", () => {
     const out = renderToStaticMarkup(<BroadcastRow b={row()} currency="INR" onCancel={() => undefined} />);
     expect(out).toContain("Scheduled");
-    expect(out).toContain("Cancel broadcast");
+    expect(out).toContain("Cancel promo");
     expect(out).toContain("120 shoppers");
   });
 
@@ -91,7 +98,7 @@ describe("a broadcast row", () => {
         onCancel={() => undefined}
       />,
     );
-    expect(out).not.toContain("Cancel broadcast");
+    expect(out).not.toContain("Cancel promo");
     expect(out).toContain("cannot be cancelled or undone");
     expect(out).toContain("90 (90%)");
     expect(out).toContain("20 still waiting");

@@ -133,11 +133,11 @@ export const CART_INTRO =
   "When a shopper who opted in to WhatsApp leaves items in their cart, Peakhour sends one reminder with a link back to it. Shoppers who have not opted in are never messaged, and anyone can reply STOP at any time.";
 export const BROADCAST_INTRO =
   "Send an offer to shoppers who opted in on WhatsApp, using a marketing message Meta has already approved on your account. You see how many people it reaches and an estimate of Meta's cost before anything is sent.";
-export const NOT_UNDOABLE = "Once a broadcast starts sending it cannot be cancelled or undone.";
+export const NOT_UNDOABLE = "Once a promo starts sending it cannot be cancelled or undone.";
 
 /** The confirmation dialog's body: exactly what is about to happen, in numbers the merchant just saw. */
-export function confirmSentence(size: number, estimateLine: string, scheduledFor: Date | null): string {
-  const when = scheduledFor ? `at ${scheduledFor.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}` : "now";
+export function confirmSentence(size: number, estimateLine: string, scheduledFor: Date | null, formatWhen?: (d: Date) => string): string {
+  const when = scheduledFor ? `at ${formatWhen ? formatWhen(scheduledFor) : scheduledFor.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}` : "now";
   const who = `${size} ${size === 1 ? "shopper" : "shoppers"}`;
   return `This will send a WhatsApp message to ${who}, starting ${when}. ${estimateLine} ${NOT_UNDOABLE}`;
 }
@@ -164,12 +164,16 @@ export function notSentLine(c: BroadcastCounts): string {
   return parts.join("; ");
 }
 
-/** Minor units as money in the currency's own precision (₹1,499.00 / ¥1,500). */
-export function moneyMinor(minor: number, currency: string): string {
+/**
+ * Minor units as money in the currency's own precision (1,499.00 / 1,500 for a currency with no decimals).
+ * Pass `formatNumber` from `useLocale()` so grouping follows the merchant's Settings; with none, the browser's own locale is used.
+ */
+export function moneyMinor(minor: number, currency: string, formatNumber?: (n: number, o?: Intl.NumberFormatOptions) => string): string {
   try {
-    const f = new Intl.NumberFormat("en-IN", { style: "currency", currency });
+    const opts: Intl.NumberFormatOptions = { style: "currency", currency };
+    const f = new Intl.NumberFormat(undefined, opts);
     const digits = f.resolvedOptions().maximumFractionDigits ?? 2;
-    return f.format(minor / 10 ** digits);
+    return formatNumber ? formatNumber(minor / 10 ** digits, opts) : f.format(minor / 10 ** digits);
   } catch {
     return `${minor} ${currency} (minor units)`;
   }

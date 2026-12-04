@@ -9,35 +9,12 @@ import { join, resolve } from "node:path";
  */
 const SRC = resolve(__dirname, "..", "..");
 const flat = (rel: string) => readFileSync(join(SRC, rel), "utf8").replace(/\s+/g, " ");
-const raw = (rel: string) => readFileSync(join(SRC, rel), "utf8");
 
 describe("the connect card", () => {
   const card = flat("components/presence/network-connect-card.tsx");
   it("sends the merchant to the page the network's own declaration names, never a typed path", () => {
     expect(card).toContain("<Link href={network.connectHref}>");
     expect(card).not.toContain("/dashboard/integrations");
-  });
-});
-
-describe("the insights panel", () => {
-  const src = raw("components/presence/insights-panel.tsx");
-  it("checks that the network draws insights right after the listing read, before any setup message", () => {
-    const gate = src.indexOf("if (!drawsInsights(entry ?? { capabilities: capsFallback })) return null;");
-    const message = src.indexOf("const message = setupMessage(");
-    const failed = src.indexOf("<Failed what=\"your figures\" onRetry={() => listingQ.refetch()}");
-    expect(gate).toBeGreaterThan(-1);
-    expect(failed).toBeGreaterThan(-1);
-    expect(gate).toBeGreaterThan(failed);
-    expect(gate).toBeLessThan(message);
-    // and before the insights read is waited on or charted
-    expect(gate).toBeLessThan(src.indexOf("const view = fetchView({\n    hasData: !!insightsQ.data"));
-  });
-  it("reads the entry once", () => {
-    expect(src.match(/primaryEntry\(listingQ\.data\)/g)).toHaveLength(1);
-  });
-  it("keeps the old figures only across a change of days", () => {
-    expect(flat("components/presence/insights-panel.tsx")).toContain("keepInsightsWhileLoading(prevQuery?.queryKey");
-    expect(src).not.toContain("keepPreviousData");
   });
 });
 

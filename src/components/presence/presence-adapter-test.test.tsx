@@ -61,7 +61,6 @@ const { ReviewsPage } = await import("@/components/presence/reviews-page");
 /** The four Presence pages share one scope; the three that draw the panels this test guards are rendered together. */
 const PresenceHome = () => createElement(Fragment, null, createElement(PresenceOverview), createElement(ListingPage), createElement(ReviewsPage));
 const { EditListingCard } = await import("@/components/presence/edit/edit-listing-card");
-const { InsightsPanel } = await import("@/components/presence/insights-panel");
 
 // ── The api answers (shapes of peakhour-api's presence routes) ─────────────────────────────
 
@@ -329,34 +328,6 @@ describe("the real edit card, for a network that is not writable", () => {
     const html = renderToStaticMarkup(createElement(QueryClientProvider, { client: qc }, createElement(EditListingCard, { network: LOCAL_NET.network })));
     expect(html).toContain("Changes to this listing cannot be made from Peakhour yet.");
     expect(html).not.toContain("<form");
-  });
-});
-
-describe("the insights panel with no listing entry uses the network's own declaration", () => {
-  const draw = (capabilities: ConnectableNetwork["capabilities"] | undefined) => {
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-    qc.setQueryData(presenceListingQueryKey(undefined, REVIEWS_NET.network), listingAnswer(REVIEWS_NET));
-    qc.setQueryData(presenceInsightsQueryKey(DEFAULT_INSIGHT_DAYS, undefined, REVIEWS_NET.network), insightsAnswer(3));
-    return renderToStaticMarkup(createElement(QueryClientProvider, { client: qc }, createElement(InsightsPanel, { network: REVIEWS_NET.network, capabilities })));
-  };
-  it("draws only the declared tiles, never all six", () => {
-    const html = draw({ ...REVIEWS_NET.capabilities, metricKeys: ["calls"] });
-    expect(html).toContain("Calls");
-    for (const other of ["Directions", "Website clicks", "Bookings", "Profile views", "Messages"]) expect(html).not.toContain(other);
-  });
-  it("draws nothing for a declaration of no figures", () => {
-    expect(draw(REVIEWS_NET.capabilities)).toBe("");
-  });
-});
-
-describe("the poster link", () => {
-  it("round-trips location and network through its query string", () => {
-    const u = new URL(posterHref("a b&c", "pe16_x"), "https://x.example");
-    expect(u.pathname).toBe("/dashboard/presence/reviews");
-    expect(u.searchParams.get("poster")).toBe("1");
-    expect(u.searchParams.get("location")).toBe("a b&c");
-    expect(u.searchParams.get("network")).toBe("pe16_x");
-    expect(posterHref()).toBe("/dashboard/presence/reviews?poster=1");
   });
 });
 

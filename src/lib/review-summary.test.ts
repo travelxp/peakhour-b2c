@@ -22,7 +22,7 @@ import {
   reviewEmptyState,
   sampleCaveat,
   unansweredCta,
-  INBOX_REVIEWS_HREF,
+  PRESENCE_REVIEWS_WAITING_HREF,
   REVIEW_SUMMARY_QUERY_KEY,
   type ReviewSummary,
 } from "./review-summary";
@@ -230,8 +230,8 @@ describe("unansweredCta — the only action on the card", () => {
     // is an assertion written AROUND a value rather than ON it: change the
     // constant and both sides move together, so dropping the fragment was
     // invisible.
-    expect(unansweredCta(summary({ unanswered: 1 }))?.href).toBe("/dashboard/inbox?tab=reviews");
-    expect(INBOX_REVIEWS_HREF).toBe("/dashboard/inbox?tab=reviews");
+    expect(unansweredCta(summary({ unanswered: 1 }))?.href).toBe("/dashboard/presence/reviews?filter=waiting");
+    expect(PRESENCE_REVIEWS_WAITING_HREF).toBe("/dashboard/presence/reviews?filter=waiting");
   });
 
   it("★says 'review' when there is one", () => {

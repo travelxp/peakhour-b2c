@@ -163,6 +163,7 @@ export function ReviewsPage() {
   return (
     <PresenceFrame
       title="Reviews"
+      listingNote="The rating and review requests below are for this listing. The review list covers every location, because a review does not say which listing it was left on."
       description="Your reviews, answered here. Publishing a reply is public, so it asks first."
       actions={
         <Button variant="outline" onClick={() => document.getElementById("get-more-reviews")?.scrollIntoView({ behavior: "smooth" })}>

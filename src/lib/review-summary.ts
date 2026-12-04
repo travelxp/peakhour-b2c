@@ -247,8 +247,8 @@ export interface UnansweredCta {
  */
 export const REVIEW_SUMMARY_QUERY_KEY = ["presence-review-summary"] as const;
 
-/** Where the Inbox's review lane lives. */
-export const INBOX_REVIEWS_HREF = "/dashboard/inbox?tab=reviews";
+/** Where the waiting reviews live: the Presence › Reviews queue, filtered to those waiting. */
+export const PRESENCE_REVIEWS_WAITING_HREF = "/dashboard/presence/reviews?filter=waiting";
 
 /**
  * The one thing on this card a merchant can act on.
@@ -265,7 +265,7 @@ export function unansweredCta(summary: ReviewSummary): UnansweredCta | null {
   if (summary.unanswered === 0) return null;
   return {
     label: `Answer ${summary.unanswered} waiting review${summary.unanswered === 1 ? "" : "s"}`,
-    href: INBOX_REVIEWS_HREF,
+    href: PRESENCE_REVIEWS_WAITING_HREF,
   };
 }
 

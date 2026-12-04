@@ -146,6 +146,8 @@ function StockBody() {
 
 function StockDetail({ item, windowDays, candidate, leadTimeDays, coverDays }: { item: InventoryItem; windowDays: number; candidate: RestockCandidate | undefined; leadTimeDays: number | undefined; coverDays: number | undefined }) {
   const propose = useProposeRestock();
+  const { formatNumber } = useLocale();
+  const formatInt = (n: number) => formatNumber(n);
   const [done, setDone] = useState(false);
   const money = useCommerceMoney();
   const cover = coverWords(item.daysOfCover, item.stock);
@@ -198,11 +200,9 @@ function StockDetail({ item, windowDays, candidate, leadTimeDays, coverDays }: {
   );
 }
 
-function formatInt(n: number) {
-  return n.toLocaleString("en-US");
-}
-
 function RestockPlan() {
+  const { formatNumber } = useLocale();
+  const formatInt = (n: number) => formatNumber(n);
   const plan = useReplenisher();
   const propose = useProposeRestock();
   const [proposed, setProposed] = useState<Set<string>>(new Set());
