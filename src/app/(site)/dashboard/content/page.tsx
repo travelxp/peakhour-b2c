@@ -1,184 +1,155 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useMemo } from "react";
 import Link from "next/link";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { ArrowRight, CalendarClock, PenSquare } from "lucide-react";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
-import { ChannelIconCompact } from "@/components/brand/channel-icon";
-import { useHomeSummary } from "@/hooks/use-home-summary";
 import {
-  COMING_UP_DAYS,
-  COMING_UP_GRACE_MS,
-  COMING_UP_LIMIT,
-  COMPOSE_HREF,
-  comingUp,
-  contentNeedsOk,
-} from "@/lib/content-home";
-import { CONTENT_CALENDAR, CONTENT_CREATE, CONTENT_RESULTS } from "@/lib/content-nav";
-import { navLabel } from "@/lib/nav-copy";
-import { scheduler } from "@/lib/scheduler/client";
-import { channelDisplayName, detectTimezone, formatScheduleLabel } from "@/lib/scheduler/format";
-import { NeedsOkBlock } from "./_components/needs-ok-block";
+  ChannelLogo,
+  NeedsYouList,
+  StatusPill,
+  Tile,
+  TileGrid,
+  WindowPicker,
+  WorkLog,
+  deltaOf,
+  useWindow,
+  type StatusTone,
+} from "@/components/console";
+import { useHomeSummary, type ChannelHealth } from "@/hooks/use-home-summary";
+import { useNeedsYou } from "@/hooks/use-needs-you";
+import { useWorkLog } from "@/hooks/use-work-log";
+import { sumPair, useContentNumbers, type ChannelNumbers } from "@/hooks/use-content-numbers";
+import { CHANNEL_PAGE, CONTENT_CHANNEL_KEYS, contentChannelKey, figure, type ContentChannelKey } from "@/lib/content-console";
+import { CONTENT_CREATE, CONTENT_RESULTS } from "@/lib/content-nav";
+import { channelName } from "@/lib/channel-catalogue";
 
 /**
- * The Content home: three blocks, in the order a merchant's day goes. What is
- * waiting for your OK, what is about to go out, and a way to start a post.
- * Planning, drafts, web pages and the channel pages live under the nav's other
- * items; the channel LIST is Connected accounts' (it moved there).
+ * Content home (template T1): what needs you, four totals, what Peakhour did, and the channels at full width.
+ * Needs you reads the one hook (`useNeedsYou`), the totals read each channel's own numbers, and a number no endpoint gives
+ * says why it is missing instead of showing 0.
  */
 export default function ContentHomePage() {
+  return (
+    <Suspense fallback={null}>
+      <ContentHome />
+    </Suspense>
+  );
+}
+
+const HEALTH: Record<ChannelHealth, { tone: StatusTone; word: string }> = {
+  healthy: { tone: "ok", word: "Healthy" },
+  attention: { tone: "high", word: "Needs attention" },
+  disconnected: { tone: "lock", word: "Not connected" },
+};
+
+function ContentHome() {
+  const w = useWindow();
+  const needs = useNeedsYou();
   const summary = useHomeSummary();
-  const needsOk = summary.data ? contentNeedsOk(summary.data) : undefined;
+  const log = useWorkLog({ pillar: "content", window: w });
+
+  const widgets = useMemo(() => {
+    const m = new Map<ContentChannelKey, { health: ChannelHealth; needsApproval: number }>();
+    for (const c of summary.data?.channels ?? []) {
+      const k = contentChannelKey(c.key);
+      if (k) m.set(k, { health: c.health, needsApproval: c.counts.needsApproval });
+    }
+    return m;
+  }, [summary.data]);
+
+  const connected = useMemo(() => {
+    if (!summary.data) return null;
+    return new Set<ContentChannelKey>([...widgets].filter(([, v]) => v.health !== "disconnected").map(([k]) => k));
+  }, [summary.data, widgets]);
+
+  const numbers = useContentNumbers(w, connected);
+  const views = sumPair(numbers, (r) => r.views, (r) => r.prevViews);
+  const stillLoading = connected === null || numbers.some((r) => r.status === "loading");
+
+  const items = needs.byPillar.content;
+  const comments = needs.alsoWaiting.comments;
+  const summaryText =
+    needs.status === "ok"
+      ? [items.length > 0 ? `${items.length} to review` : null, comments === null ? "comments ?" : comments > 0 ? `${comments} comments` : null]
+          .filter(Boolean)
+          .join(" · ") || undefined
+      : undefined;
 
   return (
-    <PageShell>
+    <PageShell width="wide">
       <PageHeader
         title="Content"
-        description="What is waiting for you, what goes out this week, and where to start a post."
+        description={w.label}
+        actions={
+          <>
+            <WindowPicker />
+            <Button asChild>
+              <Link href={CONTENT_CREATE}>New post</Link>
+            </Button>
+          </>
+        }
       />
 
-      {summary.isLoading ? (
-        <Skeleton className="h-48 w-full rounded-xl" />
-      ) : !needsOk ? (
-        <Card>
-          <CardContent className="flex flex-wrap items-center justify-between gap-3 py-4">
-            <p className="text-sm text-muted-foreground">
-              We couldn&apos;t check what is waiting for you. Nothing has changed.
-            </p>
-            <Button variant="outline" size="sm" onClick={() => void summary.refetch()}>
-              Try again
-            </Button>
-          </CardContent>
-        </Card>
-      ) : (
-        <NeedsOkBlock items={needsOk.top} count={needsOk.count} mayBeMore={needsOk.mayBeMore} />
-      )}
+      <NeedsYouList
+        items={items}
+        status={needs.status}
+        onRetry={needs.refetch}
+        summary={summaryText}
+        alsoWaiting={needs.alsoWaiting}
+        alsoOnly={["comments"]}
+        emptyText="Nothing is waiting on you in Content."
+      />
 
-      <ComingUp publishedThisWeek={summary.data?.kpis.publishedThisWeek} />
+      <TileGrid>
+        <Tile label="Sales from content" na="Not available yet: sales credited to post links" source="organic post links only" />
+        <Tile label="Leads" na="Not available yet: leads credited to posts" source="LinkedIn forms and buying comments" />
+        <Tile label="Site visits" na="Not available yet: visits from tagged post links" source="from tagged post links" />
+        {stillLoading ? (
+          <Tile label="Views" value="…" source="channels that report views" />
+        ) : views.now === null ? (
+          <Tile label="Views" na="No channel has shared views yet" source="channels that report views" />
+        ) : (
+          <Tile label="Views" value={figure(views.now)} delta={deltaOf(views.now, views.prev, { vs: w.compareLabel })} source="channels that report views" />
+        )}
+      </TileGrid>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Post something</CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-muted-foreground">
-            Write a post, pick where it goes and when, or let Peakhour suggest the time.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Button asChild>
-              <Link href={COMPOSE_HREF}>
-                <PenSquare className="size-4" /> Post something
-              </Link>
-            </Button>
-            <Button asChild variant="outline">
-              <Link href={CONTENT_CREATE}>More ways to create</Link>
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
+      <WorkLog rows={log.rows} status={log.status} onRetry={log.refetch} windowLabel={log.note ?? w.label.toLowerCase()} />
+
+      <section className="flex flex-col gap-3 rounded-lg border bg-card px-4 py-3.5" aria-labelledby="content-channels">
+        <div className="flex flex-wrap items-baseline gap-2">
+          <h2 id="content-channels" className="font-display text-[0.9375rem] font-semibold">Channels</h2>
+          <Link href={CONTENT_RESULTS} className="ml-auto text-sm font-medium underline underline-offset-4">Compare in Results</Link>
+        </div>
+        <TileGrid>
+          {CONTENT_CHANNEL_KEYS.map((key) => (
+            <ChannelTile key={key} channelKey={key} row={numbers.find((n) => n.key === key)} health={widgets.get(key)?.health ?? "disconnected"} />
+          ))}
+        </TileGrid>
+      </section>
     </PageShell>
   );
 }
 
-function ComingUp({ publishedThisWeek }: { publishedThisWeek: number | undefined }) {
-  // "Now" is read after mount, never during render: Date.now() in render is
-  // impure and would make the server and first client render disagree.
-  const [now, setNow] = useState<Date | null>(null);
-  const [tz, setTz] = useState("UTC");
-  useEffect(() => {
-    let cancelled = false;
-    queueMicrotask(() => {
-      if (cancelled) return;
-      setNow(new Date());
-      setTz(detectTimezone());
-    });
-    // A tab left open should not keep showing posts that have since gone out.
-    const timer = setInterval(() => setNow(new Date()), 10 * 60_000);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, []);
-
-  // The key names the hour, not the millisecond, so the query is not re-run on every render.
-  const hourKey = now ? now.toISOString().slice(0, 13) : null;
-  const items = useQuery({
-    queryKey: ["content-home:coming-up", hourKey],
-    enabled: now !== null,
-    queryFn: () =>
-      scheduler.listItems({
-        from: new Date((now as Date).getTime() - COMING_UP_GRACE_MS),
-        to: new Date((now as Date).getTime() + COMING_UP_DAYS * 24 * 60 * 60 * 1000),
-        limit: 100,
-      }),
-    staleTime: 60_000,
-    // The key changes on the hour; keep the last list on screen rather than flash a skeleton.
-    placeholderData: keepPreviousData,
-  });
-
-  const upcoming = items.data && now ? comingUp(items.data.items, now) : [];
-  const shown = upcoming.slice(0, COMING_UP_LIMIT);
-
+function ChannelTile({ channelKey, row, health }: { channelKey: ContentChannelKey; row?: ChannelNumbers; health: ChannelHealth }) {
+  const h = HEALTH[health];
+  const reason = row?.status === "na" || row?.status === "error" ? row.reason : undefined;
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between gap-2">
-        <CardTitle className="text-base">Coming up this week</CardTitle>
-        <Button asChild variant="ghost" size="sm">
-          <Link href={CONTENT_CALENDAR}>
-            Open {navLabel(CONTENT_CALENDAR).toLowerCase()} <ArrowRight className="size-4" />
-          </Link>
-        </Button>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        {items.isError ? (
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-muted-foreground">We couldn&apos;t load your schedule. Nothing has changed.</p>
-            <Button variant="outline" size="sm" onClick={() => void items.refetch()}>
-              Try again
-            </Button>
-          </div>
-        ) : items.isPending ? (
-          <Skeleton className="h-24 w-full" />
-        ) : shown.length === 0 ? (
-          <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            <CalendarClock className="size-4 shrink-0" aria-hidden />
-            Nothing is scheduled for the next {COMING_UP_DAYS} days.
-          </p>
-        ) : (
-          <ul className="divide-y rounded-lg border">
-            {shown.map((item) => (
-              <li key={item._id} className="flex items-center gap-3 px-4 py-3">
-                <ChannelIconCompact channel={item.channel} size={14} />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{item.payload.text || "Post with no text"}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {channelDisplayName(item.channel)} &middot; {formatScheduleLabel(item.scheduledAtUtc, tz)}
-                  </p>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-        {upcoming.length > shown.length && (
-          <p className="text-xs text-muted-foreground">
-            And {upcoming.length - shown.length} more on the {navLabel(CONTENT_CALENDAR).toLowerCase()}.
-          </p>
-        )}
-        {typeof publishedThisWeek === "number" && (
-          <p className="text-xs text-muted-foreground">
-            {publishedThisWeek === 0
-              ? "Nothing published in the last 7 days."
-              : `${publishedThisWeek} published in the last 7 days.`}{" "}
-            <Link href={CONTENT_RESULTS} className="font-medium text-foreground underline underline-offset-4">
-              See {navLabel(CONTENT_RESULTS).toLowerCase()}
-            </Link>
-          </p>
-        )}
-      </CardContent>
-    </Card>
+    <Link href={CHANNEL_PAGE[channelKey]} className="flex flex-col gap-1.5 rounded-lg border bg-card p-3 hover:bg-muted/50" aria-label={`${channelName(channelKey)}, ${h.word}`}>
+      <ChannelLogo channel={channelKey} showName />
+      {row?.status === "ok" && row.views !== null ? (
+        <span className="font-display text-2xl font-semibold leading-tight tabular-nums">
+          {figure(row.views)} <span className="text-sm font-normal text-muted-foreground">views</span>
+        </span>
+      ) : row?.status === "loading" ? (
+        <span className="text-sm text-muted-foreground">Loading numbers…</span>
+      ) : (
+        <span className="text-sm text-muted-foreground">{reason ?? "No numbers yet"}</span>
+      )}
+      {row?.status === "ok" && row.note ? <span className="text-micro text-muted-foreground">{row.note}</span> : null}
+      <span>
+        <StatusPill tone={h.tone}>{h.word}</StatusPill>
+      </span>
+    </Link>
   );
 }

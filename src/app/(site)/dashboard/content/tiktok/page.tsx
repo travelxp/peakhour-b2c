@@ -1,12 +1,11 @@
 import { Suspense } from "react";
-import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
+import { ChannelPage } from "@/components/content/channel-page";
 import { OAuthConnectResult } from "@/components/integrations/oauth-connect-result";
 import { TikTokHub } from "./_components/tiktok-hub";
 
 export default function TikTokHubPage() {
   return (
-    <PageShell width="wide">
-      <PageHeader title="TikTok" description="Your TikTok account, and the posts you have approved for it." />
+    <ChannelPage channel="tiktok" description="Your TikTok account, and the posts you have approved for it.">
       {/* Connect and Reconnect return here: say "TikTok connected." and refresh the connection state. */}
       <Suspense fallback={null}>
         <OAuthConnectResult />
@@ -14,6 +13,6 @@ export default function TikTokHubPage() {
       <Suspense fallback={null}>
         <TikTokHub />
       </Suspense>
-    </PageShell>
+    </ChannelPage>
   );
 }

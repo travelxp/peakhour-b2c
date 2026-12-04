@@ -10,6 +10,6 @@ describe("the calendar's tabs", () => {
   });
   it("labels are merchant words", () => {
     expect(CALENDAR_TAB_LABELS.ideas).toBe("Planned ideas");
-    expect(CALENDAR_TAB_LABELS.recurring).toBe("Recurring");
+    expect(CALENDAR_TAB_LABELS.recurring).toBe("Recurring rules");
   });
 });

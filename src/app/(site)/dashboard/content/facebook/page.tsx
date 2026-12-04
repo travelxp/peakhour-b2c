@@ -1,11 +1,15 @@
-import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
+import { ChannelPage } from "@/components/content/channel-page";
+import { CommentsWorkspace } from "@/components/meta-comments/comments-workspace";
 import { MetaHub } from "../_meta-hub/meta-hub";
 
 export default function FacebookHubPage() {
   return (
-    <PageShell width="wide">
-      <PageHeader title="Facebook" description="See how your Page is doing and everything posted on it." />
+    <ChannelPage channel="facebook" description="See how your Pagefacebook is doing and everything posted on it." manageLabel="Posts and moderation">
       <MetaHub channel="facebook" />
-    </PageShell>
+      <section aria-labelledby="moderate" className="mt-6 flex flex-col gap-3">
+        <h2 id="moderate" className="font-display text-[0.9375rem] font-semibold">Hide or delete comments</h2>
+        <CommentsWorkspace platform="facebook" />
+      </section>
+    </ChannelPage>
   );
 }

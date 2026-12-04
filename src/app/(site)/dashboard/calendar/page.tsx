@@ -58,8 +58,9 @@ import type {
   ListItemsResponse,
   ScheduledItemStatus,
 } from "@/lib/scheduler/types";
-import { PageShell } from "@/components/dashboard/page-shell";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
+import { TabsStrip } from "@/components/console";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { parseComposeParam } from "@/lib/compose-channel";
 import { ComposeSheetProvider, useComposeSheet } from "@/components/compose/compose-sheet-provider";
 import { NewPostButton } from "@/components/compose/new-post-button";
@@ -521,15 +522,11 @@ function CalendarPageBody() {
 
   return (
     <PageShell width="full">
-      {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Publishing calendar</h1>
-          <p className="mt-0.5 text-sm text-muted-foreground">
-            Every scheduled publish across all your channels.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
+      <PageHeader
+        title="Calendar"
+        description="Every scheduled post across all your channels."
+        actions={
+        <>
           {tab === "calendar" ? (<>
           <div className="inline-flex items-center rounded-full border bg-background p-0.5">
             <Button
@@ -564,17 +561,12 @@ function CalendarPageBody() {
           </Button>
           </>) : null}
           <NewPostButton className="h-8 gap-1.5" />
-        </div>
-      </div>
+        </>
+        }
+      />
 
       <Tabs value={tab} onValueChange={setTab}>
-        <TabsList>
-          {CALENDAR_TABS.map((t) => (
-            <TabsTrigger key={t} value={t}>
-              {CALENDAR_TAB_LABELS[t]}
-            </TabsTrigger>
-          ))}
-        </TabsList>
+        <TabsStrip pinnedTitle="Calendar" tabs={CALENDAR_TABS.map((t) => ({ key: t, label: CALENDAR_TAB_LABELS[t] }))} />
         <TabsContent value="ideas" className="mt-4">
           <IdeasPanel />
         </TabsContent>

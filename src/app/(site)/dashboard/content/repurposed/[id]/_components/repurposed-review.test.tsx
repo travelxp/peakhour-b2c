@@ -166,11 +166,11 @@ describe("RepurposedReview", () => {
     expect(h.success).toHaveBeenCalledWith("Approved. Going out: LinkedIn, X.");
   });
 
-  it("Reject posts to the reject route", async () => {
+  it("Not now posts to the reject route", async () => {
     serve(batch());
     h.post.mockResolvedValue({ id: "b1", status: "discarded", alreadyDecided: false, message: "Rejected.", variants: [] });
     await mount();
-    await approveThroughDialog("Reject");
+    await approveThroughDialog("Not now");
     expect(h.post).toHaveBeenCalledWith("/v1/content/repurposed/b1/reject");
   });
 
@@ -187,7 +187,7 @@ describe("RepurposedReview", () => {
     await mount();
     expect(container.textContent).toContain("Approved on WhatsApp. Nothing more to do here.");
     expect(button("Approve", container)).toBeUndefined();
-    expect(button("Reject", container)).toBeUndefined();
+    expect(button("Not now", container)).toBeUndefined();
     expect(container.querySelector("[data-effect]")).toBeNull();
   });
 
@@ -232,10 +232,10 @@ describe("★RepurposedReview, one decision at a time", () => {
     await act(async () => button("Approve", dialog())!.click()); // first confirm: now pending
     expect(h.post).toHaveBeenCalledTimes(1);
     expect(button("Approve", container)!.disabled).toBe(true);
-    expect(button("Reject", container)!.disabled).toBe(true);
+    expect(button("Not now", container)!.disabled).toBe(true);
     expect(container.querySelector("[aria-busy=true]")).not.toBeNull();
     // No second decision can be opened or confirmed meanwhile: both triggers are disabled and no dialog is open.
-    await act(async () => button("Reject", container)!.click());
+    await act(async () => button("Not now", container)!.click());
     expect(dialog()).toBeNull();
     expect(h.post).toHaveBeenCalledTimes(1);
     await act(async () => release({ id: "b1", status: "approved", alreadyDecided: false, message: "Approved.", variants: [] }));
@@ -278,7 +278,7 @@ describe("★RepurposedReview, one decision at a time", () => {
     h.post.mockResolvedValue({ id: "b1", status: "discarded", alreadyDecided: false, message: "Rejected.", variants: [] });
     await mount();
     const spy = vi.spyOn(client, "invalidateQueries");
-    await approveThroughDialog("Reject");
+    await approveThroughDialog("Not now");
     const keys = spy.mock.calls.map((c) => JSON.stringify((c[0] as { queryKey: unknown }).queryKey));
     expect(keys).toContain(JSON.stringify(homeSummaryKey));
     expect(keys).toContain(JSON.stringify(needsOkKeys.all));
@@ -287,14 +287,14 @@ describe("★RepurposedReview, one decision at a time", () => {
 });
 
 describe("RepurposedReview, role", () => {
-  it.each(["viewer", ""])("a %s sees the drafts and one line why there is no Approve or Reject", async (role) => {
+  it.each(["viewer", ""])("a %s sees the drafts and one line why there is no Approve or Not now", async (role) => {
     h.role = role;
     serve(batch());
     await mount();
     expect(container.textContent).toContain("LinkedIn text");
     expect(button("Approve", container)).toBeUndefined();
-    expect(button("Reject", container)).toBeUndefined();
-    expect(container.textContent).toContain("Only an editor, admin or owner can approve or reject");
+    expect(button("Not now", container)).toBeUndefined();
+    expect(container.textContent).toContain("Only an editor, admin or owner can approve or set aside");
   });
 
   it.each(["editor", "admin", "owner"])("%s may decide", async (role) => {
@@ -428,8 +428,8 @@ describe("RepurposedReview: the first comment", () => {
     h.post.mockResolvedValue({ id: "b1", status: "discarded", alreadyDecided: false, message: "Rejected.", variants: [] });
     await mount();
     await type(boxes()[1]!, "typed then rejected");
-    await act(async () => button("Reject", container)!.click());
-    await act(async () => button("Reject", dialog())!.click());
+    await act(async () => button("Not now", container)!.click());
+    await act(async () => button("Not now", dialog())!.click());
     await flush();
     expect(h.post).toHaveBeenLastCalledWith("/v1/content/repurposed/b1/reject");
 

@@ -66,11 +66,11 @@ export const ALLOWED: Record<string, { names: string[]; why: string }> = {
   "src/components/inbox/insights-pane.tsx": { names: ["Insights"], why: "Inbox insights, not the Reports pillar" },
   "src/components/inbox/team-desk-card.tsx": { names: ["Insights"], why: "Inbox insights, not the Reports pillar" },
   "src/app/(site)/dashboard/inbox/page.tsx": { names: ["Insights"], why: "the Inbox Insights tab" },
-  "src/app/(site)/dashboard/content/sources/page.tsx": {
+  "src/app/(site)/dashboard/content/plan/sources/page.tsx": {
     names: ["Insights"],
     why: "the Insights tab of the content-sources citation stats, not the Reports pillar",
   },
-  "src/app/(site)/dashboard/content/sources/components/insights-panel.tsx": {
+  "src/app/(site)/dashboard/content/plan/sources/components/insights-panel.tsx": {
     names: ["Insights"],
     why: "the same sources Insights tab",
   },

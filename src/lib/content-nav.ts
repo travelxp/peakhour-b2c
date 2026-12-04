@@ -1,6 +1,6 @@
 /**
  * The Content pillar's routes, named once. dashboard-nav.ts builds the
- * five-item nav from them, PlanTabs draws the Plan strip from them, and the
+ * five-item nav from them, the Plan page lists them, and the
  * tests hold the two together.
  */
 
