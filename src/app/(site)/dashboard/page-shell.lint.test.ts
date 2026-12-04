@@ -70,7 +70,6 @@ export const LEGACY_NO_HEADER = [
   "content/whatsapp/page.tsx",
   "content/whatsapp/templates/page.tsx",
   "content/x/page.tsx",
-  "inbox/page.tsx",
   "overview/page.tsx",
 ];
 

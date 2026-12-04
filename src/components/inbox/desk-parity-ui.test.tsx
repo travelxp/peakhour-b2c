@@ -19,7 +19,6 @@ vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ user: { _id: "me
 vi.mock("@/hooks/use-insights", () => ({ useInsights: () => ({ data: undefined }), useInsightDismissal: () => dismissal }));
 vi.mock("@/hooks/use-knowledge-base", () => ({ useKbRequests: () => ({ isPending: false, isError: false, data: { requests: [] } }), useAnswerKbRequest: () => ({}), useDismissKbRequest: () => ({}) }));
 vi.mock("@/hooks/use-commerce-stores", () => ({ useCommerceStores: () => ({ data: [] }) }));
-vi.mock("@/components/inbox/support-results-panel", () => ({ SupportResultsPanel: () => null }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(), useRouter: () => ({}), usePathname: () => "/dashboard/inbox" }));
 
 const { StatusPill } = await import("./inbox-badges");

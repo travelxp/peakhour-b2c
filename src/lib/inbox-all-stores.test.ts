@@ -126,7 +126,7 @@ describe("opening a row", () => {
 
 describe("the page wiring", () => {
   const read = (p: string) => readFileSync(resolve(__dirname, "../..", p), "utf8");
-  const page = read("src/app/(site)/dashboard/inbox/page.tsx");
+  const page = read("src/components/inbox/conversations-body.tsx");
   const pane = read("src/components/inbox/all-stores-pane.tsx");
 
   it("shows the toggle and the pane only to someone with more than one store, and the scope only through the address", () => {

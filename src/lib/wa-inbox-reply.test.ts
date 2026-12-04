@@ -183,7 +183,7 @@ describe("composerMode", () => {
   });
   it("★an active thread offers the box too (typing and sending IS the takeover), with the note that sending pauses the assistant", () => {
     expect(composerMode({ status: "active", role: "editor", window: OPEN })).toEqual({ kind: "text", takesOver: true });
-    expect(TAKES_OVER_NOTE).toBe("Sending a reply pauses the assistant on this conversation until you press Return to AI.");
+    expect(TAKES_OVER_NOTE).toBe("Sending a reply pauses the assistant on this conversation until you press Hand back to assistant.");
   });
   it("a resolved thread offers the box too, as a takeover", () => {
     expect(composerMode({ status: "resolved", role: "owner", window: OPEN })).toEqual({ kind: "text", takesOver: true });

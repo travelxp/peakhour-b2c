@@ -202,8 +202,8 @@ describe("the topic filter", () => {
 
 describe("addresses and lines", () => {
   it("insightsHref leaves the default chip out", () => {
-    expect(insightsHref()).toBe("/dashboard/inbox?tab=insights");
-    expect(insightsHref("missing_info")).toBe("/dashboard/inbox?tab=insights&type=missing_info");
+    expect(insightsHref()).toBe("/dashboard/inbox/asks");
+    expect(insightsHref("missing_info")).toBe("/dashboard/inbox/asks?type=missing_info");
   });
   it("countLine names asks and shopper-days", () => {
     expect(countLine({ count: 14, shopperDays: 6 }, 30)).toBe("Asked 14 times on 6 shopper-days, last 30 days");

@@ -16,7 +16,7 @@ import { storefrontChatsOptions, waConversationsOptions } from "@/lib/inbox-list
 import { INBOX_FIRST_VIEW, inboxViewFromParams } from "./nav-prefetch";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { conversationsHref, insightsHref } from "./insights";
+import { conversationsHref } from "./insights";
 import { INBOX_REVIEWS_HREF } from "./review-summary";
 import { deskViewFromParams } from "./desk-list-params";
 import { deskKeys } from "@/hooks/use-inbox-desk";
@@ -108,8 +108,8 @@ describe("prefetchDestinationData", () => {
     await Promise.resolve();
     expect(get.mock.calls.length).toBe(calls);
     // the keys are the ones the pane builds from its default state
-    expect(wa).toEqual(["wa-conversations", "b1", "all", "open", "", "all", "", "", "all"]);
-    expect(sf).toEqual(["storefront-chats", "b1", "all", "open", "all", "", "", "all"]);
+    expect(wa).toEqual(["wa-conversations", "b1", "all", "needs_you", "", "all", "", "", "all"]);
+    expect(sf).toEqual(["storefront-chats", "b1", "all", "needs_you", "all", "", "", "all"]);
   });
 
   it("the prefetched tag key is the key the desk invalidates", () => {
@@ -161,7 +161,7 @@ describe("prefetchDestinationData", () => {
 /** What ConversationsPane passes useWaConversations / useStorefrontChats on its first render for an address (status and expiring are its own state, at their defaults). */
 function paneView(search: string) {
   const { assignee, tag, priority, topic } = deskViewFromParams(new URLSearchParams(search));
-  return { expiringOnly: false, status: "open" as const, assignee, tag, priority, topic };
+  return { expiringOnly: false, status: "needs_you" as const, assignee, tag, priority, topic };
 }
 const keysOf = (href: string) => {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000 } } });
@@ -204,8 +204,8 @@ describe("a filtered Inbox link warms the view the page builds for that address"
   });
 
   it.each([
-    ["Insights", insightsHref()],
-    ["Insights on a chip", insightsHref("missing_info")],
+    ["Insights (an old link: now redirected by the page)", "/dashboard/inbox?tab=insights"],
+    ["Insights on a chip", "/dashboard/inbox?tab=insights&type=missing_info"],
     ["the Shopify app's link", "/dashboard/inbox?tab=insights&type=product_demand"],
     ["the old Questions lane", "/dashboard/inbox?tab=questions"],
     ["Reviews", INBOX_REVIEWS_HREF],

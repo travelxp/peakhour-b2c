@@ -69,7 +69,6 @@ export const ALLOWED: Record<string, { names: string[]; why: string }> = {
     names: ["Insights"],
     why: "the link goes to Inbox insights (/dashboard/inbox?tab=insights)",
   },
-  "src/app/(site)/dashboard/inbox/page.tsx": { names: ["Insights"], why: "the Inbox Insights tab" },
   "src/app/(site)/dashboard/content/sources/page.tsx": {
     names: ["Insights"],
     why: "the Insights tab of the content-sources citation stats, not the Reports pillar",

@@ -24,7 +24,6 @@ vi.mock("@/hooks/use-knowledge-base", () => ({
 vi.mock("@/hooks/use-commerce-stores", () => ({ useCommerceStores: () => ({ data: [] }) }));
 // the hover handlers need the app's providers; what they warm is pinned in lib/nav-prefetch.test.ts
 vi.mock("@/hooks/use-nav-intent", () => ({ useNavIntent: () => () => ({}) }));
-vi.mock("@/components/inbox/support-results-panel", () => ({ SupportResultsPanel: () => null }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(), useRouter: () => ({}), usePathname: () => "/dashboard/inbox" }));
 
 const { InsightsView, INSIGHTS_EMPTY, INSIGHTS_HEADING } = await import("./insights-pane");
@@ -264,20 +263,10 @@ describe("SA-16 polish", () => {
 
 describe("the old Questions lane is gone", () => {
   const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8").replace(/\s+/g, " ");
-  const PAGE = read("../../app/(site)/dashboard/inbox/page.tsx");
-  it("the inbox tabs are Conversations, Insights, Leads, Reviews, Ask your inbox, in that order", () => {
-    const order = ["conversations", "insights", "leads", "reviews", "ask"].map((v) => PAGE.indexOf(`<TabsTrigger value="${v}"`));
-    expect(order.every((i) => i > 0)).toBe(true);
-    expect([...order].sort((a, b) => a - b)).toEqual(order);
-    expect(PAGE).not.toContain('<TabsTrigger value="questions"');
-    expect(PAGE).not.toContain("QuestionsPane");
-  });
-  it("the waiting badge is the Insights tab's and counts needsAction", () => {
-    expect(PAGE).toMatch(/<TabsTrigger value="insights"> Insights \{waiting > 0/);
-    expect(PAGE).toContain("insightsBadge(insights.data)");
-  });
-  it("choosing a lane by hand drops a topic filter, so Conversations starts from the whole list", () => {
-    expect(PAGE).toContain('search.delete("topic")');
+  it("the inbox page has no tabs: its old lanes moved to their own pages", () => {
+    const PAGE = read("../../app/(site)/dashboard/inbox/page.tsx");
+    expect(PAGE).not.toContain("<TabsTrigger");
+    expect(PAGE).toContain("legacyInboxTarget(sp.tab)");
   });
   it("Commerce no longer lists What shoppers asked for", () => {
     const LAYOUT = read("../../lib/dashboard-nav.ts");

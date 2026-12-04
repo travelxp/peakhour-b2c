@@ -1,22 +1,20 @@
-import Link from "next/link";
+import { Suspense } from "react";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import { NotAvailableYet } from "@/components/console";
-import { Button } from "@/components/ui/button";
+import { LoadingState, WindowPicker } from "@/components/console";
+import { CompaniesView } from "@/components/leads/companies-view";
 
-/**
- * Placeholder for a route of the Console redesign (docs/ux/console-redesign/MAP.md). It exists so the navigation never 404s.
- * The page lane that owns this directory replaces this file.
- */
+/** Leads › Companies paying attention (T2, read only): the company radar, moved here from the LinkedIn channel page. */
 export default function Page() {
   return (
-    <PageShell width="standard">
-      <PageHeader title="Companies paying attention" description="Companies that keep looking at your posts, to follow up." />
-      <NotAvailableYet what="the companies list, which is rebuilt from LinkedIn engagement" />
-      <div>
-        <Button asChild variant="outline" size="sm">
-          <Link href="/dashboard/content/linkedin">Open the current version</Link>
-        </Button>
-      </div>
+    <PageShell width="wide">
+      <PageHeader
+        title="Companies paying attention"
+        description="Company Pages that liked, commented on or shared your LinkedIn posts. Read only. Peakhour never messages them for you."
+        actions={<Suspense fallback={null}><WindowPicker /></Suspense>}
+      />
+      <Suspense fallback={<LoadingState shape="split" label="Loading companies" />}>
+        <CompaniesView />
+      </Suspense>
     </PageShell>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { PauseCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -88,5 +89,30 @@ export function AiPauseControl({ role, variant }: { role: string | null; variant
         })
       }
     />
+  );
+}
+
+/**
+ * The Inbox's only trace of the assistant pause (Console redesign): the switch lives in Settings › Autonomy, so the Inbox shows a banner
+ * while the assistant IS paused and nothing while it is not. The words are the api's (`copy.on`), and nothing is claimed until the
+ * settings have answered.
+ */
+export function AiPausedBanner() {
+  const settings = useDeskSettings();
+  const data = settings.data;
+  if (!data || !data.settings.aiPaused) return null;
+  return (
+    <div role="status" data-testid="ai-paused-banner" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
+      <div className="flex min-w-0 items-start gap-2">
+        <PauseCircle className="mt-0.5 size-4 shrink-0 text-warning-on-tint" aria-hidden="true" />
+        <div className="min-w-0">
+          <p className="font-medium">{data.aiPauseCopy.title}</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">{data.aiPauseCopy.on}</p>
+        </div>
+      </div>
+      <Button asChild size="sm" variant="outline">
+        <Link href="/dashboard/settings/autonomy">Open Autonomy</Link>
+      </Button>
+    </div>
   );
 }

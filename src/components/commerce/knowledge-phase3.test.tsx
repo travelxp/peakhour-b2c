@@ -151,7 +151,7 @@ describe("coverage map", () => {
     expect(out.indexOf("Gift wrap")).toBeLessThan(out.indexOf("Shipping time"));
     expect(out).toContain("Not covered");
     expect(out).toContain("Covered");
-    expect(out).toContain('href="/dashboard/inbox?tab=insights&amp;type=missing_info"');
+    expect(out).toContain('href="/dashboard/inbox/asks?type=missing_info"');
     expect(out).toContain("Counted on: WhatsApp and Website chat.");
     expect(out).toContain("70%");
     expect(out).toContain("Week of 2 Nov");
