@@ -125,15 +125,16 @@ describe("the places that said 'Uses Peaks.'", () => {
   const read = (p: string) => readFileSync(resolve(import.meta.dirname, "..", p), "utf8").replace(/\r\n/g, "\n");
 
   it("no longer say it, and carry the price instead", () => {
-    const pricing = read("components/commerce/pricing.tsx");
-    const replenisher = read("components/commerce/replenisher-panel.tsx");
-    const reviews = read("components/commerce/reviews.tsx");
-    const inventory = read("components/commerce/inventory-panel.tsx");
-    for (const t of [pricing, replenisher, reviews, inventory]) expect(t).not.toMatch(/Uses Peaks|uses Peaks/);
-    expect(pricing).toContain('<ActionCost action="pricerBrief" />');
-    expect(replenisher).toContain('<ActionCost action="replenisherBrief" />');
-    expect(reviews).toContain('<ActionCostShort action="reviewReply" prefix=" · " />');
-    expect(reviews).toContain('<ActionCost action="reviewAnalysis"');
+    // The Console Commerce pages put the price ON the button (PriceButton), read off the rate card by useCommercePrice, never a literal.
+    const pricing = read("components/commerce/pricing-page.tsx");
+    const stock = read("components/commerce/stock-page.tsx");
+    const reviews = read("components/commerce/reviews-page.tsx");
+    for (const t of [pricing, stock, reviews]) expect(t).not.toMatch(/Uses Peaks|uses Peaks/);
+    expect(pricing).toContain('useCommercePrice("pricerBrief")');
+    expect(stock).toContain('useCommercePrice("replenisherBrief")');
+    expect(stock).toContain('useCommercePrice("inventoryDiagnosis")');
+    expect(reviews).toContain('useCommercePrice("reviewReply")');
+    expect(reviews).toContain('useCommercePrice("reviewAnalysis")');
   });
 
   it("the Ask page, Generate pages, Find sources, the Strategist and the LinkedIn composer show a price", () => {

@@ -1,22 +1,20 @@
-import Link from "next/link";
+import type { Metadata } from "next";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import { NotAvailableYet } from "@/components/console";
-import { Button } from "@/components/ui/button";
+import { CartsPage } from "@/components/commerce/win-back";
 
-/**
- * Placeholder for a route of the Console redesign (docs/ux/console-redesign/MAP.md). It exists so the navigation never 404s.
- * The page lane that owns this directory replaces this file.
- */
+export const metadata: Metadata = {
+  title: "Abandoned carts · Commerce",
+};
+
+/** Commerce › Abandoned carts (T3 with a T5 section): WhatsApp reminders to shoppers who left a cart, and what they brought back. */
 export default function Page() {
   return (
     <PageShell width="standard">
-      <PageHeader title="Abandoned carts" description="Follow up with shoppers who left without buying." />
-      <NotAvailableYet what="the rebuilt abandoned carts page" />
-      <div>
-        <Button asChild variant="outline" size="sm">
-          <Link href="/dashboard/commerce/win-back">Open the current version</Link>
-        </Button>
-      </div>
+      <PageHeader
+        title="Abandoned carts"
+        description="Peakhour sends a WhatsApp reminder to shoppers who leave a cart, if they agreed to messages."
+      />
+      <CartsPage />
     </PageShell>
   );
 }

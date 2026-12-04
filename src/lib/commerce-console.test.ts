@@ -1,0 +1,140 @@
+import { describe, expect, it } from "vitest";
+import {
+  consolePriceOf,
+  coverWords,
+  filterProducts,
+  filterPromos,
+  filterReviews,
+  filterStock,
+  initialsOf,
+  listingBand,
+  pageOf,
+  perDay,
+  productCounts,
+  productsCsv,
+  promoCounts,
+  rateOf,
+  reviewCounts,
+  starsWords,
+  stockCounts,
+  visibilityNotReady,
+  visibilityTone,
+} from "@/lib/commerce-console";
+import { priceLabel } from "@/components/console/price";
+import type { CatalogItem } from "@/hooks/use-commerce-catalog";
+import type { InventoryItem } from "@/hooks/use-inventory";
+import type { ReviewListItem } from "@/hooks/use-commerce-reputation";
+import type { Broadcast } from "@/lib/wa-marketing";
+
+const product = (title: string, score: number, issues: string[] = []): CatalogItem => ({ productId: title, title, imageUrl: null, priceMinor: 42000, currency: "INR", status: "active", channel: "shopify", health: { qualityScore: score, issues } });
+const stock = (title: string, over: Partial<InventoryItem> = {}): InventoryItem => ({ sourceProductId: title, title, stock: 10, unitsSold: 28, daysOfCover: 10, health: "healthy", ...over });
+const review = (id: string, over: Partial<ReviewListItem> = {}): ReviewListItem => ({ id, title: null, bodySnippet: "Lovely", rating: 5, authorName: "Priya Varghese", sentiment: "positive", themes: [], reviewedAt: null, responseStatus: null, responseDraft: null, ...over });
+const promo = (id: string, status: Broadcast["status"], name = id): Broadcast => ({ id, name, templateName: "t", message: "m", audience: { kind: "all_opted_in" }, audienceSize: 10, estimate: null, status, scheduledFor: "2026-11-05T10:00:00.000Z", startedAt: null, finishedAt: null, counts: { queued: 0, sent: 0, delivered: 0, read: 0, replied: 0, failed: 0, skipped: 0, attributedOrders: 0, attributedMinor: 0 }, canCancel: false });
+
+describe("price on the button (rule E3)", () => {
+  it("reads a figure, free and up-to off the rate-card answer, and shows nothing while unknown", () => {
+    expect(consolePriceOf({ state: "priced", peaks: 12, upTo: false })).toBe(12);
+    expect(consolePriceOf({ state: "priced", peaks: 240, upTo: true })).toEqual({ upTo: 240 });
+    expect(consolePriceOf({ state: "free" })).toBe(0);
+    expect(consolePriceOf({ state: "loading" })).toBeUndefined();
+    expect(consolePriceOf({ state: "unknown" })).toBeUndefined();
+  });
+
+  it("says it as the Console words it", () => {
+    expect(priceLabel(consolePriceOf({ state: "priced", peaks: 12, upTo: false }))).toBe("· 12 Peaks");
+    expect(priceLabel(consolePriceOf({ state: "free" }))).toBe("· free");
+    expect(priceLabel(consolePriceOf({ state: "unknown" }))).toBe("");
+  });
+});
+
+describe("products", () => {
+  const items = [product("Black pepper", 0.88), product("Hamper", 0.54, ["thin_description"]), product("Turmeric", 0.84)];
+  it("bands a listing at 75%", () => {
+    expect(listingBand(0.75)).toBe("healthy");
+    expect(listingBand(0.749)).toBe("needs_work");
+  });
+  it("counts the chips so they add up", () => {
+    expect(productCounts(items)).toEqual({ all: 3, needs_work: 1, healthy: 2 });
+  });
+  it("filters by chip and by a case-blind search", () => {
+    expect(filterProducts(items, "needs_work", "").map((i) => i.title)).toEqual(["Hamper"]);
+    expect(filterProducts(items, "all", "  TURM ").map((i) => i.title)).toEqual(["Turmeric"]);
+    expect(filterProducts(items, "healthy", "hamper")).toEqual([]);
+  });
+  it("pages and clamps", () => {
+    const rows = Array.from({ length: 52 }, (_, i) => i);
+    expect(pageOf(rows, 1, 25)).toMatchObject({ page: 1, pages: 3, from: 1, to: 25 });
+    expect(pageOf(rows, 9, 25)).toMatchObject({ page: 3, from: 51, to: 52 });
+    expect(pageOf([], 1, 25)).toMatchObject({ pages: 1, from: 0, to: 0 });
+  });
+  it("quotes every CSV cell", () => {
+    const csv = productsCsv([product('Pepper "250" g', 0.9)], (m) => String(m));
+    expect(csv.split("\n")[1]).toBe('"Pepper ""250"" g","90%","","42000","active"');
+  });
+  it("names each search-visibility 'not yet' arm's own fix, and an unknown arm is not 'pending'", () => {
+    expect(visibilityNotReady("not_connected")).toContain("Connect Google Search Console");
+    expect(visibilityNotReady("not_configured")).toContain("No Search Console site");
+    expect(visibilityNotReady("pending")).toContain("once a day");
+    expect(visibilityNotReady("mystery")).not.toContain("once a day");
+  });
+  it("maps verdict tones to pills with the word kept elsewhere", () => {
+    expect(visibilityTone("success")).toBe("ok");
+    expect(visibilityTone("critical")).toBe("crit");
+    expect(visibilityTone("warning")).toBe("high");
+    expect(visibilityTone("neutral")).toBe("med");
+  });
+});
+
+describe("stock", () => {
+  const items = [
+    stock("Hamper", { health: "at_risk", stock: 38, daysOfCover: 4 }),
+    stock("Cardamom", { health: "at_risk", stock: 0, daysOfCover: null }),
+    stock("Sambar", { health: "slow", stock: 180, daysOfCover: 60 }),
+    stock("Loose tea", { health: "healthy", stock: null, stockKnown: false, daysOfCover: null }),
+  ];
+  it("counts at risk, sold out and too much stock; a product whose stock is not counted is never sold out", () => {
+    expect(stockCounts(items)).toEqual({ at_risk: 2, sold_out: 1, too_much: 1, all: 4 });
+  });
+  it("filters and searches", () => {
+    expect(filterStock(items, "sold_out", "").map((i) => i.title)).toEqual(["Cardamom"]);
+    expect(filterStock(items, "all", "sam").map((i) => i.title)).toEqual(["Sambar"]);
+  });
+  it("words the cover and the pace", () => {
+    expect(coverWords(4, 38)).toBe("4 days");
+    expect(coverWords(1, 3)).toBe("1 day");
+    expect(coverWords(null, 0)).toBe("Out of stock");
+    expect(coverWords(null, 12)).toBe("");
+    expect(perDay(266, 28)).toBe("9.5");
+    expect(perDay(5, 0)).toBe("0");
+  });
+});
+
+describe("reviews", () => {
+  const items = [review("a", { rating: 2 }), review("b", { rating: 5, responseStatus: "published" }), review("c", { rating: 1, responseStatus: "drafted" })];
+  it("counts the queue chips", () => {
+    expect(reviewCounts(items)).toEqual({ needs_reply: 2, replied: 1, low: 2, all: 3 });
+  });
+  it("filters by chip and search", () => {
+    expect(filterReviews(items, "low", "").map((r) => r.id)).toEqual(["a", "c"]);
+    expect(filterReviews(items, "replied", "").map((r) => r.id)).toEqual(["b"]);
+    expect(filterReviews(items, "all", "priya")).toHaveLength(3);
+  });
+  it("puts words beside the stars", () => {
+    expect(starsWords(2)).toBe("2 of 5 stars");
+    expect(starsWords(null)).toBe("No rating");
+    expect(initialsOf("Priya Varghese")).toBe("PV");
+    expect(initialsOf(null)).toBe("?");
+  });
+});
+
+describe("promos", () => {
+  const items = [promo("d", "scheduled"), promo("s", "sent"), promo("x", "sending"), promo("c", "cancelled")];
+  it("holds scheduled apart and keeps the rest as sent", () => {
+    expect(promoCounts(items)).toEqual({ all: 4, scheduled: 1, sent: 3 });
+    expect(filterPromos(items, "scheduled", "").map((b) => b.id)).toEqual(["d"]);
+  });
+  it("never prints 0% for nothing sent", () => {
+    expect(rateOf(0, 0)).toBe("?");
+    expect(rateOf(97, 100)).toBe("97%");
+  });
+});

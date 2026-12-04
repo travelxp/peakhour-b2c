@@ -36,8 +36,8 @@ describe("Win back carts", () => {
     expect(out).toContain("Off until you turn them on.");
     expect(out).toContain("Measured");
     expect(out).toContain("1,499.00");
-    expect(out).toContain('href="/dashboard/commerce/broadcasts"');
-    expect(out).not.toContain("data-tone");
+    expect(out).toContain('href="/dashboard/commerce/promos"');
+    expect(out).not.toContain("role=\"status\" data-tone");
   });
 
   it("shows Meta's approval as a wait, with the reason nothing is sent", () => {

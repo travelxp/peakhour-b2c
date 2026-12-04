@@ -39,13 +39,6 @@ const SRC = join(__dirname, "..", "..", "..");
  * page.
  */
 export const DELEGATES: Record<string, string> = {
-  // Commerce: one-line pages, the component is the root.
-  "commerce/page.tsx": "components/commerce/command-center.tsx",
-  "commerce/autopilot/page.tsx": "components/commerce/autopilot.tsx",
-  "commerce/catalog/page.tsx": "components/commerce/catalog.tsx",
-  "commerce/channels/page.tsx": "components/commerce/channels.tsx",
-  "commerce/pricing/page.tsx": "components/commerce/pricing.tsx",
-  "commerce/reviews/page.tsx": "components/commerce/reviews.tsx",
   // Growth v2: each screen opens the one shell and PageHead is its h1.
   "growth/page.tsx": "components/growth-v2/home-screen.tsx",
   "growth/channels/page.tsx": "components/growth-v2/channels-screen.tsx",

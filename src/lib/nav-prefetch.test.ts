@@ -247,7 +247,6 @@ describe("one parser, and the filtered links use it", () => {
 
   it.each([
     "components/inbox/insights-pane.tsx",
-    "components/commerce/knowledge-base.tsx",
     "components/presence/review-places-card.tsx",
   ])("%s spreads the intent handlers on its Inbox links", (rel) => {
     const src = read(rel);
