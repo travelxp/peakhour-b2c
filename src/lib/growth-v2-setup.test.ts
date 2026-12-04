@@ -56,7 +56,7 @@ describe("newCampaignOptions", () => {
 
   it("a live LinkedIn opens the Boost tab and says it starts from a post", () => {
     const r = rowOf(newCampaignOptions([live("linkedin_ads"), live("linkedin_content")]), "linkedin");
-    expect(r).toMatchObject({ state: "connected", href: "/dashboard/content/linkedin?tab=boost", note: "Starts from one of your LinkedIn posts" });
+    expect(r).toMatchObject({ state: "connected", href: "/dashboard/growth/campaigns/new?channel=linkedin", note: "Starts from one of your LinkedIn posts" });
     expect(newCampaignActionLabel(r)).toBe("Boost a post");
   });
 

@@ -5,12 +5,12 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { Button } from "@/components/ui/button";
-import { PageIntro } from "@/components/dashboard/page-intro";
 import { ComposeSheetProvider } from "@/components/compose/compose-sheet-provider";
 import { WhatChangedCard } from "@/components/content/what-changed-card";
 import {
   BreakdownTable,
   ChannelLogo,
+  ErrorState,
   NotAvailableYet,
   Tile,
   TileGrid,
@@ -34,12 +34,11 @@ import {
   type ContentChannelKey,
 } from "@/lib/content-console";
 import { resultsCsv, topPosts, type PostRow } from "@/lib/content-results";
-import { WebPagesLedger } from "./_components/web-pages-ledger";
 
 /**
  * Content Results (template T3): window and compare, five tiles, a table by channel or by post, best posts, what changed.
  * Organic only: boosts and ads are counted in Growth. A figure no endpoint gives (site visits, leads and sales per post) says why
- * instead of showing 0. The old Results (web page clicks) is the "Web pages you published" block at the bottom.
+ * instead of showing 0. Web page visits live in Website, Web pages (one home per job).
  */
 export default function ContentResultsPage() {
   return (
@@ -68,11 +67,18 @@ function ContentResults() {
 
   const views = sumPair(numbers, (r) => r.views, (r) => r.prevViews);
   const eng = sumPair(numbers, (r) => r.engagements, (r) => r.prevEngagements);
-  const loading = connected === null || numbers.some((r) => r.status === "loading");
+  const loading = !summary.isError && (connected === null || numbers.some((r) => r.status === "loading"));
+  // a channel that errored is not "no views": say which ones could not be read
+  const failed = numbers.filter((r) => r.status === "error").map((r) => channelName(r.key));
+  const viewsNa = summary.isError ? "Couldn't read which channels are connected" : failed.length > 0 ? `Couldn't read views from ${failed.join(", ")}` : "No channel has shared views yet";
+  const engNa = summary.isError ? "Couldn't read which channels are connected" : failed.length > 0 ? `Couldn't read engagements from ${failed.join(", ")}` : "No channel has shared engagements yet";
   const rate = engagementRate(eng.now, views.now);
 
   const li = useQuery({ queryKey: ["content-numbers", "linkedin"], enabled: connected?.has("linkedin") ?? false, staleTime: 5 * 60_000, queryFn: () => linkedInContentApi.feed({ limit: 50 }) });
   const tt = useQuery({ queryKey: ["content-numbers", "tiktok"], enabled: connected?.has("tiktok") ?? false, staleTime: 5 * 60_000, queryFn: () => tiktokContentApi.insights() });
+
+  const postsFailed = li.isError || tt.isError;
+  const refetchPosts = () => { if (li.isError) void li.refetch(); if (tt.isError) void tt.refetch(); };
 
   const posts: PostRow[] = useMemo(() => {
     const out: PostRow[] = [];
@@ -133,24 +139,24 @@ function ContentResults() {
         }
       />
 
-      <PageIntro id="ledger" />
+      {summary.isError ? <ErrorState what="your connected channels" onRetry={() => void summary.refetch()} /> : null}
 
       <TileGrid>
         {loading ? (
           <Tile label="Views" value="…" />
         ) : views.now === null ? (
-          <Tile label="Views" na="No channel has shared views yet" source="channels that report views" />
+          <Tile label="Views" na={viewsNa} source="channels that report views" />
         ) : (
           <Tile label="Views" value={figure(views.now)} delta={deltaOf(views.now, views.prev, { vs: w.compareLabel })} source="channels that report views" />
         )}
         {loading ? (
           <Tile label="Engagements" value="…" />
         ) : eng.now === null ? (
-          <Tile label="Engagements" na="No channel has shared engagements yet" />
+          <Tile label="Engagements" na={engNa} />
         ) : (
           <Tile label="Engagements" value={figure(eng.now)} delta={deltaOf(eng.now, eng.prev, { vs: w.compareLabel })} source={rate === null ? undefined : `${rate}% of views`} />
         )}
-        <Tile label="Site visits" na="Not available yet: visits from tagged post links" />
+        <Tile label="Site visits" na="Not available yet: visits from tagged post links. Web page visits are in Website, Web pages" />
         <Tile label="Leads" na="Not available yet: leads credited to posts" />
         <Tile label="Sales" na="Not available yet: sales credited to post links" />
       </TileGrid>
@@ -178,14 +184,16 @@ function ContentResults() {
           rows={posts}
           rowKey={(r) => r.id}
           initialSort={{ key: "views", dir: "desc" }}
-          empty={<p className="p-4 text-sm text-muted-foreground">No posts from channels that share per-post numbers were published in this window.</p>}
+          empty={postsFailed ? <ErrorState className="m-3" what="your posts" onRetry={refetchPosts} /> : <p className="p-4 text-sm text-muted-foreground">No posts from channels that share per-post numbers were published in this window.</p>}
         />
       )}
 
       <div className="grid gap-3.5 lg:grid-cols-2">
         <section className="flex flex-col gap-2.5 rounded-lg border bg-card px-4 py-3.5" aria-labelledby="best-posts">
           <h2 id="best-posts" className="font-display text-[0.9375rem] font-semibold">Best posts</h2>
-          {best.length === 0 ? (
+          {postsFailed ? (
+            <ErrorState what="your best posts" onRetry={refetchPosts} />
+          ) : best.length === 0 ? (
             <p className="text-sm text-muted-foreground">No post with views in this window yet. LinkedIn and TikTok posts appear here; the other channels share totals only.</p>
           ) : (
             <ul className="divide-y">
@@ -205,8 +213,6 @@ function ContentResults() {
           <WhatChangedCard />
         </ComposeSheetProvider>
       </div>
-
-      <WebPagesLedger />
     </PageShell>
   );
 }

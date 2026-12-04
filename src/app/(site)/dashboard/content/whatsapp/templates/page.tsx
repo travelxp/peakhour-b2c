@@ -13,7 +13,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Card } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
-import { PageShell } from "@/components/dashboard/page-shell";
+import Link from "next/link";
+import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { WaTemplateApprovals } from "@/components/integrations/wa-template-approvals";
 import { STUDIO_LIST_CAP } from "@/lib/wa-studio-limits";
 import { addLanguageProblem, groupByName, mostRecentVariant, unanimousStatus, type TemplateGroup } from "./_components/template-groups";
@@ -489,10 +490,8 @@ export default function WhatsAppTemplatesPage() {
   return (
     <PageShell>
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">WhatsApp templates</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Draft, check against WhatsApp policy, and submit message templates for approval — with a live preview.
-        </p>
+        <Link href="/dashboard/content/whatsapp" className="text-sm text-muted-foreground hover:underline">← WhatsApp</Link>
+        <PageHeader title="WhatsApp templates" description="Draft, check against WhatsApp policy, and submit message templates for approval, with a live preview." />
       </div>
 
       <WaTemplateApprovals />

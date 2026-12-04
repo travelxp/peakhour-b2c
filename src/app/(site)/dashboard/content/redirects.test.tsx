@@ -11,16 +11,25 @@ type Page = (arg?: unknown) => unknown;
 /** The pre-redesign Content routes are stubs: each one sends the visitor to the page that took its job. */
 describe("Content redirects", () => {
   const cases: Array<[string, () => Promise<{ default: unknown }>, string]> = [
-    ["ledger", () => import("./ledger/page"), "/dashboard/content/results"],
-    ["strategist", () => import("../strategist/page"), "/dashboard/content/plan"],
-    ["news", () => import("./news/page"), "/dashboard/content/plan/news"],
-    ["seasonal-events", () => import("./seasonal-events/page"), "/dashboard/content/plan/holidays"],
     ["facebook comments", () => import("./facebook/comments/page"), "/dashboard/content/comments?channel=facebook"],
     ["instagram comments", () => import("./instagram/comments/page"), "/dashboard/content/comments?channel=instagram"],
   ];
   it.each(cases)("%s goes to its new home", async (_n, load, to) => {
     const mod = await load();
     expect(() => (mod.default as Page)()).toThrow(`REDIRECT ${to}`);
+  });
+
+  const queryCases: Array<[string, () => Promise<{ default: unknown }>, string]> = [
+    ["ledger", () => import("./ledger/page"), "/dashboard/content/results"],
+    ["strategist", () => import("../strategist/page"), "/dashboard/content/plan"],
+    ["news", () => import("./news/page"), "/dashboard/content/plan/news"],
+    ["seasonal-events", () => import("./seasonal-events/page"), "/dashboard/content/plan/holidays"],
+    ["sources", () => import("./sources/page"), "/dashboard/content/plan/sources"],
+  ];
+  it.each(queryCases)("%s goes to its new home and keeps the query string", async (_n, load, to) => {
+    const mod = await load();
+    await expect((mod.default as Page)({ searchParams: Promise.resolve({}) })).rejects.toThrow(`REDIRECT ${to}`);
+    await expect((mod.default as Page)({ searchParams: Promise.resolve({ window: "30d", kind: "news" }) })).rejects.toThrow(`REDIRECT ${to}?window=30d&kind=news`);
   });
 
   it("sources keeps its search params", async () => {

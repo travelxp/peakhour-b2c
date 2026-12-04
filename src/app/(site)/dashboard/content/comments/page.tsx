@@ -76,11 +76,12 @@ function Comments() {
     return { channel, status: q.isError ? "error" : q.data ? "ok" : "loading", rows: q.data ?? [] };
   });
 
+  if (summary.isError) return <Shell><ErrorState what="your connected channels" onRetry={() => void summary.refetch()} /></Shell>;
   if (connected === null) return <Shell><LoadingState shape="split" label="Loading comments" /></Shell>;
   if (sources.length === 0) {
     return (
       <Shell>
-        <EmptyState title="No channel is connected for comments" text="Connect LinkedIn, Instagram, Facebook or X to read and answer comments here." action={<Button asChild size="sm"><Link href="/dashboard/settings/integrations">Connect a channel</Link></Button>} />
+        <EmptyState title="No channel is connected for comments" text="Connect LinkedIn, Instagram, Facebook or X to read and answer comments here." action={<Button asChild size="sm"><Link href="/dashboard/integrations">Connect a channel</Link></Button>} />
       </Shell>
     );
   }

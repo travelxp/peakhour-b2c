@@ -13,15 +13,24 @@ import { LinkedInTools } from "./_components/linkedin-tools";
 import { PageSwitcher } from "./_components/page-switcher";
 import { useLinkedInIdentity } from "./_components/composer-identity";
 
+/** The one tab strip (E7): Overview, then the tools. Boosts are made in Growth, so there is no Boost tab. */
+const SECTIONS = [
+  { key: "posts", label: "Posts" },
+  { key: "scheduled", label: "Scheduled" },
+  { key: "feed", label: "Feed" },
+  { key: "audience", label: "Audience" },
+] as const;
+
 /**
- * LinkedIn (template T4): Overview (four tiles, views by week, top posts, a boost suggestion, companies) and Posts (the Library, Scheduled,
- * Feed, Audience and Boost tools, all kept). The Page picker decides which Page comments are answered as.
+ * LinkedIn (template T4): Overview (four tiles, views by week, top posts, a boost suggestion, companies) and the tools: Posts (write and
+ * the published archive), Scheduled, Feed and Audience. The Page picker decides which Page comments are answered as.
  */
 export default function LinkedInPage() {
   const identity = useLinkedInIdentity();
   return (
     <ChannelPage
       channel="linkedin"
+      sections={SECTIONS}
       description="Your company Pages and personal feed: how posts did, and where you write the next one."
       headerActions={
         <>
@@ -35,7 +44,7 @@ export default function LinkedInPage() {
         </Suspense>
       }
     >
-      <LinkedInTools embedded />
+      {(section) => <LinkedInTools embedded section={section} />}
     </ChannelPage>
   );
 }

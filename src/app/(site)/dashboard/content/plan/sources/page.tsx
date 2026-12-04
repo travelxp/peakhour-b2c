@@ -3,6 +3,7 @@
 import { TabPanelStubs } from "@/components/dashboard/tab-panel-stubs";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { useUrlParam } from "@/hooks/use-url-param";
 import { useQuery } from "@tanstack/react-query";
 import { Activity, AlertCircle, BookMarked, FileSearch, Sparkles } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -122,7 +123,10 @@ function TrustedSourcesSurface() {
     staleTime: 30_000,
   });
 
-  const [tab, setTab] = useState<Tab>("active");
+  // the tab is kept in the URL (E7), so a reload or a shared link opens the same list
+  const [tabParam, setTabParam] = useUrlParam("tab", "active");
+  const tab = parseTab(tabParam);
+  const setTab = (next: Tab) => setTabParam(next);
   const [search, setSearch] = useState("");
 
 
@@ -138,11 +142,18 @@ function TrustedSourcesSurface() {
   const scrolledFor = useRef<string | null>(null);
   const focusRow = focusId ? rows.find((r) => r._id === focusId) : undefined;
   if (focusRow && focusDone !== focusRow._id) {
-    // Adjusting state while rendering (React's documented pattern), not in an effect.
+    // Adjusting state while rendering (React's documented pattern), not in an effect. The tab is the URL's, so it moves in the effect below.
     setFocusDone(focusRow._id);
-    setTab(focusRow.status);
     setSearch("");
   }
+  const focusRowId = focusRow?._id;
+  const focusRowStatus = focusRow?.status;
+  const tabNow = useRef(tab);
+  tabNow.current = tab;
+  useEffect(() => {
+    if (focusRowId && focusRowStatus && tabNow.current !== focusRowStatus) setTabParam(focusRowStatus);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per linked source
+  }, [focusRowId]);
   const focusId2 = focusRow?._id;
   const focusStatus = focusRow?.status;
   useEffect(() => {
@@ -221,7 +232,7 @@ function TrustedSourcesSurface() {
                     </Badge>
                   </TabsTrigger>
                 ))}
-                <TabsTrigger value="insights">Insights</TabsTrigger>
+                <TabsTrigger value="insights">What was read</TabsTrigger>
               </TabsList>
               {/* The list below is the shared panel; stubs keep aria-controls valid. */}
               <TabPanelStubs values={[...STATUS_TABS.map((t) => t.value), "insights"]} />

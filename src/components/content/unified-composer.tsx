@@ -198,7 +198,7 @@ export function UnifiedComposer({ seedText = "", seedLabel }: { seedText?: strin
     return (
       <EmptyState
         title="No channel is connected yet"
-        text="Connect a channel to schedule a post. You can still write and save a draft."
+        text="Connect a channel to write and schedule a post."
         action={<Button asChild variant="outline" size="sm"><Link href="/dashboard/integrations">Connect a channel</Link></Button>}
       />
     );

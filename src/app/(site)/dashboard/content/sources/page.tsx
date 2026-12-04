@@ -1,10 +1,7 @@
 import { redirect } from "next/navigation";
+import { withQuery } from "@/lib/redirect-with-query";
 
-/** Sources are "Citations" under Plan. A `?source=` deep link is kept. */
+/** Sources are "Citations" under Plan. A `?source=` deep link and any other query are kept. */
 export default async function SourcesRedirect({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }): Promise<never> {
-  const sp = await searchParams;
-  const qs = new URLSearchParams();
-  for (const [k, v] of Object.entries(sp)) if (typeof v === "string") qs.set(k, v);
-  const rest = qs.toString();
-  redirect(`/dashboard/content/plan/sources${rest ? `?${rest}` : ""}`);
+  redirect(withQuery("/dashboard/content/plan/sources", await searchParams));
 }

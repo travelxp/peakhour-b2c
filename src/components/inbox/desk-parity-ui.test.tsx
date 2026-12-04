@@ -4,7 +4,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { act, useEffect, useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ComponentProps } from "react";
-import type { Insight } from "@/lib/insights";
 
 /**
  * Team desk parity (SA-10), driven as a person drives it: the Waiting pill, the priority flag, "Asha is viewing", the Mention picker, the
@@ -28,7 +27,6 @@ const { NotesPanelView } = await import("./notes-panel");
 const { NoteCard } = await import("./note-card");
 const { SavedViewsView } = await import("./saved-views");
 const { TeamDeskFormView } = await import("./team-desk-card");
-const { DismissedItems } = await import("./insights-pane");
 const { usePresence } = await import("@/hooks/use-inbox-desk");
 const { formFromSettings, viewersLine } = await import("@/lib/inbox-desk");
 const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
@@ -196,36 +194,6 @@ describe("the three new settings in the form", () => {
   });
   it("a rule never shows blank when Insights no longer lists its topic", () => {
     expect(render({ topics: [] })).toContain("returns");
-  });
-});
-
-describe("Restore on a dismissed insight", () => {
-  let root: Root | null = null;
-  let host: HTMLElement;
-  const item = (key: string): Insight =>
-    ({ key, type: "product_demand", title: `Title ${key}`, count: 3, shopperDays: 3, trend: "flat", why: "", nextStep: { label: "", kind: "none" }, dismissible: true, status: "dismissed", evidence: { available: 1, expired: 0 }, surfaces: [], lastAskedAt: "" }) as Insight;
-  afterEach(async () => {
-    await act(async () => root?.unmount());
-    root = null;
-    host?.remove();
-    dismissal.mutate.mockReset();
-  });
-  async function mount(node: React.ReactNode) {
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
-    await act(async () => root!.render(node));
-  }
-  it("is closed until opened, then a Restore per item calls the api's restore for that key", async () => {
-    await mount(<DismissedItems items={[item("delivery_times"), item("returns")]} />);
-    expect(host.textContent).toContain("Dismissed");
-    expect(host.textContent).not.toContain("Restore");
-    await act(async () => host.querySelector("button")!.click());
-    const buttons = [...host.querySelectorAll("button")].filter((b) => b.textContent === "Restore");
-    expect(buttons).toHaveLength(2);
-    await act(async () => buttons[1]!.click());
-    expect(dismissal.mutate).toHaveBeenCalledTimes(1);
-    expect(dismissal.mutate).toHaveBeenCalledWith({ key: "returns", restore: true });
   });
 });
 

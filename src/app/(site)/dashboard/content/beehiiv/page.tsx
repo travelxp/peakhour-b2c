@@ -352,7 +352,7 @@ export default function ContentPage() {
         {/* KPI Strip */}
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <KpiCard
-            title="Content Library"
+            title="Issues"
             value={stats?.total}
             subtitle={stats ? `from ${stats.total > 0 ? "Beehiiv" : "no source"}` : undefined}
             loading={statsLoading}
@@ -383,7 +383,7 @@ export default function ContentPage() {
           <TabsList>
             <TabsTrigger value="library" className="gap-1.5">
               <Library className="size-4" />
-              Library
+              Issues
             </TabsTrigger>
             <TabsTrigger value="intelligence" className="gap-1.5">
               <BrainCircuit className="size-4" />
@@ -391,7 +391,7 @@ export default function ContentPage() {
             </TabsTrigger>
           </TabsList>
 
-          {/* ── Library Tab ─────────────────────────────────── */}
+          {/* ── Issues Tab ─────────────────────────────────── */}
           <TabsContent value="library" className="mt-4 space-y-4">
             {/* Toolbar: Search + Faceted Filters + View Toggle */}
             <DataToolbar

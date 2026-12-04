@@ -2,7 +2,7 @@ import type { FetchInfiniteQueryOptions, FetchQueryOptions, QueryClient } from "
 import { storefrontChatsOptions, waConversationsOptions, type ListView } from "@/lib/inbox-list-queries";
 import { DEFAULT_STATUS_FILTER } from "@/lib/inbox-view";
 import { deskViewFromParams, type ParamReader } from "@/lib/desk-list-params";
-import { inboxTabFromParam } from "@/lib/review-summary";
+import { legacyInboxTarget } from "@/lib/inbox-routes";
 import { GROWTH_HOME } from "@/lib/growth-v2-nav";
 import { commerceStoresQuery } from "@/hooks/use-commerce-stores";
 import { jobsListQuery } from "@/hooks/use-jobs";
@@ -11,7 +11,6 @@ import {
   contentHubIntegrationsQuery,
   deskTagsQuery,
   insightsQuery,
-  inboxReviewsQuery,
   integrationsListQuery,
   pipelineIdeasQuery,
 } from "@/lib/nav-queries";
@@ -58,20 +57,14 @@ export const INBOX_FIRST_VIEW: ListView = inboxViewFromParams(new URLSearchParam
 
 /** href -> the first query (or two) its page reads above the fold. */
 export const INTENT_QUERIES: Record<string, (ctx: PrefetchContext, search: URLSearchParams) => AnyQuery[]> = {
-  // ★THE LINK'S OWN ADDRESS PICKS THE LANE. The two tab badges (reviews, insights) are read by the page whatever lane opens, and the
-  //  Insights and Reviews lanes read those same keys. Conversations (the default, or `?tab=conversations`) adds both lists under the
-  //  filters the address names, and the tag chips; any other lane would only waste those requests.
-  "/dashboard/inbox": (c, search) => [
-    inboxReviewsQuery,
-    ...(c.businessId && inboxTabFromParam(search.get("tab")) === "conversations"
-      ? [
-          waConversationsOptions(c.businessId, inboxViewFromParams(search)),
-          storefrontChatsOptions(c.businessId, inboxViewFromParams(search)),
-          deskTagsQuery(c.businessId),
-        ]
-      : []),
-    ...(c.orgId && c.businessId ? [insightsQuery(c.orgId, c.businessId)] : []),
-  ],
+  // ★THE LINK'S OWN ADDRESS PICKS THE VIEW. Inbox is Conversations only now (reviews are Presence's, asks have their own page), so it
+  //  warms both lists under the filters the address names, and the tag chips. An old `?tab=` address is redirected by the page to
+  //  another route, so it warms nothing here.
+  "/dashboard/inbox": (c, search) =>
+    c.businessId && !legacyInboxTarget(search.get("tab"))
+      ? [waConversationsOptions(c.businessId, inboxViewFromParams(search)), storefrontChatsOptions(c.businessId, inboxViewFromParams(search)), deskTagsQuery(c.businessId)]
+      : [],
+  "/dashboard/inbox/asks": (c) => (c.orgId && c.businessId ? [insightsQuery(c.orgId, c.businessId)] : []),
   "/dashboard/content/create": () => [contentHubIntegrationsQuery],
   "/dashboard/content/plan": () => [pipelineIdeasQuery],
   [GROWTH_HOME]: (c) => (c.businessId ? [growthV2HomeQuery(c.businessId)] : []),
@@ -99,7 +92,7 @@ export function shouldSkipPrefetch(
 /** The data half: warm every query registered for `href`. Never throws (a prefetch failure is silent). */
 export function prefetchDestinationData(qc: QueryClient, href: string, ctx: PrefetchContext): void {
   if (!ctx.isAuthenticated) return;
-  // the path picks the destination, the query string refines it (`/dashboard/inbox?tab=insights` is the Inbox, on its Insights lane)
+  // the path picks the destination, the query string refines it (`/dashboard/inbox?assignee=mine` is the Inbox, filtered to yours)
   let url: URL;
   try {
     url = new URL(href, "http://intent.invalid");

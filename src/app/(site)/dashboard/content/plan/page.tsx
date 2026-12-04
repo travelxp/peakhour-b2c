@@ -7,8 +7,7 @@ import { toast } from "sonner";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { EmptyState, ErrorState, LoadingState, StatusPill, Toolbar, priceLabel, type ConsolePrice, type StatusTone } from "@/components/console";
-import { useActionCost } from "@/components/dashboard/action-cost";
+import { EmptyState, ErrorState, LoadingState, StatusPill, Toolbar, type StatusTone } from "@/components/console";
 import { api } from "@/lib/api";
 import { creativeApi } from "@/lib/api/creative";
 import { pipelineIdeasQuery } from "@/lib/nav-queries";
@@ -19,7 +18,6 @@ import { useUrlParam } from "@/hooks/use-url-param";
 import { useAuth } from "@/providers/auth-provider";
 import { STUDIO_FEATURE } from "@/lib/dashboard-nav";
 import { briefHref } from "@/lib/studio";
-import { consolePriceOf } from "@/lib/content-console";
 import { CONTENT_CREATE } from "@/lib/content-nav";
 import { formatRelative } from "@/lib/scheduler/format";
 import {
@@ -39,7 +37,7 @@ import { listSources } from "./sources/api";
 
 /**
  * Content > Plan (template T2): every idea for a post in ONE list (Holidays, News, Studio, Your ideas, From what's working), each with
- * "Draft it" and its price, beside Coming up (holidays), What Peakhour reads, and Set aside. The old idea pages are reached from here:
+ * "Open and draft", beside Coming up (holidays), What Peakhour reads, and Set aside. The old idea pages are reached from here:
  * holidays and events, news drafts, citations and the idea pipeline.
  */
 export default function ContentPlanPage() {
@@ -67,7 +65,8 @@ function Plan() {
   const [showAside, setShowAside] = useState(false);
 
   const pipeline = useQuery(pipelineIdeasQuery);
-  const studioIdeas = usePostIdeas();
+  // Studio ideas are read only for an org that has Studio
+  const studioIdeas = usePostIdeas({ enabled: studio.allowed });
   const orgQuery = useQuery({
     queryKey: dashboardOrgKey(org?._id, business?._id),
     queryFn: () => api.get<OrgWithTaxonomy>("/v1/dashboard/org"),
@@ -75,8 +74,6 @@ function Plan() {
     staleTime: 60_000,
   });
   const sources = useQuery({ queryKey: ["plan-sources-active"], queryFn: () => listSources({ status: "active", limit: 100 }), staleTime: 60_000, retry: false });
-
-  const draftPrice = consolePriceOf(useActionCost("contentDraft"));
 
   const fromP = useMemo(() => fromPipeline(pipeline.data), [pipeline.data]);
   const fromS = useMemo(() => (studio.allowed ? fromStudio(studioIdeas.data?.ideas) : []), [studio.allowed, studioIdeas.data]);
@@ -160,7 +157,7 @@ function Plan() {
             />
           ) : (
             shown.map((idea) => (
-              <IdeaRow key={idea.key} idea={idea} draftPrice={draftPrice} busy={setAside.isPending && setAside.variables?.key === idea.key} onSetAside={() => setAside.mutate(idea)} />
+              <IdeaRow key={idea.key} idea={idea} busy={setAside.isPending && setAside.variables?.key === idea.key} onSetAside={() => setAside.mutate(idea)} />
             ))
           )}
           {studio.allowed && studioIdeas.isError ? <ErrorState what="Studio's ideas" onRetry={() => void studioIdeas.refetch()} /> : null}
@@ -202,7 +199,7 @@ function Plan() {
           <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5" aria-labelledby="plan-aside">
             <div className="flex items-baseline gap-2">
               <h2 id="plan-aside" className="font-display text-[0.9375rem] font-semibold">Set aside</h2>
-              <span className="ml-auto text-sm text-muted-foreground">{fromP.setAside.length} {fromP.setAside.length === 1 ? "idea" : "ideas"}</span>
+              <span className="ml-auto text-sm text-muted-foreground">{pipeline.isError ? "?" : `${fromP.setAside.length} ${fromP.setAside.length === 1 ? "idea" : "ideas"}`}</span>
             </div>
             <p className="text-sm text-muted-foreground">Ideas you set aside stay here. They never come back on their own.</p>
             {fromP.setAside.length > 0 ? (
@@ -237,10 +234,9 @@ function ReadRow({ name, detail }: { name: string; detail: string }) {
   );
 }
 
-function IdeaRow({ idea, draftPrice, busy, onSetAside }: { idea: PlanIdea; draftPrice: ConsolePrice | undefined; busy: boolean; onSetAside: () => void }) {
+function IdeaRow({ idea, busy, onSetAside }: { idea: PlanIdea; busy: boolean; onSetAside: () => void }) {
   const studioIdea = idea.origin === "studio";
   const createHref = `${CONTENT_CREATE}?text=${encodeURIComponent(idea.seed)}&label=${encodeURIComponent(idea.title)}`;
-  const price = priceLabel(draftPrice);
   return (
     <article className="flex flex-col gap-1.5 rounded-lg border bg-card px-4 py-3" aria-label={idea.title}>
       <div className="flex items-center gap-2">
@@ -257,7 +253,7 @@ function IdeaRow({ idea, draftPrice, busy, onSetAside }: { idea: PlanIdea; draft
           </>
         ) : (
           <Button asChild size="sm">
-            <Link href={`/dashboard/strategist/${idea.id}`}>Draft it {price ? <span className="font-normal opacity-75">{price}</span> : null}</Link>
+            <Link href={`/dashboard/strategist/${idea.id}`}>Open and draft</Link>
           </Button>
         )}
         <Button size="sm" variant="ghost" disabled={busy} onClick={onSetAside}>Not now</Button>

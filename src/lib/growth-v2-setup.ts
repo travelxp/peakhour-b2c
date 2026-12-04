@@ -9,7 +9,7 @@ import { adsChannelConnectionState, ADS_CHANNELS, type AdsChannelKey, type AdsIn
 
 export const CONNECT_AD_ACCOUNT_HREF = "/dashboard/integrations";
 
-export const LINKEDIN_BOOST_HREF = "/dashboard/content/linkedin?tab=boost";
+export const LINKEDIN_BOOST_HREF = "/dashboard/growth/campaigns/new?channel=linkedin";
 
 export type NewCampaignChannelKey = AdsChannelKey | "tiktok";
 export type NewCampaignState = "connected" | "reconnect" | "connect" | "unavailable";
@@ -24,7 +24,7 @@ export interface NewCampaignOption {
 
 /**
  * NC-1: where each channel's New campaign opens, in the order the merchant sees them. Meta, Google and X open their create form on
- * the Ads hub (`?new=1`); LinkedIn has no create on the hub (a campaign there is a boosted post), so it opens the Boost tab; TikTok
+ * the Ads hub (`?new=1`); LinkedIn has no create on the hub (a campaign there is a boosted post), so it opens Growth, New campaign, for LinkedIn; TikTok
  * has no ad channel at all.
  */
 const ORDER: Array<{ key: NewCampaignChannelKey; label: string; hub?: boolean }> = [
