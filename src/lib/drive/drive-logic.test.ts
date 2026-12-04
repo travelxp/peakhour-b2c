@@ -178,7 +178,7 @@ describe("tabs", () => {
     expect(tabFromParam("brand")).toBe("brand");
     expect(tabFromParam("nonsense")).toBe("files");
     expect(tabFromParam(null)).toBe("files");
-    expect(DRIVE_TABS.map((t) => t.label)).toEqual(["Files", "Brand Kit", "Smart Cleanup", "Trash", "Storage"]);
+    expect(DRIVE_TABS.map((t) => t.label)).toEqual(["Files", "Brand Kit", "Clean up", "Trash", "Storage"]);
   });
 });
 

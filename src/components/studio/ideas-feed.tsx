@@ -1,28 +1,25 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useRef } from "react";
 import Link from "next/link";
 import { Lightbulb } from "lucide-react";
-import { toast } from "sonner";
-import { ApiError } from "@/lib/api";
-import { creativeApi, type PostIdea, type PostIdeasResponse } from "@/lib/api/creative";
+import { type PostIdea } from "@/lib/api/creative";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/molecules/empty-state";
 import { QueryError } from "@/components/dashboard/query-error";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { commerceStoresQuery } from "@/hooks/use-commerce-stores";
 import { useAuth } from "@/providers/auth-provider";
-import { STUDIO_KEYS, useStudioAvailability, usePostIdeas } from "@/hooks/use-studio";
-import { createDismissals } from "@/lib/studio-dismissals";
-import { capabilityState, hiddenUntilLine, ideasFeedStatus, STUDIO_ROUTES, type IdeasFeedStatus } from "@/lib/studio";
+import { useStudioAvailability, usePostIdeas } from "@/hooks/use-studio";
+import { UNDO_WINDOW_MS, useIdeaNotNow } from "@/hooks/use-idea-not-now";
+import { capabilityState, ideasFeedStatus, STUDIO_ROUTES, type IdeasFeedStatus } from "@/lib/studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { IdeaCard } from "./idea-card";
 
 const C = STUDIO_COPY.ideas;
 
-/** How long the "Undo" toast stays up. The dismissal is already sent; Undo asks the api to take it back. */
-export const UNDO_WINDOW_MS = 6_000;
+export { UNDO_WINDOW_MS };
 
 /**
  * The feed, drawn from what it is told (UX spec S1). Free of data fetching so every state can be rendered and tested on its own:
@@ -102,17 +99,10 @@ export function IdeasFeedView({
   );
 }
 
-const isNotFound = (e: unknown) => e instanceof ApiError && e.status === 404;
-
 /**
- * Studio home's feed: the ideas query plus "Not now" with undo.
- *
- * Dismiss: the card leaves at once, the dismissal is sent at once, and a toast offers Undo for {@link UNDO_WINDOW_MS}. Undo calls the api's
- * un-dismiss (it waits for the dismissal if that is still on its way) and puts the card back. A 404 means the idea is already gone: drop it
- * silently and refetch. Any other failure puts the card back and says so. Nothing is held in the page, so leaving it loses nothing.
+ * Studio home's feed: the ideas query plus "Not now" with undo (see {@link useIdeaNotNow}).
  */
 export function IdeasFeed() {
-  const qc = useQueryClient();
   const ideas = usePostIdeas();
   const availability = useStudioAvailability();
   const status = ideasFeedStatus(ideas);
@@ -126,118 +116,17 @@ export function IdeasFeed() {
   // An empty list is not "no ideas" until we know whether a store is connected: wait for that read instead of flashing the wrong words.
   const waitingForStores = empty && stores.isPending && stores.fetchStatus === "fetching";
 
-  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
-  const [announcement, setAnnouncement] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
-
-  const unhide = useCallback((id: string) => {
-    setHidden((h) => {
-      const n = new Set(h);
-      n.delete(id);
-      return n;
+  const onHide = useCallback((_idea: PostIdea, next: PostIdea | undefined) => {
+    // Focus moves to the next card's primary button, so a keyboard user is not dropped at the top of the page.
+    requestAnimationFrame(() => {
+      const els = rootRef.current?.querySelectorAll<HTMLElement>("[data-idea-make]") ?? [];
+      const target = next ? Array.from(els).find((el) => el.dataset.ideaMake === next.id) : undefined;
+      // The last card has no neighbour: focus the section heading rather than let focus fall to the page.
+      (target ?? rootRef.current?.querySelector<HTMLElement>("#studio-ideas-title"))?.focus();
     });
   }, []);
-
-  const removeFromCache = useCallback(
-    (id: string) =>
-      qc.setQueriesData<PostIdeasResponse>({ queryKey: [STUDIO_KEYS.ideas] }, (old) =>
-        old ? { ...old, ideas: old.ideas.filter((i) => i.id !== id) } : old,
-      ),
-    [qc],
-  );
-
-  // After an Undo the card goes back where it was; the refetch that follows has the api's last word.
-  const restoreToCache = useCallback(
-    (idea: PostIdea, at: number) => {
-      qc.setQueriesData<PostIdeasResponse>({ queryKey: [STUDIO_KEYS.ideas] }, (old) => {
-        if (!old || old.ideas.some((i) => i.id === idea.id)) return old;
-        const next = [...old.ideas];
-        next.splice(Math.min(at, next.length), 0, idea);
-        return { ...old, ideas: next };
-      });
-      void qc.invalidateQueries({ queryKey: [STUDIO_KEYS.ideas] });
-    },
-    [qc],
-  );
-
-  // The toast offering Undo for each idea, so it can be closed the moment the dismissal fails (a hovered toast outlives its window), and
-  // the place each card held, so Undo puts it back there.
-  const [toastIds] = useState(() => new Map<string, string | number>());
-  const [places] = useState(() => new Map<string, number>());
-
-  const dismissals = useMemo(
-    () =>
-      createDismissals<PostIdea>({
-        dismiss: (idea) => creativeApi.dismissPostIdea(idea.id),
-        undismiss: (idea) => creativeApi.undismissPostIdea(idea.id),
-        isGone: isNotFound,
-      }),
-    [],
-  );
-
-  const closeToast = useCallback(
-    (id: string) => {
-      const tid = toastIds.get(id);
-      toastIds.delete(id);
-      if (tid !== undefined) toast.dismiss(tid);
-    },
-    [toastIds],
-  );
-
-  const onNotNow = useCallback(
-    (idea: PostIdea) => {
-      const visible = (list ?? []).filter((i) => !hidden.has(i.id));
-      const at = visible.findIndex((i) => i.id === idea.id);
-      const next = visible[at + 1] ?? visible[at - 1];
-      places.set(idea.id, (list ?? []).findIndex((i) => i.id === idea.id));
-      setHidden((h) => new Set(h).add(idea.id));
-      setAnnouncement(C.ideaHidden);
-      // Focus moves to the next card's primary button, so a keyboard user is not dropped at the top of the page.
-      requestAnimationFrame(() => {
-        const els = rootRef.current?.querySelectorAll<HTMLElement>("[data-idea-make]") ?? [];
-        const target = next ? Array.from(els).find((el) => el.dataset.ideaMake === next.id) : undefined;
-        // The last card has no neighbour: focus the section heading rather than let focus fall to the page.
-        (target ?? rootRef.current?.querySelector<HTMLElement>("#studio-ideas-title"))?.focus();
-      });
-      void dismissals.hide(idea).then((outcome) => {
-        if (outcome === "hidden") {
-          // The cache no longer holds it, so the page need not hide it either (it may return after its cooling period).
-          removeFromCache(idea.id);
-          unhide(idea.id);
-          return;
-        }
-        // Not dismissed: the card is back, and so is the answer for the merchant.
-        closeToast(idea.id);
-        unhide(idea.id);
-        if (outcome === "gone") {
-          removeFromCache(idea.id);
-          void qc.invalidateQueries({ queryKey: [STUDIO_KEYS.ideas] });
-        } else {
-          toast.error(C.dismissFailed);
-        }
-      });
-      const tid = toast(hiddenUntilLine(idea, ideas.data?.coolingDays ?? 14, new Date()), {
-        duration: UNDO_WINDOW_MS,
-        action: {
-          label: C.undo,
-          onClick: () => {
-            toastIds.delete(idea.id);
-            void dismissals.undo(idea).then((outcome) => {
-              if (outcome === "restored") {
-                restoreToCache(idea, places.get(idea.id) ?? 0);
-                unhide(idea.id);
-                setAnnouncement(C.ideaBack);
-              } else if (outcome === "failed") {
-                toast.error(C.undoFailed);
-              }
-            });
-          },
-        },
-      });
-      toastIds.set(idea.id, tid);
-    },
-    [hidden, list, ideas.data?.coolingDays, dismissals, qc, removeFromCache, restoreToCache, unhide, closeToast, toastIds, places],
-  );
+  const { hidden, announcement, onNotNow } = useIdeaNotNow(list, ideas.data?.coolingDays, onHide);
 
   return (
     <div ref={rootRef}>

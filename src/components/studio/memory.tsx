@@ -4,16 +4,7 @@ import { useMemo, useState } from "react";
 import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { creativeApi, type MemoryLine, type MemoryPage } from "@/lib/api/creative";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { ConfirmAction } from "@/components/console";
 import { driveAbilities } from "@/lib/drive/files-state";
 import { useStudioPrefs } from "@/hooks/use-studio";
 import { MEMORY_KEY, useMemory } from "@/hooks/use-studio-memory";
@@ -158,26 +149,20 @@ export function Memory() {
         onRetry={() => void memory.refetch()}
         actions={actions}
       />
-      <AlertDialog open={wipeOpen} onOpenChange={(o) => !wiping && setWipeOpen(o)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{C.wipeTitle}</AlertDialogTitle>
-            <AlertDialogDescription>{C.wipeBody}</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={wiping}>{C.wipeCancel}</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={wiping}
-              onClick={(e) => {
-                e.preventDefault();
-                void wipe();
-              }}
-            >
-              {C.wipeConfirm}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmAction
+        open={wipeOpen}
+        onOpenChange={(o) => !wiping && setWipeOpen(o)}
+        title={C.wipeTitle}
+        what="Studio stops using every line it learned from your hearts and edits. This can't be undone."
+        where="Studio, for this business only"
+        stops="Right away. Your files in Drive stay."
+        cost={0}
+        confirmLabel={C.wipeConfirm}
+        cancelLabel={C.wipeCancel}
+        destructive
+        pending={wiping}
+        onConfirm={() => void wipe()}
+      />
     </>
   );
 }

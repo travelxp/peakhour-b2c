@@ -10,7 +10,7 @@ import { StorageMeter } from "@/components/drive/storage-meter";
 import { openAddSpace } from "@/lib/add-space-event";
 import { getCleanup, getStorageUsage, type MediaKind, type StorageUsage } from "@/lib/api/media";
 import { cleanupTotals, gbText as bytesGbText } from "@/lib/drive/copy";
-import { gbText, gbUsedText, meterState, packCostLine, poolLine, renewalLine, USD_NOTE } from "@/lib/storage-copy";
+import { gbText, gbUsedText, meterState, peaksText, poolLine, renewalLine } from "@/lib/storage-copy";
 
 /**
  * The Storage tab (Storage board). It reuses what Q4 shipped and says nothing a second time: the meter and the sentences under it are
@@ -72,11 +72,11 @@ export function StoragePanel({ usage, cleanupBytes }: { usage: StorageUsage; cle
         )}
         <div className="mt-auto flex flex-wrap items-center justify-between gap-3 rounded-lg bg-muted px-3.5 py-3 text-sm">
           <span>
-            {cleanupBytes > 0 ? `Smart Cleanup can free ${bytesGbText(cleanupBytes)}. ` : "Nothing to tidy up right now. "}
+            {cleanupBytes > 0 ? `Clean up can free ${bytesGbText(cleanupBytes)}. ` : "Nothing to tidy up right now. "}
             {usage.softDeletedBytes > 0 ? `Trash holds ${bytesGbText(usage.softDeletedBytes)} that does not count.` : ""}
           </span>
           <Link href="/dashboard/drive?tab=cleanup" className="whitespace-nowrap text-brand-label underline-offset-2 hover:underline">
-            Review Smart Cleanup
+            Review Clean up
           </Link>
         </div>
       </section>
@@ -97,7 +97,7 @@ export function StoragePanel({ usage, cleanupBytes }: { usage: StorageUsage; cle
           )}
           {state.canAddSpace ? (
             <Button type="button" className="mt-3 w-full" onClick={openAddSpace}>
-              Add space
+              {usage.catalog[0] ? `Add ${gbText(usage.catalog[0].gb)} GB · ${peaksText(usage.catalog[0].peaksPerMonth)} Peaks a month` : "Add space"}
             </Button>
           ) : (
             <p className="mt-3 text-sm text-muted-foreground">{usage.paused ? "Top up your Peaks to add space." : "More space is not on offer for your plan."}</p>
@@ -112,7 +112,7 @@ export function StoragePanel({ usage, cleanupBytes }: { usage: StorageUsage; cle
               ))}
             </ul>
           )}
-          {usage.catalog.length > 0 && <p className="mt-3 text-xs text-muted-foreground">{packCostLine(usage.catalog[0]!)}. {USD_NOTE}</p>}
+          <p className="mt-3 text-xs text-muted-foreground">Taken from your Peaks balance each month. You can remove it any time. Nothing is charged for the space you use, only for the packs you choose.</p>
         </section>
         <section className="rounded-xl border bg-card p-4.5">
           <h2 className="text-[15px] font-semibold">Good to know</h2>
