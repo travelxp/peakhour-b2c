@@ -3,7 +3,7 @@ import Link from "next/link";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { Button } from "@/components/ui/button";
 import { NEEDS_OK_LABEL, SUB_COPY, NEEDS_OK_HREF } from "@/lib/nav-copy";
-import { LoadingState } from "@/components/console";
+import { LoadingState } from "@/components/console/page-states";
 import { NeedsOkScreen } from "./_components/needs-ok-screen";
 
 /**

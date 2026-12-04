@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { PriceButton } from "@/components/console";
+import { PriceButton } from "@/components/console/price-button";
 import { useAuth } from "@/providers/auth-provider";
 
 /**

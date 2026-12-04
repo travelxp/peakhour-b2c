@@ -4,18 +4,12 @@ import { Suspense, useMemo } from "react";
 import Link from "next/link";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { Button } from "@/components/ui/button";
-import {
-  ChannelLogo,
-  NeedsYouList,
-  StatusPill,
-  Tile,
-  TileGrid,
-  WindowPicker,
-  WorkLog,
-  deltaOf,
-  useWindow,
-  type StatusTone,
-} from "@/components/console";
+import { ChannelLogo } from "@/components/console/channel-logo";
+import { NeedsYouList } from "@/components/console/needs-you-list";
+import { StatusPill, type StatusTone } from "@/components/console/status-pill";
+import { Tile, TileGrid, deltaOf } from "@/components/console/tile";
+import { WindowPicker, useWindow } from "@/components/console/window-picker";
+import { WorkLog } from "@/components/console/work-log";
 import { useHomeSummary, type ChannelHealth } from "@/hooks/use-home-summary";
 import { useNeedsYou } from "@/hooks/use-needs-you";
 import { useWorkLog } from "@/hooks/use-work-log";

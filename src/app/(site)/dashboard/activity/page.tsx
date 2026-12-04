@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import { LoadingState } from "@/components/console";
+import { LoadingState } from "@/components/console/page-states";
 import { ActivityScreen } from "./_components/activity-screen";
 
 export default function Page() {

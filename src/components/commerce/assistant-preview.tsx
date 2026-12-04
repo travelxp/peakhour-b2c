@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { PriceButton, StatusPill } from "@/components/console";
+import { PriceButton } from "@/components/console/price-button";
+import { StatusPill } from "@/components/console/status-pill";
 import { priceLabel } from "@/components/console/price";
 import { useCommercePreview } from "@/hooks/use-commerce-preview";
 import { useCommercePrice } from "@/hooks/use-commerce-price";

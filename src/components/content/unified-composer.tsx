@@ -11,7 +11,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { PostMedia, usePostMedia } from "@/components/composer/post-media";
 import { PLATFORM_LIMITS } from "@/components/composer/types";
 import { SchedulerComposer } from "@/components/scheduler/scheduler-composer";
-import { ChannelLogo, ConfirmAction, EmptyState, ErrorState, PriceButton, StatusPill, priceLabel, type StatusTone } from "@/components/console";
+import { ChannelLogo } from "@/components/console/channel-logo";
+import { ConfirmAction } from "@/components/console/confirm-action";
+import { EmptyState, ErrorState } from "@/components/console/page-states";
+import { PriceButton } from "@/components/console/price-button";
+import { StatusPill, type StatusTone } from "@/components/console/status-pill";
+import { priceLabel } from "@/components/console/price";
 import { useActionCost } from "@/components/dashboard/action-cost";
 import { useLinkedInIdentity } from "@/app/(site)/dashboard/content/linkedin/_components/composer-identity";
 import { createDraft } from "@/lib/api/content";

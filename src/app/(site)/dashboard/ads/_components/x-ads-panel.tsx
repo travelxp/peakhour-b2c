@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
-import { ConfirmAction } from "@/components/console";
+import { ConfirmAction } from "@/components/console/confirm-action";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import {

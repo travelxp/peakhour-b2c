@@ -7,7 +7,7 @@ import { useAuth } from "@/providers/auth-provider";
 import { invalidateLinkedInContentQueries } from "@/lib/linkedin-cache";
 import { integrationsListQuery } from "@/lib/nav-queries";
 import { api, ApiError, API_BASE_URL } from "@/lib/api";
-import { ErrorState, LoadingState } from "@/components/console";
+import { ErrorState, LoadingState } from "@/components/console/page-states";
 import { groupAccounts } from "@/lib/integrations-groups";
 import { PageShell, PageHeader } from "@/components/dashboard/page-shell";
 import { OAuthConnectResult } from "@/components/integrations/oauth-connect-result";

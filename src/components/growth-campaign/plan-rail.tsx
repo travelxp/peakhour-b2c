@@ -2,7 +2,9 @@
 
 import * as React from "react";
 import { AlertTriangle, Check, CircleHelp, X } from "lucide-react";
-import { ConfirmAction, NotAvailableYet, StatusPill } from "@/components/console";
+import { ConfirmAction } from "@/components/console/confirm-action";
+import { NotAvailableYet } from "@/components/console/page-states";
+import { StatusPill } from "@/components/console/status-pill";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { PLAN_API_GAPS, activeApps, dailySpend, preflightSummary, startPlan, startSummary, type CampaignPlan, type OverlapChoice, type PreflightCheck } from "@/lib/api/campaign-plan";

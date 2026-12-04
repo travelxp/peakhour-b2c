@@ -12,7 +12,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { resolveProvider, isMetaVirtual, metaDisconnectCopy } from "@/lib/integrations-meta";
 import { isRecoverableStatus, showsComingSoon } from "@/lib/integration-card-state";
 import { Integration, PROVIDER_ICONS, PROVIDER_TILES } from "./shared";
-import { ChannelLogo } from "@/components/console";
+import { ChannelLogo } from "@/components/console/channel-logo";
 import { channelEntry } from "@/lib/channel-catalogue";
 import { LinkedInAdsStatus, LinkedInContentPages } from "./linkedin-panels";
 import { MetaAccountsPanel } from "./meta-accounts-panel";

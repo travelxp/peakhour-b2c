@@ -59,7 +59,7 @@ import type {
   ScheduledItemStatus,
 } from "@/lib/scheduler/types";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import { TabsStrip } from "@/components/console";
+import { TabsStrip } from "@/components/console/tabs-strip";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { parseComposeParam } from "@/lib/compose-channel";
 import { ComposeSheetProvider, useComposeSheet } from "@/components/compose/compose-sheet-provider";

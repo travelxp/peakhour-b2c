@@ -1,13 +1,18 @@
 "use client";
 
-import Link from "next/link";
+import dynamic from "next/dynamic";
 import { usePathname, useSearchParams } from "next/navigation";
 import { CommerceGate } from "@/components/commerce/commerce-states";
 import { CommerceAssistantPreview } from "@/components/commerce/assistant-preview";
-import { AnswersTab, UnansweredTab } from "@/components/commerce/knowledge-base";
-import { ErrorState, Tile, TileGrid, TabsStrip, activeTabKey, type TabItem } from "@/components/console";
-import { useKbPolicies, useKbRequests, useKbSuggestions } from "@/hooks/use-knowledge-base";
-import { policyLabel, policyStatus, policyStatusLine, type PolicyType } from "@/lib/policy-builder";
+import { Tile, TileGrid } from "@/components/console/tile";
+import { TabsStrip, activeTabKey, type TabItem } from "@/components/console/tabs-strip";
+import { useKbRequests, useKbSuggestions } from "@/hooks/use-kb-lists";
+
+// The policies list is a side panel that needs its own query and the policy builder, so it loads after the page paints.
+const PoliciesCard = dynamic(() => import("@/components/commerce/policies-card").then((m) => m.PoliciesCard), { ssr: false });
+// The Answers and Questions tabs open on demand, so their editors load only then.
+const AnswersTab = dynamic(() => import("@/components/commerce/knowledge-base").then((m) => m.AnswersTab), { ssr: false });
+const UnansweredTab = dynamic(() => import("@/components/commerce/knowledge-base").then((m) => m.UnansweredTab), { ssr: false });
 
 /**
  * Commerce › Shopper assistant (T4): one page with Try it, Answers and Questions it couldn't answer, the tab kept in the address
@@ -61,31 +66,5 @@ function AssistantBody() {
         </div>
       )}
     </>
-  );
-}
-
-function PoliciesCard() {
-  const q = useKbPolicies();
-  return (
-    <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5">
-      <div className="flex flex-wrap items-baseline gap-2">
-        <h2 className="font-display text-[0.9375rem] font-semibold">Policies it uses</h2>
-        <Link href="/dashboard/commerce/assistant?tab=answers" className="ml-auto text-sm underline-offset-2 hover:underline">Edit</Link>
-      </div>
-      {q.isPending ? (
-        <p className="text-sm text-muted-foreground">Loading your policies</p>
-      ) : q.isError || !q.data ? (
-        <ErrorState what="your policies" onRetry={() => void q.refetch()} />
-      ) : (
-        <ul className="flex flex-col">
-          {(Object.keys(q.data.policies) as PolicyType[]).map((type) => (
-            <li key={type} className="flex flex-col gap-px border-t py-2 text-sm first:border-t-0">
-              <b className="font-semibold">{policyLabel(type)}</b>
-              <span className="text-micro text-muted-foreground">{policyStatusLine(policyStatus(q.data.policies[type]))}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
   );
 }

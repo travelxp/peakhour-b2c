@@ -13,7 +13,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { TabsStrip } from "@/components/console";
+import { TabsStrip } from "@/components/console/tabs-strip";
 import { VerifiedNumbers } from "@/components/control-plane/verified-numbers";
 import { RoutingMatrix } from "@/components/control-plane/routing-matrix";
 import { ActivityLedger } from "@/components/control-plane/activity-ledger";

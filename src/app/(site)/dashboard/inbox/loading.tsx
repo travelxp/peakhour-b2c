@@ -1,5 +1,5 @@
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import { LoadingState } from "@/components/console";
+import { LoadingState } from "@/components/console/page-states";
 
 export default function InboxLoading() {
   return (

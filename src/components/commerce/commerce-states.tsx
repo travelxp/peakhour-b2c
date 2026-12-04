@@ -4,7 +4,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
-import { EmptyState, ErrorState, LoadingState, type LoadingShape } from "@/components/console";
+import { EmptyState, ErrorState, LoadingState, type LoadingShape } from "@/components/console/page-states";
 import { FeatureGate } from "@/components/upgrade/feature-gate";
 
 /** The api answers a store-less business with NO_STORE_CONNECTED (a 4xx): that is "connect a store", not a failed read. */

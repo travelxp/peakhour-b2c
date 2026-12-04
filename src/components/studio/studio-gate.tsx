@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { EmptyState, LoadingState } from "@/components/console";
+import { EmptyState, LoadingState } from "@/components/console/page-states";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { useFeature } from "@/hooks/use-feature";
 import { STUDIO_FEATURE } from "@/lib/dashboard-nav";

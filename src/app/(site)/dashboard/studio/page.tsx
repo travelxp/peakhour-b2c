@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import { LoadingState } from "@/components/console";
+import { LoadingState } from "@/components/console/page-states";
 import { BatchStartEntry } from "@/components/studio/batch-start";
 import { MakeHeaderActions, MakePage } from "@/components/studio/make-page";
 

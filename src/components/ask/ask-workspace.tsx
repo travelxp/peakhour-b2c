@@ -13,7 +13,7 @@ import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/providers/auth-provider";
 import { useAskThread, useAskThreads, type AskThreadSummary } from "@/hooks/use-ask-threads";
-import { LoadingState, ErrorState } from "@/components/console";
+import { LoadingState, ErrorState } from "@/components/console/page-states";
 import { AskConversation } from "@/components/ask/ask-conversation";
 import { askPageLabel } from "@/lib/ask-page";
 import { formatDate } from "@/lib/locale";

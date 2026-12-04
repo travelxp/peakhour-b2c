@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { EmptyState } from "@/components/console";
+import { EmptyState } from "@/components/console/page-states";
 
 /** "Sync now" with its "synced ..." words: in the header of every Website page. */
 export function SyncNow({ onSync, pending, syncedText }: { onSync: () => void; pending: boolean; syncedText?: string }) {

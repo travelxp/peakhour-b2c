@@ -3,18 +3,12 @@
 import Link from "next/link";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import {
-  BreakdownTable,
-  ErrorState,
-  LoadingState,
-  StatusPill,
-  Tile,
-  TileGrid,
-  TrendChart,
-  WindowPicker,
-  useWindow,
-  type BreakdownColumn,
-} from "@/components/console";
+import { BreakdownTable, type BreakdownColumn } from "@/components/console/breakdown-table";
+import { ErrorState, LoadingState } from "@/components/console/page-states";
+import { StatusPill } from "@/components/console/status-pill";
+import { Tile, TileGrid } from "@/components/console/tile";
+import { TrendChart } from "@/components/console/trend-chart";
+import { WindowPicker, useWindow } from "@/components/console/window-picker";
 import {
   mandateFor,
   useGrowthV2DecisionCounts,

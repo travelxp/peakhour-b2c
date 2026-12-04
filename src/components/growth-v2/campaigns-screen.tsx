@@ -7,18 +7,12 @@ import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { Button } from "@/components/ui/button";
 import { OAuthConnectResult } from "@/components/integrations/oauth-connect-result";
 import { AdvertisingDeclarationSection } from "@/components/ads/advertising-declaration-section";
-import {
-  BreakdownTable,
-  ChannelLogoStack,
-  ErrorState,
-  LoadingState,
-  NotAvailableYet,
-  StatusPill,
-  Toolbar,
-  WindowPicker,
-  useWindow,
-  type BreakdownColumn,
-} from "@/components/console";
+import { BreakdownTable, type BreakdownColumn } from "@/components/console/breakdown-table";
+import { ChannelLogoStack } from "@/components/console/channel-logo";
+import { ErrorState, LoadingState, NotAvailableYet } from "@/components/console/page-states";
+import { StatusPill } from "@/components/console/status-pill";
+import { Toolbar } from "@/components/console/toolbar";
+import { WindowPicker, useWindow } from "@/components/console/window-picker";
 import { useGrowthV2Channels, type ChannelsResponse } from "@/lib/api/growth-v2";
 import { CAMPAIGNS_ROUTE } from "@/lib/growth-v2-nav";
 import { figureText, figureValue, formatMoney, formatPercent, unitFor } from "@/lib/growth-v2-figure";

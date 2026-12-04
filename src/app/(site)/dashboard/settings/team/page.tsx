@@ -14,7 +14,7 @@ import {
   type PendingInvite,
 } from "@/lib/auth";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { ErrorState, NotAvailableYet } from "@/components/console";
+import { ErrorState, NotAvailableYet } from "@/components/console/page-states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {

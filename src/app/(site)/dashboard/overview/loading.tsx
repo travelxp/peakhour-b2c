@@ -1,7 +1,7 @@
 "use client";
 
 import { PageShell, PageHeader } from "@/components/dashboard/page-shell";
-import { LoadingState } from "@/components/console";
+import { LoadingState } from "@/components/console/page-states";
 
 /**
  * Home is the heaviest route chunk in the dashboard, so on a client navigation this fallback is what the merchant sees while it downloads.

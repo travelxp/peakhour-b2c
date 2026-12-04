@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { Tile, TileGrid, deltaOf, useWindow } from "@/components/console";
+import { Tile, TileGrid, deltaOf } from "@/components/console/tile";
+import { useWindow } from "@/components/console/window-picker";
 import { useAuth } from "@/providers/auth-provider";
 import { useCommerceSummary } from "@/hooks/use-commerce-summary";
 import { useAnalyticsInsights } from "@/hooks/use-analytics-insights";
