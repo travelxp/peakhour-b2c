@@ -43,12 +43,6 @@ export const PAGE_INTRO_COPY = {
     body: "Websites and feeds you trust. Peakhour reads them to write accurate posts, and shows where each fact came from.",
     next: "Add a site you already follow.",
   },
-  "growth-rules": {
-    href: "/dashboard/growth/rules",
-    title: "What are Guardrails?",
-    body: "The limits you set for Peakhour's growth helper: what it may do by itself, what needs your OK, and what it must never do.",
-    next: "Read through them once, and change anything you are not comfortable with.",
-  },
 } as const satisfies Record<string, PageIntroCopy>;
 
 export type PageIntroId = keyof typeof PAGE_INTRO_COPY;

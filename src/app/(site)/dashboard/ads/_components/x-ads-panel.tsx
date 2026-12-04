@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
+import { ConfirmAction } from "@/components/console";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import {
@@ -582,6 +583,8 @@ function CampaignRow({
   pending: boolean;
 }) {
   const isActive = campaign.status === "ACTIVE";
+  // CA-0a: starting spend is confirmed; pausing is not (anyone can pause, at once).
+  const [confirmingStart, setConfirmingStart] = useState(false);
   const money = (amount: number) =>
     moneyLoading ? (
       <Skeleton className="ml-auto h-4 w-16" />
@@ -605,9 +608,21 @@ function CampaignRow({
       <TableCell className="text-right">
         <Switch
           checked={isActive}
-          onCheckedChange={(next) => onToggle(next ? "ACTIVE" : "PAUSED")}
+          onCheckedChange={(next) => (next ? setConfirmingStart(true) : onToggle("PAUSED"))}
           disabled={pending || (pauseOnly && !isActive)}
           aria-label={`${isActive ? "Pause" : "Activate"} campaign ${campaign.name}`}
+        />
+        <ConfirmAction
+          open={confirmingStart}
+          onOpenChange={setConfirmingStart}
+          title={`Start campaign "${campaign.name}"?`}
+          what={`It starts spending on X at its daily budget of ${formatMoneyOrNumber(microsToDollars(campaign.dailyBudgetAmountLocalMicro), currency)}.`}
+          where="Billed by X to your ad account"
+          stops="Until you pause it, or it reaches its end date"
+          cost={`${formatMoneyOrNumber(microsToDollars(campaign.dailyBudgetAmountLocalMicro), currency)} ad spend a day, billed by X`}
+          confirmLabel="Yes, start it"
+          pending={pending}
+          onConfirm={() => onToggle("ACTIVE")}
         />
       </TableCell>
     </TableRow>

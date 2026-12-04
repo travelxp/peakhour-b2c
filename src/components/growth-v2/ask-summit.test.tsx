@@ -27,6 +27,8 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard/growth/decisions", useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), useSearchParams: () => new URLSearchParams() }));
+
 const { ApiError } = await import("@/lib/api");
 const { AskSummit, summitErrorLine } = await import("./ask-summit");
 const { SUMMIT_QUESTION_MAX, SUMMIT_QUESTION_MIN } = await import("@/lib/api/growth-v2");
@@ -105,14 +107,18 @@ async function type(value: string) {
   });
 }
 async function openDialog() {
-  await click(/Ask Peakhour Summit/);
+  await click(/Get a Summit review/);
   await flush();
 }
+const CARD = { useCases: [{ useCase: "growth.summit_review", creditMultiplier: 605, free: false }] };
+const withCard = (fn: (path: string) => unknown) => async (path: string) => (path.includes("rate-card") ? CARD : fn(path));
+const quoteGets = () => h.get.mock.calls.filter((c) => String(c[0]).includes("/v1/peaks/quote"));
 const councilPosts = () => h.post.mock.calls.filter((c) => c[0] === "/v1/growth/v2/council");
 
 beforeEach(() => {
   h.role = "editor";
   h.get.mockReset().mockImplementation(async (path: string) => {
+    if (path.includes("rate-card")) return CARD;
     if (path.includes("/v1/peaks/quote")) return quote();
     throw new Error(`unplanned GET ${path}`);
   });
@@ -127,20 +133,20 @@ describe("only an editor can ask", () => {
   it.each([["viewer"], [undefined]])("a %s sees the button off with the reason, cannot open the dialog, and nothing is quoted or sent", async (role) => {
     h.role = role;
     await mount();
-    const b = button(/Ask Peakhour Summit/)!;
+    const b = button(/Get a Summit review/)!;
     expect(b.disabled).toBe(true);
     expect(b.parentElement!.title).toContain("editor role"); // hover: a disabled button shows no title of its own
     expect(document.getElementById(b.getAttribute("aria-describedby")!)!.textContent).toContain("editor role"); // touch, keyboard and screen reader
-    await click(/Ask Peakhour Summit/);
+    await click(/Get a Summit review/);
     expect(document.querySelector("textarea")).toBeNull();
-    expect(h.get).not.toHaveBeenCalled();
+    expect(quoteGets()).toHaveLength(0);
     expect(h.post).not.toHaveBeenCalled();
   });
 
   it.each([["editor"], ["admin"], ["owner"]])("a %s can open it", async (role) => {
     h.role = role;
     await mount();
-    expect(button(/Ask Peakhour Summit/)!.disabled).toBe(false);
+    expect(button(/Get a Summit review/)!.disabled).toBe(false);
     await openDialog();
     expect(document.querySelector("textarea")).not.toBeNull();
   });
@@ -153,7 +159,7 @@ describe("only an editor can ask", () => {
 describe("the price comes before Ask", () => {
   it("opens with the price read from the quote for growth.summit_review, in Peaks only, and sends nothing yet", async () => {
     await mount();
-    expect(h.get).not.toHaveBeenCalled(); // not quoted until the dialog opens
+    expect(quoteGets()).toHaveLength(0); // not quoted until the dialog opens
     await openDialog();
     expect(h.get).toHaveBeenCalledWith("/v1/peaks/quote?action=growth.summit_review");
     expect(text()).toContain("This costs 605 Peaks");
@@ -188,9 +194,11 @@ describe("the price comes before Ask", () => {
   });
 
   it("with no price to show (not priced), Ask stays off and nothing claims a number", async () => {
-    h.get.mockImplementation(async () => {
-      throw new ApiError("ACTION_NOT_PRICED", "no price", 502);
-    });
+    h.get.mockImplementation(
+      withCard(() => {
+        throw new ApiError("ACTION_NOT_PRICED", "no price", 502);
+      }),
+    );
     await mount();
     await openDialog();
     await type(QUESTION);
@@ -199,7 +207,7 @@ describe("the price comes before Ask", () => {
   });
 
   it("a free quote says so, and Ask is on (never 0 Peaks)", async () => {
-    h.get.mockImplementation(async () => quote({ free: true, peaks: 0 }));
+    h.get.mockImplementation(withCard(() => quote({ free: true, peaks: 0 })));
     await mount();
     await openDialog();
     await type(QUESTION);
@@ -301,7 +309,7 @@ describe("asking", () => {
 
   it("a refused receipt is thrown away so the next press carries a fresh one", async () => {
     let quotes = 0;
-    h.get.mockImplementation(async () => quote({ token: `tok-${++quotes}` }));
+    h.get.mockImplementation(withCard(() => quote({ token: `tok-${++quotes}` })));
     h.post.mockRejectedValueOnce(new ApiError("QUOTE_NOT_HONOURED", "expired", 409));
     h.post.mockResolvedValueOnce(RECORDED);
     await mount();
@@ -328,9 +336,10 @@ describe("the words", () => {
 });
 
 describe("the page", () => {
-  it("the Suggested actions screen carries the button in its header, beside the page title", async () => {
+  it("the Decisions screen is titled Decisions and quotes nothing until a review is opened", async () => {
     h.get.mockImplementation(async (path: string) => {
       if (path.includes("/rules")) throw new ApiError("NOT_FOUND", "no rules", 404);
+      if (path.includes("rate-card")) return CARD;
       if (path.includes("/v1/peaks/quote")) return quote();
       return { queue: "open", decisions: [], blocks: [], waiting: [], counts: { open: 0, done: 0, blocked: 0 } };
     });
@@ -348,8 +357,7 @@ describe("the page", () => {
     });
     await flush();
     const header = document.querySelector('[data-slot="page-header"]')!;
-    expect(header.textContent).toContain("What needs you?");
-    expect(header.textContent).toContain("Ask Peakhour Summit");
+    expect(header.textContent).toContain("Decisions");
     // not quoted until the dialog opens
     expect(h.get.mock.calls.some((c) => String(c[0]).includes("/v1/peaks/quote"))).toBe(false);
   });

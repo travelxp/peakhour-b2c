@@ -40,11 +40,10 @@ const SRC = join(__dirname, "..", "..", "..");
  */
 export const DELEGATES: Record<string, string> = {
   // Growth v2: each screen opens the one shell and PageHead is its h1.
-  "growth/page.tsx": "components/growth-v2/home-screen.tsx",
-  "growth/channels/page.tsx": "components/growth-v2/channels-screen.tsx",
+  "growth/page.tsx": "components/growth-v2/growth-home.tsx",
+  "growth/campaigns/page.tsx": "components/growth-v2/campaigns-screen.tsx",
+  "growth/working/page.tsx": "components/growth-v2/working-screen.tsx",
   "growth/decisions/page.tsx": "components/growth-v2/decisions-screen.tsx",
-  "growth/learning/page.tsx": "components/growth-v2/learning-screen.tsx",
-  "growth/rules/page.tsx": "components/growth-v2/rules-screen.tsx",
   "growth/goals/page.tsx": "components/growth-v2/goals-screen.tsx",
   "growth/start/page.tsx": "components/growth-v2/first-run-screen.tsx",
   // Content channel pages (T4): ChannelPage owns the shell, the header and the Overview tab.

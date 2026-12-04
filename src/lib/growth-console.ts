@@ -1,0 +1,292 @@
+import type { AdPlatform, ChannelsResponse, DecisionView, Figure, HomeResponse, HomeWindowKey, Money } from "@/lib/api/growth-v2";
+import type { ConsoleWindow } from "@/components/console/window";
+import type { TileDelta, TileProps } from "@/components/console/tile";
+import { absentReason, figureValue, formatCount, formatMoney, formatPercent, unitFor } from "@/lib/growth-v2-figure";
+
+/**
+ * Pure helpers behind the Growth pages of the Console redesign (home, campaigns, decisions). No React, so they are unit tested.
+ * Every helper keeps "absent" apart from zero: a figure the api could not give is a reason, never a 0 (rule E2).
+ */
+
+// -- The window ---------------------------------------------------------------------------
+
+/**
+ * The Growth api reads three windows (`7d`, `month`, `90d`); the Console window picker offers 7d, 28d, 90d and Custom.
+ * 7d and 90d follow exactly. 28d and Custom cannot, so they read "this month so far" and the page SAYS so in `words`.
+ * (A block that cannot follow the window states its own window: rule A1.)
+ */
+export function growthWindow(w: Pick<ConsoleWindow, "window">): { key: HomeWindowKey; follows: boolean; words: string } {
+  if (w.window === "7d") return { key: "7d", follows: true, words: "last 7 days" };
+  if (w.window === "90d") return { key: "90d", follows: true, words: "last 90 days" };
+  return { key: "month", follows: false, words: "this month so far" };
+}
+
+// -- Tiles ---------------------------------------------------------------------------------
+
+/** A change fraction (0.18) as a tile delta. Absent, or no `vs` window because compare is off, gives no delta. */
+export function fractionDelta(change: Figure | undefined, opts: { higherIsBetter?: boolean; vs?: string } = {}): TileDelta | undefined {
+  const f = figureValue(change);
+  if (f === undefined || !opts.vs) return undefined;
+  const pct = Math.round(Math.abs(f) * 100);
+  if (pct === 0) return { value: "no change", tone: "flat", vs: opts.vs };
+  const up = opts.higherIsBetter ?? true;
+  return { value: `${pct}%`, tone: f > 0 === up ? "good" : "bad", vs: opts.vs };
+}
+
+const kpiOf = (home: HomeResponse, key: string) => home.kpis.find((k) => k.key === key);
+
+/**
+ * The four Growth tiles: Sales from ads, Ad spend, Return, Cost per order. Counts and costs come straight from the api; the sales value is
+ * only ever worked out from a return and the spend (return = sales / spend), and a goal that counts orders has no value to show, so its
+ * tile says why instead of a 0. `compareVs` is the window's compare words ("" when compare is off).
+ */
+export function homeTiles(home: HomeResponse, compareVs: string, windowWords: string): TileProps[] {
+  const currency = moneyCurrency(home.pacing.monthlyCeiling, home.pacing.spentThisMonth);
+  const unit = unitFor(home.outcome.kind);
+  const outcomes = kpiOf(home, "outcomes");
+  const spend = kpiOf(home, "spend");
+  const eff = kpiOf(home, home.efficiency.metric);
+  const count = figureValue(outcomes?.figure);
+  const spendNow = figureValue(spend?.figure);
+  const isReturn = home.efficiency.metric === "roas";
+  const effNow = figureValue(eff?.figure);
+
+  const sales = isReturn && effNow !== undefined && spendNow !== undefined ? effNow * spendNow : undefined;
+  const cost = !isReturn ? effNow : count !== undefined && count > 0 && spendNow !== undefined ? spendNow / count : undefined;
+  const source = (n: string) => `${n} · ${windowWords}`;
+  const countSource = count !== undefined ? `${formatCount(count)} ${count === 1 ? unit.one : unit.many} · paid clicks only` : undefined;
+
+  return [
+    sales !== undefined
+      ? { label: "Sales from ads", value: formatMoney(sales, currency), delta: fractionDelta(outcomes?.change, { vs: compareVs }), source: countSource ?? source("return × ad spend") }
+      : {
+          label: "Sales from ads",
+          na: count !== undefined ? `Not counted: this goal counts ${unit.many}, not their value` : (absentReason(outcomes?.figure) ?? "Not available yet"),
+          source: countSource,
+        },
+    spendNow !== undefined
+      ? { label: "Ad spend", value: formatMoney(spendNow, currency), delta: fractionDelta(spend?.change, { vs: compareVs, higherIsBetter: true }), source: source("all connected ad channels") }
+      : { label: "Ad spend", na: absentReason(spend?.figure) ?? "Not available yet", source: windowWords },
+    isReturn && effNow !== undefined
+      ? { label: "Return", value: `${effNow.toFixed(1)}× return`, delta: fractionDelta(eff?.change, { vs: compareVs }), source: "sales from ads ÷ ad spend" }
+      : { label: "Return", na: isReturn ? (absentReason(eff?.figure) ?? "Not available yet") : "Not counted: this goal counts orders, so there is no sales value to divide", source: "sales from ads ÷ ad spend" },
+    cost !== undefined
+      ? {
+          label: `Cost per ${unit.one}`,
+          value: formatMoney(cost, currency),
+          delta: !isReturn ? fractionDelta(eff?.change, { vs: compareVs, higherIsBetter: false }) : undefined,
+          source: `ad spend ÷ ${unit.many} from ads`,
+        }
+      : { label: `Cost per ${unit.one}`, na: absentReason(eff?.figure) ?? "Not available yet", source: `ad spend ÷ ${unit.many} from ads` },
+  ];
+}
+
+export function moneyCurrency(...monies: Array<Money | undefined>): string {
+  for (const m of monies) if (m !== undefined && "currency" in m) return m.currency;
+  return "";
+}
+
+// -- Spend against the ceiling -----------------------------------------------------------------
+
+export interface SpendPace {
+  spent: number;
+  ceiling: number;
+  currency: string;
+  /** Whole percent of the ceiling used, capped at 100 for the meter. */
+  pctCeiling: number;
+  /** Whole percent of the month gone; undefined when the api did not say how long the month is. */
+  pctMonth: number | undefined;
+  day: number | undefined;
+  daysInMonth: number | undefined;
+  /** What it is on course for by month end; undefined before day 1 has a figure. */
+  projected: number | undefined;
+  status: "on_pace" | "ahead" | "behind" | "over";
+  word: string;
+}
+
+/** The month's spend against its ceiling. Undefined when either money figure is absent (the page then says why). */
+export function spendPace(p: HomeResponse["pacing"]): SpendPace | undefined {
+  if (!("value" in p.spentThisMonth) || !("value" in p.monthlyCeiling) || p.monthlyCeiling.value <= 0) return undefined;
+  const spent = p.spentThisMonth.value;
+  const ceiling = p.monthlyCeiling.value;
+  const daysInMonth = p.series?.daysInMonth;
+  const day = daysInMonth !== undefined ? Math.max(1, daysInMonth - p.daysLeft) : undefined;
+  const pctMonth = day !== undefined && daysInMonth ? Math.round((day / daysInMonth) * 100) : undefined;
+  const projected = day !== undefined && daysInMonth ? Math.round((spent / day) * daysInMonth) : undefined;
+  const pctCeiling = Math.round((spent / ceiling) * 100);
+  let status: SpendPace["status"] = "on_pace";
+  if (spent >= ceiling) status = "over";
+  else if (projected !== undefined && projected > ceiling) status = "ahead";
+  else if (projected !== undefined && projected < ceiling * 0.6) status = "behind";
+  const word = status === "over" ? "At the ceiling" : status === "ahead" ? "Ahead of pace" : status === "behind" ? "Under pace" : "On pace";
+  return { spent, ceiling, currency: p.spentThisMonth.currency, pctCeiling: Math.min(100, pctCeiling), pctMonth, day, daysInMonth, projected, status, word };
+}
+
+// -- Channels and campaigns ----------------------------------------------------------------------
+
+/** The apps behind each ad platform the api reports. Meta's one platform covers Instagram and Facebook; the api does not split them. */
+export const PLATFORM_APPS: Record<AdPlatform, { logos: string[]; label: string }> = {
+  meta: { logos: ["instagram", "facebook"], label: "Instagram and Facebook" },
+  google_ads: { logos: ["google_search"], label: "Google" },
+  linkedin: { logos: ["linkedin"], label: "LinkedIn" },
+  x: { logos: ["x"], label: "X" },
+};
+
+/** The `?channel=` key of the manage panels (`ads-channels.ts`) for each platform. */
+export const PLATFORM_PANEL: Record<AdPlatform, "meta" | "google" | "linkedin" | "x"> = { meta: "meta", google_ads: "google", linkedin: "linkedin", x: "x" };
+
+export type CampaignFilter = "all" | "running" | AdPlatform;
+
+/** What a status word says, as a pill tone and the word itself (colour is never the only signal). */
+export function statusTone(status: string): "ok" | "high" | "med" | "crit" {
+  const s = status.toLowerCase();
+  if (s.includes("reject") || s.includes("problem") || s.includes("fail")) return "crit";
+  if (s.includes("pause") || s.includes("ended") || s.includes("draft") || s.includes("complete") || s.includes("archiv")) return "med";
+  if (s.includes("reduc") || s.includes("learning") || s.includes("limited") || s.includes("review") || s.includes("over")) return "high";
+  return "ok";
+}
+
+export const isRunning = (status: string) => statusTone(status) === "ok" || status.toLowerCase().includes("learning");
+
+export type CampaignRow = ChannelsResponse["campaigns"][number];
+
+/** The campaigns the chip and search leave in. `query` is matched against the name and the platform's words. */
+export function filterCampaigns(rows: readonly CampaignRow[], filter: CampaignFilter, query: string): CampaignRow[] {
+  const q = query.trim().toLowerCase();
+  return rows.filter((c) => {
+    if (filter === "running" && !isRunning(c.status)) return false;
+    if (filter !== "all" && filter !== "running" && c.platform !== filter) return false;
+    return q === "" || c.name.toLowerCase().includes(q) || PLATFORM_APPS[c.platform].label.toLowerCase().includes(q);
+  });
+}
+
+/**
+ * Cost per result in words: money per order for a cost goal, a multiple for a return. An absent figure is its reason, never 0.
+ */
+export function efficiencyText(metric: ChannelsResponse["efficiency"]["metric"], f: Figure, currency: string, unitOne: string): string {
+  const v = figureValue(f);
+  if (v === undefined) return "–";
+  return metric === "roas" ? `${v.toFixed(1)}×` : `${formatMoney(v, currency)} / ${unitOne}`;
+}
+
+/** Ad spend per platform for the "Ad spend by channel" card: the share of the total, only from platforms with a spend figure. */
+export function spendByPlatform(c: ChannelsResponse): Array<{ platform: AdPlatform; spend: number; share: number; efficiency: Figure; currency: string }> {
+  const rows = c.health.filter((h) => "value" in h.spend && h.spend.value > 0).map((h) => ({ platform: h.platform, spend: (h.spend as { value: number }).value, efficiency: h.efficiency, currency: (h.spend as { currency: string }).currency }));
+  const total = rows.reduce((s, r) => s + r.spend, 0);
+  return rows.map((r) => ({ ...r, share: total > 0 ? r.spend / total : 0 })).sort((a, b) => b.spend - a.spend);
+}
+
+/** "3% of the ceiling used" style percent text. */
+export const pctWords = (fraction: number) => formatPercent(fraction);
+
+// -- Spend decisions --------------------------------------------------------------------------------
+
+/**
+ * What approving a decision commits in ad spend, for the "Yes, spend X" confirm: a new campaign's daily budget, or the rise of a daily
+ * budget. A move that only shifts budget between campaigns commits nothing extra. Undefined when the decision's ops carry no money.
+ * `perDay` says the amount is a daily figure.
+ */
+export function spendCommitment(d: Pick<DecisionView, "ops">, fallbackCurrency: string): { amount: number; currency: string; perDay: boolean } | undefined {
+  let total = 0;
+  let currency = fallbackCurrency;
+  let found = false;
+  for (const op of d.ops) {
+    if (op.op === "create_campaign") {
+      const spec = (op.to ?? {}) as { dailyBudget?: unknown; currency?: unknown };
+      if (typeof spec.dailyBudget === "number" && spec.dailyBudget > 0) {
+        total += spec.dailyBudget;
+        found = true;
+        if (typeof spec.currency === "string") currency = spec.currency;
+      }
+    } else if (op.op === "set_daily_budget" && typeof op.to === "number" && typeof op.from === "number" && op.to > op.from) {
+      total += op.to - op.from;
+      found = true;
+    }
+  }
+  return found && total > 0 ? { amount: total, currency, perDay: true } : undefined;
+}
+
+/** "Yes, spend ₹500 a day", or the plain verb when nothing extra is spent. */
+export function spendConfirmLabel(c: ReturnType<typeof spendCommitment>): string {
+  return c ? `Yes, spend ${formatMoney(c.amount, c.currency)}${c.perDay ? " a day" : ""}` : "Yes, apply it";
+}
+
+// -- CSV ---------------------------------------------------------------------------------------------
+
+const csvCell = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+
+/** The visible campaigns as CSV text (what "Download CSV" saves). An absent figure is empty, never 0. */
+export function campaignsCsv(rows: readonly CampaignRow[], metric: ChannelsResponse["efficiency"]["metric"]): string {
+  const head = ["Campaign", "Channel", "Status", "Daily budget", "Ad spend", "Currency", "Results", metric === "roas" ? "Return" : "Cost per result"];
+  const num = (f: Money | Figure) => {
+    const v = figureValue(f);
+    return v === undefined ? "" : String(v);
+  };
+  const body = rows.map((c) => [
+    c.name,
+    PLATFORM_APPS[c.platform].label,
+    c.status,
+    num(c.dailyBudget),
+    num(c.spend),
+    moneyCurrency(c.spend),
+    num(c.outcomes),
+    num(c.efficiency),
+  ]);
+  return [head, ...body].map((r) => r.map((x) => csvCell(String(x))).join(",")).join("\n");
+}
+
+// -- What's working ----------------------------------------------------------------------------------------
+
+/** The five tiles of What's working: Sales, Orders, Return, Cost per order, and the view-only orders we do not count (never a 0). */
+export function workingTiles(home: HomeResponse, compareVs: string, windowWords: string): TileProps[] {
+  const [sales, , ret, cost] = homeTiles(home, compareVs, windowWords);
+  const unit = unitFor(home.outcome.kind);
+  const outcomes = kpiOf(home, "outcomes");
+  const count = figureValue(outcomes?.figure);
+  const orders: TileProps =
+    count !== undefined
+      ? { label: `${unit.many.charAt(0).toUpperCase()}${unit.many.slice(1)} from ads`, value: formatCount(count), delta: fractionDelta(outcomes?.change, { vs: compareVs }), source: `paid clicks only · ${windowWords}` }
+      : { label: `${unit.many.charAt(0).toUpperCase()}${unit.many.slice(1)} from ads`, na: absentReason(outcomes?.figure) ?? "Not available yet", source: windowWords };
+  const viewOnly: TileProps = {
+    label: `${unit.many.charAt(0).toUpperCase()}${unit.many.slice(1)} after seeing an ad`,
+    na: "Not counted",
+    source: "Some channels also report orders after only a view; we count clicks only",
+  };
+  return [sales, orders, ret, cost, viewOnly];
+}
+
+/** Dates (UTC day) of the eight weekly buckets of a Home KPI spark, oldest first. The buckets are 7 days each and end where the window ends (`to` is exclusive). */
+export function sparkWeekStarts(windowTo: string, buckets: number): string[] {
+  const end = Date.parse(`${windowTo.slice(0, 10)}T00:00:00.000Z`);
+  if (Number.isNaN(end)) return [];
+  return Array.from({ length: buckets }, (_, i) => new Date(end - (buckets - i) * 7 * 86_400_000).toISOString().slice(0, 10));
+}
+
+/** The weekly outcomes as chart points; weeks the api could not read are left out, never drawn as zero. */
+export function weeklyOutcomePoints(home: HomeResponse): Array<{ date: string; value: number }> {
+  const spark = kpiOf(home, "outcomes")?.spark ?? [];
+  const dates = sparkWeekStarts(home.window.to, spark.length);
+  return spark.flatMap((f, i) => {
+    const v = figureValue(f);
+    return v === undefined || !dates[i] ? [] : [{ date: dates[i], value: v }];
+  });
+}
+
+/** Up to three plain sentences about what changed, each only from a figure that is present. */
+export function whatChangedLines(home: HomeResponse, openDecisions: number | undefined, windowWords: string): string[] {
+  const out: string[] = [];
+  const currency = moneyCurrency(home.pacing.monthlyCeiling, home.pacing.spentThisMonth);
+  const unit = unitFor(home.outcome.kind);
+  const outcomes = kpiOf(home, "outcomes");
+  const eff = kpiOf(home, home.efficiency.metric);
+  const oc = figureValue(outcomes?.change);
+  if (oc !== undefined && Math.round(Math.abs(oc) * 100) > 0) out.push(`${unit.many.charAt(0).toUpperCase()}${unit.many.slice(1)} from ads are ${Math.round(Math.abs(oc) * 100)}% ${oc > 0 ? "up" : "down"} on the period before (${windowWords}).`);
+  const ec = figureValue(eff?.change);
+  const now = figureValue(eff?.figure);
+  if (ec !== undefined && now !== undefined && Math.round(Math.abs(ec) * 100) > 0) {
+    const nowText = home.efficiency.metric === "roas" ? `${now.toFixed(1)}×` : formatMoney(now, currency);
+    out.push(home.efficiency.metric === "roas" ? `Return is ${Math.round(Math.abs(ec) * 100)}% ${ec > 0 ? "higher" : "lower"}, at ${nowText}.` : `Cost per ${unit.one} is ${Math.round(Math.abs(ec) * 100)}% ${ec < 0 ? "lower" : "higher"}, at ${nowText}.`);
+  }
+  if (openDecisions !== undefined && openDecisions > 0) out.push(`${openDecisions} ${openDecisions === 1 ? "decision is" : "decisions are"} waiting on you.`);
+  return out;
+}

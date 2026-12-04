@@ -510,7 +510,7 @@ export function FirstRunView(p: FirstRunViewProps) {
           <div role="alert" className="grid gap-1 px-6 pb-2 text-right text-sm text-destructive-on-tint">
             <p>{p.sendError}</p>
             <p className="text-xs text-muted-foreground">
-              You can also <Link href="/dashboard/ads?channel=meta" className="underline underline-offset-2">manage Meta campaigns</Link> yourself without a plan.
+              You can also <Link href="/dashboard/growth/campaigns?channel=meta" className="underline underline-offset-2">manage Meta campaigns</Link> yourself without a plan.
             </p>
           </div>
         ) : null}
