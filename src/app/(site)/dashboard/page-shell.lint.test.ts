@@ -54,6 +54,10 @@ export const DELEGATES: Record<string, string> = {
   "growth/rules/page.tsx": "components/growth-v2/rules-screen.tsx",
   "growth/goals/page.tsx": "components/growth-v2/goals-screen.tsx",
   "growth/start/page.tsx": "components/growth-v2/first-run-screen.tsx",
+  // Growth campaign builder (L6): the title is the plan or campaign name, so the screen opens the shell and header.
+  "growth/campaigns/new/plan/page.tsx": "components/growth-campaign/plan-screen.tsx",
+  "growth/campaigns/[id]/page.tsx": "components/growth-campaign/campaign-edit-screen.tsx",
+  "growth/campaigns/[id]/started/page.tsx": "components/growth-campaign/started-screen.tsx",
   // Presence.
   "presence/page.tsx": "components/presence/presence-home.tsx",
   "presence/review-poster/page.tsx": "components/presence/review-poster.tsx",

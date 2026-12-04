@@ -1,0 +1,211 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { useQuery } from "@tanstack/react-query";
+import { Check } from "lucide-react";
+import { ChannelLogo, ChannelLogoStack, EmptyState, ErrorState, NotAvailableYet, StatusPill, channelName } from "@/components/console";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { growthApi } from "@/lib/api/growth";
+import { useAudienceSets } from "@/hooks/use-audience-library";
+import { cn } from "@/lib/utils";
+import {
+  PLAN_API_GAPS, PLAN_APPS, PLAN_GOALS, activeApps, dailySpend, goalByKey, planDays, sharePercents, splitBudget, toggleApp,
+  type CampaignPlan, type ConnectionMap, type PlanAppKey,
+} from "@/lib/api/campaign-plan";
+import { settingsChannelForApp } from "@/lib/channel-settings-spec";
+import { PlanCard, PlanRow } from "./ui-bits";
+
+interface SectionProps {
+  plan: CampaignPlan;
+  update: (patch: Partial<CampaignPlan>) => void;
+  money: (n: number) => string;
+}
+
+const APP_NAME: Record<PlanAppKey, string> = {
+  instagram: "Instagram", facebook: "Facebook", messenger: "Messenger", threads: "Threads", whatsapp_status: "WhatsApp Status",
+  google_search: "Google Search", google_shopping: "Google Shopping", youtube: "YouTube", linkedin: "LinkedIn", x: "X", tiktok: "TikTok",
+};
+export function appName(k: PlanAppKey): string {
+  return channelName(k) || APP_NAME[k];
+}
+
+/** 1. Goal. The most you will pay per order is the profit guard's number (CA-4): shown as not available, never made up. */
+export function GoalCard({ plan, update }: Pick<SectionProps, "plan" | "update">) {
+  const [open, setOpen] = React.useState(false);
+  const goal = goalByKey(plan.brief.goal);
+  return (
+    <PlanCard num={1} title="Goal and the most you will pay" right={<Button size="sm" variant="ghost" onClick={() => setOpen((v) => !v)} aria-expanded={open}>Change</Button>}>
+      <PlanRow lead={<Check className="size-4 text-success" aria-hidden />} title={`More ${goal.result}${plan.brief.text ? `: ${plan.brief.text}` : ""}`} note="Counted from your connected accounts" />
+      {open && (
+        <div role="group" aria-label="Goal" className="flex flex-wrap gap-2 px-4 py-3">
+          {PLAN_GOALS.map((g) => (
+            <button key={g.key} type="button" aria-pressed={g.key === plan.brief.goal} onClick={() => update({ brief: { ...plan.brief, goal: g.key } })} className={cn("rounded-full border px-3 py-1 text-sm", g.key === plan.brief.goal ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted")}>{g.label}</button>
+          ))}
+        </div>
+      )}
+      <div className="px-4 py-3"><NotAvailableYet what={`${PLAN_API_GAPS.limit!.need} (${PLAN_API_GAPS.limit!.row})`} title="The most you will pay per order" /></div>
+    </PlanCard>
+  );
+}
+
+/** 2. Budget and dates. */
+export function BudgetCard({ plan, update, money }: SectionProps) {
+  const days = planDays(plan.startDate, plan.endDate);
+  const daily = dailySpend(plan.budget, plan.startDate, plan.endDate);
+  return (
+    <PlanCard num={2} title="Budget and dates">
+      <div className="grid gap-3 px-4 py-3 sm:grid-cols-3">
+        <label className="space-y-1 text-sm"><span className="font-medium">Total budget ({plan.currency})</span>
+          <Input inputMode="decimal" value={plan.budget ? String(plan.budget) : ""} onChange={(e) => update({ budget: Math.max(0, Math.round(Number(e.target.value.replace(/[^0-9.]/g, "")) || 0)) })} placeholder="For the whole campaign" />
+        </label>
+        <label className="space-y-1 text-sm"><span className="font-medium">Starts</span><Input type="date" value={plan.startDate} onChange={(e) => update({ startDate: e.target.value })} /></label>
+        <label className="space-y-1 text-sm"><span className="font-medium">Ends</span><Input type="date" value={plan.endDate} min={plan.startDate} onChange={(e) => update({ endDate: e.target.value })} /></label>
+      </div>
+      <PlanRow
+        title={plan.budget > 0 && days > 0 ? `${money(plan.budget)} over ${days} ${days === 1 ? "day" : "days"}` : "Set a budget and dates"}
+        note={daily > 0 ? `About ${money(daily)} a day to start. Ad spend is billed by each channel in its own ad account.` : "A budget above zero and an end date after the start are needed to start."}
+      />
+      <PlanRow title="End early if products run low on stock" note="Saved with the plan. Peakhour cannot read stock levels for this plan yet." action={<Switch aria-label="End early if products run low on stock" checked={plan.stockGuard} onCheckedChange={(v) => update({ stockGuard: v })} />} />
+    </PlanCard>
+  );
+}
+
+/** 3. Where it runs: one switch per app, the logo, and the budget share. Turning one on or off moves shares; the total never changes. */
+export function WhereCard({ plan, update, money, connections }: SectionProps & { connections: ConnectionMap | null }) {
+  const on = activeApps(plan);
+  const parts = splitBudget(plan.budget, on);
+  const pct = sharePercents(plan.budget, on);
+  const mix = on.map((k) => `${appName(k)} ${pct[k] ?? 0} percent`).join(", ");
+  const set = (k: PlanAppKey, v: boolean) => update({ apps: toggleApp(plan, k, v).apps });
+  const main = PLAN_APPS.filter((a) => !a.minor && !a.unavailable);
+  const minor = PLAN_APPS.filter((a) => a.minor);
+  const tiktok = PLAN_APPS.find((a) => a.unavailable);
+  return (
+    <PlanCard num={3} title="Where it runs" right="recommended by Peakhour · turn any channel on or off">
+      {on.length > 0 && plan.budget > 0 && (
+        <div className="space-y-2 px-4 py-3">
+          <div role="img" aria-label={`Budget split: ${mix}`} className="flex h-2.5 overflow-hidden rounded-full bg-muted">
+            {on.map((k, i) => <i key={k} style={{ width: `${pct[k] ?? 0}%` }} className={cn("block h-full", ["bg-chart-1", "bg-chart-2", "bg-chart-3", "bg-chart-4", "bg-chart-5"][i % 5])} />)}
+          </div>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-micro">
+            {on.map((k) => <span key={k} className="inline-flex items-center gap-1"><ChannelLogo channel={k} size={14} />{appName(k)} {pct[k] ?? 0}%</span>)}
+          </div>
+        </div>
+      )}
+      {main.map((a) => {
+        const conn = connections?.[a.channel] ?? "absent";
+        const def = plan.apps[a.key];
+        return (
+          <PlanRow key={a.key}
+            lead={<ChannelLogo channel={a.key} showName={false} size={20} />}
+            title={`${appName(a.key)}${def.on ? ` · about ${money(parts[a.key] ?? 0)}` : " · off"}`}
+            note={<>{def.note}{conn === "absent" && <> · <Link className="underline" href="/dashboard/integrations">Connected accounts</Link></>}{conn === "needs_reauth" && <> · needs reconnecting in <Link className="underline" href="/dashboard/integrations">Connected accounts</Link></>}</>}
+            action={<Switch aria-label={`${appName(a.key)} ${def.on ? "on" : "off"}`} checked={def.on} onCheckedChange={(v) => set(a.key, v)} />}
+          />
+        );
+      })}
+      <PlanRow
+        lead={<ChannelLogoStack channels={["messenger", "threads", "whatsapp_status"]} size={14} />}
+        title="Messenger, Threads, WhatsApp Status and partner apps"
+        note={<>
+          <span className="block">Off unless you add one. Tap to add it.</span>
+          <span className="mt-1.5 flex flex-wrap gap-1.5">
+            {minor.map((a) => (
+              <button key={a.key} type="button" aria-pressed={plan.apps[a.key].on} onClick={() => set(a.key, !plan.apps[a.key].on)} className={cn("inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-sm", plan.apps[a.key].on ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted")}>
+                <ChannelLogo channel={a.key} showName={false} size={14} />{appName(a.key)}
+              </button>
+            ))}
+          </span>
+        </>}
+      />
+      <PlanRow note="Instagram and Facebook share one budget in your Meta ad account. Meta moves it between the two each day, so the split is an estimate; turn either one off to run on just the other." />
+      {tiktok && (
+        <PlanRow lead={<span className="opacity-40"><ChannelLogo channel="tiktok" showName={false} size={20} /></span>} title={<span className="text-muted-foreground">TikTok</span>} note="Not available yet" action={<StatusPill tone="med">Not available</StatusPill>} />
+      )}
+      <PlanRow title="Move money between channels each week, toward the cheapest results" note="Saved with the plan, within your limits. Raises are at most 20% a step; cuts happen at once." action={<Switch aria-label="Move money between channels each week" checked={plan.rebalance} onCheckedChange={(v) => update({ rebalance: v })} />} />
+      <PlanRow note={`Turning a channel off moves its share to the others; turning one on takes a share from them. The total stays ${money(plan.budget)}.`} />
+    </PlanCard>
+  );
+}
+
+/** 4. Who sees it: the audience sets the library already holds. */
+export function WhoCard({ plan, update }: Pick<SectionProps, "plan" | "update">) {
+  const sets = useAudienceSets({});
+  const chosen = new Set(plan.audienceIds);
+  const flip = (id: string) => update({ audienceIds: chosen.has(id) ? plan.audienceIds.filter((x) => x !== id) : [...plan.audienceIds, id] });
+  return (
+    <PlanCard num={4} title="Who sees it" right={<Link className="underline" href="/dashboard/growth/campaigns/audiences">Audiences</Link>}>
+      <div className="space-y-2 px-4 py-3">
+        {sets.isError ? <ErrorState what="your audiences" onRetry={() => void sets.refetch()} /> : !sets.data ? <p className="text-sm text-muted-foreground">Loading your audiences</p> : sets.data.sets.length === 0 ? (
+          <EmptyState title="No audiences yet" text="Peakhour describes who sees the ads from your business profile. Add one in Audiences, or start without one." action={<Button asChild size="sm" variant="outline"><Link href="/dashboard/growth/campaigns/audiences">Open Audiences</Link></Button>} />
+        ) : (
+          <div role="group" aria-label="Audiences" className="flex flex-wrap gap-2">
+            {sets.data.sets.slice(0, 12).map((s) => (
+              <button key={s.id} type="button" aria-pressed={chosen.has(s.id)} onClick={() => flip(s.id)} className={cn("rounded-full border px-3 py-1 text-sm", chosen.has(s.id) ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted")}>{s.name}</button>
+            ))}
+          </div>
+        )}
+        <p className="text-sm text-muted-foreground">One description, turned into each channel&rsquo;s own audience. Customer lists are used only for customers who agreed to marketing, and are scrambled before they leave Peakhour.</p>
+      </div>
+    </PlanCard>
+  );
+}
+
+/** 5. The ads: the approved creatives for the channels in the plan. Review and approval live in Ad creatives. */
+export function AdsCard({ plan }: Pick<SectionProps, "plan">) {
+  const q = useQuery({ queryKey: ["growth-creatives", "approved-by-channel"], queryFn: () => growthApi.listCreatives({ status: ["approved", "deployed"], limit: 100 }), staleTime: 60_000, retry: false });
+  const channels = new Set(PLAN_APPS.filter((a) => plan.apps[a.key]?.on).map((a) => settingsChannelForApp(a.key)));
+  const shown = (q.data?.creatives ?? []).filter((c) => c.approvalState === "approved" && channels.has(c.platform === "google_ads" ? "google" : (c.platform as never))).slice(0, 5);
+  return (
+    <PlanCard num={5} title="The ads" right={<Link className="underline" href="/dashboard/growth/campaigns/creatives">Ad creatives</Link>}>
+      {q.isError ? <div className="px-4 py-3"><ErrorState what="your ads" onRetry={() => void q.refetch()} /></div> : !q.data ? <PlanRow note="Loading your ads" /> : shown.length === 0 ? (
+        <PlanRow title="No approved ad for these channels yet" note="Approve one in Ad creatives, or make one in Studio. A plan can be drafted without them, but it cannot start." action={<Button asChild size="sm" variant="outline"><Link href="/dashboard/growth/campaigns/creatives">Review ads</Link></Button>} />
+      ) : shown.map((c) => <PlanRow key={c.id} title={c.headlines[0] ?? c.bodyTexts[0] ?? "Ad"} note={`${c.platform === "meta" ? "Instagram and Facebook" : c.platform === "google_ads" ? "Google" : c.platform === "linkedin" ? "LinkedIn" : "X"}`} action={<StatusPill tone="ok">Approved</StatusPill>} />)}
+      <PlanRow note="Every ad has a version for each place it shows. Copy is checked against each channel's rules." />
+    </PlanCard>
+  );
+}
+
+/** 6. Offer (optional). */
+export function OfferCard({ plan, update }: Pick<SectionProps, "plan" | "update">) {
+  return (
+    <PlanCard num={6} title="Offer" right="optional">
+      <div className="space-y-1 px-4 py-3 text-sm">
+        <label className="block space-y-1"><span className="font-medium">{plan.brief.offer ? "Offer" : "No offer"}</span>
+          <Input value={plan.brief.offer ?? ""} onChange={(e) => update({ brief: { ...plan.brief, offer: e.target.value } })} placeholder="For example: free delivery over a set amount" />
+        </label>
+        <p className="text-muted-foreground">An offer is checked against your product margin before it starts. That check is not available yet.</p>
+      </div>
+    </PlanCard>
+  );
+}
+
+/** 7. Where people land. */
+export function LandCard({ plan, update }: Pick<SectionProps, "plan" | "update">) {
+  const ok = /^https:\/\/[^\s/]+\.[^\s]+$/i.test(plan.landingUrl.trim());
+  return (
+    <PlanCard num={7} title="Where people land">
+      <div className="space-y-1 px-4 py-3 text-sm">
+        <label className="block space-y-1"><span className="font-medium">Page address</span>
+          <Input inputMode="url" value={plan.landingUrl} onChange={(e) => update({ landingUrl: e.target.value })} placeholder="https://" aria-invalid={plan.landingUrl.trim() !== "" && !ok} />
+        </label>
+        {plan.landingUrl.trim() !== "" && !ok ? <p className="text-destructive-on-tint">Use a full address that starts with https://.</p> : <p className="text-muted-foreground">The page every ad sends people to. Whether it is in stock and how fast it loads is not checked yet.</p>}
+      </div>
+    </PlanCard>
+  );
+}
+
+/** 8. How it is measured. */
+export function MeasuredCard({ plan, update }: Pick<SectionProps, "plan" | "update">) {
+  const result = goalByKey(plan.brief.goal).result;
+  return (
+    <PlanCard num={8} title="How it is measured" right={<Link className="underline" href="/dashboard/growth/campaigns/tracking">Tracking</Link>}>
+      <PlanRow lead={<Check className="size-4 text-success" aria-hidden />} title={`Results are counted as ${result}`} note="Each order has one owner: a paid click, then a tagged link from a post or email, then the store." />
+      <PlanRow title="Hold out a region for the whole campaign" note="Comparing it with similar places shows how many orders the ads caused, not just touched. Saved with the plan." action={<Switch aria-label="Hold out a region" checked={plan.holdout} onCheckedChange={(v) => update({ holdout: v })} />} />
+    </PlanCard>
+  );
+}
+

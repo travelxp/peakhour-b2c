@@ -1,22 +1,15 @@
-import Link from "next/link";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { NotAvailableYet } from "@/components/console";
-import { Button } from "@/components/ui/button";
+import { CampaignsTabs } from "@/components/growth-v2/campaigns-tabs";
+import { AudiencesView } from "@/components/growth-campaign/audiences-view";
 
-/**
- * Placeholder for a route of the Console redesign (docs/ux/console-redesign/MAP.md). It exists so the navigation never 404s.
- * The page lane that owns this directory replaces this file.
- */
 export default function Page() {
   return (
     <PageShell width="standard">
-      <PageHeader title="Audiences" description="Who sees your ads, and where each audience is synced." />
-      <NotAvailableYet what="the audiences table across channels" />
-      <div>
-        <Button asChild variant="outline" size="sm">
-          <Link href="/dashboard/growth/rules/audiences">Open the current version</Link>
-        </Button>
-      </div>
+      <PageHeader title="Audiences" description="The people your ads can reach, described once in words and kept in step on every channel." />
+      <CampaignsTabs />
+      <AudiencesView />
+      <NotAvailableYet what="customer-list audiences. They will use only customers who agreed to marketing, and are hashed before they leave Peakhour" title="Customer lists" />
     </PageShell>
   );
 }

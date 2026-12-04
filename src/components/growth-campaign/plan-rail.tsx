@@ -1,0 +1,89 @@
+"use client";
+
+import * as React from "react";
+import { AlertTriangle, Check, CircleHelp, X } from "lucide-react";
+import { ConfirmAction, NotAvailableYet, StatusPill } from "@/components/console";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { PLAN_API_GAPS, activeApps, dailySpend, preflightSummary, startPlan, startSummary, type CampaignPlan, type OverlapChoice, type PreflightCheck } from "@/lib/api/campaign-plan";
+import { appName } from "./plan-sections";
+
+const ICON: Record<PreflightCheck["state"], { Icon: typeof Check; cls: string; word: string }> = {
+  ok: { Icon: Check, cls: "text-success", word: "Clear" },
+  warn: { Icon: AlertTriangle, cls: "text-warning", word: "Check" },
+  fail: { Icon: X, cls: "text-destructive", word: "Fix first" },
+  unknown: { Icon: CircleHelp, cls: "text-muted-foreground", word: "Not checked" },
+};
+
+export function ForecastCard() {
+  return (
+    <section className="rounded-lg border bg-card">
+      <header className="flex items-center gap-2 px-4 py-3"><h2 className="font-display text-base font-semibold">What to expect</h2><span className="ml-auto"><StatusPill tone="med">Estimated</StatusPill></span></header>
+      <div className="border-t px-4 py-3"><NotAvailableYet what={`${PLAN_API_GAPS.forecast!.need} (${PLAN_API_GAPS.forecast!.row})`} title="Orders and sales range" /></div>
+    </section>
+  );
+}
+
+export function PreflightCard({ checks, overlap, onOverlap }: { checks: PreflightCheck[]; overlap: OverlapChoice; onOverlap: (c: OverlapChoice) => void }) {
+  const s = preflightSummary(checks);
+  const hasOverlap = checks.some((c) => c.id.startsWith("overlap:"));
+  return (
+    <section className="rounded-lg border bg-card">
+      <header className="flex items-center gap-2 px-4 py-3"><h2 className="font-display text-base font-semibold">Pre-flight check</h2><span className="ml-auto text-micro text-muted-foreground">{s.clear} of {s.total} clear</span></header>
+      <ul className="divide-y border-t">
+        {checks.map((c) => {
+          const { Icon, cls, word } = ICON[c.state];
+          return (
+            <li key={c.id} className="flex items-start gap-2.5 px-4 py-2.5 text-sm">
+              <Icon className={cn("mt-0.5 size-4 shrink-0", cls)} aria-hidden />
+              <span className="min-w-0"><span className="sr-only">{word}: </span>{c.text}{c.detail && <span className="block text-muted-foreground">{c.detail}</span>}</span>
+            </li>
+          );
+        })}
+      </ul>
+      {hasOverlap && (
+        <div role="group" aria-label="What to do with the running campaign" className="flex flex-wrap gap-2 border-t px-4 py-3">
+          {([["pause_old", "Pause the old one when this starts"], ["keep_both", "Keep both"]] as const).map(([k, label]) => (
+            <button key={k} type="button" aria-pressed={overlap === k} onClick={() => onOverlap(k)} className={cn("rounded-full border px-3 py-1 text-sm", overlap === k ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted")}>{label}</button>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** The Start card. Only an owner or admin may start; anyone can pause. Start asks first, stating daily and total spend. */
+export function StartCard({ plan, canSpend, checks, money, onSavePaused, saved }: { plan: CampaignPlan; canSpend: boolean | undefined; checks: PreflightCheck[]; money: (n: number) => string; onSavePaused: () => void; saved: boolean }) {
+  const [open, setOpen] = React.useState(false);
+  const [refused, setRefused] = React.useState<string | null>(null);
+  const blocking = checks.filter((c) => c.state === "fail");
+  const daily = dailySpend(plan.budget, plan.startDate, plan.endDate);
+  const apps = activeApps(plan);
+  const disabledReason = canSpend === false ? "Only the owner or an admin can start or raise spend." : blocking.length ? `Fix first: ${blocking.map((b) => b.text.toLowerCase()).join("; ")}.` : undefined;
+  return (
+    <section className="space-y-2.5 rounded-lg border border-primary bg-card px-4 py-3.5 shadow-lg" aria-label="Start this campaign">
+      <h3 className="font-display text-[0.9375rem] font-semibold">Start this campaign?</h3>
+      <p className="text-sm text-muted-foreground">{startSummary(plan, money, appName)} Each channel bills your ad account in its own currency.</p>
+      <div className="flex flex-wrap gap-1.5">
+        <Button size="sm" disabled={canSpend !== true || blocking.length > 0 || apps.length === 0} onClick={() => setOpen(true)}>Start campaign</Button>
+        <Button size="sm" variant="outline" onClick={onSavePaused}>{saved ? "Saved paused" : "Save paused"}</Button>
+      </div>
+      {disabledReason && <p className="text-micro text-muted-foreground">{disabledReason}</p>}
+      <p className="text-micro text-muted-foreground">Only the owner or an admin can start or raise spend. Anyone on the team can pause it.</p>
+      {saved && <p className="text-micro text-muted-foreground">Saved on this device. Nothing was created on any channel.</p>}
+      {refused && <NotAvailableYet what={refused} title="Starting the campaign" />}
+      <ConfirmAction
+        open={open}
+        onOpenChange={setOpen}
+        title="Start this campaign?"
+        what={`It starts spending: about ${money(daily)} a day.`}
+        where={apps.map(appName).join(", ")}
+        stops={`It stops on ${plan.endDate}, and never spends more than ${money(plan.budget)} in all.`}
+        cost={`${money(plan.budget)} ad spend at most, billed by each channel`}
+        confirmLabel={`Yes, spend up to ${money(plan.budget)}`}
+        cancelLabel="Not now"
+        onConfirm={() => { const r = startPlan(plan); setRefused(`${r.gap.need} (${r.gap.row}). Nothing was created or spent.`); }}
+      />
+    </section>
+  );
+}

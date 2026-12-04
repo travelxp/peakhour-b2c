@@ -1,22 +1,16 @@
-import Link from "next/link";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import { NotAvailableYet } from "@/components/console";
-import { Button } from "@/components/ui/button";
+import { NewCampaignScreen } from "@/components/growth-campaign/new-campaign-screen";
+import { BackLink, Steps } from "@/components/growth-campaign/ui-bits";
 
-/**
- * Placeholder for a route of the Console redesign (docs/ux/console-redesign/MAP.md). It exists so the navigation never 404s.
- * The page lane that owns this directory replaces this file.
- */
 export default function Page() {
   return (
-    <PageShell width="standard">
-      <PageHeader title="New campaign" description="Say what you want more of, and Peakhour drafts one plan across channels." />
-      <NotAvailableYet what="the campaign plan. No endpoint drafts a plan yet" />
+    <PageShell width="narrow">
       <div>
-        <Button asChild variant="outline" size="sm">
-          <Link href="/dashboard/ads">Open the current version</Link>
-        </Button>
+        <BackLink href="/dashboard/growth/campaigns">Campaigns</BackLink>
+        <PageHeader title="New campaign" description="Say what you want in your own words. Peakhour drafts a plan for you to check, and nothing spends until you start it." />
       </div>
+      <Steps current="say" />
+      <NewCampaignScreen />
     </PageShell>
   );
 }

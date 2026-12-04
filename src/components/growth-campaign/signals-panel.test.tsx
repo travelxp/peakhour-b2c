@@ -29,7 +29,7 @@ vi.mock("@/hooks/use-signals", () => ({
   useRemoveSignal: () => ({ mutate: () => {}, isPending: false }),
 }));
 
-const { default: SignalsPage } = await import("./page");
+const { SignalsPanel: SignalsPage } = await import("./signals-panel");
 
 beforeEach(() => {
   h.signals.signals = [];
@@ -88,7 +88,7 @@ describe("the Peakhour site tag card", () => {
   it("the page source no longer tells a LinkedIn removal that the site tag stops", async () => {
     const { readFileSync } = await import("node:fs");
     const { fileURLToPath } = await import("node:url");
-    const src = readFileSync(fileURLToPath(new URL("./page.tsx", import.meta.url)), "utf8");
+    const src = readFileSync(fileURLToPath(new URL("./signals-panel.tsx", import.meta.url)), "utf8");
     expect(src).not.toMatch(/site tag uses the same key/i);
   });
 });
