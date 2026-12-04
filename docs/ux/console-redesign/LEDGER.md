@@ -32,8 +32,8 @@ The owner asked on 2026-12-05 for the redesigned B2C Console to be built end to 
 | L2 | inbox-conversations, inbox-asks, inbox-results, leads, leads-companies | Inbox + Leads | merged | be2b7e89 |
 | L3 | content-home, content-results, content-plan, content-create, content-needs-ok, content-comments, content-calendar, content-channel | Content | merged | d446bc33 |
 | L4 | studio-make, studio-shortlist, studio-learned, acct-drive | Studio + Drive | merged | 46763145 |
-| L5 | growth-overview, growth-decisions, growth-campaigns, growth-working, growth-goals | Growth core | building | |
-| L6 | growth-new, growth-plan, growth-started, growth-campaign-edit, growth-audiences, growth-creatives, growth-tracking | Campaign builder | building | |
+| L5 | growth-overview, growth-decisions, growth-campaigns, growth-working, growth-goals | Growth core | merged | 6d17ed05 |
+| L6 | growth-new, growth-plan, growth-started, growth-campaign-edit, growth-audiences, growth-creatives, growth-tracking | Campaign builder | merged | b00daa3a |
 | L7 | commerce-overview, products, stock, pricing, reviews, assistant, carts, promos | Commerce | merged | 583a523f |
 | L8 | presence-overview, listing, reviews, requests, web-traffic, web-search, web-pages | Presence + Website | merged | c0104250 |
 | L9 | activity, acct-accounts, acct-peaks, acct-general, acct-team, acct-autonomy, acct-billing | Account + Autonomy | merged | 8e9e89d2 |
@@ -104,3 +104,20 @@ The owner asked on 2026-12-05 for the redesigned B2C Console to be built end to 
   - Support results: no By person breakdown.
   - Companies: no employer grouping and no "Start a lead".
   - No needs-you count for Inbox.
+- **Growth core (L5):**
+  - No sales-value KPI: "Sales from ads" is return times spend.
+  - No per-campaign sales value.
+  - The window supports only 7d, month and 90d, so 28d and Custom read "this month".
+  - The channels api refuses without a Growth plan (NO_MANDATE), so the table shows Not available yet and manual campaigns are reached through the manage panels.
+- **Campaign builder (L6):**
+  - Plan-draft endpoint (CA-1): drafts are saved on the device only.
+  - Sentence-to-plan (CA-2).
+  - Profit-guard limit per order (CA-4).
+  - Forecast (CA-6).
+  - Create on every channel with rollback (CA-3): Start shows Not available yet.
+  - Per-channel start result.
+  - Write endpoints for the other settings (CA-10..15).
+  - Change log with 24-hour undo (CA-15).
+  - Tracking: order-attribution summary, Shopify click-capture status and per-channel tag status.
+  - Creatives: placement previews, the "Getting tired" signal, the common traits of the best ads, and "Write new ads".
+  - Audiences: customer-list upload with consent and hashing.
