@@ -330,7 +330,7 @@ describe("tag management", () => {
 
 describe("dark mode: no hard-coded colour in the team desk markup", () => {
   const HEX = /(?:bg|text|border|ring|fill|stroke|from|to|via)-\[#[0-9a-fA-F]{3,8}\]|["'`(]#[0-9a-fA-F]{3,8}["'`)]/;
-  it.each(["desk-badges.tsx", "desk-controls.tsx", "note-card.tsx", "notes-panel.tsx", "ai-pause.tsx", "team-desk-card.tsx"])("%s has none", (file) => {
+  it.each(["desk-badges.tsx", "desk-controls.tsx", "note-card.tsx", "notes-panel.tsx", "ai-pause.tsx", "whatsapp-replies.tsx", "team-desk-card.tsx"])("%s has none", (file) => {
     expect(here(file)).not.toMatch(HEX);
   });
 });

@@ -5,8 +5,9 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 import { api } from "@/lib/api";
 import { deskTagsQuery } from "@/lib/nav-queries";
 import { useAuth } from "@/providers/auth-provider";
-import type { DeskNote, DeskSettings, DeskSettingsResponse, DeskTag, Priority, SavedView, SavedViewFilters, TeamMemberRef, ThreadAssignee, Viewer } from "@/lib/inbox-desk";
+import type { DeskNote, DeskSettings, DeskSettingsResponse, DeskTag, Priority, SavedView, SavedViewFilters, TeamMemberRef, ThreadAssignee, Viewer, WhatsappOrderOnly } from "@/lib/inbox-desk";
 import { PING_EVERY_MS, patchFromForm } from "@/lib/inbox-desk";
+import { chatAssistant, type Channel, type ChatAssistant } from "@/lib/inbox-view";
 
 /** The Inbox team desk's client (I3a): `/v1/inbox-desk/*`. One settings query, so the Inbox, Autopilot and the form read the same pause. */
 
@@ -278,6 +279,40 @@ export function useSetAiPause() {
       if (ctx?.previous) qc.setQueryData(key, ctx.previous);
     },
     onSettled: () => void qc.invalidateQueries({ queryKey: key }),
+  });
+}
+
+/**
+ * Whether "Order messages only" is on, so the assistant does not reply on WhatsApp. null = the settings have not answered: say neither.
+ * An older api without the field reads as off.
+ */
+export function useWaOrderOnlyOn(): boolean | null {
+  const { data } = useDeskSettings();
+  return data ? data.whatsappOrderOnly?.on === true : null;
+}
+
+/** What may be said about the assistant on a chat of this channel, from the same settings read. */
+export function useChatAssistant(channel: Channel): ChatAssistant {
+  const orderOnly = useWaOrderOnlyOn();
+  const { data } = useDeskSettings();
+  return chatAssistant(channel, orderOnly, data?.whatsappOrderOnly?.keepOtherChatsOut === true);
+}
+
+/** Save ONE of the two "WhatsApp replies" switches. ★Not optimistic: a switch moves only once the api has answered with the saved value. */
+export function useSetWhatsappOrderOnly() {
+  const qc = useQueryClient();
+  const { business } = useAuth();
+  const biz = business?._id ?? "none";
+  return useMutation({
+    mutationFn: (patch: Partial<WhatsappOrderOnly>) => api.post<{ whatsappOrderOnly: WhatsappOrderOnly }>(`${BASE}/whatsapp-order-only`, patch),
+    // the business the save was made for, even if another is picked before it answers
+    onMutate: () => ({ key: deskKeys.settings(biz) }),
+    onSuccess: async (res, _patch, ctx) => {
+      // a read started before the save must not put the old value back
+      await qc.cancelQueries({ queryKey: ctx.key });
+      qc.setQueryData<DeskSettingsResponse>(ctx.key, (old) => (old ? { ...old, whatsappOrderOnly: res.whatsappOrderOnly } : old));
+    },
+    onSettled: (_r, _e, _v, ctx) => void qc.invalidateQueries({ queryKey: ctx?.key ?? deskKeys.settings(biz) }),
   });
 }
 

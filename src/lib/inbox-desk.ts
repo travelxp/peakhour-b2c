@@ -86,10 +86,28 @@ export interface AiPauseCopy {
   notEmergencyStop: string;
 }
 
+/** "Order messages only" on WhatsApp: the two switches, as stored (keepOtherChatsOut is the value in effect). */
+export interface WhatsappOrderOnly {
+  on: boolean;
+  keepOtherChatsOut: boolean;
+}
+
+export interface WhatsappOrderOnlyCopy {
+  title: string;
+  on: string;
+  off: string;
+  keepOutTitle: string;
+  keepOut: string;
+  note: string;
+}
+
 export interface DeskSettingsResponse {
   settings: DeskSettings;
   defaults: { awayMessage: string; opensToken: string };
   aiPauseCopy: AiPauseCopy;
+  /** Absent on an older api: nothing is drawn and nothing is reworded. */
+  whatsappOrderOnly?: WhatsappOrderOnly;
+  whatsappOrderOnlyCopy?: WhatsappOrderOnlyCopy;
 }
 
 // ── who may do what (the api's requireRole is the real gate; this decides what to show) ────────────────────────────

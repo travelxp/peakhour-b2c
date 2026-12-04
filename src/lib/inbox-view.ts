@@ -477,8 +477,8 @@ export function markRead(marks: ReadMarks, row: Pick<InboxRow, "threadId" | "act
  * "Return to AI" on a thread a person holds. ★THERE IS NO "TAKE OVER" BUTTON (Inbox phase 2): typing and sending a reply takes the
  * conversation over, so the one hand-over step left is the way back. Null when the assistant holds the thread.
  */
-export function handoverAction(status: string): { kind: "return"; label: string; variant: "outline" } | null {
-  return status === "escalated" ? { kind: "return", label: "Return to AI", variant: "outline" } : null;
+export function handoverAction(status: string, assistantReplies = true): { kind: "return"; label: string; variant: "outline" } | null {
+  return status === "escalated" ? { kind: "return", label: assistantReplies ? "Return to AI" : "Hand back", variant: "outline" } : null;
 }
 
 /**
@@ -490,10 +490,27 @@ export function doneAction(state: InboxState, canChange: boolean): { kind: "done
   return state === "done" ? { kind: "reopen", label: "Reopen" } : { kind: "done", label: "Mark done" };
 }
 
+/**
+ * What may be said about the assistant on the open chat. Only a WhatsApp chat is ever anything but "replies": "unknown" until the
+ * settings have answered (or if the read failed), "quiet" while "Order messages only" is on, "quiet_kept_out" while other chats are
+ * kept out too.
+ */
+export type ChatAssistant = "replies" | "unknown" | "quiet" | "quiet_kept_out";
+
+export function chatAssistant(channel: Channel, orderOnly: boolean | null, keepOtherChatsOut: boolean): ChatAssistant {
+  if (channel !== "whatsapp" || orderOnly === false) return "replies";
+  if (orderOnly === null) return "unknown";
+  return keepOtherChatsOut ? "quiet_kept_out" : "quiet";
+}
+
 /** What a person is told after the mark changes. ★It says what happens next, because Done is also a promise about the customer. */
-export function doneToast(done: boolean, resumed: boolean): string {
+export function doneToast(done: boolean, resumed: boolean, assistant: ChatAssistant = "replies"): string {
   if (!done) return "Reopened.";
-  return resumed
+  // a chat that is not about an order is not saved then, so it cannot bring this one back
+  if (assistant === "quiet_kept_out") return "Marked done. A new message brings it back to your Open list only if it is about an order Peakhour asked about.";
+  if (resumed && assistant === "unknown") return "Marked done.";
+  // on a quiet number the next saved message leaves Done and is handed to the team, so it is back in Open
+  return resumed && assistant === "replies"
     ? "Marked done. The assistant will answer again if the customer writes back."
     : "Marked done. If the customer writes back, it will return to your Open list.";
 }

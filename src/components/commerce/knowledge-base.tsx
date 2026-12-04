@@ -86,7 +86,8 @@ import { Highlighted } from "@/components/commerce/highlighted";
 
 /**
  * Commerce -> Knowledge base. What your assistant knows beyond the catalog: the
- * answers it gives on WhatsApp and on your storefront. "Questions to answer" are
+ * answers it gives on your storefront, and on WhatsApp unless "Order messages
+ * only" is on. "Questions to answer" are
  * the things shoppers asked that it could not answer; answering one writes an
  * entry. Imported store policies are shown read-only (they refresh from
  * Shopify); take one over to write your own version.
