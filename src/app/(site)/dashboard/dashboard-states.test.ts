@@ -30,7 +30,8 @@ function walk(dir: string, out: string[] = []): string[] {
 
 describe("dashboard error and not-found boundaries", () => {
   it("finds the pillar folders", () => {
-    expect(pillars.length).toBeGreaterThanOrEqual(17);
+    // 16 after the Console redesign folded ads, insights, media, pages, strategist and tasks into redirects.
+    expect(pillars.length).toBeGreaterThanOrEqual(16);
   });
 
   it.each(pillars)("pillar %s has its own error.tsx", (pillar) => {
