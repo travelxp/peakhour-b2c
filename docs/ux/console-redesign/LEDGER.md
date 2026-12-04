@@ -16,27 +16,27 @@ The owner asked on 2026-12-05 for the redesigned B2C Console to be built end to 
 
 | Row | What | Lane | Status | Commit |
 |---|---|---|---|---|
-| F0.1 | Theme: `font-display`, pillar colour aliases | F0 | todo | |
-| F0.2 | Sidebar: 4 groups (Today, Grow, Store, Account), sub-items for the active pillar, badges | F0 | todo | |
-| F0.3 | Header: crumb, Ask box (⌘K), Needs you · N (0 and ? states), Peaks chip, business switcher, account chip; floating Ask removed | F0 | todo | |
-| F0.4 | Mobile: title row, icon bar, bottom bar (Home, Inbox, Content, Growth or Store, More); "Shop" label removed | F0 | todo | |
-| F0.5 | Shared parts in `src/components/console/`: Tile, TileGrid, WindowPicker (`?window=`), TrendChart, BreakdownTable, NeedsYouList, WorkLog, QueueSplit, PriceButton, Confirm, page states, TabsStrip (`?tab=`), ChannelLogo + channel catalogue | F0 | todo | |
-| F0.6 | `useNeedsYou()` and `useWorkLog()` adapters over the existing endpoints | F0 | todo | |
-| F0.7 | Nav data registers all 53 target routes; template lint test | F0 | todo | |
+| F0.1 | Theme: `font-display`, pillar colour aliases | F0 | merged | c16812c3 |
+| F0.2 | Sidebar: 4 groups (Today, Grow, Store, Account), sub-items for the active pillar, badges | F0 | merged | c16812c3 |
+| F0.3 | Header: crumb, Ask box (⌘K), Needs you · N (0 and ? states), Peaks chip, business switcher, account chip; floating Ask removed | F0 | merged | c16812c3 |
+| F0.4 | Mobile: title row, icon bar, bottom bar (Home, Inbox, Content, Growth or Store, More); "Shop" label removed | F0 | merged | c16812c3 |
+| F0.5 | Shared parts in `src/components/console/`: Tile, TileGrid, WindowPicker (`?window=`), TrendChart, BreakdownTable, NeedsYouList, WorkLog, QueueSplit, PriceButton, Confirm, page states, TabsStrip (`?tab=`), ChannelLogo + channel catalogue | F0 | merged | c16812c3 |
+| F0.6 | `useNeedsYou()` and `useWorkLog()` adapters over the existing endpoints | F0 | merged | c16812c3 |
+| F0.7 | Nav data registers all 53 target routes; template lint test | F0 | merged | c16812c3 |
 
 ## Phase 1: Pillar lanes (in parallel after F0)
 
 | Row | Pages (prototype ids) | Lane | Status | Commit |
 |---|---|---|---|---|
-| L1 | home, ask | Home + Ask | todo | |
-| L2 | inbox-conversations, inbox-asks, inbox-results, leads, leads-companies | Inbox + Leads | todo | |
-| L3 | content-home, content-results, content-plan, content-create, content-needs-ok, content-comments, content-calendar, content-channel | Content | todo | |
-| L4 | studio-make, studio-shortlist, studio-learned, acct-drive | Studio + Drive | todo | |
-| L5 | growth-overview, growth-decisions, growth-campaigns, growth-working, growth-goals | Growth core | todo | |
-| L6 | growth-new, growth-plan, growth-started, growth-campaign-edit, growth-audiences, growth-creatives, growth-tracking | Campaign builder | todo | |
-| L7 | commerce-overview, products, stock, pricing, reviews, assistant, carts, promos | Commerce | todo | |
-| L8 | presence-overview, listing, reviews, requests, web-traffic, web-search, web-pages | Presence + Website | todo | |
-| L9 | activity, acct-accounts, acct-peaks, acct-general, acct-team, acct-autonomy, acct-billing | Account + Autonomy | todo | |
+| L1 | home, ask | Home + Ask | building | |
+| L2 | inbox-conversations, inbox-asks, inbox-results, leads, leads-companies | Inbox + Leads | building | |
+| L3 | content-home, content-results, content-plan, content-create, content-needs-ok, content-comments, content-calendar, content-channel | Content | building | |
+| L4 | studio-make, studio-shortlist, studio-learned, acct-drive | Studio + Drive | building | |
+| L5 | growth-overview, growth-decisions, growth-campaigns, growth-working, growth-goals | Growth core | building | |
+| L6 | growth-new, growth-plan, growth-started, growth-campaign-edit, growth-audiences, growth-creatives, growth-tracking | Campaign builder | building | |
+| L7 | commerce-overview, products, stock, pricing, reviews, assistant, carts, promos | Commerce | building | |
+| L8 | presence-overview, listing, reviews, requests, web-traffic, web-search, web-pages | Presence + Website | building | |
+| L9 | activity, acct-accounts, acct-peaks, acct-general, acct-team, acct-autonomy, acct-billing | Account + Autonomy | building | |
 
 ## Phase 2: Re-audit
 
@@ -48,4 +48,6 @@ The owner asked on 2026-12-05 for the redesigned B2C Console to be built end to 
 
 ## API gaps (need peakhour-api work before the page shows real data)
 
-To be filled in by the lanes.
+- **Needs you (CB-2):** one endpoint is missing. `useNeedsYou` composes `/v1/attention`, `/v1/home/summary` and `/v1/content/needs-ok`. There are no waiting counts for Inbox, Leads or Google reviews, so `alsoWaiting.inbox`, `alsoWaiting.leads` and `alsoWaiting.googleReviews` are null and those badges are hidden.
+- **Work log (CB-3):** there is no single feed, so `useWorkLog` composes the existing activity and jobs reads.
+- **Logos:** `public/brands/messenger.svg` is a stand-in glyph and must be swapped for the official Messenger file. Email has no official asset and uses the lucide `Mail` glyph.
