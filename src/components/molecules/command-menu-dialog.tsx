@@ -45,7 +45,7 @@ const PAGES = [
   { label: "Plan", href: "/dashboard/content/plan", icon: Brain, group: "Navigation" },
   { label: "Calendar", href: "/dashboard/calendar", icon: Calendar, group: "Navigation" },
   // ★THE SECOND NAVIGATION SURFACE: the only way to reach a page that has no sidebar entry.
-  { label: "Your Business", href: "/dashboard/growth/rules/business", icon: Building2, group: "Navigation" },
+  { label: "Your Business", href: "/dashboard/growth/campaigns/audiences/business", icon: Building2, group: "Navigation" },
   { label: "Campaigns", href: "/dashboard/growth/campaigns", icon: Megaphone, group: "Navigation" },
   { label: "Growth home", href: "/dashboard/growth", icon: TrendingUp, group: "Navigation" },
   { label: "Decisions", href: "/dashboard/growth/decisions", icon: Sparkles, group: "Navigation" },

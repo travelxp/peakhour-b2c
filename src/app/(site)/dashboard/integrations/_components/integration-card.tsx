@@ -12,6 +12,8 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { resolveProvider, isMetaVirtual, metaDisconnectCopy } from "@/lib/integrations-meta";
 import { isRecoverableStatus, showsComingSoon } from "@/lib/integration-card-state";
 import { Integration, PROVIDER_ICONS, PROVIDER_TILES } from "./shared";
+import { ChannelLogo } from "@/components/console";
+import { channelEntry } from "@/lib/channel-catalogue";
 import { LinkedInAdsStatus, LinkedInContentPages } from "./linkedin-panels";
 import { MetaAccountsPanel } from "./meta-accounts-panel";
 import { AdAccountChoice } from "@/components/ads/ad-account-choice";
@@ -60,8 +62,12 @@ export function IntegrationCard({
 }) {
   const { formatDate, formatDateTime } = useLocale();
   const [reconnectOpen, setReconnectOpen] = useState(false);
+  // The official logo beside every app name (E5): the channel catalogue's first, then the brand icon table. Only a provider with
+  // neither falls back to the plug glyph. Meta Ads reads as Facebook, never a generic megaphone.
+  const catalogueLogo = channelEntry(integration.provider);
+  const useCatalogueLogo = !!catalogueLogo && (!PROVIDER_ICONS[integration.provider] || integration.provider === "meta_ads");
   const Icon = PROVIDER_ICONS[integration.provider] || Plug;
-  const tile = PROVIDER_TILES[integration.provider];
+  const tile = useCatalogueLogo ? undefined : PROVIDER_TILES[integration.provider];
   // A connection that already has a token but isn't `active` (stale scope /
   // revoked / errored). Reconnecting it starts a fresh OAuth which makes
   // the provider issue a NEW token and invalidate the current one — so we
@@ -102,10 +108,10 @@ export function IntegrationCard({
 
       <CardHeader className="flex flex-row items-start gap-3 space-y-0 pb-2">
         <div
-          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${tile ? "" : "bg-muted text-white"}`}
+          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${useCatalogueLogo ? "border bg-card" : tile ? "" : "bg-muted text-white"}`}
           style={tile}
         >
-          <Icon className="h-5 w-5" />
+          {useCatalogueLogo ? <ChannelLogo channel={integration.provider} size={20} /> : <Icon className="h-5 w-5" aria-hidden />}
         </div>
         <div className="flex-1 min-w-0">
           {/* `flex-wrap` lets the webhook health chip drop to a second

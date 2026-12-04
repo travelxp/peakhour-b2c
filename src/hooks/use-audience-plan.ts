@@ -216,7 +216,7 @@ export function toastChargedRefusal(
 export function chargedTaskRefusal(code: string | undefined, message: string | undefined): { title: string; description: string; action?: { label: string; href: string } } | undefined {
   // A1: no active plan: the plan is the way forward, not Peaks, and the api's sentence is about a different refusal.
   if (code === PLAN_INACTIVE_CODE) {
-    return { title: "No active plan.", description: "Choose a plan to resume. Nothing was charged.", action: { label: NO_PLAN_ACTION, href: NO_PLAN_HREF } };
+    return { title: "No active subscription.", description: "Choose a subscription to resume. Nothing was charged.", action: { label: NO_PLAN_ACTION, href: NO_PLAN_HREF } };
   }
   if (code === "CREDITS_EXHAUSTED") {
     return { title: "You don't have enough Peaks for this.", description: message || "Add Peaks, or wait for your allowance to reset. Nothing was started and nothing was charged." };

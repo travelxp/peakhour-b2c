@@ -39,7 +39,8 @@ function AskPageInner() {
         }
       />
       <AskWorkspace
-        key={`${threadId}:${resume}`}
+        // A new `?q=` re-seeds the composer.
+        key={`${threadId}:${resume}:${initialInput ?? ""}`}
         threadId={threadId}
         resume={resume}
         initialInput={initialInput}

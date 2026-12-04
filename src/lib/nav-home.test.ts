@@ -218,13 +218,13 @@ describe("the flag itself", () => {
     vi.resetModules();
   });
 
-  it("★the home route follows the flag, in one place", async () => {
+  it("★the home route is Overview whatever the flag says (the flag no longer moves it)", async () => {
     // The redirect and the sidebar's logo both read this. Two copies is how a
     // click on the mark comes to land somewhere other than where the app opened.
     vi.resetModules();
     vi.stubEnv("NEXT_PUBLIC_OUTCOMES_HOME", "true");
     const on = await import("./nav-home");
-    expect(on.HOME_ROUTE).toBe("/dashboard/growth");
+    expect(on.HOME_ROUTE).toBe("/dashboard/overview");
 
     vi.resetModules();
     vi.stubEnv("NEXT_PUBLIC_OUTCOMES_HOME", "");
@@ -246,7 +246,7 @@ describe("landingRoute", () => {
     vi.resetModules();
     vi.stubEnv("NEXT_PUBLIC_OUTCOMES_HOME", "true");
     const on = await import("./nav-home");
-    expect(on.landingRoute("/dashboard/overview")).toBe("/dashboard/growth");
+    expect(on.landingRoute("/dashboard/overview")).toBe("/dashboard/overview");
 
     vi.resetModules();
     vi.stubEnv("NEXT_PUBLIC_OUTCOMES_HOME", "");

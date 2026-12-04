@@ -346,7 +346,6 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
 
       <MobileTabBar
         pathname={pathname ?? ""}
-        hasCommerce={!!entitlements?.features?.includes("commerce.nav")}
         intentProps={intentProps}
       />
 

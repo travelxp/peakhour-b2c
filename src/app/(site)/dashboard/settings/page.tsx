@@ -20,12 +20,12 @@ import { activeBusiness, planRowLabel } from "@/lib/plan-status";
 import { formatProviderName } from "@/lib/provider-names";
 import { metaConnectNoticeMessage } from "@/lib/meta-connect-notice";
 import { IntegrationFitAttention } from "@/components/integrations/integration-fit-attention";
-import { MeasurementHealthPanel } from "@/components/growth/measurement-health-panel";
 import { RequestReviewButton } from "@/components/integrations/request-review-button";
 import { CreateWorkspaceButton } from "@/components/integrations/create-workspace-button";
 import { ContactSupportDialog } from "@/components/support/contact-support-dialog";
 import { Badge } from "@/components/ui/badge";
-import { YourAppsPanel } from "@/components/dashboard/your-apps-panel";
+import { ErrorState, NotAvailableYet } from "@/components/console";
+import { useCommerceSummary } from "@/hooks/use-commerce-summary";
 import { DrivePrivacyCard } from "@/components/drive/drive-privacy-card";
 import { driveAbilities } from "@/lib/drive/files-state";
 import { Input } from "@/components/ui/input";
@@ -38,16 +38,12 @@ import {
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import {
-  Plug,
-  ArrowRight,
   Building2,
-  Bot,
   Tags,
   CheckCircle2,
   AlertCircle,
   Pencil,
   X,
-  Check,
   Plus,
   Globe2,
   RefreshCw,
@@ -126,7 +122,7 @@ function SettingsContent() {
     <span className="inline-flex items-center gap-2">
       {categoryText}
       {canChangeCat ? (
-        <Link href="/dashboard/growth/rules/business" className="text-xs font-normal underline underline-offset-2">
+        <Link href="/dashboard/growth/campaigns/audiences/business" className="text-xs font-normal underline underline-offset-2">
           Edit
         </Link>
       ) : null}
@@ -134,6 +130,10 @@ function SettingsContent() {
   ) : undefined;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // "Try again" on a failed settings read re-runs the details effect.
+  const [reloadTick, setReloadTick] = useState(0);
+  // The store currency (read only): the store's own, never the legacy ad-budget field.
+  const storeCurrency = useCommerceSummary().data?.store.currency ?? null;
   const [justConnectedProvider, setJustConnectedProvider] = useState<string | null>(null);
   // Set beside `justConnectedProvider` from the callback's `?meta_notice=`.
   const [metaNotice, setMetaNotice] = useState<string | null>(null);
@@ -327,7 +327,7 @@ function SettingsContent() {
       .finally(() => {
         if (latest()) setLoading(false);
       });
-  }, [org?._id, business?._id]);
+  }, [org?._id, business?._id, reloadTick]);
 
   if (loading) {
     return <SettingsLoading />;
@@ -402,21 +402,19 @@ function SettingsContent() {
         </div>
       )}
 
-      {error && (
+      {error && orgDetails && (
         <div role="alert" className="rounded-lg bg-destructive/10 p-4 text-sm text-destructive">
           {error}
         </div>
       )}
 
+      {!orgDetails && error ? (
+        <ErrorState what="your settings" onRetry={() => setReloadTick((n) => n + 1)} />
+      ) : (
       <div className="space-y-6">
         {/* Wrong-brand integrations flagged by the fit-reconcile cron. Renders
             nothing when there's no pollution. */}
         <IntegrationFitAttention />
-        {/* ★THE SAME PANEL AS THE INTEGRATIONS PAGE, and the same component so
-            the two cannot drift. This is where a merchant comes back to when
-            something looks wrong rather than when they have just connected
-            something — the findings are the same either way. */}
-        <MeasurementHealthPanel manageHref="/dashboard/integrations" />
         {/* Business Details */}
         <Card>
           <CardHeader>
@@ -498,6 +496,10 @@ function SettingsContent() {
                 <SettingRow label="Category" value={categoryValue} />
                 <SettingRow label="Type" value={orgDetails?.businessType} />
                 <SettingRow label="Website" value={orgDetails?.websiteUrl} />
+                <div className="grid gap-1.5">
+                  <p className="text-sm text-muted-foreground">Address</p>
+                  <NotAvailableYet what="your business address (Peakhour does not store one for the business yet)" />
+                </div>
                 <SettingRow
                   label="Country"
                   value={
@@ -542,8 +544,6 @@ function SettingsContent() {
           </CardContent>
         </Card>
 
-        <YourAppsPanel />
-
         {/* Display: time zone (the shared searchable picker), the store currency (read only) and the Indian number format. */}
         <Card>
           <CardHeader>
@@ -555,7 +555,7 @@ function SettingsContent() {
               <p className="text-sm font-medium">Time zone</p>
               <TimeZoneCombobox ariaLabel="Time zone" value={zone} onChange={(z) => setZoneEdit(z)} />
             </div>
-            <SettingRow label="Currency" value={orgDetails?.budget?.currency ?? <span className="text-muted-foreground">Set by your store</span>} />
+            <SettingRow label="Currency" value={storeCurrency ?? <span className="text-muted-foreground">Not known yet: connect your store</span>} />
             <div className="flex items-center justify-between gap-3">
               <div>
                 <p className="text-sm font-medium">Indian number format</p>
@@ -566,44 +566,6 @@ function SettingsContent() {
           </CardContent>
         </Card>
 
-        {/* Autonomy: the budget and limits moved to one page for every agent. */}
-        <Link href="/dashboard/settings/autonomy" className="block group">
-          <Card className="transition-shadow group-hover:shadow-md">
-            <CardContent className="flex items-center justify-between py-5">
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10">
-                  <Bot className="h-5 w-5 text-primary" aria-hidden="true" />
-                </div>
-                <div>
-                  <p className="text-sm font-medium">Autonomy</p>
-                  <p className="text-xs text-muted-foreground">How much each part of Peakhour may do on its own, its budget and its limits</p>
-                </div>
-              </div>
-              <ArrowRight className="h-5 w-5 text-primary/60 group-hover:text-primary transition-colors" aria-hidden="true" />
-            </CardContent>
-          </Card>
-        </Link>
-
-        {/* Connected Accounts link */}
-        <Link href="/dashboard/integrations" className="block group">
-          <Card className="border-primary/20 bg-linear-to-r from-primary/5 to-primary/10 transition-shadow group-hover:shadow-md">
-            <CardContent className="flex items-center justify-between py-5">
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10">
-                  <Plug className="h-5 w-5 text-primary" />
-                </div>
-                <div>
-                  <p className="text-sm font-medium">Connected Accounts</p>
-                  <p className="text-xs text-muted-foreground">
-                    Manage your ad platforms, content sources, and social accounts
-                  </p>
-                </div>
-              </div>
-              <ArrowRight className="h-5 w-5 text-primary/60 group-hover:text-primary transition-colors" />
-            </CardContent>
-          </Card>
-        </Link>
-
         <DrivePrivacyCard canChange={driveAbilities(orgs.find((o) => o._id === org?._id)?.role).isAdmin} />
 
         <div className="flex flex-wrap items-center gap-3">
@@ -613,6 +575,7 @@ function SettingsContent() {
           <span className="text-micro text-muted-foreground">Saves your business details and your time zone and number choices together.</span>
         </div>
       </div>
+      )}
     </PageShell>
   );
 }

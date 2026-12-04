@@ -7,6 +7,13 @@ vi.mock("next/navigation", () => ({ usePathname: () => "/p", useRouter: () => ({
 const { Tile, NeedsYouList, WorkLog, ConfirmAction, PriceButton, ErrorState, NotAvailableYet, StatusPill, TabsStrip, QueueSplit, Toolbar, BreakdownTable } = await import("./index");
 
 describe("Tile", () => {
+  it("a flat delta with an empty srWord says no change to nobody (a '5,000 left' line is not a change)", () => {
+    const flat = renderToStaticMarkup(<Tile label="Peaks used" value="5" delta={{ value: "5,000 left this month", tone: "flat" }} />);
+    expect(flat).toContain("(no change)");
+    const quiet = renderToStaticMarkup(<Tile label="Peaks used" value="5" delta={{ value: "5,000 left this month", tone: "flat", srWord: "" }} />);
+    expect(quiet).not.toContain("no change");
+  });
+
   it("shows the reason, never a value, when na", () => {
     const html = renderToStaticMarkup(<Tile label="Views" value="0" na="TikTok shares views after its review" />);
     expect(html).toContain("TikTok shares views after its review");

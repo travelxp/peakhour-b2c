@@ -12,6 +12,8 @@ describe("metricSentence", () => {
     expect(metricSentence("published", 1)).toBe("Published 1 post");
     expect(metricSentence("published", 1800)).toBe("Published 1,800 posts");
     expect(metricSentence("reviews_replied", 2)).toBe("Replied to 2 reviews");
+    // "Changed" is one of the design verbs; "Carried out" is not.
+    expect(metricSentence("actions_executed", 3)).toBe("Changed 3 things");
   });
 });
 

@@ -4,18 +4,11 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { Zap, History, ArrowUpRight, RefreshCw } from "lucide-react";
+import { Zap, ArrowUpRight, RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { ChargeRecordCard } from "@/components/peaks/charge-record-card";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
 import {
   Table,
   TableBody,
@@ -32,9 +25,7 @@ import {
   NO_PLAN_HREF,
   NO_PLAN_ACTION,
   useCreditsRateCard,
-  useCreditsHistory,
   getCapStatus,
-  spendableCap,
   capRecoveryCta,
 } from "@/hooks/use-credits";
 import { peaksPrice } from "@/lib/peaks-price-label";
@@ -80,78 +71,6 @@ function fmtPrice(amount: string, currency: string): string {
   } catch {
     return `${currency} ${amount}`;
   }
-}
-
-function fmtDate(iso: string): string {
-  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-}
-
-function fmtResetDate(iso: string): string {
-  return new Date(iso).toLocaleDateString(undefined, { month: "long", day: "numeric" });
-}
-
-// ── Usage History Sheet ────────────────────────────────────────────────────
-
-function UsageHistorySheet({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
-  const { data, isLoading } = useCreditsHistory();
-
-  const days = data?.days ?? [];
-  const total = data?.total ?? 0;
-
-  // Find max for bar scaling
-  const maxPeaks = days.reduce((m, d) => Math.max(m, d.peaks), 1);
-
-  return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="flex flex-col sm:max-w-md">
-        <SheetHeader>
-          <SheetTitle className="flex items-center gap-2">
-            <History className="size-4" />
-            Usage History
-          </SheetTitle>
-          <SheetDescription>Peaks consumed per day over the last 30 days.</SheetDescription>
-        </SheetHeader>
-
-        <div className="mt-4 flex-1 overflow-auto px-1">
-          {isLoading ? (
-            <p className="text-sm text-muted-foreground">Loading…</p>
-          ) : days.length === 0 ? (
-            <div className="flex flex-col items-center gap-2 py-10 text-center">
-              <Zap className="size-8 text-muted-foreground/40" />
-              <p className="text-sm text-muted-foreground">No Peaks used in the last 30 days.</p>
-            </div>
-          ) : (
-            <>
-              <p className="mb-4 text-sm text-muted-foreground">
-                Total:{" "}
-                <span className="font-semibold text-foreground">{fmtPeaks(total)} Peaks</span>
-              </p>
-              <div className="space-y-2">
-                {[...days].reverse().map((d) => (
-                  <div key={d.date} className="flex items-center gap-3">
-                    <span className="w-16 shrink-0 text-xs text-muted-foreground">
-                      {fmtDate(d.date)}
-                    </span>
-                    <div className="flex flex-1 items-center gap-2">
-                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
-                        <div
-                          className="h-full rounded-full bg-primary"
-                          style={{ width: `${Math.max(2, (d.peaks / maxPeaks) * 100)}%` }}
-                        />
-                      </div>
-                      <span className="w-16 text-right text-xs tabular-nums text-foreground">
-                        {fmtPeaks(d.peaks)}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </>
-          )}
-        </div>
-      </SheetContent>
-    </Sheet>
-  );
 }
 
 // ── Buy more Peaks ─────────────────────────────────────────────────────────
@@ -316,8 +235,8 @@ function BuyPeaks({ noPlan = false, balanceLoading = false }: { noPlan?: boolean
       : data.countryStatus !== "live"
         ? "Peaks packs are coming soon in your country."
         : null;
-  // A1: Peaks bought now could not be spent: there is no plan to spend them on. Buying is off, and the card says why with the plan link beside it.
-  const cardBlocked = noPlan ? "Peaks can't be spent without an active plan, so buying is switched off." : cardReason(countryBlocked, data.packs);
+  // A1: Peaks bought now could not be spent: there is no subscription to spend them on. Buying is off, and the card says why with the subscription link beside it.
+  const cardBlocked = noPlan ? "Peaks can't be spent without an active subscription, so buying is switched off." : cardReason(countryBlocked, data.packs);
   const canBuy = (p: PeaksPack) => p.purchasable && countryBlocked === null && !noPlan && !balanceLoading;
   // Same rule as the public /peaks page (lowest price per 1,000 Peaks, derived,
   // never stored), ranked among the packs this org can BUY: a badge on a
@@ -438,159 +357,67 @@ function BuyPeaks({ noPlan = false, balanceLoading = false }: { noPlan?: boolean
 export default function PeaksPage() {
   const { data: balance, isLoading: balanceLoading } = useCreditsBalance();
   const { data: rateCard, isLoading: rateLoading } = useCreditsRateCard();
-  const [historyOpen, setHistoryOpen] = useState(false);
-
-  // ⚠️★AGAINST THE SPENDABLE CAP, AND THE PAUSE COMES FROM THE SERVER. This page
-  //  is where every cap CTA now lands, and it was the last surface still deriving
-  //  both from `used / hardCap`: a paid, unblocked org clicked "Buy Peaks" and
-  //  arrived at "AI features are paused" beside an "Upgrade" button — the exact
-  //  false pause and dead-end CTA fixed in the banner and the chip. See
-  //  `getCapStatus` for why `used` cannot answer this question.
-  const cap = balance && !balance.unlimited ? spendableCap(balance) : 0;
-  const pct =
-    balance && !balance.unlimited && cap > 0
-      ? Math.min(100, Math.round((balance.used / cap) * 100))
-      : 0;
   const capStatus = getCapStatus(balance);
-
-  const capColor =
-    balance && !balance.unlimited
-      ? capStatus === "hard"
-        ? "bg-destructive"
-        : pct >= 80
-          ? "bg-warning"
-          : "bg-primary"
-      : "bg-primary";
+  const noPlan = isNoPlan(balance);
 
   return (
-    <>
-      <UsageHistorySheet open={historyOpen} onOpenChange={setHistoryOpen} />
+    <PageShell width="standard">
+      {/* The tiles, the by-pillar chart and the by-week chart are for the current period (the balance resets monthly); the
+          window picker is not used here because the balance and the charge record are period-based, not window-based. */}
+      <PageHeader
+        icon={<Zap className="mt-0.5 size-6" />}
+        title="Peaks"
+        description={
+          noPlan
+            ? "The Peaks that power every feature. Your Peaks are available once a subscription is active. Figures are for this month."
+            : "The Peaks that power every feature. Figures are for this month. Resets monthly on your billing date."
+        }
+      />
 
-      <PageShell width="standard">
-        {/* Page header */}
-        <PageHeader
-          icon={<Zap className="mt-0.5 size-6" />}
-          title="Peaks"
-          description={
-            isNoPlan(balance)
-              ? "The Peaks that power every feature. Your Peaks are available once a plan is active."
-              : "The Peaks that power every feature. Resets monthly on your billing date."
-          }
-          actions={
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-2"
-              onClick={() => setHistoryOpen(true)}
-            >
-              <History className="size-4" />
-              Usage history
+      {/* ⚠️★AGAINST THE SPENDABLE CAP, AND THE PAUSE COMES FROM THE SERVER. This page is where every cap CTA lands: a paid,
+          unblocked org clicked "Buy Peaks" and arrived at a false pause. See `getCapStatus`. The no-subscription and cap
+          warnings sit above the tiles; the balance itself is the Balance tile. */}
+      {balance && !balance.unlimited && noPlan ? (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
+          <p>
+            {NO_PLAN_COPY}
+            {balance.topUpBalance > 0 ? ` The ${fmtPeaks(balance.topUpBalance)} Peaks you bought are kept and can be spent again once a subscription is active.` : ""}
+          </p>
+          <Button size="sm" variant="outline" asChild className="gap-1">
+            <Link href={NO_PLAN_HREF}>
+              {NO_PLAN_ACTION}
+              <ArrowUpRight className="size-3" aria-hidden />
+            </Link>
+          </Button>
+        </div>
+      ) : null}
+      {balance && !balance.unlimited && !noPlan && capStatus !== "none" ? (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
+          <p>
+            {capStatus === "hard"
+              ? "Your store's assistant is not answering shoppers, and new work will not start, until your Peaks reset."
+              : "Getting close: your store's assistant stops answering shoppers when you hit the limit."}
+          </p>
+          {/* ⚠️★NO BUTTON ON THE PAID PATH, because the action IS this page: the Buy packs card renders below. Only a free tier has somewhere else to go. */}
+          {!balance.topUpUsable && (
+            <Button size="sm" variant="outline" asChild className="gap-1">
+              <Link href={capRecoveryCta(balance).href}>
+                {capRecoveryCta(balance).label}
+                <ArrowUpRight className="size-3" aria-hidden />
+              </Link>
             </Button>
-          }
-        />
+          )}
+        </div>
+      ) : null}
 
-        <PeaksOverview />
+      {/* Tiles, Peaks by pillar, Peaks by week. */}
+      <PeaksOverview />
 
-        {/* ── Balance card ──────────────────────────────────────────── */}
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">Your Balance</CardTitle>
-            {balance && !balance.unlimited && !isNoPlan(balance) && balance.resetAt && (
-              <CardDescription>
-                Resets on {fmtResetDate(balance.resetAt)}
-              </CardDescription>
-            )}
-          </CardHeader>
-          <CardContent>
-            {balanceLoading ? (
-              <div className="h-16 animate-pulse rounded-md bg-muted" />
-            ) : !balance ? (
-              <p className="text-sm text-muted-foreground">Could not load balance.</p>
-            ) : balance.unlimited ? (
-              <div className="flex items-center gap-3">
-                <span className="text-4xl font-bold tracking-tight">∞</span>
-                <span className="text-muted-foreground">Unlimited Peaks</span>
-              </div>
-            ) : isNoPlan(balance) ? (
-              <div className="flex items-center justify-between gap-3">
-                <p className="text-sm text-muted-foreground">
-                  {NO_PLAN_COPY}
-                  {balance.topUpBalance > 0 ? ` The ${fmtPeaks(balance.topUpBalance)} Peaks you bought are kept and can be spent again once a plan is active.` : ""}
-                </p>
-                <Button size="sm" variant="outline" asChild className="gap-1">
-                  <Link href={NO_PLAN_HREF}>
-                    Choose a plan
-                    <ArrowUpRight className="size-3" />
-                  </Link>
-                </Button>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <div className="flex items-end justify-between">
-                  <div>
-                    <span className="text-4xl font-bold tabular-nums tracking-tight">
-                      {fmtPeaks(balance.remaining)}
-                    </span>
-                    <span className="ml-2 text-muted-foreground">
-                      {/* `remaining` already counts purchased Peaks, so the
-                          denominator must too — against `hardCap` this card read
-                          "7,000 / 5,000 remaining" for a top-up holder while the
-                          chip in the top bar showed the other denominator. */}
-                      / {fmtPeaks(cap)} remaining
-                    </span>
-                  </div>
-                  <span className="text-sm tabular-nums text-muted-foreground">
-                    {pct}% used
-                  </span>
-                </div>
-                {/* Styled progress bar — uses a raw div so we can color-code it */}
-                <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
-                  <div
-                    className={`h-full rounded-full transition-all ${capColor}`}
-                    style={{ width: `${pct}%` }}
-                  />
-                </div>
-                {capStatus !== "none" && (
-                  <div className="flex items-center justify-between">
-                    <p className="text-sm text-muted-foreground">
-                      {capStatus === "hard"
-                        ? "Your store's assistant is not answering shoppers, and new AI work will not start, until your Peaks reset."
-                        : "Getting close — your store's assistant stops answering shoppers when you hit the limit."}
-                    </p>
-                    {/* ⚠️★NO BUTTON ON THE PAID PATH, because the action IS this
-                        page: "Buy more Peaks" renders directly below. The old
-                        hardcoded "Upgrade" sent a Suite customer to billing with
-                        nothing above them to buy; a Buy-Peaks button here would
-                        just link to the page they are already on. Only a free
-                        tier has somewhere else to go. */}
-                    {!balance.topUpUsable && (
-                      <Button size="sm" variant="outline" asChild className="gap-1">
-                        <Link href={capRecoveryCta(balance).href}>
-                          {capRecoveryCta(balance).label}
-                          <ArrowUpRight className="size-3" />
-                        </Link>
-                      </Button>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* ── Buy more Peaks ────────────────────────────────────────── */}
-        {/* Suspense: BuyPeaks reads useSearchParams (the ?pack= deep link and
-            Stripe's ?session_id= return), which Next requires a boundary for. */}
-        <Suspense fallback={null}>
-          <BuyPeaks noPlan={isNoPlan(balance)} balanceLoading={balanceLoading} />
-        </Suspense>
-
-        {/* ── Storage: its own line, apart from AI work ────────────── */}
-        <StoragePeaksCard />
-        <ShopperCapCard />
-
-        {/* ── What was charged, charge by charge ────────────────────── */}
-        <ChargeRecordCard />
+      {/* ── Buy packs ─────────────────────────────────────────────── */}
+      {/* Suspense: BuyPeaks reads useSearchParams (the ?pack= deep link and Stripe's ?session_id= return), which Next requires a boundary for. */}
+      <Suspense fallback={null}>
+        <BuyPeaks noPlan={noPlan} balanceLoading={balanceLoading} />
+      </Suspense>
 
         {/* ── Rate card ─────────────────────────────────────────────── */}
         <Card>
@@ -682,13 +509,17 @@ export default function PeaksPage() {
           </CardContent>
         </Card>
 
-        {/* ── Explainer ─────────────────────────────────────────────── */}
-        <p className="text-xs text-muted-foreground">
-          1,000 Peaks is about $1. Peaks are consumed when the AI runs — not when you
-          write or edit. Your plan&apos;s monthly Peaks reset each month; Peaks you buy
-          never expire.
-        </p>
-      </PageShell>
-    </>
+      {/* ── Storage: its own line, apart from the work Peakhour does ── */}
+      <StoragePeaksCard />
+      <ShopperCapCard />
+
+      {/* ── What was charged, charge by charge ────────────────────── */}
+      <ChargeRecordCard />
+
+      {/* ── Explainer ─────────────────────────────────────────────── */}
+      <p className="text-xs text-muted-foreground">
+        Peaks are used when Peakhour does the work, not when you write or edit. Your monthly Peaks reset each month; Peaks you buy never expire.
+      </p>
+    </PageShell>
   );
 }

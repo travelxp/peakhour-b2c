@@ -45,7 +45,7 @@ export function metricSentence(metric: ActivityMetric, n: number): string {
     case "leads_captured": return `Captured ${plural(n, "lead", "leads")}`;
     case "conversations_resolved": return `Resolved ${plural(n, "conversation", "conversations")}`;
     case "reviews_replied": return `Replied to ${plural(n, "review", "reviews")}`;
-    case "actions_executed": return `Carried out ${plural(n, "action", "actions")}`;
+    case "actions_executed": return `Changed ${plural(n, "thing", "things")}`;
   }
 }
 
@@ -90,8 +90,11 @@ export function useWorkLog({ pillar, window }: UseWorkLogArgs): WorkLog {
   const failed = perPillar ? summary.isError : work.isError;
   const pending = perPillar ? !summary.data && !summary.isError : !work.data && !work.isError;
   const built = buildWorkLog({ pillar, work: work.data, summary: summary.data, jobs: jobs.data?.rows });
+  // The unfiltered feed also lists finished and failed jobs: when that read fails, say so rather than drop "Could not finish X" lines silently (E1).
+  const jobsUnread = !perPillar && jobs.isError;
   return {
     ...built,
+    note: built.note ?? (jobsUnread ? "Failed jobs could not be read." : undefined),
     status: failed ? "error" : pending ? "loading" : "ok",
     refetch: () => {
       void summary.refetch();

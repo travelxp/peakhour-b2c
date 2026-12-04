@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import Link from "next/link";
-import { FileText, LayoutDashboard, MessagesSquare, Menu, Store, TrendingUp, type LucideIcon } from "lucide-react";
+import { FileText, LayoutDashboard, MessagesSquare, Menu, TrendingUp, type LucideIcon } from "lucide-react";
 import { useSidebar } from "@/components/ui/sidebar";
 import { cn } from "@/lib/utils";
 import { HOME_ROUTE } from "@/lib/nav-home";
@@ -14,7 +14,6 @@ const ICONS: Record<string, LucideIcon> = {
   inbox: MessagesSquare,
   content: FileText,
   growth: TrendingUp,
-  commerce: Store,
 };
 
 function subscribeKeyboard(onChange: () => void) {
@@ -31,24 +30,22 @@ function keyboardSnapshot() {
 }
 
 /**
- * Fixed bottom bar below the md breakpoint: Home, Inbox, Content, Growth (Store for an org with Commerce) and More, which opens
- * the full navigation sheet (Studio and everything else lives there). It clears the iPhone home
+ * Fixed bottom bar below the md breakpoint: Home, Inbox, Content, Growth and More, which opens
+ * the full navigation sheet (Studio, Store and everything else lives there). It clears the iPhone home
  * indicator (safe-area inset) and steps aside while the keyboard is up. The
  * shell adds a matching spacer so no page content ends up behind it.
  */
 export function MobileTabBar({
-  hasCommerce,
   pathname,
   intentProps,
 }: {
-  hasCommerce: boolean;
   pathname: string;
   /** Hover/focus/touch handlers per href (hooks/use-nav-intent). The five tabs keep Next's viewport prefetch too. */
   intentProps?: (href: string) => React.HTMLAttributes<HTMLAnchorElement>;
 }) {
   const { setOpenMobile } = useSidebar();
   const keyboardUp = useSyncExternalStore(subscribeKeyboard, keyboardSnapshot, () => false);
-  const tabs = primaryTabs({ hasCommerce, homeHref: HOME_ROUTE });
+  const tabs = primaryTabs({ homeHref: HOME_ROUTE });
   if (keyboardUp) return null;
   return (
     <nav

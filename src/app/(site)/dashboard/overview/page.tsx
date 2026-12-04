@@ -2,11 +2,9 @@
 
 import { Suspense } from "react";
 import dynamic from "next/dynamic";
-import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/providers/auth-provider";
 import { api } from "@/lib/api";
-import { Button } from "@/components/ui/button";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { NeedsYouList, WindowPicker, WorkLog, useWindow } from "@/components/console";
 import { DiscoveryProgressStrip } from "@/components/dashboard/discovery-progress-strip";
@@ -89,12 +87,7 @@ function HomePage() {
         title="Home"
         description={description}
         actions={
-          <>
-            <WindowPicker />
-            <Button asChild variant="outline">
-              <Link href="/dashboard/activity">Open Activity</Link>
-            </Button>
-          </>
+          <WindowPicker />
         }
       />
 
@@ -115,7 +108,7 @@ function HomePage() {
         rows={log.rows}
         status={log.status}
         onRetry={log.refetch}
-        windowLabel={log.note ? `${w.label} · ${log.note}` : `${w.label} · all pillars`}
+        windowLabel={`${w.window === "custom" ? `Last ${Math.min(Math.max(w.days, 1), 90)} days` : w.label}${log.note ? ` · ${log.note}` : " · all pillars"}`}
         emptyText="Peakhour has not done anything on its own in this window yet."
       />
 
