@@ -1,22 +1,13 @@
-import Link from "next/link";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import { NotAvailableYet } from "@/components/console";
-import { Button } from "@/components/ui/button";
+import { CampaignsTabs } from "@/components/growth-v2/campaigns-tabs";
+import { TrackingView } from "@/components/growth-campaign/tracking-view";
 
-/**
- * Placeholder for a route of the Console redesign (docs/ux/console-redesign/MAP.md). It exists so the navigation never 404s.
- * The page lane that owns this directory replaces this file.
- */
 export default function Page() {
   return (
     <PageShell width="standard">
-      <PageHeader title="Tracking" description="Whether orders from your ads are being counted." />
-      <NotAvailableYet what="the tracking health tiles" />
-      <div>
-        <Button asChild variant="outline" size="sm">
-          <Link href="/dashboard/growth/learning/signals">Open the current version</Link>
-        </Button>
-      </div>
+      <PageHeader title="Tracking" description="Can Peakhour see what your ads sell? Every tag, every channel and every order, checked in one place." />
+      <CampaignsTabs />
+      <TrackingView />
     </PageShell>
   );
 }

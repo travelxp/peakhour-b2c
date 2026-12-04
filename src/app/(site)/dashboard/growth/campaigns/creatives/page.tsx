@@ -1,22 +1,17 @@
-import Link from "next/link";
+import { Suspense } from "react";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import { NotAvailableYet } from "@/components/console";
-import { Button } from "@/components/ui/button";
+import { CampaignsTabs } from "@/components/growth-v2/campaigns-tabs";
+import { CreativesView } from "@/components/growth-campaign/creatives-view";
+import { StudioLink } from "@/components/growth-campaign/studio-link";
 
-/**
- * Placeholder for a route of the Console redesign (docs/ux/console-redesign/MAP.md). It exists so the navigation never 404s.
- * The page lane that owns this directory replaces this file.
- */
 export default function Page() {
   return (
     <PageShell width="standard">
-      <PageHeader title="Ad creatives" description="The images and videos your ads use, and which to retire." />
-      <NotAvailableYet what="the creatives grid" />
-      <div>
-        <Button asChild variant="outline" size="sm">
-          <Link href="/dashboard/growth/learning/creatives">Open the current version</Link>
-        </Button>
-      </div>
+      <PageHeader title="Ad creatives" description="Each ad is one idea with a version for every place it shows. Approve it once and it can run on every channel it fits." actions={<StudioLink />} />
+      <CampaignsTabs />
+      <Suspense>
+        <CreativesView />
+      </Suspense>
     </PageShell>
   );
 }

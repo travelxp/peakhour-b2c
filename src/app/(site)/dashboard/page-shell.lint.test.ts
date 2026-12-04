@@ -54,6 +54,10 @@ export const DELEGATES: Record<string, string> = {
   "content/tiktok/page.tsx": "components/content/channel-page.tsx",
   "content/whatsapp/page.tsx": "components/content/channel-page.tsx",
   "content/x/page.tsx": "components/content/channel-page.tsx",
+  // Growth campaign builder (L6): the title is the plan or campaign name, so the screen opens the shell and header.
+  "growth/campaigns/new/plan/page.tsx": "components/growth-campaign/plan-screen.tsx",
+  "growth/campaigns/[id]/page.tsx": "components/growth-campaign/campaign-edit-screen.tsx",
+  "growth/campaigns/[id]/started/page.tsx": "components/growth-campaign/started-screen.tsx",
   // Presence.
   "presence/page.tsx": "components/presence/presence-overview.tsx",
   "presence/listing/page.tsx": "components/presence/listing-page.tsx",

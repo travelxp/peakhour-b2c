@@ -1,0 +1,116 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import { googleAdsApi } from "@/lib/api/google-ads";
+import { linkedInAdsApi } from "@/lib/api/linkedin-ads";
+import { metaAdsApi } from "@/lib/api/meta-ads";
+import { xAdsApi, microsToDollars } from "@/lib/api/x-ads";
+import { minorToMajor } from "@/lib/money";
+import type { CampaignCurrent } from "@/lib/campaign-edit";
+import type { SettingsChannelKey } from "@/lib/channel-settings-spec";
+
+export interface CampaignDetail {
+  channel: SettingsChannelKey;
+  /** The id the channel's own routes take. */
+  id: string;
+  /** Ad account (Meta, X). */
+  account?: string;
+  adSetId?: string;
+  name: string;
+  /** Lower-case status word the channel reports: active, paused, ... */
+  status: string;
+  objective?: string;
+  currency: string;
+  current: CampaignCurrent;
+  spent?: number;
+  ads: Array<{ id: string; name: string; status: string }>;
+  /** Figures the channel reported for the campaign: absent means not reported, never zero. */
+  stats?: { impressions?: number; clicks?: number; spend?: number };
+}
+
+export type CampaignDetailState =
+  | { kind: "loading" }
+  | { kind: "error"; reason?: string; refetch: () => void }
+  | { kind: "missing" }
+  | { kind: "ready"; detail: CampaignDetail; refetch: () => void };
+
+const day = (iso?: string | null) => (iso ? iso.slice(0, 10) : undefined);
+
+async function loadMeta(id: string, account: string | undefined): Promise<CampaignDetail | null> {
+  const accounts = await metaAdsApi.listAdAccounts();
+  const acct = account ?? accounts.defaultId ?? accounts.enabledIds[0] ?? accounts.accounts[0]?.id;
+  if (!acct) return null;
+  const currency = accounts.accounts.find((a) => a.id === acct)?.currency ?? "USD";
+  const { campaigns } = await metaAdsApi.listCampaigns(acct);
+  const c = campaigns.find((x) => x.id === id);
+  if (!c) return null;
+  const { adSets } = await metaAdsApi.listAdSets(acct, id);
+  const adSet = adSets[0];
+  const ads = adSet ? (await metaAdsApi.listAds(acct, adSet.id)).ads : [];
+  const geo = (adSet?.targeting?.geo_locations as { countries?: string[] } | undefined)?.countries;
+  const major = (v?: string) => (v ? minorToMajor(Number(v), currency) : undefined);
+  const daily = major(c.dailyBudget) ?? major(adSet?.dailyBudget);
+  const lifetime = major(c.lifetimeBudget) ?? major(adSet?.lifetimeBudget);
+  return {
+    channel: "meta", id, account: acct, adSetId: adSet?.id, name: c.name, status: c.status.toLowerCase(), objective: c.objective, currency,
+    current: {
+      name: c.name, dailyBudget: daily, lifetimeBudget: lifetime, startDate: day(adSet?.startTime ?? c.startTime), endDate: day(adSet?.endTime ?? c.stopTime) ?? null,
+      countries: geo, ageMin: adSet?.targeting?.age_min as number | undefined, ageMax: adSet?.targeting?.age_max as number | undefined,
+    },
+    ads: ads.map((a) => ({ id: a.id, name: a.name, status: a.status.toLowerCase() })),
+  };
+}
+
+async function loadGoogle(id: string): Promise<CampaignDetail | null> {
+  const { campaigns } = await googleAdsApi.listCampaigns();
+  const c = campaigns.find((x) => x.id === id);
+  if (!c) return null;
+  const [s, groups] = await Promise.all([googleAdsApi.getSettings(id), googleAdsApi.getAdGroups(id).catch(() => null)]);
+  return {
+    channel: "google", id, name: s.settings.name, status: c.status.toLowerCase(), objective: s.settings.channelType, currency: s.settings.budget.currencyCode,
+    current: { name: s.settings.name, dailyBudget: s.settings.budget.amount, startDate: s.settings.startDate, endDate: s.settings.endDate },
+    spent: c.budget?.spent,
+    ads: (groups?.ads ?? []).map((a) => ({ id: a.id, name: a.headlines[0] ?? "Ad", status: a.status.toLowerCase() })),
+  };
+}
+
+async function loadLinkedIn(id: string): Promise<CampaignDetail | null> {
+  const { campaigns } = await linkedInAdsApi.managedCampaigns();
+  const c = campaigns.find((x) => x._id === id);
+  if (!c) return null;
+  return {
+    channel: "linkedin", id, name: c.name, status: String(c.status).toLowerCase(), objective: c.objective, currency: c.currency ?? "USD",
+    current: { name: c.name, dailyBudget: c.budget?.daily, lifetimeBudget: c.budget?.total, endDate: day(c.schedule?.endsAt) ?? null, startDate: day(c.schedule?.activatedAt ?? c.schedule?.launchedAt) },
+    spent: c.budget?.spent, ads: (c.linkedCreativeUrns ?? []).map((u) => ({ id: u, name: "Ad", status: String(c.status).toLowerCase() })),
+  };
+}
+
+async function loadX(id: string, account: string | undefined): Promise<CampaignDetail | null> {
+  const accounts = await xAdsApi.listAccounts();
+  const acct = account ?? accounts.enabledIds?.[0] ?? accounts.accounts[0]?.id;
+  if (!acct) return null;
+  const campaigns = await xAdsApi.listCampaigns(acct);
+  const c = campaigns.find((x) => x.id === id);
+  if (!c) return null;
+  return {
+    channel: "x", id, account: acct, name: c.name, status: c.status.toLowerCase(), currency: (await xAdsApi.listFundingInstruments(acct).catch(() => []))[0]?.currency ?? "USD",
+    current: { name: c.name, dailyBudget: microsToDollars(c.dailyBudgetAmountLocalMicro), lifetimeBudget: c.totalBudgetAmountLocalMicro ? microsToDollars(c.totalBudgetAmountLocalMicro) : undefined, startDate: day(c.startTime), endDate: day(c.endTime) ?? null },
+    ads: [],
+  };
+}
+
+/** One campaign on its own channel, read live through that channel's routes. A failed read is an error with Try again, never "not found". */
+export function useCampaignDetail(channel: SettingsChannelKey | null, id: string, account?: string): CampaignDetailState {
+  const q = useQuery({
+    queryKey: ["growth-campaign-detail", channel, id, account ?? null],
+    enabled: channel !== null,
+    retry: false,
+    staleTime: 30_000,
+    queryFn: () => (channel === "meta" ? loadMeta(id, account) : channel === "google" ? loadGoogle(id) : channel === "linkedin" ? loadLinkedIn(id) : loadX(id, account)),
+  });
+  if (channel === null) return { kind: "missing" };
+  if (q.isError) return { kind: "error", reason: q.error instanceof Error ? q.error.message : undefined, refetch: () => void q.refetch() };
+  if (q.isPending) return { kind: "loading" };
+  if (!q.data) return { kind: "missing" };
+  return { kind: "ready", detail: q.data, refetch: () => void q.refetch() };
+}
