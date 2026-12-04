@@ -15,6 +15,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useInboxPrices, useSuggestReply, useWaReply, useWaStudioTemplates } from "@/hooks/use-wa-conversations";
+import { useWaOrderOnlyOn } from "@/hooks/use-inbox-desk";
 import { SavedReplyPicker } from "@/components/inbox/saved-reply-picker";
 import { WaRichSend } from "@/components/inbox/wa-rich-send";
 import { actionError, priced } from "@/lib/inbox-customer";
@@ -190,6 +191,9 @@ export function WaComposer({
   const mem = useComposerMemory(store, threadId);
   const win = windowFor(threadId, useReplyWindow(store, threadId, endsAt));
   const mode = composerMode({ status, role, window: win, threadId });
+  // on WhatsApp with "Order messages only" on, no assistant holds the chat, so a send pauses nothing
+  const orderOnly = useWaOrderOnlyOn();
+  const showTakesOver = mode.kind !== "readonly" && mode.takesOver && !(orderOnly === true && channelOfThreadKey(threadId) === "whatsapp");
   const reply = useWaReply(threadId);
   const templates = useWaStudioTemplates(mode.kind === "template");
   const update = (patch: Parameters<ComposerStore["update"]>[1]) => store.update(threadId, patch);
@@ -252,7 +256,7 @@ export function WaComposer({
     return (
       <div className="space-y-2 border-t p-3">
         <p className="text-micro text-muted-foreground">{replyingAs}</p>
-        {mode.takesOver && <p className="text-micro text-muted-foreground">{TAKES_OVER_NOTE}</p>}
+        {showTakesOver && <p className="text-micro text-muted-foreground">{TAKES_OVER_NOTE}</p>}
         {status_}
         <Textarea
           value={mem.text}
@@ -320,7 +324,7 @@ export function WaComposer({
     <div className="space-y-2 border-t p-3">
       <p className="text-xs text-muted-foreground">{mode.reason}</p>
       <p className="text-micro text-muted-foreground">{replyingAs}</p>
-      {mode.takesOver && <p className="text-micro text-muted-foreground">{TAKES_OVER_NOTE}</p>}
+      {showTakesOver && <p className="text-micro text-muted-foreground">{TAKES_OVER_NOTE}</p>}
       {status_}
       {showsSkeleton(state) && <Skeleton className="h-9 w-full" />}
       {state === "paused" && (

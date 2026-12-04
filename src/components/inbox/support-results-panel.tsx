@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
+import { useWaOrderOnlyOn } from "@/hooks/use-inbox-desk";
 import { useWaAnalytics } from "@/hooks/use-wa-analytics";
 import { useCsatSetting, useSupportResults } from "@/hooks/use-support-results";
 import { ApiError } from "@/lib/api";
@@ -64,6 +65,7 @@ export function SupportResultsPanel() {
   const results = useSupportResults(params, canRead);
   const csat = useCsatSetting();
   const outcomes = useWaAnalytics(30);
+  const orderOnly = useWaOrderOnlyOn();
 
   const m = results.data?.metrics;
   const revenue = results.data?.revenue;
@@ -292,7 +294,7 @@ export function SupportResultsPanel() {
       <div>
         <h3 className="text-base font-semibold tracking-tight">What the assistant reached, last {outcomes.data?.windowDays ?? 30} days</h3>
         <p className="mt-1 text-sm text-muted-foreground">
-          What your WhatsApp assistant reached. These are counts for your information. Peaks are used for the work the assistant does, such as each reply, not for these results.
+          {orderOnly === false ? "What your WhatsApp assistant reached." : "Counts from your WhatsApp conversations."} These are counts for your information. Peaks are used for the work the assistant does, such as each reply, not for these results.
         </p>
       </div>
 

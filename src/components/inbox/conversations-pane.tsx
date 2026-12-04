@@ -37,7 +37,7 @@ import { NoteCard } from "@/components/inbox/note-card";
 import { NotesPanel } from "@/components/inbox/notes-panel";
 import { AiPauseControl } from "@/components/inbox/ai-pause";
 import { TeamDeskSheet } from "@/components/inbox/team-desk-card";
-import { useDeleteNote, useDeskTags, useDeskTeam, usePresence, useThreadNotes } from "@/hooks/use-inbox-desk";
+import { useDeleteNote, useDeskTags, useDeskTeam, usePresence, useThreadNotes, useWaOrderOnlyOn } from "@/hooks/use-inbox-desk";
 import {
   ASSIGNEE_FILTERS,
   NOTE_LABEL,
@@ -64,6 +64,8 @@ import {
   statusErrorMessage,
   type ComposerStore,
   type ReplyWindow,
+  handBackToast,
+  RESUME_DRAFT_BODY_ORDER_ONLY,
 } from "@/lib/wa-inbox-reply";
 import { listFetchState, showsRows, showsSkeleton } from "@/lib/list-fetch-state";
 import { canExportConversations, downloadConversationExport, expiryBanner, threadExportPath } from "@/lib/wa-conversation-export";
@@ -401,10 +403,13 @@ export function ConversationsPane({
   // a bubble's key is its place in the whole conversation, not in its day, so a message arriving never re-keys the ones before it
   const lineKeys = useMemo(() => new Map((messages ?? []).map((m, i) => [m, i] as const)), [messages]);
   const contactName = selectedChannel === "storefront" ? sfThread?.contactName : waThread?.contactName;
-  const returnToAi = waThread ? handoverAction(waThread.status) : null;
   const openThread = selectedChannel === "storefront" ? sfThread : waThread;
   // the real channel of the open thread (Messenger / Instagram / WhatsApp / Storefront), for the header chip and the WhatsApp-only parts
   const openChannel: Channel = selectedChannel === "storefront" ? "storefront" : dmChannelOf(waThread?.channel ?? rows.find((r) => r.threadId === selected)?.channel);
+  // false only on a WhatsApp chat while "Order messages only" is on: nothing on screen may then say the assistant replies there
+  const orderOnly = useWaOrderOnlyOn();
+  const assistantReplies = !(orderOnly === true && openChannel === "whatsapp");
+  const returnToAi = waThread ? handoverAction(waThread.status, assistantReplies) : null;
   // ★THE DIALOG SPEAKS OF THE CHAT THAT IS OPEN (SA-12): a Messenger or Instagram chat is read through the WhatsApp mount, so the mount is not the channel
   const eraseWords = deleteCopy(channelOfThreadKey(selected));
   const threadStateOf: InboxState = openThread?.state ?? (waThread?.needsYou ? "needs_you" : "open");
@@ -415,7 +420,7 @@ export function ConversationsPane({
     resume.mutate(
       { threadId, thread },
       {
-        onSuccess: () => toast.success("Handed back — the assistant will reply again."),
+        onSuccess: () => toast.success(handBackToast(assistantReplies)),
         onError: (e: Error) => toast.error(statusErrorMessage(e, "hand back")),
       },
     );
@@ -426,7 +431,7 @@ export function ConversationsPane({
     markDone.mutate(
       { threadId, done: makeDone, ...(makeDone && updatedAtMs !== undefined && !Number.isNaN(updatedAtMs) ? { seenUpdatedAt: updatedAtMs } : {}) },
       {
-        onSuccess: (r) => toast.success(doneToast(r.done, r.resumed)),
+        onSuccess: (r) => toast.success(doneToast(r.done, r.resumed, assistantReplies)),
         onError: (e) => toast.error(actionError(e, makeDone ? "Marking this done" : "Reopening this")),
       },
     );
@@ -688,6 +693,7 @@ export function ConversationsPane({
               />
               {hold.dialog}
               <ResumeDraftDialog
+                body={assistantReplies ? undefined : RESUME_DRAFT_BODY_ORDER_ONLY}
                 open={confirmHandBack && Boolean(waThread)}
                 onKeep={() => setConfirmHandBack(false)}
                 onConfirm={() => {

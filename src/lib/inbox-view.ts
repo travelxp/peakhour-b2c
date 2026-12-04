@@ -477,8 +477,8 @@ export function markRead(marks: ReadMarks, row: Pick<InboxRow, "threadId" | "act
  * "Return to AI" on a thread a person holds. ★THERE IS NO "TAKE OVER" BUTTON (Inbox phase 2): typing and sending a reply takes the
  * conversation over, so the one hand-over step left is the way back. Null when the assistant holds the thread.
  */
-export function handoverAction(status: string): { kind: "return"; label: string; variant: "outline" } | null {
-  return status === "escalated" ? { kind: "return", label: "Return to AI", variant: "outline" } : null;
+export function handoverAction(status: string, assistantReplies = true): { kind: "return"; label: string; variant: "outline" } | null {
+  return status === "escalated" ? { kind: "return", label: assistantReplies ? "Return to AI" : "Hand back", variant: "outline" } : null;
 }
 
 /**
@@ -491,8 +491,9 @@ export function doneAction(state: InboxState, canChange: boolean): { kind: "done
 }
 
 /** What a person is told after the mark changes. ★It says what happens next, because Done is also a promise about the customer. */
-export function doneToast(done: boolean, resumed: boolean): string {
+export function doneToast(done: boolean, resumed: boolean, assistantReplies = true): string {
   if (!done) return "Reopened.";
+  if (resumed && !assistantReplies) return "Marked done.";
   return resumed
     ? "Marked done. The assistant will answer again if the customer writes back."
     : "Marked done. If the customer writes back, it will return to your Open list.";

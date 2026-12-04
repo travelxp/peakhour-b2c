@@ -20,9 +20,9 @@ const LINKEDIN = read("../../ads/_components/linkedin-ads-panel.tsx");
 describe("the WhatsApp results page", () => {
   it("says the figures are for information and that credits are for the assistant's work, not for these results", () => {
     expect(ANALYTICS).toContain("What the assistant reached, last {outcomes.data?.windowDays ?? 30} days");
-    expect(ANALYTICS).toContain(
-      "What your WhatsApp assistant reached. These are counts for your information. Peaks are used for the work the assistant does, such as each reply, not for these results.",
-    );
+    // the first sentence names a WhatsApp assistant only once the settings say "Order messages only" is off
+    expect(ANALYTICS).toContain('{orderOnly === false ? "What your WhatsApp assistant reached." : "Counts from your WhatsApp conversations."}');
+    expect(ANALYTICS).toContain("These are counts for your information. Peaks are used for the work the assistant does, such as each reply, not for these results.");
   });
 
   it("shows the two counts, and no Peaks figure and no breakdown by product", () => {

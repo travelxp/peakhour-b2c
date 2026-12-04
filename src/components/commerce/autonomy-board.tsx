@@ -9,6 +9,8 @@ import { Progress } from "@/components/ui/progress";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { AiPauseControl } from "@/components/inbox/ai-pause";
+import { WhatsappRepliesControl } from "@/components/inbox/whatsapp-replies";
+import { useWaOrderOnlyOn } from "@/hooks/use-inbox-desk";
 import { useAuth } from "@/providers/auth-provider";
 import { ConsentDial, AUTONOMY_LEVEL_META } from "@/components/commerce/consent-dial";
 import {
@@ -39,16 +41,20 @@ const AGENT_META: Record<string, { name: string; description: string }> = {
   merchandiser: { name: "Merchandiser", description: "Listings, PDP copy, keywords & buy-box" },
   pricer: { name: "Pricer", description: "Price & promotions within your margin floor" },
   replenisher: { name: "Replenisher", description: "Availability & restock across locations" },
-  concierge: { name: "Shopper chat", description: "The assistant that answers shoppers on WhatsApp and your store" },
+  concierge: { name: "Shopper chat", description: "The assistant that answers shoppers on your store" },
   reputation: { name: "Reputation", description: "Reviews & drafted responses" },
   forecaster: { name: "Forecaster", description: "Demand & assortment — advises only" },
 };
+
+/** Said only once the settings have answered that "Order messages only" is off. */
+const CONCIERGE_ON_WHATSAPP = "The assistant that answers shoppers on WhatsApp and your store";
 
 export function AutonomyBoard() {
   const { data, isLoading, isError } = useCommerceAutonomy();
   const setAutonomy = useSetAutonomy();
   const setKillSwitch = useSetKillSwitch();
   const dismiss = useDismissGraduation();
+  const orderOnly = useWaOrderOnlyOn();
   const { org, orgs } = useAuth();
   const role = orgs.find((o) => o._id === org?._id)?.role ?? null;
 
@@ -102,8 +108,16 @@ export function AutonomyBoard() {
             <AgentRow
               key={agent.agent}
               entry={agent}
+              description={agent.agent === "concierge" && orderOnly === false ? CONCIERGE_ON_WHATSAPP : undefined}
               // the pause of the shopper assistant sits with the Shopper chat dial (I3a); it is not the kill switch above
-              extra={agent.agent === "concierge" ? <AiPauseControl role={role} variant="card" /> : null}
+              extra={
+                agent.agent === "concierge" ? (
+                  <>
+                    <AiPauseControl role={role} variant="card" />
+                    <WhatsappRepliesControl role={role} />
+                  </>
+                ) : null
+              }
               busy={setAutonomy.isPending && setAutonomy.variables?.agent === agent.agent}
               onSet={(level) =>
                 setAutonomy.mutate({ agent: agent.agent, channel: data.channel, level })
@@ -129,6 +143,7 @@ export function AutonomyBoard() {
 
 function AgentRow({
   entry,
+  description,
   extra,
   busy,
   onSet,
@@ -136,6 +151,8 @@ function AgentRow({
   onDismiss,
 }: {
   entry: AutonomyEntry;
+  /** Replaces the agent's standard description. */
+  description?: string;
   extra?: ReactNode;
   busy: boolean;
   onSet: (level: AutonomyLevel) => void;
@@ -153,7 +170,7 @@ function AgentRow({
         <div className="min-w-0">
           <p className="text-sm font-medium">{meta.name}</p>
           {meta.description && (
-            <p className="text-xs text-muted-foreground">{meta.description}</p>
+            <p className="text-xs text-muted-foreground">{description ?? meta.description}</p>
           )}
           {confidencePct !== null ? (
             <div className="mt-2 flex items-center gap-2">
