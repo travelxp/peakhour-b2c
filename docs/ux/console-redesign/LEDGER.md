@@ -64,7 +64,7 @@ The owner asked for the API gaps below to be finished on `feature-1` too. This p
 | A8 | Tracking status, creatives (previews, tired, traits, write new), customer-list audiences | 1570–1579 | building | |
 | A9 | Commerce: all L7 gaps | 1580–1589 | building | |
 | A10 | Presence and Website: all L8 gaps | 1590–1599 | building | |
-| A11 | Autonomy dials and limits, per-agent budgets, support rules, failed jobs, Team Areas, billing, address | 1600–1609 | building | |
+| A11 | Autonomy dials and limits, per-agent budgets, support rules, failed jobs, Team Areas, billing, address | 1600–1609 | built (1600, 1601) | f1/a11 |
 
 **Rule for later work:** import `@/components/console/<file>`, never the `@/components/console` barrel, because each barrel import costs bytes on its route.
 
@@ -83,15 +83,11 @@ The owner asked for the API gaps below to be finished on `feature-1` too. This p
   - Assistant: answered and handed-to-team counts.
   - Carts: weekly recovered chart and the by-reminder table.
   - Promos: drafts, "Send a test to me", and rewrite.
-- **Account and Autonomy (L9):**
-  - Growth ads dial: Growth autonomy is earned, so the dial is read-only; setting it needs an endpoint.
-  - No daily ad spend limit or "largest budget change" field.
-  - No per-agent monthly Peaks budget for Pricing, Merchandising, Shopper assistant or Inbox replies.
-  - No hand-to-Support rules and no never-promise list.
-  - Content dial: derived and read-only.
-  - Failed jobs: the failure reason is dropped by `projectJobForUser`, there is no charge field, and there is no job retry endpoint.
-  - Team Areas are not stored.
-  - Billing: no Cancel subscription and no replace-payment-method flow.
+- **Account and Autonomy (L9):** CLOSED on a11 (api `/v1/autonomy/*`, `/v1/jobs/:id/retry`, `/v1/billing/payment-method`, team areas, org address). Still open:
+  - Content dial stays read-only: it is derived from the auto-write jobs (a switch per job sits beside it), so there is no one level to set.
+  - Hand-to-Support is a prompt rule for the assistant; it does not itself open a human handover.
+  - Retry from the Activity page runs only `content_analyse`; other failed kinds link to the page that starts them (they need a quote first).
+  - Razorpay and PayU give no card details or replace page; the page says so and offers Contact support.
 - **Studio and Drive (L4):**
   - There is no per-preview "why" reason.
   - There are no separate privacy switches for hearts and finals.
@@ -139,8 +135,6 @@ The owner asked for the API gaps below to be finished on `feature-1` too. This p
   - Creatives: placement previews, the "Getting tired" signal, the common traits of the best ads, and "Write new ads".
   - Audiences: customer-list upload with consent and hashing.
 - **From the fixes:**
-  - Settings General: the org API holds no business address.
-  - Billing: the payment method shows only the gateway and status, not the card.
   - New campaign does not yet read `?channel=` (from LinkedIn boost).
   - "Draft the plan" is free because drafting runs in the browser (CA-1).
   - Plan drafts are kept per device, and Start creates nothing (CA-3).

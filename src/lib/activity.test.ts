@@ -21,9 +21,23 @@ describe("activity helpers", () => {
     expect(retryHome({ kind: "x", creativeId: "abc" })?.href).toBe("/dashboard/studio");
     expect(retryHome({ kind: "mystery" })).toBeNull();
   });
-  it("a failed job never claims a charge or a refund it cannot know", () => {
+  it("an older api that gives no charge never has one claimed for it", () => {
     const d = failedJobDetail({ kind: "mystery" });
     expect(d.charged).toMatch(/not shown here yet/);
     expect(d.retry).toBeNull();
+    expect(d.retryNow).toBe(false);
+  });
+  it("a failed job shows the api's reason and charge, and a real retry when the api can run it again", () => {
+    const d = failedJobDetail({ kind: "content_analyse", failureReason: "It took too long and was stopped.", chargedPeaks: 0, retryable: true });
+    expect(d.what).toBe("It took too long and was stopped.");
+    expect(d.charged).toBe("You were not charged.");
+    expect(d.retryNow).toBe(true);
+    expect(d.retry).toBeNull();
+  });
+  it("a charge is stated in Peaks; a job the api cannot run again falls back to where it is started", () => {
+    const d = failedJobDetail({ kind: "beehiiv_sync_full", chargedPeaks: 1500, retryable: false });
+    expect(d.charged).toBe("You were charged 1,500 Peaks.");
+    expect(d.retryNow).toBe(false);
+    expect(d.retry?.href).toBe("/dashboard/content/beehiiv");
   });
 });

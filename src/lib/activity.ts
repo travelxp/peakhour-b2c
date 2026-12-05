@@ -51,13 +51,26 @@ export function retryHome(job: Pick<Job, "kind" | "creativeId">): { href: string
 }
 
 /**
- * The detail of a failed job. The api gives no reason and no charge for a job (`projectJobForUser` drops `lastError`), so the page says that
- * rather than guessing: it does not claim a charge or a refund. "Try again" is a link to where the work is run, never a button that does nothing.
+ * The detail of a failed job: why (the api's own plain sentence), what it cost, and how to run it again.
+ * `retryNow` is true when the api can run it again from here (a real button); otherwise "Try again" is a link to where the work is started.
+ * A missing reason or charge (an older api) is said, never guessed.
  */
-export function failedJobDetail(job: Pick<Job, "kind" | "creativeId" | "finishedAt">): { what: string; charged: string; retry: { href: string; label: string } | null } {
+export function failedJobDetail(job: Pick<Job, "kind" | "creativeId" | "finishedAt" | "failureReason" | "chargedPeaks" | "retryable">): {
+  what: string;
+  charged: string;
+  retryNow: boolean;
+  retry: { href: string; label: string } | null;
+} {
+  const charged =
+    job.chargedPeaks === undefined
+      ? "Whether you were charged is not shown here yet. Peaks > Charges lists every charge."
+      : job.chargedPeaks === 0
+        ? "You were not charged."
+        : `You were charged ${job.chargedPeaks.toLocaleString("en-US")} Peaks.`;
   return {
-    what: "This did not finish. The reason is not shown here yet.",
-    charged: "Whether you were charged is not shown here yet. Peaks > Charges lists every charge.",
-    retry: retryHome(job),
+    what: job.failureReason ?? "This did not finish. The reason is not shown here yet.",
+    charged,
+    retryNow: job.retryable === true,
+    retry: job.retryable === true ? null : retryHome(job),
   };
 }

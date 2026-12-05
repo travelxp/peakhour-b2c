@@ -18,7 +18,8 @@ import { featureLabel } from "@/lib/pricing";
 import { useQueryClient } from "@tanstack/react-query";
 import { PageShell, PageHeader } from "@/components/dashboard/page-shell";
 import { ConfirmAction } from "@/components/console/confirm-action";
-import { ErrorState, NotAvailableYet } from "@/components/console/page-states";
+import { ErrorState } from "@/components/console/page-states";
+import { cardLine, usePaymentMethod, useReplacePaymentMethod } from "@/lib/api/payment-method";
 import { TaxAndInvoices } from "@/components/settings-tax-invoices";
 import { UpgradePlanDialog } from "@/components/upgrade/upgrade-plan-dialog";
 import {
@@ -61,6 +62,50 @@ function money(amount: number, currency: string | null): string {
   } catch {
     return `${currency} ${amount}`;
   }
+}
+
+/** The saved method: the card where the rail gives it, and a button to replace it at the rail's own page. */
+function PaymentMethodBody({ fallbackGateway, fallbackStatus }: { fallbackGateway: string | null; fallbackStatus: string | null }) {
+  const q = usePaymentMethod();
+  const replace = useReplacePaymentMethod();
+  const v = q.data;
+  const line = cardLine(v?.card ?? null);
+  const gateway = v?.method?.gateway ?? fallbackGateway;
+  const status = v?.method?.status ?? fallbackStatus;
+  return (
+    <div className="grid gap-3">
+      {line ? (
+        <p className="text-sm font-medium">{line}</p>
+      ) : gateway ? (
+        <p className="text-sm text-muted-foreground">Paid through {gateway}{status ? ` (${status})` : ""}.</p>
+      ) : q.isError ? (
+        <ErrorState what="your saved payment method" onRetry={() => void q.refetch()} />
+      ) : (
+        <p className="text-sm text-muted-foreground">No payment method is saved yet.</p>
+      )}
+      {v?.reason && !line ? <p className="text-micro text-muted-foreground">{v.reason}</p> : null}
+      <div className="flex flex-wrap items-center gap-2">
+        {v?.canReplace ? (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={replace.isPending}
+            onClick={() =>
+              replace.mutate(undefined, {
+                onSuccess: (r) => { window.location.assign(r.url); },
+                onError: (e) => toast.error(e instanceof ApiError ? e.message : "Could not open the payment method page."),
+              })
+            }
+          >
+            {replace.isPending ? "Opening…" : "Replace payment method"}
+          </Button>
+        ) : null}
+        <Button variant="outline" size="sm" asChild>
+          <a href="mailto:hello@peakhour.ai">Contact support</a>
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 export default function BillingPage() {
@@ -504,17 +549,7 @@ export default function BillingPage() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            {summary?.paymentMethod ? (
-              <p className="text-sm text-muted-foreground">
-                Paid through {summary.paymentMethod.gateway ?? "your payment provider"}
-                {summary.paymentMethod.status ? ` (${summary.paymentMethod.status})` : ""}. To change it, contact support.
-              </p>
-            ) : (
-              <NotAvailableYet what="your saved payment method (Peakhour cannot show it here yet)" />
-            )}
-            <Button variant="outline" size="sm" className="mt-3" asChild>
-              <a href="mailto:hello@peakhour.ai">Contact support</a>
-            </Button>
+            <PaymentMethodBody fallbackGateway={summary?.paymentMethod?.gateway ?? null} fallbackStatus={summary?.paymentMethod?.status ?? null} />
           </CardContent>
         </Card>
 

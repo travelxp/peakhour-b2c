@@ -31,6 +31,12 @@ export interface Job {
   cancelRequested: boolean;
   createdAt: string;
   finishedAt?: string;
+  /** A failed job only: one plain sentence for why (never the raw error). */
+  failureReason?: string;
+  /** A failed job only: the Peaks it was charged after any refund (0 = nothing kept). */
+  chargedPeaks?: number;
+  /** A failed job only: true when it can be run again from here (the api starts it as a new task). */
+  retryable?: boolean;
 }
 
 export interface JobChild {
@@ -136,6 +142,17 @@ export function useEnqueueJob() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: EnqueueParams) => api.post<EnqueueResponse>("/v1/jobs", body),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: jobsKeys.all });
+    },
+  });
+}
+
+/** POST /v1/jobs/:id/retry: runs a failed job again as a NEW task (the failed one stays as the record). Priced and gated like a fresh press. */
+export function useRetryJob() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.post<{ jobId: string }>(`/v1/jobs/${id}/retry`, {}),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: jobsKeys.all });
     },

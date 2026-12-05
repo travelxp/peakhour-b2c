@@ -24,7 +24,8 @@ import { RequestReviewButton } from "@/components/integrations/request-review-bu
 import { CreateWorkspaceButton } from "@/components/integrations/create-workspace-button";
 import { ContactSupportDialog } from "@/components/support/contact-support-dialog";
 import { Badge } from "@/components/ui/badge";
-import { ErrorState, NotAvailableYet } from "@/components/console/page-states";
+import { ErrorState } from "@/components/console/page-states";
+import { addressLine, addressToForm, addressUpdate, EMPTY_ADDRESS_FORM, type AddressForm, type BusinessAddress } from "@/lib/business-address";
 import { useCommerceSummary } from "@/hooks/use-commerce-summary";
 import { DrivePrivacyCard } from "@/components/drive/drive-privacy-card";
 import { driveAbilities } from "@/lib/drive/files-state";
@@ -83,6 +84,8 @@ interface OrgDetails extends Pick<DashboardOrgPlanSummary, "subscription" | "pro
   location?: {
     country?: string;
   } | null;
+  /** The business's postal address; null when none is saved. */
+  address?: BusinessAddress | null;
   onboarding?: {
     completed?: boolean;
   };
@@ -165,6 +168,7 @@ function SettingsContent() {
   const [editUrl, setEditUrl] = useState("");
   const [editSectors, setEditSectors] = useState<string[]>([]);
   const [editCountry, setEditCountry] = useState("");
+  const [editAddress, setEditAddress] = useState<AddressForm>(EMPTY_ADDRESS_FORM);
 
   async function handleRescanCatalog() {
     setRescanning(true);
@@ -214,6 +218,13 @@ function SettingsContent() {
       if (nextCountry && nextCountry !== currentCountry) {
         updates.countryCode = nextCountry;
       }
+
+      const addr = addressUpdate(editAddress, orgDetails?.address);
+      if (!addr.ok) {
+        setError(addr.message);
+        return;
+      }
+      if (addr.value !== undefined) updates.address = addr.value;
 
       if (Object.keys(updates).length === 0) {
         setEditingBusiness(false);
@@ -447,6 +458,7 @@ function SettingsContent() {
                       setEditUrl(orgDetails?.websiteUrl || "");
                       setEditSectors(orgDetails?.taxonomy?.sectors || []);
                       setEditCountry(orgDetails?.location?.country || "");
+                      setEditAddress(addressToForm(orgDetails?.address, orgDetails?.location?.country || ""));
                     }}
                   >
                     <Pencil className="h-3.5 w-3.5" />
@@ -476,6 +488,12 @@ function SettingsContent() {
                   value={editCountry}
                   onChange={(v) => setEditCountry(v.toUpperCase())}
                 />
+                <EditRow label="Address line 1" value={editAddress.line1} onChange={(v) => setEditAddress((a) => ({ ...a, line1: v }))} />
+                <EditRow label="Address line 2" value={editAddress.line2} onChange={(v) => setEditAddress((a) => ({ ...a, line2: v }))} />
+                <EditRow label="City" value={editAddress.city} onChange={(v) => setEditAddress((a) => ({ ...a, city: v }))} />
+                <EditRow label="State or region" value={editAddress.region} onChange={(v) => setEditAddress((a) => ({ ...a, region: v }))} />
+                <EditRow label="Postcode" value={editAddress.postalCode} onChange={(v) => setEditAddress((a) => ({ ...a, postalCode: v }))} />
+                <EditRow label="Address country (ISO-2)" value={editAddress.country} onChange={(v) => setEditAddress((a) => ({ ...a, country: v.toUpperCase() }))} />
                 <SettingRow
                   label="Subscription"
                   value={
@@ -496,10 +514,7 @@ function SettingsContent() {
                 <SettingRow label="Category" value={categoryValue} />
                 <SettingRow label="Type" value={orgDetails?.businessType} />
                 <SettingRow label="Website" value={orgDetails?.websiteUrl} />
-                <div className="grid gap-1.5">
-                  <p className="text-sm text-muted-foreground">Address</p>
-                  <NotAvailableYet what="your business address (Peakhour does not store one for the business yet)" />
-                </div>
+                <SettingRow label="Address" value={addressLine(orgDetails?.address) ?? "Not set. Use Edit to add one."} />
                 <SettingRow
                   label="Country"
                   value={
