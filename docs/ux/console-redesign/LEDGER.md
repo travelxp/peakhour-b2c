@@ -71,6 +71,22 @@ Coordinator fixes after merge:
 - The daily spend limit fails closed when it cannot be read (api c2623b835).
 - a6 and a7 both closed the campaign-plan gaps, so `PLAN_API_GAPS` is now empty.
 
+### Phase 3 re-audit and fixes
+
+Three reviewers read the merged phase 3 code: api security (S1–S7, N1–N9), integration between lanes (X1–X6) and b2c ↔ api contracts (C1–C6). Fix lanes closed them; a second re-audit checked the fixes and found five more, closed by lane fd.
+
+| Row | Findings | Status | Commits (api / b2c) |
+|---|---|---|---|
+| fa | S1 plan dates in the business time zone, a future start refused on Google and LinkedIn (`START_DATE_IN_FUTURE`); S2 no restart while a channel may be live, final write retried, `starting` released after 15 min; N4 (partly), N5, N9, X6 overrides cap, C3 Growth dial, C4 traits gating, dead 501 branches | merged | 127131b7f / 42bfbe2c |
+| fb | S4 public lead form (Mongo limiter, daily cap, key check, no `ok:true` on a failed write), S5 lead draft charged via `chargedAct`, N6, N7, N8, X2 Home Posts from `postCredit`, X3 Home Ads from Growth's reader, X4 one Inbox-waiting rule, X5, C2 | merged | 650f54d91 / f2edc2cb |
+| fc | S3 job retry (editor, idempotency key), S5 promo rewrite charged via `chargedAct`, S6 customer-list send (lock, 24h repeat refusal, half-made audience deleted), S7 test-send limit, N1, N2, N3, X1 tenant erase and schema facts, X6 address country, X3 Commerce label, C1, C5, C6 | merged | b101ac191 / ce742670 |
+| R2 | Second re-audit: every S, N, X and C finding closed except S2 (partly) and C2 (regressed) | done | review only |
+| fd | Stale `starting` claim could re-run a plan with live campaigns (start checkpoints, no re-run), `channels_live` cleared when the campaign row is paused, claim-filter race, token taken after cheap refusals, send lock outlives the function, C2 lead match by key, name or domain, `loadChannels` no fixture on 501 | merged | e48b95c52 / abd0e5b7 |
+
+Coordinator: retired "Growth plan" copy replaced with "Set up Growth" (api f98315f25); tests that the fixes outdated updated (api 35afda717, 4682272cd).
+
+**Final gates (2026-12-05, pushed api 4682272cd, mongodb 7f58013a, b2c abd0e5b7):** mongodb typecheck and validate pass; api tsc, typecheck:tests and all 17 lints pass; api vitest 50,752 passed with one scan test then fixed (52 of 52 on rerun); b2c tsc, lint, build and bundle budget pass; b2c vitest 10,351 passed, 7 known failures (4 read sibling main checkouts, 3 time out under load and pass alone).
+
 **Merge order to master, when that time comes:** mongodb first, then api, then b2c. Recheck migration numbers 1510–1601 against master.
 
 **Rule for later work:** import `@/components/console/<file>`, never the `@/components/console` barrel, because each barrel import costs bytes on its route.
@@ -83,7 +99,6 @@ Every gap the earlier phases listed now has an endpoint, except the ones below. 
   - Leads and site visits per post: no lead records its source post, and nothing counts visits. Channel link clicks are shown, labelled as clicks.
   - Per-post sales count only Shopify orders, and only for posts published after the api deploys.
   - TikTok posts are not ranked; TikTok is not in `soc_social_posts`.
-- **Home:** the Posts part of the sales split waits on per-post credit reaching orders. The order field `postCredit` exists now, so this can be joined next.
 - **Commerce:**
   - Publishing a review reply is refused with `REPLY_CHANNEL_UNSUPPORTED`, because no store accepts a reply posted by Peakhour. Done records a reply the merchant posted themselves.
   - The organic sales share is null: orders carry no organic-link field.
@@ -103,7 +118,9 @@ Every gap the earlier phases listed now has an endpoint, except the ones below. 
   - Hand-to-Support is a prompt rule only; it does not open a handover itself.
   - Retry runs `content_analyse` only.
   - Razorpay and PayU give no card details or replace page.
-  - b2c has no copy yet for the Inbox `AGENT_BUDGET_REACHED` 402.
+  - Undo checks the old value against Peakhour's own logged change from the last 24 hours; it does not read the live value from the channel.
+  - Google and LinkedIn take no start date, so a plan dated for later is refused there rather than scheduled.
+- **Preview:** feature-1.peakhour.ai calls devapi.peakhour.ai, which runs api master. Screens that need feature-1's new endpoints error until api feature-1 is deployed and the feature-1 site points at it.
 - **Studio:** the taste lines the Studio learns are not fed into the picture prompts.
 - **Owner decision:** customer-list audiences add a fifth shopper-PII reader. The Shopify PCD filing text (`docs/compliance/shopify-pcd-level2-attestations.md` §2e in peakhour-api) still says four.
 - **Logos:** Messenger now uses the official 2020 mark, taken from Wikimedia Commons because Meta's brand page could not be fetched. Email still uses the lucide `Mail` glyph.
