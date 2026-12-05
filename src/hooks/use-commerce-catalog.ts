@@ -24,6 +24,13 @@ export interface CatalogItem {
   status: string;
   channel: string;
   health: ListingHealth;
+  sourceProductId: string | null;
+  category: string | null;
+  vendor: string | null;
+  /** Units on hand; null = the store does not count them (never read as 0). */
+  stock: number | null;
+  /** Units sold in the last 30 days; null = orders not read (never read as 0). */
+  unitsSold: number | null;
 }
 
 export interface CatalogPage {

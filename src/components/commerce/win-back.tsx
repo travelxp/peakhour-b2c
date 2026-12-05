@@ -6,8 +6,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { BreakdownTable } from "@/components/console/breakdown-table";
+import { TrendChart } from "@/components/console/trend-chart";
+import { useWindow } from "@/components/console/window-picker";
+import { useCartsDetail } from "@/hooks/use-commerce-console";
+import { weekLabel, weeksOfCurrency, windowWords, type ReminderRow } from "@/lib/api/commerce-console";
 import { ConfirmAction } from "@/components/console/confirm-action";
-import { ErrorState, LoadingState, NotAvailableYet } from "@/components/console/page-states";
+import { ErrorState, LoadingState } from "@/components/console/page-states";
 import { StatusPill } from "@/components/console/status-pill";
 import { Tile, TileGrid } from "@/components/console/tile";
 import { CommerceGate } from "@/components/commerce/commerce-states";
@@ -88,11 +93,11 @@ export function WinBackView({ data }: { data: WaOverview }) {
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5">
           <h2 className="font-display text-[0.9375rem] font-semibold">Recovered sales by week</h2>
-          <NotAvailableYet what="the weekly recovered-sales chart (the cart reminders endpoint returns totals, not weeks)" />
+          <WeeklyRecovered />
         </section>
         <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5">
           <h2 className="font-display text-[0.9375rem] font-semibold">By reminder</h2>
-          <NotAvailableYet what="results split by first and second reminder (sent, read, carts back, sales)" />
+          <ByReminder />
           <span className="text-micro text-muted-foreground">{FEES_NOTE} No Peaks are used.</span>
         </section>
       </div>
@@ -157,5 +162,57 @@ export function WinBackView({ data }: { data: WaOverview }) {
         <Link className="underline" href="/dashboard/commerce/promos">Open Promo messages</Link>.
       </p>
     </div>
+  );
+}
+
+/** Sales recovered per week in the chosen period. One currency is drawn; a second one is named, never added in. */
+function WeeklyRecovered() {
+  const w = useWindow();
+  const q = useCartsDetail(w);
+  const { formatNumber } = useLocale();
+  if (q.isPending) return <LoadingState shape="list" label="Loading the weekly chart" />;
+  if (q.isError || !q.data) return <ErrorState what="the weekly recovered sales" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
+  const { currency, rows, others } = weeksOfCurrency(q.data.weeks);
+  if (!currency || rows.length === 0) return <p className="text-sm text-muted-foreground">No cart was recovered in {windowWords(w)}.</p>;
+  const fmt = (v: number) => moneyMinor(v, currency, formatNumber);
+  const total = rows.reduce((n, r) => n + r.minor, 0);
+  return (
+    <>
+      <TrendChart
+        pillar="commerce"
+        label="Recovered sales"
+        ariaLabel={`Recovered sales by week, ${windowWords(w)}: ${fmt(total)} in total`}
+        data={rows.map((r) => ({ date: r.weekStart, value: r.minor }))}
+        valueFormatter={fmt}
+        height={180}
+      />
+      <span className="text-micro text-muted-foreground">
+        Weeks start on Monday ({weekLabel(rows[0]!.weekStart)} onward) · {windowWords(w)}.{others.length > 0 ? ` Sales in ${others.join(", ")} are not added in.` : ""}
+      </span>
+    </>
+  );
+}
+
+/** First and second reminder side by side. "Read" is not counted for a store whose messages carry no read receipt, and shows a dash rather than 0. */
+function ByReminder() {
+  const w = useWindow();
+  const q = useCartsDetail(w);
+  const { formatNumber } = useLocale();
+  if (q.isPending) return <LoadingState shape="list" label="Loading the reminders" />;
+  if (q.isError || !q.data) return <ErrorState what="the results by reminder" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
+  return (
+    <BreakdownTable
+      caption={`Results by reminder, ${windowWords(w)}`}
+      rowKey={(r: ReminderRow) => String(r.step)}
+      rows={q.data.byReminder}
+      empty={<p className="text-sm text-muted-foreground">No reminder was sent in {windowWords(w)}.</p>}
+      columns={[
+        { key: "step", header: "Reminder", render: (r: ReminderRow) => (r.step === 1 ? "First" : "Second") },
+        { key: "sent", header: "Sent", numeric: true, render: (r: ReminderRow) => formatNumber(r.sent), sortValue: (r: ReminderRow) => r.sent },
+        { key: "read", header: "Read", numeric: true, render: (r: ReminderRow) => (r.read === null ? "—" : formatNumber(r.read)), sortValue: (r: ReminderRow) => r.read ?? -1 },
+        { key: "back", header: "Carts back", numeric: true, render: (r: ReminderRow) => formatNumber(r.cartsBack), sortValue: (r: ReminderRow) => r.cartsBack },
+        { key: "sales", header: "Sales", numeric: true, render: (r: ReminderRow) => (r.salesByCurrency.length === 0 ? "None yet" : r.salesByCurrency.map((x) => moneyMinor(x.minor, x.currency, formatNumber)).join(" + ")) },
+      ]}
+    />
   );
 }

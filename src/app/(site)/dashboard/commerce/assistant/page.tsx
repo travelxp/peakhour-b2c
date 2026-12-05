@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Suspense } from "react";
+import { WindowPicker } from "@/components/console/window-picker";
 import { AssistantPage } from "@/components/commerce/assistant-page";
 import { AssistantPageDescription } from "@/components/commerce/assistant-page-description";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
@@ -20,9 +22,12 @@ export default function Page() {
         title="Shopper assistant"
         description={<AssistantPageDescription />}
         actions={
-          <Button asChild variant="outline">
-            <Link href="/dashboard/settings/autonomy">Pause in Settings › Autonomy</Link>
-          </Button>
+          <>
+            <Suspense fallback={null}><WindowPicker /></Suspense>
+            <Button asChild variant="outline">
+              <Link href="/dashboard/settings/autonomy">Pause in Settings › Autonomy</Link>
+            </Button>
+          </>
         }
       />
       <AssistantPage />

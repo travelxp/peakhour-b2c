@@ -1,0 +1,62 @@
+import { describe, expect, it } from "vitest";
+import { assistantWindow, consolePaths, leadTimeWords, outcomeDelta, refusalSentence, sharePct, tileDeltaOf, weekLabel, weeksOfCurrency, windowWords } from "./commerce-console";
+
+describe("commerce console adapter", () => {
+  it("builds the window query from the window, never from a literal", () => {
+    expect(consolePaths.salesWindow({ from: "2026-11-01", to: "2026-11-28" })).toBe("/v1/commerce/summary/window?from=2026-11-01&to=2026-11-28");
+    expect(consolePaths.stopTest("a/b")).toBe("/v1/commerce/pricer/tests/a%2Fb/stop");
+    expect(consolePaths.assistantOutcomes(7)).toBe("/v1/commerce/assistant/outcomes?window=7");
+  });
+
+  it("gives no delta when compare is off or a side was not read", () => {
+    expect(tileDeltaOf(10, 5, "")).toBeUndefined();
+    expect(tileDeltaOf(10, null, "vs the 28 days before")).toBeUndefined();
+    expect(tileDeltaOf(null, 5, "vs the 28 days before")).toBeUndefined();
+  });
+
+  it("keeps a real zero apart from not read", () => {
+    expect(tileDeltaOf(0, 5, "vs before")?.tone).toBe("bad");
+    expect(tileDeltaOf(5, 5, "vs before")).toMatchObject({ value: "no change", tone: "flat" });
+  });
+
+  it("reads the assistant's 7 or 28 days only, and says when the picker is not followed", () => {
+    expect(assistantWindow({ window: "7d" })).toEqual({ days: 7, follows: true });
+    expect(assistantWindow({ window: "28d" })).toEqual({ days: 28, follows: true });
+    expect(assistantWindow({ window: "90d" })).toEqual({ days: 28, follows: false });
+    expect(assistantWindow({ window: "custom" })).toEqual({ days: 28, follows: false });
+  });
+
+  it("delta of an outcome uses its comparable figure", () => {
+    expect(outcomeDelta({ value: 12, previous: 10, comparable: 12 }, "vs before")?.tone).toBe("good");
+    expect(outcomeDelta({ value: 12, previous: null, comparable: null }, "vs before")).toBeUndefined();
+  });
+
+  it("shares and words", () => {
+    expect(sharePct(1, 4)).toBe(25);
+    expect(sharePct(0, 0)).toBeNull();
+    expect(leadTimeWords(1, false)).toBe("1 day");
+    expect(leadTimeWords(14, true)).toBe("14 days (default)");
+    expect(windowWords({ window: "custom", days: 10, from: "2026-11-01", to: "2026-11-10" })).toBe("2026-11-01 to 2026-11-10");
+    expect(windowWords({ window: "28d", days: 28, from: "a", to: "b" })).toBe("last 28 days");
+    expect(weekLabel("2026-12-07")).toBe("7 Dec");
+  });
+
+  it("draws one currency and names the other, never adding them", () => {
+    const weeks = [
+      { weekStart: "2026-11-30", currency: "INR", carts: 2, minor: 500 },
+      { weekStart: "2026-11-30", currency: "USD", carts: 1, minor: 100 },
+      { weekStart: "2026-12-07", currency: "INR", carts: 1, minor: 300 },
+    ];
+    const r = weeksOfCurrency(weeks);
+    expect(r.currency).toBe("INR");
+    expect(r.rows).toHaveLength(2);
+    expect(r.others).toEqual(["USD"]);
+    expect(weeksOfCurrency([]).currency).toBeNull();
+  });
+
+  it("shows the api's own sentence for a refusal, else the fallback", () => {
+    expect(refusalSentence(new Error("Not on this store."), "x")).toBe("Not on this store.");
+    expect(refusalSentence(null, "fallback")).toBe("fallback");
+    expect(refusalSentence({ message: "  " }, "fallback")).toBe("fallback");
+  });
+});

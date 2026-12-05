@@ -1,0 +1,120 @@
+"use client";
+
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { useListingApply, useListingDraft, useListingQuote, useListingUndo, type ListingDraftItem } from "@/hooks/use-commerce-console";
+import { refusalSentence } from "@/lib/api/commerce-console";
+
+/**
+ * Fix listing for one product: quote (the price, read from the api, never typed here) -> drafts the merchant can edit -> apply -> undo.
+ * Nothing is written to the store until Apply, and Apply shows what was written and offers Undo for that batch.
+ */
+const FIELD_LABEL: Record<ListingDraftItem["field"], string> = {
+  seo_title: "Search title",
+  seo_description: "Search description",
+  description: "Description",
+  image_alt: "Photo text",
+  category: "Category",
+};
+
+export function FixListing({ productId }: { productId: string }) {
+  const quote = useListingQuote();
+  const draft = useListingDraft();
+  const apply = useListingApply();
+  const undo = useListingUndo();
+  const [items, setItems] = useState<ListingDraftItem[] | null>(null);
+  const [batchId, setBatchId] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+
+  const reset = () => {
+    setItems(null);
+    setBatchId(null);
+    setNote(null);
+    quote.reset();
+  };
+
+  if (batchId) {
+    return (
+      <div className="flex flex-col gap-2 rounded-md border p-3 text-sm" role="status">
+        <p>{note ?? "The new text is live on your store."}</p>
+        <div className="flex gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={undo.isPending}
+            onClick={() => undo.mutate(batchId, { onSuccess: () => { setNote("Put back the way it was."); setBatchId(null); setItems(null); }, onError: (e) => setNote(refusalSentence(e, "We could not undo that. Nothing else was changed.")) })}
+          >
+            Undo
+          </Button>
+          <Button size="sm" variant="ghost" onClick={reset}>Done</Button>
+        </div>
+        {undo.isError && note && <p className="text-micro text-destructive">{note}</p>}
+      </div>
+    );
+  }
+
+  if (items) {
+    return (
+      <div className="flex flex-col gap-2 rounded-md border p-3">
+        <p className="text-sm font-medium">Review the new text</p>
+        {items.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Nothing to fix on this listing right now.</p>
+        ) : (
+          items.map((it, i) => (
+            <label key={`${it.field}-${it.imageId ?? i}`} className="flex flex-col gap-1 text-sm">
+              <span className="font-medium">{FIELD_LABEL[it.field]}{it.label ? ` · ${it.label}` : ""}</span>
+              <Textarea value={it.value} rows={it.field === "description" ? 5 : 2} onChange={(e) => setItems(items.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))} />
+              {it.note && <span className="text-micro text-muted-foreground">{it.note}</span>}
+            </label>
+          ))
+        )}
+        {apply.isError && <p role="alert" className="text-micro text-destructive">{refusalSentence(apply.error, "We could not write that to your store. Nothing was changed.")}</p>}
+        <div className="flex gap-2">
+          <Button
+            size="sm"
+            disabled={items.length === 0 || apply.isPending}
+            onClick={() =>
+              apply.mutate(
+                { ref: productId, items },
+                {
+                  onSuccess: (r) => {
+                    const failed = r.results.filter((x) => x.status && x.status !== "applied").length;
+                    setNote(failed > 0 ? `${r.results.length - failed} of ${r.results.length} changes went live; ${failed} did not.` : "The new text is live on your store.");
+                    setBatchId(r.batchId);
+                  },
+                },
+              )
+            }
+          >
+            {apply.isPending ? "Applying…" : "Apply to my store"}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={reset}>Discard</Button>
+        </div>
+      </div>
+    );
+  }
+
+  const peaks = quote.data?.peaks;
+  return (
+    <div className="flex flex-col gap-2 rounded-md border p-3 text-sm">
+      <p className="font-medium">Fix listing</p>
+      <p className="text-micro text-muted-foreground">Peakhour writes a new title, description and photo text for you to read and approve. Nothing changes on your store until you apply it.</p>
+      {quote.isError && <p role="alert" className="text-micro text-destructive">{refusalSentence(quote.error, "We could not price this just now.")}</p>}
+      {draft.isError && <p role="alert" className="text-micro text-destructive">{refusalSentence(draft.error, "We could not write the new text just now. You were not charged.")}</p>}
+      {typeof peaks === "number" ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <span>{peaks === 0 ? "Nothing to write for this product." : `${quote.data?.upTo ? "Up to " : ""}${peaks} Peaks`}</span>
+          <Button size="sm" disabled={peaks === 0 || draft.isPending} onClick={() => draft.mutate(productId, { onSuccess: (d) => setItems(d.flatMap((x) => x.items ?? [])) })}>
+            {draft.isPending ? "Writing…" : "Write it"}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => quote.reset()}>Cancel</Button>
+        </div>
+      ) : (
+        <div>
+          <Button size="sm" variant="outline" disabled={quote.isPending} onClick={() => quote.mutate(productId)}>{quote.isPending ? "Pricing…" : "See the price"}</Button>
+        </div>
+      )}
+    </div>
+  );
+}
