@@ -6,10 +6,11 @@ import type { InboxItem, InboxStatus } from "@/lib/api/inbox";
  *  - a LinkedIn lead-form submission: `kind: "lead"` with a `lead` payload (score, fit reasons, the form's answers);
  *  - a buying question in a LinkedIn comment: `kind: "question"`, `category: "lead"` (deliberately NOT `kind: "lead"`, so the win count is
  *    not inflated).
- * Website forms have no lead row yet (api gap), so no count for them is ever invented.
+ *  - a website form (`source: website`) and a company someone started a lead from (`source: other`) are `kind: "lead"` rows too.
+ * No count is ever invented: every number here is a count of rows the api returned.
  */
 
-export type LeadSource = "form" | "comment";
+export type LeadSource = "form" | "comment" | "website" | "company";
 export type LeadBucket = "waiting_you" | "waiting_customer" | "done";
 export type LeadChip = LeadBucket | "mine";
 
@@ -20,14 +21,19 @@ export const LEAD_CHIPS: ReadonlyArray<{ key: LeadChip; label: string }> = [
   { key: "mine", label: "Mine" },
 ];
 
-export const SOURCE_LABEL: Record<LeadSource, string> = { form: "LinkedIn lead form", comment: "Buying comment" };
+export const SOURCE_LABEL: Record<LeadSource, string> = { form: "LinkedIn lead form", comment: "Buying comment", website: "Website form", company: "Started from a company" };
 
 /** Whether an inbox row is a lead. */
 export function isLeadItem(item: Pick<InboxItem, "kind" | "category">): boolean {
   return item.kind === "lead" || (item.kind === "question" && item.category === "lead");
 }
 
-export const sourceOf = (item: Pick<InboxItem, "kind">): LeadSource => (item.kind === "lead" ? "form" : "comment");
+export function sourceOf(item: Pick<InboxItem, "kind"> & { source?: string }): LeadSource {
+  if (item.kind !== "lead") return "comment";
+  if (item.source === "website") return "website";
+  if (item.source === "other") return "company";
+  return "form";
+}
 
 /** Queued and being handled both wait on you; a customer's turn is its own; resolved and closed are done. */
 export function bucketOf(status: InboxStatus): LeadBucket {
@@ -50,6 +56,8 @@ export interface LeadRow {
   clock: string | null;
   assignedToId: string | null;
   test: boolean;
+  /** What the owner thinks it may be worth; null when nobody has said. */
+  value: number | null;
   item: InboxItem;
 }
 
@@ -68,7 +76,7 @@ const cleanSubject = (s: string | undefined) => (s ?? "").replace(/^(Comment lea
 
 export function toLeadRow(item: InboxItem, now: Date): LeadRow {
   const bucket = bucketOf(item.status);
-  const name = item.contact?.name || item.contact?.email || item.contact?.handle || (item.kind === "lead" ? "LinkedIn lead" : "Someone who wants to buy");
+  const name = item.contact?.name || item.contact?.email || item.contact?.handle || (item.kind === "lead" ? (item.source === "website" ? "Website visitor" : "LinkedIn lead") : "Someone who wants to buy");
   return {
     id: item._id,
     name,
@@ -82,6 +90,7 @@ export function toLeadRow(item: InboxItem, now: Date): LeadRow {
     clock: bucket === "waiting_you" ? replyClock(item, now) : null,
     assignedToId: item.assignedToId ?? null,
     test: item.lead?.testLead === true,
+    value: typeof item.lead?.value === "number" ? item.lead.value : null,
     item,
   };
 }
@@ -129,10 +138,31 @@ export function noFormLeadYet(readOk: boolean, rows: readonly LeadRow[]): boolea
 /** Leads per source over the last `days` days (by when they arrived). */
 export function sourceCounts(rows: readonly LeadRow[], now: Date, days: number): Record<LeadSource, number> {
   const since = now.getTime() - days * 86_400_000;
-  const out: Record<LeadSource, number> = { form: 0, comment: 0 };
+  const out: Record<LeadSource, number> = { form: 0, comment: 0, website: 0, company: 0 };
   for (const r of rows) if (new Date(r.createdAt).getTime() >= since) out[r.source] += 1;
   return out;
 }
 
 /** "Not a lead" closes the row with this note, so the api's record says why it was closed. */
 export const NOT_A_LEAD_NOTE = "Not a lead";
+
+/**
+ * Why a reply cannot be sent from here, in words; null when it can. Only email leaves Peakhour for a lead (a buying comment is answered where it
+ * was written, and a test lead has nobody to answer). The api refuses the same cases; this only keeps the button honest.
+ */
+export function replyBlockReason(row: Pick<LeadRow, "test" | "source"> & { item: Pick<InboxItem, "contact"> }): string | null {
+  if (row.test) return "This is a test lead. There is nobody to reply to.";
+  if (!row.item.contact?.email) {
+    return row.source === "comment" ? "Reply where they wrote to you, on the post. Comments have no email address." : "They left no email address, so there is nowhere to send a reply from here.";
+  }
+  return null;
+}
+
+/** A person's figure for a lead: 2 decimals at most. Null when the box is empty; NaN-safe. */
+export function parseLeadValue(text: string): { ok: true; value: number | null } | { ok: false } {
+  const t = text.replace(/[,\s]/g, "");
+  if (t === "") return { ok: true, value: null };
+  if (!/^\d+(\.\d{1,2})?$/.test(t)) return { ok: false };
+  const n = Number(t);
+  return n >= 0 && n <= 1_000_000_000 ? { ok: true, value: n } : { ok: false };
+}

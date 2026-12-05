@@ -5,7 +5,7 @@ import { CheckCircle2, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { BreakdownTable, type BreakdownColumn } from "@/components/console/breakdown-table";
-import { ErrorState, LoadingState, NotAvailableYet } from "@/components/console/page-states";
+import { ErrorState, LoadingState } from "@/components/console/page-states";
 import { Tile, TileGrid, deltaOf } from "@/components/console/tile";
 import { useWindow } from "@/components/console/window-picker";
 import { useWaAnalytics } from "@/hooks/use-wa-analytics";
@@ -33,6 +33,7 @@ import {
   revenueHeadline,
   supportExportPath,
   whatChanged,
+  type PersonResult,
   type SupportMetrics,
 } from "@/lib/support-results";
 
@@ -61,6 +62,13 @@ const rowOf = (key: string, channel: string, m: SupportMetrics): ChannelRow => (
   firstReplyMs: m.firstReply.medianMs,
   rating: m.csat.average,
 });
+
+const PEOPLE_COLUMNS: BreakdownColumn<PersonResult>[] = [
+  { key: "name", header: "Teammate" },
+  { key: "replies", header: "Replies", numeric: true, render: (r) => r.replies.toLocaleString() },
+  { key: "conversations", header: "Conversations", numeric: true, render: (r) => r.conversations.toLocaleString() },
+  { key: "firstReply", header: "First reply (median)", numeric: true, sortValue: (r) => r.firstReply.medianMs ?? Number.POSITIVE_INFINITY, render: (r) => (r.firstReply.medianMs === null ? "None yet" : formatWait(r.firstReply.medianMs)) },
+];
 
 const COLUMNS: BreakdownColumn<ChannelRow>[] = [
   { key: "channel", header: "Channel" },
@@ -216,7 +224,11 @@ export function ResultsView() {
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="rounded-lg border bg-card p-4">
           <h2 className="mb-2 text-base font-semibold">By person</h2>
-          <NotAvailableYet what="results per team member. The support figures are not split by person yet" />
+          {results.data?.people === undefined ? (
+            <p className="text-sm text-muted-foreground">Results per teammate are not available from the server yet.</p>
+          ) : (
+            <BreakdownTable caption="Support results by teammate" columns={PEOPLE_COLUMNS} rows={results.data.people} rowKey={(r) => r.userId ?? "no-author"} empty="No teammate replied in this window." />
+          )}
         </section>
         <section className="rounded-lg border bg-card p-4">
           <h2 className="mb-2 text-base font-semibold">What changed</h2>
