@@ -1,56 +1,156 @@
 "use client";
 
 import * as React from "react";
-import { useSearchParams } from "next/navigation";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import { EmptyState, ErrorState, LoadingState, NotAvailableYet } from "@/components/console/page-states";
+import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
 import { StatusPill } from "@/components/console/status-pill";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { PLAN_API_GAPS, preflight, type CampaignPlan } from "@/lib/api/campaign-plan";
+import { ApiError } from "@/lib/api";
+import { activeApps, planApi, preflight, type CampaignPlan } from "@/lib/api/campaign-plan";
 import { useCanSpend } from "@/hooks/use-can-spend";
-import Link from "next/link";
+import { useAuth } from "@/providers/auth-provider";
+import { driveAbilities } from "@/lib/drive/files-state";
 import { ChannelSettingsPanel } from "./channel-settings-panel";
 import { AdsCard, BudgetCard, GoalCard, LandCard, MeasuredCard, OfferCard, WhereCard, WhoCard } from "./plan-sections";
 import { ForecastCard, PreflightCard, StartCard } from "./plan-rail";
+import { PlanWords } from "./plan-words";
 import { BackLink, Steps } from "./ui-bits";
 import { usePlanContext } from "./use-plan-context";
-import { usePlanDrafts } from "./use-plan-drafts";
+import { usePlan, usePlanForecast, useProfitGuard, useSavePlan, useStartPlan } from "./use-plan-drafts";
+
+/** What the estimate depends on. The forecast reads the SAVED plan, so it is asked again after a save that changed any of these. */
+export function forecastFingerprint(p: Pick<CampaignPlan, "budget" | "currency" | "apps">): string {
+  return `${p.budget}|${p.currency}|${activeApps(p).join(",")}`;
+}
+
+/** What Start's refusal says. The api's own sentence leads; a role or lock gets words that say what to do. */
+export function startErrorLine(err: unknown): string {
+  if (err instanceof ApiError) {
+    if (err.code === "FORBIDDEN") return "Only the owner or an admin can start a campaign. Nothing was created or spent.";
+    if (err.code === "PLAN_NOT_STARTABLE") return `${err.message} Nothing new was created.`;
+    if (err.status && err.status < 500) return `${err.message} Nothing was created or spent.`;
+  }
+  return "We could not finish starting this plan. Check Campaigns for anything that was made, then try again. Nothing is spending without your say.";
+}
 
 /** The plan: numbered cards 1-8, every channel setting, and a rail with What to expect, the pre-flight check and Start. */
 export function PlanScreen() {
   const draftId = useSearchParams()?.get("draft") ?? "";
-  const { store, drafts, ready } = usePlanDrafts();
-  const saved = drafts.find((p) => p.id === draftId) ?? null;
-  if (!ready) return <PageShell width="wide"><LoadingState shape="form" label="Loading the plan" /></PageShell>;
-  if (!saved) {
+  const q = usePlan(draftId);
+  if (q.isPending) return <PageShell width="wide"><LoadingState shape="form" label="Loading the plan" /></PageShell>;
+  if (q.isError && !(q.error instanceof ApiError && q.error.status === 404)) {
     return (
       <PageShell width="narrow">
         <BackLink href="/dashboard/growth/campaigns/new">New campaign</BackLink>
         <PageHeader title="New campaign" description="Say what you want in your own words, and Peakhour drafts the plan." />
-        <EmptyState title="That plan is not on this device" text="Plans are saved on the device that drafted them. Start a new one." action={<Button asChild size="sm"><Link href="/dashboard/growth/campaigns/new">Draft a plan</Link></Button>} />
+        <ErrorState what="the plan" onRetry={() => void q.refetch()} />
       </PageShell>
     );
   }
-  return <PlanEditor key={saved.id} initial={saved} save={(p) => store?.save(p)} />;
+  if (!q.data) {
+    return (
+      <PageShell width="narrow">
+        <BackLink href="/dashboard/growth/campaigns/new">New campaign</BackLink>
+        <PageHeader title="New campaign" description="Say what you want in your own words, and Peakhour drafts the plan." />
+        <EmptyState title="That plan is not here" text="It may have been deleted, or it belongs to another business. Start a new one." action={<Button asChild size="sm"><Link href="/dashboard/growth/campaigns/new">Draft a plan</Link></Button>} />
+      </PageShell>
+    );
+  }
+  if (q.data.status === "started" || q.data.status === "starting") {
+    return (
+      <PageShell width="narrow">
+        <BackLink href="/dashboard/growth/campaigns">Campaigns</BackLink>
+        <PageHeader title={q.data.name} description="This plan has been started, so it can no longer be changed here." />
+        <Button asChild><Link href={`/dashboard/growth/campaigns/${encodeURIComponent(q.data.id)}/started`}>See what was created</Link></Button>
+      </PageShell>
+    );
+  }
+  return <PlanEditor key={q.data.id} initial={q.data} />;
 }
 
-function PlanEditor({ initial, save }: { initial: CampaignPlan; save: (p: CampaignPlan) => void }) {
+/** How long a pause in editing waits before the plan is saved. */
+const SAVE_AFTER_MS = 800;
+
+function PlanEditor({ initial }: { initial: CampaignPlan }) {
+  const router = useRouter();
   const [plan, setPlan] = React.useState(initial);
   const planCtx = usePlanContext(plan);
   const canSpend = useCanSpend();
+  const { org, orgs } = useAuth();
+  const canEdit = driveAbilities(orgs?.find((o) => o._id === org?._id)?.role).canEdit;
   const money = planCtx.money;
+  const save = useSavePlan();
+  const start = useStartPlan();
+  const [saveFailed, setSaveFailed] = React.useState(false);
+  const [savedKey, setSavedKey] = React.useState(() => forecastFingerprint(initial));
+  const [startError, setStartError] = React.useState<string | null>(null);
 
   const latest = React.useRef(plan);
+  const dirty = React.useRef(false);
+  const timer = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const saving = React.useRef<Promise<void> | null>(null);
+
+  /** Save what is on screen now. Resolves when it is saved (or there was nothing to save); rejects when the api refused. */
+  const flush = React.useCallback(async (): Promise<void> => {
+    clearTimeout(timer.current);
+    if (saving.current) await saving.current.catch(() => undefined);
+    if (!dirty.current) return;
+    const sent = latest.current;
+    dirty.current = false;
+    const run = save.mutateAsync(sent).then(
+      (saved) => {
+        setSaveFailed(false);
+        setSavedKey(forecastFingerprint(saved));
+      },
+      (err) => {
+        dirty.current = true;
+        setSaveFailed(true);
+        throw err;
+      },
+    );
+    saving.current = run;
+    try {
+      await run;
+    } finally {
+      if (saving.current === run) saving.current = null;
+    }
+  }, [save]);
+
   const update = React.useCallback((patch: Partial<CampaignPlan>) => {
     const next = { ...latest.current, ...patch, updatedAt: new Date().toISOString() };
     latest.current = next;
+    dirty.current = true;
     setPlan(next);
-    save(next);
-  }, [save]);
+    setStartError(null);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => void flush().catch(() => undefined), SAVE_AFTER_MS);
+  }, [flush]);
 
+  // Leaving the page with an unsaved change saves it (the request is sent outside the component, so it survives the unmount).
+  React.useEffect(() => () => {
+    clearTimeout(timer.current);
+    if (dirty.current) void planApi.update(latest.current).catch(() => undefined);
+  }, []);
+
+  const replace = React.useCallback((next: CampaignPlan) => update({ ...next }), [update]);
+
+  const guard = useProfitGuard(plan.currency);
+  const forecast = usePlanForecast(plan.id, savedKey, true);
   const checks = React.useMemo(() => preflight(plan, planCtx.ctx, money), [plan, planCtx.ctx, money]);
   const savedPaused = plan.status === "saved_paused";
+
+  async function runStart() {
+    setStartError(null);
+    try {
+      await flush();
+      await start.mutateAsync(plan.id);
+      router.push(`/dashboard/growth/campaigns/${encodeURIComponent(plan.id)}/started`);
+    } catch (err) {
+      setStartError(startErrorLine(err));
+    }
+  }
 
   return (
     <PageShell width="wide">
@@ -59,20 +159,26 @@ function PlanEditor({ initial, save }: { initial: CampaignPlan; save: (p: Campai
         <PageHeader
           title={plan.name}
           description={plan.brief.text ? `Drafted from "${plan.brief.text}". Change any part, or open a section.` : "Drafted from your goal. Change any part, or open a section."}
-          actions={<StatusPill tone="med">Draft · nothing spends</StatusPill>}
+          actions={<StatusPill tone="med">{plan.status === "start_failed" ? "Not started · nothing spends" : "Draft · nothing spends"}</StatusPill>}
         />
       </div>
       <Steps current="check" hrefs={{ say: "/dashboard/growth/campaigns/new" }} />
 
-      <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-card p-3">
-        <Input disabled aria-label="Change the plan in words" placeholder="Change the plan in words, for example “keep it under a set amount”" className="min-w-0 flex-1" />
-        <Button disabled variant="outline">Apply</Button>
-        <p className="w-full text-micro text-muted-foreground">Not available yet: {PLAN_API_GAPS.words!.need} ({PLAN_API_GAPS.words!.row}). Change any part below by hand.</p>
-      </div>
+      {plan.status === "start_failed" && plan.start && (
+        <p role="status" className="rounded-lg border p-3 text-sm">The last start did not go through. <Link className="underline" href={`/dashboard/growth/campaigns/${encodeURIComponent(plan.id)}/started`}>See what each channel said</Link>, change the plan, then start again.</p>
+      )}
+      {saveFailed && (
+        <p role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-destructive bg-destructive/10 p-3 text-sm text-destructive-on-tint">
+          Your latest change could not be saved. It is on screen, but not saved yet.
+          <Button size="sm" variant="outline" onClick={() => void flush().catch(() => undefined)}>Try again</Button>
+        </p>
+      )}
+
+      <PlanWords plan={plan} connections={planCtx.connections} canEdit={canEdit} onApply={replace} />
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_21rem]">
         <div className="flex min-w-0 flex-col gap-3.5">
-          <GoalCard plan={plan} update={update} />
+          <GoalCard plan={plan} update={update} guard={{ data: guard.data, isPending: guard.isPending, isError: guard.isError, refetch: () => void guard.refetch() }} money={money} />
           <BudgetCard plan={plan} update={update} money={money} />
           <WhereCard plan={plan} update={update} money={money} connections={planCtx.connections} />
           <WhoCard plan={plan} update={update} />
@@ -83,10 +189,20 @@ function PlanEditor({ initial, save }: { initial: CampaignPlan; save: (p: Campai
           <ChannelSettingsPanel plan={plan} money={money} onOverride={(k, v) => update({ overrides: { ...plan.overrides, [k]: v } })} />
         </div>
         <aside className="flex min-w-0 flex-col gap-3.5 lg:sticky lg:top-12 lg:self-start" aria-label="Before you start">
-          <ForecastCard />
+          <ForecastCard plan={plan} money={money} read={{ data: forecast.data, isPending: forecast.isPending, isError: forecast.isError, refetch: () => void forecast.refetch() }} />
           {planCtx.connectionsError ? <ErrorState what="your connected accounts" reason="The pre-flight check needs them." onRetry={() => void planCtx.refetchConnections()} /> : <PreflightCard checks={checks} overlap={plan.overlap} onOverlap={(c) => update({ overlap: c })} />}
-          <StartCard plan={plan} canSpend={canSpend} checks={checks} money={money} saved={savedPaused} onSavePaused={() => update({ status: "saved_paused" })} />
-          <NotAvailableYet what={`${PLAN_API_GAPS.start!.need} (${PLAN_API_GAPS.start!.row})`} title="Creating the campaign on each channel" />
+          <StartCard
+            plan={plan}
+            canSpend={canSpend}
+            checks={checks}
+            money={money}
+            saved={savedPaused && !saveFailed}
+            saveFailed={saveFailed}
+            starting={start.isPending}
+            error={startError}
+            onStart={runStart}
+            onSavePaused={() => { update({ status: "saved_paused" }); void flush().catch(() => undefined); }}
+          />
         </aside>
       </div>
     </PageShell>

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import { ChannelLogo, ChannelLogoStack } from "@/components/console/channel-logo";
-import { EmptyState, ErrorState, NotAvailableYet } from "@/components/console/page-states";
+import { EmptyState, ErrorState, LoadingState, NotAvailableYet } from "@/components/console/page-states";
 import { StatusPill } from "@/components/console/status-pill";
 import { channelName } from "@/lib/channel-catalogue";
 import { Button } from "@/components/ui/button";
@@ -15,11 +15,14 @@ import { growthApi } from "@/lib/api/growth";
 import { useAudienceSets } from "@/hooks/use-audience-library";
 import { cn } from "@/lib/utils";
 import {
-  PLAN_API_GAPS, PLAN_APPS, PLAN_GOALS, activeApps, dailySpend, goalByKey, planDays, sharePercents, splitBudget, toggleApp,
-  type CampaignPlan, type ConnectionMap, type PlanAppKey,
+  PLAN_APPS, PLAN_GOALS, activeApps, dailySpend, goalByKey, planDays, profitGuardReason, sharePercents, splitBudget, toggleApp,
+  type CampaignPlan, type ConnectionMap, type PlanAppKey, type ProfitGuardAnswer,
 } from "@/lib/api/campaign-plan";
 import { settingsChannelForApp } from "@/lib/channel-settings-spec";
 import { PlanCard, PlanRow } from "./ui-bits";
+
+/** A LinkedIn post id the api accepts (`urn:li:share:` or `urn:li:ugcPost:` and digits). */
+export const LINKEDIN_POST = /^urn:li:(share|ugcPost):\d+$/;
 
 interface SectionProps {
   plan: CampaignPlan;
@@ -35,8 +38,15 @@ export function appName(k: PlanAppKey): string {
   return channelName(k) || APP_NAME[k];
 }
 
-/** 1. Goal. The most you will pay per order is the profit guard's number (CA-4): shown as not available, never made up. */
-export function GoalCard({ plan, update }: Pick<SectionProps, "plan" | "update">) {
+export interface GuardRead {
+  data: ProfitGuardAnswer | undefined;
+  isPending: boolean;
+  isError: boolean;
+  refetch: () => void;
+}
+
+/** 1. Goal. The most you will pay per order is the profit guard's number (CA-4), worked out from the store's own margin; with nothing to work it from it says so, never a made-up figure. */
+export function GoalCard({ plan, update, guard, money }: Pick<SectionProps, "plan" | "update"> & { guard: GuardRead; money: (n: number) => string }) {
   const [open, setOpen] = React.useState(false);
   const goal = goalByKey(plan.brief.goal);
   return (
@@ -49,7 +59,16 @@ export function GoalCard({ plan, update }: Pick<SectionProps, "plan" | "update">
           ))}
         </div>
       )}
-      <div className="px-4 py-3"><NotAvailableYet what={`${PLAN_API_GAPS.limit!.need} (${PLAN_API_GAPS.limit!.row})`} title="The most you will pay per order" /></div>
+      <div className="px-4 py-3">
+        {guard.isPending ? <LoadingState shape="list" label="Working out the most you can pay per order" /> : guard.isError ? <ErrorState what="the most you will pay per order" onRetry={guard.refetch} /> : guard.data?.limitPerOrder == null ? (
+          <NotAvailableYet what={profitGuardReason(guard.data?.reason)} title="The most you will pay per order" />
+        ) : (
+          <div className="space-y-0.5 text-sm">
+            <p><b className="text-base">{money(guard.data.limitPerOrder)}</b> <span className="text-muted-foreground">is the most you can pay to win one order and still keep a margin.</span></p>
+            {guard.data.basis && <p className="text-micro text-muted-foreground">Your average margin per order over the last {guard.data.basis.windowDays} days, from {guard.data.basis.orders} {guard.data.basis.orders === 1 ? "order" : "orders"}.{guard.data.basis.uncostedShare > 0 ? ` ${Math.round(guard.data.basis.uncostedShare * 100)}% of those sales had no product cost recorded, so the real limit may be higher.` : ""}</p>}
+          </div>
+        )}
+      </div>
     </PlanCard>
   );
 }
@@ -124,6 +143,15 @@ export function WhereCard({ plan, update, money, connections }: SectionProps & {
           </span>
         </>}
       />
+      {plan.apps.linkedin?.on && (
+        <PlanRow
+          title="The LinkedIn post to put money behind"
+          note={<span className="block space-y-1">
+            <Input aria-label="LinkedIn post" value={plan.boostPostUrn ?? ""} onChange={(e) => update({ boostPostUrn: e.target.value.trim() || undefined })} placeholder="urn:li:share:1234567890" aria-invalid={!!plan.boostPostUrn && !LINKEDIN_POST.test(plan.boostPostUrn)} />
+            <span className="block">{plan.boostPostUrn && !LINKEDIN_POST.test(plan.boostPostUrn) ? "That is not a LinkedIn post id. It looks like urn:li:share: followed by numbers." : "LinkedIn needs one of your posts to boost. Without one, this plan cannot start on LinkedIn."}</span>
+          </span>}
+        />
+      )}
       <PlanRow note="Instagram and Facebook share one budget in your Meta ad account. Meta moves it between the two each day, so the split is an estimate; turn either one off to run on just the other." />
       {tiktok && (
         <PlanRow lead={<span className="opacity-40"><ChannelLogo channel="tiktok" showName={false} size={20} /></span>} title={<span className="text-muted-foreground">TikTok</span>} note="Not available yet" action={<StatusPill tone="med">Not available</StatusPill>} />

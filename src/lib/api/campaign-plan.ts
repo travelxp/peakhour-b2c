@@ -1,16 +1,13 @@
 /**
- * The campaign builder's adapter: one plan, saved once, fanned out to each channel at Start (Blueprint CA-1..CA-16).
+ * The campaign builder's adapter: one plan, saved on the server (CA-1), changed in words (CA-2), checked against the store's own margin (CA-4) and history (CA-6),
+ * and started once on every chosen channel by the api (CA-3), which rolls everything back when one channel refuses.
  *
- * WHAT EXISTS TODAY: per-channel routes only (Meta campaign + ad set + ad, Google create, LinkedIn boost, X create, and their edits).
- * There is NO plan-draft endpoint (CA-1), no fan-out with rollback (CA-3), no profit-guard limit (CA-4), no forecast (CA-6) and no
- * change-the-plan-in-words route (CA-2). This module therefore:
- *   - keeps a draft on this device (`PlanDraftStore`) so the plan can be built, checked and re-opened;
- *   - computes everything that can be computed honestly from the plan and from real reads (budget split, daily spend, pre-flight);
- *   - reports what is missing through `PLAN_API_GAPS`, and `startPlan` answers `not_available` with the missing row. It NEVER answers
- *     success for a campaign nothing created.
- * When the api rows land, only `startPlan` and `PlanDraftStore` change; the pages keep their calls.
+ * What this module holds: the plan's types and the pure maths the page shows while a person edits (budget split, daily spend, pre-flight, applying the words'
+ * fields), and `planApi`, the one place that calls `/v1/growth/plans`. Nothing here invents a number: a limit or a forecast the api cannot source arrives as
+ * null with a reason, and the page says "Not available yet".
  */
 
+import { api, ApiError, newActionKey } from "@/lib/api";
 import { settingsChannelForApp, type SettingsChannelKey } from "@/lib/channel-settings-spec";
 
 // ── Goals ─────────────────────────────────────────────────────────────────────────────────
@@ -123,9 +120,38 @@ export interface CampaignPlan {
   overlap: OverlapChoice;
   /** Text overrides per setting row, key `<channel>.<rowKey>`. */
   overrides: Record<string, string>;
-  status: "draft" | "saved_paused";
+  /** A LinkedIn post to put money behind (a share or ugcPost id); only read when LinkedIn is on. */
+  boostPostUrn?: string;
+  status: PlanStatus;
+  /** When an unopened draft is dropped; set by the api. */
+  abandonAt?: string;
+  /** What Start did on each channel; absent until Start has run. */
+  start?: PlanStart;
   createdAt: string;
   updatedAt: string;
+}
+
+export type PlanStatus = "draft" | "saved_paused" | "starting" | "started" | "start_failed" | "abandoned";
+
+/** What happened on one channel when the plan was started. */
+export type ChannelState = "started" | "created_paused" | "refused" | "needs" | "not_available" | "rolled_back" | "rollback_failed" | "skipped";
+
+export interface PlanChannelResult {
+  channel: SettingsChannelKey;
+  state: ChannelState;
+  code?: string;
+  /** The reason, in the api's words. */
+  message?: string;
+  campaignId?: string;
+  platformCampaignId?: string;
+  reviewState?: string;
+  budget?: number;
+}
+
+export interface PlanStart {
+  at: string;
+  outcome: "all_started" | "rolled_back" | "nothing_created";
+  channels: PlanChannelResult[];
 }
 
 const MS_DAY = 86_400_000;
@@ -368,7 +394,7 @@ export function preflightSummary(checks: readonly PreflightCheck[]): { clear: nu
   return { clear: checks.filter((c) => c.state === "ok").length, total: checks.length, blocking: checks.filter((c) => c.state === "fail").length };
 }
 
-// ── The gaps (reported, never faked) ─────────────────────────────────────────────────────
+// ── What is still not written by this page ─────────────────────────────────────────────
 
 export interface PlanApiGap {
   row: string;
@@ -376,102 +402,187 @@ export interface PlanApiGap {
   need: string;
 }
 
-/** Every block that has no endpoint yet. The pages render these through the shared "Not available yet" state. */
+/** Blocks with no endpoint yet. The pages render these through the shared "Not available yet" state. */
 export const PLAN_API_GAPS: Record<string, PlanApiGap> = {
-  draft: { row: "CA-1", block: "Draft the plan", need: "POST a brief, get a plan draft (saved server side, with an id)" },
-  words: { row: "CA-2", block: "Change the plan in words", need: "PATCH a plan draft from a sentence" },
-  limit: { row: "CA-4", block: "Goal and the most you will pay", need: "the most to pay per order, from the profit guard" },
-  forecast: { row: "CA-6", block: "What to expect", need: "an Estimated range of orders and sales from this store's history" },
-  start: { row: "CA-3", block: "Start campaign", need: "POST a plan to start: create on every channel, roll back on a failure" },
-  started: { row: "CA-3", block: "On each channel", need: "the per-channel result of the start (created, review state, refusal reason)" },
 };
 
-export type StartPlanResult = { kind: "not_available"; planId: string; gap: PlanApiGap };
+// ── The sentence's fields, applied to a plan ─────────────────────────────────────────────
 
-/**
- * Start the plan. No api creates one campaign on every channel yet, so this answers `not_available` with the missing row.
- * ★It must stay that way until CA-3 exists: a "started" answer for a campaign nothing created would be a lie about spend.
- */
-export function startPlan(plan: Pick<CampaignPlan, "id">): StartPlanResult {
-  return { kind: "not_available", planId: plan.id, gap: PLAN_API_GAPS.start! };
+/** What `POST /plans/words` answers: only the fields the sentence gave. */
+export interface PlanWordsFields {
+  goal?: PlanGoalKey;
+  name?: string;
+  budget?: number;
+  offer?: string;
+  startDate?: string;
+  endDate?: string;
+  appsOn?: PlanAppKey[];
+  appsOff?: PlanAppKey[];
 }
 
-// ── The local draft store ───────────────────────────────────────────────────────────────
-
-const STORE_PREFIX = "ph:growth-plan-drafts:";
-/** Fired on `window` after a save or remove, so every open screen re-reads (the `storage` event only reaches other tabs). */
-export const PLAN_DRAFTS_EVENT = "ph:plan-drafts-changed";
-
-export interface KeyValueStorage {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
+export interface PlanWordsAnswer {
+  fields: PlanWordsFields;
+  restatement: string;
+  charged: boolean;
 }
 
-/** Plans in a stored text. A malformed entry is dropped rather than thrown; newest first. */
-export function parsePlans(raw: string): CampaignPlan[] {
-  if (!raw) return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(isPlan).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  } catch {
-    return [];
-  }
+/** The plan with a sentence's fields applied. Only what was given changes; TikTok stays off; the total is the sentence's budget when it gave one. */
+export function applyWords(plan: CampaignPlan, f: PlanWordsFields): CampaignPlan {
+  let next: CampaignPlan = { ...plan };
+  if (f.goal) next = { ...next, brief: { ...next.brief, goal: f.goal } };
+  if (f.name) next = { ...next, name: f.name };
+  if (typeof f.budget === "number" && f.budget >= 0) next = { ...next, budget: Math.round(f.budget), brief: { ...next.brief, budget: Math.round(f.budget) } };
+  if (f.offer !== undefined) next = { ...next, brief: { ...next.brief, offer: f.offer } };
+  if (f.startDate) next = { ...next, startDate: f.startDate };
+  if (f.endDate) next = { ...next, endDate: f.endDate };
+  for (const k of f.appsOn ?? []) next = toggleApp(next, k, true);
+  for (const k of f.appsOff ?? []) next = toggleApp(next, k, false);
+  if (next.endDate < next.startDate) next = { ...next, endDate: next.startDate };
+  return next;
 }
 
-/** Drafts on this device, per business. */
-export class PlanDraftStore {
-  constructor(
-    private readonly businessId: string,
-    private readonly storage: KeyValueStorage | null = typeof window !== "undefined" ? window.localStorage : null,
-  ) {}
+/** The settings channels a page link may name in `?channel=`. */
+export const FOCUS_CHANNELS: readonly SettingsChannelKey[] = ["meta", "google", "linkedin", "x"];
 
-  private key(): string {
-    return `${STORE_PREFIX}${this.businessId}`;
-  }
+export function focusChannelFrom(raw: string | null | undefined): SettingsChannelKey | null {
+  return FOCUS_CHANNELS.find((c) => c === raw) ?? null;
+}
 
-  /** The stored text, for `useSyncExternalStore`: a stable string until something changes. */
-  raw(): string {
-    try {
-      return this.storage?.getItem(this.key()) ?? "";
-    } catch {
-      return "";
-    }
-  }
+/** A plan that starts from one channel (the LinkedIn boost): that channel's main app is on when the account is connected, whatever the goal recommended. */
+export function withFocusChannel(plan: CampaignPlan, channel: SettingsChannelKey | null, connections: ConnectionMap | null | undefined): CampaignPlan {
+  if (!channel || connections?.[channel] !== "connected") return plan;
+  const app = PLAN_APPS.find((a) => a.channel === channel && !a.unavailable && !a.minor);
+  return app ? toggleApp(plan, app.key, true) : plan;
+}
 
-  list(): CampaignPlan[] {
-    return parsePlans(this.raw());
-  }
+/** The apps a connection map lets the sentence name: only channels that are connected. */
+export function connectedChannels(connections: ConnectionMap | null | undefined): SettingsChannelKey[] {
+  if (!connections) return [];
+  return (Object.keys(connections) as SettingsChannelKey[]).filter((c) => connections[c] === "connected");
+}
 
-  get(id: string): CampaignPlan | null {
-    return this.list().find((p) => p.id === id) ?? null;
-  }
+// ── What Start did, in words ────────────────────────────────────────────────────────────
 
-  private write(plans: CampaignPlan[]): void {
-    if (!this.storage) return;
-    try {
-      this.storage.setItem(this.key(), JSON.stringify(plans.slice(0, 20)));
-    } catch {
-      /* storage full or blocked: the plan stays in memory for this visit */
-    }
-    if (typeof window !== "undefined") window.dispatchEvent(new Event(PLAN_DRAFTS_EVENT));
-  }
+/** The merchant's name for a settings channel (Instagram and Facebook are one Meta campaign). */
+export const CHANNEL_WORDS: Record<SettingsChannelKey, string> = { meta: "Instagram and Facebook", google: "Google", linkedin: "LinkedIn", x: "X", tiktok: "TikTok" };
 
-  save(plan: CampaignPlan): void {
-    this.write([{ ...plan, updatedAt: new Date().toISOString() }, ...this.list().filter((p) => p.id !== plan.id)]);
-  }
-
-  remove(id: string): void {
-    this.write(this.list().filter((p) => p.id !== id));
+/** One word per channel state, with a tone for the pill; the word always carries the meaning, never the colour. */
+export function channelStateWord(state: ChannelState): { word: string; tone: "ok" | "med" | "crit" | "high" } {
+  switch (state) {
+    case "started": return { word: "Started", tone: "ok" };
+    case "created_paused": return { word: "Created, paused", tone: "med" };
+    case "refused": return { word: "Refused", tone: "crit" };
+    case "needs": return { word: "Needs something", tone: "high" };
+    case "not_available": return { word: "Not available yet", tone: "med" };
+    case "rolled_back": return { word: "Rolled back", tone: "med" };
+    case "rollback_failed": return { word: "Still needs pausing", tone: "crit" };
+    case "skipped": return { word: "Not tried", tone: "med" };
   }
 }
 
-export function isPlan(x: unknown): x is CampaignPlan {
-  if (!x || typeof x !== "object") return false;
-  const p = x as Partial<CampaignPlan>;
-  return typeof p.id === "string" && typeof p.name === "string" && typeof p.startDate === "string" && typeof p.endDate === "string" && typeof p.budget === "number" && !!p.apps && typeof p.apps === "object" && !!p.brief && typeof p.updatedAt === "string";
+/** The headline for what Start did: what exists and what spends, in one sentence. */
+export function startHeadline(outcome: PlanStart["outcome"]): string {
+  switch (outcome) {
+    case "all_started": return "Your campaign is created on every channel you chose.";
+    case "rolled_back": return "One channel could not start, so everything made was paused. Nothing is spending.";
+    case "nothing_created": return "Nothing was created and nothing is spending. Fix what each channel needs, then start again.";
+  }
 }
 
-export function newPlanId(now: Date = new Date()): string {
-  return `plan-${now.getTime().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+// ── Reads that may have nothing to say ─────────────────────────────────────────────────
+
+export interface ProfitGuardAnswer {
+  limitPerOrder: number | null;
+  currency: string;
+  reason?: "no_store" | "no_orders" | "no_costs";
+  basis?: { windowDays: number; orders: number; revenue: number; margin: number; uncostedShare: number };
+}
+
+export interface ForecastRange {
+  low: number;
+  high: number;
+}
+
+export interface ForecastAnswer {
+  estimated: true;
+  results: ForecastRange | null;
+  sales: (ForecastRange & { currency: string }) | null;
+  reason?: "no_budget" | "no_channels" | "no_history";
+  basedOn: Array<{ channel: SettingsChannelKey; campaigns: number; results: number; spend: number }>;
+  unmeasured: SettingsChannelKey[];
+}
+
+/** Why the limit per order is not shown, in a sentence. */
+export function profitGuardReason(r: ProfitGuardAnswer["reason"]): string {
+  switch (r) {
+    case "no_store": return "Connect your store, and Peakhour works the limit out from your own margin.";
+    case "no_orders": return "Your store has no recent orders to work it out from.";
+    case "no_costs": return "Your products have no cost recorded, so the margin per order cannot be worked out.";
+    default: return "It cannot be worked out just now.";
+  }
+}
+
+/** Why a forecast is not shown, in a sentence. */
+export function forecastReason(r: ForecastAnswer["reason"]): string {
+  switch (r) {
+    case "no_budget": return "Set a budget to see what to expect.";
+    case "no_channels": return "Turn on a channel to see what to expect.";
+    default: return "There are not enough results from your own past campaigns on these channels to estimate from.";
+  }
+}
+
+// ── The server ────────────────────────────────────────────────────────────────────────
+
+/** A plan as it is saved: the server owns the id, status (but draft / saved paused), dates of change, abandon time and start result. */
+export type PlanBody = Omit<CampaignPlan, "id" | "status" | "abandonAt" | "start" | "createdAt" | "updatedAt"> & { status: "draft" | "saved_paused" };
+
+export function planToBody(plan: CampaignPlan): PlanBody {
+  const offer = plan.brief.offer?.trim();
+  const briefRest: PlanBrief = { goal: plan.brief.goal, text: plan.brief.text, ...(plan.brief.budget !== undefined ? { budget: plan.brief.budget } : {}) };
+  const body: PlanBody = {
+    name: plan.name,
+    brief: offer ? { ...briefRest, offer } : briefRest,
+    startDate: plan.startDate,
+    endDate: plan.endDate,
+    budget: plan.budget,
+    currency: plan.currency,
+    apps: plan.apps,
+    audienceIds: plan.audienceIds,
+    creativeIds: plan.creativeIds,
+    landingUrl: plan.landingUrl,
+    rebalance: plan.rebalance,
+    stockGuard: plan.stockGuard,
+    holdout: plan.holdout,
+    overlap: plan.overlap,
+    overrides: plan.overrides,
+    status: plan.status === "saved_paused" ? "saved_paused" : "draft",
+  };
+  const urn = plan.boostPostUrn?.trim();
+  if (urn) body.boostPostUrn = urn;
+  return body;
+}
+
+export type StartOutcome = { outcome: PlanStart["outcome"]; status: PlanStatus; plan?: CampaignPlan };
+
+const BASE = "/v1/growth/plans";
+
+export const planApi = {
+  list: () => api.get<{ plans: CampaignPlan[] }>(BASE),
+  get: (id: string) => api.get<{ plan: CampaignPlan }>(`${BASE}/${encodeURIComponent(id)}`),
+  create: (plan: CampaignPlan | PlanBody) => api.post<{ plan: CampaignPlan }>(BASE, "id" in plan ? planToBody(plan) : plan),
+  update: (plan: CampaignPlan) => api.put<{ plan: CampaignPlan }>(`${BASE}/${encodeURIComponent(plan.id)}`, planToBody(plan)),
+  remove: (id: string) => api.delete<{ deleted: boolean }>(`${BASE}/${encodeURIComponent(id)}`),
+  /** A priced task: the signed quote travels as `x-peaks-quote`, one key per click. */
+  words: (body: { text: string; currency: string; planId?: string; connectedChannels?: SettingsChannelKey[] }, quoteToken?: string) =>
+    api.post<PlanWordsAnswer>(`${BASE}/words`, body, { ...newActionKey(), ...(quoteToken ? { "x-peaks-quote": quoteToken } : {}) }),
+  profitGuard: (currency: string) => api.get<ProfitGuardAnswer>(`${BASE}/profit-guard`, { currency }),
+  forecast: (id: string) => api.get<ForecastAnswer>(`${BASE}/${encodeURIComponent(id)}/forecast`),
+  start: (id: string) => api.post<StartOutcome>(`${BASE}/${encodeURIComponent(id)}/start`, undefined, newActionKey()),
+};
+
+/** What the api said when a sentence needs a question back: the question itself. Undefined for any other error. */
+export function planUnclearQuestion(err: unknown): string | undefined {
+  if (!(err instanceof ApiError) || err.code !== "PLAN_UNCLEAR") return undefined;
+  const q = (err.details as { question?: unknown } | undefined)?.question;
+  return typeof q === "string" && q.trim() !== "" ? q : err.message;
 }
