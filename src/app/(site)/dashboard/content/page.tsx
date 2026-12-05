@@ -12,11 +12,13 @@ import { WindowPicker, useWindow } from "@/components/console/window-picker";
 import { WorkLog } from "@/components/console/work-log";
 import { useHomeSummary, type ChannelHealth } from "@/hooks/use-home-summary";
 import { useNeedsYou } from "@/hooks/use-needs-you";
+import { useContentResults } from "@/hooks/use-content-results";
 import { useWorkLog } from "@/hooks/use-work-log";
 import { sumPair, useContentNumbers, type ChannelNumbers } from "@/hooks/use-content-numbers";
 import { CHANNEL_PAGE, CONTENT_CHANNEL_KEYS, contentChannelKey, figure, type ContentChannelKey } from "@/lib/content-console";
 import { CONTENT_CREATE, CONTENT_RESULTS } from "@/lib/content-nav";
 import { channelName } from "@/lib/channel-catalogue";
+import { naFromApi, ordersLabel, salesTile } from "@/lib/content-results-view";
 
 /**
  * Content home (template T1): what needs you, four totals, what Peakhour did, and the channels at full width.
@@ -58,6 +60,9 @@ function ContentHome() {
   }, [summary.data, widgets]);
 
   const numbers = useContentNumbers(w, connected);
+  // sales credited to post links; leads and visits say why they have no figure (the api's own reason)
+  const results = useContentResults(w);
+  const sales = results.data ? salesTile(results.data) : null;
   const views = sumPair(numbers, (r) => r.views, (r) => r.prevViews);
   const stillLoading = connected === null || numbers.some((r) => r.status === "loading");
 
@@ -98,9 +103,17 @@ function ContentHome() {
       />
 
       <TileGrid>
-        <Tile label="Sales from content" na="Not available yet: sales credited to post links" source="organic post links only" />
-        <Tile label="Leads" na="Not available yet: leads credited to posts" source="LinkedIn forms and buying comments" />
-        <Tile label="Site visits" na="Not available yet: visits from tagged post links" source="from tagged post links" />
+        {results.isError ? (
+          <Tile label="Sales from content" na="Couldn't read sales credited to posts" source="organic post links only" />
+        ) : sales === null ? (
+          <Tile label="Sales from content" value="…" source="organic post links only" />
+        ) : sales.kind === "value" ? (
+          <Tile label="Sales from content" value={sales.value} delta={sales.compare ? deltaOf(sales.compare.now, sales.compare.prev, { vs: w.compareLabel }) : undefined} source={`${ordersLabel(sales.orders)} · organic post links only`} />
+        ) : (
+          <Tile label="Sales from content" na={sales.reason} source="organic post links only" />
+        )}
+        <Tile label="Leads" na={results.data ? naFromApi(results.data.leadsReason) : results.isError ? "Couldn't read leads from posts" : "…"} source="LinkedIn forms and buying comments" />
+        <Tile label="Site visits" na={results.data ? naFromApi(results.data.visitsReason) : results.isError ? "Couldn't read visits from posts" : "…"} source="from tagged post links" />
         {stillLoading ? (
           <Tile label="Views" value="…" source="channels that report views" />
         ) : views.now === null ? (
@@ -136,6 +149,10 @@ function ChannelTile({ channelKey, row, health }: { channelKey: ContentChannelKe
       {row?.status === "ok" && row.views !== null ? (
         <span className="font-display text-2xl font-semibold leading-tight tabular-nums">
           {figure(row.views)} <span className="text-sm font-normal text-muted-foreground">views</span>
+        </span>
+      ) : row?.status === "ok" && row.opens != null ? (
+        <span className="font-display text-2xl font-semibold leading-tight tabular-nums">
+          {figure(row.opens)} <span className="text-sm font-normal text-muted-foreground">opens</span>
         </span>
       ) : row?.status === "loading" ? (
         <span className="text-sm text-muted-foreground">Loading numbers…</span>

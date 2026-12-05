@@ -23,6 +23,7 @@ import { xApi } from "@/lib/api/x";
 import { authorFromKey, buildAuthorOptions } from "@/lib/linkedin-composer";
 import { consolePriceOf, contentChannelKey } from "@/lib/content-console";
 import { formatRelative } from "@/lib/scheduler/format";
+import { CATEGORY_LABEL, CATEGORY_WORD } from "@/lib/comment-category";
 import { useLinkedInIdentity } from "../linkedin/_components/composer-identity";
 import {
   COMMENT_CHANNELS,
@@ -33,6 +34,7 @@ import {
   fromX,
   visibleComments,
   type CommentChannel,
+  type CommentFilter,
   type CommentRow,
   type SourceState,
 } from "@/lib/content-comments";
@@ -96,7 +98,7 @@ function Comments() {
   const failed = sources.filter((s) => s.status === "error");
   const rows = visibleComments(sources, filter);
   const refetch = (c: CommentChannel) => void qs[c].refetch();
-  const chips = [{ key: "all", label: "All" }, ...sources.map((s) => ({ key: s.channel, label: channelName(s.channel) }))].map((c) => ({ ...c, count: chipCount(sources, c.key as CommentChannel | "all") }));
+  const chips = [{ key: "all", label: "All" }, ...sources.map((s) => ({ key: s.channel, label: channelName(s.channel) }))].concat((["buying", "complaint"] as const).map((k) => ({ key: k, label: CATEGORY_LABEL[k] }))).map((c) => ({ ...c, count: chipCount(sources, c.key as CommentFilter) }));
 
   return (
     <Shell>
@@ -124,6 +126,7 @@ function Comments() {
                   <span className="ml-auto shrink-0 text-micro text-muted-foreground">{formatRelative(r.at)}</span>
                 </span>
                 <span className="line-clamp-2 text-sm text-muted-foreground">{r.text}</span>
+                {r.category ? <span><StatusPill tone={r.category === "complaint" ? "crit" : "gold"}>{CATEGORY_WORD[r.category]}</StatusPill></span> : null}
               </span>
             </>
           )}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { topPosts, viewsByWeek, weekStart, type PostRow } from "./content-results";
+import { bestPosts, topPosts, viewsByWeek, weekStart, type PostRow } from "./content-results";
 import { consolePriceOf, engagementRate, figure, inDayRange } from "./content-console";
 
 const post = (id: string, views: number | null, at: string | null): PostRow => ({ id, channel: "linkedin", title: id, publishedAt: at, views, engagements: null });
@@ -27,5 +27,15 @@ describe("content results", () => {
     expect(engagementRate(5, 0)).toBeNull();
     expect(inDayRange("2026-12-05T10:00:00Z", "2026-12-01", "2026-12-05")).toBe(true);
     expect(inDayRange(null, "2026-12-01", "2026-12-05")).toBe(false);
+  });
+});
+
+describe("bestPosts", () => {
+  const p = (id: string, views: number | null, engagements: number | null, opens: number | null = null): PostRow => ({ id, channel: "linkedin", title: id, publishedAt: "2026-11-02", views, engagements, opens });
+  it("ranks by engagement, then views or opens, and drops a post with no figure at all", () => {
+    expect(bestPosts([p("a", 100, 5), p("b", 10, 50), p("c", null, null), p("d", null, null, 80), p("e", 900, null)], 10).map((x) => x.id)).toEqual(["b", "a", "e", "d"]);
+  });
+  it("honours the limit", () => {
+    expect(bestPosts([p("a", 1, 1), p("b", 2, 2), p("c", 3, 3)], 2).map((x) => x.id)).toEqual(["c", "b"]);
   });
 });

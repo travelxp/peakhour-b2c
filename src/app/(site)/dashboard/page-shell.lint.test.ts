@@ -47,6 +47,7 @@ export const DELEGATES: Record<string, string> = {
   "growth/goals/page.tsx": "components/growth-v2/goals-screen.tsx",
   "growth/start/page.tsx": "components/growth-v2/first-run-screen.tsx",
   // Content channel pages (T4): ChannelPage owns the shell, the header and the Overview tab.
+  "content/beehiiv/page.tsx": "components/content/channel-page.tsx",
   "content/facebook/page.tsx": "components/content/channel-page.tsx",
   "content/instagram/page.tsx": "components/content/channel-page.tsx",
   "content/linkedin/page.tsx": "components/content/channel-page.tsx",

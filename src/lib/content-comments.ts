@@ -1,6 +1,7 @@
 import type { LinkedInInteraction } from "@/lib/api/linkedin-content";
 import type { XMention } from "@/lib/api/x";
 import type { MetaComment } from "@/lib/api/meta-engagement";
+import { categoryOf, type CommentCategory } from "@/lib/comment-category";
 
 /**
  * The pure half of Content > Comments, the one queue across LinkedIn, Instagram, Facebook and X (Console redesign, MAP content-comments).
@@ -22,6 +23,8 @@ export interface CommentRow {
   at: string;
   /** Needs a reply from the merchant. */
   open: boolean;
+  /** A buying question or a complaint, by `lib/comment-category`; null when it is neither. */
+  category: CommentCategory | null;
   /** Where the reply goes. */
   target: { owner?: string; postId?: string; commentId?: string; postUrn?: string; commentUrn?: string; tweetId?: string };
 }
@@ -38,6 +41,7 @@ export function fromLinkedIn(i: LinkedInInteraction): CommentRow | null {
     on: "your LinkedIn post",
     at: i.occurredAt ?? i.receivedAt,
     open: i.status === "needs_reply" || i.status === "new",
+    category: categoryOf(i.redacted || !i.text ? "" : i.text),
     target: { postUrn: i.parentPostUrn, commentUrn: i.parentCommentUrn ?? i.interactionUrn },
   };
 }
@@ -52,6 +56,7 @@ export function fromX(m: XMention): CommentRow {
     on: "your X post",
     at: m.mentionedAt,
     open: m.readAt === null,
+    category: categoryOf(m.text, m.sentiment),
     target: { tweetId: m.externalId },
   };
 }
@@ -67,11 +72,12 @@ export function fromMeta(channel: "facebook" | "instagram", owner: string, postI
     at: c.createdTime,
     // a comment with replies already under it has been answered by someone
     open: !c.isHidden && c.replies.length === 0,
+    category: categoryOf(c.text),
     target: { owner, postId, commentId: c.id },
   };
 }
 
-export type CommentFilter = "all" | CommentChannel;
+export type CommentFilter = "all" | CommentChannel | CommentCategory;
 
 /** One loaded source: its rows, or the reason it did not load. A failed source has NO count, shown as "?". */
 export interface SourceState {
@@ -82,18 +88,23 @@ export interface SourceState {
 
 /** The chip count for a filter: a number, "?" when a source behind it failed, "…" while it loads. */
 export function chipCount(sources: readonly SourceState[], filter: CommentFilter): string {
-  const of = filter === "all" ? sources : sources.filter((s) => s.channel === filter);
+  const byCategory = isCategory(filter);
+  const of = filter === "all" || byCategory ? sources : sources.filter((s) => s.channel === filter);
+  // a source that failed hides comments of any kind, so every count it could be part of is "?"
   if (of.some((s) => s.status === "error")) return "?";
   if (of.some((s) => s.status === "loading")) return "…";
-  return String(of.reduce((n, s) => n + s.rows.filter((r) => r.open).length, 0));
+  return String(of.reduce((n, s) => n + s.rows.filter((r) => r.open && (!byCategory || r.category === filter)).length, 0));
 }
 
 /** The rows for a filter, open ones first and newest first inside each group. */
 export function visibleComments(sources: readonly SourceState[], filter: CommentFilter): CommentRow[] {
-  const rows = sources.filter((s) => filter === "all" || s.channel === filter).flatMap((s) => s.rows);
+  const rows = sources.filter((s) => filter === "all" || isCategory(filter) || s.channel === filter).flatMap((s) => s.rows).filter((r) => !isCategory(filter) || r.category === filter);
   return [...rows].sort((a, b) => Number(b.open) - Number(a.open) || b.at.localeCompare(a.at));
 }
 
+const isCategory = (v: unknown): v is CommentCategory => v === "buying" || v === "complaint";
+
 export function filterOf(raw: string | null | undefined): CommentFilter {
+  if (isCategory(raw)) return raw;
   return (COMMENT_CHANNELS as readonly string[]).includes(raw ?? "") ? (raw as CommentChannel) : "all";
 }

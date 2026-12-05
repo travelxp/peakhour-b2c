@@ -8,6 +8,10 @@ export interface PostRow {
   publishedAt: string | null;
   views: number | null;
   engagements: number | null;
+  /** Newsletter issues: unique opens (never views). */
+  opens?: number | null;
+  /** Sales credited to this post by its link's tag. Null/absent when none was credited. */
+  sales?: { orders: number; money: Array<{ currency: string; amount: string }> } | null;
 }
 
 /** The best `n` posts by views; posts with no views figure are left out. */
@@ -15,6 +19,18 @@ export function topPosts(posts: readonly PostRow[], n: number): PostRow[] {
   return posts
     .filter((p) => p.views !== null)
     .sort((a, b) => (b.views ?? 0) - (a.views ?? 0))
+    .slice(0, n);
+}
+
+/**
+ * The best `n` posts across channels: most engagement first (a newsletter issue's engagement is its clicks, and its opens stand in for views), then most views.
+ * A post with no figure at all is left out; a post whose engagement was not shared sorts after the ones that have it.
+ */
+export function bestPosts(posts: readonly PostRow[], n: number): PostRow[] {
+  const seen = (p: PostRow) => p.views !== null || p.engagements !== null || (p.opens ?? null) !== null;
+  return posts
+    .filter(seen)
+    .sort((a, b) => (b.engagements ?? -1) - (a.engagements ?? -1) || (b.views ?? b.opens ?? -1) - (a.views ?? a.opens ?? -1))
     .slice(0, n);
 }
 

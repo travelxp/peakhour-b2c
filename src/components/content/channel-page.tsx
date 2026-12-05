@@ -7,14 +7,17 @@ import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { Button } from "@/components/ui/button";
 import { ChannelLogo } from "@/components/console/channel-logo";
 import { Tile, TileGrid, deltaOf } from "@/components/console/tile";
+import { TrendChart } from "@/components/console/trend-chart";
 import { TabsStrip } from "@/components/console/tabs-strip";
 import { WindowPicker, useWindow } from "@/components/console/window-picker";
 import { channelName } from "@/lib/channel-catalogue";
 import { useContentNumbers } from "@/hooks/use-content-numbers";
 import { useHomeSummary } from "@/hooks/use-home-summary";
+import { useContentResults, useFollowerSeries } from "@/hooks/use-content-results";
 import { CONTENT_CHANNEL_KEYS, contentChannelKey, figure, type ContentChannelKey } from "@/lib/content-console";
 import { CONTENT_COMMENTS } from "@/lib/content-nav";
 import { GROWTH_HOME } from "@/lib/growth-v2-nav";
+import { followerTile, moneyLabel, naFromApi, ordersLabel } from "@/lib/content-results-view";
 
 /** Channels a post can be boosted on from Growth. */
 const BOOSTABLE: readonly string[] = ["linkedin", "facebook", "instagram", "x", "tiktok"];
@@ -97,6 +100,12 @@ function Overview({ channel, extra }: { channel: string; extra?: React.ReactNode
   const row = useContentNumbers(w, connected).find((r) => r.key === key);
   const name = channelName(channel);
   const notConnected = !!key && health === "disconnected";
+  // sales and leads credited to this channel's posts, and the stored follower trend (LinkedIn, Facebook)
+  const results = useContentResults(w, { enabled: !!key && !notConnected });
+  const hasSeries = channel === "linkedin" || channel === "facebook";
+  const series = useFollowerSeries(channel, Math.max(30, w.days), hasSeries && !notConnected);
+  const sales = results.data?.salesByChannel[channel];
+  const followers = hasSeries ? followerTile(series.data, name) : row?.followers != null ? { value: row.followers, change: null } : { na: `Not available yet: ${name} does not share a follower count` };
   return (
     <div className="flex flex-col gap-3.5">
       {COMMENT_CHANNELS.includes(channel) ? (
@@ -107,7 +116,14 @@ function Overview({ channel, extra }: { channel: string; extra?: React.ReactNode
         </Link>
       ) : null}
       <TileGrid>
-        {row?.followers != null ? <Tile label="Followers" value={figure(row.followers)} /> : <Tile label="Followers" na={`Not available yet: ${name} does not share a follower count`} />}
+        {series.isError && hasSeries ? (
+          <Tile label="Followers" na={`Couldn't read ${name}'s follower count`} />
+        ) : "na" in followers ? (
+          // Facebook and Instagram also report a count with their numbers; show that when the stored series has none yet
+          row?.followers != null ? <Tile label="Followers" value={figure(row.followers)} /> : <Tile label="Followers" na={followers.na} />
+        ) : (
+          <Tile label="Followers" value={figure(followers.value)} delta={followers.change === null ? undefined : { value: figure(Math.abs(followers.change)), tone: followers.change > 0 ? "good" : followers.change < 0 ? "bad" : "flat", vs: `in ${w.days} days` }} source="as of the latest daily read" />
+        )}
         {key === null ? (
           <Tile label="Views" na={`${name} does not share views`} />
         ) : notConnected ? (
@@ -121,9 +137,32 @@ function Overview({ channel, extra }: { channel: string; extra?: React.ReactNode
         ) : (
           <Tile label="Views" na={row.reason ?? `${name} does not share views`} />
         )}
-        <Tile label="Leads" na="Not available yet: leads credited to posts" />
-        <Tile label="Sales" na="Not available yet: sales credited to post links" />
+        {channel === "beehiiv" && row?.status === "ok" && row.opens != null ? (
+          <Tile label="Opens" value={figure(row.opens)} delta={deltaOf(row.opens, row.prevOpens, { vs: w.compareLabel })} source="unique opens on issues sent in the window" />
+        ) : null}
+        <Tile label="Leads" na={results.data ? naFromApi(results.data.leadsReason) : results.isError ? "Couldn't read leads from posts" : key === null || notConnected ? "Not available yet: leads credited to posts" : "…"} />
+        {key === null || notConnected || channel === "beehiiv" ? (
+          <Tile label="Sales" na={channel === "beehiiv" ? "Not available yet: newsletter links are not tagged to a post yet" : "Not available yet: sales credited to post links"} />
+        ) : results.isError ? (
+          <Tile label="Sales" na="Couldn't read sales credited to posts" />
+        ) : !results.data ? (
+          <Tile label="Sales" value="…" />
+        ) : sales ? (
+          <Tile label="Sales" value={moneyLabel(sales.money)} source={`${ordersLabel(sales.orders)} · organic only, boosts count in Growth`} />
+        ) : results.data.sales === null ? (
+          <Tile label="Sales" na="Not available yet: no order has come from a Peakhour post link yet" />
+        ) : (
+          <Tile label="Sales" value="0" source={`from ${name} post links in this window · organic only`} />
+        )}
       </TileGrid>
+      {hasSeries && series.data && series.data.points.length >= 3 ? (
+        <section className="flex flex-col gap-2.5 rounded-lg border bg-card px-4 py-3.5" aria-labelledby="followers-trend">
+          <h2 id="followers-trend" className="font-display text-[0.9375rem] font-semibold">Followers</h2>
+          <TrendChart pillar="content" label="Followers" ariaLabel={`${name} followers by day, ${figure(series.data.points[series.data.points.length - 1].followers)} at the latest read`} data={series.data.points.map((p) => ({ date: p.date, value: p.followers }))} valueFormatter={figure} />
+        </section>
+      ) : hasSeries && series.data && !notConnected ? (
+        <p className="text-micro text-muted-foreground">The follower line draws once {name} has been read on three different days. {series.data.reason === "no_reads" ? "No day has been read yet." : "Two days so far or fewer."}</p>
+      ) : null}
       {extra}
       {BOOSTABLE.includes(channel) ? (
         <section className="flex flex-wrap items-center gap-3 rounded-lg border bg-card px-4 py-3.5" aria-label="Boost a post">
