@@ -28,8 +28,8 @@ import {
   COST_NOTE, acceptTests, leftOutLines, chainsOf, decisionLine, decisionWords, headlineNote, headlineOf, outcomeHeading, planFacts, proposalNotes,
   showWaiting, startOutcome, testLine, ungroupedWaiting, waitingRows, type StartOutcome,
 } from "@/lib/markdown-test";
-import { DECIDER_REASON, approvalFailure, approvalToast, rejectReason } from "@/lib/commerce-decide";
-import { useCanDecidePrices } from "@/hooks/use-can-decide-prices";
+import { DECIDER_REASON, ROLE_NOTICE, SAFETY_REASON, approvalFailure, approvalToast, rejectReason } from "@/lib/commerce-decide";
+import { useCommerceAccess } from "@/hooks/use-can-decide-prices";
 import {
   usePricer,
   usePricerBrief,
@@ -220,7 +220,7 @@ function TestPlan({ plan, money }: { plan: PricingPlan; money: Money }) {
   const leftOut = leftOutLines(facts);
   const platform = useActiveStore().store?.platform ?? null;
   const start = useStartMarkdownTest();
-  const canDecide = useCanDecidePrices();
+  const { canDecide } = useCommerceAccess();
   // Kept here, not in the button: a started test empties the plan, and the answer must outlive the table it came from.
   const [outcome, setOutcome] = useState<StartOutcome | null>(null);
 
@@ -256,7 +256,12 @@ function TestPlan({ plan, money }: { plan: PricingPlan; money: Money }) {
         </CardHeader>
         <CardContent className="p-0">
           {proposals.length === 0 ? (
-            <p className="px-4 py-10 text-center text-sm text-muted-foreground">{emptyPlanCopy(plan)}</p>
+            <>
+              <p className="px-4 py-10 text-center text-sm text-muted-foreground">{emptyPlanCopy(plan)}</p>
+              {leftOut.map((line) => (
+                <p key={line} className="border-t bg-muted/40 px-4 py-2 text-xs text-muted-foreground">{line}</p>
+              ))}
+            </>
           ) : (
             <>
               {/* ★A NON-EMPTY PLAN CAN BE PARTIAL TOO, and that is the quieter failure: it looks complete. ★OUTSIDE the horizontal scroller:
@@ -323,7 +328,7 @@ function TestPlan({ plan, money }: { plan: PricingPlan; money: Money }) {
                     "Start this test"
                   )}
                 </Button>
-                {canDecide ? null : <p className="w-full text-xs text-muted-foreground">{DECIDER_REASON}</p>}
+                {canDecide ? null : <p className="w-full text-xs text-muted-foreground">{ROLE_NOTICE}</p>}
               </div>
             </>
           )}
@@ -438,7 +443,7 @@ function Promotions({
 }) {
   const { data } = useCommerceRecommendations();
   const decide = useDecideRecommendation();
-  const canDecide = useCanDecidePrices();
+  const { canDecide, canAct } = useCommerceAccess();
   const promos = (data?.items ?? []).filter((r) => PRICER_REC_TYPES.has(r.type));
 
   if (promos.length === 0) return null;
@@ -462,6 +467,7 @@ function Promotions({
             est={revenue(r)}
             busy={decide.isPending && decide.variables?.id === r.id}
             canDecide={canDecide}
+            canAct={canAct}
             onReject={(reason) =>
               decide.mutate(
                 { id: r.id, decision: "reject", reason },
@@ -493,6 +499,7 @@ function PromoCard({
   est,
   busy,
   canDecide,
+  canAct,
   onApprove,
   onReject,
 }: {
@@ -500,6 +507,7 @@ function PromoCard({
   est: string | null;
   busy: boolean;
   canDecide: boolean;
+  canAct: boolean;
   onApprove: () => void;
   onReject: (reason: string | undefined) => void;
 }) {
@@ -522,8 +530,8 @@ function PromoCard({
               size="sm"
               variant="outline"
               aria-label="Reject promotion"
-              title={canDecide ? "Reject" : DECIDER_REASON}
-              disabled={busy || !canDecide}
+              title={canAct ? "Reject" : SAFETY_REASON}
+              disabled={busy || !canAct}
               onClick={() => setRejecting((v) => !v)}
             >
               <ThumbsDown className="size-4" />
@@ -533,8 +541,8 @@ function PromoCard({
             </Button>
           </div>
         </div>
-        {canDecide ? null : <p className="text-xs text-muted-foreground">{DECIDER_REASON}</p>}
-        {rejecting && canDecide ? (
+        {canDecide ? null : <p className="text-xs text-muted-foreground">{ROLE_NOTICE}</p>}
+        {rejecting && canAct ? (
           <div className="space-y-2">
             <label htmlFor={`reject-${r.id}`} className="text-xs text-muted-foreground">
               Why not? (optional) It helps Peakhour suggest better next time.
@@ -542,7 +550,7 @@ function PromoCard({
             <textarea
               id={`reject-${r.id}`}
               value={reason}
-              maxLength={500}
+              maxLength={200}
               rows={2}
               onChange={(e) => setReason(e.target.value)}
               className="w-full rounded-md border bg-background px-2 py-1 text-sm"
@@ -551,7 +559,7 @@ function PromoCard({
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => setRejecting(false)}>
                 Cancel
               </Button>
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => onReject(rejectReason(reason))}>
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => { onReject(rejectReason(reason)); setRejecting(false); setReason(""); }}>
                 Reject
               </Button>
             </div>

@@ -36,6 +36,8 @@ export interface PlanFacts {
   tooFewToMeasure: boolean | null;
   /** OA1-8: products held back at the chosen depth because no cost per item is set (the api's count; 0 when it sends none). */
   noCostLeftOut: number;
+  /** MK-A1: products held back at the chosen depth because they would sell below cost or the margin floor (the api's count; 0 when it sends none). */
+  belowFloorLeftOut: number;
   /** H1: slow products left out because the channel fees are not set (the api's count; 0 when it sends none). */
   feesBlocked: number;
 }
@@ -62,6 +64,7 @@ export function planFacts(plan: unknown): PlanFacts {
     waitingProducts: waiting,
     tooFewToMeasure: typeof p.tooFewToMeasure === "boolean" ? p.tooFewToMeasure : null,
     noCostLeftOut: isObj(p.depthLeftOut) ? (num(p.depthLeftOut.noCost) ?? 0) : 0,
+    belowFloorLeftOut: isObj(p.depthLeftOut) ? (num(p.depthLeftOut.belowFloor) ?? 0) : 0,
     feesBlocked: num(p.feesBlocked) ?? 0,
   };
 }
@@ -169,6 +172,7 @@ export const COST_NOTE = "Set cost per item to go deeper";
 export function leftOutLines(f: PlanFacts): string[] {
   const lines: string[] = [];
   if (f.noCostLeftOut > 0) lines.push(`${plural(f.noCostLeftOut, "product stays", "products stay")} out of a deeper test because no cost per item is set. Set cost per item to include ${f.noCostLeftOut === 1 ? "it" : "them"}.`);
+  if (f.belowFloorLeftOut > 0) lines.push(`${plural(f.belowFloorLeftOut, "product stays", "products stay")} out of a deeper test because ${f.belowFloorLeftOut === 1 ? "it" : "they"} would sell below your margin floor at that discount.`);
   if (f.feesBlocked > 0) lines.push(`${plural(f.feesBlocked, "product waits", "products wait")} for channel fees. Set your channel fees so we can check ${f.feesBlocked === 1 ? "its" : "their"} margin.`);
   return lines;
 }

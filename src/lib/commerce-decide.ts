@@ -5,6 +5,8 @@
  * than pressed and refused. Nothing here sets a price or decides an outcome.
  */
 
+import { ApiError } from "@/lib/api";
+
 const LEVEL: Record<string, number> = { viewer: 10, editor: 20, admin: 30, owner: 40 };
 
 /** May this role approve, reject, ship or undo a change to live prices? Unknown or missing is no. */
@@ -12,7 +14,17 @@ export function canDecidePrices(role: string | undefined | null): boolean {
   return (LEVEL[role ?? ""] ?? 0) >= LEVEL.admin!;
 }
 
+/** May this role take the safety actions (undo, dismiss a suggestion)? An editor or above. */
+export function canActOnPrices(role: string | undefined | null): boolean {
+  return (LEVEL[role ?? ""] ?? 0) >= LEVEL.editor!;
+}
+
+export const SAFETY_REASON = "Only an editor, admin or owner can do this.";
+
 export const DECIDER_REASON = "Only an owner or admin can change live prices.";
+
+/** The one line under a locked row: what is held back and what the viewer may still do. */
+export const ROLE_NOTICE = "Only an owner or admin can approve or start this. An editor can dismiss or undo.";
 
 export type ApprovalTone = "success" | "info";
 export interface ApprovalToast {
@@ -30,21 +42,25 @@ export function approvalToast(answer: unknown): ApprovalToast {
   const offer = isObj(answer) && isObj(answer.offer) ? answer.offer : null;
   const state = offer && typeof offer.state === "string" ? offer.state : null;
   const message = offer && typeof offer.message === "string" && offer.message ? offer.message : undefined;
-  if (state === null || state === "not_offer") return { tone: "info", title: "Approval saved", description: "Nothing was changed on your store." };
+  if (state === null || state === "not_offer") return { tone: "info", title: "Approval saved" };
   if (state === "created" || state === "exists") return { tone: "success", title: "Promotion approved and set up" };
   if (state === "not_supported") return { tone: "info", title: "Saved. Nothing was changed on your store.", description: message };
   return { tone: "info", title: "Approval saved, but not set up", description: message ?? "Nothing was changed on your store." };
 }
 
-/** A refused approve (422 OFFER_NOT_READY and the like): the api's own sentence, else a plain one. */
+/** The api refusals whose sentence is written for the merchant. Anything else (a network error, a 500) says nothing of its own. */
+const KNOWN_REFUSALS = new Set(["OFFER_NOT_READY"]);
+
+/** A refused approve: the api's own sentence for a known refusal code only, else a plain one. */
 export function approvalFailure(error: unknown): string {
-  const m = isObj(error) && typeof error.message === "string" ? error.message : "";
-  return m || "Please try again.";
+  if (error instanceof ApiError && KNOWN_REFUSALS.has(error.code) && error.message) return error.message;
+  if (error instanceof ApiError && error.code === "NOT_AUTHORISED") return DECIDER_REASON;
+  return "Please try again.";
 }
 
 /** The reason box: trimmed, and absent when empty, so the api records no reason rather than a blank one. */
 export function rejectReason(text: string): string | undefined {
-  const t = text.trim().slice(0, 500);
+  const t = text.trim().slice(0, 200);
   return t === "" ? undefined : t;
 }
 

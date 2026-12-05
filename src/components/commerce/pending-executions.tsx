@@ -16,8 +16,8 @@ import {
   useRevertAction,
   type ActionableItem,
 } from "@/hooks/use-commerce-actions";
-import { DECIDER_REASON } from "@/lib/commerce-decide";
-import { useCanDecidePrices } from "@/hooks/use-can-decide-prices";
+import { DECIDER_REASON, ROLE_NOTICE, SAFETY_REASON } from "@/lib/commerce-decide";
+import { useCommerceAccess } from "@/hooks/use-can-decide-prices";
 
 /**
  * Commerce → Autopilot "Ready to ship" surface — the b2c parity with the
@@ -37,7 +37,7 @@ export function PendingExecutions() {
   const approve = useApproveAction();
   const execute = useExecuteAction();
   const revert = useRevertAction();
-  const canDecide = useCanDecidePrices();
+  const { canDecide, canAct } = useCommerceAccess();
 
   if (isError) return null;
 
@@ -84,6 +84,7 @@ export function PendingExecutions() {
                 item={item}
                 busy={pendingId === item.id}
                 canDecide={canDecide}
+                canAct={canAct}
                 onApprove={() => approve.mutate(item.id)}
                 onExecute={() => execute.mutate(item.id)}
                 onRevert={() => revert.mutate(item.id)}
@@ -101,6 +102,7 @@ function ActionRow({
   item,
   busy,
   canDecide,
+  canAct,
   onApprove,
   onExecute,
   onRevert,
@@ -108,6 +110,7 @@ function ActionRow({
   item: ActionableItem;
   busy: boolean;
   canDecide: boolean;
+  canAct: boolean;
   onApprove: () => void;
   onExecute: () => void;
   onRevert: () => void;
@@ -163,7 +166,7 @@ function ActionRow({
         </p>
       )}
 
-      {canDecide ? null : <p className="mt-1.5 text-xs text-muted-foreground">{DECIDER_REASON}</p>}
+      {(item.status === "proposed" || item.status === "approved") && !canDecide ? <p className="mt-1.5 text-xs text-muted-foreground">{ROLE_NOTICE}</p> : canRevert(item.status) && !canAct ? <p className="mt-1.5 text-xs text-muted-foreground">{SAFETY_REASON}</p> : null}
       <div className="mt-2.5 flex gap-2">
         {item.status === "proposed" && (
           <Button size="sm" disabled={busy || !canDecide} title={canDecide ? undefined : DECIDER_REASON} onClick={onApprove}>
@@ -184,7 +187,7 @@ function ActionRow({
           </Button>
         )}
         {canRevert(item.status) && (
-          <Button size="sm" variant="ghost" disabled={busy || !canDecide} title={canDecide ? undefined : DECIDER_REASON} onClick={onRevert}>
+          <Button size="sm" variant="ghost" disabled={busy || !canAct} title={canAct ? undefined : SAFETY_REASON} onClick={onRevert}>
             <Undo2 aria-hidden="true" className="size-3.5" /> {revertLabel(item.status)}
           </Button>
         )}

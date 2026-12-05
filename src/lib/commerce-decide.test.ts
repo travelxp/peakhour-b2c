@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { approvalFailure, approvalToast, canDecidePrices, rejectReason } from "./commerce-decide";
+import { ApiError } from "@/lib/api";
+import { approvalFailure, approvalToast, canActOnPrices, canDecidePrices, rejectReason } from "./commerce-decide";
 import { leftOutLines, planFacts } from "./markdown-test";
 
 describe("canDecidePrices (OA5-1)", () => {
@@ -10,6 +11,12 @@ describe("canDecidePrices (OA5-1)", () => {
     expect(canDecidePrices("viewer")).toBe(false);
     expect(canDecidePrices(undefined)).toBe(false);
     expect(canDecidePrices("constructor")).toBe(false);
+  });
+  it("the safety actions need an editor or above", () => {
+    expect(canActOnPrices("editor")).toBe(true);
+    expect(canActOnPrices("admin")).toBe(true);
+    expect(canActOnPrices("viewer")).toBe(false);
+    expect(canActOnPrices(undefined)).toBe(false);
   });
 });
 
@@ -24,13 +31,16 @@ describe("approvalToast (OA5-2)", () => {
     expect(approvalToast({ offer: { state: "exists" } }).tone).toBe("success");
   });
   it("an ordinary recommendation or an unknown answer is saved, not a win", () => {
-    expect(approvalToast({ approvalStatus: "approved" }).tone).toBe("info");
+    expect(approvalToast({ approvalStatus: "approved" })).toEqual({ tone: "info", title: "Approval saved" });
     expect(approvalToast(undefined).tone).toBe("info");
     expect(approvalToast({ offer: { state: "something_new" } }).tone).toBe("info");
     expect(approvalToast({ offer: { state: "could_not_create", message: "We could not set up this offer just now. Your approval is saved." } }).description).toMatch(/could not set up/);
   });
-  it("a refusal shows the api's own sentence", () => {
-    expect(approvalFailure(new Error("This offer is not ready: add a cost."))).toBe("This offer is not ready: add a cost.");
+  it("a known refusal shows the api's own sentence; anything else is plain", () => {
+    expect(approvalFailure(new ApiError("OFFER_NOT_READY", "This offer is not ready: add a cost.", 422))).toBe("This offer is not ready: add a cost.");
+    expect(approvalFailure(new ApiError("INTERNAL", "Mongo exploded at host x", 500))).toBe("Please try again.");
+    expect(approvalFailure(new Error("Failed to fetch"))).toBe("Please try again.");
+    expect(approvalFailure(new ApiError("NOT_AUTHORISED", "You do not have authority over ads", 403))).toBe("Only an owner or admin can change live prices.");
     expect(approvalFailure(null)).toBe("Please try again.");
   });
 });
@@ -39,7 +49,7 @@ describe("rejectReason (OA5-3)", () => {
   it("is absent when blank and trimmed otherwise", () => {
     expect(rejectReason("   ")).toBeUndefined();
     expect(rejectReason("  too deep ")).toBe("too deep");
-    expect(rejectReason("x".repeat(600))).toHaveLength(500);
+    expect(rejectReason("x".repeat(600))).toHaveLength(200);
   });
 });
 
@@ -48,6 +58,7 @@ describe("leftOutLines (OA1-8, H1)", () => {
     const f = planFacts({ depthLeftOut: { noCost: 3, belowFloor: 1 }, feesBlocked: 2 });
     expect(leftOutLines(f)).toEqual([
       "3 products stay out of a deeper test because no cost per item is set. Set cost per item to include them.",
+      "1 product stays out of a deeper test because it would sell below your margin floor at that discount.",
       "2 products wait for channel fees. Set your channel fees so we can check their margin.",
     ]);
   });
