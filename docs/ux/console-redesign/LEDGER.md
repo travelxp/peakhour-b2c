@@ -48,6 +48,24 @@ The owner asked on 2026-12-05 for the redesigned B2C Console to be built end to 
 | R4 | Final gates (c049c07f): tsc clean; lint 0 errors; build passes; vitest 10146/10151, where the 4 failures fail on master too (they read sibling repos) and one stale test was fixed. The bundle budget failed (dashboard floor 1357KB against 905KB) and was fixed in R5 | done |
 | R5 | Bundle floor won back (FE, 84827dca): 1357KB → 885KB against a 905KB budget, with no route violations and no budget or baseline edits. Ask and Feedback are lazy again, 92 files import console parts per file instead of through the barrel, and the heavy tabs on Studio, Facebook, Instagram and Shopper assistant are lazy. After this, tsc, lint, build and budget pass, and vitest is 10147/10151 (the 4 failures are on master too) | done |
 
+## Phase 3: Make every page live (owner, 2026-12-05)
+
+The owner asked for the API gaps below to be finished on `feature-1` too. This phase adds `feature-1` branches in peakhour-api and peakhour-mongodb, both cut from master on 2026-12-05 (api 0b72a9aaf, mongodb 8058f58d). Each lane builds the endpoint, adds any migration, and wires its pillar's B2C blocks. The feature-1 migrations are numbered 1500–1609, with a block per lane. Recheck those numbers against master before feature-1 merges.
+
+| Row | Gaps closed | Migrations | Status | Commits (api / mongodb / b2c) |
+|---|---|---|---|---|
+| A1 | Needs you endpoint (CB-2), work log (CB-3), Home sales split and deltas, test-lead setup step, Ask switch card | 1500–1509 | building | |
+| A2 | Leads (test lead, web form, reply, assign, value), By person, Companies, Messenger logo | 1510–1519 | building | |
+| A3 | Content credit per post, follower series, X and Beehiiv views, ranking, the L3 leftovers | 1520–1529 | building | |
+| A4 | Studio why, privacy switches, Studio marker, Plan ideas, preview count | 1530–1539 | building | |
+| A5 | Growth sales value, 28d and Custom windows, channels without a plan | 1540–1549 | building | |
+| A6 | CA-1 drafts, CA-2 sentence to plan, CA-4 profit guard, CA-6 forecast, CA-3 start with rollback, `?channel=` | 1550–1559 | building | |
+| A7 | CA-10..14 settings writes, CA-15 change log and 24h undo, batched save | 1560–1569 | building | |
+| A8 | Tracking status, creatives (previews, tired, traits, write new), customer-list audiences | 1570–1579 | building | |
+| A9 | Commerce: all L7 gaps | 1580–1589 | building | |
+| A10 | Presence and Website: all L8 gaps | 1590–1599 | building | |
+| A11 | Autonomy dials and limits, per-agent budgets, support rules, failed jobs, Team Areas, billing, address | 1600–1609 | building | |
+
 **Rule for later work:** import `@/components/console/<file>`, never the `@/components/console` barrel, because each barrel import costs bytes on its route.
 
 ## API gaps (need peakhour-api work before the page shows real data)
@@ -85,12 +103,6 @@ The owner asked on 2026-12-05 for the redesigned B2C Console to be built end to 
   - The Leads and Sales tiles have no prior-window delta.
   - The setup step "test lead delivered" has no source.
   - The Ask "Switch to <business>" card needs a tool result of kind `switch_business`.
-- **Presence and Website (L8):**
-  - Reviews: no all-time star distribution, and no "ask in delivery email" toggle.
-  - Traffic: no orders matched to visits, and no window or compare parameter on analytics-insights.
-  - Search: no Top searches table, and no window parameter.
-  - Web pages: no published or sent-back lists with visits.
-  - Home: no "How customers found you" meters.
 - **Presence and Website (L8):**
   - Reviews: no all-time star distribution, and no "ask in delivery email" toggle.
   - Traffic: no orders matched to visits, and no window or compare parameter on analytics-insights.
