@@ -4,7 +4,7 @@ import { useCallback, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
-import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
+import { EmptyState, ErrorState, LoadingState, NotAvailableYet } from "@/components/console/page-states";
 import { QueueSplit } from "@/components/console/queue-split";
 import { StatusPill, type StatusTone } from "@/components/console/status-pill";
 import { Toolbar } from "@/components/console/toolbar";
@@ -19,11 +19,18 @@ import type { PresenceScope } from "@/hooks/use-presence-scope";
 import { presenceApi } from "@/lib/api/presence";
 import type { InboxItem } from "@/lib/api/inbox";
 import { inboxReviewsQuery } from "@/lib/nav-queries";
-import { ratingBuckets, reviewCounts, reviewMatches, starsLabel, type ReviewChip } from "@/lib/presence-console";
+import { reviewCounts, reviewMatches, starsLabel, type ReviewChip } from "@/lib/presence-console";
 import { REVIEW_PAGE_LIMIT } from "@/lib/review-page-limit";
 import { REVIEW_PLACES_QUERY_KEY } from "@/lib/review-places";
 import { needsAnswer, reviewQueueOrder, reviewerLabel, reviewsAreTruncated } from "@/lib/review-reply";
-import { REVIEW_SUMMARY_QUERY_KEY, summariesOf } from "@/lib/review-summary";
+import { REVIEW_SUMMARY_QUERY_KEY, ratingBars, summariesOf } from "@/lib/review-summary";
+
+/**
+ * Why there is no "ask in the delivery email" switch. The "Your order has arrived" email is the store's own: Shopify gives apps no way
+ * to change its wording, and Peakhour sends no delivery email of its own. A switch that changes nothing would be a lie, so the row says
+ * what is missing. The review link above can be pasted into that email by hand.
+ */
+export const DELIVERY_EMAIL_WHY = "Shopify does not let apps edit its \"Your order has arrived\" email, and Peakhour sends no delivery email of its own. Paste the review link above into that email in Shopify yourself";
 
 const CHIPS: Array<{ key: ReviewChip; label: string }> = [
   { key: "waiting", label: "Waiting on you" },
@@ -62,9 +69,8 @@ function RatingCard({ scope, items }: { scope: PresenceScope; items: InboxItem[]
     refetchOnWindowFocus: false,
   });
   const { formatNumber } = useLocale();
-  const buckets = ratingBuckets(items);
-  const rated = buckets.reduce((n, b) => n + b.count, 0);
   const summary = q.data ? summariesOf(q.data)[0] : undefined;
+  const { allTime, rated, buckets } = ratingBars(summary, items.map((i) => ({ rating: i.review?.rating })));
   return (
     <section aria-label="Rating" className="flex flex-col gap-3 rounded-lg border bg-card p-4">
       <div className="flex items-baseline justify-between gap-2">
@@ -81,7 +87,7 @@ function RatingCard({ scope, items }: { scope: PresenceScope; items: InboxItem[]
         <LoadingState shape="list" label="Loading the rating" />
       )}
       {rated > 0 ? (
-        <ul className="flex flex-col gap-1.5" aria-label={`Stars across your latest ${items.length} reviews`}>
+        <ul className="flex flex-col gap-1.5" aria-label={allTime ? "Stars across all your reviews" : `Stars across your latest ${items.length} reviews`}>
           {buckets.map((b) => (
             <li key={b.stars} className="flex items-center gap-2 text-sm">
               <span className="w-10 shrink-0">{b.stars} stars</span>
@@ -91,7 +97,7 @@ function RatingCard({ scope, items }: { scope: PresenceScope; items: InboxItem[]
               <span className="w-10 shrink-0 text-right text-muted-foreground tabular-nums">{b.count}</span>
             </li>
           ))}
-          <li className="text-micro text-muted-foreground">Counted over the {items.length} latest reviews loaded here, not all time.</li>
+          {allTime ? null : <li className="text-micro text-muted-foreground">Counted over the {items.length} latest reviews loaded here, not all time.</li>}
         </ul>
       ) : null}
     </section>
@@ -147,7 +153,10 @@ function Body({ scope }: { scope: PresenceScope }) {
       {scope.switcher ? <ReviewPlacesCard network={scope.panelNetwork} label={scope.fallbackLabel} onPick={(place) => scope.chooseLocation(place)} /> : null}
       <div className="grid items-start gap-3.5 lg:grid-cols-2">
         <RatingCard scope={scope} items={all} />
-        <div id="get-more-reviews"><ReviewKitCard location={scope.panelLocation} network={scope.panelNetwork} hideUnlessReady={!scope.listingOn} /></div>
+        <div id="get-more-reviews" className="flex flex-col gap-3">
+          <ReviewKitCard location={scope.panelLocation} network={scope.panelNetwork} hideUnlessReady={!scope.listingOn} />
+          <NotAvailableYet title="Ask in the delivery email" what={DELIVERY_EMAIL_WHY} />
+        </div>
       </div>
     </>
   );

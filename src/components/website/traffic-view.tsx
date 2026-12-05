@@ -21,8 +21,8 @@ import { useAnalyticsInsights, ANALYTICS_INSIGHTS_KEY, type Ga4Channel } from "@
 import { useLocale } from "@/hooks/use-locale";
 import { growthApi } from "@/lib/api/growth";
 import { analyticsActions } from "@/lib/analytics-actions";
-import { splitPeriods } from "@/lib/period-series";
-import { countedIn, sourceLabel, syncedWords } from "@/lib/website-console";
+import { compareValue, countedIn, ordersTile, snapApiWindow, sourceLabel, syncedWords, TRAFFIC_WINDOWS } from "@/lib/website-console";
+import { WindowPicker, useWindow } from "@/components/console/window-picker";
 import { useSetAskEntityIds } from "@/providers/ask-context-provider";
 
 interface ConnectionStatus {
@@ -37,8 +37,6 @@ interface CapabilitiesResponse {
   capabilities: Record<string, unknown> | null;
   account?: { extra?: { properties?: Array<{ propertyId: string; displayName: string; currencyCode?: string }> } };
 }
-
-const VS_WEEK = "vs the 7 before";
 
 /** Website › Traffic (T3): Google Analytics, in the Console's results template. */
 export function TrafficView() {
@@ -78,15 +76,17 @@ export function TrafficView() {
   const selectedPropertyId = (capQ.data?.capabilities as Record<string, unknown> | undefined)?.propertyId as string | undefined;
   useSetAskEntityIds({ propertyId: selectedPropertyId });
   const isWorking = status?.status === "active" || status?.status === "error";
-  const insightsQ = useAnalyticsInsights(selectedPropertyId, isWorking);
+  const win = useWindow();
+  const askedDays = snapApiWindow(win.days, TRAFFIC_WINDOWS);
+  const insightsQ = useAnalyticsInsights(selectedPropertyId, isWorking, { windowDays: askedDays, compare: win.compare });
   const winQ = useQuery({ queryKey: ["growth-settings"], queryFn: () => growthApi.settings(), staleTime: 5 * 60_000, refetchOnWindowFocus: false });
   const [winOpen, setWinOpen] = useState(false);
 
   const header = (
     <PageHeader
       title="Traffic"
-      description="Who visits your site, where they come from and what they read. Numbers come from your Google Analytics, over its own last 30 days."
-      actions={isWorking ? <SyncNow onSync={() => syncMut.mutate()} pending={syncMut.isPending} syncedText={syncedWords(status?.lastSyncAt, (iso) => formatDateTime(iso))} /> : undefined}
+      description="Who visits your site, where they come from and what they read. Numbers come from your Google Analytics, over the window you pick."
+      actions={isWorking ? <><WindowPicker /><SyncNow onSync={() => syncMut.mutate()} pending={syncMut.isPending} syncedText={syncedWords(status?.lastSyncAt, (iso) => formatDateTime(iso))} /></> : undefined}
     />
   );
 
@@ -120,17 +120,20 @@ export function TrafficView() {
   const data = insightsQ.data;
   const funnel = data?.funnel;
   const d = data?.digest;
-  const weekly = d?.hasComparison ? d.trend : null;
   const trend = data?.trend ?? [];
-  const weekCompare = splitPeriods(trend as unknown as Array<{ date: string; [k: string]: string | number }>, "sessions", 7);
+  // The window the api actually used (it may be wider than the picker: 7, 28, 30 or 90 days), and the one before it when asked.
+  const usedDays = data?.windowDays ?? askedDays;
+  const vs = `vs the ${usedDays} before`;
+  const cmp = (key: string) => compareValue(win.compare ? data?.compare : undefined, key);
+  const cmpNote = win.compare && data?.compare && !data.compare.available ? "There is no earlier window to compare with yet." : null;
   const winDefinition = winQ.data?.settings.winDefinition;
   const winKnown = winQ.data !== undefined;
   const somethingCounts = winDefinition !== undefined || (funnel?.conversions ?? 0) > 0;
   const winConfigured = winKnown ? somethingCounts : true;
   const showGa4Conversions = winDefinition === undefined ? (funnel?.conversions ?? 0) > 0 : winDefinition.source === "analytics_key_event";
   const actions = data && data.configured && !data.pending ? analyticsActions(data, { winConfigured }) : [];
-  const windowWords = data?.period ?? "last 30 days";
-  const changeNote = "change is the last 7 days against the 7 before";
+  const windowWords = data?.period ?? `last ${usedDays} days`;
+  const orders = ordersTile(data?.ordersMatched);
 
   let body: React.ReactNode;
   if (insightsQ.isPending) body = <LoadingState shape="tiles" label="Loading your analytics" />;
@@ -139,32 +142,32 @@ export function TrafficView() {
   else if (data.pending) body = <EmptyState title="Your data is still syncing" text="The funnel, trend and top pages appear here shortly." />;
   else {
     const channels = data.channels ?? [];
-    const chartData = weekCompare ? weekCompare.rows.map((r) => ({ date: r.date, value: r.current, prior: r.previous })) : trend.map((t) => ({ date: t.date, value: t.sessions }));
+    const chartData = trend.map((t) => ({ date: t.date, value: t.sessions }));
     body = (
       <>
         <TileGrid>
-          <Tile label="People" value={funnel ? formatNumber(funnel.totalUsers) : undefined} na={funnel ? undefined : "No figure yet"} delta={weekly ? deltaOf(weekly.totalUsers.now, weekly.totalUsers.prev, { vs: VS_WEEK }) : undefined} source={`different visitors · Google Analytics · ${windowWords}; ${changeNote}`} />
-          <Tile label="Visits" value={funnel ? formatNumber(funnel.sessions) : undefined} na={funnel ? undefined : "No figure yet"} delta={weekly ? deltaOf(weekly.sessions.now, weekly.sessions.prev, { vs: VS_WEEK }) : undefined} source={`all visits · Google Analytics · ${windowWords}`} />
+          <Tile label="People" value={funnel ? formatNumber(funnel.totalUsers) : undefined} na={funnel ? undefined : "No figure yet"} delta={funnel ? deltaOf(funnel.totalUsers, cmp("totalUsers"), { vs }) : undefined} source={`different visitors · Google Analytics · ${windowWords}`} />
+          <Tile label="Visits" value={funnel ? formatNumber(funnel.sessions) : undefined} na={funnel ? undefined : "No figure yet"} delta={funnel ? deltaOf(funnel.sessions, cmp("sessions"), { vs }) : undefined} source={`all visits · Google Analytics · ${windowWords}`} />
           <Tile
             label="Stayed and read"
             value={funnel ? `${funnel.engagementRatePct}%` : undefined}
             na={funnel ? undefined : "No figure yet"}
-            delta={weekly ? deltaOf(weekly.engagementRate.now * 100, weekly.engagementRate.prev * 100, { asPoints: true, vs: `points ${VS_WEEK}` }) : undefined}
+            delta={funnel ? deltaOf(funnel.engagementRatePct, cmp("engagementRatePct"), { asPoints: true, vs: `points ${vs}` }) : undefined}
             source="visits that lasted or read more than one page · Google Analytics"
           />
-          {showGa4Conversions && funnel ? <Tile label="Outcomes" value={formatNumber(funnel.conversions)} delta={weekly ? deltaOf(weekly.conversions.now, weekly.conversions.prev, { vs: VS_WEEK }) : undefined} source="what you count as a win · Google Analytics" /> : <Tile label="Orders from the site" na="Orders matched to visits are not available yet" />}
+          {showGa4Conversions && funnel ? <Tile label="Outcomes" value={formatNumber(funnel.conversions)} delta={deltaOf(funnel.conversions, cmp("conversions"), { vs })} source="what you count as a win · Google Analytics" /> : <Tile label="Orders from the site" value={orders.value !== undefined ? formatNumber(orders.value) : undefined} na={orders.na} source={orders.source} />}
         </TileGrid>
+        {cmpNote ? <p className="text-micro text-muted-foreground">{cmpNote}</p> : null}
 
-        <ListCard title="Visits by day" aside={weekCompare ? "dashed: the 7 days before" : windowWords}>
+        <ListCard title="Visits by day" aside={windowWords}>
           {chartData.length === 0 ? (
             <p className="text-sm text-muted-foreground">No daily figures yet.</p>
           ) : (
             <TrendChart
               pillar="presence"
               label="Visits"
-              priorLabel="The 7 days before"
               data={chartData}
-              ariaLabel={weekCompare ? `Visits by day. ${formatNumber(weekCompare.currentTotal)} in the last 7 days, against ${formatNumber(weekCompare.previousTotal)} in the 7 before.` : `Visits by day, ${windowWords}.`}
+              ariaLabel={`Visits by day, ${windowWords}.`}
               valueFormatter={(v) => formatNumber(v)}
             />
           )}
