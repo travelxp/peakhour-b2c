@@ -1,0 +1,59 @@
+import { describe, it, expect } from "vitest";
+import { approvalFailure, approvalToast, canDecidePrices, rejectReason } from "./commerce-decide";
+import { leftOutLines, planFacts } from "./markdown-test";
+
+describe("canDecidePrices (OA5-1)", () => {
+  it("is an owner or admin only", () => {
+    expect(canDecidePrices("owner")).toBe(true);
+    expect(canDecidePrices("admin")).toBe(true);
+    expect(canDecidePrices("editor")).toBe(false);
+    expect(canDecidePrices("viewer")).toBe(false);
+    expect(canDecidePrices(undefined)).toBe(false);
+    expect(canDecidePrices("constructor")).toBe(false);
+  });
+});
+
+describe("approvalToast (OA5-2)", () => {
+  it("never calls a not-supported approval a success", () => {
+    const t = approvalToast({ approvalStatus: "approved", offer: { state: "not_supported", message: "Offers are created in Shopify stores only, so nothing was set up. Your approval is saved." } });
+    expect(t.tone).toBe("info");
+    expect(t.title).toMatch(/Nothing was changed/);
+  });
+  it("says set up only for created or existing", () => {
+    expect(approvalToast({ offer: { state: "created" } })).toEqual({ tone: "success", title: "Promotion approved and set up" });
+    expect(approvalToast({ offer: { state: "exists" } }).tone).toBe("success");
+  });
+  it("an ordinary recommendation or an unknown answer is saved, not a win", () => {
+    expect(approvalToast({ approvalStatus: "approved" }).tone).toBe("info");
+    expect(approvalToast(undefined).tone).toBe("info");
+    expect(approvalToast({ offer: { state: "something_new" } }).tone).toBe("info");
+    expect(approvalToast({ offer: { state: "could_not_create", message: "We could not set up this offer just now. Your approval is saved." } }).description).toMatch(/could not set up/);
+  });
+  it("a refusal shows the api's own sentence", () => {
+    expect(approvalFailure(new Error("This offer is not ready: add a cost."))).toBe("This offer is not ready: add a cost.");
+    expect(approvalFailure(null)).toBe("Please try again.");
+  });
+});
+
+describe("rejectReason (OA5-3)", () => {
+  it("is absent when blank and trimmed otherwise", () => {
+    expect(rejectReason("   ")).toBeUndefined();
+    expect(rejectReason("  too deep ")).toBe("too deep");
+    expect(rejectReason("x".repeat(600))).toHaveLength(500);
+  });
+});
+
+describe("leftOutLines (OA1-8, H1)", () => {
+  it("names the cost fix and the fees count from the api's numbers", () => {
+    const f = planFacts({ depthLeftOut: { noCost: 3, belowFloor: 1 }, feesBlocked: 2 });
+    expect(leftOutLines(f)).toEqual([
+      "3 products stay out of a deeper test because no cost per item is set. Set cost per item to include them.",
+      "2 products wait for channel fees. Set your channel fees so we can check their margin.",
+    ]);
+  });
+  it("is silent at zero and on an older api", () => {
+    expect(leftOutLines(planFacts({}))).toEqual([]);
+    expect(leftOutLines(planFacts({ depthLeftOut: null, feesBlocked: 0 }))).toEqual([]);
+    expect(leftOutLines(planFacts({ feesBlocked: 1 }))).toEqual(["1 product waits for channel fees. Set your channel fees so we can check its margin."]);
+  });
+});

@@ -30,7 +30,7 @@ describe("planFacts", () => {
   });
   it("an api that predates every field reads as nothing, not as a throw", () => {
     for (const bad of [undefined, null, 7, "x", {}]) {
-      expect(planFacts(bad)).toEqual({ cohortSize: null, slowTotal: null, waitingByRoute: {}, waitingCandidates: null, waitingProducts: [], tooFewToMeasure: null });
+      expect(planFacts(bad)).toEqual({ cohortSize: null, slowTotal: null, waitingByRoute: {}, waitingCandidates: null, waitingProducts: [], tooFewToMeasure: null, noCostLeftOut: 0, feesBlocked: 0 });
     }
   });
 });

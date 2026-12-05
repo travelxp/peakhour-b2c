@@ -16,6 +16,8 @@ import {
   useRevertAction,
   type ActionableItem,
 } from "@/hooks/use-commerce-actions";
+import { DECIDER_REASON } from "@/lib/commerce-decide";
+import { useCanDecidePrices } from "@/hooks/use-can-decide-prices";
 
 /**
  * Commerce → Autopilot "Ready to ship" surface — the b2c parity with the
@@ -35,6 +37,7 @@ export function PendingExecutions() {
   const approve = useApproveAction();
   const execute = useExecuteAction();
   const revert = useRevertAction();
+  const canDecide = useCanDecidePrices();
 
   if (isError) return null;
 
@@ -80,6 +83,7 @@ export function PendingExecutions() {
                 key={item.id}
                 item={item}
                 busy={pendingId === item.id}
+                canDecide={canDecide}
                 onApprove={() => approve.mutate(item.id)}
                 onExecute={() => execute.mutate(item.id)}
                 onRevert={() => revert.mutate(item.id)}
@@ -96,12 +100,14 @@ export function PendingExecutions() {
 function ActionRow({
   item,
   busy,
+  canDecide,
   onApprove,
   onExecute,
   onRevert,
 }: {
   item: ActionableItem;
   busy: boolean;
+  canDecide: boolean;
   onApprove: () => void;
   onExecute: () => void;
   onRevert: () => void;
@@ -157,14 +163,15 @@ function ActionRow({
         </p>
       )}
 
+      {canDecide ? null : <p className="mt-1.5 text-xs text-muted-foreground">{DECIDER_REASON}</p>}
       <div className="mt-2.5 flex gap-2">
         {item.status === "proposed" && (
-          <Button size="sm" disabled={busy} onClick={onApprove}>
+          <Button size="sm" disabled={busy || !canDecide} title={canDecide ? undefined : DECIDER_REASON} onClick={onApprove}>
             Approve
           </Button>
         )}
         {item.status === "approved" && (
-          <Button size="sm" disabled={busy} onClick={onExecute}>
+          <Button size="sm" disabled={busy || !canDecide} title={canDecide ? undefined : DECIDER_REASON} onClick={onExecute}>
             {willStage ? (
               <>
                 <FileClock aria-hidden="true" className="size-3.5" /> Stage
@@ -177,7 +184,7 @@ function ActionRow({
           </Button>
         )}
         {canRevert(item.status) && (
-          <Button size="sm" variant="ghost" disabled={busy} onClick={onRevert}>
+          <Button size="sm" variant="ghost" disabled={busy || !canDecide} title={canDecide ? undefined : DECIDER_REASON} onClick={onRevert}>
             <Undo2 aria-hidden="true" className="size-3.5" /> {revertLabel(item.status)}
           </Button>
         )}

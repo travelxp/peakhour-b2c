@@ -1,10 +1,13 @@
 "use client";
 
 import { CheckCircle2, TrendingUp } from "lucide-react";
+import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLocale } from "@/hooks/use-locale";
+import { DECIDER_REASON, approvalFailure, approvalToast } from "@/lib/commerce-decide";
+import { useCanDecidePrices } from "@/hooks/use-can-decide-prices";
 import {
   useCommerceRecommendations,
   useDecideRecommendation,
@@ -25,6 +28,7 @@ import {
 export function CommerceNeedsYou() {
   const { data, isLoading, isError } = useCommerceRecommendations();
   const decide = useDecideRecommendation();
+  const canDecide = useCanDecidePrices();
 
   if (isError) return null;
 
@@ -69,7 +73,22 @@ export function CommerceNeedsYou() {
                 // Only the row being decided is disabled — other proposals stay
                 // actionable while one request is in flight.
                 busy={decide.isPending && decide.variables?.id === rec.id}
-                onDecide={(decision) => decide.mutate({ id: rec.id, decision })}
+                canDecide={canDecide}
+                onDecide={(decision) =>
+                  decide.mutate(
+                    { id: rec.id, decision },
+                    decision === "approve"
+                      ? {
+                          onSuccess: (answer) => {
+                            const t = approvalToast(answer);
+                            if (t.tone === "success") toast.success(t.title, { description: t.description });
+                            else toast.info(t.title, { description: t.description });
+                          },
+                          onError: (e) => toast.error("Couldn't approve", { description: approvalFailure(e) }),
+                        }
+                      : { onError: () => toast.error("Couldn't update", { description: "Please try again." }) },
+                  )
+                }
               />
             ))}
           </ul>
@@ -82,10 +101,12 @@ export function CommerceNeedsYou() {
 function RecommendationRow({
   rec,
   busy,
+  canDecide,
   onDecide,
 }: {
   rec: Recommendation;
   busy: boolean;
+  canDecide: boolean;
   onDecide: (decision: RecommendationDecision) => void;
 }) {
   const { formatNumber } = useLocale();
@@ -110,11 +131,12 @@ function RecommendationRow({
         )}
         <span className="text-muted-foreground">confidence {confidencePct}%</span>
       </div>
+      {canDecide ? null : <p className="mt-1.5 text-xs text-muted-foreground">{DECIDER_REASON}</p>}
       <div className="mt-2.5 flex gap-2">
-        <Button size="sm" disabled={busy} onClick={() => onDecide("approve")}>
+        <Button size="sm" disabled={busy || !canDecide} title={canDecide ? undefined : DECIDER_REASON} onClick={() => onDecide("approve")}>
           Approve
         </Button>
-        <Button size="sm" variant="ghost" disabled={busy} onClick={() => onDecide("reject")}>
+        <Button size="sm" variant="ghost" disabled={busy || !canDecide} title={canDecide ? undefined : DECIDER_REASON} onClick={() => onDecide("reject")}>
           Dismiss
         </Button>
       </div>

@@ -34,6 +34,10 @@ export interface PlanFacts {
   waitingProducts: WaitingProduct[];
   /** The api's own answer; null when an older api sends none (the page then counts the proposals against the minimum of 5). */
   tooFewToMeasure: boolean | null;
+  /** OA1-8: products held back at the chosen depth because no cost per item is set (the api's count; 0 when it sends none). */
+  noCostLeftOut: number;
+  /** H1: slow products left out because the channel fees are not set (the api's count; 0 when it sends none). */
+  feesBlocked: number;
 }
 
 /** What the api says about the test it proposes, read defensively. */
@@ -57,6 +61,8 @@ export function planFacts(plan: unknown): PlanFacts {
     waitingCandidates: num(p.waitingCandidates),
     waitingProducts: waiting,
     tooFewToMeasure: typeof p.tooFewToMeasure === "boolean" ? p.tooFewToMeasure : null,
+    noCostLeftOut: isObj(p.depthLeftOut) ? (num(p.depthLeftOut.noCost) ?? 0) : 0,
+    feesBlocked: num(p.feesBlocked) ?? 0,
   };
 }
 
@@ -155,6 +161,17 @@ export interface ProposalNotes {
 }
 
 export const COST_NOTE = "Set cost per item to go deeper";
+
+/**
+ * OA1-8 / H1: the products the api left out of the test for a reason the merchant can fix, one line each. Counts are the api's; none is
+ * printed at zero, and an older api that sends neither shows nothing.
+ */
+export function leftOutLines(f: PlanFacts): string[] {
+  const lines: string[] = [];
+  if (f.noCostLeftOut > 0) lines.push(`${plural(f.noCostLeftOut, "product stays", "products stay")} out of a deeper test because no cost per item is set. Set cost per item to include ${f.noCostLeftOut === 1 ? "it" : "them"}.`);
+  if (f.feesBlocked > 0) lines.push(`${plural(f.feesBlocked, "product waits", "products wait")} for channel fees. Set your channel fees so we can check ${f.feesBlocked === 1 ? "its" : "their"} margin.`);
+  return lines;
+}
 
 /**
  * ★WOOCOMMERCE NEVER SHOWS THE SHOPIFY HOLD SENTENCE. The api's `referenceNote` says "the old price is not shown crossed out", which is true
