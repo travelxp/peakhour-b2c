@@ -52,89 +52,58 @@ The owner asked on 2026-12-05 for the redesigned B2C Console to be built end to 
 
 The owner asked for the API gaps below to be finished on `feature-1` too. This phase adds `feature-1` branches in peakhour-api and peakhour-mongodb, both cut from master on 2026-12-05 (api 0b72a9aaf, mongodb 8058f58d). Each lane builds the endpoint, adds any migration, and wires its pillar's B2C blocks. The feature-1 migrations are numbered 1500–1609, with a block per lane. Recheck those numbers against master before feature-1 merges.
 
-| Row | Gaps closed | Migrations | Status | Commits (api / mongodb / b2c) |
+| Row | Gaps closed | Migrations | Status | Lane commits (api / mongodb / b2c) |
 |---|---|---|---|---|
-| A1 | Needs you endpoint (CB-2), work log (CB-3), Home sales split and deltas, test-lead setup step, Ask switch card | 1500–1509 | building | |
-| A2 | Leads (test lead, web form, reply, assign, value), By person, Companies, Messenger logo | 1510–1519 | building | |
-| A3 | Content credit per post, follower series, X and Beehiiv views, ranking, the L3 leftovers | 1520–1529 | building | |
-| A4 | Studio why, privacy switches, Studio marker, Plan ideas, preview count | 1530–1539 | building | |
-| A5 | Growth sales value, 28d and Custom windows, channels without a plan | 1540–1549 | building | |
-| A6 | CA-1 drafts, CA-2 sentence to plan, CA-4 profit guard, CA-6 forecast, CA-3 start with rollback, `?channel=` | 1550–1559 | building | |
-| A7 | CA-10..14 settings writes, CA-15 change log and 24h undo, batched save | 1560–1569 | building | |
-| A8 | Tracking status, creatives (previews, tired, traits, write new), customer-list audiences | 1570–1579 | building | |
-| A9 | Commerce: all L7 gaps | 1580–1589 | building | |
-| A10 | Presence and Website: all L8 gaps | 1590–1599 | building | |
-| A11 | Autonomy dials and limits, per-agent budgets, support rules, failed jobs, Team Areas, billing, address | 1600–1609 | built (1600, 1601) | f1/a11 |
+| A1 | Needs you endpoint (CB-2), work log (CB-3), Home sales split and deltas, test-lead setup step, Ask switch card | none | merged | 823b7df84 / none / 3d53f576 |
+| A2 | Leads (test lead, web form, reply draft and send, assign, value), By person, Companies, Messenger logo | 1510, 1511 | merged | 052e36b6c / a715db76 / 1f3f731a |
+| A3 | Per-post sales (Shopify, UTM), follower series, X views, Beehiiv opens and clicks, ranking, Beehiiv T4, Calendar cards, Comments chips | 1520, 1521 | merged | cce371fdb / 2db0d70f / 721acb61 |
+| A4 | Studio why lines, privacy switches, Made in Studio marker, Plan ideas, 2 to 6 previews | 1530, 1531 | merged | be43e27f9 / 98a3fbf1 / 52e2fbfa |
+| A5 | Sales from ads, per-campaign sales, 28d and Custom windows, channels without a plan | none | merged | 827f369a1 / none / 0195636d |
+| A6 | CA-1 drafts, CA-2 plan in words, CA-4 profit guard, CA-6 forecast, CA-3 start with rollback, `?channel=` | 1550 | merged | 7dfe87068 / 832bdf0d / de242cea |
+| A7 | CA-15 change log and 24h undo, batched save with relearning warning, Google settings writes | 1560 | merged | f3284b0f4 / 0a0974e7 / e7df108f |
+| A8 | Tracking status, creatives (previews, tired, traits, write new), Meta customer-list audiences | 1570, 1571 | merged | 537135621 / 312fa6bc / ea0d5214 |
+| A9 | Commerce: windows, sales by owner, products, lead time, pricing, reviews Done, assistant, carts, promos | 1580, 1581 | merged | da0c594bc / 7da32597 / 9bd6f99f |
+| A10 | Presence and Website: star distribution, traffic window and compare, orders matched, top searches, page lists, found-by | none | merged | d2793a45a / none / e4750a4f |
+| A11 | Growth dial, daily spend and budget-change limits, per-agent Peaks budgets, support rules, failed jobs, Team Areas, payment method, address | 1600, 1601 | merged | 4cd5d0235 / 8a9e5259 / 55031994 |
+
+Coordinator fixes after merge:
+- Home's test-lead step now uses the Leads page's definition (api 48b84d81a).
+- The daily spend limit fails closed when it cannot be read (api c2623b835).
+- a6 and a7 both closed the campaign-plan gaps, so `PLAN_API_GAPS` is now empty.
+
+**Merge order to master, when that time comes:** mongodb first, then api, then b2c. Recheck migration numbers 1510–1601 against master.
 
 **Rule for later work:** import `@/components/console/<file>`, never the `@/components/console` barrel, because each barrel import costs bytes on its route.
 
-## API gaps (need peakhour-api work before the page shows real data)
+## Still open after phase 3
 
-- **Needs you (CB-2):** CLOSED (phase 3, lane a1). `useNeedsYou` reads `GET /v1/needs-you`: the api merges the rail, attention and needs-ok, and counts Inbox conversations, leads and Google reviews waiting. A queue with no source is null with its reason.
-- **Work log (CB-3):** CLOSED (lane a1). `useWorkLog` reads `GET /v1/work-log`: ledger, jobs and one row per thing done, paged by a cursor, with a pillar filter.
-- **Logos:** `public/brands/messenger.svg` is a stand-in glyph and must be swapped for the official Messenger file. Email has no official asset and uses the lucide `Mail` glyph.
-- **Commerce (L7):**
-  - Overview: sales by owner.
-  - Windowed and prior-period reads on Overview, Reviews, Carts and Assistant.
-  - Products: fix listing, Shopify re-sync, and sold, category and stock per product.
-  - Stock: supplier lead time.
-  - Pricing: stop a test, "Not now" on a suggestion, per-product margin, and the tests-at-once limit.
-  - Reviews: publish a reply, and Done.
-  - Assistant: answered and handed-to-team counts.
-  - Carts: weekly recovered chart and the by-reminder table.
-  - Promos: drafts, "Send a test to me", and rewrite.
-- **Account and Autonomy (L9):** CLOSED on a11 (api `/v1/autonomy/*`, `/v1/jobs/:id/retry`, `/v1/billing/payment-method`, team areas, org address). Still open:
-  - Content dial stays read-only: it is derived from the auto-write jobs (a switch per job sits beside it), so there is no one level to set.
-  - Hand-to-Support is a prompt rule for the assistant; it does not itself open a human handover.
-  - Retry from the Activity page runs only `content_analyse`; other failed kinds link to the page that starts them (they need a quote first).
-  - Razorpay and PayU give no card details or replace page; the page says so and offers Contact support.
-- **Studio and Drive (L4):**
-  - There is no per-preview "why" reason.
-  - There are no separate privacy switches for hearts and finals.
-  - Files carry no Studio marker, so the filter uses `source=ai_generated`.
-  - There is no Content Plan ideas feed into Make.
-  - The preview count is limited to 3 or 4 by the api.
-- **Home and Ask (L1):** CLOSED (lane a1) except the Posts part of the sales split.
-  - Sales split and prior-window deltas: `GET /v1/home/tiles` (store, ads credited from order verdicts, leads). Posts stays "Not available yet": no order carries a post credit (lane a3 owns per-post credit).
-  - Setup step "test lead delivered": `GET /v1/home/setup-checks` (a lead row flagged `lead.testLead` or `test`).
-  - Ask "Switch to <business>": the `switch_business` tool (workspace engine) returns the card's result.
-- **Presence and Website (L8):**
-  - Reviews: no all-time star distribution, and no "ask in delivery email" toggle.
-  - Traffic: no orders matched to visits, and no window or compare parameter on analytics-insights.
-  - Search: no Top searches table, and no window parameter.
-  - Web pages: no published or sent-back lists with visits.
-  - Home: no "How customers found you" meters.
-- **Content (L3):**
-  - No endpoint gives sales, leads or site visits credited to a post.
-  - LinkedIn and Facebook have no follower series.
-  - X and Beehiiv have no views.
-  - No endpoint ranks posts across channels.
-  - Not done: the Beehiiv T4 frame, the Calendar "This week" and "Gaps" cards, and the Comments category chips.
-- **Inbox and Leads (L2):**
-  - Leads: no "Send a test lead" endpoint, no website form leads, no lead reply or draft endpoint, no owner assignment, and no lead value.
-  - Support results: no By person breakdown.
-  - Companies: no employer grouping and no "Start a lead".
-  - No needs-you count for Inbox.
-- **Growth core (L5):**
-  - No sales-value KPI: "Sales from ads" is return times spend.
-  - No per-campaign sales value.
-  - The window supports only 7d, month and 90d, so 28d and Custom read "this month".
-  - The channels api refuses without a Growth plan (NO_MANDATE), so the table shows Not available yet and manual campaigns are reached through the manage panels.
-- **Campaign builder (L6):**
-  - Plan-draft endpoint (CA-1): drafts are saved on the device only.
-  - Plan drafts are per device and Start creates nothing yet (CA-3), so `/campaigns/[id]/started` is reached only by address: known, do not re-report.
-  - "Draft the plan" reads `free` because drafting runs in the browser; when CA-1 lands its price must come from `usePeaksQuote` / `useCreditsRateCard`.
-  - Sentence-to-plan (CA-2).
-  - Profit-guard limit per order (CA-4).
-  - Forecast (CA-6).
-  - Create on every channel with rollback (CA-3): Start shows Not available yet.
-  - Per-channel start result.
-  - Write endpoints for the other settings (CA-10..15).
-  - Change log with 24-hour undo (CA-15).
-  - Tracking: order-attribution summary, Shopify click-capture status and per-channel tag status.
-  - Creatives: placement previews, the "Getting tired" signal, the common traits of the best ads, and "Write new ads".
-  - Audiences: customer-list upload with consent and hashing.
-- **From the fixes:**
-  - New campaign does not yet read `?channel=` (from LinkedIn boost).
-  - "Draft the plan" is free because drafting runs in the browser (CA-1).
-  - Plan drafts are kept per device, and Start creates nothing (CA-3).
+Every gap the earlier phases listed now has an endpoint, except the ones below. Each still shows an honest state with its reason.
+
+- **Content:**
+  - Leads and site visits per post: no lead records its source post, and nothing counts visits. Channel link clicks are shown, labelled as clicks.
+  - Per-post sales count only Shopify orders, and only for posts published after the api deploys.
+  - TikTok posts are not ranked; TikTok is not in `soc_social_posts`.
+- **Home:** the Posts part of the sales split waits on per-post credit reaching orders. The order field `postCredit` exists now, so this can be joined next.
+- **Commerce:**
+  - Publishing a review reply is refused with `REPLY_CHANNEL_UNSUPPORTED`, because no store accepts a reply posted by Peakhour. Done records a reply the merchant posted themselves.
+  - The organic sales share is null: orders carry no organic-link field.
+- **Presence and Website:**
+  - "Ask in delivery email": Shopify does not let apps edit its delivery email, and Peakhour sends none.
+  - Visits to pages on `pages.peakhour.ai` are not counted.
+- **Campaign builder and edit:**
+  - X and TikTok cannot be started or edited from Peakhour.
+  - Start creates Google as a Search campaign only.
+  - LinkedIn edit needs a managed id to campaign URN read.
+  - Meta edits beyond name, budgets, dates, countries and ages have no channel route.
+  - Ad frequency is not stored, so "Getting tired" uses the fall in clicks per view.
+  - Customer lists can only be sent to Meta (`CHANNEL_NOT_BUILT` elsewhere).
+  - The channel create bodies have never run against a live ad account; the first dev Start is their first real run.
+- **Account and Autonomy:**
+  - The Content dial stays read-only, because it is derived from the auto-write jobs.
+  - Hand-to-Support is a prompt rule only; it does not open a handover itself.
+  - Retry runs `content_analyse` only.
+  - Razorpay and PayU give no card details or replace page.
+  - b2c has no copy yet for the Inbox `AGENT_BUDGET_REACHED` 402.
+- **Studio:** the taste lines the Studio learns are not fed into the picture prompts.
+- **Owner decision:** customer-list audiences add a fifth shopper-PII reader. The Shopify PCD filing text (`docs/compliance/shopify-pcd-level2-attestations.md` §2e in peakhour-api) still says four.
+- **Logos:** Messenger now uses the official 2020 mark, taken from Wikimedia Commons because Meta's brand page could not be fetched. Email still uses the lucide `Mail` glyph.
