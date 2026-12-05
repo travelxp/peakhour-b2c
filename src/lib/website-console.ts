@@ -1,3 +1,5 @@
+import { splitPeriods } from "@/lib/period-series";
+
 /**
  * The pure rules behind the redesigned Website pages (Console redesign, lane L8). No React, so they are unit tested.
  */
@@ -54,3 +56,89 @@ export function syncedWords(lastSyncAt: string | undefined, format: (iso: string
 
 /** The count a Web pages chip shows, and the one-line banner copy. */
 export const WEB_PAGES_BANNER = `Where these pages live: ${WEB_PAGES_HOST}/<slug>, one address per page. They are not published on your own website yet.`;
+
+/**
+ * The window the page asks the api for. The page's picker gives a number of days (7, 28, 90 or a custom span); the api offers a fixed
+ * few, so the SMALLEST offered window that covers the picker is asked for, capped at the biggest. The answer names the window it used
+ * (`windowDays`), and the page labels the figures with that, not with the picker.
+ */
+export function snapApiWindow(days: number, offered: readonly number[]): number {
+  const sorted = [...offered].sort((a, b) => a - b);
+  return sorted.find((o) => o >= days) ?? sorted[sorted.length - 1];
+}
+
+/** Windows `GET /v1/content/analytics-insights` offers, in days. */
+export const TRAFFIC_WINDOWS = [7, 28, 30, 90] as const;
+/** Windows `GET /v1/content/search-insights` offers for its totals and chart, in days (14 and 56 are double 7 and 28, so a comparison fits). */
+export const SEARCH_WINDOWS = [7, 14, 28, 56, 90] as const;
+
+/** Mirror of `ordersMatched` on the analytics-insights answer. */
+export type OrdersMatched =
+  | { state: "ready"; orders: number; decided: number; matched: number; byChannel: Array<{ channel: string; orders: number }> }
+  | { state: "none"; orders: number; matched: null; reason: "no_orders" | "no_verdicts" | "window_too_long" };
+
+/**
+ * What the "Orders from the site" tile says. A count only when there is one; a reason in plain words otherwise, never 0 for "unknown".
+ * `matched` means the order carried the click id of a visit that came from an ad: an order without one is counted in `orders` only.
+ */
+export function ordersTile(m: OrdersMatched | null | undefined): { value?: number; na?: string; source?: string } {
+  if (!m) return { na: "Orders matched to visits could not be loaded" };
+  if (m.state === "none") {
+    if (m.reason === "no_orders") return { na: "No orders in this window" };
+    if (m.reason === "window_too_long") return { value: m.orders, source: "orders in this window · matching to visits covers the last 90 days only" };
+    return { value: m.orders, source: "orders in this window · none has been matched to a visit yet" };
+  }
+  return { value: m.orders, source: `${m.matched} of ${m.decided} checked orders matched to a visit that came from an ad (by its click id)` };
+}
+
+/** Deltas for the Traffic tiles against the window before, from the api's `compare` block. Undefined when there is no comparison. */
+export function compareValue(compare: { available: boolean; funnel?: Record<string, number> } | undefined, key: string): number | null {
+  if (!compare?.available || !compare.funnel) return null;
+  const v = compare.funnel[key];
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+
+/** One day of Search Console totals, as `GET /v1/content/search-insights` sends them. */
+export interface SearchDay {
+  date: string;
+  clicks: number;
+  impressions: number;
+  ctr: number;
+  position: number;
+}
+export interface SearchFigures {
+  clicks: number;
+  impressions: number;
+  /** Clicks as a percentage of times shown; null when nothing was shown (never 0%). */
+  ratePct: number | null;
+  /** Average position, weighted by times shown; null when nothing was shown. Lower is better. */
+  position: number | null;
+}
+
+/** The four Google search figures over some days. */
+export function searchFigures(days: readonly SearchDay[]): SearchFigures {
+  const clicks = days.reduce((a, d) => a + d.clicks, 0);
+  const impressions = days.reduce((a, d) => a + d.impressions, 0);
+  const weighted = days.reduce((a, d) => a + d.position * d.impressions, 0);
+  return { clicks, impressions, ratePct: clickRatePct(clicks, impressions), position: impressions > 0 ? weighted / impressions : null };
+}
+
+/**
+ * The window's figures from the daily series: the last `n` days, and (when `compare`) the `n` before them. The earlier window is null
+ * unless the last 2n days are all there: a series with a hole gets no comparison rather than a wrong one.
+ */
+export function searchWindow(trend: readonly SearchDay[] | undefined, n: number, compare: boolean): { current: SearchFigures | null; prior: SearchFigures | null; days: SearchDay[]; covered: number } {
+  const points = trend ?? [];
+  const days = points.slice(-n);
+  const current = days.length > 0 ? searchFigures(days) : null;
+  const split = compare ? splitPeriods(points as unknown as Array<{ date: string; [k: string]: string | number }>, "clicks", n) : null;
+  const prior = split ? searchFigures(points.slice(-2 * n, -n)) : null;
+  return { current, prior, days, covered: days.length };
+}
+
+/** The small line under a page in the Published pages and Sent back lists. Empty when there is nothing true to say. */
+export function webPageHistoryLine(kind: "published" | "sent-back", row: { visits: number | null; sourceMetadata?: { rejectedReason?: string } }, formatNumber: (n: number) => string): string {
+  if (kind === "published") return row.visits === null ? "Visits are not counted yet" : `${formatNumber(row.visits)} ${row.visits === 1 ? "visit" : "visits"}`;
+  const why = row.sourceMetadata?.rejectedReason?.trim();
+  return why ? `Why: ${why}` : "";
+}

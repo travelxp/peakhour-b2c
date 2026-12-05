@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmAction } from "@/components/console/confirm-action";
-import { EmptyState, ErrorState, LoadingState, NotAvailableYet } from "@/components/console/page-states";
+import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
 import { QueueSplit } from "@/components/console/queue-split";
 import { StatusPill } from "@/components/console/status-pill";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
@@ -23,13 +23,15 @@ import {
   useApproveWebPage,
   useGenerateWebPages,
   usePendingWebPages,
+  useWebPageHistory,
   useRejectWebPage,
   useWebPageDraft,
   type GenerateResult,
   type GenerateSegmentInput,
+  type WebPageHistoryKind,
   type WebPageDraft,
 } from "@/hooks/use-web-pages";
-import { WEB_PAGES_BANNER, webPageAddress } from "@/lib/website-console";
+import { WEB_PAGES_BANNER, webPageAddress, webPageHistoryLine } from "@/lib/website-console";
 
 /** Plain-language "send back" reasons, for a business owner. */
 const SEND_BACK_REASONS = ["Says something we don't actually offer", "Wrong tone for our brand", "Too thin / not specific to us", "Needs a different angle", "Other (use note below)"] as const;
@@ -143,6 +145,43 @@ function PageDetail({ draft }: { draft: WebPageDraft }) {
   );
 }
 
+/** One history list: the pages that went live, or the ones a person sent back. A failed read says so; an empty one says it is empty. */
+function HistoryList({ kind, title }: { kind: WebPageHistoryKind; title: string }) {
+  const q = useWebPageHistory(kind);
+  const { formatDate, formatNumber } = useLocale();
+  return (
+    <ListCard title={title} aside={q.data ? `${formatNumber(q.data.total)}` : undefined}>
+      {q.isPending ? (
+        <LoadingState shape="list" label={`Loading ${title.toLowerCase()}`} />
+      ) : q.isError ? (
+        <ErrorState what={title.toLowerCase()} onRetry={() => void q.refetch()} />
+      ) : q.data.rows.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{kind === "published" ? "No page has been published yet." : "You have not sent any page back."}</p>
+      ) : (
+        <>
+          <ul className="flex flex-col divide-y">
+            {q.data.rows.map((r) => {
+              const when = kind === "published" ? (r.publishedAt ?? r.updatedAt) : r.updatedAt;
+              const line = webPageHistoryLine(kind, r, formatNumber);
+              return (
+                <li key={r._id} className="flex flex-col gap-0.5 py-2 text-sm">
+                  <span className="flex flex-wrap items-baseline justify-between gap-2">
+                    <b className="min-w-0 truncate font-medium">{r.webPage.name || r.title || r.webPage.slug}</b>
+                    {when ? <span className="shrink-0 text-micro text-muted-foreground">{formatDate(when)}</span> : null}
+                  </span>
+                  <span className="truncate font-mono text-xs text-muted-foreground">{webPageAddress(r.webPage.slug)}</span>
+                  {line ? <span className="text-micro text-muted-foreground">{line}</span> : null}
+                </li>
+              );
+            })}
+          </ul>
+          {q.data.total > q.data.rows.length ? <p className="text-micro text-muted-foreground">Showing the latest {q.data.rows.length} of {formatNumber(q.data.total)}.</p> : null}
+        </>
+      )}
+    </ListCard>
+  );
+}
+
 /** Website › Web pages (T2): the pages Peakhour wrote, waiting for approval. Approve and Send back are confirmed; the copy says where they are published. */
 export function WebPagesView() {
   const { business, isLoading: authLoading } = useAuth();
@@ -222,8 +261,8 @@ export function WebPagesView() {
       )}
 
       <div className="grid items-start gap-3.5 lg:grid-cols-2">
-        <ListCard title="Published pages"><NotAvailableYet what="the published pages list and its visits (the api lists only pages waiting for review)" /></ListCard>
-        <ListCard title="Sent back"><NotAvailableYet what="the pages you sent back (the api lists only pages waiting for review)" /></ListCard>
+        <HistoryList kind="published" title="Published pages" />
+        <HistoryList kind="sent-back" title="Sent back" />
       </div>
 
       <p className="text-micro text-muted-foreground">

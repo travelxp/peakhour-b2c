@@ -9,7 +9,7 @@ import { api } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { EmptyState, ErrorState, LoadingState, NotAvailableYet } from "@/components/console/page-states";
+import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
 import { StatusPill } from "@/components/console/status-pill";
 import { Tile, TileGrid, deltaOf } from "@/components/console/tile";
 import { TrendChart } from "@/components/console/trend-chart";
@@ -18,9 +18,10 @@ import { ActionCostShort } from "@/components/dashboard/action-cost";
 import { ExplainCard } from "@/components/dashboard/explain-card";
 import { ListCard, NotConnected, SyncNow } from "@/components/website/website-parts";
 import { useLocale } from "@/hooks/use-locale";
-import { splitPeriods } from "@/lib/period-series";
 import { describeActionPage, stripUnsafeText } from "@/lib/search-action-page";
-import { clickRatePct, syncedWords } from "@/lib/website-console";
+import { BreakdownTable } from "@/components/console/breakdown-table";
+import { WindowPicker, useWindow } from "@/components/console/window-picker";
+import { clickRatePct, SEARCH_WINDOWS, searchWindow, snapApiWindow, syncedWords } from "@/lib/website-console";
 import { useSetAskEntityIds } from "@/providers/ask-context-provider";
 
 interface ConnectionStatus {
@@ -67,11 +68,17 @@ interface SearchInsightsResponse {
   locked: number;
   trend?: Array<{ date: string; clicks: number; impressions: number; ctr: number; position: number }>;
   trendWindowDays?: number;
+  /** The window the totals and chart cover, in days. */
+  windowDays?: number;
+  /** The raw top searches by clicks, from the newest 28-day slice (not the picker's window). */
+  topSearches?:
+    | { state: "ready"; windowDays: number; rows: Array<{ query: string; clicks: number; impressions: number; ctr: number; position: number }> }
+    | { state: "none" }
+    | { state: "read_failed" };
 }
 
 const ACTION_LABEL: Record<ActionType, string> = { win_the_click: "Win the click", improve_ranking: "Improve ranking", create_content: "Create content", double_down: "Double down" };
 const MOVEMENT_WORD: Record<MovementKind, string> = { new_winner: "New winner", rising: "Rising", slipped: "Slipped", dropped: "Dropped", falling: "Falling" };
-const VS_WEEK = "vs about a week ago";
 
 function HealthLink({ url, title }: { url: string; title?: string }) {
   const page = describeActionPage(url);
@@ -115,6 +122,29 @@ function ActionRow({ n, a, property }: { n: number; a: SearchAction; property?: 
   );
 }
 
+function TopSearches({ data, onRetry }: { data: SearchInsightsResponse["topSearches"]; onRetry: () => void }) {
+  const { formatNumber } = useLocale();
+  if (!data) return <ListCard title="Top searches"><p className="text-sm text-muted-foreground">Not available yet: this api did not send the table.</p></ListCard>;
+  if (data.state === "read_failed") return <ListCard title="Top searches"><ErrorState what="the top searches" onRetry={onRetry} /></ListCard>;
+  if (data.state === "none") return <ListCard title="Top searches"><p className="text-sm text-muted-foreground">No search data has been synced yet. The table appears after the first sync.</p></ListCard>;
+  return (
+    <BreakdownTable<NonNullable<Extract<SearchInsightsResponse["topSearches"], { state: "ready" }>>["rows"][number]>
+      caption={`Top searches · Google's latest ${data.windowDays} days, whatever window is picked above`}
+      rows={data.rows}
+      rowKey={(r) => r.query}
+      initialSort={{ key: "clicks", dir: "desc" }}
+      empty={<p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">No searches yet.</p>}
+      columns={[
+        { key: "query", header: "Search", render: (r) => <span className="break-words">{r.query}</span>, sortValue: (r) => r.query },
+        { key: "clicks", header: "Clicks", numeric: true, render: (r) => formatNumber(r.clicks) },
+        { key: "impressions", header: "Times shown", numeric: true, render: (r) => formatNumber(r.impressions) },
+        { key: "ctr", header: "Click rate", numeric: true, render: (r) => `${(r.ctr * 100).toFixed(1)}%` },
+        { key: "position", header: "Position", numeric: true, render: (r) => r.position.toFixed(1), sortValue: (r) => r.position },
+      ]}
+    />
+  );
+}
+
 /** Website › Google search (T3): Search Console, in the Console's results template. */
 export function SearchView() {
   const qc = useQueryClient();
@@ -123,9 +153,17 @@ export function SearchView() {
   const statusQ = useQuery({ queryKey: ["integration-status", "google_search_console"], queryFn: () => api.get<ConnectionStatus>("/v1/integrations/google_search_console/status"), refetchOnWindowFocus: false });
   const working = statusQ.data?.status === "active" || statusQ.data?.status === "error";
   const capQ = useQuery({ queryKey: ["integration-cap", "google_search_console"], queryFn: () => api.get<CapabilitiesResponse>("/v1/integrations/google_search_console/capabilities"), enabled: working, refetchOnWindowFocus: false });
+  const win = useWindow();
+  // A comparison needs the window and the one before it in the series, so twice the days are asked for (the api offers 7, 14, 28, 56 and 90).
+  const askedDays = snapApiWindow(win.compare ? win.days * 2 : win.days, SEARCH_WINDOWS);
   const insightsQ = useQuery({
-    queryKey: ["search-insights", property ?? "default"],
-    queryFn: () => api.get<SearchInsightsResponse>(`/v1/content/search-insights${property ? `?siteUrl=${encodeURIComponent(property)}` : ""}`),
+    queryKey: ["search-insights", property ?? "default", askedDays],
+    queryFn: () => {
+      const q = new URLSearchParams();
+      if (property) q.set("siteUrl", property);
+      q.set("window", String(askedDays));
+      return api.get<SearchInsightsResponse>(`/v1/content/search-insights?${q.toString()}`);
+    },
     enabled: working,
     refetchOnWindowFocus: false,
   });
@@ -161,6 +199,7 @@ export function SearchView() {
                 </SelectContent>
               </Select>
             ) : null}
+            <WindowPicker />
             <SyncNow onSync={() => syncMut.mutate()} pending={syncMut.isPending} syncedText={syncedWords(status?.lastSyncAt, (iso) => formatDateTime(iso))} />
           </>
         ) : undefined
@@ -179,26 +218,26 @@ export function SearchView() {
   else if (data.pending) body = <EmptyState title="Gathering your data" text="Search Console is connected and the first sync is on its way. Check back shortly, or press Sync now." />;
   else {
     const dg = data.digest;
-    const cmp = dg?.hasComparison ? dg : null;
-    const totals = dg?.trend;
-    const rate = totals ? clickRatePct(totals.clicks.now, totals.impressions.now) : null;
-    const ratePrior = totals ? clickRatePct(totals.clicks.prev, totals.impressions.prev) : null;
-    const clicksCompare = splitPeriods(data.trend as unknown as Array<{ date: string; [k: string]: string | number }> | undefined, "clicks", 28);
-    const chartData = clicksCompare ? clicksCompare.rows.map((r) => ({ date: r.date, value: r.current, prior: r.previous })) : (data.trend ?? []).map((t) => ({ date: t.date, value: t.clicks }));
-    const windowWords = data.trendWindowDays ? `last ${data.trendWindowDays} days` : "its latest 28 days";
+    const w = searchWindow(data.trend, win.days, win.compare);
+    const cur = w.current;
+    const prior = w.prior;
+    const vs = `vs the ${win.days} before`;
+    const chartData = w.days.map((t) => ({ date: t.date, value: t.clicks }));
+    const windowWords = w.covered > 0 ? `last ${w.covered} days of data` : "no days yet";
     const tileNa = "No figure yet";
     body = (
       <>
         <TileGrid>
-          <Tile label="Clicks" value={totals ? formatNumber(totals.clicks.now) : undefined} na={totals ? undefined : tileNa} delta={cmp ? deltaOf(cmp.trend.clicks.now, cmp.trend.clicks.prev, { vs: VS_WEEK }) : undefined} source="clicks from Google search to your site" />
-          <Tile label="Times shown" value={totals ? formatNumber(totals.impressions.now) : undefined} na={totals ? undefined : tileNa} delta={cmp ? deltaOf(cmp.trend.impressions.now, cmp.trend.impressions.prev, { vs: VS_WEEK }) : undefined} source="times your site appeared in results" />
-          <Tile label="Click rate" value={rate !== null ? `${rate.toFixed(1)}%` : undefined} na={rate === null ? "Nothing was shown, so there is no rate" : undefined} delta={cmp && rate !== null ? deltaOf(rate, ratePrior, { asPoints: true, vs: `points ${VS_WEEK}` }) : undefined} source="clicks ÷ times shown" />
-          <Tile label="Average position" value={totals && totals.avgPosition.now ? totals.avgPosition.now.toFixed(1) : undefined} na={totals && totals.avgPosition.now ? undefined : "No position yet"} delta={cmp && cmp.trend.avgPosition.prev ? deltaOf(cmp.trend.avgPosition.now, cmp.trend.avgPosition.prev, { higherIsBetter: false, asPoints: true, vs: `places ${VS_WEEK}` }) : undefined} source="lower is better · 1 is the top result" />
+          <Tile label="Clicks" value={cur ? formatNumber(cur.clicks) : undefined} na={cur ? undefined : tileNa} delta={cur && prior ? deltaOf(cur.clicks, prior.clicks, { vs }) : undefined} source={`clicks from Google search to your site · ${windowWords}`} />
+          <Tile label="Times shown" value={cur ? formatNumber(cur.impressions) : undefined} na={cur ? undefined : tileNa} delta={cur && prior ? deltaOf(cur.impressions, prior.impressions, { vs }) : undefined} source="times your site appeared in results" />
+          <Tile label="Click rate" value={cur?.ratePct != null ? `${cur.ratePct.toFixed(1)}%` : undefined} na={cur?.ratePct == null ? "Nothing was shown, so there is no rate" : undefined} delta={cur?.ratePct != null && prior?.ratePct != null ? deltaOf(cur.ratePct, prior.ratePct, { asPoints: true, vs: `points ${vs}` }) : undefined} source="clicks ÷ times shown" />
+          <Tile label="Average position" value={cur?.position != null ? cur.position.toFixed(1) : undefined} na={cur?.position == null ? "No position yet" : undefined} delta={cur?.position != null && prior?.position != null ? deltaOf(cur.position, prior.position, { higherIsBetter: false, asPoints: true, vs: `places ${vs}` }) : undefined} source="lower is better · 1 is the top result" />
         </TileGrid>
+        {win.compare && !prior ? <p className="text-micro text-muted-foreground">There are not {win.days * 2} days of unbroken data yet, so there is nothing to compare this window with.</p> : null}
 
-        <ListCard title="Clicks by day" aside={clicksCompare ? "dashed: the 28 days before" : windowWords}>
+        <ListCard title="Clicks by day" aside={windowWords}>
           {chartData.length === 0 ? <p className="text-sm text-muted-foreground">No daily figures yet.</p> : (
-            <TrendChart pillar="presence" label="Clicks" priorLabel="The 28 days before" data={chartData} valueFormatter={(v) => formatNumber(v)} ariaLabel={clicksCompare ? `Clicks from Google by day. ${formatNumber(clicksCompare.currentTotal)} in the last 28 days, against ${formatNumber(clicksCompare.previousTotal)} in the 28 before.` : `Clicks from Google by day, ${windowWords}.`} />
+            <TrendChart pillar="presence" label="Clicks" data={chartData} valueFormatter={(v) => formatNumber(v)} ariaLabel={`Clicks from Google by day, ${windowWords}.`} />
           )}
         </ListCard>
 
@@ -211,7 +250,7 @@ export function SearchView() {
           {data.locked > 0 ? <p className="text-micro text-muted-foreground"><b>{data.locked} more</b> ranked actions are ready on the Content subscription. <Link className="underline" href="/dashboard/settings/billing">See subscriptions</Link></p> : null}
         </ListCard>
 
-        <NotAvailableYet what="the Top searches table (searches, clicks, times shown, click rate and position for every search); the api sends only the ranked worklist above" />
+        <TopSearches data={data.topSearches} onRetry={() => void insightsQ.refetch()} />
 
         <div className="grid items-start gap-3.5 lg:grid-cols-2">
           <ListCard title="Site health" aside="from Google's URL inspection">

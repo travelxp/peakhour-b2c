@@ -20,6 +20,7 @@ import { useListingQuery } from "@/hooks/use-presence-listing";
 import { useLocale } from "@/hooks/use-locale";
 import { useNow } from "@/hooks/use-now";
 import type { PresenceScope } from "@/hooks/use-presence-scope";
+import { foundByView } from "@/lib/presence-found-by";
 import { presenceApi } from "@/lib/api/presence";
 import { requestStatus } from "@/lib/presence-edit";
 import { declaredMetrics, drawsInsights, NOT_AVAILABLE_YET, presenceInsightsQueryKey, primaryEntry } from "@/lib/presence-panels";
@@ -67,6 +68,15 @@ function Body({ scope }: { scope: PresenceScope }) {
     refetchOnWindowFocus: false,
   });
 
+  const foundByQ = useQuery({
+    queryKey: ["presence-found-by", location ?? "all", network ?? "default"],
+    queryFn: () => presenceApi.foundBy(location, network),
+    enabled: canAsk && drawsInsights(entry ?? { capabilities: scope.aboutNetwork?.capabilities }),
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+  });
+  const foundBy = foundByView(foundByQ.data, entry?.label ?? scope.fallbackLabel ?? "Your listing's network");
+
   const declared = new Set<string>(declaredMetrics(entry?.capabilities ?? scope.aboutNetwork?.capabilities).map((m) => m.key));
   const tiles = TILES.filter((t) => declared.has(t.key));
   const showInsights = drawsInsights(entry ?? { capabilities: scope.aboutNetwork?.capabilities });
@@ -106,13 +116,31 @@ function Body({ scope }: { scope: PresenceScope }) {
         {showInsights ? <section aria-label="How customers found you" className="flex flex-col gap-3 rounded-lg border bg-card p-4">
           <div className="flex items-baseline justify-between gap-2">
             <h2 className="text-base font-semibold">How customers found you</h2>
-            <span className="text-micro text-muted-foreground">{w.days === 1 ? "last day" : `last ${w.days} days`}</span>
+            <span className="text-micro text-muted-foreground">{foundBy?.kind === "meters" ? `the month of ${foundBy.month}` : "once a month"}</span>
           </div>
+          {foundByQ.isError ? (
+            <ErrorState what="how customers found you" onRetry={() => void foundByQ.refetch()} />
+          ) : foundBy?.kind === "meters" ? (
+            <ul className="flex flex-col gap-3">
+              {foundBy.rows.map((r) => (
+                <li key={r.key} className="flex flex-col gap-1">
+                  <span className="flex items-baseline justify-between gap-3 text-sm">
+                    <span className="min-w-0"><b className="block font-medium">{r.title}</b>{r.examples ? <span className="block truncate text-micro text-muted-foreground">{r.examples}</span> : null}</span>
+                    <span className="shrink-0 tabular-nums text-muted-foreground">{r.count}</span>
+                  </span>
+                  <span className="h-2 overflow-hidden rounded-full bg-muted" aria-hidden><span className={`block h-full ${r.key === "brand" ? "bg-primary" : "bg-success"}`} style={{ width: `${r.sharePct}%` }} /></span>
+                </li>
+              ))}
+              {foundBy.note ? <li className="text-micro text-muted-foreground">{foundBy.note}</li> : null}
+            </ul>
+          ) : foundBy ? (
+            <p className="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">{foundBy.text}</p>
+          ) : listingQ.isPending || foundByQ.isLoading ? (
+            <LoadingState shape="list" label="Loading how customers found you" />
+          ) : null}
           {insightsQ.isError ? (
             <ErrorState what="the top search words" reason="The totals above may be out of date." onRetry={() => void insightsQ.refetch()} />
-          ) : listingQ.isPending ? (
-            <LoadingState shape="list" label="Loading search words" />
-          ) : (
+          ) : listingQ.isPending ? null : (
             <SearchTermsSection entry={entry} />
           )}
         </section> : null}

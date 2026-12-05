@@ -13,6 +13,7 @@
  */
 import { describe, it, expect } from "vitest";
 import {
+  ratingBars,
   cardSections,
   formatResponseTime,
   inboxTabFromParam,
@@ -300,5 +301,25 @@ describe("inboxTabFromParam — where the call to action lands", () => {
 
   it("★knows the other lane too", () => {
     expect(inboxTabFromParam("leads")).toBe("leads");
+  });
+});
+
+
+describe("ratingBars", () => {
+  it("uses the all-time distribution when the api sent it, and says so", () => {
+    const r = ratingBars({ ratingDistribution: { "1": 9, "2": 6, "3": 14, "4": 52, "5": 231 }, ratedEver: 312 }, [{ rating: 5 }]);
+    expect(r.allTime).toBe(true);
+    expect(r.rated).toBe(312);
+    expect(r.buckets[0]).toEqual({ stars: 5, count: 231 });
+    expect(r.buckets[4]).toEqual({ stars: 1, count: 9 });
+  });
+  it("falls back to the loaded reviews, labelled as not all time, when the api sent no distribution", () => {
+    const r = ratingBars(undefined, [{ rating: 5 }, { rating: 5 }, { rating: 1 }, { rating: undefined }]);
+    expect(r).toMatchObject({ allTime: false, rated: 3 });
+    expect(r.buckets.find((b) => b.stars === 5)?.count).toBe(2);
+  });
+  it("an all-time distribution of zero ratings is zero rated, not a fallback", () => {
+    const r = ratingBars({ ratingDistribution: { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0 }, ratedEver: 0 }, [{ rating: 5 }]);
+    expect(r).toMatchObject({ allTime: true, rated: 0 });
   });
 });

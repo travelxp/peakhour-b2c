@@ -2,6 +2,7 @@ import { api } from "@/lib/api";
 import type { ReviewSummaryResponse } from "@/lib/review-summary";
 import type { PlaceReviewsResponse } from "@/lib/review-places";
 import type { ReviewKit } from "@/lib/review-kit";
+import type { FoundByResponse } from "@/lib/presence-found-by";
 import type { ConnectableNetwork, PresenceInsightsResponse, PresenceListingResponse } from "@/lib/presence-panels";
 
 /**
@@ -42,6 +43,9 @@ export const presenceApi = {
    */
   reviewPlaces: (days?: number, network?: string, limit?: number) =>
     api.get<PlaceReviewsResponse>(`/v1/presence/reviews/places${presenceQuery({ days, network, limit })}`),
+
+  /** The latest month of the listing's search words, split into searches for the business's name and for what it sells. */
+  foundBy: (location?: string, network?: string) => api.get<FoundByResponse>(`/v1/presence/found-by${presenceQuery({ location, network })}`),
 
   /** Every network a merchant can connect, and what each can do. The connect cards are drawn from this. */
   capabilities: () => api.get<{ items: ConnectableNetwork[] }>("/v1/presence/capabilities"),
