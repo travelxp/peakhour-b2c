@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { metaContentApi, type InsightWindow } from "@/lib/api/meta-content";
 import { linkedInContentApi } from "@/lib/api/linkedin-content";
 import { tiktokContentApi } from "@/lib/api/tiktok-content";
+import { useContentResults, useFollowerSeries } from "@/hooks/use-content-results";
 import { feedMayBeCut, inDayRange, linkedInWindowSums, type ContentChannelKey } from "@/lib/content-console";
 import type { ConsoleWindow } from "@/components/console/window";
 
@@ -16,9 +17,11 @@ import type { ConsoleWindow } from "@/components/console/window";
  *  - LinkedIn: GET /v1/linkedin/content/feed, the published posts with their lifetime impressions and reactions; a post counts in the
  *    window it was PUBLISHED in. There is no follower figure.
  *  - TikTok: GET /v1/tiktok/content/insights, recent videos with view counts by create time.
+ *  - X: GET /v1/content/post-results, the impressions the platform reported on the window's posts it measured (null when none was measured).
+ *  - Newsletter: the same read, the issues' unique opens and clicks. Beehiiv gives opens, not views, so `views` stays null and `opens` carries them.
+ *  - LinkedIn followers: GET /v1/content/post-results/followers, the newest daily count the post sync stored.
  *
- * MISSING (api gaps, reported): X and the newsletter report no views here; no endpoint credits site visits, leads or sales to a
- * post (api rows CX-5/CX-6, CB-10); there is no follower series for a trend chart. Those render as "not available" with the reason.
+ * STILL MISSING: nothing counts leads or visits per post; those read the api's own reason and render as "not available". TikTok has no ranked rows.
  */
 
 export interface ChannelNumbers {
@@ -31,6 +34,9 @@ export interface ChannelNumbers {
   engagements: number | null;
   prevEngagements: number | null;
   followers: number | null;
+  /** Newsletter only: unique opens in the window and the one before (never counted as views). */
+  opens?: number | null;
+  prevOpens?: number | null;
   /** Set when the figures cover less than the window ("posts published in the window, newest 50"). */
   note?: string;
 }
@@ -98,6 +104,10 @@ export function useContentNumbers(w: ConsoleWindow, connected: ReadonlySet<Conte
     queryFn: () => linkedInContentApi.feed({ limit: 50 }),
   });
 
+  // X and the newsletter come from the one results read; LinkedIn's follower count from the stored daily series.
+  const results = useContentResults(w, { enabled: on("x") || on("beehiiv") });
+  const liFollowers = useFollowerSeries("linkedin", 90, on("linkedin"));
+
   const tt = useQuery({
     queryKey: ["content-numbers", "tiktok"],
     enabled: on("tiktok"),
@@ -117,7 +127,7 @@ export function useContentNumbers(w: ConsoleWindow, connected: ReadonlySet<Conte
     const cut = feedMayBeCut(li.data.posts, li.data.nextCursor !== null, w.prevFrom ?? w.from);
     out.push({
       key: "linkedin", status: "ok", views: now.views, prevViews: before ? before.views : null,
-      engagements: now.engagements, prevEngagements: before ? before.engagements : null, followers: null,
+      engagements: now.engagements, prevEngagements: before ? before.engagements : null, followers: liFollowers.data?.latest ?? null,
       note: cut ? "Posts published in the window, newest 50 only" : "Posts published in the window",
     });
   }
@@ -149,8 +159,19 @@ export function useContentNumbers(w: ConsoleWindow, connected: ReadonlySet<Conte
     });
   }
 
-  // X: no numbers read here.
-  out.push(on("x") ? na("x", "X views are not read here yet.") : na("x", "Not connected."));
+  // X
+  if (!on("x")) out.push(na("x", "Not connected."));
+  else if (results.isError) out.push({ ...na("x", "Couldn't read X numbers."), status: "error" });
+  else if (!results.data) out.push(loading("x"));
+  else if (results.data.x.views === null) {
+    out.push(na("x", results.data.x.posts === 0 ? "No X posts were published in this window." : "X has not shared views for these posts yet."));
+  } else {
+    const xr = results.data.x;
+    out.push({
+      key: "x", status: "ok", views: xr.views, prevViews: xr.prevViews, engagements: null, prevEngagements: null, followers: null,
+      note: xr.measuredPosts < xr.posts ? `Views from ${xr.measuredPosts} of ${xr.posts} posts X has measured` : "Posts published in the window",
+    });
+  }
 
   // TikTok
   if (!on("tiktok")) out.push(na("tiktok", "Not connected."));
@@ -169,8 +190,18 @@ export function useContentNumbers(w: ConsoleWindow, connected: ReadonlySet<Conte
     });
   }
 
-  // Newsletter
-  out.push(on("beehiiv") ? na("beehiiv", "Newsletter opens are on the Newsletter page.") : na("beehiiv", "Not connected."));
+  // Newsletter: opens and clicks, never views
+  if (!on("beehiiv")) out.push(na("beehiiv", "Not connected."));
+  else if (results.isError) out.push({ ...na("beehiiv", "Couldn't read newsletter numbers."), status: "error" });
+  else if (!results.data) out.push(loading("beehiiv"));
+  else if (results.data.newsletter.opens === null) out.push(na("beehiiv", results.data.newsletter.issues === 0 ? "No issue was sent in this window." : "Beehiiv has not shared opens for these issues yet."));
+  else {
+    const nl = results.data.newsletter;
+    out.push({
+      key: "beehiiv", status: "ok", views: null, prevViews: null, engagements: null, prevEngagements: null, followers: null,
+      opens: nl.opens, prevOpens: nl.prevOpens, note: "Unique opens on issues sent in the window. Beehiiv does not share views",
+    });
+  }
 
   return out;
 }

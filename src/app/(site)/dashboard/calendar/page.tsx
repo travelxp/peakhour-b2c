@@ -64,6 +64,8 @@ import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { parseComposeParam } from "@/lib/compose-channel";
 import { ComposeSheetProvider, useComposeSheet } from "@/components/compose/compose-sheet-provider";
 import { NewPostButton } from "@/components/compose/new-post-button";
+import { WeekCards } from "./_components/week-cards";
+import { localDay } from "@/lib/calendar-cards";
 import { CALENDAR_IDEAS_MOVED_TO, CALENDAR_TAB_LABELS, CALENDAR_TABS, parseCalendarTab } from "@/lib/calendar-tabs";
 
 // Opened on demand (item click / compose button), so neither ships in the first load.
@@ -736,6 +738,9 @@ function CalendarPageBody() {
           onItemMove={onItemMove}
         />
       )}
+
+      {/* This week and Gaps: read from the week on screen, so they are shown only for an unfiltered week */}
+      {mode === "week" && data && !channelFilter && !statusFilter ? <WeekCards items={data.items} weekStartLocal={localDay(rangeStart, tz)} tz={tz} /> : null}
 
       {/* Keyboard hint */}
       <div className="text-micro text-muted-foreground">
