@@ -6,7 +6,7 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { Button } from "@/components/ui/button";
 import { ChannelLogoStack } from "@/components/console/channel-logo";
-import { ErrorState, LoadingState, NotAvailableYet } from "@/components/console/page-states";
+import { ErrorState, LoadingState } from "@/components/console/page-states";
 import { NeedsYouList, type NeedsYouRow } from "@/components/console/needs-you-list";
 import { StatusPill } from "@/components/console/status-pill";
 import { TileGrid, Tile } from "@/components/console/tile";
@@ -188,9 +188,7 @@ const HEALTH_PILL: Record<ChannelsResponse["health"][number]["state"], { tone: "
 
 function ChannelTiles({ windowKey, range }: { windowKey: HomeWindowKey; range?: WindowRange }) {
   const q = useGrowthV2Channels(windowKey, range);
-  // A sample (501 NOT_BUILT) is not the merchant's data: say so instead of showing its tiles.
-  const isSample = !!q.data && "data" in q.data && q.data.preview === true;
-  const data = q.data && "data" in q.data && !isSample ? q.data : undefined;
+  const data = q.data && "data" in q.data ? q.data : undefined;
   return (
     <section className="flex flex-col gap-2.5 rounded-lg border bg-card px-4 py-3.5" data-slot="channel-tiles">
       <div className="flex flex-wrap items-baseline gap-2">
@@ -203,8 +201,6 @@ function ChannelTiles({ windowKey, range }: { windowKey: HomeWindowKey; range?: 
         <ErrorState what="your ad channels" onRetry={() => void q.refetch()} />
       ) : !q.data ? (
         <LoadingState shape="tiles" label="Loading your ad channels" />
-      ) : isSample ? (
-        <NotAvailableYet what="your channel results. The channels read is not built yet" />
       ) : !data ? (
         <p className="text-sm text-muted-foreground">Not available yet: set your business time zone so the channel figures cover whole days.</p>
       ) : (

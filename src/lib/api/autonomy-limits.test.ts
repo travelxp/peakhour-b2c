@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { budgetStatus, growthLevelFor, growthStepAboveEarned, parseMoneyLimit, parsePeaksBudget, parseRuleLines } from "./autonomy-limits";
+import { budgetStatus, growthDialTarget, growthLevelFor, growthStepAboveEarned, parseMoneyLimit, parsePeaksBudget, parseRuleLines } from "./autonomy-limits";
 
 describe("parseMoneyLimit", () => {
   it("empty clears; a plain amount is read; thousands commas are fine", () => {
@@ -49,5 +49,19 @@ describe("the Growth dial never goes above what was earned", () => {
     expect(growthLevelFor("own", 2)).toBe(2);
     expect(growthLevelFor("ask", 3)).toBe(1);
     expect(growthLevelFor("watch", 3)).toBe(0);
+  });
+});
+
+describe("growthDialTarget (C3)", () => {
+  it("at level 2 with 3 earned, On its own moves to 3; at 3 it is already there", () => {
+    expect(growthDialTarget("own", 2, 3)).toBe(3);
+    expect(growthDialTarget("own", 3, 3)).toBeNull();
+    expect(growthDialTarget("own", 2, 2)).toBeNull();
+  });
+  it("other steps move to their own level and nothing above the earned one", () => {
+    expect(growthDialTarget("ask", 3, 3)).toBe(1);
+    expect(growthDialTarget("watch", 1, 3)).toBe(0);
+    expect(growthDialTarget("own", 1, 1)).toBeNull();
+    expect(growthDialTarget("ask", 0, 0)).toBeNull();
   });
 });

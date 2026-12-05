@@ -89,6 +89,16 @@ export function growthLevelFor(step: GrowthDialStep, earned: 0 | 1 | 2 | 3): 0 |
   return step === "watch" ? 0 : step === "ask" ? 1 : (Math.max(earned, 2) as 2 | 3);
 }
 
+/**
+ * The level a click on `step` should save, or null when there is nothing to save (the click is on the level already held, or the step is above what was earned).
+ * ★It compares LEVELS, not steps: 2 and 3 are both "On its own", so at level 2 with 3 earned, "On its own" is a move to 3.
+ */
+export function growthDialTarget(step: GrowthDialStep, level: 0 | 1 | 2 | 3, earned: 0 | 1 | 2 | 3): 0 | 1 | 2 | 3 | null {
+  if (growthStepAboveEarned(step, earned)) return null;
+  const target = growthLevelFor(step, earned);
+  return target === level ? null : target;
+}
+
 /** True when the step is above what Peakhour earned (the dial greys it out and says why). */
 export function growthStepAboveEarned(step: GrowthDialStep, earned: 0 | 1 | 2 | 3): boolean {
   return step === "ask" ? earned < 1 : step === "own" ? earned < 2 : false;
