@@ -49,6 +49,20 @@ describe("loadChannels: a refusal is data, a failure is an error, the sample onl
     expect(get).toHaveBeenCalledWith("/v1/growth/v2/channels?window=90d");
     get.mockRestore();
   });
+  it("sends from and to only for a custom window, on both reads", async () => {
+    const get = vi.spyOn(api, "get").mockResolvedValue(FIXTURE_CHANNELS);
+    await growthV2Api.channels("custom", { from: "2026-10-01", to: "2026-10-09" });
+    await growthV2Api.channels("28d", { from: "2026-10-01", to: "2026-10-09" });
+    await growthV2Api.home("custom", "last_period", { from: "2026-10-01", to: "2026-10-09" });
+    await growthV2Api.home("28d", "last_period");
+    expect(get.mock.calls.map((c) => c[0])).toEqual([
+      "/v1/growth/v2/channels?window=custom&from=2026-10-01&to=2026-10-09",
+      "/v1/growth/v2/channels?window=28d",
+      "/v1/growth/v2/home?window=custom&compare=last_period&from=2026-10-01&to=2026-10-09",
+      "/v1/growth/v2/home?window=28d&compare=last_period",
+    ]);
+    get.mockRestore();
+  });
 });
 
 describe("sameBusiness: the last window is carried over only within one business", () => {

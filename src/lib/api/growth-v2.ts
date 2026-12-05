@@ -131,7 +131,13 @@ export interface MandateView {
 
 // -- Home (H1) ---------------------------------------------------------------------
 
-export type HomeWindowKey = "7d" | "month" | "90d";
+/** `28d` and `custom` are the Console picker's; `custom` carries a `from`..`to` range (see `WindowRange`). */
+export type HomeWindowKey = "7d" | "28d" | "month" | "90d" | "custom";
+/** The two local days (`YYYY-MM-DD`, both inclusive) of a `custom` window. */
+export interface WindowRange {
+  from: string;
+  to: string;
+}
 export type HomeCompare = "holdout" | "last_period";
 
 export interface HomeKpi {
@@ -202,6 +208,11 @@ export interface HomeResponse {
     weeklyGoal?: number;
   };
   kpis: HomeKpi[];
+  /**
+   * "Sales from ads": the value of the paid orders our attribution credited to the ad channels that spent, read from the orders (credited,
+   * not caused). Absent with the reason when it cannot be read, never 0 for "could not tell". Optional so a page still reads an older api.
+   */
+  salesFromAds?: { value: Money; orders: Figure; change: Figure; basis: string };
   pacing: {
     spentThisMonth: Money;
     monthlyCeiling: Money;
@@ -402,13 +413,15 @@ export interface DecideResponse {
 export type ChannelHealthState = "healthy" | "watch" | "problem" | "not_connected";
 
 export interface ChannelsResponse {
+  /** `"none"`: no Growth plan. The channels and campaigns still come back, with spend in each campaign's own currency; every result is absent (`no_growth_plan`). */
+  mandate?: "none";
   /** The window the figures cover, on the business clock (as Home's); `to` is exclusive. */
   window: { key: HomeWindowKey; from: string; to: string; days: number };
   outcome: { kind: OutcomeKind; label: string; optimizeFor: "count" | "value" };
   /** What a channel's `outcomes` are: attributed to the channel, not the extra outcomes the ads caused. */
   basis: string;
   /** The same window's whole-business figures, read as Home reads them. */
-  totals: { spend: Money; outcomes: Figure; efficiency: Figure };
+  totals: { spend: Money; outcomes: Figure; efficiency: Figure; /** Home's "Sales from ads". */ sales?: Money };
   efficiency: { metric: "cost_per_outcome" | "roas"; target: Figure };
   /** One row per ad platform the business can use. `reason` names the fact the state comes from. */
   health: Array<{
@@ -428,6 +441,8 @@ export interface ChannelsResponse {
     spend: Money;
     outcomes: Figure;
     efficiency: Figure;
+    /** The value of the orders credited to this channel, read from the orders. */
+    sales?: Money;
   }>;
   /** Spend against outcomes per channel, for the bubble chart. */
   bubbles: Array<{ platform: AdPlatform; spend: Money; outcomes: Figure; efficiency: Figure }>;
@@ -458,6 +473,8 @@ export interface ChannelsResponse {
     spend: Money;
     outcomes: Figure;
     efficiency: Figure;
+    /** The channel's credited sales, only when this campaign was the channel's one spender; absent (`channel_runs_several_campaigns`) otherwise. */
+    sales?: Money;
   }>;
 }
 
@@ -782,9 +799,14 @@ export interface OnboardingStartResponse {
 
 const BASE = "/v1/growth/v2";
 
+/** `&from=&to=` for a custom window, and nothing for a preset (the api ignores them there). */
+export function rangeQuery(window: HomeWindowKey, range?: WindowRange): string {
+  return window === "custom" && range ? `&from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}` : "";
+}
+
 export const growthV2Api = {
-  home: (window: HomeWindowKey = "7d", compare: HomeCompare = "last_period") =>
-    api.get<HomeResponse>(`${BASE}/home?window=${window}&compare=${compare}`),
+  home: (window: HomeWindowKey = "7d", compare: HomeCompare = "last_period", range?: WindowRange) =>
+    api.get<HomeResponse>(`${BASE}/home?window=${window}&compare=${compare}${rangeQuery(window, range)}`),
   decisions: (queue: DecisionQueue, opts: { cursor?: string; limit?: number } = {}) => {
     const q = new URLSearchParams({ status: queue });
     if (opts.cursor) q.set("cursor", opts.cursor);
@@ -806,7 +828,7 @@ export const growthV2Api = {
     api.post<GoalParseResponse>(BASE + "/goals/parse", { text }, { ...newActionKey(), ...(quoteToken ? { "x-peaks-quote": quoteToken } : {}) }),
   ask: (id: string, question: string) =>
     api.post<DecisionAskResponse>(`${BASE}/decisions/${encodeURIComponent(id)}/ask`, { question }),
-  channels: (window: HomeWindowKey = "7d") => api.get<ChannelsResponse>(`${BASE}/channels?window=${window}`),
+  channels: (window: HomeWindowKey = "7d", range?: WindowRange) => api.get<ChannelsResponse>(`${BASE}/channels?window=${window}${rangeQuery(window, range)}`),
   learning: () => api.get<LearningResponse>(`${BASE}/learning`),
   rules: () => api.get<RulesResponse>(`${BASE}/rules`),
   patchRules: (body: RulesPatchBody) => api.patch<RulesPatchResponse>(`${BASE}/rules`, body),
@@ -902,10 +924,10 @@ export function sameBusiness(businessId: string | undefined) {
     previousQuery?.queryKey[1] === (businessId ?? "none") ? previous : undefined;
 }
 
-export function growthV2HomeQuery(businessId: string | undefined, window: HomeWindowKey = "7d", compare: HomeCompare = "last_period") {
+export function growthV2HomeQuery(businessId: string | undefined, window: HomeWindowKey = "7d", compare: HomeCompare = "last_period", range?: WindowRange) {
   return queryOptions({
-    queryKey: key(businessId, "home", window, compare),
-    queryFn: (): Promise<HomeScreenData | HomeRefusal> => loadHome(() => growthV2Api.home(window, compare)),
+    queryKey: window === "custom" && range ? key(businessId, "home", window, compare, range.from, range.to) : key(businessId, "home", window, compare),
+    queryFn: (): Promise<HomeScreenData | HomeRefusal> => loadHome(() => growthV2Api.home(window, compare, range)),
     enabled: !!businessId,
     staleTime: 30_000,
     // Changing the window keeps the last one on screen until the next arrives, instead of collapsing to a skeleton.
@@ -914,9 +936,9 @@ export function growthV2HomeQuery(businessId: string | undefined, window: HomeWi
   });
 }
 
-export function useGrowthV2Home(window: HomeWindowKey = "7d", compare: HomeCompare = "last_period") {
+export function useGrowthV2Home(window: HomeWindowKey = "7d", compare: HomeCompare = "last_period", range?: WindowRange) {
   const { business } = useAuth();
-  return useQuery(growthV2HomeQuery(business?._id, window, compare));
+  return useQuery(growthV2HomeQuery(business?._id, window, compare, range));
 }
 
 /** The decisions a screen reads: every page so far, merged, and whether there is another. */
@@ -1005,11 +1027,11 @@ export async function loadChannels(fetcher: () => Promise<ChannelsResponse>): Pr
   }
 }
 
-export function useGrowthV2Channels(window: HomeWindowKey = "7d") {
+export function useGrowthV2Channels(window: HomeWindowKey = "7d", range?: WindowRange) {
   const { business } = useAuth();
   return useQuery<ChannelsScreenData | ChannelsRefusal>({
-    queryKey: key(business?._id, "channels", window),
-    queryFn: () => loadChannels(() => growthV2Api.channels(window)),
+    queryKey: window === "custom" && range ? key(business?._id, "channels", window, range.from, range.to) : key(business?._id, "channels", window),
+    queryFn: () => loadChannels(() => growthV2Api.channels(window, range)),
     enabled: !!business?._id,
     staleTime: 30_000,
     placeholderData: sameBusiness(business?._id),

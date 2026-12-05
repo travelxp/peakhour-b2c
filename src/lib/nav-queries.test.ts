@@ -94,7 +94,7 @@ describe("pages read the same objects the prefetch warms", () => {
     ["hooks/use-inbox-desk.ts", "...deskTagsQuery(biz)"],
     ["hooks/use-insights.ts", "...insightsQuery(org?._id ?? null"],
     [`${DASH}/integrations/page.tsx`, "integrationsListQuery(org?._id, business?._id)"],
-    ["lib/api/growth-v2.ts", "useQuery(growthV2HomeQuery(business?._id, window, compare))"],
+    ["lib/api/growth-v2.ts", "useQuery(growthV2HomeQuery(business?._id, window, compare, range))"],
     ["hooks/use-commerce-stores.ts", "useQuery(commerceStoresQuery(business?._id, isAuthenticated))"],
     ["hooks/use-jobs.ts", "useQuery(jobsListQuery(status))"],
   ];

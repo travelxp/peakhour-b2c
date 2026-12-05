@@ -22,6 +22,8 @@ import {
   type ChannelsResponse,
   type HomeResponse,
   type HomeScreenData,
+  type HomeWindowKey,
+  type WindowRange,
 } from "@/lib/api/growth-v2";
 import { DECISIONS_ROUTE, CAMPAIGNS_ROUTE, isNotSetUp, mandateStateOf } from "@/lib/growth-v2-nav";
 import { formatMoney, figureText, figureValue, formatCount, unitFor } from "@/lib/growth-v2-figure";
@@ -44,7 +46,7 @@ export function GrowthHome() {
   const w = useWindow();
   const gw = growthWindow(w);
   const rules = useGrowthV2Rules();
-  const home = useGrowthV2Home(gw.key, "last_period");
+  const home = useGrowthV2Home(gw.key, "last_period", gw.range);
   // Setup comes first (GM-2): "no plan" is an ANSWER; a failed read is not, and keeps the page's own error handling.
   if (isNotSetUp(mandateStateOf(rules.data)) || (home.data && "refusal" in home.data && home.data.refusal === "NO_MANDATE")) return <GetStarted />;
   if (home.data && "refusal" in home.data) return <NotSetUp code={home.data.refusal} />;
@@ -52,7 +54,7 @@ export function GrowthHome() {
     <PageShell width="wide">
       <PageHeader
         title="Growth"
-        description={`Ads and boosts on your connected channels. ${gw.follows ? w.label : `Showing ${gw.words}: the ads figures read whole months, not ${w.label.toLowerCase()}.`}`}
+        description={`Ads and boosts on your connected channels. ${w.label}`}
         actions={
           <>
             <WindowPicker />
@@ -66,7 +68,7 @@ export function GrowthHome() {
       <QueryBoundary query={home as unknown as UseQueryResult<HomeScreenData>} what="your ads results" shape="tiles">
         {(r) => <HomeBody result={r as HomeScreenData} compareVs={w.compare ? "vs the period before" : ""} windowWords={gw.words} />}
       </QueryBoundary>
-      <ChannelTiles windowKey={gw.key} />
+      <ChannelTiles windowKey={gw.key} range={gw.range} />
     </PageShell>
   );
 }
@@ -184,8 +186,8 @@ const HEALTH_PILL: Record<ChannelsResponse["health"][number]["state"], { tone: "
   not_connected: { tone: "med", word: "Not connected" },
 };
 
-function ChannelTiles({ windowKey }: { windowKey: "7d" | "month" | "90d" }) {
-  const q = useGrowthV2Channels(windowKey);
+function ChannelTiles({ windowKey, range }: { windowKey: HomeWindowKey; range?: WindowRange }) {
+  const q = useGrowthV2Channels(windowKey, range);
   // A sample (501 NOT_BUILT) is not the merchant's data: say so instead of showing its tiles.
   const isSample = !!q.data && "data" in q.data && q.data.preview === true;
   const data = q.data && "data" in q.data && !isSample ? q.data : undefined;
@@ -204,7 +206,7 @@ function ChannelTiles({ windowKey }: { windowKey: "7d" | "month" | "90d" }) {
       ) : isSample ? (
         <NotAvailableYet what="your channel results. The channels read is not built yet" />
       ) : !data ? (
-        <p className="text-sm text-muted-foreground">Not available yet: channels show once your ads plan is set up.</p>
+        <p className="text-sm text-muted-foreground">Not available yet: set your business time zone so the channel figures cover whole days.</p>
       ) : (
         <TileGrid>
           {data.data.health.map((h) => {

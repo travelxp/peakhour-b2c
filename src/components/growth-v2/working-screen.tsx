@@ -38,7 +38,7 @@ export function WorkingScreen() {
   const w = useWindow();
   const gw = growthWindow(w);
   const rules = useGrowthV2Rules();
-  const home = useGrowthV2Home(gw.key, "last_period");
+  const home = useGrowthV2Home(gw.key, "last_period", gw.range);
   const learning = useGrowthV2Learning();
   const counts = useGrowthV2DecisionCounts();
   if (isNotSetUp(mandateStateOf(rules.data)) || (home.data && "refusal" in home.data && home.data.refusal === "NO_MANDATE")) return <GetStarted />;
