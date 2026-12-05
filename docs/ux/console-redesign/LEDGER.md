@@ -70,8 +70,8 @@ The owner asked for the API gaps below to be finished on `feature-1` too. This p
 
 ## API gaps (need peakhour-api work before the page shows real data)
 
-- **Needs you (CB-2):** one endpoint is missing. `useNeedsYou` composes `/v1/attention`, `/v1/home/summary` and `/v1/content/needs-ok`. There are no waiting counts for Inbox, Leads or Google reviews, so `alsoWaiting.inbox`, `alsoWaiting.leads` and `alsoWaiting.googleReviews` are null and those badges are hidden.
-- **Work log (CB-3):** there is no single feed, so `useWorkLog` composes the existing activity and jobs reads.
+- **Needs you (CB-2):** CLOSED (phase 3, lane a1). `useNeedsYou` reads `GET /v1/needs-you`: the api merges the rail, attention and needs-ok, and counts Inbox conversations, leads and Google reviews waiting. A queue with no source is null with its reason.
+- **Work log (CB-3):** CLOSED (lane a1). `useWorkLog` reads `GET /v1/work-log`: ledger, jobs and one row per thing done, paged by a cursor, with a pillar filter.
 - **Logos:** `public/brands/messenger.svg` is a stand-in glyph and must be swapped for the official Messenger file. Email has no official asset and uses the lucide `Mail` glyph.
 - **Commerce (L7):**
   - Overview: sales by owner.
@@ -98,11 +98,10 @@ The owner asked for the API gaps below to be finished on `feature-1` too. This p
   - Files carry no Studio marker, so the filter uses `source=ai_generated`.
   - There is no Content Plan ideas feed into Make.
   - The preview count is limited to 3 or 4 by the api.
-- **Home and Ask (L1):**
-  - There is no cross-pillar sales split, so Home shows store sales and says ads and posts are not counted yet.
-  - The Leads and Sales tiles have no prior-window delta.
-  - The setup step "test lead delivered" has no source.
-  - The Ask "Switch to <business>" card needs a tool result of kind `switch_business`.
+- **Home and Ask (L1):** CLOSED (lane a1) except the Posts part of the sales split.
+  - Sales split and prior-window deltas: `GET /v1/home/tiles` (store, ads credited from order verdicts, leads). Posts stays "Not available yet": no order carries a post credit (lane a3 owns per-post credit).
+  - Setup step "test lead delivered": `GET /v1/home/setup-checks` (a lead row flagged `lead.testLead` or `test`).
+  - Ask "Switch to <business>": the `switch_business` tool (workspace engine) returns the card's result.
 - **Presence and Website (L8):**
   - Reviews: no all-time star distribution, and no "ask in delivery email" toggle.
   - Traffic: no orders matched to visits, and no window or compare parameter on analytics-insights.

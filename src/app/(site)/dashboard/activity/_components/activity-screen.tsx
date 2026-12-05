@@ -94,6 +94,13 @@ export function ActivityScreen() {
         emptyText={pillar === "all" ? "Nothing to show for this window yet." : "Nothing to show for this pillar in this window yet."}
       />
       {log.note ? <p className="text-micro text-muted-foreground">{log.note}</p> : null}
+      {log.status === "ok" && log.hasMore ? (
+        <div className="flex justify-center">
+          <Button variant="outline" size="sm" onClick={log.loadMore} disabled={log.loadingMore}>
+            {log.loadingMore ? "Loading…" : "Show more"}
+          </Button>
+        </div>
+      ) : null}
 
       <section className="grid gap-2 rounded-lg border bg-card px-4 py-3.5" aria-labelledby="did-not-finish">
         <h2 id="did-not-finish" className="font-display text-[0.9375rem] font-semibold">Did not finish</h2>

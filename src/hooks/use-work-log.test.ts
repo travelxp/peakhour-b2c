@@ -1,34 +1,46 @@
 import { describe, expect, it } from "vitest";
-import { buildWorkLog, metricSentence } from "./use-work-log";
-import type { HomeWork } from "./use-home-work";
-import type { HomeSummary } from "./use-home-summary";
-import type { Job } from "./use-jobs";
+import { failedSourcesNote, mapWorkLog, rowOf } from "./use-work-log";
+import type { WorkLogEntryWire, WorkLogPageWire } from "@/lib/api/console-home";
 
-const work = { totals: { published: 18, drafted: 0, leads_captured: 1, conversations_resolved: 0, reviews_replied: 2, actions_executed: 0 } } as unknown as HomeWork;
-const summary = { activity: { windowHours: 24, since: "", pillars: [{ pillar: "support", metric: "conversations_resolved", count: 3 }, { pillar: "content", metric: "published", count: 2 }] } } as unknown as HomeSummary;
+const entry = (id: string, over: Partial<WorkLogEntryWire> = {}): WorkLogEntryWire => ({ id, kind: "published", pillar: "content", title: `Published ${id}`, href: "/dashboard/content/x", linkLabel: "Open", at: "2026-12-04T10:00:00Z", outcome: "done", ...over });
+const page = (entries: WorkLogEntryWire[], over: Partial<WorkLogPageWire> = {}): WorkLogPageWire => ({ entries, nextCursor: null, days: 30, failedSources: [], generatedAt: "2026-12-05T00:00:00Z", ...over });
 
-describe("metricSentence", () => {
-  it("starts with a verb and pluralises", () => {
-    expect(metricSentence("published", 1)).toBe("Published 1 post");
-    expect(metricSentence("published", 1800)).toBe("Published 1,800 posts");
-    expect(metricSentence("reviews_replied", 2)).toBe("Replied to 2 reviews");
-    // "Changed" is one of the design verbs; "Carried out" is not.
-    expect(metricSentence("actions_executed", 3)).toBe("Changed 3 things");
+describe("rowOf", () => {
+  it("keeps the api's sentence and link, and drops what is absent", () => {
+    expect(rowOf(entry("a", { meta: "x" }))).toEqual({ id: "a", title: "Published a", meta: "x", href: "/dashboard/content/x", linkLabel: "Open" });
+    expect(rowOf(entry("b", { href: null }))).toEqual({ id: "b", title: "Published b" });
   });
 });
 
-describe("buildWorkLog", () => {
-  it("unfiltered: non-zero metrics plus finished and failed jobs", () => {
-    const jobs = [{ _id: "a", kind: "k", status: "done", displayName: "Studio batch" }, { _id: "b", kind: "k", status: "failed", displayName: "Import" }, { _id: "c", kind: "k", status: "running" }] as Job[];
-    const { rows } = buildWorkLog({ work, jobs });
-    expect(rows.map((r) => r.title)).toEqual(["Published 18 posts", "Replied to 2 reviews", "Captured 1 lead", "Finished Studio batch", "Could not finish Import"]);
+describe("mapWorkLog", () => {
+  it("loading before an answer, error on a failed read (never an empty feed)", () => {
+    expect(mapWorkLog(undefined, false).status).toBe("loading");
+    expect(mapWorkLog(undefined, true)).toMatchObject({ status: "error", rows: [] });
+    expect(mapWorkLog([page([entry("a")])], true).status).toBe("error");
   });
-  it("per pillar: only that pillar, and says the span is shorter", () => {
-    const r = buildWorkLog({ pillar: "inbox", summary, work });
-    expect(r.rows.map((x) => x.title)).toEqual(["Resolved 3 conversations"]);
-    expect(r.note).toMatch(/24 hours/);
+
+  it("flattens the pages in order and lists a row seen on two pages once", () => {
+    const r = mapWorkLog([page([entry("a"), entry("b")], { nextCursor: "c" }), page([entry("b"), entry("c")])], false);
+    expect(r.rows.map((x) => x.id)).toEqual(["a", "b", "c"]);
+    expect(r.status).toBe("ok");
   });
-  it("a pillar with no source has no rows and no invented ones", () => {
-    expect(buildWorkLog({ pillar: "website", summary }).rows).toEqual([]);
+
+  it("hasMore follows the last page's cursor", () => {
+    expect(mapWorkLog([page([entry("a")], { nextCursor: "n" })], false).hasMore).toBe(true);
+    expect(mapWorkLog([page([entry("a")])], false).hasMore).toBe(false);
+  });
+
+  it("an empty answer is an empty feed with status ok (nothing to show, not an error)", () => {
+    expect(mapWorkLog([page([])], false)).toMatchObject({ rows: [], status: "ok" });
+  });
+});
+
+describe("failedSourcesNote", () => {
+  it("names each source that could not be read, once", () => {
+    expect(failedSourcesNote([page([]), page([], { failedSources: ["job", "lead"] }), page([], { failedSources: ["job"] })])).toBe("Some of this could not be read: finished and failed jobs, captured leads.");
+  });
+  it("is silent when every source answered", () => {
+    expect(failedSourcesNote([page([])])).toBeUndefined();
+    expect(mapWorkLog([page([entry("a")], { failedSources: ["action"] })], false).note).toMatch(/store changes/);
   });
 });

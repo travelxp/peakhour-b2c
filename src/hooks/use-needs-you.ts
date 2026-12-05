@@ -1,27 +1,19 @@
 "use client";
 
-import { useAttention, type AttentionResponse } from "@/hooks/use-attention";
-import { useHomeSummary, type HomeSummary } from "@/hooks/use-home-summary";
-import { useNeedsOk, type NeedsOk } from "@/hooks/use-needs-ok";
+import { useQuery } from "@tanstack/react-query";
+import { getNeedsYou, type NeedsYouWire } from "@/lib/api/console-home";
+import { useAuth } from "@/providers/auth-provider";
 
 /**
  * ONE hook for "Needs you" (Console redesign, rule E8). The header pill, Home and every pillar home read it.
  *
- * SOURCES TODAY (the Blueprint wants one endpoint, api row CB-2; until it lands this hook merges three):
- *  - GET /v1/home/summary `needsYou[]`: reconnects, failures and approvals per pillar (commerce, content, growth, support, presence).
- *    `support` is the Inbox pillar here. Content rows are replaced by the needs-ok list when that one is readable (same module, richer).
- *  - GET /v1/attention `alerts[]`: fixes (webhook health -> account, blocked scheduled posts -> content, Google listing changes -> presence).
- *    `x_mentions_unread` is a queue, so it goes to `alsoWaiting.comments`, not the count.
- *  - GET /v1/content/needs-ok (the content list the brief calls /v1/content/needs): drafts, reuse sets, news, web pages, Studio shortlist.
+ * SOURCE: GET /v1/needs-you (api row CB-2). The api merges the Home summary's rail, the attention alerts and the content needs-ok list,
+ * and counts the Inbox conversations, leads and Google reviews that wait. This hook only maps that answer; it merges nothing.
  *
- * WHAT IS MISSING (api rows CB-2/CB-3): no endpoint counts Inbox conversations, Leads or Google reviews waiting, so
- * `alsoWaiting.inbox`, `.leads` and `.googleReviews` are `null` (unknown, render "?" or hide, never 0). `alsoWaiting.comments`
- * only covers X mentions. Growth decisions and Commerce recommendations reach the count only through the summary rail.
- *
- * RULES: a failed read is `status: "error"` and `total: null` (rendered "?"), never 0 (E1). `total` is the sum of the
- * slices in `byPillar` (E8): decisions and fixes only, queues stay in `alsoWaiting`.
+ * RULES: a failed read, or an answer whose summary or attention source could not be read, is `status: "error"` and `total: null`
+ * (rendered "?"), never 0 (E1). `total` is the sum of the slices in `byPillar` (E8): decisions and fixes only, queues stay in
+ * `alsoWaiting`. A queue count the api cannot read is `null` (render "?" or hide, never 0); its reason is in `alsoWaitingReasons`.
  */
-
 export type Pillar = "content" | "studio" | "growth" | "commerce" | "presence" | "inbox" | "leads" | "website" | "account";
 
 export const NEEDS_YOU_PILLARS: readonly Pillar[] = ["content", "studio", "growth", "commerce", "presence", "inbox", "leads", "website", "account"];
@@ -38,6 +30,8 @@ export interface NeedsYouItem {
   href: string;
   /** The verb on the button: Review, Reconnect, Approve... */
   verb: string;
+  /** ISO time it started waiting, when the api's source says. The age is already folded into `meta`. */
+  since?: string;
 }
 
 export interface AlsoWaiting {
@@ -52,105 +46,72 @@ export interface NeedsYou {
   total: number | null;
   byPillar: Record<Pillar, NeedsYouItem[]>;
   alsoWaiting: AlsoWaiting;
+  /** Why a null `alsoWaiting` count could not be read (not connected, failed), in the merchant's words. */
+  alsoWaitingReasons: Partial<Record<keyof AlsoWaiting, string>>;
+  /** A queue count that stopped at a cap: show "at least". */
+  alsoWaitingAtLeast: Partial<Record<keyof AlsoWaiting, true>>;
   status: "ok" | "error" | "loading";
   refetch: () => void;
 }
-
-const SUMMARY_PILLAR: Record<string, Pillar> = {
-  commerce: "commerce",
-  content: "content",
-  growth: "growth",
-  support: "inbox",
-  presence: "presence",
-};
-
-const SUMMARY_VERB: Record<string, string> = { reconnect: "Reconnect", failed: "Fix", approve: "Review" };
-
-const NEEDS_OK_PILLAR: Record<string, Pillar> = { studio_shortlist: "studio", web_pages: "website" };
 
 export function emptyByPillar(): Record<Pillar, NeedsYouItem[]> {
   return Object.fromEntries(NEEDS_YOU_PILLARS.map((p) => [p, [] as NeedsYouItem[]])) as Record<Pillar, NeedsYouItem[]>;
 }
 
-interface Inputs {
-  summary?: HomeSummary;
-  summaryError?: boolean;
-  attention?: AttentionResponse;
-  attentionError?: boolean;
-  needsOk?: NeedsOk;
-  needsOkError?: boolean;
+
+/** "waiting 3 days": how long a thing has waited. Empty when the source gave no time, or the time is in the future. */
+export function waitingFor(since: string | null | undefined, now: Date = new Date()): string {
+  if (!since) return "";
+  const t = new Date(since).getTime();
+  if (Number.isNaN(t)) return "";
+  const hours = Math.floor((now.getTime() - t) / 3_600_000);
+  if (hours < 0) return "";
+  if (hours < 1) return "waiting less than an hour";
+  if (hours < 24) return `waiting ${hours} ${hours === 1 ? "hour" : "hours"}`;
+  const days = Math.floor(hours / 24);
+  return `waiting ${days} ${days === 1 ? "day" : "days"}`;
 }
 
-/** Pure merge of the three sources; exported for tests. */
-export function buildNeedsYou(i: Inputs): Pick<NeedsYou, "total" | "byPillar" | "alsoWaiting" | "status"> {
+/**
+ * Pure: the api's answer as the hook's value. An answer whose `total` is null (the summary or the attention read failed) is an error,
+ * and a pillar the api left out is an empty list, not a missing key. Exported for tests.
+ */
+export function mapNeedsYou(answer: NeedsYouWire | undefined, failed: boolean, now: Date = new Date()): Omit<NeedsYou, "refetch"> {
   const byPillar = emptyByPillar();
-  const loading = (!i.summary && !i.summaryError) || (!i.attention && !i.attentionError);
-  const unreadable = !!i.summaryError || !!i.attentionError;
-  const needsOkReadable = !!i.needsOk && !i.needsOkError;
-
-  for (const r of i.summary?.needsYou ?? []) {
-    const pillar = SUMMARY_PILLAR[r.pillar] ?? "account";
-    // The needs-ok list replaces the summary's content rows when it is readable: same rows, with their own words.
-    if (pillar === "content" && needsOkReadable && r.type === "approve") continue;
-    byPillar[pillar].push({
-      id: `summary:${r.type}:${r.refId}`,
-      pillar,
-      kind: r.type === "approve" ? "decision" : "fix",
-      title: r.title,
-      meta: r.channel || undefined,
-      href: r.ctaHref,
-      verb: SUMMARY_VERB[r.type] ?? "Review",
-    });
-  }
-
-  if (needsOkReadable) {
-    for (const g of i.needsOk!.sources) {
-      if (!g.holdsWork) continue; // a suggestion is not a thing waiting on you
-      const pillar = NEEDS_OK_PILLAR[g.source] ?? "content";
-      for (const it of g.items) {
-        byPillar[pillar].push({ id: `needs-ok:${it.source}:${it.id}`, pillar, kind: "decision", title: it.title, meta: it.why || undefined, href: it.href, verb: "Review" });
-      }
+  if (answer) {
+    for (const p of NEEDS_YOU_PILLARS) {
+      byPillar[p] = (answer.byPillar[p] ?? []).map((it) => {
+        const age = waitingFor(it.since, now);
+        const meta = [it.meta, age].filter(Boolean).join(" · ");
+        return { id: it.id, pillar: it.pillar, kind: it.kind, title: it.title, ...(meta ? { meta } : {}), href: it.href, verb: it.verb, ...(it.since ? { since: it.since } : {}) };
+      });
     }
   }
-
-  let comments: number | null = i.attentionError ? null : 0;
-  for (const a of i.attention?.alerts ?? []) {
-    if (a.kind === "x_mentions_unread") {
-      comments = (comments ?? 0) + (a.count ?? 1);
-      continue;
-    }
-    const pillar: Pillar = a.kind === "presence_listing" ? "presence" : a.kind === "scheduled_items_blocked" ? "content" : "account";
-    byPillar[pillar].push({ id: `attention:${a.id}`, pillar, kind: "fix", title: a.title, meta: a.description || undefined, href: a.actionUrl, verb: a.actionLabel || "Fix" });
-  }
-
-  const total = unreadable ? null : NEEDS_YOU_PILLARS.reduce((n, p) => n + byPillar[p].length, 0);
+  const unreadable = failed || (answer !== undefined && answer.total === null);
   return {
-    total,
+    total: unreadable || !answer ? null : answer.total,
     byPillar,
-    alsoWaiting: { inbox: null, leads: null, comments, googleReviews: null },
-    status: unreadable ? "error" : loading ? "loading" : "ok",
+    alsoWaiting: answer?.alsoWaiting ?? { inbox: null, leads: null, comments: null, googleReviews: null },
+    alsoWaitingReasons: answer?.alsoWaitingReasons ?? {},
+    alsoWaitingAtLeast: answer?.alsoWaitingAtLeast ?? {},
+    status: unreadable ? "error" : answer ? "ok" : "loading",
   };
 }
 
-/** See the file comment. `refetch` retries every source. */
+export const needsYouKey = (businessId: string | undefined) => ["needs-you", businessId ?? "none"] as const;
+
+/** See the file comment. `refetch` retries the one read. */
 export function useNeedsYou(): NeedsYou {
-  const summary = useHomeSummary();
-  const attention = useAttention();
-  const needsOk = useNeedsOk();
-  const built = buildNeedsYou({
-    summary: summary.data,
-    summaryError: summary.isError,
-    attention: attention.data,
-    attentionError: attention.isError,
-    needsOk: needsOk.data,
-    needsOkError: needsOk.isError,
+  const { business } = useAuth();
+  const q = useQuery({
+    queryKey: needsYouKey(business?._id),
+    queryFn: getNeedsYou,
+    enabled: Boolean(business?._id),
+    // The sources move on cron cadence (the Home summary and the attention bell poll at a minute), so a faster beat buys nothing.
+    staleTime: 30_000,
+    refetchInterval: 60_000,
   });
-  return {
-    ...built,
-    refetch: () => {
-      void summary.refetch();
-      void attention.refetch();
-      void needsOk.refetch();
-    },
-  };
+  // A failed refetch keeps the last good answer in `data`; the pill must not keep showing it as fresh.
+  const built = mapNeedsYou(q.data, q.isError);
+  return { ...built, refetch: () => void q.refetch() };
 }

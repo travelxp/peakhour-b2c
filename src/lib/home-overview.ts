@@ -126,18 +126,21 @@ export interface HomeSetupStep {
 
 /**
  * The one setup card (design: "2 of 5 done"). Each step's state comes from a real read; a step nothing can read stays `null` and is shown as to-do.
- * The lead-form step has no source yet (api gap), so it is never counted done.
+ * The lead-form step is done once a TEST lead has reached the inbox (`GET /v1/home/setup-checks`, `testLeadDelivered`); while that read is
+ * pending or failed it stays `null`, shown as to-do and never counted done.
  */
 export function setupSteps(input: {
   hasStore: boolean | null;
   hasAccounts: boolean | null;
+  /** A test lead has been delivered; `null` while that read is pending or failed. */
+  hasLeadTest: boolean | null;
   hasLimits: boolean | null;
   hasTeam: boolean | null;
 }): HomeSetupStep[] {
   return [
     { key: "store", label: "Connect your store", detail: "So Peakhour can see your products and orders.", done: input.hasStore, href: "/dashboard/integrations", action: "Connect store" },
     { key: "accounts", label: "Connect your social and ad accounts", detail: "One is enough to start. Each one lets Peakhour post, reply and measure.", done: input.hasAccounts, href: "/dashboard/integrations", action: "Connect accounts" },
-    { key: "leadform", label: "Check your lead form works", detail: "A test lead shows whether forms reach you.", done: null, href: "/dashboard/leads", action: "Open Leads" },
+    { key: "leadform", label: "Check your lead form works", detail: "A test lead shows whether forms reach you.", done: input.hasLeadTest, href: "/dashboard/leads", action: "Open Leads" },
     { key: "limits", label: "Set limits for each agent", detail: "Budgets and the Emergency stop live in one place.", done: input.hasLimits, href: "/dashboard/settings/autonomy", action: "Open Autonomy" },
     { key: "team", label: "Give your team their areas", detail: "Who is told about what, by area.", done: input.hasTeam, href: "/dashboard/settings/team", action: "Open Team" },
   ];

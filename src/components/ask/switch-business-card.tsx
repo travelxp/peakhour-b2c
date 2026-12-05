@@ -10,8 +10,10 @@ import { useAuth } from "@/providers/auth-provider";
  * The answer card for a request about ANOTHER business ("Draft a Bengaluru version"): the draft is shown, nothing is scheduled, and
  * "Switch to <business> · free" moves the session there first (acting on a business needs it to be the active one).
  *
- * CONTRACT (api gap): an Ask tool result `{ kind: "switch_business", businessId, businessName, title?, text? }`. No Ask tool returns it
- * yet, so this renders only when the api sends it.
+ * CONTRACT: the Ask tool `switch_business` (peakhour-api `ai/ask/engines/workspace`) returns
+ * `{ kind: "switch_business", businessId, businessName, title?, text?, note }`. It is offered only to an organization with more than one
+ * business, and only finds the business the person means; the switch itself is this card's button, through the ordinary switcher.
+ * Its other results (`this_business`, `which_business`, `no_such_business`) show no card: the answer's words carry them.
  */
 export interface SwitchBusinessCard {
   businessId: string;
