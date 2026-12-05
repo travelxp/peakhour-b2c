@@ -94,7 +94,13 @@ export interface HomeTilesWire {
   currency: string | null;
   sales: {
     store: SalesPartWire;
-    ads: SalesPartWire & { decidedThrough: string };
+    ads: SalesPartWire & {
+      decidedThrough: string;
+      /** The local days Growth's figure covers (`to` exclusive): not the store window. */
+      window?: { from: string; to: string };
+      /** The plan's currency the figure is in; it can differ from the store's. */
+      currency?: string;
+    };
     posts: SalesPartWire;
   };
   leads: { now: number; prev: number };

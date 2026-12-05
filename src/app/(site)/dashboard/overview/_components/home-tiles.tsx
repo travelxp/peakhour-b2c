@@ -39,13 +39,16 @@ export function HomeTiles() {
   const salesNa = tiles.isError ? "Couldn't read sales" : store && store.now === null ? (store.reason ?? "Store sales are not readable yet") : undefined;
   const vsPrior = w.compareLabel || undefined;
   const salesDelta = w.compare && store?.now && store.prev ? deltaOf(store.now.valueMinor, store.prev.valueMinor, { vs: vsPrior }) : undefined;
-  const decided = ads ? new Date(ads.decidedThrough).toLocaleDateString(locale, { day: "numeric", month: "short" }) : "";
+  // Ads is Growth's own figure (whole business-clock days ending yesterday, in the plan's currency): say which day it runs to, and in which currency.
+  const adsLast = ads?.window?.to ? new Date(Date.parse(`${ads.window.to}T00:00:00Z`) - 86_400_000) : ads ? new Date(ads.decidedThrough) : null;
+  const decided = adsLast ? adsLast.toLocaleDateString(locale, { day: "numeric", month: "short", timeZone: ads?.window?.to ? "UTC" : undefined }) : "";
+  const adsMoney = (minor: number) => (ads?.currency || currency ? formatStoreMoney(minor, ads?.currency || currency!, locale) : String(minor));
   const salesSplit = (
     <>
       <span>{store?.now ? `Store ${money(store.now.valueMinor)} (${nf(store.now.orders)} orders)` : "Store: not counted"}</span>
       {" · "}
       <Link href="/dashboard/growth/working" className={LINK}>
-        {ads?.now ? `Ads ${money(ads.now.valueMinor)}${ads.atLeast ? " or more" : ""} (orders to ${decided})` : `Ads: not available yet${ads?.reason ? `. ${ads.reason}` : ""}`}
+        {ads?.now ? `Ads ${adsMoney(ads.now.valueMinor)}${ads.atLeast ? " or more" : ""} (orders to ${decided})` : `Ads: not available yet${ads?.reason ? `. ${ads.reason}` : ""}`}
       </Link>
       {" · "}
       <Link href="/dashboard/content/results" className={LINK}>

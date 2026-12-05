@@ -52,12 +52,22 @@ export function kindsLine(r: Pick<CompanyRow, "comments" | "reactions" | "repost
   return [part(r.reactions, "reaction", "reactions"), part(r.comments, "comment", "comments"), part(r.reposts, "share", "shares"), part(r.mentions, "mention", "mentions")].filter(Boolean).join(" · ") || "No engagement counted";
 }
 
-/** The api's `companyKey`, kept in step: lower case, letters and digits only, so "Hotel Malabar Group" and "hotel-malabar group" are one company. */
-export const companyNameKey = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g, "");
+/**
+ * The api's `companyKey` (`services/leads/lead-core.ts`), kept in step: "&" is "and", punctuation and a trailing legal suffix are dropped, so "Hive & Desk Pvt Ltd"
+ * and "hive and desk" are one company. It is the grouping key a company with no website gets from the api (`GET /v1/leads/companies` `key`).
+ */
+export const companyNameKey = (name: string): string =>
+  name
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9 ]+/g, " ")
+    .replace(/\b(pvt|private|ltd|limited|llc|llp|inc|incorporated|corp|corporation|co|company|gmbh|plc)\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 
-/** The lead company (from `GET /v1/leads/companies`) a company Page is already, by name; null when it is not a lead yet. */
-export function leadOfCompany<T extends { name: string }>(row: Pick<CompanyRow, "name">, groups: readonly T[] | undefined): T | null {
+/** The lead company (from `GET /v1/leads/companies`) a company Page already is, matched on the api's own `key`; null when it is not a lead yet. */
+export function leadOfCompany<T extends { key: string }>(row: Pick<CompanyRow, "name">, groups: readonly T[] | undefined): T | null {
   const k = companyNameKey(row.name);
   if (!k) return null;
-  return groups?.find((g) => companyNameKey(g.name) === k) ?? null;
+  return groups?.find((g) => g.key === k) ?? null;
 }
