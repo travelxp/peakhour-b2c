@@ -91,6 +91,10 @@ export interface PricingPlan {
   waitingCandidates?: number;
   waitingProducts?: Array<{ productId: string; sourceProductId: string; title: string; reason: string; route?: string }>;
   tooFewToMeasure?: boolean;
+  /** MK-A1: products held back at the chosen depth for want of a cost per item, or because they would sell below the floor. */
+  depthLeftOut?: { noCost: number; belowFloor: number } | null;
+  /** H1: slow products left out because the channel fees are not set. */
+  feesBlocked?: number;
   totalRecoveredCapitalMinor: number;
   currency: string | null;
 }
