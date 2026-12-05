@@ -178,6 +178,8 @@ export const PEAKS_ACTIONS = {
   parseGoal: "growth.goal_parse",
   /** CS-5b: a LinkedIn carousel preview from a newsletter (`POST /v1/linkedin/content/repurpose-newsletter-carousel/preview`): one AI image per slide, five slides, one price. */
   linkedinCarousel: "linkedin.newsletter_carousel",
+  /** Console phase 3: what a business's best ads have in common (`POST /v1/growth/creatives/traits`), one price per read. */
+  creativeTraits: "growth.creative_traits",
 } as const;
 
 /**
