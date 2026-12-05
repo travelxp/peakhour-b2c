@@ -1,25 +1,98 @@
 "use client";
 
-import { useCallback, useMemo, useSyncExternalStore } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { planApi, type CampaignPlan, type PlanWordsAnswer, type PlanWordsFields } from "@/lib/api/campaign-plan";
+import type { SettingsChannelKey } from "@/lib/channel-settings-spec";
+import { CREDITS_KEY } from "@/hooks/use-credits";
 import { useAuth } from "@/providers/auth-provider";
-import { PLAN_DRAFTS_EVENT, PlanDraftStore, parsePlans, type CampaignPlan } from "@/lib/api/campaign-plan";
 
-function subscribe(cb: () => void) {
-  window.addEventListener(PLAN_DRAFTS_EVENT, cb);
-  window.addEventListener("storage", cb);
-  return () => {
-    window.removeEventListener(PLAN_DRAFTS_EVENT, cb);
-    window.removeEventListener("storage", cb);
-  };
-}
+/**
+ * The plans saved on the server for the signed-in business (CA-1). The key carries the business, so switching business never shows another's plans.
+ * Every hook here is a thin wrapper over `planApi`; the plan's own rules live in the api.
+ */
+export const PLANS_KEY = "growth-plans";
 
-/** The drafts saved on this device for the signed-in business. Empty on the server and before a business is chosen. */
-export function usePlanDrafts(): { store: PlanDraftStore | null; drafts: CampaignPlan[]; ready: boolean } {
+function useBusinessKey(): string | undefined {
   const { business } = useAuth();
-  const businessId = business?._id;
-  const store = useMemo(() => (businessId ? new PlanDraftStore(businessId) : null), [businessId]);
-  const getSnapshot = useCallback(() => store?.raw() ?? "", [store]);
-  const raw = useSyncExternalStore(subscribe, getSnapshot, () => "");
-  const drafts = useMemo(() => parsePlans(raw), [raw]);
-  return { store, drafts, ready: !!store };
+  return business?._id;
 }
+
+/** Drafts and saved-paused plans first as the api returns them (newest change first). `ready` is false until the first read has answered. */
+export function usePlanDrafts(): { drafts: CampaignPlan[]; ready: boolean; isError: boolean; refetch: () => void } {
+  const businessId = useBusinessKey();
+  const q = useQuery({ queryKey: [PLANS_KEY, businessId, "list"], queryFn: () => planApi.list(), enabled: !!businessId, staleTime: 15_000 });
+  const drafts = (q.data?.plans ?? []).filter((p) => p.status === "draft" || p.status === "saved_paused");
+  return { drafts, ready: !!businessId && !q.isPending, isError: q.isError, refetch: () => void q.refetch() };
+}
+
+/** One plan by id; `error` is set for a plan that is not this business's (404) and for any failed read. */
+export function usePlan(id: string) {
+  const businessId = useBusinessKey();
+  return useQuery({ queryKey: [PLANS_KEY, businessId, "one", id], queryFn: async () => (await planApi.get(id)).plan, enabled: !!businessId && !!id, staleTime: 0, retry: false });
+}
+
+/** Save a new plan; the list is read again. */
+export function useCreatePlan() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (plan: CampaignPlan) => (await planApi.create(plan)).plan,
+    onSuccess: () => void qc.invalidateQueries({ queryKey: [PLANS_KEY] }),
+  });
+}
+
+/** Save the changes to a plan. The answer is the server's copy; the list is read again. */
+export function useSavePlan() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (plan: CampaignPlan) => (await planApi.update(plan)).plan,
+    onSuccess: (saved) => {
+      void qc.invalidateQueries({ queryKey: [PLANS_KEY], predicate: (q) => q.queryKey[2] === "list" });
+      qc.setQueriesData({ queryKey: [PLANS_KEY], predicate: (q) => q.queryKey[2] === "one" && q.queryKey[3] === saved.id }, saved);
+    },
+  });
+}
+
+/** Start a plan: it creates on every chosen channel, or on none. The plan and the list are read again, and so are the campaigns and the Peaks balance is untouched (start is not a priced task). */
+export function useStartPlan() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => planApi.start(id),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: [PLANS_KEY] });
+      void qc.invalidateQueries({ queryKey: ["growth-v2"] });
+    },
+  });
+}
+
+/** The most to pay for one order, from the store's own margin (CA-4). Never a guess: null with a reason. */
+export function useProfitGuard(currency: string | undefined) {
+  const businessId = useBusinessKey();
+  return useQuery({ queryKey: [PLANS_KEY, businessId, "profit-guard", currency], queryFn: () => planApi.profitGuard(currency!), enabled: !!businessId && !!currency, staleTime: 5 * 60_000, retry: false });
+}
+
+/**
+ * What to expect from the SAVED plan (CA-6). It is read for the saved copy, so `fingerprint` (what the estimate depends on: budget, apps, currency) is part of the
+ * key and the page asks again after the save lands.
+ */
+export function usePlanForecast(id: string | undefined, fingerprint: string, enabled: boolean) {
+  const businessId = useBusinessKey();
+  return useQuery({ queryKey: [PLANS_KEY, businessId, "forecast", id, fingerprint], queryFn: () => planApi.forecast(id!), enabled: enabled && !!businessId && !!id, staleTime: 60_000, retry: false });
+}
+
+/** A sentence into plan fields: a priced task (`growth.plan_in_words`). The caller shows the fields and decides; nothing is saved here. */
+export function usePlanWords() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { text: string; currency: string; planId?: string; connectedChannels?: SettingsChannelKey[]; quoteToken?: string }): Promise<PlanWordsAnswer> => {
+      const { quoteToken, ...body } = v;
+      return planApi.words(body, quoteToken);
+    },
+    // The receipt that was shown has been used, and the balance moved.
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ["peaks-quote"] });
+      void qc.invalidateQueries({ queryKey: [CREDITS_KEY] });
+    },
+  });
+}
+
+export type { PlanWordsFields };

@@ -2,45 +2,82 @@
 
 import Link from "next/link";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import { EmptyState, LoadingState, NotAvailableYet } from "@/components/console/page-states";
+import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
 import { StatusPill } from "@/components/console/status-pill";
 import { Button } from "@/components/ui/button";
-import { PLAN_API_GAPS } from "@/lib/api/campaign-plan";
-import { BackLink, PlanCard, Steps } from "./ui-bits";
+import { ApiError } from "@/lib/api";
+import { CHANNEL_WORDS, channelStateWord, startHeadline, type CampaignPlan } from "@/lib/api/campaign-plan";
+import { BackLink, PlanCard, PlanRow, Steps } from "./ui-bits";
 import { usePlanContext } from "./use-plan-context";
-import { usePlanDrafts } from "./use-plan-drafts";
+import { usePlan } from "./use-plan-drafts";
+
+/** The status pill for the whole plan: what Start left behind, in a word. */
+export function startedPill(plan: Pick<CampaignPlan, "status" | "start">): { word: string; tone: "ok" | "med" | "crit" } {
+  if (plan.status === "started") return { word: "Started", tone: "ok" };
+  if (plan.status === "starting") return { word: "Starting", tone: "med" };
+  if (plan.status === "start_failed") return { word: plan.start?.outcome === "rolled_back" ? "Rolled back" : "Not started", tone: "crit" };
+  return { word: "Not started", tone: "med" };
+}
 
 /**
- * Step 3: what was actually created. One row per channel from the fan-out at Start, with each channel's own review state in its words.
- * No api creates the campaign on every channel yet (CA-3), so this page never claims a start: it says what is missing and links back.
+ * Step 3: what was actually created. One row per channel from the api's own record of Start, each in its own words and with the reason the api gave when a channel
+ * refused or needs something. It never claims a start the record does not hold.
  */
 export function StartedScreen({ id }: { id: string }) {
-  const { drafts, ready } = usePlanDrafts();
+  const q = usePlan(id);
   const { money } = usePlanContext(null);
-  const plan = drafts.find((p) => p.id === id) ?? null;
-  if (!ready) return <PageShell width="narrow"><LoadingState shape="list" label="Loading" /></PageShell>;
+  if (q.isPending) return <PageShell width="narrow"><LoadingState shape="list" label="Loading" /></PageShell>;
+  if (q.isError && !(q.error instanceof ApiError && q.error.status === 404)) {
+    return (
+      <PageShell width="narrow">
+        <BackLink href="/dashboard/growth/campaigns">Campaigns</BackLink>
+        <PageHeader title="Campaign" />
+        <ErrorState what="the campaign" onRetry={() => void q.refetch()} />
+      </PageShell>
+    );
+  }
+  const plan = q.data;
   if (!plan) {
     return (
       <PageShell width="narrow">
         <BackLink href="/dashboard/growth/campaigns">Campaigns</BackLink>
-        <PageHeader title="Campaign" description="This campaign is not on this device." />
-        <EmptyState title="Nothing to show for that link" text="Plans are saved on the device that drafted them. Open Campaigns to see what is running." action={<Button asChild size="sm"><Link href="/dashboard/growth/campaigns">Back to Campaigns</Link></Button>} />
+        <PageHeader title="Campaign" description="That campaign is not here." />
+        <EmptyState title="Nothing to show for that link" text="It may belong to another business. Open Campaigns to see what is running." action={<Button asChild size="sm"><Link href="/dashboard/growth/campaigns">Back to Campaigns</Link></Button>} />
       </PageShell>
     );
   }
+  const pill = startedPill(plan);
+  const planHref = `/dashboard/growth/campaigns/new/plan?draft=${encodeURIComponent(plan.id)}`;
   return (
     <PageShell width="narrow">
       <div>
         <BackLink href="/dashboard/growth/campaigns">Campaigns</BackLink>
-        <PageHeader title={plan.name} description={`${money(plan.budget)} over ${plan.startDate} to ${plan.endDate}`} actions={<StatusPill tone="med">Not started</StatusPill>} />
+        <PageHeader title={plan.name} description={`${money(plan.budget)} over ${plan.startDate} to ${plan.endDate}`} actions={<StatusPill tone={pill.tone}>{pill.word}</StatusPill>} />
       </div>
-      <Steps current="start" hrefs={{ say: "/dashboard/growth/campaigns/new", check: `/dashboard/growth/campaigns/new/plan?draft=${encodeURIComponent(plan.id)}` }} />
-      <PlanCard title="On each channel" right="created from your plan">
-        <div className="px-4 py-3"><NotAvailableYet what={`${PLAN_API_GAPS.started!.need} (${PLAN_API_GAPS.started!.row}). Nothing has been created or spent from this plan`} title="Creating the campaign on each channel" /></div>
+      <Steps current="start" allDone={plan.status === "started"} hrefs={{ say: "/dashboard/growth/campaigns/new", check: planHref }} />
+      <PlanCard title="On each channel" right={plan.start ? "what Start did" : undefined}>
+        {plan.start ? (
+          <>
+            <PlanRow note={<span role="status">{startHeadline(plan.start.outcome)}</span>} />
+            {plan.start.channels.map((c) => {
+              const w = channelStateWord(c.state);
+              return (
+                <PlanRow
+                  key={c.channel}
+                  title={CHANNEL_WORDS[c.channel]}
+                  note={<>{c.message ?? ""}{c.reviewState ? ` Review: ${c.reviewState}.` : ""}{c.budget !== undefined ? ` Budget ${money(c.budget)}.` : ""}</>}
+                  action={<span className="flex flex-col items-end gap-1"><StatusPill tone={w.tone}>{w.word}</StatusPill>{c.campaignId && <Link className="text-sm underline" href={`/dashboard/growth/campaigns/${encodeURIComponent(c.campaignId)}`}>Open</Link>}</span>}
+                />
+              );
+            })}
+          </>
+        ) : (
+          <PlanRow title="Nothing has been created from this plan" note="Start it from the plan, and what each channel did shows here." />
+        )}
       </PlanCard>
       <div className="flex flex-wrap gap-2">
-        <Button asChild><Link href={`/dashboard/growth/campaigns/new/plan?draft=${encodeURIComponent(plan.id)}`}>Back to the plan</Link></Button>
-        <Button asChild variant="outline"><Link href="/dashboard/growth/campaigns">Back to Campaigns</Link></Button>
+        {plan.status !== "started" && plan.status !== "starting" && <Button asChild><Link href={planHref}>Back to the plan</Link></Button>}
+        <Button asChild variant={plan.status === "started" ? "default" : "outline"}><Link href="/dashboard/growth/campaigns">Back to Campaigns</Link></Button>
       </div>
     </PageShell>
   );
