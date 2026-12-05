@@ -11,6 +11,8 @@ import { ApiError } from "@/lib/api";
 import { useLocale } from "@/hooks/use-locale";
 import { useCustomerLists, usePreviewCustomerList, useSendCustomerList } from "@/hooks/use-customer-lists";
 import { trackingChannelLabel } from "@/lib/tracking-copy";
+import { useOrgRole } from "@/hooks/use-autonomy-page";
+import { mayAct, ROLE_REASON } from "@/lib/autonomy";
 
 /** The words for a refused send; the api's own sentence when it wrote one for the merchant. */
 export function sendRefusal(err: unknown): string {
@@ -25,6 +27,7 @@ export function CustomerListsCard() {
   const preview = usePreviewCustomerList();
   const send = useSendCustomerList();
   const [name, setName] = useState("");
+  const mayAdmin = mayAct(useOrgRole(), "admin");
   const channels = lists.data?.platforms ?? [];
   const open = channels.filter((c) => c.available);
   const channel = open[0]?.platform;
@@ -42,7 +45,7 @@ export function CustomerListsCard() {
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" variant="outline" onClick={() => preview.mutate(undefined, { onError: (e) => toast.error(sendRefusal(e)) })} disabled={preview.isPending}>
+            <Button size="sm" variant="outline" onClick={() => preview.mutate(undefined, { onError: (e) => toast.error(sendRefusal(e)) })} disabled={!mayAdmin || preview.isPending} title={mayAdmin ? undefined : ROLE_REASON.admin}>
               {preview.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Check who would be included
             </Button>
@@ -57,7 +60,7 @@ export function CustomerListsCard() {
             className="flex flex-wrap items-end gap-2"
             onSubmit={(e) => {
               e.preventDefault();
-              if (!channel || !name.trim()) return;
+              if (!mayAdmin || !channel || !name.trim()) return;
               send.mutate({ name: name.trim(), platform: channel }, {
                 onSuccess: (r) => { toast.success("List sent.", { description: `${formatNumber(r.received ?? r.counts.toSend)} customers reached ${trackingChannelLabel(r.platform)}.` }); setName(""); },
                 onError: (err) => toast.error("The list was not sent.", { description: sendRefusal(err) }),
@@ -68,11 +71,12 @@ export function CustomerListsCard() {
               <span className="font-medium">List name</span>
               <Input value={name} maxLength={120} onChange={(e) => setName(e.target.value)} placeholder="Customers in the last year" className="w-72" />
             </label>
-            <Button type="submit" size="sm" disabled={send.isPending || !channel || !name.trim()}>
+            <Button type="submit" size="sm" disabled={!mayAdmin || send.isPending || !channel || !name.trim()} title={mayAdmin ? undefined : ROLE_REASON.admin}>
               {send.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Send list{channel ? ` to ${trackingChannelLabel(channel)}` : ""}
             </Button>
           </form>
+          {!mayAdmin && <p className="text-micro text-muted-foreground">{ROLE_REASON.admin}</p>}
           {channels.some((c) => !c.available) && (
             <ul className="space-y-1 text-micro text-muted-foreground">
               {channels.filter((c) => !c.available).map((c) => <li key={c.platform}>{trackingChannelLabel(c.platform)}: {"reason" in c ? c.reason : ""}</li>)}

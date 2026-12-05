@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  canRaiseAutonomy, commerceToDial, dialToCommerce, growthToDial, isRaise, parseAmountText, parseCount, parsePercent, raisesToOwn, stopLines, stopStatus, stopSummary,
+  canRaiseAutonomy, mayAct, commerceToDial, dialToCommerce, growthToDial, isRaise, parseAmountText, parseCount, parsePercent, raisesToOwn, stopLines, stopStatus, stopSummary,
 } from "./autonomy";
 
 describe("dial mapping", () => {
@@ -66,5 +66,23 @@ describe("Emergency stop", () => {
     expect(stopStatus({ adsHalted: true, killSwitch: false, aiPaused: true }).title).toBe("Partly stopped");
     expect(stopStatus({ adsHalted: true, killSwitch: true, aiPaused: true }).title).toBe("Everything is stopped");
     expect(stopStatus({ adsHalted: null, killSwitch: null, aiPaused: null }).title).toBe("Status unknown");
+  });
+});
+
+describe("mayAct (C5)", () => {
+  it("admin-gated: a viewer or editor may not; an admin or owner may", () => {
+    expect(mayAct("viewer", "admin")).toBe(false);
+    expect(mayAct("editor", "admin")).toBe(false);
+    expect(mayAct("admin", "admin")).toBe(true);
+    expect(mayAct("owner", "admin")).toBe(true);
+  });
+  it("editor-gated: a viewer may not; an editor and above may", () => {
+    expect(mayAct("viewer", "editor")).toBe(false);
+    expect(mayAct("editor", "editor")).toBe(true);
+  });
+  it("an unknown role is not blocked (the api still refuses with a sentence); an unrecognised one is", () => {
+    expect(mayAct(null, "admin")).toBe(true);
+    expect(mayAct(undefined, "editor")).toBe(true);
+    expect(mayAct("stranger", "editor")).toBe(false);
   });
 });

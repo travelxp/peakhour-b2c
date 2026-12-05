@@ -1,6 +1,7 @@
 import type { ConsoleWindow } from "@/components/console/window";
 import type { TileDelta } from "@/components/console/tile";
 import { periodDelta, deltaText } from "@/lib/period-delta";
+import { mayAct } from "@/lib/autonomy";
 
 /**
  * Typed adapter for the Commerce Console's phase-3 reads and writes (`/v1/commerce/...`, peakhour-api lane a9). Pure: path builders, response types and the
@@ -181,6 +182,29 @@ export function weeksOfCurrency(weeks: CartWeek[]): { currency: string | null; r
 /** Lead time for a product's vendor: the api's plan already carries it per candidate; this is the words. */
 export function leadTimeWords(days: number, isDefault: boolean): string {
   return `${days} ${days === 1 ? "day" : "days"}${isDefault ? " (default)" : ""}`;
+}
+
+/** The code of an api refusal, or null. */
+export function refusalCode(err: unknown): string | null {
+  const c = (err as { code?: unknown } | null)?.code;
+  return typeof c === "string" ? c : null;
+}
+
+/**
+ * The owner's monthly Peaks budget for an agent is used up (api 402 `AGENT_BUDGET_REACHED`): the api's own sentence, or null when the error is anything else. The page shows the sentence and a link to
+ * Settings > Autonomy, never a Retry (asking again cannot help until the budget is raised or the month turns).
+ */
+export function agentBudgetSentence(err: unknown): string | null {
+  if (refusalCode(err) !== "AGENT_BUDGET_REACHED") return null;
+  return refusalSentence(err, "This agent has used its Peaks budget for the month. Nothing was charged.");
+}
+
+/**
+ * The state of a review's Publish button. `mayPublish`: the api needs an editor (an unknown role is not blocked, the api still refuses with a sentence). `cannotPost`: the store has no way to post a reply under this review
+ * (api 409 `REPLY_CHANNEL_UNSUPPORTED`), so "Copy the reply" and "I posted it myself" are promoted and Publish goes.
+ */
+export function publishStance(role: string | null | undefined, publishError: unknown): { mayPublish: boolean; cannotPost: boolean } {
+  return { mayPublish: mayAct(role, "editor"), cannotPost: refusalCode(publishError) === "REPLY_CHANNEL_UNSUPPORTED" };
 }
 
 /** The reason a typed refusal carries, for a toast or a line: the api's own sentence. */

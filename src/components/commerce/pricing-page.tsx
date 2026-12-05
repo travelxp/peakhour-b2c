@@ -22,7 +22,7 @@ import { useCommerceRecommendations, useDecideRecommendation } from "@/hooks/use
 import { useSkipSuggestion, useStopTest } from "@/hooks/use-commerce-console";
 import { useOrgRole } from "@/hooks/use-autonomy-page";
 import { canRaiseAutonomy } from "@/lib/autonomy";
-import { refusalSentence } from "@/lib/api/commerce-console";
+import { agentBudgetSentence, refusalSentence } from "@/lib/api/commerce-console";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { emptyPlanCopy, partialPlanCopy } from "@/lib/pricing-empty-copy";
 import { acceptTests, chainsOf, COST_NOTE, decisionLine, decisionWords, outcomeHeading, planFacts, proposalNotes, showWaiting, startOutcome, testLine, ungroupedWaiting, waitingRows, headlineNote, headlineOf, type StartOutcome, type TestRow } from "@/lib/markdown-test";
@@ -34,6 +34,16 @@ const BriefContext = createContext<Brief | null>(null);
 export function PricingProvider({ children }: { children: ReactNode }) {
   const brief = usePricerBrief();
   return <BriefContext.Provider value={brief}>{children}</BriefContext.Provider>;
+}
+
+/** The owner's monthly Peaks budget for the pricing agent is used up (api 402 AGENT_BUDGET_REACHED): the api's sentence and the way to raise it. No Retry: asking again cannot help. */
+export function BudgetReached({ sentence }: { sentence: string }) {
+  return (
+    <div role="status" data-slot="budget-reached" className="flex flex-wrap items-center gap-3 rounded-lg border bg-card px-4 py-3.5 text-sm">
+      <span className="min-w-0 flex-1">{sentence}</span>
+      <Link href="/dashboard/settings/autonomy" className="text-sm underline-offset-2 hover:underline">Change in Settings › Autonomy</Link>
+    </div>
+  );
 }
 
 function useBrief() {
@@ -84,6 +94,8 @@ function PricingBody() {
   if (plan.isPending) return <LoadingState shape="split" label="Loading your pricing" />;
   if (!plan.data) {
     if (isNoStore(plan.error)) return <ConnectStore what="Pricing" />;
+    const budget = agentBudgetSentence(plan.error);
+    if (budget) return <BudgetReached sentence={budget} />;
     return <ErrorState what="your pricing plan" reason="Nothing was changed." onRetry={() => void plan.refetch()} />;
   }
   const data = plan.data;
@@ -92,7 +104,8 @@ function PricingBody() {
 
   return (
     <div className="flex flex-col gap-4">
-      {brief.isError && <ErrorState what="the pricing brief" reason={`${(brief.error as { message?: string } | null)?.message ?? "It did not finish."} You were not charged for an answer you did not get.`} onRetry={() => brief.mutate()} />}
+      {brief.isError && agentBudgetSentence(brief.error) && <BudgetReached sentence={agentBudgetSentence(brief.error)!} />}
+      {brief.isError && !agentBudgetSentence(brief.error) && <ErrorState what="the pricing brief" reason={`${(brief.error as { message?: string } | null)?.message ?? "It did not finish."} You were not charged for an answer you did not get.`} onRetry={() => brief.mutate()} />}
       {brief.data && (
         <section className="flex flex-col gap-1.5 rounded-lg border bg-card px-4 py-3.5">
           <h2 className="font-display text-[0.9375rem] font-semibold">Pricing brief</h2>

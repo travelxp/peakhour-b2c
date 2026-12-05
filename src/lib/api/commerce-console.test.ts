@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assistantWindow, consolePaths, leadTimeWords, outcomeDelta, refusalSentence, sharePct, tileDeltaOf, weekLabel, weeksOfCurrency, windowWords } from "./commerce-console";
+import { agentBudgetSentence, publishStance, refusalCode, assistantWindow, consolePaths, leadTimeWords, outcomeDelta, refusalSentence, sharePct, tileDeltaOf, weekLabel, weeksOfCurrency, windowWords } from "./commerce-console";
 
 describe("commerce console adapter", () => {
   it("builds the window query from the window, never from a literal", () => {
@@ -58,5 +58,27 @@ describe("commerce console adapter", () => {
     expect(refusalSentence(new Error("Not on this store."), "x")).toBe("Not on this store.");
     expect(refusalSentence(null, "fallback")).toBe("fallback");
     expect(refusalSentence({ message: "  " }, "fallback")).toBe("fallback");
+  });
+});
+
+describe("agent budget refusal (C1)", () => {
+  it("reads the api's sentence off a 402 AGENT_BUDGET_REACHED, and nothing else", () => {
+    const err = Object.assign(new Error("The pricing agent has used its 500 Peaks for the month. Nothing was charged."), { code: "AGENT_BUDGET_REACHED", status: 402 });
+    expect(agentBudgetSentence(err)).toBe("The pricing agent has used its 500 Peaks for the month. Nothing was charged.");
+    expect(agentBudgetSentence(Object.assign(new Error("x"), { code: "SERVER_ERROR" }))).toBeNull();
+    expect(agentBudgetSentence(null)).toBeNull();
+    expect(refusalCode(err)).toBe("AGENT_BUDGET_REACHED");
+  });
+});
+
+describe("review publish stance (C5, C6)", () => {
+  it("a viewer may not publish; an editor, admin, owner or an unknown role may (the api still refuses with a sentence)", () => {
+    expect(publishStance("viewer", null).mayPublish).toBe(false);
+    for (const r of ["editor", "admin", "owner", null]) expect(publishStance(r, null).mayPublish, String(r)).toBe(true);
+  });
+  it("REPLY_CHANNEL_UNSUPPORTED promotes copy-and-post-yourself; any other refusal does not", () => {
+    expect(publishStance("editor", Object.assign(new Error("x"), { code: "REPLY_CHANNEL_UNSUPPORTED" })).cannotPost).toBe(true);
+    expect(publishStance("editor", Object.assign(new Error("x"), { code: "NOT_FOUND" })).cannotPost).toBe(false);
+    expect(publishStance("editor", null).cannotPost).toBe(false);
   });
 });

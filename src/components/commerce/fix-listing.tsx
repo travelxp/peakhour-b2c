@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useListingApply, useListingDraft, useListingQuote, useListingUndo, type ListingDraftItem } from "@/hooks/use-commerce-console";
 import { refusalSentence } from "@/lib/api/commerce-console";
+import { useOrgRole } from "@/hooks/use-autonomy-page";
+import { mayAct, ROLE_REASON } from "@/lib/autonomy";
 
 /**
  * Fix listing for one product: quote (the price, read from the api, never typed here) -> drafts the merchant can edit -> apply -> undo.
@@ -23,6 +25,7 @@ export function FixListing({ productId }: { productId: string }) {
   const draft = useListingDraft();
   const apply = useListingApply();
   const undo = useListingUndo();
+  const mayWrite = mayAct(useOrgRole(), "admin");
   const [items, setItems] = useState<ListingDraftItem[] | null>(null);
   const [batchId, setBatchId] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -73,7 +76,8 @@ export function FixListing({ productId }: { productId: string }) {
         <div className="flex gap-2">
           <Button
             size="sm"
-            disabled={items.length === 0 || apply.isPending}
+            disabled={!mayWrite || items.length === 0 || apply.isPending}
+            title={mayWrite ? undefined : ROLE_REASON.admin}
             onClick={() =>
               apply.mutate(
                 { ref: productId, items },
@@ -91,6 +95,7 @@ export function FixListing({ productId }: { productId: string }) {
           </Button>
           <Button size="sm" variant="ghost" onClick={reset}>Discard</Button>
         </div>
+        {!mayWrite && <p className="text-micro text-muted-foreground">{ROLE_REASON.admin}</p>}
       </div>
     );
   }
@@ -105,10 +110,11 @@ export function FixListing({ productId }: { productId: string }) {
       {typeof peaks === "number" ? (
         <div className="flex flex-wrap items-center gap-2">
           <span>{peaks === 0 ? "Nothing to write for this product." : `${quote.data?.upTo ? "Up to " : ""}${peaks} Peaks`}</span>
-          <Button size="sm" disabled={peaks === 0 || draft.isPending} onClick={() => draft.mutate(productId, { onSuccess: (d) => setItems(d.flatMap((x) => x.items ?? [])) })}>
+          <Button size="sm" disabled={!mayWrite || peaks === 0 || draft.isPending} title={mayWrite ? undefined : ROLE_REASON.admin} onClick={() => draft.mutate(productId, { onSuccess: (d) => setItems(d.flatMap((x) => x.items ?? [])) })}>
             {draft.isPending ? "Writing…" : "Write it"}
           </Button>
           <Button size="sm" variant="ghost" onClick={() => quote.reset()}>Cancel</Button>
+          {!mayWrite && <span className="w-full text-micro text-muted-foreground">{ROLE_REASON.admin}</span>}
         </div>
       ) : (
         <div>
