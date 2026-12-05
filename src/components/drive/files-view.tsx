@@ -126,7 +126,7 @@ export function FilesView({ abilities }: { abilities: { canEdit: boolean; isAdmi
   const qc = useQueryClient();
   // `?filter=studio` (the old Studio Library address, and "Made in Studio, in Drive") opens the list narrowed to what Peakhour made.
   const startsInStudio = useSearchParams()?.get("filter") === "studio";
-  const [filters, setFilters] = useState<FilesFilters>(startsInStudio ? { ...NO_FILTERS, source: "ai_generated" } : NO_FILTERS);
+  const [filters, setFilters] = useState<FilesFilters>(startsInStudio ? { ...NO_FILTERS, madeIn: "studio" } : NO_FILTERS);
   const [typed, setTyped] = useState("");
   const q = useDebounced(typed, 300);
   const effective = useMemo(() => ({ ...filters, q }), [filters, q]);
@@ -282,9 +282,9 @@ export function FilesView({ abilities }: { abilities: { canEdit: boolean; isAdmi
           ))}
           <button
             type="button"
-            aria-pressed={filters.source === "ai_generated"}
-            onClick={() => set("source", filters.source === "ai_generated" ? "any" : "ai_generated")}
-            className={cn("min-h-9 rounded-full border px-3.5 text-[13px] transition-colors", filters.source === "ai_generated" ? "border-foreground bg-foreground text-background" : "bg-card hover:bg-accent")}
+            aria-pressed={filters.madeIn === "studio"}
+            onClick={() => set("madeIn", filters.madeIn === "studio" ? "any" : "studio")}
+            className={cn("min-h-9 rounded-full border px-3.5 text-[13px] transition-colors", filters.madeIn === "studio" ? "border-foreground bg-foreground text-background" : "bg-card hover:bg-accent")}
           >
             Made in Studio
           </button>

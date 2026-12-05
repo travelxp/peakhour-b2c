@@ -14,7 +14,7 @@ import { MakeFinalSheet, useMakeFinalFlow } from "@/components/studio/make-final
 import { useFinalQuote, useRemoveFromShortlist, useShortlist, useStudioAbilities } from "@/hooks/use-studio-flow";
 import { useMemory } from "@/hooks/use-studio-memory";
 import type { MemoryRead } from "@/lib/api/creative";
-import type { ShortlistItem } from "@/lib/api/creative-studio";
+import type { ShortlistItem, WhyLine } from "@/lib/api/creative-studio";
 import { ideasFeedStatus, STUDIO_ROUTES } from "@/lib/studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { isEligibleForFinal, MAX_FINALS_PER_PRESS, shortlistChip, STUDIO_PATHS, studioRefusal } from "@/lib/studio-flow";
@@ -58,8 +58,18 @@ export function ShortlistHeaderActions() {
   );
 }
 
-/** "Why Studio made it this way": what Studio applies to every preview, from what it has learned and the Brand Kit rules (no per-preview reason is sent yet). */
-function WhyCard({ memory }: { memory: { status: ReturnType<typeof ideasFeedStatus>; data: MemoryRead | undefined; retry: () => void } }) {
+/** Where a reason came from, in a few plain words. */
+export const WHY_SOURCE: Record<WhyLine["source"], string> = {
+  brief: "From what you asked for",
+  setting: "From your Studio settings",
+  brand_kit: "Brand Kit rule, always wins",
+};
+
+/**
+ * "Why Studio made it this way". A preview made since the api began keeping it lists the reasons that really shaped it. One made before that has none recorded, so the card
+ * falls back to what Studio holds for every preview (what it has learned and the Brand Kit rules) and says that it cannot tell which of them shaped this one.
+ */
+export function WhyCard({ why, memory }: { why: WhyLine[]; memory: { status: ReturnType<typeof ideasFeedStatus>; data: MemoryRead | undefined; retry: () => void } }) {
   const taste = memory.data ? tasteLines(memory.data).slice(0, 3) : [];
   const rules = memory.data?.rules.slice(0, 3) ?? [];
   return (
@@ -72,10 +82,22 @@ function WhyCard({ memory }: { memory: { status: ReturnType<typeof ideasFeedStat
           What we&apos;ve learned
         </Link>
       </div>
-      {memory.status === "loading" && <LoadingState shape="list" label="Loading why" />}
-      {(memory.status === "error" || memory.status === "offline") && <ErrorState what="what Studio has learned" onRetry={memory.retry} />}
-      {memory.status === "ready" && taste.length === 0 && rules.length === 0 && <p className="text-sm text-muted-foreground">Studio has nothing learned about your taste yet, so it used your Brand Kit and the product photo.</p>}
-      {memory.status === "ready" && (
+      {why.length > 0 && (
+        <ul className="divide-y text-sm" data-slot="shortlist-why-lines">
+          {why.map((l) => (
+            <li key={l.title} className="py-2">
+              <b className="font-medium">{l.title}</b>
+              <span className="block text-muted-foreground">
+                {WHY_SOURCE[l.source]}: {l.because}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {why.length === 0 && memory.status === "loading" && <LoadingState shape="list" label="Loading why" />}
+      {why.length === 0 && (memory.status === "error" || memory.status === "offline") && <ErrorState what="what Studio has learned" onRetry={memory.retry} />}
+      {why.length === 0 && memory.status === "ready" && taste.length === 0 && rules.length === 0 && <p className="text-sm text-muted-foreground">Studio has nothing learned about your taste yet, so it used your Brand Kit and the product photo.</p>}
+      {why.length === 0 && memory.status === "ready" && (
         <ul className="divide-y text-sm">
           {taste.map((l) => (
             <li key={l.id} className="py-2">
@@ -91,7 +113,7 @@ function WhyCard({ memory }: { memory: { status: ReturnType<typeof ideasFeedStat
           ))}
         </ul>
       )}
-      <p className="text-micro text-muted-foreground">These apply to every preview. Which of them shaped this one isn&apos;t recorded yet.</p>
+      {why.length === 0 && <p className="text-micro text-muted-foreground">These apply to every preview. Which of them shaped this one wasn&apos;t recorded when it was made.</p>}
     </section>
   );
 }
@@ -152,7 +174,7 @@ function Detail({ item, groupSize, memory }: { item: ShortlistItem; groupSize: n
         {!canMake && <p className="text-sm text-muted-foreground">{STUDIO_COPY.refusal.askAnEditorToMake}</p>}
       </section>
       <MakeFinalSheet open={open} onOpenChange={setOpen} items={[item]} onNotReleased={() => flow.setOffNow(true)} />
-      <WhyCard memory={memory} />
+      <WhyCard why={item.why ?? []} memory={memory} />
     </>
   );
 }

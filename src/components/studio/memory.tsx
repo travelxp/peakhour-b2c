@@ -32,6 +32,7 @@ export function Memory() {
   const [wipeOpen, setWipeOpen] = useState(false);
   const [wiping, setWiping] = useState(false);
   const [pooledBusy, setPooledBusy] = useState(false);
+  const [privacyBusy, setPrivacyBusy] = useState(false);
 
   const refresh = () => qc.invalidateQueries({ queryKey: [MEMORY_KEY] });
   const data = useMemo(() => assembleMemory(memory.data?.pages), [memory.data]);
@@ -98,6 +99,20 @@ export function Memory() {
         }
         void refresh();
       },
+      onPrivacy: async (change) => {
+        // The same rule as the opt-in: one change at a time, the server has the last word, the page re-reads after.
+        setPrivacyBusy(true);
+        const out = await runChange(() => creativeApi.setPrivacy(change));
+        setPrivacyBusy(false);
+        if (out === "done") {
+          patch((lines) => lines, (first) => ({ ...first, ...change }));
+          const [what, on] = change.learnFromHearts !== undefined ? [C.learnLabel, change.learnFromHearts] : [C.finalsLabel, change.finalsAsExamples === true];
+          toast(on ? C.privacyOn(what) : C.privacyOff(what));
+        } else {
+          toast.error(C.privacyFailed);
+        }
+        void refresh();
+      },
       onExport: async () => {
         setExporting(true);
         try {
@@ -146,6 +161,7 @@ export function Memory() {
         busyIds={busyIds}
         exporting={exporting}
         pooledBusy={pooledBusy}
+        privacyBusy={privacyBusy}
         onRetry={() => void memory.refetch()}
         actions={actions}
       />

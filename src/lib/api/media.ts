@@ -68,6 +68,8 @@ export interface MediaItem {
   width?: number;
   height?: number;
   source: MediaSource;
+  /** "studio" on a file Creative Studio made (a scene, a preview, a final, a size); absent on every other file. */
+  madeIn?: "studio";
   aiOrigin?: {
     ideaId?: string;
     placeholderIndex?: number;
@@ -144,6 +146,8 @@ export interface ListMediaParams {
   channel?: string;
   used?: "used" | "unused";
   source?: MediaSource;
+  /** "studio": only the files Creative Studio made (Drive's "Made in Studio"). */
+  madeIn?: "studio";
   visibility?: MediaVisibility;
   collectionId?: string;
   suggestedAction?: SuggestedActionKind;

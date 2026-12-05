@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Download, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
-import type { MemoryLine, MemoryRead, MemoryTrends } from "@/lib/api/creative";
+import type { MemoryLine, MemoryPrivacy, MemoryRead, MemoryTrends } from "@/lib/api/creative";
 import { MEMORY_LINE_MAX } from "@/lib/api/creative";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { EmptyState } from "@/components/molecules/empty-state";
-import { ErrorState, NotAvailableYet } from "@/components/console/page-states";
+import { ErrorState } from "@/components/console/page-states";
 import { Tile, TileGrid } from "@/components/console/tile";
 import { checkDraft, lineNote, tasteLines } from "@/lib/studio-memory";
 import { STUDIO_ROUTES, type IdeasFeedStatus } from "@/lib/studio";
@@ -25,6 +25,8 @@ export interface MemoryActions {
   onSave: (line: MemoryLine, text: string) => Promise<boolean>;
   onAdd: (text: string) => Promise<boolean>;
   onPooled: (optIn: boolean) => void;
+  /** One of the two privacy switches. */
+  onPrivacy: (patch: MemoryPrivacy) => void;
   onExport: () => void;
   onWipe: () => void;
 }
@@ -207,6 +209,7 @@ export function MemoryView({
   busyIds,
   exporting,
   pooledBusy,
+  privacyBusy,
   initialEditingId,
   onRetry,
   actions,
@@ -225,6 +228,8 @@ export function MemoryView({
   exporting?: boolean;
   /** The opt-in change is on its way: the switch waits for it. */
   pooledBusy?: boolean;
+  /** A privacy switch change is on its way: both switches wait for it. */
+  privacyBusy?: boolean;
   /** Opens that line's editor on first draw (tests; the page leaves it unset). */
   initialEditingId?: string;
   onRetry: () => void;
@@ -316,7 +321,40 @@ export function MemoryView({
           </div>
           <Switch id="studio-pooled" checked={data.pooledOptIn} disabled={!canChange || pooledBusy} aria-describedby="studio-pooled-help" onCheckedChange={(v) => actions.onPooled(v)} />
         </div>
-        <NotAvailableYet what="separate switches to stop learning from your hearts and edits, and to stop using your finals as examples. Forgetting everything below stops both" />
+        <div className="flex items-start justify-between gap-4 rounded-lg border p-3">
+          <div className="space-y-1">
+            <Label htmlFor="studio-learn-hearts" className="text-sm font-medium">
+              {C.learnLabel}
+            </Label>
+            <p id="studio-learn-hearts-help" className="text-xs text-muted-foreground">
+              {C.learnHelp}
+            </p>
+          </div>
+          <Switch
+            id="studio-learn-hearts"
+            checked={data.learnFromHearts}
+            disabled={!canChange || privacyBusy}
+            aria-describedby="studio-learn-hearts-help"
+            onCheckedChange={(v) => actions.onPrivacy({ learnFromHearts: v })}
+          />
+        </div>
+        <div className="flex items-start justify-between gap-4 rounded-lg border p-3">
+          <div className="space-y-1">
+            <Label htmlFor="studio-finals-examples" className="text-sm font-medium">
+              {C.finalsLabel}
+            </Label>
+            <p id="studio-finals-examples-help" className="text-xs text-muted-foreground">
+              {C.finalsHelp}
+            </p>
+          </div>
+          <Switch
+            id="studio-finals-examples"
+            checked={data.finalsAsExamples}
+            disabled={!canChange || privacyBusy}
+            aria-describedby="studio-finals-examples-help"
+            onCheckedChange={(v) => actions.onPrivacy({ finalsAsExamples: v })}
+          />
+        </div>
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="outline" className="h-11 gap-1.5" disabled={exporting} onClick={actions.onExport}>
             <Download aria-hidden="true" className="size-4" />

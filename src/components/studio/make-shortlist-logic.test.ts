@@ -5,7 +5,7 @@ import type { ShortlistItem } from "@/lib/api/creative-studio";
 vi.mock("@/lib/api", () => ({ api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() }, ApiError: class extends Error {}, API_BASE_URL: "https://api.example" }));
 
 const { studioGateState } = await import("./studio-gate");
-const { ideaTitle, madeForIdea } = await import("./make-page");
+const { ideaTitle, madeForIdea, ideaDay, planMadeLine, planChannels } = await import("./make-page");
 const { shortlistRows, waitingCount } = await import("./shortlist-page");
 
 const idea = (over: Partial<PostIdea> = {}): PostIdea => ({
@@ -61,5 +61,24 @@ describe("Shortlist rows", () => {
   });
   it("counts only previews that can be made final", () => {
     expect(waitingCount([row("a", "c1"), row("b", "c1", { lapsed: true }), row("w", "c2", { kind: "words" })])).toBe(1);
+  });
+});
+
+describe("Content Plan ideas in Make", () => {
+  it("says what Studio has made for an idea, in the words of the page", () => {
+    expect(planMadeLine({ plans: 0, keptPreviews: 0, hasFinal: false })).toBe("Nothing made yet");
+    expect(planMadeLine({ plans: 1, keptPreviews: 0, hasFinal: false })).toBe("Plan started");
+    expect(planMadeLine({ plans: 1, keptPreviews: 1, hasFinal: false })).toBe("1 preview kept");
+    expect(planMadeLine({ plans: 2, keptPreviews: 3, hasFinal: false })).toBe("3 previews kept");
+    expect(planMadeLine({ plans: 2, keptPreviews: 3, hasFinal: true })).toBe("Final made");
+  });
+  it("shows the day an idea is for, and nothing when it has none or the date is unreadable", () => {
+    expect(ideaDay("2026-12-12T00:00:00.000Z")).toMatch(/12/);
+    expect(ideaDay(null)).toBe("");
+    expect(ideaDay("not a date")).toBe("");
+  });
+  it("names the channels by their plain names", () => {
+    expect(planChannels(["instagram", "linkedin"])).toBe("Instagram, LinkedIn");
+    expect(planChannels([])).toBe("");
   });
 });
