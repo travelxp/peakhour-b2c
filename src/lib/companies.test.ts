@@ -34,13 +34,18 @@ describe("companies from engagers", () => {
 });
 
 describe("which company Pages are already leads", () => {
-  const groups = [{ name: "Hotel Malabar Group" }, { name: "Infopark Kochi HR" }];
-  it("matches by name, ignoring case and punctuation", () => {
-    expect(leadOfCompany({ name: "hotel-malabar GROUP" }, groups)).toBe(groups[0]);
-    expect(leadOfCompany({ name: "Hive & Desk" }, groups)).toBeNull();
+  const groups = [{ key: "hotel malabar", name: "Hotel Malabar Group" }, { key: "infopark kochi hr", name: "Infopark Kochi HR" }, { key: "hive and desk", name: "Hive & Desk Pvt Ltd" }, { key: "acme.com", name: "Acme" }];
+  it("matches on the api's key: case, punctuation, \"&\" and a legal suffix do not split one company", () => {
+    expect(leadOfCompany({ name: "hotel-malabar Group" }, groups)).toBeNull(); // "group" is not a suffix the api strips
+    expect(leadOfCompany({ name: "Hotel Malabar" }, groups)).toBe(groups[0]);
+    expect(leadOfCompany({ name: "Hive & Desk Ltd." }, groups)).toBe(groups[2]);
+    expect(leadOfCompany({ name: "HIVE and DESK" }, groups)).toBe(groups[2]);
+  });
+  it("a company keyed by its website is not matched by name (the api's own definition)", () => {
+    expect(leadOfCompany({ name: "Acme" }, groups)).toBeNull();
   });
   it("never matches an empty name, and reads nothing while the leads are unread", () => {
-    expect(leadOfCompany({ name: "!!!" }, [{ name: "???" }])).toBeNull();
-    expect(leadOfCompany({ name: "Hotel Malabar Group" }, undefined)).toBeNull();
+    expect(leadOfCompany({ name: "!!!" }, [{ key: "" }])).toBeNull();
+    expect(leadOfCompany({ name: "Hotel Malabar" }, undefined)).toBeNull();
   });
 });
