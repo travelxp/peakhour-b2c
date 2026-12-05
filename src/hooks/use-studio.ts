@@ -1,12 +1,13 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { creativeApi, UNAVAILABLE, type PostIdeasResponse, type StudioAvailability } from "@/lib/api/creative";
+import { creativeApi, UNAVAILABLE, type PlanIdeasResponse, type PostIdeasResponse, type StudioAvailability } from "@/lib/api/creative";
 import { useAuth } from "@/providers/auth-provider";
 
 /** Query keys in one place so a mutation can name the one it changes. */
 export const STUDIO_KEYS = {
   ideas: "studio-post-ideas",
+  planIdeas: "studio-plan-ideas",
   availability: "studio-availability",
 } as const;
 
@@ -23,6 +24,18 @@ export function usePostIdeas(opts: { enabled?: boolean } = {}) {
     queryKey: [STUDIO_KEYS.ideas, org?._id ?? null, business?._id ?? null],
     queryFn: () => creativeApi.postIdeas(),
     enabled: (opts.enabled ?? true) && isAuthenticated && !!org?._id && !!business?._id,
+    staleTime: 60_000,
+    retry: false,
+  });
+}
+
+/** The Content Plan's ideas that are still to be made, for Make. Derive its state with `ideasFeedStatus`, as for the post ideas. */
+export function usePlanIdeas() {
+  const { isAuthenticated, org, business } = useAuth();
+  return useQuery<PlanIdeasResponse>({
+    queryKey: [STUDIO_KEYS.planIdeas, org?._id ?? null, business?._id ?? null],
+    queryFn: () => creativeApi.planIdeas(),
+    enabled: isAuthenticated && !!org?._id && !!business?._id,
     staleTime: 60_000,
     retry: false,
   });

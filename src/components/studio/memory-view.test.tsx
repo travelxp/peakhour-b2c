@@ -35,6 +35,8 @@ const data = (over: Partial<MemoryRead> = {}): MemoryRead => ({
   totalLines: 1,
   trends: { approvedPosts: 3, enough: false, needs: 10, comparable: false, firstMonth: null, now: null, lines: [] },
   pooledOptIn: false,
+  learnFromHearts: true,
+  finalsAsExamples: true,
   ...over,
 });
 const trends = (over: Partial<MemoryTrends> = {}): MemoryTrends => ({
@@ -51,7 +53,7 @@ const trends = (over: Partial<MemoryTrends> = {}): MemoryTrends => ({
   ],
   ...over,
 });
-const actions = { onStop: () => {}, onSave: async () => true, onAdd: async () => true, onPooled: () => {}, onExport: () => {}, onWipe: () => {} };
+const actions = { onStop: () => {}, onSave: async () => true, onAdd: async () => true, onPooled: () => {}, onPrivacy: () => {}, onExport: () => {}, onWipe: () => {} };
 const render = (over: Partial<Parameters<typeof MemoryView>[0]> = {}) =>
   renderToStaticMarkup(<MemoryView status="ready" data={data()} proTools={false} canChange onRetry={() => {}} actions={actions} {...over} />);
 
@@ -206,6 +208,24 @@ describe("trend and privacy", () => {
   });
   it("the switch waits while a change is on its way", () => {
     expect(render({ pooledBusy: true })).toMatch(/role="switch"[^>]*disabled=""/);
+  });
+  it("the two privacy switches are labelled, on by default, and the old not-available note is gone", () => {
+    const html = render();
+    expect(html).toContain('for="studio-learn-hearts"');
+    expect(html).toContain("Learn from my hearts and edits");
+    expect(html).toContain('for="studio-finals-examples"');
+    expect(html).toContain("Use my finals as examples");
+    expect(html).not.toContain("Not available yet");
+    expect(html.match(/aria-checked="true"/g)).toHaveLength(2);
+  });
+  it("each switch shows what the api says, and waits while a change is on its way", () => {
+    const off = render({ data: data({ learnFromHearts: false }) });
+    expect(off.match(/aria-checked="true"/g)).toHaveLength(1);
+    expect(off.match(/aria-checked="false"/g)).toHaveLength(2); // the opt-in is off too
+    const busy = render({ privacyBusy: true });
+    expect(busy.match(/id="studio-(learn-hearts|finals-examples)"[^>]*disabled=""/g) ?? busy.match(/role="switch"[^>]*disabled=""/g)).not.toBeNull();
+    const viewer = render({ canChange: false });
+    expect((viewer.match(/disabled=""/g) ?? []).length).toBeGreaterThanOrEqual(3);
   });
   it("on shows checked", () => expect(render({ data: data({ pooledOptIn: true }) })).toContain('aria-checked="true"'));
   it("Export and Wipe are there; a viewer cannot wipe or change the switch", () => {

@@ -71,6 +71,7 @@ export function metaLine(item: MediaItem): string {
   const parts = [formatBytes(item.sizeBytes)];
   if (item.width && item.height) parts.push(`${item.width} × ${item.height}`);
   if (item.uploadedBy?.userName) parts.push(`Added by ${item.uploadedBy.userName}`);
+  else if (item.madeIn === "studio") parts.push("Made in Studio");
   else if (item.source === "ai_generated") parts.push("Made by Peakhour");
   return parts.join(". ");
 }

@@ -13,7 +13,8 @@ import { PriceButton } from "@/components/console/price-button";
 import { QuoteBlock, useStudioNoPlan, type QuoteBlockState } from "@/components/studio/studio-quote";
 import { RefusalNote } from "@/components/studio/refusal-note";
 import type { PostFormat } from "@/lib/api/creative";
-import { LINE_MAX, STUDIO_LANGUAGES, STUDIO_PATHS, type PlanBlock, type StudioRefusal } from "@/lib/studio-flow";
+import type { PreviewCount } from "@/lib/api/creative-studio";
+import { countChoices, LINE_MAX, STUDIO_LANGUAGES, STUDIO_PATHS, type PlanBlock, type StudioRefusal } from "@/lib/studio-flow";
 import { STUDIO_ROUTES } from "@/lib/studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { channelLabel } from "@/lib/studio-publish";
@@ -43,7 +44,7 @@ export interface BriefViewProps {
   linePlaceholder: string;
   language: string;
   format: PostFormat;
-  count: 3 | 4;
+  count: PreviewCount;
   noAiPeople: boolean;
   /** Words only: the platform the words are written for (a channel key), or null while none is chosen. */
   platform: string | null;
@@ -71,7 +72,7 @@ export interface BriefViewProps {
   onLine: (v: string) => void;
   onLanguage: (v: string) => void;
   onFormat: (v: PostFormat) => void;
-  onCount: (v: 3 | 4) => void;
+  onCount: (v: PreviewCount) => void;
   onKind: (v: "image" | "words") => void;
   onNoAiPeople: (v: boolean) => void;
   onPlatform: (v: string | null) => void;
@@ -162,14 +163,15 @@ function PlatformField({ value, platforms, onChange, onRetry }: { value: string 
   );
 }
 
-function CountField({ value, onChange, words = false }: { value: 3 | 4; onChange: (v: 3 | 4) => void; words?: boolean }) {
+function CountField({ value, onChange, words = false }: { value: PreviewCount; onChange: (v: PreviewCount) => void; words?: boolean }) {
+  const choices = countChoices(value, words);
   return (
     <div className="space-y-1.5">
       <p id="studio-count-label" className="text-sm font-medium">
         {words ? B.wordsPlan.countLabel : B.options.count}
       </p>
       <div role="radiogroup" aria-labelledby="studio-count-label" className="flex gap-2">
-        {([3, 4] as const).map((k) => (
+        {choices.map((k) => (
           <button
             key={k}
             type="button"

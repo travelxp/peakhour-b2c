@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { Lightbulb, Loader2 } from "lucide-react";
@@ -11,12 +11,13 @@ import { useIdeaNotNow } from "@/hooks/use-idea-not-now";
 import { useCancelJob, useJobs } from "@/hooks/use-jobs";
 import { useStudioAbilities, useShortlistCount } from "@/hooks/use-studio-flow";
 import { useLibrary } from "@/hooks/use-studio-library";
-import { usePostIdeas } from "@/hooks/use-studio";
-import type { PostIdea } from "@/lib/api/creative";
+import { usePlanIdeas, usePostIdeas } from "@/hooks/use-studio";
+import type { PlanIdea, PostIdea } from "@/lib/api/creative";
 import type { LibraryItem } from "@/lib/api/creative";
 import { goodUntil, ideasFeedStatus, STUDIO_ROUTES } from "@/lib/studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { STUDIO_PATHS } from "@/lib/studio-flow";
+import { channelLabel } from "@/lib/studio-publish";
 import { jobLine, studioJobs, workHref } from "@/lib/studio-strip";
 
 // The brief opens beside a chosen idea, so its picker and form load after the list paints.
@@ -31,6 +32,26 @@ export function ideaTitle(idea: PostIdea): string {
 export function madeForIdea(idea: PostIdea, items: LibraryItem[]): LibraryItem[] {
   const ids = new Set(idea.productIds);
   return items.filter((i) => i.productIds.some((p) => ids.has(p))).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+/** A day, as "12 Dec"; empty when the idea has none. */
+export function ideaDay(iso: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" });
+}
+
+/** What Studio has made for a Content Plan idea, in the words of the prototype's rows ("3 previews kept", "nothing made yet"). */
+export function planMadeLine(made: PlanIdea["made"]): string {
+  if (made.hasFinal) return "Final made";
+  if (made.keptPreviews > 0) return `${made.keptPreviews} ${made.keptPreviews === 1 ? "preview" : "previews"} kept`;
+  if (made.plans > 0) return "Plan started";
+  return "Nothing made yet";
+}
+
+/** The channels an idea is for, as plain names ("Instagram, LinkedIn"). */
+export function planChannels(channels: string[]): string {
+  return channels.map(channelLabel).join(", ");
 }
 
 /** Page header actions: the Shortlist with its count, and Made in Studio in Drive. */
@@ -158,6 +179,83 @@ function SavedPlans() {
   );
 }
 
+/** The Content Plan ideas still to be made, beside the brief for the one picked. A failed read says so; it never reads as "no ideas". */
+function PlanIdeasList({ q }: { q: ReturnType<typeof usePlanIdeas> }) {
+  const status = ideasFeedStatus(q);
+  const list = q.data?.ideas ?? [];
+  if (status === "loading") return <LoadingState shape="split" label="Loading ideas from Content Plan" />;
+  if (status === "offline") return <ErrorState what="your Content Plan ideas" reason="You're offline." onRetry={() => void q.refetch()} />;
+  if (status === "error") return <ErrorState what="your Content Plan ideas" onRetry={() => void q.refetch()} />;
+  if (list.length === 0) {
+    return (
+      <EmptyState
+        title="No ideas waiting in Content Plan"
+        text="Ideas you plan in Content Plan show up here to make pictures for."
+        action={
+          <Button asChild variant="outline">
+            <Link href="/dashboard/content/plan">Open Content Plan</Link>
+          </Button>
+        }
+      />
+    );
+  }
+  return (
+    <QueueSplit
+      items={list}
+      itemKey={(i) => i.id}
+      listLabel="Ideas from Content Plan"
+      renderItem={(i) => (
+        <span className="min-w-0 flex-1">
+          <span className="flex items-baseline justify-between gap-2">
+            <span className="truncate font-medium">{i.title}</span>
+            <span className="shrink-0 text-micro text-muted-foreground">{ideaDay(i.targetDate)}</span>
+          </span>
+          <span className="block truncate text-micro text-muted-foreground">
+            Idea from Content Plan{i.channels.length > 0 ? ` · ${planChannels(i.channels)}` : ""} · {planMadeLine(i.made)}
+          </span>
+        </span>
+      )}
+      renderDetail={(i) => (
+        <section className="space-y-3 rounded-lg border bg-card p-4" aria-labelledby="studio-plan-idea-detail">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 id="studio-plan-idea-detail" className="font-display text-base font-semibold">
+              {i.title}
+            </h2>
+            <span className="text-sm text-muted-foreground">
+              from <Link href="/dashboard/content/plan" className="underline underline-offset-2">Content Plan</Link>
+              {ideaDay(i.targetDate) ? ` · post on ${ideaDay(i.targetDate)}` : ""}
+            </span>
+          </div>
+          {i.summary && <p className="text-sm text-muted-foreground">“{i.summary}”</p>}
+          <BriefScreen key={i.id} planIdea={i} />
+        </section>
+      )}
+    />
+  );
+}
+
+/** Where Make's ideas come from: the products and the calendar, or the Content Plan. */
+function IdeaSourceChips({ source, onPick, products, plan }: { source: "products" | "plan"; onPick: (s: "products" | "plan") => void; products: number | null; plan: number | null }) {
+  const chip = (id: "products" | "plan", label: string, n: number | null) => (
+    <button
+      key={id}
+      type="button"
+      aria-pressed={source === id}
+      onClick={() => onPick(id)}
+      className={`min-h-9 rounded-full border px-3.5 text-[13px] transition-colors ${source === id ? "border-foreground bg-foreground text-background" : "bg-card hover:bg-accent"}`}
+    >
+      {label}
+      {n !== null && <em className="ms-1.5 not-italic opacity-70">{n}</em>}
+    </button>
+  );
+  return (
+    <div className="flex flex-wrap gap-2" role="group" aria-label="Where the ideas come from">
+      {chip("products", "Ideas from your products", products)}
+      {chip("plan", "Ideas from Content Plan", plan)}
+    </div>
+  );
+}
+
 /** Studio › Make (T2): Running now, then the ideas list beside the brief form (product, format, previews, price on the button) and Already made. */
 export function MakePage() {
   const ideas = usePostIdeas();
@@ -165,12 +263,22 @@ export function MakePage() {
   const list = ideas.data?.ideas;
   const { hidden, announcement, onNotNow } = useIdeaNotNow(list, ideas.data?.coolingDays);
   const visible = (list ?? []).filter((i) => !hidden.has(i.id));
+  const plan = usePlanIdeas();
+  const planStatus = ideasFeedStatus(plan);
+  // The merchant's own pick wins; until then Make opens on the products' ideas, or on the Content Plan's when the products have none and the plan has some.
+  const [picked, setPicked] = useState<"products" | "plan" | null>(null);
+  const source = picked ?? (status === "ready" && visible.length === 0 && planStatus === "ready" && (plan.data?.ideas.length ?? 0) > 0 ? "plan" : "products");
   return (
     <div className="space-y-4">
       <RunningNow />
       <p role="status" aria-live="polite" className="sr-only">
         {announcement}
       </p>
+      <IdeaSourceChips source={source} onPick={setPicked} products={status === "ready" ? visible.length : null} plan={planStatus === "ready" ? (plan.data?.ideas.length ?? 0) : null} />
+      {source === "plan" ? (
+        <PlanIdeasList q={plan} />
+      ) : (
+        <>
       {status === "loading" && <LoadingState shape="split" label="Loading ideas" />}
       {status === "offline" && <ErrorState what="your ideas" reason="You're offline." onRetry={() => void ideas.refetch()} />}
       {status === "error" && <ErrorState what="your ideas" onRetry={() => void ideas.refetch()} />}
@@ -229,6 +337,8 @@ export function MakePage() {
               {STUDIO_COPY.ideas.startFromScratch}
             </Link>
           </p>
+        </>
+      )}
         </>
       )}
       <SavedPlans />

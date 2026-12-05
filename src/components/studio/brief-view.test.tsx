@@ -171,6 +171,20 @@ describe("the plan: states", () => {
     expect(makeButton(html, "Make 4 previews")).not.toContain('disabled=""');
   });
 
+  it("the count offers 2, 4 and 6 previews, and words only still 3 or 4 options", () => {
+    const html = render({ count: 4 });
+    for (const k of [2, 4, 6]) expect(html).toContain(`${k} previews`);
+    expect(html).not.toMatch(/>3 previews</);
+    const words = render({ kind: "words", count: 4 });
+    expect(words).toContain("3 options");
+    expect(words).not.toContain("6 options");
+    expect(render({ count: 6 })).toContain("Make 6 previews");
+    expect(render({ count: 2 })).toContain("Make 2 previews");
+  });
+  it("a plan saved with a count the page no longer offers still shows it, selected", () => {
+    const html = render({ count: 3 });
+    expect(html).toMatch(/aria-checked="true"[^>]*>3 previews</);
+  });
   it("the button says how many previews the segmented count chose", () => {
     expect(render({ count: 3 })).toContain("Make 3 previews");
   });

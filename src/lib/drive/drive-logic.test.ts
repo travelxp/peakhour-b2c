@@ -39,6 +39,12 @@ describe("the list request a set of filters makes", () => {
     const p = toListParams({ ...NO_FILTERS, q: "  diwali reel with the blue tin ", kind: "video", channel: "instagram", used: "unused", source: "ai_generated", visibility: "private", collectionId: "c1", sort: "name" }, 3);
     expect(p).toEqual({ status: "active", page: 3, limit: 40, sort: "name", q: "diwali reel with the blue tin", kind: "video", channel: "instagram", used: "unused", source: "ai_generated", visibility: "private", collectionId: "c1" });
   });
+  it("Made in Studio is the file's own marker, sent as madeIn and never as a source", () => {
+    const p = toListParams({ ...NO_FILTERS, madeIn: "studio" }, 1);
+    expect(p).toEqual({ status: "active", page: 1, limit: 40, sort: "newest", madeIn: "studio" });
+    expect(p).not.toHaveProperty("source");
+    expect(isFiltered({ ...NO_FILTERS, madeIn: "studio" })).toBe(true);
+  });
   it("Live in ads is the smart collection of that name, and a chosen collection wins over it", () => {
     expect(toListParams({ ...NO_FILTERS, kind: "live", liveCollectionId: "live1" }, 1)).toMatchObject({ collectionId: "live1" });
     expect(toListParams({ ...NO_FILTERS, kind: "live", liveCollectionId: "live1" }, 1)).not.toHaveProperty("kind");
