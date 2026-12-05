@@ -83,11 +83,13 @@ export function NewCampaignScreen() {
     const now = new Date();
     const n = Number(budget);
     const brief = { goal, text, budget: budgetOpen && Number.isFinite(n) && n > 0 ? n : undefined, offer: offerOpen && offer.trim() ? offer.trim() : undefined };
+    let read = false;
     try {
       let plan = draftPlan(brief, { id: "new", now, currency: planCtx.currency, connections: planCtx.connections });
       if (useWords) {
         const r = await words.mutateAsync({ text: sentence, currency: planCtx.currency, connectedChannels: connectedChannels(planCtx.connections), ...quoteTokenFor(price) });
         // The goal the sentence gave decides which apps are recommended, so the draft is made again from it.
+        read = true;
         plan = applyWords(draftPlan({ ...brief, goal: r.fields.goal ?? goal, budget: r.fields.budget ?? brief.budget, offer: r.fields.offer ?? brief.offer }, { id: "new", now, currency: planCtx.currency, connections: planCtx.connections }), r.fields);
       }
       plan = withFocusChannel(plan, focus, planCtx.connections);
@@ -96,7 +98,10 @@ export function NewCampaignScreen() {
     } catch (err) {
       const q = planUnclearQuestion(err);
       if (q) setQuestion(q);
-      else {
+      else if (read) {
+        // The sentence was read (and charged once) but the plan could not be saved: say so, rather than the line for a refused read.
+        setFailure(`Your sentence was read, but the plan could not be saved${err instanceof ApiError && err.code === "TOO_MANY_PLANS" ? `: ${err.message}` : ". Try again in a moment"}. The reading was charged once, and it shows on your Peaks page.`);
+      } else {
         setFailure(draftErrorLine(err));
         if (err instanceof ApiError && err.code === "QUOTE_NOT_HONOURED") void queryClient.resetQueries({ queryKey: ["peaks-quote"] });
       }
@@ -123,7 +128,7 @@ export function NewCampaignScreen() {
         </div>
         <label className="block space-y-1.5">
           <span className="sr-only">Describe the campaign</span>
-          <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} placeholder="For example: Sell Christmas hampers to companies in Kochi and Bengaluru before 20 Dec" />
+          <Textarea value={text} onChange={(e) => setText(e.target.value)} maxLength={600} rows={3} placeholder="For example: Sell Christmas hampers to companies in Kochi and Bengaluru before 20 Dec" />
         </label>
         {DETAIL_KEYS.some((k) => tokens[k]) && (
           <p className="flex flex-wrap items-center gap-2 text-sm" aria-live="polite">
