@@ -13,6 +13,7 @@ import { DiscoveryProgressStrip } from "@/components/dashboard/discovery-progres
 import { useNeedsYou } from "@/hooks/use-needs-you";
 import { useWorkLog } from "@/hooks/use-work-log";
 import { useHomeSummary } from "@/hooks/use-home-summary";
+import { useSetupChecks } from "@/hooks/use-home-tiles";
 import { useOrgMembers } from "@/hooks/use-control-plane";
 import { displayBusinessName } from "@/lib/business-name";
 import { connectedAccounts, homeNeedsRows, needsYouSummary, setupDoneCount, setupSteps, type HomeSetupStep } from "@/lib/home-overview";
@@ -48,6 +49,7 @@ function HomePage() {
   const needs = useNeedsYou();
   const log = useWorkLog({ window: w });
   const home = useHomeSummary();
+  const setupChecks = useSetupChecks();
 
   const stats = useQuery({
     queryKey: ["dashboard-stats", org?._id],
@@ -73,6 +75,7 @@ function HomePage() {
   const steps: HomeSetupStep[] = setupSteps({
     hasStore,
     hasAccounts: accounts ? accounts.length > 0 : null,
+    hasLeadTest: setupChecks.data ? setupChecks.data.testLeadDelivered : null,
     hasLimits: stats.data ? stats.data.hasBudget : null,
     hasTeam: members.data ? members.data.length > 1 : null,
   });
@@ -101,6 +104,8 @@ function HomePage() {
         onRetry={needs.refetch}
         summary={needsYouSummary(needs.total, needs.byPillar)}
         alsoWaiting={needs.alsoWaiting}
+        alsoReasons={needs.alsoWaitingReasons}
+        alsoAtLeast={needs.alsoWaitingAtLeast}
         emptyText="Nothing is waiting on you."
       />
 

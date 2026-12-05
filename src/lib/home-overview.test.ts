@@ -169,7 +169,7 @@ describe("formatStoreMoney", () => {
 });
 
 describe("setupSteps", () => {
-  const known = { hasStore: true, hasAccounts: true, hasLimits: false, hasTeam: false };
+  const known = { hasStore: true, hasAccounts: true, hasLeadTest: null, hasLimits: false, hasTeam: false };
 
   it("is one list of five, each step once, with the design's order", () => {
     const steps = setupSteps(known);
@@ -177,14 +177,21 @@ describe("setupSteps", () => {
     expect(new Set(steps.map((s) => s.label)).size).toBe(5);
   });
 
-  it("counts only the steps a read says are done; the lead form has no source so it is never counted", () => {
+  it("counts only the steps a read says are done; an unread lead-form check is never counted", () => {
     expect(setupDoneCount(setupSteps(known))).toBe(2);
-    expect(setupDoneCount(setupSteps({ hasStore: true, hasAccounts: true, hasLimits: true, hasTeam: true }))).toBe(4);
+    expect(setupDoneCount(setupSteps({ hasStore: true, hasAccounts: true, hasLeadTest: null, hasLimits: true, hasTeam: true }))).toBe(4);
     expect(setupSteps(known).find((s) => s.key === "leadform")?.done).toBeNull();
   });
 
+  it("marks the lead-form step done once a test lead was delivered, and not done when none was", () => {
+    expect(setupSteps({ ...known, hasLeadTest: true }).find((s) => s.key === "leadform")?.done).toBe(true);
+    expect(setupSteps({ ...known, hasLeadTest: false }).find((s) => s.key === "leadform")?.done).toBe(false);
+    expect(setupDoneCount(setupSteps({ ...known, hasLeadTest: true }))).toBe(3);
+    expect(setupDoneCount(setupSteps({ ...known, hasLeadTest: false }))).toBe(2);
+  });
+
   it("treats an unreadable step as outstanding, not done", () => {
-    const steps = setupSteps({ hasStore: null, hasAccounts: null, hasLimits: null, hasTeam: null });
+    const steps = setupSteps({ hasStore: null, hasAccounts: null, hasLeadTest: null, hasLimits: null, hasTeam: null });
     expect(setupDoneCount(steps)).toBe(0);
     expect(setupOutstanding(steps)).toBe(true);
   });

@@ -4,19 +4,18 @@ import Link from "next/link";
 import { Tile, TileGrid, deltaOf } from "@/components/console/tile";
 import { useWindow } from "@/components/console/window-picker";
 import { useAuth } from "@/providers/auth-provider";
-import { useCommerceSummary } from "@/hooks/use-commerce-summary";
 import { useAnalyticsInsights } from "@/hooks/use-analytics-insights";
 import { useCreditsBalance } from "@/hooks/use-credits";
-import { useHomeWork } from "@/hooks/use-home-work";
+import { useHomeTiles } from "@/hooks/use-home-tiles";
 import { formatStoreMoney } from "@/lib/home-overview";
 
 const LINK = "underline-offset-2 hover:underline";
 
 /**
- * The four Home tiles: Sales (split into ads, posts and store, each linking to its results), Leads, Site visits, Peaks used.
+ * The four Home tiles: Sales (split into store, ads and posts, each linking to its results), Leads, Site visits, Peaks used.
  * Every tile is a real read. A number nothing can supply says why on the tile (rule E2); it is never a 0.
- *  - Sales: the store's own orders (commerce summary, its own window). Ads and posts sales have no cross-pillar endpoint yet.
- *  - Leads: leads Peakhour captured in the page window (/v1/home/work).
+ *  - Sales and Leads: GET /v1/home/tiles, for the page window with the window before it (the delta). Store is every sold order; Ads is
+ *    the part Peakhour's order verdicts credited to a paid campaign (it says how far verdicts reach); Posts has no source and says so.
  *  - Site visits: GA4 sessions for the period GA4 reports (its own window, said on the tile), with its week-over-week change.
  *  - Peaks used: this month's Peaks used and left (the Peaks wallet window).
  */
@@ -24,30 +23,33 @@ export function HomeTiles() {
   const w = useWindow();
   const { user } = useAuth();
   const locale = user?.preferences?.numberFormat || undefined;
-  const commerce = useCommerceSummary();
   const workDays = Math.min(Math.max(w.days, 1), 90);
-  const work = useHomeWork(workDays);
+  const tiles = useHomeTiles(workDays);
   const ga = useAnalyticsInsights();
   const credits = useCreditsBalance();
   const nf = (n: number) => n.toLocaleString(locale);
 
   // Sales ----------------------------------------------------
-  const store = commerce.data;
-  const currency = store?.store.currency ?? null;
-  const gmv = store && store.ordersConnected && !store.orderDerived.switchingOn && currency ? store.orderDerived : null;
-  const salesNa = commerce.isError ? "Couldn't read store sales" : !store ? undefined : gmv ? undefined : "Store orders are not readable yet";
+  const t = tiles.data;
+  const currency = t?.currency ?? null;
+  const store = t?.sales.store;
+  const ads = t?.sales.ads;
+  const posts = t?.sales.posts;
+  const money = (minor: number) => (currency ? formatStoreMoney(minor, currency, locale) : String(minor));
+  const salesNa = tiles.isError ? "Couldn't read sales" : store && store.now === null ? (store.reason ?? "Store sales are not readable yet") : undefined;
+  const vsPrior = w.compareLabel || undefined;
+  const salesDelta = w.compare && store?.now && store.prev ? deltaOf(store.now.valueMinor, store.prev.valueMinor, { vs: vsPrior }) : undefined;
+  const decided = ads ? new Date(ads.decidedThrough).toLocaleDateString(locale, { day: "numeric", month: "short" }) : "";
   const salesSplit = (
     <>
-      <span>
-        {gmv && currency ? `Store ${formatStoreMoney(gmv.gmvMinor, currency, locale)} (${nf(gmv.orderCount)} orders, last ${gmv.windowDays} days)` : "Store: not counted"}
-      </span>
+      <span>{store?.now ? `Store ${money(store.now.valueMinor)} (${nf(store.now.orders)} orders)` : "Store: not counted"}</span>
       {" · "}
       <Link href="/dashboard/growth/working" className={LINK}>
-        Ads: not counted yet
+        {ads?.now ? `Ads ${money(ads.now.valueMinor)}${ads.atLeast ? " or more" : ""} (orders to ${decided})` : `Ads: not available yet${ads?.reason ? `. ${ads.reason}` : ""}`}
       </Link>
       {" · "}
       <Link href="/dashboard/content/results" className={LINK}>
-        Posts: not counted yet
+        {posts?.now ? `Posts ${money(posts.now.valueMinor)}` : `Posts: not available yet${posts?.reason ? `. ${posts.reason}` : ""}`}
       </Link>
       {" · "}
       <Link href="/dashboard/commerce" className={LINK}>
@@ -57,8 +59,9 @@ export function HomeTiles() {
   );
 
   // Leads ----------------------------------------------------
-  const leads = work.data?.totals.leads_captured;
-  const leadsNa = work.isError ? "Couldn't read leads" : undefined;
+  const leads = t?.leads.now;
+  const leadsNa = tiles.isError ? "Couldn't read leads" : undefined;
+  const leadsDelta = w.compare && t ? deltaOf(t.leads.now, t.leads.prev, { vs: vsPrior }) : undefined;
 
   // Site visits ----------------------------------------------
   const g = ga.data;
@@ -73,14 +76,16 @@ export function HomeTiles() {
     <TileGrid>
       <Tile
         label="Sales"
-        value={gmv && currency ? formatStoreMoney(gmv.gmvMinor, currency, locale) : undefined}
-        na={commerce.isPending ? "Reading…" : salesNa}
+        value={store?.now ? money(store.now.valueMinor) : undefined}
+        na={tiles.isPending ? "Reading…" : salesNa}
+        delta={salesDelta}
         source={salesSplit}
       />
       <Tile
         label="Leads"
         value={leads !== undefined ? nf(leads) : undefined}
-        na={work.isPending ? "Reading…" : leadsNa}
+        na={tiles.isPending ? "Reading…" : leadsNa}
+        delta={leadsDelta}
         // A custom range is not passed on: the feed counts back from today, up to 90 days, and the tile says so.
         source={`captured by Peakhour · ${w.window === "custom" ? `last ${workDays} days` : w.label}`}
         href="/dashboard/leads"

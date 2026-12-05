@@ -61,7 +61,7 @@ const ALSO_HREF: Record<keyof AlsoWaiting, { label: string; href: string }> = {
  * The uncounted "Also waiting" line: queues that keep their own badges (rule E8). A `null` count reads "?" (unreadable), never 0.
  * Example: `<AlsoWaitingLine alsoWaiting={needs.alsoWaiting} />`
  */
-export function AlsoWaitingLine({ alsoWaiting, only }: { alsoWaiting: AlsoWaiting; only?: (keyof AlsoWaiting)[] }) {
+export function AlsoWaitingLine({ alsoWaiting, only, reasons, atLeast }: { alsoWaiting: AlsoWaiting; only?: (keyof AlsoWaiting)[]; reasons?: Partial<Record<keyof AlsoWaiting, string>>; atLeast?: Partial<Record<keyof AlsoWaiting, true>> }) {
   const keys = (Object.keys(ALSO_HREF) as (keyof AlsoWaiting)[]).filter((k) => !only || only.includes(k));
   return (
     <p className="text-sm text-muted-foreground" data-slot="also-waiting">
@@ -69,8 +69,8 @@ export function AlsoWaitingLine({ alsoWaiting, only }: { alsoWaiting: AlsoWaitin
       {keys.map((k, i) => (
         <React.Fragment key={k}>
           {i > 0 && " · "}
-          <Link href={ALSO_HREF[k].href} className="underline-offset-2 hover:underline">
-            {ALSO_HREF[k].label} {alsoWaiting[k] ?? "?"}
+          <Link href={ALSO_HREF[k].href} className="underline-offset-2 hover:underline" title={alsoWaiting[k] === null ? reasons?.[k] : undefined}>
+            {ALSO_HREF[k].label} {alsoWaiting[k] === null ? "?" : `${alsoWaiting[k]}${atLeast?.[k] ? "+" : ""}`}
           </Link>
         </React.Fragment>
       ))}
@@ -84,13 +84,17 @@ export function AlsoWaitingLine({ alsoWaiting, only }: { alsoWaiting: AlsoWaitin
  * `summary` is the right-hand text in the header ("3 to approve · 5 comments"). Pass `alsoWaiting` to add the uncounted line.
  * Example: `<NeedsYouList items={needs.byPillar.content} status={needs.status} onRetry={needs.refetch} alsoWaiting={needs.alsoWaiting} />`
  */
-export function NeedsYouList({ items, status = "ok", onRetry, title = "Needs you", summary, alsoWaiting, alsoOnly, emptyText = "Nothing is waiting on you.", className }: {
+export function NeedsYouList({ items, status = "ok", onRetry, title = "Needs you", summary, alsoWaiting, alsoReasons, alsoAtLeast, alsoOnly, emptyText = "Nothing is waiting on you.", className }: {
   items: NeedsYouRow[];
   status?: "ok" | "error" | "loading";
   onRetry?: () => void;
   title?: string;
   summary?: React.ReactNode;
   alsoWaiting?: AlsoWaiting;
+  /** Why a null count is null (shown on hover), from `useNeedsYou().alsoWaitingReasons`. */
+  alsoReasons?: Partial<Record<keyof AlsoWaiting, string>>;
+  /** Counts that stopped at a cap, from `useNeedsYou().alsoWaitingAtLeast`. */
+  alsoAtLeast?: Partial<Record<keyof AlsoWaiting, true>>;
   alsoOnly?: (keyof AlsoWaiting)[];
   emptyText?: string;
   className?: string;
@@ -139,7 +143,7 @@ export function NeedsYouList({ items, status = "ok", onRetry, title = "Needs you
           ))}
         </ul>
       )}
-      {alsoWaiting && status === "ok" ? <AlsoWaitingLine alsoWaiting={alsoWaiting} only={alsoOnly} /> : null}
+      {alsoWaiting && status === "ok" ? <AlsoWaitingLine alsoWaiting={alsoWaiting} only={alsoOnly} reasons={alsoReasons} atLeast={alsoAtLeast} /> : null}
     </section>
   );
 }

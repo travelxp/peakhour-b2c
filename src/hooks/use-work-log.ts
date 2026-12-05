@@ -1,105 +1,99 @@
 "use client";
 
-import { useHomeSummary, type ActivityMetric, type HomeSummary } from "@/hooks/use-home-summary";
-import { useHomeWork, type HomeWork } from "@/hooks/use-home-work";
-import { useJobs, type Job } from "@/hooks/use-jobs";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { getWorkLog, type WorkLogEntryWire, type WorkLogKindWire, type WorkLogPageWire } from "@/lib/api/console-home";
 import type { Pillar } from "@/hooks/use-needs-you";
 import type { WorkLogRow } from "@/components/console/work-log";
+import { useAuth } from "@/providers/auth-provider";
 
 /**
- * "What Peakhour did" as one feed of verb sentences, for Home (all pillars) and every pillar home (filtered).
+ * "What Peakhour did" as one feed of verb sentences, for Home (all pillars), every pillar home (filtered) and Activity.
  *
- * SOURCES TODAY (api row CB-3 wants one activity endpoint):
- *  - GET /v1/home/work?days=N: counts per metric over the window (published, drafted, leads captured, conversations resolved, reviews replied,
- *    actions executed). Counts only, NOT per pillar, so it serves the unfiltered feed.
- *  - GET /v1/home/summary `activity`: counts per pillar and metric, but only for the last `windowHours` (overnight), so a pillar-filtered feed
- *    is limited to that and `note` says so. It is the only per-pillar source.
- *  - GET /v1/jobs?status=recent: jobs finished or failed in the last 24 hours (no pillar on a job), shown only in the unfiltered feed.
- * MISSING: a per-pillar count over an arbitrary window; per-item rows ("Published the Cardamom story post") with links; spend lines.
+ * SOURCE: GET /v1/work-log (api row CB-3): the activity ledger, finished and failed jobs, and one row per thing Peakhour did in each
+ * pillar (a post published, a draft written, a lead captured, a conversation resolved, a Google review answered, a store change), merged
+ * newest first and paged by a cursor. The api words every row and links it; this hook maps and pages, it composes nothing.
+ *
+ * RULES: a failed read is `status: "error"`, never an empty feed (E1). A source the api could not read is named in `note`, so a
+ * feed missing its failed jobs says so rather than looking calm.
  */
 
 export interface UseWorkLogArgs {
-  /** Filter to one pillar. Pillars with no activity source (studio, leads, website, account) return no rows. */
+  /** Filter to one pillar. */
   pillar?: Pillar;
-  /** The page window; only `days` is read. */
+  /** The page window; only `days` is read (a custom range counts back from today, up to 90 days). */
   window: { days: number };
 }
 
 export interface WorkLog {
   rows: WorkLogRow[];
   status: "ok" | "error" | "loading";
-  /** Set when the feed covers a shorter span than the window ("last 24 hours only"). */
+  /** Set when a source of the feed could not be read ("Failed jobs could not be read."). */
   note?: string;
+  /** More rows exist than are listed. */
+  hasMore: boolean;
+  loadMore: () => void;
+  loadingMore: boolean;
   refetch: () => void;
 }
 
-const PILLAR_TO_SUMMARY: Partial<Record<Pillar, string>> = { content: "content", growth: "growth", commerce: "commerce", presence: "presence", inbox: "support" };
+/** Rows per page: Home and the pillar homes show one page; Activity pages on. */
+export const WORK_LOG_PAGE = 25;
 
-const plural = (n: number, one: string, many: string) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+const SOURCE_WORDS: Record<WorkLogKindWire, string> = {
+  job: "finished and failed jobs",
+  ledger: "requests from your team",
+  published: "published posts",
+  drafted: "drafts",
+  lead: "captured leads",
+  resolved: "resolved conversations and answered reviews",
+  review_reply: "answered reviews",
+  action: "store changes",
+};
 
-/** The sentence for one metric count: starts with a verb, never a bare number. */
-export function metricSentence(metric: ActivityMetric, n: number): string {
-  switch (metric) {
-    case "published": return `Published ${plural(n, "post", "posts")}`;
-    case "drafted": return `Drafted ${plural(n, "item", "items")}`;
-    case "leads_captured": return `Captured ${plural(n, "lead", "leads")}`;
-    case "conversations_resolved": return `Resolved ${plural(n, "conversation", "conversations")}`;
-    case "reviews_replied": return `Replied to ${plural(n, "review", "reviews")}`;
-    case "actions_executed": return `Changed ${plural(n, "thing", "things")}`;
-  }
+export function rowOf(e: WorkLogEntryWire): WorkLogRow {
+  return { id: e.id, title: e.title, ...(e.meta ? { meta: e.meta } : {}), ...(e.href ? { href: e.href, linkLabel: e.linkLabel } : {}) };
 }
 
-const ORDER: ActivityMetric[] = ["published", "drafted", "reviews_replied", "conversations_resolved", "leads_captured", "actions_executed"];
+/** "Some of this could not be read: finished and failed jobs." Empty when every source answered. Exported for tests. */
+export function failedSourcesNote(pages: readonly Pick<WorkLogPageWire, "failedSources">[]): string | undefined {
+  const failed = [...new Set(pages.flatMap((p) => p.failedSources))];
+  return failed.length === 0 ? undefined : `Some of this could not be read: ${failed.map((k) => SOURCE_WORDS[k] ?? k).join(", ")}.`;
+}
 
-/** Pure: build rows from the sources. Exported for tests. */
-export function buildWorkLog(i: { pillar?: Pillar; work?: HomeWork; summary?: HomeSummary; jobs?: Job[] }): { rows: WorkLogRow[]; note?: string } {
+/** Pure: the pages the api sent as the hook's rows (a row seen on two pages is listed once). Exported for tests. */
+export function mapWorkLog(pages: readonly WorkLogPageWire[] | undefined, failed: boolean): Pick<WorkLog, "rows" | "status" | "note" | "hasMore"> {
+  if (failed) return { rows: [], status: "error", hasMore: false };
+  if (!pages) return { rows: [], status: "loading", hasMore: false };
+  const seen = new Set<string>();
   const rows: WorkLogRow[] = [];
-  let note: string | undefined;
-  if (i.pillar) {
-    const key = PILLAR_TO_SUMMARY[i.pillar];
-    if (key && i.summary) {
-      note = `Covers the last ${i.summary.activity.windowHours} hours only.`;
-      const byMetric = new Map<ActivityMetric, number>();
-      for (const p of i.summary.activity.pillars) if (p.pillar === key) byMetric.set(p.metric, (byMetric.get(p.metric) ?? 0) + p.count);
-      for (const m of ORDER) {
-        const n = byMetric.get(m) ?? 0;
-        if (n > 0) rows.push({ id: `summary:${key}:${m}`, title: metricSentence(m, n) });
-      }
-    }
-    return { rows, note };
-  }
-  if (i.work) {
-    for (const m of ORDER) {
-      const n = i.work.totals[m] ?? 0;
-      if (n > 0) rows.push({ id: `work:${m}`, title: metricSentence(m, n) });
+  for (const p of pages) {
+    for (const e of p.entries) {
+      if (seen.has(e.id)) continue;
+      seen.add(e.id);
+      rows.push(rowOf(e));
     }
   }
-  for (const j of i.jobs ?? []) {
-    if (j.status === "done") rows.push({ id: `job:${j._id}`, title: `Finished ${j.displayName ?? j.kind}`, meta: j.displayHint, href: "/dashboard/activity", linkLabel: "Open" });
-    if (j.status === "failed") rows.push({ id: `job:${j._id}`, title: `Could not finish ${j.displayName ?? j.kind}`, meta: j.displayHint, href: "/dashboard/activity", linkLabel: "See what failed" });
-  }
-  return { rows };
+  return { rows, status: "ok", note: failedSourcesNote(pages), hasMore: pages[pages.length - 1]?.nextCursor != null };
 }
 
-/** See the file comment. A failed source is `status: "error"`, never an empty feed (rule E1). */
+export const workLogKey = (businessId: string | undefined, pillar: Pillar | undefined, days: number) => ["work-log", businessId ?? "none", pillar ?? "all", days] as const;
+
+/** See the file comment. */
 export function useWorkLog({ pillar, window }: UseWorkLogArgs): WorkLog {
-  const summary = useHomeSummary();
-  const work = useHomeWork(Math.min(Math.max(window.days, 1), 90));
-  const jobs = useJobs("recent");
-  const perPillar = !!pillar;
-  const failed = perPillar ? summary.isError : work.isError;
-  const pending = perPillar ? !summary.data && !summary.isError : !work.data && !work.isError;
-  const built = buildWorkLog({ pillar, work: work.data, summary: summary.data, jobs: jobs.data?.rows });
-  // The unfiltered feed also lists finished and failed jobs: when that read fails, say so rather than drop "Could not finish X" lines silently (E1).
-  const jobsUnread = !perPillar && jobs.isError;
+  const { business } = useAuth();
+  const days = Math.min(Math.max(Math.floor(window.days), 1), 90);
+  const q = useInfiniteQuery({
+    queryKey: workLogKey(business?._id, pillar, days),
+    queryFn: ({ pageParam }) => getWorkLog({ pillar, days, limit: WORK_LOG_PAGE, ...(pageParam ? { cursor: pageParam } : {}) }),
+    initialPageParam: "",
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    enabled: Boolean(business?._id),
+    staleTime: 30_000,
+  });
   return {
-    ...built,
-    note: built.note ?? (jobsUnread ? "Failed jobs could not be read." : undefined),
-    status: failed ? "error" : pending ? "loading" : "ok",
-    refetch: () => {
-      void summary.refetch();
-      void work.refetch();
-      void jobs.refetch();
-    },
+    ...mapWorkLog(q.data?.pages, q.isError && !q.data),
+    loadMore: () => void q.fetchNextPage(),
+    loadingMore: q.isFetchingNextPage,
+    refetch: () => void q.refetch(),
   };
 }

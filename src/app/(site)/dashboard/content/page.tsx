@@ -91,6 +91,8 @@ function ContentHome() {
         onRetry={needs.refetch}
         summary={summaryText}
         alsoWaiting={needs.alsoWaiting}
+        alsoReasons={needs.alsoWaitingReasons}
+        alsoAtLeast={needs.alsoWaitingAtLeast}
         alsoOnly={["comments"]}
         emptyText="Nothing is waiting on you in Content."
       />
