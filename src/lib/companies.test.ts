@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EngagerScore, EngagersResponse } from "@/lib/api/linkedin-content";
-import { companiesFromEngagers, kindsLine, peopleNotGrouped } from "./companies";
+import { companiesFromEngagers, kindsLine, leadOfCompany, peopleNotGrouped } from "./companies";
 
 const e = (over: Omit<Partial<EngagerScore>, "signals"> & { signals?: Partial<EngagerScore["signals"]> }): EngagerScore => ({
   actorUrn: "urn:li:organization:1",
@@ -30,5 +30,17 @@ describe("companies from engagers", () => {
   it("says what they did in words, and says so when nothing was counted", () => {
     expect(kindsLine({ comments: 1, reactions: 7, reposts: null, mentions: 0 })).toBe("7 reactions · 1 comment");
     expect(kindsLine({ comments: 0, reactions: 0, reposts: null, mentions: null })).toBe("No engagement counted");
+  });
+});
+
+describe("which company Pages are already leads", () => {
+  const groups = [{ name: "Hotel Malabar Group" }, { name: "Infopark Kochi HR" }];
+  it("matches by name, ignoring case and punctuation", () => {
+    expect(leadOfCompany({ name: "hotel-malabar GROUP" }, groups)).toBe(groups[0]);
+    expect(leadOfCompany({ name: "Hive & Desk" }, groups)).toBeNull();
+  });
+  it("never matches an empty name, and reads nothing while the leads are unread", () => {
+    expect(leadOfCompany({ name: "!!!" }, [{ name: "???" }])).toBeNull();
+    expect(leadOfCompany({ name: "Hotel Malabar Group" }, undefined)).toBeNull();
   });
 });

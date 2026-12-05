@@ -51,3 +51,13 @@ export function kindsLine(r: Pick<CompanyRow, "comments" | "reactions" | "repost
   const part = (n: number | null, one: string, many: string) => (n === null || n === 0 ? null : `${n} ${n === 1 ? one : many}`);
   return [part(r.reactions, "reaction", "reactions"), part(r.comments, "comment", "comments"), part(r.reposts, "share", "shares"), part(r.mentions, "mention", "mentions")].filter(Boolean).join(" · ") || "No engagement counted";
 }
+
+/** The api's `companyKey`, kept in step: lower case, letters and digits only, so "Hotel Malabar Group" and "hotel-malabar group" are one company. */
+export const companyNameKey = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g, "");
+
+/** The lead company (from `GET /v1/leads/companies`) a company Page is already, by name; null when it is not a lead yet. */
+export function leadOfCompany<T extends { name: string }>(row: Pick<CompanyRow, "name">, groups: readonly T[] | undefined): T | null {
+  const k = companyNameKey(row.name);
+  if (!k) return null;
+  return groups?.find((g) => companyNameKey(g.name) === k) ?? null;
+}

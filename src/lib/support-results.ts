@@ -51,8 +51,19 @@ export interface ChatRevenue {
   byChannel: { whatsapp: ChatRevenueSide | null; storefront: ChatRevenueSide | null };
 }
 
+/** One teammate's replies in the window (api: `people`). `userId: null` is the row for replies with no recorded author (sent from the phone, or before authors were kept). */
+export interface PersonResult {
+  userId: string | null;
+  name: string;
+  replies: number;
+  conversations: number;
+  firstReply: Spread;
+}
+
 export interface SupportResults {
   metrics: SupportMetrics;
+  /** Absent on an older api; the page then says it cannot split by person, never shows an empty table as "nobody replied". */
+  people?: PersonResult[];
   revenue: ChatRevenue;
   csatEnabled: boolean;
 }

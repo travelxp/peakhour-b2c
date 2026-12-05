@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { InboxItem } from "@/lib/api/inbox";
-import { bucketOf, chipCounts, isLeadItem, leadsForChip, mergeLeads, noFormLeadYet, replyClock, sourceCounts, toLeadRow } from "./leads";
+import { bucketOf, chipCounts, isLeadItem, leadsForChip, mergeLeads, noFormLeadYet, parseLeadValue, replyBlockReason, replyClock, sourceCounts, toLeadRow } from "./leads";
 
 const NOW = new Date("2026-12-05T10:00:00Z");
 const item = (over: Partial<InboxItem> = {}): InboxItem => ({ _id: "1", source: "linkedin", kind: "lead", priority: "normal", status: "queued", createdAt: "2026-12-04T10:00:00Z", ...over });
@@ -78,6 +78,40 @@ describe("the never-delivered banner and the sources", () => {
   });
   it("counts only the last 28 days per source", () => {
     const rows = mergeLeads([item({ _id: "f1" }), item({ _id: "f2", createdAt: "2026-09-01T00:00:00Z" })], [item({ _id: "c1", kind: "question", category: "lead" })], NOW);
-    expect(sourceCounts(rows, NOW, 28)).toEqual({ form: 1, comment: 1 });
+    expect(sourceCounts(rows, NOW, 28)).toEqual({ form: 1, comment: 1, website: 0, company: 0 });
+  });
+});
+
+describe("website forms, companies and replying", () => {
+  const web = (over: Partial<InboxItem> = {}) => item({ _id: "w1", source: "website", kind: "lead", contact: { name: "Ananya", email: "a@cafe.example" }, ...over });
+  it("reads the source from the row: website and started-from-company are their own", () => {
+    expect(toLeadRow(web(), NOW).source).toBe("website");
+    expect(toLeadRow(item({ source: "other" }), NOW).source).toBe("company");
+    expect(toLeadRow(item(), NOW).source).toBe("form");
+    expect(toLeadRow(item({ kind: "question", category: "lead", source: "website" }), NOW).source).toBe("comment");
+  });
+  it("counts website leads on their own and keeps them out of the LinkedIn form banner", () => {
+    const rows = mergeLeads([web()], [], NOW);
+    expect(sourceCounts(rows, NOW, 28)).toEqual({ form: 0, comment: 0, website: 1, company: 0 });
+    expect(noFormLeadYet(true, rows)).toBe(true);
+  });
+  it("carries the owner's figure, and null when nobody typed one", () => {
+    expect(toLeadRow(web({ lead: { externalLeadId: "x", value: 1800.5 } }), NOW).value).toBe(1800.5);
+    expect(toLeadRow(web(), NOW).value).toBeNull();
+  });
+  it("only an email address can be replied to, and a test lead never", () => {
+    expect(replyBlockReason(toLeadRow(web(), NOW))).toBeNull();
+    expect(replyBlockReason(toLeadRow(web({ contact: { name: "No mail" } }), NOW))).toMatch(/no email/i);
+    expect(replyBlockReason(toLeadRow(item({ kind: "question", category: "lead" }), NOW))).toMatch(/on the post/i);
+    expect(replyBlockReason(toLeadRow(web({ lead: { externalLeadId: "x", testLead: true } }), NOW))).toMatch(/test lead/i);
+  });
+  it("parses a typed figure: commas ok, 2 decimals at most, empty clears, junk refused", () => {
+    expect(parseLeadValue("1,80,000")).toEqual({ ok: true, value: 180000 });
+    expect(parseLeadValue("12.5")).toEqual({ ok: true, value: 12.5 });
+    expect(parseLeadValue("  ")).toEqual({ ok: true, value: null });
+    expect(parseLeadValue("12.345")).toEqual({ ok: false });
+    expect(parseLeadValue("-3")).toEqual({ ok: false });
+    expect(parseLeadValue("abc")).toEqual({ ok: false });
+    expect(parseLeadValue("1000000001")).toEqual({ ok: false });
   });
 });
