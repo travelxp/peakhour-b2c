@@ -41,6 +41,7 @@ import {
   type StopOutcome,
 } from "@/lib/autonomy";
 import { AgentDial } from "./agent-dial";
+import { AdsLimitsFields, AgentBudgetField, AssistantBudgetField, GrowthDialControl, ReplyRulesField } from "./limits-panels";
 
 const COMMERCE_AGENT: Record<"pricing" | "merchandising" | "assistant", string> = { pricing: "pricer", merchandising: "merchandiser", assistant: "concierge" };
 
@@ -350,7 +351,7 @@ export function AutonomyScreen() {
           <p className="text-sm text-muted-foreground">Growth ads are off for this business. <Link className="underline" href="/dashboard/growth/start">Set up Growth</Link> to turn them on.</p>
         ) : (
           <>
-            <AgentDial label="Growth ads" value={growthToDial(rules.autonomy.level)} readOnly hint={meta("growth").hint(growthToDial(rules.autonomy.level)) + " Peakhour earns each level from its results and asks you before moving up, so this dial shows it and does not set it."} />
+            <GrowthDialControl level={rules.autonomy.level} earned={rules.autonomy.earnedLevel ?? rules.autonomy.level} canEdit={canRaise} hint={meta("growth").hint(growthToDial(rules.autonomy.level))} />
             {rules.guardrails.adsHalted ? (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm">
                 <span>Advertising is stopped. No campaign runs and no new ad starts.</span>
@@ -369,7 +370,7 @@ export function AutonomyScreen() {
               disabled={!canRaise && rules.guardrails.quietHours !== null}
               onChange={(v) => set({ quiet: v })}
             />
-            <NotAvailableYet what="a daily spend limit and a largest budget change, which the plan does not hold yet" />
+            <AdsLimitsFields canEdit={canRaise} />
           </>
         )}
       </AgentCard>
@@ -394,7 +395,7 @@ export function AutonomyScreen() {
                   <Field label="Discount ceiling (%)"><Input inputMode="decimal" aria-label="Discount ceiling" className="tabular-nums" value={discount} onChange={(e) => set({ discount: e.target.value })} /></Field>
                   <Field label="Margin floor (%)" hint={margin ? `No price goes below cost plus ${margin}%.` : undefined}><Input inputMode="decimal" aria-label="Margin floor" className="tabular-nums" value={margin} onChange={(e) => set({ margin: e.target.value })} /></Field>
                 </div>
-                <NotAvailableYet what="a monthly Peaks budget for Commerce pricing" />
+                <AgentBudgetField agent="pricing" label="Commerce pricing" canEdit={canRaise} />
               </>
             )}
           </AgentCard>
@@ -403,7 +404,7 @@ export function AutonomyScreen() {
               <>
                 <AgentDial label="Commerce merchandising" value={dialOf("merchandising")} saved={savedDial("merchandising")} canRaise={canRaise} onChange={(d) => set({ dial: { ...edits.dial, merchandising: d } })} hint={meta("merchandising").hint(dialOf("merchandising"))} />
                 <Field label="Most changes a day"><Input inputMode="numeric" aria-label="Most changes a day" className="w-40 tabular-nums" value={changes} onChange={(e) => set({ changes: e.target.value })} /></Field>
-                <NotAvailableYet what="a monthly Peaks budget for Commerce merchandising" />
+                <AgentBudgetField agent="merchandising" label="Commerce merchandising" canEdit={canRaise} />
               </>
             )}
           </AgentCard>
@@ -412,7 +413,9 @@ export function AutonomyScreen() {
               <>
                 <AgentDial label="Shopper assistant" value={dialOf("assistant")} saved={savedDial("assistant")} canRaise={canRaise} onChange={(d) => set({ dial: { ...edits.dial, assistant: d } })} hint={meta("assistant").hint(dialOf("assistant"))} />
                 <WhatsappRepliesControl role={role} />
-                <NotAvailableYet what="a monthly Peaks budget and the rules for handing a chat to Support" />
+                <AssistantBudgetField canEdit={canRaise} />
+                <ReplyRulesField kind="handToSupport" canEdit={canRaise} />
+                <ReplyRulesField kind="neverPromise" canEdit={canRaise} />
               </>
             )}
           </AgentCard>
@@ -465,7 +468,7 @@ export function AutonomyScreen() {
               variant="card"
               onToggle={(next) => (next ? setPauseOpen(true) : setPause.mutate(false, { onSuccess: () => toast.success("Shopper assistant resumed."), onError: () => toast.error("Could not resume the assistant.") }))}
             />
-            <NotAvailableYet what="a monthly Peaks budget and a never-promise list for Inbox replies" />
+            <AgentBudgetField agent="inbox" label="Inbox replies" canEdit={canRaise} />
           </>
         )}
       </AgentCard>

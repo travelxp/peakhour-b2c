@@ -521,7 +521,7 @@ export interface LearningResponse {
 export interface RulesResponse {
   /** Absent = the engine is off for this business. */
   mandate?: MandateView;
-  autonomy: { level: AutonomyLevel; offeredPromotion?: { to: AutonomyLevel; decisionId: string } };
+  autonomy: { level: AutonomyLevel; /** The highest level Peakhour earned. The owner may hold the dial lower, never above this. Absent on an older api = the level. */ earnedLevel?: AutonomyLevel; offeredPromotion?: { to: AutonomyLevel; decisionId: string } };
   guardrails: {
     deniedChannels: string[];
     allowedChannels: string[] | null;

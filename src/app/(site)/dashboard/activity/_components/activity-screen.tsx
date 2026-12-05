@@ -13,7 +13,7 @@ import { WindowPicker, useWindow } from "@/components/console/window-picker";
 import { WorkLog } from "@/components/console/work-log";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
-import { useCancelJob, useJobDetail, useJobs, type Job } from "@/hooks/use-jobs";
+import { useCancelJob, useJobDetail, useJobs, useRetryJob, type Job } from "@/hooks/use-jobs";
 import { useWorkLog } from "@/hooks/use-work-log";
 import { ACTIVITY_PILLARS, failedJobDetail, isRunning, jobTitle, parsePillarParam } from "@/lib/activity";
 import { formatDate } from "@/lib/locale";
@@ -167,12 +167,27 @@ function Children({ jobId }: { jobId: string }) {
 
 function FailedRow({ job, focused }: { job: Job; focused: boolean }) {
   const d = failedJobDetail(job);
+  const retry = useRetryJob();
   return (
     <li className={cn("grid gap-1 py-2.5", focused && "rounded-md bg-primary/5 ring-1 ring-primary")}>
       <div className="flex flex-wrap items-center gap-2">
         <b className="min-w-0 grow text-sm">{jobTitle(job)}</b>
         <StatusPill tone="crit">Failed</StatusPill>
-        {d.retry ? (
+        {d.retryNow ? (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={retry.isPending}
+            onClick={() =>
+              retry.mutate(job._id, {
+                onSuccess: () => toast.success("Started again as a new task."),
+                onError: (e) => toast.error(e instanceof Error ? e.message : "Could not start it again."),
+              })
+            }
+          >
+            {retry.isPending ? "Starting…" : "Run again"}
+          </Button>
+        ) : d.retry ? (
           <Button asChild size="sm" variant="outline"><Link href={d.retry.href}>Try again: {d.retry.label}</Link></Button>
         ) : null}
       </div>

@@ -10,11 +10,14 @@ import {
   resendInvite,
   updateMemberRole,
   removeMember,
+  updateMemberAreas,
+  MEMBER_AREAS,
+  type MemberArea,
   type TeamMember,
   type PendingInvite,
 } from "@/lib/auth";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { ErrorState, NotAvailableYet } from "@/components/console/page-states";
+import { ErrorState } from "@/components/console/page-states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -94,6 +97,7 @@ export default function TeamPage() {
     m.userId !== user._id;
 
   const [members, setMembers] = useState<TeamMember[]>([]);
+  const [savingAreas, setSavingAreas] = useState<string | null>(null);
   const [invites, setInvites] = useState<PendingInvite[]>([]);
   const [loading, setLoading] = useState(true);
   // The team could not be read: the page says so instead of "0 members" and an empty list (E1).
@@ -178,6 +182,19 @@ export default function TeamPage() {
       setTimeout(() => setSuccess(null), 3000);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to update role");
+    }
+  };
+
+  const toggleArea = async (userId: string, area: MemberArea, current: MemberArea[]) => {
+    const next = current.includes(area) ? current.filter((a) => a !== area) : [...current, area];
+    setSavingAreas(userId);
+    try {
+      await updateMemberAreas(userId, next);
+      setMembers((all) => all.map((m) => (m.userId === userId ? { ...m, areas: next } : m)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update Areas");
+    } finally {
+      setSavingAreas(null);
     }
   };
 
@@ -415,7 +432,41 @@ export default function TeamPage() {
           <CardTitle className="text-base">Areas</CardTitle>
         </CardHeader>
         <CardContent>
-          <NotAvailableYet what="Areas (Support, Sales, Content, Owner) and who is told about each queue: Peakhour does not store an Area for a member yet" />
+          {loadFailed ? (
+            <p className="text-sm text-muted-foreground">The team could not be read, so Areas are not shown.</p>
+          ) : (
+            <ul className="grid gap-3" aria-label="Areas by person">
+              {members.map((m) => {
+                const mine = m.areas ?? [];
+                return (
+                  <li key={m.userId} className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-sm font-medium">{m.name || m.email}</span>
+                    <span className="flex flex-wrap gap-1.5" role="group" aria-label={`Areas for ${m.name || m.email}`}>
+                      {MEMBER_AREAS.map((a) => {
+                        const on = mine.includes(a.value);
+                        return (
+                          <Button
+                            key={a.value}
+                            type="button"
+                            size="sm"
+                            variant={on ? "default" : "outline"}
+                            aria-pressed={on}
+                            title={a.hint}
+                            disabled={!isAdmin || savingAreas === m.userId}
+                            onClick={() => void toggleArea(m.userId, a.value, mine)}
+                          >
+                            {a.label}
+                          </Button>
+                        );
+                      })}
+                    </span>
+                  </li>
+                );
+              })}
+              {members.length === 0 ? <li className="text-sm text-muted-foreground">No team members yet.</li> : null}
+            </ul>
+          )}
+          {!isAdmin ? <p className="mt-3 text-micro text-muted-foreground">Only an owner or admin changes Areas.</p> : null}
         </CardContent>
       </Card>
 
