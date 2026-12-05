@@ -9,7 +9,7 @@ import { ExternalLink } from "lucide-react";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { ChannelLogoStack } from "@/components/console/channel-logo";
 import { ConfirmAction } from "@/components/console/confirm-action";
-import { EmptyState, ErrorState, LoadingState, NotAvailableYet } from "@/components/console/page-states";
+import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
 import { StatusPill } from "@/components/console/status-pill";
 import { TabsStrip } from "@/components/console/tabs-strip";
 import { Tile, TileGrid } from "@/components/console/tile";
@@ -21,11 +21,11 @@ import { googleAdsApi } from "@/lib/api/google-ads";
 import { linkedInAdsApi } from "@/lib/api/linkedin-ads";
 import { metaAdsApi } from "@/lib/api/meta-ads";
 import { xAdsApi } from "@/lib/api/x-ads";
-import { PLAN_API_GAPS } from "@/lib/api/campaign-plan";
+import { BIDDING_WORDS, campaignEditApi, refusalOf, valueText, whoOf, type ChangeEntry, type RelearnAnswer } from "@/lib/api/campaign-edit";
 import { CHANNEL_SETTINGS_SPEC, FLAG_WORDS, lockedWayOut, type SettingRow } from "@/lib/channel-settings-spec";
 import {
-  AD_MANAGER, WRITABLE_FIELDS, budgetRaise, changeCount, effectiveChanges, extraSpend, fieldsForRow, googleSettingsBody, mayRestartLearning, metaEditBodies, parseCampaignRef,
-  type CampaignChanges,
+  AD_MANAGER, WRITABLE_FIELDS, budgetRaise, changeCount, changesToBody, effectiveChanges, extraSpend, fieldsForRow, mayRestartLearning, parseCampaignRef,
+  type BiddingChoice, type CampaignChanges, type NetworkChoice,
 } from "@/lib/campaign-edit";
 import { cn } from "@/lib/utils";
 import { BackLink } from "./ui-bits";
@@ -36,17 +36,16 @@ function moneyIn(currency: string | undefined) {
   return (n: number) => new Intl.NumberFormat(undefined, currency ? { style: "currency", currency, minimumFractionDigits: 0, maximumFractionDigits: 2 } : { maximumFractionDigits: 2 }).format(n);
 }
 
-const FIELD_LABEL: Record<keyof CampaignChanges, string> = { name: "Name", dailyBudget: "Daily budget", lifetimeBudget: "Total budget", endDate: "End date", startDate: "Start date", countries: "Countries", ageMin: "Youngest age", ageMax: "Oldest age" };
+const FIELD_LABEL: Record<keyof CampaignChanges, string> = { name: "Name", dailyBudget: "Daily budget", lifetimeBudget: "Total budget", endDate: "End date", startDate: "Start date", countries: "Countries", ageMin: "Youngest age", ageMax: "Oldest age", network: "Networks", bidding: "Bidding" };
 
 function fieldText(f: keyof CampaignChanges, v: unknown, money: (n: number) => string): string {
-  if (v === undefined || v === null || v === "") return f === "endDate" ? "Runs until stopped" : "Not set";
-  if (f === "dailyBudget") return `${money(v as number)} a day`;
-  if (f === "lifetimeBudget") return `${money(v as number)} in all`;
-  if (f === "countries") return (v as string[]).join(", ");
-  return String(v);
+  return valueText(f, v, money);
 }
 
-/** Edit a running campaign (T4): Overview, Settings, Ads, Changes. Only what the channel's routes can write is editable; the rest reads "Change in <ads manager>". */
+/**
+ * Edit a running campaign (T4): Overview, Settings, Ads, Changes. Only what the api writes through the channel's own routes is editable; the rest reads
+ * "Change in <ads manager>". "Review and save" sends every change in ONE request; Changes lists who changed what and offers a 24-hour undo.
+ */
 export function CampaignEditScreen({ id }: { id: string }) {
   const params = useSearchParams();
   const ref = parseCampaignRef(id, params?.get("channel"));
@@ -91,18 +90,25 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
   const restarts = mayRestartLearning(detail.channel, eff, detail.current);
   const active = detail.status === "active" || detail.status === "enabled";
 
+  const body = changesToBody(eff, detail.current);
+  const saveInput = (dryRun: boolean) => ({ changes: body, ...(detail.adSetId ? { adSetId: detail.adSetId } : {}), ...(detail.currency ? { currency: detail.currency } : {}), ...(dryRun ? { dryRun: true } : {}) });
+  /** The api's answer to "does this restart learning?", read before the review opens (it writes nothing). */
+  const [preview, setPreview] = React.useState<RelearnAnswer | null>(null);
+  const review = useMutation({
+    mutationFn: () => campaignEditApi.save(detail.channel, detail.id, saveInput(true)),
+    onSuccess: (r) => { setPreview(r.relearn); setReviewing(true); },
+    onError: (e) => toast.error(refusalOf(e, "We could not check those changes. Nothing changed.").message),
+  });
   const save = useMutation({
-    mutationFn: async () => {
-      if (detail.channel === "meta") {
-        const b = metaEditBodies(eff, detail.currency ?? "");
-        if (b.campaign) await metaAdsApi.editCampaign(detail.id, b.campaign);
-        if (b.adSet && detail.adSetId) await metaAdsApi.editAdSet(detail.adSetId, b.adSet);
-      } else if (detail.channel === "google") {
-        await googleAdsApi.setSettings(detail.id, googleSettingsBody(eff));
-      }
+    mutationFn: () => campaignEditApi.save(detail.channel, detail.id, saveInput(false)),
+    onSuccess: () => { toast.success("Changes saved."); setChanges({}); setReviewing(false); void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); void qc.invalidateQueries({ queryKey: ["growth-campaign-changes"] }); refetch(); },
+    onError: (e) => {
+      const r = refusalOf(e, "Those changes were not saved. Nothing changed.");
+      toast.error(r.message);
+      setReviewing(false);
+      // Part of the batch may have landed: show the campaign as the channel now holds it.
+      if (r.partial) { void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); void qc.invalidateQueries({ queryKey: ["growth-campaign-changes"] }); refetch(); }
     },
-    onSuccess: () => { toast.success("Changes saved."); setChanges({}); void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); refetch(); },
-    onError: (e) => toast.error(e instanceof Error ? e.message : "Those changes were not saved. Nothing changed."),
   });
 
   const setStatus = useMutation({
@@ -122,11 +128,12 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
     { key: "ads", label: "Ads", count: detail.ads.length },
     { key: "changes", label: "Changes" },
   ];
-  const blockedRaise = raise.raises && canSpend !== true;
+  // A settings write can raise spend, so the api lets only the owner or an admin save (and undo).
+  const blockedRaise = canSpend !== true;
   const whatLines = [
     ...(Object.keys(eff) as Array<keyof CampaignChanges>).map((f) => `${FIELD_LABEL[f]}: ${fieldText(f, detail.current[f as keyof typeof detail.current], money)} to ${fieldText(f, eff[f], money)}.`),
     raise.raises ? (extra === null ? "The raise has no end date, so it keeps spending the higher amount until you stop it." : `Up to ${money(extra)} more ad spend before it ends.`) : "No increase in ad spend.",
-    restarts ? "The channel will relearn for about a week; results may wobble." : "",
+    ...(preview?.will ? preview.reasons : restarts && !preview ? ["The channel will relearn for about a week; results may wobble."] : []),
   ].filter(Boolean).join(" ");
 
   return (
@@ -153,8 +160,8 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
           {restarts && <span>One of them can restart the channel&rsquo;s learning for about a week.</span>}
           <span className="flex-1" />
           <Button size="sm" variant="outline" onClick={() => setChanges({})}>Discard</Button>
-          <Button size="sm" disabled={blockedRaise} onClick={() => setReviewing(true)}>Review and save</Button>
-          {blockedRaise && <span className="w-full text-micro">Raising spend needs the owner or an admin.</span>}
+          <Button size="sm" disabled={blockedRaise || review.isPending} onClick={() => review.mutate()}>Review and save</Button>
+          {blockedRaise && <span className="w-full text-micro">Changing a running campaign needs the owner or an admin.</span>}
         </div>
       )}
 
@@ -168,11 +175,11 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
           </ul>
         )
       )}
-      {tab === "changes" && <NotAvailableYet what={`${PLAN_API_GAPS.changes!.need} (${PLAN_API_GAPS.changes!.row}). Changes made in ${manager.name} are not shown here yet`} title="Changes" />}
+      {tab === "changes" && <ChangesTab detail={detail} money={money} manager={manager.name} canUndo={canSpend === true} />}
 
       <ConfirmAction
         open={reviewing}
-        onOpenChange={setReviewing}
+        onOpenChange={(o) => { setReviewing(o); if (!o) setPreview(null); }}
         title={`Save ${n} ${n === 1 ? "change" : "changes"}?`}
         what={whatLines}
         where={`${spec.label}, in ${manager.name}`}
@@ -233,7 +240,28 @@ function SettingsTab({ detail, changes, setChanges, money, manager, managerUrl }
   const editor = (f: keyof CampaignChanges) => {
     const cur = changes[f] !== undefined ? changes[f] : detail.current[f as keyof typeof detail.current];
     const common = { "aria-label": FIELD_LABEL[f], className: "h-8 w-44" };
-    if (f === "endDate" || f === "startDate") return <Input key={f} type="date" {...common} value={(cur as string | null | undefined) ?? ""} onChange={(e) => set(f, e.target.value || (f === "endDate" ? null : undefined))} />;
+    if (f === "endDate" || f === "startDate") return <Input key={f} type="date" {...common} value={(cur as string | null | undefined) ?? ""} onChange={(e) => set(f, e.target.value || (f === "endDate" && detail.channel !== "meta" ? null : undefined))} />;
+    if (f === "network") {
+      const n = (cur as NetworkChoice | undefined) ?? { searchPartners: false, displayNetwork: false };
+      return (
+        <span key={f} className="flex flex-wrap items-center gap-3">
+          <label className="flex items-center gap-1.5"><input type="checkbox" checked={n.searchPartners} onChange={(e) => set(f, { ...n, searchPartners: e.target.checked })} />Search partners</label>
+          <label className="flex items-center gap-1.5"><input type="checkbox" checked={n.displayNetwork} onChange={(e) => set(f, { ...n, displayNetwork: e.target.checked })} />Display network</label>
+        </span>
+      );
+    }
+    if (f === "bidding") {
+      const b = cur as BiddingChoice | undefined;
+      if (!b) return <span key={f} className="text-muted-foreground">Google has not reported this campaign&rsquo;s bidding, so it is changed in Google Ads.</span>;
+      return (
+        <span key={f} className="flex flex-wrap items-center gap-2">
+          <select aria-label="Bidding strategy" className="h-8 rounded-md border bg-background px-2 text-sm" value={b.strategy} onChange={(e) => set(f, { ...b, strategy: e.target.value as BiddingChoice["strategy"], ...(e.target.value === "MAXIMIZE_CONVERSIONS" ? { target: undefined } : {}) })}>
+            {Object.entries(BIDDING_WORDS).map(([k, w]) => <option key={k} value={k}>{w}</option>)}
+          </select>
+          {b.strategy !== "MAXIMIZE_CONVERSIONS" && <Input aria-label="Bidding target" className="h-8 w-28" inputMode="decimal" value={b.target === undefined ? "" : String(b.target)} onChange={(e) => set(f, { ...b, target: num(e.target.value) })} />}
+        </span>
+      );
+    }
     if (f === "countries") return <Input key={f} {...common} placeholder="IN, GB" value={((cur as string[] | undefined) ?? []).join(", ")} onChange={(e) => set(f, e.target.value.split(",").map((x) => x.trim().toUpperCase()).filter(Boolean))} />;
     return <Input key={f} {...common} inputMode="decimal" value={cur === undefined ? "" : String(cur)} onChange={(e) => set(f, num(e.target.value))} />;
   };
@@ -288,6 +316,62 @@ function SettingsTab({ detail, changes, setChanges, money, manager, managerUrl }
           <div className="divide-y rounded-lg border">{g.rows.map(renderRow)}</div>
         </div>
       ))}
+    </section>
+  );
+}
+
+function ChangesTab({ detail, money, manager, canUndo }: { detail: CampaignDetail; money: (n: number) => string; manager: string; canUndo: boolean }) {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["growth-campaign-changes", detail.channel, detail.id], retry: false, staleTime: 15_000, queryFn: () => campaignEditApi.changes(detail.channel, detail.id) });
+  const [undoing, setUndoing] = React.useState<ChangeEntry | null>(null);
+  const undo = useMutation({
+    mutationFn: (e: ChangeEntry) => campaignEditApi.undo(detail.channel, detail.id, e.id),
+    onSuccess: () => { toast.success("Change undone."); setUndoing(null); void qc.invalidateQueries({ queryKey: ["growth-campaign-changes"] }); void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); },
+    onError: (e) => { toast.error(refusalOf(e, "That change was not undone. Nothing changed.").message); setUndoing(null); },
+  });
+  if (q.isPending) return <LoadingState shape="list" label="Loading the changes" />;
+  if (q.isError) return <ErrorState what="the changes" reason={q.error instanceof Error ? q.error.message : undefined} onRetry={() => void q.refetch()} />;
+  const list = q.data;
+  const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return (
+    <section className="space-y-3 rounded-lg border bg-card p-4">
+      <header className="flex items-baseline gap-2"><h2 className="font-display text-base font-semibold">Changes</h2><span className="text-micro text-muted-foreground">who changed what, newest first · a change you made can be undone for 24 hours</span></header>
+      {list.length === 0 ? (
+        <EmptyState title="No changes yet" text={`Changes saved here, and the ones Peakhour makes on its own, are listed. Changes made in ${manager} are not shown.`} />
+      ) : (
+        <ul className="divide-y rounded-lg border">
+          {list.map((e) => (
+            <li key={e.id} className="space-y-1 px-3 py-2.5 text-sm">
+              <div className="flex flex-wrap items-center gap-2">
+                <b>{e.kind === "undo" ? `${whoOf(e)} undid a change` : `${whoOf(e)} changed ${e.changes.map((c) => c.label.toLowerCase()).join(", ")}`}</b>
+                <span className="text-micro text-muted-foreground">{when(e.at)}</span>
+                {e.relearn && <StatusPill tone="learn">Restarts learning</StatusPill>}
+                {e.partial && <StatusPill tone="med">Only part was saved</StatusPill>}
+                {e.undone && <StatusPill tone="med">Undone</StatusPill>}
+                <span className="flex-1" />
+                {e.undoable && <Button size="sm" variant="outline" disabled={!canUndo || undo.isPending} onClick={() => setUndoing(e)}>Undo</Button>}
+              </div>
+              <ul className="text-muted-foreground">
+                {e.changes.map((c) => <li key={c.setting}>{c.label}: {valueText(c.setting, c.from, money)} to {valueText(c.setting, c.to, money)}</li>)}
+              </ul>
+              {e.undoable && e.undoExpiresAt && <span className="block text-micro text-muted-foreground">Can be undone until {when(e.undoExpiresAt)}.</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      <ConfirmAction
+        open={undoing !== null}
+        onOpenChange={(o) => { if (!o) setUndoing(null); }}
+        title="Undo this change?"
+        what={undoing ? undoing.changes.map((c) => `${c.label}: back to ${valueText(c.setting, c.from, money)}.`).join(" ") : ""}
+        where={`${CHANNEL_SETTINGS_SPEC[detail.channel].label}, in ${manager}`}
+        stops="Nothing else changes"
+        cost="Undoing can change what the campaign spends; the channel decides"
+        confirmLabel="Undo change"
+        cancelLabel="Keep it"
+        pending={undo.isPending}
+        onConfirm={() => undoing && undo.mutate(undoing)}
+      />
     </section>
   );
 }

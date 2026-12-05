@@ -66,10 +66,17 @@ async function loadGoogle(id: string): Promise<CampaignDetail | null> {
   const { campaigns } = await googleAdsApi.listCampaigns();
   const c = campaigns.find((x) => x.id === id);
   if (!c) return null;
-  const [s, groups] = await Promise.all([googleAdsApi.getSettings(id), googleAdsApi.getAdGroups(id).catch(() => null)]);
+  // Bidding is read beside the settings: its current value is what an undo puts back. An unreadable one is left out, never guessed.
+  const [s, groups, bidding] = await Promise.all([googleAdsApi.getSettings(id), googleAdsApi.getAdGroups(id).catch(() => null), googleAdsApi.getBidding(id).catch(() => null)]);
+  const b = bidding?.bidding;
+  const net = s.settings.network;
   return {
     channel: "google", id, name: s.settings.name, status: c.status.toLowerCase(), objective: s.settings.channelType, currency: s.settings.budget.currencyCode,
-    current: { name: s.settings.name, dailyBudget: s.settings.budget.amount, startDate: s.settings.startDate, endDate: s.settings.endDate },
+    current: {
+      name: s.settings.name, dailyBudget: s.settings.budget.amount, startDate: s.settings.startDate, endDate: s.settings.endDate,
+      ...(net ? { network: { searchPartners: net.searchPartners, displayNetwork: net.displayNetwork } } : {}),
+      ...(b?.managed && (b.strategy === "MAXIMIZE_CONVERSIONS" || b.strategy === "TARGET_CPA" || b.strategy === "TARGET_ROAS") ? { bidding: { strategy: b.strategy, form: b.form, ...(b.target !== undefined ? { target: b.target } : {}) } } : {}),
+    },
     spent: c.budget?.spent,
     ads: (groups?.ads ?? []).map((a) => ({ id: a.id, name: a.headlines[0] ?? "Ad", status: a.status.toLowerCase() })),
   };
