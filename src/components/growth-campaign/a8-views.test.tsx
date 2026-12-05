@@ -7,6 +7,7 @@ const h = vi.hoisted(() => ({
   summary: { data: undefined as unknown, isError: false, refetch: () => {} },
   lists: { data: undefined as unknown, isError: false, refetch: () => {} },
   preview: { data: undefined as unknown, isPending: false, mutate: () => {} },
+  role: "admin" as string | null,
 }));
 
 vi.mock("@/hooks/use-signals", () => ({
@@ -17,6 +18,7 @@ vi.mock("@/hooks/use-tracking-summary", () => ({ useTrackingSummary: () => h.sum
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatNumber: (n: number) => String(n), formatDateTime: (s: string) => s, formatCurrency: (n: number) => String(n) }) }));
 vi.mock("@/components/growth/measurement-health-panel", () => ({ MeasurementHealthPanel: () => null }));
 vi.mock("./signals-panel", () => ({ SignalsPanel: () => null }));
+vi.mock("@/hooks/use-autonomy-page", () => ({ useOrgRole: () => h.role }));
 vi.mock("@/hooks/use-customer-lists", () => ({
   useCustomerLists: () => h.lists,
   usePreviewCustomerList: () => h.preview,
@@ -85,6 +87,16 @@ describe("CustomerListsCard", () => {
     expect(html).toContain("Last year");
     expect(html).toContain("hashed");
     expect(html).not.toContain("Meta");
+  });
+  it("★C5: a viewer sees Check and Send disabled, with the reason; an admin does not", () => {
+    h.lists.data = { lists: [], platforms: [{ platform: "meta", available: true }] };
+    h.role = "viewer";
+    const viewer = renderToStaticMarkup(<CustomerListsCard />);
+    expect(viewer).toContain("Only an owner or admin can do this.");
+    expect((viewer.match(/disabled=""/g) ?? []).length).toBeGreaterThanOrEqual(2);
+    h.role = "admin";
+    const admin = renderToStaticMarkup(<CustomerListsCard />);
+    expect(admin).not.toContain("Only an owner or admin can do this.");
   });
   it("a refusal is the api's own sentence, else one that says nothing was sent", () => {
     expect(sendRefusal(new ApiError("TERMS_NOT_ACCEPTED", "Accept the terms in your ad account first.", 409))).toBe("Accept the terms in your ad account first.");

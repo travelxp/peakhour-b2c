@@ -14,8 +14,10 @@ import { Toolbar } from "@/components/console/toolbar";
 import { CommerceGate, ConnectStore, isNoStore } from "@/components/commerce/commerce-states";
 import { useWindow } from "@/components/console/window-picker";
 import { usePublishReply, useReviewDone, useReviewsWindow } from "@/hooks/use-commerce-console";
-import { refusalSentence, sharePct, tileDeltaOf, windowWords, type ReviewsWindow } from "@/lib/api/commerce-console";
+import { publishStance, refusalSentence, sharePct, tileDeltaOf, windowWords, type ReviewsWindow } from "@/lib/api/commerce-console";
 import { useCommercePrice } from "@/hooks/use-commerce-price";
+import { useOrgRole } from "@/hooks/use-autonomy-page";
+import { ROLE_REASON } from "@/lib/autonomy";
 import { useLocale } from "@/hooks/use-locale";
 import {
   useAnalyzeReviews,
@@ -232,6 +234,8 @@ function ReviewDetail({ review }: { review: ReviewListItem }) {
   const published = review.responseStatus === "published";
   const publish = usePublishReply();
   const done = useReviewDone();
+  // C5, C6: see `publishStance`.
+  const { mayPublish, cannotPost } = publishStance(useOrgRole(), publish.error);
 
   const copy = async () => {
     try {
@@ -284,16 +288,21 @@ function ReviewDetail({ review }: { review: ReviewListItem }) {
       {!published && shown && (
         <div className="flex flex-col gap-1.5 border-t pt-2.5">
           <div className="flex flex-wrap items-center gap-1.5">
-            <Button size="sm" disabled={publish.isPending} onClick={() => publish.mutate(review.id)}>{publish.isPending ? "Publishing…" : "Publish reply"}</Button>
+            {cannotPost ? (
+              <Button size="sm" onClick={() => void copy()}>Copy the reply</Button>
+            ) : (
+              <Button size="sm" disabled={!mayPublish || publish.isPending} title={mayPublish ? undefined : ROLE_REASON.editor} onClick={() => publish.mutate(review.id)}>{publish.isPending ? "Publishing…" : "Publish reply"}</Button>
+            )}
             <Button
               size="sm"
-              variant="outline"
+              variant={cannotPost ? "default" : "outline"}
               disabled={done.isPending}
               onClick={() => done.mutate({ reviewId: review.id, reply: shown }, { onSuccess: () => toast.success("Marked as done"), onError: (e) => toast.error("Couldn't mark it done", { description: refusalSentence(e, "Nothing was changed.") }) })}
             >
               I posted it myself
             </Button>
           </div>
+          {!mayPublish && !cannotPost && <p className="text-micro text-muted-foreground">{ROLE_REASON.editor}</p>}
           {publish.isError && <p role="alert" className="text-micro text-muted-foreground">{refusalSentence(publish.error, "Peakhour cannot post this reply to your store. Copy it and paste it under the review, then press I posted it myself.")}</p>}
         </div>
       )}

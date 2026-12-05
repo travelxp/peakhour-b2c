@@ -256,7 +256,8 @@ function StoresCard() {
 }
 
 const OWNERS: Array<{ key: "store" | "growth" | "content"; label: string; href?: string }> = [
-  { key: "growth", label: "Growth (paid ads)", href: "/dashboard/growth/working" },
+  // X3: honest about what is counted. This is every order that arrived with an ad click on it; it is NOT the Growth page's "Sales from ads", which counts credited sales from the campaigns that spent.
+  { key: "growth", label: "Orders with an ad click", href: "/dashboard/growth/working" },
   { key: "content", label: "Content (organic post links)", href: "/dashboard/content/results" },
   { key: "store", label: "The store itself (everything else)" },
 ];

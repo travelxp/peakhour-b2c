@@ -33,6 +33,19 @@ export function raisesToOwn(from: Dial, to: Dial): boolean {
   return to === "own" && from !== "own";
 }
 
+/**
+ * Whether a button the api gates by role should be pressable: `min` is the lowest role the api accepts. An unknown role (not loaded yet) is NOT blocked here: the api still
+ * refuses with a sentence, and a button must not flash disabled while the role loads. The disabled state is for the person who is known to lack the role.
+ */
+export function mayAct(role: string | null | undefined, min: "editor" | "admin"): boolean {
+  if (role == null) return true;
+  const rank: Record<string, number> = { viewer: 10, editor: 20, admin: 30, owner: 40 };
+  return (rank[role] ?? 0) >= rank[min]!;
+}
+
+/** The sentence shown beside a button the person's role cannot press (it is shown disabled, with the reason). */
+export const ROLE_REASON = { editor: "Only an editor, admin or owner can do this.", admin: "Only an owner or admin can do this." } as const;
+
 /** Raising autonomy or spend takes an owner or admin; anyone may lower or pause (rule E10). */
 export function canRaiseAutonomy(role: string | null | undefined): boolean {
   return role === "owner" || role === "admin";
