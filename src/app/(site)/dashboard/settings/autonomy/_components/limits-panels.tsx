@@ -16,7 +16,7 @@ import {
   NEVER_PROMISE_LINE_MAX,
   NEVER_PROMISE_MAX,
   budgetStatus,
-  growthLevelFor,
+  growthDialTarget,
   growthStepAboveEarned,
   parseMoneyLimit,
   parsePeaksBudget,
@@ -55,6 +55,17 @@ const messageOf = (err: unknown, fallback: string) => (err instanceof ApiError &
 export function GrowthDialControl({ level, earned, canEdit, hint }: { level: AutonomyLevel; earned: AutonomyLevel; canEdit: boolean; hint?: string }) {
   const set = useSetGrowthDial();
   const value = stepOf(level);
+  // ★COMPARE THE TARGET LEVEL, NOT THE STEP (re-audit C3): levels 2 and 3 are both "On its own", so clicking it at level 2 with 3 earned is a real move to 3. A click on the
+  // item (not the group's value change, which a re-click on the selected item turns into "nothing") asks what level the step means now.
+  const pick = (step: GrowthDialStep) => {
+    if (!canEdit || set.isPending) return;
+    const target = growthDialTarget(step, level, earned);
+    if (target === null) return;
+    set.mutate(target, {
+      onSuccess: () => toast.success("Growth ads dial saved."),
+      onError: (e) => toast.error(messageOf(e, "Could not change the dial.")),
+    });
+  };
   return (
     <div className="grid gap-1.5">
       <span className="text-sm font-medium">How much it does</span>
@@ -65,18 +76,9 @@ export function GrowthDialControl({ level, earned, canEdit, hint }: { level: Aut
         value={value}
         aria-label="Growth ads autonomy"
         className="flex-wrap justify-start"
-        onValueChange={(v) => {
-          if (!v || v === value) return;
-          const step = v as GrowthDialStep;
-          if (growthStepAboveEarned(step, earned)) return;
-          set.mutate(growthLevelFor(step, earned), {
-            onSuccess: () => toast.success("Growth ads dial saved."),
-            onError: (e) => toast.error(messageOf(e, "Could not change the dial.")),
-          });
-        }}
       >
         {STEPS.map((s) => (
-          <ToggleGroupItem key={s.value} value={s.value} className="px-3" disabled={!canEdit || set.isPending || growthStepAboveEarned(s.value, earned)}>
+          <ToggleGroupItem key={s.value} value={s.value} className="px-3" onClick={() => pick(s.value)} disabled={!canEdit || set.isPending || growthStepAboveEarned(s.value, earned)}>
             {s.label}
           </ToggleGroupItem>
         ))}

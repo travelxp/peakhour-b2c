@@ -10,6 +10,7 @@ import { PEAKS_ACTIONS } from "@/lib/api/peaks";
 import type { CreativeInsight, CreativeTraitsResult } from "@/lib/api/growth";
 import { usePeaksQuote, quoteTokenFor } from "@/hooks/use-peaks-quote";
 import { chargedTaskRefusal, toastChargedRefusal } from "@/hooks/use-audience-plan";
+import { useCanSpend } from "@/hooks/use-can-spend";
 import { useCreativeTraits } from "@/hooks/use-creative-insights";
 import { PriceLine } from "@/components/audience/discover-audiences-dialog";
 import { StudioLink } from "./studio-link";
@@ -65,7 +66,9 @@ export function TiredLine({ insight }: { insight: CreativeInsight | undefined })
 export function BestAdsTraits({ traits, pending }: { traits: { ready: boolean; reason: string | null; ads: number } | null; pending: boolean }) {
   const run = useCreativeTraits();
   const [result, setResult] = useState<CreativeTraitsResult | null>(null);
-  const price = usePeaksQuote(PEAKS_ACTIONS.creativeTraits, !!traits?.ready);
+  // ★OWNER OR ADMIN ONLY (re-audit C4): the api route refuses anyone else, so the button and its price are not shown to them (no quote is asked for either).
+  const canSpend = useCanSpend();
+  const price = usePeaksQuote(PEAKS_ACTIONS.creativeTraits, !!traits?.ready && canSpend === true);
 
   function ask() {
     run.mutate(quoteTokenFor(price).quoteToken, {
@@ -89,13 +92,17 @@ export function BestAdsTraits({ traits, pending }: { traits: { ready: boolean; r
       ) : (
         <>
           <p className="text-sm text-muted-foreground">Peakhour reads {traits.ads} of your ads that have results and puts into words what the cheapest ones share.</p>
-          <div className="flex flex-wrap items-center gap-3">
-            <Button size="sm" onClick={ask} disabled={run.isPending || price.loading}>
-              {run.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {result ? "Read them again" : "Find what they have in common"}
-            </Button>
-            <PriceLine price={price} />
-          </div>
+          {canSpend === true ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <Button size="sm" onClick={ask} disabled={run.isPending || price.loading}>
+                {run.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                {result ? "Read them again" : "Find what they have in common"}
+              </Button>
+              <PriceLine price={price} />
+            </div>
+          ) : canSpend === false ? (
+            <p className="text-micro text-muted-foreground">Only an owner or admin can ask for this, because it uses Peaks.</p>
+          ) : null}
         </>
       )}
       {result && (

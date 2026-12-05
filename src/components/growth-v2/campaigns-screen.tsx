@@ -44,9 +44,7 @@ export function CampaignsScreen() {
   const w = useWindow();
   const gw = growthWindow(w);
   const q = useGrowthV2Channels(gw.key, gw.range);
-  // A sample (501 NOT_BUILT) is not the merchant's data: never map its campaigns, spend or CSV (the gap is stated below).
-  const isSample = !!q.data && "data" in q.data && q.data.preview === true;
-  const data = q.data && "data" in q.data && !isSample ? q.data.data : undefined;
+  const data = q.data && "data" in q.data ? q.data.data : undefined;
   const refused = q.data && "refusal" in q.data ? q.data.refusal : undefined;
   const [filter, setFilter] = useState<CampaignFilter>("all");
   const [search, setSearch] = useState("");
@@ -100,8 +98,6 @@ export function CampaignsScreen() {
         <ErrorState what="your campaigns" onRetry={() => void q.refetch()} />
       ) : !q.data ? (
         <LoadingState shape="table" label="Loading your campaigns" />
-      ) : isSample ? (
-        <NotAvailableYet what="the campaigns table. The campaigns read is not built yet, so nothing here is your own data. You can still create and manage campaigns on each channel below" />
       ) : refused ? (
         <NotAvailableYet what="the campaigns table. Set your business time zone first. You can still manage campaigns on each channel below" />
       ) : data ? (
