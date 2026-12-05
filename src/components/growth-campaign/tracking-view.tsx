@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { ErrorState, NotAvailableYet } from "@/components/console/page-states";
+import { ErrorState } from "@/components/console/page-states";
 import { StatusPill } from "@/components/console/status-pill";
 import { Tile, TileGrid } from "@/components/console/tile";
 import { ChannelLogo } from "@/components/console/channel-logo";
 import { MeasurementHealthPanel } from "@/components/growth/measurement-health-panel";
 import { useSignals, useSiteTag } from "@/hooks/use-signals";
+import { useTrackingSummary } from "@/hooks/use-tracking-summary";
+import { attributionReasonLabel, clickCaptureLine, tagWord, trackingChannelLabel } from "@/lib/tracking-copy";
 import { useLocale } from "@/hooks/use-locale";
 import type { SignalState } from "@/lib/api/signals";
 import { SignalsPanel } from "./signals-panel";
@@ -19,24 +21,50 @@ export function tagStatus(state: SignalState | undefined, fired: boolean): { ton
   return { tone: "med", word: fired ? "Not seen recently" : "Never seen" };
 }
 
-const GAP = "an order-attribution summary: orders Peakhour could place, orders credited to a campaign, orders it could not place and why, and events received";
-
-/** Tracking: can Peakhour see what your ads sell? Real tag evidence from Peakhour's site tag and the LinkedIn Insight tag, the measurement checks, and the setup cards. */
+/** Tracking: can Peakhour see what your ads sell? Order attribution, click capture, each channel's tag, the site tags, the measurement checks and the setup cards. */
 export function TrackingView() {
-  const { formatDateTime } = useLocale();
+  const { formatDateTime, formatNumber } = useLocale();
   const signals = useSignals();
   const site = useSiteTag();
+  const summary = useTrackingSummary("28d");
   const linkedin = signals.data?.signals.find((s) => s.provider === "linkedin_insight");
-  const naReason = "Needs the order-attribution summary (not available yet)";
+  const s = summary.data;
+  const att = s?.attribution.available ? s.attribution : null;
+  /** The reason a number is missing: from the api when it said why, else that we are still reading it or could not. */
+  const missing = (part: { available: false; reason: string } | undefined): string => (part ? part.reason : summary.isError ? "Could not be read" : "Loading");
+  const attNa = att ? undefined : missing(s?.attribution.available === false ? s.attribution : undefined);
+  const events = s?.eventsLast24h;
+  const capture = s?.clickCapture.available ? clickCaptureLine(s.clickCapture.state, s.clickCapture) : null;
 
   return (
     <div className="space-y-4">
       <TileGrid>
-        <Tile label="Orders Peakhour could place" na={naReason} />
-        <Tile label="Credited to a campaign" na={naReason} />
-        <Tile label="Could not be placed" na={naReason} />
-        <Tile label="Events received" na={naReason} />
+        <Tile label="Orders Peakhour could place" {...(att ? { value: formatNumber(att.decided), source: `of ${formatNumber(att.total)} in the last ${att.windowDays} days` } : { na: attNa! })} />
+        <Tile label="Credited to a campaign" {...(att ? { value: formatNumber(att.credited), source: att.creditedByChannel.map((c) => `${trackingChannelLabel(c.channel)} ${formatNumber(c.count)}`).join(" · ") || undefined } : { na: attNa! })} />
+        <Tile label="Could not be placed" {...(att ? { value: formatNumber(att.notPlaced), source: att.waiting > 0 ? `${formatNumber(att.waiting)} more still waiting for a verdict` : undefined } : { na: attNa! })} />
+        <Tile label="Events received" {...(events?.available ? { value: formatNumber(events.count), source: "in the last 24 hours" } : { na: missing(events && !events.available ? events : undefined) })} />
       </TileGrid>
+
+      {att && att.reasons.length > 0 && (
+        <section aria-labelledby="why-h" className="rounded-lg border bg-card">
+          <h2 id="why-h" className="px-4 pt-3 font-display text-base font-semibold">Why some orders could not be placed</h2>
+          <ul className="divide-y text-sm">
+            {att.reasons.map((r) => (
+              <li key={r.reason} className="flex items-center justify-between gap-3 px-4 py-2"><span>{attributionReasonLabel(r.reason)}</span><span className="tabular-nums">{formatNumber(r.count)}</span></li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {capture && s?.clickCapture.available && (
+        <section aria-labelledby="capture-h" className="rounded-lg border bg-card p-4">
+          <h2 id="capture-h" className="font-display text-base font-semibold">Shopify ad clicks</h2>
+          <p className="mt-1 flex flex-wrap items-center gap-2 text-sm"><StatusPill tone={capture.tone}>{capture.tone === "ok" ? "Saving clicks" : capture.tone === "high" ? "Not seen" : "Not enough to say"}</StatusPill><span>{capture.text}</span></p>
+        </section>
+      )}
+      {s && !s.clickCapture.available && (
+        <p className="text-sm text-muted-foreground">Shopify ad clicks: {s.clickCapture.reason}</p>
+      )}
 
       <section aria-labelledby="tags-h" className="overflow-x-auto rounded-lg border bg-card">
         <h2 id="tags-h" className="px-4 pt-3 font-display text-base font-semibold">Tags on your site</h2>
@@ -57,10 +85,32 @@ export function TrackingView() {
           </tbody>
         </table>
         {(site.isError || signals.isError) && <div className="p-3"><ErrorState what="the tag check" onRetry={() => { void site.refetch(); void signals.refetch(); }} /></div>}
-        <div className="border-t p-3"><NotAvailableYet what="the Instagram and Facebook, Google, TikTok and X tags: whether each is installed and when it last fired" title="Other channels' tags" /></div>
       </section>
 
-      <NotAvailableYet what={GAP} title="Order attribution" />
+      <section aria-labelledby="sent-h" className="overflow-x-auto rounded-lg border bg-card">
+        <h2 id="sent-h" className="px-4 pt-3 font-display text-base font-semibold">Orders sent back to each channel</h2>
+        {s?.tags.available ? (
+          <table className="w-full text-sm">
+            <caption className="sr-only">Each channel and when it last accepted an order from your store</caption>
+            <thead><tr className="text-left text-muted-foreground"><th scope="col" className="px-4 py-2 font-medium">Channel</th><th scope="col" className="px-4 py-2 font-medium">Last order sent</th><th scope="col" className="px-4 py-2 font-medium">Status</th></tr></thead>
+            <tbody className="divide-y">
+              {s.tags.channels.map((c) => {
+                const w = tagWord(c.status);
+                return (
+                  <tr key={c.channel}>
+                    <th scope="row" className="px-4 py-2 text-left font-medium"><span className="inline-flex items-center gap-1.5"><ChannelLogo channel={c.channel === "meta" ? "instagram" : c.channel} size={14} />{trackingChannelLabel(c.channel)}</span></th>
+                    <td className="px-4 py-2">{c.lastSentAt ? formatDateTime(c.lastSentAt) : "Not seen yet"}</td>
+                    <td className="px-4 py-2"><StatusPill tone={w.tone}>{w.word}</StatusPill></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        ) : (
+          <p className="px-4 py-3 text-sm text-muted-foreground">{summary.isError ? "Could not be read" : s ? (s.tags.available ? "" : s.tags.reason) : "Loading"}</p>
+        )}
+        {summary.isError && <div className="p-3"><ErrorState what="the tracking summary" onRetry={() => void summary.refetch()} /></div>}
+      </section>
 
       <section aria-labelledby="credit-h" className="rounded-lg border bg-card">
         <h2 id="credit-h" className="px-4 pt-3 font-display text-base font-semibold">How orders are credited</h2>

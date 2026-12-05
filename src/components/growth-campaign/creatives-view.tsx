@@ -26,11 +26,13 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ErrorState, NotAvailableYet } from "@/components/console/page-states";
+import { ErrorState } from "@/components/console/page-states";
+import { useCreativeInsights } from "@/hooks/use-creative-insights";
+import { BestAdsTraits, PlacementPreviews, TiredLine, WriteNewAds } from "./creative-insights-panels";
 import { Toolbar } from "@/components/console/toolbar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ApiError } from "@/lib/api";
-import { growthApi, type CreativeReviewItem } from "@/lib/api/growth";
+import { growthApi, type CreativeInsight, type CreativeReviewItem } from "@/lib/api/growth";
 import { GUARDRAIL_CHANNELS } from "@/lib/guardrails-copy";
 import { CREATIVES_SUMMARY_KEY } from "@/components/ads/creatives-review-entry";
 import {
@@ -105,6 +107,9 @@ function CreativeReview() {
     if (fetchedAt > held) queryClient.setQueryData(CREATIVES_SUMMARY_KEY, firstSummary, { updatedAt: fetchedAt });
   }, [firstSummary, fetchedAt, queryClient]);
 
+  const loaded = page.data?.pages.flatMap((p) => p.creatives) ?? [];
+  const insights = useCreativeInsights(loaded.map((c) => c.id));
+
   return (
     <div className="space-y-4">
       <Toolbar
@@ -141,7 +146,8 @@ function CreativeReview() {
         )
       ) : (
         <CreativeList
-          items={page.data.pages.flatMap((p) => p.creatives)}
+          items={loaded}
+          insights={insights.items}
           summary={page.data.pages[0]!.summary}
           filterKey={filter.key}
           platform={platform}
@@ -156,13 +162,16 @@ function CreativeReview() {
           }
         />
       )}
-      <NotAvailableYet what="a preview of each ad in every place it shows, a Getting tired signal, and what your best ads have in common" title="Placement previews and ad learning" />
+      {insights.isError && <ErrorState what="the placement previews and Getting tired signals" onRetry={insights.refetch} />}
+      <WriteNewAds />
+      <BestAdsTraits traits={insights.traits} pending={!page.data || insights.isPending} />
     </div>
   );
 }
 
 function CreativeList({
   items,
+  insights,
   summary,
   filterKey,
   onChanged,
@@ -170,6 +179,7 @@ function CreativeList({
   platform,
 }: {
   items: CreativeReviewItem[];
+  insights: Record<string, CreativeInsight>;
   summary: Parameters<typeof emptyState>[0] | null;
   filterKey: Parameters<typeof emptyState>[1];
   platform: string;
@@ -192,7 +202,7 @@ function CreativeList({
     <div className="space-y-4">
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {items.map((item) => (
-          <CreativeCard key={item.id} item={item} onChanged={onChanged} />
+          <CreativeCard key={item.id} item={item} insight={insights[item.id]} onChanged={onChanged} />
         ))}
       </div>
       {more}
@@ -206,7 +216,7 @@ function formatDay(iso: string | null): string | null {
   return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 
-function CreativeCard({ item, onChanged }: { item: CreativeReviewItem; onChanged: () => Promise<unknown> }) {
+function CreativeCard({ item, insight, onChanged }: { item: CreativeReviewItem; insight: CreativeInsight | undefined; onChanged: () => Promise<unknown> }) {
   const act = useMutation({
     mutationFn: (action: "approve" | "withdraw"): Promise<{ status: string }> =>
       action === "approve" ? growthApi.approveCreative(item.id, item.assetsHash) : growthApi.withdrawCreativeApproval(item.id),
@@ -285,6 +295,9 @@ function CreativeCard({ item, onChanged }: { item: CreativeReviewItem; onChanged
             </div>
           )}
         </dl>
+
+        <TiredLine insight={insight} />
+        <PlacementPreviews insight={insight} />
 
         {item.preflight && item.preflight.decision !== "allow" && item.preflight.summary && (
           <p

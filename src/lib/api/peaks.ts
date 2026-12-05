@@ -180,6 +180,8 @@ export const PEAKS_ACTIONS = {
   linkedinCarousel: "linkedin.newsletter_carousel",
   /** CA-2: one sentence turned into a campaign plan, or a change to one (`POST /v1/growth/plans/words`): one price per answer that comes back. */
   planInWords: "growth.plan_in_words",
+  /** Console phase 3: what a business's best ads have in common (`POST /v1/growth/creatives/traits`), one price per read. */
+  creativeTraits: "growth.creative_traits",
 } as const;
 
 /**
