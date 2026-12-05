@@ -125,6 +125,8 @@ export const WINDOWS: Record<HomeWindowKey, { choice: string; title: string; bef
   "7d": { choice: "Last 7 days", title: "the last 7 days", before: "the week before" },
   month: { choice: "This month", title: "this month", before: "last month" },
   "90d": { choice: "Last 90 days", title: "the last 90 days", before: "the 90 days before" },
+  "28d": { choice: "Last 28 days", title: "the last 28 days", before: "the 28 days before" },
+  custom: { choice: "Custom", title: "the chosen dates", before: "the period before" },
 };
 
 // -- The home headline ----------------------------------------------------------

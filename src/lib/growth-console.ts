@@ -1,4 +1,4 @@
-import type { AdPlatform, ChannelsResponse, DecisionView, Figure, HomeResponse, HomeWindowKey, Money } from "@/lib/api/growth-v2";
+import type { AdPlatform, ChannelsResponse, DecisionView, Figure, HomeResponse, HomeWindowKey, Money, WindowRange } from "@/lib/api/growth-v2";
 import type { ConsoleWindow } from "@/components/console/window";
 import type { TileDelta, TileProps } from "@/components/console/tile";
 import { absentReason, figureValue, formatCount, formatMoney, formatPercent, unitFor } from "@/lib/growth-v2-figure";
@@ -11,14 +11,16 @@ import { absentReason, figureValue, formatCount, formatMoney, formatPercent, uni
 // -- The window ---------------------------------------------------------------------------
 
 /**
- * The Growth api reads three windows (`7d`, `month`, `90d`); the Console window picker offers 7d, 28d, 90d and Custom.
- * 7d and 90d follow exactly. 28d and Custom cannot, so they read "this month so far" and the page SAYS so in `words`.
- * (A block that cannot follow the window states its own window: rule A1.)
+ * The Growth api reads the picker's own windows: 7d, 28d, 90d and Custom (`from` and `to`, both days inside). They all follow the
+ * picker, so `follows` is always true; it stays in the shape so callers that state a window of their own keep working (rule A1).
+ * The api's windows end yesterday (today is never in one), so "last 7 days" is the 7 whole days before today.
  */
-export function growthWindow(w: Pick<ConsoleWindow, "window">): { key: HomeWindowKey; follows: boolean; words: string } {
+export function growthWindow(w: Pick<ConsoleWindow, "window"> & Partial<Pick<ConsoleWindow, "from" | "to">>): { key: HomeWindowKey; follows: boolean; words: string; range?: WindowRange } {
   if (w.window === "7d") return { key: "7d", follows: true, words: "last 7 days" };
+  if (w.window === "28d") return { key: "28d", follows: true, words: "last 28 days" };
   if (w.window === "90d") return { key: "90d", follows: true, words: "last 90 days" };
-  return { key: "month", follows: false, words: "this month so far" };
+  if (w.from && w.to) return { key: "custom", follows: true, words: `${w.from} to ${w.to}`, range: { from: w.from, to: w.to } };
+  return { key: "28d", follows: true, words: "last 28 days" };
 }
 
 // -- Tiles ---------------------------------------------------------------------------------
@@ -36,9 +38,10 @@ export function fractionDelta(change: Figure | undefined, opts: { higherIsBetter
 const kpiOf = (home: HomeResponse, key: string) => home.kpis.find((k) => k.key === key);
 
 /**
- * The four Growth tiles: Sales from ads, Ad spend, Return, Cost per order. Counts and costs come straight from the api; the sales value is
- * only ever worked out from a return and the spend (return = sales / spend), and a goal that counts orders has no value to show, so its
- * tile says why instead of a 0. `compareVs` is the window's compare words ("" when compare is off).
+ * The four Growth tiles: Sales from ads, Ad spend, Return, Cost per order. Counts and costs come straight from the api. "Sales from ads" is
+ * the api's `salesFromAds`: the value of the orders our attribution credited to the ads, read from the orders whatever the plan's goal
+ * counts. It is never worked out here from a return and the spend; when the api has no figure the tile says why instead of a 0.
+ * `compareVs` is the window's compare words ("" when compare is off).
  */
 export function homeTiles(home: HomeResponse, compareVs: string, windowWords: string): TileProps[] {
   const currency = moneyCurrency(home.pacing.monthlyCeiling, home.pacing.spentThisMonth);
@@ -51,19 +54,22 @@ export function homeTiles(home: HomeResponse, compareVs: string, windowWords: st
   const isReturn = home.efficiency.metric === "roas";
   const effNow = figureValue(eff?.figure);
 
-  const sales = isReturn && effNow !== undefined && spendNow !== undefined ? effNow * spendNow : undefined;
+  const credited = home.salesFromAds;
+  const sales = figureValue(credited?.value);
+  const salesCurrency = credited && "value" in credited.value ? credited.value.currency : currency;
+  const creditedOrders = figureValue(credited?.orders);
   const cost = !isReturn ? effNow : count !== undefined && count > 0 && spendNow !== undefined ? spendNow / count : undefined;
   const source = (n: string) => `${n} · ${windowWords}`;
-  const countSource = count !== undefined ? `${formatCount(count)} ${count === 1 ? unit.one : unit.many} · paid clicks only` : undefined;
 
   return [
     sales !== undefined
-      ? { label: "Sales from ads", value: formatMoney(sales, currency), delta: fractionDelta(outcomes?.change, { vs: compareVs }), source: countSource ?? source("return × ad spend") }
-      : {
+      ? {
           label: "Sales from ads",
-          na: count !== undefined ? `Not counted: this goal counts ${unit.many}, not their value` : (absentReason(outcomes?.figure) ?? "Not available yet"),
-          source: countSource,
-        },
+          value: formatMoney(sales, salesCurrency),
+          delta: fractionDelta(credited?.change, { vs: compareVs }),
+          source: creditedOrders !== undefined ? `${formatCount(creditedOrders)} ${creditedOrders === 1 ? "order" : "orders"} credited to ads · ${windowWords}` : source("orders credited to ads"),
+        }
+      : { label: "Sales from ads", na: absentReason(credited?.value) ?? "Not available yet", source: windowWords },
     spendNow !== undefined
       ? { label: "Ad spend", value: formatMoney(spendNow, currency), delta: fractionDelta(spend?.change, { vs: compareVs, higherIsBetter: true }), source: source("all connected ad channels") }
       : { label: "Ad spend", na: absentReason(spend?.figure) ?? "Not available yet", source: windowWords },
@@ -172,8 +178,9 @@ export function efficiencyText(metric: ChannelsResponse["efficiency"]["metric"],
 /** Ad spend per platform for the "Ad spend by channel" card: the share of the total, only from platforms with a spend figure. */
 export function spendByPlatform(c: ChannelsResponse): Array<{ platform: AdPlatform; spend: number; share: number; efficiency: Figure; currency: string }> {
   const rows = c.health.filter((h) => "value" in h.spend && h.spend.value > 0).map((h) => ({ platform: h.platform, spend: (h.spend as { value: number }).value, efficiency: h.efficiency, currency: (h.spend as { currency: string }).currency }));
-  const total = rows.reduce((s, r) => s + r.spend, 0);
-  return rows.map((r) => ({ ...r, share: total > 0 ? r.spend / total : 0 })).sort((a, b) => b.spend - a.spend);
+  // A share is within one currency: without a plan each channel is in its own campaigns' currency, and two currencies are never added.
+  const totalOf = (currency: string) => rows.filter((r) => r.currency === currency).reduce((s, r) => s + r.spend, 0);
+  return rows.map((r) => ({ ...r, share: totalOf(r.currency) > 0 ? r.spend / totalOf(r.currency) : 0 })).sort((a, b) => b.spend - a.spend);
 }
 
 /** "3% of the ceiling used" style percent text. */
@@ -217,8 +224,8 @@ const csvCell = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` 
 
 /** The visible campaigns as CSV text (what "Download CSV" saves). An absent figure is empty, never 0. */
 export function campaignsCsv(rows: readonly CampaignRow[], metric: ChannelsResponse["efficiency"]["metric"]): string {
-  const head = ["Campaign", "Channel", "Status", "Daily budget", "Ad spend", "Currency", "Results", metric === "roas" ? "Return" : "Cost per result"];
-  const num = (f: Money | Figure) => {
+  const head = ["Campaign", "Channel", "Status", "Daily budget", "Ad spend", "Currency", "Sales", "Results", metric === "roas" ? "Return" : "Cost per result"];
+  const num = (f: Money | Figure | undefined) => {
     const v = figureValue(f);
     return v === undefined ? "" : String(v);
   };
@@ -229,6 +236,7 @@ export function campaignsCsv(rows: readonly CampaignRow[], metric: ChannelsRespo
     num(c.dailyBudget),
     num(c.spend),
     moneyCurrency(c.spend),
+    num(c.sales),
     num(c.outcomes),
     num(c.efficiency),
   ]);

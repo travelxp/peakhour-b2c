@@ -15,7 +15,7 @@ import { Toolbar } from "@/components/console/toolbar";
 import { WindowPicker, useWindow } from "@/components/console/window-picker";
 import { useGrowthV2Channels, type ChannelsResponse } from "@/lib/api/growth-v2";
 import { CAMPAIGNS_ROUTE } from "@/lib/growth-v2-nav";
-import { figureText, figureValue, formatMoney, formatPercent, unitFor } from "@/lib/growth-v2-figure";
+import { absentReason, figureText, figureValue, formatMoney, formatPercent, unitFor } from "@/lib/growth-v2-figure";
 import {
   PLATFORM_APPS,
   PLATFORM_PANEL,
@@ -43,7 +43,7 @@ import { CampaignsTabs } from "./campaigns-tabs";
 export function CampaignsScreen() {
   const w = useWindow();
   const gw = growthWindow(w);
-  const q = useGrowthV2Channels(gw.key);
+  const q = useGrowthV2Channels(gw.key, gw.range);
   // A sample (501 NOT_BUILT) is not the merchant's data: never map its campaigns, spend or CSV (the gap is stated below).
   const isSample = !!q.data && "data" in q.data && q.data.preview === true;
   const data = q.data && "data" in q.data && !isSample ? q.data.data : undefined;
@@ -78,7 +78,7 @@ export function CampaignsScreen() {
       <OAuthConnectResult />
       <PageHeader
         title="Campaigns"
-        description={`Every paid campaign on your connected channels in one list, ad spend in one currency over one window${gw.follows ? "" : ` (${gw.words}: the ads figures read whole months)`}.`}
+        description={`Every paid campaign on your connected channels in one list, over one window: ${gw.words}.`}
         actions={
           <>
             <WindowPicker />
@@ -103,13 +103,7 @@ export function CampaignsScreen() {
       ) : isSample ? (
         <NotAvailableYet what="the campaigns table. The campaigns read is not built yet, so nothing here is your own data. You can still create and manage campaigns on each channel below" />
       ) : refused ? (
-        <NotAvailableYet
-          what={
-            refused === "NO_MANDATE"
-              ? "the campaigns table. It shows your results once Growth is set up. You can still create and manage campaigns on each channel below"
-              : "the campaigns table. Set your business time zone first. You can still manage campaigns on each channel below"
-          }
-        />
+        <NotAvailableYet what="the campaigns table. Set your business time zone first. You can still manage campaigns on each channel below" />
       ) : data ? (
         <>
           <Toolbar chips={chips} value={filter} onChange={(k) => setFilter(k as CampaignFilter)} search={{ value: search, onChange: setSearch, placeholder: "Search campaigns" }} />
@@ -130,6 +124,8 @@ function CampaignTable({ data, rows }: { data: ChannelsResponse; rows: CampaignR
   const unit = unitFor(data.outcome.kind);
   const metric = data.efficiency.metric;
   const planCurrency = moneyCurrency(data.totals.spend, data.pacing.spentThisMonth);
+  // No Growth plan: nothing is counted, so the results columns are left out and the table says why. Spend is in each campaign's own currency.
+  const noPlan = data.mandate === "none";
   const columns: BreakdownColumn<CampaignRow>[] = [
     {
       key: "name",
@@ -159,25 +155,43 @@ function CampaignTable({ data, rows }: { data: ChannelsResponse; rows: CampaignR
       sortValue: (c) => figureValue(c.spend) ?? -1,
       render: (c) => (
         <span className="inline-flex flex-col items-end">
-          {figureText(c.spend, (n) => formatMoney(n, planCurrency))}
+          {figureText(c.spend, (n) => formatMoney(n, moneyCurrency(c.spend) || planCurrency))}
           <BilledInLabel billedIn={c.billedIn} planCurrency={planCurrency} money={c.spend} currencyNotRecorded={c.currencyNotRecorded} note={c.billedNote} surface="campaign" />
         </span>
       ),
     },
     {
-      key: "outcomes",
-      header: `${unit.many.charAt(0).toUpperCase()}${unit.many.slice(1)}`,
+      key: "sales",
+      header: "Sales",
       numeric: true,
-      sortValue: (c) => figureValue(c.outcomes) ?? -1,
-      render: (c) => (figureValue(c.outcomes) === undefined ? <span className="text-muted-foreground">–</span> : figureText(c.outcomes)),
+      sortValue: (c) => figureValue(c.sales) ?? -1,
+      render: (c) =>
+        figureValue(c.sales) === undefined ? (
+          <span className="text-muted-foreground" title={absentReason(c.sales) ?? "Not available yet"}>
+            –
+          </span>
+        ) : (
+          figureText(c.sales, (n) => formatMoney(n, moneyCurrency(c.sales) || planCurrency))
+        ),
     },
-    {
-      key: "efficiency",
-      header: metric === "roas" ? "Return" : "Cost per result",
-      numeric: true,
-      sortValue: (c) => figureValue(c.efficiency) ?? -1,
-      render: (c) => efficiencyText(metric, c.efficiency, planCurrency, unit.one),
-    },
+    ...(noPlan
+      ? []
+      : ([
+          {
+            key: "outcomes",
+            header: `${unit.many.charAt(0).toUpperCase()}${unit.many.slice(1)}`,
+            numeric: true,
+            sortValue: (c) => figureValue(c.outcomes) ?? -1,
+            render: (c) => (figureValue(c.outcomes) === undefined ? <span className="text-muted-foreground">–</span> : figureText(c.outcomes)),
+          },
+          {
+            key: "efficiency",
+            header: metric === "roas" ? "Return" : "Cost per result",
+            numeric: true,
+            sortValue: (c) => figureValue(c.efficiency) ?? -1,
+            render: (c) => efficiencyText(metric, c.efficiency, planCurrency, unit.one),
+          },
+        ] as BreakdownColumn<CampaignRow>[])),
     {
       key: "manage",
       header: "Manage",
@@ -201,9 +215,14 @@ function CampaignTable({ data, rows }: { data: ChannelsResponse; rows: CampaignR
       />
       <p className="text-sm text-muted-foreground" data-slot="campaigns-total">
         <strong className="font-semibold text-foreground">Total</strong> · {rows.length} {rows.length === 1 ? "campaign" : "campaigns"} listed · whole business: ad spend {figureText(data.totals.spend, (n) => formatMoney(n, planCurrency))}
-        {totalOutcomes !== undefined ? ` · ${figureText(data.totals.outcomes)} ${unit.many}` : ""} · {efficiencyText(metric, data.totals.efficiency, planCurrency, unit.one)}
+        {data.totals.sales !== undefined && figureValue(data.totals.sales) !== undefined ? ` · sales from ads ${figureText(data.totals.sales, (n) => formatMoney(n, moneyCurrency(data.totals.sales) || planCurrency))}` : ""}
+        {noPlan ? "" : `${totalOutcomes !== undefined ? ` · ${figureText(data.totals.outcomes)} ${unit.many}` : ""} · ${efficiencyText(metric, data.totals.efficiency, planCurrency, unit.one)}`}
       </p>
-      <p className="text-micro text-muted-foreground">Sales and return are not listed per campaign: they are not read per campaign yet.</p>
+      <p className="text-micro text-muted-foreground">
+        {noPlan
+          ? "Results are counted once Growth is set up. Spend is shown in each campaign's own currency."
+          : "Sales credit goes to a channel, not a campaign: a campaign shows sales only when it is the only one with spend on its channel."}
+      </p>
     </div>
   );
 }
@@ -212,6 +231,7 @@ function SpendByChannel({ data, windowWords }: { data: ChannelsResponse; windowW
   const rows = spendByPlatform(data);
   const currency = moneyCurrency(data.totals.spend);
   const unit = unitFor(data.outcome.kind);
+  const noPlan = data.mandate === "none";
   return (
     <section className="flex flex-col gap-2.5 rounded-lg border bg-card px-4 py-3.5" data-slot="spend-by-channel">
       <div className="flex flex-wrap items-baseline gap-2">
@@ -235,7 +255,8 @@ function SpendByChannel({ data, windowWords }: { data: ChannelsResponse; windowW
                 </span>
               </span>
               <span className="text-muted-foreground">
-                {formatMoney(r.spend, currency)} · {efficiencyText(data.efficiency.metric, r.efficiency, currency, unit.one)}
+                {formatMoney(r.spend, r.currency || currency)}
+                {noPlan ? "" : ` · ${efficiencyText(data.efficiency.metric, r.efficiency, currency, unit.one)}`}
               </span>
             </li>
           ))}
