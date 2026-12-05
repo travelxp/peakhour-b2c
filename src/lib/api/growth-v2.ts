@@ -1014,12 +1014,13 @@ export function pacingSeriesFrom(c: ChannelsResponse): PacingSeries | undefined 
 }
 
 /**
- * Fetch Channels & money, or its refusal as DATA (see `loadHome`). A preview only on 501.
+ * Fetch Channels & money, or its refusal as DATA (see `loadHome`). ★NEVER A SAMPLE (re-audit fd7): the screens no longer guard `preview`, so a 501 is thrown like any other
+ * failure and shows the normal error, instead of the prototype's figures standing in for real ones.
  */
 export async function loadChannels(fetcher: () => Promise<ChannelsResponse>): Promise<ChannelsScreenData | ChannelsRefusal> {
   try {
-    const r = await loadOrPreview(fetcher, async () => (await fixtures()).FIXTURE_CHANNELS);
-    const series = r.preview ? (await fixtures()).FIXTURE_PACING_SERIES : pacingSeriesFrom(r.data);
+    const r: V2Result<ChannelsResponse> = { data: await fetcher(), preview: false };
+    const series = pacingSeriesFrom(r.data);
     return series ? { ...r, pacingSeries: series } : r;
   } catch (err) {
     if (err instanceof ApiError && (err.code === "NO_MANDATE" || err.code === "NO_BUSINESS_CLOCK")) return { refusal: err.code, preview: false };
