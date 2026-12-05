@@ -384,8 +384,6 @@ export const PLAN_API_GAPS: Record<string, PlanApiGap> = {
   forecast: { row: "CA-6", block: "What to expect", need: "an Estimated range of orders and sales from this store's history" },
   start: { row: "CA-3", block: "Start campaign", need: "POST a plan to start: create on every channel, roll back on a failure" },
   started: { row: "CA-3", block: "On each channel", need: "the per-channel result of the start (created, review state, refusal reason)" },
-  settings_write: { row: "CA-10..CA-15", block: "Campaign settings", need: "write the settings the channel allows after launch (only name, budget, countries, age and dates are written today)" },
-  changes: { row: "CA-15", block: "Changes", need: "a who-changed-what log with 24 hour undo" },
 };
 
 export type StartPlanResult = { kind: "not_available"; planId: string; gap: PlanApiGap };

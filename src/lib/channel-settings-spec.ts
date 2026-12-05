@@ -143,8 +143,8 @@ const GOOGLE: ChannelSettingsSpec = {
         row("conversion_goals", "Conversion goals", "Purchase only, for these campaigns", { also: "The account default goals; new-customer acquisition: off, bid higher for new customers, or new customers only" }),
         row("budget", "Budget", "Average daily", { binds: "budget", also: "A shared budget across campaigns", writable: true }),
         row("dates", "Start and end", "The plan's dates", { binds: "dates", writable: true }),
-        row("bidding", "Bidding", "Maximise conversions, target cost per action", { also: "Maximise conversion value with a target return, maximise clicks, target impression share, manual CPC", flags: LEARN }),
-        row("networks", "Networks", "Google Search, not search partners, not Display", {}),
+        row("bidding", "Bidding", "Maximise conversions, target cost per action", { also: "Maximise conversion value with a target return, maximise clicks, target impression share, manual CPC", flags: LEARN, writable: true }),
+        row("networks", "Networks", "Google Search, not search partners, not Display", { writable: true }),
         row("locations", "Locations", "The plan's places", { binds: "locations", also: "Countries, regions, cities, postcodes, radius; include or exclude; people in, or regularly in, these places" }),
         // Google retired manual language targeting for Search: shown as not offered.
         notOffered("languages", "Languages", "Not offered for Search", "Google retired manual language targeting for Search and matches the searcher's language."),

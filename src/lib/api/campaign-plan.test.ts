@@ -130,7 +130,7 @@ describe("starting", () => {
     expect(r.planId).toBe("p1");
   });
   it("lists the missing api rows", () => {
-    expect(Object.keys(PLAN_API_GAPS)).toEqual(expect.arrayContaining(["draft", "words", "limit", "forecast", "start", "started", "settings_write", "changes"]));
+    expect(Object.keys(PLAN_API_GAPS)).toEqual(expect.arrayContaining(["draft", "words", "limit", "forecast", "start", "started"]));
   });
 });
 

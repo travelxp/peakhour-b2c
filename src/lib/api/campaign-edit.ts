@@ -1,0 +1,100 @@
+import { api, ApiError } from "@/lib/api";
+import type { SettingChangeBody } from "@/lib/campaign-edit";
+import type { SettingsChannelKey } from "@/lib/channel-settings-spec";
+
+/**
+ * The campaign edit page's one write and its change log (CA-10..CA-15). The api calls the channel's own route for every setting, so a refusal
+ * from the channel (a monthly limit, ads paused, an account not enabled) comes back as the channel's own sentence in `message`; this file only
+ * types the answers.
+ *
+ * ★A save is ONE request for the whole batch. `dryRun` writes nothing and answers the relearning warning for the review step.
+ */
+
+const BASE = "/v1/growth/campaign-edit";
+const path = (channel: SettingsChannelKey, id: string, rest: string) => `${BASE}/${encodeURIComponent(channel)}/${encodeURIComponent(id)}${rest}`;
+
+export interface RelearnAnswer {
+  will: boolean;
+  reasons: string[];
+}
+export interface EditSaved {
+  /** Absent on a dry run. */
+  changeId?: string;
+  applied: string[];
+  relearn: RelearnAnswer;
+  dryRun: boolean;
+}
+export interface SaveInput {
+  changes: SettingChangeBody[];
+  /** Meta: the ad set that holds dates and audience. */
+  adSetId?: string;
+  /** The currency the budgets are typed in. */
+  currency?: string;
+  dryRun?: boolean;
+}
+
+export interface ChangeEntryValue {
+  setting: string;
+  label: string;
+  from?: unknown;
+  to?: unknown;
+}
+export interface ChangeEntry {
+  id: string;
+  /** A person's edit, or one the engine made on its own. */
+  source: "person" | "agent";
+  kind: "edit" | "undo";
+  at: string;
+  /** The signed-in person made it. */
+  mine?: boolean;
+  changes: ChangeEntryValue[];
+  relearn: boolean;
+  /** Some settings landed before the channel refused a later one. */
+  partial: boolean;
+  undone: boolean;
+  /** Only the newest open edit of a person, inside its 24 hours. */
+  undoable: boolean;
+  undoExpiresAt?: string;
+}
+
+export const campaignEditApi = {
+  save: (channel: SettingsChannelKey, id: string, input: SaveInput) => api.post<EditSaved>(path(channel, id, "/edit"), input),
+  changes: (channel: SettingsChannelKey, id: string) => api.get<{ changes: ChangeEntry[] }>(path(channel, id, "/changes")).then((r) => r.changes),
+  undo: (channel: SettingsChannelKey, id: string, changeId: string) => api.post<EditSaved>(path(channel, id, `/changes/${encodeURIComponent(changeId)}/undo`), {}),
+};
+
+/** The sentence to show for a refused save or undo, and whether part of a batch landed before the refusal. */
+export function refusalOf(err: unknown, fallback: string): { message: string; partial: boolean; code?: string } {
+  if (err instanceof ApiError) {
+    const applied = (err.details as { applied?: unknown } | undefined)?.applied;
+    const partial = Array.isArray(applied) && applied.length > 0;
+    return { message: partial ? `${err.message} Some changes were saved first; they are in Changes.` : err.message, partial, code: err.code };
+  }
+  return { message: fallback, partial: false };
+}
+
+/** "You" for the signed-in person's own edit, "A teammate" for another's, "Peakhour" for the engine's. */
+export function whoOf(e: Pick<ChangeEntry, "source" | "mine">): string {
+  return e.source === "agent" ? "Peakhour" : e.mine ? "You" : "A teammate";
+}
+
+/** A change's value in words. `format` words a number as money. */
+export function valueText(setting: string, v: unknown, format: (n: number) => string): string {
+  if (v === undefined || v === null || v === "") return setting === "endDate" ? "Runs until stopped" : "Not set";
+  if (typeof v === "number") return setting === "dailyBudget" ? `${format(v)} a day` : setting === "lifetimeBudget" ? `${format(v)} in all` : String(v);
+  if (typeof v === "boolean") return v ? "On" : "Off";
+  if (Array.isArray(v)) return v.join(", ");
+  if (typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    if (setting === "network") return [o.searchPartners ? "Search partners" : null, o.displayNetwork ? "Display" : null].filter(Boolean).join(", ") || "Google Search only";
+    if (setting === "bidding") return `${BIDDING_WORDS[String(o.strategy)] ?? String(o.strategy)}${typeof o.target === "number" ? `, target ${o.target}` : ""}`;
+    return JSON.stringify(v);
+  }
+  return String(v);
+}
+
+export const BIDDING_WORDS: Record<string, string> = {
+  MAXIMIZE_CONVERSIONS: "Get the most conversions",
+  TARGET_CPA: "Target cost per action",
+  TARGET_ROAS: "Target return on ad spend",
+};

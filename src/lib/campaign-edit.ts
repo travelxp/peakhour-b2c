@@ -1,9 +1,18 @@
-import type { MetaAdSetEdit, MetaCampaignEdit } from "@/lib/api/meta-ads";
-import type { GoogleSettingsInput } from "@/lib/api/google-ads";
 import type { SettingsChannelKey } from "@/lib/channel-settings-spec";
-import { minorUnitExponent } from "@/lib/money";
 
-/** What a running campaign lets Peakhour change today: the fields the per-channel edit routes write. Everything else is read-only. */
+/** Google's networks: Search itself stays on, search partners and Display are the two a person can switch. */
+export interface NetworkChoice {
+  searchPartners: boolean;
+  displayNetwork: boolean;
+}
+/** Google's bidding as the api writes it. `target`: the campaign's currency for a Target CPA; a ratio for a Target ROAS. */
+export interface BiddingChoice {
+  strategy: "MAXIMIZE_CONVERSIONS" | "TARGET_CPA" | "TARGET_ROAS";
+  form: "standard" | "portfolio";
+  target?: number;
+}
+
+/** What a running campaign lets Peakhour change: the fields the api's campaign-edit route writes through the channel's own routes (`GET /v1/growth/campaign-edit/:channel/settings` lists them). Everything else is read-only. */
 export interface CampaignChanges {
   name?: string;
   /** Daily budget, major units. */
@@ -16,6 +25,9 @@ export interface CampaignChanges {
   countries?: string[];
   ageMin?: number;
   ageMax?: number;
+  /** Google only. */
+  network?: NetworkChoice;
+  bidding?: BiddingChoice;
 }
 
 /** The live values the changes are measured against. */
@@ -28,12 +40,14 @@ export interface CampaignCurrent {
   countries?: string[];
   ageMin?: number;
   ageMax?: number;
+  network?: NetworkChoice;
+  bidding?: BiddingChoice;
 }
 
 /** Which of the channel's fields a running campaign can change through the routes that exist. */
 export const WRITABLE_FIELDS: Record<SettingsChannelKey, ReadonlyArray<keyof CampaignChanges>> = {
   meta: ["name", "dailyBudget", "lifetimeBudget", "startDate", "endDate", "countries", "ageMin", "ageMax"],
-  google: ["name", "dailyBudget", "endDate"],
+  google: ["name", "dailyBudget", "endDate", "network", "bidding"],
   linkedin: [],
   x: [],
   tiktok: [],
@@ -79,41 +93,32 @@ export function budgetRaise(changes: CampaignChanges, current: CampaignCurrent):
   return { raises: false };
 }
 
-/** A budget raise above 20% can restart a channel's learning (Meta says so; the prototype carries the same note). */
+/**
+ * What can restart the channel's learning: a Meta budget raise above 20%, a changed Meta audience, a new Google bidding strategy. The api answers the
+ * same question on a dry run (the authority, shown in the review); this one drives the banner above the page while changes are being made.
+ */
 export function mayRestartLearning(channel: SettingsChannelKey, changes: CampaignChanges, current: CampaignCurrent): boolean {
   const r = budgetRaise(changes, current);
-  return channel === "meta" && r.raises && (r.percent ?? 0) > 20;
+  if (channel === "meta") return (r.raises && (r.percent ?? 0) > 20) || changes.countries !== undefined || changes.ageMin !== undefined || changes.ageMax !== undefined;
+  if (channel === "google") return changes.bidding !== undefined;
+  return false;
 }
 
-/** Major units to the string of minor units Meta takes. */
-export function toMinorString(major: number, currency: string): string {
-  return String(Math.round(major * 10 ** minorUnitExponent(currency)));
+/** One setting of a batched save, in the units the page shows: what it is now and what it should become. */
+export interface SettingChangeBody {
+  setting: keyof CampaignChanges;
+  from: unknown;
+  to: unknown;
 }
 
-/** The Meta edit bodies for these changes: the campaign takes name and budgets; the ad set takes dates and targeting. */
-export function metaEditBodies(changes: CampaignChanges, currency: string): { campaign?: MetaCampaignEdit; adSet?: MetaAdSetEdit } {
-  const campaign: MetaCampaignEdit = {};
-  if (changes.name !== undefined) campaign.name = changes.name;
-  if (changes.dailyBudget !== undefined) campaign.dailyBudget = toMinorString(changes.dailyBudget, currency);
-  if (changes.lifetimeBudget !== undefined) campaign.lifetimeBudget = toMinorString(changes.lifetimeBudget, currency);
-  const adSet: MetaAdSetEdit = {};
-  if (changes.startDate !== undefined) adSet.startTime = `${changes.startDate}T00:00:00`;
-  if (changes.endDate) adSet.endTime = `${changes.endDate}T23:59:00`;
-  const targeting: NonNullable<MetaAdSetEdit["targeting"]> = {};
-  if (changes.countries !== undefined) targeting.countries = changes.countries;
-  if (changes.ageMin !== undefined) targeting.ageMin = changes.ageMin;
-  if (changes.ageMax !== undefined) targeting.ageMax = changes.ageMax;
-  if (Object.keys(targeting).length) adSet.targeting = targeting;
-  return { ...(Object.keys(campaign).length ? { campaign } : {}), ...(Object.keys(adSet).length ? { adSet } : {}) };
-}
-
-/** The Google settings body for these changes. */
-export function googleSettingsBody(changes: CampaignChanges): GoogleSettingsInput {
-  const body: GoogleSettingsInput = {};
-  if (changes.name !== undefined) body.name = changes.name;
-  if (changes.dailyBudget !== undefined) body.dailyBudget = { amount: changes.dailyBudget };
-  if (changes.endDate !== undefined) body.endDate = changes.endDate;
-  return body;
+/**
+ * The batched save body for `POST /v1/growth/campaign-edit/:channel/:id/edit`: every changed field with what it was (so the change can be undone for
+ * 24 hours). Budgets are in major units; the api writes them in the channel's smallest unit using `currency`. A missing current value is `null`.
+ */
+export function changesToBody(changes: CampaignChanges, current: CampaignCurrent): SettingChangeBody[] {
+  return (Object.keys(changes) as Array<keyof CampaignChanges>)
+    .filter((k) => changes[k] !== undefined)
+    .map((k) => ({ setting: k, from: current[k as keyof CampaignCurrent] ?? null, to: changes[k] }));
 }
 
 /** The channel's own ad manager, for "Change in <name>". */
@@ -138,6 +143,8 @@ export function fieldsForRow(channel: SettingsChannelKey, rowKey: string, curren
   if (channel === "google") {
     if (rowKey === "budget") return pick(["dailyBudget"]);
     if (rowKey === "dates") return pick(["endDate"]);
+    if (rowKey === "networks") return pick(["network"]);
+    if (rowKey === "bidding") return pick(["bidding"]);
   }
   return [];
 }
