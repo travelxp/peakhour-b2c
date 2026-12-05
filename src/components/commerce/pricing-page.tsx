@@ -19,6 +19,10 @@ import { useCommerceMoney } from "@/hooks/use-commerce-money";
 import { useLocale } from "@/hooks/use-locale";
 import { usePricer, usePricerBrief, useMarkdownTests, useStartMarkdownTest, type PricingPlan, type PricingProposal } from "@/hooks/use-commerce-pricer";
 import { useCommerceRecommendations, useDecideRecommendation } from "@/hooks/use-commerce-recommendations";
+import { useSkipSuggestion, useStopTest } from "@/hooks/use-commerce-console";
+import { useOrgRole } from "@/hooks/use-autonomy-page";
+import { canRaiseAutonomy } from "@/lib/autonomy";
+import { refusalSentence } from "@/lib/api/commerce-console";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { emptyPlanCopy, partialPlanCopy } from "@/lib/pricing-empty-copy";
 import { acceptTests, chainsOf, COST_NOTE, decisionLine, decisionWords, outcomeHeading, planFacts, proposalNotes, showWaiting, startOutcome, testLine, ungroupedWaiting, waitingRows, headlineNote, headlineOf, type StartOutcome, type TestRow } from "@/lib/markdown-test";
@@ -104,6 +108,7 @@ function PricingBody() {
         <TileGrid>
           <Tile label="Biggest discount" value={g.maxDiscountPct != null ? `${g.maxDiscountPct}%` : undefined} na={g.maxDiscountPct == null ? "Not set" : undefined} source="no test goes further" />
           <Tile label="Margin floor" value={g.marginFloorPct != null ? `${g.marginFloorPct}%` : undefined} na={g.marginFloorPct == null ? "Not set" : undefined} source="a test stops before it would go below" />
+          <Tile label="Products on markdown at once" value={g.maxOnMarkdown != null ? String(g.maxOnMarkdown) : undefined} na={g.maxOnMarkdown == null ? "No limit set" : undefined} source="a test never goes over this" />
           <Tile label="Tests running now" value={unread ? undefined : String(running.length)} na={tests.isPending ? "Loading" : unread ? "Couldn't read your tests" : undefined} source="one test covers a few slow products" />
         </TileGrid>
         <span className="text-micro text-muted-foreground">Read only here, so there is one place to change it.</span>
@@ -136,6 +141,7 @@ function PricingBody() {
 function Suggested({ plan, query }: { plan: PricingPlan; query: string }) {
   const money = useCommerceMoney();
   const start = useStartMarkdownTest();
+  const skip = useSkipSuggestion();
   const platform = useActiveStore().store?.platform ?? null;
   const [confirm, setConfirm] = useState(false);
   const [outcome, setOutcome] = useState<StartOutcome | null>(null);
@@ -211,12 +217,18 @@ function Suggested({ plan, query }: { plan: PricingPlan; query: string }) {
                         { key: "now", header: "Price now", numeric: true, render: (r) => money(r.now, p.currency) },
                         { key: "next", header: "Test price", numeric: true, render: (r) => money(r.next, p.currency) },
                         { key: "frees", header: "Capital freed", numeric: true, render: (r) => money(r.frees, p.currency) },
+                        { key: "m0", header: "Margin now", numeric: true, render: () => (p.currentMarginPct == null ? "Not known" : `${p.currentMarginPct}%`) },
+                        { key: "m1", header: "Margin at test price", numeric: true, render: () => (p.resultingMarginPct == null ? "Not known" : `${p.resultingMarginPct}%`) },
                       ]}
                     />
                     {p.reason && <p className="text-sm text-muted-foreground">{p.reason}</p>}
                     {notes.route && <p className="text-micro text-muted-foreground">{notes.route}</p>}
                     {notes.needsCost && <p className="text-micro text-warning-on-tint">{COST_NOTE}</p>}
                     {notes.referenceNote && <p className="text-micro text-muted-foreground">{notes.referenceNote}</p>}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button size="sm" variant="outline" disabled={skip.isPending} onClick={() => skip.mutate(p.sourceProductId, { onSuccess: () => toast.success("Left out of the test", { description: "It will not be suggested again for now." }), onError: (e) => toast.error("Couldn't update", { description: refusalSentence(e, "Nothing was changed.") }) })}>Not now</Button>
+                      <span className="text-micro text-muted-foreground">Leaves this product out of the test.</span>
+                    </div>
                   </section>
                 );
               }}
@@ -284,6 +296,9 @@ function Waiting({ facts }: { facts: ReturnType<typeof planFacts> }) {
 }
 
 function TestsTable({ chains, kind }: { chains: ReturnType<typeof chainsOf>; kind: "running" | "finished" }) {
+  const stop = useStopTest();
+  const canStop = canRaiseAutonomy(useOrgRole());
+  const [stopping, setStopping] = useState<string | null>(null);
   const rows = chains.flatMap((c) => c.tests.map((t) => ({ ...t, chainRoot: c.rootId })));
   if (rows.length === 0) {
     return <EmptyState title={kind === "running" ? "No test is running" : "No finished tests yet"} text={kind === "running" ? "A test you start appears here with its weekly result." : "Tests appear here once they end, with what Peakhour decided."} />;
@@ -299,6 +314,9 @@ function TestsTable({ chains, kind }: { chains: ReturnType<typeof chainsOf>; kin
           { key: "cohort", header: "On markdown", numeric: true, render: (t: TestRow) => `${t.cohortSize} ${t.cohortSize === 1 ? "product" : "products"}` },
           { key: "holdout", header: "Kept at full price", numeric: true, render: (t: TestRow) => t.holdoutSize },
           { key: "day", header: "Where it is", render: (t: TestRow) => testLine(t).split(",")[0] },
+          ...(kind === "running" && canStop
+            ? [{ key: "stop", header: "", render: (t: TestRow) => <Button size="sm" variant="outline" disabled={stop.isPending} onClick={() => setStopping(t.campaignId)}>Stop test</Button> }]
+            : []),
           {
             key: "result",
             header: "Result so far",
@@ -314,6 +332,19 @@ function TestsTable({ chains, kind }: { chains: ReturnType<typeof chainsOf>; kin
             },
           },
         ]}
+      />
+      <ConfirmAction
+        open={stopping !== null}
+        onOpenChange={(o) => !o && setStopping(null)}
+        title="Stop this test?"
+        what="The products on markdown go back to their normal prices on your store now."
+        where="On your store, for the products in this test"
+        stops="Nothing else changes. You can start a new test any time."
+        cost="No Peaks are used"
+        confirmLabel="Stop test"
+        destructive
+        pending={stop.isPending}
+        onConfirm={() => stopping && stop.mutate(stopping, { onSuccess: () => toast.success("Test stopped", { description: "Prices are back to normal." }), onError: (e) => toast.error("Couldn't stop the test", { description: refusalSentence(e, "Open Activity to see what is still live.") }) })}
       />
       {kind === "running" && <p className="text-micro text-muted-foreground">A running test is judged each week by Peakhour. Undo a price change from Activity.</p>}
     </div>

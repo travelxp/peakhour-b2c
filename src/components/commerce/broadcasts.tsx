@@ -16,6 +16,10 @@ import { ConfirmAction } from "@/components/console/confirm-action";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
 import { QueueSplit } from "@/components/console/queue-split";
 import { Toolbar } from "@/components/console/toolbar";
+import { PriceButton } from "@/components/console/price-button";
+import { useCommercePrice } from "@/hooks/use-commerce-price";
+import { useDeletePromoDraft, usePromoDrafts, useRewritePromo, useSavePromoDraft, useSendPromoTest } from "@/hooks/use-commerce-console";
+import { refusalSentence, type PromoDraft } from "@/lib/api/commerce-console";
 import { CommerceGate } from "@/components/commerce/commerce-states";
 import { useUrlParam } from "@/components/commerce/use-url-param";
 import { useLocale } from "@/hooks/use-locale";
@@ -48,6 +52,14 @@ import {
   type Preview,
 } from "@/lib/wa-marketing";
 
+/** An ISO time as the `datetime-local` input's value, in the browser's own zone. */
+function toLocalInput(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
 const field = "block h-9 w-full max-w-md rounded-md border bg-background px-3 text-sm";
 
 /**
@@ -67,6 +79,8 @@ function PromosBody() {
   const overview = useWaOverview();
   const list = useBroadcasts();
   const [composing, setComposing] = useUrlParam("new", "");
+  const [draftId, setDraftId] = useUrlParam("draft", "");
+  const drafts = usePromoDrafts();
   const [filter, setFilter] = useState<PromoFilter>("all");
   const [q, setQ] = useState("");
   const rows = list.data;
@@ -93,11 +107,20 @@ function PromosBody() {
       {composing && d.settings.broadcasts.enabled ? (
         <div className="flex flex-col gap-2">
           <div><Button variant="ghost" size="sm" onClick={() => setComposing("")}>‹ Back to promos</Button></div>
-          <Composer ratesAsOf={d.ratesAsOf} blocked={blocked} />
+          {draftId && drafts.isPending ? <LoadingState shape="list" label="Opening your draft" /> : <Composer key={draftId || "new"} ratesAsOf={d.ratesAsOf} blocked={blocked} initial={drafts.data?.find((x) => x.id === draftId) ?? null} />}
         </div>
       ) : (
         <>
           {composing && <p role="status" className="text-sm text-muted-foreground">Turn promos on above to write a new one.</p>}
+          <DraftsList
+            drafts={drafts.data}
+            failed={drafts.isError}
+            canOpen={d.settings.broadcasts.enabled}
+            onOpen={(id) => {
+              setDraftId(id);
+              setComposing("1");
+            }}
+          />
           <Toolbar
             chips={[
               { key: "all", label: "All", count: rows ? counts.all : "?" },
@@ -207,18 +230,57 @@ function SwitchCard({ on }: { on: boolean }) {
   );
 }
 
-function Composer({ ratesAsOf, blocked }: { ratesAsOf: string; blocked: string | null }) {
+/** Promo drafts the merchant saved but did not confirm. A draft sends nothing and has no cost; it opens in the composer, which still reviews and asks before anything is sent. */
+function DraftsList({ drafts, failed, canOpen, onOpen }: { drafts: PromoDraft[] | undefined; failed: boolean; canOpen: boolean; onOpen: (id: string) => void }) {
+  const del = useDeletePromoDraft();
+  const { formatDateTime } = useLocale();
+  if (failed) return <p className="text-micro text-muted-foreground">We couldn&apos;t read your saved drafts just now.</p>;
+  if (!drafts || drafts.length === 0) return null;
+  return (
+    <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5">
+      <h2 className="font-display text-[0.9375rem] font-semibold">Drafts</h2>
+      <ul className="flex flex-col">
+        {drafts.map((x) => (
+          <li key={x.id} className="flex flex-wrap items-center gap-2 border-t py-2 text-sm first:border-t-0">
+            <span className="flex min-w-40 flex-1 flex-col gap-px">
+              <b className="font-semibold">{x.name}</b>
+              <span className="text-micro text-muted-foreground">{audienceSentence(x.audience as Broadcast["audience"])} · saved {formatDateTime(x.updatedAt)} · nothing sent</span>
+            </span>
+            <Button size="sm" variant="outline" disabled={!canOpen} onClick={() => onOpen(x.id)}>Open</Button>
+            <ConfirmDialog
+              trigger={<Button size="sm" variant="ghost" disabled={del.isPending}>Delete</Button>}
+              title="Delete this draft?"
+              description="The draft is removed. Nothing was sent, so nothing else changes."
+              confirmLabel="Delete draft"
+              cancelLabel="Keep it"
+              variant="destructive"
+              onConfirm={() => del.mutate(x.id)}
+            />
+          </li>
+        ))}
+      </ul>
+      {del.isError && <p role="alert" className="text-micro text-destructive">{refusalSentence(del.error, "We could not delete that draft.")}</p>}
+    </section>
+  );
+}
+
+function Composer({ ratesAsOf, blocked, initial }: { ratesAsOf: string; blocked: string | null; initial: PromoDraft | null }) {
   const { formatNumber, formatDateTime } = useLocale();
   const templates = useWaTemplates(true);
-  const [name, setName] = useState("");
-  const [tpl, setTpl] = useState("");
-  const [params, setParams] = useState<string[]>([]);
-  const [kind, setKind] = useState<AudienceKind>("all_opted_in");
-  const [daysText, setDaysText] = useState("30");
+  const [name, setName] = useState(initial?.name ?? "");
+  const [tpl, setTpl] = useState(initial ? `${initial.templateName}|${initial.language}` : "");
+  const [params, setParams] = useState<string[]>(initial?.bodyParams ?? []);
+  const [kind, setKind] = useState<AudienceKind>((initial?.audience.kind as AudienceKind | undefined) ?? "all_opted_in");
+  const [daysText, setDaysText] = useState(String(initial?.audience.days ?? 30));
   const [productQ, setProductQ] = useState("");
-  const [productId, setProductId] = useState("");
-  const [when, setWhen] = useState<"now" | "later">("now");
-  const [at, setAt] = useState("");
+  const [productId, setProductId] = useState(initial?.audience.sourceProductId ?? "");
+  const [when, setWhen] = useState<"now" | "later">(initial?.scheduledFor ? "later" : "now");
+  const [at, setAt] = useState(initial?.scheduledFor ? toLocalInput(initial.scheduledFor) : "");
+  const [draftId, setDraftId] = useUrlParam("draft", "");
+  const saveDraft = useSavePromoDraft();
+  const sendTest = useSendPromoTest();
+  const rewrite = useRewritePromo();
+  const rewritePrice = useCommercePrice("promoRewrite");
   const [preview, setPreview] = useState<{ draft: BroadcastDraft; value: Preview } | null>(null);
   const [notice, setNotice] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -251,6 +313,51 @@ function Composer({ ratesAsOf, blocked }: { ratesAsOf: string; blocked: string |
       scheduledFor = d.toISOString();
     }
     return { name: name.trim(), templateName: chosen.name, language: chosen.language, bodyParams: params, audience, scheduledFor };
+  }
+
+  /** Saves what is on screen as a draft. A draft needs only a name and a template; it is never sent from here. */
+  function onSaveDraft() {
+    setNotice(null);
+    if (!name.trim() || !chosen) return setNotice({ tone: "bad", text: "Give the promo a name and choose a template to save a draft. Nothing was sent." });
+    const audience: PromoDraft["audience"] = kind === "purchased_recent" ? { kind, days: Number(daysText) } : kind === "bought_product" && productId ? { kind, sourceProductId: productId } : { kind: kind === "bought_product" ? "all_opted_in" : kind };
+    saveDraft.mutate(
+      { ...(draftId ? { id: draftId } : {}), name: name.trim(), templateName: chosen.name, language: chosen.language, bodyParams: params, audience, scheduledFor: when === "later" && at ? new Date(at).toISOString() : null },
+      {
+        onSuccess: (d) => {
+          setDraftId(d.id);
+          setNotice({ tone: "ok", text: "Draft saved. Nothing was sent." });
+        },
+        onError: (e) => setNotice({ tone: "bad", text: `${refusalSentence(e, "We could not save that draft.")} Nothing was sent.` }),
+      },
+    );
+  }
+
+  function onTest() {
+    setNotice(null);
+    if (!chosen) return setNotice({ tone: "bad", text: "Choose a template first. Nothing was sent." });
+    sendTest.mutate(
+      { templateName: chosen.name, language: chosen.language, bodyParams: params },
+      {
+        onSuccess: (r) => setNotice({ tone: "ok", text: `A test was sent to your own WhatsApp number (${r.to}). Nobody else received anything.` }),
+        onError: (e) => setNotice({ tone: "bad", text: `${refusalSentence(e, "We could not send the test.")} Nothing was sent to shoppers.` }),
+      },
+    );
+  }
+
+  function onRewrite() {
+    setNotice(null);
+    if (!chosen || chosen.slots === 0) return;
+    rewrite.mutate(
+      { templateBody: chosen.body, bodyParams: params },
+      {
+        onSuccess: (next) => {
+          setPreview(null);
+          setParams(next);
+          setNotice({ tone: "ok", text: "The values were rewritten. Read them before you review; nothing was sent." });
+        },
+        onError: (e) => setNotice({ tone: "bad", text: `${refusalSentence(e, "We could not rewrite that.")} You were not charged.` }),
+      },
+    );
   }
 
   async function onReview() {
@@ -333,6 +440,13 @@ function Composer({ ratesAsOf, blocked }: { ratesAsOf: string; blocked: string |
             ))}
           </div>
         )}
+        {chosen && chosen.slots > 0 && (
+          <div>
+            <PriceButton type="button" size="sm" variant="outline" price={rewritePrice} disabled={rewrite.isPending || params.every((p) => !p.trim())} onClick={onRewrite}>
+              {rewrite.isPending ? "Rewriting…" : "Rewrite the values"}
+            </PriceButton>
+          </div>
+        )}
         <div className="space-y-1">
           <Label htmlFor="bc-audience">Who gets it</Label>
           <select id="bc-audience" className={field} value={kind} onChange={(e) => { setKind(e.target.value as AudienceKind); setPreview(null); }}>
@@ -368,7 +482,11 @@ function Composer({ ratesAsOf, blocked }: { ratesAsOf: string; blocked: string |
         </fieldset>
         {notice && <p role={notice.tone === "bad" ? "alert" : "status"} className={notice.tone === "bad" ? "text-sm text-destructive" : "text-sm"}>{notice.text}</p>}
         {blocked && <p role="status" className="text-sm text-muted-foreground">{blocked}</p>}
-        <Button variant="outline" onClick={() => void onReview()} disabled={previewM.isPending || !!blocked}>{previewM.isPending ? "Checking…" : "Review"}</Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" onClick={() => void onReview()} disabled={previewM.isPending || !!blocked}>{previewM.isPending ? "Checking…" : "Review"}</Button>
+          <Button variant="ghost" onClick={onSaveDraft} disabled={saveDraft.isPending}>{saveDraft.isPending ? "Saving…" : "Save as draft"}</Button>
+          <Button variant="ghost" onClick={onTest} disabled={sendTest.isPending || !!blocked}>{sendTest.isPending ? "Sending…" : "Send a test to me"}</Button>
+        </div>
         {preview && (
           <div className="space-y-3 rounded-lg border p-4" data-broadcast-review>
             <p className="font-medium">

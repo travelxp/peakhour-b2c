@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Suspense } from "react";
+import { WindowPicker } from "@/components/console/window-picker";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { ReviewsPage } from "@/components/commerce/reviews-page";
 
@@ -19,8 +21,11 @@ export default function Page() {
             <Link href="/dashboard/presence/reviews" className="underline">Presence › Reviews</Link>.
           </>
         }
+        actions={<Suspense fallback={null}><WindowPicker /></Suspense>}
       />
-      <ReviewsPage />
+      <Suspense fallback={null}>
+        <ReviewsPage />
+      </Suspense>
     </PageShell>
   );
 }

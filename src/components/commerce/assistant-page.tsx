@@ -6,6 +6,9 @@ import { CommerceGate } from "@/components/commerce/commerce-states";
 import { CommerceAssistantPreview } from "@/components/commerce/assistant-preview";
 import { Tile, TileGrid } from "@/components/console/tile";
 import { TabsStrip, activeTabKey, type TabItem } from "@/components/console/tabs-strip";
+import { useWindow } from "@/components/console/window-picker";
+import { useAssistantOutcomes } from "@/hooks/use-commerce-console";
+import { assistantWindow, outcomeDelta, type OutcomeFigure } from "@/lib/api/commerce-console";
 import { useKbRequests, useKbSuggestions } from "@/hooks/use-kb-lists";
 
 // The policies list is a side panel that needs its own query and the policy builder, so it loads after the page paints.
@@ -31,6 +34,18 @@ function AssistantBody() {
   const params = useSearchParams();
   const suggestions = useKbSuggestions();
   const requests = useKbRequests();
+  const w = useWindow();
+  const aw = assistantWindow(w);
+  const outcomes = useAssistantOutcomes(aw.days);
+  const win = `last ${aw.days} days`;
+  const note = aw.follows ? "" : ` · the assistant reads 7 or 28 days, so this shows ${win}`;
+  const figure = (f: OutcomeFigure | undefined, label: string, href?: string) => {
+    const base = { label, href };
+    if (outcomes.isPending) return <Tile {...base} na="Loading" />;
+    if (outcomes.isError || !f) return <Tile {...base} na="Couldn't read this" />;
+    if (f.value === null) return <Tile {...base} na={f.reason ?? "Not counted for this store yet"} />;
+    return <Tile {...base} value={String(f.value)} delta={aw.follows ? outcomeDelta(f, w.compareLabel) : undefined} source={`${win}${note}`} />;
+  };
   const toApprove = suggestions.data?.suggestions.length;
   const open = requests.data ? requests.data.requests.filter((r) => r.status === "open").length : undefined;
 
@@ -45,8 +60,8 @@ function AssistantBody() {
     <>
       <TabsStrip tabs={tabs} pinnedTitle="Shopper assistant" label="Shopper assistant sections" />
       <TileGrid>
-        <Tile label="Questions answered" na="Not counted yet: the assistant doesn't report how many it answered" />
-        <Tile label="Handed to your team" na="Not counted yet: handovers to the Inbox aren't counted here" href="/dashboard/inbox" />
+        {figure(outcomes.data?.answered, "Questions answered")}
+        {figure(outcomes.data?.handedToTeam, "Handed to your team", "/dashboard/inbox")}
         <Tile
           label="Couldn't answer"
           value={open === undefined ? undefined : String(open)}

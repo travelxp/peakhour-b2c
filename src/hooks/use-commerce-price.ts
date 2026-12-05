@@ -11,6 +11,8 @@ const LOCAL_USE_CASES = {
   inventoryDiagnosis: ["commerce.inventory.diagnosis"],
   /** One test message in "Try it as a shopper". */
   assistantPreview: ["commerce.assistant"],
+  /** Rewrite a promo message's values in the merchant's brand voice. */
+  promoRewrite: ["commerce.promo.rewrite"],
 } as const;
 
 export type CommercePriceKey = ActionCostKey | keyof typeof LOCAL_USE_CASES;

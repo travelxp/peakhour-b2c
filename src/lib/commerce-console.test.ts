@@ -26,7 +26,7 @@ import type { InventoryItem } from "@/hooks/use-inventory";
 import type { ReviewListItem } from "@/hooks/use-commerce-reputation";
 import type { Broadcast } from "@/lib/wa-marketing";
 
-const product = (title: string, score: number, issues: string[] = []): CatalogItem => ({ productId: title, title, imageUrl: null, priceMinor: 42000, currency: "INR", status: "active", channel: "shopify", health: { qualityScore: score, issues } });
+const product = (title: string, score: number, issues: string[] = []): CatalogItem => ({ productId: title, title, imageUrl: null, priceMinor: 42000, currency: "INR", status: "active", channel: "shopify", health: { qualityScore: score, issues }, sourceProductId: title, category: null, vendor: null, stock: null, unitsSold: null });
 const stock = (title: string, over: Partial<InventoryItem> = {}): InventoryItem => ({ sourceProductId: title, title, stock: 10, unitsSold: 28, daysOfCover: 10, health: "healthy", ...over });
 const review = (id: string, over: Partial<ReviewListItem> = {}): ReviewListItem => ({ id, title: null, bodySnippet: "Lovely", rating: 5, authorName: "Priya Varghese", sentiment: "positive", themes: [], reviewedAt: null, responseStatus: null, responseDraft: null, ...over });
 const promo = (id: string, status: Broadcast["status"], name = id): Broadcast => ({ id, name, templateName: "t", message: "m", audience: { kind: "all_opted_in" }, audienceSize: 10, estimate: null, status, scheduledFor: "2026-11-05T10:00:00.000Z", startedAt: null, finishedAt: null, counts: { queued: 0, sent: 0, delivered: 0, read: 0, replied: 0, failed: 0, skipped: 0, attributedOrders: 0, attributedMinor: 0 }, canCancel: false });

@@ -7,12 +7,15 @@ import { PackageSearch } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Progress } from "@/components/ui/progress";
-import { EmptyState, ErrorState, LoadingState, NotAvailableYet } from "@/components/console/page-states";
+import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
 import { StatusPill } from "@/components/console/status-pill";
 import { Toolbar } from "@/components/console/toolbar";
 import { CommerceGate, ConnectStore, isNoStore } from "@/components/commerce/commerce-states";
 import { StudioNoPlanProvider } from "@/components/studio/studio-quote";
 import { useUrlParam } from "@/components/commerce/use-url-param";
+import { FixListing } from "@/components/commerce/fix-listing";
+import { useResync, useSyncStatus } from "@/hooks/use-commerce-console";
+import { refusalSentence } from "@/lib/api/commerce-console";
 import { useCommerceCatalog, LISTING_ISSUE_LABEL, type CatalogItem } from "@/hooks/use-commerce-catalog";
 import { useSearchVisibility } from "@/hooks/use-search-visibility";
 import { useCommerceMoney } from "@/hooks/use-commerce-money";
@@ -47,10 +50,12 @@ function useCatalogPage() {
   return { n, query: useCommerceCatalog(n, API_PAGE) };
 }
 
-/** Header actions: the CSV of the products loaded. (A Shopify re-sync has no endpoint yet, see the gap list.) */
+/** Header actions: Re-sync (asks the store for its products again; admin only on the api) and the CSV of the products loaded. */
 export function ProductsHeaderActions() {
   const { query } = useCatalogPage();
   const money = useCommerceMoney();
+  const resync = useResync();
+  const sync = useSyncStatus(resync.isSuccess);
   const download = () => {
     if (!query.data) return;
     const csv = productsCsv(query.data.items, (m, c) => money(m, c, { decimals: true }));
@@ -62,9 +67,16 @@ export function ProductsHeaderActions() {
     URL.revokeObjectURL(url);
   };
   return (
-    <Button variant="outline" disabled={!query.data} onClick={download}>
-      Download CSV
-    </Button>
+    <div className="flex flex-wrap items-center gap-2">
+      {resync.isError && <span role="alert" className="text-micro text-destructive">{refusalSentence(resync.error, "We could not start a re-sync.")}</span>}
+      {!resync.isError && sync.data?.failReason && <span className="text-micro text-destructive">The last sync failed: {sync.data.failReason}</span>}
+      <Button variant="outline" disabled={resync.isPending} onClick={() => resync.mutate()}>
+        {resync.isPending ? "Starting…" : "Re-sync"}
+      </Button>
+      <Button variant="outline" disabled={!query.data} onClick={download}>
+        Download CSV
+      </Button>
+    </div>
   );
 }
 
@@ -202,6 +214,9 @@ function ProductsBody() {
                         Listing health{sortHealth === "asc" ? " ▲" : sortHealth === "desc" ? " ▼" : ""}
                       </button>
                     </th>
+                    <th scope="col" className="px-3 py-2 font-medium">Category</th>
+                    <th scope="col" className="px-3 py-2 text-right font-medium">Sold (30 days)</th>
+                    <th scope="col" className="px-3 py-2 text-right font-medium">In stock</th>
                     <th scope="col" className="px-3 py-2 font-medium">Search visibility</th>
                     <th scope="col" className="px-3 py-2 text-right font-medium">Price</th>
                   </tr>
@@ -290,6 +305,9 @@ function ProductRowView({ p, on, choosing, checked, onToggle, onOpen, visibility
       <td className="px-3 py-2 text-right tabular-nums">
         {pct}% <StatusPill tone={good ? "ok" : "high"}>{good ? "Healthy" : "Needs work"}</StatusPill>
       </td>
+      <td className="px-3 py-2 text-muted-foreground">{p.category ?? <span title="This product has no category in your store">—</span>}</td>
+      <td className="px-3 py-2 text-right tabular-nums">{p.unitsSold ?? <span className="text-muted-foreground" title="Your orders are not connected yet, so sales are not counted">—</span>}</td>
+      <td className="px-3 py-2 text-right tabular-nums">{p.stock ?? <span className="text-muted-foreground" title="Your store does not count stock for this product">—</span>}</td>
       <td className="px-3 py-2">{v ? <StatusPill tone={visibilityTone(v.tone)}>{v.label}</StatusPill> : <span className="text-muted-foreground" title="Search visibility is not available for this product">—</span>}</td>
       <td className="px-3 py-2 text-right tabular-nums">{price}</td>
     </tr>
@@ -328,7 +346,7 @@ function ListingCard({ item, visibility, price, onClose }: { item: CatalogItem; 
           ))}
         </ul>
       )}
-      <NotAvailableYet what="Fix listing (Peakhour writing a new title, description and photo text for you to approve); it needs a listing-fix endpoint and a price on the rate card" />
+      {item.sourceProductId ? <FixListing key={item.productId} productId={item.sourceProductId} /> : null}
       <div className="flex flex-wrap gap-1.5">
         <Button asChild size="sm" variant="outline"><Link href="/dashboard/commerce/stock">Stock</Link></Button>
         <Button asChild size="sm" variant="outline"><Link href="/dashboard/commerce/pricing">Pricing</Link></Button>

@@ -5,7 +5,9 @@ import { useMemo } from "react";
 import { Boxes, Percent, Star } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { ErrorState, LoadingState, NotAvailableYet } from "@/components/console/page-states";
+import { ErrorState, LoadingState } from "@/components/console/page-states";
+import { useWindow } from "@/components/console/window-picker";
+import { Progress } from "@/components/ui/progress";
 import { Tile, TileGrid } from "@/components/console/tile";
 import { WorkLog, type WorkLogRow } from "@/components/console/work-log";
 import { ApproveRecButton } from "@/components/commerce/approve-rec-button";
@@ -13,6 +15,8 @@ import { CommerceGate } from "@/components/commerce/commerce-states";
 import { useCommerceMoney } from "@/hooks/use-commerce-money";
 import { useLocale } from "@/hooks/use-locale";
 import { useCommerceSummary } from "@/hooks/use-commerce-summary";
+import { useSalesWindow } from "@/hooks/use-commerce-console";
+import { sharePct, tileDeltaOf, windowWords, type OwnerPart, type SalesWindow } from "@/lib/api/commerce-console";
 import { useCommerceActivity } from "@/hooks/use-commerce-activity";
 import { useCommerceCatalog } from "@/hooks/use-commerce-catalog";
 import { useCommerceStores } from "@/hooks/use-commerce-stores";
@@ -125,6 +129,8 @@ function HomeTiles() {
   const wa = useWaOverview();
   const money = useCommerceMoney();
   const { formatNumber } = useLocale();
+  const w = useWindow();
+  const sales = useSalesWindow(w);
 
   if (summary.isPending) return <LoadingState shape="tiles" label="Loading your store numbers" />;
   if (summary.isError || !summary.data) {
@@ -134,6 +140,18 @@ function HomeTiles() {
   const cur = d.store.currency;
   const od = d.orderDerived;
   const notCounted = "Not counted yet: connect order access to see sales.";
+  // Sales and Average order follow the page's window and compare it with the one before. Until that read arrives, or if it fails, the 30-day summary figures stand and say so.
+  const win = sales.data && sales.data.ordersRead && sales.data.current ? sales.data : null;
+  const salesTile = win
+    ? {
+        value: money(win.current!.gmvMinor, cur),
+        delta: tileDeltaOf(win.current!.gmvMinor, win.prior?.gmvMinor, w.compareLabel),
+        source: `${formatNumber(win.current!.orderCount)} orders · all store orders · ${windowWords(w)}`,
+      }
+    : { value: money(od.gmvMinor, cur), delta: undefined, source: `${formatNumber(od.orderCount)} orders · all store orders · last ${od.windowDays} days` };
+  const aovTile = win
+    ? { value: money(win.current!.aovMinor, cur), delta: tileDeltaOf(win.current!.aovMinor, win.prior?.aovMinor, w.compareLabel), source: `sales ÷ orders · ${windowWords(w)}` }
+    : { value: money(od.aovMinor, cur), delta: undefined, source: `sales ÷ orders · last ${od.windowDays} days` };
 
   let recovered: { value?: string; na?: string; source?: string };
   if (wa.isPending) recovered = { na: "Loading recovered carts" };
@@ -149,8 +167,8 @@ function HomeTiles() {
 
   return (
     <TileGrid>
-      <Tile label="Sales" href="/dashboard/commerce/products" na={od.switchingOn ? notCounted : undefined} value={money(od.gmvMinor, cur)} source={`${formatNumber(od.orderCount)} orders · all store orders · last ${od.windowDays} days`} />
-      <Tile label="Average order" href="/dashboard/commerce/products" na={od.switchingOn ? notCounted : undefined} value={money(od.aovMinor, cur)} source={`sales ÷ orders · last ${od.windowDays} days`} />
+      <Tile label="Sales" href="/dashboard/commerce/products" na={od.switchingOn ? notCounted : undefined} value={salesTile.value} delta={salesTile.delta} source={salesTile.source} />
+      <Tile label="Average order" href="/dashboard/commerce/products" na={od.switchingOn ? notCounted : undefined} value={aovTile.value} delta={aovTile.delta} source={aovTile.source} />
       <Tile label="Products at risk of selling out" href="/dashboard/commerce/stock" value={formatNumber(d.inventory.atRisk)} source={`of ${formatNumber(d.inventory.scanned)} products · from recent sales pace`} />
       <Tile label="Abandoned carts recovered" href="/dashboard/commerce/carts" value={recovered.value} na={recovered.na} source={recovered.source} />
     </TileGrid>
@@ -227,12 +245,56 @@ function StoresCard() {
       <div className="flex flex-col gap-1 border-t pt-3">
         <b className="text-sm">Sales by owner</b>
         <span className="text-micro text-muted-foreground">Each order counts once: a paid click goes to Growth, an organic post link to Content, everything else to the store.</span>
-        <NotAvailableYet what="the split of sales by owner (store, Growth paid clicks, Content organic links)" />
+        <SalesByOwner />
         <span className="flex flex-wrap gap-3 text-sm">
           <Link href="/dashboard/growth/working" className="underline-offset-2 hover:underline">Growth results</Link>
           <Link href="/dashboard/content/results" className="underline-offset-2 hover:underline">Content results</Link>
         </span>
       </div>
     </section>
+  );
+}
+
+const OWNERS: Array<{ key: "store" | "growth" | "content"; label: string; href?: string }> = [
+  { key: "growth", label: "Growth (paid ads)", href: "/dashboard/growth/working" },
+  { key: "content", label: "Content (organic post links)", href: "/dashboard/content/results" },
+  { key: "store", label: "The store itself (everything else)" },
+];
+
+/** Each order counts once: an order that arrived on an ad click is Growth's, every other order is the store's. Content's links are not tagged on an order, so its row says so. */
+function SalesByOwner() {
+  const w = useWindow();
+  const q = useSalesWindow(w);
+  if (q.isPending) return <LoadingState shape="list" label="Loading the sales split" className="[&>div]:border-0 [&>div]:p-0" />;
+  if (q.isError || !q.data) return <ErrorState what="the sales split by owner" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
+  return <OwnerRows data={q.data} words={windowWords(w)} />;
+}
+
+export function OwnerRows({ data, words }: { data: SalesWindow; words: string }) {
+  const money = useCommerceMoney();
+  const { formatNumber } = useLocale();
+  if (!data.ordersRead || !data.byOwner) return <p className="text-sm text-muted-foreground">Not counted yet: connect order access to see who each sale came from.</p>;
+  const by = data.byOwner;
+  const counted = (p: OwnerPart): p is { gmvMinor: number; orderCount: number } => p.gmvMinor !== null;
+  const total = (counted(by.store) ? by.store.gmvMinor : 0) + (counted(by.growth) ? by.growth.gmvMinor : 0);
+  return (
+    <ul className="flex flex-col gap-2" aria-label={`Sales by owner, ${words}`}>
+      {OWNERS.map((o) => {
+        const part = by[o.key];
+        return (
+          <li key={o.key} className="flex flex-col gap-1 text-sm">
+            <span className="flex flex-wrap items-baseline gap-2">
+              <span className="font-medium">{o.label}</span>
+              {counted(part) ? (
+                <span className="ml-auto tabular-nums">{money(part.gmvMinor, data.currency)} · {formatNumber(part.orderCount)} {part.orderCount === 1 ? "order" : "orders"} · {sharePct(part.gmvMinor, total) ?? 0}%</span>
+              ) : (
+                <span className="ml-auto text-micro text-muted-foreground">Not counted yet: organic post links are not recorded on the order</span>
+              )}
+            </span>
+            {counted(part) && <Progress value={sharePct(part.gmvMinor, total) ?? 0} aria-label={`${o.label}: ${sharePct(part.gmvMinor, total) ?? 0} percent of sales`} />}
+          </li>
+        );
+      })}
+    </ul>
   );
 }

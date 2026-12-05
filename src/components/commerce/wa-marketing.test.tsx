@@ -14,6 +14,19 @@ vi.mock("@/hooks/use-wa-marketing", () => ({
   useWaProducts: () => ({}),
   useWaTemplates: () => ({}),
 }));
+// The cart reminders view reads the window and the weekly detail; here the detail is "still loading" so the static markup holds only what this test is about.
+vi.mock("@/hooks/use-commerce-console", () => ({
+  useCartsDetail: () => ({ isPending: true, isError: false, data: undefined }),
+  useDeletePromoDraft: () => ({ mutate: vi.fn(), isPending: false, isError: false }),
+  usePromoDrafts: () => ({ data: [], isError: false }),
+  useRewritePromo: () => ({}),
+  useSavePromoDraft: () => ({}),
+  useSendPromoTest: () => ({}),
+}));
+vi.mock("@/components/console/window-picker", () => ({
+  useWindow: () => ({ window: "28d", days: 28, from: "2026-11-07", to: "2026-12-04", compareLabel: "vs the 28 days before" }),
+}));
+vi.mock("@/hooks/use-commerce-price", () => ({ useCommercePrice: () => undefined }));
 vi.mock("@/hooks/use-locale", () => ({
   useLocale: () => ({
     formatNumber: (n: number, o?: Intl.NumberFormatOptions) => new Intl.NumberFormat("en-US", o).format(n),

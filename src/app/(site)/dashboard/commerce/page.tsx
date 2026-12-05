@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Suspense } from "react";
+import { WindowPicker } from "@/components/console/window-picker";
 import { CommerceHome } from "@/components/commerce/commerce-home";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { Button } from "@/components/ui/button";
@@ -16,12 +18,17 @@ export default function CommercePage() {
         title="Commerce"
         description="Your store at a glance, and what Peakhour did for it."
         actions={
-          <Button asChild>
-            <Link href="/dashboard/commerce/products">Open Products</Link>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Suspense fallback={null}><WindowPicker /></Suspense>
+            <Button asChild>
+              <Link href="/dashboard/commerce/products">Open Products</Link>
+            </Button>
+          </div>
         }
       />
-      <CommerceHome />
+      <Suspense fallback={null}>
+        <CommerceHome />
+      </Suspense>
     </PageShell>
   );
 }

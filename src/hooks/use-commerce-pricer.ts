@@ -21,6 +21,8 @@ export interface PricerGuardrails {
   maxSpendMinor?: number;
   maxActionsPerDay?: number;
   businessHoursOnly?: boolean;
+  /** How many products can be on markdown at once; null = no limit is set. Read only. */
+  maxOnMarkdown?: number | null;
 }
 
 export interface PricingProposal {
@@ -36,6 +38,10 @@ export interface PricingProposal {
   recoveredCapitalMinor: number | null;
   currency: string | null;
   reason: string;
+  /** The thinnest margin across sellable variants at today's price, percent; null when no cost per item is known. */
+  currentMarginPct?: number | null;
+  /** The thinnest margin at the suggested discount, percent; null when no cost per item is known. */
+  resultingMarginPct?: number | null;
   /** C.3: the route that made this a candidate. Optional: an api that predates it sends none. */
   route?: string;
   /** C.4: false when a sellable variant has no cost per item (the depth is capped at the first step). */

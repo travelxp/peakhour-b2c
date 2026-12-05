@@ -14,10 +14,13 @@ import { Toolbar } from "@/components/console/toolbar";
 import { CommerceGate, ConnectStore, isNoStore } from "@/components/commerce/commerce-states";
 import { useCommercePrice } from "@/hooks/use-commerce-price";
 import { useInventory, useInventoryDiagnosis, type InventoryItem } from "@/hooks/use-inventory";
-import { useProposeRestock, useReplenisher, useReplenisherBrief, type RestockCandidate } from "@/hooks/use-commerce-replenisher";
+import { useProposeRestock, useReplenisher, useReplenisherBrief, type PlanVendor, type RestockCandidate } from "@/hooks/use-commerce-replenisher";
 import { useCommerceMoney } from "@/hooks/use-commerce-money";
 import { useLocale } from "@/hooks/use-locale";
 import { coverWords, filterStock, perDay, stockCounts, type StockFilter } from "@/lib/commerce-console";
+import { useSaveVendorTerms } from "@/hooks/use-commerce-console";
+import { leadTimeWords, refusalSentence } from "@/lib/api/commerce-console";
+import { Input } from "@/components/ui/input";
 import { stockNotCountedNote, stockPhrase } from "@/lib/stock-count";
 
 type Diagnose = ReturnType<typeof useInventoryDiagnosis>;
@@ -146,6 +149,7 @@ function StockBody() {
         </>
       )}
       <RestockPlan />
+      <VendorLeadTimes vendors={plan.data?.vendors ?? []} />
     </div>
   );
 }
@@ -167,7 +171,7 @@ function StockDetail({ item, windowDays, candidate, leadTimeDays, coverDays }: {
       <TileGrid>
         <Tile label="In stock" value={notCounted ? undefined : item.stock === null ? undefined : formatInt(item.stock)} na={notCounted ? "Stock not counted" : item.stock === null ? "Stock untracked" : undefined} source={candidate?.locationName ?? undefined} />
         <Tile label="Selling per day" value={perDay(item.unitsSold, windowDays)} source={`last ${windowDays} days`} />
-        <Tile label="Days of stock" value={cover || undefined} na={cover ? undefined : "Not known: no sales pace or stock count"} source={leadTimeDays ? `restock plan assumes ${leadTimeDays} days to resupply` : undefined} />
+        <Tile label="Days of stock" value={cover || undefined} na={cover ? undefined : "Not known: no sales pace or stock count"} source={candidate?.leadTimeDays ? `${candidate.vendor ? `${candidate.vendor}: ` : ""}${leadTimeWords(candidate.leadTimeDays, candidate.termsAreDefault !== false)} to resupply` : leadTimeDays ? `restock plan assumes ${leadTimeDays} days to resupply` : undefined} />
       </TileGrid>
       {candidate ? (
         <div className="flex flex-col gap-0.5 border-t pt-2.5 text-sm">
@@ -254,5 +258,64 @@ function RestockPlan() {
       ]}
     />
     </section>
+  );
+}
+
+/** Each vendor's lead time and days of stock to hold. Saving changes the plan above; "Use the defaults" removes the vendor's own terms. */
+function VendorLeadTimes({ vendors }: { vendors: PlanVendor[] }) {
+  if (vendors.length === 0) return null;
+  return (
+    <section className="flex flex-col gap-2">
+      <h2 className="font-display text-[0.9375rem] font-semibold">Supplier lead times</h2>
+      <p className="text-micro text-muted-foreground">How long each supplier takes to deliver, and how many days of stock to hold. The restock plan uses these; a supplier you have not set uses the default.</p>
+      <ul className="flex flex-col divide-y rounded-lg border bg-card">
+        {vendors.map((v) => (
+          <VendorRow key={`${v.vendor}:${v.leadTimeDays}:${v.coverDays}:${v.isDefault}`} v={v} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function VendorRow({ v }: { v: PlanVendor }) {
+  const save = useSaveVendorTerms();
+  const [lead, setLead] = useState(String(v.leadTimeDays));
+  const [cover, setCover] = useState(String(v.coverDays));
+  const l = Number(lead);
+  const c = Number(cover);
+  const valid = Number.isInteger(l) && l >= 1 && Number.isInteger(c) && c >= 1 && c >= l;
+  const dirty = l !== v.leadTimeDays || c !== v.coverDays;
+  return (
+    <li className="flex flex-wrap items-end gap-3 px-3 py-2.5 text-sm">
+      <span className="min-w-0 flex-1">
+        <b className="font-semibold">{v.vendor}</b>
+        <span className="block text-micro text-muted-foreground">
+          {leadTimeWords(v.leadTimeDays, v.isDefault)}
+          {typeof v.lastDaysToArrive === "number" ? ` · last order took ${v.lastDaysToArrive} days` : ""}
+        </span>
+      </span>
+      <label className="flex flex-col gap-0.5 text-micro text-muted-foreground">
+        Days to deliver
+        <Input className="h-8 w-24" inputMode="numeric" value={lead} onChange={(e) => setLead(e.target.value)} />
+      </label>
+      <label className="flex flex-col gap-0.5 text-micro text-muted-foreground">
+        Days of stock to hold
+        <Input className="h-8 w-24" inputMode="numeric" value={cover} onChange={(e) => setCover(e.target.value)} />
+      </label>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={!valid || !dirty || save.isPending}
+        onClick={() => save.mutate({ vendor: v.vendor, terms: { leadTimeDays: l, coverDays: c } }, { onSuccess: () => toast.success("Lead time saved"), onError: (e) => toast.error("Couldn't save", { description: refusalSentence(e, "Nothing was changed.") }) })}
+      >
+        Save
+      </Button>
+      {!v.isDefault && (
+        <Button size="sm" variant="ghost" disabled={save.isPending} onClick={() => save.mutate({ vendor: v.vendor, terms: null }, { onSuccess: () => toast.success("Back to the defaults") })}>
+          Use the defaults
+        </Button>
+      )}
+      {!valid && <span className="basis-full text-micro text-destructive">Use whole days, and hold at least as many days of stock as the supplier takes to deliver.</span>}
+    </li>
   );
 }
