@@ -36,13 +36,18 @@ describe("companies from engagers", () => {
 describe("which company Pages are already leads", () => {
   const groups = [{ key: "hotel malabar", name: "Hotel Malabar Group" }, { key: "infopark kochi hr", name: "Infopark Kochi HR" }, { key: "hive and desk", name: "Hive & Desk Pvt Ltd" }, { key: "acme.com", name: "Acme" }];
   it("matches on the api's key: case, punctuation, \"&\" and a legal suffix do not split one company", () => {
-    expect(leadOfCompany({ name: "hotel-malabar Group" }, groups)).toBeNull(); // "group" is not a suffix the api strips
+    expect(leadOfCompany({ name: "Hotel Malabar Resorts" }, groups)).toBeNull(); // a different company
     expect(leadOfCompany({ name: "Hotel Malabar" }, groups)).toBe(groups[0]);
     expect(leadOfCompany({ name: "Hive & Desk Ltd." }, groups)).toBe(groups[2]);
     expect(leadOfCompany({ name: "HIVE and DESK" }, groups)).toBe(groups[2]);
   });
-  it("a company keyed by its website is not matched by name (the api's own definition)", () => {
-    expect(leadOfCompany({ name: "Acme" }, groups)).toBeNull();
+  it("★fd6: a group keyed by its website (the api keys by domain when it has one) is matched by its name, and by the row's own domain", () => {
+    expect(leadOfCompany({ name: "Acme" }, groups)).toBe(groups[3]);
+    expect(leadOfCompany({ name: "ACME Pvt Ltd" }, groups)).toBe(groups[3]);
+    expect(leadOfCompany({ name: "Something else", domain: "https://www.Acme.com/about" }, groups)).toBe(groups[3]);
+    expect(leadOfCompany({ name: "Something else", domain: "other.com" }, groups)).toBeNull();
+    // a domain-keyed group that also carries a separate domain field
+    expect(leadOfCompany({ name: "Zed", domain: "zed.io" }, [{ key: "zed.io", name: "Zed Labs", domain: "zed.io" }])).not.toBeNull();
   });
   it("never matches an empty name, and reads nothing while the leads are unread", () => {
     expect(leadOfCompany({ name: "!!!" }, [{ key: "" }])).toBeNull();

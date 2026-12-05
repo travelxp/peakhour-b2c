@@ -65,9 +65,24 @@ export const companyNameKey = (name: string): string =>
     .replace(/\s+/g, " ")
     .trim();
 
-/** The lead company (from `GET /v1/leads/companies`) a company Page already is, matched on the api's own `key`; null when it is not a lead yet. */
-export function leadOfCompany<T extends { key: string }>(row: Pick<CompanyRow, "name">, groups: readonly T[] | undefined): T | null {
+/** A website host, lowercased and without "www.", for comparing a row's domain with a group's. */
+const hostKey = (d: string | null | undefined): string => (d ?? "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/[/?#].*$/, "");
+
+/**
+ * The lead company (from `GET /v1/leads/companies`) a company Page already is; null when it is not a lead yet.
+ * ★The api's `key` is the company's DOMAIN when the group has one, and the name key only when it has none, so a name-key match alone misses every company that has a website
+ * (re-audit fd6). A group is this company when its key is the row's name key, or its name has the same name key, or (when the row has a website) its domain or key is that website.
+ */
+export function leadOfCompany<T extends { key: string; name?: string; domain?: string | null }>(row: Pick<CompanyRow, "name"> & { domain?: string | null }, groups: readonly T[] | undefined): T | null {
   const k = companyNameKey(row.name);
-  if (!k) return null;
-  return groups?.find((g) => g.key === k) ?? null;
+  const d = hostKey(row.domain);
+  if (!k && !d) return null;
+  return (
+    groups?.find((g) => {
+      if (k && g.key === k) return true;
+      if (k && g.name && companyNameKey(g.name) === k) return true;
+      if (d && (hostKey(g.domain) === d || hostKey(g.key) === d)) return true;
+      return false;
+    }) ?? null
+  );
 }
