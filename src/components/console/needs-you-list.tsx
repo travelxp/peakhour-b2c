@@ -24,6 +24,8 @@ export interface NeedsYouRow {
   price?: ConsolePrice;
   /** Shows a pillar pill (Home groups rows by pillar). */
   pillar?: Pillar;
+  /** Home's grouped row: the pill reads "Content · 3". */
+  pillarCount?: number;
 }
 
 export const PILLAR_LABEL: Record<Pillar, string> = {
@@ -119,7 +121,7 @@ export function NeedsYouList({ items, status = "ok", onRetry, title = "Needs you
               <span className="flex min-w-44 flex-1 flex-col gap-px">
                 <span className="flex flex-wrap items-center gap-1.5 font-semibold">
                   {r.title}
-                  {r.pillar && <span className={cn("rounded-full bg-muted px-2 text-micro font-semibold", PILLAR_PILL[r.pillar])}>{PILLAR_LABEL[r.pillar]}</span>}
+                  {r.pillar && <span className={cn("rounded-full bg-muted px-2 text-micro font-semibold", PILLAR_PILL[r.pillar])}>{PILLAR_LABEL[r.pillar]}{r.pillarCount ? ` · ${r.pillarCount}` : ""}</span>}
                 </span>
                 {r.meta ? <span className="text-micro text-muted-foreground">{r.meta}</span> : null}
               </span>

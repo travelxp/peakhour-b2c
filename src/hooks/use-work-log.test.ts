@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { failedSourcesNote, mapWorkLog, rowOf } from "./use-work-log";
+import { failedSourcesNote, mapWorkLog, mapWorkLogSummary, rowOf } from "./use-work-log";
 import type { WorkLogEntryWire, WorkLogPageWire } from "@/lib/api/console-home";
 
 const entry = (id: string, over: Partial<WorkLogEntryWire> = {}): WorkLogEntryWire => ({ id, kind: "published", pillar: "content", title: `Published ${id}`, href: "/dashboard/content/x", linkLabel: "Open", at: "2026-12-04T10:00:00Z", outcome: "done", ...over });
@@ -42,5 +42,21 @@ describe("failedSourcesNote", () => {
   it("is silent when every source answered", () => {
     expect(failedSourcesNote([page([])])).toBeUndefined();
     expect(mapWorkLog([page([entry("a")], { failedSources: ["action"] })], false).note).toMatch(/store changes/);
+  });
+});
+
+describe("mapWorkLogSummary (NQ)", () => {
+  it("one Home row per api row, with its pillar as the detail and its link", () => {
+    const r = mapWorkLogSummary({ rows: [{ id: "summary:content:published", pillar: "content", title: "Published 18 posts on 4 channels", count: 18, href: "/dashboard/content/results", linkLabel: "Results", outcome: "done" }, { id: "s2", pillar: "inbox", title: "Replied to 255 customer conversations", count: 255, href: null, outcome: "done" }], days: 28, failedSources: [], generatedAt: "x" }, false);
+    expect(r.status).toBe("ok");
+    expect(r.rows).toEqual([
+      { id: "summary:content:published", title: "Published 18 posts on 4 channels", meta: "Content", href: "/dashboard/content/results", linkLabel: "Results" },
+      { id: "s2", title: "Replied to 255 customer conversations", meta: "Inbox" },
+    ]);
+  });
+  it("loading before an answer, error on a failed read, and names a source it could not read", () => {
+    expect(mapWorkLogSummary(undefined, false).status).toBe("loading");
+    expect(mapWorkLogSummary(undefined, true)).toMatchObject({ status: "error", rows: [] });
+    expect(mapWorkLogSummary({ rows: [], days: 7, failedSources: ["job"], generatedAt: "x" }, false).note).toMatch(/could not be read/);
   });
 });

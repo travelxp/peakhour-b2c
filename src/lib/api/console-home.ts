@@ -22,6 +22,20 @@ export interface NeedsYouItemWire {
   verb: string;
   /** ISO time it started waiting, or null when its source does not say. */
   since: string | null;
+  /** A grouped row ("5 posts need a fix on Instagram"): how many things it stands for, and their ids. Absent on an older api. */
+  count?: number;
+  ids?: string[];
+}
+
+/** One Home row per pillar (api row NQ): "Content · 3", up to three titles, "and N more". Absent on an older api. */
+export interface NeedsYouGroupWire {
+  pillar: WirePillar;
+  count: number;
+  titles: string[];
+  more: number;
+  href: string;
+  verb: string;
+  since: string | null;
 }
 
 export interface AlsoWaitingWire {
@@ -34,6 +48,7 @@ export interface AlsoWaitingWire {
 export interface NeedsYouWire {
   total: number | null;
   byPillar: Partial<Record<WirePillar, NeedsYouItemWire[]>>;
+  groups?: NeedsYouGroupWire[];
   alsoWaiting: AlsoWaitingWire;
   alsoWaitingReasons: Partial<Record<keyof AlsoWaitingWire, string>>;
   alsoWaitingAtLeast: Partial<Record<keyof AlsoWaitingWire, true>>;
@@ -55,7 +70,30 @@ export interface WorkLogEntryWire {
   linkLabel?: string;
   at: string;
   outcome: "done" | "failed";
+  /** A collapsed row ("Checked your sources · 12 times today"): the runs it stands for. */
+  count?: number;
 }
+
+export interface WorkLogSummaryRowWire {
+  id: string;
+  pillar: WirePillar;
+  title: string;
+  meta?: string;
+  count: number;
+  href: string | null;
+  linkLabel?: string;
+  outcome: "done" | "failed";
+}
+
+export interface WorkLogSummaryWire {
+  rows: WorkLogSummaryRowWire[];
+  days: number;
+  failedSources: WorkLogKindWire[];
+  generatedAt: string;
+}
+
+/** Home's "What Peakhour did": one row per verb and pillar over the window (the api groups; nothing is merged here). */
+export const getWorkLogSummary = (days: number) => api.get<WorkLogSummaryWire>("/v1/work-log", { mode: "summary", days: String(days) });
 
 export interface WorkLogPageWire {
   entries: WorkLogEntryWire[];

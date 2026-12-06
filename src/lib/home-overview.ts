@@ -7,7 +7,8 @@
 import { isRecoverableStatus } from "@/lib/integration-card-state";
 import { capabilitySwitchedOff, flattenMetaIntegration, META_VIRTUAL_CARDS, isMetaVirtual, type MetaLoginInfo } from "@/lib/integrations-meta";
 import { minorToMajor } from "@/lib/money";
-import type { NeedsYouItem, Pillar } from "@/hooks/use-needs-you";
+import { waitingFor, type NeedsYouGroup, type NeedsYouItem, type Pillar } from "@/hooks/use-needs-you";
+import type { NeedsYouRow } from "@/components/console/needs-you-list";
 
 // ── Connected accounts ─────────────────────────────────────
 
@@ -88,6 +89,19 @@ export const HOME_PILLAR_ORDER: readonly Pillar[] = ["growth", "content", "comme
 /** Every row from `useNeedsYou().byPillar`, in Home's pillar order, each keeping its own order inside its pillar. */
 export function homeNeedsRows(byPillar: Record<Pillar, NeedsYouItem[]>): NeedsYouItem[] {
   return HOME_PILLAR_ORDER.flatMap((p) => byPillar[p] ?? []);
+}
+
+/**
+ * Home's Needs you rows: ONE per pillar (the api's `groups`): the pill "Content · 3", up to three titles, "and N more", one verb. An older api sends no
+ * groups; then every deduped row is listed, as before. Maps only: the api groups, dedupes and counts.
+ */
+export function homeNeedsGroupRows(groups: NeedsYouGroup[] | null, byPillar: Record<Pillar, NeedsYouItem[]>, now: Date = new Date()): NeedsYouRow[] {
+  if (!groups) return homeNeedsRows(byPillar);
+  return groups.map((g) => {
+    const age = waitingFor(g.since, now);
+    const meta = [g.more > 0 ? `and ${g.more} more` : "", age].filter(Boolean).join(" · ");
+    return { id: `group:${g.pillar}`, title: g.titles.join(", "), ...(meta ? { meta } : {}), verb: g.verb, href: g.href, pillar: g.pillar, pillarCount: g.count };
+  });
 }
 
 /** "17 decisions across 7 pillars", or "?" when the count cannot be read. Queues are named as uncounted. */

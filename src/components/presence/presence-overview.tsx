@@ -90,9 +90,8 @@ function Body({ scope }: { scope: PresenceScope }) {
   const rows: NeedsYouRow[] = [];
   if (unanswered) rows.push({ id: "reviews", icon: <MessageSquare className="size-4" />, title: `${unanswered} ${unanswered === 1 ? "review" : "reviews"} waiting for a reply`, meta: "Worst first", verb: "Open Reviews", href: REVIEWS });
   if (waitingChanges) rows.push({ id: "requests", icon: <SquareCheckBig className="size-4" />, title: `${waitingChanges} ${waitingChanges === 1 ? "change" : "changes"} to your listing to approve`, meta: `${label} shows nothing until you approve`, verb: "Review change", href: REQUESTS });
+  // The api already holds ONE row per cause (a request row collapses to one there), so nothing is skipped here.
   for (const it of needs.byPillar.presence) {
-    // The shared list can hold the same waiting change as an alert; our own "changes to approve" row already counts it.
-    if (waitingChanges && it.href?.startsWith(REQUESTS)) continue;
     rows.push({ id: it.id, title: it.title, meta: it.meta, verb: it.verb, href: it.href });
   }
   const needsStatus = needs.status === "error" || (summaryQ.isError && !rows.length) ? "error" : needs.status === "loading" && !rows.length ? "loading" : "ok";

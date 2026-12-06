@@ -1,7 +1,7 @@
 "use client";
 
-import { useInfiniteQuery } from "@tanstack/react-query";
-import { getWorkLog, type WorkLogEntryWire, type WorkLogKindWire, type WorkLogPageWire } from "@/lib/api/console-home";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { getWorkLog, getWorkLogSummary, type WorkLogEntryWire, type WorkLogSummaryWire, type WorkLogKindWire, type WorkLogPageWire } from "@/lib/api/console-home";
 import type { Pillar } from "@/hooks/use-needs-you";
 import type { WorkLogRow } from "@/components/console/work-log";
 import { useAuth } from "@/providers/auth-provider";
@@ -96,4 +96,27 @@ export function useWorkLog({ pillar, window }: UseWorkLogArgs): WorkLog {
     loadingMore: q.isFetchingNextPage,
     refetch: () => void q.refetch(),
   };
+}
+
+/** Pure: the api's summary rows as Home's rows (one per verb and pillar). Exported for tests. */
+export function mapWorkLogSummary(data: WorkLogSummaryWire | undefined, failed: boolean): Pick<WorkLog, "rows" | "status" | "note"> {
+  if (failed) return { rows: [], status: "error" };
+  if (!data) return { rows: [], status: "loading" };
+  return {
+    rows: data.rows.map((r) => ({ id: r.id, title: r.title, meta: PILLAR_WORD[r.pillar], ...(r.href ? { href: r.href, linkLabel: r.linkLabel } : {}) })),
+    status: "ok",
+    note: failedSourcesNote([data]),
+  };
+}
+
+const PILLAR_WORD: Record<Pillar, string> = { content: "Content", studio: "Studio", growth: "Growth", commerce: "Commerce", presence: "Presence", inbox: "Inbox", leads: "Leads", website: "Website", account: "Account" };
+
+export const workLogSummaryKey = (businessId: string | undefined, days: number) => ["work-log-summary", businessId ?? "none", days] as const;
+
+/** Home's "What Peakhour did": ONE row per verb and pillar over the window ("Published 18 posts on 4 channels"). Activity keeps `useWorkLog`. */
+export function useWorkLogSummary({ window }: { window: { days: number } }): Pick<WorkLog, "rows" | "status" | "note" | "refetch"> {
+  const { business } = useAuth();
+  const days = Math.min(Math.max(Math.floor(window.days), 1), 90);
+  const q = useQuery({ queryKey: workLogSummaryKey(business?._id, days), queryFn: () => getWorkLogSummary(days), enabled: Boolean(business?._id), staleTime: 30_000 });
+  return { ...mapWorkLogSummary(q.data, q.isError && !q.data), refetch: () => void q.refetch() };
 }

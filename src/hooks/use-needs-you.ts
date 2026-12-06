@@ -32,6 +32,20 @@ export interface NeedsYouItem {
   verb: string;
   /** ISO time it started waiting, when the api's source says. The age is already folded into `meta`. */
   since?: string;
+  /** A grouped row: how many things it stands for, and their ids (for the detail page). */
+  count?: number;
+  ids?: string[];
+}
+
+/** One Home row per pillar, as the api groups it. */
+export interface NeedsYouGroup {
+  pillar: Pillar;
+  count: number;
+  titles: string[];
+  more: number;
+  href: string;
+  verb: string;
+  since?: string;
 }
 
 export interface AlsoWaiting {
@@ -44,7 +58,10 @@ export interface AlsoWaiting {
 export interface NeedsYou {
   /** Sum of every slice; `null` when a source could not be read (show "?"). */
   total: number | null;
+  /** The deduped rows, for pillar homes. */
   byPillar: Record<Pillar, NeedsYouItem[]>;
+  /** One row per pillar for Home; null when the api sent none (an older api), and Home lists `byPillar` instead. */
+  groups: NeedsYouGroup[] | null;
   alsoWaiting: AlsoWaiting;
   /** Why a null `alsoWaiting` count could not be read (not connected, failed), in the merchant's words. */
   alsoWaitingReasons: Partial<Record<keyof AlsoWaiting, string>>;
@@ -83,7 +100,7 @@ export function mapNeedsYou(answer: NeedsYouWire | undefined, failed: boolean, n
       byPillar[p] = (answer.byPillar[p] ?? []).map((it) => {
         const age = waitingFor(it.since, now);
         const meta = [it.meta, age].filter(Boolean).join(" · ");
-        return { id: it.id, pillar: it.pillar, kind: it.kind, title: it.title, ...(meta ? { meta } : {}), href: it.href, verb: it.verb, ...(it.since ? { since: it.since } : {}) };
+        return { id: it.id, pillar: it.pillar, kind: it.kind, title: it.title, ...(meta ? { meta } : {}), href: it.href, verb: it.verb, ...(it.since ? { since: it.since } : {}), ...(it.count ? { count: it.count } : {}), ...(it.ids?.length ? { ids: it.ids } : {}) };
       });
     }
   }
@@ -91,6 +108,7 @@ export function mapNeedsYou(answer: NeedsYouWire | undefined, failed: boolean, n
   return {
     total: unreadable || !answer ? null : answer.total,
     byPillar,
+    groups: answer?.groups ? answer.groups.map((g) => ({ pillar: g.pillar, count: g.count, titles: g.titles, more: g.more, href: g.href, verb: g.verb, ...(g.since ? { since: g.since } : {}) })) : null,
     alsoWaiting: answer?.alsoWaiting ?? { inbox: null, leads: null, comments: null, googleReviews: null },
     alsoWaitingReasons: answer?.alsoWaitingReasons ?? {},
     alsoWaitingAtLeast: answer?.alsoWaitingAtLeast ?? {},
