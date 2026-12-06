@@ -10,13 +10,15 @@ import { useState } from "react";
 import { usePathname } from "next/navigation";
 import type { UIMessage } from "ai";
 import { X } from "lucide-react";
+import { Toggle } from "@ui-sdk/react/toggle";
+import { AskToasts } from "@/components/ask/ask-toast";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/providers/auth-provider";
-import { useAskThread, useAskThreads, type AskThreadSummary } from "@/hooks/use-ask-threads";
+import { useAskThread, type AskThreadSummary } from "@/hooks/use-ask-threads";
 import { LoadingState, ErrorState } from "@/components/console/page-states";
 import { AskConversation } from "@/components/ask/ask-conversation";
 import { askPageLabel } from "@/lib/ask-page";
-import { formatDate } from "@/lib/locale";
+import { RecentThreads } from "@/components/ask/ask-recent";
 
 export function newThreadId(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) return `ask-${crypto.randomUUID()}`;
@@ -29,15 +31,15 @@ export function UsingChips({ pageLabel, usePage, onUsePage, businessCount }: { p
     <div className="flex flex-wrap items-center gap-1.5 border-b px-4 py-2 text-sm" data-slot="ask-using">
       <span className="text-muted-foreground">Using:</span>
       {pageLabel && (
-        <button
-          type="button"
-          aria-pressed={usePage}
-          onClick={() => onUsePage(!usePage)}
-          className={cn("inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-micro font-medium focus-visible:outline-2 focus-visible:outline-ring", usePage ? "border-primary bg-primary text-primary-foreground" : "bg-card text-muted-foreground line-through")}
+        <Toggle
+          pressed={usePage}
+          onPressedChange={onUsePage}
+          aria-label={`Use ${pageLabel} as a hint`}
+          className={cn("inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-micro font-medium outline-none focus-visible:outline-2 focus-visible:outline-ring", usePage ? "border-primary bg-primary text-primary-foreground" : "bg-card text-muted-foreground line-through")}
         >
           {pageLabel}
-          {usePage && <X className="size-3" aria-label="Stop using this page" />}
-        </button>
+          {usePage && <X className="size-3" aria-hidden />}
+        </Toggle>
       )}
       <span className="rounded-full border bg-card px-2.5 py-0.5 text-micro font-medium">
         Whole org{businessCount > 1 ? ` · ${businessCount} businesses` : ""}
@@ -54,41 +56,18 @@ function ResumedConversation({ threadId, usePage, className }: { threadId: strin
   return <AskConversation key={threadId} threadId={threadId} usePage={usePage} initialMessages={thread.data.messages as UIMessage[]} className={className} autoFocus={false} />;
 }
 
-export function RecentThreads({ onOpen, activeId }: { onOpen: (t: AskThreadSummary) => void; activeId?: string | null }) {
-  const threads = useAskThreads();
-  return (
-    <section data-slot="ask-recent" className="flex flex-col gap-1.5 rounded-lg border bg-card px-4 py-3.5">
-      <h2 className="font-display text-[0.9375rem] font-semibold">Recent</h2>
-      {threads.isError ? (
-        <ErrorState what="your recent conversations" onRetry={() => void threads.refetch()} />
-      ) : !threads.data ? (
-        <LoadingState shape="list" label="Loading recent conversations" />
-      ) : threads.data.threads.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Nothing yet. Your conversations will be listed here.</p>
-      ) : (
-        <ul className="flex flex-col">
-          {threads.data.threads.slice(0, 8).map((t) => (
-            <li key={t.threadId} className="border-t first:border-t-0">
-              <button type="button" onClick={() => onOpen(t)} aria-current={t.threadId === activeId ? "true" : undefined} className="flex w-full flex-col gap-px py-2 text-left text-sm hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring">
-                <span className="font-semibold">{t.title ?? "Untitled conversation"}</span>
-                <span className="text-micro text-muted-foreground">{formatDate(t.updatedAt, null)}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
 /**
  * The thread state is owned by the caller so "New conversation" can live in its header: pass `threadId` (a fresh one for a new
  * conversation) and `resume` when the id belongs to a saved thread.
  */
-export function AskWorkspace({ threadId, resume, onOpenThread, initialInput, autoFocus, className, showRecent = true, recentBeside = false }: {
+export function AskWorkspace({ threadId, resume, onOpenThread, onThreadDeleted, recentCollapsible = false, initialInput, autoFocus, className, showRecent = true, recentBeside = false }: {
   threadId: string;
   resume: boolean;
   onOpenThread: (t: AskThreadSummary) => void;
+  /** A conversation was deleted from Recent: leave it if it was the open one. */
+  onThreadDeleted?: (threadId: string) => void;
+  /** The docked panel collapses Recent to keep room for the conversation. */
+  recentCollapsible?: boolean;
   initialInput?: string;
   autoFocus?: boolean;
   className?: string;
@@ -114,9 +93,10 @@ export function AskWorkspace({ threadId, resume, onOpenThread, initialInput, aut
       </div>
       {showRecent && (
         <div className={cn(recentBeside && "lg:w-72 lg:flex-none", !recentBeside && "max-h-60 overflow-y-auto")}>
-          <RecentThreads onOpen={onOpenThread} activeId={resume ? threadId : null} />
+          <RecentThreads onOpen={onOpenThread} onDeleted={onThreadDeleted} activeId={resume ? threadId : null} collapsible={recentCollapsible} />
         </div>
       )}
+      <AskToasts />
     </div>
   );
 }

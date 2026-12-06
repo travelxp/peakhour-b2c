@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Loader2, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { AskButton } from "@/components/ask/ask-ui";
 import { ApiError } from "@/lib/api";
 import { presenceChangesApi } from "@/lib/api/presence-changes";
 import { cardStatus, expiryOf, TERMINAL_STATUSES, UNREAD_STATUS, UNREADABLE_STATUS, type ListingChangeCardData } from "@/lib/presence-change-card";
@@ -128,14 +128,14 @@ export function ListingChangeCard({ card }: { card: ListingChangeCardData }) {
 
       {status.canDecide && (
         <div className="flex gap-2">
-          <Button size="sm" disabled={decide.isPending} onClick={() => decide.mutate("approve")}>
+          <AskButton variant="primary" size="sm" disabled={decide.isPending} data-agent-confirm={`Approves the listing change: ${card.headline}`} onClick={() => decide.mutate("approve")}>
             {decide.isPending && decide.variables === "approve" ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
-            Approve
-          </Button>
-          <Button size="sm" variant="outline" disabled={decide.isPending} onClick={() => decide.mutate("reject")}>
+            Approve {card.fieldLabel} change
+          </AskButton>
+          <AskButton size="sm" disabled={decide.isPending} onClick={() => decide.mutate("reject")}>
             <X className="size-3.5" />
-            Discard
-          </Button>
+            Discard {card.fieldLabel} change
+          </AskButton>
         </div>
       )}
     </div>

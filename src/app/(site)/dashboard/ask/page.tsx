@@ -9,7 +9,7 @@
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Plus } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { AskButton } from "@/components/ask/ask-ui";
 import { AskWorkspace, newThreadId } from "@/components/ask/ask-workspace";
 import { PageShell, PageHeader } from "@/components/dashboard/page-shell";
 
@@ -26,8 +26,7 @@ function AskPageInner() {
         title="Ask Peakhour"
         description="Opened from the header or Cmd or Ctrl + K on any page. It answers about the whole org and uses the page you were on as a hint."
         actions={
-          <Button
-            variant="outline"
+          <AskButton
             onClick={() => {
               setThreadId(newThreadId());
               setResume(false);
@@ -35,7 +34,7 @@ function AskPageInner() {
           >
             <Plus className="size-4" aria-hidden />
             New conversation
-          </Button>
+          </AskButton>
         }
       />
       <AskWorkspace
@@ -45,6 +44,11 @@ function AskPageInner() {
         resume={resume}
         initialInput={initialInput}
         recentBeside
+        onThreadDeleted={(id) => {
+          if (id !== threadId) return;
+          setThreadId(newThreadId());
+          setResume(false);
+        }}
         onOpenThread={(t) => {
           setThreadId(t.threadId);
           setResume(true);
