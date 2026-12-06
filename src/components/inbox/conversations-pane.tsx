@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
@@ -38,7 +38,7 @@ import { AiPausedBanner } from "@/components/inbox/ai-pause";
 import { ChannelLogo } from "@/components/console/channel-logo";
 import { ConfirmAction } from "@/components/console/confirm-action";
 import { ErrorState } from "@/components/console/page-states";
-import { QueueSplit } from "@/components/console/queue-split";
+import { ConversationList, ListShortcutHint, useListShortcuts } from "@/components/inbox/conversation-list";
 import { Toolbar } from "@/components/console/toolbar";
 import { useNeedsYou } from "@/hooks/use-needs-you";
 import { TeamDeskSheet } from "@/components/inbox/team-desk-card";
@@ -76,6 +76,7 @@ import { listFetchState, showsRows, showsSkeleton } from "@/lib/list-fetch-state
 import { canExportConversations, downloadConversationExport, expiryBanner, threadExportPath } from "@/lib/wa-conversation-export";
 import {
   actionError,
+  maskedCustomerLabel,
   canChangeConversation,
   canDeleteContactData,
   deleteContactToast,
@@ -409,7 +410,6 @@ export function ConversationsPane({
     if (el && atBottom.current) el.scrollTop = el.scrollHeight;
   }, [selected, lastShown]);
 
-  const now = new Date();
   const timeline = useMemo(() => timelineOf(messages ?? [], notes), [messages, notes]);
   const days = useMemo(() => groupByDay(timeline, new Date()), [timeline]);
   // a bubble's key is its place in the whole conversation, not in its day, so a message arriving never re-keys the ones before it
@@ -426,6 +426,8 @@ export function ConversationsPane({
   const eraseWords = deleteCopy(channelOfThreadKey(selected));
   const threadStateOf: InboxState = openThread?.state ?? (waThread?.needsYou ? "needs_you" : "open");
   const done = openThread ? doneAction(threadStateOf, canChange) : null;
+  // Done can hand the chat back to the assistant (a person holds it and the assistant answers), and a hand-back is always confirmed
+  const doneConfirm = assistantReplies && selectedChannel === "whatsapp" && waThread?.status === "escalated" ? "Marks this chat done and hands it back to the assistant" : "Marks this chat done";
   const updatedAtMs = waThread?.updatedAt ? Date.parse(waThread.updatedAt) : undefined;
 
   function handBack(threadId: string, thread: NonNullable<typeof waThread>) {
@@ -451,9 +453,15 @@ export function ConversationsPane({
 
 
   const initialsOf = (t: string) => t.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
-  const renderRow = (row: InboxRow) => {
-    const unread = marks ? isUnread(row, marks) : false;
-    return (
+  // ★STABLE, so a poll that changes no row does not redraw the list: the unread look comes from the row's `data-unread`, and the clock ticks a minute at a time
+  const [minute, setMinute] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setMinute(Date.now()), 60_000);
+    return () => clearInterval(id);
+  }, []);
+  const viewerId = user?._id;
+  const renderRow = useCallback(
+    (row: InboxRow) => (
       <>
         <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full bg-muted text-xs font-semibold">
           {initialsOf(row.title)}
@@ -461,12 +469,14 @@ export function ConversationsPane({
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex items-center justify-between gap-2">
             <span className="flex min-w-0 items-center gap-1.5">
-              {unread && <UnreadDot />}
-              <span className={`truncate text-sm ${unread ? "font-semibold" : "font-medium"}`}>{row.title}</span>
+              <span className="hidden group-data-[unread]:contents">
+                <UnreadDot />
+              </span>
+              <span className="truncate text-sm font-medium group-data-[unread]:font-semibold">{row.title}</span>
             </span>
             <span className="flex shrink-0 items-center gap-1.5">
               {row.priority === "high" && <Flag className="size-3.5 text-warning-on-tint" role="img" aria-label="High priority" />}
-              <span className="text-micro text-muted-foreground">{previewTime(row.updatedAt, now)}</span>
+              <span className="text-micro text-muted-foreground">{previewTime(row.updatedAt, new Date(minute))}</span>
             </span>
           </span>
           <span className="truncate text-xs text-muted-foreground">{row.preview || "…"}</span>
@@ -479,11 +489,15 @@ export function ConversationsPane({
             <TimerChip timer={row.timer} />
             <TagChips tagIds={row.tagIds} tags={deskTags} max={3} />
           </span>
-          <ViewersText line={viewersLine(row.viewers, user?._id)} />
+          <ViewersText line={viewersLine(row.viewers, viewerId)} />
         </span>
       </>
-    );
-  };
+    ),
+    [deskTags, viewerId, minute],
+  );
+  const rowUnread = useCallback((r: InboxRow) => (marks ? isUnread(r, marks) : false), [marks]);
+  const rowKeys = useMemo(() => rows.map((r) => r.threadId), [rows]);
+  useListShortcuts({ keys: rowKeys, selected, onSelect, enabled: true });
 
   const listHeader = (
     <>
@@ -551,7 +565,7 @@ export function ConversationsPane({
           {selected && (
             <>
               <ThreadHeader
-                title={contactName || (selectedChannel === "storefront" ? "Storefront visitor" : selected.split(":").slice(2).join(":"))}
+                title={contactName || (selectedChannel === "storefront" ? "Storefront visitor" : maskedCustomerLabel(null, selected))}
                 channel={selected ? openChannel : "whatsapp"}
                 status={(selectedChannel === "storefront" ? sfThread?.status : waThread?.status) ?? "active"}
                 needsYou={selectedChannel === "whatsapp" && waThread?.needsYou === true}
@@ -599,7 +613,7 @@ export function ConversationsPane({
                 }
                 done={
                   done && openThread
-                    ? { label: done.label, pending: markDone.isPending, disabled: markDone.isPending || replyInFlight, onClick: () => runDone(selected, done.kind === "done") }
+                    ? { label: done.label, kind: done.kind, confirm: doneConfirm, pending: markDone.isPending, disabled: markDone.isPending || replyInFlight, onClick: () => runDone(selected, done.kind === "done") }
                     : null
                 }
                 customer={openThread ? { shown: showCustomer, onToggle: () => setShowCustomer((v) => !v) } : null}
@@ -719,6 +733,7 @@ export function ConversationsPane({
                         endsAt={waThread.replyWindowEndsAt}
                         replyingAs={replyingAsLine(selected, connection.data, dmStatus.data?.pages)}
                         store={composerStore}
+                        customerName={contactName}
                       />
                     </div>
                   )}
@@ -831,21 +846,21 @@ export function ConversationsPane({
         </div>
       </div>
 
-      <QueueSplit
-        items={showsRows(listState) ? rows : []}
-        itemKey={(r) => r.threadId}
-        selectedKey={selected}
-        selectFirst={false}
-        listLabel="Conversations"
-        placeholder={<div className="rounded-lg border bg-card p-8 text-center text-sm text-muted-foreground">Select a conversation to view it.</div>}
-        listClassName={selected ? "max-lg:hidden" : ""}
-        detailClassName={selected ? "" : "max-lg:hidden"}
-        listHeader={listHeader}
-        listFooter={listFooter}
-        renderItem={(row) => renderRow(row)}
-        renderDetail={() => threadCard}
-        renderUnlisted={() => threadCard}
-      />
+      <div data-slot="queue-split" className="grid items-start gap-3.5 lg:grid-cols-[340px_minmax(0,1fr)]">
+        <div data-slot="queue-list" className={`min-w-0 ${selected ? "max-lg:hidden" : ""}`}>
+          {listHeader}
+          {showsRows(listState) && <ConversationList rows={rows} selected={selected} onSelect={onSelect} renderRow={renderRow} isUnread={rowUnread} />}
+          {showsRows(listState) && rows.length > 0 && <ListShortcutHint />}
+          {listFooter}
+        </div>
+        <div data-slot="queue-detail" className={`flex min-w-0 flex-col gap-3 ${selected ? "" : "max-lg:hidden"}`}>
+          {selected ? (
+            threadCard
+          ) : (
+            <div className="rounded-lg border bg-card p-8 text-center text-sm text-muted-foreground">Select a conversation to view it.</div>
+          )}
+        </div>
+      </div>
     </>
   );
 }
