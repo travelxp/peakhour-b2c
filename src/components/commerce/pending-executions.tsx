@@ -29,7 +29,8 @@ export function PendingExecutions() {
   const { canDecide, canAct } = useCommerceAccess();
 
   const items = data?.items ?? [];
-  const pendingId = (approve.isPending && approve.variables) || (execute.isPending && execute.variables) || (revert.isPending && revert.variables) || null;
+  // One mutation in flight disables only its own row, and only the buttons of that mutation: another row stays usable.
+  const inFlight = (m: { isPending: boolean; variables: string | undefined }, id: string) => m.isPending && m.variables === id;
 
   return (
     <section data-slot="ready-to-ship" className="flex flex-col gap-2.5 rounded-lg border bg-card px-4 py-3.5">
@@ -49,7 +50,7 @@ export function PendingExecutions() {
             <ActionRow
               key={item.id}
               item={item}
-              busy={pendingId === item.id}
+              busy={{ approve: inFlight(approve, item.id), execute: inFlight(execute, item.id), revert: inFlight(revert, item.id) }}
               canDecide={canDecide}
               canAct={canAct}
               onApprove={() => approve.mutate(item.id)}
@@ -65,7 +66,7 @@ export function PendingExecutions() {
 
 export function ActionRow({ item, busy, canDecide, canAct, onApprove, onExecute, onRevert }: {
   item: ActionableItem;
-  busy: boolean;
+  busy: { approve: boolean; execute: boolean; revert: boolean };
   canDecide: boolean;
   canAct: boolean;
   onApprove: () => void;
@@ -109,15 +110,15 @@ export function ActionRow({ item, busy, canDecide, canAct, onApprove, onExecute,
       {needsDecider && !canDecide ? <p data-slot="role-notice" className="text-micro text-muted-foreground">{ROLE_NOTICE}</p> : canRevert(item.status) && !canAct ? <p data-slot="role-notice" className="text-micro text-muted-foreground">{SAFETY_REASON}</p> : null}
       <div className="flex flex-wrap gap-2">
         {item.status === "proposed" && (
-          <Button size="sm" disabled={busy || !canDecide} title={canDecide ? undefined : DECIDER_REASON} onClick={onApprove}>Approve</Button>
+          <Button size="sm" disabled={busy.approve || !canDecide} title={canDecide ? undefined : DECIDER_REASON} onClick={onApprove}>Approve</Button>
         )}
         {item.status === "approved" && (
-          <Button size="sm" disabled={busy || !canDecide} title={canDecide ? undefined : DECIDER_REASON} onClick={onExecute}>
+          <Button size="sm" disabled={busy.execute || !canDecide} title={canDecide ? undefined : DECIDER_REASON} onClick={onExecute}>
             {willStage ? (<><FileClock aria-hidden="true" className="size-3.5" /> Stage</>) : (<><Zap aria-hidden="true" className="size-3.5" /> Ship it</>)}
           </Button>
         )}
         {canRevert(item.status) && (
-          <Button size="sm" variant="ghost" disabled={busy || !canAct} title={canAct ? undefined : SAFETY_REASON} onClick={onRevert}>
+          <Button size="sm" variant="ghost" disabled={busy.revert || !canAct} title={canAct ? undefined : SAFETY_REASON} onClick={onRevert}>
             <Undo2 aria-hidden="true" className="size-3.5" /> {revertLabel(item.status)}
           </Button>
         )}

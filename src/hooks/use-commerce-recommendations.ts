@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
+import { ACTIONS_KEY } from "@/hooks/use-commerce-actions";
 import { useActiveStore } from "@/providers/active-store-provider";
 
 /**
@@ -102,6 +103,8 @@ export function useDecideRecommendation() {
       qc.invalidateQueries({ queryKey: recsKey });
       // pending-approvals count on the Command Center summary
       qc.invalidateQueries({ queryKey: [SUMMARY_KEY, org?._id ?? null] });
+      // approving an offer writes an approved action; it belongs in Ready to ship on the same page
+      qc.invalidateQueries({ queryKey: [ACTIONS_KEY, org?._id ?? null] });
     },
   });
 }

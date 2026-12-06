@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ErrorState } from "@/components/console";
+import { ErrorState } from "@/components/console/page-states";
 import { useKbPolicies } from "@/hooks/use-knowledge-base";
 import { policyLabel, policyStatus, policyStatusLine, type PolicyType } from "@/lib/policy-builder";
 

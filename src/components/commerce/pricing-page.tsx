@@ -22,8 +22,6 @@ import { useCommerceRecommendations, useDecideRecommendation } from "@/hooks/use
 import { useSkipSuggestion, useStopTest } from "@/hooks/use-commerce-console";
 import { useCommerceAccess } from "@/hooks/use-can-decide-prices";
 import { DECIDER_REASON, ROLE_NOTICE, SAFETY_REASON } from "@/lib/commerce-decide";
-import { useOrgRole } from "@/hooks/use-autonomy-page";
-import { canRaiseAutonomy } from "@/lib/autonomy";
 import { agentBudgetSentence, refusalSentence } from "@/lib/api/commerce-console";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { emptyPlanCopy, partialPlanCopy } from "@/lib/pricing-empty-copy";
@@ -153,7 +151,7 @@ function PricingBody() {
   );
 }
 
-function Suggested({ plan, query }: { plan: PricingPlan; query: string }) {
+export function Suggested({ plan, query }: { plan: PricingPlan; query: string }) {
   const money = useCommerceMoney();
   const start = useStartMarkdownTest();
   const skip = useSkipSuggestion();
@@ -317,9 +315,10 @@ function Waiting({ facts }: { facts: ReturnType<typeof planFacts> }) {
   );
 }
 
-function TestsTable({ chains, kind }: { chains: ReturnType<typeof chainsOf>; kind: "running" | "finished" }) {
+export function TestsTable({ chains, kind }: { chains: ReturnType<typeof chainsOf>; kind: "running" | "finished" }) {
   const stop = useStopTest();
-  const canStop = canRaiseAutonomy(useOrgRole());
+  // The api's stop route needs an owner or admin, which is what canDecide means.
+  const { canDecide } = useCommerceAccess();
   const [stopping, setStopping] = useState<string | null>(null);
   const rows = chains.flatMap((c) => c.tests.map((t) => ({ ...t, chainRoot: c.rootId })));
   if (rows.length === 0) {
@@ -336,8 +335,8 @@ function TestsTable({ chains, kind }: { chains: ReturnType<typeof chainsOf>; kin
           { key: "cohort", header: "On markdown", numeric: true, render: (t: TestRow) => `${t.cohortSize} ${t.cohortSize === 1 ? "product" : "products"}` },
           { key: "holdout", header: "Kept at full price", numeric: true, render: (t: TestRow) => t.holdoutSize },
           { key: "day", header: "Where it is", render: (t: TestRow) => testLine(t).split(",")[0] },
-          ...(kind === "running" && canStop
-            ? [{ key: "stop", header: "", render: (t: TestRow) => <Button size="sm" variant="outline" disabled={stop.isPending} onClick={() => setStopping(t.campaignId)}>Stop test</Button> }]
+          ...(kind === "running"
+            ? [{ key: "stop", header: "", render: (t: TestRow) => <Button size="sm" variant="outline" disabled={stop.isPending || !canDecide} title={canDecide ? undefined : DECIDER_REASON} onClick={() => setStopping(t.campaignId)}>Stop test</Button> }]
             : []),
           {
             key: "result",
@@ -373,7 +372,7 @@ function TestsTable({ chains, kind }: { chains: ReturnType<typeof chainsOf>; kin
   );
 }
 
-function Promotions() {
+export function Promotions() {
   const { data } = useCommerceRecommendations();
   const decide = useDecideRecommendation();
   const { formatNumber } = useLocale();
