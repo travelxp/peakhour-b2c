@@ -80,3 +80,23 @@ describe("what is editable", () => {
     expect(fieldsForRow("meta", { editableLive: true }, cur)).toEqual([]);
   });
 });
+
+describe("TikTok on the campaign page", () => {
+  it("is read from the address, as a prefix or as ?channel=", () => {
+    expect(parseCampaignRef("tiktok%3A65abc", null)).toEqual({ channel: "tiktok", id: "65abc" });
+    expect(parseCampaignRef("65abc", "tiktok")).toEqual({ channel: "tiktok", id: "65abc" });
+  });
+  it("★its one live budget row edits the lifetime figure when the campaign has one, else the daily one", () => {
+    const row = { editableLive: true, liveKeys: ["budget"] } as never;
+    expect(fieldsForRow("tiktok", row, { name: "a", dailyBudget: 66, lifetimeBudget: 1000 })).toEqual(["lifetimeBudget"]);
+    expect(fieldsForRow("tiktok", row, { name: "a", dailyBudget: 66 })).toEqual(["dailyBudget"]);
+    expect(fieldsForRow("tiktok", { editableLive: true, liveKeys: ["status"] } as never, { name: "a", dailyBudget: 66 })).toEqual([]);
+    expect(fieldsForRow("tiktok", { editableLive: false, liveKeys: ["budget"] } as never, { name: "a", dailyBudget: 66 })).toEqual([]);
+  });
+  it("★either budget goes to the api as the one `budget` setting; other channels are unchanged", () => {
+    const c = { name: "a", dailyBudget: 66, lifetimeBudget: 1000 };
+    expect(changesToBody({ lifetimeBudget: 1500 }, c, "tiktok")).toEqual([{ setting: "budget", from: 1000, to: 1500 }]);
+    expect(changesToBody({ dailyBudget: 50 }, c, "tiktok")).toEqual([{ setting: "budget", from: 66, to: 50 }]);
+    expect(changesToBody({ dailyBudget: 50 }, c, "meta")).toEqual([{ setting: "dailyBudget", from: 66, to: 50 }]);
+  });
+});

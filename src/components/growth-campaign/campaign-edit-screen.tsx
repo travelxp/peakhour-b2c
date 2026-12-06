@@ -20,6 +20,7 @@ import { googleAdsApi } from "@/lib/api/google-ads";
 import { linkedInAdsApi } from "@/lib/api/linkedin-ads";
 import { metaAdsApi } from "@/lib/api/meta-ads";
 import { xAdsApi } from "@/lib/api/x-ads";
+import { tiktokAdsApi } from "@/lib/api/tiktok-ads";
 import { campaignEditApi, refusalOf, valueText, whoOf, type ChangeEntry, type RelearnAnswer } from "@/lib/api/campaign-edit";
 import { FLAG_WORDS, groupedRows, lockedWayOut, type SettingRow } from "@/lib/channel-settings-spec";
 import { Button as SdkButton } from "@ui-sdk/react/button";
@@ -94,7 +95,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
   const restarts = mayRestartLearning(detail.channel, eff, detail.current);
   const active = detail.status === "active" || detail.status === "enabled";
 
-  const body = changesToBody(eff, detail.current);
+  const body = changesToBody(eff, detail.current, detail.channel);
   const saveInput = (dryRun: boolean) => ({ changes: body, ...(detail.adSetId ? { adSetId: detail.adSetId } : {}), ...(detail.currency ? { currency: detail.currency } : {}), ...(dryRun ? { dryRun: true } : {}) });
   /** The api's answer to "does this restart learning?", read before the review opens (it writes nothing). */
   const [preview, setPreview] = React.useState<RelearnAnswer | null>(null);
@@ -120,6 +121,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
       if (detail.channel === "meta") await metaAdsApi.setStatus("campaign", detail.id, next === "active" ? "ACTIVE" : "PAUSED");
       else if (detail.channel === "google") await googleAdsApi.setStatus(detail.id, next === "active" ? "ACTIVE" : "PAUSED");
       else if (detail.channel === "linkedin") await linkedInAdsApi.setStatus(detail.id, next);
+      else if (detail.channel === "tiktok") await tiktokAdsApi.setStatus(detail.id, next === "active" ? "ACTIVE" : "PAUSED");
       else if (detail.account) await xAdsApi.setCampaignStatus(detail.account, detail.id, next === "active" ? "ACTIVE" : "PAUSED");
     },
     onSuccess: (_d, next) => { toast.success(next === "paused" ? "Campaign paused." : "Campaign resumed."); void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); refetch(); },
