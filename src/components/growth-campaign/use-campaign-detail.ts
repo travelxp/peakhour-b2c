@@ -24,7 +24,7 @@ export interface CampaignDetail {
   currency?: string;
   current: CampaignCurrent;
   spent?: number;
-  ads: Array<{ id: string; name: string; status: string }>;
+  ads: Array<{ id: string; name: string; status: string; effectiveStatus?: string; reviewFeedback?: string[] }>;
   /** Figures the channel reported for the campaign: absent means not reported, never zero. */
   stats?: { impressions?: number; clicks?: number; spend?: number };
 }
@@ -58,7 +58,7 @@ async function loadMeta(id: string, account: string | undefined): Promise<Campai
       name: c.name, dailyBudget: daily, lifetimeBudget: lifetime, startDate: day(adSet?.startTime ?? c.startTime), endDate: day(adSet?.endTime ?? c.stopTime) ?? null,
       countries: geo, ageMin: adSet?.targeting?.age_min as number | undefined, ageMax: adSet?.targeting?.age_max as number | undefined,
     },
-    ads: ads.map((a) => ({ id: a.id, name: a.name, status: a.status.toLowerCase() })),
+    ads: ads.map((a) => ({ id: a.id, name: a.name, status: a.status.toLowerCase(), ...(a.effectiveStatus ? { effectiveStatus: a.effectiveStatus } : {}), ...(a.reviewFeedback?.length ? { reviewFeedback: a.reviewFeedback } : {}) })),
   };
 }
 
