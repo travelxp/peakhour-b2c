@@ -5,14 +5,17 @@
  * endpoints, scoped server-side to the current operator.
  */
 
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { askThreadsApi } from "@/lib/api/ask";
 
 export interface AskThreadSummary {
   threadId: string;
   title: string | null;
   updatedAt: string;
   lastPageContext: { routeKey?: string } | null;
+  /** The business the thread belongs to (K0). Absent on threads read from an api that does not send it yet. */
+  businessId?: string | null;
 }
 
 export interface AskThreadDetail {
@@ -39,4 +42,29 @@ export function useAskThread(threadId: string | null) {
     enabled: Boolean(threadId),
     refetchOnWindowFocus: false,
   });
+}
+
+/** Rename a conversation. The list is read again on settle, so a failed rename shows the old title. */
+export function useRenameAskThread() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ threadId, title }: { threadId: string; title: string }) => askThreadsApi.rename(threadId, title),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["ask-threads"] }),
+  });
+}
+
+/** Delete a conversation (the api soft-deletes it). */
+export function useDeleteAskThread() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (threadId: string) => askThreadsApi.remove(threadId),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["ask-threads"] }),
+  });
+}
+
+/** The conversations a search keeps: the query matches the title or the business name, ignoring case. */
+export function filterThreads<T extends { title: string | null }>(threads: T[], query: string, businessNameOf: (t: T) => string | null): T[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return threads;
+  return threads.filter((t) => (t.title ?? "Untitled conversation").toLowerCase().includes(q) || (businessNameOf(t) ?? "").toLowerCase().includes(q));
 }

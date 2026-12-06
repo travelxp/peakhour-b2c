@@ -45,6 +45,11 @@ function AskPageInner() {
         resume={resume}
         initialInput={initialInput}
         recentBeside
+        onThreadDeleted={(id) => {
+          if (id !== threadId) return;
+          setThreadId(newThreadId());
+          setResume(false);
+        }}
         onOpenThread={(t) => {
           setThreadId(t.threadId);
           setResume(true);

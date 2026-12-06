@@ -1,0 +1,221 @@
+"use client";
+
+import { useState } from "react";
+import type { UIMessage } from "ai";
+import { AlertCircle, Check, Copy, ExternalLink, Loader2, RotateCcw, Search, ThumbsDown, ThumbsUp } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { AskText } from "@/components/ask/ask-markdown-lazy";
+import { ActionCardView } from "@/components/ask/action-card";
+import { ListingChangeCard } from "@/components/ask/listing-change-card";
+import { SwitchBusinessCardView, switchCardsFrom } from "@/components/ask/switch-business-card";
+import { uniqueCards } from "@/lib/presence-change-card";
+import { readOutput, toolChipLabel, toolNameOf, type AskSource } from "@/lib/api/ask";
+
+/** The Presence engine's tools that return change cards (PE-09). */
+const CARD_TOOLS = new Set(["propose_listing_change", "presence_waiting"]);
+
+export interface AskPart {
+  type: string;
+  text?: string;
+  toolName?: string;
+  state?: string;
+  output?: unknown;
+}
+
+export type Feedback = "up" | "down";
+
+export function isToolPart(p: AskPart): boolean {
+  return p.type.startsWith("tool-") || p.type === "dynamic-tool";
+}
+
+/** The plain text of an answer, for Copy. */
+export function messageText(message: UIMessage): string {
+  return ((message.parts ?? []) as AskPart[])
+    .filter((p) => p.type === "text" && p.text)
+    .map((p) => p.text)
+    .join("\n\n");
+}
+
+/** The sources named by a message's tool outputs, one per link. */
+export function sourcesOf(parts: AskPart[]): Array<AskSource & { asOf: string | null; window: string | null }> {
+  const seen = new Map<string, AskSource & { asOf: string | null; window: string | null }>();
+  for (const p of parts) {
+    if (!isToolPart(p) || p.state !== "output-available") continue;
+    const o = readOutput(p.output);
+    if (o.type === "answer" && o.source && !seen.has(o.source.href)) seen.set(o.source.href, { ...o.source, asOf: o.asOf, window: o.window });
+  }
+  return [...seen.values()];
+}
+
+/** The follow-up questions of the message, from its `followups` tool output. At most 3, no repeats. */
+export function followupsOf(parts: AskPart[]): string[] {
+  const out: string[] = [];
+  for (const p of parts) {
+    if (!isToolPart(p) || p.state !== "output-available") continue;
+    const o = readOutput(p.output);
+    if (o.type === "followups") for (const q of o.questions) if (!out.includes(q)) out.push(q);
+  }
+  return out.slice(0, 3);
+}
+
+/** A tool call as a status chip: running, done, could not read, or not available. */
+export function ToolChip({ label, state }: { label: string; state: "running" | "done" | "error" | "na" }) {
+  return (
+    <div data-slot="tool-chip" data-state={state} className="inline-flex items-center gap-1.5 rounded-full border bg-muted/50 px-2.5 py-1 text-xs text-muted-foreground">
+      {state === "running" ? <Loader2 className="size-3 animate-spin" aria-hidden /> : state === "done" ? <Check className="size-3 text-success" aria-hidden /> : <AlertCircle className="size-3 text-warning-on-tint" aria-hidden />}
+      <Search className="size-3 opacity-60" aria-hidden />
+      <span>{state === "error" ? `Could not read: ${label}` : state === "na" ? `${label}: not available` : label}</span>
+    </div>
+  );
+}
+
+function chipState(p: AskPart): "running" | "done" | "error" | "na" {
+  if (p.state === "output-error") return "error";
+  if (p.state !== "output-available") return "running";
+  return readOutput(p.output).type === "notAvailable" ? "na" : "done";
+}
+
+export function NotAvailableNote({ label, reason, connectHref }: { label: string | null; reason: string; connectHref: string | null }) {
+  return (
+    <div data-slot="not-available" className="flex w-full max-w-[85%] flex-col gap-1 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning-on-tint">
+      <b>{label ? `${label}: not available` : "Not available"}</b>
+      <span>{reason}</span>
+      {connectHref && (
+        <a href={connectHref} className="font-medium underline underline-offset-2">
+          Connect it
+        </a>
+      )}
+    </div>
+  );
+}
+
+export function MessageView({
+  message,
+  isLast,
+  busy,
+  stopped,
+  feedback,
+  onFeedback,
+  onRetry,
+  onAsk,
+}: {
+  message: UIMessage;
+  isLast: boolean;
+  busy: boolean;
+  stopped?: boolean;
+  feedback?: Feedback | null;
+  onFeedback?: (messageId: string, value: Feedback) => void;
+  onRetry?: () => void;
+  onAsk?: (question: string) => void;
+}) {
+  const isUser = message.role === "user";
+  const parts = (message.parts ?? []) as AskPart[];
+  const textParts = parts.filter((p) => p.type === "text" && p.text);
+  const toolParts = parts.filter(isToolPart);
+  const done = toolParts.filter((p) => p.state === "output-available");
+  const [copied, setCopied] = useState(false);
+
+  const outputs = done.map((p) => readOutput(p.output));
+  const actionCards = outputs.flatMap((o) => (o.type === "action_card" ? [o.card] : []));
+  const notAvailable = outputs.flatMap((o) => (o.type === "notAvailable" ? [o] : []));
+  const sources = sourcesOf(parts);
+  const followups = isLast && !busy ? followupsOf(parts) : [];
+  const text = messageText(message);
+  const finished = !isUser && textParts.length > 0 && !(isLast && busy);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <div data-slot="ask-message" data-role={message.role} className={cn("flex flex-col gap-1.5", isUser ? "items-end" : "items-start")}>
+      {!isUser && toolParts.some((p) => toolNameOf(p) !== "followups") && (
+        <div className="flex flex-wrap gap-1.5">
+          {toolParts
+            .filter((p) => toolNameOf(p) !== "followups" && readOutput(p.output).type !== "action_card")
+            .map((p, i) => (
+              <ToolChip key={i} label={toolChipLabel(toolNameOf(p), p.output)} state={chipState(p)} />
+            ))}
+        </div>
+      )}
+      {!isUser && notAvailable.map((n, i) => <NotAvailableNote key={i} label={n.label} reason={n.reason} connectHref={n.connectHref} />)}
+      {/* Listing change cards (PE-09): built by the api from the stored change, with Approve. One per change, however many tool calls name it. */}
+      {!isUser &&
+        uniqueCards(toolParts.flatMap((p) => (CARD_TOOLS.has(toolNameOf(p)) && p.state === "output-available" ? [p.output] : []))).map((c) => (
+          <ListingChangeCard key={c.id} card={c} />
+        ))}
+      {!isUser && switchCardsFrom(done.map((p) => p.output)).map((c) => <SwitchBusinessCardView key={c.businessId} card={c} />)}
+      {!isUser && actionCards.map((c, i) => <ActionCardView key={`${c.confirm.route}:${i}`} card={c} />)}
+      {textParts.map((p, i) =>
+        isUser ? (
+          <div key={i} className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-primary px-3.5 py-2 text-sm leading-relaxed text-primary-foreground">
+            {p.text}
+          </div>
+        ) : (
+          <AskText key={i} text={p.text ?? ""} className="max-w-[92%] rounded-2xl rounded-bl-md bg-muted px-3.5 py-2 text-sm leading-relaxed" />
+        ),
+      )}
+      {!isUser && stopped && isLast && (
+        <span data-slot="stopped" className="px-1 text-micro text-muted-foreground">
+          Stopped. You can ask it again or ask something else.
+        </span>
+      )}
+      {!isUser && finished && sources.length > 0 && (
+        <ul data-slot="ask-sources" aria-label="Sources" className="flex flex-wrap items-center gap-1.5 px-1">
+          {sources.map((s) => (
+            <li key={s.href}>
+              <a
+                href={s.href}
+                target={s.href.startsWith("/") ? undefined : "_blank"}
+                rel="noopener noreferrer"
+                title={[s.window, s.asOf ? `as of ${s.asOf}` : null].filter(Boolean).join(" · ") || undefined}
+                className="inline-flex items-center gap-1 rounded-md border bg-card px-2 py-0.5 text-micro font-medium hover:bg-muted"
+              >
+                <ExternalLink className="size-3" aria-hidden />
+                Open {s.label}
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+      {!isUser && finished && (
+        <div data-slot="ask-actions" className="flex items-center gap-0.5 px-0.5">
+          <Button type="button" variant="ghost" size="icon" className="size-7" onClick={copy} aria-label={copied ? "Copied" : "Copy answer"} title="Copy">
+            {copied ? <Check className="size-3.5" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
+          </Button>
+          {onFeedback && (
+            <>
+              <Button type="button" variant="ghost" size="icon" className={cn("size-7", feedback === "up" && "text-success")} aria-pressed={feedback === "up"} aria-label="Good answer" title="Good answer" onClick={() => onFeedback(message.id, "up")}>
+                <ThumbsUp className="size-3.5" aria-hidden />
+              </Button>
+              <Button type="button" variant="ghost" size="icon" className={cn("size-7", feedback === "down" && "text-destructive")} aria-pressed={feedback === "down"} aria-label="Bad answer" title="Bad answer" onClick={() => onFeedback(message.id, "down")}>
+                <ThumbsDown className="size-3.5" aria-hidden />
+              </Button>
+            </>
+          )}
+          {isLast && onRetry && (
+            <Button type="button" variant="ghost" size="sm" className="h-7 gap-1 px-2 text-micro" onClick={onRetry}>
+              <RotateCcw className="size-3" aria-hidden /> Regenerate
+            </Button>
+          )}
+        </div>
+      )}
+      {followups.length > 0 && onAsk && (
+        <div data-slot="ask-followups" className="flex flex-wrap gap-1.5">
+          {followups.map((q) => (
+            <button key={q} type="button" onClick={() => onAsk(q)} className="rounded-full border px-3 py-1 text-left text-xs transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
+              {q}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

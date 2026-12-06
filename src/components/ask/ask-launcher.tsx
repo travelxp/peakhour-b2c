@@ -102,6 +102,8 @@ export function AskLauncher() {
           resume={resume}
           initialInput={seed}
           autoFocus={open}
+          recentCollapsible
+          onThreadDeleted={(id) => id === threadId && fresh()}
           onOpenThread={(t) => {
             setThreadId(t.threadId);
             setResume(true);
