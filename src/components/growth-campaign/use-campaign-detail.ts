@@ -74,7 +74,7 @@ async function loadGoogle(id: string): Promise<CampaignDetail | null> {
     channel: "google", id, name: s.settings.name, status: c.status.toLowerCase(), objective: s.settings.channelType, currency: s.settings.budget.currencyCode,
     current: {
       name: s.settings.name, dailyBudget: s.settings.budget.amount, startDate: s.settings.startDate, endDate: s.settings.endDate,
-      ...(net ? { network: { searchPartners: net.searchPartners, displayNetwork: net.displayNetwork } } : {}),
+      ...(net ? { network: ["search", ...(net.searchPartners ? ["search_partners"] : []), ...(net.displayNetwork ? ["display"] : [])] } : {}),
       ...(b?.managed && (b.strategy === "MAXIMIZE_CONVERSIONS" || b.strategy === "TARGET_CPA" || b.strategy === "TARGET_ROAS") ? { bidding: { strategy: b.strategy, form: b.form, ...(b.target !== undefined ? { target: b.target } : {}) } } : {}),
     },
     spent: c.budget?.spent,

@@ -2,71 +2,68 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { TabsStrip } from "@/components/console/tabs-strip";
+import { useSearchParams } from "next/navigation";
+import { Button } from "@ui-sdk/react/button";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { ChannelLogoStack } from "@/components/console/channel-logo";
 import { StatusPill } from "@/components/console/status-pill";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { useSearchParams } from "next/navigation";
-import { CHANNEL_SETTINGS_SPEC, FLAG_WORDS, SETTINGS_CHANNEL_ORDER, type ChannelSettingsSpec, type SettingRow, type SettingsChannelKey } from "@/lib/channel-settings-spec";
-import { overrideKey, settingValue } from "@/lib/channel-setting-values";
+import { ErrorState, LoadingState } from "@/components/console/page-states";
+import { useChannelSettingsSpec } from "@/hooks/use-channel-settings-spec";
+import { FLAG_WORDS, SETTINGS_CHANNEL_ORDER, groupedRows, type ChannelSpec, type SettingRow, type SettingValue, type SettingsChannelKey } from "@/lib/channel-settings-spec";
+import { ownValue, settingValue } from "@/lib/channel-setting-values";
 import { activeChannels, type CampaignPlan } from "@/lib/api/campaign-plan";
+import { SettingEditor, controlName } from "./setting-editors";
+import { SMALL_BTN_CLS } from "./setting-editors/parts";
+
+const TAB_CLS = "inline-flex items-center gap-1.5 border-b-2 border-transparent px-3 py-2 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[selected]:border-primary data-[selected]:text-foreground";
 
 function FlagPills({ row }: { row: SettingRow }) {
+  return <>{row.flags.map((f) => <StatusPill key={f} tone={FLAG_WORDS[f].tone}>{FLAG_WORDS[f].text}</StatusPill>)}</>;
+}
+
+function SettingLine({ row, channel, plan, money, onSetting }: { row: SettingRow; channel: SettingsChannelKey; plan: CampaignPlan; money: (n: number) => string; onSetting: (channel: SettingsChannelKey, key: string, value: SettingValue | undefined) => void }) {
+  const [open, setOpen] = React.useState(false);
+  const own = ownValue(plan, channel, row);
+  const editable = row.availability === "editable" && !row.link;
   return (
-    <>
-      {row.flags?.map((f) => (
-        <StatusPill key={f} tone={FLAG_WORDS[f].tone}>{FLAG_WORDS[f].text}</StatusPill>
-      ))}
-    </>
+    <div className="grid gap-x-4 gap-y-1 px-3 py-2.5 text-sm sm:grid-cols-[11rem_minmax(0,1fr)_auto]">
+      <span className="text-muted-foreground">{row.label}</span>
+      <span className="min-w-0 space-y-1">
+        <b className="block font-medium">{settingValue(plan, channel, row, money)}</b>
+        {row.availability !== "editable" && <SettingEditor row={row} channel={channel} value={undefined} onChange={() => undefined} />}
+        {row.availability === "editable" && row.also && !open && <span className="block text-muted-foreground">Also: {row.also}</span>}
+        {open && editable && (
+          <span className="block space-y-2 pt-1">
+            <SettingEditor row={row} channel={channel} value={own} currency={plan.currency} onChange={(v) => onSetting(channel, row.key, v)} onClear={() => onSetting(channel, row.key, undefined)} />
+            <span className="flex gap-2">
+              <Button aria-label={controlName(channel, row, "done")} className={SMALL_BTN_CLS} onClick={() => setOpen(false)}>Done</Button>
+              {own !== undefined && <Button aria-label={controlName(channel, row, "reset")} className={SMALL_BTN_CLS} onClick={() => onSetting(channel, row.key, undefined)}>Go back to the plan&rsquo;s own</Button>}
+            </span>
+          </span>
+        )}
+      </span>
+      <span className="flex flex-wrap items-start gap-1.5 sm:justify-end">
+        <FlagPills row={row} />
+        {row.link && <Button render={<Link href={row.link.href} />} className={SMALL_BTN_CLS}>{row.link.label}</Button>}
+        {editable && !open && <Button aria-label={controlName(channel, row, "change")} className={SMALL_BTN_CLS} onClick={() => setOpen(true)}>Change</Button>}
+      </span>
+    </div>
   );
 }
 
-function ChannelPane({ spec, plan, money, onOverride, status }: { spec: ChannelSettingsSpec; plan: CampaignPlan; money: (n: number) => string; onOverride: (key: string, value: string) => void; status: string }) {
-  const [editing, setEditing] = React.useState<string | null>(null);
-  const [draft, setDraft] = React.useState("");
+function ChannelPane({ spec, plan, money, onSetting, status }: { spec: ChannelSpec; plan: CampaignPlan; money: (n: number) => string; onSetting: (channel: SettingsChannelKey, key: string, value: SettingValue | undefined) => void; status: string }) {
   return (
-    <div role="tabpanel" aria-label={`${spec.label} settings`} className="space-y-4 pt-3">
+    <div className="space-y-4 pt-3">
       <div className="flex items-center gap-2 text-sm">
         <ChannelLogoStack channels={spec.logos} />
         <b>{spec.label}</b>
         <span className="text-muted-foreground">· {status}</span>
       </div>
-      {spec.groups.map((g) => (
+      {groupedRows(spec).map((g) => (
         <div key={g.title} className="space-y-1">
           <h3 className="font-display text-sm font-semibold">{g.title}</h3>
           <div className="divide-y rounded-lg border">
-            {g.rows.map((r) => {
-              const k = overrideKey(spec.key, r.key);
-              const open = editing === k;
-              const offered = r.availability === "editable";
-              return (
-                <div key={r.key} className="grid gap-x-4 gap-y-1 px-3 py-2.5 text-sm sm:grid-cols-[11rem_minmax(0,1fr)_auto]">
-                  <span className="text-muted-foreground">{r.label}</span>
-                  <span className="min-w-0 space-y-0.5">
-                    <b className="block font-medium">{settingValue(plan, spec.key, r, money)}</b>
-                    {r.reason && <span className="block text-muted-foreground">{r.reason}</span>}
-                    {r.also && !r.reason && <span className="block text-muted-foreground">Also: {r.also}</span>}
-                    {open && (
-                      <span className="flex gap-2 pt-1">
-                        <Input aria-label={`New value for ${r.label}`} value={draft} onChange={(e) => setDraft(e.target.value)} className="h-8" />
-                        <Button size="sm" onClick={() => { onOverride(k, draft); setEditing(null); }}>Done</Button>
-                        <Button size="sm" variant="outline" onClick={() => setEditing(null)}>Cancel</Button>
-                      </span>
-                    )}
-                  </span>
-                  <span className="flex flex-wrap items-start gap-1.5 sm:justify-end">
-                    <FlagPills row={r} />
-                    {r.link && (
-                      <Button asChild size="sm" variant="outline"><Link href={r.link.href}>{r.link.label}</Link></Button>
-                    )}
-                    {offered && !r.flags?.includes("locked") && !r.link && !open && (
-                      <Button size="sm" variant="outline" onClick={() => { setDraft(plan.overrides[k] ?? ""); setEditing(k); }}>Change</Button>
-                    )}
-                  </span>
-                </div>
-              );
-            })}
+            {g.rows.map((r) => <SettingLine key={r.key} row={r} channel={spec.key} plan={plan} money={money} onSetting={onSetting} />)}
           </div>
         </div>
       ))}
@@ -75,31 +72,48 @@ function ChannelPane({ spec, plan, money, onOverride, status }: { spec: ChannelS
 }
 
 /**
- * Every channel setting, one tab per channel (the prototype's `.chtabs`). Each channel's list comes from `channel-settings-spec`;
- * a channel off in this plan, or not in Peakhour yet, is listed too. The tab bar stays at the top while the section scrolls.
+ * Every channel setting, one tab per channel. The rows, their types and their words come from the api (`GET /v1/growth/plans/settings-spec`); an editable
+ * row opens its type's editor (setting-editors/index.tsx) and writes `plan.channelSettings`. A read-only or not-offered row shows why instead.
  */
-export function ChannelSettingsPanel({ plan, money, onOverride }: { plan: CampaignPlan; money: (n: number) => string; onOverride: (key: string, value: string) => void }) {
+export function ChannelSettingsPanel({ plan, money, onSetting }: { plan: CampaignPlan; money: (n: number) => string; onSetting: (channel: SettingsChannelKey, key: string, value: SettingValue | undefined) => void }) {
   const params = useSearchParams();
-  const on = new Set(activeChannels(plan));
-  const tabs = SETTINGS_CHANNEL_ORDER.map((k) => {
-    const spec = CHANNEL_SETTINGS_SPEC[k];
-    return { key: k, label: spec.label, icon: <ChannelLogoStack channels={spec.logos} size={14} />, count: !spec.available ? "not yet" : on.has(k) ? "on" : "off" };
-  });
+  const { spec, isPending, isError, refetch } = useChannelSettingsSpec();
   const asked = params?.get("tab");
-  const current: SettingsChannelKey = (SETTINGS_CHANNEL_ORDER as readonly string[]).includes(asked ?? "") ? (asked as SettingsChannelKey) : "meta";
-  const spec = CHANNEL_SETTINGS_SPEC[current];
-  const status = !spec.available ? "Not in Peakhour yet · the settings it will have" : on.has(current) ? "On in this plan" : "Off in this plan · the settings it gets if you turn it on";
+  const [current, setCurrent] = React.useState<SettingsChannelKey>((SETTINGS_CHANNEL_ORDER as readonly string[]).includes(asked ?? "") ? (asked as SettingsChannelKey) : "meta");
+  const on = new Set(activeChannels(plan));
+  const channels = SETTINGS_CHANNEL_ORDER.filter((k) => spec[k]);
   return (
     <details open className="rounded-lg border bg-card">
       <summary className="cursor-pointer px-4 py-3 text-base font-semibold">
-        Every channel setting <span className="text-sm font-normal text-muted-foreground">· every setting the channel offers can be changed here</span>
+        Every channel setting <span className="text-sm font-normal text-muted-foreground">· every setting the channel offers is listed here</span>
       </summary>
       <div className="space-y-2 border-t px-4 pb-4">
         <p className="pt-3 text-sm text-muted-foreground">
           One tab per channel, grouped the way the channel groups its settings. <StatusPill tone="lock">Locked after start</StatusPill> the channel will not allow a change once it runs · <StatusPill tone="learn">Restarts learning</StatusPill> the channel re-optimises for about a week · <StatusPill tone="high">Check</StatusPill> confirm against the channel&rsquo;s docs before building.
         </p>
-        <TabsStrip label="Channel" pinnedTitle="Channel settings" tabs={tabs} />
-        <ChannelPane spec={spec} plan={plan} money={money} onOverride={onOverride} status={status} />
+        {isPending && <LoadingState shape="list" label="Loading the settings" />}
+        {isError && <ErrorState what="the channel settings" onRetry={refetch} />}
+        {channels.length > 0 && (
+          <Tabs value={spec[current] ? current : channels[0]} onValueChange={(v) => setCurrent(v as SettingsChannelKey)}>
+            <TabsList aria-label="Channel" className="flex flex-wrap gap-1 border-b">
+              {channels.map((k) => {
+                const s = spec[k]!;
+                return (
+                  <TabsTab key={k} value={k} className={TAB_CLS}>
+                    <ChannelLogoStack channels={s.logos} size={14} />
+                    {s.label}
+                    <span className="text-micro text-muted-foreground">{!s.available ? "not yet" : on.has(k) ? "on" : "off"}</span>
+                  </TabsTab>
+                );
+              })}
+            </TabsList>
+            {channels.map((k) => {
+              const s = spec[k]!;
+              const status = !s.available ? (s.unavailableReason ?? "Not in Peakhour yet") + " · the settings it will have" : on.has(k) ? "On in this plan" : "Off in this plan · the settings it gets if you turn it on";
+              return <TabsPanel key={k} value={k}><ChannelPane spec={s} plan={plan} money={money} onSetting={onSetting} status={status} /></TabsPanel>;
+            })}
+          </Tabs>
+        )}
       </div>
     </details>
   );

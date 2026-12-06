@@ -15,17 +15,21 @@ import { TabsStrip } from "@/components/console/tabs-strip";
 import { Tile, TileGrid } from "@/components/console/tile";
 import { WindowPicker, useWindow } from "@/components/console/window-picker";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { useCanSpend } from "@/hooks/use-can-spend";
 import { googleAdsApi } from "@/lib/api/google-ads";
 import { linkedInAdsApi } from "@/lib/api/linkedin-ads";
 import { metaAdsApi } from "@/lib/api/meta-ads";
 import { xAdsApi } from "@/lib/api/x-ads";
-import { BIDDING_WORDS, campaignEditApi, refusalOf, valueText, whoOf, type ChangeEntry, type RelearnAnswer } from "@/lib/api/campaign-edit";
-import { CHANNEL_SETTINGS_SPEC, FLAG_WORDS, lockedWayOut, type SettingRow } from "@/lib/channel-settings-spec";
+import { campaignEditApi, refusalOf, valueText, whoOf, type ChangeEntry, type RelearnAnswer } from "@/lib/api/campaign-edit";
+import { FLAG_WORDS, groupedRows, lockedWayOut, type SettingRow } from "@/lib/channel-settings-spec";
+import { Button as SdkButton } from "@ui-sdk/react/button";
+import { useChannelSettingsSpec } from "@/hooks/use-channel-settings-spec";
+import { SettingEditor } from "./setting-editors";
+import { AGENT_CHANNEL, SMALL_BTN_CLS } from "./setting-editors/parts";
+import { LiveFieldEditor } from "./live-field-editors";
 import {
   AD_MANAGER, WRITABLE_FIELDS, budgetRaise, changeCount, changesToBody, effectiveChanges, extraSpend, fieldsForRow, mayRestartLearning, parseCampaignRef,
-  type BiddingChoice, type CampaignChanges, type NetworkChoice,
+  type CampaignChanges,
 } from "@/lib/campaign-edit";
 import { cn } from "@/lib/utils";
 import { BackLink } from "./ui-bits";
@@ -77,7 +81,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
   const canSpend = useCanSpend();
   const params = useSearchParams();
   const tab = params?.get("tab") ?? "overview";
-  const spec = CHANNEL_SETTINGS_SPEC[detail.channel];
+  const spec = useChannelSettingsSpec().spec[detail.channel];
   const manager = AD_MANAGER[detail.channel];
   const money = React.useMemo(() => moneyIn(detail.currency), [detail.currency]);
   const [changes, setChanges] = React.useState<CampaignChanges>({});
@@ -142,7 +146,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
         <BackLink href="/dashboard/growth/campaigns">Campaigns</BackLink>
         <PageHeader
           title={detail.name}
-          description={<span className="inline-flex flex-wrap items-center gap-1.5"><ChannelLogoStack channels={spec.logos} size={14} />{spec.label}{detail.objective ? ` · ${detail.objective}` : ""}{detail.spent !== undefined ? ` · ${money(detail.spent)} spent` : ""}{detail.current.endDate ? ` · ends ${detail.current.endDate}` : ""}</span>}
+          description={<span className="inline-flex flex-wrap items-center gap-1.5">{spec && <ChannelLogoStack channels={spec.logos} size={14} />}{spec?.label ?? manager.name}{detail.objective ? ` · ${detail.objective}` : ""}{detail.spent !== undefined ? ` · ${money(detail.spent)} spent` : ""}{detail.current.endDate ? ` · ends ${detail.current.endDate}` : ""}</span>}
           actions={
             <div className="flex flex-wrap items-center gap-2">
               <StatusPill tone={active ? "ok" : "med"}>{active ? "Running" : detail.status.charAt(0).toUpperCase() + detail.status.slice(1)}</StatusPill>
@@ -182,7 +186,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
         onOpenChange={(o) => { setReviewing(o); if (!o) setPreview(null); }}
         title={`Save ${n} ${n === 1 ? "change" : "changes"}?`}
         what={whatLines}
-        where={`${spec.label}, in ${manager.name}`}
+        where={`${spec?.label ?? manager.name}, in ${manager.name}`}
         stops={detail.current.endDate ? `Runs until ${detail.current.endDate}` : "Runs until you stop it"}
         cost={raise.raises ? (extra === null ? "A higher daily budget with no end date" : `Up to ${money(extra)} more ad spend`) : "No increase in ad spend"}
         confirmLabel="Save changes"
@@ -195,7 +199,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
         onOpenChange={setPausing}
         title="Pause this campaign?"
         what="Its ads stop showing and stop spending. Nothing is deleted."
-        where={`${spec.label}, in ${manager.name}`}
+        where={`${spec?.label ?? manager.name}, in ${manager.name}`}
         stops="Until you resume it"
         cost="Pausing costs nothing"
         confirmLabel="Pause campaign"
@@ -231,58 +235,29 @@ function Overview({ detail, money }: { detail: CampaignDetail; money: (n: number
 }
 
 function SettingsTab({ detail, changes, setChanges, money, manager, managerUrl }: { detail: CampaignDetail; changes: CampaignChanges; setChanges: React.Dispatch<React.SetStateAction<CampaignChanges>>; money: (n: number) => string; manager: string; managerUrl: string }) {
-  const spec = CHANNEL_SETTINGS_SPEC[detail.channel];
+  const { spec: specMap, isPending, isError, refetch } = useChannelSettingsSpec();
+  const spec = specMap[detail.channel];
   const [open, setOpen] = React.useState<string | null>(null);
   const writableFields = WRITABLE_FIELDS[detail.channel];
   const set = (f: keyof CampaignChanges, v: unknown) => setChanges((c) => ({ ...c, [f]: v as never }));
-  const num = (s: string) => (s.trim() === "" ? undefined : Number(s));
-
-  const editor = (f: keyof CampaignChanges) => {
-    const cur = changes[f] !== undefined ? changes[f] : detail.current[f as keyof typeof detail.current];
-    const common = { "aria-label": FIELD_LABEL[f], className: "h-8 w-44" };
-    if (f === "endDate" || f === "startDate") return <Input key={f} type="date" {...common} value={(cur as string | null | undefined) ?? ""} onChange={(e) => set(f, e.target.value || (f === "endDate" && detail.channel !== "meta" ? null : undefined))} />;
-    if (f === "network") {
-      const n = (cur as NetworkChoice | undefined) ?? { searchPartners: false, displayNetwork: false };
-      return (
-        <span key={f} className="flex flex-wrap items-center gap-3">
-          <label className="flex items-center gap-1.5"><input type="checkbox" checked={n.searchPartners} onChange={(e) => set(f, { ...n, searchPartners: e.target.checked })} />Search partners</label>
-          <label className="flex items-center gap-1.5"><input type="checkbox" checked={n.displayNetwork} onChange={(e) => set(f, { ...n, displayNetwork: e.target.checked })} />Display network</label>
-        </span>
-      );
-    }
-    if (f === "bidding") {
-      const b = cur as BiddingChoice | undefined;
-      if (!b) return <span key={f} className="text-muted-foreground">Google has not reported this campaign&rsquo;s bidding, so it is changed in Google Ads.</span>;
-      return (
-        <span key={f} className="flex flex-wrap items-center gap-2">
-          <select aria-label="Bidding strategy" className="h-8 rounded-md border bg-background px-2 text-sm" value={b.strategy} onChange={(e) => set(f, { ...b, strategy: e.target.value as BiddingChoice["strategy"], ...(e.target.value === "MAXIMIZE_CONVERSIONS" ? { target: undefined } : {}) })}>
-            {Object.entries(BIDDING_WORDS).map(([k, w]) => <option key={k} value={k}>{w}</option>)}
-          </select>
-          {b.strategy !== "MAXIMIZE_CONVERSIONS" && <Input aria-label="Bidding target" className="h-8 w-28" inputMode="decimal" value={b.target === undefined ? "" : String(b.target)} onChange={(e) => set(f, { ...b, target: num(e.target.value) })} />}
-        </span>
-      );
-    }
-    if (f === "countries") return <Input key={f} {...common} placeholder="IN, GB" value={((cur as string[] | undefined) ?? []).join(", ")} onChange={(e) => set(f, e.target.value.split(",").map((x) => x.trim().toUpperCase()).filter(Boolean))} />;
-    return <Input key={f} {...common} inputMode="decimal" value={cur === undefined ? "" : String(cur)} onChange={(e) => set(f, num(e.target.value))} />;
-  };
 
   const renderRow = (r: SettingRow) => {
-    const fields = fieldsForRow(detail.channel, r.key, detail.current);
-    const locked = r.flags?.includes("locked");
+    const fields = fieldsForRow(detail.channel, r, detail.current);
+    const locked = r.flags.includes("locked");
     const editing = open === r.key;
     const changed = fields.some((f) => changes[f] !== undefined && JSON.stringify(changes[f]) !== JSON.stringify(detail.current[f as keyof typeof detail.current]));
     return (
       <div key={r.key} className={cn("grid gap-x-4 gap-y-1 px-3 py-2.5 text-sm sm:grid-cols-[11rem_minmax(0,1fr)_auto]", changed && "bg-brand-soft/60")}>
         <span className="text-muted-foreground">{r.label}</span>
         <span className="min-w-0 space-y-0.5">
-          {fields.length > 0 ? (
+          {fields.length > 0 && !locked ? (
             <>
               <b className="block font-medium">{fields.map((f) => fieldText(f, changes[f] !== undefined ? changes[f] : detail.current[f as keyof typeof detail.current], money)).join(" · ")}</b>
-              {editing && <span className="flex flex-wrap gap-2 pt-1">{fields.map(editor)}<Button size="sm" onClick={() => setOpen(null)}>Done</Button></span>}
+              {editing && <span className="flex flex-wrap items-start gap-2 pt-1">{fields.map((f) => <LiveFieldEditor key={f} options={r.options} bounds={r.bounds} channel={detail.channel} field={f} value={changes[f] !== undefined ? changes[f] : detail.current[f as keyof typeof detail.current]} clearableEnd={detail.channel !== "meta"} onChange={(v) => set(f, v)} />)}<SdkButton aria-label={`${AGENT_CHANNEL[detail.channel]} done with ${r.label.toLowerCase()}`} className={SMALL_BTN_CLS} onClick={() => setOpen(null)}>Done</SdkButton></span>}
               {changed && <span className="block text-micro text-muted-foreground">Was {fields.map((f) => fieldText(f, detail.current[f as keyof typeof detail.current], money)).join(" · ")}</span>}
             </>
-          ) : r.availability === "not_offered" ? (
-            <><b className="block font-medium">{r.start}</b><span className="block text-muted-foreground">{r.reason}</span></>
+          ) : r.availability === "not_offered" || r.availability === "read_only" ? (
+            <><b className="block font-medium">{r.startText}</b><SettingEditor row={r} channel={detail.channel} value={undefined} onChange={() => undefined} /></>
           ) : locked ? (
             <span className="block text-muted-foreground">{lockedWayOut()}</span>
           ) : (
@@ -290,9 +265,9 @@ function SettingsTab({ detail, changes, setChanges, money, manager, managerUrl }
           )}
         </span>
         <span className="flex flex-wrap items-start gap-1.5 sm:justify-end">
-          {r.flags?.map((f) => <StatusPill key={f} tone={FLAG_WORDS[f].tone}>{FLAG_WORDS[f].editText}</StatusPill>)}
-          {fields.length > 0 && !editing && !locked && <Button size="sm" variant="outline" onClick={() => setOpen(r.key)}>Change</Button>}
-          {changed && <Button size="sm" variant="ghost" onClick={() => setChanges((c) => { const next = { ...c }; for (const f of fields) delete next[f]; return next; })}>Undo</Button>}
+          {r.flags.map((f) => <StatusPill key={f} tone={FLAG_WORDS[f].tone}>{FLAG_WORDS[f].editText}</StatusPill>)}
+          {fields.length > 0 && !editing && !locked && <SdkButton aria-label={`${AGENT_CHANNEL[detail.channel]} change ${r.label.toLowerCase()}`} className={SMALL_BTN_CLS} onClick={() => setOpen(r.key)}>Change</SdkButton>}
+          {changed && <SdkButton aria-label={`${AGENT_CHANNEL[detail.channel]} undo ${r.label.toLowerCase()}`} className="text-sm underline" onClick={() => setChanges((c) => { const next = { ...c }; for (const f of fields) delete next[f]; return next; })}>Undo</SdkButton>}
         </span>
       </div>
     );
@@ -300,17 +275,19 @@ function SettingsTab({ detail, changes, setChanges, money, manager, managerUrl }
 
   return (
     <section className="space-y-3 rounded-lg border bg-card p-4">
-      <header className="flex items-baseline gap-2"><h2 className="font-display text-base font-semibold">Settings</h2><span className="text-micro text-muted-foreground">every setting {spec.label} offers · grey ones are locked after start</span></header>
+      <header className="flex items-baseline gap-2"><h2 className="font-display text-base font-semibold">Settings</h2><span className="text-micro text-muted-foreground">every setting {spec?.label ?? "the channel"} offers · grey ones are locked after start</span></header>
       {writableFields.length === 0 && <p className="text-sm text-muted-foreground">Peakhour can pause or resume this campaign. Every other setting is changed in <a className="underline" href={managerUrl} target="_blank" rel="noreferrer noopener">{manager}</a>.</p>}
       {writableFields.includes("name") && (
         <div className="divide-y rounded-lg border">
           <div className="grid gap-x-4 gap-y-1 px-3 py-2.5 text-sm sm:grid-cols-[11rem_minmax(0,1fr)]">
             <span className="text-muted-foreground">Name</span>
-            <Input aria-label="Campaign name" className="h-8 max-w-sm" value={changes.name ?? detail.current.name} onChange={(e) => set("name", e.target.value)} />
+            <LiveFieldEditor channel={detail.channel} field="name" value={changes.name ?? detail.current.name} onChange={(v) => set("name", v)} />
           </div>
         </div>
       )}
-      {spec.groups.map((g) => (
+      {isPending && <LoadingState shape="list" label="Loading the settings" />}
+      {isError && <ErrorState what="the channel settings" onRetry={refetch} />}
+      {spec && groupedRows(spec).map((g) => (
         <div key={g.title} className="space-y-1">
           <h3 className="font-display text-sm font-semibold">{g.title}</h3>
           <div className="divide-y rounded-lg border">{g.rows.map(renderRow)}</div>
@@ -364,7 +341,7 @@ function ChangesTab({ detail, money, manager, canUndo }: { detail: CampaignDetai
         onOpenChange={(o) => { if (!o) setUndoing(null); }}
         title="Undo this change?"
         what={undoing ? undoing.changes.map((c) => `${c.label}: back to ${valueText(c.setting, c.from, money)}.`).join(" ") : ""}
-        where={`${CHANNEL_SETTINGS_SPEC[detail.channel].label}, in ${manager}`}
+        where={`${manager}`}
         stops="Nothing else changes"
         cost="Undoing can change what the campaign spends; the channel decides"
         confirmLabel="Undo change"

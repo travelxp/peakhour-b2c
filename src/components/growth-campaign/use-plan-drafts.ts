@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { planApi, type CampaignPlan, type PlanWordsAnswer, type PlanWordsFields } from "@/lib/api/campaign-plan";
 import type { SettingsChannelKey } from "@/lib/channel-settings-spec";
 import { CREDITS_KEY } from "@/hooks/use-credits";
@@ -77,6 +77,12 @@ export function useProfitGuard(currency: string | undefined) {
 export function usePlanForecast(id: string | undefined, fingerprint: string, enabled: boolean) {
   const businessId = useBusinessKey();
   return useQuery({ queryKey: [PLANS_KEY, businessId, "forecast", id, fingerprint], queryFn: () => planApi.forecast(id!), enabled: enabled && !!businessId && !!id, staleTime: 60_000, retry: false });
+}
+
+/** What Start would find, from the api. It reads the SAVED plan, so `savedStamp` (a count that moves with every save) is part of the key: a save asks again. */
+export function usePlanPreflight(id: string | undefined, savedStamp: number, enabled: boolean) {
+  const businessId = useBusinessKey();
+  return useQuery({ queryKey: [PLANS_KEY, businessId, "preflight", id, savedStamp], queryFn: () => planApi.preflight(id!), enabled: enabled && !!businessId && !!id, staleTime: 0, retry: false, placeholderData: keepPreviousData });
 }
 
 /** A sentence into plan fields: a priced task (`growth.plan_in_words`). The caller shows the fields and decides; nothing is saved here. */

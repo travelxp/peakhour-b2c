@@ -8,17 +8,18 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-
 import { StatusPill } from "@/components/console/status-pill";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
-import { activeApps, planApi, preflight, type CampaignPlan } from "@/lib/api/campaign-plan";
+import { activeApps, planApi, preflight, preflightBlocksStart, type CampaignPlan } from "@/lib/api/campaign-plan";
 import { useCanSpend } from "@/hooks/use-can-spend";
 import { useAuth } from "@/providers/auth-provider";
 import { driveAbilities } from "@/lib/drive/files-state";
+import { withSettingValue } from "@/lib/channel-setting-values";
 import { ChannelSettingsPanel } from "./channel-settings-panel";
 import { AdsCard, BudgetCard, GoalCard, LandCard, MeasuredCard, OfferCard, WhereCard, WhoCard } from "./plan-sections";
 import { ForecastCard, PreflightCard, StartCard } from "./plan-rail";
 import { PlanWords } from "./plan-words";
 import { BackLink, Steps } from "./ui-bits";
 import { usePlanContext } from "./use-plan-context";
-import { usePlan, usePlanForecast, useProfitGuard, useSavePlan, useStartPlan } from "./use-plan-drafts";
+import { usePlan, usePlanForecast, usePlanPreflight, useProfitGuard, useSavePlan, useStartPlan } from "./use-plan-drafts";
 
 /** What the estimate depends on. The forecast reads the SAVED plan, so it is asked again after a save that changed any of these. */
 export function forecastFingerprint(p: Pick<CampaignPlan, "budget" | "currency" | "apps">): string {
@@ -76,7 +77,7 @@ const SAVE_AFTER_MS = 800;
 function PlanEditor({ initial }: { initial: CampaignPlan }) {
   const router = useRouter();
   const [plan, setPlan] = React.useState(initial);
-  const planCtx = usePlanContext(plan);
+  const planCtx = usePlanContext();
   const canSpend = useCanSpend();
   const { org, orgs } = useAuth();
   const canEdit = driveAbilities(orgs?.find((o) => o._id === org?._id)?.role).canEdit;
@@ -85,10 +86,14 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
   const start = useStartPlan();
   const [saveFailed, setSaveFailed] = React.useState(false);
   const [savedKey, setSavedKey] = React.useState(() => forecastFingerprint(initial));
+  /** Moves with every save: the pre-flight check reads the saved plan, so it asks again after one. */
+  const [savedStamp, setSavedStamp] = React.useState(0);
   const [startError, setStartError] = React.useState<string | null>(null);
 
   const latest = React.useRef(plan);
   const dirty = React.useRef(false);
+  /** An edit is waiting to save (`SAVE_AFTER_MS`) or is saving. State, so Start re-renders as disabled; the refs above cannot do that. */
+  const [unsaved, setUnsaved] = React.useState(false);
   const timer = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const saving = React.useRef<Promise<void> | null>(null);
 
@@ -96,13 +101,18 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
   const flush = React.useCallback(async (): Promise<void> => {
     clearTimeout(timer.current);
     if (saving.current) await saving.current.catch(() => undefined);
-    if (!dirty.current) return;
+    if (!dirty.current) {
+      setUnsaved(false);
+      return;
+    }
     const sent = latest.current;
     dirty.current = false;
     const run = save.mutateAsync(sent).then(
       (saved) => {
         setSaveFailed(false);
         setSavedKey(forecastFingerprint(saved));
+        setSavedStamp((n) => n + 1);
+        if (!dirty.current) setUnsaved(false);
       },
       (err) => {
         dirty.current = true;
@@ -122,6 +132,7 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
     const next = { ...latest.current, ...patch, updatedAt: new Date().toISOString() };
     latest.current = next;
     dirty.current = true;
+    setUnsaved(true);
     setPlan(next);
     setStartError(null);
     clearTimeout(timer.current);
@@ -138,7 +149,8 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
 
   const guard = useProfitGuard(plan.currency);
   const forecast = usePlanForecast(plan.id, savedKey, true);
-  const checks = React.useMemo(() => preflight(plan, planCtx.ctx, money), [plan, planCtx.ctx, money]);
+  const pre = usePlanPreflight(plan.id, savedStamp, true);
+  const checks = React.useMemo(() => preflight(pre.data), [pre.data]);
   const savedPaused = plan.status === "saved_paused";
 
   async function runStart() {
@@ -186,15 +198,16 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
           <OfferCard plan={plan} update={update} />
           <LandCard plan={plan} update={update} />
           <MeasuredCard plan={plan} update={update} />
-          <ChannelSettingsPanel plan={plan} money={money} onOverride={(k, v) => update({ overrides: { ...plan.overrides, [k]: v } })} />
+          <ChannelSettingsPanel plan={plan} money={money} onSetting={(ch, key, v) => update(withSettingValue(plan, ch, key, v))} />
         </div>
         <aside className="flex min-w-0 flex-col gap-3.5 lg:sticky lg:top-12 lg:self-start" aria-label="Before you start">
           <ForecastCard plan={plan} money={money} read={{ data: forecast.data, isPending: forecast.isPending, isError: forecast.isError, refetch: () => void forecast.refetch() }} />
-          {planCtx.connectionsError ? <ErrorState what="your connected accounts" reason="The pre-flight check needs them." onRetry={() => void planCtx.refetchConnections()} /> : <PreflightCard checks={checks} overlap={plan.overlap} onOverlap={(c) => update({ overlap: c })} />}
+          {pre.isError ? <ErrorState what="the pre-flight check" reason="Start still checks everything again." onRetry={() => void pre.refetch()} /> : <PreflightCard checks={checks} loading={pre.isPending} stale={pre.isFetching} overlap={plan.overlap} onOverlap={(c) => update({ overlap: c })} />}
           <StartCard
             plan={plan}
             canSpend={canSpend}
             checks={checks}
+            checking={unsaved || preflightBlocksStart(pre)}
             money={money}
             saved={savedPaused && !saveFailed}
             saveFailed={saveFailed}

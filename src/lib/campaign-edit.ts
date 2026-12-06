@@ -1,10 +1,7 @@
-import type { SettingsChannelKey } from "@/lib/channel-settings-spec";
+import type { SettingRow, SettingsChannelKey } from "@/lib/channel-settings-spec";
 
-/** Google's networks: Search itself stays on, search partners and Display are the two a person can switch. */
-export interface NetworkChoice {
-  searchPartners: boolean;
-  displayNetwork: boolean;
-}
+/** Google's networks, the same value as the spec row `networks`: "search" (always on), "search_partners", "display". */
+export type NetworkChoice = string[];
 /** Google's bidding as the api writes it. `target`: the campaign's currency for a Target CPA; a ratio for a Target ROAS. */
 export interface BiddingChoice {
   strategy: "MAXIMIZE_CONVERSIONS" | "TARGET_CPA" | "TARGET_ROAS";
@@ -130,23 +127,20 @@ export const AD_MANAGER: Record<SettingsChannelKey, { name: string; url: string 
   tiktok: { name: "TikTok Ads Manager", url: "https://ads.tiktok.com" },
 };
 
-/** The change fields a spec row maps to for a channel's running campaign. Empty: the row is read-only ("Change in <ads manager>"). */
-export function fieldsForRow(channel: SettingsChannelKey, rowKey: string, current: CampaignCurrent): Array<keyof CampaignChanges> {
-  const writable = new Set<keyof CampaignChanges>(WRITABLE_FIELDS[channel]);
-  const pick = (fields: Array<keyof CampaignChanges>) => fields.filter((f) => writable.has(f));
-  if (channel === "meta") {
-    if (rowKey === "budget") return pick([current.lifetimeBudget !== undefined && current.dailyBudget === undefined ? "lifetimeBudget" : "dailyBudget"]);
-    if (rowKey === "schedule") return pick(["startDate", "endDate"]);
-    if (rowKey === "locations") return pick(["countries"]);
-    if (rowKey === "age_gender_language") return pick(["ageMin", "ageMax"]);
+/**
+ * The change fields a spec row maps to for a channel's running campaign: the row's `liveKeys` (the api's campaign-edit setting keys, which are the fields of
+ * `CampaignChanges`), kept to what the page can write today. Empty unless the row is `editableLive`: then it is read-only ("Change in <ads manager>").
+ * A row that lists both budgets is the one the campaign holds (a lifetime budget with no daily one is the lifetime one).
+ */
+export function fieldsForRow(channel: SettingsChannelKey, row: Pick<SettingRow, "editableLive" | "liveKeys">, current: CampaignCurrent): Array<keyof CampaignChanges> {
+  if (!row.editableLive) return [];
+  const writable = new Set<string>(WRITABLE_FIELDS[channel]);
+  let keys = (row.liveKeys ?? []).filter((k): k is keyof CampaignChanges => writable.has(k));
+  if (keys.includes("dailyBudget") && keys.includes("lifetimeBudget")) {
+    const lifetimeOnly = current.lifetimeBudget !== undefined && current.dailyBudget === undefined;
+    keys = keys.filter((k) => k !== (lifetimeOnly ? "dailyBudget" : "lifetimeBudget"));
   }
-  if (channel === "google") {
-    if (rowKey === "budget") return pick(["dailyBudget"]);
-    if (rowKey === "dates") return pick(["endDate"]);
-    if (rowKey === "networks") return pick(["network"]);
-    if (rowKey === "bidding") return pick(["bidding"]);
-  }
-  return [];
+  return keys;
 }
 
 /** Today to `endDate` inclusive, whole days; null when there is no end date or it has passed. */

@@ -19,11 +19,11 @@ vi.mock("@/lib/api", () => {
 const { ApiError } = await import("@/lib/api");
 const {
   PLAN_API_GAPS, activeApps, activeChannels, applyWords, channelBudget, channelStateWord, connectedChannels, dailySpend, draftPlan, focusChannelFrom, forecastReason, planApi, planDays, planName, planToBody,
-  planUnclearQuestion, preflight, preflightSummary, profitGuardReason, sharePercents, splitBudget, startHeadline, startSummary, toggleApp, withFocusChannel,
+  completeOffer, offerGap, preflightBlocksStart, planUnclearQuestion, preflight, preflightSummary, profitGuardReason, sharePercents, splitBudget, startHeadline, startSummary, toggleApp, withFocusChannel,
 } = await import("./campaign-plan");
 type CampaignPlan = import("./campaign-plan").CampaignPlan;
 type ConnectionMap = import("./campaign-plan").ConnectionMap;
-type PreflightContext = import("./campaign-plan").PreflightContext;
+type PreflightAnswer = import("./campaign-plan").PreflightAnswer;
 
 const NOW = new Date("2026-12-05T09:00:00Z");
 const ALL: ConnectionMap = { meta: "connected", google: "connected", linkedin: "connected", x: "connected" };
@@ -31,7 +31,6 @@ function plan(over: Partial<Parameters<typeof draftPlan>[0]> = {}, conns: Connec
   return draftPlan({ goal: "leads", text: "Sell hampers to companies", budget: 30000, ...over }, { id: "p1", now: NOW, currency: "INR", connections: conns, endDate: "2026-12-20" });
 }
 const money = (n: number) => `₹${n}`;
-const ctxOk: PreflightContext = { connections: ALL, declaration: "ok", monthlyLeft: 50000, overlapping: [], approvedCreativesByChannel: { meta: 1, google: 1 } };
 
 describe("budget maths", () => {
   it("splits a budget exactly, with no cent lost", () => {
@@ -98,42 +97,29 @@ describe("draftPlan", () => {
   });
 });
 
-describe("preflight", () => {
-  it("passes a complete plan without calling unchecked things clear", () => {
-    const checks = preflight(plan(), ctxOk, money);
-    const s = preflightSummary(checks);
-    expect(s.blocking).toBe(0);
-    expect(checks.find((c) => c.id === "stock")!.state).toBe("unknown");
-    expect(checks.find((c) => c.id === "sizes")!.state).toBe("unknown");
-    expect(s.clear).toBeLessThan(s.total);
+describe("preflight (the api's checks, as the page shows them)", () => {
+  const answer = (checks: PreflightAnswer["checks"]): PreflightAnswer => ({ checks, summary: { clear: 0, total: checks.length, blocking: 0 }, asOf: "2026-12-05T09:00:00Z" });
+  it("maps every check to the page's shape and keeps the detail", () => {
+    const out = preflight(answer([
+      { id: "limit", state: "fail", text: "Above your monthly limit", detail: "Lower the budget.", channel: "meta", code: "OVER_LIMIT" },
+      { id: "stock", state: "unknown", text: "Stock: not checked yet" },
+    ]));
+    expect(out).toEqual([
+      { id: "limit", state: "fail", text: "Above your monthly limit", detail: "Lower the budget." },
+      { id: "stock", state: "unknown", text: "Stock: not checked yet" },
+    ]);
   });
-  it("blocks a plan above the monthly limit and says by how much is left", () => {
-    const c = preflight(plan(), { ...ctxOk, monthlyLeft: 10000 }, money).find((x) => x.id === "limit")!;
-    expect(c.state).toBe("fail");
-    expect(c.detail).toContain("₹10000");
+  it("never turns a check it cannot read into a pass", () => {
+    const out = preflight(answer([{ id: "x", state: "surprise" as never, text: "A new kind of check" }]));
+    expect(out[0]!.state).toBe("unknown");
+    expect(preflightSummary(out).clear).toBe(0);
   });
-  it("says it could not read the limit instead of passing it", () => {
-    expect(preflight(plan(), { ...ctxOk, monthlyLeft: null }, money).find((x) => x.id === "limit")!.state).toBe("unknown");
+  it("shows no checks before the api has answered", () => {
+    expect(preflight(undefined)).toEqual([]);
   });
-  it("blocks on a missing declaration and on an unconnected channel", () => {
-    const c = preflight(plan(), { ...ctxOk, declaration: "missing", connections: { ...ALL, linkedin: "absent" } }, money);
-    expect(c.find((x) => x.id === "declaration")!.state).toBe("fail");
-    expect(c.find((x) => x.id === "connect:linkedin")!.state).toBe("fail");
-  });
-  it("warns on an expired connection and on a campaign that overlaps", () => {
-    const c = preflight(plan(), { ...ctxOk, connections: { ...ALL, google: "needs_reauth" }, overlapping: [{ id: "c1", name: "Old hampers", channel: "meta" }] }, money);
-    expect(c.find((x) => x.id === "connect:google")!.state).toBe("warn");
-    expect(c.find((x) => x.id === "overlap:c1")!.text).toContain("Old hampers");
-  });
-  it("blocks a plan with no budget, no channel, or dates that run backwards", () => {
-    expect(preflight({ ...plan(), budget: 0 }, ctxOk, money).find((x) => x.id === "budget")!.state).toBe("fail");
-    expect(preflight({ ...plan(), startDate: "2026-12-21" }, ctxOk, money).find((x) => x.id === "dates")!.state).toBe("fail");
-    const none = plan({}, { meta: "absent", google: "absent", linkedin: "absent", x: "absent" });
-    expect(preflight(none, ctxOk, money).find((x) => x.id === "channels")!.state).toBe("fail");
-  });
-  it("warns when a channel has no approved ad", () => {
-    expect(preflight(plan(), { ...ctxOk, approvedCreativesByChannel: { meta: 1 } }, money).find((x) => x.id === "creatives")!.state).toBe("warn");
-    expect(preflight(plan(), { ...ctxOk, approvedCreativesByChannel: null }, money).find((x) => x.id === "creatives")!.state).toBe("unknown");
+  it("counts what is clear and what blocks", () => {
+    const s = preflightSummary(preflight(answer([{ id: "a", state: "ok", text: "A" }, { id: "b", state: "fail", text: "B" }, { id: "c", state: "warn", text: "C" }, { id: "d", state: "unknown", text: "D" }])));
+    expect(s).toEqual({ clear: 1, total: 4, blocking: 1 });
   });
 });
 
@@ -217,6 +203,18 @@ describe("the server calls", () => {
     expect(planToBody({ ...plan(), boostPostUrn: " urn:li:share:123 " }).boostPostUrn).toBe("urn:li:share:123");
     expect(planToBody({ ...plan(), brief: { ...plan().brief, offer: "  " } }).brief).not.toHaveProperty("offer");
   });
+  it("saves typed settings, products, offer and holdout region, and never the retired overrides", () => {
+    const p: CampaignPlan = { ...plan(), channelSettings: { meta: { age_min: 25 } }, productIds: ["sku1"], holdout: true, offer: { kind: "percent", value: 10 }, holdoutRegion: { country: "IN", regionKey: "kl", label: "Kerala" } };
+    const body = planToBody(p);
+    expect(body).not.toHaveProperty("overrides");
+    expect(body.channelSettings).toEqual({ meta: { age_min: 25 } });
+    expect(body.productIds).toEqual(["sku1"]);
+    expect(body.offer).toEqual({ kind: "percent", value: 10 });
+    expect(body.holdoutRegion?.regionKey).toBe("kl");
+    expect(planToBody(plan())).not.toHaveProperty("offer");
+    expect(planToBody(plan())).not.toHaveProperty("holdoutRegion");
+    expect(draftPlan({ goal: "orders", text: "" }, { id: "n", now: NOW, currency: "INR", connections: ALL })).not.toHaveProperty("overrides");
+  });
   it("calls the plan routes", async () => {
     const p = plan();
     await planApi.list();
@@ -226,13 +224,15 @@ describe("the server calls", () => {
     await planApi.remove("p1");
     await planApi.profitGuard("INR");
     await planApi.forecast("p1");
+    await planApi.settingsSpec();
+    await planApi.preflight("p 1");
     await planApi.start("p1");
     expect(h.calls.map((c) => `${c.method} ${c.path}`)).toEqual([
       "GET /v1/growth/plans", "GET /v1/growth/plans/a%20b", "POST /v1/growth/plans", "PUT /v1/growth/plans/p1", "DELETE /v1/growth/plans/p1",
-      "GET /v1/growth/plans/profit-guard", "GET /v1/growth/plans/p1/forecast", "POST /v1/growth/plans/p1/start",
+      "GET /v1/growth/plans/profit-guard", "GET /v1/growth/plans/p1/forecast", "GET /v1/growth/plans/settings-spec", "GET /v1/growth/plans/p%201/preflight", "POST /v1/growth/plans/p1/start",
     ]);
     expect(h.calls[5]!.params).toEqual({ currency: "INR" });
-    expect(h.calls[7]!.headers).toHaveProperty("Idempotency-Key");
+    expect(h.calls[9]!.headers).toHaveProperty("Idempotency-Key");
   });
   it("sends the sentence's quote as x-peaks-quote with one key per click, and no quote header without one", async () => {
     await planApi.words({ text: "keep it small", currency: "INR" }, "tok");
@@ -245,5 +245,48 @@ describe("the server calls", () => {
     expect(planUnclearQuestion(new ApiError("PLAN_UNCLEAR", "fallback", 422))).toBe("fallback");
     expect(planUnclearQuestion(new ApiError("OTHER", "x", 500))).toBeUndefined();
     expect(planUnclearQuestion(new Error("x"))).toBeUndefined();
+  });
+});
+
+describe("Start waits for the pre-flight", () => {
+  it("blocks while the answer is pending, errored or being asked again, and only then lets go", () => {
+    expect(preflightBlocksStart({ isPending: true, isError: false, isFetching: true })).toBe(true);
+    expect(preflightBlocksStart({ isPending: false, isError: true, isFetching: false })).toBe(true);
+    expect(preflightBlocksStart({ isPending: false, isError: false, isFetching: true })).toBe(true);
+    expect(preflightBlocksStart({ isPending: false, isError: false, isFetching: false })).toBe(false);
+  });
+});
+
+describe("an offer is sent only when it is complete", () => {
+  it("says what is missing", () => {
+    expect(offerGap(undefined)).toBeUndefined();
+    expect(offerGap({ kind: "none" })).toBeUndefined();
+    expect(offerGap({ kind: "percent" })).toBe("Add the amount");
+    expect(offerGap({ kind: "amount", value: 0 })).toBe("Add the amount");
+    expect(offerGap({ kind: "percent", value: 95 })).toBe("A percent offer is at most 90");
+    expect(offerGap({ kind: "free_delivery_over" })).toBe("Add the order total");
+    expect(offerGap({ kind: "percent", value: 10 })).toBeUndefined();
+    expect(offerGap({ kind: "percent", value: 0 })).toBe("Add the amount");
+    expect(offerGap({ kind: "percent", value: 90 })).toBeUndefined();
+    expect(offerGap({ kind: "percent", value: 90.5 })).toBe("A percent offer is at most 90");
+    expect(offerGap({ kind: "amount", value: 0.5 })).toBeUndefined();
+    expect(offerGap({ kind: "amount", value: Number.NaN })).toBe("Add the amount");
+    expect(offerGap({ kind: "free_delivery_over", threshold: 0 })).toBe("Add the order total");
+    expect(offerGap({ kind: "free_delivery_over", threshold: 499.5 })).toBeUndefined();
+    expect(offerGap({ kind: "free_delivery_over", threshold: 999 })).toBeUndefined();
+  });
+  it("completeOffer drops a half-filled offer and a none", () => {
+    expect(completeOffer({ kind: "percent" })).toBeUndefined();
+    expect(completeOffer({ kind: "none" })).toBeUndefined();
+    expect(completeOffer({ kind: "amount", value: 100 })).toEqual({ kind: "amount", value: 100 });
+  });
+  it("planToBody leaves a half-filled offer out and keeps a complete one", () => {
+    expect("offer" in planToBody({ ...plan(), offer: { kind: "percent" } })).toBe(false);
+    expect(planToBody({ ...plan(), offer: { kind: "percent", value: 15 } }).offer).toEqual({ kind: "percent", value: 15 });
+  });
+  it("planToBody sends the held-out region only while the hold-out is on", () => {
+    const r = { country: "IN", regionKey: "thrissur", label: "Thrissur" };
+    expect(planToBody({ ...plan(), holdout: true, holdoutRegion: r }).holdoutRegion).toEqual(r);
+    expect("holdoutRegion" in planToBody({ ...plan(), holdout: false, holdoutRegion: r })).toBe(false);
   });
 });

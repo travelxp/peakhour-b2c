@@ -8,7 +8,6 @@ import { toast } from "sonner";
 import { ErrorState, LoadingState } from "@/components/console/page-states";
 import { PriceButton } from "@/components/console/price-button";
 import { Textarea } from "@/components/ui/textarea";
-import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { ApiError } from "@/lib/api";
 import { CHANNEL_WORDS, PLAN_GOALS, applyWords, connectedChannels, draftPlan, focusChannelFrom, planUnclearQuestion, withFocusChannel, type PlanGoalKey } from "@/lib/api/campaign-plan";
@@ -17,6 +16,8 @@ import { usePeaksQuote, quoteTokenFor } from "@/hooks/use-peaks-quote";
 import { useAuth } from "@/providers/auth-provider";
 import { driveAbilities } from "@/lib/drive/files-state";
 import { TOKEN_LABEL, parseBrief, type BriefTokenKey } from "@/lib/campaign-brief";
+import { applyChips, NO_CHIPS, sentenceWithWhere, type DraftChips } from "@/lib/campaign-chips";
+import { DetailChips } from "./plan-pickers";
 import { usePlanContext } from "./use-plan-context";
 import { useCreatePlan, usePlanDrafts, usePlanWords } from "./use-plan-drafts";
 
@@ -53,7 +54,7 @@ export function NewCampaignScreen() {
   const router = useRouter();
   const focus = focusChannelFrom(useSearchParams()?.get("channel"));
   const { drafts: allDrafts, ready: draftsReady, isError: draftsError, refetch: refetchDrafts } = usePlanDrafts();
-  const planCtx = usePlanContext(null);
+  const planCtx = usePlanContext();
   const create = useCreatePlan();
   const words = usePlanWords();
   const queryClient = useQueryClient();
@@ -63,10 +64,7 @@ export function NewCampaignScreen() {
   const [question, setQuestion] = React.useState<string | null>(null);
   const [failure, setFailure] = React.useState<string | null>(null);
   const [text, setText] = React.useState("");
-  const [budgetOpen, setBudgetOpen] = React.useState(false);
-  const [budget, setBudget] = React.useState("");
-  const [offerOpen, setOfferOpen] = React.useState(false);
-  const [offer, setOffer] = React.useState("");
+  const [chips, setChips] = React.useState<DraftChips>(NO_CHIPS);
   const drafts = allDrafts;
 
   const tokens = React.useMemo(() => parseBrief(text), [text]);
@@ -81,18 +79,18 @@ export function NewCampaignScreen() {
     setQuestion(null);
     setFailure(null);
     const now = new Date();
-    const n = Number(budget);
-    const brief = { goal, text, budget: budgetOpen && Number.isFinite(n) && n > 0 ? n : undefined, offer: offerOpen && offer.trim() ? offer.trim() : undefined };
+    const sentenceText = sentenceWithWhere(text, chips.whereText, !!parseBrief(text).where);
+    const brief = { goal, text: sentenceText, budget: chips.budget, offer: chips.offerText.trim() || undefined };
     let read = false;
     try {
       let plan = draftPlan(brief, { id: "new", now, currency: planCtx.currency, connections: planCtx.connections });
       if (useWords) {
-        const r = await words.mutateAsync({ text: sentence, currency: planCtx.currency, connectedChannels: connectedChannels(planCtx.connections), ...quoteTokenFor(price) });
+        const r = await words.mutateAsync({ text: sentenceText.trim(), currency: planCtx.currency, connectedChannels: connectedChannels(planCtx.connections), ...quoteTokenFor(price) });
         // The goal the sentence gave decides which apps are recommended, so the draft is made again from it.
         read = true;
         plan = applyWords(draftPlan({ ...brief, goal: r.fields.goal ?? goal, budget: r.fields.budget ?? brief.budget, offer: r.fields.offer ?? brief.offer }, { id: "new", now, currency: planCtx.currency, connections: planCtx.connections }), r.fields);
       }
-      plan = withFocusChannel(plan, focus, planCtx.connections);
+      plan = applyChips(withFocusChannel(plan, focus, planCtx.connections), chips);
       const saved = await create.mutateAsync(plan);
       router.push(`/dashboard/growth/campaigns/new/plan?draft=${encodeURIComponent(saved.id)}`);
     } catch (err) {
@@ -147,26 +145,9 @@ export function NewCampaignScreen() {
               {tokens[k] ? `Got it: ${TOKEN_LABEL[k].toLowerCase()}` : `${TOKEN_LABEL[k]}: Peakhour suggests`}
             </span>
           ))}
-          <button type="button" aria-pressed={budgetOpen} onClick={() => setBudgetOpen((v) => !v)} className="rounded-full border border-dashed px-2.5 py-0.5 text-sm hover:bg-muted">+ Budget</button>
-          <button type="button" aria-pressed={offerOpen} onClick={() => setOfferOpen((v) => !v)} className="rounded-full border border-dashed px-2.5 py-0.5 text-sm hover:bg-muted">+ Offer</button>
+          <DetailChips chips={chips} onChange={setChips} currency={planCtx.currency} />
           <span className="text-sm text-muted-foreground">· anything left empty, Peakhour suggests</span>
         </div>
-        {(budgetOpen || offerOpen) && (
-          <div className="grid gap-3 sm:grid-cols-2">
-            {budgetOpen && (
-              <label className="space-y-1 text-sm">
-                <span className="font-medium">Total budget{planCtx.currency ? ` (${planCtx.currency})` : ""}</span>
-                <Input inputMode="decimal" value={budget} onChange={(e) => setBudget(e.target.value.replace(/[^0-9.]/g, ""))} placeholder="For the whole campaign" />
-              </label>
-            )}
-            {offerOpen && (
-              <label className="space-y-1 text-sm">
-                <span className="font-medium">Offer</span>
-                <Input value={offer} onChange={(e) => setOffer(e.target.value)} placeholder="For example: free delivery over a set amount" />
-              </label>
-            )}
-          </div>
-        )}
         <div className="flex flex-wrap items-center gap-3 border-t pt-3">
           <p className="min-w-0 flex-1 text-sm text-muted-foreground">Peakhour recommends the channels and ads. You choose on the next step.</p>
           <PriceButton price={useWords ? price.quote?.peaks : 0} onClick={() => void draft()} disabled={!planCtx.connections || !planCtx.currency || busy || (useWords && price.quote === undefined)}>{busy ? "Drafting" : "Draft the plan"}</PriceButton>

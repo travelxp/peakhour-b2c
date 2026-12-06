@@ -8,7 +8,7 @@
  */
 
 import { api, ApiError, newActionKey } from "@/lib/api";
-import { settingsChannelForApp, type SettingsChannelKey } from "@/lib/channel-settings-spec";
+import { settingsChannelForApp, type SettingsChannelKey, type SettingsSpecAnswer, type SettingValue } from "@/lib/channel-settings-spec";
 
 // ── Goals ─────────────────────────────────────────────────────────────────────────────────
 
@@ -118,8 +118,14 @@ export interface CampaignPlan {
   /** Hold out a region to measure what the ads caused. */
   holdout: boolean;
   overlap: OverlapChoice;
-  /** Text overrides per setting row, key `<channel>.<rowKey>`. */
-  overrides: Record<string, string>;
+  /** Typed per-channel settings the merchant set, `channelSettings[channel][rowKey]`; the shape of a value is the row's `type` (channel-settings-spec.ts). */
+  channelSettings: ChannelSettingsValues;
+  /** Ids of the catalog products the plan is about. */
+  productIds: string[];
+  /** The region held out to measure what the ads caused; only read when `holdout` is on. */
+  holdoutRegion?: PlanHoldoutRegion;
+  /** The offer as kind, value and threshold, beside the words in `brief.offer`. */
+  offer?: PlanOffer;
   /** A LinkedIn post to put money behind (a share or ugcPost id); only read when LinkedIn is on. */
   boostPostUrn?: string;
   status: PlanStatus;
@@ -130,6 +136,35 @@ export interface CampaignPlan {
   createdAt: string;
   updatedAt: string;
 }
+
+export type ChannelSettingsValues = Partial<Record<SettingsChannelKey, Record<string, SettingValue>>>;
+export const OFFER_KINDS = ["none", "percent", "amount", "free_delivery_over"] as const;
+export interface PlanOffer {
+  kind: (typeof OFFER_KINDS)[number];
+  /** Percent (1 to 90), or an amount in whole units of the plan's currency. */
+  value?: number;
+  /** The order total a free delivery starts at. */
+  threshold?: number;
+}
+/** What a half-filled offer is still missing, in words for the inline hint; undefined when it is complete (or no offer). */
+export function offerGap(o: PlanOffer | undefined): string | undefined {
+  if (!o || o.kind === "none") return undefined;
+  if (o.kind === "free_delivery_over") return typeof o.threshold === "number" && Number.isFinite(o.threshold) && o.threshold > 0 ? undefined : "Add the order total";
+  if (typeof o.value !== "number" || !Number.isFinite(o.value) || !(o.value > 0)) return "Add the amount";
+  if (o.kind === "percent" && o.value > 90) return "A percent offer is at most 90";
+  return undefined;
+}
+
+export function completeOffer(o: PlanOffer | undefined): PlanOffer | undefined {
+  return o && o.kind !== "none" && offerGap(o) === undefined ? o : undefined;
+}
+
+/** Start waits for the api's own pre-flight answer for the plan as saved: no answer, a failed read or a read in flight all keep it off. */
+export function preflightBlocksStart(read: { isPending: boolean; isError: boolean; isFetching: boolean }): boolean {
+  return read.isPending || read.isError || read.isFetching;
+}
+
+export interface PlanHoldoutRegion { country: string; regionKey: string; label: string }
 
 export type PlanStatus = "draft" | "saved_paused" | "starting" | "started" | "start_failed" | "abandoned";
 
@@ -300,7 +335,8 @@ export function draftPlan(brief: PlanBrief, o: DraftOptions): CampaignPlan {
     stockGuard: true,
     holdout: false,
     overlap: "pause_old",
-    overrides: {},
+    channelSettings: {},
+    productIds: [],
     status: "draft",
     createdAt: iso,
     updatedAt: iso,
@@ -334,59 +370,25 @@ export interface PreflightCheck {
   detail?: string;
 }
 
-export interface PreflightContext {
-  connections: ConnectionMap;
-  /** The api's verdict on the advertising declaration; undefined when it could not be read. */
-  declaration?: "ok" | "missing" | "superseded" | "incomplete" | "unknown";
-  /** Left in the monthly limit, in the plan's currency; null when it could not be read. */
-  monthlyLeft: number | null;
-  /** Campaigns already running on the channels this plan uses (real read), for the overlap check. */
-  overlapping: Array<{ id: string; name: string; channel: SettingsChannelKey }>;
-  /** Approved creatives per settings channel (real read). */
-  approvedCreativesByChannel: Partial<Record<SettingsChannelKey, number>> | null;
+/** What `GET /v1/growth/plans/:id/preflight` answers: the checks the api ran on the SAVED plan. */
+export interface PreflightAnswer {
+  checks: Array<{ id: string; state: PreflightState; text: string; detail?: string; channel?: SettingsChannelKey; code?: string }>;
+  summary: { clear: number; total: number; blocking: number };
+  asOf: string;
 }
 
 /**
- * The checks that can be made from real reads. A check Peakhour cannot make yet (stock, ad sizes, link speed) is listed as `unknown`
- * with the words "Not checked yet", never as a pass.
+ * The api's checks as the page shows them. A check the api could not make arrives as `unknown`, and stays `unknown` here (never a pass).
+ * A state the page does not know is shown as `unknown` too.
  */
-export function preflight(plan: CampaignPlan, ctx: PreflightContext, money: (n: number) => string): PreflightCheck[] {
-  const checks: PreflightCheck[] = [];
-  const channels = activeChannels(plan);
-
-  if (!channels.length) checks.push({ id: "channels", state: "fail", text: "Turn on at least one channel", detail: "A plan with no channel has nowhere to run." });
-  for (const c of channels) {
-    const conn = ctx.connections[c] ?? "absent";
-    if (conn === "absent") checks.push({ id: `connect:${c}`, state: "fail", text: `${c === "meta" ? "Instagram and Facebook" : c === "google" ? "Google" : c === "linkedin" ? "LinkedIn" : "X"} is not connected`, detail: "Connect the account in Connected accounts, or turn the channel off." });
-    else if (conn === "needs_reauth") checks.push({ id: `connect:${c}`, state: "warn", text: `${c === "meta" ? "Instagram and Facebook" : c === "google" ? "Google" : c === "linkedin" ? "LinkedIn" : "X"} needs to be reconnected`, detail: "The connection has expired. Reconnect it in Connected accounts before you start." });
-  }
-
-  if (!(plan.budget > 0)) checks.push({ id: "budget", state: "fail", text: "Set a budget", detail: "A budget above zero is needed to start." });
-  if (planDays(plan.startDate, plan.endDate) === 0) checks.push({ id: "dates", state: "fail", text: "The end date is before the start date" });
-
-  if (ctx.declaration === "ok") checks.push({ id: "declaration", state: "ok", text: "Advertising declaration on file" });
-  else if (ctx.declaration === "unknown" || ctx.declaration === undefined) checks.push({ id: "declaration", state: "unknown", text: "Advertising declaration: could not be checked just now" });
-  else checks.push({ id: "declaration", state: "fail", text: "Advertising declaration needed", detail: ctx.declaration === "missing" ? "Make the declaration in Settings before ads can start." : "The declaration needs confirming again in Settings." });
-
-  if (ctx.monthlyLeft === null) checks.push({ id: "limit", state: "unknown", text: "Monthly limit: could not be read just now" });
-  else if (plan.budget <= ctx.monthlyLeft) checks.push({ id: "limit", state: "ok", text: "Inside your monthly limit", detail: `${money(plan.budget)} of the ${money(ctx.monthlyLeft)} left this month` });
-  else checks.push({ id: "limit", state: "fail", text: "Above your monthly limit", detail: `${money(plan.budget)} is more than the ${money(ctx.monthlyLeft)} left this month. Lower the budget or change the limit in Settings.` });
-
-  if (ctx.approvedCreativesByChannel) {
-    const missing = channels.filter((c) => (ctx.approvedCreativesByChannel?.[c] ?? 0) === 0);
-    if (missing.length) checks.push({ id: "creatives", state: "warn", text: "No approved ad for every channel yet", detail: "Approve one in Ad creatives, or Peakhour writes one for you to approve." });
-    else if (channels.length) checks.push({ id: "creatives", state: "ok", text: "Every channel has an approved ad" });
-  } else {
-    checks.push({ id: "creatives", state: "unknown", text: "Approved ads: could not be read just now" });
-  }
-
-  for (const o of ctx.overlapping.slice(0, 3)) {
-    checks.push({ id: `overlap:${o.id}`, state: "warn", text: `Overlaps "${o.name}"`, detail: "Both would show to the same people and could bid against each other." });
-  }
-
-  checks.push({ id: "stock", state: "unknown", text: "Stock for the whole campaign: not checked yet" });
-  checks.push({ id: "sizes", state: "unknown", text: "Ad sizes for every place: not checked yet" });
-  return checks;
+export function preflight(answer: PreflightAnswer | undefined): PreflightCheck[] {
+  const states: readonly PreflightState[] = ["ok", "warn", "fail", "unknown"];
+  return (answer?.checks ?? []).map((c) => ({
+    id: c.id,
+    state: states.includes(c.state) ? c.state : "unknown",
+    text: c.text,
+    ...(c.detail ? { detail: c.detail } : {}),
+  }));
 }
 
 /** "N of M clear": unknown checks are not counted as clear. */
@@ -554,11 +556,15 @@ export function planToBody(plan: CampaignPlan): PlanBody {
     stockGuard: plan.stockGuard,
     holdout: plan.holdout,
     overlap: plan.overlap,
-    overrides: plan.overrides,
+    channelSettings: plan.channelSettings,
+    productIds: plan.productIds,
     status: plan.status === "saved_paused" ? "saved_paused" : "draft",
   };
   const urn = plan.boostPostUrn?.trim();
   if (urn) body.boostPostUrn = urn;
+  if (plan.holdout && plan.holdoutRegion) body.holdoutRegion = plan.holdoutRegion;
+  const offerOk = completeOffer(plan.offer);
+  if (offerOk) body.offer = offerOk;
   return body;
 }
 
@@ -577,6 +583,10 @@ export const planApi = {
     api.post<PlanWordsAnswer>(`${BASE}/words`, body, { ...newActionKey(), ...(quoteToken ? { "x-peaks-quote": quoteToken } : {}) }),
   profitGuard: (currency: string) => api.get<ProfitGuardAnswer>(`${BASE}/profit-guard`, { currency }),
   forecast: (id: string) => api.get<ForecastAnswer>(`${BASE}/${encodeURIComponent(id)}/forecast`),
+  /** Every setting each channel offers; the b2c holds no copy. */
+  settingsSpec: () => api.get<SettingsSpecAnswer>(`${BASE}/settings-spec`),
+  /** What Start would find, read from the saved plan. */
+  preflight: (id: string) => api.get<PreflightAnswer>(`${BASE}/${encodeURIComponent(id)}/preflight`),
   start: (id: string) => api.post<StartOutcome>(`${BASE}/${encodeURIComponent(id)}/start`, undefined, newActionKey()),
 };
 
