@@ -424,6 +424,48 @@ Tests: pure tests for `buildNeedsYou` and `mergeWorkLog` cover every dedupe and 
   - LinkedIn, X and TikTok
   - automations and pages after Start
 - **Fix lanes**, as in phase 3.
+- **SX: security and tenant-integrity audit** (owner 2026-12-06: "security and integrity of data of a business and org is maintained as this is a SaaS product which will be used by many ORGs and many businesses"). It covers the whole product on feature-1 (api, b2c, mongodb), not only phase 4, and runs when every feature lane is merged and the PR to master is ready. Read-only slices find the problems; fix lanes fix them on the feature-1 branches, api included. Every finding gets a test that fails before its fix.
+  - **S1: tenant isolation (api).**
+    - Census every route: auth middleware, a pinned org AND business session, and the role gate.
+    - Every Mongo read, write, aggregate `$lookup` and bulk op is filtered by orgId, plus businessId where the collection is per business. Check this by a script over `db.collection(...)` call sites, not by sampling.
+    - IDOR tests: for each route that takes an id, an id from another org or business answers 404, never 403 with data, and never succeeds.
+    - Background jobs, crons, webhooks and Ask helpers carry the job's own org and business, never a global query.
+    - Caches are keyed by org, business and user.
+    - Add a standing lint or test that fails a new unscoped query.
+  - **S2: roles and money.**
+    - Every spend, send, publish, delete and price change checks the role server-side, never only in the UI.
+    - Spend limits and budget bounds are checked in the api before any platform call.
+    - Idempotency keys guard Start, sends and payments, so nothing double-spends.
+    - Ask and agent-tool actions (action cards, K10 tools) go only through the same guarded routes.
+  - **S3: input and output.**
+    - zod on every body, query and param, closed with `.strict()`.
+    - Regexes are escaped.
+    - URLs are validated (no `javascript:`, no SSRF to internal hosts on server fetches).
+    - Markdown and HTML are sanitised.
+    - File uploads are typed and size-capped.
+    - Error responses never leak stack traces, other tenants' ids or secrets.
+  - **S4: secrets and PII.**
+    - Tokens are encrypted at rest.
+    - `decryptPii` readers are limited to the allowlist.
+    - Logs and Sentry hold no phone, email or tokens.
+    - Agent snapshots carry `data-agent-secret` where needed.
+    - Shopper PII is masked in Ask.
+    - Cookies are httpOnly, Secure and SameSite, with per-site names.
+    - The CORS allowlist is exact.
+    - Webhooks verify their signatures and replay windows.
+  - **S5: data integrity.**
+    - Validators are closed and strict.
+    - Migrations are idempotent, with the fresh replay green.
+    - Every multi-document change is atomic, or compensates on failure.
+    - Concurrent edits use version or conditional updates, and there are no lost updates.
+    - Soft deletes are honoured by every reader.
+    - Counters and ledgers (Peaks, spend) reconcile.
+    - Mongo locks (`plt_locks`) guard crons that must not overlap.
+  - **S6: abuse.**
+    - Rate limits on auth, Ask, sends and exports.
+    - Peaks are charged per task as the rules say, with no free path to a paid action.
+    - Pagination caps.
+  - **Output:** one ledger row per slice, listing each finding, its fix commit and its test.
 - **PF: performance and quality pass** (owner 2026-12-06: "best in quality and performance"). Runs after the fix lanes, over the whole Console, not only phase 4 pages.
   - **Bundle:** `/dashboard` first load stays within the 905 KB budget. Every page's own chunk is measured; Ask, the campaign editors, automations and the ui-sdk parts load with `next/dynamic` where not shown first. Unused exports and dead files are removed (knip or ts-prune).
   - **Load:** mobile LCP (4x CPU, Lantern) on Home, Ask, Growth › New campaign, plan and Inbox is no worse than phase 3, and INP under 200 ms for typing in Ask and editing a channel tab.
