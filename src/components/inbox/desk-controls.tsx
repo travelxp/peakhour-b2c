@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { Check, Flag, Tag, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@ui-sdk/react/menu";
+
 import { buttonVariants } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { AssigneeBadge, PriorityBadge, TagChips, ViewersText } from "@/components/inbox/desk-badges";
@@ -29,7 +29,35 @@ import {
   type Viewer,
 } from "@/lib/inbox-desk";
 
-const ITEM = "flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 data-highlighted:bg-muted data-disabled:opacity-50";
+// ★LOADED ON DEMAND (bundle budget): ui-sdk's Menu. Until it arrives, the trigger shows as a disabled button of the same look and words.
+const LazyAssignMenu = lazy(() => import("@/components/inbox/assign-menu").then((m) => ({ default: m.AssignMenu })));
+function AssignMenu(props: React.ComponentProps<typeof LazyAssignMenu>) {
+  // ★A PRESS BEFORE THE MENU LOADS (a click, or the A shortcut, which clicks) is kept: the real menu opens as it arrives. It only opens:
+  //  assigning still goes through the real items and their confirm.
+  const [pressed, setPressed] = useState(false);
+  return (
+    <Suspense
+      fallback={
+        <button
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded="false"
+          aria-busy={pressed || undefined}
+          data-loading="true"
+          disabled={props.busy}
+          aria-label="Assign this conversation"
+          className={buttonVariants({ variant: "outline", size: "xs" })}
+          onClick={() => setPressed(true)}
+        >
+          <UserRound aria-hidden="true" />
+          {props.assignee ? props.assignee.name : "Assign"}
+        </button>
+      }
+    >
+      <LazyAssignMenu {...props} defaultOpen={pressed} />
+    </Suspense>
+  );
+}
 
 /**
  * The open conversation's assign control and tag editor (I3a), under the title in the thread header.
@@ -105,33 +133,7 @@ export function DeskControlsView({
 
   return (
     <div className="mt-1 flex flex-wrap items-center gap-1.5" data-testid="desk-controls">
-      <Menu onAction={(value) => onAssign(value === "unassign" ? null : value)}>
-        <MenuTrigger disabled={busy} aria-label="Assign this conversation" className={buttonVariants({ variant: "outline", size: "xs" })}>
-          <UserRound aria-hidden="true" />
-          {assignee ? assignee.name : "Assign"}
-        </MenuTrigger>
-        <MenuContent className="z-50 min-w-48 rounded-md border bg-popover p-1 text-sm shadow-md">
-          {me && assignee?.userId !== me && (
-            <MenuItem value="me" data-agent-confirm="Assigns this conversation to you" className={ITEM}>
-              Assign to me
-            </MenuItem>
-          )}
-          {others.map((m) => (
-            <MenuItem key={m.userId} value={m.userId} disabled={assignee?.userId === m.userId} data-agent-confirm={`Assigns this conversation to ${m.name}`} className={ITEM}>
-              {m.name}
-              {assignee?.userId === m.userId && <Check className="ml-auto size-3.5" />}
-            </MenuItem>
-          ))}
-          {assignee && (
-            <>
-              <MenuSeparator className="my-1 h-px bg-border" />
-              <MenuItem value="unassign" data-agent-confirm="Removes the person this conversation is assigned to" className={ITEM}>
-                Unassign
-              </MenuItem>
-            </>
-          )}
-        </MenuContent>
-      </Menu>
+      <AssignMenu assignee={assignee} me={me} others={others} busy={busy} onAssign={onAssign} />
 
       {onPriority && (
         <Button

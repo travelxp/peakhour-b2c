@@ -144,7 +144,7 @@ describe("the thread header on a phone", () => {
   it("a Done conversation offers Reopen, and says Done", () => {
     const h = html({ done: { label: "Reopen", kind: "reopen" as const, pending: false, disabled: false, onClick: () => {} }, state: "done" });
     expect(h).toContain('aria-label="Conversation status"');
-    expect(h).toMatch(/data-slot="select-value"[^>]*>Done</);
+    expect(h).toMatch(/aria-label="Conversation status"[^>]*>Done</); // the first paint, before the Select loads on demand
     expect(h).toContain(">Done<");
     expect(h).not.toContain("Mark done");
   });

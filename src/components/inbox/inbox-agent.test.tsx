@@ -43,6 +43,7 @@ const { WaComposer } = await import("./wa-composer");
 const { ConversationList, ListShortcutHint, useListShortcuts } = await import("./conversation-list");
 const { DeskControlsView } = await import("./desk-controls");
 const { ThreadStatusSelect } = await import("./thread-status-select");
+const { ThreadHeader } = await import("./thread-header");
 const { createComposerStore } = await import("@/lib/wa-inbox-reply");
 
 beforeAll(() => {
@@ -72,14 +73,28 @@ afterEach(() => {
   h.templates = [];
 });
 
-async function mount(node: React.ReactNode) {
+async function mount(node: React.ReactNode, { settled = true, sync = false }: { settled?: boolean; sync?: boolean } = {}) {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  await act(async () => {
-    root!.render(<QueryClientProvider client={qc}>{node}</QueryClientProvider>);
-  });
+  // sync: no turn passes, so nothing on demand can have arrived when the caller's next line runs
+  if (sync) act(() => root!.render(<QueryClientProvider client={qc}>{node}</QueryClientProvider>));
+  else
+    await act(async () => {
+      root!.render(<QueryClientProvider client={qc}>{node}</QueryClientProvider>);
+    });
+  if (settled) await loaded();
+}
+/** The parts that load on demand (bundle budget) are in: every stand-in is gone. */
+async function loaded() {
+  // a condition wait, not a fixed one: React only renders the arrived code when act lets it, so each turn gives it a turn
+  for (let i = 0; i < 200 && document.querySelector('[data-loading="true"]'); i++) {
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 10));
+    });
+  }
+  expect(document.querySelectorAll('[data-loading="true"]')).toHaveLength(0);
 }
 
 const THREAD = "whatsapp:pn1:919812345678";
@@ -88,7 +103,78 @@ const composer = (over: Partial<React.ComponentProps<typeof WaComposer>> = {}) =
   <WaComposer threadId={THREAD} status="active" role="editor" endsAt={OPEN_UNTIL()} replyingAs="Replying as +91 11111" store={over.store ?? createComposerStore()} customerName="Lakshmi R." {...over} />
 );
 const names = (agent: ReturnType<typeof createAgent>) => agent.snapshot().filter((e) => !e.offPage && e.component !== "more").map((e) => e.label);
+function ShortcutProbe() {
+  useListShortcuts({ keys: ["a"], selected: "a", onSelect: () => {}, enabled: true });
+  return null;
+}
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+
+describe("parts that load on demand", () => {
+  it("the reply box takes typing before the menu code arrives, keeps the text, and keeps the focus", async () => {
+    const store = createComposerStore();
+    await mount(composer({ store }), { settled: false });
+    const fallback = document.querySelector<HTMLTextAreaElement>('textarea[data-loading="true"]')!;
+    expect(fallback, "a stand-in textarea shows at once").toBeTruthy();
+    expect(fallback.disabled).toBe(false);
+    expect(fallback.getAttribute("aria-label")).toBe("Reply to the shopper");
+    await act(async () => {
+      fallback.focus();
+      const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+      set.call(fallback, "hello there");
+      fallback.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    fallback.setSelectionRange(3, 3);
+    expect(store.get(THREAD).text).toBe("hello there");
+    await loaded();
+    const real = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Reply to the shopper"]')!;
+    expect(real.value).toBe("hello there");
+    expect(document.activeElement).toBe(real);
+    expect(real.selectionStart).toBe(3);
+  });
+  it("E and A pressed before the Select and the Menu load open them once they arrive, and change nothing", async () => {
+    const onChange = vi.fn();
+    const onAssign = vi.fn();
+    await mount(
+      <>
+        <ShortcutProbe />
+        <ThreadHeader
+          title="Asha"
+          channel="whatsapp"
+          status="active"
+          needsYou={false}
+          held={null}
+          onBack={() => {}}
+          hold={{ available: false, label: "", start: () => {} }}
+          canExport={false}
+          exporting={false}
+          onExport={() => {}}
+          handover={null}
+          done={{ label: "Done", kind: "done", pending: false, disabled: false, onClick: onChange }}
+        />
+        <DeskControlsView canWork canCreateTag={false} assignee={null} me="u1" team={[{ userId: "u2", name: "Asha", role: "editor" }]} tags={[]} tagIds={[]} busy={false} onAssign={onAssign} onToggleTag={() => {}} onCreateTag={async () => null} />
+      </>,
+      { settled: false, sync: true },
+    );
+    const status = document.querySelector<HTMLElement>("[aria-label='Conversation status']")!;
+    const assign = document.querySelector<HTMLElement>("[aria-label='Assign this conversation']")!;
+    expect(status.getAttribute("role")).toBe("combobox");
+    expect(status.getAttribute("aria-haspopup")).toBe("listbox");
+    expect(status.getAttribute("aria-expanded")).toBe("false");
+    expect(assign.getAttribute("aria-haspopup")).toBe("menu");
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "e", bubbles: true }));
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
+    });
+    expect(status.getAttribute("aria-busy")).toBe("true");
+    expect(assign.getAttribute("aria-busy")).toBe("true");
+    await loaded();
+    await settle();
+    expect(document.querySelector("[aria-label='Conversation status']")!.getAttribute("aria-expanded")).toBe("true");
+    expect(document.querySelector("[aria-label='Assign this conversation']")!.getAttribute("aria-expanded")).toBe("true");
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onAssign).not.toHaveBeenCalled();
+  });
+});
 
 describe("conversation list", () => {
   const rows = [

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { Flag } from "lucide-react";
@@ -24,10 +25,10 @@ import { useOrgMembers } from "@/hooks/use-control-plane";
 import { useAuth } from "@/providers/auth-provider";
 import { WaComposer, useComposerMemory, useReplyWindow } from "@/components/inbox/wa-composer";
 import { HeldBadge, useThreadHoldFlow } from "@/components/inbox/legal-hold";
+import { canSeeManagePanel } from "@/lib/legal-hold";
 import { Bubble, DaySeparator } from "@/components/inbox/message-bubble";
 import type { MessageMedia } from "@/lib/inbox-media";
 import { StatusPill, TestChip, UnreadDot } from "@/components/inbox/inbox-badges";
-import { ManagePanel } from "@/components/inbox/manage-panel";
 import { ThreadHeader } from "@/components/inbox/thread-header";
 import { AssigneeBadge, CsatBadge, TagChips, TimerChip, ViewersText } from "@/components/inbox/desk-badges";
 import { SavedViews } from "@/components/inbox/saved-views";
@@ -41,7 +42,6 @@ import { ErrorState } from "@/components/console/page-states";
 import { ConversationList, ListShortcutHint, useListShortcuts } from "@/components/inbox/conversation-list";
 import { Toolbar } from "@/components/console/toolbar";
 import { useNeedsYou } from "@/hooks/use-needs-you";
-import { TeamDeskSheet } from "@/components/inbox/team-desk-card";
 import { useDeleteNote, useDeskTags, useDeskTeam, usePresence, useThreadNotes, useChatAssistant } from "@/hooks/use-inbox-desk";
 import {
   ASSIGNEE_FILTERS,
@@ -121,6 +121,16 @@ import {
   filtersOfChip,
   type ConversationChip,
 } from "@/lib/inbox-view";
+
+// ★LOADED ON DEMAND (bundle budget): the team desk sheet and the manage panel are opened from a button, not shown with the list.
+const TeamDeskSheet = dynamic(() => import("@/components/inbox/team-desk-card").then((m) => m.TeamDeskSheet), {
+  ssr: false,
+  loading: () => <span data-loading="true" aria-hidden="true" className="inline-block h-8 w-28 shrink-0" />,
+});
+const ManagePanel = dynamic(() => import("@/components/inbox/manage-panel").then((m) => m.ManagePanel), {
+  ssr: false,
+  loading: () => <span data-loading="true" aria-hidden="true" className="inline-block h-8 w-24 shrink-0" />,
+});
 
 /**
  * The Conversations tab (Inbox phase 1): WhatsApp and storefront chats in one list, a thread beside it, and, below `lg`, the two as
@@ -828,7 +838,7 @@ export function ConversationsPane({
           />
           <div className="flex shrink-0 items-center gap-1.5">
             <TeamDeskSheet role={role} />
-            <ManagePanel role={role} canExport={canExport} exporting={exporting} onRunExport={runExport} onOpenThread={(id) => onSelect(id)} />
+            {canSeeManagePanel(role, canExport) && <ManagePanel role={role} canExport={canExport} exporting={exporting} onRunExport={runExport} onOpenThread={(id) => onSelect(id)} />}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Channel">

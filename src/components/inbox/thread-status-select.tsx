@@ -19,12 +19,15 @@ export function ThreadStatusSelect({
   disabled,
   onChange,
   confirm = "Marks this chat done",
+  defaultOpen,
 }: {
   isDone: boolean;
   pending: boolean;
   disabled: boolean;
   onChange: (next: "open" | "done") => void;
   confirm?: string;
+  /** Open at once: a press that came before this loaded. */
+  defaultOpen?: boolean;
 }) {
   const actual = isDone ? "done" : "open";
   const [shown, setShown] = useState<string>(actual);
@@ -42,6 +45,7 @@ export function ThreadStatusSelect({
         onChange(next as "open" | "done");
       }}
       disabled={disabled}
+      defaultOpen={defaultOpen}
     >
       <SelectTrigger aria-label="Conversation status" className={buttonVariants({ variant: "outline", size: "sm" })} aria-busy={pending || undefined}>
         <SelectValue />

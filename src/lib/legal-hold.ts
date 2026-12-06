@@ -25,6 +25,11 @@ export function canManageHolds(role: string | null | undefined): boolean {
   return role === "owner" || role === "admin";
 }
 
+/** Whether the Manage panel has anything for this person (holds, or an export). The pane checks it before it loads the panel at all. */
+export function canSeeManagePanel(role: string | null | undefined, canExport: boolean): boolean {
+  return canManageHolds(role) || canExport;
+}
+
 export type ReasonCheck = { ok: true; reason: string } | { ok: false; problem: string };
 
 /** A hold needs a reason of 1 to 500 characters once trimmed. */
