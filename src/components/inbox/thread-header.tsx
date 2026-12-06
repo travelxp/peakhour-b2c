@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { ChevronLeft, MoreHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Suspense, lazy } from "react";
+import { Suspense, lazy, useState } from "react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { HeldBadge } from "@/components/inbox/legal-hold";
 import { ChannelChip, StatusPill, TestChip } from "@/components/inbox/inbox-badges";
@@ -15,15 +15,29 @@ type HeldBy = Parameters<typeof HeldBadge>[0]["held"];
 // built from the props, so the header reads the same either way.
 const LazyStatusSelect = lazy(() => import("@/components/inbox/thread-status-select").then((m) => ({ default: m.ThreadStatusSelect })));
 function ThreadStatusSelect(props: React.ComponentProps<typeof LazyStatusSelect>) {
+  // ★A PRESS BEFORE THE SELECT LOADS (a click, or the E shortcut, which clicks) is kept: the real Select opens as it arrives. It only
+  //  opens: choosing Done still goes through the real control and its confirm.
+  const [pressed, setPressed] = useState(false);
   return (
     <Suspense
       fallback={
-        <Button variant="outline" size="sm" disabled={props.disabled} aria-label="Conversation status">
+        <Button
+          variant="outline"
+          size="sm"
+          role="combobox"
+          aria-haspopup="listbox"
+          aria-expanded="false"
+          aria-busy={pressed || undefined}
+          data-loading="true"
+          disabled={props.disabled}
+          aria-label="Conversation status"
+          onClick={() => setPressed(true)}
+        >
           {props.isDone ? "Done" : "Open"}
         </Button>
       }
     >
-      <LazyStatusSelect {...props} />
+      <LazyStatusSelect {...props} defaultOpen={pressed} />
     </Suspense>
   );
 }

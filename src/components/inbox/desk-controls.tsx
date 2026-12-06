@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { Check, Flag, Tag, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Suspense, lazy } from "react";
+
 import { buttonVariants } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { AssigneeBadge, PriorityBadge, TagChips, ViewersText } from "@/components/inbox/desk-badges";
@@ -32,16 +32,29 @@ import {
 // ★LOADED ON DEMAND (bundle budget): ui-sdk's Menu. Until it arrives, the trigger shows as a disabled button of the same look and words.
 const LazyAssignMenu = lazy(() => import("@/components/inbox/assign-menu").then((m) => ({ default: m.AssignMenu })));
 function AssignMenu(props: React.ComponentProps<typeof LazyAssignMenu>) {
+  // ★A PRESS BEFORE THE MENU LOADS (a click, or the A shortcut, which clicks) is kept: the real menu opens as it arrives. It only opens:
+  //  assigning still goes through the real items and their confirm.
+  const [pressed, setPressed] = useState(false);
   return (
     <Suspense
       fallback={
-        <button type="button" disabled={props.busy} aria-label="Assign this conversation" className={buttonVariants({ variant: "outline", size: "xs" })}>
+        <button
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded="false"
+          aria-busy={pressed || undefined}
+          data-loading="true"
+          disabled={props.busy}
+          aria-label="Assign this conversation"
+          className={buttonVariants({ variant: "outline", size: "xs" })}
+          onClick={() => setPressed(true)}
+        >
           <UserRound aria-hidden="true" />
           {props.assignee ? props.assignee.name : "Assign"}
         </button>
       }
     >
-      <LazyAssignMenu {...props} />
+      <LazyAssignMenu {...props} defaultOpen={pressed} />
     </Suspense>
   );
 }

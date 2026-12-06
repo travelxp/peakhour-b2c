@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { toast } from "sonner";
@@ -51,12 +51,50 @@ import {
 
 // ★LOADED ON DEMAND (bundle budget): the "/" menu and the template dialog pull ui-sdk's trigger-menu, dialog and listbox, which the thread
 // does not need to show first. The reply box shows a plain textarea with the same draft while the menu code arrives.
-const QuickReplyTextarea = dynamic(() => import("@/components/inbox/quick-reply-textarea").then((m) => m.QuickReplyTextarea), {
+const LazyQuickReply = lazy(() => import("@/components/inbox/quick-reply-textarea").then((m) => ({ default: m.QuickReplyTextarea })));
+type QuickReplyProps = React.ComponentProps<typeof LazyQuickReply>;
+/**
+ * The reply box. Until the "/" menu code arrives it is a plain EDITABLE textarea on the same draft (typing is never blocked and the
+ * draft always shows); the real one takes over with the same value, and focus and caret stay where they were.
+ */
+function QuickReplyTextarea(props: Omit<QuickReplyProps, "handoff">) {
+  const handoff = useRef({ focused: false, start: 0, end: 0 });
+  // the cleanup runs as the fallback leaves the page, while it still has (or has not) the focus
+  const keep = useCallback((el: HTMLTextAreaElement | null) => {
+    if (!el) return;
+    return () => {
+      handoff.current = { focused: document.activeElement === el, start: el.selectionStart, end: el.selectionEnd };
+    };
+  }, []);
+  return (
+    <Suspense
+      fallback={
+        <textarea
+          ref={keep}
+          data-loading="true"
+          aria-label={props.label}
+          value={props.value}
+          onChange={(e) => props.onValueChange(e.target.value)}
+          onKeyDown={props.onKeyDown}
+          placeholder={props.placeholder}
+          disabled={props.disabled}
+          rows={3}
+          className={props.className}
+        />
+      }
+    >
+      <LazyQuickReply {...props} handoff={handoff} />
+    </Suspense>
+  );
+}
+const WaRichSend = dynamic(() => import("@/components/inbox/wa-rich-send").then((m) => m.WaRichSend), {
   ssr: false,
-  loading: () => <Textarea aria-label="Reply to the shopper" rows={3} disabled className="w-full rounded-md border bg-background p-2 text-sm" />,
+  loading: () => <div data-loading="true" aria-hidden="true" className="h-6" />,
 });
-const WaRichSend = dynamic(() => import("@/components/inbox/wa-rich-send").then((m) => m.WaRichSend), { ssr: false });
-const TemplatePickerDialog = dynamic(() => import("@/components/inbox/template-picker-dialog").then((m) => m.TemplatePickerDialog), { ssr: false });
+const TemplatePickerDialog = dynamic(() => import("@/components/inbox/template-picker-dialog").then((m) => m.TemplatePickerDialog), {
+  ssr: false,
+  loading: () => <div data-loading="true" aria-hidden="true" className="h-8" />,
+});
 
 /**
  * WA T4: the box under a WhatsApp thread that a team member replies from.

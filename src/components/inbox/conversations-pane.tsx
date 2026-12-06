@@ -122,8 +122,14 @@ import {
 } from "@/lib/inbox-view";
 
 // ★LOADED ON DEMAND (bundle budget): the team desk sheet and the manage panel are opened from a button, not shown with the list.
-const TeamDeskSheet = dynamic(() => import("@/components/inbox/team-desk-card").then((m) => m.TeamDeskSheet), { ssr: false });
-const ManagePanel = dynamic(() => import("@/components/inbox/manage-panel").then((m) => m.ManagePanel), { ssr: false });
+const TeamDeskSheet = dynamic(() => import("@/components/inbox/team-desk-card").then((m) => m.TeamDeskSheet), {
+  ssr: false,
+  loading: () => <span data-loading="true" aria-hidden="true" className="inline-block h-8 w-28 shrink-0" />,
+});
+const ManagePanel = dynamic(() => import("@/components/inbox/manage-panel").then((m) => m.ManagePanel), {
+  ssr: false,
+  loading: () => <span data-loading="true" aria-hidden="true" className="inline-block h-8 w-24 shrink-0" />,
+});
 
 /**
  * The Conversations tab (Inbox phase 1): WhatsApp and storefront chats in one list, a thread beside it, and, below `lg`, the two as

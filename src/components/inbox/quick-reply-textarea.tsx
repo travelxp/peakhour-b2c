@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type KeyboardEventHandler } from "react";
+import { useEffect, useRef, useState, type KeyboardEventHandler, type RefObject } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { TriggerMenu, TriggerMenuContent, TriggerMenuEmpty, TriggerMenuInput, TriggerMenuItem, TriggerMenuList, TriggerMenuStatus } from "@ui-sdk/react/trigger-menu";
 import { toast } from "sonner";
@@ -23,6 +23,7 @@ export function QuickReplyTextarea({
   label,
   className,
   maxChars,
+  handoff,
 }: {
   value: string;
   onValueChange: (next: string) => void;
@@ -34,7 +35,16 @@ export function QuickReplyTextarea({
   className?: string;
   /** The longest reply the channel takes: a saved reply that would pass it is refused, and the typed "/word" stays. */
   maxChars?: number;
+  /** Where the plain textarea that stood in while this loaded left the focus and caret: put them back. */
+  handoff?: RefObject<{ focused: boolean; start: number; end: number }>;
 }) {
+  const box = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const h = handoff?.current;
+    if (!h?.focused || !box.current) return;
+    box.current.focus();
+    box.current.setSelectionRange(h.start, h.end);
+  }, [handoff]);
   const [wanted, setWanted] = useState(false);
   const query = useQuery({
     queryKey: ["saved-replies", channel],
@@ -70,6 +80,7 @@ export function QuickReplyTextarea({
       onSelect={(id) => markUsed.mutate(String(id))}
     >
       <TriggerMenuInput
+        ref={box}
         aria-label={label}
         value={value}
         onChange={(e) => onValueChange(e.target.value)}

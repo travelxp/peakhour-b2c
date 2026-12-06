@@ -14,6 +14,7 @@ export function AssignMenu({
   others,
   busy,
   onAssign,
+  defaultOpen,
 }: {
   assignee: ThreadAssignee | null;
   me: string | null;
@@ -21,9 +22,11 @@ export function AssignMenu({
   busy: boolean;
   /** A teammate's id, "me" or null (unassign). */
   onAssign: (pick: string | null) => void;
+  /** Open at once: a press that came before this loaded. */
+  defaultOpen?: boolean;
 }) {
   return (
-    <Menu onAction={(value) => onAssign(value === "unassign" ? null : value)}>
+    <Menu defaultOpen={defaultOpen} onAction={(value) => onAssign(value === "unassign" ? null : value)}>
       <MenuTrigger disabled={busy} aria-label="Assign this conversation" className={buttonVariants({ variant: "outline", size: "xs" })}>
         <UserRound aria-hidden="true" />
         {assignee ? assignee.name : "Assign"}
