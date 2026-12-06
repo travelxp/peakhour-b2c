@@ -396,12 +396,19 @@ Helpers and the model can return typed **answer parts**, in a `ui` tool output w
   - LinkedIn, X and TikTok
   - automations and pages after Start
 - **Fix lanes**, as in phase 3.
+- **PF: performance and quality pass** (owner 2026-12-06: "best in quality and performance"). Runs after the fix lanes, over the whole Console, not only phase 4 pages.
+  - **Bundle:** `/dashboard` first load stays within the 905 KB budget. Every page's own chunk is measured; Ask, the campaign editors, automations and the ui-sdk parts load with `next/dynamic` where not shown first. Unused exports and dead files are removed (knip or ts-prune).
+  - **Load:** mobile LCP (4x CPU, Lantern) on Home, Ask, Growth › New campaign, plan and Inbox is no worse than phase 3, and INP under 200 ms for typing in Ask and editing a channel tab.
+  - **Data:** no request waterfalls (parallel react-query fetches, prefetch on nav hover), no refetch storms (staleTime set per hook), and lists over 50 rows are virtualised.
+  - **Api:** p95 of the new read routes (settings spec, plan v2, Ask tools) under 400 ms on dev; every new Mongo query has an index (explain shows IXSCAN).
+  - **Quality:** a visual match against the prototype per page at 1440 and 390 widths, keyboard and screen-reader checks on the ui-sdk parts, contrast 4.5:1, no console errors, and empty, loading and error states on every new screen.
+  - Results go in a ledger row with the numbers before and after.
 - **Gates:**
   - api: full suite through GitHub CI on `feature-1` (`gh workflow run CI --ref feature-1`).
   - b2c: tsc, lint and vitest.
   - mongodb: validate and replay.
-- **Live checks**, after the owner's DNS record:
-  1. Switch feature-1.peakhour.ai to `feature-1-api.peakhour.ai`.
+- **Live checks:**
+  1. Done 2026-12-06: feature-1.peakhour.ai calls `feature-1-api.peakhour.ai`.
   2. A browser pass on Ask and on Growth › New campaign → plan → Start.
   3. Start a plan against sandbox or test ad accounts where the channel has them (Meta sandbox ad account, Google test account, X sandbox, TikTok sandbox).
   4. LinkedIn has no sandbox: a real ₹ spend test on any channel is the owner's call and is never run without it.
