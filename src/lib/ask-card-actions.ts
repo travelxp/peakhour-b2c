@@ -20,9 +20,9 @@ export const ASK_CARD_ACTIONS: Record<string, AskCardAction> = {
   // K4: anyone may pause. Meta and Google take {status:"PAUSED"}, LinkedIn's managed route {status:"paused"}; X needs an account id, so it has no card.
   pause_campaign: {
     method: "PATCH",
-    pattern: new RegExp(`^/v1/(?:(?:meta-ads|google-ads)/campaigns|linkedin-ads/managed-campaigns)/${ID}/status$`),
+    pattern: new RegExp(`^/v1/(?:(?:meta|google)/ads/campaigns|linkedin/ads/managed-campaigns)/${ID}/status$`),
     verb: "Pause campaign",
-    body: (b, route) => !!b && typeof b === "object" && !Array.isArray(b) && Object.keys(b).length === 1 && (b as { status?: unknown }).status === (route.startsWith("/v1/linkedin-ads/") ? "paused" : "PAUSED"),
+    body: (b, route) => !!b && typeof b === "object" && !Array.isArray(b) && Object.keys(b).length === 1 && (b as { status?: unknown }).status === (route.startsWith("/v1/linkedin/ads/") ? "paused" : "PAUSED"),
   },
 };
 

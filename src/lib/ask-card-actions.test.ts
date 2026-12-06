@@ -25,13 +25,14 @@ describe("the Ask card allowlist", () => {
     expect(isPlainRoute(R)).toBe(true);
   });
   it("runs a pause card only with a pause body, on the channel's own route and word", () => {
-    const meta = "/v1/meta-ads/campaigns/120000001/status";
+    const meta = "/v1/meta/ads/campaigns/120000001/status";
     expect(cardActionFor("pause_campaign", "PATCH", meta, { status: "PAUSED" })?.verb).toBe("Pause campaign");
-    expect(cardActionFor("pause_campaign", "PATCH", "/v1/google-ads/campaigns/abc/status", { status: "PAUSED" })?.verb).toBe("Pause campaign");
-    expect(cardActionFor("pause_campaign", "PATCH", "/v1/linkedin-ads/managed-campaigns/abc/status", { status: "paused" })?.verb).toBe("Pause campaign");
+    expect(cardActionFor("pause_campaign", "PATCH", "/v1/google/ads/campaigns/abc/status", { status: "PAUSED" })?.verb).toBe("Pause campaign");
+    expect(cardActionFor("pause_campaign", "PATCH", "/v1/linkedin/ads/managed-campaigns/abc/status", { status: "paused" })?.verb).toBe("Pause campaign");
     for (const b of [{ status: "ACTIVE" }, { status: "DELETED" }, { status: "PAUSED", x: 1 }, { status: "paused" }, [], null, undefined, "PAUSED"]) expect(cardActionFor("pause_campaign", "PATCH", meta, b), JSON.stringify(b)).toBeNull();
-    expect(cardActionFor("pause_campaign", "PATCH", "/v1/linkedin-ads/managed-campaigns/abc/status", { status: "PAUSED" })).toBeNull();
+    expect(cardActionFor("pause_campaign", "PATCH", "/v1/linkedin/ads/managed-campaigns/abc/status", { status: "PAUSED" })).toBeNull();
     expect(cardActionFor("pause_campaign", "PATCH", "/v1/x-ads/campaigns/1/status", { status: "PAUSED" })).toBeNull();
+    for (const old of ["/v1/meta-ads/campaigns/1/status", "/v1/google-ads/campaigns/1/status", "/v1/linkedin-ads/managed-campaigns/1/status"]) expect(cardActionFor("pause_campaign", "PATCH", old, { status: old.includes("linkedin") ? "paused" : "PAUSED" }), old).toBeNull();
     expect(cardActionFor("pause_campaign", "POST", meta, { status: "PAUSED" })).toBeNull();
     expect(cardActionFor("pause_campaign", "PATCH", meta + "?a=1", { status: "PAUSED" })).toBeNull();
   });
