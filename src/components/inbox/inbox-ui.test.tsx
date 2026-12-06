@@ -135,21 +135,22 @@ describe("the thread header on a phone", () => {
   });
   it("★there is no 'Take over' button anywhere; 'Hand back to assistant' shows on a held thread and 'Done' is the main action otherwise", () => {
     expect(html()).not.toContain("Take over");
-    expect(html()).toContain("Done");
+    expect(html()).toContain('aria-label="Conversation status"');
     const back = html({ handover: { label: "Hand back to assistant", variant: "outline", pending: false, disabled: false, onClick: () => {} } });
     expect(back).toContain("Hand back to assistant");
-    expect(back).toContain("Done");
+    expect(back).toContain('aria-label="Conversation status"');
     expect(back).not.toContain("Take over");
   });
   it("a Done conversation offers Reopen, and says Done", () => {
     const h = html({ done: { label: "Reopen", pending: false, disabled: false, onClick: () => {} }, state: "done" });
-    expect(h).toContain("Reopen");
+    expect(h).toContain('aria-label="Conversation status"');
+    expect(h).toMatch(/data-slot="select-value"[^>]*>Done</);
     expect(h).toContain(">Done<");
     expect(h).not.toContain("Mark done");
   });
   it("a viewer is offered no Mark done and no Return to AI", () => {
     const h = html({ done: null, handover: null });
-    expect(h).not.toContain("Done");
+    expect(h).not.toContain("Conversation status");
     expect(h).not.toContain("Hand back to assistant");
   });
   it("the merchant's own test chat is labelled Test, and an ordinary one is not", () => {

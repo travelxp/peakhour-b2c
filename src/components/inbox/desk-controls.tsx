@@ -5,7 +5,8 @@ import { Check, Flag, Tag, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@ui-sdk/react/menu";
+import { buttonVariants } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { AssigneeBadge, PriorityBadge, TagChips, ViewersText } from "@/components/inbox/desk-badges";
 import { useAuth } from "@/providers/auth-provider";
@@ -27,6 +28,8 @@ import {
   type ThreadAssignee,
   type Viewer,
 } from "@/lib/inbox-desk";
+
+const ITEM = "flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 data-highlighted:bg-muted data-disabled:opacity-50";
 
 /**
  * The open conversation's assign control and tag editor (I3a), under the title in the thread header.
@@ -102,29 +105,33 @@ export function DeskControlsView({
 
   return (
     <div className="mt-1 flex flex-wrap items-center gap-1.5" data-testid="desk-controls">
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button size="xs" variant="outline" disabled={busy} aria-label="Assign this conversation">
-            <UserRound />
-            {assignee ? assignee.name : "Assign"}
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start">
-          {me && assignee?.userId !== me && <DropdownMenuItem onSelect={() => onAssign("me")}>Assign to me</DropdownMenuItem>}
+      <Menu onAction={(value) => onAssign(value === "unassign" ? null : value)}>
+        <MenuTrigger disabled={busy} aria-label="Assign this conversation" className={buttonVariants({ variant: "outline", size: "xs" })}>
+          <UserRound aria-hidden="true" />
+          {assignee ? assignee.name : "Assign"}
+        </MenuTrigger>
+        <MenuContent className="z-50 min-w-48 rounded-md border bg-popover p-1 text-sm shadow-md">
+          {me && assignee?.userId !== me && (
+            <MenuItem value="me" className={ITEM}>
+              Assign to me
+            </MenuItem>
+          )}
           {others.map((m) => (
-            <DropdownMenuItem key={m.userId} disabled={assignee?.userId === m.userId} onSelect={() => onAssign(m.userId)}>
+            <MenuItem key={m.userId} value={m.userId} disabled={assignee?.userId === m.userId} className={ITEM}>
               {m.name}
               {assignee?.userId === m.userId && <Check className="ml-auto size-3.5" />}
-            </DropdownMenuItem>
+            </MenuItem>
           ))}
           {assignee && (
             <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => onAssign(null)}>Unassign</DropdownMenuItem>
+              <MenuSeparator className="my-1 h-px bg-border" />
+              <MenuItem value="unassign" className={ITEM}>
+                Unassign
+              </MenuItem>
             </>
           )}
-        </DropdownMenuContent>
-      </DropdownMenu>
+        </MenuContent>
+      </Menu>
 
       {onPriority && (
         <Button

@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { ChevronLeft, MoreHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ThreadStatusSelect } from "@/components/inbox/thread-status-select";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { HeldBadge } from "@/components/inbox/legal-hold";
 import { ChannelChip, StatusPill, TestChip } from "@/components/inbox/inbox-badges";
@@ -96,11 +97,7 @@ export function ThreadHeader({
             {handover.pending ? "…" : handover.label}
           </Button>
         )}
-        {done && (
-          <Button size="sm" variant={handover ? "ghost" : "outline"} disabled={done.disabled} onClick={done.onClick}>
-            {done.pending ? "…" : done.label}
-          </Button>
-        )}
+        {done && <ThreadStatusSelect isDone={done.label === "Reopen"} pending={done.pending} disabled={done.disabled} onChange={done.onClick} />}
         {hasMore && (
           <div className="hidden items-center gap-2 lg:flex" data-testid="header-actions-wide">
             {customer && (

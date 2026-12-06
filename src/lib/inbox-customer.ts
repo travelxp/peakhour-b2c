@@ -203,3 +203,16 @@ export function actionError(e: unknown, whatFailed: string): string {
   if (e instanceof ApiError && e.status === 503) return e.message || `${whatFailed} isn’t available right now.`;
   return `${whatFailed} didn’t work just now. Check your connection and try again.`;
 }
+
+/**
+ * Who a reply goes to, for the Send button's confirmation: the customer's name, else the end of their number with the rest hidden.
+ * ★MASKED. The thread key holds the full number, and this sentence is read aloud to an agent's owner and shown in a prompt.
+ */
+export function maskedCustomerLabel(contactName: string | null | undefined, threadId: string): string {
+  const name = contactName?.trim();
+  if (name) return name;
+  const tail = threadId.split(":").slice(2).join(":");
+  if (!tail) return "this customer";
+  const keep = tail.slice(-3);
+  return `${"•".repeat(Math.max(tail.length - 3, 0))}${keep}`;
+}

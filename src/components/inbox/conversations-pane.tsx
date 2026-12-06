@@ -38,7 +38,7 @@ import { AiPausedBanner } from "@/components/inbox/ai-pause";
 import { ChannelLogo } from "@/components/console/channel-logo";
 import { ConfirmAction } from "@/components/console/confirm-action";
 import { ErrorState } from "@/components/console/page-states";
-import { QueueSplit } from "@/components/console/queue-split";
+import { ConversationList } from "@/components/inbox/conversation-list";
 import { Toolbar } from "@/components/console/toolbar";
 import { useNeedsYou } from "@/hooks/use-needs-you";
 import { TeamDeskSheet } from "@/components/inbox/team-desk-card";
@@ -719,6 +719,7 @@ export function ConversationsPane({
                         endsAt={waThread.replyWindowEndsAt}
                         replyingAs={replyingAsLine(selected, connection.data, dmStatus.data?.pages)}
                         store={composerStore}
+                        customerName={contactName}
                       />
                     </div>
                   )}
@@ -831,21 +832,20 @@ export function ConversationsPane({
         </div>
       </div>
 
-      <QueueSplit
-        items={showsRows(listState) ? rows : []}
-        itemKey={(r) => r.threadId}
-        selectedKey={selected}
-        selectFirst={false}
-        listLabel="Conversations"
-        placeholder={<div className="rounded-lg border bg-card p-8 text-center text-sm text-muted-foreground">Select a conversation to view it.</div>}
-        listClassName={selected ? "max-lg:hidden" : ""}
-        detailClassName={selected ? "" : "max-lg:hidden"}
-        listHeader={listHeader}
-        listFooter={listFooter}
-        renderItem={(row) => renderRow(row)}
-        renderDetail={() => threadCard}
-        renderUnlisted={() => threadCard}
-      />
+      <div data-slot="queue-split" className="grid items-start gap-3.5 lg:grid-cols-[340px_minmax(0,1fr)]">
+        <div data-slot="queue-list" className={`min-w-0 ${selected ? "max-lg:hidden" : ""}`}>
+          {listHeader}
+          {showsRows(listState) && <ConversationList rows={rows} selected={selected} onSelect={onSelect} renderRow={renderRow} isUnread={(r) => (marks ? isUnread(r, marks) : false)} />}
+          {listFooter}
+        </div>
+        <div data-slot="queue-detail" className={`flex min-w-0 flex-col gap-3 ${selected ? "" : "max-lg:hidden"}`}>
+          {selected ? (
+            threadCard
+          ) : (
+            <div className="rounded-lg border bg-card p-8 text-center text-sm text-muted-foreground">Select a conversation to view it.</div>
+          )}
+        </div>
+      </div>
     </>
   );
 }
