@@ -75,10 +75,9 @@ describe("draftPlan", () => {
     expect(activeApps(p).sort()).toEqual(["facebook", "instagram"]);
     expect(p.apps.google_search).toEqual({ on: false, note: "Not connected yet" });
   });
-  it("never switches TikTok on, even by toggle", () => {
-    const p = toggleApp(plan(), "tiktok", true);
-    expect(p.apps.tiktok.on).toBe(false);
-    expect(plan().apps.tiktok.note).toBe("Not available yet");
+  it("TikTok is a normal app: off and 'Not connected yet' until connected, then switchable", () => {
+    expect(plan().apps.tiktok).toEqual({ on: false, note: "Not connected yet" });
+    expect(toggleApp(plan(), "tiktok", true).apps.tiktok.on).toBe(true);
   });
   it("drafts from the goal alone and names it", () => {
     const p = plan({ text: "", goal: "leads" });
@@ -151,11 +150,11 @@ describe("applyWords", () => {
     expect(next.startDate).toBe(p.startDate);
     expect(next.name).toBe(p.name);
   });
-  it("takes a goal, name, offer and dates, and never turns TikTok on", () => {
+  it("takes a goal, name, offer and dates, and the apps named", () => {
     const next = applyWords(plan(), { goal: "orders", name: "Hampers", offer: "Free delivery", startDate: "2026-12-10", endDate: "2026-12-24", appsOn: ["tiktok", "x"] });
     expect(next).toMatchObject({ name: "Hampers", startDate: "2026-12-10", endDate: "2026-12-24" });
     expect(next.brief).toMatchObject({ goal: "orders", offer: "Free delivery" });
-    expect(next.apps.tiktok.on).toBe(false);
+    expect(next.apps.tiktok.on).toBe(true);
     expect(next.apps.x.on).toBe(true);
   });
   it("never leaves the end date before the start", () => {

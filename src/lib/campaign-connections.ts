@@ -9,7 +9,7 @@ export interface IntegrationRow {
   account?: { extra?: Record<string, unknown> };
 }
 
-const PROVIDER_FOR_CHANNEL = { meta: "meta_ads", google: "google_ads", linkedin: "linkedin_ads", x: "x_ads" } as const;
+const PROVIDER_FOR_CHANNEL = { meta: "meta_ads", google: "google_ads", linkedin: "linkedin_ads", x: "x_ads", tiktok: "tiktok_ads" } as const;
 
 function stateOf(rows: readonly IntegrationRow[], provider: string): Connection {
   const mine = rows.filter((r) => r.provider === provider);
@@ -20,7 +20,7 @@ function stateOf(rows: readonly IntegrationRow[], provider: string): Connection 
 
 /**
  * Which ad channels are connected, from the real integrations list. Meta is one `facebook` row whose ads capability is expanded
- * first (the same rule Connected accounts uses). TikTok is never connected: Peakhour cannot create on it yet.
+ * first (the same rule Connected accounts uses). TikTok is its own `tiktok_ads` row.
  */
 export function connectionsFrom(rows: readonly IntegrationRow[]): ConnectionMap {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -30,6 +30,6 @@ export function connectionsFrom(rows: readonly IntegrationRow[]): ConnectionMap 
     google: stateOf(flat, PROVIDER_FOR_CHANNEL.google),
     linkedin: stateOf(flat, PROVIDER_FOR_CHANNEL.linkedin),
     x: stateOf(flat, PROVIDER_FOR_CHANNEL.x),
-    tiktok: "absent",
+    tiktok: stateOf(flat, PROVIDER_FOR_CHANNEL.tiktok),
   };
 }

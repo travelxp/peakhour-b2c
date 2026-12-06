@@ -65,7 +65,7 @@ export const PLAN_APPS: readonly PlanAppDef[] = [
   { key: "youtube", channel: "google", weight: 8 },
   { key: "linkedin", channel: "linkedin", weight: 15 },
   { key: "x", channel: "x", weight: 8 },
-  { key: "tiktok", channel: "tiktok", weight: 0, unavailable: true },
+  { key: "tiktok", channel: "tiktok", weight: 6 },
 ];
 
 export function appDef(key: PlanAppKey): PlanAppDef {

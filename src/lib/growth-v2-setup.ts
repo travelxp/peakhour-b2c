@@ -23,8 +23,7 @@ export interface NewCampaignOption {
 }
 
 /**
- * NC-1: where each channel's New campaign opens, in the order the merchant sees them. Meta, Google and X open the plan builder; LinkedIn has no create on the hub (a campaign there is a boosted post), so it opens Growth, New campaign, for LinkedIn; TikTok
- * has no ad channel at all.
+ * NC-1: where each channel's New campaign opens, in the order the merchant sees them. Meta, Google, X and TikTok open the plan builder; LinkedIn has no create on the hub (a campaign there is a boosted post), so it opens Growth, New campaign, for LinkedIn.
  */
 const ORDER: Array<{ key: NewCampaignChannelKey; label: string; hub?: boolean }> = [
   { key: "meta", label: "Meta", hub: true },
@@ -42,13 +41,13 @@ const NEW_CAMPAIGN_HREF = `${CAMPAIGNS_ROUTE}/new`;
 
 /**
  * One row per channel, always the same five in the same order. A live connection opens the create flow; a stale one says Reconnect
- * and an absent one says Connect (both to Connected accounts); TikTok is never available. The caller decides what to show while the
+ * and an absent one says Connect (both to Connected accounts). The caller decides what to show while the
  * connections load or failed to load: this never claims "not connected" for connections it was not given.
  */
 export function newCampaignOptions(integrations: readonly AdsIntegrationRow[]): NewCampaignOption[] {
   return ORDER.map((o): NewCampaignOption => {
-    if (o.key === "tiktok") return { key: "tiktok", label: o.label, state: "unavailable", href: undefined, note: "TikTok ads aren't in Peakhour yet" };
-    const channel = ADS_CHANNELS.find((c) => c.key === o.key);
+    // TikTok has no hub panel: its connection is the `tiktok_ads` row, and a connected advertiser opens the plan builder like Meta, Google and X.
+    const channel = o.key === "tiktok" ? { providerKey: "tiktok_ads" } : ADS_CHANNELS.find((c) => c.key === o.key);
     const conn = channel ? adsChannelConnectionState(integrations, channel) : "absent";
     if (o.key === "linkedin") {
       // ★A BOOST NEEDS BOTH LINKEDIN CONNECTIONS. The page it opens lists the posts published through the content connection
