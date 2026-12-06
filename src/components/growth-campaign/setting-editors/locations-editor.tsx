@@ -7,7 +7,6 @@ import { Button } from "@ui-sdk/react/button";
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxItemIndicator, ComboboxList, ComboboxStatus } from "@ui-sdk/react/combobox";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
-import { NumberInput, NumberInputControl } from "@ui-sdk/react/number-input";
 import { googleAdsApi, type GoogleLocationOption } from "@/lib/api/google-ads";
 import type { LocationEntry, LocationKind, LocationsValue } from "@/lib/channel-settings-spec";
 import { ChoiceSelect, EditorField, INPUT_CLS, ITEM_CLS, POPUP_CLS, RemovableChip, SMALL_BTN_CLS, controlName } from "./parts";
@@ -70,15 +69,21 @@ function GooglePlaceSearch({ label, onPick, disabled }: { label: string; onPick:
 }
 
 /** Places to reach and places to leave out. Google searches Google's own list; every other channel takes a typed place. */
+export const RADIUS_PRESETS_KM = [10, 25, 40] as const;
+
 export function LocationsEditor({ row, channel, value, onChange, disabled }: EditorProps<LocationsValue>) {
-  const cur: LocationsValue = value ?? (row.default as LocationsValue | null) ?? { include: [], exclude: [] };
+  const saved: LocationsValue = value ?? (row.default as LocationsValue | null) ?? { include: [], exclude: [] };
+  // Changes are held here until Save: nothing is written on every keystroke or pick. Cancel drops them.
+  const [cur, setCur] = React.useState<LocationsValue>(saved);
+  React.useEffect(() => setCur(value ?? (row.default as LocationsValue | null) ?? { include: [], exclude: [] }), [value, row.default]);
+  const dirty = JSON.stringify(cur) !== JSON.stringify(saved);
   const [name, setName] = React.useState("");
   const [kind, setKind] = React.useState("city");
   const max = row.bounds?.maxItems ?? 200;
   const total = cur.include.length + cur.exclude.length;
   const put = (e: LocationEntry, where: "include" | "exclude") => {
     if (total >= max || cur.include.some((x) => same(x, e)) || cur.exclude.some((x) => same(x, e))) return;
-    onChange({ ...cur, [where]: [...cur[where], e] });
+    setCur({ ...cur, [where]: [...cur[where], e] });
   };
   const typed = (where: "include" | "exclude") => {
     const n = name.trim();
@@ -91,10 +96,10 @@ export function LocationsEditor({ row, channel, value, onChange, disabled }: Edi
   const move = (e: LocationEntry, from: "include" | "exclude") => {
     const to = from === "include" ? "exclude" : "include";
     const plain: LocationEntry = { kind: e.kind, key: e.key, name: e.name, ...(e.country ? { country: e.country } : {}) };
-    onChange({ ...cur, [from]: cur[from].filter((x) => !same(x, e)), [to]: [...cur[to], to === "exclude" ? plain : e] });
+    setCur({ ...cur, [from]: cur[from].filter((x) => !same(x, e)), [to]: [...cur[to], to === "exclude" ? plain : e] });
   };
   const setRadius = (e: LocationEntry, km: number | null) =>
-    onChange({ ...cur, include: cur.include.map((x) => (same(x, e) ? { ...x, ...(km ? { radiusKm: km } : { radiusKm: undefined }) } : x)) });
+    setCur({ ...cur, include: cur.include.map((x) => (same(x, e) ? { ...x, ...(km ? { radiusKm: km } : { radiusKm: undefined }) } : x)) });
   const list = (where: "include" | "exclude", title: string) =>
     cur[where].length === 0 ? null : (
       <div className="space-y-1">
@@ -102,15 +107,11 @@ export function LocationsEditor({ row, channel, value, onChange, disabled }: Edi
         <ul className="space-y-1">
           {cur[where].map((e) => (
             <li key={`${e.kind}:${e.key}`} className="flex flex-wrap items-center gap-2">
-              <RemovableChip removeLabel={controlName(channel, row, `remove ${e.name}`)} disabled={disabled} onRemove={() => onChange({ ...cur, [where]: cur[where].filter((x) => !same(x, e)) })}>{e.name}</RemovableChip>
+              <RemovableChip removeLabel={controlName(channel, row, `remove ${e.name}`)} disabled={disabled} onRemove={() => setCur({ ...cur, [where]: cur[where].filter((x) => !same(x, e)) })}>{e.name}</RemovableChip>
               {where === "include" && hasRadius(e) && (
-                <Field className="flex items-center gap-1">
-                  <FieldLabel className="sr-only">{controlName(channel, row, `radius ${e.name}`)}</FieldLabel>
-                  <NumberInput value={e.radiusKm ?? null} min={1} max={800} disabled={disabled} onValueChange={(v) => setRadius(e, typeof v === "number" ? v : null)}>
-                    <NumberInputControl placeholder="km" className="h-7 w-20 rounded-md border bg-background px-2 text-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring" />
-                  </NumberInput>
-                  <span className="text-micro text-muted-foreground">km around</span>
-                </Field>
+                <ChoiceSelect label={controlName(channel, row, `radius ${e.name}`)} disabled={disabled} value={e.radiusKm ? String(e.radiusKm) : "none"}
+                  items={[{ value: "none", label: "No radius" }, ...RADIUS_PRESETS_KM.map((k) => ({ value: String(k), label: `${k} km around` })), ...(e.radiusKm && !(RADIUS_PRESETS_KM as readonly number[]).includes(e.radiusKm) ? [{ value: String(e.radiusKm), label: `${e.radiusKm} km around` }] : [])]}
+                  onChange={(v) => setRadius(e, v === "none" ? null : Number(v))} />
               )}
               <Button aria-label={controlName(channel, row, `${where === "include" ? "leave out" : "include"} ${e.name}`)} className="text-micro underline" disabled={disabled} onClick={() => move(e, where)}>{where === "include" ? "Leave out" : "Include"}</Button>
             </li>
@@ -137,6 +138,10 @@ export function LocationsEditor({ row, channel, value, onChange, disabled }: Edi
       )}
       {list("include", "Reach")}
       {list("exclude", "Leave out")}
+      <div className="flex items-center gap-2">
+        <Button aria-label={controlName(channel, row, "save")} className={SMALL_BTN_CLS} disabled={disabled || !dirty} onClick={() => onChange(cur)}>Save places</Button>
+        <Button aria-label={controlName(channel, row, "cancel")} className={SMALL_BTN_CLS} disabled={disabled || !dirty} onClick={() => setCur(saved)}>Cancel</Button>
+      </div>
     </div>
   );
 }

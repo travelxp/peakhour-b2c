@@ -1,4 +1,4 @@
-import type { CampaignPlan, PlanOffer } from "@/lib/api/campaign-plan";
+import { completeOffer, type CampaignPlan, type PlanOffer } from "@/lib/api/campaign-plan";
 import type { SettingValue, SettingsChannelKey } from "@/lib/channel-settings-spec";
 
 /** What the "+" chips on New campaign collect before there is a plan. Every field is optional: an untouched chip adds nothing. */
@@ -32,7 +32,7 @@ export function applyChips(plan: CampaignPlan, chips: DraftChips): CampaignPlan 
   for (const [ch, values] of Object.entries(chips.settings) as Array<[SettingsChannelKey, Record<string, SettingValue>]>) {
     if (Object.keys(values).length) settings[ch] = { ...(settings[ch] ?? {}), ...values };
   }
-  const offerKind = chips.offer && chips.offer.kind !== "none" ? chips.offer : undefined;
+  const offerKind = completeOffer(chips.offer);
   return {
     ...plan,
     productIds: chips.productIds.length ? chips.productIds : plan.productIds,

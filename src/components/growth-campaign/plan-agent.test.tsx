@@ -6,7 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 // Each agent step settles the page first, so a test of several steps takes seconds.
-vi.setConfig({ testTimeout: 30_000 });
+vi.setConfig({ testTimeout: 90_000 });
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, replace: () => {} }), usePathname: () => "/x", useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/lib/api", () => ({ ApiError: class extends Error {}, newActionKey: () => ({}), api: { get: async () => ({}), post: async () => ({}), put: async () => ({}), delete: async () => ({}) } }));
@@ -59,6 +59,11 @@ function Harness() {
 
 let bridge: ReturnType<typeof createAgent> | undefined;
 const sharedAgent = () => (bridge ??= createAgent());
+/** The editors load per type: wait until no loading placeholder is left. */
+async function lazyLoaded() {
+  for (let i = 0; i < 50 && document.querySelector("[data-slot=editor-loading]"); i++) await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+}
+
 let root: Root | undefined;
 let host: HTMLElement | undefined;
 afterEach(() => { act(() => root?.unmount()); host?.remove(); document.body.replaceChildren(); root = undefined; host = undefined; });
@@ -68,6 +73,7 @@ async function mount() {
   document.body.append(host);
   root = createRoot(host);
   await act(async () => { root!.render(<Harness />); });
+  await lazyLoaded();
 }
 
 describe("an agent drives the plan page's editors", () => {
@@ -90,9 +96,11 @@ describe("an agent drives the plan page's editors", () => {
 
     // The editable Meta locations row: press Change, name a place, add it.
     await act(async () => { await agent.act({ steps: [{ ref: "Meta change for locations", action: "press" }] }); });
+    await lazyLoaded();
     expect(names()).toContain("Meta locations");
     await act(async () => { await agent.act({ steps: [{ ref: "Meta locations", action: "setValue", args: ["Kochi"] }] }); });
     await act(async () => { await agent.act({ steps: [{ ref: "Meta add for locations", action: "press" }] }); });
+    await act(async () => { await agent.act({ steps: [{ ref: "Meta save for locations", action: "press" }] }); });
     expect(box.plan.channelSettings.meta?.locations).toEqual({ include: [{ kind: "city", key: "Kochi", name: "Kochi" }], exclude: [] });
   });
 
@@ -100,6 +108,7 @@ describe("an agent drives the plan page's editors", () => {
     await mount();
     const agent = sharedAgent();
     await act(async () => { await agent.act({ steps: [{ ref: "Meta change for locations", action: "press" }] }); });
+    await lazyLoaded();
     const labels = agent.snapshot().map((c) => String(c.label ?? "")).filter(Boolean);
     expect(new Set(labels).size).toBe(labels.length);
     expect(labels).toContain("Meta locations");

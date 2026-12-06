@@ -34,7 +34,7 @@ function SettingLine({ row, channel, plan, money, onSetting }: { row: SettingRow
         {row.availability === "editable" && row.also && !open && <span className="block text-muted-foreground">Also: {row.also}</span>}
         {open && editable && (
           <span className="block space-y-2 pt-1">
-            <SettingEditor row={row} channel={channel} value={own} currency={plan.currency} onChange={(v) => onSetting(channel, row.key, v)} />
+            <SettingEditor row={row} channel={channel} value={own} currency={plan.currency} onChange={(v) => onSetting(channel, row.key, v)} onClear={() => onSetting(channel, row.key, undefined)} />
             <span className="flex gap-2">
               <Button aria-label={controlName(channel, row, "done")} className={SMALL_BTN_CLS} onClick={() => setOpen(false)}>Done</Button>
               {own !== undefined && <Button aria-label={controlName(channel, row, "reset")} className={SMALL_BTN_CLS} onClick={() => onSetting(channel, row.key, undefined)}>Go back to the plan&rsquo;s own</Button>}

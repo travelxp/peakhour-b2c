@@ -19,7 +19,7 @@ vi.mock("@/lib/api", () => {
 const { ApiError } = await import("@/lib/api");
 const {
   PLAN_API_GAPS, activeApps, activeChannels, applyWords, channelBudget, channelStateWord, connectedChannels, dailySpend, draftPlan, focusChannelFrom, forecastReason, planApi, planDays, planName, planToBody,
-  planUnclearQuestion, preflight, preflightSummary, profitGuardReason, sharePercents, splitBudget, startHeadline, startSummary, toggleApp, withFocusChannel,
+  completeOffer, offerGap, preflightBlocksStart, planUnclearQuestion, preflight, preflightSummary, profitGuardReason, sharePercents, splitBudget, startHeadline, startSummary, toggleApp, withFocusChannel,
 } = await import("./campaign-plan");
 type CampaignPlan = import("./campaign-plan").CampaignPlan;
 type ConnectionMap = import("./campaign-plan").ConnectionMap;
@@ -204,7 +204,7 @@ describe("the server calls", () => {
     expect(planToBody({ ...plan(), brief: { ...plan().brief, offer: "  " } }).brief).not.toHaveProperty("offer");
   });
   it("saves typed settings, products, offer and holdout region, and never the retired overrides", () => {
-    const p: CampaignPlan = { ...plan(), channelSettings: { meta: { age_min: 25 } }, productIds: ["sku1"], offer: { kind: "percent", value: 10 }, holdoutRegion: { country: "IN", regionKey: "kl", label: "Kerala" } };
+    const p: CampaignPlan = { ...plan(), channelSettings: { meta: { age_min: 25 } }, productIds: ["sku1"], holdout: true, offer: { kind: "percent", value: 10 }, holdoutRegion: { country: "IN", regionKey: "kl", label: "Kerala" } };
     const body = planToBody(p);
     expect(body).not.toHaveProperty("overrides");
     expect(body.channelSettings).toEqual({ meta: { age_min: 25 } });
@@ -245,5 +245,41 @@ describe("the server calls", () => {
     expect(planUnclearQuestion(new ApiError("PLAN_UNCLEAR", "fallback", 422))).toBe("fallback");
     expect(planUnclearQuestion(new ApiError("OTHER", "x", 500))).toBeUndefined();
     expect(planUnclearQuestion(new Error("x"))).toBeUndefined();
+  });
+});
+
+describe("Start waits for the pre-flight", () => {
+  it("blocks while the answer is pending, errored or being asked again, and only then lets go", () => {
+    expect(preflightBlocksStart({ isPending: true, isError: false, isFetching: true })).toBe(true);
+    expect(preflightBlocksStart({ isPending: false, isError: true, isFetching: false })).toBe(true);
+    expect(preflightBlocksStart({ isPending: false, isError: false, isFetching: true })).toBe(true);
+    expect(preflightBlocksStart({ isPending: false, isError: false, isFetching: false })).toBe(false);
+  });
+});
+
+describe("an offer is sent only when it is complete", () => {
+  it("says what is missing", () => {
+    expect(offerGap(undefined)).toBeUndefined();
+    expect(offerGap({ kind: "none" })).toBeUndefined();
+    expect(offerGap({ kind: "percent" })).toBe("Add the amount");
+    expect(offerGap({ kind: "amount", value: 0 })).toBe("Add the amount");
+    expect(offerGap({ kind: "percent", value: 95 })).toBe("A percent offer is at most 90");
+    expect(offerGap({ kind: "free_delivery_over" })).toBe("Add the order total");
+    expect(offerGap({ kind: "percent", value: 10 })).toBeUndefined();
+    expect(offerGap({ kind: "free_delivery_over", threshold: 999 })).toBeUndefined();
+  });
+  it("completeOffer drops a half-filled offer and a none", () => {
+    expect(completeOffer({ kind: "percent" })).toBeUndefined();
+    expect(completeOffer({ kind: "none" })).toBeUndefined();
+    expect(completeOffer({ kind: "amount", value: 100 })).toEqual({ kind: "amount", value: 100 });
+  });
+  it("planToBody leaves a half-filled offer out and keeps a complete one", () => {
+    expect("offer" in planToBody({ ...plan(), offer: { kind: "percent" } })).toBe(false);
+    expect(planToBody({ ...plan(), offer: { kind: "percent", value: 15 } }).offer).toEqual({ kind: "percent", value: 15 });
+  });
+  it("planToBody sends the held-out region only while the hold-out is on", () => {
+    const r = { country: "IN", regionKey: "thrissur", label: "Thrissur" };
+    expect(planToBody({ ...plan(), holdout: true, holdoutRegion: r }).holdoutRegion).toEqual(r);
+    expect("holdoutRegion" in planToBody({ ...plan(), holdout: false, holdoutRegion: r })).toBe(false);
   });
 });

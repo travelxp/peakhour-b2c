@@ -146,6 +146,25 @@ export interface PlanOffer {
   /** The order total a free delivery starts at. */
   threshold?: number;
 }
+/** What a half-filled offer is still missing, in words for the inline hint; undefined when it is complete (or no offer). */
+export function offerGap(o: PlanOffer | undefined): string | undefined {
+  if (!o || o.kind === "none") return undefined;
+  if (o.kind === "free_delivery_over") return o.threshold !== undefined && o.threshold > 0 ? undefined : "Add the order total";
+  if (o.value === undefined || !(o.value > 0)) return "Add the amount";
+  if (o.kind === "percent" && o.value > 90) return "A percent offer is at most 90";
+  return undefined;
+}
+
+/** The offer the api may be sent: a complete one, else nothing. A half-filled offer fails the whole save, so it is never sent. */
+export function completeOffer(o: PlanOffer | undefined): PlanOffer | undefined {
+  return o && o.kind !== "none" && offerGap(o) === undefined ? o : undefined;
+}
+
+/** Start waits for the api's own pre-flight answer for the plan as saved: no answer, a failed read or a read in flight all keep it off. */
+export function preflightBlocksStart(read: { isPending: boolean; isError: boolean; isFetching: boolean }): boolean {
+  return read.isPending || read.isError || read.isFetching;
+}
+
 export interface PlanHoldoutRegion { country: string; regionKey: string; label: string }
 
 export type PlanStatus = "draft" | "saved_paused" | "starting" | "started" | "start_failed" | "abandoned";
@@ -544,8 +563,9 @@ export function planToBody(plan: CampaignPlan): PlanBody {
   };
   const urn = plan.boostPostUrn?.trim();
   if (urn) body.boostPostUrn = urn;
-  if (plan.holdoutRegion) body.holdoutRegion = plan.holdoutRegion;
-  if (plan.offer) body.offer = plan.offer;
+  if (plan.holdout && plan.holdoutRegion) body.holdoutRegion = plan.holdoutRegion;
+  const offerOk = completeOffer(plan.offer);
+  if (offerOk) body.offer = offerOk;
   return body;
 }
 

@@ -12,6 +12,8 @@ const MATCHES = [
   { value: "phrase", label: "Phrase match" },
   { value: "exact", label: "Exact match" },
 ];
+/** A keyword is at most this long; a longer one is refused, as the channels refuse it. */
+export const KEYWORD_LIMIT = 80;
 const MARK: Record<KeywordMatch, (t: string) => string> = { broad: (t) => t, phrase: (t) => `"${t}"`, exact: (t) => `[${t}]` };
 
 /** Keywords with their match type, and negatives (what the ads must not show for). */
@@ -22,7 +24,7 @@ export function KeywordsEditor({ row, channel, value, onChange, disabled }: Edit
   const t = text.trim();
   const dup = (list: KeywordEntry[]) => list.some((k) => k.text.toLowerCase() === t.toLowerCase() && k.match === match);
   const add = (where: "keywords" | "negatives") => {
-    if (!t || dup(cur[where])) return;
+    if (!t || t.length > KEYWORD_LIMIT || dup(cur[where])) return;
     onChange({ ...cur, [where]: [...cur[where], { text: t, match }] });
     setText("");
   };
@@ -44,7 +46,7 @@ export function KeywordsEditor({ row, channel, value, onChange, disabled }: Edit
     <div className="space-y-2">
       <div className="flex flex-wrap items-start gap-2">
         <EditorField label={controlName(channel, row)}>
-          <Input value={text} placeholder="A keyword" disabled={disabled} className={INPUT_CLS} onValueChange={(v) => setText(v)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add("keywords"); } }} />
+          <Input value={text} placeholder="A keyword" disabled={disabled} className={INPUT_CLS} maxLength={KEYWORD_LIMIT} onValueChange={(v) => setText(v.slice(0, KEYWORD_LIMIT))} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add("keywords"); } }} />
         </EditorField>
         <ChoiceSelect label={controlName(channel, row, "match type")} items={MATCHES} value={match} onChange={(v) => setMatch(v as KeywordMatch)} disabled={disabled} />
         <Button aria-label={controlName(channel, row, "add")} className={SMALL_BTN_CLS} disabled={disabled || !t || dup(cur.keywords)} onClick={() => add("keywords")}>Add keyword</Button>

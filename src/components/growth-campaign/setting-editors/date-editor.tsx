@@ -18,14 +18,13 @@ export function DateEditor({ row, channel, value, onChange, disabled }: EditorPr
 /** A start and an end day. The end cannot come before the start. */
 export function DateRangeEditor({ row, channel, value, onChange, disabled }: EditorProps<DateRangeValue>) {
   const cur = value ?? (row.default as DateRangeValue | null) ?? { start: "", end: "" };
-  const bad = cur.start && cur.end && cur.end < cur.start;
   return (
     <div className="flex flex-wrap items-end gap-3">
       <EditorField label={controlName(channel, row, "start")}>
-        <DateInput value={cur.start || null} disabled={disabled} className={DATE_CLS} onValueChange={(v) => { if (typeof v === "string" && v) onChange({ ...cur, start: v }); }} />
+        <DateInput value={cur.start || null} disabled={disabled} className={DATE_CLS} onValueChange={(v) => { if (typeof v === "string" && v && !(cur.end && cur.end < v)) onChange({ ...cur, start: v }); }} />
       </EditorField>
-      <EditorField label={controlName(channel, row, "end")} hint={bad ? "The end is before the start." : undefined}>
-        <DateInput value={cur.end || null} disabled={disabled} className={DATE_CLS} onValueChange={(v) => { if (typeof v === "string" && v) onChange({ ...cur, end: v }); }} />
+      <EditorField label={controlName(channel, row, "end")} hint="An end before the start is refused.">
+        <DateInput value={cur.end || null} disabled={disabled} className={DATE_CLS} onValueChange={(v) => { if (typeof v === "string" && v && !(cur.start && v < cur.start)) onChange({ ...cur, end: v }); }} />
       </EditorField>
     </div>
   );

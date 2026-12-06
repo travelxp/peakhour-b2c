@@ -6,6 +6,8 @@ export interface EditorProps<V> {
   channel: SettingsChannelKey;
   value: V | undefined;
   onChange: (next: V) => void;
+  /** Takes the plan's own value away, so the setting is back at what Peakhour starts at. Offered only where the editor has an explicit clear. */
+  onClear?: () => void;
   /** The plan's currency, for money rows. */
   currency?: string;
   disabled?: boolean;

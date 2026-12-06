@@ -1,11 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { Button } from "@ui-sdk/react/button";
 import { DateInput } from "@ui-sdk/react/date-input";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { NumberInput, NumberInputControl } from "@ui-sdk/react/number-input";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
+import { Toggle } from "@ui-sdk/react/toggle";
 import { cn } from "@/lib/utils";
 
 /** An on/off switch with a stable name (never "on" or "off" in it: the state is the switch's own). */
@@ -42,9 +42,9 @@ export function DayField({ label, value, onChange, min }: { label: string; value
   );
 }
 
-/** A pill that toggles. A pressed one is filled. */
-export function PillButton({ pressed, onClick, children, dashed, ...rest }: { pressed?: boolean; onClick?: () => void; children: React.ReactNode; dashed?: boolean } & Omit<React.ComponentProps<typeof Button>, "onClick" | "children">) {
+/** A pill that toggles (ui-sdk Toggle: its pressed state is the toggle's own, styled from `data-pressed`). */
+export function PillButton({ pressed, onPressedChange, children, dashed, ...rest }: { pressed: boolean; onPressedChange: (next: boolean) => void; children: React.ReactNode; dashed?: boolean } & Omit<React.ComponentProps<typeof Toggle>, "pressed" | "onPressedChange" | "children">) {
   return (
-    <Button {...rest} aria-pressed={pressed} onClick={onClick} className={cn("inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring", dashed && "border-dashed", pressed ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-muted")}>{children}</Button>
+    <Toggle {...rest} pressed={pressed} onPressedChange={onPressedChange} className={cn("inline-flex items-center gap-1 rounded-full border bg-background px-2.5 py-0.5 text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring data-[pressed]:border-primary data-[pressed]:bg-primary data-[pressed]:text-primary-foreground", dashed && "border-dashed")}>{children}</Toggle>
   );
 }

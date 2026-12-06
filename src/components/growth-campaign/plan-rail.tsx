@@ -1,5 +1,6 @@
 "use client";
 
+import { PAUSE_SENTENCE } from "@/lib/agent-allow";
 import * as React from "react";
 import { AlertTriangle, Check, CircleHelp, X } from "lucide-react";
 import { ConfirmAction } from "@/components/console/confirm-action";
@@ -52,14 +53,14 @@ export function ForecastCard({ plan, read, money }: { plan: Pick<CampaignPlan, "
   );
 }
 
-export function PreflightCard({ checks, overlap, onOverlap, loading }: { checks: PreflightCheck[]; overlap: OverlapChoice; onOverlap: (c: OverlapChoice) => void; loading?: boolean }) {
+export function PreflightCard({ checks, overlap, onOverlap, loading, stale }: { checks: PreflightCheck[]; overlap: OverlapChoice; onOverlap: (c: OverlapChoice) => void; loading?: boolean; stale?: boolean }) {
   const s = preflightSummary(checks);
   const hasOverlap = checks.some((c) => c.id.startsWith("overlap:"));
   return (
     <section className="rounded-lg border bg-card">
       <header className="flex items-center gap-2 px-4 py-3"><h2 className="font-display text-base font-semibold">Pre-flight check</h2><span className="ml-auto text-micro text-muted-foreground">{s.clear} of {s.total} clear</span></header>
       {loading && checks.length === 0 && <p className="border-t px-4 py-2.5 text-sm text-muted-foreground">Checking what Start would find</p>}
-      <ul className="divide-y border-t">
+      <ul className={cn("divide-y border-t", stale && "opacity-60")} aria-busy={stale || undefined}>
         {checks.map((c) => {
           const { Icon, cls, word } = ICON[c.state];
           return (
@@ -88,7 +89,7 @@ export function PreflightCard({ checks, overlap, onOverlap, loading }: { checks:
 }
 
 /** The Start card. Only an owner or admin may start; anyone can pause. Start asks first, stating daily and total spend, and says plainly when the api refused. */
-export function StartCard({ plan, canSpend, checks, money, onSavePaused, saved, onStart, starting, error, saveFailed }: {
+export function StartCard({ plan, canSpend, checks, money, onSavePaused, saved, onStart, starting, error, saveFailed, checking }: {
   plan: CampaignPlan;
   canSpend: boolean | undefined;
   checks: PreflightCheck[];
@@ -102,21 +103,23 @@ export function StartCard({ plan, canSpend, checks, money, onSavePaused, saved, 
   error?: string | null;
   /** The plan could not be saved just now, so Start would run an older copy. */
   saveFailed?: boolean;
+  /** The pre-flight answer is not in yet, failed, or is being asked again after a save: Start waits. */
+  checking?: boolean;
 }) {
   const [open, setOpen] = React.useState(false);
   const blocking = checks.filter((c) => c.state === "fail");
   const daily = dailySpend(plan.budget, plan.startDate, plan.endDate);
   const apps = activeApps(plan);
-  const disabledReason = canSpend === false ? "Only the owner or an admin can start or raise spend." : saveFailed ? "The plan could not be saved just now, so it cannot start. Change anything to try saving again." : blocking.length ? `Fix first: ${blocking.map((b) => b.text.toLowerCase()).join("; ")}.` : undefined;
+  const disabledReason = canSpend === false ? "Only the owner or an admin can start or raise spend." : saveFailed ? "The plan could not be saved just now, so it cannot start. Change anything to try saving again." : checking ? "Checking what Start would find. Start waits for it." : blocking.length ? `Fix first: ${blocking.map((b) => b.text.toLowerCase()).join("; ")}.` : undefined;
   /** The sentence an agent must show a person before it presses these: what they do to spend. */
   const startSentence = `Starts the campaign on ${apps.map(appName).join(", ") || "no channel yet"}: about ${money(daily)} a day, never more than ${money(plan.budget)} in all.`;
-  const pauseSentence = "Saves the plan paused. Nothing is created on any channel and nothing spends.";
+  const pauseSentence = PAUSE_SENTENCE;
   return (
     <section className="space-y-2.5 rounded-lg border border-primary bg-card px-4 py-3.5 shadow-lg" aria-label="Start this campaign">
       <h3 className="font-display text-[0.9375rem] font-semibold">Start this campaign?</h3>
       <p className="text-sm text-muted-foreground">{startSummary(plan, money, appName)} Each channel bills your ad account in its own currency.</p>
       <div className="flex flex-wrap gap-1.5">
-        <SdkButton className={SDK_PRIMARY} data-agent-confirm={startSentence} disabled={canSpend !== true || blocking.length > 0 || apps.length === 0 || !onStart || starting || saveFailed} onClick={() => setOpen(true)}>{starting ? "Starting" : "Start campaign"}</SdkButton>
+        <SdkButton className={SDK_PRIMARY} data-agent-confirm={startSentence} disabled={canSpend !== true || blocking.length > 0 || apps.length === 0 || !onStart || starting || saveFailed || checking} onClick={() => setOpen(true)}>{starting ? "Starting" : "Start campaign"}</SdkButton>
         <SdkButton className={SDK_OUTLINE} data-agent-confirm={pauseSentence} onClick={onSavePaused}>{saved ? "Saved paused" : "Save paused"}</SdkButton>
       </div>
       {disabledReason && <p className="text-micro text-muted-foreground">{disabledReason}</p>}

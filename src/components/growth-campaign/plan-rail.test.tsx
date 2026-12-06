@@ -33,6 +33,19 @@ describe("Start card", () => {
     expect(html).toMatch(/<button[^>]*\sdisabled(?:=|\s|>)[^>]*>Start campaign/);
     expect(html).toContain("Fix first: advertising declaration needed");
   });
+  it("keeps Start off while the pre-flight is not settled, and says so", () => {
+    const html = renderToStaticMarkup(<StartCard plan={plan} canSpend checks={ok} money={money} saved={false} onSavePaused={() => {}} onStart={() => {}} checking />);
+    expect(html).toMatch(/<button[^>]*\sdisabled(?:=|\s|>)[^>]*>Start campaign/);
+    expect(html).toContain("Checking what Start would find");
+  });
+  it("lets Start through once it is settled and nothing blocks", () => {
+    const html = renderToStaticMarkup(<StartCard plan={plan} canSpend checks={ok} money={money} saved={false} onSavePaused={() => {}} onStart={() => {}} />);
+    expect(html).not.toMatch(/<button[^>]*\sdisabled(?:=|\s|>)[^>]*>Start campaign/);
+  });
+  it("shows the previous checks dimmed while they are asked again", () => {
+    expect(renderToStaticMarkup(<PreflightCard checks={ok} overlap="keep_both" onOverlap={() => {}} stale />)).toContain("opacity-60");
+    expect(renderToStaticMarkup(<PreflightCard checks={ok} overlap="keep_both" onOverlap={() => {}} />)).not.toContain("opacity-60");
+  });
   it("says a paused save created nothing on any channel", () => {
     const html = renderToStaticMarkup(<StartCard plan={plan} canSpend checks={ok} money={money} saved onSavePaused={() => {}} />);
     expect(html).toContain("Nothing was created on any channel.");

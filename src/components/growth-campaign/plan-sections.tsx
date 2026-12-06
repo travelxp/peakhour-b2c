@@ -10,17 +10,46 @@ import { StatusPill } from "@/components/console/status-pill";
 import { channelName } from "@/lib/channel-catalogue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Input as SdkInput } from "@ui-sdk/react/input";
 import { growthApi } from "@/lib/api/growth";
+import { linkedInContentApi } from "@/lib/api/linkedin-content";
 import { useAudienceSets } from "@/hooks/use-audience-library";
 import { cn } from "@/lib/utils";
 import {
   PLAN_APPS, PLAN_GOALS, activeApps, dailySpend, goalByKey, planDays, profitGuardReason, sharePercents, splitBudget, toggleApp,
-  type CampaignPlan, type ConnectionMap, type PlanAppKey, type ProfitGuardAnswer,
+  type CampaignPlan, type ConnectionMap, type PlanHoldoutRegion, type PlanAppKey, type ProfitGuardAnswer,
 } from "@/lib/api/campaign-plan";
 import { settingsChannelForApp } from "@/lib/channel-settings-spec";
 import { PlanCard, PlanRow } from "./ui-bits";
 import { AmountField, DayField, PillButton, SwitchControl } from "./sdk-controls";
 import { OfferFields } from "./plan-pickers";
+import { ChoiceSelect, EditorField, INPUT_CLS } from "./setting-editors/parts";
+
+/**
+ * Picks the LinkedIn post to put money behind from the posts LinkedIn Content already reads (`GET /v1/linkedin/content/boost-candidates`, newest and best
+ * first). Where that read fails or returns nothing, an id can still be typed.
+ */
+export function LinkedInPostRow({ urn, onChange }: { urn?: string; onChange: (urn: string | undefined) => void }) {
+  const posts = useQuery({ queryKey: ["growth-plan-linkedin-boost-candidates"], queryFn: () => linkedInContentApi.boostCandidates({ limit: 10 }), staleTime: 60_000 });
+  const list = posts.data?.candidates ?? [];
+  const typed = posts.isError || (posts.isSuccess && list.length === 0);
+  const items = list.map((c) => ({ value: c.linkedInPostUrn, label: c.hookExcerpt.length > 70 ? `${c.hookExcerpt.slice(0, 70)}...` : c.hookExcerpt || c.linkedInPostUrn }));
+  const known = !urn || items.some((i) => i.value === urn);
+  const bad = !!urn && !LINKEDIN_POST.test(urn);
+  return (
+    <PlanRow
+      title="The LinkedIn post to put money behind"
+      note={<span className="block space-y-1">
+        {posts.isPending ? <span className="block h-9 w-72 animate-pulse rounded-md bg-muted" aria-hidden /> : typed ? (
+          <SdkInput aria-label="LinkedIn post" value={urn ?? ""} placeholder="urn:li:share:1234567890" aria-invalid={bad} onValueChange={(v) => onChange(v.trim() || undefined)} />
+        ) : (
+          <ChoiceSelect label="LinkedIn post" items={known ? items : [...items, { value: urn!, label: urn! }]} value={urn ?? null} placeholder="Choose a post" onChange={(v) => onChange(v || undefined)} />
+        )}
+        <span className="block">{bad ? "That is not a LinkedIn post id. It looks like urn:li:share: followed by numbers." : typed ? "We could not list your posts, so type the post id." : "LinkedIn needs one of your posts to boost. Without one, this plan cannot start on LinkedIn."}</span>
+      </span>}
+    />
+  );
+}
 
 /** A LinkedIn post id the api accepts (`urn:li:share:` or `urn:li:ugcPost:` and digits). */
 export const LINKEDIN_POST = /^urn:li:(share|ugcPost):\d+$/;
@@ -135,22 +164,14 @@ export function WhereCard({ plan, update, money, connections }: SectionProps & {
           <span className="block">Off unless you add one. Tap to add it.</span>
           <span className="mt-1.5 flex flex-wrap gap-1.5">
             {minor.map((a) => (
-              <PillButton key={a.key} aria-label={`Add ${appName(a.key)}`} pressed={plan.apps[a.key].on} onClick={() => set(a.key, !plan.apps[a.key].on)}>
+              <PillButton key={a.key} aria-label={`Add ${appName(a.key)}`} pressed={plan.apps[a.key].on} onPressedChange={(on) => set(a.key, on)}>
                 <ChannelLogo channel={a.key} showName={false} size={14} />{appName(a.key)}
               </PillButton>
             ))}
           </span>
         </>}
       />
-      {plan.apps.linkedin?.on && (
-        <PlanRow
-          title="The LinkedIn post to put money behind"
-          note={<span className="block space-y-1">
-            <Input aria-label="LinkedIn post" value={plan.boostPostUrn ?? ""} onChange={(e) => update({ boostPostUrn: e.target.value.trim() || undefined })} placeholder="urn:li:share:1234567890" aria-invalid={!!plan.boostPostUrn && !LINKEDIN_POST.test(plan.boostPostUrn)} />
-            <span className="block">{plan.boostPostUrn && !LINKEDIN_POST.test(plan.boostPostUrn) ? "That is not a LinkedIn post id. It looks like urn:li:share: followed by numbers." : "LinkedIn needs one of your posts to boost. Without one, this plan cannot start on LinkedIn."}</span>
-          </span>}
-        />
-      )}
+      {plan.apps.linkedin?.on && <LinkedInPostRow urn={plan.boostPostUrn} onChange={(urn) => update({ boostPostUrn: urn })} />}
       <PlanRow note="Instagram and Facebook share one budget in your Meta ad account. Meta moves it between the two each day, so the split is an estimate; turn either one off to run on just the other." />
       {tiktok && (
         <PlanRow lead={<span className="opacity-40"><ChannelLogo channel="tiktok" showName={false} size={20} /></span>} title={<span className="text-muted-foreground">TikTok</span>} note="Not available yet" action={<StatusPill tone="med">Not available</StatusPill>} />
@@ -227,12 +248,35 @@ export function LandCard({ plan, update }: Pick<SectionProps, "plan" | "update">
 }
 
 /** 8. How it is measured. */
+/** The region held out. There is no region search to read, so a country code and the place's name are typed; the key is the name in lower case with dashes. */
+export function HoldoutRegionPicker({ region, onChange }: { region?: PlanHoldoutRegion; onChange: (r: PlanHoldoutRegion | undefined) => void }) {
+  const [label, setLabel] = React.useState(region?.label ?? "");
+  const [country, setCountry] = React.useState(region?.country ?? "");
+  const push = (l: string, c: string) => {
+    const name = l.trim();
+    const code = c.trim().toUpperCase();
+    if (name && /^[A-Z]{2}$/.test(code)) onChange({ country: code, regionKey: name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""), label: name });
+    else if (!name && !code) onChange(undefined);
+  };
+  return (
+    <div className="flex flex-wrap items-start gap-3 py-2">
+      <EditorField label="Hold out region" hint="The place to leave out, for example Thrissur.">
+        <SdkInput value={label} placeholder="Thrissur" className={INPUT_CLS} onValueChange={(v) => { setLabel(v); push(v, country); }} />
+      </EditorField>
+      <EditorField label="Hold out country" hint="Two letters, for example IN.">
+        <SdkInput value={country} maxLength={2} placeholder="IN" className={INPUT_CLS} onValueChange={(v) => { setCountry(v); push(label, v); }} />
+      </EditorField>
+    </div>
+  );
+}
+
 export function MeasuredCard({ plan, update }: Pick<SectionProps, "plan" | "update">) {
   const result = goalByKey(plan.brief.goal).result;
   return (
     <PlanCard num={8} title="How it is measured" right={<Link className="underline" href="/dashboard/growth/campaigns/tracking">Tracking</Link>}>
       <PlanRow lead={<Check className="size-4 text-success" aria-hidden />} title={`Results are counted as ${result}`} note="Each order has one owner: a paid click, then a tagged link from a post or email, then the store." />
       <PlanRow title="Hold out a region for the whole campaign" note="Comparing it with similar places shows how many orders the ads caused, not just touched. Saved with the plan." action={<SwitchControl label="Hold out a region" checked={plan.holdout} onChange={(v) => update({ holdout: v })} />} />
+      {plan.holdout && <HoldoutRegionPicker region={plan.holdoutRegion} onChange={(r) => update({ holdoutRegion: r })} />}
     </PlanCard>
   );
 }

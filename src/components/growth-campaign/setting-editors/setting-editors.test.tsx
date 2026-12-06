@@ -28,6 +28,11 @@ beforeAll(() => {
 
 const row = (over: Partial<SettingRow> & Pick<SettingRow, "key" | "type" | "label">): SettingRow => ({ group: "G", default: null, startText: "", availability: "editable", flags: [], editableLive: false, ...over });
 
+/** The editors load per type: wait until no loading placeholder is left. */
+async function lazyLoaded() {
+  for (let i = 0; i < 50 && document.querySelector("[data-slot=editor-loading]"); i++) await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+}
+
 let root: Root | undefined;
 let host: HTMLElement | undefined;
 afterEach(() => { act(() => root?.unmount()); host?.remove(); document.body.replaceChildren(); root = undefined; host = undefined; });
@@ -43,6 +48,7 @@ async function mount(r: SettingRow, initial?: SettingValue, channel: "meta" | "g
   document.body.append(host);
   root = createRoot(host);
   await act(async () => { root!.render(<Host />); });
+  await lazyLoaded();
   return { seen, agent: sharedAgent() };
 }
 /** One bridge for the whole file: each createAgent() watches the page, and a new one per test makes later tests slower. */

@@ -2,24 +2,9 @@
 
 import * as React from "react";
 import type { AudiencesValue, DateRangeValue, KeywordsValue, LocationsValue, PickedValue, ScheduleValue, SettingRow, SettingType, SettingValue, SettingsChannelKey } from "@/lib/channel-settings-spec";
-import { AudiencesEditor } from "./audiences-editor";
-import { DateEditor, DateRangeEditor } from "./date-editor";
-import { EnumEditor } from "./enum-editor";
-import { KeywordsEditor } from "./keywords-editor";
-import { LocationsEditor } from "./locations-editor";
-import { MultiEnumEditor } from "./multi-enum-editor";
-import { MoneyEditor, NumberEditor } from "./number-editor";
-import { FormEditor, PostEditor } from "./post-editor";
-import { ProductsEditor } from "./products-editor";
-import { ScheduleEditor } from "./schedule-editor";
-import { TextEditor } from "./text-editor";
-import { UrlEditor } from "./url-editor";
-import { TextListEditor } from "./text-list-editor";
-import { ToggleEditor } from "./toggle-editor";
 import type { EditorProps } from "./types";
 
 export type { EditorProps } from "./types";
-export { ProductPicker } from "./products-editor";
 export { AGENT_CHANNEL, controlName } from "./parts";
 
 /**
@@ -32,25 +17,33 @@ function erase<V>(c: React.ComponentType<EditorProps<V>>): React.ComponentType<E
   return c as unknown as React.ComponentType<EditorProps<never>>;
 }
 
+/** Each editor loads when a row of its type is first drawn, so a page with no such row never pays for it. */
+function lazyEditor<V>(load: () => Promise<React.ComponentType<EditorProps<V>>>): React.ComponentType<EditorProps<never>> {
+  return React.lazy(async () => ({ default: erase(await load()) }));
+}
+
 export const EDITOR_FOR_TYPE: Record<SettingType, React.ComponentType<EditorProps<never>>> = {
-  enum: erase(EnumEditor),
-  multi_enum: erase(MultiEnumEditor),
-  money: erase(MoneyEditor),
-  number: erase(NumberEditor),
-  toggle: erase(ToggleEditor),
-  date: erase(DateEditor),
-  daterange: erase(DateRangeEditor),
-  text: erase(TextEditor),
-  url: erase(UrlEditor),
-  text_list: erase(TextListEditor),
-  locations: erase(LocationsEditor),
-  audiences: erase(AudiencesEditor),
-  keywords: erase(KeywordsEditor),
-  products: erase(ProductsEditor),
-  post: erase(PostEditor),
-  form: erase(FormEditor),
-  schedule: erase(ScheduleEditor),
+  enum: lazyEditor(async () => (await import("./enum-editor")).EnumEditor),
+  multi_enum: lazyEditor(async () => (await import("./multi-enum-editor")).MultiEnumEditor),
+  money: lazyEditor(async () => (await import("./number-editor")).MoneyEditor),
+  number: lazyEditor(async () => (await import("./number-editor")).NumberEditor),
+  toggle: lazyEditor(async () => (await import("./toggle-editor")).ToggleEditor),
+  date: lazyEditor(async () => (await import("./date-editor")).DateEditor),
+  daterange: lazyEditor(async () => (await import("./date-editor")).DateRangeEditor),
+  text: lazyEditor(async () => (await import("./text-editor")).TextEditor),
+  url: lazyEditor(async () => (await import("./url-editor")).UrlEditor),
+  text_list: lazyEditor(async () => (await import("./text-list-editor")).TextListEditor),
+  locations: lazyEditor(async () => (await import("./locations-editor")).LocationsEditor),
+  audiences: lazyEditor(async () => (await import("./audiences-editor")).AudiencesEditor),
+  keywords: lazyEditor(async () => (await import("./keywords-editor")).KeywordsEditor),
+  products: lazyEditor(async () => (await import("./products-editor")).ProductsEditor),
+  post: lazyEditor(async () => (await import("./post-editor")).PostEditor),
+  form: lazyEditor(async () => (await import("./post-editor")).FormEditor),
+  schedule: lazyEditor(async () => (await import("./schedule-editor")).ScheduleEditor),
 };
+
+/** The size each editor will take, so the row does not jump when it loads. */
+const FALLBACK_HEIGHT: Partial<Record<SettingType, string>> = { locations: "h-28", keywords: "h-20", audiences: "h-20", products: "h-20", schedule: "h-28", daterange: "h-14", text_list: "h-20" };
 
 export type { AudiencesValue, DateRangeValue, KeywordsValue, LocationsValue, PickedValue, ScheduleValue };
 
@@ -58,11 +51,15 @@ export type { AudiencesValue, DateRangeValue, KeywordsValue, LocationsValue, Pic
  * The editor for a row. An editable row gets its type's editor. A `read_only` or `not_offered` row gets no control, only its reason in the channel's words:
  * a setting that cannot be changed is never drawn as one that can.
  */
-export function SettingEditor({ row, channel, value, onChange, currency, disabled }: { row: SettingRow; channel: SettingsChannelKey; value: SettingValue | undefined; onChange: (next: SettingValue) => void; currency?: string; disabled?: boolean }) {
+export function SettingEditor({ row, channel, value, onChange, onClear, currency, disabled }: { row: SettingRow; channel: SettingsChannelKey; value: SettingValue | undefined; onChange: (next: SettingValue) => void; /** Puts the setting back to what Peakhour starts at. */ onClear?: () => void; currency?: string; disabled?: boolean }) {
   if (row.availability !== "editable") {
     const text = row.reason ?? (row.availability === "not_offered" ? "The channel does not offer this for this campaign." : "Peakhour does not send this to the channel yet.");
     return <span data-slot="setting-reason" className="block text-sm text-muted-foreground">{text}</span>;
   }
   const Editor = EDITOR_FOR_TYPE[row.type];
-  return <Editor row={row} channel={channel} value={value as never} onChange={onChange as (n: never) => void} currency={currency} disabled={disabled} />;
+  return (
+    <React.Suspense fallback={<div aria-hidden data-slot="editor-loading" className={`${FALLBACK_HEIGHT[row.type] ?? "h-9"} w-full max-w-sm animate-pulse rounded-md bg-muted`} />}>
+      <Editor row={row} channel={channel} value={value as never} onChange={onChange as (n: never) => void} onClear={onClear} currency={currency} disabled={disabled} />
+    </React.Suspense>
+  );
 }

@@ -8,7 +8,7 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-
 import { StatusPill } from "@/components/console/status-pill";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
-import { activeApps, planApi, preflight, type CampaignPlan } from "@/lib/api/campaign-plan";
+import { activeApps, planApi, preflight, preflightBlocksStart, type CampaignPlan } from "@/lib/api/campaign-plan";
 import { useCanSpend } from "@/hooks/use-can-spend";
 import { useAuth } from "@/providers/auth-provider";
 import { driveAbilities } from "@/lib/drive/files-state";
@@ -195,11 +195,12 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
         </div>
         <aside className="flex min-w-0 flex-col gap-3.5 lg:sticky lg:top-12 lg:self-start" aria-label="Before you start">
           <ForecastCard plan={plan} money={money} read={{ data: forecast.data, isPending: forecast.isPending, isError: forecast.isError, refetch: () => void forecast.refetch() }} />
-          {pre.isError ? <ErrorState what="the pre-flight check" reason="Start still checks everything again." onRetry={() => void pre.refetch()} /> : <PreflightCard checks={checks} loading={pre.isPending} overlap={plan.overlap} onOverlap={(c) => update({ overlap: c })} />}
+          {pre.isError ? <ErrorState what="the pre-flight check" reason="Start still checks everything again." onRetry={() => void pre.refetch()} /> : <PreflightCard checks={checks} loading={pre.isPending} stale={pre.isFetching} overlap={plan.overlap} onOverlap={(c) => update({ overlap: c })} />}
           <StartCard
             plan={plan}
             canSpend={canSpend}
             checks={checks}
+            checking={preflightBlocksStart(pre)}
             money={money}
             saved={savedPaused && !saveFailed}
             saveFailed={saveFailed}
