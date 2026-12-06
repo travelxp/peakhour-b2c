@@ -21,9 +21,12 @@ describe("readOutput", () => {
   it("reads follow-up questions, dropping blanks and non-strings", () => {
     expect(readOutput({ questions: ["A?", " ", 3, " B? "] })).toEqual({ type: "followups", questions: ["A?", "B?"] });
   });
-  it("reads an action card", () => {
-    const out = readOutput({ kind: "action_card", title: "Pause X", body: "b", confirm: { route: "/v1/ads/x/pause", method: "post", body: { a: 1 }, minRole: "member" }, cost: 5 });
-    expect(out).toEqual({ type: "action_card", card: { kind: "action_card", title: "Pause X", body: "b", confirm: { route: "/v1/ads/x/pause", method: "POST", body: { a: 1 }, minRole: "member" }, cost: 5 } });
+  it("reads an action card of a listed kind with its verb", () => {
+    const out = readOutput({ kind: "approve_decision", title: "Approve X", body: "b", confirm: { route: "/v1/growth/v2/decisions/d1/approve", method: "post", body: { a: 1 }, minRole: "member" }, cost: 5 });
+    expect(out).toEqual({ type: "action_card", card: { kind: "approve_decision", verb: "Approve decision", title: "Approve X", body: "b", confirm: { route: "/v1/growth/v2/decisions/d1/approve", method: "POST", body: { a: 1 }, minRole: "member" }, cost: 5 } });
+  });
+  it("reads a card of an unlisted kind with no verb, so it draws read-only", () => {
+    expect(readOutput({ kind: "action_card", title: "T", confirm: { route: "/v1/x", method: "POST", minRole: "admin" } })).toMatchObject({ type: "action_card", card: { verb: null } });
   });
   it("reads anything else, and the pre-contract shapes, as other", () => {
     for (const v of [null, "x", 3, {}, { kind: "switch_business", businessId: "b" }, { error: "no" }]) expect(readOutput(v)).toEqual({ type: "other" });
@@ -31,25 +34,39 @@ describe("readOutput", () => {
 });
 
 describe("readActionCard guards", () => {
-  const ok = { title: "T", confirm: { route: "/v1/a", method: "POST", minRole: "admin" } };
+  const route = "/v1/growth/v2/decisions/d1/approve";
+  const ok = { kind: "approve_decision", title: "T", confirm: { route, method: "POST", minRole: "admin" } };
   it("accepts a minimal card, cost as {peaks}, and treats 0 as free", () => {
-    expect(readActionCard({ ...ok })).toMatchObject({ body: "", cost: null });
+    expect(readActionCard({ ...ok })).toMatchObject({ body: "", cost: null, verb: "Approve decision" });
     expect(readActionCard({ ...ok, cost: { peaks: 8 } })?.cost).toBe(8);
     expect(readActionCard({ ...ok, cost: 0 })?.cost).toBeNull();
   });
   it.each([
-    ["a route to another host", { route: "https://evil.test/v1/a", method: "POST", minRole: "admin" }],
-    ["a route outside /v1", { route: "/admin/a", method: "POST", minRole: "admin" }],
-    ["a path that climbs out", { route: "/v1/../x", method: "POST", minRole: "admin" }],
-    ["a GET", { route: "/v1/a", method: "GET", minRole: "admin" }],
-    ["an unknown role", { route: "/v1/a", method: "POST", minRole: "god" }],
-    ["no role", { route: "/v1/a", method: "POST" }],
-  ])("refuses %s", (_n, confirm) => {
-    expect(readActionCard({ title: "T", confirm })).toBeNull();
+    ["a route to another host", "https://evil.test/v1/growth/v2/decisions/d1/approve", "POST"],
+    ["a route outside the kind's pattern", "/v1/growth/v2/decisions/d1/reject", "POST"],
+    ["a path that climbs out", "/v1/growth/v2/decisions/../x/approve", "POST"],
+    ["encoded dots", "/v1/growth/v2/decisions/%2e%2e/approve", "POST"],
+    ["a query", "/v1/growth/v2/decisions/d1/approve?x=1", "POST"],
+    ["a fragment", "/v1/growth/v2/decisions/d1/approve#x", "POST"],
+    ["a backslash", "/v1/growth/v2/decisions/d1\approve", "POST"],
+    ["a wrong method", route, "DELETE"],
+  ])("draws read-only for %s", (_n, r, method) => {
+    expect(readActionCard({ ...ok, confirm: { route: r, method, minRole: "admin" } })?.verb ?? null).toBeNull();
   });
-  it("refuses a card with no title or no confirm", () => {
-    expect(readActionCard({ confirm: ok.confirm })).toBeNull();
-    expect(readActionCard({ title: "T" })).toBeNull();
+  it("draws read-only for an unknown kind, and for a kind named like an Object property", () => {
+    expect(readActionCard({ ...ok, kind: "nope" })?.verb).toBeNull();
+    expect(readActionCard({ ...ok, kind: "constructor" })?.verb).toBeNull();
+    expect(readActionCard({ ...ok, kind: "__proto__" })?.verb).toBeNull();
+  });
+  it("refuses a card with a bad method value, an unknown role, no title or no confirm", () => {
+    expect(readActionCard({ ...ok, confirm: { route, method: "GET", minRole: "admin" } })).toBeNull();
+    expect(readActionCard({ ...ok, confirm: { route, method: "POST", minRole: "god" } })).toBeNull();
+    expect(readActionCard({ kind: "approve_decision", confirm: ok.confirm })).toBeNull();
+    expect(readActionCard({ kind: "approve_decision", title: "T" })).toBeNull();
+  });
+  it("the runner refuses a card the allowlist would not draw", async () => {
+    const { runConfirm } = await import("./ask");
+    await expect(runConfirm({ kind: "nope", verb: "x", title: "t", body: "", cost: null, confirm: { route, method: "POST", minRole: "admin" } })).rejects.toThrow();
   });
 });
 

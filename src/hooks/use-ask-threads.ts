@@ -5,6 +5,7 @@
  * endpoints, scoped server-side to the current operator.
  */
 
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { askThreadsApi } from "@/lib/api/ask";
@@ -22,6 +23,8 @@ export interface AskThreadDetail {
   threadId: string;
   title: string | null;
   messages: unknown[];
+  /** toolCallIds of the cards the member already confirmed (K0). Missing on an api that does not send it yet: read as none. */
+  confirmedCards?: string[];
   lastPageContext: { routeKey?: string } | null;
 }
 
@@ -58,6 +61,7 @@ export function useDeleteAskThread() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (threadId: string) => askThreadsApi.remove(threadId),
+    onSuccess: (_r, threadId) => qc.removeQueries({ queryKey: ["ask-thread", threadId] }),
     onSettled: () => qc.invalidateQueries({ queryKey: ["ask-threads"] }),
   });
 }
@@ -67,4 +71,40 @@ export function filterThreads<T extends { title: string | null }>(threads: T[], 
   const q = query.trim().toLowerCase();
   if (!q) return threads;
   return threads.filter((t) => (t.title ?? "Untitled conversation").toLowerCase().includes(q) || (businessNameOf(t) ?? "").toLowerCase().includes(q));
+}
+
+/** Confirmed card ids this session, so a remount of a card (or the thread) never re-arms Confirm even before the api reports it. */
+const sessionConfirmed = new Set<string>();
+export function resetSessionConfirmed() {
+  sessionConfirmed.clear();
+}
+
+/**
+ * The confirmed cards of a thread: the api's `confirmedCards` (when the thread was read) plus this session's. `mark` records one in the
+ * session at once, tells the api, and a failure there is ignored: the action has already run.
+ */
+export function useConfirmedCards(threadId: string) {
+  const qc = useQueryClient();
+  const saved = useQuery({
+    queryKey: ["ask-thread", threadId],
+    queryFn: () => api.get<AskThreadDetail>(`/v1/ask/threads/${threadId}`),
+    enabled: false,
+    select: (d) => d.confirmedCards ?? [],
+  });
+  const [version, setVersion] = useState(0);
+  const savedIds = saved.data;
+  const ids = useMemo(() => {
+    const all = new Set<string>(savedIds ?? []);
+    for (const k of sessionConfirmed) if (k.startsWith(`${threadId}:`)) all.add(k.slice(threadId.length + 1));
+    return all;
+    // `version` changes when this session confirms a card: the module-level set is what it re-reads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedIds, threadId, version]);
+  const mark = (toolCallId: string) => {
+    sessionConfirmed.add(`${threadId}:${toolCallId}`);
+    setVersion((v) => v + 1);
+    askThreadsApi.cardConfirmed(threadId, toolCallId).catch(() => undefined);
+    qc.setQueryData<AskThreadDetail>(["ask-thread", threadId], (d) => (d ? { ...d, confirmedCards: [...(d.confirmedCards ?? []), toolCallId] } : d));
+  };
+  return { ids, mark };
 }

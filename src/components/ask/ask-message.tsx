@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { memo, useState } from "react";
 import type { UIMessage } from "ai";
 import { AlertCircle, Check, Copy, ExternalLink, Loader2, RotateCcw, Search, ThumbsDown, ThumbsUp } from "lucide-react";
 import { AskButton } from "@/components/ask/ask-ui";
@@ -19,6 +19,7 @@ export interface AskPart {
   type: string;
   text?: string;
   toolName?: string;
+  toolCallId?: string;
   state?: string;
   output?: unknown;
 }
@@ -90,7 +91,7 @@ export function NotAvailableNote({ label, reason, connectHref }: { label: string
   );
 }
 
-export function MessageView({
+function MessageViewImpl({
   message,
   isLast,
   busy,
@@ -100,6 +101,8 @@ export function MessageView({
   onRetry,
   onAsk,
   ordinal = 1,
+  confirmedCards,
+  onCardConfirmed,
 }: {
   message: UIMessage;
   isLast: boolean;
@@ -111,6 +114,9 @@ export function MessageView({
   onAsk?: (question: string) => void;
   /** The answer's place in the thread: it makes each answer's buttons ("Copy answer 3") unique for people using a screen reader and for agents. */
   ordinal?: number;
+  /** toolCallIds of cards already confirmed (the api's list and this session's): they show Done and never re-arm. */
+  confirmedCards?: ReadonlySet<string>;
+  onCardConfirmed?: (toolCallId: string) => void;
 }) {
   const isUser = message.role === "user";
   const parts = (message.parts ?? []) as AskPart[];
@@ -120,8 +126,14 @@ export function MessageView({
   const [copied, setCopied] = useState(false);
 
   const outputs = done.map((p) => readOutput(p.output));
-  const actionCards = outputs.flatMap((o) => (o.type === "action_card" ? [o.card] : []));
-  const notAvailable = outputs.flatMap((o) => (o.type === "notAvailable" ? [o] : []));
+  const actionCards = done.flatMap((p, i) => {
+    const o = outputs[i];
+    return o.type === "action_card" ? [{ card: o.card, id: p.toolCallId ?? `${o.card.confirm.route}:${i}` }] : [];
+  });
+  const notAvailable = done.flatMap((p, i) => {
+    const o = outputs[i];
+    return o.type === "notAvailable" ? [{ n: o, id: p.toolCallId ?? `na:${i}` }] : [];
+  });
   const sources = sourcesOf(parts);
   const followups = isLast && !busy ? followupsOf(parts) : [];
   const text = messageText(message);
@@ -144,18 +156,18 @@ export function MessageView({
           {toolParts
             .filter((p) => toolNameOf(p) !== "followups" && readOutput(p.output).type !== "action_card")
             .map((p, i) => (
-              <ToolChip key={i} label={toolChipLabel(toolNameOf(p), p.output)} state={chipState(p)} />
+              <ToolChip key={p.toolCallId ?? `chip:${i}`} label={toolChipLabel(toolNameOf(p), p.output)} state={chipState(p)} />
             ))}
         </div>
       )}
-      {!isUser && notAvailable.map((n, i) => <NotAvailableNote key={i} label={n.label} reason={n.reason} connectHref={n.connectHref} />)}
+      {!isUser && notAvailable.map(({ n, id }) => <NotAvailableNote key={id} label={n.label} reason={n.reason} connectHref={n.connectHref} />)}
       {/* Listing change cards (PE-09): built by the api from the stored change, with Approve. One per change, however many tool calls name it. */}
       {!isUser &&
         uniqueCards(toolParts.flatMap((p) => (CARD_TOOLS.has(toolNameOf(p)) && p.state === "output-available" ? [p.output] : []))).map((c) => (
           <ListingChangeCard key={c.id} card={c} />
         ))}
       {!isUser && switchCardsFrom(done.map((p) => p.output)).map((c) => <SwitchBusinessCardView key={c.businessId} card={c} />)}
-      {!isUser && actionCards.map((c, i) => <ActionCardView key={`${c.confirm.route}:${i}`} card={c} />)}
+      {!isUser && actionCards.map(({ card, id }) => <ActionCardView key={id} card={card} confirmed={confirmedCards?.has(id) ?? false} onConfirmed={() => onCardConfirmed?.(id)} />)}
       {textParts.map((p, i) =>
         isUser ? (
           <div key={i} className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-primary px-3.5 py-2 text-sm leading-relaxed text-primary-foreground">
@@ -220,3 +232,6 @@ export function MessageView({
     </div>
   );
 }
+
+/** Memoised: while the last answer streams, the earlier messages keep the same props and are not drawn again. */
+export const MessageView = memo(MessageViewImpl);

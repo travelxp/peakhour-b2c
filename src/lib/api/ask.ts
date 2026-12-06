@@ -1,10 +1,11 @@
 import { api } from "@/lib/api";
+import { cardActionFor } from "@/lib/ask-card-actions";
 
 /**
  * The Ask Peakhour contract, in ONE place (Phase 4, K9). K0 owns the api side; if its final names differ, change them here and nowhere else.
  *
  * Tool output envelope (every helper): `{ label, data, source: { label, href }, asOf, window }` or `{ label, notAvailable: { reason, connectHref? } }`.
- * `followups` tool output: `{ questions: string[] }`. `action_card` output: `{ kind: "action_card", title, body, confirm: { route, method, body, minRole }, cost? }`.
+ * `followups` tool output: `{ questions: string[] }`. action card output (it carries `confirm`): `{ kind, title, body, confirm: { route, method, body, minRole }, cost? }`.
  * Thread routes: `PATCH /v1/ask/threads/:id { title }`, `DELETE /v1/ask/threads/:id`, `POST /v1/ask/threads/:id/feedback { messageId, value }`.
  *
  * Everything read from a tool output here is defensive: the output is model-adjacent data and old threads hold the pre-K0 shapes.
@@ -32,6 +33,8 @@ export interface AskActionCard {
   confirm: { route: string; method: AskMethod; body?: unknown; minRole: AskRole };
   /** Peaks the confirm costs; absent or 0 means free. */
   cost: number | null;
+  /** The client allowlist's verb for this kind, or null: the card then draws read-only, with no Confirm. */
+  verb: string | null;
 }
 
 const ROLE_RANK: Record<string, number> = { viewer: 0, member: 1, admin: 2, owner: 3 };
@@ -64,17 +67,18 @@ export function readActionCard(o: Record<string, unknown>): AskActionCard | null
   const route = str(confirm.route);
   const method = typeof confirm.method === "string" ? confirm.method.toUpperCase() : "";
   const minRole = str(confirm.minRole);
-  // A confirm must stay inside the api: a model-written route to another host or path is refused, so no card is drawn.
-  if (!route || !route.startsWith("/v1/") || route.includes("..") || !METHODS.has(method) || !minRole || !(minRole in ROLE_RANK)) return null;
+  if (!route || !METHODS.has(method) || !minRole || !(minRole in ROLE_RANK)) return null;
+  const kind = str(o.kind) ?? "action_card";
+  const verb = cardActionFor(kind, method, route)?.verb ?? null;
   const cost = typeof o.cost === "number" ? o.cost : o.cost && typeof o.cost === "object" && typeof (o.cost as { peaks?: unknown }).peaks === "number" ? (o.cost as { peaks: number }).peaks : null;
-  return { kind: str(o.kind) ?? "action_card", title, body: str(o.body) ?? "", confirm: { route, method: method as AskMethod, body: confirm.body, minRole: minRole as AskRole }, cost: cost && cost > 0 ? cost : null };
+  return { kind, verb, title, body: str(o.body) ?? "", confirm: { route, method: method as AskMethod, body: confirm.body, minRole: minRole as AskRole }, cost: cost && cost > 0 ? cost : null };
 }
 
 /** Reads one tool output into the part of the contract it carries. Unknown shapes are "other": the answer's words carry them. */
 export function readOutput(raw: unknown): AskOutput {
   if (!raw || typeof raw !== "object") return { type: "other" };
   const o = raw as Record<string, unknown>;
-  if (o.kind === "action_card") {
+  if (typeof o.kind === "string" && o.confirm && typeof o.confirm === "object") {
     const card = readActionCard(o);
     return card ? { type: "action_card", card } : { type: "other" };
   }
@@ -134,6 +138,9 @@ export function toolNameOf(p: { type: string; toolName?: string }): string {
 export const askThreadsApi = {
   rename: (threadId: string, title: string) => api.patch<{ threadId?: string; title?: string }>(`/v1/ask/threads/${encodeURIComponent(threadId)}`, { title }),
   remove: (threadId: string) => api.delete<unknown>(`/v1/ask/threads/${encodeURIComponent(threadId)}`),
+  /** Marks a card confirmed on the thread (K0 route: 204). The action already ran, so a failure here is never shown. */
+  cardConfirmed: (threadId: string, toolCallId: string) =>
+    api.post<unknown>(`/v1/ask/threads/${encodeURIComponent(threadId)}/cards/${encodeURIComponent(toolCallId)}/confirmed`, {}),
   feedback: (threadId: string, messageId: string, value: "up" | "down") =>
     api.post<unknown>(`/v1/ask/threads/${encodeURIComponent(threadId)}/feedback`, { messageId, value }),
 };
@@ -141,6 +148,8 @@ export const askThreadsApi = {
 /** Runs a card's confirm through the same route the page itself would call. The api re-checks the role: this is never the gate. */
 export function runConfirm(card: AskActionCard): Promise<unknown> {
   const { route, method, body } = card.confirm;
+  // Defence in depth: the card only offers Confirm with a verb, but the runner checks the allowlist again.
+  if (!cardActionFor(card.kind, method, route)) return Promise.reject(new Error("This action cannot be run from Ask."));
   switch (method) {
     case "POST":
       return api.post<unknown>(route, body ?? {});

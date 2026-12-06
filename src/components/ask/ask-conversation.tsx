@@ -7,7 +7,7 @@
  * stops the answer, and a Stop button does the same.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { UIMessage } from "ai";
 import { Bot, ChevronDown, Loader2, RotateCcw, Send, Square, X } from "lucide-react";
 import { Textarea } from "@ui-sdk/react/textarea";
@@ -17,6 +17,7 @@ import { askToast } from "@/components/ask/ask-toast";
 import { ActionCost } from "@/components/dashboard/action-cost";
 import { cn } from "@/lib/utils";
 import { useAsk } from "@/hooks/use-ask";
+import { useConfirmedCards } from "@/hooks/use-ask-threads";
 import { usePathname } from "next/navigation";
 import { routeKeyFromPath } from "@/providers/ask-context-provider";
 import { MessageView, type Feedback } from "@/components/ask/ask-message";
@@ -58,9 +59,17 @@ export function AskConversation({
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const busy = status === "submitted" || status === "streaming";
 
+  // True from the moment a queued question is handed to the chat until the chat is busy with it (or the send failed), so the effect below
+  // cannot hand over a second one in the gap before `status` changes.
+  const inflight = useRef(false);
+  const [retry, setRetry] = useState(0);
+
   const send = (text: string) => {
     setStopped(false);
-    void sendMessage({ text }, { body: { usePage } });
+    void Promise.resolve(sendMessage({ text }, { body: { usePage } })).catch(() => {
+      inflight.current = false;
+      setRetry((n) => n + 1);
+    });
   };
 
   useEffect(() => {
@@ -71,13 +80,17 @@ export function AskConversation({
 
   // The next queued question goes when the answer ends, whether it finished, failed or was stopped.
   useEffect(() => {
-    if (busy || queue.length === 0) return;
+    if (busy) {
+      inflight.current = false;
+      return;
+    }
+    if (inflight.current || queue.length === 0) return;
     const [next, ...rest] = queue;
-    // The chat leaving its busy state is the external event this syncs to.
+    inflight.current = true;
     setQueue(rest);
     send(next);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [busy, queue]);
+  }, [busy, queue, retry]);
 
   function handleStop() {
     setStopped(true);
@@ -95,22 +108,37 @@ export function AskConversation({
     else send(text);
   }
 
-  async function onFeedback(messageId: string, value: Feedback) {
-    const before = feedback[messageId];
-    if (before === value) return;
-    setFeedback((f) => ({ ...f, [messageId]: value }));
-    try {
-      await askThreadsApi.feedback(threadId, messageId, value);
-    } catch {
-      askToast("Your feedback was not saved", "Please try again.");
-      setFeedback((f) => {
-        const next = { ...f };
-        if (before) next[messageId] = before;
-        else delete next[messageId];
-        return next;
-      });
-    }
-  }
+  const feedbackRef = useRef(feedback);
+  useEffect(() => {
+    feedbackRef.current = feedback;
+  });
+  const { ids: confirmedCards, mark: markConfirmed } = useConfirmedCards(threadId);
+
+  const onFeedback = useCallback(
+    async (messageId: string, value: Feedback) => {
+      const before = feedbackRef.current[messageId];
+      if (before === value) return;
+      setFeedback((f) => ({ ...f, [messageId]: value }));
+      try {
+        await askThreadsApi.feedback(threadId, messageId, value);
+      } catch {
+        askToast("Your feedback was not saved", "Please try again.");
+        // Only take it back if it is still the value that failed: a later press must not be undone by an earlier failure.
+        setFeedback((f) => {
+          if (f[messageId] !== value) return f;
+          const next = { ...f };
+          if (before) next[messageId] = before;
+          else delete next[messageId];
+          return next;
+        });
+      }
+    },
+    [threadId],
+  );
+  const onRetry = useCallback(() => {
+    setStopped(false);
+    void regenerate();
+  }, [regenerate]);
 
   const lastIndex = messages.length - 1;
   const lastIsUser = messages[lastIndex]?.role === "user";
@@ -118,8 +146,8 @@ export function AskConversation({
   return (
     <div className={cn("flex flex-col", className)}>
       <ScrollArea stickToEnd className="relative min-h-0 flex-1">
-        <ScrollAreaViewport aria-label="Conversation" className="h-full overflow-y-auto">
-          <ScrollAreaContent aria-live="polite" className="space-y-3 px-4 py-3">
+        <ScrollAreaViewport role="log" aria-label="Conversation" aria-busy={busy} className="h-full overflow-y-auto">
+          <ScrollAreaContent className="space-y-3 px-4 py-3">
         {messages.length === 0 && !busy && (
           <div data-slot="ask-empty" className="flex h-full flex-col items-center justify-center gap-2 text-center text-muted-foreground">
             <Bot className="size-8 opacity-30" aria-hidden />
@@ -154,15 +182,14 @@ export function AskConversation({
             ordinal={i + 1}
             message={m}
             isLast={i === lastIndex}
-            busy={busy}
-            stopped={stopped}
+            busy={busy && i === lastIndex}
+            stopped={stopped && i === lastIndex}
             feedback={feedback[m.id] ?? savedFeedback(m)}
             onFeedback={onFeedback}
-            onRetry={() => {
-              setStopped(false);
-              void regenerate();
-            }}
+            onRetry={onRetry}
             onAsk={send}
+            confirmedCards={confirmedCards}
+            onCardConfirmed={markConfirmed}
           />
         ))}
 
@@ -188,7 +215,7 @@ export function AskConversation({
         {error && !busy && (
           <div data-slot="ask-error" aria-live="assertive" className="flex items-center gap-2 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning-on-tint">
             <span className="flex-1">Something went wrong, so this answer is incomplete. Nothing was changed.</span>
-            <AskButton size="xs" onClick={() => void regenerate()}>
+            <AskButton size="xs" onClick={onRetry}>
               <RotateCcw className="size-3" aria-hidden /> Retry answer
             </AskButton>
           </div>
@@ -233,7 +260,7 @@ export function AskConversation({
               <Square className="size-3.5 fill-current" aria-hidden />
             </AskButton>
           )}
-          <AskButton variant="primary" size="icon" aria-label={busy ? "Queue question" : "Send message"} onClick={handleSend} disabled={!input.trim()}>
+          <AskButton variant="primary" size="icon" aria-label={busy ? "Queue question" : "Send message"} data-agent-confirm="Sends your question to Ask Peakhour, which uses Peaks" onClick={handleSend} disabled={!input.trim()}>
             {status === "submitted" ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Send className="size-4" aria-hidden />}
           </AskButton>
         </div>

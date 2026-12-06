@@ -23,12 +23,13 @@ export function useMemberRole(): string | null {
   return orgs?.find((o) => o._id === org?._id)?.role ?? null;
 }
 
-export function ActionCardView({ card, confirmLabel }: { card: AskActionCard; confirmLabel?: string }) {
+export function ActionCardView({ card, confirmed = false, onConfirmed }: { card: AskActionCard; confirmed?: boolean; onConfirmed?: () => void }) {
   const role = useMemberRole();
   const qc = useQueryClient();
   const [state, setState] = useState<"idle" | "pending" | "done" | "error">("idle");
   const [problem, setProblem] = useState<string | null>(null);
   const allowed = roleAtLeast(role, card.confirm.minRole);
+  const done = confirmed || state === "done";
 
   // Returned to the ui-sdk button, which stays pending (and ignores a second press) until it settles.
   async function confirm() {
@@ -37,6 +38,7 @@ export function ActionCardView({ card, confirmLabel }: { card: AskActionCard; co
     try {
       await runConfirm(card);
       setState("done");
+      onConfirmed?.();
       void qc.invalidateQueries();
     } catch (err) {
       setState("error");
@@ -45,15 +47,18 @@ export function ActionCardView({ card, confirmLabel }: { card: AskActionCard; co
   }
 
   return (
-    <div data-slot="action-card" data-kind={card.kind} className="flex w-full max-w-[85%] flex-col gap-1.5 rounded-lg border bg-background p-3 text-sm">
-      <b>{card.title}</b>
+    <div data-slot="action-card" data-kind={card.kind} data-readonly={card.verb ? undefined : ""} className="flex w-full max-w-[85%] flex-col gap-1.5 rounded-lg border bg-background p-3 text-sm">
+      <b>{card.verb ?? "Suggested action"}</b>
+      <p className="text-muted-foreground">{card.title}</p>
       {card.body && <p className="whitespace-pre-wrap text-muted-foreground">{card.body}</p>}
-      {!allowed && state !== "done" && <span className="text-micro text-warning-on-tint">{roleNotice(card.confirm.minRole)}</span>}
-      {state === "done" ? (
+      {!card.verb && <span className="text-micro text-muted-foreground">Ask cannot run this one. Open the page to do it yourself.</span>}
+      {card.verb && !allowed && !done && <span className="text-micro text-warning-on-tint">{roleNotice(card.confirm.minRole)}</span>}
+      {card.verb && done && (
         <span aria-live="polite" className="inline-flex items-center gap-1 text-micro font-medium text-success">
           <Check className="size-3.5" aria-hidden /> Done
         </span>
-      ) : (
+      )}
+      {card.verb && !done && (
         <div className="flex flex-wrap items-center gap-1.5">
           <AskPriceButton
             variant="primary"
@@ -61,9 +66,9 @@ export function ActionCardView({ card, confirmLabel }: { card: AskActionCard; co
             price={card.cost ?? 0}
             onClick={confirm}
             disabled={!allowed}
-            data-agent-confirm={`${card.title}${card.cost ? `. Costs ${card.cost} Peaks` : ""}`}
+            data-agent-confirm={`${card.verb}: ${card.title}${card.cost ? `. Costs ${card.cost} Peaks` : ""}`}
           >
-            {state === "error" ? "Try again" : (confirmLabel ?? `Confirm: ${card.title}`)}
+            {state === "error" ? "Try again" : card.verb}
           </AskPriceButton>
         </div>
       )}

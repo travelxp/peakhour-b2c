@@ -151,7 +151,94 @@ describe("composer", () => {
   });
 });
 
+describe("queue", () => {
+  it("sends each queued question once, in order, even when sendMessage resolves late and status has not changed yet", async () => {
+    h.chat = { messages: [user("u1", "first")], status: "streaming", error: undefined };
+    const gates: Array<() => void> = [];
+    h.sendMessage.mockImplementation(() => new Promise<void>((r) => gates.push(r)));
+    m = await mount(view());
+    for (const q of ["second", "third", "fourth"]) {
+      await type(composer(), q);
+      await enter(composer());
+    }
+    h.chat = { messages: [user("u1", "first")], status: "ready", error: undefined };
+    await m.rerender(view());
+    await m.rerender(view());
+    await settle(50);
+    expect(h.sendMessage.mock.calls.map((c) => c[0].text)).toEqual(["second"]);
+    // the chat picks "second" up, answers, and ends: the next one goes, still once
+    h.chat = { messages: [user("u1", "first")], status: "streaming", error: undefined };
+    await m.rerender(view());
+    h.chat = { messages: [user("u1", "first")], status: "ready", error: undefined };
+    await m.rerender(view());
+    await m.rerender(view());
+    expect(h.sendMessage.mock.calls.map((c) => c[0].text)).toEqual(["second", "third"]);
+    gates.forEach((g) => g());
+  });
+  it("frees the queue when a send fails, so the next question still goes", async () => {
+    h.chat = { messages: [user("u1", "first")], status: "streaming", error: undefined };
+    h.sendMessage.mockRejectedValueOnce(new Error("net")).mockResolvedValue(undefined);
+    m = await mount(view());
+    for (const q of ["second", "third"]) {
+      await type(composer(), q);
+      await enter(composer());
+    }
+    h.chat = { messages: [user("u1", "first")], status: "ready", error: undefined };
+    await m.rerender(view());
+    await settle(30);
+    await m.rerender(view());
+    expect(h.sendMessage.mock.calls.map((c) => c[0].text)).toEqual(["second", "third"]);
+  });
+});
+
 describe("answers", () => {
+  it("marks the viewport as a busy log while streaming, with no live region on the content", async () => {
+    h.chat = { messages: [user("u1", "q")], status: "streaming", error: undefined };
+    m = await mount(view());
+    const vp = m.container.querySelector('[aria-label="Conversation"]')!;
+    expect(vp.getAttribute("role")).toBe("log");
+    expect(vp.getAttribute("aria-busy")).toBe("true");
+    expect(vp.querySelector("[aria-live]:not([data-slot=ask-thinking])")).toBeNull();
+  });
+  it("Retry on the error banner clears the stopped note", async () => {
+    h.chat = { messages: [user("u1", "q")], status: "streaming", error: undefined };
+    m = await mount(view());
+    await click(byName("Stop answering"));
+    h.chat = { messages: [user("u1", "q")], status: "error", error: new Error("x") };
+    await m.rerender(view());
+    await click(byName("Retry answer"));
+    h.chat = { messages: [user("u1", "q")], status: "ready", error: undefined };
+    await m.rerender(view());
+    expect(m.container.textContent).not.toContain("Stopped before an answer came.");
+  });
+  it("a failed first feedback does not undo a later press", async () => {
+    h.chat = { messages: [user("u1", "q"), ai("a1", [txt("Answer")])], status: "ready", error: undefined };
+    let fail!: (e: Error) => void;
+    h.feedback.mockImplementationOnce(() => new Promise((_r, rej) => (fail = rej)));
+    m = await mount(<>{view()}<AskToasts /></>);
+    await click(byName("Good answer 2"));
+    await click(byName("Bad answer 2"));
+    fail(new Error("no"));
+    await settle();
+    expect(byName("Bad answer 2")?.getAttribute("aria-pressed")).toBe("true");
+    expect(byName("Good answer 2")?.getAttribute("aria-pressed")).toBe("false");
+  });
+  it("marks Send for a person, because each question costs Peaks", async () => {
+    m = await mount(view());
+    expect(byName("Send message")?.getAttribute("data-agent-confirm")).toContain("Peaks");
+  });
+  it("a confirmed card stays Done after the thread is opened again", async () => {
+    const card = { kind: "approve_decision", title: "T", body: "", confirm: { route: "/v1/growth/v2/decisions/d1/approve", method: "POST", minRole: "member" } };
+    h.chat = { messages: [user("u1", "q"), ai("a1", [{ type: "tool-x", toolCallId: "call-9", state: "output-available", output: card }, txt("ok")])], status: "ready", error: undefined };
+    m = await mount(view({ threadId: "tc" }));
+    await click(byName("Approve decision"));
+    expect(h.feedback).toHaveBeenCalledWith("/v1/ask/threads/tc/cards/call-9/confirmed", {});
+    m.unmount();
+    m = await mount(view({ threadId: "tc" }));
+    expect(m.container.querySelector('[data-slot="action-card"]')?.textContent).toContain("Done");
+    expect(m.container.querySelector('[data-slot="action-card"] button')).toBeNull();
+  });
+
   it("shows Retry on an error, which regenerates", async () => {
     h.chat = { messages: [user("u1", "q")], status: "error", error: new Error("x") };
     m = await mount(view());

@@ -105,7 +105,15 @@ describe("RecentThreads", () => {
   it("each row has its own actions menu, named for its row", async () => {
     m = await mount(page());
     const names = [...m.container.querySelectorAll('[aria-label^="Actions for"]')].map((e) => e.getAttribute("aria-label"));
-    expect(names).toEqual(["Actions for Which LinkedIn post should I boost?", "Actions for Why did Instagram views fall?", "Actions for Untitled conversation", "Actions for Stock to reorder"]);
+    expect(names.map((n) => n!.split(",")[0])).toEqual(["Actions for Which LinkedIn post should I boost?", "Actions for Why did Instagram views fall?", "Actions for Untitled conversation", "Actions for Stock to reorder"]);
+    expect(names.every((n) => /, \d{1,2} \w{3}/.test(n!))).toBe(true);
+    expect(new Set(names).size).toBe(4);
+  });
+  it("tells two conversations with the same title apart by their time", async () => {
+    h.threads = [{ ...THREADS[0], threadId: "x1", title: "Untitled", updatedAt: "2026-12-03T14:05:00Z" }, { ...THREADS[0], threadId: "x2", title: "Untitled", updatedAt: "2026-12-03T15:20:00Z" }];
+    m = await mount(page());
+    const names = [...m.container.querySelectorAll('[aria-label^="Actions for"]')].map((e) => e.getAttribute("aria-label"));
+    expect(new Set(names).size).toBe(2);
   });
 
   it("renames through a dialog and calls the thread route", async () => {
@@ -160,8 +168,9 @@ describe("RecentThreads", () => {
     const labels = entries.map((e) => e.label);
     expect(new Set(labels).size, labels.join(" | ")).toBe(labels.length);
     expect(labels).toContain("Search conversations");
-    expect(labels).toContain("Actions for Stock to reorder");
-    const open = await agent.act({ steps: [{ ref: "Actions for Stock to reorder", action: "press", args: ["Delete…"] }] });
+    const row = labels.find((l) => l?.startsWith("Actions for Stock to reorder"));
+    expect(row).toBeTruthy();
+    const open = await agent.act({ steps: [{ ref: row!, action: "press", args: ["Delete…"] }] });
     expect(open.ok, open.error?.message).toBe(true);
     await settle();
     const step = { steps: [{ ref: "Delete this conversation?", action: "press", args: ["Delete forever"] }] };

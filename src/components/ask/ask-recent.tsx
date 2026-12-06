@@ -87,6 +87,7 @@ export function RecentThreads({
                 {list.map((t) => {
                   const biz = businessName(t);
                   const title = t.title ?? "Untitled conversation";
+                  const when = new Date(t.updatedAt).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
                   return (
                     <li key={t.threadId} className="flex items-start gap-1 border-t first:border-t-0">
                       <AskButton
@@ -104,7 +105,7 @@ export function RecentThreads({
                           if (value === "delete") setDeleting(t);
                         }}
                       >
-                        <MenuTrigger aria-label={`Actions for ${title}`} className="mt-1.5 inline-flex size-7 items-center justify-center rounded-md outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring data-open:bg-muted">
+                        <MenuTrigger aria-label={`Actions for ${title}, ${when}`} className="mt-1.5 inline-flex size-7 items-center justify-center rounded-md outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring data-open:bg-muted">
                           <MoreHorizontal className="size-4" aria-hidden />
                         </MenuTrigger>
                         <MenuContent className="z-[70] min-w-36 rounded-md border bg-popover p-1 text-sm shadow-md">

@@ -1,12 +1,13 @@
 "use client";
 
+import { memo } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { cn } from "@/lib/utils";
 
 /**
  * An Ask answer's text as markdown: tables, lists, bold, code and links. Safe by construction: no `rehype-raw`, `skipHtml` drops any HTML the
- * model writes, links only keep http(s), mailto and same-site paths, and every external link opens in a new tab with `noopener`.
+ * model writes, images are never drawn (an image URL fetches by itself, which could carry data out), links only keep http(s), mailto and same-site paths, and every external link opens in a new tab with `noopener`.
  * Loaded on demand (see ask-markdown-lazy.tsx), so the Console's first load does not carry it.
  */
 
@@ -44,12 +45,16 @@ const components: Components = {
   pre: ({ children }) => <pre className="my-2 overflow-x-auto rounded-md bg-background p-2.5 text-[0.8125rem]">{children}</pre>,
 };
 
-export default function AskMarkdown({ text, className }: { text: string; className?: string }) {
+function AskMarkdownImpl({ text, className }: { text: string; className?: string }) {
   return (
     <div data-slot="ask-markdown" className={cn("min-w-0 break-words", className)}>
-      <Markdown remarkPlugins={[remarkGfm]} skipHtml urlTransform={safeUrl} components={components}>
+      <Markdown remarkPlugins={[remarkGfm]} skipHtml disallowedElements={["img"]} unwrapDisallowed urlTransform={safeUrl} components={components}>
         {text}
       </Markdown>
     </div>
   );
 }
+
+/** Memoised by text: a settled answer is parsed once, not on every token of the answer after it. */
+const AskMarkdown = memo(AskMarkdownImpl, (a, b) => a.text === b.text && a.className === b.className);
+export default AskMarkdown;

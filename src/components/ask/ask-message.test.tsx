@@ -137,12 +137,26 @@ describe("MessageView", () => {
     expect(m.container.querySelector("strong")?.textContent).toBe("bold");
   });
 
-  it("draws an action card, and a card with an unsafe route is not drawn", async () => {
-    const good = { kind: "action_card", title: "Pause Diwali sale", body: "Pauses it.", confirm: { route: "/v1/x/pause", method: "POST", minRole: "member" } };
-    m = await mount(<MessageView {...base} message={msg([tool("a", good), tool("b", { ...good, title: "Evil", confirm: { ...good.confirm, route: "https://evil.test/x" } }), text("ok")])} />);
+  it("draws an action card with its verb; a card with a route off the allowlist is read-only", async () => {
+    const good = { kind: "approve_decision", title: "Approve the Diwali plan", body: "Pauses it.", confirm: { route: "/v1/growth/v2/decisions/d1/approve", method: "POST", minRole: "member" } };
+    m = await mount(<MessageView {...base} message={msg([{ ...tool("a", good), toolCallId: "c1" }, { ...tool("b", { ...good, title: "Evil", confirm: { ...good.confirm, route: "https://evil.test/x" } }), toolCallId: "c2" }, text("ok")])} />);
     const cards = m.container.querySelectorAll('[data-slot="action-card"]');
-    expect(cards).toHaveLength(1);
-    expect(cards[0].textContent).toContain("Pause Diwali sale");
+    expect(cards).toHaveLength(2);
+    expect(cards[0].querySelector("button")?.textContent).toContain("Approve decision");
+    expect(cards[1].querySelector("button")).toBeNull();
+  });
+
+  it("shows Done for a card whose toolCallId is confirmed, and reports a new confirm with its toolCallId", async () => {
+    const good = { kind: "approve_decision", title: "T", body: "", confirm: { route: "/v1/growth/v2/decisions/d1/approve", method: "POST", minRole: "member" } };
+    const parts = [{ ...tool("a", good), toolCallId: "c1" }, text("ok")];
+    m = await mount(<MessageView {...base} message={msg(parts)} confirmedCards={new Set(["c1"])} />);
+    expect(m.container.querySelector('[data-slot="action-card"]')?.textContent).toContain("Done");
+    expect(m.container.querySelector('[data-slot="action-card"] button')).toBeNull();
+    m.unmount();
+    const onCardConfirmed = vi.fn();
+    m = await mount(<MessageView {...base} message={msg(parts)} confirmedCards={new Set()} onCardConfirmed={onCardConfirmed} />);
+    await click(byName("Approve decision"));
+    expect(onCardConfirmed).toHaveBeenCalledWith("c1");
   });
 });
 
