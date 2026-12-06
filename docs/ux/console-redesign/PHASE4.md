@@ -382,6 +382,34 @@ Helpers and the model can return typed **answer parts**, in a `ui` tool output w
   - It keeps every existing behaviour: consent, the 24-hour window, templates outside it, legal holds, masking.
   - Agent test, and prototype parity with the Inbox section.
 
+### NQ: no repeated tasks or notifications (team report 2026-12-06; api and b2c; migrations 1840–1849 if needed)
+
+The team saw the same task again and again. The api merges and the b2c only maps (E8). Five sources, plus the design gap:
+
+1. **Blocked posts twice.** needs-ok `scheduled_posts` gives one row per `needs_action` post (`services/content/needs-ok.ts`), and attention groups the same posts ("Instagram posts blocked · 5 posts", `attention.ts`). Five parked posts make six rows.
+   - In `buildNeedsYou` (`services/business/needs-you.ts`), make ONE row per channel and error: "5 posts need a fix on Instagram · Review". Keep the post ids for the detail page.
+   - Drop `scheduled_items_blocked` alerts that needs-ok already covers.
+2. **The same connection from two sources.** The summary's "Reconnect X" (`home-summary.ts`, `connHealth` in `channel-registry.ts`) and attention's "X webhook signature failing" or "X reconnect required · N posts blocked" both fire.
+   - Dedupe by the key `conn:<connectionId>`. Keep one row per connection, preferring the reconnect, with the blocked-post count in its meta.
+   - Attention's group skip also honours the summary's reconnect set, as needs-ok's `reconnectShownConnections` does.
+3. **Failed posts, one row each, forever.** `failedRail` in `home-summary.ts` is the source.
+   - Group per channel ("3 posts failed on Instagram · Fix").
+   - Hide failures on a connection that already shows a reconnect.
+   - Failures older than 14 days leave Needs you but stay on Content's failed list.
+4. **Recurring drafts.** `fresh_recurring` and news write a batch per run. Group the needs-ok `repurposed` items by job and rule: "2 drafts from Monday special".
+5. **Work log noise.** Every cron `bg_jobs` row is logged (`work-log.ts` `job` source). The upkeep kinds are `source_fetch`, `source_embed`, `general_source_fetch`, `news_*`, `beehiiv_sync_full` and `voice_card_refresh`.
+   - Successful upkeep collapses to one row per kind per day ("Checked your sources · 12 times today"). Each failure stays its own row.
+   - A `mode=summary` for Home groups by verb and pillar over the window, as the prototype shows: "Published 18 posts on 4 channels", "Replied to 255 customer conversations".
+   - Activity keeps the per-item feed with the collapsing.
+6. **Design gap.** The prototype's Home shows ONE row per pillar with a count: "Content · 3", up to 3 titles, "and 1 more".
+   - The api adds `groups: {pillar, count, titles[≤3], more, href, verb, since}[]` next to `byPillar`.
+   - Home renders `groups`; pillar homes and detail pages keep the deduped `byPillar`.
+   - The header pill's `total` counts grouped rows, so a count never jumps for one root cause.
+7. **Presence.** Move `presence-overview.tsx`'s own row skip (requests vs listing alerts) into `buildNeedsYou`.
+8. **Ideas and plans.** Check whether an approved idea and the draft plan made from it both show. If they do, show only the plan.
+
+Tests: pure tests for `buildNeedsYou` and `mergeWorkLog` cover every dedupe and grouping rule, with one fixture per source above. Mutation-check the dedupe keys.
+
 ### Wave 3: proof
 
 - **K-EV:** a fixed set of 80 questions, at least 6 per area, plus whole-org, permission and Hinglish questions.
