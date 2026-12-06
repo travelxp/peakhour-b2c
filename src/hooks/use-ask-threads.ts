@@ -1,11 +1,12 @@
 "use client";
 
 /**
- * Ask Peakhour — thread history hooks. Read-only helpers over the /v1/ask thread
- * endpoints, scoped server-side to the current operator.
+ * Ask Peakhour — thread hooks over the /v1/ask thread endpoints, scoped server-side to the current operator.
+ * Read: the list (optionally across every business the member belongs to) and one transcript.
+ * Write: rename, delete (a soft delete) and a thumbs up/down on one answer. The wire shapes are in peakhour-api `src/v1/ai/ask/README.md`.
  */
 
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 
 export interface AskThreadSummary {
@@ -13,20 +14,46 @@ export interface AskThreadSummary {
   title: string | null;
   updatedAt: string;
   lastPageContext: { routeKey?: string } | null;
+  /** The business the thread was asked in, and its name (null when the member can no longer see it). */
+  businessId: string;
+  businessName: string | null;
+  /** True when it belongs to the business that is open now; a thread of another business needs a business switch before it can be opened. */
+  isCurrentBusiness: boolean;
 }
+
+export type AskFeedbackValue = "up" | "down";
 
 export interface AskThreadDetail {
   threadId: string;
   title: string | null;
+  businessId: string;
+  /** UI messages; an assistant message the person rated carries `feedback`. */
   messages: unknown[];
   lastPageContext: { routeKey?: string } | null;
 }
 
-/** The operator's recent Ask threads in the current business (metadata only). */
-export function useAskThreads() {
+export interface AskThreadsQuery {
+  /** "all": every business of the organization the member belongs to. Default: the open business. */
+  scope?: "all";
+  /** Title contains (server side). */
+  q?: string;
+}
+
+/** The query string of a thread-list request; empty when nothing is asked. Pure, for tests. */
+export function askThreadsPath(opts: AskThreadsQuery = {}): string {
+  const p = new URLSearchParams();
+  if (opts.scope === "all") p.set("scope", "all");
+  const q = opts.q?.trim();
+  if (q) p.set("q", q);
+  const s = p.toString();
+  return `/v1/ask/threads${s ? `?${s}` : ""}`;
+}
+
+/** The operator's recent Ask threads (metadata only), newest first. */
+export function useAskThreads(opts: AskThreadsQuery = {}) {
   return useQuery({
-    queryKey: ["ask-threads"],
-    queryFn: () => api.get<{ threads: AskThreadSummary[] }>("/v1/ask/threads"),
+    queryKey: ["ask-threads", opts.scope ?? "business", opts.q?.trim() ?? ""],
+    queryFn: () => api.get<{ threads: AskThreadSummary[] }>(askThreadsPath(opts)),
     refetchOnWindowFocus: false,
   });
 }
@@ -37,6 +64,63 @@ export function useAskThread(threadId: string | null) {
     queryKey: ["ask-thread", threadId],
     queryFn: () => api.get<AskThreadDetail>(`/v1/ask/threads/${threadId}`),
     enabled: Boolean(threadId),
+    refetchOnWindowFocus: false,
+  });
+}
+
+/** Rename a thread; the list is refreshed. */
+export function useRenameAskThread() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ threadId, title }: { threadId: string; title: string }) => api.patch<{ threadId: string; title: string }>(`/v1/ask/threads/${threadId}`, { title }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["ask-threads"] }),
+  });
+}
+
+/** Delete a thread (soft); the list is refreshed. */
+export function useDeleteAskThread() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ threadId }: { threadId: string }) => api.delete<{ threadId: string; deleted: true }>(`/v1/ask/threads/${threadId}`),
+    onSuccess: (_r, { threadId }) => {
+      qc.invalidateQueries({ queryKey: ["ask-threads"] });
+      qc.removeQueries({ queryKey: ["ask-thread", threadId] });
+    },
+  });
+}
+
+/** Thumbs up/down on one assistant message; `value: null` clears it. */
+export function useAskFeedback() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ threadId, messageId, value }: { threadId: string; messageId: string; value: AskFeedbackValue | null }) =>
+      api.post<{ threadId: string; messageId: string; value: AskFeedbackValue | null }>(`/v1/ask/threads/${threadId}/feedback`, { messageId, value }),
+    onSuccess: (_r, { threadId }) => qc.invalidateQueries({ queryKey: ["ask-thread", threadId] }),
+  });
+}
+
+/** The chip words by tool name (served by the api from its helpers): lets a chip say what it is doing before the tool has finished. */
+export function useAskLabels() {
+  return useQuery({
+    queryKey: ["ask-labels"],
+    queryFn: () => api.get<{ labels: Record<string, string> }>("/v1/ask/labels"),
+    staleTime: 60 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+}
+
+export interface AskExamplesResult {
+  area: string | null;
+  questions: string[];
+  reads: Array<{ area: string; text: string }>;
+}
+
+/** Example questions for the page (its area's), and what Ask can read, for the empty state. */
+export function useAskExamples(routeKey: string) {
+  return useQuery({
+    queryKey: ["ask-examples", routeKey],
+    queryFn: () => api.get<AskExamplesResult>(`/v1/ask/examples?routeKey=${encodeURIComponent(routeKey)}`),
+    staleTime: 10 * 60 * 1000,
     refetchOnWindowFocus: false,
   });
 }
