@@ -29,7 +29,7 @@ export function UrlEditor({ row, channel, value, onChange, onClear, disabled }: 
   const empty = text === "";
   const differs = value !== undefined && text !== value;
   const canClear = row.default === null && onClear !== undefined && value !== undefined;
-  const hint = bad ? "Use a full web address that starts with http:// or https://." : empty && value !== undefined ? (canClear ? undefined : "This link cannot be empty.") : undefined;
+  const hint = bad ? "Use a full web address that starts with http:// or https://." : empty && value !== undefined && !canClear ? "This link cannot be empty." : undefined;
   const max = row.bounds?.maxLength;
   return (
     <div className="space-y-1">
@@ -37,13 +37,14 @@ export function UrlEditor({ row, channel, value, onChange, onClear, disabled }: 
         <Input type="url" value={draft} maxLength={max} placeholder={row.startText || "https://"} disabled={disabled} aria-invalid={bad || (empty && value !== undefined && !canClear)} className={INPUT_CLS}
           onValueChange={(v) => { setDraft(v); if (isHttpUrl(v)) onChange(v.trim()); }} />
       </EditorField>
-      {(bad || (empty && !canClear)) && differs && (
+      {(bad || empty) && differs && (
         <p className="flex flex-wrap items-center gap-2 text-micro text-muted-foreground" data-slot="url-saved">
           <span>Still saved: {value}</span>
-          <Button aria-label={controlName(channel, row, "keep")} className={SMALL_BTN_CLS} disabled={disabled} onClick={() => setDraft(value ?? "")}>Keep the current link</Button>
+          <Button aria-label={controlName(channel, row, "keep")} className={SMALL_BTN_CLS} disabled={disabled} onClick={() => setDraft(value ?? "")}>{canClear ? "Keep" : "Keep the current link"}</Button>
+          {canClear && <Button aria-label={controlName(channel, row, "remove")} className={SMALL_BTN_CLS} disabled={disabled} onClick={() => { setDraft(""); onClear?.(); }}>Remove</Button>}
         </p>
       )}
-      {canClear && (
+      {canClear && !((bad || empty) && differs) && (
         <Button aria-label={controlName(channel, row, "remove")} className={SMALL_BTN_CLS} disabled={disabled} onClick={() => { setDraft(""); onClear?.(); }}>Remove the link</Button>
       )}
     </div>

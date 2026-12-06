@@ -266,6 +266,13 @@ describe("an offer is sent only when it is complete", () => {
     expect(offerGap({ kind: "percent", value: 95 })).toBe("A percent offer is at most 90");
     expect(offerGap({ kind: "free_delivery_over" })).toBe("Add the order total");
     expect(offerGap({ kind: "percent", value: 10 })).toBeUndefined();
+    expect(offerGap({ kind: "percent", value: 0 })).toBe("Add the amount");
+    expect(offerGap({ kind: "percent", value: 90 })).toBeUndefined();
+    expect(offerGap({ kind: "percent", value: 90.5 })).toBe("A percent offer is at most 90");
+    expect(offerGap({ kind: "amount", value: 0.5 })).toBeUndefined();
+    expect(offerGap({ kind: "amount", value: Number.NaN })).toBe("Add the amount");
+    expect(offerGap({ kind: "free_delivery_over", threshold: 0 })).toBe("Add the order total");
+    expect(offerGap({ kind: "free_delivery_over", threshold: 499.5 })).toBeUndefined();
     expect(offerGap({ kind: "free_delivery_over", threshold: 999 })).toBeUndefined();
   });
   it("completeOffer drops a half-filled offer and a none", () => {

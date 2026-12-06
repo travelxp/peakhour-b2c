@@ -30,8 +30,8 @@ export function OfferFields({ offer, text, currency, onChange }: { offer: PlanOf
   return (
     <div className="grid gap-3">
       <ChoiceSelect label="Offer kind" items={OFFER_KINDS.map((k) => ({ value: k, label: OFFER_WORDS[k] }))} value={kind} onChange={(v) => set({ kind: v as PlanOffer["kind"] })} />
-      {(kind === "percent" || kind === "amount") && <AmountField label={kind === "percent" ? "Offer percent off" : `Offer amount off${currency ? ` (${currency})` : ""}`} value={draft?.value ?? null} min={1} max={kind === "percent" ? 90 : undefined} onChange={(v) => set({ value: v ?? undefined })} />}
-      {kind === "free_delivery_over" && <AmountField label={`Offer order total for free delivery${currency ? ` (${currency})` : ""}`} value={draft?.threshold ?? null} min={1} onChange={(v) => set({ threshold: v ?? undefined })} />}
+      {(kind === "percent" || kind === "amount") && <AmountField label={kind === "percent" ? "Offer percent off" : `Offer amount off${currency ? ` (${currency})` : ""}`} value={draft?.value ?? null} min={0.01} step={0.01} max={kind === "percent" ? 90 : undefined} onChange={(v) => set({ value: v ?? undefined })} />}
+      {kind === "free_delivery_over" && <AmountField label={`Offer order total for free delivery${currency ? ` (${currency})` : ""}`} value={draft?.threshold ?? null} min={0.01} step={0.01} onChange={(v) => set({ threshold: v ?? undefined })} />}
       {gap && <p data-slot="offer-gap" aria-live="polite" className="text-micro text-destructive">{gap}. Until then the last complete offer stays saved.</p>}
       <EditorField label="Offer in words">
         <Input value={text} placeholder="For example: free delivery over a set amount" className={INPUT_CLS} onValueChange={(v) => onChange({ offer, text: v })} />

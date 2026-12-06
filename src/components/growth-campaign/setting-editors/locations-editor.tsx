@@ -77,6 +77,10 @@ export function LocationsEditor({ row, channel, value, onChange, disabled }: Edi
   const [cur, setCur] = React.useState<LocationsValue>(saved);
   React.useEffect(() => setCur(value ?? (row.default as LocationsValue | null) ?? { include: [], exclude: [] }), [value, row.default]);
   const dirty = JSON.stringify(cur) !== JSON.stringify(saved);
+  // Closing the picker (Done, Escape, a click outside, another tab) with unsaved places saves them. They are never dropped without Cancel.
+  const latest = React.useRef({ cur, dirty, onChange });
+  React.useEffect(() => { latest.current = { cur, dirty, onChange }; });
+  React.useEffect(() => () => { if (latest.current.dirty) latest.current.onChange(latest.current.cur); }, []);
   const [name, setName] = React.useState("");
   const [kind, setKind] = React.useState("city");
   const max = row.bounds?.maxItems ?? 200;

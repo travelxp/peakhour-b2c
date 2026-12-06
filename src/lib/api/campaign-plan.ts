@@ -149,13 +149,12 @@ export interface PlanOffer {
 /** What a half-filled offer is still missing, in words for the inline hint; undefined when it is complete (or no offer). */
 export function offerGap(o: PlanOffer | undefined): string | undefined {
   if (!o || o.kind === "none") return undefined;
-  if (o.kind === "free_delivery_over") return o.threshold !== undefined && o.threshold > 0 ? undefined : "Add the order total";
-  if (o.value === undefined || !(o.value > 0)) return "Add the amount";
+  if (o.kind === "free_delivery_over") return typeof o.threshold === "number" && Number.isFinite(o.threshold) && o.threshold > 0 ? undefined : "Add the order total";
+  if (typeof o.value !== "number" || !Number.isFinite(o.value) || !(o.value > 0)) return "Add the amount";
   if (o.kind === "percent" && o.value > 90) return "A percent offer is at most 90";
   return undefined;
 }
 
-/** The offer the api may be sent: a complete one, else nothing. A half-filled offer fails the whole save, so it is never sent. */
 export function completeOffer(o: PlanOffer | undefined): PlanOffer | undefined {
   return o && o.kind !== "none" && offerGap(o) === undefined ? o : undefined;
 }

@@ -11,3 +11,5 @@ export function planAgentAllow(ask?: (sentence: string) => boolean | Promise<boo
     return ask ? ask(step.confirm) : false;
   };
 }
+
+// No production agent is created on the plan screen yet; where one is, give it `createAgent({ allow: planAgentAllow(askThePerson) })`. Only tests use it today.

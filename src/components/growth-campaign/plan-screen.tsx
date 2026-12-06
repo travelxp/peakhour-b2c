@@ -92,6 +92,8 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
 
   const latest = React.useRef(plan);
   const dirty = React.useRef(false);
+  /** An edit is waiting to save (`SAVE_AFTER_MS`) or is saving. State, so Start re-renders as disabled; the refs above cannot do that. */
+  const [unsaved, setUnsaved] = React.useState(false);
   const timer = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const saving = React.useRef<Promise<void> | null>(null);
 
@@ -99,7 +101,10 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
   const flush = React.useCallback(async (): Promise<void> => {
     clearTimeout(timer.current);
     if (saving.current) await saving.current.catch(() => undefined);
-    if (!dirty.current) return;
+    if (!dirty.current) {
+      setUnsaved(false);
+      return;
+    }
     const sent = latest.current;
     dirty.current = false;
     const run = save.mutateAsync(sent).then(
@@ -107,6 +112,7 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
         setSaveFailed(false);
         setSavedKey(forecastFingerprint(saved));
         setSavedStamp((n) => n + 1);
+        if (!dirty.current) setUnsaved(false);
       },
       (err) => {
         dirty.current = true;
@@ -126,6 +132,7 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
     const next = { ...latest.current, ...patch, updatedAt: new Date().toISOString() };
     latest.current = next;
     dirty.current = true;
+    setUnsaved(true);
     setPlan(next);
     setStartError(null);
     clearTimeout(timer.current);
@@ -200,7 +207,7 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
             plan={plan}
             canSpend={canSpend}
             checks={checks}
-            checking={preflightBlocksStart(pre)}
+            checking={unsaved || preflightBlocksStart(pre)}
             money={money}
             saved={savedPaused && !saveFailed}
             saveFailed={saveFailed}

@@ -9,6 +9,7 @@ vi.setConfig({ testTimeout: 30_000 });
 
 const boost = vi.hoisted(() => ({ list: [] as Array<{ linkedInPostUrn: string; hookExcerpt: string }>, fail: false }));
 vi.mock("@/lib/api/linkedin-content", () => ({ linkedInContentApi: { boostCandidates: async () => { if (boost.fail) throw new Error("down"); return { candidates: boost.list }; } } }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "b1" } }) }));
 vi.mock("@/lib/api", () => ({ ApiError: class extends Error {}, newActionKey: () => ({}), api: { get: async () => ({}) } }));
 
 const { createAgent } = await import("@ui-sdk/react/agent");
@@ -72,6 +73,11 @@ describe("the url editor", () => {
     const agent = await show(<Held r={url} initial="https://shop.example/a" onClear={onClear} />);
     await set(agent, "Google final url", "");
     expect(onClear).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("Still saved: https://shop.example/a");
+    expect(document.body.textContent).not.toContain("Keep the current link");
+    await press(agent, "Google keep for final url");
+    expect((document.querySelector("input[type=url]") as HTMLInputElement).value).toBe("https://shop.example/a");
+    await set(agent, "Google final url", "");
     await press(agent, "Google remove for final url");
     expect(onClear).toHaveBeenCalledTimes(1);
   });
@@ -200,5 +206,39 @@ describe("the LinkedIn post picker", () => {
     await settle();
     await set(agent, "LinkedIn post", "urn:li:share:222");
     expect(out.at(-1)).toBe("urn:li:share:222");
+  });
+});
+
+describe("round 2", () => {
+  it("a holdout key is never empty, in any script, and the label is capped", async () => {
+    const { holdoutRegionKey } = await import("../plan-sections");
+    expect(holdoutRegionKey("Thrissur")).toBe("thrissur");
+    expect(holdoutRegionKey("New Delhi")).toBe("new-delhi");
+    expect(holdoutRegionKey("मुंबई")).toBe("मुंबई");
+    expect(holdoutRegionKey("!!!").length).toBeGreaterThan(0);
+    expect(holdoutRegionKey("x".repeat(300)).length).toBeLessThanOrEqual(80);
+  });
+
+  it("closing the locations picker with unsaved places saves them", async () => {
+    const agent = await show(<Held r={row({ key: "locations", type: "locations", label: "Locations" })} channel="meta" />);
+    await set(agent, "Meta locations", "Kochi");
+    await press(agent, "Meta add for locations");
+    expect(seen).toEqual([]);
+    await act(async () => { root!.unmount(); });
+    root = undefined;
+    expect(seen.at(-1)).toEqual({ include: [{ kind: "city", key: "Kochi", name: "Kochi" }], exclude: [] });
+  });
+
+  it("a typed LinkedIn id is written only when it is valid", async () => {
+    boost.fail = true;
+    const got: Array<string | undefined> = [];
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const agent = await show(<QueryClientProvider client={qc}><LinkedInPostRow onChange={(u) => got.push(u)} /></QueryClientProvider>);
+    for (let i = 0; i < 40 && !document.querySelector("input[aria-label='LinkedIn post']"); i++) await act(async () => { await new Promise((r) => setTimeout(r, 25)); });
+    await set(agent, "LinkedIn post", "https://linkedin.com/posts/x");
+    expect(got).toEqual([]);
+    expect(document.body.textContent).toContain("That is not a LinkedIn post id");
+    await set(agent, "LinkedIn post", "urn:li:share:123");
+    expect(got.at(-1)).toBe("urn:li:share:123");
   });
 });

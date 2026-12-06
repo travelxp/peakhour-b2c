@@ -43,7 +43,7 @@ export const EDITOR_FOR_TYPE: Record<SettingType, React.ComponentType<EditorProp
 };
 
 /** The size each editor will take, so the row does not jump when it loads. */
-const FALLBACK_HEIGHT: Partial<Record<SettingType, string>> = { locations: "h-28", keywords: "h-20", audiences: "h-20", products: "h-20", schedule: "h-28", daterange: "h-14", text_list: "h-20" };
+const FALLBACK_HEIGHT: Partial<Record<SettingType, string>> = { text: "h-14", url: "h-20", number: "h-14", locations: "h-28", keywords: "h-20", audiences: "h-20", products: "h-20", schedule: "h-28", daterange: "h-14", text_list: "h-20" };
 
 export type { AudiencesValue, DateRangeValue, KeywordsValue, LocationsValue, PickedValue, ScheduleValue };
 

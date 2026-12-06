@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Input as SdkInput } from "@ui-sdk/react/input";
 import { growthApi } from "@/lib/api/growth";
 import { linkedInContentApi } from "@/lib/api/linkedin-content";
+import { useAuth } from "@/providers/auth-provider";
 import { useAudienceSets } from "@/hooks/use-audience-library";
 import { cn } from "@/lib/utils";
 import {
@@ -30,18 +31,21 @@ import { ChoiceSelect, EditorField, INPUT_CLS } from "./setting-editors/parts";
  * first). Where that read fails or returns nothing, an id can still be typed.
  */
 export function LinkedInPostRow({ urn, onChange }: { urn?: string; onChange: (urn: string | undefined) => void }) {
-  const posts = useQuery({ queryKey: ["growth-plan-linkedin-boost-candidates"], queryFn: () => linkedInContentApi.boostCandidates({ limit: 10 }), staleTime: 60_000 });
+  const { business } = useAuth();
+  const [typedUrn, setTypedUrn] = React.useState(urn ?? "");
+  const posts = useQuery({ queryKey: ["growth-plan-linkedin-boost-candidates", business?._id], enabled: !!business?._id, queryFn: () => linkedInContentApi.boostCandidates({ limit: 10 }), staleTime: 60_000 });
   const list = posts.data?.candidates ?? [];
   const typed = posts.isError || (posts.isSuccess && list.length === 0);
   const items = list.map((c) => ({ value: c.linkedInPostUrn, label: c.hookExcerpt.length > 70 ? `${c.hookExcerpt.slice(0, 70)}...` : c.hookExcerpt || c.linkedInPostUrn }));
   const known = !urn || items.some((i) => i.value === urn);
-  const bad = !!urn && !LINKEDIN_POST.test(urn);
+  const typedBad = typedUrn.trim() !== "" && !LINKEDIN_POST.test(typedUrn.trim());
+  const bad = typedBad || (!!urn && !LINKEDIN_POST.test(urn));
   return (
     <PlanRow
       title="The LinkedIn post to put money behind"
       note={<span className="block space-y-1">
         {posts.isPending ? <span className="block h-9 w-72 animate-pulse rounded-md bg-muted" aria-hidden /> : typed ? (
-          <SdkInput aria-label="LinkedIn post" value={urn ?? ""} placeholder="urn:li:share:1234567890" aria-invalid={bad} onValueChange={(v) => onChange(v.trim() || undefined)} />
+          <SdkInput aria-label="LinkedIn post" value={typedUrn} placeholder="urn:li:share:1234567890" aria-invalid={typedBad} onValueChange={(v) => { setTypedUrn(v); const t = v.trim(); if (!t) onChange(undefined); else if (LINKEDIN_POST.test(t)) onChange(t); }} />
         ) : (
           <ChoiceSelect label="LinkedIn post" items={known ? items : [...items, { value: urn!, label: urn! }]} value={urn ?? null} placeholder="Choose a post" onChange={(v) => onChange(v || undefined)} />
         )}
@@ -248,20 +252,32 @@ export function LandCard({ plan, update }: Pick<SectionProps, "plan" | "update">
 }
 
 /** 8. How it is measured. */
+const HOLDOUT_LABEL_MAX = 200;
+
+/** A key for a place name in any script: its letters and digits, lower case, joined by dashes. A name with none (only symbols) gets a short hash, so the key is never empty. At most 80 characters, as the api takes. */
+export function holdoutRegionKey(label: string): string {
+  const words = label.normalize("NFC").toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+  const key = words.join("-").slice(0, 80);
+  if (key) return key;
+  let h = 5381;
+  for (const ch of label) h = ((h * 33) ^ ch.codePointAt(0)!) >>> 0;
+  return `region-${h.toString(36)}`;
+}
+
 /** The region held out. There is no region search to read, so a country code and the place's name are typed; the key is the name in lower case with dashes. */
 export function HoldoutRegionPicker({ region, onChange }: { region?: PlanHoldoutRegion; onChange: (r: PlanHoldoutRegion | undefined) => void }) {
   const [label, setLabel] = React.useState(region?.label ?? "");
   const [country, setCountry] = React.useState(region?.country ?? "");
   const push = (l: string, c: string) => {
-    const name = l.trim();
+    const name = l.trim().slice(0, HOLDOUT_LABEL_MAX);
     const code = c.trim().toUpperCase();
-    if (name && /^[A-Z]{2}$/.test(code)) onChange({ country: code, regionKey: name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""), label: name });
+    if (name && /^[A-Z]{2}$/.test(code)) onChange({ country: code, regionKey: holdoutRegionKey(name), label: name });
     else if (!name && !code) onChange(undefined);
   };
   return (
     <div className="flex flex-wrap items-start gap-3 py-2">
       <EditorField label="Hold out region" hint="The place to leave out, for example Thrissur.">
-        <SdkInput value={label} placeholder="Thrissur" className={INPUT_CLS} onValueChange={(v) => { setLabel(v); push(v, country); }} />
+        <SdkInput value={label} maxLength={HOLDOUT_LABEL_MAX} placeholder="Thrissur" className={INPUT_CLS} onValueChange={(v) => { setLabel(v); push(v, country); }} />
       </EditorField>
       <EditorField label="Hold out country" hint="Two letters, for example IN.">
         <SdkInput value={country} maxLength={2} placeholder="IN" className={INPUT_CLS} onValueChange={(v) => { setCountry(v); push(label, v); }} />

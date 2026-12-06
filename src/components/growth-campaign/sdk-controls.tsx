@@ -21,11 +21,11 @@ export function SwitchControl({ label, checked, onChange, disabled }: { label: s
 }
 
 /** A labelled whole-number field (money or a count). `null` is empty. */
-export function AmountField({ label, value, onChange, min = 0, max, placeholder, visibleLabel = true }: { label: string; value: number | null; onChange: (next: number | null) => void; min?: number; max?: number; placeholder?: string; visibleLabel?: boolean }) {
+export function AmountField({ label, value, onChange, min = 0, max, step, placeholder, visibleLabel = true }: { label: string; value: number | null; onChange: (next: number | null) => void; min?: number; max?: number; step?: number; placeholder?: string; visibleLabel?: boolean }) {
   return (
     <Field className="grid gap-1 text-sm">
       <FieldLabel className={visibleLabel ? "font-medium" : "sr-only"}>{label}</FieldLabel>
-      <NumberInput value={value} min={min} max={max} onValueChange={(v) => onChange(typeof v === "number" && Number.isFinite(v) ? v : null)}>
+      <NumberInput value={value} min={min} max={max} step={step} onValueChange={(v) => onChange(typeof v === "number" && Number.isFinite(v) ? v : null)}>
         <NumberInputControl placeholder={placeholder} className="h-9 w-full rounded-md border bg-background px-2 text-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring" />
       </NumberInput>
     </Field>
