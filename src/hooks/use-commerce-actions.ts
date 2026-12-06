@@ -16,6 +16,7 @@ import {
   type ActionFailure,
 } from "@/lib/commerce-action-status";
 import type { ActivityItem } from "@/hooks/use-commerce-activity";
+import { approvalFailure } from "@/lib/commerce-decide";
 import { showToast } from "@/lib/show-toast";
 
 /**
@@ -77,7 +78,7 @@ export function useApproveAction() {
   return useMutation<{ status: string }, ApiError, string>({
     mutationFn: (id) => api.post<{ status: string }>(store.path(`/v1/commerce/actions/${id}/approve`), {}),
     onSuccess: () => toast.success("Approved — ready to ship"),
-    onError: (e) => toast.error(e.message || "Couldn't approve this action"),
+    onError: (e) => toast.error("Couldn't approve this action", { description: approvalFailure(e) }),
     onSettled: () => invalidate(),
   });
 }

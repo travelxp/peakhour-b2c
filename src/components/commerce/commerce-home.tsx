@@ -10,6 +10,7 @@ import { Progress } from "@/components/ui/progress";
 import { Tile, TileGrid } from "@/components/console/tile";
 import { WorkLog, type WorkLogRow } from "@/components/console/work-log";
 import { ApproveRecButton, RejectRecButton, RoleNotice } from "@/components/commerce/approve-rec-button";
+import { PendingExecutions } from "@/components/commerce/pending-executions";
 import { CommerceGate } from "@/components/commerce/commerce-states";
 import { useCommerceMoney } from "@/hooks/use-commerce-money";
 import { useLocale } from "@/hooks/use-locale";
@@ -41,6 +42,7 @@ export function CommerceHome() {
     <CommerceGate name="Commerce home" feature="commerce.command_center">
       <div className="flex flex-col gap-4">
         <NeedsYouCard />
+        <PendingExecutions />
         <HomeTiles />
         <DidCard />
         <StoresCard />
