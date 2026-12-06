@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { Flag } from "lucide-react";
@@ -27,7 +28,6 @@ import { HeldBadge, useThreadHoldFlow } from "@/components/inbox/legal-hold";
 import { Bubble, DaySeparator } from "@/components/inbox/message-bubble";
 import type { MessageMedia } from "@/lib/inbox-media";
 import { StatusPill, TestChip, UnreadDot } from "@/components/inbox/inbox-badges";
-import { ManagePanel } from "@/components/inbox/manage-panel";
 import { ThreadHeader } from "@/components/inbox/thread-header";
 import { AssigneeBadge, CsatBadge, TagChips, TimerChip, ViewersText } from "@/components/inbox/desk-badges";
 import { SavedViews } from "@/components/inbox/saved-views";
@@ -41,7 +41,6 @@ import { ErrorState } from "@/components/console/page-states";
 import { ConversationList, ListShortcutHint, useListShortcuts } from "@/components/inbox/conversation-list";
 import { Toolbar } from "@/components/console/toolbar";
 import { useNeedsYou } from "@/hooks/use-needs-you";
-import { TeamDeskSheet } from "@/components/inbox/team-desk-card";
 import { useDeleteNote, useDeskTags, useDeskTeam, usePresence, useThreadNotes, useChatAssistant } from "@/hooks/use-inbox-desk";
 import {
   ASSIGNEE_FILTERS,
@@ -121,6 +120,10 @@ import {
   filtersOfChip,
   type ConversationChip,
 } from "@/lib/inbox-view";
+
+// ★LOADED ON DEMAND (bundle budget): the team desk sheet and the manage panel are opened from a button, not shown with the list.
+const TeamDeskSheet = dynamic(() => import("@/components/inbox/team-desk-card").then((m) => m.TeamDeskSheet), { ssr: false });
+const ManagePanel = dynamic(() => import("@/components/inbox/manage-panel").then((m) => m.ManagePanel), { ssr: false });
 
 /**
  * The Conversations tab (Inbox phase 1): WhatsApp and storefront chats in one list, a thread beside it, and, below `lg`, the two as

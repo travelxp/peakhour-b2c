@@ -2,17 +2,15 @@
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { toast } from "sonner";
 import { Button } from "@/components/inbox/sdk-button";
 import { Input } from "@ui-sdk/react/input";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
-import { QuickReplyTextarea } from "@/components/inbox/quick-reply-textarea";
-import { TemplatePickerDialog } from "@/components/inbox/template-picker-dialog";
 import { useInboxPrices, useSuggestReply, useWaReply, useWaStudioTemplates } from "@/hooks/use-wa-conversations";
 import { useChatAssistant } from "@/hooks/use-inbox-desk";
 import { SavedReplyPicker } from "@/components/inbox/saved-reply-picker";
-import { WaRichSend } from "@/components/inbox/wa-rich-send";
 import { actionError, maskedCustomerLabel, priced } from "@/lib/inbox-customer";
 import { channelOfThreadKey } from "@/lib/inbox-view";
 import { listFetchState, showsSkeleton } from "@/lib/list-fetch-state";
@@ -50,6 +48,15 @@ import {
   type ReplyPayload,
   type ReplyWindow,
 } from "@/lib/wa-inbox-reply";
+
+// ★LOADED ON DEMAND (bundle budget): the "/" menu and the template dialog pull ui-sdk's trigger-menu, dialog and listbox, which the thread
+// does not need to show first. The reply box shows a plain textarea with the same draft while the menu code arrives.
+const QuickReplyTextarea = dynamic(() => import("@/components/inbox/quick-reply-textarea").then((m) => m.QuickReplyTextarea), {
+  ssr: false,
+  loading: () => <Textarea aria-label="Reply to the shopper" rows={3} disabled className="w-full rounded-md border bg-background p-2 text-sm" />,
+});
+const WaRichSend = dynamic(() => import("@/components/inbox/wa-rich-send").then((m) => m.WaRichSend), { ssr: false });
+const TemplatePickerDialog = dynamic(() => import("@/components/inbox/template-picker-dialog").then((m) => m.TemplatePickerDialog), { ssr: false });
 
 /**
  * WA T4: the box under a WhatsApp thread that a team member replies from.

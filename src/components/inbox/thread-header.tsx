@@ -3,13 +3,30 @@
 import type { ReactNode } from "react";
 import { ChevronLeft, MoreHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { ThreadStatusSelect } from "@/components/inbox/thread-status-select";
+import { Suspense, lazy } from "react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { HeldBadge } from "@/components/inbox/legal-hold";
 import { ChannelChip, StatusPill, TestChip } from "@/components/inbox/inbox-badges";
 import type { Channel, InboxState } from "@/lib/inbox-view";
 
 type HeldBy = Parameters<typeof HeldBadge>[0]["held"];
+
+// ★LOADED ON DEMAND (bundle budget): ui-sdk's Select. Until it arrives, a button of the same look shows the same status; the fallback is
+// built from the props, so the header reads the same either way.
+const LazyStatusSelect = lazy(() => import("@/components/inbox/thread-status-select").then((m) => ({ default: m.ThreadStatusSelect })));
+function ThreadStatusSelect(props: React.ComponentProps<typeof LazyStatusSelect>) {
+  return (
+    <Suspense
+      fallback={
+        <Button variant="outline" size="sm" disabled={props.disabled} aria-label="Conversation status">
+          {props.isDone ? "Done" : "Open"}
+        </Button>
+      }
+    >
+      <LazyStatusSelect {...props} />
+    </Suspense>
+  );
+}
 
 /**
  * The open conversation's header (Inbox phase 1; Mark done, Return to AI and the customer toggle, phase 2).

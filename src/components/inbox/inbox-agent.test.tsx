@@ -80,6 +80,10 @@ async function mount(node: React.ReactNode) {
   await act(async () => {
     root!.render(<QueryClientProvider client={qc}>{node}</QueryClientProvider>);
   });
+  // the composer's "/" menu and template dialog load on demand (bundle budget): wait for them
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 50));
+  });
 }
 
 const THREAD = "whatsapp:pn1:919812345678";
