@@ -78,3 +78,18 @@ describe("emptyByPillar", () => {
     expect(Object.keys(emptyByPillar()).sort()).toEqual([...NEEDS_YOU_PILLARS].sort());
   });
 });
+
+describe("mapNeedsYou groups (NQ)", () => {
+  it("carries the api's per-pillar groups as they come", () => {
+    const r = mapNeedsYou(wire({ total: 4, groups: [{ pillar: "content", count: 4, titles: ["a", "b", "c"], more: 1, href: "/dashboard/content/needs-ok", verb: "Review", since: "2026-12-04T12:00:00Z" }] }), false, NOW);
+    expect(r.groups).toEqual([{ pillar: "content", count: 4, titles: ["a", "b", "c"], more: 1, href: "/dashboard/content/needs-ok", verb: "Review", since: "2026-12-04T12:00:00Z" }]);
+  });
+  it("groups are null (not empty) from an api that sent none, so Home falls back to byPillar", () => {
+    expect(mapNeedsYou(wire(), false, NOW).groups).toBeNull();
+    expect(mapNeedsYou(undefined, false, NOW).groups).toBeNull();
+  });
+  it("keeps a grouped row's count and ids for the detail page", () => {
+    const r = mapNeedsYou(wire({ byPillar: { content: [item({ count: 5, ids: ["p1", "p2"] })] as never } }), false, NOW);
+    expect(r.byPillar.content[0]).toMatchObject({ count: 5, ids: ["p1", "p2"] });
+  });
+});

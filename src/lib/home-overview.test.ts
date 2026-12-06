@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   connectedAccounts,
   formatStoreMoney,
+  homeNeedsGroupRows,
   homeNeedsRows,
   needsYouSummary,
   setupDoneCount,
@@ -201,5 +202,32 @@ describe("setupSteps", () => {
     expect(hrefs).toContain("/dashboard/settings/autonomy");
     expect(hrefs).toContain("/dashboard/settings/team");
     expect(hrefs).toContain("/dashboard/leads");
+  });
+});
+
+describe("homeNeedsGroupRows (NQ)", () => {
+  const NOW = new Date("2026-12-06T12:00:00Z");
+  it("one row per pillar: pill count, titles joined, \"and N more\", the group verb and link", () => {
+    const rows = homeNeedsGroupRows([{ pillar: "content", count: 4, titles: ["Cardamom story", "Hamper teaser", "Pepper news"], more: 1, href: "/dashboard/content/needs-ok", verb: "Review", since: "2026-12-04T12:00:00Z" }], emptyByPillar(), NOW);
+    expect(rows).toEqual([{ id: "group:content", title: "Cardamom story, Hamper teaser, Pepper news", meta: "and 1 more · waiting 2 days", verb: "Review", href: "/dashboard/content/needs-ok", pillar: "content", pillarCount: 4 }]);
+  });
+  it("no \"and more\" and no age when there is none", () => {
+    const [r] = homeNeedsGroupRows([{ pillar: "account", count: 1, titles: ["Reconnect X"], more: 0, href: "/dashboard/integrations", verb: "Reconnect" }], emptyByPillar(), NOW);
+    expect(r).not.toHaveProperty("meta");
+  });
+  it("falls back to every deduped row when the api sent no groups", () => {
+    const by = emptyByPillar();
+    by.growth.push(item("g1", "growth"));
+    expect(homeNeedsGroupRows(null, by).map((r) => r.id)).toEqual(["g1"]);
+  });
+  it("an empty group list is an empty Home list, not the fallback", () => {
+    expect(homeNeedsGroupRows([], emptyByPillar())).toEqual([]);
+  });
+});
+
+describe("homeNeedsGroupRows atLeast (NQ review)", () => {
+  it("a group whose count stopped at what was read reads N+ in its pill", () => {
+    const [r] = homeNeedsGroupRows([{ pillar: "content", count: 1, titles: ["50+ posts need a fix on Instagram"], more: 0, href: "/h", verb: "Review", atLeast: true }], emptyByPillar(), new Date("2026-12-06T12:00:00Z"));
+    expect(r).toMatchObject({ pillarCount: 1, pillarCountAtLeast: true });
   });
 });

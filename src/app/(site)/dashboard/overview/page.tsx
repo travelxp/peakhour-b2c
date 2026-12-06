@@ -11,12 +11,12 @@ import { WindowPicker, useWindow } from "@/components/console/window-picker";
 import { WorkLog } from "@/components/console/work-log";
 import { DiscoveryProgressStrip } from "@/components/dashboard/discovery-progress-strip";
 import { useNeedsYou } from "@/hooks/use-needs-you";
-import { useWorkLog } from "@/hooks/use-work-log";
+import { useWorkLogSummary } from "@/hooks/use-work-log";
 import { useHomeSummary } from "@/hooks/use-home-summary";
 import { useSetupChecks } from "@/hooks/use-home-tiles";
 import { useOrgMembers } from "@/hooks/use-control-plane";
 import { displayBusinessName } from "@/lib/business-name";
-import { connectedAccounts, homeNeedsRows, needsYouSummary, setupDoneCount, setupSteps, type HomeSetupStep } from "@/lib/home-overview";
+import { connectedAccounts, homeNeedsGroupRows, needsYouSummary, setupDoneCount, setupSteps, type HomeSetupStep } from "@/lib/home-overview";
 import type { BusinessApp } from "@/lib/api/business-apps";
 import type { Integration } from "../integrations/_components/shared";
 import { HomeTiles } from "./_components/home-tiles";
@@ -47,7 +47,7 @@ function HomePage() {
   const { org, business } = useAuth();
   const w = useWindow();
   const needs = useNeedsYou();
-  const log = useWorkLog({ window: w });
+  const log = useWorkLogSummary({ window: w });
   const home = useHomeSummary();
   const setupChecks = useSetupChecks();
 
@@ -99,7 +99,7 @@ function HomePage() {
       {pending?.activeJob && <DiscoveryProgressStrip jobId={pending.activeJob.jobId} />}
 
       <NeedsYouList
-        items={homeNeedsRows(needs.byPillar)}
+        items={homeNeedsGroupRows(needs.groups, needs.byPillar)}
         status={needs.status}
         onRetry={needs.refetch}
         summary={needsYouSummary(needs.total, needs.byPillar)}
