@@ -20,30 +20,11 @@ import { isPresenceRoute, routeKeyFromPath } from "@/providers/ask-context-provi
 import { ListingChangeCard } from "@/components/ask/listing-change-card";
 import { uniqueCards } from "@/lib/presence-change-card";
 import { SwitchBusinessCardView, switchCardsFrom } from "@/components/ask/switch-business-card";
-
-/** Friendly labels for the analytics tools (falls back to a prettified name). */
-const TOOL_LABELS: Record<string, string> = {
-  gsc_search_digest: "Checking search performance",
-  gsc_action_worklist: "Finding SEO actions",
-  gsc_site_health: "Checking index health",
-  gsc_top_queries: "Reading top search queries",
-  ga4_conversion_funnel: "Reading website traffic",
-  ga4_top_pages: "Reading top pages",
-  ga4_acquisition_channels: "Reading traffic sources",
-  ga4_run_report: "Running a custom GA4 report",
-  presence_places: "Reading your listings",
-  presence_reviews: "Reading your reviews",
-  presence_insights: "Reading how customers used your listing",
-  presence_waiting: "Checking what is waiting for you",
-  propose_listing_change: "Preparing a change for you to approve",
-};
+import { FOLLOWUPS_TOOL, toolChipLabel } from "@/lib/ask-tool-label";
+import { useAskLabels } from "@/hooks/use-ask-threads";
 
 /** The Presence engine's tools that return change cards (PE-09). */
 const CARD_TOOLS = new Set(["propose_listing_change", "presence_waiting"]);
-
-function toolLabel(name: string): string {
-  return TOOL_LABELS[name] ?? name.replace(/_/g, " ");
-}
 
 const SUGGESTIONS = [
   "How's my website traffic and search doing?",
@@ -84,6 +65,8 @@ function ToolChip({ label, done }: { label: string; done: boolean }) {
 function MessageView({ message }: { message: UIMessage }) {
   const isUser = message.role === "user";
   const parts = (message.parts ?? []) as AskPart[];
+  // Chip words come from the api (the tool's output, or its label list before the output exists); the app keeps no table of them.
+  const labels = useAskLabels().data?.labels;
 
   const textParts = parts.filter((p) => p.type === "text" && p.text);
   const toolParts = parts.filter(
@@ -98,7 +81,8 @@ function MessageView({ message }: { message: UIMessage }) {
           {toolParts.map((p, i) => {
             const name = p.type === "dynamic-tool" ? (p.toolName ?? "tool") : p.type.slice("tool-".length);
             const done = p.state === "output-available" || p.state === "output-error";
-            return <ToolChip key={i} label={toolLabel(name)} done={done} />;
+            if (name === FOLLOWUPS_TOOL) return null; // the next questions are chips under the answer, not a "reading" step
+            return <ToolChip key={i} label={toolChipLabel(name, p.output, labels)} done={done} />;
           })}
         </div>
       )}
