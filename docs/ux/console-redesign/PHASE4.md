@@ -351,6 +351,37 @@ One lane per area. Each adds an engine under `src/v1/ai/ask/engines/<area>/`, wi
 
 **K10: Ask acts on the page** (api + b2c, no migration unless a prompt row: 1810–1819). Covers everything in section 1b under "Ask acts on the page". It also converts the plan page's remaining controls (the cards' switches, budget and date fields, goal chips) to ui-sdk parts, so the agent can see them.
 
+**K11: interactive answers in Ask** (api + b2c, 1820–1829). Owner, 2026-12-06: "ui-sdk would be required in the Chat where the user interacts on Peakhour using Ask Me and Chats. We can create excellent UI experience in the Chat."
+
+Helpers and the model can return typed **answer parts**, in a `ui` tool output with a zod schema in K0's kit. b2c renders each part with ui-sdk components in the message:
+- **`choice`:** one or several options, such as which business, campaign or window. A RadioGroup, or a Select or Combobox for more than 6 options. The pick is sent back as the member's structured reply.
+- **`form`:** a mini form for missing details, built from Field with Input, NumberInput, a date range, a product Combobox or Switch, plus a submit labelled with what happens next.
+- **`setting_editor`:** a G0 editor rendered inline (location, audience, keywords, budget). Saving goes through the plan route.
+- **`table`:** sortable, with Tabs for the window or business, and an "Open" source link.
+- **`progress`:** a running job, such as a draft or Start, with Stop where the job allows it.
+- **`action_card`:** K0's.
+
+**Rules for answer parts:**
+- Every part is agent-visible with a unique name.
+- Anything that spends, sends or starts carries `data-agent-confirm`.
+- A part a person answered becomes read-only in the thread history.
+- A part is never the only way to answer: typing still works.
+- Persona rows teach the model when to use a part instead of asking in prose. Tests cover each part's render, pick, submit and agent `act`.
+
+**C1: Inbox chats on ui-sdk** (b2c, plus api if a route is missing, 1830–1839). The customer conversation screens under `/dashboard/inbox/**` (`src/components/inbox/**`):
+- **Conversation list:** a keyboard-navigable Listbox with unread state, plus filters and search.
+- **Thread and composer:**
+  - a Textarea with "/" quick replies (Combobox over the saved replies);
+  - a template picker Dialog (approved WhatsApp templates, with their price in Peaks where one applies);
+  - attachments from Drive (DrivePicker stays the one media picker);
+  - assign Menu, status Select and notes;
+  - "Draft a reply" from Ask, inline, editable and never auto-sent.
+- **Rules:**
+  - Send carries `data-agent-confirm` ("Sends this reply to <masked customer>").
+  - Every control is named.
+  - It keeps every existing behaviour: consent, the 24-hour window, templates outside it, legal holds, masking.
+  - Agent test, and prototype parity with the Inbox section.
+
 ### Wave 3: proof
 
 - **K-EV:** a fixed set of 80 questions, at least 6 per area, plus whole-org, permission and Hinglish questions.
