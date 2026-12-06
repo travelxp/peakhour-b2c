@@ -5,7 +5,7 @@ import { Settings2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { HoldsCard } from "@/components/inbox/legal-hold";
-import { canManageHolds } from "@/lib/legal-hold";
+import { canSeeManagePanel } from "@/lib/legal-hold";
 import { rangeExportPath } from "@/lib/wa-conversation-export";
 
 /**
@@ -32,7 +32,7 @@ export function ManagePanel({
   const [open, setOpen] = useState(false);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  if (!canManageHolds(role) && !canExport) return null;
+  if (!canSeeManagePanel(role, canExport)) return null;
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>

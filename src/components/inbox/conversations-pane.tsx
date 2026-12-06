@@ -25,6 +25,7 @@ import { useOrgMembers } from "@/hooks/use-control-plane";
 import { useAuth } from "@/providers/auth-provider";
 import { WaComposer, useComposerMemory, useReplyWindow } from "@/components/inbox/wa-composer";
 import { HeldBadge, useThreadHoldFlow } from "@/components/inbox/legal-hold";
+import { canSeeManagePanel } from "@/lib/legal-hold";
 import { Bubble, DaySeparator } from "@/components/inbox/message-bubble";
 import type { MessageMedia } from "@/lib/inbox-media";
 import { StatusPill, TestChip, UnreadDot } from "@/components/inbox/inbox-badges";
@@ -837,7 +838,7 @@ export function ConversationsPane({
           />
           <div className="flex shrink-0 items-center gap-1.5">
             <TeamDeskSheet role={role} />
-            <ManagePanel role={role} canExport={canExport} exporting={exporting} onRunExport={runExport} onOpenThread={(id) => onSelect(id)} />
+            {canSeeManagePanel(role, canExport) && <ManagePanel role={role} canExport={canExport} exporting={exporting} onRunExport={runExport} onOpenThread={(id) => onSelect(id)} />}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Channel">
