@@ -35,6 +35,8 @@ export interface NeedsYouItem {
   /** A grouped row: how many things it stands for, and their ids (for the detail page). */
   count?: number;
   ids?: string[];
+  /** The count stopped at what was read ("50+ posts need a fix"). */
+  atLeast?: boolean;
 }
 
 /** One Home row per pillar, as the api groups it. */
@@ -46,6 +48,8 @@ export interface NeedsYouGroup {
   href: string;
   verb: string;
   since?: string;
+  /** A row in the pillar has a count that stopped at what was read. */
+  atLeast?: boolean;
 }
 
 export interface AlsoWaiting {
@@ -100,7 +104,7 @@ export function mapNeedsYou(answer: NeedsYouWire | undefined, failed: boolean, n
       byPillar[p] = (answer.byPillar[p] ?? []).map((it) => {
         const age = waitingFor(it.since, now);
         const meta = [it.meta, age].filter(Boolean).join(" · ");
-        return { id: it.id, pillar: it.pillar, kind: it.kind, title: it.title, ...(meta ? { meta } : {}), href: it.href, verb: it.verb, ...(it.since ? { since: it.since } : {}), ...(it.count ? { count: it.count } : {}), ...(it.ids?.length ? { ids: it.ids } : {}) };
+        return { id: it.id, pillar: it.pillar, kind: it.kind, title: it.title, ...(meta ? { meta } : {}), href: it.href, verb: it.verb, ...(it.since ? { since: it.since } : {}), ...(it.count ? { count: it.count } : {}), ...(it.ids?.length ? { ids: it.ids } : {}), ...(it.atLeast ? { atLeast: true } : {}) };
       });
     }
   }
@@ -108,7 +112,7 @@ export function mapNeedsYou(answer: NeedsYouWire | undefined, failed: boolean, n
   return {
     total: unreadable || !answer ? null : answer.total,
     byPillar,
-    groups: answer?.groups ? answer.groups.map((g) => ({ pillar: g.pillar, count: g.count, titles: g.titles, more: g.more, href: g.href, verb: g.verb, ...(g.since ? { since: g.since } : {}) })) : null,
+    groups: answer?.groups ? answer.groups.map((g) => ({ pillar: g.pillar, count: g.count, titles: g.titles, more: g.more, href: g.href, verb: g.verb, ...(g.since ? { since: g.since } : {}), ...(g.atLeast ? { atLeast: true } : {}) })) : null,
     alsoWaiting: answer?.alsoWaiting ?? { inbox: null, leads: null, comments: null, googleReviews: null },
     alsoWaitingReasons: answer?.alsoWaitingReasons ?? {},
     alsoWaitingAtLeast: answer?.alsoWaitingAtLeast ?? {},

@@ -99,9 +99,15 @@ export function useWorkLog({ pillar, window }: UseWorkLogArgs): WorkLog {
 }
 
 /** Pure: the api's summary rows as Home's rows (one per verb and pillar). Exported for tests. */
-export function mapWorkLogSummary(data: WorkLogSummaryWire | undefined, failed: boolean): Pick<WorkLog, "rows" | "status" | "note"> {
+export function mapWorkLogSummary(data: WorkLogSummaryWire | WorkLogPageWire | undefined, failed: boolean): Pick<WorkLog, "rows" | "status" | "note"> {
   if (failed) return { rows: [], status: "error" };
   if (!data) return { rows: [], status: "loading" };
+  if (!Array.isArray((data as Partial<WorkLogSummaryWire>).rows)) {
+    // An older api ignores `mode=summary` and answers the per-item feed: list that, and if it is not that either, say it could not be read (never throw).
+    const feed = data as Partial<WorkLogPageWire>;
+    return Array.isArray(feed.entries) ? { ...mapWorkLog([feed as WorkLogPageWire], false) } : { rows: [], status: "error" };
+  }
+  data = data as WorkLogSummaryWire;
   return {
     rows: data.rows.map((r) => ({ id: r.id, title: r.title, meta: PILLAR_WORD[r.pillar], ...(r.href ? { href: r.href, linkLabel: r.linkLabel } : {}) })),
     status: "ok",

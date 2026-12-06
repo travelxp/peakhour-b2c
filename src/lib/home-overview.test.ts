@@ -224,3 +224,10 @@ describe("homeNeedsGroupRows (NQ)", () => {
     expect(homeNeedsGroupRows([], emptyByPillar())).toEqual([]);
   });
 });
+
+describe("homeNeedsGroupRows atLeast (NQ review)", () => {
+  it("a group whose count stopped at what was read reads N+ in its pill", () => {
+    const [r] = homeNeedsGroupRows([{ pillar: "content", count: 1, titles: ["50+ posts need a fix on Instagram"], more: 0, href: "/h", verb: "Review", atLeast: true }], emptyByPillar(), new Date("2026-12-06T12:00:00Z"));
+    expect(r).toMatchObject({ pillarCount: 1, pillarCountAtLeast: true });
+  });
+});

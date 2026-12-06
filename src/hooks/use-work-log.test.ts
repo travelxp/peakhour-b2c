@@ -60,3 +60,15 @@ describe("mapWorkLogSummary (NQ)", () => {
     expect(mapWorkLogSummary({ rows: [], days: 7, failedSources: ["job"], generatedAt: "x" }, false).note).toMatch(/could not be read/);
   });
 });
+
+describe("mapWorkLogSummary against an older api (NQ review)", () => {
+  it("an api that ignores mode=summary answers the feed: Home lists those rows, it does not throw", () => {
+    const r = mapWorkLogSummary(page([entry("a"), entry("b")]), false);
+    expect(r.status).toBe("ok");
+    expect(r.rows.map((x) => x.id)).toEqual(["a", "b"]);
+  });
+  it("an answer with neither rows nor entries is the error state, never a throw", () => {
+    expect(mapWorkLogSummary({ days: 7 } as never, false)).toMatchObject({ status: "error", rows: [] });
+    expect(mapWorkLogSummary({ rows: null } as never, false)).toMatchObject({ status: "error" });
+  });
+});

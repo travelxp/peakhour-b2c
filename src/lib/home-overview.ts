@@ -100,7 +100,7 @@ export function homeNeedsGroupRows(groups: NeedsYouGroup[] | null, byPillar: Rec
   return groups.map((g) => {
     const age = waitingFor(g.since, now);
     const meta = [g.more > 0 ? `and ${g.more} more` : "", age].filter(Boolean).join(" · ");
-    return { id: `group:${g.pillar}`, title: g.titles.join(", "), ...(meta ? { meta } : {}), verb: g.verb, href: g.href, pillar: g.pillar, pillarCount: g.count };
+    return { id: `group:${g.pillar}`, title: g.titles.join(", "), ...(meta ? { meta } : {}), verb: g.verb, href: g.href, pillar: g.pillar, pillarCount: g.count, ...(g.atLeast ? { pillarCountAtLeast: true } : {}) };
   });
 }
 

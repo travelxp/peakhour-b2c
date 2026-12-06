@@ -25,6 +25,7 @@ export interface NeedsYouItemWire {
   /** A grouped row ("5 posts need a fix on Instagram"): how many things it stands for, and their ids. Absent on an older api. */
   count?: number;
   ids?: string[];
+  atLeast?: boolean;
 }
 
 /** One Home row per pillar (api row NQ): "Content · 3", up to three titles, "and N more". Absent on an older api. */
@@ -36,6 +37,7 @@ export interface NeedsYouGroupWire {
   href: string;
   verb: string;
   since: string | null;
+  atLeast?: boolean;
 }
 
 export interface AlsoWaitingWire {
