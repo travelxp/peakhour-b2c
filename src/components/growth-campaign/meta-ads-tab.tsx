@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button as SdkButton } from "@ui-sdk/react/button";
+import { Radio, RadioGroup } from "@ui-sdk/react/radio";
+import { useAuth } from "@/providers/auth-provider";
 import { ConfirmAction } from "@/components/console/confirm-action";
 import { EmptyState } from "@/components/console/page-states";
 import { StatusPill } from "@/components/console/status-pill";
@@ -20,12 +22,24 @@ import type { CampaignDetail } from "./use-campaign-detail";
  * ★Anyone who can see the campaign may pause an ad; switching one on, and adding one, are the owner's or an admin's (`canSpend`). A new ad is made paused.
  * ★The ad text, button, link and enhancements of an ad Meta already holds cannot be edited (Meta does not allow it): add a changed ad and pause the old one.
  */
+/** Only an ad that is itself paused can be switched on here. One held back by its campaign or ad set (CAMPAIGN_PAUSED, ADSET_PAUSED) is switched on above it. */
+const isOwnPaused = (a: { status: string; effectiveStatus?: string }) => (a.effectiveStatus ? a.effectiveStatus.toUpperCase() === "PAUSED" : a.status.toLowerCase() === "paused");
+
 export function MetaAdsTab({ detail, canSpend, onChanged }: { detail: CampaignDetail; canSpend: boolean | undefined; onChanged: () => void }) {
   const qc = useQueryClient();
   const [adding, setAdding] = React.useState(false);
   const [pick, setPick] = React.useState("");
   const [confirming, setConfirming] = React.useState(false);
-  const approved = useQuery({ queryKey: ["growth-campaign-approved-meta-ads"], queryFn: campaignAdsApi.approved, enabled: adding });
+  // The approved ads are this business's: keyed by it, so switching business never shows another's.
+  const { business } = useAuth();
+  const businessId = business?._id;
+  const approved = useQuery({ queryKey: ["growth-campaign-approved-meta-ads", businessId], enabled: adding && !!businessId, queryFn: campaignAdsApi.approved });
+  // One key per attempt at adding THIS ad: a retry or a double click carries the same key, so the api finds the ad it already made.
+  const keyRef = React.useRef<{ pick: string; key: string } | null>(null);
+  const keyFor = (id: string) => {
+    if (keyRef.current?.pick !== id) keyRef.current = { pick: id, key: (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64) };
+    return keyRef.current.key;
+  };
   const refresh = () => { void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); onChanged(); };
 
   const setStatus = useMutation({
@@ -34,8 +48,8 @@ export function MetaAdsTab({ detail, canSpend, onChanged }: { detail: CampaignDe
     onError: (e) => toast.error(e instanceof Error ? e.message : "The ad's status did not change."),
   });
   const add = useMutation({
-    mutationFn: () => campaignAdsApi.add(detail.id, { adAccountId: detail.account ?? "", adSetId: detail.adSetId ?? "", creativeId: pick }),
-    onSuccess: () => { toast.success("Ad added, paused. Switch it on when you are ready."); setAdding(false); setPick(""); refresh(); },
+    mutationFn: () => campaignAdsApi.add(detail.id, { adAccountId: detail.account ?? "", adSetId: detail.adSetId ?? "", creativeId: pick, idempotencyKey: keyFor(pick) }),
+    onSuccess: () => { toast.success("Ad added, paused. Switch it on when you are ready."); keyRef.current = null; setAdding(false); setPick(""); refresh(); },
     onError: (e) => toast.error(refusalOf(e, "The ad was not added. Nothing changed.").message),
   });
 
@@ -62,7 +76,7 @@ export function MetaAdsTab({ detail, canSpend, onChanged }: { detail: CampaignDe
                 {s.running ? (
                   <SdkButton aria-label={`Pause ad ${a.name}`} className={SMALL_BTN_CLS} disabled={setStatus.isPending} onClick={() => setStatus.mutate({ id: a.id, next: "PAUSED" })}>Pause</SdkButton>
                 ) : (
-                  (a.effectiveStatus ?? a.status).toUpperCase().includes("PAUSED") || a.status === "paused" ? (
+                  isOwnPaused(a) ? (
                     <SdkButton aria-label={`Switch on ad ${a.name}`} data-agent-confirm="Switches this ad on, so it can spend" className={SMALL_BTN_CLS} disabled={canSpend !== true || setStatus.isPending} title={canSpend === true ? undefined : "Switching an ad on needs the owner or an admin."} onClick={() => setStatus.mutate({ id: a.id, next: "ACTIVE" })}>Switch on</SdkButton>
                   ) : null
                 )}
@@ -84,16 +98,14 @@ export function MetaAdsTab({ detail, canSpend, onChanged }: { detail: CampaignDe
             {approved.isLoading ? <span className="text-muted-foreground">Reading your approved ads...</span> : ads.length === 0 ? (
               <span className="text-muted-foreground">You have no approved ads for Instagram and Facebook yet. Approve one in <Link className="underline" href="/dashboard/growth/campaigns/creatives">Ad creatives</Link>.</span>
             ) : (
-              <ul className="flex flex-col gap-1" role="radiogroup" aria-label="Approved ads">
+              <RadioGroup aria-label="Approved ads" value={pick} onValueChange={(v) => setPick(String(v))} className="flex flex-col gap-1">
                 {ads.map((a) => (
-                  <li key={a.id}>
-                    <label className="flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2">
-                      <input type="radio" name="approved-ad" aria-label={`Approved ad ${a.headline ?? a.id}`} checked={pick === a.id} onChange={() => setPick(a.id)} />
-                      <span><b className="block">{a.headline ?? "Untitled ad"}</b><span className="block text-micro text-muted-foreground">{a.text ?? "No text"} · {a.pictures === 0 ? "no picture" : a.pictures === 1 ? "1 picture" : `${a.pictures} pictures`}</span></span>
-                    </label>
-                  </li>
+                  <label key={a.id} className="flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2 has-[[data-checked]]:border-primary">
+                    <Radio value={a.id} aria-label={`Approved ad ${a.headline ?? a.id}`} />
+                    <span><b className="block">{a.headline ?? "Untitled ad"}</b><span className="block text-micro text-muted-foreground">{a.text ?? "No text"} · {a.pictures === 0 ? "no picture" : a.pictures === 1 ? "1 picture" : `${a.pictures} pictures`}</span></span>
+                  </label>
                 ))}
-              </ul>
+              </RadioGroup>
             )}
             <span className="flex gap-2">
               <SdkButton aria-label="Add the chosen ad" data-agent-confirm="Adds the chosen ad to this running campaign, paused" className={SMALL_BTN_CLS} disabled={!pick || add.isPending} onClick={() => setConfirming(true)}>Add</SdkButton>

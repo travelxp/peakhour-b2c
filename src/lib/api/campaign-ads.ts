@@ -17,6 +17,6 @@ export interface ApprovedMetaAd {
 
 export const campaignAdsApi = {
   approved: () => api.get<{ ads: ApprovedMetaAd[] }>(`${BASE}/approved`).then((r) => r.ads),
-  add: (campaignId: string, body: { adAccountId: string; adSetId: string; creativeId: string }) =>
+  add: (campaignId: string, body: { adAccountId: string; adSetId: string; creativeId: string; /** The same key on a retry: the api finds the ad it already made. */ idempotencyKey?: string }) =>
     api.post<{ adId: string; status: "PAUSED" }>(`${BASE}/${encodeURIComponent(campaignId)}/ads`, body),
 };

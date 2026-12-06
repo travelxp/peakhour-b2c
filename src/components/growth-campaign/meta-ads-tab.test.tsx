@@ -9,6 +9,7 @@ vi.mock("@tanstack/react-query", () => ({
   useMutation: () => ({ mutate: () => {}, isPending: false }),
   useQueryClient: () => ({ invalidateQueries: () => {} }),
 }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "B1" } }) }));
 vi.mock("sonner", () => ({ toast: { success: () => {}, error: () => {} } }));
 vi.mock("next/link", () => ({ default: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a> }));
 vi.mock("@/lib/api/campaign-ads", () => ({ campaignAdsApi: { approved: async () => [], add: async () => ({}) } }));
@@ -24,6 +25,8 @@ const detail = (over: Record<string, unknown> = {}) =>
       { id: "2", name: "Hamper two", status: "active", effectiveStatus: "PENDING_REVIEW" },
       { id: "3", name: "Hamper three", status: "active", effectiveStatus: "DISAPPROVED", reviewFeedback: ["global: Policy"] },
       { id: "4", name: "Hamper four", status: "paused", effectiveStatus: "PAUSED" },
+      { id: "5", name: "Hamper five", status: "active", effectiveStatus: "CAMPAIGN_PAUSED" },
+      { id: "6", name: "Hamper six", status: "active", effectiveStatus: "ADSET_PAUSED" },
     ],
     ...over,
   }) as never;
@@ -44,21 +47,27 @@ describe("MetaAdsTab", () => {
     expect(html).not.toContain('aria-label="Pause ad Hamper three"');
     expect(html).toContain('aria-label="Switch on ad Hamper four"');
   });
+  it("★Switch on shows only on an ad that is itself paused, not one held back by its campaign or ad set", () => {
+    const html = renderToStaticMarkup(<MetaAdsTab detail={detail()} canSpend={true} onChanged={() => {}} />);
+    expect(html).not.toContain('aria-label="Switch on ad Hamper five"');
+    expect(html).not.toContain('aria-label="Switch on ad Hamper six"');
+    expect(html).toContain("Paused above it");
+  });
   it("★a member who cannot spend can still see Pause, but Switch on and Add an ad are disabled and say why", () => {
     const html = renderToStaticMarkup(<MetaAdsTab detail={detail()} canSpend={false} onChanged={() => {}} />);
     expect(html).toContain('aria-label="Pause ad Hamper one"');
-    expect(html).toMatch(/aria-label="Switch on ad Hamper four"[^>]*disabled/);
-    expect(html).toMatch(/aria-label="Add an ad"[^>]*disabled/);
+    expect(html).toMatch(/aria-label="Switch on ad Hamper four"[^>]* disabled=""/);
+    expect(html).toMatch(/aria-label="Add an ad"[^>]* disabled=""/);
     expect(html).toContain("needs the owner or an admin");
   });
   it("an owner can add an ad; switching on carries the confirm cue", () => {
     const html = renderToStaticMarkup(<MetaAdsTab detail={detail()} canSpend={true} onChanged={() => {}} />);
-    expect(html).not.toMatch(/aria-label="Add an ad"[^>]*disabled/);
+    expect(html).not.toMatch(/aria-label="Add an ad"[^>]* disabled=""/);
     expect(html).toContain('data-agent-confirm="Switches this ad on, so it can spend"');
   });
   it("a campaign with no ad set Peakhour knows cannot take a new ad", () => {
     const html = renderToStaticMarkup(<MetaAdsTab detail={detail({ adSetId: undefined })} canSpend={true} onChanged={() => {}} />);
-    expect(html).toMatch(/aria-label="Add an ad"[^>]*disabled/);
+    expect(html).toMatch(/aria-label="Add an ad"[^>]* disabled=""/);
   });
   it("no ads says so", () => {
     expect(renderToStaticMarkup(<MetaAdsTab detail={detail({ ads: [] })} canSpend={true} onChanged={() => {}} />)).toContain("No ads listed");
