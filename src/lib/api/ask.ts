@@ -78,7 +78,7 @@ export function readActionCard(o: Record<string, unknown>): AskActionCard | null
   const minRole = str(confirm.minRole);
   if (!route || !METHODS.has(method) || !minRole || !(minRole in ROLE_RANK)) return null;
   const kind = str(o.kind) ?? "action_card";
-  const verb = cardActionFor(kind, method, route)?.verb ?? null;
+  const verb = cardActionFor(kind, method, route, confirm.body)?.verb ?? null;
   const cost = typeof o.cost === "number" ? o.cost : o.cost && typeof o.cost === "object" && typeof (o.cost as { peaks?: unknown }).peaks === "number" ? (o.cost as { peaks: number }).peaks : null;
   const openHref = isSameSitePath(o.openHref) ? o.openHref : null;
   return { kind, verb, canConfirm: o.canConfirm !== false, roleNotice: str(o.roleNotice), openHref, title, body: str(o.body) ?? "", confirm: { route, method: method as AskMethod, body: confirm.body, minRole: minRole as AskRole }, cost: cost && cost > 0 ? cost : null };
@@ -132,7 +132,7 @@ export function toolNameOf(p: { type: string; toolName?: string }): string {
 export function runConfirm(card: AskActionCard): Promise<unknown> {
   const { route, method, body } = card.confirm;
   // Defence in depth: the card only offers Confirm with a verb, but the runner checks the allowlist again.
-  if (!cardActionFor(card.kind, method, route)) return Promise.reject(new Error("This action cannot be run from Ask."));
+  if (!cardActionFor(card.kind, method, route, body)) return Promise.reject(new Error("This action cannot be run from Ask."));
   switch (method) {
     case "POST":
       return api.post<unknown>(route, body ?? {});
