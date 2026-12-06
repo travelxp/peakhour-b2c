@@ -79,6 +79,12 @@ export function usePlanForecast(id: string | undefined, fingerprint: string, ena
   return useQuery({ queryKey: [PLANS_KEY, businessId, "forecast", id, fingerprint], queryFn: () => planApi.forecast(id!), enabled: enabled && !!businessId && !!id, staleTime: 60_000, retry: false });
 }
 
+/** What Start would find, from the api. It reads the SAVED plan, so `savedStamp` (a count that moves with every save) is part of the key: a save asks again. */
+export function usePlanPreflight(id: string | undefined, savedStamp: number, enabled: boolean) {
+  const businessId = useBusinessKey();
+  return useQuery({ queryKey: [PLANS_KEY, businessId, "preflight", id, savedStamp], queryFn: () => planApi.preflight(id!), enabled: enabled && !!businessId && !!id, staleTime: 0, retry: false });
+}
+
 /** A sentence into plan fields: a priced task (`growth.plan_in_words`). The caller shows the fields and decides; nothing is saved here. */
 export function usePlanWords() {
   const qc = useQueryClient();

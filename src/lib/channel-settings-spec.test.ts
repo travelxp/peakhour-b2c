@@ -1,52 +1,54 @@
 import { describe, expect, it } from "vitest";
-import { CHANNEL_SETTINGS_SPEC, SETTINGS_CHANNEL_ORDER, lockedWayOut, retiredOptionsOffered, settingsChannelForApp, specRows } from "./channel-settings-spec";
+import { FLAG_WORDS, SETTINGS_CHANNEL_ORDER, groupedRows, lockedWayOut, retiredOptionsOffered, settingsChannelForApp, specByChannel, specRows, type ChannelSpec, type SettingRow, type SettingsSpecAnswer } from "./channel-settings-spec";
 
-describe("channel settings spec", () => {
-  it("covers Instagram and Facebook, Google, LinkedIn, X and TikTok, in that order", () => {
+const row = (over: Partial<SettingRow> & Pick<SettingRow, "key" | "group" | "label">): SettingRow => ({
+  type: "text", default: null, startText: "", availability: "read_only", flags: [], editableLive: false, ...over,
+});
+const meta: ChannelSpec = {
+  key: "meta", label: "Instagram and Facebook", logos: ["instagram", "facebook"], manager: "Meta Ads Manager", available: true, groups: ["Campaign", "Ad set"],
+  rows: [
+    row({ key: "objective", group: "Campaign", label: "Objective", type: "enum", flags: ["locked"] }),
+    row({ key: "age_min", group: "Ad set", label: "Youngest age", type: "number", availability: "editable" }),
+    row({ key: "empty", group: "Never listed", label: "Nothing" }),
+  ],
+};
+const tiktok: ChannelSpec = { key: "tiktok", label: "TikTok", logos: ["tiktok"], manager: "TikTok Ads Manager", available: false, unavailableReason: "Not yet", groups: ["Campaign"], rows: [] };
+const answer: SettingsSpecAnswer = { channels: [tiktok, meta, { ...meta, key: "bing" as never }] };
+
+describe("the settings spec adapter", () => {
+  it("keys the api's channels by channel and drops one the page does not know", () => {
+    const map = specByChannel(answer);
+    expect(Object.keys(map).sort()).toEqual(["meta", "tiktok"]);
+    expect(specByChannel(undefined)).toEqual({});
     expect([...SETTINGS_CHANNEL_ORDER]).toEqual(["meta", "google", "linkedin", "x", "tiktok"]);
-    expect(CHANNEL_SETTINGS_SPEC.meta.label).toBe("Instagram and Facebook");
   });
-  it("never offers a retired option (rule E14)", () => {
-    expect(retiredOptionsOffered()).toEqual([]);
+  it("lists a channel's rows, and none for a channel the api did not send", () => {
+    const map = specByChannel(answer);
+    expect(specRows(map, "meta").map((r) => r.key)).toEqual(["objective", "age_min", "empty"]);
+    expect(specRows(map, "google")).toEqual([]);
   });
-  it("shows Google Search language targeting as not offered, with the reason", () => {
-    const row = specRows("google").find((r) => r.key === "languages")!;
-    expect(row.availability).toBe("not_offered");
-    expect(row.reason).toMatch(/retired/i);
+  it("groups rows in the api's group order, adds a group the list forgot, and drops an empty one", () => {
+    const g = groupedRows({ ...meta, groups: ["Ad set", "Campaign", "Empty group"] });
+    expect(g.map((x) => x.title)).toEqual(["Ad set", "Campaign", "Never listed"]);
+    expect(g[1]!.rows.map((r) => r.key)).toEqual(["objective"]);
   });
-  it("offers no Instagram Explore placement and no detailed-targeting exclusion on Meta", () => {
-    const text = JSON.stringify(specRows("meta")).toLowerCase();
-    expect(text).not.toContain("explore");
-    expect(text).not.toMatch(/exclude (interests|detailed)/);
-    expect(specRows("meta").find((r) => r.key === "detailed_targeting")!.also).toMatch(/no longer allows excluding/i);
+  it("finds a row that offers a retired option (rule E14) and ignores a not-offered one that says why", () => {
+    const bad = specByChannel({ channels: [{ ...meta, rows: [row({ key: "p", group: "Campaign", label: "Placements", also: "Instagram Explore" })] }] });
+    expect(retiredOptionsOffered(bad)).toEqual([{ channel: "meta", row: "p" }]);
+    const ok = specByChannel({ channels: [{ ...meta, rows: [row({ key: "p", group: "Campaign", label: "Explore", availability: "not_offered", reason: "Retired." })] }] });
+    expect(retiredOptionsOffered(ok)).toEqual([]);
   });
-  it("keeps every row key unique within a channel and flags the locked ones", () => {
-    for (const k of SETTINGS_CHANNEL_ORDER) {
-      const keys = specRows(k).map((r) => `${r.key}`);
-      expect(new Set(keys).size).toBe(keys.length);
-    }
-    expect(specRows("meta").find((r) => r.key === "objective")!.flags).toContain("locked");
-    expect(specRows("meta").find((r) => r.key === "optimise_for")!.flags).toContain("learning");
-    expect(specRows("tiktok").find((r) => r.key === "bid")!.flags).toContain("check");
-  });
-  it("marks TikTok as not available yet and the others available", () => {
-    expect(CHANNEL_SETTINGS_SPEC.tiktok.available).toBe(false);
-    expect(CHANNEL_SETTINGS_SPEC.meta.available && CHANNEL_SETTINGS_SPEC.google.available && CHANNEL_SETTINGS_SPEC.linkedin.available && CHANNEL_SETTINGS_SPEC.x.available).toBe(true);
+  it("words the flags by their api names: locked, learn, check", () => {
+    expect(Object.keys(FLAG_WORDS).sort()).toEqual(["check", "learn", "locked"]);
+    expect(FLAG_WORDS.learn.text).toMatch(/restarts learning/i);
   });
   it("maps apps to the channel they are created on", () => {
     expect(settingsChannelForApp("instagram")).toBe("meta");
-    expect(settingsChannelForApp("facebook")).toBe("meta");
     expect(settingsChannelForApp("google_shopping")).toBe("google");
     expect(settingsChannelForApp("linkedin")).toBe("linkedin");
     expect(settingsChannelForApp("nope")).toBeNull();
   });
   it("tells the merchant the way out of a locked setting", () => {
     expect(lockedWayOut()).toMatch(/new campaign/i);
-  });
-  it("never uses the retired names", () => {
-    const text = JSON.stringify(CHANNEL_SETTINGS_SPEC);
-    expect(text).not.toMatch(/guardrail|kill switch|ship it/i);
-    // Google's own "audience signals" is a channel term; the retired name is the capitalised page name.
-    expect(text).not.toMatch(/Signals/);
   });
 });

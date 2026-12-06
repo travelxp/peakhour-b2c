@@ -25,7 +25,7 @@ export function startedPill(plan: Pick<CampaignPlan, "status" | "start">): { wor
  */
 export function StartedScreen({ id }: { id: string }) {
   const q = usePlan(id);
-  const { money } = usePlanContext(null);
+  const { money } = usePlanContext();
   if (q.isPending) return <PageShell width="narrow"><LoadingState shape="list" label="Loading" /></PageShell>;
   if (q.isError && !(q.error instanceof ApiError && q.error.status === 404)) {
     return (

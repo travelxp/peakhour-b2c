@@ -10,7 +10,6 @@ import { StatusPill } from "@/components/console/status-pill";
 import { channelName } from "@/lib/channel-catalogue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
 import { growthApi } from "@/lib/api/growth";
 import { useAudienceSets } from "@/hooks/use-audience-library";
 import { cn } from "@/lib/utils";
@@ -20,6 +19,8 @@ import {
 } from "@/lib/api/campaign-plan";
 import { settingsChannelForApp } from "@/lib/channel-settings-spec";
 import { PlanCard, PlanRow } from "./ui-bits";
+import { AmountField, DayField, PillButton, SwitchControl } from "./sdk-controls";
+import { OfferFields } from "./plan-pickers";
 
 /** A LinkedIn post id the api accepts (`urn:li:share:` or `urn:li:ugcPost:` and digits). */
 export const LINKEDIN_POST = /^urn:li:(share|ugcPost):\d+$/;
@@ -80,17 +81,15 @@ export function BudgetCard({ plan, update, money }: SectionProps) {
   return (
     <PlanCard num={2} title="Budget and dates">
       <div className="grid gap-3 px-4 py-3 sm:grid-cols-3">
-        <label className="space-y-1 text-sm"><span className="font-medium">Total budget ({plan.currency})</span>
-          <Input inputMode="decimal" value={plan.budget ? String(plan.budget) : ""} onChange={(e) => update({ budget: Math.max(0, Math.round(Number(e.target.value.replace(/[^0-9.]/g, "")) || 0)) })} placeholder="For the whole campaign" />
-        </label>
-        <label className="space-y-1 text-sm"><span className="font-medium">Starts</span><Input type="date" value={plan.startDate} onChange={(e) => update({ startDate: e.target.value })} /></label>
-        <label className="space-y-1 text-sm"><span className="font-medium">Ends</span><Input type="date" value={plan.endDate} min={plan.startDate} onChange={(e) => update({ endDate: e.target.value })} /></label>
+        <AmountField label={`Total budget (${plan.currency})`} value={plan.budget || null} min={0} placeholder="For the whole campaign" onChange={(v) => update({ budget: Math.max(0, Math.round(v ?? 0)) })} />
+        <DayField label="Starts" value={plan.startDate} onChange={(v) => update({ startDate: v })} />
+        <DayField label="Ends" value={plan.endDate} min={plan.startDate} onChange={(v) => update({ endDate: v })} />
       </div>
       <PlanRow
         title={plan.budget > 0 && days > 0 ? `${money(plan.budget)} over ${days} ${days === 1 ? "day" : "days"}` : "Set a budget and dates"}
         note={daily > 0 ? `About ${money(daily)} a day to start. Ad spend is billed by each channel in its own ad account.` : "A budget above zero and an end date after the start are needed to start."}
       />
-      <PlanRow title="End early if products run low on stock" note="Saved with the plan. Peakhour cannot read stock levels for this plan yet." action={<Switch aria-label="End early if products run low on stock" checked={plan.stockGuard} onCheckedChange={(v) => update({ stockGuard: v })} />} />
+      <PlanRow title="End early if products run low on stock" note="Saved with the plan. Peakhour cannot read stock levels for this plan yet." action={<SwitchControl label="End early if products run low on stock" checked={plan.stockGuard} onChange={(v) => update({ stockGuard: v })} />} />
     </PlanCard>
   );
 }
@@ -125,7 +124,7 @@ export function WhereCard({ plan, update, money, connections }: SectionProps & {
             lead={<ChannelLogo channel={a.key} showName={false} size={20} />}
             title={`${appName(a.key)}${def.on ? ` · about ${money(parts[a.key] ?? 0)}` : " · off"}`}
             note={<>{def.note}{conn === "absent" && <> · <Link className="underline" href="/dashboard/integrations">Connected accounts</Link></>}{conn === "needs_reauth" && <> · needs reconnecting in <Link className="underline" href="/dashboard/integrations">Connected accounts</Link></>}</>}
-            action={<Switch aria-label={`${appName(a.key)} ${def.on ? "on" : "off"}`} checked={def.on} onCheckedChange={(v) => set(a.key, v)} />}
+            action={<SwitchControl label={`Run on ${appName(a.key)}`} checked={def.on} onChange={(v) => set(a.key, v)} />}
           />
         );
       })}
@@ -136,9 +135,9 @@ export function WhereCard({ plan, update, money, connections }: SectionProps & {
           <span className="block">Off unless you add one. Tap to add it.</span>
           <span className="mt-1.5 flex flex-wrap gap-1.5">
             {minor.map((a) => (
-              <button key={a.key} type="button" aria-pressed={plan.apps[a.key].on} onClick={() => set(a.key, !plan.apps[a.key].on)} className={cn("inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-sm", plan.apps[a.key].on ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted")}>
+              <PillButton key={a.key} aria-label={`Add ${appName(a.key)}`} pressed={plan.apps[a.key].on} onClick={() => set(a.key, !plan.apps[a.key].on)}>
                 <ChannelLogo channel={a.key} showName={false} size={14} />{appName(a.key)}
-              </button>
+              </PillButton>
             ))}
           </span>
         </>}
@@ -156,7 +155,7 @@ export function WhereCard({ plan, update, money, connections }: SectionProps & {
       {tiktok && (
         <PlanRow lead={<span className="opacity-40"><ChannelLogo channel="tiktok" showName={false} size={20} /></span>} title={<span className="text-muted-foreground">TikTok</span>} note="Not available yet" action={<StatusPill tone="med">Not available</StatusPill>} />
       )}
-      <PlanRow title="Move money between channels each week, toward the cheapest results" note="Saved with the plan, within your limits. Raises are at most 20% a step; cuts happen at once." action={<Switch aria-label="Move money between channels each week" checked={plan.rebalance} onCheckedChange={(v) => update({ rebalance: v })} />} />
+      <PlanRow title="Move money between channels each week, toward the cheapest results" note="Saved with the plan, within your limits. Raises are at most 20% a step; cuts happen at once." action={<SwitchControl label="Move money between channels each week" checked={plan.rebalance} onChange={(v) => update({ rebalance: v })} />} />
       <PlanRow note={`Turning a channel off moves its share to the others; turning one on takes a share from them. The total stays ${money(plan.budget)}.`} />
     </PlanCard>
   );
@@ -204,11 +203,9 @@ export function AdsCard({ plan }: Pick<SectionProps, "plan">) {
 export function OfferCard({ plan, update }: Pick<SectionProps, "plan" | "update">) {
   return (
     <PlanCard num={6} title="Offer" right="optional">
-      <div className="space-y-1 px-4 py-3 text-sm">
-        <label className="block space-y-1"><span className="font-medium">{plan.brief.offer ? "Offer" : "No offer"}</span>
-          <Input value={plan.brief.offer ?? ""} onChange={(e) => update({ brief: { ...plan.brief, offer: e.target.value } })} placeholder="For example: free delivery over a set amount" />
-        </label>
-        <p className="text-muted-foreground">An offer is checked against your product margin before it starts. That check is not available yet.</p>
+      <div className="space-y-2 px-4 py-3 text-sm">
+        <OfferFields offer={plan.offer} text={plan.brief.offer ?? ""} currency={plan.currency} onChange={({ offer, text }) => update({ ...(offer && offer.kind !== "none" ? { offer } : { offer: undefined }), brief: { ...plan.brief, offer: text } })} />
+        <p className="text-muted-foreground">An offer is checked against your product margin before it starts.</p>
       </div>
     </PlanCard>
   );
@@ -235,7 +232,7 @@ export function MeasuredCard({ plan, update }: Pick<SectionProps, "plan" | "upda
   return (
     <PlanCard num={8} title="How it is measured" right={<Link className="underline" href="/dashboard/growth/campaigns/tracking">Tracking</Link>}>
       <PlanRow lead={<Check className="size-4 text-success" aria-hidden />} title={`Results are counted as ${result}`} note="Each order has one owner: a paid click, then a tagged link from a post or email, then the store." />
-      <PlanRow title="Hold out a region for the whole campaign" note="Comparing it with similar places shows how many orders the ads caused, not just touched. Saved with the plan." action={<Switch aria-label="Hold out a region" checked={plan.holdout} onCheckedChange={(v) => update({ holdout: v })} />} />
+      <PlanRow title="Hold out a region for the whole campaign" note="Comparing it with similar places shows how many orders the ads caused, not just touched. Saved with the plan." action={<SwitchControl label="Hold out a region" checked={plan.holdout} onChange={(v) => update({ holdout: v })} />} />
     </PlanCard>
   );
 }

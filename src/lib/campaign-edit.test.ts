@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { WRITABLE_FIELDS, budgetRaise, changeCount, changesToBody, daysLeft, effectiveChanges, extraSpend, fieldsForRow, mayRestartLearning, parseCampaignRef, type CampaignCurrent } from "./campaign-edit";
-import { CHANNEL_SETTINGS_SPEC } from "./channel-settings-spec";
 
 const cur: CampaignCurrent = { name: "Hampers", dailyBudget: 800, endDate: "2026-12-24", startDate: "2026-11-20", countries: ["IN"], ageMin: 25, ageMax: 60 };
 
@@ -64,21 +63,20 @@ describe("what is editable", () => {
     expect(WRITABLE_FIELDS.linkedin).toEqual([]);
     expect(WRITABLE_FIELDS.x).toEqual([]);
   });
-  it("maps spec rows to the fields they write", () => {
-    expect(fieldsForRow("meta", "budget", cur)).toEqual(["dailyBudget"]);
-    expect(fieldsForRow("meta", "budget", { name: "x", lifetimeBudget: 5000 })).toEqual(["lifetimeBudget"]);
-    expect(fieldsForRow("meta", "age_gender_language", cur)).toEqual(["ageMin", "ageMax"]);
-    expect(fieldsForRow("google", "dates", cur)).toEqual(["endDate"]);
-    expect(fieldsForRow("google", "networks", cur)).toEqual(["network"]);
-    expect(fieldsForRow("google", "bidding", cur)).toEqual(["bidding"]);
-    expect(fieldsForRow("meta", "bidding", cur)).toEqual([]);
-    expect(fieldsForRow("meta", "bid_strategy", cur)).toEqual([]);
-    expect(fieldsForRow("linkedin", "budget", cur)).toEqual([]);
+  const live = (liveKeys: string[], editableLive = true) => ({ editableLive, liveKeys });
+  it("maps a row's liveKeys to the fields a running campaign can write", () => {
+    expect(fieldsForRow("meta", live(["dailyBudget", "lifetimeBudget"]), cur)).toEqual(["dailyBudget"]);
+    expect(fieldsForRow("meta", live(["dailyBudget", "lifetimeBudget"]), { name: "x", lifetimeBudget: 5000 })).toEqual(["lifetimeBudget"]);
+    expect(fieldsForRow("meta", live(["startDate", "endDate"]), cur)).toEqual(["startDate", "endDate"]);
+    expect(fieldsForRow("meta", live(["ageMin"]), cur)).toEqual(["ageMin"]);
+    expect(fieldsForRow("google", live(["endDate"]), cur)).toEqual(["endDate"]);
+    expect(fieldsForRow("google", live(["network"]), cur)).toEqual(["network"]);
+    expect(fieldsForRow("google", live(["bidding"]), cur)).toEqual(["bidding"]);
   });
-  it("only maps rows the spec really has", () => {
-    for (const ch of ["meta", "google"] as const) {
-      const keys = new Set(CHANNEL_SETTINGS_SPEC[ch].groups.flatMap((g) => g.rows.map((r) => r.key)));
-      for (const k of ["budget", "schedule", "locations", "age_gender_language", "dates", "networks", "bidding"]) if (fieldsForRow(ch, k, cur).length) expect(keys.has(k)).toBe(true);
-    }
+  it("maps nothing for a row that is not editable live, or a key the channel's route cannot write", () => {
+    expect(fieldsForRow("meta", live(["dailyBudget"], false), cur)).toEqual([]);
+    expect(fieldsForRow("google", live(["lifetimeBudget"]), cur)).toEqual([]);
+    expect(fieldsForRow("linkedin", live(["bidding"]), cur)).toEqual([]);
+    expect(fieldsForRow("meta", { editableLive: true }, cur)).toEqual([]);
   });
 });

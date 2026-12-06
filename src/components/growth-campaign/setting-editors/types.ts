@@ -1,0 +1,12 @@
+import type { SettingRow, SettingsChannelKey } from "@/lib/channel-settings-spec";
+
+/** What every editor gets. `value` is the plan's own value (undefined until the merchant sets one); an editor shows `row.default` when it has none. */
+export interface EditorProps<V> {
+  row: SettingRow;
+  channel: SettingsChannelKey;
+  value: V | undefined;
+  onChange: (next: V) => void;
+  /** The plan's currency, for money rows. */
+  currency?: string;
+  disabled?: boolean;
+}

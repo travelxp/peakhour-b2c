@@ -5,7 +5,8 @@ import { AlertTriangle, Check, CircleHelp, X } from "lucide-react";
 import { ConfirmAction } from "@/components/console/confirm-action";
 import { ErrorState, LoadingState, NotAvailableYet } from "@/components/console/page-states";
 import { StatusPill } from "@/components/console/status-pill";
-import { Button } from "@/components/ui/button";
+import { Button as SdkButton } from "@ui-sdk/react/button";
+import { Radio, RadioGroup } from "@ui-sdk/react/radio";
 import { cn } from "@/lib/utils";
 import { CHANNEL_WORDS, activeApps, dailySpend, forecastReason, goalByKey, preflightSummary, startSummary, type CampaignPlan, type ForecastAnswer, type OverlapChoice, type PreflightCheck } from "@/lib/api/campaign-plan";
 import { appName } from "./plan-sections";
@@ -16,6 +17,10 @@ const ICON: Record<PreflightCheck["state"], { Icon: typeof Check; cls: string; w
   fail: { Icon: X, cls: "text-destructive", word: "Fix first" },
   unknown: { Icon: CircleHelp, cls: "text-muted-foreground", word: "Not checked" },
 };
+
+const SDK_BASE = "inline-flex h-8 items-center justify-center rounded-md px-3 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring data-[disabled]:pointer-events-none data-[disabled]:opacity-50";
+const SDK_PRIMARY = `${SDK_BASE} bg-primary text-primary-foreground hover:bg-primary/90`;
+const SDK_OUTLINE = `${SDK_BASE} border bg-background hover:bg-accent`;
 
 export interface ForecastRead {
   data: ForecastAnswer | undefined;
@@ -47,12 +52,13 @@ export function ForecastCard({ plan, read, money }: { plan: Pick<CampaignPlan, "
   );
 }
 
-export function PreflightCard({ checks, overlap, onOverlap }: { checks: PreflightCheck[]; overlap: OverlapChoice; onOverlap: (c: OverlapChoice) => void }) {
+export function PreflightCard({ checks, overlap, onOverlap, loading }: { checks: PreflightCheck[]; overlap: OverlapChoice; onOverlap: (c: OverlapChoice) => void; loading?: boolean }) {
   const s = preflightSummary(checks);
   const hasOverlap = checks.some((c) => c.id.startsWith("overlap:"));
   return (
     <section className="rounded-lg border bg-card">
       <header className="flex items-center gap-2 px-4 py-3"><h2 className="font-display text-base font-semibold">Pre-flight check</h2><span className="ml-auto text-micro text-muted-foreground">{s.clear} of {s.total} clear</span></header>
+      {loading && checks.length === 0 && <p className="border-t px-4 py-2.5 text-sm text-muted-foreground">Checking what Start would find</p>}
       <ul className="divide-y border-t">
         {checks.map((c) => {
           const { Icon, cls, word } = ICON[c.state];
@@ -65,10 +71,15 @@ export function PreflightCard({ checks, overlap, onOverlap }: { checks: Prefligh
         })}
       </ul>
       {hasOverlap && (
-        <div role="group" aria-label="What to do with the running campaign" className="flex flex-wrap gap-2 border-t px-4 py-3">
-          {([["pause_old", "I will pause the old one"], ["keep_both", "Keep both"]] as const).map(([k, label]) => (
-            <button key={k} type="button" aria-pressed={overlap === k} onClick={() => onOverlap(k)} className={cn("rounded-full border px-3 py-1 text-sm", overlap === k ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted")}>{label}</button>
-          ))}
+        <div className="flex flex-wrap gap-2 border-t px-4 py-3">
+          <RadioGroup aria-label="What to do with the running campaign" value={overlap} onValueChange={(v) => onOverlap(v as OverlapChoice)} className="flex flex-wrap gap-2">
+            {([["pause_old", "I will pause the old one"], ["keep_both", "Keep both"]] as const).map(([k, label]) => (
+              <label key={k} className={cn("cursor-pointer rounded-full border px-3 py-1 text-sm has-[[data-checked]]:border-primary has-[[data-checked]]:bg-primary has-[[data-checked]]:text-primary-foreground", overlap !== k && "hover:bg-muted")}>
+                <Radio value={k} className="sr-only" />
+                {label}
+              </label>
+            ))}
+          </RadioGroup>
           <p className="w-full text-micro text-muted-foreground">Peakhour does not pause a running campaign for you. Pause it in Campaigns once this one is running.</p>
         </div>
       )}
@@ -97,13 +108,16 @@ export function StartCard({ plan, canSpend, checks, money, onSavePaused, saved, 
   const daily = dailySpend(plan.budget, plan.startDate, plan.endDate);
   const apps = activeApps(plan);
   const disabledReason = canSpend === false ? "Only the owner or an admin can start or raise spend." : saveFailed ? "The plan could not be saved just now, so it cannot start. Change anything to try saving again." : blocking.length ? `Fix first: ${blocking.map((b) => b.text.toLowerCase()).join("; ")}.` : undefined;
+  /** The sentence an agent must show a person before it presses these: what they do to spend. */
+  const startSentence = `Starts the campaign on ${apps.map(appName).join(", ") || "no channel yet"}: about ${money(daily)} a day, never more than ${money(plan.budget)} in all.`;
+  const pauseSentence = "Saves the plan paused. Nothing is created on any channel and nothing spends.";
   return (
     <section className="space-y-2.5 rounded-lg border border-primary bg-card px-4 py-3.5 shadow-lg" aria-label="Start this campaign">
       <h3 className="font-display text-[0.9375rem] font-semibold">Start this campaign?</h3>
       <p className="text-sm text-muted-foreground">{startSummary(plan, money, appName)} Each channel bills your ad account in its own currency.</p>
       <div className="flex flex-wrap gap-1.5">
-        <Button size="sm" disabled={canSpend !== true || blocking.length > 0 || apps.length === 0 || !onStart || starting || saveFailed} onClick={() => setOpen(true)}>{starting ? "Starting" : "Start campaign"}</Button>
-        <Button size="sm" variant="outline" onClick={onSavePaused}>{saved ? "Saved paused" : "Save paused"}</Button>
+        <SdkButton className={SDK_PRIMARY} data-agent-confirm={startSentence} disabled={canSpend !== true || blocking.length > 0 || apps.length === 0 || !onStart || starting || saveFailed} onClick={() => setOpen(true)}>{starting ? "Starting" : "Start campaign"}</SdkButton>
+        <SdkButton className={SDK_OUTLINE} data-agent-confirm={pauseSentence} onClick={onSavePaused}>{saved ? "Saved paused" : "Save paused"}</SdkButton>
       </div>
       {disabledReason && <p className="text-micro text-muted-foreground">{disabledReason}</p>}
       <p className="text-micro text-muted-foreground">Only the owner or an admin can start or raise spend. Anyone on the team can pause it.</p>

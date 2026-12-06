@@ -1,0 +1,50 @@
+"use client";
+
+import * as React from "react";
+import { Button } from "@ui-sdk/react/button";
+import { DateInput } from "@ui-sdk/react/date-input";
+import { Field, FieldLabel } from "@ui-sdk/react/field";
+import { NumberInput, NumberInputControl } from "@ui-sdk/react/number-input";
+import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
+import { cn } from "@/lib/utils";
+
+/** An on/off switch with a stable name (never "on" or "off" in it: the state is the switch's own). */
+export function SwitchControl({ label, checked, onChange, disabled }: { label: string; checked: boolean; onChange: (next: boolean) => void; disabled?: boolean }) {
+  return (
+    <Field className="inline-flex items-center">
+      <FieldLabel className="sr-only">{label}</FieldLabel>
+      <Switch checked={checked} disabled={disabled} onCheckedChange={(v) => onChange(v)} className="inline-flex h-5 w-9 shrink-0 items-center rounded-full border bg-muted p-0.5 outline-none focus-visible:ring-2 focus-visible:ring-ring data-[checked]:bg-primary data-[disabled]:opacity-50">
+        <SwitchThumb className="block size-4 rounded-full bg-background shadow transition-transform data-[checked]:translate-x-4" />
+      </Switch>
+    </Field>
+  );
+}
+
+/** A labelled whole-number field (money or a count). `null` is empty. */
+export function AmountField({ label, value, onChange, min = 0, max, placeholder, visibleLabel = true }: { label: string; value: number | null; onChange: (next: number | null) => void; min?: number; max?: number; placeholder?: string; visibleLabel?: boolean }) {
+  return (
+    <Field className="grid gap-1 text-sm">
+      <FieldLabel className={visibleLabel ? "font-medium" : "sr-only"}>{label}</FieldLabel>
+      <NumberInput value={value} min={min} max={max} onValueChange={(v) => onChange(typeof v === "number" && Number.isFinite(v) ? v : null)}>
+        <NumberInputControl placeholder={placeholder} className="h-9 w-full rounded-md border bg-background px-2 text-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+      </NumberInput>
+    </Field>
+  );
+}
+
+/** A labelled calendar day. */
+export function DayField({ label, value, onChange, min }: { label: string; value: string; onChange: (next: string) => void; min?: string }) {
+  return (
+    <Field className="grid gap-1 text-sm">
+      <FieldLabel className="font-medium">{label}</FieldLabel>
+      <DateInput value={value || null} min={min} onValueChange={(v) => { if (typeof v === "string" && v) onChange(v); }} className="inline-flex h-9 items-center gap-0.5 rounded-md border bg-background px-2 text-sm focus-within:ring-2 focus-within:ring-ring" />
+    </Field>
+  );
+}
+
+/** A pill that toggles. A pressed one is filled. */
+export function PillButton({ pressed, onClick, children, dashed, ...rest }: { pressed?: boolean; onClick?: () => void; children: React.ReactNode; dashed?: boolean } & Omit<React.ComponentProps<typeof Button>, "onClick" | "children">) {
+  return (
+    <Button {...rest} aria-pressed={pressed} onClick={onClick} className={cn("inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring", dashed && "border-dashed", pressed ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-muted")}>{children}</Button>
+  );
+}
