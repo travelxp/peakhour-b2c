@@ -48,6 +48,35 @@ The facts behind this plan come from four read-only inventories of `feature-1` (
   - A setting the channel's API cannot set is shown as `read_only`, with the reason in the channel's words, never as a dead "Change".
 - **One source of truth for channel settings:** the api's per-channel spec. b2c renders it and holds no copy.
 
+## 1b. ui-sdk (owner, 2026-12-06: "use it in Ask with proper efficiency and fullest potential")
+
+`@ui-sdk/core` and `@ui-sdk/react` 0.1.0-beta.24 are installed on feature-1 (e3c74449), with `@layer ui-sdk;` declared in `globals.css`. The skill is `C:/GithubRepos/peakhour-b2c/.claude/skills/ui-sdk/SKILL.md` and its `references/`. The docs are `node_modules/@ui-sdk/react/docs/llms.txt`, read page by page.
+
+**Components:**
+- Every new or rebuilt control in this phase uses ui-sdk components, styled with the Console's Tailwind tokens from `data-slot` and state attributes. That covers the Ask panel and the setting editors. ui-sdk ships no look; ours stays.
+- The controls in question: Button, Textarea, Input/Field, Select, Combobox, Menu, Dialog/AlertDialog, Popover, Tooltip, Tabs, Switch, Checkbox, Radio Group, Number Input, Slider, Scroll Area, Toast and Command (⌘K).
+- Shadcn parts outside this phase stay as they are; there is no big-bang rewrite.
+
+**Agent-ready:**
+- Every control has a unique name. Spend, start, send, delete and publish carry `data-agent-confirm="<what it does>"`. Secrets carry `data-agent-secret`.
+- Each interface has the `createAgent` snapshot/act test.
+
+**Ask acts on the page (lane K10, wave 2, after K0 and K9):**
+- **The bridge.** One `createAgent` bridge, made client-side in the dashboard layout. Its `allow` opens our own confirm (the Ask action card style) for any `data-agent-confirm` step, and never auto-approves.
+- **The tools.**
+  - `/v1/ask` declares `agentTools` (`snapshot`, `act` and `query`) as client-executed tools, with no `execute` on the server.
+  - b2c runs them through `useChat` tool calls and returns the results to the stream.
+  - The page snapshot is sent only when the question asks to do something on this page (area selection, K0), never on every turn, so cost and speed stay the same.
+- **What Ask can do.** "Set the budget to ₹30,000 and leave LinkedIn out" fills the plan page's editors. "Add Kochi + 25 km" fills the location picker. "Approve the first decision" asks the person first.
+- **Roles.** Every action still goes through the page's own route and role check. Ask can never press what the member could not.
+- **Browser agents.** `registerTools(agent, { allow: () => true })` for WebMCP, so a browser agent can use the Console, with the bridge's own `allow` asking the person.
+- **Tests:**
+  - the agent test on the plan page and the Ask panel;
+  - refused-then-approved for a confirm step;
+  - Ask never acts on another business's page.
+
+**Bundle:** Ask stays lazy. The bridge is one small client module. The `/dashboard` floor budget (905 KB) is checked by the coordinator after each merge.
+
 ## 2. Waves and lanes
 
 Migrations are reserved from **1610 to 1849**, ten per lane, in the order below.
@@ -319,6 +348,8 @@ One lane per area. Each adds an engine under `src/v1/ai/ask/engines/<area>/`, wi
 | K6 | Peaks and billing (owner/admin), team, settings, autonomy, needs-you, work log | `getCreditsBalance`, `getUsageByTask`, `listCharges`, `getPeaksOutlook`, `listTeam`, `readLimitsView`, `agentBudgetState`, `computeNeedsYou`, `readWorkLog`, `computeAttention` | 1770–1779 |
 | K7 | Website, SEO, analytics, presence on every page | the existing analytics and presence engines get areas and keywords; `computeSearchOutcomes`, `getTrackingView`, `getLatestVisibility`, `buildVisibility` | 1780–1789 |
 | K8 | Cross-area: numbers and search | A **numbers** helper: a metric registry (sales, orders, spend, cost per result, leads, sessions, followers, Peaks…) × breakdown (channel, business, product, day, week) × window, served by the area readers (registered by K1–K7 through `kit.registerMetric`). A **search** helper over written content (posts, messages, reviews, lead notes, knowledge): recheck for an existing Atlas Search or text index, and use it; otherwise bounded indexed `$regex`; masked. | 1790–1799 |
+
+**K10: Ask acts on the page** (api + b2c, no migration unless a prompt row: 1810–1819). Covers everything in section 1b under "Ask acts on the page". It also converts the plan page's remaining controls (the cards' switches, budget and date fields, goal chips) to ui-sdk parts, so the agent can see them.
 
 ### Wave 3: proof
 
