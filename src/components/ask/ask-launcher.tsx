@@ -12,7 +12,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ExternalLink, Plus, Sparkles, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { AskButton } from "@/components/ask/ask-ui";
 import { cn } from "@/lib/utils";
 import { OPEN_ASK_EVENT } from "@/lib/dashboard-events";
 import { AskWorkspace, newThreadId } from "./ask-workspace";
@@ -69,7 +69,6 @@ export function AskLauncher() {
 
   return (
     <aside
-      role="complementary"
       aria-label="Ask Peakhour"
       data-slot="ask-panel"
       data-open={open ? "" : undefined}
@@ -81,18 +80,16 @@ export function AskLauncher() {
       <div className="flex items-center gap-2 border-b px-4 py-2.5">
         <Sparkles className="size-4 text-brand-label" aria-hidden />
         <h2 className="flex-1 font-display text-[0.9375rem] font-semibold">Ask Peakhour</h2>
-        <Button variant="outline" size="sm" onClick={fresh}>
+        <AskButton size="sm" onClick={fresh}>
           <Plus className="size-3.5" aria-hidden />
           New conversation
-        </Button>
-        <Button variant="ghost" size="icon" className="size-8" asChild>
-          <Link href="/dashboard/ask" aria-label="Open Ask Peakhour as a full page" title="Open full page" onClick={() => setOpen(false)}>
-            <ExternalLink className="size-4" aria-hidden />
-          </Link>
-        </Button>
-        <Button variant="ghost" size="icon" className="size-8" onClick={() => setOpen(false)} aria-label="Close Ask Peakhour">
+        </AskButton>
+        <AskButton variant="ghost" size="icon-sm" aria-label="Open Ask Peakhour as a full page" title="Open full page" render={<Link href="/dashboard/ask" onClick={() => setOpen(false)} />}>
+          <ExternalLink className="size-4" aria-hidden />
+        </AskButton>
+        <AskButton variant="ghost" size="icon-sm" onClick={() => setOpen(false)} aria-label="Close Ask Peakhour">
           <X className="size-4" aria-hidden />
-        </Button>
+        </AskButton>
       </div>
       <div className="flex min-h-0 flex-1 flex-col p-3">
         <AskWorkspace

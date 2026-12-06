@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Check, Loader2 } from "lucide-react";
-import { PriceButton } from "@/components/console/price-button";
+import { Check } from "lucide-react";
+import { AskPriceButton } from "@/components/ask/ask-ui";
 import { ApiError } from "@/lib/api";
 import { roleAtLeast, runConfirm, type AskActionCard } from "@/lib/api/ask";
 import { useAuth } from "@/providers/auth-provider";
@@ -30,6 +30,7 @@ export function ActionCardView({ card, confirmLabel }: { card: AskActionCard; co
   const [problem, setProblem] = useState<string | null>(null);
   const allowed = roleAtLeast(role, card.confirm.minRole);
 
+  // Returned to the ui-sdk button, which stays pending (and ignores a second press) until it settles.
   async function confirm() {
     setState("pending");
     setProblem(null);
@@ -47,20 +48,26 @@ export function ActionCardView({ card, confirmLabel }: { card: AskActionCard; co
     <div data-slot="action-card" data-kind={card.kind} className="flex w-full max-w-[85%] flex-col gap-1.5 rounded-lg border bg-background p-3 text-sm">
       <b>{card.title}</b>
       {card.body && <p className="whitespace-pre-wrap text-muted-foreground">{card.body}</p>}
-      {!allowed && state !== "done" && <span role="note" className="text-micro text-warning-on-tint">{roleNotice(card.confirm.minRole)}</span>}
+      {!allowed && state !== "done" && <span className="text-micro text-warning-on-tint">{roleNotice(card.confirm.minRole)}</span>}
       {state === "done" ? (
-        <span role="status" className="inline-flex items-center gap-1 text-micro font-medium text-success">
+        <span aria-live="polite" className="inline-flex items-center gap-1 text-micro font-medium text-success">
           <Check className="size-3.5" aria-hidden /> Done
         </span>
       ) : (
         <div className="flex flex-wrap items-center gap-1.5">
-          <PriceButton size="sm" price={card.cost ?? 0} onClick={confirm} disabled={!allowed || state === "pending"}>
-            {state === "pending" && <Loader2 className="size-3.5 animate-spin" aria-hidden />}
-            {state === "error" ? "Try again" : (confirmLabel ?? "Confirm")}
-          </PriceButton>
+          <AskPriceButton
+            variant="primary"
+            size="sm"
+            price={card.cost ?? 0}
+            onClick={confirm}
+            disabled={!allowed}
+            data-agent-confirm={`${card.title}${card.cost ? `. Costs ${card.cost} Peaks` : ""}`}
+          >
+            {state === "error" ? "Try again" : (confirmLabel ?? `Confirm: ${card.title}`)}
+          </AskPriceButton>
         </div>
       )}
-      {problem && <span role="alert" className="text-micro text-destructive">{problem}</span>}
+      {problem && <span aria-live="assertive" className="text-micro text-destructive">{problem}</span>}
     </div>
   );
 }

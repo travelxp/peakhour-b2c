@@ -2,8 +2,7 @@
 
 import { useState } from "react";
 import { Check, Copy } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { PriceButton } from "@/components/console/price-button";
+import { AskButton, AskPriceButton } from "@/components/ask/ask-ui";
 import { useAuth } from "@/providers/auth-provider";
 
 /**
@@ -74,15 +73,15 @@ export function SwitchBusinessCardView({ card }: { card: SwitchBusinessCard }) {
       </span>
       <div className="flex flex-wrap gap-1.5">
         {!already && (
-          <PriceButton size="sm" price={0} onClick={onSwitch} disabled={pending}>
+          <AskPriceButton variant="primary" size="sm" price={0} onClick={onSwitch} disabled={pending}>
             Switch to {card.businessName}
-          </PriceButton>
+          </AskPriceButton>
         )}
         {card.text && (
-          <Button size="sm" variant="outline" onClick={onCopy}>
+          <AskButton size="sm" onClick={onCopy}>
             {copied ? <Check className="size-3.5" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
-            {copied ? "Copied" : "Copy text"}
-          </Button>
+            {copied ? "Copied" : `Copy draft for ${card.businessName}`}
+          </AskButton>
         )}
       </div>
     </div>

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { UIMessage } from "ai";
 import { AlertCircle, Check, Copy, ExternalLink, Loader2, RotateCcw, Search, ThumbsDown, ThumbsUp } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { AskButton } from "@/components/ask/ask-ui";
 import { cn } from "@/lib/utils";
 import { AskText } from "@/components/ask/ask-markdown-lazy";
 import { ActionCardView } from "@/components/ask/action-card";
@@ -99,6 +99,7 @@ export function MessageView({
   onFeedback,
   onRetry,
   onAsk,
+  ordinal = 1,
 }: {
   message: UIMessage;
   isLast: boolean;
@@ -108,6 +109,8 @@ export function MessageView({
   onFeedback?: (messageId: string, value: Feedback) => void;
   onRetry?: () => void;
   onAsk?: (question: string) => void;
+  /** The answer's place in the thread: it makes each answer's buttons ("Copy answer 3") unique for people using a screen reader and for agents. */
+  ordinal?: number;
 }) {
   const isUser = message.role === "user";
   const parts = (message.parts ?? []) as AskPart[];
@@ -171,48 +174,46 @@ export function MessageView({
         <ul data-slot="ask-sources" aria-label="Sources" className="flex flex-wrap items-center gap-1.5 px-1">
           {sources.map((s) => (
             <li key={s.href}>
-              <a
-                href={s.href}
-                target={s.href.startsWith("/") ? undefined : "_blank"}
-                rel="noopener noreferrer"
-                title={[s.window, s.asOf ? `as of ${s.asOf}` : null].filter(Boolean).join(" · ") || undefined}
-                className="inline-flex items-center gap-1 rounded-md border bg-card px-2 py-0.5 text-micro font-medium hover:bg-muted"
+              <AskButton
+                size="xs"
+                className="bg-card font-medium"
+                render={<a href={s.href} target={s.href.startsWith("/") ? undefined : "_blank"} rel="noopener noreferrer" title={[s.window, s.asOf ? `as of ${s.asOf}` : null].filter(Boolean).join(" · ") || undefined} />}
               >
                 <ExternalLink className="size-3" aria-hidden />
                 Open {s.label}
-              </a>
+              </AskButton>
             </li>
           ))}
         </ul>
       )}
       {!isUser && finished && (
         <div data-slot="ask-actions" className="flex items-center gap-0.5 px-0.5">
-          <Button type="button" variant="ghost" size="icon" className="size-7" onClick={copy} aria-label={copied ? "Copied" : "Copy answer"} title="Copy">
+          <AskButton variant="ghost" size="icon-sm" onClick={copy} aria-label={copied ? `Copied answer ${ordinal}` : `Copy answer ${ordinal}`} title="Copy">
             {copied ? <Check className="size-3.5" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
-          </Button>
+          </AskButton>
           {onFeedback && (
             <>
-              <Button type="button" variant="ghost" size="icon" className={cn("size-7", feedback === "up" && "text-success")} aria-pressed={feedback === "up"} aria-label="Good answer" title="Good answer" onClick={() => onFeedback(message.id, "up")}>
+              <AskButton variant="ghost" size="icon-sm" className={cn(feedback === "up" && "text-success")} aria-pressed={feedback === "up"} aria-label={`Good answer ${ordinal}`} title="Good answer" onClick={() => onFeedback(message.id, "up")}>
                 <ThumbsUp className="size-3.5" aria-hidden />
-              </Button>
-              <Button type="button" variant="ghost" size="icon" className={cn("size-7", feedback === "down" && "text-destructive")} aria-pressed={feedback === "down"} aria-label="Bad answer" title="Bad answer" onClick={() => onFeedback(message.id, "down")}>
+              </AskButton>
+              <AskButton variant="ghost" size="icon-sm" className={cn(feedback === "down" && "text-destructive")} aria-pressed={feedback === "down"} aria-label={`Bad answer ${ordinal}`} title="Bad answer" onClick={() => onFeedback(message.id, "down")}>
                 <ThumbsDown className="size-3.5" aria-hidden />
-              </Button>
+              </AskButton>
             </>
           )}
           {isLast && onRetry && (
-            <Button type="button" variant="ghost" size="sm" className="h-7 gap-1 px-2 text-micro" onClick={onRetry}>
-              <RotateCcw className="size-3" aria-hidden /> Regenerate
-            </Button>
+            <AskButton variant="ghost" size="xs" onClick={onRetry}>
+              <RotateCcw className="size-3" aria-hidden /> Regenerate answer
+            </AskButton>
           )}
         </div>
       )}
       {followups.length > 0 && onAsk && (
         <div data-slot="ask-followups" className="flex flex-wrap gap-1.5">
           {followups.map((q) => (
-            <button key={q} type="button" onClick={() => onAsk(q)} className="rounded-full border px-3 py-1 text-left text-xs transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
+            <AskButton key={q} size="xs" className="h-auto rounded-full px-3 py-1 text-left text-xs font-normal whitespace-normal" onClick={() => onAsk(q)}>
               {q}
-            </button>
+            </AskButton>
           ))}
         </div>
       )}

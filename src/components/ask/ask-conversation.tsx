@@ -7,11 +7,13 @@
  * stops the answer, and a Stop button does the same.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { UIMessage } from "ai";
-import { Bot, Loader2, RotateCcw, Send, Square, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
+import { Bot, ChevronDown, Loader2, RotateCcw, Send, Square, X } from "lucide-react";
+import { Textarea } from "@ui-sdk/react/textarea";
+import { ScrollArea, ScrollAreaContent, ScrollAreaScrollToEnd, ScrollAreaScrollbar, ScrollAreaThumb, ScrollAreaViewport } from "@ui-sdk/react/scroll-area";
+import { AskButton } from "@/components/ask/ask-ui";
+import { askToast } from "@/components/ask/ask-toast";
 import { ActionCost } from "@/components/dashboard/action-cost";
 import { cn } from "@/lib/utils";
 import { useAsk } from "@/hooks/use-ask";
@@ -53,24 +55,13 @@ export function AskConversation({
   const [queue, setQueue] = useState<string[]>([]);
   const [stopped, setStopped] = useState(false);
   const [feedback, setFeedback] = useState<Record<string, Feedback>>({});
-  const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const nearBottom = useRef(true);
   const busy = status === "submitted" || status === "streaming";
 
-  const send = useCallback(
-    (text: string) => {
-      setStopped(false);
-      void sendMessage({ text }, { body: { usePage } });
-    },
-    [sendMessage, usePage],
-  );
-
-  // Keep the newest text in view unless the member scrolled up to read.
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (el && nearBottom.current) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-  }, [messages, status]);
+  const send = (text: string) => {
+    setStopped(false);
+    void sendMessage({ text }, { body: { usePage } });
+  };
 
   useEffect(() => {
     if (!autoFocus) return;
@@ -82,9 +73,11 @@ export function AskConversation({
   useEffect(() => {
     if (busy || queue.length === 0) return;
     const [next, ...rest] = queue;
+    // The chat leaving its busy state is the external event this syncs to.
     setQueue(rest);
     send(next);
-  }, [busy, queue, send]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [busy, queue]);
 
   function handleStop() {
     setStopped(true);
@@ -102,13 +95,6 @@ export function AskConversation({
     else send(text);
   }
 
-  function handleKeyDown(e: React.KeyboardEvent) {
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-      e.preventDefault();
-      handleSend();
-    }
-  }
-
   async function onFeedback(messageId: string, value: Feedback) {
     const before = feedback[messageId];
     if (before === value) return;
@@ -116,6 +102,7 @@ export function AskConversation({
     try {
       await askThreadsApi.feedback(threadId, messageId, value);
     } catch {
+      askToast("Your feedback was not saved", "Please try again.");
       setFeedback((f) => {
         const next = { ...f };
         if (before) next[messageId] = before;
@@ -130,17 +117,9 @@ export function AskConversation({
 
   return (
     <div className={cn("flex flex-col", className)}>
-      <div
-        ref={scrollRef}
-        role="log"
-        aria-live="polite"
-        aria-label="Conversation"
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          nearBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-        }}
-        className="flex-1 overflow-y-auto px-4 py-3 space-y-3"
-      >
+      <ScrollArea stickToEnd className="relative min-h-0 flex-1">
+        <ScrollAreaViewport aria-label="Conversation" className="h-full overflow-y-auto">
+          <ScrollAreaContent aria-live="polite" className="space-y-3 px-4 py-3">
         {messages.length === 0 && !busy && (
           <div data-slot="ask-empty" className="flex h-full flex-col items-center justify-center gap-2 text-center text-muted-foreground">
             <Bot className="size-8 opacity-30" aria-hidden />
@@ -153,17 +132,17 @@ export function AskConversation({
             <p className="mt-1 text-micro font-medium uppercase tracking-wide">{AREA_NAMES[area]}: try asking</p>
             <div className="flex flex-wrap justify-center gap-1.5">
               {examplesFor(area).map((q) => (
-                <button
+                <AskButton
                   key={q}
-                  type="button"
+                  size="xs"
+                  className="h-auto rounded-full px-3 py-1 text-xs font-normal whitespace-normal"
                   onClick={() => {
                     setInput(q);
                     inputRef.current?.focus();
                   }}
-                  className="rounded-full border px-3 py-1 text-xs transition-colors hover:bg-muted"
                 >
                   {q}
-                </button>
+                </AskButton>
               ))}
             </div>
           </div>
@@ -172,6 +151,7 @@ export function AskConversation({
         {messages.map((m, i) => (
           <MessageView
             key={m.id}
+            ordinal={i + 1}
             message={m}
             isLast={i === lastIndex}
             busy={busy}
@@ -187,7 +167,7 @@ export function AskConversation({
         ))}
 
         {status === "submitted" && (
-          <div data-slot="ask-thinking" role="status" aria-label="Ask Peakhour is thinking" className="flex items-center gap-2 text-muted-foreground">
+          <div data-slot="ask-thinking" aria-live="polite" aria-label="Ask Peakhour is thinking" className="flex items-center gap-2 text-muted-foreground">
             <div className="flex size-6 items-center justify-center rounded-full bg-primary/10">
               <Bot className="size-3 text-primary" aria-hidden />
             </div>
@@ -206,14 +186,22 @@ export function AskConversation({
         )}
 
         {error && !busy && (
-          <div data-slot="ask-error" role="alert" className="flex items-center gap-2 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning-on-tint">
+          <div data-slot="ask-error" aria-live="assertive" className="flex items-center gap-2 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning-on-tint">
             <span className="flex-1">Something went wrong, so this answer is incomplete. Nothing was changed.</span>
-            <Button type="button" size="sm" variant="outline" onClick={() => void regenerate()}>
-              <RotateCcw className="size-3" aria-hidden /> Retry
-            </Button>
+            <AskButton size="xs" onClick={() => void regenerate()}>
+              <RotateCcw className="size-3" aria-hidden /> Retry answer
+            </AskButton>
           </div>
         )}
-      </div>
+          </ScrollAreaContent>
+        </ScrollAreaViewport>
+        <ScrollAreaScrollbar orientation="vertical" className="w-2 p-0.5">
+          <ScrollAreaThumb className="rounded-full bg-border" />
+        </ScrollAreaScrollbar>
+        <ScrollAreaScrollToEnd aria-label="Jump to the latest message" className="absolute bottom-2 left-1/2 hidden size-8 -translate-x-1/2 items-center justify-center rounded-full border bg-background shadow data-visible:flex">
+          <ChevronDown className="size-4" aria-hidden />
+        </ScrollAreaScrollToEnd>
+      </ScrollArea>
 
       <div className="border-t p-3">
         {queue.length > 0 && (
@@ -221,9 +209,9 @@ export function AskConversation({
             {queue.map((q, i) => (
               <li key={`${q}:${i}`} className="inline-flex max-w-full items-center gap-1 rounded-full border bg-muted/50 py-0.5 pl-2.5 pr-1 text-xs text-muted-foreground">
                 <span className="truncate">Next: {q}</span>
-                <button type="button" aria-label={`Remove queued question: ${q}`} className="rounded-full p-0.5 hover:bg-muted" onClick={() => setQueue((all) => all.filter((_, j) => j !== i))}>
+                <AskButton variant="ghost" size="icon-sm" className="size-5 rounded-full" aria-label={`Remove queued question: ${q}`} onClick={() => setQueue((all) => all.filter((_, j) => j !== i))}>
                   <X className="size-3" aria-hidden />
-                </button>
+                </AskButton>
               </li>
             ))}
           </ul>
@@ -232,21 +220,22 @@ export function AskConversation({
           <Textarea
             ref={inputRef}
             value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={handleKeyDown}
+            onValueChange={setInput}
+            submitShortcut="enter"
+            onSubmit={handleSend}
             placeholder={busy ? "Type your next question. Enter queues it…" : "Ask anything about your business…"}
             aria-label="Ask Peakhour"
             rows={1}
-            className="max-h-30 min-h-9 resize-none text-sm"
+            className="max-h-30 min-h-9 flex-1 resize-none rounded-md border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
           />
           {busy && (
-            <Button type="button" size="icon" variant="outline" aria-label="Stop answering" title="Stop" className="size-9 shrink-0" onClick={handleStop}>
+            <AskButton size="icon" aria-label="Stop answering" title="Stop" onClick={handleStop}>
               <Square className="size-3.5 fill-current" aria-hidden />
-            </Button>
+            </AskButton>
           )}
-          <Button size="icon" aria-label={busy ? "Queue question" : "Send message"} className="size-9 shrink-0" onClick={handleSend} disabled={!input.trim()}>
+          <AskButton variant="primary" size="icon" aria-label={busy ? "Queue question" : "Send message"} onClick={handleSend} disabled={!input.trim()}>
             {status === "submitted" ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Send className="size-4" aria-hidden />}
-          </Button>
+          </AskButton>
         </div>
         <p className="mt-1.5 px-1 text-micro text-muted-foreground">
           Ask Peakhour answers only from your connected data. It won&apos;t make numbers up.
