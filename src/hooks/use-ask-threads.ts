@@ -30,6 +30,8 @@ export interface AskThreadDetail {
   /** UI messages; an assistant message the person rated carries `feedback`. */
   messages: unknown[];
   lastPageContext: { routeKey?: string } | null;
+  /** Tool-call ids of the action cards the person already confirmed (a reload shows them done). */
+  confirmedCards: string[];
 }
 
 export interface AskThreadsQuery {
@@ -73,7 +75,10 @@ export function useRenameAskThread() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ threadId, title }: { threadId: string; title: string }) => api.patch<{ threadId: string; title: string }>(`/v1/ask/threads/${threadId}`, { title }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["ask-threads"] }),
+    onSuccess: (_r, { threadId }) => {
+      qc.invalidateQueries({ queryKey: ["ask-threads"] });
+      qc.invalidateQueries({ queryKey: ["ask-thread", threadId] });
+    },
   });
 }
 
@@ -86,6 +91,16 @@ export function useDeleteAskThread() {
       qc.invalidateQueries({ queryKey: ["ask-threads"] });
       qc.removeQueries({ queryKey: ["ask-thread", threadId] });
     },
+  });
+}
+
+/** The person pressed Confirm on an action card: the api remembers it on the thread, and the thread read is refreshed. */
+export function useMarkAskCardConfirmed() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ threadId, toolCallId }: { threadId: string; toolCallId: string }) =>
+      api.post<{ threadId: string; toolCallId: string }>(`/v1/ask/threads/${threadId}/cards/${encodeURIComponent(toolCallId)}/confirmed`),
+    onSuccess: (_r, { threadId }) => qc.invalidateQueries({ queryKey: ["ask-thread", threadId] }),
   });
 }
 
