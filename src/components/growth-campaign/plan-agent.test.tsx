@@ -10,8 +10,9 @@ vi.setConfig({ testTimeout: 30_000 });
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, replace: () => {} }), usePathname: () => "/x", useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/lib/api", () => ({ ApiError: class extends Error {}, newActionKey: () => ({}), api: { get: async () => ({}), post: async () => ({}), put: async () => ({}), delete: async () => ({}) } }));
-vi.mock("@/hooks/use-audience-library", () => ({ useAudienceSets: () => ({ data: { sets: [] }, isError: false }) }));
-vi.mock("@/hooks/use-wa-marketing", () => ({ useWaProducts: () => ({ data: [] }) }));
+const reads = vi.hoisted(() => ({ audiences: { data: { sets: [] }, isError: false }, products: { data: [] } }));
+vi.mock("@/hooks/use-audience-library", () => ({ useAudienceSets: () => reads.audiences }));
+vi.mock("@/hooks/use-wa-marketing", () => ({ useWaProducts: () => reads.products }));
 
 const row = (over: Record<string, unknown>) => ({ group: "Ad set", default: null, startText: "From the plan", availability: "read_only", flags: [], editableLive: false, ...over });
 const SPEC = {
@@ -56,9 +57,11 @@ function Harness() {
   );
 }
 
+let bridge: ReturnType<typeof createAgent> | undefined;
+const sharedAgent = () => (bridge ??= createAgent());
 let root: Root | undefined;
 let host: HTMLElement | undefined;
-afterEach(() => { act(() => root?.unmount()); host?.remove(); root = undefined; host = undefined; });
+afterEach(() => { act(() => root?.unmount()); host?.remove(); document.body.replaceChildren(); root = undefined; host = undefined; });
 
 async function mount() {
   host = document.createElement("div");
@@ -70,7 +73,7 @@ async function mount() {
 describe("an agent drives the plan page's editors", () => {
   it("sets a budget, turns an app off and adds a location, each through a named ui-sdk control", async () => {
     await mount();
-    const agent = createAgent();
+    const agent = sharedAgent();
     const names = () => agent.snapshot().map((c) => String(c.label));
 
     // Every editor control is findable by a name that says its channel and setting.
@@ -95,7 +98,7 @@ describe("an agent drives the plan page's editors", () => {
 
   it("names every control uniquely, with its channel and setting", async () => {
     await mount();
-    const agent = createAgent();
+    const agent = sharedAgent();
     await act(async () => { await agent.act({ steps: [{ ref: "Meta change for locations", action: "press" }] }); });
     const labels = agent.snapshot().map((c) => String(c.label ?? "")).filter(Boolean);
     expect(new Set(labels).size).toBe(labels.length);
@@ -112,5 +115,5 @@ describe("an agent drives the plan page's editors", () => {
 });
 
 function agentNames(): string[] {
-  return createAgent().snapshot().map((c) => String(c.label));
+  return sharedAgent().snapshot().map((c) => String(c.label));
 }

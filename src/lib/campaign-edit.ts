@@ -1,10 +1,7 @@
 import type { SettingRow, SettingsChannelKey } from "@/lib/channel-settings-spec";
 
-/** Google's networks: Search itself stays on, search partners and Display are the two a person can switch. */
-export interface NetworkChoice {
-  searchPartners: boolean;
-  displayNetwork: boolean;
-}
+/** Google's networks, the same value as the spec row `networks`: "search" (always on), "search_partners", "display". */
+export type NetworkChoice = string[];
 /** Google's bidding as the api writes it. `target`: the campaign's currency for a Target CPA; a ratio for a Target ROAS. */
 export interface BiddingChoice {
   strategy: "MAXIMIZE_CONVERSIONS" | "TARGET_CPA" | "TARGET_ROAS";

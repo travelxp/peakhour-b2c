@@ -83,10 +83,14 @@ export function valueText(setting: string, v: unknown, format: (n: number) => st
   if (v === undefined || v === null || v === "") return setting === "endDate" ? "Runs until stopped" : "Not set";
   if (typeof v === "number") return setting === "dailyBudget" ? `${format(v)} a day` : setting === "lifetimeBudget" ? `${format(v)} in all` : String(v);
   if (typeof v === "boolean") return v ? "On" : "Off";
+  if (setting === "network" && Array.isArray(v)) {
+    const word: Record<string, string> = { search: "Google Search", search_partners: "Search partners", display: "Display" };
+    const extra = v.filter((x) => x !== "search").map((x) => word[String(x)] ?? String(x));
+    return extra.length ? extra.join(", ") : "Google Search only";
+  }
   if (Array.isArray(v)) return v.join(", ");
   if (typeof v === "object") {
     const o = v as Record<string, unknown>;
-    if (setting === "network") return [o.searchPartners ? "Search partners" : null, o.displayNetwork ? "Display" : null].filter(Boolean).join(", ") || "Google Search only";
     if (setting === "bidding") return `${BIDDING_WORDS[String(o.strategy)] ?? String(o.strategy)}${typeof o.target === "number" ? `, target ${o.target}` : ""}`;
     return JSON.stringify(v);
   }

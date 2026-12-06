@@ -13,6 +13,7 @@ import { FormEditor, PostEditor } from "./post-editor";
 import { ProductsEditor } from "./products-editor";
 import { ScheduleEditor } from "./schedule-editor";
 import { TextEditor } from "./text-editor";
+import { UrlEditor } from "./url-editor";
 import { TextListEditor } from "./text-list-editor";
 import { ToggleEditor } from "./toggle-editor";
 import type { EditorProps } from "./types";
@@ -40,6 +41,7 @@ export const EDITOR_FOR_TYPE: Record<SettingType, React.ComponentType<EditorProp
   date: erase(DateEditor),
   daterange: erase(DateRangeEditor),
   text: erase(TextEditor),
+  url: erase(UrlEditor),
   text_list: erase(TextListEditor),
   locations: erase(LocationsEditor),
   audiences: erase(AudiencesEditor),

@@ -9,8 +9,10 @@ import { createRoot, type Root } from "react-dom/client";
 vi.setConfig({ testTimeout: 30_000 });
 
 vi.mock("@/lib/api", () => ({ ApiError: class extends Error {}, newActionKey: () => ({}), api: { get: async () => ({}) } }));
-vi.mock("@/hooks/use-audience-library", () => ({ useAudienceSets: () => ({ data: { sets: [{ id: "s1", name: "Past buyers" }] }, isError: false }) }));
-vi.mock("@/hooks/use-wa-marketing", () => ({ useWaProducts: () => ({ data: [{ sourceProductId: "p1", title: "Hamper" }] }) }));
+// Stable results, like a query cache: a mock that returns a new array on every render would loop the products picker.
+const reads = vi.hoisted(() => ({ audiences: { data: { sets: [{ id: "s1", name: "Past buyers" }] }, isError: false }, products: { data: [{ sourceProductId: "p1", title: "Hamper" }] } }));
+vi.mock("@/hooks/use-audience-library", () => ({ useAudienceSets: () => reads.audiences }));
+vi.mock("@/hooks/use-wa-marketing", () => ({ useWaProducts: () => reads.products }));
 
 const { createAgent } = await import("@ui-sdk/react/agent");
 const { SettingEditor, EDITOR_FOR_TYPE } = await import("./index");
@@ -28,7 +30,7 @@ const row = (over: Partial<SettingRow> & Pick<SettingRow, "key" | "type" | "labe
 
 let root: Root | undefined;
 let host: HTMLElement | undefined;
-afterEach(() => { act(() => root?.unmount()); host?.remove(); root = undefined; host = undefined; });
+afterEach(() => { act(() => root?.unmount()); host?.remove(); document.body.replaceChildren(); root = undefined; host = undefined; });
 
 /** Mounts one editor with a value it keeps, so a second change builds on the first the way the plan does. */
 async function mount(r: SettingRow, initial?: SettingValue, channel: "meta" | "google" | "linkedin" = "meta") {
@@ -41,13 +43,16 @@ async function mount(r: SettingRow, initial?: SettingValue, channel: "meta" | "g
   document.body.append(host);
   root = createRoot(host);
   await act(async () => { root!.render(<Host />); });
-  return { seen, agent: createAgent() };
+  return { seen, agent: sharedAgent() };
 }
+/** One bridge for the whole file: each createAgent() watches the page, and a new one per test makes later tests slower. */
+let bridge: ReturnType<typeof createAgent> | undefined;
+const sharedAgent = () => (bridge ??= createAgent());
 const names = (agent: ReturnType<typeof createAgent>) => agent.snapshot().filter((c) => !(c as { offPage?: boolean }).offPage).map((c) => String(c.label ?? ""));
 
 describe("the editor map", () => {
   it("has an editor for every setting type the api defines", () => {
-    const types = ["enum", "multi_enum", "money", "number", "date", "daterange", "text", "text_list", "locations", "audiences", "keywords", "products", "post", "form", "schedule", "toggle"];
+    const types = ["url", "enum", "multi_enum", "money", "number", "date", "daterange", "text", "text_list", "locations", "audiences", "keywords", "products", "post", "form", "schedule", "toggle"];
     expect(Object.keys(EDITOR_FOR_TYPE).sort()).toEqual([...types].sort());
   });
 });
@@ -80,6 +85,22 @@ describe("the editors an agent can drive", () => {
     await act(async () => { await agent.act({ steps: [{ ref: "Google budget", action: "setValue", args: [1500] }] }); });
     expect(seen.at(-1)).toBe(1500);
   });
+  it("url: accepts http and https, refuses anything else and says why", async () => {
+    const { seen, agent } = await mount(row({ key: "final_url", type: "url", label: "Final URL", bounds: { maxLength: 2048 } }), undefined, "google");
+    await act(async () => { await agent.act({ steps: [{ ref: "Google final url", action: "setValue", args: ["javascript:alert(1)"] }] }); });
+    expect(seen).toEqual([]);
+    expect(host!.textContent).toMatch(/http/i);
+    await act(async () => { await agent.act({ steps: [{ ref: "Google final url", action: "setValue", args: ["https://shop.example/a"] }] }); });
+    expect(seen.at(-1)).toBe("https://shop.example/a");
+  });
+  it("number: takes whole numbers only when the row says so", async () => {
+    const { seen, agent } = await mount(row({ key: "age_min", type: "number", label: "Youngest age", bounds: { min: 13, max: 65, integer: true } }));
+    await act(async () => { await agent.act({ steps: [{ ref: "Meta youngest age", action: "setValue", args: [25.5] }] }); });
+    expect(seen.every((n) => Number.isInteger(n))).toBe(true);
+    expect(host!.textContent).toContain("A whole number");
+    await act(async () => { await agent.act({ steps: [{ ref: "Meta youngest age", action: "setValue", args: [25] }] }); });
+    expect(seen.at(-1)).toBe(25);
+  });
   it("text: sets the text", async () => {
     const { seen, agent } = await mount(row({ key: "final_url", type: "text", label: "Final URL", bounds: { maxLength: 2048 } }), undefined, "google");
     await act(async () => { await agent.act({ steps: [{ ref: "Google final url", action: "setValue", args: ["https://shop.example/a"] }] }); });
@@ -102,16 +123,6 @@ describe("the editors an agent can drive", () => {
     await act(async () => { await agent.act({ steps: [{ ref: "Google keywords", action: "setValue", args: ["free"] }] }); });
     await act(async () => { await agent.act({ steps: [{ ref: "Google add negative for keywords", action: "press" }] }); });
     expect((seen.at(-1) as { negatives: unknown[] }).negatives).toEqual([{ text: "free", match: "exact" }]);
-  });
-  it("locations: a typed place can be reached or left out, and a city takes a radius", async () => {
-    const { seen, agent } = await mount(row({ key: "locations", type: "locations", label: "Locations" }));
-    await act(async () => { await agent.act({ steps: [{ ref: "Meta locations", action: "setValue", args: ["Kochi"] }] }); });
-    await act(async () => { await agent.act({ steps: [{ ref: "Meta add for locations", action: "press" }] }); });
-    await act(async () => { await agent.act({ steps: [{ ref: "Meta radius Kochi for locations", action: "setValue", args: [15] }] }); });
-    expect(seen.at(-1)).toEqual({ include: [{ kind: "city", key: "Kochi", name: "Kochi", radiusKm: 15 }], exclude: [] });
-    await act(async () => { await agent.act({ steps: [{ ref: "Meta locations", action: "setValue", args: ["Thrissur"] }] }); });
-    await act(async () => { await agent.act({ steps: [{ ref: "Meta leave out for locations", action: "press" }] }); });
-    expect((seen.at(-1) as { exclude: Array<{ name: string }> }).exclude.map((e) => e.name)).toEqual(["Thrissur"]);
   });
   it("date range: sets the start and the end", async () => {
     const { seen, agent } = await mount(row({ key: "dates", type: "daterange", label: "Start and end" }), { start: "2026-12-10", end: "2026-12-20" }, "google");

@@ -14,7 +14,7 @@ export const SETTINGS_CHANNEL_ORDER: readonly SettingsChannelKey[] = ["meta", "g
 
 export type SettingType =
   | "enum" | "multi_enum" | "money" | "number" | "date" | "daterange" | "text" | "text_list"
-  | "locations" | "audiences" | "keywords" | "products" | "post" | "form" | "schedule" | "toggle";
+  | "url" | "locations" | "audiences" | "keywords" | "products" | "post" | "form" | "schedule" | "toggle";
 
 /** `locked`: the channel will not allow a change once it runs. `learn`: changing it restarts the channel's learning. `check`: confirm against the channel's docs. */
 export type SettingFlag = "locked" | "learn" | "check";
@@ -22,7 +22,7 @@ export type SettingAvailability = "editable" | "read_only" | "not_offered";
 export type PlanBinding = "objective" | "budget" | "dates" | "locations" | "ageRange" | "landingUrl" | "name";
 
 export interface SettingOption { value: string; label: string; note?: string }
-export interface SettingBounds { min?: number; max?: number; maxItems?: number; maxLength?: number }
+export interface SettingBounds { min?: number; max?: number; maxItems?: number; maxLength?: number; /** A number row that takes whole numbers only. */ integer?: boolean }
 
 export type LocationKind = "country" | "region" | "city" | "postcode" | "pin";
 export interface LocationEntry { kind: LocationKind; key: string; name: string; radiusKm?: number; country?: string }

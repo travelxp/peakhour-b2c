@@ -253,7 +253,7 @@ function SettingsTab({ detail, changes, setChanges, money, manager, managerUrl }
           {fields.length > 0 && !locked ? (
             <>
               <b className="block font-medium">{fields.map((f) => fieldText(f, changes[f] !== undefined ? changes[f] : detail.current[f as keyof typeof detail.current], money)).join(" · ")}</b>
-              {editing && <span className="flex flex-wrap items-start gap-2 pt-1">{fields.map((f) => <LiveFieldEditor key={f} channel={detail.channel} field={f} value={changes[f] !== undefined ? changes[f] : detail.current[f as keyof typeof detail.current]} clearableEnd={detail.channel !== "meta"} onChange={(v) => set(f, v)} />)}<SdkButton aria-label={`${AGENT_CHANNEL[detail.channel]} done with ${r.label.toLowerCase()}`} className={SMALL_BTN_CLS} onClick={() => setOpen(null)}>Done</SdkButton></span>}
+              {editing && <span className="flex flex-wrap items-start gap-2 pt-1">{fields.map((f) => <LiveFieldEditor key={f} options={r.options} channel={detail.channel} field={f} value={changes[f] !== undefined ? changes[f] : detail.current[f as keyof typeof detail.current]} clearableEnd={detail.channel !== "meta"} onChange={(v) => set(f, v)} />)}<SdkButton aria-label={`${AGENT_CHANNEL[detail.channel]} done with ${r.label.toLowerCase()}`} className={SMALL_BTN_CLS} onClick={() => setOpen(null)}>Done</SdkButton></span>}
               {changed && <span className="block text-micro text-muted-foreground">Was {fields.map((f) => fieldText(f, detail.current[f as keyof typeof detail.current], money)).join(" · ")}</span>}
             </>
           ) : r.availability === "not_offered" || r.availability === "read_only" ? (

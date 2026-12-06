@@ -52,8 +52,8 @@ describe("words", () => {
     expect(valueText("dailyBudget", 12.5, money)).toBe("$12.5 a day");
     expect(valueText("endDate", null, money)).toBe("Runs until stopped");
     expect(valueText("countries", ["IN", "GB"], money)).toBe("IN, GB");
-    expect(valueText("network", { searchPartners: true, displayNetwork: false }, money)).toBe("Search partners");
-    expect(valueText("network", { searchPartners: false, displayNetwork: false }, money)).toBe("Google Search only");
+    expect(valueText("network", ["search", "search_partners"], money)).toBe("Search partners");
+    expect(valueText("network", ["search"], money)).toBe("Google Search only");
     expect(valueText("bidding", { strategy: "TARGET_CPA", form: "standard", target: 4 }, money)).toBe("Target cost per action, target 4");
   });
 });

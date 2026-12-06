@@ -29,7 +29,7 @@ export function valueText(row: SettingRow, v: SettingValue, money: (n: number) =
     case "money": return money(Number(v));
     case "number": return String(v);
     case "toggle": return v === true ? "On" : "Off";
-    case "date": case "text": return String(v);
+    case "date": case "text": case "url": return String(v);
     case "daterange": { const r = v as DateRangeValue; return `${r.start} to ${r.end}`; }
     case "locations": {
       const l = v as LocationsValue;
