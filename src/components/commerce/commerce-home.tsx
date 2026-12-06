@@ -3,14 +3,14 @@
 import Link from "next/link";
 import { useMemo } from "react";
 import { Boxes, Percent, Star } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ErrorState, LoadingState } from "@/components/console/page-states";
 import { useWindow } from "@/components/console/window-picker";
 import { Progress } from "@/components/ui/progress";
 import { Tile, TileGrid } from "@/components/console/tile";
 import { WorkLog, type WorkLogRow } from "@/components/console/work-log";
-import { ApproveRecButton } from "@/components/commerce/approve-rec-button";
+import { ApproveRecButton, RejectRecButton, RoleNotice } from "@/components/commerce/approve-rec-button";
+import { PendingExecutions } from "@/components/commerce/pending-executions";
 import { CommerceGate } from "@/components/commerce/commerce-states";
 import { useCommerceMoney } from "@/hooks/use-commerce-money";
 import { useLocale } from "@/hooks/use-locale";
@@ -42,6 +42,7 @@ export function CommerceHome() {
     <CommerceGate name="Commerce home" feature="commerce.command_center">
       <div className="flex flex-col gap-4">
         <NeedsYouCard />
+        <PendingExecutions />
         <HomeTiles />
         <DidCard />
         <StoresCard />
@@ -67,15 +68,6 @@ function NeedsYouCard() {
   const items = recs.data?.items ?? [];
   const waiting = reviews.data?.items.length ?? 0;
 
-  const act = (rec: Recommendation, decision: "approve" | "reject") =>
-    decide.mutate(
-      { id: rec.id, decision },
-      {
-        onSuccess: () => toast.success(decision === "approve" ? "Approved" : "Not now. It won't be suggested again."),
-        onError: () => toast.error(decision === "approve" ? "Couldn't approve that." : "Couldn't update that.", { description: "Nothing was changed. Try again." }),
-      },
-    );
-
   const summary = recs.isError ? "?" : `${recs.data?.total ?? 0} to decide${waiting ? ` · ${waiting} ${waiting === 1 ? "review" : "reviews"}` : ""}`;
 
   return (
@@ -95,7 +87,6 @@ function NeedsYouCard() {
       ) : (
         <ul className="flex flex-col">
           {items.map((rec) => {
-            const busy = decide.isPending && decide.variables?.id === rec.id;
             return (
               <li key={rec.id} className="flex flex-wrap items-center gap-2.5 border-t py-2 text-sm first:border-t-0">
                 <span aria-hidden className="grid size-7 flex-none place-items-center rounded-md bg-muted">{iconFor(rec)}</span>
@@ -104,7 +95,8 @@ function NeedsYouCard() {
                   {rec.reasonSummary ? <span className="text-micro text-muted-foreground">{rec.reasonSummary}</span> : null}
                 </span>
                 <ApproveRecButton rec={rec} decide={decide} />
-                <Button size="sm" variant="outline" disabled={busy} onClick={() => act(rec, "reject")}>Not now</Button>
+                <RejectRecButton rec={rec} decide={decide} doneText="Not now. It won't be suggested again." />
+                <RoleNotice />
               </li>
             );
           })}

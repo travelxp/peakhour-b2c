@@ -12,7 +12,7 @@ import { QueueSplit } from "@/components/console/queue-split";
 import { StatusPill, type StatusTone } from "@/components/console/status-pill";
 import { Tile, TileGrid } from "@/components/console/tile";
 import { Toolbar } from "@/components/console/toolbar";
-import { ApproveRecButton } from "@/components/commerce/approve-rec-button";
+import { ApproveRecButton, RejectRecButton, RoleNotice } from "@/components/commerce/approve-rec-button";
 import { CommerceGate, ConnectStore, isNoStore } from "@/components/commerce/commerce-states";
 import { useCommercePrice } from "@/hooks/use-commerce-price";
 import { useCommerceMoney } from "@/hooks/use-commerce-money";
@@ -20,12 +20,12 @@ import { useLocale } from "@/hooks/use-locale";
 import { usePricer, usePricerBrief, useMarkdownTests, useStartMarkdownTest, type PricingPlan, type PricingProposal } from "@/hooks/use-commerce-pricer";
 import { useCommerceRecommendations, useDecideRecommendation } from "@/hooks/use-commerce-recommendations";
 import { useSkipSuggestion, useStopTest } from "@/hooks/use-commerce-console";
-import { useOrgRole } from "@/hooks/use-autonomy-page";
-import { canRaiseAutonomy } from "@/lib/autonomy";
+import { useCommerceAccess } from "@/hooks/use-can-decide-prices";
+import { DECIDER_REASON, ROLE_NOTICE, SAFETY_REASON } from "@/lib/commerce-decide";
 import { agentBudgetSentence, refusalSentence } from "@/lib/api/commerce-console";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { emptyPlanCopy, partialPlanCopy } from "@/lib/pricing-empty-copy";
-import { acceptTests, chainsOf, COST_NOTE, decisionLine, decisionWords, outcomeHeading, planFacts, proposalNotes, showWaiting, startOutcome, testLine, ungroupedWaiting, waitingRows, headlineNote, headlineOf, type StartOutcome, type TestRow } from "@/lib/markdown-test";
+import { acceptTests, chainsOf, COST_NOTE, leftOutLines, decisionLine, decisionWords, outcomeHeading, planFacts, proposalNotes, showWaiting, startOutcome, testLine, ungroupedWaiting, waitingRows, headlineNote, headlineOf, type StartOutcome, type TestRow } from "@/lib/markdown-test";
 
 type Brief = ReturnType<typeof usePricerBrief>;
 const BriefContext = createContext<Brief | null>(null);
@@ -151,7 +151,7 @@ function PricingBody() {
   );
 }
 
-function Suggested({ plan, query }: { plan: PricingPlan; query: string }) {
+export function Suggested({ plan, query }: { plan: PricingPlan; query: string }) {
   const money = useCommerceMoney();
   const start = useStartMarkdownTest();
   const skip = useSkipSuggestion();
@@ -160,6 +160,8 @@ function Suggested({ plan, query }: { plan: PricingPlan; query: string }) {
   const [outcome, setOutcome] = useState<StartOutcome | null>(null);
   const facts = planFacts(plan);
   const partial = partialPlanCopy(plan);
+  const leftOut = leftOutLines(facts);
+  const { canDecide, canAct } = useCommerceAccess();
   const q = query.trim().toLowerCase();
   const all = plan.proposals;
   const proposals = q ? all.filter((p) => (p.title ?? "").toLowerCase().includes(q)) : all;
@@ -192,13 +194,17 @@ function Suggested({ plan, query }: { plan: PricingPlan; query: string }) {
         </div>
       )}
       {all.length === 0 ? (
-        <EmptyState title="No price test to suggest" text={emptyPlanCopy(plan)} />
+        <>
+          <EmptyState title="No price test to suggest" text={emptyPlanCopy(plan)} />
+          {leftOut.map((line) => <p key={line} className="text-micro text-muted-foreground">{line}</p>)}
+        </>
       ) : (
         <>
           <div className="flex flex-col gap-0.5">
             <p className="text-sm font-medium">{headlineOf(all.length, facts)}</p>
             <p className="text-micro text-muted-foreground">{headlineNote(all.length, facts)}</p>
             {partial && <p className="text-micro text-muted-foreground">{partial}</p>}
+            {leftOut.map((line) => <p key={line} className="text-micro text-muted-foreground">{line}</p>)}
           </div>
           {proposals.length === 0 ? (
             <EmptyState title="No products match your search" />
@@ -239,7 +245,7 @@ function Suggested({ plan, query }: { plan: PricingPlan; query: string }) {
                     {notes.needsCost && <p className="text-micro text-warning-on-tint">{COST_NOTE}</p>}
                     {notes.referenceNote && <p className="text-micro text-muted-foreground">{notes.referenceNote}</p>}
                     <div className="flex flex-wrap items-center gap-2">
-                      <Button size="sm" variant="outline" disabled={skip.isPending} onClick={() => skip.mutate(p.sourceProductId, { onSuccess: () => toast.success("Left out of the test", { description: "It will not be suggested again for now." }), onError: (e) => toast.error("Couldn't update", { description: refusalSentence(e, "Nothing was changed.") }) })}>Not now</Button>
+                      <Button size="sm" variant="outline" disabled={skip.isPending || !canAct} title={canAct ? undefined : SAFETY_REASON} onClick={() => skip.mutate(p.sourceProductId, { onSuccess: () => toast.success("Left out of the test", { description: "It will not be suggested again for now." }), onError: (e) => toast.error("Couldn't update", { description: refusalSentence(e, "Nothing was changed.") }) })}>Not now</Button>
                       <span className="text-micro text-muted-foreground">Leaves this product out of the test.</span>
                     </div>
                   </section>
@@ -251,8 +257,9 @@ function Suggested({ plan, query }: { plan: PricingPlan; query: string }) {
             <p className="text-sm">The test covers all {all.length} suggested {all.length === 1 ? "product" : "products"} at once. Similar products are left at full price to compare. {floor != null ? `A step stops before it would go below your ${floor}% margin floor.` : ""}</p>
             <div className="flex flex-wrap items-center gap-2">
               {/* Starting a test is free: the route has no meter (no Peaks are used). */}
-              <PriceButton price={0} disabled={start.isPending} onClick={() => setConfirm(true)}>{start.isPending ? "Starting…" : "Start this test"}</PriceButton>
+              <PriceButton price={0} disabled={start.isPending || !canDecide} title={canDecide ? undefined : DECIDER_REASON} onClick={() => setConfirm(true)}>{start.isPending ? "Starting…" : "Start this test"}</PriceButton>
               <span className="text-micro text-muted-foreground">Prices are in your store&apos;s currency. Nothing changes until you confirm.</span>
+              {canDecide ? null : <p className="w-full text-micro text-muted-foreground">{ROLE_NOTICE}</p>}
             </div>
           </section>
           <ConfirmAction
@@ -308,9 +315,10 @@ function Waiting({ facts }: { facts: ReturnType<typeof planFacts> }) {
   );
 }
 
-function TestsTable({ chains, kind }: { chains: ReturnType<typeof chainsOf>; kind: "running" | "finished" }) {
+export function TestsTable({ chains, kind }: { chains: ReturnType<typeof chainsOf>; kind: "running" | "finished" }) {
   const stop = useStopTest();
-  const canStop = canRaiseAutonomy(useOrgRole());
+  // The api's stop route needs an owner or admin, which is what canDecide means.
+  const { canDecide } = useCommerceAccess();
   const [stopping, setStopping] = useState<string | null>(null);
   const rows = chains.flatMap((c) => c.tests.map((t) => ({ ...t, chainRoot: c.rootId })));
   if (rows.length === 0) {
@@ -327,8 +335,8 @@ function TestsTable({ chains, kind }: { chains: ReturnType<typeof chainsOf>; kin
           { key: "cohort", header: "On markdown", numeric: true, render: (t: TestRow) => `${t.cohortSize} ${t.cohortSize === 1 ? "product" : "products"}` },
           { key: "holdout", header: "Kept at full price", numeric: true, render: (t: TestRow) => t.holdoutSize },
           { key: "day", header: "Where it is", render: (t: TestRow) => testLine(t).split(",")[0] },
-          ...(kind === "running" && canStop
-            ? [{ key: "stop", header: "", render: (t: TestRow) => <Button size="sm" variant="outline" disabled={stop.isPending} onClick={() => setStopping(t.campaignId)}>Stop test</Button> }]
+          ...(kind === "running"
+            ? [{ key: "stop", header: "", render: (t: TestRow) => <Button size="sm" variant="outline" disabled={stop.isPending || !canDecide} title={canDecide ? undefined : DECIDER_REASON} onClick={() => setStopping(t.campaignId)}>Stop test</Button> }]
             : []),
           {
             key: "result",
@@ -364,7 +372,7 @@ function TestsTable({ chains, kind }: { chains: ReturnType<typeof chainsOf>; kin
   );
 }
 
-function Promotions() {
+export function Promotions() {
   const { data } = useCommerceRecommendations();
   const decide = useDecideRecommendation();
   const { formatNumber } = useLocale();
@@ -375,7 +383,6 @@ function Promotions() {
       <h2 className="font-display text-[0.9375rem] font-semibold">Promotions to decide</h2>
       <ul className="flex flex-col">
         {promos.map((r) => {
-          const busy = decide.isPending && decide.variables?.id === r.id;
           const range = r.expectedRevenueRange;
           return (
             <li key={r.id} className="flex flex-wrap items-center gap-2.5 border-t py-2 text-sm first:border-t-0">
@@ -383,8 +390,9 @@ function Promotions() {
                 <span className="font-semibold">{r.title} · {r.suggestedDiscount}% off</span>
                 <span className="text-micro text-muted-foreground">{r.reasonSummary}{range ? ` · estimated lift ${formatNumber(range.min, { style: "currency", currency: range.currency, maximumFractionDigits: 0 })} to ${formatNumber(range.max, { style: "currency", currency: range.currency, maximumFractionDigits: 0 })}` : ""}</span>
               </span>
-              <ApproveRecButton rec={r} decide={decide} doneText="Promotion approved" />
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => decide.mutate({ id: r.id, decision: "reject" }, { onError: () => toast.error("Couldn't update", { description: "Nothing was changed. Try again." }) })}>Not now</Button>
+              <ApproveRecButton rec={r} decide={decide} />
+              <RejectRecButton rec={r} decide={decide} withReason />
+              <RoleNotice />
             </li>
           );
         })}
