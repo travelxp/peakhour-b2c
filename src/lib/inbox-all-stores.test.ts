@@ -64,7 +64,7 @@ describe("a row", () => {
     expect(r).toMatchObject({ businessId: "b1", businessName: "North store", title: "Asha", threadId: "whatsapp:1:a", state: "open" });
   });
   it("falls back to the number, then to a plain word, never to nothing", () => {
-    expect(rowOfAllStores(conv({ contactName: null, waId: "919800000001" })).title).toBe("919800000001");
+    expect(rowOfAllStores(conv({ contactName: null, waId: "919800000001" })).title).toBe("•••••••••001");
     expect(rowOfAllStores(conv({ contactName: null, waId: "" })).title).toBe("Contact");
     expect(rowOfAllStores(conv({ contactName: null, channel: "storefront" })).title).toBe("Storefront visitor");
   });

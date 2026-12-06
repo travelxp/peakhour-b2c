@@ -401,12 +401,14 @@ export function useMarkDone() {
       return api.post<{ done: boolean; resumed: boolean }>(`${mount}/${done ? "done" : "reopen"}`, done && seenUpdatedAt !== undefined ? { seenUpdatedAt } : undefined);
     },
     // ★SETTLED, NOT ONLY SUCCESS: a refusal because a message arrived must re-read the thread and the list
-    onSettled: (_r, _e, { threadId }) => {
-      void qc.invalidateQueries({ queryKey: ["wa-conversations", biz] });
-      void qc.invalidateQueries({ queryKey: ["storefront-chats", biz] });
-      void qc.invalidateQueries({ queryKey: ["wa-thread", biz, threadId] });
-      void qc.invalidateQueries({ queryKey: ["storefront-thread", biz, threadId] });
-    },
+    // ★RETURNED, so the mutation stays pending until the re-reads land: the status control follows the server's answer, not the gap before it
+    onSettled: (_r, _e, { threadId }) =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ["wa-conversations", biz] }),
+        qc.invalidateQueries({ queryKey: ["storefront-chats", biz] }),
+        qc.invalidateQueries({ queryKey: ["wa-thread", biz, threadId] }),
+        qc.invalidateQueries({ queryKey: ["storefront-thread", biz, threadId] }),
+      ]),
   });
 }
 

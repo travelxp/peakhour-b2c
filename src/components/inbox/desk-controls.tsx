@@ -112,12 +112,12 @@ export function DeskControlsView({
         </MenuTrigger>
         <MenuContent className="z-50 min-w-48 rounded-md border bg-popover p-1 text-sm shadow-md">
           {me && assignee?.userId !== me && (
-            <MenuItem value="me" className={ITEM}>
+            <MenuItem value="me" data-agent-confirm="Assigns this conversation to you" className={ITEM}>
               Assign to me
             </MenuItem>
           )}
           {others.map((m) => (
-            <MenuItem key={m.userId} value={m.userId} disabled={assignee?.userId === m.userId} className={ITEM}>
+            <MenuItem key={m.userId} value={m.userId} disabled={assignee?.userId === m.userId} data-agent-confirm={`Assigns this conversation to ${m.name}`} className={ITEM}>
               {m.name}
               {assignee?.userId === m.userId && <Check className="ml-auto size-3.5" />}
             </MenuItem>
@@ -125,7 +125,7 @@ export function DeskControlsView({
           {assignee && (
             <>
               <MenuSeparator className="my-1 h-px bg-border" />
-              <MenuItem value="unassign" className={ITEM}>
+              <MenuItem value="unassign" data-agent-confirm="Removes the person this conversation is assigned to" className={ITEM}>
                 Unassign
               </MenuItem>
             </>

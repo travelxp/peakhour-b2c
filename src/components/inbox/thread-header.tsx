@@ -67,7 +67,7 @@ export function ThreadHeader({
   /** "Return to AI" on a conversation a person holds. Absent otherwise, and for a storefront chat (nobody can be handed a conversation they cannot reply to). */
   handover?: { label: string; variant: "default" | "outline"; pending: boolean; disabled: boolean; onClick: () => void } | null;
   /** "Mark done" / "Reopen"; absent for a viewer. */
-  done?: { label: string; pending: boolean; disabled: boolean; onClick: () => void } | null;
+  done?: { label: string; kind: "done" | "reopen"; confirm?: string; pending: boolean; disabled: boolean; onClick: () => void } | null;
   /** Shows the customer panel below `xl`, where it is not beside the conversation. */
   customer?: { shown: boolean; onToggle: () => void } | null;
   /** "Delete this customer's data" (owner and admin, WhatsApp); the caller renders the confirmation. */
@@ -97,7 +97,7 @@ export function ThreadHeader({
             {handover.pending ? "…" : handover.label}
           </Button>
         )}
-        {done && <ThreadStatusSelect isDone={done.label === "Reopen"} pending={done.pending} disabled={done.disabled} onChange={done.onClick} />}
+        {done && <ThreadStatusSelect isDone={done.kind === "reopen"} confirm={done.confirm} pending={done.pending} disabled={done.disabled} onChange={done.onClick} />}
         {hasMore && (
           <div className="hidden items-center gap-2 lg:flex" data-testid="header-actions-wide">
             {customer && (

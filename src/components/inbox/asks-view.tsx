@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { ErrorState, EmptyState, LoadingState } from "@/components/console/page-states";
-import { QueueSplit } from "@/components/console/queue-split";
+import { ItemList } from "@/components/inbox/conversation-list";
 import { StatusPill } from "@/components/console/status-pill";
 import { Toolbar } from "@/components/console/toolbar";
 import { useWindow } from "@/components/console/window-picker";
@@ -85,15 +85,37 @@ export function AsksView() {
       {topics.length === 0 ? (
         <EmptyState title={search ? "No topic matches that search" : EMPTY_TITLE[chip]} text={search ? undefined : EMPTY_TEXT[chip]} />
       ) : (
-        <QueueSplit
-          items={topics}
-          itemKey={(t) => t.key}
-          listLabel="Topics"
-          renderItem={(t) => <TopicRow topic={t} />}
-          renderDetail={(t) => <TopicDetail topic={t} data={data} shop={shop} />}
-        />
+        <TopicQueue topics={topics} data={data} shop={shop} />
       )}
       {data.assistantMistakes?.line && <p className="text-micro text-muted-foreground">{data.assistantMistakes.line}</p>}
+    </div>
+  );
+}
+
+/** The topics as a ui-sdk Listbox beside the open topic; the open one is kept in `?item=` and the first is open when none is named. */
+function TopicQueue({ topics, data, shop }: { topics: Insight[]; data: InsightsResponse; shop: string | null }) {
+  const params = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  const wanted = params.get("item");
+  const open = topics.find((t) => t.key === wanted) ?? topics[0];
+  const pick = useCallback(
+    (key: string) => {
+      const p = new URLSearchParams(params.toString());
+      p.set("item", key);
+      router.replace(`${pathname}?${p.toString()}`, { scroll: false });
+    },
+    [params, router, pathname],
+  );
+  const renderItem = useCallback((t: Insight) => <TopicRow topic={t} />, []);
+  return (
+    <div data-slot="queue-split" className="grid items-start gap-3.5 lg:grid-cols-[340px_minmax(0,1fr)]">
+      <div data-slot="queue-list" className="min-w-0">
+        <ItemList items={topics} itemKey={(t) => t.key} itemLabel={(t) => t.title} ariaLabel="Topics" selected={open?.key ?? null} onSelect={pick} renderItem={renderItem} />
+      </div>
+      <div data-slot="queue-detail" className="flex min-w-0 flex-col gap-3">
+        {open && <TopicDetail topic={open} data={data} shop={shop} />}
+      </div>
     </div>
   );
 }

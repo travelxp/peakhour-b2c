@@ -276,6 +276,7 @@ export function WaComposer({
           channel={savedReplyChannelFor(threadId)}
           placeholder="Write to the shopper… (type / for a saved reply)"
           label="Reply to the shopper"
+          maxChars={textMax}
           className="w-full rounded-md border bg-background p-2 text-sm"
         />
         <SuggestedReply

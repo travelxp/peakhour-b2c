@@ -6,26 +6,40 @@ import { buttonVariants } from "@/components/ui/button";
 
 /**
  * The conversation's status as a ui-sdk Select (C1): Open or Done.
- * ★A PERSON SETS ONLY THESE TWO. "Needs you" is the assistant's hand-over and is not offered; choosing the state the conversation is
- * already in does nothing. The write is the page's own Mark done / Reopen (`onChange`), with its guards (in-flight, unsent draft).
+ * ★A PERSON SETS ONLY THESE TWO. "Needs you" is the assistant's hand-over and is not offered. The write is the page's own Mark done /
+ * Reopen (`onChange`), with its guards (in-flight, unsent draft). Done carries `data-agent-confirm`: it can hand the chat back to the
+ * assistant, and an agent may not do that alone.
+ *
+ * The chosen value shows at once and STAYS until the server's value changes (the write's re-reads are awaited, so there is no flicker
+ * through the old value) or the write ends without changing it (a refusal or a failure puts the old one back).
  */
-export function ThreadStatusSelect({ isDone, pending, disabled, onChange }: { isDone: boolean; pending: boolean; disabled: boolean; onChange: (next: "open" | "done") => void }) {
+export function ThreadStatusSelect({
+  isDone,
+  pending,
+  disabled,
+  onChange,
+  confirm = "Marks this chat done",
+}: {
+  isDone: boolean;
+  pending: boolean;
+  disabled: boolean;
+  onChange: (next: "open" | "done") => void;
+  confirm?: string;
+}) {
   const actual = isDone ? "done" : "open";
-  // shown at once (ui-sdk wants the value to follow the change), and put back to the server's when the write ends or fails
   const [shown, setShown] = useState<string>(actual);
   const [seen, setSeen] = useState({ actual, pending });
-  if (seen.actual !== actual || seen.pending !== pending) {
-    setSeen({ actual, pending });
+  if (seen.actual !== actual || (seen.pending && !pending)) {
     setShown(actual);
   }
-  const value = shown;
+  if (seen.actual !== actual || seen.pending !== pending) setSeen({ actual, pending });
   return (
     <Select
-      value={value}
+      value={shown}
       onValueChange={(next) => {
         if (!next) return;
         setShown(next);
-        if (next !== actual) onChange(next as "open" | "done");
+        onChange(next as "open" | "done");
       }}
       disabled={disabled}
     >
@@ -36,7 +50,7 @@ export function ThreadStatusSelect({ isDone, pending, disabled, onChange }: { is
         <SelectItem value="open" className="cursor-pointer rounded-sm px-2 py-1.5 data-highlighted:bg-muted">
           Open
         </SelectItem>
-        <SelectItem value="done" className="cursor-pointer rounded-sm px-2 py-1.5 data-highlighted:bg-muted">
+        <SelectItem value="done" data-agent-confirm={confirm} className="cursor-pointer rounded-sm px-2 py-1.5 data-highlighted:bg-muted">
           Done
         </SelectItem>
       </SelectContent>

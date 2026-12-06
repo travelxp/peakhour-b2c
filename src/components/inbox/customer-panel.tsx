@@ -161,7 +161,7 @@ export function CustomerPanel({ threadId, role }: { threadId: string; role: stri
             {d.contact.phone && (
               <div className="flex justify-between gap-2">
                 <dt>Phone</dt>
-                <dd className="font-medium text-foreground">{d.contact.phone}</dd>
+                <dd className="font-medium text-foreground" data-agent-secret>{d.contact.phone}</dd>
               </div>
             )}
             {d.contact.locale && (

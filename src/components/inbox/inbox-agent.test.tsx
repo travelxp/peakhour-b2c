@@ -5,9 +5,11 @@
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
-import { act } from "react";
+import { act, useEffect, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createAgent } from "@ui-sdk/react/agent";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 (globalThis as { __UI_SDK_STRICT__?: boolean }).__UI_SDK_STRICT__ = true;
@@ -38,7 +40,7 @@ vi.mock("@/lib/api/saved-replies", () => ({
 }));
 
 const { WaComposer } = await import("./wa-composer");
-const { ConversationList } = await import("./conversation-list");
+const { ConversationList, ListShortcutHint, useListShortcuts } = await import("./conversation-list");
 const { DeskControlsView } = await import("./desk-controls");
 const { ThreadStatusSelect } = await import("./thread-status-select");
 const { createComposerStore } = await import("@/lib/wa-inbox-reply");
@@ -104,6 +106,19 @@ describe("conversation list", () => {
     expect(res.ok, res.error?.message).toBe(true);
     expect(onSelect).toHaveBeenCalledWith("whatsapp:pn1:2");
   });
+  it("draws at most the cap, then offers the rest, and always draws the open row", async () => {
+    const many = Array.from({ length: 130 }, (_, i) => ({ threadId: `whatsapp:pn1:${i}`, title: `Person ${i}` }));
+    await mount(<ConversationList rows={many} selected={null} onSelect={() => {}} renderRow={(r) => <span>{r.title}</span>} />);
+    expect(document.querySelectorAll("[role=option]")).toHaveLength(100);
+    const more = [...document.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Show 30 more"))!;
+    await act(async () => more.click());
+    expect(document.querySelectorAll("[role=option]")).toHaveLength(130);
+    act(() => root?.unmount());
+    root = createRoot(host!);
+    await act(async () => root!.render(<ConversationList rows={many} selected="whatsapp:pn1:120" onSelect={() => {}} renderRow={(r) => <span>{r.title}</span>} />));
+    expect(document.querySelectorAll("[role=option]")).toHaveLength(121);
+  });
+
   it("renders nothing for no rows, and marks an unread row", async () => {
     await mount(<ConversationList rows={[]} selected={null} onSelect={() => {}} renderRow={() => null} />);
     expect(document.querySelector("[role=listbox]")).toBeNull();
@@ -183,6 +198,46 @@ describe("composer inside the 24-hour window", () => {
     expect(h.mutateAsync).not.toHaveBeenCalled();
   });
 
+  it("a / after other words opens the menu and only the /word is replaced", async () => {
+    const store = createComposerStore();
+    store.update(THREAD, { text: "Hi Priya, /bulk" });
+    await mount(composer({ store }));
+    const box = document.querySelector<HTMLTextAreaElement>("textarea[aria-label='Reply to the shopper']")!;
+    await act(async () => box.focus());
+    await settle();
+    box.setSelectionRange(box.value.length, box.value.length);
+    await act(async () => {
+      box.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: "k" }));
+    });
+    await createAgent().act({ steps: [{ ref: "Reply to the shopper", action: "setOpen", args: [true] }] });
+    await settle();
+    const option = [...document.querySelectorAll("[role=option]")].find((o) => o.textContent?.includes("Bulk price"));
+    expect(option).toBeTruthy();
+    await act(async () => (option as HTMLElement).click());
+    await settle();
+    expect(store.get(THREAD).text).toBe("Hi Priya, Our bulk tier sheet is attached.");
+  });
+
+  it("a saved reply that would pass the channel's limit is refused and the typed /word stays", async () => {
+    const store = createComposerStore();
+    store.update(THREAD, { text: "x".repeat(4090) + " /bulk" });
+    await mount(composer({ store }));
+    const box = document.querySelector<HTMLTextAreaElement>("textarea[aria-label='Reply to the shopper']")!;
+    await act(async () => box.focus());
+    await settle();
+    box.setSelectionRange(box.value.length, box.value.length);
+    await act(async () => {
+      box.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: "k" }));
+    });
+    await createAgent().act({ steps: [{ ref: "Reply to the shopper", action: "setOpen", args: [true] }] });
+    await settle();
+    const option = [...document.querySelectorAll("[role=option]")].find((o) => o.textContent?.includes("Bulk price"));
+    await act(async () => (option as HTMLElement).click());
+    await settle();
+    expect(store.get(THREAD).text.endsWith("/bulk")).toBe(true);
+    expect(store.get(THREAD).text).not.toContain("bulk tier");
+  });
+
   it("Draft a reply shows an editable draft, Use in reply puts it in the box, and nothing is sent", async () => {
     h.suggest.mockImplementation((_v: unknown, o: { onSuccess: (r: unknown) => void }) => o.onSuccess({ reply: "Yes, it is eggless.", rationale: "From the product page." }));
     const store = createComposerStore();
@@ -226,9 +281,12 @@ describe("composer outside the window, and for a viewer", () => {
     await settle();
     const opt = [...document.querySelectorAll("[role=option]")].find((o) => o.textContent?.includes("order_update"));
     expect(opt).toBeTruthy();
+    expect(opt!.textContent).toContain("Meta charges your WhatsApp account for this message (Utility)");
+    expect(opt!.textContent).not.toMatch(/Peaks/);
     await act(async () => (opt as HTMLElement).click());
     await settle();
     expect(document.body.textContent).toContain("Hi {{1}}, your order shipped.");
+    expect(document.querySelector("[aria-label='Approved template: order_update · en']")).toBeTruthy();
     expect(document.querySelector("input[aria-label='Body value {{1}}']")).toBeTruthy();
   });
 
@@ -267,10 +325,15 @@ describe("assign and status", () => {
   );
   it("an agent can open the assign Menu and choose a teammate", async () => {
     const onAssign = vi.fn();
-    const agent = createAgent();
+    let approve = false;
+    const agent = createAgent({ allow: (st) => !st.confirm || approve });
     await mount(view({ onAssign }));
     expect(names(agent)).toContain("Assign this conversation");
-    const res = await agent.act({ steps: [{ ref: "Assign this conversation", action: "press", args: ["Bo Diddley"] }] });
+    const assign = { steps: [{ ref: "Assign this conversation", action: "press", args: ["Bo Diddley"] }] };
+    expect((await agent.act(assign)).ok).toBe(false);
+    expect(onAssign).not.toHaveBeenCalled();
+    approve = true;
+    const res = await agent.act(assign);
     expect(res.ok, res.error?.message).toBe(true);
     expect(onAssign).toHaveBeenCalledWith("u2");
   });
@@ -279,19 +342,171 @@ describe("assign and status", () => {
     await mount(view({ canWork: false, assignee: { userId: "u2", name: "Bo Diddley" } }));
     expect(names(agent)).not.toContain("Assign this conversation");
   });
-  it("the status Select reports a change to Done, and not a re-pick of the current state", async () => {
+  it("the status Select needs a person for Done, then reports the change", async () => {
     const onChange = vi.fn();
-    const agent = createAgent();
-    await mount(<ThreadStatusSelect isDone={false} pending={false} disabled={false} onChange={onChange} />);
+    let approve = false;
+    let asked = "";
+    const agent = createAgent({ allow: (st) => { if (st.confirm) asked = st.confirm; return !st.confirm || approve; } });
+    await mount(<ThreadStatusSelect isDone={false} pending={false} disabled={false} confirm="Marks this chat done and hands it back to the assistant" onChange={onChange} />);
     expect(names(agent)).toContain("Conversation status");
-    const same = await agent.act({ steps: [{ ref: "Conversation status", action: "setValue", args: ["Open"] }] });
+    const done = { steps: [{ ref: "Conversation status", action: "setValue", args: ["Done"] }] };
+    const refused = await agent.act(done);
+    expect(refused.ok).toBe(false);
+    expect(refused.error?.message ?? "").toMatch(/person|confirm/i);
     expect(onChange).not.toHaveBeenCalled();
-    void same;
-    const res = await agent.act({ steps: [{ ref: "Conversation status", action: "setValue", args: ["Done"] }] });
+    approve = true;
+    const res = await agent.act(done);
     expect(res.ok, res.error?.message).toBe(true);
     expect(onChange).toHaveBeenCalledWith("done");
-    // picking the server's own state back is not a write
-    await agent.act({ steps: [{ ref: "Conversation status", action: "setValue", args: ["Open"] }] });
-    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(asked).toContain("Marks this chat done and hands it back to the assistant");
+  });
+
+  it("choosing Done never shows Open on the way: the value holds through the write and its re-reads", async () => {
+    const seen: string[] = [];
+    function Harness() {
+      const [server, setServer] = useState(false);
+      const [pending, setPending] = useState(false);
+      return (
+        <ThreadStatusSelect
+          isDone={server}
+          pending={pending}
+          disabled={false}
+          onChange={() => {
+            setPending(true);
+            setTimeout(() => {
+              setServer(true);
+              setPending(false);
+            }, 30);
+          }}
+        />
+      );
+    }
+    await mount(<Harness />);
+    const value = () => document.querySelector("[data-slot=select-value]")!.textContent!;
+    const sampler = setInterval(() => seen.push(value()), 2);
+    seen.push(value());
+    await createAgent({ allow: () => true }).act({ steps: [{ ref: "Conversation status", action: "setValue", args: ["Done"] }] });
+    expect(value(), "Done shows at once, while the write and its re-reads are pending").toBe("Done");
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 120));
+    });
+    clearInterval(sampler);
+    expect(value()).toBe("Done");
+    expect(seen.indexOf("Done")).toBeGreaterThan(-1);
+    expect(seen.slice(seen.indexOf("Done"))).not.toContain("Open");
+  });
+
+  it("the chosen status holds while the write starts, runs and its re-reads land", async () => {
+    const value = () => document.querySelector("[data-slot=select-value]")!.textContent!;
+    const box: { set?: (p: { isDone: boolean; pending: boolean }) => void } = {};
+    function Harness() {
+      const [p, set] = useState({ isDone: false, pending: false });
+      useEffect(() => {
+        box.set = set;
+      }, [set]);
+      return <ThreadStatusSelect isDone={p.isDone} pending={p.pending} disabled={false} onChange={() => {}} />;
+    }
+    const render = (isDone: boolean, pending: boolean) => act(async () => box.set!({ isDone, pending }));
+    await mount(<Harness />);
+    await createAgent({ allow: () => true }).act({ steps: [{ ref: "Conversation status", action: "setValue", args: ["Done"] }] });
+    expect(value()).toBe("Done");
+    const sampled: string[] = [];
+    await render(false, true);
+    sampled.push(value());
+    await render(true, true);
+    sampled.push(value());
+    await render(true, false);
+    sampled.push(value());
+    expect(sampled).toEqual(["Done", "Done", "Done"]);
+  });
+
+  it("a write that ends without the server changing puts the old status back", async () => {
+    function Harness() {
+      const [pending, setPending] = useState(false);
+      return (
+        <ThreadStatusSelect
+          isDone={false}
+          pending={pending}
+          disabled={false}
+          onChange={() => {
+            setPending(true);
+            setTimeout(() => setPending(false), 30);
+          }}
+        />
+      );
+    }
+    await mount(<Harness />);
+    await createAgent({ allow: () => true }).act({ steps: [{ ref: "Conversation status", action: "setValue", args: ["Done"] }] });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 120));
+    });
+    expect(document.querySelector("[data-slot=select-value]")!.textContent).toBe("Open");
+  });
+});
+
+describe("masking", () => {
+  it("a nameless contact is shown masked in the confirmation and the row title, never as a full number", async () => {
+    const { rowOfWhatsApp } = await import("@/lib/inbox-view");
+    const { maskedCustomerLabel } = await import("@/lib/inbox-customer");
+    expect(maskedCustomerLabel(null, "whatsapp:pn1:919812345678")).toBe("•••••••••678");
+    expect(maskedCustomerLabel("  ", "whatsapp:pn1:919812345678")).not.toContain("9198123");
+    const row = rowOfWhatsApp({ threadId: "t", contactName: null, waId: "919812345678", channel: "whatsapp", status: "active", updatedAt: null, preview: "" } as never);
+    expect(row.title).toBe("•••••••••678");
+    await mount(<ConversationList rows={[row]} selected={null} onSelect={() => {}} renderRow={(r) => <span>{r.title}</span>} />);
+    expect(JSON.stringify(createAgent().snapshot())).not.toContain("919812345678");
+    expect(document.body.textContent).not.toContain("919812345678");
+  });
+  it("the customer's full phone is behind data-agent-secret", () => {
+    const src = readFileSync(join(__dirname, "customer-panel.tsx"), "utf8");
+    expect(src).toMatch(/data-agent-secret>\{d\.contact\.phone\}/);
+  });
+});
+
+describe("list shortcuts", () => {
+  const keys = ["a", "b", "c"];
+  const w = window as unknown as { __status?: number; __assign?: number };
+  function Probe({ onSelect, selected }: { onSelect: (k: string) => void; selected: string | null }) {
+    useListShortcuts({ keys, selected, onSelect, enabled: true });
+    return (
+      <div>
+        <input aria-label="Search" />
+        <button aria-label="Conversation status" onClick={() => (w.__status = 1)}>s</button>
+        <button aria-label="Assign this conversation" onClick={() => (w.__assign = 1)}>a</button>
+      </div>
+    );
+  }
+  const press = (key: string, target: Element = document.body, init: KeyboardEventInit = {}) =>
+    act(() => {
+      target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, ...init }));
+    });
+  it("J and K step through the list, and E and A open the status and assign menus", async () => {
+    const onSelect = vi.fn();
+    w.__status = 0;
+    w.__assign = 0;
+    await mount(<Probe onSelect={onSelect} selected="a" />);
+    press("j");
+    expect(onSelect).toHaveBeenLastCalledWith("b");
+    press("k");
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    press("e");
+    press("a");
+    expect(w.__status).toBe(1);
+    expect(w.__assign).toBe(1);
+  });
+  it("never fires while typing or with a modifier held", async () => {
+    const onSelect = vi.fn();
+    w.__status = 0;
+    await mount(<Probe onSelect={onSelect} selected="a" />);
+    press("j", document.querySelector("input")!);
+    press("e", document.querySelector("input")!);
+    press("j", document.body, { ctrlKey: true });
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(w.__status).toBe(0);
+  });
+  it("the keys are listed in a visible hint", async () => {
+    await mount(<ListShortcutHint />);
+    expect(document.body.textContent).toContain("J K move");
+    expect(document.body.textContent).toContain("E status");
+    expect(document.body.textContent).toContain("A assign");
   });
 });

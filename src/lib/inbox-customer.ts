@@ -1,4 +1,5 @@
 import { ApiError } from "@/lib/api";
+import { maskIdentifier } from "@/lib/mask-identifier";
 import { canReply } from "@/lib/wa-inbox-reply";
 import { DELETE_VISITOR_BODY, DELETE_VISITOR_CONFIRM, DELETE_VISITOR_TITLE, DELETE_VISITOR_TOAST } from "@/lib/storefront-handover";
 
@@ -212,7 +213,5 @@ export function maskedCustomerLabel(contactName: string | null | undefined, thre
   const name = contactName?.trim();
   if (name) return name;
   const tail = threadId.split(":").slice(2).join(":");
-  if (!tail) return "this customer";
-  const keep = tail.slice(-3);
-  return `${"•".repeat(Math.max(tail.length - 3, 0))}${keep}`;
+  return tail ? maskIdentifier(tail) : "this customer";
 }

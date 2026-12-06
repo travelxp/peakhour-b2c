@@ -3,6 +3,7 @@
 import { useState, type KeyboardEventHandler } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { TriggerMenu, TriggerMenuContent, TriggerMenuEmpty, TriggerMenuInput, TriggerMenuItem, TriggerMenuList, TriggerMenuStatus } from "@ui-sdk/react/trigger-menu";
+import { toast } from "sonner";
 import { savedRepliesApi, type SavedReplyChannel } from "@/lib/api/saved-replies";
 
 /**
@@ -21,6 +22,7 @@ export function QuickReplyTextarea({
   placeholder,
   label,
   className,
+  maxChars,
 }: {
   value: string;
   onValueChange: (next: string) => void;
@@ -30,6 +32,8 @@ export function QuickReplyTextarea({
   placeholder?: string;
   label: string;
   className?: string;
+  /** The longest reply the channel takes: a saved reply that would pass it is refused, and the typed "/word" stays. */
+  maxChars?: number;
 }) {
   const [wanted, setWanted] = useState(false);
   const query = useQuery({
@@ -49,9 +53,17 @@ export function QuickReplyTextarea({
       triggers={[
         {
           char: "/",
-          boundary: "start",
+          boundary: "word",
           spaces: true,
-          insert: (item) => bodies.get(String(item.value)) ?? "",
+          insert: (item, { match }) => {
+            const body = bodies.get(String(item.value)) ?? "";
+            const typed = value.slice(match.start, match.end);
+            if (maxChars !== undefined && value.length - typed.length + body.length > maxChars) {
+              toast.warning("That reply is too long to add to what you've already written.", { description: "Shorten your draft, or clear it and insert the reply first." });
+              return typed;
+            }
+            return body;
+          },
         },
       ]}
       autoHighlight

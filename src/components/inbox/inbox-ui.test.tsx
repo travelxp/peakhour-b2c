@@ -109,7 +109,7 @@ describe("the thread header on a phone", () => {
     exporting: false,
     onExport: () => {},
     handover: null,
-    done: { label: "Done", pending: false, disabled: false, onClick: () => {} },
+    done: { label: "Done", kind: "done" as const, pending: false, disabled: false, onClick: () => {} },
   };
   const html = (over: Partial<Props> = {}) => renderToStaticMarkup(<ThreadHeader {...base} {...over} />);
 
@@ -142,7 +142,7 @@ describe("the thread header on a phone", () => {
     expect(back).not.toContain("Take over");
   });
   it("a Done conversation offers Reopen, and says Done", () => {
-    const h = html({ done: { label: "Reopen", pending: false, disabled: false, onClick: () => {} }, state: "done" });
+    const h = html({ done: { label: "Reopen", kind: "reopen" as const, pending: false, disabled: false, onClick: () => {} }, state: "done" });
     expect(h).toContain('aria-label="Conversation status"');
     expect(h).toMatch(/data-slot="select-value"[^>]*>Done</);
     expect(h).toContain(">Done<");

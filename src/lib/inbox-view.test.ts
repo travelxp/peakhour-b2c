@@ -71,7 +71,7 @@ describe("rows from both channels", () => {
   });
   it("a WhatsApp row is titled by the contact's name, then the number it came from", () => {
     expect(wa().title).toBe("Asha");
-    expect(wa({ contactName: null }).title).toBe("919800000000");
+    expect(wa({ contactName: null }).title).toBe("•••••••••000");
     expect(wa({ contactName: null, waId: "" }).title).toBe("WhatsApp contact");
   });
   it("tells a thread's channel from its key", () => {

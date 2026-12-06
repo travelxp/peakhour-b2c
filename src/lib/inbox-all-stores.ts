@@ -1,4 +1,5 @@
 import type { Channel, InboxRow, InboxState } from "@/lib/inbox-view";
+import { maskIdentifier } from "@/lib/mask-identifier";
 import type { ResponseTimer, ThreadAssignee } from "@/lib/inbox-desk";
 
 /**
@@ -74,7 +75,7 @@ export function rowOfAllStores(c: AllStoresConversation): AllStoresRow {
   return {
     threadId: c.threadId,
     channel: c.channel,
-    title: c.contactName || c.waId || (c.channel === "storefront" ? "Storefront visitor" : "Contact"),
+    title: c.contactName || maskIdentifier(c.waId ?? "") || (c.channel === "storefront" ? "Storefront visitor" : "Contact"),
     preview: c.preview,
     status: c.status,
     updatedAt: c.updatedAt,
