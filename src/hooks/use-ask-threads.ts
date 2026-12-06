@@ -6,7 +6,8 @@
  * Write: rename, delete (a soft delete) and a thumbs up/down on one answer. The wire shapes are in peakhour-api `src/v1/ai/ask/README.md`.
  */
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 
 export interface AskThreadSummary {
@@ -29,9 +30,9 @@ export interface AskThreadDetail {
   businessId: string;
   /** UI messages; an assistant message the person rated carries `feedback`. */
   messages: unknown[];
+  /** toolCallIds of the cards the member already confirmed (K0). Missing on an api that does not send it yet: read as none. */
+  confirmedCards?: string[];
   lastPageContext: { routeKey?: string } | null;
-  /** Tool-call ids of the action cards the person already confirmed (a reload shows them done). */
-  confirmedCards: string[];
 }
 
 export interface AskThreadsQuery {
@@ -56,6 +57,8 @@ export function useAskThreads(opts: AskThreadsQuery = {}) {
   return useQuery({
     queryKey: ["ask-threads", opts.scope ?? "business", opts.q?.trim() ?? ""],
     queryFn: () => api.get<{ threads: AskThreadSummary[] }>(askThreadsPath(opts)),
+    // A new search keeps the last list on screen until the answer arrives, so the list does not flash empty on each keystroke.
+    placeholderData: keepPreviousData,
     refetchOnWindowFocus: false,
   });
 }
@@ -75,7 +78,8 @@ export function useRenameAskThread() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ threadId, title }: { threadId: string; title: string }) => api.patch<{ threadId: string; title: string }>(`/v1/ask/threads/${threadId}`, { title }),
-    onSuccess: (_r, { threadId }) => {
+    // On settle, so a failed rename shows the old title again.
+    onSettled: (_r, _e, { threadId }) => {
       qc.invalidateQueries({ queryKey: ["ask-threads"] });
       qc.invalidateQueries({ queryKey: ["ask-thread", threadId] });
     },
@@ -87,10 +91,8 @@ export function useDeleteAskThread() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ threadId }: { threadId: string }) => api.delete<{ threadId: string; deleted: true }>(`/v1/ask/threads/${threadId}`),
-    onSuccess: (_r, { threadId }) => {
-      qc.invalidateQueries({ queryKey: ["ask-threads"] });
-      qc.removeQueries({ queryKey: ["ask-thread", threadId] });
-    },
+    onSuccess: (_r, { threadId }) => qc.removeQueries({ queryKey: ["ask-thread", threadId] }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["ask-threads"] }),
   });
 }
 
@@ -138,4 +140,41 @@ export function useAskExamples(routeKey: string) {
     staleTime: 10 * 60 * 1000,
     refetchOnWindowFocus: false,
   });
+}
+
+/** Confirmed card ids this session, so a remount of a card (or the thread) never re-arms Confirm even before the api reports it. */
+const sessionConfirmed = new Set<string>();
+export function resetSessionConfirmed() {
+  sessionConfirmed.clear();
+}
+
+/**
+ * The confirmed cards of a thread: the api's `confirmedCards` (when the thread was read) plus this session's. `mark` records one in the
+ * session at once and tells the api (`useMarkAskCardConfirmed`); a failure there is ignored: the action has already run.
+ */
+export function useConfirmedCards(threadId: string) {
+  const qc = useQueryClient();
+  const markOnApi = useMarkAskCardConfirmed();
+  const saved = useQuery({
+    queryKey: ["ask-thread", threadId],
+    queryFn: () => api.get<AskThreadDetail>(`/v1/ask/threads/${threadId}`),
+    enabled: false,
+    select: (d) => d.confirmedCards ?? [],
+  });
+  const [version, setVersion] = useState(0);
+  const savedIds = saved.data;
+  const ids = useMemo(() => {
+    const all = new Set<string>(savedIds ?? []);
+    for (const k of sessionConfirmed) if (k.startsWith(`${threadId}:`)) all.add(k.slice(threadId.length + 1));
+    return all;
+    // `version` changes when this session confirms a card: the module-level set is what it re-reads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedIds, threadId, version]);
+  const mark = (toolCallId: string) => {
+    sessionConfirmed.add(`${threadId}:${toolCallId}`);
+    setVersion((v) => v + 1);
+    markOnApi.mutate({ threadId, toolCallId });
+    qc.setQueryData<AskThreadDetail>(["ask-thread", threadId], (d) => (d ? { ...d, confirmedCards: [...(d.confirmedCards ?? []), toolCallId] } : d));
+  };
+  return { ids, mark };
 }
