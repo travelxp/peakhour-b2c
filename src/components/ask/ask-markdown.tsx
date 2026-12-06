@@ -4,6 +4,7 @@ import { memo } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { cn } from "@/lib/utils";
+import { isSameSitePath } from "@/lib/same-site-path";
 
 /**
  * An Ask answer's text as markdown: tables, lists, bold, code and links. Safe by construction: no `rehype-raw`, `skipHtml` drops any HTML the
@@ -14,7 +15,7 @@ import { cn } from "@/lib/utils";
 /** Links keep only http(s), mailto and same-site paths; anything else (javascript:, data:, //host) becomes an empty href and draws as text. */
 export function safeUrl(url: string): string {
   const u = url.trim();
-  if (u.startsWith("/") && !u.startsWith("//")) return u;
+  if (u.startsWith("/")) return isSameSitePath(u) ? u : "";
   if (u.startsWith("#")) return u;
   return /^(https?:|mailto:)/i.test(u) ? u : "";
 }

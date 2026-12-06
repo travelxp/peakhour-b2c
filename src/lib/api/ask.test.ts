@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { readOutput, readActionCard, roleAtLeast, safeHref, toolNameOf } from "./ask";
-import { ASK_AREAS, AREA_EXAMPLES, AREA_READS, askAreaOf, examplesFor } from "../ask-examples";
+import { AREA_EXAMPLES, AREA_READS, askAreaOf } from "../ask-examples";
 
 describe("readOutput", () => {
   it("reads an answer envelope with its source, window and date", () => {
@@ -22,8 +22,8 @@ describe("readOutput", () => {
     expect(readOutput({ questions: ["A?", " ", 3, " B? "] })).toEqual({ type: "followups", questions: ["A?", "B?"] });
   });
   it("reads an action card of a listed kind with its verb", () => {
-    const out = readOutput({ kind: "approve_decision", title: "Approve X", body: "b", confirm: { route: "/v1/growth/v2/decisions/d1/approve", method: "post", body: { a: 1 }, minRole: "member" }, cost: 5 });
-    expect(out).toEqual({ type: "action_card", card: { kind: "approve_decision", verb: "Approve decision", title: "Approve X", body: "b", confirm: { route: "/v1/growth/v2/decisions/d1/approve", method: "POST", body: { a: 1 }, minRole: "member" }, cost: 5, canConfirm: true, roleNotice: null, openHref: null } });
+    const out = readOutput({ kind: "approve_decision", title: "Approve X", body: "b", confirm: { route: "/v1/growth/v2/decisions/d1/approve", method: "post", body: { a: 1 }, minRole: "editor" }, cost: 5 });
+    expect(out).toEqual({ type: "action_card", card: { kind: "approve_decision", verb: "Approve decision", title: "Approve X", body: "b", confirm: { route: "/v1/growth/v2/decisions/d1/approve", method: "POST", body: { a: 1 }, minRole: "editor" }, cost: 5, canConfirm: true, roleNotice: null, openHref: null } });
   });
   it("reads the api's wire shapes: followups key, window object, cards[], canConfirm, roleNotice, openHref, editor role", () => {
     expect(readOutput({ label: "Suggesting what to ask next", followups: ["A?", " "] })).toEqual({ type: "followups", questions: ["A?"] });
@@ -83,15 +83,16 @@ describe("readActionCard guards", () => {
 });
 
 describe("roleAtLeast", () => {
-  it("ranks viewer < member < admin < owner and refuses an unknown role", () => {
+  it("ranks viewer < editor < admin < owner and refuses an unknown role", () => {
     expect(roleAtLeast("owner", "admin")).toBe(true);
     expect(roleAtLeast("admin", "admin")).toBe(true);
-    expect(roleAtLeast("member", "admin")).toBe(false);
+    expect(roleAtLeast("editor", "admin")).toBe(false);
     expect(roleAtLeast("admin", "owner")).toBe(false);
-    expect(roleAtLeast("member", "member")).toBe(true);
-    expect(roleAtLeast("viewer", "member")).toBe(false);
-    expect(roleAtLeast(null, "member")).toBe(false);
-    expect(roleAtLeast("superuser", "member")).toBe(false);
+    expect(roleAtLeast("editor", "editor")).toBe(true);
+    expect(roleAtLeast("viewer", "editor")).toBe(false);
+    expect(roleAtLeast(null, "editor")).toBe(false);
+    expect(roleAtLeast("superuser", "editor")).toBe(false);
+    expect(roleAtLeast("member", "editor")).toBe(false); // not a role the api has
   });
 });
 
@@ -103,6 +104,14 @@ describe("safeHref and chip labels", () => {
     expect(safeHref("")).toBeNull();
     expect(safeHref(5)).toBeNull();
   });
+  it("refuses every way off the site in a source link and a card's open link", () => {
+    for (const bad of ["/\\evil.example", "/%5cevil.example", "/%2f%2fevil.example", "//evil.example"]) {
+      expect(safeHref(bad), bad).toBeNull();
+      expect(readOutput({ label: "L", source: { label: "S", href: bad } })).toMatchObject({ source: null });
+      expect(readOutput({ kind: "approve_decision", title: "T", confirm: { route: "/v1/growth/v2/decisions/d1/approve", method: "POST", minRole: "admin" }, openHref: bad })).toMatchObject({ card: { openHref: null } });
+    }
+    expect(safeHref("/ok/path?x=1#y")).toBe("/ok/path?x=1#y");
+  });
   it("names a tool part", () => {
     expect(toolNameOf({ type: "tool-presence_places" })).toBe("presence_places");
     expect(toolNameOf({ type: "dynamic-tool", toolName: "x_y" })).toBe("x_y");
@@ -112,7 +121,8 @@ describe("safeHref and chip labels", () => {
 
 describe("examples per area", () => {
   it("has three example questions and a reads line for every Console area", () => {
-    for (const a of ASK_AREAS) {
+    expect(Object.keys(AREA_EXAMPLES)).toHaveLength(11);
+    for (const a of Object.keys(AREA_EXAMPLES) as Array<keyof typeof AREA_EXAMPLES>) {
       expect(AREA_EXAMPLES[a]).toHaveLength(3);
       expect(AREA_READS[a].length).toBeGreaterThan(10);
     }
@@ -126,6 +136,6 @@ describe("examples per area", () => {
     expect(askAreaOf("dashboard")).toBe("home");
     expect(askAreaOf("ask")).toBe("home");
     expect(askAreaOf(null)).toBe("home");
-    expect(examplesFor("peaks")).toBe(AREA_EXAMPLES.peaks);
+    expect(askAreaOf("peaks")).toBe("peaks");
   });
 });

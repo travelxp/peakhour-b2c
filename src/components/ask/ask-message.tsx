@@ -134,8 +134,8 @@ function MessageViewImpl({
     const o = outputs[i];
     const id = p.toolCallId ?? `${i}`;
     if (o.type === "action_card") return [{ card: o.card, id: p.toolCallId ?? `${o.card.confirm.route}:${i}` }];
-    // A helper's envelope may carry cards of its own: the card id is the tool call's, plus its place in the list.
-    return o.type === "answer" ? o.cards.map((card, j) => ({ card, id: j === 0 ? id : `${id}#${j}` })) : [];
+    // A helper's envelope may carry cards of its own: the first is keyed by the tool call id, the n-th by `<id>.<n>` (the api's key for it).
+    return o.type === "answer" ? o.cards.map((card) => ({ card, id: card.index ? `${id}.${card.index}` : id })) : [];
   });
   const notAvailable = done.flatMap((p, i) => {
     const o = outputs[i];

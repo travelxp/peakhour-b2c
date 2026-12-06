@@ -17,7 +17,6 @@ beforeEach(() => {
   h.post.mockReset().mockResolvedValue({});
   h.patch.mockReset().mockResolvedValue({});
   h.del.mockReset().mockResolvedValue({});
-  hooks.resetSessionConfirmed();
 });
 afterEach(() => undefined);
 
@@ -90,9 +89,12 @@ describe("confirmed cards", () => {
   });
   it("still shows a card done when the api refuses the mark", async () => {
     h.post.mockRejectedValue(new Error("no"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const r = await run(() => hooks.useConfirmedCards("t2"));
     await act(async () => r.out.current.mark("c1"));
     expect(r.out.current.ids.has("c1")).toBe(true);
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
     r.unmount();
   });
 });

@@ -28,6 +28,11 @@ describe("AskMarkdown", () => {
     expect(links[1].getAttribute("target")).toBeNull();
     expect(m.container.textContent).toContain("bad");
   });
+  it("draws a link that leaves the site through a backslash as plain words", async () => {
+    m = await mount(<AskMarkdown text={"[x](/\\evil.example) [y](/%5cevil.example) [ok](/dashboard/growth)"} />);
+    expect([...m.container.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["/dashboard/growth"]);
+    expect(m.container.innerHTML).not.toContain("evil.example");
+  });
   it("never draws a markdown or HTML image, so nothing is fetched without a click", async () => {
     m = await mount(<AskMarkdown text={'before ![](https://evil.test/?d=secret) ![alt text](https://evil.test/p.png "t") <img src="https://evil.test/x"> after'} />);
     expect(m.container.querySelector("img")).toBeNull();
@@ -39,7 +44,8 @@ describe("AskMarkdown", () => {
     expect(safeUrl("https://a.b")).toBe("https://a.b");
     expect(safeUrl("mailto:a@b.c")).toBe("mailto:a@b.c");
     expect(safeUrl("#x")).toBe("#x");
-    for (const bad of ["javascript:1", "data:text/html,x", "//evil.test", "vbscript:1"]) expect(safeUrl(bad)).toBe("");
+    for (const bad of ["javascript:1", "data:text/html,x", "//evil.test", "vbscript:1", "/\\evil.example", "/%5cevil.example", "/%2f%2fevil.example"]) expect(safeUrl(bad)).toBe("");
+    expect(safeUrl("/ok/path?x=1#y")).toBe("/ok/path?x=1#y");
   });
   it("AskText shows plain text first, then the markdown", async () => {
     const { AskText } = await import("./ask-markdown-lazy");

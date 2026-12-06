@@ -50,11 +50,14 @@ export function RecentThreads({
 
   const [switching, setSwitching] = useState<string | null>(null);
   const found = threads.data?.threads ?? [];
+  // The list on screen belongs to the previous search until the new answer lands: it is dimmed, and opening a row waits.
+  const stale = threads.isPlaceholderData;
   const searching = query.trim().length > 0;
   const list = searching || showAll ? found : found.slice(0, SHOWN);
 
   // A thread of another business can only be read once that business is the open one: switch first, then open it.
   async function openThread(t: AskThreadSummary) {
+    if (stale) return;
     if (t.isCurrentBusiness) return onOpen(t);
     setSwitching(t.threadId);
     try {
@@ -94,10 +97,10 @@ export function RecentThreads({
         <LoadingState shape="list" label="Loading recent conversations" />
       ) : found.length === 0 && !searching ? (
         <p className="text-sm text-muted-foreground">Nothing yet. Your conversations will be listed here.</p>
-      ) : found.length === 0 ? (
+      ) : found.length === 0 && stale ? null : found.length === 0 ? (
         <p className="text-sm text-muted-foreground">No conversation matches &ldquo;{query.trim()}&rdquo;.</p>
       ) : (
-        <ScrollArea className="max-h-72">
+        <ScrollArea className={cn("max-h-72", stale && "opacity-60")} aria-busy={stale}>
           <ScrollAreaViewport aria-label="Recent conversations" className="max-h-72 overflow-y-auto">
             <ScrollAreaContent>
               <ul className="flex flex-col">
@@ -112,7 +115,7 @@ export function RecentThreads({
                         variant="ghost"
                         className={cn("h-auto min-w-0 flex-1 flex-col items-start justify-start gap-px rounded-none py-2 text-left font-normal whitespace-normal", t.threadId === activeId && "bg-muted/40")}
                         aria-current={t.threadId === activeId ? "true" : undefined}
-                        disabled={switching === t.threadId}
+                        disabled={stale || switching === t.threadId}
                         onClick={() => void openThread(t)}
                       >
                         <span className="w-full truncate font-semibold">{title}</span>

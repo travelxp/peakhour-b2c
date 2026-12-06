@@ -6,7 +6,7 @@
  * Write: rename, delete (a soft delete) and a thumbs up/down on one answer. The wire shapes are in peakhour-api `src/v1/ai/ask/README.md`.
  */
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 
@@ -144,9 +144,6 @@ export function useAskExamples(routeKey: string) {
 
 /** Confirmed card ids this session, so a remount of a card (or the thread) never re-arms Confirm even before the api reports it. */
 const sessionConfirmed = new Set<string>();
-export function resetSessionConfirmed() {
-  sessionConfirmed.clear();
-}
 
 /**
  * The confirmed cards of a thread: the api's `confirmedCards` (when the thread was read) plus this session's. `mark` records one in the
@@ -170,11 +167,13 @@ export function useConfirmedCards(threadId: string) {
     // `version` changes when this session confirms a card: the module-level set is what it re-reads.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [savedIds, threadId, version]);
-  const mark = (toolCallId: string) => {
+  const { mutate: markOnApiMutate } = markOnApi;
+  const mark = useCallback((toolCallId: string) => {
     sessionConfirmed.add(`${threadId}:${toolCallId}`);
     setVersion((v) => v + 1);
-    markOnApi.mutate({ threadId, toolCallId });
+    // The action already ran, so a refused mark is not shown to the member; in development it is logged, since the card would show open again after a reload.
+    markOnApiMutate({ threadId, toolCallId }, { onError: (err) => { if (process.env.NODE_ENV !== "production") console.warn(`Ask: could not save that card ${toolCallId} as confirmed`, err); } });
     qc.setQueryData<AskThreadDetail>(["ask-thread", threadId], (d) => (d ? { ...d, confirmedCards: [...(d.confirmedCards ?? []), toolCallId] } : d));
-  };
+  }, [threadId, markOnApiMutate, qc]);
   return { ids, mark };
 }

@@ -23,9 +23,9 @@ import { routeKeyFromPath } from "@/providers/ask-context-provider";
 import { MessageView, type Feedback } from "@/components/ask/ask-message";
 import { AREA_EXAMPLES, AREA_NAMES, AREA_READS, askAreaOf } from "@/lib/ask-examples";
 
-/** The feedback a saved message already carries (K0 stores it on the message's metadata). */
+/** The feedback a saved message already carries: the api puts it on the message itself (`{ ...message, feedback }`), not in its metadata. */
 function savedFeedback(m: UIMessage): Feedback | null {
-  const f = (m.metadata as { feedback?: unknown } | undefined)?.feedback;
+  const f = (m as { feedback?: unknown }).feedback;
   return f === "up" || f === "down" ? f : null;
 }
 
@@ -69,13 +69,17 @@ export function AskConversation({
   const inflight = useRef(false);
   const [retry, setRetry] = useState(0);
 
-  const send = (text: string) => {
-    setStopped(false);
-    void Promise.resolve(sendMessage({ text }, { body: { usePage } })).catch(() => {
-      inflight.current = false;
-      setRetry((n) => n + 1);
-    });
-  };
+  // Stable between renders, so the memoised messages (which get it as `onAsk`) do not redraw on every token.
+  const send = useCallback(
+    (text: string) => {
+      setStopped(false);
+      void Promise.resolve(sendMessage({ text }, { body: { usePage } })).catch(() => {
+        inflight.current = false;
+        setRetry((n) => n + 1);
+      });
+    },
+    [sendMessage, usePage],
+  );
 
   useEffect(() => {
     if (!autoFocus) return;

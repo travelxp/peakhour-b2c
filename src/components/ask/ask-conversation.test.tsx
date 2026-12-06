@@ -253,7 +253,7 @@ describe("answers", () => {
     expect(byName("Send message")?.getAttribute("data-agent-confirm")).toContain("Peaks");
   });
   it("a confirmed card stays Done after the thread is opened again", async () => {
-    const card = { kind: "approve_decision", title: "T", body: "", confirm: { route: "/v1/growth/v2/decisions/d1/approve", method: "POST", minRole: "member" } };
+    const card = { kind: "approve_decision", title: "T", body: "", confirm: { route: "/v1/growth/v2/decisions/d1/approve", method: "POST", minRole: "editor" } };
     h.chat = { messages: [user("u1", "q"), ai("a1", [{ type: "tool-x", toolCallId: "call-9", state: "output-available", output: card }, txt("ok")])], status: "ready", error: undefined };
     m = await mount(view({ threadId: "tc" }));
     await click(byName("Approve decision"));
@@ -297,9 +297,25 @@ describe("answers", () => {
     expect(document.body.textContent).toContain("Your feedback was not saved");
   });
   it("shows feedback a saved message already carries", async () => {
-    h.chat = { messages: [user("u1", "q"), ai("a1", [txt("Answer")], { feedback: "down" })], status: "ready", error: undefined };
+    // The shape of GET /v1/ask/threads/:id (api README 1.4): the mark sits on the message itself, next to `parts`, not in `metadata`.
+    const apiThread = {
+      threadId: "t1",
+      title: "Sales",
+      businessId: "b1",
+      lastPageContext: null,
+      confirmedCards: [],
+      messages: [
+        { id: "u1", role: "user", parts: [{ type: "text", text: "q" }] },
+        { id: "a1", role: "assistant", parts: [{ type: "text", text: "Answer" }], feedback: "down" },
+        { id: "u2", role: "user", parts: [{ type: "text", text: "q2" }] },
+        { id: "a2", role: "assistant", parts: [{ type: "text", text: "Answer 2" }] },
+      ],
+    };
+    h.chat = { messages: apiThread.messages, status: "ready", error: undefined };
     m = await mount(view());
     expect(byName("Bad answer 2")?.getAttribute("aria-pressed")).toBe("true");
+    expect(byName("Good answer 2")?.getAttribute("aria-pressed")).toBe("false");
+    expect(byName("Bad answer 4")?.getAttribute("aria-pressed")).toBe("false");
   });
 });
 

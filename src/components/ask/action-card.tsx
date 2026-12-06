@@ -6,7 +6,7 @@ import { Check } from "lucide-react";
 import { AskPriceButton } from "@/components/ask/ask-ui";
 import { ApiError } from "@/lib/api";
 import { roleAtLeast, runConfirm, type AskActionCard } from "@/lib/api/ask";
-import { useAuth } from "@/providers/auth-provider";
+import { useOrgRole } from "@/hooks/use-autonomy-page";
 
 /**
  * The generic Ask card (`action_card`): a title, a body, a price, and ONE confirm that goes through the same route the page itself uses.
@@ -18,13 +18,8 @@ export function roleNotice(minRole: string): string {
   return "Your role cannot do this.";
 }
 
-export function useMemberRole(): string | null {
-  const { org, orgs } = useAuth();
-  return orgs?.find((o) => o._id === org?._id)?.role ?? null;
-}
-
 export function ActionCardView({ card, confirmed = false, onConfirmed }: { card: AskActionCard; confirmed?: boolean; onConfirmed?: () => void }) {
-  const role = useMemberRole();
+  const role = useOrgRole();
   const qc = useQueryClient();
   const [state, setState] = useState<"idle" | "pending" | "done" | "error">("idle");
   const [problem, setProblem] = useState<string | null>(null);

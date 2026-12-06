@@ -138,7 +138,7 @@ describe("MessageView", () => {
   });
 
   it("draws an action card with its verb; a card with a route off the allowlist is read-only", async () => {
-    const good = { kind: "approve_decision", title: "Approve the Diwali plan", body: "Pauses it.", confirm: { route: "/v1/growth/v2/decisions/d1/approve", method: "POST", minRole: "member" } };
+    const good = { kind: "approve_decision", title: "Approve the Diwali plan", body: "Pauses it.", confirm: { route: "/v1/growth/v2/decisions/d1/approve", method: "POST", minRole: "editor" } };
     m = await mount(<MessageView {...base} message={msg([{ ...tool("a", good), toolCallId: "c1" }, { ...tool("b", { ...good, title: "Evil", confirm: { ...good.confirm, route: "https://evil.test/x" } }), toolCallId: "c2" }, text("ok")])} />);
     const cards = m.container.querySelectorAll('[data-slot="action-card"]');
     expect(cards).toHaveLength(2);
@@ -146,8 +146,22 @@ describe("MessageView", () => {
     expect(cards[1].querySelector("button")).toBeNull();
   });
 
+  it("keys the n-th card of one tool output as <id>.<n>, so confirming the second never marks the first", async () => {
+    const mk = (n: number) => ({ type: "action_card", kind: "approve_decision", title: `Card ${n}`, body: "", confirm: { route: `/v1/growth/v2/decisions/d${n}/approve`, method: "POST", minRole: "editor" } });
+    const out = { label: "L", data: {}, cards: [mk(0), { junk: true }, mk(2)] };
+    const parts = [{ ...tool("a", out), toolCallId: "c1" }, text("ok")];
+    const onCardConfirmed = vi.fn();
+    m = await mount(<MessageView {...base} message={msg(parts)} confirmedCards={new Set(["c1"])} onCardConfirmed={onCardConfirmed} />);
+    const cards = m.container.querySelectorAll('[data-slot="action-card"]');
+    expect(cards).toHaveLength(2);
+    expect(cards[0].textContent).toContain("Done");
+    expect(cards[1].querySelector("button")).not.toBeNull();
+    await click(cards[1].querySelector("button"));
+    expect(onCardConfirmed).toHaveBeenCalledWith("c1.2"); // the index in the api's own list, even though one entry before it was unreadable
+  });
+
   it("shows Done for a card whose toolCallId is confirmed, and reports a new confirm with its toolCallId", async () => {
-    const good = { kind: "approve_decision", title: "T", body: "", confirm: { route: "/v1/growth/v2/decisions/d1/approve", method: "POST", minRole: "member" } };
+    const good = { kind: "approve_decision", title: "T", body: "", confirm: { route: "/v1/growth/v2/decisions/d1/approve", method: "POST", minRole: "editor" } };
     const parts = [{ ...tool("a", good), toolCallId: "c1" }, text("ok")];
     m = await mount(<MessageView {...base} message={msg(parts)} confirmedCards={new Set(["c1"])} />);
     expect(m.container.querySelector('[data-slot="action-card"]')?.textContent).toContain("Done");

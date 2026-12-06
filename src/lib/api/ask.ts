@@ -1,5 +1,6 @@
 import { api } from "@/lib/api";
 import { cardActionFor } from "@/lib/ask-card-actions";
+import { isSameSitePath } from "@/lib/same-site-path";
 
 /**
  * The Ask Peakhour tool-output contract, read in ONE place (Phase 4, K9). The thread routes, labels and examples are hooks in `use-ask-threads.ts`;
@@ -23,7 +24,7 @@ export type AskOutput =
   | { type: "action_card"; card: AskActionCard }
   | { type: "other" };
 
-export type AskRole = "viewer" | "editor" | "member" | "admin" | "owner";
+export type AskRole = "viewer" | "editor" | "admin" | "owner";
 export type AskMethod = "POST" | "PUT" | "PATCH" | "DELETE";
 
 export interface AskActionCard {
@@ -33,6 +34,8 @@ export interface AskActionCard {
   confirm: { route: string; method: AskMethod; body?: unknown; minRole: AskRole };
   /** Peaks the confirm costs; absent or 0 means free. */
   cost: number | null;
+  /** Where this card sits in its tool output's `cards` (the api keys the n-th card `<toolCallId>.<n>`). Absent for a card that is the output itself. */
+  index?: number;
   /** The api's courtesy: false when the asking member's role is below `confirm.minRole`. The route still checks; the app checks too. */
   canConfirm?: boolean;
   /** The api's sentence for a member who cannot confirm. */
@@ -43,7 +46,7 @@ export interface AskActionCard {
   verb: string | null;
 }
 
-const ROLE_RANK: Record<string, number> = { viewer: 0, editor: 1, member: 1, admin: 2, owner: 3 };
+const ROLE_RANK: Record<string, number> = { viewer: 0, editor: 1, admin: 2, owner: 3 };
 const METHODS = new Set<string>(["POST", "PUT", "PATCH", "DELETE"]);
 
 function str(v: unknown): string | null {
@@ -54,7 +57,7 @@ function str(v: unknown): string | null {
 export function safeHref(v: unknown): string | null {
   const s = str(v);
   if (!s) return null;
-  if (s.startsWith("/") && !s.startsWith("//")) return s;
+  if (s.startsWith("/")) return isSameSitePath(s) ? s : null;
   return /^https?:\/\//i.test(s) ? s : null;
 }
 
@@ -77,7 +80,7 @@ export function readActionCard(o: Record<string, unknown>): AskActionCard | null
   const kind = str(o.kind) ?? "action_card";
   const verb = cardActionFor(kind, method, route)?.verb ?? null;
   const cost = typeof o.cost === "number" ? o.cost : o.cost && typeof o.cost === "object" && typeof (o.cost as { peaks?: unknown }).peaks === "number" ? (o.cost as { peaks: number }).peaks : null;
-  const openHref = typeof o.openHref === "string" && o.openHref.startsWith("/") && !o.openHref.startsWith("//") ? o.openHref : null;
+  const openHref = isSameSitePath(o.openHref) ? o.openHref : null;
   return { kind, verb, canConfirm: o.canConfirm !== false, roleNotice: str(o.roleNotice), openHref, title, body: str(o.body) ?? "", confirm: { route, method: method as AskMethod, body: confirm.body, minRole: minRole as AskRole }, cost: cost && cost > 0 ? cost : null };
 }
 
@@ -109,7 +112,12 @@ export function readOutput(raw: unknown): AskOutput {
       source: href ? { label: str(s?.label) ?? label ?? "Source", href } : null,
       asOf: str(o.asOf),
       window: str(o.window) ?? str((o.window as { label?: unknown } | null | undefined)?.label),
-      cards: Array.isArray(o.cards) ? o.cards.flatMap((c) => (c && typeof c === "object" ? [readActionCard(c as Record<string, unknown>)].filter((x): x is AskActionCard => x !== null) : [])) : [],
+      cards: Array.isArray(o.cards)
+        ? o.cards.flatMap((c, index) => {
+            const card = c && typeof c === "object" ? readActionCard(c as Record<string, unknown>) : null;
+            return card ? [{ ...card, index }] : [];
+          })
+        : [],
     };
   }
   return { type: "other" };

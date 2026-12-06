@@ -83,7 +83,7 @@ describe("ActionCardView", () => {
   });
 
   it("tells a member who is below the card's role, and will not confirm", async () => {
-    h.role = "member";
+    h.role = "editor";
     m = await mount(<ActionCardView card={card()} />);
     expect(m.container.textContent).toContain("Only an owner or admin can do this.");
     const b = byName("Approve decision") as HTMLButtonElement;
@@ -104,7 +104,7 @@ describe("ActionCardView", () => {
 
   it("treats a missing role as not allowed", async () => {
     h.role = null;
-    m = await mount(<ActionCardView card={card({}, "member")} />);
+    m = await mount(<ActionCardView card={card({}, "editor")} />);
     await click(byName("Approve decision"));
     expect(h.post).not.toHaveBeenCalled();
   });

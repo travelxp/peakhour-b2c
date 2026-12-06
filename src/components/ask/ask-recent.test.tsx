@@ -81,6 +81,25 @@ describe("RecentThreads", () => {
     expect(m.container.textContent).toContain("No conversation matches");
     expect(byName("Search conversations")).not.toBeNull();
   });
+  it("dims the old list, hides the empty message and refuses to open a row while a new search is on its way", async () => {
+    let release: (v: unknown) => void = () => undefined;
+    const onOpen = vi.fn();
+    m = await mount(page({ onOpen }));
+    h.get.mockImplementation(() => new Promise((r) => (release = r)));
+    await typeInto(byName("Search conversations") as HTMLInputElement, "zzz");
+    await new Promise((r) => setTimeout(r, 300));
+    await settle();
+    const area = m.container.querySelector('[aria-busy="true"]');
+    expect(area).not.toBeNull();
+    expect(m.container.querySelectorAll("li")).toHaveLength(4); // the old rows stay while they wait
+    expect(m.container.textContent).not.toContain("No conversation matches");
+    await click(byName("Stock to reorder", m.container.querySelectorAll("li")[3]));
+    expect(onOpen).not.toHaveBeenCalled();
+    await act(async () => release({ threads: [] }));
+    await settle();
+    expect(m.container.querySelector('[aria-busy="true"]')).toBeNull();
+    expect(m.container.textContent).toContain("No conversation matches");
+  });
   it("offers a switch for a conversation of another business, then opens it", async () => {
     const onOpen = vi.fn();
     m = await mount(page({ onOpen }));
