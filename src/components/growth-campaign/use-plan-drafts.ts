@@ -1,7 +1,7 @@
 "use client";
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { planApi, type CampaignPlan, type PlanWordsAnswer, type PlanWordsFields } from "@/lib/api/campaign-plan";
+import { planApi, type CampaignPlan, type PlanDraftAnswer, type PlanDraftRequest, type PlanWordsAnswer, type PlanWordsFields } from "@/lib/api/campaign-plan";
 import type { SettingsChannelKey } from "@/lib/channel-settings-spec";
 import { CREDITS_KEY } from "@/hooks/use-credits";
 import { useAuth } from "@/providers/auth-provider";
@@ -102,6 +102,26 @@ export function usePlanForecast(id: string | undefined, fingerprint: string, ena
 export function usePlanPreflight(id: string | undefined, savedStamp: number, enabled: boolean) {
   const businessId = useBusinessKey();
   return useQuery({ queryKey: [PLANS_KEY, businessId, "preflight", id, savedStamp], queryFn: () => planApi.preflight(id!), enabled: enabled && !!businessId && !!id, staleTime: 0, retry: false, placeholderData: keepPreviousData });
+}
+
+/** The person's own calendar day, `YYYY-MM-DD`. The api uses it only when the business has no time zone of its own. */
+export function localDay(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/**
+ * The four suggestions on New campaign, each with its one fact from the store's own data (`GET /v1/growth/plans/suggestions`). Free. The key carries the business, so switching business never shows another's.
+ * Never an error wall: a failed read is `isError`, and the page then shows the fixed phrasings (labelled as phrasings, not facts).
+ */
+export function usePlanSuggestions(currency: string | undefined) {
+  const businessId = useBusinessKey();
+  return useQuery({ queryKey: [PLANS_KEY, businessId, "suggestions", currency], queryFn: () => planApi.suggestions(currency!, localDay(new Date())), enabled: !!businessId && !!currency, staleTime: 5 * 60_000, retry: false });
+}
+
+/** A free draft from the store's own data. Nothing is saved or charged; the caller shows the plan, applies the person's choices, then saves it. */
+export function usePlanDraftFromData() {
+  return useMutation({ mutationFn: (body: PlanDraftRequest): Promise<PlanDraftAnswer> => planApi.draft(body) });
 }
 
 /** A sentence into plan fields: a priced task (`growth.plan_in_words`). The caller shows the fields and decides; nothing is saved here. */

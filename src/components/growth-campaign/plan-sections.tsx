@@ -22,6 +22,7 @@ import {
 } from "@/lib/api/campaign-plan";
 import { settingsChannelForApp } from "@/lib/channel-settings-spec";
 import { PlanCard, PlanRow } from "./ui-bits";
+import { MoreVersionsRow } from "./more-versions";
 import { AmountField, DayField, PillButton, SwitchControl } from "./sdk-controls";
 import { OfferFields } from "./plan-pickers";
 import { ChoiceSelect, EditorField, INPUT_CLS } from "./setting-editors/parts";
@@ -130,8 +131,8 @@ export function BudgetCard({ plan, update, money }: SectionProps) {
 /** 3. Where it runs: one switch per app, the logo, and the budget share. Turning one on or off moves shares; the total never changes. */
 export function WhereCard({ plan, update, money, connections }: SectionProps & { connections: ConnectionMap | null }) {
   const on = activeApps(plan);
-  const parts = splitBudget(plan.budget, on);
-  const pct = sharePercents(plan.budget, on);
+  const parts = splitBudget(plan.budget, on, plan.channelShares);
+  const pct = sharePercents(plan.budget, on, plan.channelShares);
   const mix = on.map((k) => `${appName(k)} ${pct[k] ?? 0} percent`).join(", ");
   const set = (k: PlanAppKey, v: boolean) => update({ apps: toggleApp(plan, k, v).apps });
   const main = PLAN_APPS.filter((a) => !a.minor && !a.unavailable);
@@ -215,6 +216,7 @@ export function AdsCard({ plan }: Pick<SectionProps, "plan">) {
       {q.isError ? <div className="px-4 py-3"><ErrorState what="your ads" onRetry={() => void q.refetch()} /></div> : !q.data ? <PlanRow note="Loading your ads" /> : shown.length === 0 ? (
         <PlanRow title="No approved ad for these channels yet" note="Approve one in Ad creatives, or make one in Studio. A plan can be drafted without them, but it cannot start." action={<Button asChild size="sm" variant="outline"><Link href="/dashboard/growth/campaigns/creatives">Review ads</Link></Button>} />
       ) : shown.map((c) => <PlanRow key={c.id} title={c.headlines[0] ?? c.bodyTexts[0] ?? "Ad"} note={`${c.platform === "meta" ? "Instagram and Facebook" : c.platform === "google_ads" ? "Google" : c.platform === "linkedin" ? "LinkedIn" : "X"}`} action={<StatusPill tone="ok">Approved</StatusPill>} />)}
+      <MoreVersionsRow plan={plan} />
       <PlanRow note="Every ad has a version for each place it shows. Copy is checked against each channel's rules." />
     </PlanCard>
   );
