@@ -68,30 +68,12 @@ const flush = async () => {
   }
 };
 
-import { useState } from "react";
-
-/** The panel holds the picked Page; this stand-in does the same, and reports each pick. */
-function Harness({ onPromote, onPick }: { onPromote: () => void; onPick: (id: string) => void }) {
-  const [picked, setPicked] = useState<string | null>(null);
-  return (
-    <MetaPagesCard
-      businessId="b1"
-      pickedPageId={picked}
-      onPick={(id) => {
-        setPicked(id);
-        onPick(id);
-      }}
-      onPromote={onPromote}
-    />
-  );
-}
-
-function mount(onPromote = vi.fn(), onPick = vi.fn()) {
+function mount(onPromote = vi.fn()) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   act(() => {
     root.render(
       <QueryClientProvider client={client}>
-        <Harness onPromote={onPromote} onPick={onPick} />
+        <MetaPagesCard businessId="b1" onPromote={onPromote} />
       </QueryClientProvider>,
     );
   });
@@ -150,8 +132,7 @@ describe("Facebook Page card", () => {
   });
 
   it("only the saved Page can be chosen: another Page the login lists is disabled, so the api is never asked for it", async () => {
-    const onPick = vi.fn();
-    mount(vi.fn(), onPick);
+    mount();
     await flush();
     click(q("#mp-page"));
     await flush();
@@ -159,7 +140,6 @@ describe("Facebook Page card", () => {
     expect(options[1]!.getAttribute("aria-disabled") ?? options[1]!.getAttribute("data-disabled")).not.toBeNull();
     click(options[1]);
     await flush();
-    expect(onPick).not.toHaveBeenCalled();
     expect(mocks.listPageAdsPosts).not.toHaveBeenCalledWith("9002");
   });
 

@@ -317,14 +317,6 @@ describe("New campaign dialog", () => {
       expect(options[2]!.getAttribute("aria-disabled") ?? options[2]!.getAttribute("data-disabled")).not.toBeNull();
     });
 
-    it("a preferred Page that is not the saved one is ignored: the dialog starts on the saved Page only", async () => {
-      mocks.listPages.mockResolvedValue(TWO);
-      mount(<NewCampaignDialog accounts={[ACCOUNT]} defaultAccountId={ACCOUNT.id} onCreated={vi.fn()} preferredPageId="9002" />);
-      click(byText("button", /New campaign/));
-      await flush();
-      expect(q("#mc-page")?.textContent).toContain("Corner Shop");
-    });
-
     it("with no saved Page it asks to pick one in Connected accounts, with a link, and will not create", async () => {
       mocks.listPages.mockResolvedValue({ pages: TWO.pages, savedPageId: null });
       await open();
@@ -334,14 +326,6 @@ describe("New campaign dialog", () => {
       click(byText("button", "Create paused campaign"));
       await flush();
       expect(mocks.launchCampaign).not.toHaveBeenCalled();
-    });
-
-    it("ignores a preferred Page that cannot advertise and uses the same default as the card", async () => {
-      mocks.listPages.mockResolvedValue(TWO);
-      mount(<NewCampaignDialog accounts={[ACCOUNT]} defaultAccountId={ACCOUNT.id} onCreated={vi.fn()} preferredPageId="9003" />);
-      click(byText("button", /New campaign/));
-      await flush();
-      expect(q("#mc-page")?.textContent).toContain("Corner Shop");
     });
 
     it("creates the ad as the SAVED Page; another Page the login lists cannot be picked", async () => {

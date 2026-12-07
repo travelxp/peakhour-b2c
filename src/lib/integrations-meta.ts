@@ -373,17 +373,18 @@ export function flattenMetaIntegration<T extends BaseIntegration>(
 }
 
 /**
- * The Facebook Page Peakhour uses, as the api resolves it (api
- * `helpers/meta-saved-page.ts`): the merchant's pick while the connection still
- * lists that Page, else the first listed Page. `extra` is the merged `facebook`
- * row's `account.extra`, which carries `pages` and `capabilities`.
+ * The Facebook Page this business owns, as the api resolves it (api `helpers/meta-saved-page.ts` `ownedPageId`): the merchant's pick while
+ * the connection still lists that Page, else the ONLY listed Page. With several Pages and no valid pick there is none: the login lists
+ * every Page it administers, other customers' included, so the first one is never assumed. `extra` is the merged `facebook` row's
+ * `account.extra`, which carries `pages` and `capabilities`.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function savedMetaPageId(extra: Record<string, any> | undefined): string | undefined {
   const pages: Array<{ pageId?: string }> = Array.isArray(extra?.pages) ? extra.pages : [];
   const picked = extra?.capabilities?.pages?.activeResourceId;
   if (typeof picked === "string" && pages.some((p) => p.pageId === picked)) return picked;
-  return pages.find((p) => typeof p.pageId === "string" && p.pageId !== "")?.pageId;
+  const usable = pages.filter((p) => typeof p.pageId === "string" && p.pageId !== "");
+  return usable.length === 1 ? usable[0]!.pageId : undefined;
 }
 
 /**

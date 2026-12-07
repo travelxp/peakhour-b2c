@@ -140,10 +140,18 @@ describe("metaComposeTargets: only what is connected", () => {
   });
 
   it("offers Facebook and Instagram from one connection, naming the saved Page and account", () => {
-    expect(metaComposeTargets([facebookRow({ pages, capabilities: { pages: { activeResourceId: "p2" } }, instagramAccountId: "ig1" })])).toEqual([
-      { channel: "facebook", postingTo: "Posting to Acme Cafe" },
+    expect(metaComposeTargets([facebookRow({ pages, capabilities: { pages: { activeResourceId: "p1" } }, instagramAccountId: "ig1" })])).toEqual([
+      { channel: "facebook", postingTo: "Posting to Acme Bakery" },
       { channel: "instagram", postingTo: "Posting to @acmebakery" },
     ]);
+  });
+
+  it("names no Page when several are listed and none is chosen, and never borrows the login's first Instagram account for the chosen Page", () => {
+    expect(metaComposeTargets([facebookRow({ pages, instagramAccountId: "ig1" })])).toEqual([
+      { channel: "facebook", postingTo: null },
+      { channel: "instagram", postingTo: null },
+    ]);
+    expect(metaComposeTargets([facebookRow({ pages, capabilities: { pages: { activeResourceId: "p2" } }, instagramAccountId: "ig1" })])[1]).toEqual({ channel: "instagram", postingTo: null });
   });
 
   it("does not offer Instagram when no Page has an account linked", () => {

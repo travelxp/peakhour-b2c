@@ -32,14 +32,9 @@ function postDate(iso: string | undefined): string {
 
 export function MetaPagesCard({
   businessId,
-  pickedPageId,
-  onPick,
   onPromote,
 }: {
   businessId?: string;
-  /** The Page the merchant chose here, held by the panel so the New campaign dialog starts on the same one. */
-  pickedPageId: string | null;
-  onPick: (pageId: string) => void;
   /** Opens the New campaign dialog with this post as the ad. */
   onPromote: (pageId: string, post: MetaPagePost) => void;
 }) {
@@ -56,7 +51,6 @@ export function MetaPagesCard({
   // The saved Page only (the api refuses any other). With none saved the card asks for one and calls nothing.
   const noSavedPage = pages.isSuccess && list.length > 0 && !pages.data?.savedPageId;
   const page: MetaAdsPage | null = defaultAdsPage(list, pages.data?.savedPageId);
-  void pickedPageId;
 
   const adsPosts = useQuery({
     queryKey: ["meta-ads-page-ads-posts", scope, page?.id ?? ""],
@@ -98,7 +92,7 @@ export function MetaPagesCard({
         ) : (
           <div className="space-y-1.5">
             <Label htmlFor="mp-page">Page</Label>
-            <Select value={page?.id ?? ""} onValueChange={onPick}>
+            <Select value={page?.id ?? ""} onValueChange={() => {}}>
               <SelectTrigger id="mp-page" aria-label="Facebook Page" className="w-80">
                 <SelectValue placeholder="Choose a Page" />
               </SelectTrigger>

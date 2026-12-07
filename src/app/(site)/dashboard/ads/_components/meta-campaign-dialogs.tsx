@@ -123,7 +123,6 @@ export function NewCampaignDialog({
   defaultAccountId,
   initialAccountId,
   businessId,
-  preferredPageId,
   promote,
   onPromoteClose,
   openOnMount,
@@ -139,7 +138,6 @@ export function NewCampaignDialog({
   /** The business, so another business's Pages are never served for this one. */
   businessId?: string;
   /** The Page chosen on the Page card, if any: the dialog starts on it. */
-  preferredPageId?: string | null;
   /** "Promote a post": opens the dialog with this existing post, from this Page, as the ad. Closing it calls `onPromoteClose`. */
   promote?: { pageId: string; post: MetaPagePost } | null;
   onPromoteClose?: () => void;
@@ -200,7 +198,6 @@ export function NewCampaignDialog({
     retry: false,
     staleTime: 60_000,
   });
-  const [pickedPageId, setPickedPageId] = useState<string | null>(null);
   const pageList = pages.data?.pages ?? [];
   const usable = pageList.filter((p) => p.canAdvertise);
   // ★A PROMOTED POST'S PAGE IS NOT A DEFAULT: if that Page cannot be advertised for, there is no Page, never the saved one.
@@ -208,8 +205,6 @@ export function NewCampaignDialog({
   const savedRow = defaultAdsPage(pageList, pages.data?.savedPageId);
   const noSavedPage = pages.isSuccess && pageList.length > 0 && !pages.data?.savedPageId;
   const pageRow: MetaAdsPage | null = promote ? (savedRow && savedRow.id === promote.pageId ? savedRow : null) : savedRow;
-  void pickedPageId;
-  void preferredPageId;
   const promoteBlocked = Boolean(promote) && pages.isSuccess && !pageRow;
 
   const errors = validateNewCampaign(form, account.currency);
@@ -227,7 +222,6 @@ export function NewCampaignDialog({
     setDeclarationRefused(false);
     setCeilingFix(undefined);
     setPickedAccountId(null);
-    setPickedPageId(null);
     uploaded.current = null;
   };
 
@@ -483,7 +477,7 @@ export function NewCampaignDialog({
                 <Label htmlFor="mc-page">Facebook Page</Label>
                 <Select
                   value={pageRow?.id ?? ""}
-                  onValueChange={setPickedPageId}
+                  onValueChange={() => {}}
                   disabled={create.isPending || Boolean(promote)}
                 >
                   <SelectTrigger id="mc-page" className="w-full" aria-label="Facebook Page">
