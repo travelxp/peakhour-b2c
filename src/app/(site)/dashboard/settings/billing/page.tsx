@@ -30,6 +30,8 @@ import {
   productRowAction,
 } from "@/lib/plan-status";
 import { useAuth } from "@/providers/auth-provider";
+import { useRoleAbilities } from "@/hooks/use-role-abilities";
+import { roleNote } from "@/lib/role-abilities";
 import { PLAN_STATE_STYLES } from "@/components/dashboard/plan-badge";
 import {
   intervalSuffix,
@@ -117,6 +119,9 @@ export default function BillingPage() {
   const { data: summary, isError: summaryError, refetch: refetchSummary } = useBillingSummary();
   const { data: orders, isError: ordersError, refetch: refetchOrders } = useBillingOrders();
   const cancelProduct = useCancelProduct();
+  // FX-ROLES (S2-02): the api refuses a cancel from anyone below admin; say so on the button instead of after the press.
+  const roleAbility = useRoleAbilities();
+  const cancelRoleNote = roleNote(roleAbility, "manage", "cancel a subscription");
   const extend = useExtendTrial();
   const [upgradeOpen, setUpgradeOpen] = useState(false);
   // The subscription line waiting on the cancel confirm (rule E4: it stops a paid line, so it asks first).
@@ -494,9 +499,10 @@ export default function BillingPage() {
                         variant="ghost"
                         size="sm"
                         className="text-muted-foreground hover:text-destructive"
-                        disabled={cancellingKey === p.productKey}
+                        disabled={cancellingKey === p.productKey || cancelRoleNote !== null}
+                        title={cancelRoleNote ?? undefined}
                         onClick={() => {
-                          if (!p.productKey) return;
+                          if (!p.productKey || cancelRoleNote) return;
                           // Removing a paid product stops access and changes what they pay: confirm before, not a toast after.
                           setCancelling({ productKey: p.productKey, label: p.name || p.tier || "this subscription" });
                         }}

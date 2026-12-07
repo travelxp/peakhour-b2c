@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { useLocale } from "@/hooks/use-locale";
+import { useRoleAbilities } from "@/hooks/use-role-abilities";
+import { roleNote } from "@/lib/role-abilities";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ConfirmDialog } from "@/components/molecules/confirm-dialog";
@@ -61,6 +63,8 @@ export function IntegrationCard({
   repairingWebhook: boolean;
 }) {
   const { formatDate, formatDateTime } = useLocale();
+  // FX-ROLES (S2-03): the api asks an owner or admin to disconnect; the button says so instead of failing after the press.
+  const disconnectRoleNote = roleNote(useRoleAbilities(), "manage", "disconnect an app");
   const [reconnectOpen, setReconnectOpen] = useState(false);
   // The official logo beside every app name (E5): the channel catalogue's first, then the brand icon table. Only a provider with
   // neither falls back to the plug glyph. Meta Ads reads as Facebook, never a generic megaphone.
@@ -298,13 +302,15 @@ export function IntegrationCard({
             )}
 
             {/* Disconnect */}
+            {disconnectRoleNote ? <p className="text-micro text-muted-foreground">{disconnectRoleNote}</p> : null}
             <ConfirmDialog
               trigger={
                 <Button
                   size="sm"
                   variant="ghost"
                   className="w-full gap-1.5 text-micro text-muted-foreground hover:text-destructive hover:bg-destructive/10 h-7"
-                  disabled={disconnecting}
+                  disabled={disconnecting || disconnectRoleNote !== null}
+                  title={disconnectRoleNote ?? undefined}
                 >
                   <Unplug className="h-3 w-3" />
                   {disconnecting ? "Disconnecting..." : "Disconnect"}

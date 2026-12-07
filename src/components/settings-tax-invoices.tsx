@@ -5,6 +5,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api, API_BASE_URL, ApiError } from "@/lib/api";
 import { downloadBlob } from "@/lib/download";
+import { useRoleAbilities } from "@/hooks/use-role-abilities";
+import { roleNote } from "@/lib/role-abilities";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -83,6 +85,8 @@ const NONE_STATE = "none";
 
 export function TaxAndInvoices() {
   const qc = useQueryClient();
+  // FX-ROLES (S2-14): the api asks an owner or admin to change the billing profile.
+  const profileRoleNote = roleNote(useRoleAbilities(), "manage", "change tax details");
 
   const {
     data: profile,
@@ -228,8 +232,9 @@ export function TaxAndInvoices() {
               </Select>
             </div>
           </div>
-          <div className="flex justify-end">
-            <Button onClick={onSave} disabled={save.isPending}>
+          <div className="flex items-center justify-end gap-3">
+            {profileRoleNote ? <p className="text-micro text-muted-foreground">{profileRoleNote}</p> : null}
+            <Button onClick={onSave} disabled={save.isPending || profileRoleNote !== null}>
               {save.isPending ? "Saving…" : "Save tax details"}
             </Button>
           </div>
