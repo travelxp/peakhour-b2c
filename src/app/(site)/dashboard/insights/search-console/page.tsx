@@ -218,6 +218,22 @@ export default function SearchConsoleInsightsPage() {
     onError: (e: Error) => toast.error(e.message ?? "Sync failed"),
   });
 
+  // Connected with no site chosen: the verified sites are offered here, and the choice is the one the sync reads
+  // (`config.properties[]`, with the first as the default so every surface resolves it).
+  const chooseMut = useMutation({
+    mutationFn: (siteUrl: string) =>
+      api.put("/v1/integrations/google_search_console/gsc-properties", {
+        properties: [{ siteUrl, isDefault: true }],
+      }),
+    onSuccess: () => {
+      toast.success("Site chosen. Insights will fill in after the next sync.");
+      qc.invalidateQueries({ queryKey: ["integration-cap"] });
+      qc.invalidateQueries({ queryKey: ["integration-status"] });
+      qc.invalidateQueries({ queryKey: ["search-insights"] });
+    },
+    onError: (e: Error) => toast.error(e.message ?? "Could not choose that site"),
+  });
+
   // Publish the resolved GSC property so Ask Peakhour on this page pre-scopes its
   // tools to it (cleared on unmount). Called unconditionally before any early
   // return per the rules of hooks; falls back to the picked property before the
@@ -355,15 +371,43 @@ export default function SearchConsoleInsightsPage() {
               </CardContent>
             </Card>
           ) : data && !data.configured ? (
-            <NoticeCard
-              title="Finish setup"
-              body={
-                sites.length === 0
-                  ? "This Google account has no verified Search Console site yet. Verify your site in Search Console; it appears here within the hour, with no need to reconnect."
-                  : "Pick which verified property to track from Connected accounts to start seeing insights."
-              }
-              cta={{ href: "/dashboard/integrations", label: "Go to Connected accounts" }}
-            />
+            sites.length === 0 ? (
+              <NoticeCard
+                title="Connected · choose a site"
+                body="This Google account has no verified Search Console site yet. Verify your site in Search Console; it appears here within the hour, with no need to reconnect."
+                cta={{ href: "/dashboard/integrations", label: "Go to Connected accounts" }}
+              />
+            ) : (
+              <Card>
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-base">Connected · choose a site</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <p className="text-sm text-muted-foreground">
+                    Google Search Console is connected. Choose which verified site to track to start
+                    seeing insights.
+                  </p>
+                  <ul className="space-y-1">
+                    {sites.map((s) => (
+                      <li
+                        key={s.siteUrl}
+                        className="flex items-center justify-between gap-2 rounded border px-2 py-1"
+                      >
+                        <span className="font-mono text-xs">{s.siteUrl}</span>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={chooseMut.isPending}
+                          onClick={() => chooseMut.mutate(s.siteUrl)}
+                        >
+                          Use this site
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                </CardContent>
+              </Card>
+            )
           ) : data && data.pending ? (
             <NoticeCard
               title="Gathering your data"
