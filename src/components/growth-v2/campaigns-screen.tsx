@@ -29,6 +29,10 @@ import {
   type CampaignFilter,
   type CampaignRow,
 } from "@/lib/growth-console";
+import { useStartedPlans } from "@/components/growth-campaign/use-plan-drafts";
+import { groupByPlan, type PlanGroup } from "@/lib/campaign-plan-group";
+import { channelStateWord } from "@/lib/api/campaign-plan";
+import { startedPill } from "@/components/growth-campaign/started-screen";
 import { BilledInLabel } from "./billed-in-label";
 import { CampaignManage } from "./campaign-manage";
 import { CampaignsTabs } from "./campaigns-tabs";
@@ -50,7 +54,10 @@ export function CampaignsScreen() {
   const [search, setSearch] = useState("");
 
   const rows = useMemo(() => data?.campaigns ?? [], [data]);
-  const shown = useMemo(() => filterCampaigns(rows, filter, search), [rows, filter, search]);
+  const filtered = useMemo(() => filterCampaigns(rows, filter, search), [rows, filter, search]);
+  const started = useStartedPlans();
+  // Campaigns a plan made sit together under the plan; the table keeps every other campaign.
+  const { groups, rest: shown } = useMemo(() => groupByPlan(filtered, started.plans), [filtered, started.plans]);
   const chips = useMemo(() => {
     const platforms = (Object.keys(PLATFORM_APPS) as Array<keyof typeof PLATFORM_APPS>).filter((p) => rows.some((c) => c.platform === p));
     return [
@@ -62,7 +69,7 @@ export function CampaignsScreen() {
 
   const downloadCsv = () => {
     if (!data) return;
-    const blob = new Blob([campaignsCsv(shown, data.efficiency.metric)], { type: "text/csv;charset=utf-8" });
+    const blob = new Blob([campaignsCsv(filtered, data.efficiency.metric)], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -80,7 +87,7 @@ export function CampaignsScreen() {
         actions={
           <>
             <WindowPicker />
-            <Button variant="outline" onClick={downloadCsv} disabled={!data || shown.length === 0}>
+            <Button variant="outline" onClick={downloadCsv} disabled={!data || filtered.length === 0}>
               <Download aria-hidden /> Download CSV
             </Button>
             <Button asChild>
@@ -103,7 +110,8 @@ export function CampaignsScreen() {
       ) : data ? (
         <>
           <Toolbar chips={chips} value={filter} onChange={(k) => setFilter(k as CampaignFilter)} search={{ value: search, onChange: setSearch, placeholder: "Search campaigns" }} />
-          <CampaignTable data={data} rows={shown} />
+          <PlanGroups groups={groups} data={data} />
+          <CampaignTable data={data} rows={shown} listed={filtered.length} />
           <div className="grid gap-3.5 lg:grid-cols-2">
             <SpendByChannel data={data} windowWords={gw.words} />
             <LeadFormCard />
@@ -116,7 +124,43 @@ export function CampaignsScreen() {
   );
 }
 
-function CampaignTable({ data, rows }: { data: ChannelsResponse; rows: CampaignRow[] }) {
+/**
+ * Campaigns started from a plan, grouped under the plan (phase 4, G8): its name, whether it is fully started, and one line per channel campaign with its own status and spend.
+ * A plan with no campaign in the list is not shown. Spend is summed only when every campaign reports it in one currency.
+ */
+export function PlanGroups({ groups, data }: { groups: PlanGroup[]; data: ChannelsResponse }) {
+  if (groups.length === 0) return null;
+  const planCurrency = moneyCurrency(data.totals.spend, data.pacing.spentThisMonth);
+  return (
+    <section aria-label="Campaigns started from a plan" className="flex flex-col gap-2" data-slot="plan-groups">
+      {groups.map((g) => {
+        const pill = startedPill(g.plan);
+        return (
+          <div key={g.plan.id} className="rounded-lg border bg-card" data-plan-id={g.plan.id}>
+            <header className="flex flex-wrap items-center gap-2 px-4 py-2.5">
+              <h2 className="font-display text-[0.9375rem] font-semibold">{g.plan.name}</h2>
+              <StatusPill tone={pill.tone}>{pill.word}</StatusPill>
+              <span className="text-sm text-muted-foreground">{g.items.length} {g.items.length === 1 ? "campaign" : "campaigns"} from one plan{g.spend ? ` · ${formatMoney(g.spend.value, g.spend.currency || planCurrency)} ad spend` : ""}</span>
+              <Link className="ml-auto text-sm text-state-info-on-tint hover:underline" href={`${CAMPAIGNS_ROUTE}/${encodeURIComponent(g.plan.id)}/started`}>What Start did</Link>
+            </header>
+            <ul className="divide-y border-t">
+              {g.items.map(({ channel, row, result }) => (
+                <li key={`${channel}:${row.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-sm">
+                  <span className="inline-flex min-w-40 items-center gap-1.5 whitespace-nowrap"><ChannelLogoStack channels={PLATFORM_APPS[row.platform].logos} size={13} />{PLATFORM_APPS[row.platform].label}</span>
+                  <Link href={`${CAMPAIGNS_ROUTE}/${encodeURIComponent(row.id)}?channel=${channel}`} className="min-w-0 flex-1 truncate font-semibold hover:underline">{row.name}</Link>
+                  <StatusPill tone={statusTone(row.status)}>{row.status.charAt(0).toUpperCase() + row.status.slice(1)}</StatusPill>
+                  <span className="text-muted-foreground" title={channelStateWord(result.state).word}>{figureText(row.spend, (n) => formatMoney(n, moneyCurrency(row.spend) || planCurrency))}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+function CampaignTable({ data, rows, listed }: { data: ChannelsResponse; rows: CampaignRow[]; /** Campaigns in the list, including the ones shown under a plan above. */ listed: number }) {
   const unit = unitFor(data.outcome.kind);
   const metric = data.efficiency.metric;
   const planCurrency = moneyCurrency(data.totals.spend, data.pacing.spentThisMonth);
@@ -210,7 +254,7 @@ function CampaignTable({ data, rows }: { data: ChannelsResponse; rows: CampaignR
         empty={<p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">No campaigns match. Connect a channel or create one below.</p>}
       />
       <p className="text-sm text-muted-foreground" data-slot="campaigns-total">
-        <strong className="font-semibold text-foreground">Total</strong> · {rows.length} {rows.length === 1 ? "campaign" : "campaigns"} listed · whole business: ad spend {figureText(data.totals.spend, (n) => formatMoney(n, planCurrency))}
+        <strong className="font-semibold text-foreground">Total</strong> · {listed} {listed === 1 ? "campaign" : "campaigns"} listed · whole business: ad spend {figureText(data.totals.spend, (n) => formatMoney(n, planCurrency))}
         {data.totals.sales !== undefined && figureValue(data.totals.sales) !== undefined ? ` · sales from ads ${figureText(data.totals.sales, (n) => formatMoney(n, moneyCurrency(data.totals.sales) || planCurrency))}` : ""}
         {noPlan ? "" : `${totalOutcomes !== undefined ? ` · ${figureText(data.totals.outcomes)} ${unit.many}` : ""} · ${efficiencyText(metric, data.totals.efficiency, planCurrency, unit.one)}`}
       </p>

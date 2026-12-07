@@ -25,6 +25,13 @@ export function usePlanDrafts(): { drafts: CampaignPlan[]; ready: boolean; isErr
   return { drafts, ready: !!businessId && !q.isPending, isError: q.isError, refetch: () => void q.refetch() };
 }
 
+/** Plans that were started (or tried): the Campaigns list groups their campaigns, and a campaign page says which plan it came from. Same read as the drafts, so it costs no second request. */
+export function useStartedPlans(): { plans: CampaignPlan[]; ready: boolean } {
+  const businessId = useBusinessKey();
+  const q = useQuery({ queryKey: [PLANS_KEY, businessId, "list"], queryFn: () => planApi.list(), enabled: !!businessId, staleTime: 15_000 });
+  return { plans: (q.data?.plans ?? []).filter((p) => p.status === "started" || p.status === "start_failed"), ready: !!businessId && !q.isPending };
+}
+
 /** One plan by id; `error` is set for a plan that is not this business's (404) and for any failed read. */
 export function usePlan(id: string) {
   const businessId = useBusinessKey();
@@ -57,6 +64,18 @@ export function useStartPlan() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => planApi.start(id),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: [PLANS_KEY] });
+      void qc.invalidateQueries({ queryKey: ["growth-v2"] });
+    },
+  });
+}
+
+/** Retry ONE channel of a start that did not finish (same route and role gate as Start). The plan, the list and the campaigns are read again. */
+export function useRetryChannel(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (channel: SettingsChannelKey) => planApi.retryChannel(id, channel),
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: [PLANS_KEY] });
       void qc.invalidateQueries({ queryKey: ["growth-v2"] });

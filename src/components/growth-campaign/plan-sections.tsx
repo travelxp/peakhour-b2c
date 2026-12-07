@@ -84,7 +84,7 @@ export function GoalCard({ plan, update, guard, money }: Pick<SectionProps, "pla
   const [open, setOpen] = React.useState(false);
   const goal = goalByKey(plan.brief.goal);
   return (
-    <PlanCard num={1} title="Goal and the most you will pay" right={<Button size="sm" variant="ghost" onClick={() => setOpen((v) => !v)} aria-expanded={open}>Change</Button>}>
+    <PlanCard id="plan-goal" num={1} title="Goal and the most you will pay" right={<Button size="sm" variant="ghost" onClick={() => setOpen((v) => !v)} aria-expanded={open}>Change</Button>}>
       <PlanRow lead={<Check className="size-4 text-success" aria-hidden />} title={`More ${goal.result}${plan.brief.text ? `: ${plan.brief.text}` : ""}`} note="Counted from your connected accounts" />
       {open && (
         <div role="group" aria-label="Goal" className="flex flex-wrap gap-2 px-4 py-3">
@@ -112,7 +112,7 @@ export function BudgetCard({ plan, update, money }: SectionProps) {
   const days = planDays(plan.startDate, plan.endDate);
   const daily = dailySpend(plan.budget, plan.startDate, plan.endDate);
   return (
-    <PlanCard num={2} title="Budget and dates">
+    <PlanCard id="plan-budget" num={2} title="Budget and dates">
       <div className="grid gap-3 px-4 py-3 sm:grid-cols-3">
         <AmountField label={`Total budget (${plan.currency})`} value={plan.budget || null} min={0} placeholder="For the whole campaign" onChange={(v) => update({ budget: Math.max(0, Math.round(v ?? 0)) })} />
         <DayField label="Starts" value={plan.startDate} onChange={(v) => update({ startDate: v })} />
@@ -137,7 +137,7 @@ export function WhereCard({ plan, update, money, connections }: SectionProps & {
   const main = PLAN_APPS.filter((a) => !a.minor && !a.unavailable);
   const minor = PLAN_APPS.filter((a) => a.minor);
   return (
-    <PlanCard num={3} title="Where it runs" right="recommended by Peakhour · turn any channel on or off">
+    <PlanCard id="plan-apps" num={3} title="Where it runs" right="recommended by Peakhour · turn any channel on or off">
       {on.length > 0 && plan.budget > 0 && (
         <div className="space-y-2 px-4 py-3">
           <div role="img" aria-label={`Budget split: ${mix}`} className="flex h-2.5 overflow-hidden rounded-full bg-muted">
@@ -211,7 +211,7 @@ export function AdsCard({ plan }: Pick<SectionProps, "plan">) {
   const channels = new Set(PLAN_APPS.filter((a) => plan.apps[a.key]?.on).map((a) => settingsChannelForApp(a.key)));
   const shown = (q.data?.creatives ?? []).filter((c) => c.approvalState === "approved" && channels.has(c.platform === "google_ads" ? "google" : (c.platform as never))).slice(0, 5);
   return (
-    <PlanCard num={5} title="The ads" right={<Link className="underline" href="/dashboard/growth/campaigns/creatives">Ad creatives</Link>}>
+    <PlanCard id="plan-ads" num={5} title="The ads" right={<Link className="underline" href="/dashboard/growth/campaigns/creatives">Ad creatives</Link>}>
       {q.isError ? <div className="px-4 py-3"><ErrorState what="your ads" onRetry={() => void q.refetch()} /></div> : !q.data ? <PlanRow note="Loading your ads" /> : shown.length === 0 ? (
         <PlanRow title="No approved ad for these channels yet" note="Approve one in Ad creatives, or make one in Studio. A plan can be drafted without them, but it cannot start." action={<Button asChild size="sm" variant="outline"><Link href="/dashboard/growth/campaigns/creatives">Review ads</Link></Button>} />
       ) : shown.map((c) => <PlanRow key={c.id} title={c.headlines[0] ?? c.bodyTexts[0] ?? "Ad"} note={`${c.platform === "meta" ? "Instagram and Facebook" : c.platform === "google_ads" ? "Google" : c.platform === "linkedin" ? "LinkedIn" : "X"}`} action={<StatusPill tone="ok">Approved</StatusPill>} />)}
@@ -236,7 +236,7 @@ export function OfferCard({ plan, update }: Pick<SectionProps, "plan" | "update"
 export function LandCard({ plan, update }: Pick<SectionProps, "plan" | "update">) {
   const ok = /^https:\/\/[^\s/]+\.[^\s]+$/i.test(plan.landingUrl.trim());
   return (
-    <PlanCard num={7} title="Where people land">
+    <PlanCard id="plan-landing" num={7} title="Where people land">
       <div className="space-y-1 px-4 py-3 text-sm">
         <label className="block space-y-1"><span className="font-medium">Page address</span>
           <Input inputMode="url" value={plan.landingUrl} onChange={(e) => update({ landingUrl: e.target.value })} placeholder="https://" aria-invalid={plan.landingUrl.trim() !== "" && !ok} />

@@ -104,7 +104,8 @@ export function mayRestartLearning(channel: SettingsChannelKey, changes: Campaig
 
 /** One setting of a batched save, in the units the page shows: what it is now and what it should become. */
 export interface SettingChangeBody {
-  setting: keyof CampaignChanges | "budget";
+  /** A field of the page's own editors, or the api setting key of a row edited through its spec editor. */
+  setting: string;
   from: unknown;
   to: unknown;
 }
@@ -134,11 +135,11 @@ export const AD_MANAGER: Record<SettingsChannelKey, { name: string; url: string 
  * `CampaignChanges`), kept to what the page can write today. Empty unless the row is `editableLive`: then it is read-only ("Change in <ads manager>").
  * A row that lists both budgets is the one the campaign holds (a lifetime budget with no daily one is the lifetime one).
  */
-export function fieldsForRow(channel: SettingsChannelKey, row: Pick<SettingRow, "editableLive" | "liveKeys">, current: CampaignCurrent): Array<keyof CampaignChanges> {
+export function fieldsForRow(channel: SettingsChannelKey, row: Pick<SettingRow, "editableLive" | "liveKeys">, current: CampaignCurrent, writableFields: ReadonlyArray<keyof CampaignChanges> = WRITABLE_FIELDS[channel]): Array<keyof CampaignChanges> {
   if (!row.editableLive) return [];
   // TikTok's live-edit key is `budget`: the campaign's lifetime total when it has one, else its daily amount.
   if (channel === "tiktok") return (row.liveKeys ?? []).includes("budget") ? [current.lifetimeBudget !== undefined ? "lifetimeBudget" : "dailyBudget"] : [];
-  const writable = new Set<string>(WRITABLE_FIELDS[channel]);
+  const writable = new Set<string>(writableFields);
   let keys = (row.liveKeys ?? []).filter((k): k is keyof CampaignChanges => writable.has(k));
   if (keys.includes("dailyBudget") && keys.includes("lifetimeBudget")) {
     const lifetimeOnly = current.lifetimeBudget !== undefined && current.dailyBudget === undefined;
@@ -163,4 +164,30 @@ export function extraSpend(changes: CampaignChanges, current: CampaignCurrent, t
   if (r.kind === "lifetime") return r.to - r.from;
   const left = daysLeft(changes.endDate !== undefined ? changes.endDate : current.endDate, today);
   return left === null ? null : (r.to - r.from) * left;
+}
+
+/** The change keys this page has a typed live editor and a live value for. Any other key a channel lane makes writable is an "extra": the spec row's own editor, from the plan's value. */
+export const KNOWN_LIVE_KEYS: ReadonlySet<string> = new Set(["name", "dailyBudget", "lifetimeBudget", "endDate", "startDate", "countries", "ageMin", "ageMax", "network", "bidding", "budget"]);
+
+/**
+ * The fields of the page's own live editors that the api says this channel can write now. Before the api has answered (`apiKeys` undefined) it is the page's own list for the
+ * channel; once it has, it is the api's list, so a field a channel lane lights up (or takes away) follows the api and not this file.
+ */
+export function writableFieldsFor(channel: SettingsChannelKey, apiKeys: readonly string[] | undefined): Array<keyof CampaignChanges> {
+  if (!apiKeys) return [...WRITABLE_FIELDS[channel]];
+  const keys = new Set(apiKeys);
+  const out = (["name", "dailyBudget", "lifetimeBudget", "startDate", "endDate", "countries", "ageMin", "ageMax", "network", "bidding"] as const).filter((k) => keys.has(k));
+  // TikTok writes one `budget`, shown as the lifetime or the daily figure.
+  return channel === "tiktok" && keys.has("budget") ? [...out, "dailyBudget", "lifetimeBudget"].filter((k, i, a) => a.indexOf(k) === i) as Array<keyof CampaignChanges> : [...out];
+}
+
+/**
+ * The one api setting key a spec row writes through its own typed editor, when the page has no live editor for it: the row is `editableLive`, names exactly one key that the api
+ * lists as writable now, and the page's own editors do not cover it. Undefined otherwise (the row then reads "Change in <ads manager>" or uses the live editors).
+ */
+export function extraKeyFor(row: Pick<SettingRow, "editableLive" | "liveKeys" | "availability">, apiKeys: readonly string[] | undefined): string | undefined {
+  if (!row.editableLive || !apiKeys) return undefined;
+  const keys = (row.liveKeys ?? []).filter((k) => apiKeys.includes(k));
+  if (keys.length !== 1) return undefined;
+  return KNOWN_LIVE_KEYS.has(keys[0]!) ? undefined : keys[0];
 }

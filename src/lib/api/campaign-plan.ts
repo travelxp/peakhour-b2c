@@ -181,6 +181,18 @@ export interface PlanChannelResult {
   platformCampaignId?: string;
   reviewState?: string;
   budget?: number;
+  /** Every campaign row the channel made (Google may make several); `campaignId` is the first. */
+  campaignIds?: string[];
+  /** The one place that fixes what the channel said, when the api knows it. */
+  fix?: PlanFix;
+  /** The api says this channel can be retried alone. */
+  retryable?: boolean;
+}
+
+/** Where a channel's refusal is fixed: a row of "Every channel setting", one of the plan's own sections, or the channel's connection. */
+export interface PlanFix {
+  target: "settings" | "landing" | "ads" | "dates" | "budget" | "goal" | "connect";
+  settingKey?: string;
 }
 
 export interface PlanStart {
@@ -588,6 +600,8 @@ export const planApi = {
   /** What Start would find, read from the saved plan. */
   preflight: (id: string) => api.get<PreflightAnswer>(`${BASE}/${encodeURIComponent(id)}/preflight`),
   start: (id: string) => api.post<StartOutcome>(`${BASE}/${encodeURIComponent(id)}/start`, undefined, newActionKey()),
+  /** Retry ONE channel of a start that did not finish (the same route and role gate as Start). */
+  retryChannel: (id: string, channel: SettingsChannelKey) => api.post<StartOutcome>(`${BASE}/${encodeURIComponent(id)}/start`, { channel }, newActionKey()),
 };
 
 /** What the api said when a sentence needs a question back: the question itself. Undefined for any other error. */
