@@ -164,29 +164,6 @@ describe("Settings from the spec", () => {
 
 describe("Ads", () => {
   beforeEach(() => { h.tab = "ads"; });
-  it("Meta: each ad shows its own status and figures, and one ad can be paused by anyone", async () => {
-    h.canSpend = false;
-    h.detail = detail({ channel: "meta", ads: [{ id: "a1", name: "Hamper photo", status: "active" }, { id: "a2", name: "Old ad", status: "paused" }] });
-    h.adInsights.mockResolvedValue([{ adId: "a1", spend: 120, clicks: 40, results: 3, campaignId: "c1", dateStart: "x", dateStop: "y" }]);
-    await mount();
-    expect(text()).toContain("Hamper photo");
-    expect(text()).toContain("40 clicks");
-    await act(async () => { button(/meta pause ad hamper photo/i)!.click(); });
-    await flush();
-    expect(h.setStatus).toHaveBeenCalledWith("ad", "a1", "PAUSED");
-    // resuming spends: disabled for a member who is not an owner or admin, with the reason
-    expect(button(/meta resume ad old ad/i)!.disabled).toBe(true);
-    expect(text()).toContain("Resuming an ad spends");
-  });
-  it("★Meta: resuming asks first, and only then calls the ad route", async () => {
-    h.detail = detail({ channel: "meta", ads: [{ id: "a2", name: "Old ad", status: "paused" }] });
-    await mount();
-    await act(async () => { button(/meta resume ad old ad/i)!.click(); });
-    expect(h.setStatus).not.toHaveBeenCalled();
-    await act(async () => { button(/^resume ad$/i)!.click(); });
-    await flush();
-    expect(h.setStatus).toHaveBeenCalledWith("ad", "a2", "ACTIVE");
-  });
   it("Google pauses an ad through its own ad route; LinkedIn lists its ads read-only", async () => {
     h.detail = detail({ channel: "google", ads: [{ id: "g1", name: "RSA", status: "enabled" }] });
     await mount();

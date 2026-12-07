@@ -293,39 +293,27 @@ function adStatusWords(status: string): string {
  */
 function AdsTab({ detail, manager, managerUrl, canSpend, refetch }: { detail: CampaignDetail; manager: string; managerUrl: string; canSpend: boolean; refetch: () => void }) {
   const qc = useQueryClient();
-  const w = useWindow();
   const [asking, setAsking] = React.useState<{ id: string; name: string } | null>(null);
-  const meta = detail.channel === "meta";
-  const canAct = detail.channel === "meta" || detail.channel === "google";
-  const figures = useQuery({
-    queryKey: ["growth-campaign-ad-insights", detail.channel, detail.id, w.from, w.to],
-    enabled: meta && detail.ads.length > 0,
-    retry: false,
-    staleTime: 60_000,
-    queryFn: () => metaAdsApi.insightsByLevel(detail.id, "ad", w.from, w.to),
-  });
+  // Meta has its own Ads tab (MetaAdsTab); this one reads every other channel, and Google can pause or resume an ad.
+  const canAct = detail.channel === "google";
   const set = useMutation({
     mutationFn: async (v: { id: string; to: "active" | "paused" }) => {
-      if (detail.channel === "meta") await metaAdsApi.setStatus("ad", v.id, v.to === "active" ? "ACTIVE" : "PAUSED");
-      else if (detail.channel === "google") await googleAdsApi.setAdStatus(detail.id, v.id, v.to === "active" ? "ENABLED" : "PAUSED");
+      if (detail.channel === "google") await googleAdsApi.setAdStatus(detail.id, v.id, v.to === "active" ? "ENABLED" : "PAUSED");
     },
     onSuccess: (_d, v) => { toast.success(v.to === "paused" ? "Ad paused." : "Ad resumed."); void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); refetch(); },
     onError: (e) => toast.error(e instanceof Error ? e.message : "The ad did not change."),
   });
   if (detail.ads.length === 0) return <EmptyState title="No ads listed" text={`${manager} reported no ads for this campaign.`} />;
-  const money = moneyIn(detail.currency);
   return (
     <section className="space-y-2 rounded-lg border bg-card p-4">
       <header className="flex items-baseline gap-2"><h2 className="font-display text-base font-semibold">Ads</h2><span className="text-micro text-muted-foreground">{canAct ? "pause or resume one ad" : `read here, changed in ${manager}`}</span><span className="flex-1" /><WindowPicker /></header>
       <ul className="divide-y rounded-lg border">
         {detail.ads.map((a) => {
           const running = a.status === "active" || a.status === "enabled";
-          const m = figures.data?.find((x) => x.adId === a.id);
           return (
             <li key={a.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5 text-sm" data-ad-id={a.id}>
               <b className="min-w-0 flex-1 truncate font-medium">{a.name}</b>
               <StatusPill tone={running ? "ok" : "med"}>{adStatusWords(a.status)}</StatusPill>
-              {meta && (m ? <span className="text-muted-foreground">{[m.spend !== undefined ? money(m.spend) : null, m.clicks !== undefined ? `${m.clicks.toLocaleString()} clicks` : null, m.results !== undefined ? `${m.results.toLocaleString()} results` : null].filter(Boolean).join(" · ") || "No figures reported"}</span> : figures.isPending ? <span className="text-muted-foreground">Loading</span> : <span className="text-muted-foreground">{figures.isError ? "Figures could not be read" : "Meta reported no figures"}</span>)}
               {canAct && (running ? (
                 <SdkButton aria-label={`${AGENT_CHANNEL[detail.channel]} pause ad ${a.name}`} className={SMALL_BTN_CLS} disabled={set.isPending} onClick={() => set.mutate({ id: a.id, to: "paused" })}>Pause</SdkButton>
               ) : (
