@@ -311,18 +311,29 @@ describe("New campaign dialog", () => {
       const options = [...document.body.querySelectorAll('[role="option"]')];
       expect(options.map((o) => o.textContent)).toEqual([
         "Corner Shop · saved",
-        "Second Page",
-        "Not Mine · you can't run ads as this Page",
+        "Second Page · choose it in Connected accounts",
+        "Not Mine · choose it in Connected accounts · you can't run ads as this Page",
       ]);
       expect(options[2]!.getAttribute("aria-disabled") ?? options[2]!.getAttribute("data-disabled")).not.toBeNull();
     });
 
-    it("starts on the Page chosen on the Page card, over the saved one, and falls back when that one cannot advertise", async () => {
+    it("a preferred Page that is not the saved one is ignored: the dialog starts on the saved Page only", async () => {
       mocks.listPages.mockResolvedValue(TWO);
       mount(<NewCampaignDialog accounts={[ACCOUNT]} defaultAccountId={ACCOUNT.id} onCreated={vi.fn()} preferredPageId="9002" />);
       click(byText("button", /New campaign/));
       await flush();
-      expect(q("#mc-page")?.textContent).toContain("Second Page");
+      expect(q("#mc-page")?.textContent).toContain("Corner Shop");
+    });
+
+    it("with no saved Page it asks to pick one in Connected accounts, with a link, and will not create", async () => {
+      mocks.listPages.mockResolvedValue({ pages: TWO.pages, savedPageId: null });
+      await open();
+      await fillValidForm();
+      expect(document.body.textContent).toContain("Pick your Page in Connected accounts");
+      expect(q('a[href="/dashboard/integrations"]')).not.toBeNull();
+      click(byText("button", "Create paused campaign"));
+      await flush();
+      expect(mocks.launchCampaign).not.toHaveBeenCalled();
     });
 
     it("ignores a preferred Page that cannot advertise and uses the same default as the card", async () => {
@@ -333,7 +344,7 @@ describe("New campaign dialog", () => {
       expect(q("#mc-page")?.textContent).toContain("Corner Shop");
     });
 
-    it("creates the ad as the Page that was picked", async () => {
+    it("creates the ad as the SAVED Page; another Page the login lists cannot be picked", async () => {
       mocks.listPages.mockResolvedValue(TWO);
       await open();
       click(q("#mc-page"));
@@ -343,11 +354,11 @@ describe("New campaign dialog", () => {
       await fillValidForm();
       click(byText("button", "Create paused campaign"));
       await flush();
-      expect(mocks.launchCampaign.mock.calls[0]![0].ad("s1").creative.objectStorySpec.pageId).toBe("9002");
+      expect(mocks.launchCampaign.mock.calls[0]![0].ad("s1").creative.objectStorySpec.pageId).toBe("9001");
     });
 
     it("says so, and will not create, when no Page lets the login advertise", async () => {
-      mocks.listPages.mockResolvedValue({ pages: [TWO.pages[2]], savedPageId: null });
+      mocks.listPages.mockResolvedValue({ pages: [TWO.pages[2]], savedPageId: "9003" });
       await open();
       await fillValidForm();
       expect(document.body.textContent).toContain("None of your Facebook Pages lets you run ads");
@@ -364,7 +375,7 @@ describe("New campaign dialog", () => {
           accounts={[ACCOUNT]}
           defaultAccountId={ACCOUNT.id}
           onCreated={vi.fn()}
-          promote={{ pageId: "9002", post: { id: "9002_77", message: "Big sale" } }}
+          promote={{ pageId: "9001", post: { id: "9001_77", message: "Big sale" } }}
           onPromoteClose={onPromoteClose}
         />,
       );
@@ -381,9 +392,19 @@ describe("New campaign dialog", () => {
       await flush();
       expect(mocks.uploadImage).not.toHaveBeenCalled();
       const bodies = mocks.launchCampaign.mock.calls[0]![0];
-      expect(bodies.ad("s1")).toMatchObject({ status: "PAUSED", creative: { objectStoryId: "9002_77" } });
+      expect(bodies.ad("s1")).toMatchObject({ status: "PAUSED", creative: { objectStoryId: "9001_77" } });
       expect(bodies.campaign.status).toBe("PAUSED");
       expect(onPromoteClose).toHaveBeenCalled();
+    });
+
+    it("a post of a Page that is not the saved one cannot be promoted: blocked, and the api is not asked", async () => {
+      mocks.listPages.mockResolvedValue(TWO);
+      mount(
+        <NewCampaignDialog accounts={[ACCOUNT]} defaultAccountId={ACCOUNT.id} onCreated={vi.fn()} promote={{ pageId: "9002", post: { id: "9002_77", message: "Big sale" } }} onPromoteClose={vi.fn()} />,
+      );
+      await flush();
+      expect(document.body.textContent).toContain("You can't run ads as that Page any more");
+      expect(mocks.launchCampaign).not.toHaveBeenCalled();
     });
 
     describe("DC-2: the declaration comes before the form (Meta refuses on any not-ok state)", () => {

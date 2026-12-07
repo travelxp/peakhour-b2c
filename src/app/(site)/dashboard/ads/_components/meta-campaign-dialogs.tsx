@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Loader2, Pencil, Plus } from "lucide-react";
@@ -203,11 +204,12 @@ export function NewCampaignDialog({
   const pageList = pages.data?.pages ?? [];
   const usable = pageList.filter((p) => p.canAdvertise);
   // ★A PROMOTED POST'S PAGE IS NOT A DEFAULT: if that Page cannot be advertised for, there is no Page, never the saved one.
-  const pageRow: MetaAdsPage | null = promote
-    ? (usable.find((p) => p.id === promote.pageId) ?? null)
-    : (usable.find((p) => p.id === pickedPageId) ??
-      usable.find((p) => p.id === preferredPageId) ??
-      defaultAdsPage(pageList, pages.data?.savedPageId));
+  // Only the business's SAVED Page (the api refuses any other): never the first Page, never a Page the login merely lists.
+  const savedRow = defaultAdsPage(pageList, pages.data?.savedPageId);
+  const noSavedPage = pages.isSuccess && pageList.length > 0 && !pages.data?.savedPageId;
+  const pageRow: MetaAdsPage | null = promote ? (savedRow && savedRow.id === promote.pageId ? savedRow : null) : savedRow;
+  void pickedPageId;
+  void preferredPageId;
   const promoteBlocked = Boolean(promote) && pages.isSuccess && !pageRow;
 
   const errors = validateNewCampaign(form, account.currency);
@@ -463,6 +465,13 @@ export function NewCampaignDialog({
               <p role="status" className="text-sm text-destructive">
                 {metaAdsErrorMessage(pages.error, "Couldn't read your Facebook Pages just now. Close this and try again.")}
               </p>
+            ) : noSavedPage ? (
+              <p role="status" className="text-sm text-destructive">
+                Pick your Page in Connected accounts first, then try again.{" "}
+                <Link href="/dashboard/integrations" className="font-medium underline underline-offset-4">
+                  Open Connected accounts
+                </Link>
+              </p>
             ) : usable.length === 0 ? (
               <p role="status" className="text-sm text-destructive">
                 {pageList.length === 0
@@ -482,9 +491,9 @@ export function NewCampaignDialog({
                   </SelectTrigger>
                   <SelectContent>
                     {pageList.map((p) => (
-                      <SelectItem key={p.id} value={p.id} disabled={!p.canAdvertise}>
+                      <SelectItem key={p.id} value={p.id} disabled={!p.canAdvertise || !p.isSaved}>
                         {p.name}
-                        {p.isSaved ? " · saved" : ""}
+                        {p.isSaved ? " · saved" : " · choose it in Connected accounts"}
                         {p.canAdvertise ? "" : " · you can't run ads as this Page"}
                       </SelectItem>
                     ))}
