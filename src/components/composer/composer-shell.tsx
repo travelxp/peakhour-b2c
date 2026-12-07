@@ -136,7 +136,11 @@ export function ComposerShell({
             <ArrowLeft className="size-3.5" /> Back to editing
           </Button>
         </div>
-        {scheduleView.scheduler}
+        {/* FX-ROLES: scheduling is a write the api refuses a viewer. "Back to editing" above stays on; everything the scheduler holds is switched off. */}
+        <fieldset disabled={viewerNote !== null} className="m-0 min-w-0 space-y-4 border-0 p-0">
+          {scheduleView.scheduler}
+        </fieldset>
+        {viewerNote ? <p className="text-micro text-muted-foreground">{viewerNote}</p> : null}
       </div>
     );
   }
@@ -181,11 +185,12 @@ export function ComposerShell({
               status-less bar (X) collapses to a clean right-aligned row
               rather than an empty flex child. */}
           {statusSlot ? <div className="flex items-center gap-3">{statusSlot}</div> : null}
-          {/* FX-ROLES (S2-04): the api refuses a viewer's publish, schedule or reply. The fieldset turns every button the host put here off at once. */}
-          <fieldset disabled={viewerNote !== null} className="m-0 flex min-w-0 items-center gap-2 border-0 p-0">
+          {/* FX-ROLES (S2-04): the api refuses a viewer's publish, schedule or reply. The line says why; the HOST switches off only its write buttons
+              (`useRoleNote` beside its Publish), so Cancel, Preview and the other non-writes in this slot stay on. */}
+          <div className="flex min-w-0 items-center gap-2">
             {viewerNote ? <span className="text-micro text-muted-foreground">{viewerNote}</span> : null}
             {actionsSlot}
-          </fieldset>
+          </div>
         </div>
       )}
 

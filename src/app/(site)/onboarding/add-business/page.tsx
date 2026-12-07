@@ -1,5 +1,6 @@
 "use client";
 
+import { useRoleNote } from "@/hooks/use-role-abilities";
 import { useState, useEffect, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/providers/auth-provider";
@@ -101,6 +102,7 @@ function AddBusinessContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { org, isLoading: authLoading } = useAuth();
+  const roleNote = useRoleNote("manage", "add a business");
   const [url, setUrl] = useState(searchParams.get("url") ?? "");
   const [classified, setClassified] = useState<ClassifyResponse | null>(null);
   const [classifyError, setClassifyError] = useState("");
@@ -311,11 +313,14 @@ function AddBusinessContent() {
               </div>
             )}
 
+            {roleNote ? <p className="text-center text-sm text-muted-foreground">{roleNote}</p> : null}
             <Button
               type="submit"
               size="lg"
               className="w-full h-12 text-base"
+              title={roleNote ?? undefined}
               disabled={
+                roleNote !== null ||
                 submitting ||
                 (mode === "link"
                   ? url.trim().length < 4
