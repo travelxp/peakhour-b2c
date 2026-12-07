@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useState } from "react";
+import { Suspense, lazy, memo, useState } from "react";
 import type { UIMessage } from "ai";
 import { AlertCircle, Check, Copy, ExternalLink, Loader2, RotateCcw, Search, ThumbsDown, ThumbsUp } from "lucide-react";
 import { AskButton } from "@/components/ask/ask-ui";
@@ -11,7 +11,11 @@ import { ListingChangeCard } from "@/components/ask/listing-change-card";
 import { SwitchBusinessCardView, switchCardsFrom } from "@/components/ask/switch-business-card";
 import { uniqueCards } from "@/lib/presence-change-card";
 import { readOutput, toolNameOf, type AskSource } from "@/lib/api/ask";
+import { UI_TOOL, readUiParts, type AnswerMeta, type KeyedPart } from "@/lib/api/ask-parts";
 import { FOLLOWUPS_TOOL, toolChipLabel } from "@/lib/ask-tool-label";
+
+/** The interactive answer parts (K11) load only when a message has one, so a plain answer pays nothing for them. */
+const AnswerParts = lazy(async () => ({ default: (await import("@/components/ask/answer-parts")).AnswerParts }));
 
 /** The Presence engine's tools that return change cards (PE-09). */
 const CARD_TOOLS = new Set(["propose_listing_change", "presence_waiting"]);
@@ -26,6 +30,8 @@ export interface AskPart {
 }
 
 export type Feedback = "up" | "down";
+
+const EMPTY_ANSWERED: ReadonlyMap<string, string> = new Map();
 
 export function isToolPart(p: AskPart): boolean {
   return p.type.startsWith("tool-") || p.type === "dynamic-tool";
@@ -96,6 +102,7 @@ function MessageViewImpl({
   message,
   isLast,
   busy,
+  threadBusy = busy,
   stopped,
   feedback,
   onFeedback,
@@ -105,10 +112,15 @@ function MessageViewImpl({
   labels,
   confirmedCards,
   onCardConfirmed,
+  answered,
+  onAnswer,
+  onPartAnswered,
 }: {
   message: UIMessage;
   isLast: boolean;
   busy: boolean;
+  /** True while ANY reply streams (not only this message's): no answer part may submit then. */
+  threadBusy?: boolean;
   stopped?: boolean;
   feedback?: Feedback | null;
   onFeedback?: (messageId: string, value: Feedback) => void;
@@ -121,6 +133,12 @@ function MessageViewImpl({
   /** toolCallIds of cards already confirmed (the api's list and this session's): they show Done and never re-arm. */
   confirmedCards?: ReadonlySet<string>;
   onCardConfirmed?: (toolCallId: string) => void;
+  /** Answer-part keys already answered in this thread, each with the person's reply in words: such a part is read-only. */
+  answered?: ReadonlyMap<string, string>;
+  /** A choice or form was submitted: the reply goes to the thread as the next message. */
+  onAnswer?: (text: string, meta: AnswerMeta, key: string) => void;
+  /** A part was answered with no message (a saved setting): the thread remembers it. */
+  onPartAnswered?: (key: string) => void;
 }) {
   const isUser = message.role === "user";
   const parts = (message.parts ?? []) as AskPart[];
@@ -141,6 +159,7 @@ function MessageViewImpl({
     const o = outputs[i];
     return o.type === "notAvailable" ? [{ n: o, id: p.toolCallId ?? `na:${i}` }] : [];
   });
+  const answerParts: KeyedPart[] = isUser ? [] : done.flatMap((p) => (toolNameOf(p) === UI_TOOL ? readUiParts(p.toolCallId, p.output) : []));
   const sources = sourcesOf(parts);
   const followups = isLast && !busy ? followupsOf(parts) : [];
   const text = messageText(message);
@@ -158,10 +177,10 @@ function MessageViewImpl({
 
   return (
     <div data-slot="ask-message" data-role={message.role} className={cn("flex flex-col gap-1.5", isUser ? "items-end" : "items-start")}>
-      {!isUser && toolParts.some((p) => toolNameOf(p) !== FOLLOWUPS_TOOL) && (
+      {!isUser && toolParts.some((p) => toolNameOf(p) !== FOLLOWUPS_TOOL && toolNameOf(p) !== UI_TOOL) && (
         <div className="flex flex-wrap gap-1.5">
           {toolParts
-            .filter((p) => toolNameOf(p) !== FOLLOWUPS_TOOL && readOutput(p.output).type !== "action_card")
+            .filter((p) => toolNameOf(p) !== FOLLOWUPS_TOOL && toolNameOf(p) !== UI_TOOL && readOutput(p.output).type !== "action_card")
             .map((p, i) => (
               <ToolChip key={p.toolCallId ?? `chip:${i}`} label={toolChipLabel(toolNameOf(p), p.output, labels)} state={chipState(p)} />
             ))}
@@ -183,6 +202,11 @@ function MessageViewImpl({
         ) : (
           <AskText key={i} text={p.text ?? ""} className="max-w-[92%] rounded-2xl rounded-bl-md bg-muted px-3.5 py-2 text-sm leading-relaxed" />
         ),
+      )}
+      {answerParts.length > 0 && onAnswer && (
+        <Suspense fallback={<div aria-hidden className="h-24 w-full max-w-[92%] animate-pulse rounded-lg bg-muted" />}>
+          <AnswerParts parts={answerParts} answered={answered ?? EMPTY_ANSWERED} env={{ ordinal, busy: threadBusy, onSend: onAnswer, onAnswered: (key) => onPartAnswered?.(key) }} />
+        </Suspense>
       )}
       {!isUser && stopped && isLast && (
         <span data-slot="stopped" className="px-1 text-micro text-muted-foreground">
