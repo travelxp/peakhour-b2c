@@ -796,8 +796,10 @@ function WhatsAppEmbeddedSignupForBusiness({
     const blocked =
       target.phase === "not_linked"
         ? {
-            title: "Finish linking your store first",
-            body: `${shop} isn’t linked to Peakhour yet. Complete store setup, then connect WhatsApp from your store’s Connected accounts page.`,
+            // One message for both: the api answers a store that is not linked and a store the signed-in user is not a member of with the SAME 404, so a
+            // non-member cannot tell a customer's store from a non-customer's.
+            title: "Store not linked, or not your account",
+            body: `${shop} isn’t linked to Peakhour yet, or it belongs to a different Peakhour account than the one you’re signed in with. Complete store setup, or sign in with the account that owns it, then connect WhatsApp from your store’s Connected accounts page.`,
           }
         : target.phase === "not_member"
           ? {

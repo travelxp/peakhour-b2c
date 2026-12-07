@@ -20,14 +20,12 @@ export function movedFromNotice(res: MovedFields): string | null {
   return `This number was moved from ${from}; it no longer gets WhatsApp there.`;
 }
 
-export type TargetPhaseFromError = "not_linked" | "not_member" | "error";
+export type TargetPhaseFromError = "not_linked" | "error";
 
 /**
- * GET /target-business answers an unlinked store AND a store the signed-in user is not a member of with the same 404 status (so a non-member cannot tell a customer's
- * shop from a non-customer's); the code tells the page which line to show.
+ * GET /target-business answers an unlinked store AND a store the signed-in user is not a member of with the SAME 404 (status, code and text), so a non-member cannot
+ * tell a customer's shop from a non-customer's: one code, one message ("not linked, or not your account").
  */
 export function targetPhaseFromError(err: { code?: string } | null | undefined): TargetPhaseFromError {
-  if (err?.code === "NOT_MEMBER") return "not_member";
-  if (err?.code === "STORE_NOT_LINKED") return "not_linked";
-  return "error";
+  return err?.code === "STORE_NOT_LINKED" ? "not_linked" : "error";
 }

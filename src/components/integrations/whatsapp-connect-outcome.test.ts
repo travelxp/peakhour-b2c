@@ -17,10 +17,10 @@ describe("movedFromNotice (the number was taken from another business of the org
   });
 });
 
-describe("targetPhaseFromError (GET /target-business is a 404 for an unlinked store AND a non-member)", () => {
-  it("reads NOT_MEMBER as not_member, STORE_NOT_LINKED as not_linked, anything else as error", () => {
-    expect(targetPhaseFromError({ code: "NOT_MEMBER" })).toBe("not_member");
+describe("targetPhaseFromError (GET /target-business is the SAME 404, STORE_NOT_LINKED, for an unlinked store AND a non-member)", () => {
+  it("reads STORE_NOT_LINKED as not_linked (the one message), anything else as error; there is no separate non-member code to read", () => {
     expect(targetPhaseFromError({ code: "STORE_NOT_LINKED" })).toBe("not_linked");
+    expect(targetPhaseFromError({ code: "NOT_MEMBER" })).toBe("error");
     expect(targetPhaseFromError({ code: "SERVER_ERROR" })).toBe("error");
     expect(targetPhaseFromError(null)).toBe("error");
   });
