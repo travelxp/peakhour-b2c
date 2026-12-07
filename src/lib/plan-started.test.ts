@@ -83,6 +83,10 @@ describe("startedHeadline", () => {
     expect(h2).not.toContain("Nothing was created");
     expect(h2).toContain("paused");
     expect(startedHeadline(plan("start_failed", "rolled_back", [ch({ channel: "meta", state: "needs" })]))).toContain("Nothing was created");
+    // ★one channel running and another that could not be paused: never "retry it"; it says the channel may be spending
+    const h3 = startedHeadline(plan("start_failed", "rolled_back", [ch({ channel: "meta", state: "started" }), ch({ channel: "linkedin", state: "rollback_failed" })]));
+    expect(h3).toContain("may be spending");
+    expect(h3).not.toContain("retry it");
     expect(startedHeadline({ status: "draft", start: undefined })).toContain("Nothing has been created");
   });
 });

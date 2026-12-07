@@ -107,6 +107,8 @@ export function startedHeadline(plan: Pick<CampaignPlan, "status" | "start">): s
   if (wait.length === 0) return "Your campaign is created on every channel you chose.";
   const live = ch.some((c) => c.state === "rollback_failed");
   const names = (list: PlanChannelResult[]) => list.map((c) => CHANNEL_WORDS[c.channel]).join(" and ");
+  // ★A channel that may still be spending comes first: "retry it" would be wrong for it, so even when another channel runs the page says to pause it.
+  if (live && running.length > 0) return `Running on ${names(running)}, and ${names(ch.filter((c) => c.state === "rollback_failed"))} could not be paused, so it may be spending. Pause it in Campaigns before anything else is retried.`;
   if (running.length > 0) return `Running on ${names(running)}. ${names(wait)} ${wait.length === 1 ? "has" : "have"} not started: fix what it said and retry it, and the rest keep running.`;
   if (live) return "A channel could not be paused again, so it may still be spending. Pause it in Campaigns.";
   // From the channels themselves, never the plan's outcome word: a paused campaign (rolled back, or refused after it was made) is the reason "nothing was created" would be wrong.
