@@ -35,6 +35,7 @@ import {
 import { cn } from "@/lib/utils";
 import { BackLink } from "./ui-bits";
 import { useCampaignDetail, type CampaignDetail } from "./use-campaign-detail";
+import { MetaAdsTab } from "./meta-ads-tab";
 
 function moneyIn(currency: string | undefined) {
   // Unknown currency: the number alone, never a guessed symbol.
@@ -173,7 +174,8 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
 
       {tab === "overview" && <Overview detail={detail} money={money} />}
       {tab === "settings" && <SettingsTab detail={detail} changes={changes} setChanges={setChanges} money={money} manager={manager.name} managerUrl={manager.url} />}
-      {tab === "ads" && (
+      {tab === "ads" && detail.channel === "meta" && <MetaAdsTab detail={detail} canSpend={canSpend} onChanged={refetch} />}
+      {tab === "ads" && detail.channel !== "meta" && (
         detail.ads.length === 0 ? <EmptyState title="No ads listed" text={`${manager.name} reported no ads for this campaign.`} /> : (
           <ul className="divide-y rounded-lg border bg-card">
             {detail.ads.map((a) => <li key={a.id} className="flex items-center gap-3 px-4 py-3 text-sm"><b className="min-w-0 flex-1 truncate">{a.name}</b><StatusPill tone={a.status === "active" || a.status === "enabled" ? "ok" : "med"}>{a.status}</StatusPill></li>)}
