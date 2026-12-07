@@ -10,6 +10,7 @@ import { StatusPill } from "@/components/console/status-pill";
 import { ErrorState, LoadingState } from "@/components/console/page-states";
 import { useChannelSettingsSpec } from "@/hooks/use-channel-settings-spec";
 import { FLAG_WORDS, SETTINGS_CHANNEL_ORDER, groupedRows, type ChannelSpec, type SettingRow, type SettingValue, type SettingsChannelKey } from "@/lib/channel-settings-spec";
+import { rowBlockedReason, rowForGoal } from "@/lib/meta-goal-rules";
 import { ownValue, settingValue } from "@/lib/channel-setting-values";
 import { activeChannels, type CampaignPlan } from "@/lib/api/campaign-plan";
 import { cn } from "@/lib/utils";
@@ -22,22 +23,26 @@ function FlagPills({ row }: { row: SettingRow }) {
   return <>{row.flags.map((f) => <StatusPill key={f} tone={FLAG_WORDS[f].tone}>{FLAG_WORDS[f].text}</StatusPill>)}</>;
 }
 
-function SettingLine({ row, channel, plan, money, onSetting }: { row: SettingRow; channel: SettingsChannelKey; plan: CampaignPlan; money: (n: number) => string; onSetting: (channel: SettingsChannelKey, key: string, value: SettingValue | undefined) => void }) {
+function SettingLine({ row: given, channel, plan, money, onSetting }: { row: SettingRow; channel: SettingsChannelKey; plan: CampaignPlan; money: (n: number) => string; onSetting: (channel: SettingsChannelKey, key: string, value: SettingValue | undefined) => void }) {
   const params = useSearchParams();
   const ref = React.useRef<HTMLDivElement>(null);
-  const target = params?.get("setting") === row.key && params?.get("tab") === channel;
+  const target = params?.get("setting") === given.key && params?.get("tab") === channel;
   const [open, setOpen] = React.useState(target);
   // A Fix link from the Started page names this row: it opens its editor and scrolls to it.
   React.useEffect(() => { if (target) ref.current?.scrollIntoView?.({ block: "center" }); }, [target]);
+  // The plan's goal decides what Instagram and Facebook can do: a row the goal cannot use says why, and an option it cannot use is not listed.
+  const row = rowForGoal(channel, given, plan.brief.goal);
+  const blocked = rowBlockedReason(channel, row.key, plan.brief.goal);
   const own = ownValue(plan, channel, row);
-  const editable = row.availability === "editable" && !row.link;
+  const editable = row.availability === "editable" && !row.link && !blocked;
   return (
     <div ref={ref} data-setting-key={row.key} className={cn("grid gap-x-4 gap-y-1 px-3 py-2.5 text-sm sm:grid-cols-[11rem_minmax(0,1fr)_auto]", target && "bg-brand-soft/60")}>
       <span className="text-muted-foreground">{row.label}</span>
       <span className="min-w-0 space-y-1">
         <b className="block font-medium">{settingValue(plan, channel, row, money)}</b>
         {row.availability !== "editable" && <SettingEditor row={row} channel={channel} value={undefined} onChange={() => undefined} />}
-        {row.availability === "editable" && row.also && !open && <span className="block text-muted-foreground">Also: {row.also}</span>}
+        {blocked && <span className="block text-muted-foreground">{blocked}</span>}
+        {row.availability === "editable" && row.also && !open && !blocked && <span className="block text-muted-foreground">Also: {row.also}</span>}
         {open && editable && (
           <span className="block space-y-2 pt-1">
             <SettingEditor row={row} channel={channel} value={own} currency={plan.currency} onChange={(v) => onSetting(channel, row.key, v)} onClear={() => onSetting(channel, row.key, undefined)} />

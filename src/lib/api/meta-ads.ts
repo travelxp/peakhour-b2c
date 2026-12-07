@@ -98,6 +98,10 @@ export interface MetaAd {
   status: string;
   creativeId: string;
   createdTime: string;
+  /** What the ad is really doing (`IN_PROCESS`, `PENDING_REVIEW`, `DISAPPROVED`, `WITH_ISSUES`, `ACTIVE`, `PAUSED`, `CAMPAIGN_PAUSED`...). Absent from an older api. */
+  effectiveStatus?: string;
+  /** Meta's own review lines, when it gave any. */
+  reviewFeedback?: string[];
 }
 
 /** Every figure optional: absent means META DID NOT REPORT IT, never zero. */
