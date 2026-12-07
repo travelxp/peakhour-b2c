@@ -2,9 +2,9 @@
 
 import * as React from "react";
 import type { AudiencesValue, DateRangeValue, KeywordsValue, LocationsValue, PickedValue, ScheduleValue, SettingRow, SettingType, SettingValue, SettingsChannelKey } from "@/lib/channel-settings-spec";
-import type { EditorProps } from "./types";
+import type { EditorProps, PlacesLimits } from "./types";
 
-export type { EditorProps } from "./types";
+export type { EditorProps, PlacesLimits } from "./types";
 export { AGENT_CHANNEL, controlName } from "./parts";
 
 /**
@@ -51,7 +51,7 @@ export type { AudiencesValue, DateRangeValue, KeywordsValue, LocationsValue, Pic
  * The editor for a row. An editable row gets its type's editor. A `read_only` or `not_offered` row gets no control, only its reason in the channel's words:
  * a setting that cannot be changed is never drawn as one that can.
  */
-export function SettingEditor({ row, channel, value, onChange, onClear, currency, disabled }: { row: SettingRow; channel: SettingsChannelKey; value: SettingValue | undefined; onChange: (next: SettingValue) => void; /** Puts the setting back to what Peakhour starts at. */ onClear?: () => void; currency?: string; disabled?: boolean }) {
+export function SettingEditor({ row, channel, value, onChange, onClear, currency, disabled, places }: { places?: PlacesLimits; row: SettingRow; channel: SettingsChannelKey; value: SettingValue | undefined; onChange: (next: SettingValue) => void; /** Puts the setting back to what Peakhour starts at. */ onClear?: () => void; currency?: string; disabled?: boolean }) {
   if (row.availability !== "editable") {
     const text = row.reason ?? (row.availability === "not_offered" ? "The channel does not offer this for this campaign." : "Peakhour does not send this to the channel yet.");
     return <span data-slot="setting-reason" className="block text-sm text-muted-foreground">{text}</span>;
@@ -59,7 +59,7 @@ export function SettingEditor({ row, channel, value, onChange, onClear, currency
   const Editor = EDITOR_FOR_TYPE[row.type];
   return (
     <React.Suspense fallback={<div aria-hidden data-slot="editor-loading" className={`${FALLBACK_HEIGHT[row.type] ?? "h-9"} w-full max-w-sm animate-pulse rounded-md bg-muted`} />}>
-      <Editor row={row} channel={channel} value={value as never} onChange={onChange as (n: never) => void} onClear={onClear} currency={currency} disabled={disabled} />
+      <Editor row={row} channel={channel} value={value as never} onChange={onChange as (n: never) => void} onClear={onClear} currency={currency} disabled={disabled} places={places} />
     </React.Suspense>
   );
 }

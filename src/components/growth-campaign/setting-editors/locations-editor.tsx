@@ -28,6 +28,7 @@ function kindOfGoogle(t?: string): LocationKind {
 }
 
 const hasRadius = (e: LocationEntry) => e.kind === "city" || e.kind === "pin";
+/** Where a channel shows in whole places, a radius or a leave-out is refused at Start: the control is not offered, and the reason says why. */
 const same = (a: LocationEntry, b: LocationEntry) => a.kind === b.kind && a.key === b.key;
 
 /** Finds a place with Google's own location search. The result becomes a typed entry. */
@@ -71,7 +72,7 @@ function GooglePlaceSearch({ label, onPick, disabled }: { label: string; onPick:
 /** Places to reach and places to leave out. Google searches Google's own list; every other channel takes a typed place. */
 export const RADIUS_PRESETS_KM = [10, 25, 40] as const;
 
-export function LocationsEditor({ row, channel, value, onChange, disabled }: EditorProps<LocationsValue>) {
+export function LocationsEditor({ row, channel, value, onChange, disabled, places }: EditorProps<LocationsValue>) {
   const saved: LocationsValue = value ?? (row.default as LocationsValue | null) ?? { include: [], exclude: [] };
   // Changes are held here until Save: nothing is written on every keystroke or pick. Cancel drops them.
   const [cur, setCur] = React.useState<LocationsValue>(saved);
@@ -112,12 +113,17 @@ export function LocationsEditor({ row, channel, value, onChange, disabled }: Edi
           {cur[where].map((e) => (
             <li key={`${e.kind}:${e.key}`} className="flex flex-wrap items-center gap-2">
               <RemovableChip removeLabel={controlName(channel, row, `remove ${e.name}`)} disabled={disabled} onRemove={() => setCur({ ...cur, [where]: cur[where].filter((x) => !same(x, e)) })}>{e.name}</RemovableChip>
-              {where === "include" && hasRadius(e) && (
+              {where === "include" && hasRadius(e) && !places?.noRadius && (
                 <ChoiceSelect label={controlName(channel, row, `radius ${e.name}`)} disabled={disabled} value={e.radiusKm ? String(e.radiusKm) : "none"}
                   items={[{ value: "none", label: "No radius" }, ...RADIUS_PRESETS_KM.map((k) => ({ value: String(k), label: `${k} km around` })), ...(e.radiusKm && !(RADIUS_PRESETS_KM as readonly number[]).includes(e.radiusKm) ? [{ value: String(e.radiusKm), label: `${e.radiusKm} km around` }] : [])]}
                   onChange={(v) => setRadius(e, v === "none" ? null : Number(v))} />
               )}
+              {where === "include" && places?.noRadius && e.radiusKm !== undefined && (
+                <Button aria-label={controlName(channel, row, `remove radius ${e.name}`)} className="text-micro underline" disabled={disabled} onClick={() => setRadius(e, null)}>Remove its {e.radiusKm} km radius</Button>
+              )}
+              {!(where === "include" && places?.noExclude) && (
               <Button aria-label={controlName(channel, row, `${where === "include" ? "leave out" : "include"} ${e.name}`)} className="text-micro underline" disabled={disabled} onClick={() => move(e, where)}>{where === "include" ? "Leave out" : "Include"}</Button>
+              )}
             </li>
           ))}
         </ul>
@@ -137,9 +143,10 @@ export function LocationsEditor({ row, channel, value, onChange, disabled }: Edi
               onValueChange={(v) => setName(v)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); typed("include"); } }} />
           </EditorField>
           <Button aria-label={controlName(channel, row, "add")} className={SMALL_BTN_CLS} disabled={disabled || !name.trim() || total >= max} onClick={() => typed("include")}>Add</Button>
-          <Button aria-label={controlName(channel, row, "leave out")} className={SMALL_BTN_CLS} disabled={disabled || !name.trim() || total >= max} onClick={() => typed("exclude")}>Leave out</Button>
+          {!places?.noExclude && <Button aria-label={controlName(channel, row, "leave out")} className={SMALL_BTN_CLS} disabled={disabled || !name.trim() || total >= max} onClick={() => typed("exclude")}>Leave out</Button>}
         </div>
       )}
+      {(places?.noRadius || places?.noExclude) && <p data-slot="places-limit" className="text-micro text-muted-foreground">{places.noRadius}</p>}
       {list("include", "Reach")}
       {list("exclude", "Leave out")}
       <div className="flex items-center gap-2">
