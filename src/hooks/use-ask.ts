@@ -8,7 +8,9 @@
  *
  * ACTING ON THE PAGE (K10). When the model calls `snapshot`, `act` or `query`, the call runs here, on the page, through the ui-sdk bridge (`@/lib/page-agent`); the
  * result goes back to the stream and the model carries on. That follow-up request is the same question answered one step further, so it carries the same
- * Idempotency-Key as the turn's first request: one question, one charge. The "this page" chip off means no page tools at all (`pageAgent: false`).
+ * Idempotency-Key as the turn's first request. The api does NOT spend the key on Ask (`idempotentCharge({ spendOnDone: false })`): the turn and each follow-up
+ * is a real model call and is charged under its own id; the key only stops a concurrent duplicate of the request that is still running. So the key does not make
+ * the follow-ups free or refuse them (that was the bug); it is not "one question, one charge". The "this page" chip off means no page tools at all (`pageAgent: false`).
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
