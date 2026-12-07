@@ -504,6 +504,31 @@ describe("Growth > Ads > Meta", () => {
   describe("MR-G4 round 2", () => {
     const RUNNING = { ...CAMPAIGN, status: "ACTIVE", dailyBudget: "5000" };
 
+    it("MP: a campaign made outside Peakhour says so, and offers no Pause, Resume or Edit", async () => {
+      h.listAdAccounts.mockResolvedValue(answer([QUESTS, CMPL], "act_2222"));
+      h.listCampaigns.mockResolvedValue({ campaigns: [{ ...RUNNING, onRecord: false }], truncated: false });
+      await mount();
+      expect(container.textContent).toContain("Made outside Peakhour. Change it in Meta Ads Manager.");
+      expect(container.querySelector('[role="switch"]')).toBeNull();
+      expect(container.querySelector('[data-lower-only]')).toBeNull();
+    });
+
+    it("MP: a campaign on record keeps its switch and shows no such line", async () => {
+      h.listAdAccounts.mockResolvedValue(answer([QUESTS, CMPL], "act_2222"));
+      h.listCampaigns.mockResolvedValue({ campaigns: [{ ...RUNNING, onRecord: true }], truncated: false });
+      await mount();
+      expect(container.textContent).not.toContain("Made outside Peakhour");
+      expect(container.querySelector('[role="switch"]')).not.toBeNull();
+    });
+
+    it("MP: an older api that sends no flag is treated as on record", async () => {
+      h.listAdAccounts.mockResolvedValue(answer([QUESTS, CMPL], "act_2222"));
+      h.listCampaigns.mockResolvedValue({ campaigns: [RUNNING], truncated: false });
+      await mount();
+      expect(container.textContent).not.toContain("Made outside Peakhour");
+      expect(container.querySelector('[role="switch"]')).not.toBeNull();
+    });
+
     it("D4: a pause moves the switch at once, even when the refetch after it fails", async () => {
       h.listAdAccounts.mockResolvedValue(answer([QUESTS, CMPL], "act_2222"));
       h.listCampaigns.mockResolvedValue({ campaigns: [RUNNING], truncated: false });
