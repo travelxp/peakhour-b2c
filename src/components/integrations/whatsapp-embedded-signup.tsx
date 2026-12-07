@@ -16,6 +16,7 @@ import { WhatsAppIcon } from "@/components/brand/brand-icons";
 import { CheckCircle2, AlertCircle, Loader2, Sparkles } from "lucide-react";
 import { BRAND_COLORS } from "@/components/brand/brand-colors";
 import { useOptionalAuth } from "@/providers/auth-provider";
+import { movedFromNotice, targetPhaseFromError, type MovedFields } from "@/components/integrations/whatsapp-connect-outcome";
 import { ConnectTargetLine, WorkspacePickerDialog, useConnectTarget } from "@/components/integrations/connect-target-dialog";
 
 const APP_ID = process.env.NEXT_PUBLIC_META_APP_ID;
@@ -51,7 +52,7 @@ const COEX_WATCHDOG_MS = 300_000;
 type ConnectFlow = "standard" | "coexistence";
 
 /** Result returned by POST /v1/meta/whatsapp/embedded-signup. */
-interface ConnectResult {
+interface ConnectResult extends MovedFields {
   status: "connected";
   wabaId: string;
   phoneNumberId: string;
@@ -73,6 +74,8 @@ interface StatusResult {
   phoneNumber?: string;
   phoneRegistered?: boolean;
   registrationMessage?: string;
+  /** A plain notice another rule left on the connection (for example, the number is also held in another workspace). */
+  notice?: string;
 }
 
 /** Onboarding surface — drives F5 attribution and (for shopify) the store→
@@ -106,6 +109,10 @@ interface ConnectionInfo {
   phoneNumber?: string;
   phoneRegistered: boolean;
   registrationMessage?: string;
+  /** Set when this connect took the number from another business of the organisation. */
+  movedNotice?: string;
+  /** A notice the api left on the connection. */
+  notice?: string;
 }
 
 type Phase =
@@ -335,11 +342,8 @@ function WhatsAppEmbeddedSignupForBusiness({
         if (cancelled) return;
         // 404 = the store isn't linked to Peakhour yet (distinct, actionable);
         // anything else is a transient/unknown failure.
-        setTarget({
-          phase: err instanceof ApiError && err.code === "STORE_NOT_LINKED"
-            ? "not_linked"
-            : "error",
-        });
+        // A non-member gets the SAME 404 status as an unlinked store (no oracle for which shops are customers); the code says which.
+        setTarget({ phase: targetPhaseFromError(err instanceof ApiError ? err : null) });
         setPhase("idle");
       }
     })();
@@ -365,6 +369,7 @@ function WhatsAppEmbeddedSignupForBusiness({
             phoneNumber: s.phoneNumber,
             phoneRegistered: Boolean(s.phoneRegistered),
             registrationMessage: s.registrationMessage,
+            notice: s.notice,
           });
           setPhase("connected");
         } else {
@@ -410,6 +415,7 @@ function WhatsAppEmbeddedSignupForBusiness({
         phoneNumber: res.account.phoneNumbers[0]?.displayPhoneNumber,
         phoneRegistered: res.phoneRegistered,
         registrationMessage: res.registrationMessage,
+        movedNotice: movedFromNotice(res) ?? undefined,
       });
       setNeedsReauth(false);
       setPhase("connected");
@@ -750,6 +756,12 @@ function WhatsAppEmbeddedSignupForBusiness({
           </p>
           {connection?.registrationMessage && (
             <p className="text-warning-on-tint">{connection.registrationMessage}</p>
+          )}
+          {connection?.notice && (
+            <p role="status" className="text-warning-on-tint">{connection.notice}</p>
+          )}
+          {connection?.movedNotice && (
+            <p role="status" className="text-warning-on-tint">{connection.movedNotice}</p>
           )}
           <Button
             variant="outline"
