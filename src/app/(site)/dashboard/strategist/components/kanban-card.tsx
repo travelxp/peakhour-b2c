@@ -49,7 +49,7 @@ export interface PipelineIdea {
   /** News Mode: journalist composite (0-100). */
   recommendationStrength?: number;
   recommendationTags?: string[];
-  review?: { verdict?: string; notes?: string };
+  review?: { verdict?: string; notes?: string; submittedById?: string };
   publishing?: { beehiivPostId?: string; beehiivUrl?: string };
   createdAt?: string;
   updatedAt?: string;

@@ -16,6 +16,7 @@ import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
 import { pipelineMove } from "@/lib/pipeline-move";
+import { useOptionalAuth } from "@/providers/auth-provider";
 import { KanbanColumn } from "./kanban-column";
 import { PIPELINE_COLUMNS } from "./status-badge";
 import { KanbanCardPreview, type PipelineIdea } from "./kanban-card";
@@ -40,6 +41,7 @@ interface KanbanBoardProps {
 
 export function KanbanBoard({ data, onRefresh }: KanbanBoardProps) {
   const [localData, setLocalData] = useState(data);
+  const me = useOptionalAuth()?.user?._id ?? null;
   // The card being dragged, mirrored into a <DragOverlay>. Required now that
   // the board is a horizontal scroller: `overflow-x: auto` forces the computed
   // `overflow-y` to `auto` too, so the board clips to its padding box and a
@@ -109,7 +111,8 @@ export function KanbanBoard({ data, onRefresh }: KanbanBoardProps) {
     if (!newStatus) return;
 
     // Review and approval are never a plain status drag (the api refuses it): a drop into Review submits, a drop into Approved approves.
-    const move = pipelineMove(ideaId, currentStatus, newStatus);
+    const dragged = Object.values(localData).flat().find((i) => i._id === ideaId);
+    const move = pipelineMove(ideaId, currentStatus, newStatus, { me, submittedById: dragged?.review?.submittedById ?? null });
     if (move.kind === "refused") {
       toast.error(move.message);
       return;
