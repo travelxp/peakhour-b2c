@@ -320,6 +320,18 @@ describe("a part the person answered is read-only in the thread", () => {
     const keys = answeredParts(new Set(), [{ role: "user", metadata: { answer: { key: "call_ui.0" } }, parts: [{ type: "text", text: "x" }] }]);
     expect(keys.has("call_ui.0")).toBe(true);
   });
+  it("RA-ASK-11: an answered part says who picked it and when, and that it can no longer be changed here", async () => {
+    const by = new Map([["call_ui.0", { by: "Tara", at: "2026-12-06T04:11:00Z" }]]);
+    m = await mount(<AnswerParts parts={ui(CHOICE)} answered={new Map([["call_ui.0", "Walk Club"]])} answeredBy={by} env={env()} />);
+    const line = m.container.querySelector("[data-slot=answered-by]")?.textContent ?? "";
+    expect(line).toMatch(/^Picked by Tara, \d{1,2} Dec/);
+    expect(line).toMatch(/can no longer be changed here; ask again to change it/);
+  });
+  it("without a recorded picker (an older answer) the part shows no 'Picked by' line", async () => {
+    m = await mount(draw(ui(CHOICE), {}, new Map([["call_ui.0", "Walk Club"]])));
+    expect(m.container.querySelector("[data-slot=answered-by]")).toBeNull();
+    expect(m.container.textContent).toContain("You answered: Walk Club");
+  });
   it("a part that waits is still live next to an answered one", async () => {
     m = await mount(draw(ui(CHOICE, FORM), {}, new Map([["call_ui.0", "Walk Club"]])));
     expect(byName("Draft the plan")).not.toBeNull();

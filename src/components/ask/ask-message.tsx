@@ -113,6 +113,7 @@ function MessageViewImpl({
   confirmedCards,
   onCardConfirmed,
   answered,
+  answeredBy,
   onAnswer,
   onPartAnswered,
 }: {
@@ -135,6 +136,8 @@ function MessageViewImpl({
   onCardConfirmed?: (toolCallId: string) => void;
   /** Answer-part keys already answered in this thread, each with the person's reply in words: such a part is read-only. */
   answered?: ReadonlyMap<string, string>;
+  /** Who answered each part and when ("Picked by Tara"), by part key. */
+  answeredBy?: ReadonlyMap<string, { by: string; at: string }>;
   /** A choice or form was submitted: the reply goes to the thread as the next message. */
   onAnswer?: (text: string, meta: AnswerMeta, key: string) => void;
   /** A part was answered with no message (a saved setting): the thread remembers it. */
@@ -205,7 +208,7 @@ function MessageViewImpl({
       )}
       {answerParts.length > 0 && onAnswer && (
         <Suspense fallback={<div aria-hidden className="h-24 w-full max-w-[92%] animate-pulse rounded-lg bg-muted" />}>
-          <AnswerParts parts={answerParts} answered={answered ?? EMPTY_ANSWERED} env={{ ordinal, busy: threadBusy, onSend: onAnswer, onAnswered: (key) => onPartAnswered?.(key) }} />
+          <AnswerParts parts={answerParts} answered={answered ?? EMPTY_ANSWERED} {...(answeredBy ? { answeredBy } : {})} env={{ ordinal, busy: threadBusy, onSend: onAnswer, onAnswered: (key) => onPartAnswered?.(key) }} />
         </Suspense>
       )}
       {!isUser && stopped && isLast && (

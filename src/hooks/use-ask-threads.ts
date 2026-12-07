@@ -32,6 +32,8 @@ export interface AskThreadDetail {
   messages: unknown[];
   /** toolCallIds of the cards the member already confirmed (K0). Missing on an api that does not send it yet: read as none. */
   confirmedCards?: string[];
+  /** Who answered each interactive part and when (the first name and an ISO time). Missing on an older api or thread: read as none. */
+  answeredParts?: Array<{ key: string; by: string; at: string }>;
   lastPageContext: { routeKey?: string } | null;
 }
 
@@ -166,6 +168,15 @@ export function useConfirmedCards(threadId: string) {
     enabled: false,
     select: (d) => d.confirmedCards ?? [],
   });
+  const answeredSaved = useQuery({
+    queryKey: ["ask-thread", threadId],
+    queryFn: () => api.get<AskThreadDetail>(`/v1/ask/threads/${threadId}`),
+    enabled: false,
+    select: (d) => d.answeredParts,
+  });
+  const answeredList = answeredSaved.data;
+  /** Part key to who answered and when; the same Map while the list is the same. */
+  const answeredBy = useMemo(() => new Map((answeredList ?? []).map((e) => [e.key, { by: e.by, at: e.at }] as const)), [answeredList]);
   const [version, setVersion] = useState(0);
   const savedIds = saved.data;
   const ids = useMemo(() => {
@@ -190,7 +201,8 @@ export function useConfirmedCards(threadId: string) {
     sessionConfirmed.add(`${threadId}:${entry}`);
     setVersion((v) => v + 1);
     markPartMutate({ threadId, key });
-    qc.setQueryData<AskThreadDetail>(["ask-thread", threadId], (d) => (d ? { ...d, confirmedCards: [...(d.confirmedCards ?? []), entry] } : d));
+    // This session's answer reads "Picked by You" until a reload brings the api's name.
+    qc.setQueryData<AskThreadDetail>(["ask-thread", threadId], (d) => (d ? { ...d, confirmedCards: [...(d.confirmedCards ?? []), entry], answeredParts: [...(d.answeredParts ?? []).filter((e) => e.key !== key), { key, by: "You", at: new Date().toISOString() }] } : d));
   }, [threadId, markPartMutate, qc]);
-  return { ids, mark, markPart };
+  return { ids, mark, markPart, answeredBy };
 }
