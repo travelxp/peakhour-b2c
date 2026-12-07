@@ -167,7 +167,8 @@ describe("what an agent may press without a person", () => {
   it("Save paused runs; Start waits for the person's answer", async () => {
     const allow = planAgentAllow();
     expect(await allow({})).toBe(true);
-    expect(await allow({ confirm: PAUSE_SENTENCE })).toBe(true);
+    // The sentence is no token: a confirm that says it spends nothing still asks.
+    expect(await allow({ confirm: PAUSE_SENTENCE })).toBe(false);
     expect(await allow({ confirm: "Starts the campaign on Meta: about 10 a day." })).toBe(false);
     const asked: string[] = [];
     const ask = planAgentAllow((s) => { asked.push(s); return true; });

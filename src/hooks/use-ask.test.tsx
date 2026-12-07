@@ -14,30 +14,33 @@ const h = vi.hoisted(() => ({
   output: { label: "Changed this page", ok: true } as Record<string, unknown>,
   requests: [] as Array<{ headers: Record<string, string>; body: { messages: UIMessage[]; context: { routeKey: string }; pageAgent: boolean } }>,
   replies: [] as string[],
+  /** When set, the page tool does not answer until this resolves. */
+  hold: undefined as Promise<void> | undefined,
 }));
 vi.mock("@/lib/api", () => ({ API_BASE_URL: "http://api.test", getCsrfToken: async () => "csrf", newActionKey: () => ({ "Idempotency-Key": `click-${++h.keys}` }) }));
 vi.mock("@/providers/ask-context-provider", () => ({ useAskContext: () => ({ getPageContext: () => ({ routeKey: "growth.campaigns.new.plan", path: "/dashboard/growth/campaigns/new/plan" }) }) }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: h.business ? { _id: h.business } : null }) }));
 vi.mock("@/lib/page-agent", () => ({
   isPageTool: (n: string) => ["snapshot", "act", "query"].includes(n),
-  runPageTool: async (tool: string, input: unknown, run: { askedOn?: string; openNow?: string; signal?: AbortSignal }) => { h.ran.push({ tool, input, ...run }); return h.output; },
+  runPageTool: async (tool: string, input: unknown, run: { askedOn?: string; openNow?: string; signal?: AbortSignal }) => { h.ran.push({ tool, input, ...run }); await h.hold; return h.output; },
 }));
 
 const { useAsk, pageToolsAnswered, MAX_PAGE_TOOL_ROUNDS } = await import("./use-ask");
+const { askThePerson, pendingConfirms, resetConfirms } = await import("@/lib/page-agent-confirm");
 
 const sse = (chunks: unknown[]) => chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join("") + "data: [DONE]\n\n";
 const toolTurn = (id: string, tool: string, input: unknown) => sse([{ type: "start", messageId: "a1" }, { type: "start-step" }, { type: "tool-input-start", toolCallId: id, toolName: tool }, { type: "tool-input-available", toolCallId: id, toolName: tool, input }, { type: "finish-step" }, { type: "finish" }]);
 const textTurn = (t: string) => sse([{ type: "start", messageId: "a1" }, { type: "start-step" }, { type: "text-start", id: "t" }, { type: "text-delta", id: "t", delta: t }, { type: "text-end", id: "t" }, { type: "finish-step" }, { type: "finish" }]);
 
 beforeEach(() => {
-  h.business = "b1"; h.keys = 0; h.ran = []; h.requests = []; h.replies = []; h.output = { label: "Changed this page", ok: true };
+  h.business = "b1"; h.keys = 0; h.ran = []; h.requests = []; h.replies = []; h.output = { label: "Changed this page", ok: true }; h.hold = undefined;
   vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
     h.requests.push({ headers: Object.fromEntries(new Headers(init.headers).entries()), body: JSON.parse(String(init.body)) });
     const next = h.replies.shift() ?? textTurn("ok");
     return new Response(next, { status: 200, headers: { "content-type": "text/event-stream", "x-vercel-ai-ui-message-stream": "v1" } });
   }));
 });
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => { vi.unstubAllGlobals(); resetConfirms(); });
 
 let root: Root | undefined;
 let host: HTMLElement | undefined;
@@ -124,6 +127,96 @@ describe("Stop", () => {
     expect(signal.aborted).toBe(false);
     await act(async () => { void chat.stop(); });
     expect(signal.aborted).toBe(true);
+  });
+});
+
+const holdTool = () => { let release = () => {}; h.hold = new Promise<void>((r) => { release = r; }); return release; };
+const switchTo = async (b: string) => { h.business = b; await act(async () => { root!.render(<Probe />); }); };
+const toolOutputs = () => JSON.stringify(chat.messages.flatMap((m) => m.parts)).includes("output-available");
+
+describe("a turn ends on Stop or a business switch", () => {
+  it("a switch while the page tool runs: the page's late answer adds no output and sends no follow-up", async () => {
+    await mount();
+    const release = holdTool();
+    h.replies = [toolTurn("c1", "act", { steps: [] }), textTurn("ok")];
+    await send("set it");
+    await idle();
+    expect(h.ran).toHaveLength(1);
+    await switchTo("b2");
+    expect(h.ran[0]!.signal!.aborted).toBe(true);
+    release();
+    await idle();
+    expect(h.requests).toHaveLength(1);
+    expect(toolOutputs()).toBe(false);
+  });
+
+  it("a switch with the person's confirm open answers it no and closes it, so a later Allow reaches nothing", async () => {
+    await mount();
+    let answered: boolean | undefined;
+    h.replies = [toolTurn("c1", "act", { steps: [] })];
+    holdTool();
+    await send("set it");
+    await idle();
+    const asked = askThePerson("Starts the campaign", h.ran[0]!.signal);
+    void asked.then((ok) => { answered = ok; });
+    expect(pendingConfirms()).toHaveLength(1);
+    await switchTo("b2");
+    await idle();
+    expect(answered).toBe(false);
+    expect(pendingConfirms()).toHaveLength(0);
+  });
+
+  it("Stop ends the turn: the page's late answer adds no output and sends no follow-up", async () => {
+    await mount();
+    const release = holdTool();
+    h.replies = [toolTurn("c1", "act", { steps: [] }), textTurn("ok")];
+    await send("set it");
+    await idle();
+    await act(async () => { void chat.stop(); });
+    expect(h.ran[0]!.signal!.aborted).toBe(true);
+    release();
+    await idle();
+    expect(h.requests).toHaveLength(1);
+    expect(toolOutputs()).toBe(false);
+  });
+
+  it("a new question ends the old one's wait", async () => {
+    await mount();
+    holdTool();
+    h.replies = [toolTurn("c1", "act", { steps: [] })];
+    await send("set it");
+    await idle();
+    const old = h.ran[0]!.signal!;
+    await act(async () => { void chat.stop(); });
+    h.hold = undefined;
+    await send("how many orders");
+    await idle();
+    expect(old.aborted).toBe(true);
+    expect(h.requests.at(-1)!.headers["idempotency-key"]).toBe("click-2");
+  });
+});
+
+describe("a page tool, or a question for the person, counts as busy", () => {
+  it("the chat reads busy while the page works and ready again when it is done", async () => {
+    await mount();
+    const release = holdTool();
+    h.replies = [toolTurn("c1", "act", { steps: [] }), textTurn("done")];
+    await send("set it");
+    await idle();
+    expect(chat.status).not.toBe("ready");
+    release();
+    await idle();
+    expect(chat.status).toBe("ready");
+  });
+  it("and while a question for the person is open", async () => {
+    await mount();
+    holdTool();
+    h.replies = [toolTurn("c1", "act", { steps: [] })];
+    await send("set it");
+    await idle();
+    void askThePerson("Starts the campaign", h.ran[0]!.signal);
+    await act(async () => { await Promise.resolve(); });
+    expect(chat.status).not.toBe("ready");
   });
 });
 

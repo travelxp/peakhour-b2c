@@ -13,6 +13,7 @@
 import { createAgent, registerTools } from "@ui-sdk/react/agent";
 import { planAgentAllow } from "@/lib/agent-allow";
 import { askThePerson } from "@/lib/page-agent-confirm";
+import { maskIdentifier } from "@/lib/mask-identifier";
 
 export const PAGE_TOOLS = ["snapshot", "act", "query"] as const;
 export type PageTool = (typeof PAGE_TOOLS)[number];
@@ -27,6 +28,34 @@ export const PAGE_TOOL_LABEL: Record<PageTool, string> = {
 
 /** Components of a snapshot kept in a tool result: the model reads it on every later step of the turn. */
 const SNAPSHOT_KEEP = 80;
+
+type Loose = Record<string, unknown>;
+/** Routes that list customers by name: their row text and prose are withheld from the model, since a name cannot be masked by pattern. */
+const PEOPLE_ROUTE = /^\/dashboard\/(inbox|leads|orders|commerce|activity)(\/|$)/;
+const PHONE = /\+?\d[\d\s()-]{6,}\d/g;
+const EMAIL = /[^\s@]+@[^\s@]+\.[^\s@]+/g;
+const maskText = (t: string) => t.replace(EMAIL, "[email]").replace(PHONE, (m) => maskIdentifier(m));
+const mapStrings = (v: unknown): unknown =>
+  typeof v === "string" ? maskText(v) : Array.isArray(v) ? v.map(mapStrings) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v as Loose).map(([k, x]) => [k, mapStrings(x)])) : v;
+
+/** What the model may read of the page's components: phones and emails masked everywhere; on a people route also no row text or prose (names). */
+export function maskPeople<T>(components: T, pathname: string | undefined = typeof window === "undefined" ? undefined : window.location.pathname): T {
+  const strip = pathname !== undefined && PEOPLE_ROUTE.test(pathname);
+  const one = (c: unknown) => {
+    if (!c || typeof c !== "object") return c;
+    const o = { ...(c as Loose) };
+    if (strip) {
+      if ("row" in o) delete o.row;
+      if ("text" in o) o.text = ["[customer details are not shown to Ask]"];
+      if (Array.isArray(o.items) && o.component !== "select") o.items = (o.items as Loose[]).map((i) => ({ ...i, label: "[hidden]" }));
+    }
+    return mapStrings(o);
+  };
+  return (Array.isArray(components) ? components.map(one) : one(components)) as T;
+}
+
+/** The sentinel entries ("more", "closed") that end a long snapshot: kept after the slice so the model knows what it was not shown. */
+const isSentinel = (c: unknown) => !!c && typeof c === "object" && ["more", "closed"].includes(String((c as Loose).component));
 
 type Bridge = ReturnType<typeof createAgent>;
 let bridge: Bridge | undefined;
@@ -64,10 +93,13 @@ export async function runPageTool(tool: PageTool, input: unknown, run: PageToolR
     const agent = pageAgent();
     if (tool === "snapshot") {
       const all = agent.snapshot();
-      const components = all.slice(0, SNAPSHOT_KEEP);
-      return { label, components, ...(all.length > components.length ? { omitted: all.length - components.length } : {}) };
+      const sentinels = all.filter(isSentinel);
+      const real = all.filter((c) => !isSentinel(c));
+      const kept = real.slice(0, SNAPSHOT_KEEP);
+      const components = maskPeople([...kept, ...sentinels]);
+      return { label, components, ...(real.length > kept.length ? { omitted: real.length - kept.length } : {}) };
     }
-    if (tool === "query") return { label, found: await agent.query((input ?? {}) as Parameters<Bridge["query"]>[0]) };
+    if (tool === "query") return { label, found: maskPeople(await agent.query((input ?? {}) as Parameters<Bridge["query"]>[0])) };
     const result = await agent.act((input ?? { steps: [] }) as Parameters<Bridge["act"]>[0], { signal: run.signal });
     return { label, ...(result as unknown as Record<string, unknown>) };
   } catch (err) {

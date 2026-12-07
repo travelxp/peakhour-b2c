@@ -11,13 +11,14 @@
  * Idempotency-Key as the turn's first request: one question, one charge. The "this page" chip off means no page tools at all (`pageAgent: false`).
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { API_BASE_URL, getCsrfToken, newActionKey } from "@/lib/api";
 import { useAskContext } from "@/providers/ask-context-provider";
 import { useAuth } from "@/providers/auth-provider";
 import { isPageTool, runPageTool } from "@/lib/page-agent";
+import { pendingConfirms, resetConfirms, subscribeConfirms } from "@/lib/page-agent-confirm";
 
 /** The page context sent when the "this page" chip is off: the whole org, no page hint. */
 export const WHOLE_ORG_CONTEXT = { routeKey: "dashboard" } as const;
@@ -47,10 +48,24 @@ export function pageToolsAnswered(messages: readonly UIMessage[]): boolean {
 }
 
 const DUPLICATE = /DUPLICATE_REQUEST|already running/i;
+/** Waits before each retry of a follow-up the server's duplicate guard refused (it holds its lock until the first request's stream has ended). About 10 s in all. */
+const RETRY_DELAYS_MS = [500, 1000, 2000, 3000, 4000] as const;
+
+/** The last message is the assistant's and its last step called a page tool that has no result yet: the page is still working on it. */
+export function pageToolPending(messages: readonly UIMessage[]): boolean {
+  const last = messages[messages.length - 1];
+  if (last?.role !== "assistant") return false;
+  const parts = last.parts as PartLike[];
+  const from = parts.map((p) => p.type).lastIndexOf("step-start") + 1;
+  return parts.slice(from).some((p) => isPageTool(toolNameOfPart(p) ?? "") && !settled(p));
+}
 
 /**
  * What one question remembers between its requests: the business it was asked on, the key its charge goes under, the wait that Stop ends, and how often the
  * follow-up has been retried. A plain object, mutated only here.
+ *
+ * A question ENDS when the person presses Stop, switches business, or starts another question: its wait for the person is answered no, any dialog it opened is
+ * closed (so a later Allow can never act on the other business's page), and nothing it still has running adds a tool output or sends a follow-up.
  */
 class AskTurn {
   openNow: string | undefined;
@@ -59,13 +74,23 @@ class AskTurn {
   abort = new AbortController();
   retries = 0;
   open(business: string | undefined) {
+    if (this.openNow !== undefined && business !== this.openNow) this.end();
     this.openNow = business;
   }
-  /** Whether the follow-up may be tried again (at most 3 times); counts the try. */
-  retry(): boolean {
-    return this.retries++ < 3;
+  end() {
+    this.abort.abort();
+    resetConfirms();
+  }
+  /** True once the question is over, or the business open now is not the one it was asked on. */
+  ended(): boolean {
+    return this.abort.signal.aborted || this.askedOn !== this.openNow;
+  }
+  /** The wait before the next try of the follow-up, or null when it has been tried enough. */
+  retryDelay(): number | null {
+    return RETRY_DELAYS_MS[this.retries++] ?? null;
   }
   begin() {
+    this.end();
     this.key = newActionKey();
     this.askedOn = this.openNow;
     this.retries = 0;
@@ -119,19 +144,28 @@ export function useAsk(threadId: string, opts: { initialMessages?: UIMessage[] }
     id: threadId,
     transport,
     ...(opts.initialMessages ? { messages: opts.initialMessages } : {}),
-    sendAutomaticallyWhen: ({ messages }) => pageToolsAnswered(messages),
+    sendAutomaticallyWhen: ({ messages }) => !turn.ended() && pageToolsAnswered(messages),
     onToolCall: ({ toolCall }) => {
       if (!isPageTool(toolCall.toolName)) return;
       const tool = toolCall.toolName;
-      // Not awaited: the SDK holds the stream while this returns, and the result is added when the page has answered.
-      void runPageTool(tool, toolCall.input, { askedOn: turn.askedOn, openNow: turn.openNow, signal: turn.abort.signal }).then((output) =>
-        chatRef.current?.addToolOutput({ tool, toolCallId: toolCall.toolCallId, output } as never),
-      );
+      // Past the cap nothing is run: the server stops the question at the same number.
+      const rounds = (chatRef.current?.messages.at(-1)?.parts as PartLike[] | undefined)?.filter((p) => isPageTool(toolNameOfPart(p) ?? "")).length ?? 0;
+      if (turn.ended() || rounds > MAX_PAGE_TOOL_ROUNDS) return;
+      // Not awaited: the SDK holds the stream while this returns, and the result is added when the page has answered. A question that ended meanwhile (Stop, another
+      // business, a new question) gets no output and so no follow-up.
+      void runPageTool(tool, toolCall.input, { askedOn: turn.askedOn, openNow: turn.openNow, signal: turn.abort.signal }).then((output) => {
+        if (turn.ended()) return;
+        chatRef.current?.addToolOutput({ tool, toolCallId: toolCall.toolCallId, output } as never);
+      });
     },
     onError: (err) => {
-      // The follow-up can land a moment before the first request's duplicate guard is released: once more, shortly.
-      if (!DUPLICATE.test(err.message) || !pageToolsAnswered(chatRef.current?.messages ?? []) || !turn.retry()) return;
-      setTimeout(() => void chatRef.current?.sendMessage(), 500);
+      // The follow-up can land a moment before the first request's duplicate guard is released: try again, a few times, with a growing wait.
+      if (turn.ended() || !DUPLICATE.test(err.message) || !pageToolsAnswered(chatRef.current?.messages ?? [])) return;
+      const wait = turn.retryDelay();
+      if (wait === null) return;
+      setTimeout(() => {
+        if (!turn.ended()) void chatRef.current?.sendMessage();
+      }, wait);
     },
   });
   useEffect(() => {
@@ -140,9 +174,13 @@ export function useAsk(threadId: string, opts: { initialMessages?: UIMessage[] }
 
   // Stop ends the turn's wait for the person too (a question the page agent put to them is answered no).
   const stop = useCallback(() => {
-    turn.abort.abort();
+    turn.end();
     return chatRef.current?.stop();
   }, [turn]);
 
-  return { ...chat, stop };
+  // The page is still working (a tool running, a question for the person open, its result about to go back) while the chat itself reads "ready": count it as busy, so
+  // a question queued meanwhile waits for it instead of starting a second one.
+  const confirms = useSyncExternalStore(subscribeConfirms, pendingConfirms, pendingConfirms);
+  const working = !turn.ended() && (pageToolPending(chat.messages) || pageToolsAnswered(chat.messages) || confirms.length > 0);
+  return { ...chat, status: chat.status === "ready" && working ? ("streaming" as const) : chat.status, stop };
 }

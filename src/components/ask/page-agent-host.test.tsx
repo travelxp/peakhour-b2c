@@ -28,7 +28,7 @@ async function mount() {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  await act(async () => { root!.render(<><Button data-agent-confirm="Sends the campaign to 120 shoppers" onClick={pressed}>Send campaign</Button><Button onClick={() => pressed("plain")}>Open report</Button><PageAgentHost /></>); });
+  await act(async () => { root!.render(<><Button data-agent-confirm="Sends the campaign to 120 shoppers" onClick={pressed}>Send campaign</Button><Button data-agent-free="" onClick={() => pressed("plain")}>Open report</Button><Button onClick={() => pressed("unmarked")}>Run report</Button><PageAgentHost /></>); });
   // the host loads the bridge after mount
   for (let i = 0; i < 40 && registered.size < 3; i++) await tick();
 }
@@ -58,7 +58,18 @@ describe("the page agent host", () => {
     expect(pressed).toHaveBeenCalledTimes(1);
   });
 
-  it("a step with no confirm mark runs without asking", async () => {
+  it("a button with no mark at all asks the person, and is not pressed until they allow it", async () => {
+    await mount();
+    pressed.mockClear();
+    const run = registered.get("act")!.execute({ steps: [{ ref: "Run report", action: "press" }] });
+    await tick();
+    expect(pendingConfirms()).toHaveLength(1);
+    expect(pressed).not.toHaveBeenCalled();
+    await act(async () => { answer(pendingConfirms()[0]!.id, false); await run; });
+    expect(pressed).not.toHaveBeenCalled();
+  });
+
+  it("a button marked data-agent-free runs without asking", async () => {
     await mount();
     pressed.mockClear();
     await act(async () => { await registered.get("act")!.execute({ steps: [{ ref: "Open report", action: "press" }] }); });

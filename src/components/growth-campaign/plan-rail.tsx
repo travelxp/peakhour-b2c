@@ -113,14 +113,13 @@ export function StartCard({ plan, canSpend, checks, money, onSavePaused, saved, 
   const disabledReason = canSpend === false ? "Only the owner or an admin can start or raise spend." : saveFailed ? "The plan could not be saved just now, so it cannot start. Change anything to try saving again." : checking ? "Checking what Start would find. Start waits for it." : blocking.length ? `Fix first: ${blocking.map((b) => b.text.toLowerCase()).join("; ")}.` : undefined;
   /** The sentence an agent must show a person before it presses these: what they do to spend. */
   const startSentence = `Starts the campaign on ${apps.map(appName).join(", ") || "no channel yet"}: about ${money(daily)} a day, never more than ${money(plan.budget)} in all.`;
-  const pauseSentence = PAUSE_SENTENCE;
   return (
     <section className="space-y-2.5 rounded-lg border border-primary bg-card px-4 py-3.5 shadow-lg" aria-label="Start this campaign">
       <h3 className="font-display text-[0.9375rem] font-semibold">Start this campaign?</h3>
       <p className="text-sm text-muted-foreground">{startSummary(plan, money, appName)} Each channel bills your ad account in its own currency.</p>
       <div className="flex flex-wrap gap-1.5">
         <SdkButton className={SDK_PRIMARY} data-agent-confirm={startSentence} disabled={canSpend !== true || blocking.length > 0 || apps.length === 0 || !onStart || starting || saveFailed || checking} onClick={() => setOpen(true)}>{starting ? "Starting" : "Start campaign"}</SdkButton>
-        <SdkButton className={SDK_OUTLINE} data-agent-confirm={pauseSentence} onClick={onSavePaused}>{saved ? "Saved paused" : "Save paused"}</SdkButton>
+        <SdkButton className={SDK_OUTLINE} data-agent-free="" title={PAUSE_SENTENCE} onClick={onSavePaused}>{saved ? "Saved paused" : "Save paused"}</SdkButton>
       </div>
       {disabledReason && <p className="text-micro text-muted-foreground">{disabledReason}</p>}
       <p className="text-micro text-muted-foreground">Only the owner or an admin can start or raise spend. Anyone on the team can pause it.</p>

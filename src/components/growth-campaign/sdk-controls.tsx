@@ -62,8 +62,11 @@ const BUTTON_SIZE = { default: "h-9 px-4", sm: "h-8 px-3" } as const;
 /** A button an agent can find and press (ui-sdk Button), in the Console's look. `price` adds the Peaks label, as every priced button has it. */
 export function ActionButton({ variant = "primary", size = "default", price, className, children, ...rest }: Omit<React.ComponentProps<typeof Button>, "className" | "children"> & { children?: React.ReactNode; variant?: keyof typeof BUTTON_LOOK; size?: keyof typeof BUTTON_SIZE; price?: ConsolePrice; className?: string }) {
   const label = priceLabel(price);
+  // A priced control always asks the person, whatever the caller wrote: the sentence names the cost.
+  const priced = typeof price === "number" ? price > 0 : !!price;
+  const confirm = priced && !("data-agent-confirm" in rest) ? { "data-agent-confirm": `Spends Peaks${label ? ` (${label.replace(/^\s*·\s*/, "")})` : ""}.` } : {};
   return (
-    <Button {...rest} className={cn(BUTTON_BASE, BUTTON_LOOK[variant], BUTTON_SIZE[size], className)}>
+    <Button {...rest} {...confirm} className={cn(BUTTON_BASE, BUTTON_LOOK[variant], BUTTON_SIZE[size], className)}>
       {children}
       {label && <span className="font-normal opacity-75" data-slot="price">{label}</span>}
     </Button>

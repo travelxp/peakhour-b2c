@@ -175,7 +175,7 @@ export function NewCampaignScreen() {
         </div>
         <div className="grid gap-2 sm:grid-cols-2">
           {STARTERS.map((s) => (
-            <Button key={s.text} aria-label={`Use: ${s.text}`} onClick={() => fillFrom(s)} className="block rounded-lg border bg-card p-3 text-left text-sm outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring">
+            <Button key={s.text} data-agent-free="" onClick={() => fillFrom(s)} className="block rounded-lg border bg-card p-3 text-left text-sm outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring">
               <b className="block">{s.text}</b>
               <span className="text-muted-foreground">{s.why}</span>
             </Button>

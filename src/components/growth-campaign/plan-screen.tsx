@@ -183,7 +183,7 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
       {saveFailed && (
         <p role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-destructive bg-destructive/10 p-3 text-sm text-destructive-on-tint">
           Your latest change could not be saved. It is on screen, but not saved yet.
-          <ActionButton size="sm" variant="outline" aria-label="Try saving again" onClick={() => void flush().catch(() => undefined)}>Try again</ActionButton>
+          <ActionButton size="sm" variant="outline" data-agent-free="" onClick={() => void flush().catch(() => undefined)}>Try again</ActionButton>
         </p>
       )}
 

@@ -84,7 +84,7 @@ export function GoalCard({ plan, update, guard, money }: Pick<SectionProps, "pla
   const [open, setOpen] = React.useState(false);
   const goal = goalByKey(plan.brief.goal);
   return (
-    <PlanCard num={1} title="Goal and the most you will pay" right={<ActionButton size="sm" variant="ghost" aria-label="Change the goal" onClick={() => setOpen((v) => !v)} aria-expanded={open}>Change</ActionButton>}>
+    <PlanCard num={1} title="Goal and the most you will pay" right={<ActionButton size="sm" variant="ghost" aria-label="Change the goal" data-agent-free="" onClick={() => setOpen((v) => !v)} aria-expanded={open}>Change</ActionButton>}>
       <PlanRow lead={<Check className="size-4 text-success" aria-hidden />} title={`More ${goal.result}${plan.brief.text ? `: ${plan.brief.text}` : ""}`} note="Counted from your connected accounts" />
       {open && (
         <div role="group" aria-label="Goal" className="flex flex-wrap gap-2 px-4 py-3">

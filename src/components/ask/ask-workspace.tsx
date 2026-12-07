@@ -86,7 +86,7 @@ export function AskWorkspace({ threadId, resume, onOpenThread, onThreadDeleted, 
     <AskConversation threadId={threadId} usePage={usePage && !!pageLabel} initialInput={initialInput} autoFocus={autoFocus} className="flex-1 overflow-hidden" />
   );
   return (
-    <div className={cn("flex min-h-0 flex-1 gap-4", recentBeside ? "flex-col lg:flex-row" : "flex-col", className)}>
+    <div data-agent-hidden="" className={cn("flex min-h-0 flex-1 gap-4", recentBeside ? "flex-col lg:flex-row" : "flex-col", className)}>
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border bg-card">
         <UsingChips pageLabel={pageLabel} usePage={usePage} onUsePage={setUsePage} businessCount={businesses?.length ?? 1} />
         {body}

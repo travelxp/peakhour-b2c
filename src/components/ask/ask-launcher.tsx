@@ -71,6 +71,7 @@ export function AskLauncher() {
     <aside
       aria-label="Ask Peakhour"
       data-slot="ask-panel"
+      data-agent-hidden=""
       data-open={open ? "" : undefined}
       className={cn(
         "fixed inset-y-0 right-0 z-50 w-full flex-col border-l bg-background shadow-2xl md:top-14 md:w-104 md:z-40",

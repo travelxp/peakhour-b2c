@@ -9,7 +9,7 @@ import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const { PAGE_TOOLS, PAGE_TOOL_LABEL, isPageTool, pageAgent, runPageTool, startPageAgent } = await import("./page-agent");
+const { maskPeople, PAGE_TOOLS, PAGE_TOOL_LABEL, isPageTool, pageAgent, runPageTool, startPageAgent } = await import("./page-agent");
 
 let root: Root | undefined;
 let host: HTMLElement | undefined;
@@ -92,7 +92,26 @@ describe("a failure is the result, never a throw", () => {
     root = createRoot(host);
     await act(async () => { root!.render(<div>{Array.from({ length: 110 }, (_, i) => <Field key={i}><FieldLabel>{`Field number ${i}`}</FieldLabel><Input /></Field>)}</div>); });
     const snap = await runPageTool("snapshot", {}, here);
-    expect((snap.components as unknown[]).length).toBeLessThanOrEqual(80);
+    expect((snap.components as { component: string }[]).filter((c) => c.component !== "more" && c.component !== "closed").length).toBeLessThanOrEqual(80);
     expect(Number(snap.omitted ?? 0)).toBeGreaterThan(0);
+    // The bridge's own "more" / "closed" sentinel is kept after the slice.
+    const raw = pageAgent().snapshot() as unknown as { component: string }[];
+    const sentinel = raw.filter((c) => c.component === "more" || c.component === "closed");
+    const got = (snap.components as { component: string }[]).filter((c) => c.component === "more" || c.component === "closed");
+    expect(got).toHaveLength(sentinel.length);
   }, 90_000);
+});
+
+describe("what the model may read about people", () => {
+  it("masks phones and emails everywhere, and withholds row text and prose on an inbox route", () => {
+    const rows = [{ ref: "r1", component: "row", label: "Thread", row: "Lakshmi R. 919812345678 lakshmi@x.com", text: ["Lakshmi R. asked about 919812345678"] }];
+    const anywhere = maskPeople(rows, "/dashboard/website") as { row: string; text: string[] }[];
+    expect(anywhere[0].row).not.toContain("919812345678");
+    expect(anywhere[0].row).not.toContain("lakshmi@x.com");
+    expect(anywhere[0].row).toContain("Lakshmi");
+    const inbox = maskPeople(rows, "/dashboard/inbox") as { row?: string; text: string[] }[];
+    expect(inbox[0].row).toBeUndefined();
+    expect(JSON.stringify(inbox)).not.toContain("Lakshmi");
+    expect(JSON.stringify(inbox)).not.toContain("919812345678");
+  });
 });
