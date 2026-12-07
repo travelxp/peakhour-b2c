@@ -221,10 +221,15 @@ export default function SearchConsoleInsightsPage() {
   // Connected with no site chosen: the verified sites are offered here, and the choice is the one the sync reads
   // (`config.properties[]`, with the first as the default so every surface resolves it).
   const chooseMut = useMutation({
-    mutationFn: (siteUrl: string) =>
-      api.put("/v1/integrations/google_search_console/gsc-properties", {
-        properties: [{ siteUrl, isDefault: true }],
-      }),
+    mutationFn: (siteUrl: string) => {
+      // keep every property already chosen; the new one is added as the default (the api keeps exactly one default)
+      const kept = properties
+        .filter((p) => p.siteUrl && p.siteUrl !== siteUrl)
+        .map((p) => ({ siteUrl: p.siteUrl, ...(p.channel ? { channel: p.channel } : {}), isDefault: false }));
+      return api.put("/v1/integrations/google_search_console/gsc-properties", {
+        properties: [{ siteUrl, isDefault: true }, ...kept],
+      });
+    },
     onSuccess: () => {
       toast.success("Site chosen. Insights will fill in after the next sync.");
       qc.invalidateQueries({ queryKey: ["integration-cap"] });
@@ -373,8 +378,8 @@ export default function SearchConsoleInsightsPage() {
           ) : data && !data.configured ? (
             sites.length === 0 ? (
               <NoticeCard
-                title="Connected · choose a site"
-                body="This Google account has no verified Search Console site yet. Verify your site in Search Console; it appears here within the hour, with no need to reconnect."
+                title="No verified site yet"
+                body="Google Search Console is connected, but this Google account has no verified Search Console site yet. Verify your site in Search Console; it appears here within the hour, with no need to reconnect."
                 cta={{ href: "/dashboard/integrations", label: "Go to Connected accounts" }}
               />
             ) : (
