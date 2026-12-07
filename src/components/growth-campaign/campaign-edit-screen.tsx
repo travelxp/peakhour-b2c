@@ -375,7 +375,7 @@ function SettingsTab({ detail, changes, setChanges, extras, setExtras, apiKeys, 
               {changed && <span className="block text-micro text-muted-foreground">Was {fields.map((f) => fieldText(f, detail.current[f as keyof typeof detail.current], money)).join(" · ")}</span>}
             </>
           ) : extraKey ? (
-            <ExtraRow row={r} channel={detail.channel} apiKey={extraKey} plan={plan} currency={detail.currency} money={money} extras={extras} setExtras={setExtras} />
+            <ExtraRow row={r} channel={detail.channel} campaignId={detail.id} apiKey={extraKey} plan={plan} currency={detail.currency} money={money} extras={extras} setExtras={setExtras} />
           ) : r.availability === "not_offered" || r.availability === "read_only" ? (
             <><b className="block font-medium">{r.startText}</b><SettingEditor row={r} channel={detail.channel} value={undefined} onChange={() => undefined} /></>
           ) : locked ? (
@@ -422,9 +422,13 @@ function SettingsTab({ detail, changes, setChanges, extras, setExtras, apiKeys, 
  * answer a setting's live value here, so the value shown is the one the plan started it with ("as started"); a campaign not made from a plan has none, and says so. What is sent
  * carries that value as "what it was", or null, so the change is logged and a clear refusal comes from the api when it cannot be undone.
  */
-function ExtraRow({ row, channel, apiKey, plan, currency, money, extras, setExtras }: { row: SettingRow; channel: SettingsChannelKey; apiKey: string; plan: CampaignPlan | undefined; currency: string | undefined; money: (n: number) => string; extras: ExtraChanges; setExtras: React.Dispatch<React.SetStateAction<ExtraChanges>> }) {
+function ExtraRow({ row, channel, campaignId, apiKey, plan, currency, money, extras, setExtras }: { row: SettingRow; channel: SettingsChannelKey; campaignId: string; apiKey: string; plan: CampaignPlan | undefined; currency: string | undefined; money: (n: number) => string; extras: ExtraChanges; setExtras: React.Dispatch<React.SetStateAction<ExtraChanges>> }) {
   const [editing, setEditing] = React.useState(false);
-  const started = plan ? ownValue(plan, channel, row) : undefined;
+  const plannedAt = plan ? ownValue(plan, channel, row) : undefined;
+  // "What it was" is the newest change saved for this setting (the same changes list the Changes tab reads, one cache), and only without one the value the plan started it with.
+  const log = useQuery({ queryKey: ["growth-campaign-changes", channel, campaignId], retry: false, staleTime: 15_000, queryFn: () => campaignEditApi.changes(channel, campaignId) });
+  const logged = (log.data ?? []).filter((e) => !e.undone).map((e) => e.changes.find((c) => c.setting === apiKey)).find((c) => c !== undefined);
+  const started: SettingValue | null | undefined = logged ? ((logged.to ?? null) as SettingValue | null) : plannedAt;
   const pending = extras[apiKey];
   const shown = pending ? pending.to : started;
   const asText = (v: SettingValue | null | undefined) => (v === undefined || v === null ? "Not recorded here" : settingValueText(row, v, money));
@@ -441,10 +445,10 @@ function ExtraRow({ row, channel, apiKey, plan, currency, money, extras, setExtr
       <b className="block font-medium">{asText(shown)}</b>
       {pending && <span className="block text-micro text-muted-foreground">Was {pending.fromText}</span>}
       {!pending && started === undefined && <span className="block text-micro text-muted-foreground">The channel does not report this one back, and this campaign was not started from a plan Peakhour holds.</span>}
-      {!pending && started !== undefined && <span className="block text-micro text-muted-foreground">As started</span>}
+      {!pending && started !== undefined && <span className="block text-micro text-muted-foreground">{logged ? "As last changed" : "As started"}</span>}
       {editing && (
         <span className="block space-y-2 pt-1">
-          <SettingEditor row={row} channel={channel} value={shown} currency={currency} onChange={(v) => change(v)} onClear={() => change(undefined)} />
+          <SettingEditor row={row} channel={channel} value={shown ?? undefined} currency={currency} onChange={(v) => change(v)} onClear={() => change(undefined)} />
           <SdkButton aria-label={`${AGENT_CHANNEL[channel]} done with ${row.label.toLowerCase()}`} className={SMALL_BTN_CLS} onClick={() => setEditing(false)}>Done</SdkButton>
         </span>
       )}

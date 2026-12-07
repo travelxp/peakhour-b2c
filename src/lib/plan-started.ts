@@ -109,7 +109,9 @@ export function startedHeadline(plan: Pick<CampaignPlan, "status" | "start">): s
   const names = (list: PlanChannelResult[]) => list.map((c) => CHANNEL_WORDS[c.channel]).join(" and ");
   if (running.length > 0) return `Running on ${names(running)}. ${names(wait)} ${wait.length === 1 ? "has" : "have"} not started: fix what it said and retry it, and the rest keep running.`;
   if (live) return "A channel could not be paused again, so it may still be spending. Pause it in Campaigns.";
-  return plan.start?.outcome === "rolled_back"
-    ? "One channel could not start, so everything made was paused. Nothing is spending. Fix what it said and retry that channel."
+  // From the channels themselves, never the plan's outcome word: a paused campaign (rolled back, or refused after it was made) is the reason "nothing was created" would be wrong.
+  const paused = ch.some((c) => c.state === "rolled_back" || c.state === "created_paused" || c.campaignId !== undefined || (c.campaignIds?.length ?? 0) > 0);
+  return paused
+    ? "One channel could not start, so what was made is paused. Nothing is spending. Fix what it said and retry that channel."
     : "Nothing was created and nothing is spending. Fix what each channel needs, then start again.";
 }

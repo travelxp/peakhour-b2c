@@ -78,6 +78,11 @@ describe("startedHeadline", () => {
     expect(startedHeadline(plan("start_failed", "rolled_back", [ch({ channel: "meta", state: "rolled_back" })]))).toContain("Nothing is spending");
     expect(startedHeadline(plan("start_failed", "nothing_created", [ch({ channel: "meta", state: "needs" })]))).toContain("Nothing was created");
     expect(startedHeadline(plan("start_failed", "rolled_back", [ch({ channel: "meta", state: "rollback_failed" })]))).toContain("may still be spending");
+    // ★a paused campaign exists (a channel Start rolled back) even when the plan's outcome word says nothing_created: it never claims nothing was created
+    const h2 = startedHeadline(plan("start_failed", "nothing_created", [ch({ channel: "meta", state: "rolled_back" }), ch({ channel: "linkedin", state: "refused" })]));
+    expect(h2).not.toContain("Nothing was created");
+    expect(h2).toContain("paused");
+    expect(startedHeadline(plan("start_failed", "rolled_back", [ch({ channel: "meta", state: "needs" })]))).toContain("Nothing was created");
     expect(startedHeadline({ status: "draft", start: undefined })).toContain("Nothing has been created");
   });
 });

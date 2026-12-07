@@ -110,6 +110,22 @@ describe("Settings from the spec", () => {
     await flush();
     expect(h.save).toHaveBeenCalledWith("linkedin", "c1", expect.objectContaining({ dryRun: true, changes: [{ setting: "frequencyCap", from: 3, to: 7 }] }));
   });
+  it("★'what it was' is the newest saved change for that setting, not the plan's value (the plan said 3, a later save made it 5)", async () => {
+    h.writable = ["name", "dailyBudget", "frequencyCap"];
+    h.plans = [{ id: "p1", name: "Hampers plan", status: "started", start: { at: "2026-12-05T00:00:00Z", outcome: "all_started", channels: [{ channel: "linkedin", state: "started", campaignId: "c1" }] }, channelSettings: { linkedin: { frequency: 3 } } }];
+    h.changes = [
+      { id: "e2", source: "person", kind: "edit", at: "2026-12-06T10:00:00Z", mine: true, changes: [{ setting: "frequencyCap", label: "Frequency cap", from: 3, to: 5 }], relearn: false, partial: false, undone: false, undoable: false },
+      { id: "e1", source: "person", kind: "edit", at: "2026-12-05T10:00:00Z", mine: true, changes: [{ setting: "frequencyCap", label: "Frequency cap", from: 2, to: 3 }], relearn: false, partial: false, undone: false, undoable: false },
+    ];
+    await mount();
+    await flush();
+    expect(text()).toContain("As last changed");
+    await act(async () => { button(/change frequency cap/i)!.click(); });
+    await act(async () => { (document.querySelector("[data-testid=editor]") as HTMLElement).click(); });
+    await act(async () => { button(/review and save/i)!.click(); });
+    await flush();
+    expect(h.save).toHaveBeenCalledWith("linkedin", "c1", expect.objectContaining({ dryRun: true, changes: [{ setting: "frequencyCap", from: 5, to: 7 }] }));
+  });
   it("★a key the api does not list is not editable: the row reads 'Change in the ads manager'", async () => {
     h.writable = ["name"];
     await mount();
