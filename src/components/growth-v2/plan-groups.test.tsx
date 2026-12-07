@@ -26,6 +26,21 @@ describe("Campaigns grouped under their plan", () => {
     expect(html).toContain("/dashboard/growth/campaigns/g1?channel=google");
     expect(html).toContain("/dashboard/growth/campaigns/p1/started");
   });
+  it("★RG-P-01 a TikTok campaign joins its plan group and the table instead of crashing the page", () => {
+    const plan: CampaignPlan = { ...base, id: "p2", name: "TikTok plan", status: "started", start: { at: "x", outcome: "all_started", channels: [{ channel: "tiktok", state: "started", campaignId: "t1" }] } };
+    const { groups, rest } = groupByPlan([row("tiktok", "t1", 20)], [plan]);
+    expect(rest).toEqual([]);
+    const html = renderToStaticMarkup(<PlanGroups groups={groups} data={data} />);
+    expect(html).toContain("TikTok");
+    expect(html).toContain("/dashboard/growth/campaigns/t1?channel=tiktok");
+  });
+  it("★RG-P-02 a Meta campaign opens by the platform id (the page reads the platform's list), not Peakhour's row id", () => {
+    const plan: CampaignPlan = { ...base, id: "p3", name: "Meta plan", status: "started", start: { at: "x", outcome: "all_started", channels: [{ channel: "meta", state: "started", campaignId: "aaaaaaaaaaaaaaaaaaaaaaaa" }] } };
+    const r = { ...row("meta", "aaaaaaaaaaaaaaaaaaaaaaaa", 5), platformCampaignId: "120000" } as CampaignRow;
+    const html = renderToStaticMarkup(<PlanGroups groups={groupByPlan([r], [plan]).groups} data={data} />);
+    expect(html).toContain("/dashboard/growth/campaigns/120000?channel=meta");
+    expect(html).not.toContain("campaigns/aaaaaaaaaaaaaaaaaaaaaaaa?");
+  });
   it("draws nothing when no plan has a campaign in the list", () => {
     expect(renderToStaticMarkup(<PlanGroups groups={[]} data={data} />)).toBe("");
   });

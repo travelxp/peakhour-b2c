@@ -18,14 +18,14 @@ import { useAudienceSets } from "@/hooks/use-audience-library";
 import { cn } from "@/lib/utils";
 import {
   PLAN_APPS, PLAN_GOALS, activeApps, dailySpend, goalByKey, planDays, profitGuardReason, sharePercents, splitBudget, toggleApp,
-  type CampaignPlan, type ConnectionMap, type PlanHoldoutRegion, type PlanAppKey, type ProfitGuardAnswer,
+  type CampaignPlan, type ConnectionMap, type PlanAppKey, type PreflightCheck, type ProfitGuardAnswer,
 } from "@/lib/api/campaign-plan";
 import { settingsChannelForApp } from "@/lib/channel-settings-spec";
 import { PlanCard, PlanRow } from "./ui-bits";
 import { MoreVersionsRow } from "./more-versions";
 import { ActionButton, AmountField, DayField, PillButton, SwitchControl } from "./sdk-controls";
 import { OfferFields } from "./plan-pickers";
-import { ChoiceSelect, EditorField, INPUT_CLS } from "./setting-editors/parts";
+import { ChoiceSelect, INPUT_CLS } from "./setting-editors/parts";
 
 /**
  * Picks the LinkedIn post to put money behind from the posts LinkedIn Content already reads (`GET /v1/linkedin/content/boost-candidates`, newest and best
@@ -123,7 +123,16 @@ export function BudgetCard({ plan, update, money }: SectionProps) {
         title={plan.budget > 0 && days > 0 ? `${money(plan.budget)} over ${days} ${days === 1 ? "day" : "days"}` : "Set a budget and dates"}
         note={daily > 0 ? `About ${money(daily)} a day to start. Ad spend is billed by each channel in its own ad account.` : "A budget above zero and an end date after the start are needed to start."}
       />
-      <PlanRow title="End early if products run low on stock" note="Saved with the plan. Peakhour cannot read stock levels for this plan yet." action={<SwitchControl label="End early if products run low on stock" checked={plan.stockGuard} onChange={(v) => update({ stockGuard: v })} />} />
+      <PlanRow
+        title="Pause it if products run low on stock"
+        note={plan.stockGuard ? `Peakhour checks stock every day and pauses this campaign when a product has ${plan.stockGuardDays ?? 5} days of stock or fewer left. It pauses; it does not end the campaign, and you can undo it.` : "Off: the campaign keeps running even when a product sells out."}
+        action={<SwitchControl label="Pause it if products run low on stock" checked={plan.stockGuard} onChange={(v) => update({ stockGuard: v })} />}
+      />
+      {plan.stockGuard && (
+        <div className="px-4 py-2">
+          <AmountField label="Pause at this many days of stock" value={plan.stockGuardDays ?? 5} min={1} max={60} step={1} onChange={(v) => update({ stockGuardDays: v === null ? undefined : Math.min(60, Math.max(1, Math.round(v))) })} />
+        </div>
+      )}
     </PlanCard>
   );
 }
@@ -244,54 +253,29 @@ export function LandCard({ plan, update }: Pick<SectionProps, "plan" | "update">
           <FieldLabel className="font-medium">Page address</FieldLabel>
           <SdkInput inputMode="url" value={plan.landingUrl} onValueChange={(v) => update({ landingUrl: v })} placeholder="https://" aria-invalid={plan.landingUrl.trim() !== "" && !ok} className={INPUT_CLS} />
         </Field>
-        {plan.landingUrl.trim() !== "" && !ok ? <p className="text-destructive-on-tint">Use a full address that starts with https://.</p> : <p className="text-muted-foreground">The page every ad sends people to. Whether it is in stock and how fast it loads is not checked yet.</p>}
+        {plan.landingUrl.trim() !== "" && !ok ? <p className="text-destructive-on-tint">Use a full address that starts with https://.</p> : <p className="text-muted-foreground">The page every ad sends people to. Start checks that the page opens. How fast it loads is not measured.</p>}
       </div>
     </PlanCard>
   );
 }
 
 /** 8. How it is measured. */
-const HOLDOUT_LABEL_MAX = 200;
-
-/** A key for a place name in any script: its letters and digits, lower case, joined by dashes. A name with none (only symbols) gets a short hash, so the key is never empty. At most 80 characters, as the api takes. */
-export function holdoutRegionKey(label: string): string {
-  const words = label.normalize("NFC").toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
-  const key = words.join("-").slice(0, 80);
-  if (key) return key;
-  let h = 5381;
-  for (const ch of label) h = ((h * 33) ^ ch.codePointAt(0)!) >>> 0;
-  return `region-${h.toString(36)}`;
-}
-
-/** The region held out. There is no region search to read, so a country code and the place's name are typed; the key is the name in lower case with dashes. */
-export function HoldoutRegionPicker({ region, onChange }: { region?: PlanHoldoutRegion; onChange: (r: PlanHoldoutRegion | undefined) => void }) {
-  const [label, setLabel] = React.useState(region?.label ?? "");
-  const [country, setCountry] = React.useState(region?.country ?? "");
-  const push = (l: string, c: string) => {
-    const name = l.trim().slice(0, HOLDOUT_LABEL_MAX);
-    const code = c.trim().toUpperCase();
-    if (name && /^[A-Z]{2}$/.test(code)) onChange({ country: code, regionKey: holdoutRegionKey(name), label: name });
-    else if (!name && !code) onChange(undefined);
-  };
-  return (
-    <div className="flex flex-wrap items-start gap-3 py-2">
-      <EditorField label="Hold out region" hint="The place to leave out, for example Thrissur.">
-        <SdkInput value={label} maxLength={HOLDOUT_LABEL_MAX} placeholder="Thrissur" className={INPUT_CLS} onValueChange={(v) => { setLabel(v); push(v, country); }} />
-      </EditorField>
-      <EditorField label="Hold out country" hint="Two letters, for example IN.">
-        <SdkInput value={country} maxLength={2} placeholder="IN" className={INPUT_CLS} onValueChange={(v) => { setCountry(v); push(label, v); }} />
-      </EditorField>
-    </div>
-  );
-}
-
-export function MeasuredCard({ plan, update }: Pick<SectionProps, "plan" | "update">) {
+/**
+ * ★The held-back region is the business's own running geo holdout, picked by Start (`ensureHoldoutRegion`), never a place typed here: a typed place was ignored by Meta and Google and
+ * refused by X. This row says what the pre-flight check says about it (`holdoutCheck`), so the page and Start agree.
+ */
+export function MeasuredCard({ plan, update, holdoutCheck }: Pick<SectionProps, "plan" | "update"> & { holdoutCheck?: PreflightCheck }) {
   const result = goalByKey(plan.brief.goal).result;
   return (
     <PlanCard num={8} title="How it is measured" right={<Link className="underline" href="/dashboard/growth/campaigns/tracking">Tracking</Link>}>
       <PlanRow lead={<Check className="size-4 text-success" aria-hidden />} title={`Results are counted as ${result}`} note="Each order has one owner: a paid click, then a tagged link from a post or email, then the store." />
       <PlanRow title="Hold out a region for the whole campaign" note="Comparing it with similar places shows how many orders the ads caused, not just touched. Saved with the plan." action={<SwitchControl label="Hold out a region" checked={plan.holdout} onChange={(v) => update({ holdout: v })} />} />
-      {plan.holdout && <HoldoutRegionPicker region={plan.holdoutRegion} onChange={(r) => update({ holdoutRegion: r })} />}
+      {plan.holdout && (
+        <PlanRow
+          title={holdoutCheck?.text ?? plan.holdoutRegion?.label ?? "The region is chosen when you start"}
+          note={holdoutCheck?.detail ?? "Peakhour uses the region your business already holds back, so the comparison is the same one Home shows. Nothing is typed here."}
+        />
+      )}
     </PlanCard>
   );
 }

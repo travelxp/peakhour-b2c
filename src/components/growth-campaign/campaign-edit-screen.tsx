@@ -375,7 +375,7 @@ function SettingsTab({ detail, changes, setChanges, extras, setExtras, apiKeys, 
           )}
         </span>
         <span className="flex flex-wrap items-start gap-1.5 sm:justify-end">
-          {r.flags.map((f) => <StatusPill key={f} tone={FLAG_WORDS[f].tone}>{FLAG_WORDS[f].editText}</StatusPill>)}
+          {r.flags.filter((f) => f !== "check").map((f) => <StatusPill key={f} tone={FLAG_WORDS[f].tone}>{FLAG_WORDS[f].editText}</StatusPill>)}
           {fields.length > 0 && !editing && !locked && <SdkButton aria-label={`${AGENT_CHANNEL[detail.channel]} change ${r.label.toLowerCase()}`} className={SMALL_BTN_CLS} onClick={() => setOpen(r.key)}>Change</SdkButton>}
           {changed && <SdkButton aria-label={`${AGENT_CHANNEL[detail.channel]} undo ${r.label.toLowerCase()}`} className="text-sm underline" onClick={() => setChanges((c) => { const next = { ...c }; for (const f of fields) delete next[f]; return next; })}>Undo</SdkButton>}
         </span>

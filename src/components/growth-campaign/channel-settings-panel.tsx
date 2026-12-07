@@ -20,7 +20,8 @@ import { SMALL_BTN_CLS } from "./setting-editors/parts";
 const TAB_CLS = "inline-flex items-center gap-1.5 border-b-2 border-transparent px-3 py-2 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[selected]:border-primary data-[selected]:text-foreground";
 
 function FlagPills({ row }: { row: SettingRow }) {
-  return <>{row.flags.map((f) => <StatusPill key={f} tone={FLAG_WORDS[f].tone}>{FLAG_WORDS[f].text}</StatusPill>)}</>;
+  // "Check" was a note to the builders (confirm against the docs); a merchant is never shown it.
+  return <>{row.flags.filter((f) => f !== "check").map((f) => <StatusPill key={f} tone={FLAG_WORDS[f].tone}>{FLAG_WORDS[f].text}</StatusPill>)}</>;
 }
 
 function SettingLine({ row: given, channel, plan, money, onSetting }: { row: SettingRow; channel: SettingsChannelKey; plan: CampaignPlan; money: (n: number) => string; onSetting: (channel: SettingsChannelKey, key: string, value: SettingValue | undefined) => void }) {
@@ -34,7 +35,8 @@ function SettingLine({ row: given, channel, plan, money, onSetting }: { row: Set
   const row = rowForGoal(channel, given, plan.brief.goal);
   const blocked = rowBlockedReason(channel, row.key, plan.brief.goal);
   const own = ownValue(plan, channel, row);
-  const editable = row.availability === "editable" && !row.link && !blocked;
+  // A row with a link (Tracking, Audiences) keeps the link beside Change: it is still a setting the plan sends.
+  const editable = row.availability === "editable" && !blocked;
   return (
     <div ref={ref} data-setting-key={row.key} className={cn("grid gap-x-4 gap-y-1 px-3 py-2.5 text-sm sm:grid-cols-[11rem_minmax(0,1fr)_auto]", target && "bg-brand-soft/60")}>
       <span className="text-muted-foreground">{row.label}</span>
@@ -100,7 +102,7 @@ export function ChannelSettingsPanel({ plan, money, onSetting }: { plan: Campaig
       </summary>
       <div className="space-y-2 border-t px-4 pb-4">
         <p className="pt-3 text-sm text-muted-foreground">
-          One tab per channel, grouped the way the channel groups its settings. <StatusPill tone="lock">Locked after start</StatusPill> the channel will not allow a change once it runs · <StatusPill tone="learn">Restarts learning</StatusPill> the channel re-optimises for about a week · <StatusPill tone="high">Check</StatusPill> confirm against the channel&rsquo;s docs before building.
+          One tab per channel, grouped the way the channel groups its settings. <StatusPill tone="lock">Locked after start</StatusPill> the channel will not allow a change once it runs · <StatusPill tone="learn">Restarts learning</StatusPill> the channel re-optimises for about a week.
         </p>
         {isPending && <LoadingState shape="list" label="Loading the settings" />}
         {isError && <ErrorState what="the channel settings" onRetry={refetch} />}

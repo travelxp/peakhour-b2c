@@ -27,9 +27,9 @@ export interface PlanGoal {
 }
 
 export const PLAN_GOALS: readonly PlanGoal[] = [
-  { key: "orders", label: "More orders", result: "orders", objectives: { meta: "Sales", google: "Sales", linkedin: "Website conversions", x: "Website traffic", tiktok: "Sales" }, recommend: ["instagram", "facebook", "google_search", "google_shopping"] },
+  { key: "orders", label: "More orders", result: "orders", objectives: { meta: "Sales", google: "Sales", linkedin: "Website visits", x: "Website traffic", tiktok: "Sales" }, recommend: ["instagram", "facebook", "google_search", "google_shopping"] },
   { key: "leads", label: "More leads", result: "leads", objectives: { meta: "Leads", google: "Leads", linkedin: "Lead generation", x: "Website traffic", tiktok: "Lead generation" }, recommend: ["linkedin", "facebook", "instagram", "google_search"] },
-  { key: "win_back", label: "Bring back customers", result: "orders", objectives: { meta: "Sales", google: "Sales", linkedin: "Website conversions", x: "Website traffic", tiktok: "Sales" }, recommend: ["instagram", "facebook", "google_search"] },
+  { key: "win_back", label: "Bring back customers", result: "orders", objectives: { meta: "Sales", google: "Sales", linkedin: "Website visits", x: "Website traffic", tiktok: "Sales" }, recommend: ["instagram", "facebook", "google_search"] },
   { key: "visits", label: "More visits to my site", result: "site visits", objectives: { meta: "Traffic", google: "Traffic", linkedin: "Website visits", x: "Website traffic", tiktok: "Traffic" }, recommend: ["google_search", "facebook", "instagram"] },
   { key: "awareness", label: "More people know us", result: "people reached", objectives: { meta: "Awareness", google: "Awareness", linkedin: "Brand awareness", x: "Reach", tiktok: "Reach" }, recommend: ["instagram", "facebook", "youtube"] },
   { key: "boost_post", label: "Boost a post", result: "engagements", objectives: { meta: "Engagement", google: "Awareness", linkedin: "Engagement", x: "Engagements", tiktok: "Video views" }, recommend: ["linkedin", "facebook", "instagram"] },
@@ -114,8 +114,10 @@ export interface CampaignPlan {
   landingUrl: string;
   /** Move money between channels each week. */
   rebalance: boolean;
-  /** End early on low stock. */
+  /** Pause the campaign when a product's stock cover falls to this many days or fewer. */
   stockGuard: boolean;
+  /** The cover, in days (1 to 60), the stock guard pauses at; the api answers 5 when none was set. */
+  stockGuardDays?: number;
   /** Hold out a region to measure what the ads caused. */
   holdout: boolean;
   overlap: OverlapChoice;
@@ -604,6 +606,7 @@ export function planToBody(plan: CampaignPlan): PlanBody {
     landingUrl: plan.landingUrl,
     rebalance: plan.rebalance,
     stockGuard: plan.stockGuard,
+    ...(plan.stockGuardDays !== undefined ? { stockGuardDays: plan.stockGuardDays } : {}),
     holdout: plan.holdout,
     overlap: plan.overlap,
     channelSettings: plan.channelSettings,
@@ -613,7 +616,7 @@ export function planToBody(plan: CampaignPlan): PlanBody {
   const urn = plan.boostPostUrn?.trim();
   if (urn) body.boostPostUrn = urn;
   if (plan.channelShares && Object.keys(plan.channelShares).length > 0) body.channelShares = plan.channelShares;
-  if (plan.holdout && plan.holdoutRegion) body.holdoutRegion = plan.holdoutRegion;
+  // The held-back region is the business's own running holdout, chosen by Start; the page never sends one.
   const offerOk = completeOffer(plan.offer);
   if (offerOk) body.offer = offerOk;
   return body;

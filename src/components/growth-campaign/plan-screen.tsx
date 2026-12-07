@@ -215,7 +215,7 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
           <AdsCard plan={plan} />
           <OfferCard plan={plan} update={update} />
           <LandCard plan={plan} update={update} />
-          <MeasuredCard plan={plan} update={update} />
+          <MeasuredCard plan={plan} update={update} holdoutCheck={checks.find((c) => c.id === "holdout")} />
           <ChannelSettingsPanel plan={plan} money={money} onSetting={(ch, key, v) => update(withSettingValue(plan, ch, key, v))} />
         </div>
         <aside className="flex min-w-0 flex-col gap-3.5 lg:sticky lg:top-12 lg:self-start" aria-label="Before you start">

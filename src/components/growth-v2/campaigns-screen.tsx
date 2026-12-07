@@ -18,7 +18,7 @@ import { CAMPAIGNS_ROUTE } from "@/lib/growth-v2-nav";
 import { absentReason, figureText, figureValue, formatMoney, formatPercent, unitFor } from "@/lib/growth-v2-figure";
 import {
   PLATFORM_APPS,
-  PLATFORM_PANEL,
+  campaignPageHref,
   campaignsCsv,
   efficiencyText,
   filterCampaigns,
@@ -147,7 +147,7 @@ export function PlanGroups({ groups, data }: { groups: PlanGroup[]; data: Channe
               {g.items.map(({ channel, row, result }) => (
                 <li key={`${channel}:${row.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-sm">
                   <span className="inline-flex min-w-40 items-center gap-1.5 whitespace-nowrap"><ChannelLogoStack channels={PLATFORM_APPS[row.platform].logos} size={13} />{PLATFORM_APPS[row.platform].label}</span>
-                  <Link href={`${CAMPAIGNS_ROUTE}/${encodeURIComponent(row.id)}?channel=${channel}`} className="min-w-0 flex-1 truncate font-semibold hover:underline">{row.name}</Link>
+                  <Link href={campaignPageHref(row)} className="min-w-0 flex-1 truncate font-semibold hover:underline">{row.name}</Link>
                   <StatusPill tone={statusTone(row.status)}>{row.status.charAt(0).toUpperCase() + row.status.slice(1)}</StatusPill>
                   <span className="text-muted-foreground" title={channelStateWord(result.state).word}>{figureText(row.spend, (n) => formatMoney(n, moneyCurrency(row.spend) || planCurrency))}</span>
                 </li>
@@ -172,7 +172,7 @@ function CampaignTable({ data, rows, listed }: { data: ChannelsResponse; rows: C
       header: "Campaign",
       sortValue: (c) => c.name.toLowerCase(),
       render: (c) => (
-        <Link href={`${CAMPAIGNS_ROUTE}/${encodeURIComponent(c.id)}?channel=${PLATFORM_PANEL[c.platform]}`} className="font-semibold hover:underline" aria-label={`${c.name}: manage on ${PLATFORM_APPS[c.platform].label}`}>
+        <Link href={campaignPageHref(c)} className="font-semibold hover:underline" aria-label={`${c.name}: manage on ${PLATFORM_APPS[c.platform].label}`}>
           {c.name}
         </Link>
       ),
@@ -236,7 +236,7 @@ function CampaignTable({ data, rows, listed }: { data: ChannelsResponse; rows: C
       key: "manage",
       header: "Manage",
       render: (c) => (
-        <Link href={`${CAMPAIGNS_ROUTE}/${encodeURIComponent(c.id)}?channel=${PLATFORM_PANEL[c.platform]}`} className="text-state-info-on-tint hover:underline">
+        <Link href={campaignPageHref(c)} className="text-state-info-on-tint hover:underline">
           Start, pause or edit
         </Link>
       ),
