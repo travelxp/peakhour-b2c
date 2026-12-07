@@ -229,7 +229,7 @@ export function NewCampaignScreen() {
             <span className="text-micro text-muted-foreground">from your store&rsquo;s own data · free to open</span>
           </div>
           {peakhourDrafts.slice(0, 2).map((p) => (
-            <Button key={p.id} render={<Link href={`/dashboard/growth/campaigns/new/plan?draft=${encodeURIComponent(p.id)}`} />} data-agent-free="" aria-label={`Open ${p.name}`} className="flex items-center gap-3 rounded-lg border bg-card p-3 text-sm outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring">
+            <Button key={p.id} render={<Link href={`/dashboard/growth/campaigns/new/plan?draft=${encodeURIComponent(p.id)}`} />} data-agent-free="" className="flex items-center gap-3 rounded-lg border bg-card p-3 text-sm outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring">
               <span className="rounded-full bg-brand-soft px-2 py-0.5 text-micro font-semibold text-brand-ink">Drafted by Peakhour</span>
               <span className="min-w-0 flex-1"><b className="block truncate">{p.name}</b><span className="text-muted-foreground">{p.apps && Object.values(p.apps).filter((a) => a.on).length > 0 ? "Nothing spends until you start it" : "Open to see the plan"}</span></span>
               <span className="font-medium">Open ›</span>
@@ -240,7 +240,7 @@ export function NewCampaignScreen() {
       {draftsReady && myDrafts.length > 0 && (
         <section aria-label="Plans you have drafted" className="space-y-2">
           {myDrafts.slice(0, 3).map((p) => (
-            <Button key={p.id} render={<Link href={`/dashboard/growth/campaigns/new/plan?draft=${encodeURIComponent(p.id)}`} />} data-agent-free="" aria-label={`Open ${p.name}`} className="flex items-center gap-3 rounded-lg border bg-card p-3 text-sm outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring">
+            <Button key={p.id} render={<Link href={`/dashboard/growth/campaigns/new/plan?draft=${encodeURIComponent(p.id)}`} />} data-agent-free="" className="flex items-center gap-3 rounded-lg border bg-card p-3 text-sm outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring">
               <span className="rounded-full bg-brand-soft px-2 py-0.5 text-micro font-semibold text-brand-ink">{p.status === "saved_paused" ? "Saved paused" : "Draft"}</span>
               <span className="min-w-0 flex-1"><b className="block truncate">{p.name}</b><span className="text-muted-foreground">Saved · free to open</span></span>
               <span className="font-medium">Open ›</span>
@@ -257,10 +257,10 @@ export function NewCampaignScreen() {
           </div>
           <div className="grid gap-2 sm:grid-cols-2">
             {suggestions.data.suggestions.map((sg) => (
-              <Button key={sg.key} data-agent-free="" aria-label={sg.title} aria-pressed={picked?.key === sg.key} onClick={() => pickSuggestion(sg)} className={cn("block w-full rounded-lg border bg-card p-3 text-left text-sm hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring", picked?.key === sg.key && "border-primary")}>
-                <b className="block">{sg.title}</b>
-                <span className="block text-muted-foreground">{sg.fact}</span>
-                <span className="block text-micro text-muted-foreground">{sg.source.label}</span>
+              <Button key={sg.key} data-agent-free="" aria-labelledby={`sg-t-${sg.key}`} aria-describedby={`sg-${sg.key}`} aria-pressed={picked?.key === sg.key} onClick={() => pickSuggestion(sg)} className={cn("block w-full rounded-lg border bg-card p-3 text-left text-sm hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring", picked?.key === sg.key && "border-primary")}>
+                <b id={`sg-t-${sg.key}`} className="block">{sg.title}</b>
+                <span id={`sg-${sg.key}`}><span className="block text-muted-foreground">{sg.fact}</span>
+                <span className="block text-micro text-muted-foreground">{sg.source.label}</span></span>
               </Button>
             ))}
           </div>

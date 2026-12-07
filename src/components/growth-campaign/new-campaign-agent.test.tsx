@@ -75,8 +75,13 @@ describe("New campaign, to an agent", () => {
   it("names every control, including each suggestion card and each draft", async () => {
     const agent = await mount();
     const all = names(agent);
-    for (const label of ["Christmas is in 18 days", "Push your best seller", "Open Christmas hampers", "Open My own plan", "Describe the campaign"]) expect(all, label).toContain(label);
+    for (const label of ["Christmas is in 18 days", "Push your best seller", "Describe the campaign"]) expect(all, label).toContain(label);
     expect(all.some((l) => l.startsWith("Draft the plan"))).toBe(true);
+    const card = [...host!.querySelectorAll("button")].find((b) => b.textContent?.includes("Christmas is in 18 days"))!;
+    expect(document.getElementById(card.getAttribute("aria-describedby")!)!.textContent).toContain("Peakhour occasion calendar");
+    const link = host!.querySelector('a[href="/dashboard/growth/campaigns/new/plan?draft=w1"]')!;
+    expect(link.getAttribute("role")).not.toBe("button");
+    expect(link.hasAttribute("aria-label")).toBe(false);
     for (const e of agent.snapshot().filter((c) => !c.offPage && c.component !== "more")) expect(e.label, `${e.component} ${e.ref} has no name`).toBeTruthy();
   });
 
@@ -92,7 +97,9 @@ describe("New campaign, to an agent", () => {
     const agent = await mount();
     const link = host!.querySelector('a[href="/dashboard/growth/campaigns/new/plan?draft=w1"]') as HTMLElement;
     expect(link.hasAttribute("data-agent-free")).toBe(true);
-    const r = await act(async () => agent.act({ steps: [{ ref: "Open Christmas hampers", action: "press" }] }));
+    const ref = names(agent).find((l) => l.includes("Drafted by Peakhour") && l.includes("Christmas hampers"))!;
+    expect(ref).toBeTruthy();
+    const r = await act(async () => agent.act({ steps: [{ ref, action: "press" }] }));
     expect(r.ok, r.error?.message).toBe(true);
     expect(pendingConfirms()).toHaveLength(0);
   });

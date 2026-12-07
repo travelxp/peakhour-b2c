@@ -18,6 +18,12 @@ describe("planAgentAllow fails closed", () => {
     expect(asked).toHaveLength(1);
     expect(await planAgentAllow()({ action: "press", label: "Regenerate" })).toBe(false);
   });
+  it("a control named by aria-labelledby is free by that name, and an unmarked twin is not", async () => {
+    put(`<button ${AGENT_FREE_ATTR}="" aria-labelledby="t1"><b id="t1">Pick me</b><span>long fact</span></button><button aria-labelledby="t2"><b id="t2">Other</b></button>`);
+    const allow = planAgentAllow();
+    expect(await allow({ action: "press", label: "Pick me" })).toBe(true);
+    expect(await allow({ action: "press", label: "Other" })).toBe(false);
+  });
   it("a button runs free only with data-agent-free", async () => {
     put(`<button ${AGENT_FREE_ATTR}="">Save paused</button><button>Suggest a reply</button>`);
     const allow = planAgentAllow();

@@ -13,7 +13,8 @@ export function pressIsFree(names: string[]): boolean {
   if (!wanted.length) return false;
   const controls = Array.from(document.querySelectorAll<HTMLElement>("button, [role=button], a[href], [role=tab], [role=menuitem]")).filter((el) => {
     if (el.closest("[inert], [data-agent-hidden]")) return false;
-    const name = fold(el.getAttribute("aria-label") ?? el.textContent ?? "");
+    const by = el.getAttribute("aria-labelledby")?.split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
+    const name = fold(el.getAttribute("aria-label") ?? (by?.trim() ? by : el.textContent ?? ""));
     return wanted.includes(name) || wanted.includes(fold(el.textContent ?? ""));
   });
   return controls.length > 0 && controls.every((el) => !!el.closest(`[${AGENT_FREE_ATTR}]`));
