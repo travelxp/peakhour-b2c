@@ -58,6 +58,8 @@ export interface ChangeEntry {
 }
 
 export const campaignEditApi = {
+  /** The setting keys a running campaign of this channel lets Peakhour write today (from the api, so a channel lane that adds one lights it up here). */
+  writable: (channel: SettingsChannelKey) => api.get<{ channel: string; settings: string[]; editable: boolean }>(`${BASE}/${encodeURIComponent(channel)}/settings`),
   save: (channel: SettingsChannelKey, id: string, input: SaveInput) => api.post<EditSaved>(path(channel, id, "/edit"), input),
   changes: (channel: SettingsChannelKey, id: string) => api.get<{ changes: ChangeEntry[] }>(path(channel, id, "/changes")).then((r) => r.changes),
   undo: (channel: SettingsChannelKey, id: string, changeId: string) => api.post<EditSaved>(path(channel, id, `/changes/${encodeURIComponent(changeId)}/undo`), {}),

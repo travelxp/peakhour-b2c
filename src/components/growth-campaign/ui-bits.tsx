@@ -44,9 +44,9 @@ export function Steps({ current, hrefs, allDone }: { current: StepKey; hrefs?: P
 }
 
 /** A numbered plan card: the prototype's `.card` with `.ch` (number, h2, right slot). */
-export function PlanCard({ num, title, right, children, className }: { num?: number; title: string; right?: React.ReactNode; children: React.ReactNode; className?: string }) {
+export function PlanCard({ id, num, title, right, children, className }: { id?: string; num?: number; title: string; right?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
-    <section className={cn("rounded-lg border bg-card", className)}>
+    <section id={id} className={cn("scroll-mt-20 rounded-lg border bg-card", className)}>
       <header className="flex items-center gap-2.5 px-4 py-3">
         {num !== undefined && <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-full bg-muted text-micro font-semibold">{num}</span>}
         <h2 className="font-display text-base font-semibold">{num !== undefined && <span className="sr-only">Step {num}: </span>}{title}</h2>

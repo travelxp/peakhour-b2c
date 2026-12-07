@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { WRITABLE_FIELDS, budgetRaise, changeCount, changesToBody, daysLeft, effectiveChanges, extraSpend, fieldsForRow, mayRestartLearning, parseCampaignRef, type CampaignCurrent } from "./campaign-edit";
+import { extraKeyFor, writableFieldsFor, WRITABLE_FIELDS, budgetRaise, changeCount, changesToBody, daysLeft, effectiveChanges, extraSpend, fieldsForRow, mayRestartLearning, parseCampaignRef, type CampaignCurrent } from "./campaign-edit";
 
 const cur: CampaignCurrent = { name: "Hampers", dailyBudget: 800, endDate: "2026-12-24", startDate: "2026-11-20", countries: ["IN"], ageMin: 25, ageMax: 60 };
 
@@ -98,5 +98,30 @@ describe("TikTok on the campaign page", () => {
     expect(changesToBody({ lifetimeBudget: 1500 }, c, "tiktok")).toEqual([{ setting: "budget", from: 1000, to: 1500 }]);
     expect(changesToBody({ dailyBudget: 50 }, c, "tiktok")).toEqual([{ setting: "budget", from: 66, to: 50 }]);
     expect(changesToBody({ dailyBudget: 50 }, c, "meta")).toEqual([{ setting: "dailyBudget", from: 66, to: 50 }]);
+  });
+});
+
+describe("what the api says a campaign can write", () => {
+  it("the page's own editors follow the api's list once it has answered, and its own list before", () => {
+    expect(writableFieldsFor("meta", undefined)).toEqual([...WRITABLE_FIELDS.meta]);
+    expect(writableFieldsFor("meta", ["dailyBudget", "endDate", "somethingNew"])).toEqual(["dailyBudget", "endDate"]);
+    expect(writableFieldsFor("linkedin", ["name", "dailyBudget"])).toEqual(["name", "dailyBudget"]);
+    expect(writableFieldsFor("x", [])).toEqual([]);
+    expect(writableFieldsFor("tiktok", ["budget", "status"])).toEqual(["dailyBudget", "lifetimeBudget"]);
+  });
+  it("★fieldsForRow keeps to the fields the api lists: a field it no longer lists reads 'Change in the ads manager'", () => {
+    const row = { editableLive: true, liveKeys: ["dailyBudget", "lifetimeBudget"] };
+    expect(fieldsForRow("meta", row, cur)).toEqual(["dailyBudget"]);
+    expect(fieldsForRow("meta", row, cur, [])).toEqual([]);
+    expect(fieldsForRow("linkedin", row, cur, ["dailyBudget"])).toEqual(["dailyBudget"]);
+  });
+  it("a row with one api key the page has no editor for is edited through its own spec editor; anything else is not", () => {
+    const row = (liveKeys: string[], editableLive = true) => ({ editableLive, liveKeys, availability: "editable" as const });
+    expect(extraKeyFor(row(["frequencyCap"]), ["frequencyCap", "name"])).toBe("frequencyCap");
+    expect(extraKeyFor(row(["frequencyCap"]), undefined)).toBeUndefined();
+    expect(extraKeyFor(row(["frequencyCap"]), ["name"])).toBeUndefined();
+    expect(extraKeyFor(row(["frequencyCap", "other"]), ["frequencyCap", "other"])).toBeUndefined();
+    expect(extraKeyFor(row(["dailyBudget"]), ["dailyBudget"])).toBeUndefined();
+    expect(extraKeyFor(row(["frequencyCap"], false), ["frequencyCap"])).toBeUndefined();
   });
 });

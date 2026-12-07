@@ -13,6 +13,7 @@ import { FLAG_WORDS, SETTINGS_CHANNEL_ORDER, groupedRows, type ChannelSpec, type
 import { rowBlockedReason, rowForGoal } from "@/lib/meta-goal-rules";
 import { ownValue, settingValue } from "@/lib/channel-setting-values";
 import { activeChannels, type CampaignPlan } from "@/lib/api/campaign-plan";
+import { cn } from "@/lib/utils";
 import { SettingEditor, controlName } from "./setting-editors";
 import { SMALL_BTN_CLS } from "./setting-editors/parts";
 
@@ -23,14 +24,19 @@ function FlagPills({ row }: { row: SettingRow }) {
 }
 
 function SettingLine({ row: given, channel, plan, money, onSetting }: { row: SettingRow; channel: SettingsChannelKey; plan: CampaignPlan; money: (n: number) => string; onSetting: (channel: SettingsChannelKey, key: string, value: SettingValue | undefined) => void }) {
-  const [open, setOpen] = React.useState(false);
+  const params = useSearchParams();
+  const ref = React.useRef<HTMLDivElement>(null);
+  const target = params?.get("setting") === given.key && params?.get("tab") === channel;
+  const [open, setOpen] = React.useState(target);
+  // A Fix link from the Started page names this row: it opens its editor and scrolls to it.
+  React.useEffect(() => { if (target) ref.current?.scrollIntoView?.({ block: "center" }); }, [target]);
   // The plan's goal decides what Instagram and Facebook can do: a row the goal cannot use says why, and an option it cannot use is not listed.
   const row = rowForGoal(channel, given, plan.brief.goal);
   const blocked = rowBlockedReason(channel, row.key, plan.brief.goal);
   const own = ownValue(plan, channel, row);
   const editable = row.availability === "editable" && !row.link && !blocked;
   return (
-    <div className="grid gap-x-4 gap-y-1 px-3 py-2.5 text-sm sm:grid-cols-[11rem_minmax(0,1fr)_auto]">
+    <div ref={ref} data-setting-key={row.key} className={cn("grid gap-x-4 gap-y-1 px-3 py-2.5 text-sm sm:grid-cols-[11rem_minmax(0,1fr)_auto]", target && "bg-brand-soft/60")}>
       <span className="text-muted-foreground">{row.label}</span>
       <span className="min-w-0 space-y-1">
         <b className="block font-medium">{settingValue(plan, channel, row, money)}</b>
@@ -88,7 +94,7 @@ export function ChannelSettingsPanel({ plan, money, onSetting }: { plan: Campaig
   const on = new Set(activeChannels(plan));
   const channels = SETTINGS_CHANNEL_ORDER.filter((k) => spec[k]);
   return (
-    <details open className="rounded-lg border bg-card">
+    <details id="plan-settings" open className="scroll-mt-20 rounded-lg border bg-card">
       <summary className="cursor-pointer px-4 py-3 text-base font-semibold">
         Every channel setting <span className="text-sm font-normal text-muted-foreground">· every setting the channel offers is listed here</span>
       </summary>

@@ -1,0 +1,119 @@
+/**
+ * The Started page's words and links (Console redesign phase 4, lane G8). Pure: the page renders what the api recorded for each channel (`plan.start.channels[]`), and this
+ * says it in plain words. Nothing here invents a state: a channel the record does not mention is not shown as anything, a review state the channel did not report says so, and a
+ * Fix link exists only where the api named one.
+ */
+
+import { CHANNEL_WORDS, type CampaignPlan, type PlanChannelResult, type PlanFix } from "@/lib/api/campaign-plan";
+import type { SettingsChannelKey } from "@/lib/channel-settings-spec";
+
+/** Who is speaking when a channel refuses: the platform's name, as the merchant knows it ("Meta says: ..."). */
+const SPEAKER: Record<SettingsChannelKey, string> = { meta: "Meta", google: "Google", linkedin: "LinkedIn", x: "X", tiktok: "TikTok" };
+export const channelSpeaker = (c: SettingsChannelKey): string => SPEAKER[c];
+
+/** A channel's review state in plain words. Unknown tokens are said as they came (lower-cased, spaced), never relabelled as approved. */
+export function reviewWords(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  const k = raw.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  switch (k) {
+    case "approved": case "active": case "enabled": case "eligible": return "Approved and ready to show";
+    case "pending_review": case "in_review": case "under_review": case "in_process": case "pending": case "review": return "In review. It cannot show until the channel approves it";
+    case "disapproved": case "rejected": case "denied": return "Not approved by the channel";
+    case "with_issues": case "limited": case "limited_by_policy": return "Approved with limits";
+    case "paused": case "campaign_paused": case "adset_paused": return "Paused";
+    default: return k.replace(/_/g, " ");
+  }
+}
+
+/** The channel's own refusal line: "Meta says: ..." for a refusal or a need, Peakhour's own words for a rollback or a skip. Undefined when the record has no message. */
+export function refusalLine(c: Pick<PlanChannelResult, "channel" | "state" | "message">): string | undefined {
+  const m = c.message?.trim();
+  if (!m) return undefined;
+  if (c.state === "refused" || c.state === "needs" || c.state === "not_available") return `${SPEAKER[c.channel]} says: ${m}`;
+  return m;
+}
+
+/** What the channel made, in words: how many campaigns, whether it is running, and its share of the budget. */
+export function createdWords(c: PlanChannelResult, money: (n: number) => string): string | undefined {
+  const n = Math.max(campaignIdsOf(c).length, c.platformCampaignId ? 1 : 0);
+  const made = c.state === "started" || c.state === "created_paused" || c.state === "rolled_back" || c.state === "rollback_failed";
+  if (!made || n === 0) return undefined;
+  const what = n === 1 ? "1 campaign" : `${n} campaigns`;
+  const run = c.state === "started" ? "running" : c.state === "rolled_back" ? "paused again" : c.state === "rollback_failed" ? "may still be running" : "made paused";
+  return `${what}, ${run}${c.budget !== undefined ? `, ${money(c.budget)} for this channel` : ""}`;
+}
+
+/** Every campaign row the channel made, the first from `campaignId` when the api sent no list. */
+export function campaignIdsOf(c: Pick<PlanChannelResult, "campaignId" | "campaignIds">): string[] {
+  if (c.campaignIds && c.campaignIds.length > 0) return c.campaignIds;
+  return c.campaignId ? [c.campaignId] : [];
+}
+
+/**
+ * The ids a campaign page opens by. Meta and X pages read the platform's own campaign list, so they open by the platform id when Start recorded one; the other channels' pages read
+ * Peakhour's own campaign rows, so they open by row id (Google may have several).
+ */
+export function openIdsOf(c: Pick<PlanChannelResult, "channel" | "campaignId" | "campaignIds" | "platformCampaignId">): string[] {
+  if ((c.channel === "meta" || c.channel === "x") && c.platformCampaignId) return [c.platformCampaignId];
+  return campaignIdsOf(c);
+}
+
+/** The page of one campaign made from a plan. Every channel is opened with its key, so the page reads the right channel's routes. */
+export function campaignHref(channel: SettingsChannelKey, id: string): string {
+  return `/dashboard/growth/campaigns/${encodeURIComponent(id)}?channel=${channel}`;
+}
+
+const PLAN_PATH = "/dashboard/growth/campaigns/new/plan";
+const SECTION: Record<Exclude<PlanFix["target"], "settings" | "connect">, string> = { landing: "plan-landing", ads: "plan-ads", dates: "plan-budget", budget: "plan-budget", goal: "plan-goal" };
+
+/** The one place to fix what a channel said: a row of the channel's settings, a section of the plan, or the channel's connection. Undefined when the api named none. */
+export function fixHref(planId: string, c: Pick<PlanChannelResult, "channel" | "fix">): string | undefined {
+  const fix = c.fix;
+  if (!fix) return undefined;
+  const base = `${PLAN_PATH}?draft=${encodeURIComponent(planId)}`;
+  if (fix.target === "connect") return `/dashboard/growth/campaigns?channel=${c.channel}#manage-campaigns`;
+  if (fix.target === "settings") return `${base}&tab=${c.channel}${fix.settingKey ? `&setting=${encodeURIComponent(fix.settingKey)}` : ""}#plan-settings`;
+  return `${base}#${SECTION[fix.target]}`;
+}
+
+/** The words for a Fix link, by where it goes. */
+export function fixLabel(fix: PlanFix): string {
+  switch (fix.target) {
+    case "settings": return "Fix the setting";
+    case "landing": return "Add the landing page";
+    case "ads": return "Choose the ads";
+    case "dates": return "Change the dates";
+    case "budget": return "Change the budget";
+    case "goal": return "Change the goal";
+    case "connect": return "Fix the connection";
+  }
+}
+
+/** A channel can be retried on its own: the plan's start did not finish, the api says so for this channel, and the channel is one the plan asked for. */
+export function canRetryChannel(plan: Pick<CampaignPlan, "status">, c: Pick<PlanChannelResult, "retryable" | "state">): boolean {
+  return plan.status === "start_failed" && c.retryable === true;
+}
+
+/**
+ * The headline for what Start left, from the channels themselves: it never says "nothing is spending" while a channel is running (a retry can start one channel at a time).
+ * With no channel record it says nothing was started.
+ */
+export function startedHeadline(plan: Pick<CampaignPlan, "status" | "start">): string {
+  const ch = plan.start?.channels ?? [];
+  const running = ch.filter((c) => c.state === "started");
+  const wait = ch.filter((c) => c.state !== "started");
+  if (ch.length === 0) return "Nothing has been created from this plan.";
+  if (plan.status === "starting") return "Starting now. This page updates when each channel answers.";
+  if (wait.length === 0) return "Your campaign is created on every channel you chose.";
+  const live = ch.some((c) => c.state === "rollback_failed");
+  const names = (list: PlanChannelResult[]) => list.map((c) => CHANNEL_WORDS[c.channel]).join(" and ");
+  // ★A channel that may still be spending comes first: "retry it" would be wrong for it, so even when another channel runs the page says to pause it.
+  if (live && running.length > 0) return `Running on ${names(running)}, and ${names(ch.filter((c) => c.state === "rollback_failed"))} could not be paused, so it may be spending. Pause it in Campaigns before anything else is retried.`;
+  if (running.length > 0) return `Running on ${names(running)}. ${names(wait)} ${wait.length === 1 ? "has" : "have"} not started: fix what it said and retry it, and the rest keep running.`;
+  if (live) return "A channel could not be paused again, so it may still be spending. Pause it in Campaigns.";
+  // From the channels themselves, never the plan's outcome word: a paused campaign (rolled back, or refused after it was made) is the reason "nothing was created" would be wrong.
+  const paused = ch.some((c) => c.state === "rolled_back" || c.state === "created_paused" || c.campaignId !== undefined || (c.campaignIds?.length ?? 0) > 0);
+  return paused
+    ? "One channel could not start, so what was made is paused. Nothing is spending. Fix what it said and retry that channel."
+    : "Nothing was created and nothing is spending. Fix what each channel needs, then start again.";
+}
