@@ -17,7 +17,7 @@ import { DefaultChatTransport, type UIMessage } from "ai";
 import { API_BASE_URL, getCsrfToken, newActionKey } from "@/lib/api";
 import { useAskContext } from "@/providers/ask-context-provider";
 import { useAuth } from "@/providers/auth-provider";
-import { isPageTool, runPageTool } from "@/lib/page-agent";
+import { isPageTool, PAGE_TOOL_LABEL, runPageTool } from "@/lib/page-agent";
 import { pendingConfirms, resetConfirms, subscribeConfirms } from "@/lib/page-agent-confirm";
 
 /** The page context sent when the "this page" chip is off: the whole org, no page hint. */
@@ -73,6 +73,14 @@ class AskTurn {
   key: Record<string, string> = {};
   abort = new AbortController();
   retries = 0;
+  /** Which question this is: a page call belongs to the one that made it, and a later question never takes its answer. */
+  id = 0;
+  /** Page tool calls this question has made, counted as they arrive (not from the messages, which lag a render). */
+  rounds = 0;
+  /** Counts one page tool call and returns how many this question has made. */
+  countRound(): number {
+    return ++this.rounds;
+  }
   open(business: string | undefined) {
     if (this.openNow !== undefined && business !== this.openNow) this.end();
     this.openNow = business;
@@ -94,6 +102,8 @@ class AskTurn {
     this.key = newActionKey();
     this.askedOn = this.openNow;
     this.retries = 0;
+    this.rounds = 0;
+    this.id++;
     this.abort = new AbortController();
   }
 }
@@ -148,13 +158,19 @@ export function useAsk(threadId: string, opts: { initialMessages?: UIMessage[] }
     onToolCall: ({ toolCall }) => {
       if (!isPageTool(toolCall.toolName)) return;
       const tool = toolCall.toolName;
-      // Past the cap nothing is run: the server stops the question at the same number.
-      const rounds = (chatRef.current?.messages.at(-1)?.parts as PartLike[] | undefined)?.filter((p) => isPageTool(toolNameOfPart(p) ?? "")).length ?? 0;
-      if (turn.ended() || rounds > MAX_PAGE_TOOL_ROUNDS) return;
+      const callTurn = turn.id;
+      if (turn.ended()) return;
+      // Past the cap nothing is run (the server stops the question at the same number), but the call is answered with an error, so its part settles and the chat is not
+      // left reading busy for a result that will never come.
+      if (turn.countRound() > MAX_PAGE_TOOL_ROUNDS) {
+        const output = { label: PAGE_TOOL_LABEL[tool], ok: false, error: "This question has used all the steps it may take on the page." };
+        chatRef.current?.addToolOutput({ tool, toolCallId: toolCall.toolCallId, output } as never);
+        return;
+      }
       // Not awaited: the SDK holds the stream while this returns, and the result is added when the page has answered. A question that ended meanwhile (Stop, another
       // business, a new question) gets no output and so no follow-up.
       void runPageTool(tool, toolCall.input, { askedOn: turn.askedOn, openNow: turn.openNow, signal: turn.abort.signal }).then((output) => {
-        if (turn.ended()) return;
+        if (turn.ended() || turn.id !== callTurn) return;
         chatRef.current?.addToolOutput({ tool, toolCallId: toolCall.toolCallId, output } as never);
       });
     },

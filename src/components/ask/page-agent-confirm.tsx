@@ -11,9 +11,17 @@ const NONE: readonly never[] = [];
  * The question Ask (or a browser agent) puts to the person before it presses something that spends, sends or starts, in the look of an Ask action card. It is
  * hidden from the agent bridge (`data-agent-hidden`), so an agent can neither read it nor press Allow: only a person's own press answers. Closing it any other way is a no.
  */
+/** The full text behind a confirm sentence: the control the sentence came from may carry it whole as `data-agent-detail` (a reply's draft), which the model-visible sentence only quotes in part. */
+function detailOf(sentence: string | undefined): string | undefined {
+  if (!sentence || typeof document === "undefined") return undefined;
+  const el = Array.from(document.querySelectorAll("[data-agent-confirm][data-agent-detail]")).find((e) => e.getAttribute("data-agent-confirm") === sentence);
+  return el?.getAttribute("data-agent-detail") ?? undefined;
+}
+
 export function PageAgentConfirm() {
   const pending = useSyncExternalStore(subscribeConfirms, pendingConfirms, () => NONE);
   const current = pending[0];
+  const detail = detailOf(current?.sentence);
   return (
     <AlertDialog
       open={current !== undefined}
@@ -26,6 +34,7 @@ export function PageAgentConfirm() {
       <AlertDialogContent data-agent-hidden data-slot="page-agent-confirm" className="fixed top-1/2 left-1/2 z-[90] w-[min(26rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-lg border bg-background p-4 shadow-xl">
         <AlertDialogTitle className="font-display text-base font-semibold">Ask Peakhour wants to do this on the page</AlertDialogTitle>
         <AlertDialogDescription className="mt-1 text-sm text-muted-foreground">{current?.sentence}</AlertDialogDescription>
+        {detail && <p data-slot="page-agent-confirm-detail" className="mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap rounded-md border bg-muted/40 p-2 text-sm">{detail}</p>}
         <p className="mt-2 text-micro text-muted-foreground">Nothing happens unless you allow it. It goes through the same check as when you press it yourself.</p>
         <div className="mt-4 flex justify-end gap-2">
           <AlertDialogClose render={<AskButton />}>Not now</AlertDialogClose>

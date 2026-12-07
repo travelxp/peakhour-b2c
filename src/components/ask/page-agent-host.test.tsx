@@ -28,7 +28,7 @@ async function mount() {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  await act(async () => { root!.render(<><Button data-agent-confirm="Sends the campaign to 120 shoppers" onClick={pressed}>Send campaign</Button><Button data-agent-free="" onClick={() => pressed("plain")}>Open report</Button><Button onClick={() => pressed("unmarked")}>Run report</Button><PageAgentHost /></>); });
+  await act(async () => { root!.render(<><Button data-agent-confirm="Sends the campaign to 120 shoppers" onClick={pressed}>Send campaign</Button><Button data-agent-confirm="Sends this reply: &quot;Hello…&quot;" data-agent-detail="Hello, the whole of the draft goes here, to the very last word." onClick={pressed}>Send reply</Button><Button data-agent-free="" onClick={() => pressed("plain")}>Open report</Button><Button onClick={() => pressed("unmarked")}>Run report</Button><PageAgentHost /></>); });
   // the host loads the bridge after mount
   for (let i = 0; i < 40 && registered.size < 3; i++) await tick();
 }
@@ -56,6 +56,14 @@ describe("the page agent host", () => {
     await act(async () => { answer(pendingConfirms()[0]!.id, true); });
     await again;
     expect(pressed).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the person the whole draft, though the sentence the model sees quotes only the start", async () => {
+    await mount();
+    const run = registered.get("act")!.execute({ steps: [{ ref: "Send reply", action: "press" }] });
+    await tick();
+    expect(document.querySelector("[data-slot=page-agent-confirm-detail]")?.textContent).toBe("Hello, the whole of the draft goes here, to the very last word.");
+    await act(async () => { answer(pendingConfirms()[0]!.id, false); await run; });
   });
 
   it("a button with no mark at all asks the person, and is not pressed until they allow it", async () => {

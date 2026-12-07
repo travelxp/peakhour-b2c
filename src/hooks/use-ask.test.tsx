@@ -22,10 +22,11 @@ vi.mock("@/providers/ask-context-provider", () => ({ useAskContext: () => ({ get
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: h.business ? { _id: h.business } : null }) }));
 vi.mock("@/lib/page-agent", () => ({
   isPageTool: (n: string) => ["snapshot", "act", "query"].includes(n),
+  PAGE_TOOL_LABEL: { snapshot: "Looked at this page", act: "Changed this page", query: "Found something on this page" },
   runPageTool: async (tool: string, input: unknown, run: { askedOn?: string; openNow?: string; signal?: AbortSignal }) => { h.ran.push({ tool, input, ...run }); await h.hold; return h.output; },
 }));
 
-const { useAsk, pageToolsAnswered, MAX_PAGE_TOOL_ROUNDS } = await import("./use-ask");
+const { useAsk, pageToolsAnswered, pageToolPending, MAX_PAGE_TOOL_ROUNDS } = await import("./use-ask");
 const { askThePerson, pendingConfirms, resetConfirms } = await import("@/lib/page-agent-confirm");
 
 const sse = (chunks: unknown[]) => chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join("") + "data: [DONE]\n\n";
@@ -193,6 +194,55 @@ describe("a turn ends on Stop or a business switch", () => {
     await idle();
     expect(old.aborted).toBe(true);
     expect(h.requests.at(-1)!.headers["idempotency-key"]).toBe("click-2");
+  });
+});
+
+describe("the page tool cap", () => {
+  it("a call past the cap is not run but answered with an error, so the chat does not stay busy", async () => {
+    await mount();
+    const many = sse([
+      { type: "start", messageId: "a1" }, { type: "start-step" },
+      ...Array.from({ length: MAX_PAGE_TOOL_ROUNDS + 1 }, (_, i) => ({ type: "tool-input-available", toolCallId: `c${i}`, toolName: "query", input: {} })),
+      { type: "finish-step" }, { type: "finish" },
+    ]);
+    h.replies = [many];
+    await send("set it");
+    await idle();
+    expect(h.ran).toHaveLength(MAX_PAGE_TOOL_ROUNDS);
+    expect(JSON.stringify(chat.messages.at(-1)!.parts)).toContain("used all the steps");
+    expect(pageToolPending(chat.messages)).toBe(false);
+    expect(chat.status).toBe("ready");
+    expect(h.requests).toHaveLength(1);
+  });
+  it("the count restarts with the next question", async () => {
+    await mount();
+    h.replies = [toolTurn("c1", "act", { steps: [] }), textTurn("ok")];
+    await send("set it");
+    await idle();
+    h.replies = [toolTurn("c2", "act", { steps: [] }), textTurn("ok")];
+    await send("set it again");
+    await idle();
+    expect(h.ran).toHaveLength(2);
+  });
+});
+
+describe("a late page answer belongs to its own question", () => {
+  it("after Stop and a new question, the old call's answer adds nothing and sends nothing", async () => {
+    await mount();
+    const release = holdTool();
+    h.replies = [toolTurn("c1", "act", { steps: [] })];
+    await send("set it");
+    await idle();
+    await act(async () => { void chat.stop(); });
+    h.hold = undefined;
+    h.replies = [textTurn("fine").replace('"a1"', '"a2"')];
+    await send("how many orders");
+    await idle();
+    const before = h.requests.length;
+    release();
+    await idle();
+    expect(h.requests).toHaveLength(before);
+    expect(JSON.stringify(chat.messages)).not.toContain("Changed this page");
   });
 });
 

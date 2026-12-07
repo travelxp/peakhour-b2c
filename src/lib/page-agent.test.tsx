@@ -115,3 +115,23 @@ describe("what the model may read about people", () => {
     expect(JSON.stringify(inbox)).not.toContain("919812345678");
   });
 });
+
+describe("masking", () => {
+  it("leaves dates alone and still masks a phone beside one", () => {
+    const out = maskPeople([{ ref: "r", component: "row", label: "Orders", row: "On 2026-12-07 and 07/12/2026 call +91 98123 45678" }], "/dashboard/website") as { row: string }[];
+    expect(out[0].row).toContain("2026-12-07");
+    expect(out[0].row).toContain("07/12/2026");
+    expect(out[0].row).not.toContain("98123 45678");
+  });
+  it("covers the reviews, requests, team and content routes", () => {
+    for (const path of ["/dashboard/presence/reviews", "/dashboard/presence/requests", "/dashboard/settings/team", "/dashboard/content/x"]) {
+      const out = maskPeople([{ ref: "r", component: "row", label: "L", row: "Asha K. wrote" }], path) as { row?: string }[];
+      expect(out[0].row, path).toBeUndefined();
+    }
+  });
+  it("an act's report is masked too: what appeared, the values and the error text", async () => {
+    await mount();
+    const r = await runPageTool("act", { steps: [{ ref: "No such 919812345678 control", action: "press" }] }, here);
+    expect(JSON.stringify(r)).not.toContain("919812345678");
+  });
+});

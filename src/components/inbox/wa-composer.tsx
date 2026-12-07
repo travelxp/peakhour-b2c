@@ -352,7 +352,7 @@ export function WaComposer({
             />
             <span>{mem.text.trim().length > textMax ? problem : `${mem.text.trim().length}/${textMax}`}</span>
           </span>
-          <Button size="sm" disabled={Boolean(problem) || mem.pending} data-agent-confirm={`Sends this reply to ${maskedCustomerLabel(customerName, threadId)}: "${mem.text.trim().length > 120 ? `${mem.text.trim().slice(0, 120)}…` : mem.text.trim()}"`} onClick={() => submit("button")}>
+          <Button size="sm" disabled={Boolean(problem) || mem.pending} data-agent-detail={mem.text.trim()} data-agent-confirm={`Sends this reply to ${maskedCustomerLabel(customerName, threadId)}: "${mem.text.trim().length > 120 ? `${mem.text.trim().slice(0, 120)}…` : mem.text.trim()}"`} onClick={() => submit("button")}>
             {mem.pending ? "Sending…" : confirm ? "Send again anyway" : "Send"}
           </Button>
         </div>
