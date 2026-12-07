@@ -42,6 +42,7 @@ import { BackLink } from "./ui-bits";
 import { useCampaignDetail, type CampaignDetail } from "./use-campaign-detail";
 import { useStartedPlans } from "./use-plan-drafts";
 import { PlanResultCard } from "./started-screen";
+import { VIEWER_PAUSE_NOTE, useCanPause } from "./use-can-pause";
 import { MetaAdsTab } from "./meta-ads-tab";
 
 function moneyIn(currency: string | undefined) {
@@ -317,11 +318,12 @@ function adStatusWords(status: string): string {
 
 /**
  * Ads: every ad the campaign holds with its own status in plain words, and the ad actions the channel has. Meta: pause or resume one ad, and its own figures
- * (`insightsByLevel`). Google: pause or resume one ad. The other channels list their ads read-only and say where to change them. Pausing is open to everyone; resuming spends, so
+ * (`insightsByLevel`). Google: pause or resume one ad. The other channels list their ads read-only and say where to change them. Pausing is open to an editor, admin or owner; resuming spends, so
  * only the owner or an admin (the api decides too). Text, picture and button are changed in the channel's own manager.
  */
 function AdsTab({ detail, manager, managerUrl, canSpend, refetch }: { detail: CampaignDetail; manager: string; managerUrl: string; canSpend: boolean; refetch: () => void }) {
   const qc = useQueryClient();
+  const canPause = useCanPause();
   const [asking, setAsking] = React.useState<{ id: string; name: string } | null>(null);
   // Meta has its own Ads tab (MetaAdsTab); this one reads every other channel, and Google can pause or resume an ad.
   const canAct = detail.channel === "google" || detail.channel === "tiktok";
@@ -347,7 +349,7 @@ function AdsTab({ detail, manager, managerUrl, canSpend, refetch }: { detail: Ca
               <b className="min-w-0 flex-1 truncate font-medium">{a.name}</b>
               {a.statusUnknown ? <span className="text-micro text-muted-foreground">Status is shown in {manager}</span> : <StatusPill tone={running ? "ok" : "med"}>{adStatusWords(a.status)}</StatusPill>}
               {canAct && (running ? (
-                <SdkButton aria-label={`${AGENT_CHANNEL[detail.channel]} pause ad ${a.name}`} className={SMALL_BTN_CLS} disabled={set.isPending} onClick={() => set.mutate({ id: a.id, to: "paused" })}>Pause</SdkButton>
+                <SdkButton aria-label={`${AGENT_CHANNEL[detail.channel]} pause ad ${a.name}`} className={SMALL_BTN_CLS} disabled={canPause === false || set.isPending} onClick={() => set.mutate({ id: a.id, to: "paused" })}>Pause</SdkButton>
               ) : (
                 <SdkButton aria-label={`${AGENT_CHANNEL[detail.channel]} resume ad ${a.name}`} className={SMALL_BTN_CLS} data-agent-confirm={`Resume the ad ${a.name}: it starts showing and spending again`} disabled={set.isPending || !canSpend} onClick={() => setAsking({ id: a.id, name: a.name })}>Resume</SdkButton>
               ))}
@@ -356,7 +358,8 @@ function AdsTab({ detail, manager, managerUrl, canSpend, refetch }: { detail: Ca
         })}
       </ul>
       {detail.channel === "x" && <p data-slot="x-no-ad-pause" className="text-micro text-muted-foreground">X pauses ads by the group they sit in, not one by one, so there is no pause for a single ad here. Pause the whole campaign to stop them, or remove one in {manager}.</p>}
-      {canAct && !canSpend && <p className="text-micro text-muted-foreground">Resuming an ad spends, so it needs the owner or an admin. Anyone can pause one.</p>}
+      {canAct && !canSpend && <p className="text-micro text-muted-foreground">Resuming an ad spends, so it needs the owner or an admin.</p>}
+      {canAct && canPause === false && <p data-slot="role-note" className="text-micro text-muted-foreground">{VIEWER_PAUSE_NOTE}</p>}
       <p className="text-sm text-muted-foreground">Ad text, button, link and enhancements are changed in {manager}. <a className="underline" href={managerUrl} target="_blank" rel="noreferrer noopener">Open {manager}</a> · <Link className="underline" href="/dashboard/growth/campaigns/creatives">Ad creatives</Link> holds the ads Peakhour wrote.</p>
       <ConfirmAction
         open={asking !== null}
