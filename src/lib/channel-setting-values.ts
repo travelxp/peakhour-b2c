@@ -94,7 +94,7 @@ export function settingValue(plan: CampaignPlan, channel: SettingsChannelKey, ro
       return plan.startDate && plan.endDate ? `${plan.startDate} to ${plan.endDate}` : row.startText;
     // ★The brief's places are only words: no channel reads them, so a channel with no places of its own runs in the business's country. Say that, never the brief's places.
     case "locations":
-      return "Your business's own country. Add places here to narrow it";
+      return "Your business's country";
     case "landingUrl":
       return plan.landingUrl.trim() ? plan.landingUrl.trim() : row.startText;
     case "name":

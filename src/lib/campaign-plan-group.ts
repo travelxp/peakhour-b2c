@@ -44,6 +44,13 @@ export function groupByPlan(rows: readonly CampaignRow[], plans: readonly Campai
         items.push({ channel: result.channel, row, result });
       }
     }
+    // A campaign the plan made carries the plan's id: one an earlier Start left paused stays under the plan's guard and result, even when a later Retry's record no longer names it.
+    for (const row of rows) {
+      if (row.planId !== plan.id || taken.has(rowKey(row))) continue;
+      const channel = PLATFORM_PANEL[row.platform];
+      taken.add(rowKey(row));
+      items.push({ channel, row, result: plan.start.channels.find((c) => c.channel === channel) ?? { channel, state: "created_paused", campaignId: row.id } });
+    }
     if (items.length === 0) continue;
     const spends = items.map((i) => i.row.spend);
     const values = spends.map(figureValue);

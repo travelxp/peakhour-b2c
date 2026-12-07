@@ -462,6 +462,8 @@ export interface ChannelsResponse {
     id: string;
     /** The platform's own campaign id: the Meta and X campaign pages read the platform's list, so they open by it. Absent when the row recorded none. */
     platformCampaignId?: string;
+    /** The plan that made it (`ad_campaigns.planId`, written by Start); absent for a campaign made by hand. */
+    planId?: string;
     platform: AdPlatform;
     name: string;
     status: string;

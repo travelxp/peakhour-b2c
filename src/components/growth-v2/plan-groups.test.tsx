@@ -41,6 +41,13 @@ describe("Campaigns grouped under their plan", () => {
     expect(html).toContain("/dashboard/growth/campaigns/120000?channel=meta");
     expect(html).not.toContain("campaigns/aaaaaaaaaaaaaaaaaaaaaaaa?");
   });
+  it("★a paused campaign an earlier Start made stays under its plan by planId, even when the latest record no longer names it", () => {
+    const plan: CampaignPlan = { ...base, id: "p4", name: "Retried plan", status: "start_failed", start: { at: "x", outcome: "rolled_back", channels: [{ channel: "google", state: "started", campaignId: "g9" }] } };
+    const old = { ...row("meta", "m-old", 7), planId: "p4" } as CampaignRow;
+    const { groups, rest } = groupByPlan([row("google_ads", "g9", 3), old, row("meta", "m-other", 1)], [plan]);
+    expect(groups[0]!.items.map((i) => i.row.id).sort()).toEqual(["g9", "m-old"]);
+    expect(rest.map((r) => r.id)).toEqual(["m-other"]);
+  });
   it("draws nothing when no plan has a campaign in the list", () => {
     expect(renderToStaticMarkup(<PlanGroups groups={[]} data={data} />)).toBe("");
   });
