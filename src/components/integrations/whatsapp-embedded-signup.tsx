@@ -87,14 +87,14 @@ type ConnectSource = "peakhour" | "shopify" | "wordpress";
  *  land on whatever workspace the dashboard tab last had active. */
 interface TargetBusinessResult {
   shop: string;
-  isMember: boolean;
+  isMember?: boolean;
   businessId?: string;
   businessName?: string | null;
   matchesActive?: boolean;
 }
 
 /** Resolution phases for the store→business lookup (shop flow only). */
-type TargetPhase = "na" | "resolving" | "ok" | "not_linked" | "not_member" | "error";
+type TargetPhase = "na" | "resolving" | "ok" | "not_linked" | "error";
 
 interface TargetState {
   phase: TargetPhase;
@@ -327,8 +327,9 @@ function WhatsAppEmbeddedSignupForBusiness({
           { shop },
         );
         if (cancelled) return;
-        if (!t.isMember || !t.businessId) {
-          setTarget({ phase: "not_member" });
+        // (a non-member gets the unlinked-store 404, handled in the catch below: there is no separate answer to read here)
+        if (!t.businessId) {
+          setTarget({ phase: "error" });
         } else {
           setTarget({
             phase: "ok",
@@ -790,7 +791,6 @@ function WhatsAppEmbeddedSignupForBusiness({
   if (
     shop &&
     (target.phase === "not_linked" ||
-      target.phase === "not_member" ||
       target.phase === "error")
   ) {
     const blocked =
@@ -801,15 +801,10 @@ function WhatsAppEmbeddedSignupForBusiness({
             title: "Store not linked, or not your account",
             body: `${shop} isn’t linked to Peakhour yet, or it belongs to a different Peakhour account than the one you’re signed in with. Complete store setup, or sign in with the account that owns it, then connect WhatsApp from your store’s Connected accounts page.`,
           }
-        : target.phase === "not_member"
-          ? {
-              title: "Sign in with the store’s account",
-              body: `You’re signed in with a different Peakhour account than the one that owns ${shop}. Sign in with that account, then reopen “Connect WhatsApp” from your store.`,
-            }
-          : {
-              title: "Couldn’t verify your store",
-              body: `We couldn’t confirm which workspace ${shop} belongs to. Please try again in a moment.`,
-            };
+        : {
+            title: "Couldn’t verify your store",
+            body: `We couldn’t confirm which workspace ${shop} belongs to. Please try again in a moment.`,
+          };
     return (
       <Card className="border-warning/40 bg-warning/5">
         <CardHeader>

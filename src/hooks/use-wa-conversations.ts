@@ -442,7 +442,7 @@ export function useDeleteContactData() {
   const { business } = useAuth();
   const biz = business?._id ?? "none";
   return useMutation({
-    mutationFn: (threadId: string) => api.delete<{ erased: true; held?: { deferred: number } }>(`${mountOf(threadId)}/contact-data`),
+    mutationFn: (threadId: string) => api.delete<{ erased: boolean; residual?: number; held?: { deferred: number } }>(`${mountOf(threadId)}/contact-data`),
     onSuccess: (_r, threadId) => {
       void qc.invalidateQueries({ queryKey: ["wa-conversations", biz] });
       void qc.invalidateQueries({ queryKey: ["storefront-chats", biz] });
