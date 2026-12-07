@@ -30,7 +30,8 @@ vi.mock("./use-plan-drafts", () => ({
   usePlanWords: () => ({ mutateAsync: async () => ({ fields: {}, restatement: "" }), isPending: false }),
 }));
 
-const { NewCampaignScreen, STANDARD_DRAFT_LINE } = await import("./new-campaign-screen");
+const { NewCampaignScreen, STANDARD_DRAFT_LINE, TIME_ZONE_DRAFT_LINE } = await import("./new-campaign-screen");
+const { ApiError } = await import("@/lib/api");
 const { readDraftBasis } = await import("./draft-basis");
 const { draftPlan } = await import("@/lib/api/campaign-plan");
 
@@ -120,5 +121,64 @@ describe("when the draft read fails", () => {
     expect(h.push).toHaveBeenCalledWith("/dashboard/growth/campaigns/new/plan?draft=saved-1");
     expect(readDraftBasis("saved-1")?.split).toBe(STANDARD_DRAFT_LINE);
     expect(STANDARD_DRAFT_LINE).toContain("Nothing was charged");
+  });
+});
+
+describe("one click, one draft", () => {
+  it("makes one draft when the button is pressed twice before the first finishes", async () => {
+    let release!: () => void;
+    h.fromData.mockImplementation(() => new Promise((res) => { release = () => res({ plan: serverDraft("Orders"), basis: { split: "s", budget: "b", gaps: [] } }); }));
+    await mount();
+    const btn = buttonWith("Draft the plan");
+    await act(async () => { btn.click(); btn.click(); });
+    await act(async () => { release(); });
+    expect(h.fromData).toHaveBeenCalledTimes(1);
+    expect(h.created).toHaveLength(1);
+  });
+});
+
+describe("a tapped suggestion is only the draft's source while the text is still its own", () => {
+  it("drops the suggestion key when the person changes the text", async () => {
+    h.fromData.mockResolvedValue({ plan: serverDraft("Christmas hampers"), basis: { split: "s", budget: "b", gaps: [] } });
+    await mount();
+    await act(async () => { buttonWith("Christmas is in 18 days").click(); });
+    const box = host!.querySelector("textarea") as HTMLTextAreaElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, "Something else entirely");
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { buttonWith("Draft the plan").click(); });
+    expect(h.fromData.mock.calls[0]![0]).not.toHaveProperty("suggestionKey");
+  });
+});
+
+describe("a split that no longer fits the plan", () => {
+  it("is dropped with its sentence when the saved plan's apps no longer match it", async () => {
+    // the draft says Meta 60 / LinkedIn 40, but LinkedIn is not on in the plan: the split is stale
+    h.fromData.mockResolvedValue({ plan: { ...serverDraft("x"), channelShares: { meta: 60, linkedin: 40 } }, basis: { split: "Split by cost per result.", budget: "b", gaps: [] } });
+    await mount();
+    await act(async () => { buttonWith("Draft the plan").click(); });
+    expect(h.created[0]).not.toHaveProperty("channelShares");
+    expect(readDraftBasis("saved-1")?.split).toBe("");
+  });
+  it("is kept, with its sentence, when it fits", async () => {
+    h.fromData.mockResolvedValue({ plan: { ...serverDraft("x"), channelShares: { meta: 60, google: 40 } }, basis: { split: "Split by cost per result.", budget: "b", gaps: [] } });
+    await mount();
+    await act(async () => { buttonWith("Draft the plan").click(); });
+    expect(h.created[0]).toMatchObject({ channelShares: { meta: 60, google: 40 } });
+    expect(readDraftBasis("saved-1")?.split).toBe("Split by cost per result.");
+  });
+});
+
+describe("when the business has no time zone", () => {
+  it("says so specifically, and the standard draft keeps the tapped suggestion's products and end date", async () => {
+    h.suggestions = { data: { suggestions: [{ ...SUGGESTIONS[0]!, productIds: ["a".repeat(24)], endDate: "2026-12-24" }], gaps: [] }, isError: false };
+    h.fromData.mockRejectedValue(new ApiError("TIME_ZONE_MISSING", "Set its time zone", 422));
+    await mount();
+    await act(async () => { buttonWith("Christmas is in 18 days").click(); });
+    await act(async () => { buttonWith("Draft the plan").click(); });
+    expect(readDraftBasis("saved-1")?.split).toBe(TIME_ZONE_DRAFT_LINE);
+    expect(TIME_ZONE_DRAFT_LINE).toContain("time zone");
+    expect(h.created[0]).toMatchObject({ productIds: ["a".repeat(24)], endDate: "2026-12-24" });
   });
 });

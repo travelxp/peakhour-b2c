@@ -10,7 +10,7 @@ import { PriceButton } from "@/components/console/price-button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { ApiError } from "@/lib/api";
-import { CHANNEL_WORDS, PLAN_GOALS, applyWords, connectedChannels, draftPlan, focusChannelFrom, planUnclearQuestion, withFocusChannel, type PlanDraftAnswer, type PlanGoalKey, type PlanSuggestion } from "@/lib/api/campaign-plan";
+import { CHANNEL_WORDS, PLAN_GOALS, activeApps, applyWords, channelSharesFor, connectedChannels, draftPlan, focusChannelFrom, planUnclearQuestion, withFocusChannel, type PlanDraftAnswer, type PlanGoalKey, type PlanSuggestion } from "@/lib/api/campaign-plan";
 import { PEAKS_ACTIONS } from "@/lib/api/peaks";
 import { usePeaksQuote, quoteTokenFor } from "@/hooks/use-peaks-quote";
 import { useAuth } from "@/providers/auth-provider";
@@ -36,6 +36,9 @@ const DETAIL_KEYS: BriefTokenKey[] = ["product", "who", "where", "when"];
 export const WORDS_MIN = 3;
 
 /** The line shown when the draft could not read the store's data and used the standard one. Nothing was charged: drafting from data is free. */
+/** The line when the business has no time zone, so the api could not work out today for its store: the draft is the standard one, and the person is told what to set. */
+export const TIME_ZONE_DRAFT_LINE = "Your business has no time zone set, so Peakhour could not read your store's data for this draft. It uses the standard channel split. Set the time zone in your business settings, then draft again. Nothing was charged.";
+
 export const STANDARD_DRAFT_LINE = "Peakhour could not read your store's data just now, so this draft uses the standard channel split. Nothing was charged.";
 
 /** What a refused or failed draft says to the merchant; the sentence's own question is shown by the caller. */
@@ -72,6 +75,10 @@ export function NewCampaignScreen() {
   const [chips, setChips] = React.useState<DraftChips>(NO_CHIPS);
   /** The suggestion the person tapped: its key goes to the api so the draft keeps its products and its occasion's end date. Cleared when the goal changes. */
   const [picked, setPicked] = React.useState<PlanSuggestion | null>(null);
+  /** True from the click to the end of the whole draft: a double click makes one draft, whatever each mutation reports in between. */
+  const [drafting, setDrafting] = React.useState(false);
+  /** The same guard before React re-renders: two clicks in one tick still make one draft. */
+  const inFlight = React.useRef(false);
   const suggestions = usePlanSuggestions(planCtx.currency);
   const drafts = allDrafts;
   const peakhourDrafts = drafts.filter((p) => p.draftedBy);
@@ -82,10 +89,12 @@ export function NewCampaignScreen() {
   // A sentence is read by the api and priced; the goal alone is drafted here and is free. The price is the api's own quote, never a literal.
   const useWords = sentence.length >= WORDS_MIN && canWords;
   const price = usePeaksQuote(PEAKS_ACTIONS.planInWords, useWords);
-  const busy = words.isPending || create.isPending;
+  const busy = words.isPending || create.isPending || fromData.isPending || drafting;
 
   async function draft() {
-    if (!planCtx.connections || !planCtx.currency || busy) return;
+    if (!planCtx.connections || !planCtx.currency || busy || inFlight.current) return;
+    inFlight.current = true;
+    setDrafting(true);
     setQuestion(null);
     setFailure(null);
     const now = new Date();
@@ -103,8 +112,15 @@ export function NewCampaignScreen() {
       const drafted = await draftFromData({ ...brief, goal: fields?.goal ?? goal, budget: fields?.budget ?? brief.budget, offer: fields?.offer ?? brief.offer }, now);
       let plan = fields ? applyWords(drafted.plan, fields) : drafted.plan;
       plan = applyChips(withFocusChannel(plan, focus, planCtx.connections), chips);
+      // A split that no longer fits the apps now on (a tapped chip or a sentence changed them) is dropped, and the sentence that described it with it: the page never says "split by cost per result" over a split Start would not use.
+      let basis = drafted.basis;
+      if (plan.channelShares && !channelSharesFor(plan.channelShares, activeApps(plan))) {
+        const { channelShares: _stale, ...rest } = plan;
+        plan = rest;
+        basis = { ...basis, split: "" };
+      }
       const saved = await create.mutateAsync(plan);
-      storeDraftBasis(saved.id, drafted.basis, drafted.suggestion?.fact);
+      storeDraftBasis(saved.id, basis, drafted.suggestion?.fact);
       router.push(`/dashboard/growth/campaigns/new/plan?draft=${encodeURIComponent(saved.id)}`);
     } catch (err) {
       const q = planUnclearQuestion(err);
@@ -116,6 +132,9 @@ export function NewCampaignScreen() {
         setFailure(draftErrorLine(err));
         if (err instanceof ApiError && err.code === "QUOTE_NOT_HONOURED") void queryClient.resetQueries({ queryKey: ["peaks-quote"] });
       }
+    } finally {
+      inFlight.current = false;
+      setDrafting(false);
     }
   }
 
@@ -135,8 +154,13 @@ export function NewCampaignScreen() {
         ...(picked ? { suggestionKey: picked.key } : {}),
         ...(focus ? { focusChannel: focus } : picked?.focusChannel ? { focusChannel: picked.focusChannel } : {}),
       });
-    } catch {
-      return { plan: draftPlan(brief, { id: "new", now, currency, connections: planCtx.connections! }), basis: { split: STANDARD_DRAFT_LINE, budget: "", gaps: [] } };
+    } catch (err) {
+      const noZone = err instanceof ApiError && err.code === "TIME_ZONE_MISSING";
+      let local = draftPlan(brief, { id: "new", now, currency, connections: planCtx.connections! });
+      // The tapped suggestion still gives the draft its products and its occasion's end date, as the api's draft would.
+      if (picked?.productIds?.length) local = { ...local, productIds: picked.productIds.slice(0, 50) };
+      if (picked?.endDate && picked.endDate >= local.startDate) local = { ...local, endDate: picked.endDate };
+      return { plan: local, basis: { split: noZone ? TIME_ZONE_DRAFT_LINE : STANDARD_DRAFT_LINE, budget: "", gaps: [] } };
     }
   }
 
@@ -168,7 +192,7 @@ export function NewCampaignScreen() {
         </div>
         <label className="block space-y-1.5">
           <span className="sr-only">Describe the campaign</span>
-          <Textarea value={text} onChange={(e) => setText(e.target.value)} maxLength={600} rows={3} placeholder="For example: Sell Christmas hampers to companies in Kochi and Bengaluru before 20 Dec" />
+          <Textarea value={text} onChange={(e) => { setText(e.target.value); if (picked && e.target.value !== picked.text) setPicked(null); }} maxLength={600} rows={3} placeholder="For example: Sell Christmas hampers to companies in Kochi and Bengaluru before 20 Dec" />
         </label>
         {DETAIL_KEYS.some((k) => tokens[k]) && (
           <p className="flex flex-wrap items-center gap-2 text-sm" aria-live="polite">

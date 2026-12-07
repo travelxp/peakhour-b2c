@@ -65,7 +65,8 @@ export const PLAN_APPS: readonly PlanAppDef[] = [
   { key: "youtube", channel: "google", weight: 8 },
   { key: "linkedin", channel: "linkedin", weight: 15 },
   { key: "x", channel: "x", weight: 8 },
-  { key: "tiktok", channel: "tiktok", weight: 6 },
+  // The api gives TikTok no share of the budget until it creates there (`APP_WEIGHT`), so none here: the page shows the split Start sends. Raise this with the api's.
+  { key: "tiktok", channel: "tiktok", weight: 0 },
 ];
 
 export function appDef(key: PlanAppKey): PlanAppDef {
@@ -225,13 +226,17 @@ export function activeApps(plan: Pick<CampaignPlan, "apps">): PlanAppKey[] {
  * The plan's own split between channels, or null when it does not apply: its keys must be EXACTLY the channels that are on and the percents must add to 100. Switch an app on or off and a stale
  * split is ignored (the fixed weights take over), never half-applied. The api's `sharesFor` is this rule; Start, the forecast and the preflight read the same one.
  */
-export function channelSharesFor(shares: ChannelShares | undefined, on: readonly PlanAppKey[]): ChannelShares | null {
+export function channelSharesFor(shares: ChannelShares | undefined, allOn: readonly PlanAppKey[]): ChannelShares | null {
   if (!shares) return null;
+  const on = budgeted(allOn);
   const channels = [...new Set(on.map((k) => appDef(k).channel))].sort();
   const keys = (Object.keys(shares) as SettingsChannelKey[]).sort();
   if (channels.length === 0 || keys.length !== channels.length || keys.some((k, i) => k !== channels[i])) return null;
   return keys.reduce((a, k) => a + (shares[k] ?? 0), 0) === 100 ? shares : null;
 }
+
+/** The apps that take a share of the budget: an app with no weight cannot be created on yet, and the api's `activeApps` leaves it out of every split (TikTok today). */
+const budgeted = (on: readonly PlanAppKey[]): PlanAppKey[] => on.filter((k) => appDef(k).weight > 0);
 
 /** `total` over `weights` (one entry per key), in whole units; the largest weight takes the rounding remainder so the parts add up to `total` exactly. */
 function splitByWeights<K extends string>(total: number, keys: readonly K[], weights: readonly number[]): Record<K, number> {
@@ -253,8 +258,9 @@ function splitByWeights<K extends string>(total: number, keys: readonly K[], wei
  * Split `total` across the apps that are on, by weight, or by the plan's own channel split when it applies (then each channel gets its percent and its apps share that by weight).
  * The parts always add up to `total` exactly (the largest share takes the rounding remainder), so "the total stays the same" is true to the cent. Whole units; a plan under one unit per app gets 0 shares.
  */
-export function splitBudget(total: number, on: readonly PlanAppKey[], shares?: ChannelShares): Record<string, number> {
+export function splitBudget(total: number, allOn: readonly PlanAppKey[], shares?: ChannelShares): Record<string, number> {
   const out: Record<string, number> = {};
+  const on = budgeted(allOn);
   if (!on.length || !(total > 0)) return out;
   const applied = channelSharesFor(shares, on);
   if (applied) {
