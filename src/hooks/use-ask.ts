@@ -9,7 +9,7 @@
  * body so the server activates the right engines.
  */
 
-import { useMemo } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { API_BASE_URL, getCsrfToken } from "@/lib/api";
@@ -47,5 +47,22 @@ export function useAsk(threadId: string, opts: { initialMessages?: UIMessage[] }
     [getPageContext],
   );
 
-  return useChat({ id: threadId, transport, ...(opts.initialMessages ? { messages: opts.initialMessages } : {}) });
+  // The SDK's `sendMessage` never rejects on a request error: it sets status "error" and RESOLVES. `onError` runs before that resolution, so a flag it sets is already true when the await returns.
+  const failed = useRef(false);
+  const chat = useChat({ id: threadId, transport, onError: () => { failed.current = true; }, ...(opts.initialMessages ? { messages: opts.initialMessages } : {}) });
+  const { sendMessage } = chat;
+  /** Sends and says whether the request really went through (false on a request error or a failed stream). Never rejects. */
+  const sendChecked = useCallback(
+    async (...args: Parameters<typeof sendMessage>): Promise<boolean> => {
+      failed.current = false;
+      try {
+        await sendMessage(...args);
+      } catch {
+        return false;
+      }
+      return !failed.current;
+    },
+    [sendMessage],
+  );
+  return { ...chat, sendChecked };
 }

@@ -48,7 +48,7 @@ export function AskConversation({
   /** Re-opens a saved thread. */
   initialMessages?: UIMessage[];
 }) {
-  const { messages, sendMessage, status, error, stop, regenerate } = useAsk(threadId, { initialMessages });
+  const { messages, sendMessage, sendChecked, status, error, stop, regenerate } = useAsk(threadId, { initialMessages });
   const routeKey = routeKeyFromPath(usePathname() ?? "");
   // With the page chip off the question is whole-org, so the examples are the general ones.
   const area = usePage ? askAreaOf(routeKey) : "home";
@@ -125,10 +125,6 @@ export function AskConversation({
   const { ids: confirmedCards, mark: markConfirmed, markPart } = useConfirmedCards(threadId);
   // Same identity while its entries are the same, so the memoised messages are not drawn again on every streamed token.
   const answeredNow = answeredParts(confirmedCards, messages);
-  const errorRef = useRef(error);
-  useEffect(() => {
-    errorRef.current = error;
-  });
   const answeredRef = useRef(answeredNow);
   if (answeredRef.current.size !== answeredNow.size || [...answeredNow].some(([k, v]) => answeredRef.current.get(k) !== v)) answeredRef.current = answeredNow;
   const answered = answeredRef.current;
@@ -137,12 +133,12 @@ export function AskConversation({
     (text: string, meta: AnswerMeta, key: string) => {
       setStopped(false);
       // The api remembers the answer (a reload shows it read-only) only once the send went through: a failed send leaves the part open to answer again.
-      void Promise.resolve(sendMessage({ text, metadata: meta }, { body: { usePage } })).then(
-        () => { if (!errorRef.current) markPart(key); },
-        () => setRetry((n) => n + 1),
-      );
+      void sendChecked({ text, metadata: meta }, { body: { usePage } }).then((sent) => {
+        if (sent) markPart(key);
+        else setRetry((n) => n + 1);
+      });
     },
-    [sendMessage, usePage, markPart],
+    [sendChecked, usePage, markPart],
   );
 
   const onFeedback = useCallback(

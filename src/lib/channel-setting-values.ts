@@ -18,12 +18,23 @@ export function withSettingValue(plan: CampaignPlan, channel: SettingsChannelKey
   return { channelSettings: next };
 }
 
+/** Deep equality that ignores object key order (a value read back from the server may list its keys differently). */
+export function deepEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => deepEqual(x, b[i]));
+  const ka = Object.keys(a as object);
+  const kb = Object.keys(b as object);
+  return ka.length === kb.length && ka.every((k) => k in (b as object) && deepEqual((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+}
+
 /**
  * The plan page's settings after the saved plan changed under it (Ask saved one setting while the page was open): what the page has, plus every setting the SERVER changed since
  * the page last saw it (`base` -> `remote`) that the page itself did not touch (`local` still equals `base` for that key). A key the person edited on the page keeps their value.
  */
 export function mergeRemoteSettings(base: CampaignPlan["channelSettings"], local: CampaignPlan["channelSettings"], remote: CampaignPlan["channelSettings"]): CampaignPlan["channelSettings"] {
-  const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  const same = (a: unknown, b: unknown) => deepEqual(a ?? null, b ?? null);
   const out: Record<string, Record<string, SettingValue>> = {};
   const channels = new Set([...Object.keys(base ?? {}), ...Object.keys(local ?? {}), ...Object.keys(remote ?? {})]);
   for (const ch of channels) {

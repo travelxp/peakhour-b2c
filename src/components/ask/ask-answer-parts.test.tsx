@@ -6,12 +6,13 @@ import { installDomStubs, mount, click, byName, settle, type Mounted } from "./_
 const h = vi.hoisted(() => ({
   chat: { messages: [] as unknown[], status: "ready", error: undefined as unknown },
   sendMessage: vi.fn(),
+  sendFails: false,
   get: vi.fn(),
   post: vi.fn(),
   put: vi.fn(),
   patch: vi.fn(),
 }));
-vi.mock("@/hooks/use-ask", () => ({ useAsk: () => ({ ...h.chat, sendMessage: h.sendMessage, stop: vi.fn(), regenerate: vi.fn() }) }));
+vi.mock("@/hooks/use-ask", () => ({ useAsk: () => ({ ...h.chat, sendMessage: h.sendMessage, sendChecked: async (...a: unknown[]) => { await h.sendMessage(...a); return !h.sendFails; }, stop: vi.fn(), regenerate: vi.fn() }) }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard/overview" }));
 vi.mock("@/components/dashboard/action-cost", () => ({ ActionCost: () => null }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "o1" }, orgs: [{ _id: "o1", role: "admin" }], business: { _id: "b1" }, switchBusiness: vi.fn() }) }));
@@ -24,6 +25,7 @@ let m: Mounted;
 beforeAll(installDomStubs);
 beforeEach(() => {
   h.chat = { messages: [], status: "ready", error: undefined };
+  h.sendFails = false;
   h.sendMessage.mockReset().mockResolvedValue(undefined);
   h.post.mockReset().mockResolvedValue({});
   h.get.mockReset().mockImplementation(async (url: string) => (url.includes("/examples") ? { area: null, questions: [], reads: [] } : { labels: {} }));
@@ -72,7 +74,7 @@ describe("answer parts in the thread", () => {
   });
 
   it("a send that fails leaves the part unremembered (it can be answered again)", async () => {
-    h.sendMessage.mockRejectedValue(new Error("offline"));
+    h.sendFails = true; // the real SDK RESOLVES sendMessage and ends in status "error": the hook reports it as not sent (use-ask.test.tsx)
     h.chat.messages = [user("u1", "Show my orders"), ai([uiPart({ label: "x", parts: [CHOICE] }, "call_fail")])];
     m = await mount(view());
     await loaded();
