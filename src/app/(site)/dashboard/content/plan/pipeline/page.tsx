@@ -21,6 +21,7 @@ import { QueryError } from "@/components/dashboard/query-error";
 import { queryViewState } from "@/lib/query-view-state";
 import { EmptyState } from "@/components/molecules/empty-state";
 import { PageIntro } from "@/components/dashboard/page-intro";
+import { useRoleNote } from "@/hooks/use-role-abilities";
 
 /**
  * Content format the user wants the suggestion run to produce. Drives
@@ -117,6 +118,7 @@ async function readSSEStream(
 
 export default function StrategistPage() {
   const queryClient = useQueryClient();
+  const planNote = useRoleNote("edit", "plan a week");
   const [generating, setGenerating] = useState(false);
   const [genMode, setGenMode] = useState<"ideas" | "plan" | null>(null);
   const [genProgress, setGenProgress] = useState<{ step: number; label: string; hint?: string } | null>(null);
@@ -208,7 +210,7 @@ export default function StrategistPage() {
             {genMode === "ideas" ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Sparkles className="mr-1.5 h-4 w-4" />}
             Get Ideas
           </Button>
-          <Button variant="outline" size="sm" onClick={handlePlanWeek} disabled={generating}>
+          <Button variant="outline" size="sm" onClick={handlePlanWeek} disabled={generating || !!planNote} title={planNote ?? undefined}>
             {genMode === "plan" ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <CalendarDays className="mr-1.5 h-4 w-4" />}
             Plan Week
           </Button>

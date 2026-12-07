@@ -1,6 +1,6 @@
 "use client";
 
-import { RoleFence } from "@/components/role-fence";
+import { useRoleNote } from "@/hooks/use-role-abilities";
 import { useId, useState } from "react";
 import Link from "next/link";
 import { Download, Loader2, MessagesSquare, Scale, SearchCheck, Radar } from "lucide-react";
@@ -272,6 +272,7 @@ function StarterSection({ section }: { section: SetSection }) {
   // the candidates are read only for a slot that is open: a slot Meta has not approved yet says so and asks nothing more
   const cand = useKbCandidates(section.channel, section.slot, section.enabled);
   const publish = usePublishSet();
+  const publishNote = useRoleNote("edit", "publish to a channel");
   const [chosen, setChosen] = useState<string[] | null>(null);
   const [replace, setReplace] = useState(false);
   const [outcome, setOutcome] = useState<{ lines: OutcomeLine[]; removedLine: string | null } | null>(null);
@@ -297,7 +298,7 @@ function StarterSection({ section }: { section: SetSection }) {
     }
   };
   return (
-    <RoleFence needs="edit" what="publish to a channel">
+    <>
       <StarterSectionView
         section={section}
         data={cand.data}
@@ -312,8 +313,9 @@ function StarterSection({ section }: { section: SetSection }) {
         onPublish={() => void run()}
         outcome={outcome}
         error={error}
+        publishNote={publishNote}
       />
-    </RoleFence>
+    </>
   );
 }
 
@@ -331,6 +333,7 @@ export function StarterSectionView({
   onPublish,
   outcome,
   error,
+  publishNote,
 }: {
   section: SetSection;
   data: CandidatesResponse | undefined;
@@ -345,6 +348,8 @@ export function StarterSectionView({
   onPublish: () => void;
   outcome: { lines: OutcomeLine[]; removedLine: string | null } | null;
   error: string | null;
+  /** The role note when the member may not publish (only the Publish button is switched off; Try again and the picks stay usable). */
+  publishNote?: string | null;
 }) {
   const uid = useId();
   const max = maxOf(data);
@@ -410,10 +415,11 @@ export function StarterSectionView({
                 </span>
               </span>
             </label>
-            <Button size="sm" disabled={busy || picked.length === 0} onClick={onPublish}>
+            <Button size="sm" disabled={busy || picked.length === 0 || !!publishNote} title={publishNote ?? undefined} onClick={onPublish}>
               {busy && <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />}
               Publish to {setWhere(section.slot)}
             </Button>
+            {publishNote ? <p className="text-micro text-muted-foreground">{publishNote}</p> : null}
           </fieldset>
         )}
         {error && (
