@@ -74,6 +74,8 @@ export interface MetaCampaign {
   stopTime?: string;
   createdTime: string;
   updatedTime: string;
+  /** Peakhour has this campaign on record for this business. `false`: made outside Peakhour (Ads Manager), so it cannot be changed here. Absent from an older api: taken as on record. */
+  onRecord?: boolean;
 }
 
 export interface MetaAdSet {
@@ -89,6 +91,8 @@ export interface MetaAdSet {
   targeting?: Record<string, unknown>;
   startTime?: string;
   endTime?: string;
+  /** Peakhour has this ad set's campaign on record for this business. `false`: made outside Peakhour (Ads Manager), so it cannot be changed here. Absent from an older api: taken as on record. */
+  onRecord?: boolean;
 }
 
 export interface MetaAd {
@@ -98,6 +102,9 @@ export interface MetaAd {
   status: string;
   creativeId: string;
   createdTime: string;
+  /** Peakhour has this ad's campaign on record for this business. `false`: made outside Peakhour (Ads Manager), so it cannot be changed here. Absent from an older api: taken as on record. */
+  onRecord?: boolean;
+
   /** What the ad is really doing (`IN_PROCESS`, `PENDING_REVIEW`, `DISAPPROVED`, `WITH_ISSUES`, `ACTIVE`, `PAUSED`, `CAMPAIGN_PAUSED`...). Absent from an older api. */
   effectiveStatus?: string;
   /** Meta's own review lines, when it gave any. */

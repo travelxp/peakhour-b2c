@@ -615,6 +615,7 @@ function CampaignsSection({
                         figures={rowFigures(kpiState, cRow, account.currency, insightSet.has(c.id))}
                         note={null}
                         accountLine={showAccountLine ? `${account.name} (${metaAdAccountShortId(account.id)})` : undefined}
+                        outside={c.onRecord === false}
                         editor={
                           pauseOnly ? (
                             metaStatusToggle(c.status) && budgetKey(c) !== null ? <LowerBudgetButton account={account} level="campaign" node={c} /> : undefined
@@ -731,6 +732,7 @@ function AdSetRows({
                   return next;
                 })
               }
+              outside={s.onRecord === false}
               editor={pauseOnly && metaStatusToggle(s.status) && budgetKey(s) !== null ? <LowerBudgetButton account={account} level="ad set" node={s} /> : undefined}
               pending={pendingId === s.id}
               pauseOnly={pauseOnly}
@@ -793,6 +795,7 @@ function AdRows({
             true,
           )}
           note={metaNotServingBecause(a.status, { campaign: campaign.status, adSet: adSet.status })}
+          outside={a.onRecord === false}
           open={null}
           onExpand={undefined}
           pending={pendingId === a.id}
@@ -855,6 +858,9 @@ function useLevelInsights(account: MetaAdAccount, campaignId: string, level: "ad
 
 const INDENT = ["", "pl-8", "pl-14"] as const;
 
+/** The one line on a row Peakhour did not make: Pause, Resume and Edit are not offered, because the api would refuse them. */
+export const META_OUTSIDE_PEAKHOUR = "Made outside Peakhour. Change it in Meta Ads Manager.";
+
 function NodeRow({
   depth,
   name,
@@ -869,6 +875,7 @@ function NodeRow({
   pending,
   onToggle,
   pauseOnly = false,
+  outside = false,
 }: {
   depth: 0 | 1 | 2;
   name: string;
@@ -887,8 +894,10 @@ function NodeRow({
   onToggle: (next: MetaSettableStatus) => void;
   /** Pause-only account: the switch only ever pauses; it is never offered to turn a node ON. */
   pauseOnly?: boolean;
+  /** Not on record for this business (made in Meta Ads Manager): the api refuses every change, so no control is offered. */
+  outside?: boolean;
 }) {
-  const toggle = metaStatusToggle(status);
+  const toggle = outside ? null : metaStatusToggle(status);
   const level = depth === 0 ? "campaign" : depth === 1 ? "ad set" : "ad";
   // CA-0a: starting spend is confirmed; pausing is not (anyone can pause, at once).
   const [confirmingStart, setConfirmingStart] = useState(false);
@@ -914,8 +923,9 @@ function NodeRow({
             <span className={depth === 0 ? "font-medium" : undefined}>{name}</span>
             {accountLine ? <span className="block text-xs text-muted-foreground">{accountLine}</span> : null}
             {note ? <span className="block text-xs text-warning-on-tint">{note}</span> : null}
+            {outside ? <span className="block text-xs text-muted-foreground">{META_OUTSIDE_PEAKHOUR}</span> : null}
           </div>
-          {editor}
+          {outside ? null : editor}
         </div>
       </TableCell>
       <TableCell>
