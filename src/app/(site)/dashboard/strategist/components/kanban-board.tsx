@@ -13,7 +13,9 @@ import {
   closestCorners,
 } from "@dnd-kit/core";
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
-import { api } from "@/lib/api";
+import { toast } from "sonner";
+import { api, ApiError } from "@/lib/api";
+import { pipelineMove } from "@/lib/pipeline-move";
 import { KanbanColumn } from "./kanban-column";
 import { PIPELINE_COLUMNS } from "./status-badge";
 import { KanbanCardPreview, type PipelineIdea } from "./kanban-card";
@@ -106,6 +108,13 @@ export function KanbanBoard({ data, onRefresh }: KanbanBoardProps) {
     const newStatus = (targetCol.statuses as readonly string[]).find((s) => allowed.includes(s));
     if (!newStatus) return;
 
+    // Review and approval are never a plain status drag (the api refuses it): a drop into Review submits, a drop into Approved approves.
+    const move = pipelineMove(ideaId, currentStatus, newStatus);
+    if (move.kind === "refused") {
+      toast.error(move.message);
+      return;
+    }
+
     // Snapshot before optimistic update
     const preSnapshot = { ...localData };
     for (const key of Object.keys(preSnapshot)) {
@@ -124,11 +133,13 @@ export function KanbanBoard({ data, onRefresh }: KanbanBoardProps) {
     });
 
     try {
-      await api.patch(`/v1/content/ideas/${ideaId}/status`, { status: newStatus });
+      if (move.method === "post") await api.post(move.path, {});
+      else await api.patch(move.path, move.body);
       onRefresh();
-    } catch {
-      // Revert to pre-drag snapshot
+    } catch (e) {
+      // Revert to pre-drag snapshot, and say why when the api did (a viewer, or the person who submitted it, cannot approve it)
       setLocalData(preSnapshot);
+      if (e instanceof ApiError && e.message) toast.error(e.message);
     }
   }
 

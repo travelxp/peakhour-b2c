@@ -119,6 +119,7 @@ async function readSSEStream(
 export default function StrategistPage() {
   const queryClient = useQueryClient();
   const planNote = useRoleNote("edit", "plan a week");
+  const ideasNote = useRoleNote("edit", "get ideas");
   const [generating, setGenerating] = useState(false);
   const [genMode, setGenMode] = useState<"ideas" | "plan" | null>(null);
   const [genProgress, setGenProgress] = useState<{ step: number; label: string; hint?: string } | null>(null);
@@ -206,7 +207,7 @@ export default function StrategistPage() {
             <Plus className="mr-1.5 h-4 w-4" />
             New Idea
           </Button>
-          <Button size="sm" onClick={() => { setShowTopicInput(!showTopicInput); setShowNewIdea(false); }} disabled={generating}>
+          <Button size="sm" onClick={() => { setShowTopicInput(!showTopicInput); setShowNewIdea(false); }} disabled={generating || !!ideasNote} title={ideasNote ?? undefined}>
             {genMode === "ideas" ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Sparkles className="mr-1.5 h-4 w-4" />}
             Get Ideas
           </Button>
