@@ -6,9 +6,11 @@ import { createRoot, type Root } from "react-dom/client";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
+import { Button } from "@ui-sdk/react/button";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+const { answer, pendingConfirms } = await import("@/lib/page-agent-confirm");
 const { maskPeople, PAGE_TOOLS, PAGE_TOOL_LABEL, isPageTool, pageAgent, runPageTool, startPageAgent } = await import("./page-agent");
 
 let root: Root | undefined;
@@ -143,6 +145,14 @@ describe("phone masking", () => {
     expect(out).not.toContain(n);
     expect(out).toContain("•");
   });
+  it("leaves lists of numbers and amounts alone", () => {
+    for (const t of ["Prices 499 999 1299 2499", "Sessions 1200 1350 980 1100", "budget 5000.00 - 25000.00", "ids 123456 7890"]) expect(row(t)).toBe(t);
+  });
+  it("still masks a phone beside an amount", () => {
+    const out = row("5000.00 - 25000.00 then 98123 45678");
+    expect(out).toContain("5000.00 - 25000.00");
+    expect(out).not.toContain("98123 45678");
+  });
   it("leaves numbers under 10 digits, strict dates and a string of digits like 10000000 alone", () => {
     for (const t of ["10000000", "budget 5000", "2026-12-07", "07/12/2026", "order 1234567"]) expect(row(t)).toBe(t);
   });
@@ -166,6 +176,28 @@ describe("errors on a page of customers", () => {
     } finally {
       window.history.pushState({}, "", "/");
     }
+  });
+  it("still tell the model the person said no, which names nothing", async () => {
+    window.history.pushState({}, "", "/dashboard/inbox");
+    try {
+      host = document.createElement("div");
+      document.body.append(host);
+      root = createRoot(host);
+      await act(async () => { root!.render(<Button data-agent-confirm="Sends this reply" onClick={() => undefined}>Send reply</Button>); });
+      const run = runPageTool("act", { steps: [{ ref: "Send reply", action: "press" }] }, here);
+      for (let i = 0; i < 40 && pendingConfirms().length === 0; i++) await act(async () => { await new Promise((r) => setTimeout(r, 25)); });
+      answer(pendingConfirms()[0]!.id, false);
+      const r = await run;
+      expect(r.ok).toBe(false);
+      expect(JSON.stringify(r)).toMatch(/said no/);
+      expect(JSON.stringify(r)).not.toContain("No matching control");
+    } finally {
+      window.history.pushState({}, "", "/");
+    }
+  });
+  it("withholds the labels of what left the page and what changed", () => {
+    const out = maskPeople({ gone: [{ ref: "c1", label: "Reply to Asha" }], changes: [{ ref: "c2", label: "Reply to Priya", to: "x" }] }, "/dashboard/inbox") as { gone: Array<{ label?: string }>; changes: Array<{ label?: string }> };
+    expect(JSON.stringify(out)).not.toMatch(/Asha|Priya/);
   });
   it("still say what went wrong elsewhere", async () => {
     await mount();

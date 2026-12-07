@@ -31,19 +31,40 @@ const SNAPSHOT_KEEP = 80;
 type Loose = Record<string, unknown>;
 /** Routes that list customers by name: their row text and prose are withheld from the model, since a name cannot be masked by pattern. */
 const PEOPLE_ROUTE = /^\/dashboard\/(inbox|leads|orders|commerce|activity|content|presence\/reviews|presence\/requests|settings\/team)(\/|$)/;
-// A strict date (ISO "2026-12-07", "07/12/2026") is tried first at each position, so it is consumed whole and left as it is. Any other run of digits with separators
-// (spaces, dots, dashes, brackets, a leading +) is a phone number when it holds 10 or more digits, however it is cut up: "98.12.345678", "06.12.34.56.78", "9876-5-43210".
+// A strict date (ISO "2026-12-07", "07/12/2026") is tried first at each position, so it is consumed whole and left as it is. Any other run of digits and separators is
+// kept apart from a list of numbers before it is called a phone: it needs 10 to 15 digits, and then
+//   - a leading + is a phone;
+//   - spaces only: one block of digits, or at most 3 blocks of at most 5 ("98123 45678", "080 2345 6789"); "123456 7890" and lists like "499 999 1299 2499" are numbers;
+//   - dots, dashes or brackets: a phone, unless the only separator is one dot (a decimal);
+//   - a spaced dash (" - ") ends the run, so "5000.00 - 25000.00" is two amounts.
 // A plain number under 10 digits ("10000000") stays visible.
 const STRICT_DATE = /^(\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{2,4})$/;
 const PHONE = /\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{2,4}|\+?\d(?:[\d\s().-]*\d)?/g;
 const EMAIL = /[^\s@]+@[^\s@]+\.[^\s@]+/g;
-const maskRun = (run: string) => {
-  if (STRICT_DATE.test(run) || run.replace(/\D/g, "").length < 10) return run;
-  const t = run.trim();
+function isPhone(part: string): boolean {
+  const digits = part.replace(/\D/g, "").length;
+  if (digits < 10 || digits > 15) return false;
+  if (part.startsWith("+")) return true;
+  const seps = part.replace(/\d/g, "");
+  if (/^\s*$/.test(seps.replace(/\s/g, "")) ) {
+    const groups = part.trim().split(/\s+/);
+    return groups.length === 1 || (groups.length <= 3 && groups.every((g) => g.length <= 5));
+  }
+  return seps !== ".";
+}
+const maskPart = (part: string) => {
+  if (!isPhone(part)) return part;
+  const t = part.trim();
   return `${"•".repeat(Math.max(t.length - 3, 0))}${t.slice(-3)}`;
 };
+const maskRun = (run: string) => (STRICT_DATE.test(run) ? run : run.split(/( [-–] )/).map((piece, i) => (i % 2 ? piece : maskPart(piece))).join(""));
 const maskText = (t: string) => t.replace(EMAIL, "[email]").replace(PHONE, maskRun);
 const GENERIC_ERROR = "No matching control on this page.";
+/** Bridge messages that carry no customer text and that the model needs: the person's answer, a person needed, a cancelled step, a control that is off. */
+const KEEP_ERROR = /person said no|needs a person|cancel|disabled/i;
+const errorText = (e: unknown): string => (typeof e === "string" ? e : typeof (e as { message?: unknown } | null)?.message === "string" ? (e as { message: string }).message : "");
+/** The error the model reads on a page of customers: the bridge's own when it is one of the kept kinds, else only that nothing matched. */
+const peopleError = (e: unknown, refs = ""): string => (KEEP_ERROR.test(errorText(e)) ? maskText(errorText(e)) : `${GENERIC_ERROR}${refs}`);
 const mapStrings = (v: unknown): unknown =>
   typeof v === "string" ? maskText(v) : Array.isArray(v) ? v.map(mapStrings) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v as Loose).map(([k, x]) => [k, mapStrings(x)])) : v;
 
@@ -61,8 +82,11 @@ export function maskPeople<T>(components: T, pathname: string | undefined = type
       delete o.row;
       // `values` is keyed by "<ref> <label>", and a label on these pages can be a customer's name: keep the ref only.
       if (o.values && typeof o.values === "object" && !Array.isArray(o.values)) o.values = Object.fromEntries(Object.entries(o.values as Loose).map(([k, x]) => [k.split(" ")[0], x]));
-      // An error from the bridge names labels and the items of closed lists: on these pages those are customers.
-      if ("error" in o) o.error = typeof o.error === "string" ? GENERIC_ERROR : { message: GENERIC_ERROR };
+      // An error that says what was not found names labels and the items of closed lists: on these pages those are customers. What the person decided, or that one
+      // is needed, or that the control is off, is the bridge's own and the model needs it as it is.
+      if ("error" in o) o.error = { message: peopleError(o.error) };
+      // What left the page, and what changed, are named by label.
+      for (const key of ["gone", "changes"]) if (Array.isArray(o[key])) o[key] = (o[key] as unknown[]).map((e) => (e && typeof e === "object" ? { ...(e as Loose), label: undefined } : "[hidden]"));
       if ("text" in o) o.text = ["[customer details are not shown to Ask]"];
       if (Array.isArray(o.items) && o.component !== "select") o.items = (o.items as Loose[]).map((i) => ({ ...i, label: "[hidden]" }));
     }
@@ -128,11 +152,11 @@ export async function runPageTool(tool: PageTool, input: unknown, run: PageToolR
     const result = await agent.act((input ?? { steps: [] }) as Parameters<Bridge["act"]>[0], { signal: run.signal });
     // What an act reports (appeared, open, values, changes, the error text) is page text too: masked the same way as a snapshot.
     const out = maskPeople(result as unknown as Record<string, unknown>);
-    if (isPeopleRoute() && out.error) out.error = { message: `${GENERIC_ERROR}${askedRefs(input)}` };
+    if (isPeopleRoute() && out.error) out.error = { message: peopleError((result as { error?: unknown }).error, askedRefs(input)) };
     return { label, ...out };
   } catch (err) {
     // On a page of customers the bridge's own message lists their names: say only that nothing matched, and name only what the model already asked for.
-    if (isPeopleRoute()) return { label, ok: false, error: `${GENERIC_ERROR}${askedRefs(input)}` };
+    if (isPeopleRoute()) return { label, ok: false, error: peopleError(err instanceof Error ? err.message : "", askedRefs(input)) };
     return { label, ok: false, error: maskText(err instanceof Error ? err.message : "That did not work on this page.") };
   }
 }
