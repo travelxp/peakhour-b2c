@@ -80,4 +80,12 @@ describe("WordPressBusinessCard", () => {
     await mount();
     expect(host.innerHTML).toBe("");
   });
+
+  it("shows an error line when the unbound-sites query fails", async () => {
+    h.auth = auth("admin", 2);
+    h.get.mockRejectedValue(new Error("boom"));
+    await mount();
+    expect(host.querySelector('[data-testid="wp-business-card-error"]')).not.toBeNull();
+    expect(host.textContent).toContain("Could not check");
+  });
 });

@@ -38,7 +38,15 @@ export function WordPressBusinessCard() {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
 
-  if (!canChange || (businesses?.length ?? 0) < 2 || !sites.data?.length) return null;
+  if (!canChange || (businesses?.length ?? 0) < 2) return null;
+  if (sites.isError) {
+    return (
+      <p role="alert" data-testid="wp-business-card-error" className="text-sm text-destructive">
+        Could not check whether your WordPress sites are linked to a business. Reload the page to try again.
+      </p>
+    );
+  }
+  if (!sites.data?.length) return null;
 
   async function save(connectionId: string) {
     const businessId = choice[connectionId];
