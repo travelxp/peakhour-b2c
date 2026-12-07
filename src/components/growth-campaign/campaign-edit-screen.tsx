@@ -34,7 +34,7 @@ import { SettingEditor } from "./setting-editors";
 import { AGENT_CHANNEL, SMALL_BTN_CLS } from "./setting-editors/parts";
 import { LiveFieldEditor } from "./live-field-editors";
 import {
-  AD_MANAGER, budgetRaise, changeCount, changesToBody, effectiveChanges, extraKeyFor, extraSpend, fieldsForRow, mayRestartLearning, parseCampaignRef, writableFieldsFor,
+  AD_MANAGER, LINKEDIN_AUDIENCE_ROWS, budgetRaise, changeCount, changesToBody, effectiveChanges, extraKeyFor, extraSpend, fieldsForRow, linkedinTargetingChange, mayRestartLearning, parseCampaignRef, rowsFromTargeting, writableFieldsFor,
   type CampaignChanges,
 } from "@/lib/campaign-edit";
 import { cn } from "@/lib/utils";
@@ -48,6 +48,10 @@ function moneyIn(currency: string | undefined) {
   return (n: number) => new Intl.NumberFormat(undefined, currency ? { style: "currency", currency, minimumFractionDigits: 0, maximumFractionDigits: 2 } : { maximumFractionDigits: 2 }).format(n);
 }
 
+/** LinkedIn's audience is many spec rows and ONE `targeting` setting: each edited row is held under `targeting:<row key>` and the save sends them as one change. */
+const TARGETING_PREFIX = "targeting:";
+const storeKeyOf = (row: Pick<SettingRow, "key">, apiKey: string) => (apiKey === "targeting" ? `${TARGETING_PREFIX}${row.key}` : apiKey);
+
 /** A setting changed through its spec row's own editor: what to write, what it was (as the plan started it, or null when unknown), and its words for the review. */
 interface ExtraChanges { [apiKey: string]: { to: SettingValue; from: SettingValue | null; label: string; fromText: string; toText: string; learn: boolean } }
 
@@ -60,6 +64,18 @@ const FIELD_LABEL: Record<keyof CampaignChanges, string> = { name: "Name", daily
 
 function fieldText(f: keyof CampaignChanges, v: unknown, money: (n: number) => string): string {
   return valueText(f, v, money);
+}
+
+/**
+ * The audience a LinkedIn campaign holds, as its spec rows: the last saved `targeting` change when there is one (it replaced the whole audience), else the values the plan started
+ * it with. `known` is false when neither exists (a campaign Peakhour did not start from a plan).
+ */
+export function linkedinAudienceBase(plan: CampaignPlan | undefined, log: readonly ChangeEntry[] | undefined): { rows: Record<string, SettingValue>; known: boolean } {
+  const saved = (log ?? []).filter((e) => !e.undone).map((e) => e.changes.find((c) => c.setting === "targeting")).find((c) => c !== undefined);
+  if (saved) return { rows: rowsFromTargeting(saved.to), known: true };
+  const own = plan?.channelSettings?.linkedin;
+  if (!own) return { rows: {}, known: plan !== undefined };
+  return { rows: Object.fromEntries(Object.entries(own).filter(([k]) => LINKEDIN_AUDIENCE_ROWS.has(k))), known: true };
 }
 
 /**
@@ -118,7 +134,16 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
   const restarts = mayRestartLearning(detail.channel, eff, detail.current) || Object.values(extras).some((e) => e.learn);
   const active = detail.status === "active" || detail.status === "enabled";
 
-  const body = [...changesToBody(eff, detail.current, detail.channel), ...Object.entries(extras).map(([setting, e]) => ({ setting, from: e.from, to: e.to }))];
+  // LinkedIn's audience rows write one `targeting` setting that replaces the whole audience: the edited rows are laid over the audience the campaign holds (the last saved change, else the plan's).
+  const changesLog = useQuery({ queryKey: ["growth-campaign-changes", detail.channel, detail.id], retry: false, staleTime: 15_000, queryFn: () => campaignEditApi.changes(detail.channel, detail.id) });
+  const audienceBase = React.useMemo(() => linkedinAudienceBase(fromPlan, changesLog.data), [fromPlan, changesLog.data]);
+  const targetingEdits = Object.fromEntries(Object.entries(extras).filter(([k]) => k.startsWith(TARGETING_PREFIX)).map(([k, e]) => [k.slice(TARGETING_PREFIX.length), e.to]));
+  const targetingChange = linkedinTargetingChange(audienceBase.rows, targetingEdits);
+  const body = [
+    ...changesToBody(eff, detail.current, detail.channel),
+    ...Object.entries(extras).filter(([k]) => !k.startsWith(TARGETING_PREFIX)).map(([setting, e]) => ({ setting, from: e.from, to: e.to })),
+    ...(targetingChange ? [targetingChange] : []),
+  ];
   const saveInput = (dryRun: boolean) => ({ changes: body, ...(detail.adSetId ? { adSetId: detail.adSetId } : {}), ...(detail.currency ? { currency: detail.currency } : {}), ...(dryRun ? { dryRun: true } : {}) });
   /** The api's answer to "does this restart learning?", read before the review opens (it writes nothing). */
   const [preview, setPreview] = React.useState<RelearnAnswer | null>(null);
@@ -196,7 +221,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
       )}
 
       {tab === "overview" && <Overview detail={detail} money={money} />}
-      {tab === "settings" && <SettingsTab detail={detail} changes={changes} setChanges={setChanges} extras={extras} setExtras={setExtras} apiKeys={apiKeys} writableFields={writableFields} plan={fromPlan} money={money} manager={manager.name} managerUrl={manager.url} />}
+      {tab === "settings" && <SettingsTab audience={audienceBase} detail={detail} changes={changes} setChanges={setChanges} extras={extras} setExtras={setExtras} apiKeys={apiKeys} writableFields={writableFields} plan={fromPlan} money={money} manager={manager.name} managerUrl={manager.url} />}
       {tab === "ads" && detail.channel === "meta" && <MetaAdsTab detail={detail} canSpend={canSpend} onChanged={refetch} />}
       {tab === "ads" && detail.channel !== "meta" && <AdsTab detail={detail} manager={manager.name} managerUrl={manager.url} canSpend={canSpend === true} refetch={refetch} />}
       {tab === "changes" && <ChangesTab detail={detail} money={money} manager={manager.name} canUndo={canSpend === true} plan={fromPlan} />}
@@ -303,6 +328,8 @@ function AdsTab({ detail, manager, managerUrl, canSpend, refetch }: { detail: Ca
     onSuccess: (_d, v) => { toast.success(v.to === "paused" ? "Ad paused." : "Ad resumed."); void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); refetch(); },
     onError: (e) => toast.error(e instanceof Error ? e.message : "The ad did not change."),
   });
+  // A channel this page did not ask for its ads says so, in place of "reported no ads".
+  if (detail.adsListed === false) return <EmptyState title="Ads are not listed here" text={`Peakhour does not read this campaign's ads from ${manager} yet. Open ${manager} to see and change them.`} action={<Button asChild size="sm" variant="outline"><a href={managerUrl} target="_blank" rel="noreferrer noopener">Open {manager}</a></Button>} />;
   if (detail.ads.length === 0) return <EmptyState title="No ads listed" text={`${manager} reported no ads for this campaign.`} />;
   return (
     <section className="space-y-2 rounded-lg border bg-card p-4">
@@ -313,7 +340,7 @@ function AdsTab({ detail, manager, managerUrl, canSpend, refetch }: { detail: Ca
           return (
             <li key={a.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5 text-sm" data-ad-id={a.id}>
               <b className="min-w-0 flex-1 truncate font-medium">{a.name}</b>
-              <StatusPill tone={running ? "ok" : "med"}>{adStatusWords(a.status)}</StatusPill>
+              {a.statusUnknown ? <span className="text-micro text-muted-foreground">Status is shown in {manager}</span> : <StatusPill tone={running ? "ok" : "med"}>{adStatusWords(a.status)}</StatusPill>}
               {canAct && (running ? (
                 <SdkButton aria-label={`${AGENT_CHANNEL[detail.channel]} pause ad ${a.name}`} className={SMALL_BTN_CLS} disabled={set.isPending} onClick={() => set.mutate({ id: a.id, to: "paused" })}>Pause</SdkButton>
               ) : (
@@ -341,7 +368,7 @@ function AdsTab({ detail, manager, managerUrl, canSpend, refetch }: { detail: Ca
   );
 }
 
-function SettingsTab({ detail, changes, setChanges, extras, setExtras, apiKeys, writableFields, plan, money, manager, managerUrl }: { detail: CampaignDetail; changes: CampaignChanges; setChanges: React.Dispatch<React.SetStateAction<CampaignChanges>>; extras: ExtraChanges; setExtras: React.Dispatch<React.SetStateAction<ExtraChanges>>; apiKeys: readonly string[] | undefined; writableFields: ReadonlyArray<keyof CampaignChanges>; plan: CampaignPlan | undefined; money: (n: number) => string; manager: string; managerUrl: string }) {
+function SettingsTab({ detail, changes, setChanges, extras, setExtras, apiKeys, writableFields, plan, money, manager, managerUrl, audience }: { audience: { rows: Record<string, SettingValue>; known: boolean }; detail: CampaignDetail; changes: CampaignChanges; setChanges: React.Dispatch<React.SetStateAction<CampaignChanges>>; extras: ExtraChanges; setExtras: React.Dispatch<React.SetStateAction<ExtraChanges>>; apiKeys: readonly string[] | undefined; writableFields: ReadonlyArray<keyof CampaignChanges>; plan: CampaignPlan | undefined; money: (n: number) => string; manager: string; managerUrl: string }) {
   const { spec: specMap, isPending, isError, refetch } = useChannelSettingsSpec();
   const spec = specMap[detail.channel];
   const [open, setOpen] = React.useState<string | null>(null);
@@ -353,7 +380,7 @@ function SettingsTab({ detail, changes, setChanges, extras, setExtras, apiKeys, 
     // A row the api lets a running campaign write, with no live editor of this page's own: its spec editor, from the value the plan started it with.
     const extraKey = fields.length === 0 && !locked ? extraKeyFor(r, apiKeys) : undefined;
     const editing = open === r.key;
-    const changed = (extraKey !== undefined && extras[extraKey] !== undefined) || fields.some((f) => changes[f] !== undefined && JSON.stringify(changes[f]) !== JSON.stringify(detail.current[f as keyof typeof detail.current]));
+    const changed = (extraKey !== undefined && extras[storeKeyOf(r, extraKey)] !== undefined) || fields.some((f) => changes[f] !== undefined && JSON.stringify(changes[f]) !== JSON.stringify(detail.current[f as keyof typeof detail.current]));
     return (
       <div key={r.key} className={cn("grid gap-x-4 gap-y-1 px-3 py-2.5 text-sm sm:grid-cols-[11rem_minmax(0,1fr)_auto]", changed && "bg-brand-soft/60")}>
         <span className="text-muted-foreground">{r.label}</span>
@@ -365,7 +392,7 @@ function SettingsTab({ detail, changes, setChanges, extras, setExtras, apiKeys, 
               {changed && <span className="block text-micro text-muted-foreground">Was {fields.map((f) => fieldText(f, detail.current[f as keyof typeof detail.current], money)).join(" · ")}</span>}
             </>
           ) : extraKey ? (
-            <ExtraRow row={r} channel={detail.channel} campaignId={detail.id} apiKey={extraKey} plan={plan} currency={detail.currency} money={money} extras={extras} setExtras={setExtras} />
+            <ExtraRow row={r} channel={detail.channel} campaignId={detail.id} apiKey={extraKey} audience={audience} plan={plan} currency={detail.currency} money={money} extras={extras} setExtras={setExtras} />
           ) : r.availability === "not_offered" || r.availability === "read_only" ? (
             <><b className="block font-medium">{r.startText}</b><SettingEditor row={r} channel={detail.channel} value={undefined} onChange={() => undefined} /></>
           ) : locked ? (
@@ -412,21 +439,24 @@ function SettingsTab({ detail, changes, setChanges, extras, setExtras, apiKeys, 
  * answer a setting's live value here, so the value shown is the one the plan started it with ("as started"); a campaign not made from a plan has none, and says so. What is sent
  * carries that value as "what it was", or null, so the change is logged and a clear refusal comes from the api when it cannot be undone.
  */
-function ExtraRow({ row, channel, campaignId, apiKey, plan, currency, money, extras, setExtras }: { row: SettingRow; channel: SettingsChannelKey; campaignId: string; apiKey: string; plan: CampaignPlan | undefined; currency: string | undefined; money: (n: number) => string; extras: ExtraChanges; setExtras: React.Dispatch<React.SetStateAction<ExtraChanges>> }) {
+function ExtraRow({ row, channel, campaignId, apiKey, audience, plan, currency, money, extras, setExtras }: { audience: { rows: Record<string, SettingValue>; known: boolean }; row: SettingRow; channel: SettingsChannelKey; campaignId: string; apiKey: string; plan: CampaignPlan | undefined; currency: string | undefined; money: (n: number) => string; extras: ExtraChanges; setExtras: React.Dispatch<React.SetStateAction<ExtraChanges>> }) {
   const [editing, setEditing] = React.useState(false);
   const plannedAt = plan ? ownValue(plan, channel, row) : undefined;
   // "What it was" is the newest change saved for this setting (the same changes list the Changes tab reads, one cache), and only without one the value the plan started it with.
   const log = useQuery({ queryKey: ["growth-campaign-changes", channel, campaignId], retry: false, staleTime: 15_000, queryFn: () => campaignEditApi.changes(channel, campaignId) });
   const logged = (log.data ?? []).filter((e) => !e.undone).map((e) => e.changes.find((c) => c.setting === apiKey)).find((c) => c !== undefined);
-  const started: SettingValue | null | undefined = logged ? ((logged.to ?? null) as SettingValue | null) : plannedAt;
-  const pending = extras[apiKey];
+  // A LinkedIn audience row is one part of the campaign's single `targeting`: its value is read out of the audience the campaign holds, and "not set" is the row's own words.
+  const inTargeting = apiKey === "targeting";
+  const storeKey = storeKeyOf(row, apiKey);
+  const started: SettingValue | null | undefined = inTargeting ? (audience.known ? (audience.rows[row.key] ?? null) : undefined) : logged ? ((logged.to ?? null) as SettingValue | null) : plannedAt;
+  const pending = extras[storeKey];
   const shown = pending ? pending.to : started;
-  const asText = (v: SettingValue | null | undefined) => (v === undefined || v === null ? "Not recorded here" : settingValueText(row, v, money));
+  const asText = (v: SettingValue | null | undefined) => (v === undefined ? "Not recorded here" : v === null ? (inTargeting ? row.startText : "Not recorded here") : settingValueText(row, v, money));
   const change = (to: SettingValue | undefined) => {
     setExtras((e) => {
       const next = { ...e };
-      if (to === undefined || JSON.stringify(to) === JSON.stringify(started ?? null)) delete next[apiKey];
-      else next[apiKey] = { to, from: started ?? null, label: row.label, fromText: asText(started), toText: asText(to), learn: row.flags.includes("learn") };
+      if (to === undefined || JSON.stringify(to) === JSON.stringify(started ?? null)) delete next[storeKey];
+      else next[storeKey] = { to, from: started ?? null, label: row.label, fromText: asText(started), toText: asText(to), learn: row.flags.includes("learn") };
       return next;
     });
   };

@@ -93,6 +93,8 @@ export interface ManagedCampaign {
   };
   /** Platform creative URN ids attached at boost time. */
   linkedCreativeUrns?: string[];
+  /** What Peakhour built the campaign with; its bidding is what the live bidding edit starts from. Absent on a campaign Peakhour did not build. */
+  linkedinBuild?: { bidding?: string; bidAmount?: number };
   /** Audience selection. Rows written by the boost/workflow paths may
    *  carry a legacy free-form object here instead — always feature-
    *  detect `targeting.facets` before treating it as editor state. */

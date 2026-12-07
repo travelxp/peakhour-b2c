@@ -93,11 +93,20 @@ export function valueText(setting: string, v: unknown, format: (n: number) => st
   if (Array.isArray(v)) return v.join(", ");
   if (typeof v === "object") {
     const o = v as Record<string, unknown>;
+    if (setting === "bidding" && typeof o.mode === "string") return `${LINKEDIN_BIDDING_WORDS[o.mode] ?? o.mode}${typeof o.amount === "number" ? `, ${format(o.amount)}` : ""}`;
+    if (setting === "targeting") {
+      const n = (m: unknown) => (m && typeof m === "object" ? Object.values(m as Record<string, unknown[]>).reduce((t, l) => t + (Array.isArray(l) ? l.length : 0), 0) : 0);
+      const inc = n(o.include);
+      const exc = n(o.exclude);
+      return inc + exc === 0 ? "Not set" : `${inc} included, ${exc} left out`;
+    }
     if (setting === "bidding") return `${BIDDING_WORDS[String(o.strategy)] ?? String(o.strategy)}${typeof o.target === "number" ? `, target ${o.target}` : ""}`;
     return JSON.stringify(v);
   }
   return String(v);
 }
+
+export const LINKEDIN_BIDDING_WORDS: Record<string, string> = { MAXIMUM_DELIVERY: "Maximum delivery", COST_CAP: "Cost cap", TARGET_COST: "Target cost", MANUAL: "Manual bid" };
 
 export const BIDDING_WORDS: Record<string, string> = {
   MAXIMIZE_CONVERSIONS: "Get the most conversions",

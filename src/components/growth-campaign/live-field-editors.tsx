@@ -5,7 +5,7 @@ import { DateInput } from "@ui-sdk/react/date-input";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { NumberInput, NumberInputControl } from "@ui-sdk/react/number-input";
-import type { BiddingChoice, CampaignChanges } from "@/lib/campaign-edit";
+import { LINKEDIN_BID_MODES, isLinkedInBidding, type BiddingChoice, type CampaignChanges, type LinkedInBidding } from "@/lib/campaign-edit";
 import type { SettingBounds, SettingOption, SettingsChannelKey } from "@/lib/channel-settings-spec";
 import { AGENT_CHANNEL, ChoiceSelect, INPUT_CLS } from "./setting-editors/parts";
 
@@ -37,6 +37,22 @@ export function LiveFieldEditor({ channel, field, value, onChange, clearableEnd,
     return <ChoiceSelect multiple label={name} items={options ?? []} value={on} onChange={(v) => onChange(v.includes("search") ? v : ["search", ...v])} />;
   }
   if (field === "bidding") {
+    if (channel === "linkedin") {
+      const l = isLinkedInBidding(value) ? value : undefined;
+      if (!l) return <span className="text-muted-foreground">LinkedIn has not reported this campaign&rsquo;s bidding, so it is changed in LinkedIn Campaign Manager.</span>;
+      return (
+        <span className="flex flex-wrap items-start gap-2">
+          <ChoiceSelect label={`${AGENT_CHANNEL[channel]} bidding mode`} items={options && options.length > 0 ? options : LINKEDIN_BID_MODES} value={l.mode}
+            onChange={(v) => onChange({ mode: v as LinkedInBidding["mode"], ...(v !== "MAXIMUM_DELIVERY" && l.amount !== undefined ? { amount: l.amount } : {}) })} />
+          {l.mode !== "MAXIMUM_DELIVERY" && (
+            <Field className="grid gap-1">
+              <FieldLabel className="sr-only">{`${AGENT_CHANNEL[channel]} bid amount`}</FieldLabel>
+              <NumberInput value={l.amount ?? null} min={0.01} onValueChange={(v) => onChange({ mode: l.mode, ...(typeof v === "number" ? { amount: v } : {}) })}><NumberInputControl className={NUM_CLS} /></NumberInput>
+            </Field>
+          )}
+        </span>
+      );
+    }
     const b = value as BiddingChoice | undefined;
     if (!b) return <span className="text-muted-foreground">Google has not reported this campaign&rsquo;s bidding, so it is changed in Google Ads.</span>;
     return (

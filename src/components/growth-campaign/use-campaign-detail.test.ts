@@ -15,3 +15,52 @@ describe("the TikTok campaign page loader", () => {
     expect(get).toHaveBeenCalledWith("t1");
   });
 });
+
+describe("★RG-L-03 the LinkedIn campaign page loader reads the bidding the campaign was built with", () => {
+  it("returns {mode, amount} from linkedinBuild, and none when Peakhour did not build it", async () => {
+    vi.resetModules();
+    vi.doMock("@/lib/api/linkedin-ads", () => ({ linkedInAdsApi: { managedCampaigns: async () => ({ campaigns: [
+      { _id: "a", name: "Built", status: "active", currency: "INR", linkedinBuild: { bidding: "COST_CAP", bidAmount: 120 } },
+      { _id: "b", name: "Outside", status: "active", currency: "INR" },
+    ] }) } }));
+    const { loadLinkedIn } = await import("./use-campaign-detail");
+    expect((await loadLinkedIn("a"))!.current.bidding).toEqual({ mode: "COST_CAP", amount: 120 });
+    expect((await loadLinkedIn("b"))!.current).not.toHaveProperty("bidding");
+  });
+});
+
+describe("★RG-P-09 and RG-P-10 the X campaign page loader", () => {
+  const camp = { id: "c9", name: "X camp", status: "ACTIVE", dailyBudgetAmountLocalMicro: 5_000_000, fundingInstrumentId: "fi2" };
+  const mk = async (over: Record<string, unknown> = {}) => {
+    vi.resetModules();
+    const x = {
+      listAccounts: vi.fn(async () => ({ accounts: [{ id: "acc1" }, { id: "acc2" }], enabledIds: ["acc1", "acc2"], defaultId: "acc2" })),
+      listCampaigns: vi.fn(async (a: string) => (a === "acc2" ? [camp] : [])),
+      listFundingInstruments: vi.fn(async () => [{ id: "fi1", currency: "USD" }, { id: "fi2", currency: "INR" }]),
+      listLineItems: vi.fn(async () => [{ id: "li1" }]),
+      listPromotedTweets: vi.fn(async () => [{ id: "pt1", tweetId: "77", status: "ACTIVE", approvalStatus: "ACCEPTED" }]),
+      ...over,
+    };
+    vi.doMock("@/lib/api/x-ads", () => ({ xAdsApi: x, microsToDollars: (n: number) => n / 1_000_000 }));
+    const { loadX } = await import("./use-campaign-detail");
+    return { x, loadX };
+  };
+  it("finds a campaign in the default account even when it is not the first, and takes the campaign's own funding currency", async () => {
+    const { x, loadX } = await mk();
+    const d = await loadX("c9", undefined);
+    expect(d?.account).toBe("acc2");
+    expect(d?.currency).toBe("INR");
+    expect(x.listCampaigns.mock.calls[0]![0]).toBe("acc2");
+  });
+  it("lists the campaign's ads (its promoted posts) instead of asking nothing", async () => {
+    const { loadX } = await mk();
+    const d = await loadX("c9", undefined);
+    expect(d?.adsListed).toBe(true);
+    expect(d?.ads).toEqual([{ id: "pt1", name: "Post 77", status: "active", effectiveStatus: "ACCEPTED" }]);
+  });
+  it("an ads read that fails is 'not listed', never 'no ads'", async () => {
+    const { loadX } = await mk({ listLineItems: vi.fn(async () => { throw new Error("x"); }) });
+    const d = await loadX("c9", undefined);
+    expect(d?.adsListed).toBe(false);
+  });
+});

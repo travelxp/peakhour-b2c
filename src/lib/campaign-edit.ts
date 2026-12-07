@@ -1,4 +1,4 @@
-import type { SettingRow, SettingsChannelKey } from "@/lib/channel-settings-spec";
+import type { SettingRow, SettingValue, SettingsChannelKey } from "@/lib/channel-settings-spec";
 
 /** Google's networks, the same value as the spec row `networks`: "search" (always on), "search_partners", "display". */
 export type NetworkChoice = string[];
@@ -8,6 +8,20 @@ export interface BiddingChoice {
   form: "standard" | "portfolio";
   target?: number;
 }
+
+/** LinkedIn's bidding as its live edit takes it (`{mode, amount}`): maximum delivery takes no amount, every other mode needs one. */
+export interface LinkedInBidding {
+  mode: "MAXIMUM_DELIVERY" | "COST_CAP" | "TARGET_COST" | "MANUAL";
+  amount?: number;
+}
+export const LINKEDIN_BID_MODES: Array<{ value: LinkedInBidding["mode"]; label: string }> = [
+  { value: "MAXIMUM_DELIVERY", label: "Maximum delivery" },
+  { value: "COST_CAP", label: "Cost cap" },
+  { value: "TARGET_COST", label: "Target cost" },
+  { value: "MANUAL", label: "Manual bid" },
+];
+/** A LinkedIn bidding value, as opposed to Google's. */
+export const isLinkedInBidding = (b: unknown): b is LinkedInBidding => typeof b === "object" && b !== null && "mode" in b;
 
 /** What a running campaign lets Peakhour change: the fields the api's campaign-edit route writes through the channel's own routes (`GET /v1/growth/campaign-edit/:channel/settings` lists them). Everything else is read-only. */
 export interface CampaignChanges {
@@ -24,7 +38,7 @@ export interface CampaignChanges {
   ageMax?: number;
   /** Google only. */
   network?: NetworkChoice;
-  bidding?: BiddingChoice;
+  bidding?: BiddingChoice | LinkedInBidding;
 }
 
 /** The live values the changes are measured against. */
@@ -38,7 +52,7 @@ export interface CampaignCurrent {
   ageMin?: number;
   ageMax?: number;
   network?: NetworkChoice;
-  bidding?: BiddingChoice;
+  bidding?: BiddingChoice | LinkedInBidding;
 }
 
 /** Which of the channel's fields a running campaign can change through the routes that exist. */
@@ -98,7 +112,7 @@ export function budgetRaise(changes: CampaignChanges, current: CampaignCurrent):
 export function mayRestartLearning(channel: SettingsChannelKey, changes: CampaignChanges, current: CampaignCurrent): boolean {
   const r = budgetRaise(changes, current);
   if (channel === "meta") return (r.raises && (r.percent ?? 0) > 20) || changes.countries !== undefined || changes.ageMin !== undefined || changes.ageMax !== undefined;
-  if (channel === "google") return changes.bidding !== undefined;
+  if (channel === "google" || channel === "linkedin") return changes.bidding !== undefined;
   return false;
 }
 
@@ -190,4 +204,107 @@ export function extraKeyFor(row: Pick<SettingRow, "editableLive" | "liveKeys" | 
   const keys = (row.liveKeys ?? []).filter((k) => apiKeys.includes(k));
   if (keys.length !== 1) return undefined;
   return KNOWN_LIVE_KEYS.has(keys[0]!) ? undefined : keys[0];
+}
+
+// -- LinkedIn's audience: many spec rows, ONE `targeting` change ---------------------------------------------------------------------------------
+
+/** The LinkedIn spec rows that are the audience (all write the one live key `targeting`), by row key: the facet LinkedIn knows it by, and which side. Mirrors api `AUDIENCE_FACETS` (`channel-settings/linkedin.ts`) and the starter's mapping (`plan-start/linkedin.ts`). */
+const FACET_ROWS: Array<{ facet: string; row: string; exclude: boolean }> = [
+  { facet: "employers", row: "company", exclude: true },
+  { facet: "industries", row: "industries", exclude: true },
+  { facet: "staffCountRanges", row: "company_size", exclude: true },
+  { facet: "titles", row: "job_titles", exclude: true },
+  { facet: "jobFunctions", row: "job_functions", exclude: true },
+  { facet: "seniorities", row: "seniorities", exclude: true },
+  { facet: "skills", row: "skills", exclude: true },
+  { facet: "yearsOfExperienceRanges", row: "experience_years", exclude: true },
+  { facet: "schools", row: "schools", exclude: true },
+  { facet: "degrees", row: "degrees", exclude: true },
+  { facet: "fieldsOfStudy", row: "fields_of_study", exclude: true },
+  { facet: "interests", row: "interests", exclude: true },
+  { facet: "memberGroups", row: "member_groups", exclude: true },
+  { facet: "interfaceLocales", row: "profile_language", exclude: false },
+  { facet: "ageRanges", row: "age_ranges", exclude: false },
+  { facet: "genders", row: "genders", exclude: false },
+];
+
+/** Every LinkedIn audience row key. */
+export const LINKEDIN_AUDIENCE_ROWS: ReadonlySet<string> = new Set([
+  "locations_language", "match_all", "matched",
+  ...FACET_ROWS.flatMap((f) => (f.exclude ? [f.row, `${f.row}_exclude`] : [f.row])),
+]);
+
+/** The `targeting` object LinkedIn's live edit takes (`LINKEDIN_EDIT.settings.targeting`). */
+export interface LinkedInTargeting {
+  include?: Record<string, string[]>;
+  exclude?: Record<string, string[]>;
+  matchAll?: string[];
+  matchedInclude?: string[];
+  matchedExclude?: string[];
+}
+
+const names = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x !== "") : []);
+
+/** The one `targeting` value from every audience row's value, as the starter maps them. Undefined when no row has a value (an empty audience is not sent as an object). */
+export function targetingFromRows(rows: Readonly<Record<string, unknown>>): LinkedInTargeting | undefined {
+  const include: Record<string, string[]> = {};
+  const exclude: Record<string, string[]> = {};
+  for (const f of FACET_ROWS) {
+    const inc = names(rows[f.row]);
+    if (inc.length) include[f.facet] = inc;
+    if (f.exclude) {
+      const exc = names(rows[`${f.row}_exclude`]);
+      if (exc.length) exclude[f.facet] = exc;
+    }
+  }
+  const loc = rows.locations_language as { include?: Array<{ name?: string }>; exclude?: Array<{ name?: string }> } | undefined;
+  const place = (l: Array<{ name?: string }> | undefined) => (l ?? []).map((e) => e.name).filter((n): n is string => typeof n === "string" && n !== "");
+  if (place(loc?.include).length) include.locations = place(loc?.include);
+  if (place(loc?.exclude).length) exclude.locations = place(loc?.exclude);
+  const matched = rows.matched as { include?: string[]; exclude?: string[] } | undefined;
+  const matchAll = names(rows.match_all);
+  const out: LinkedInTargeting = {
+    ...(Object.keys(include).length ? { include } : {}),
+    ...(Object.keys(exclude).length ? { exclude } : {}),
+    ...(matchAll.length ? { matchAll } : {}),
+    ...(names(matched?.include).length ? { matchedInclude: names(matched?.include) } : {}),
+    ...(names(matched?.exclude).length ? { matchedExclude: names(matched?.exclude) } : {}),
+  };
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** The inverse: the row values a saved `targeting` object stands for (what the campaign holds after a saved change). */
+export function rowsFromTargeting(t: unknown): Record<string, SettingValue> {
+  const out: Record<string, SettingValue> = {};
+  if (!t || typeof t !== "object") return out;
+  const o = t as LinkedInTargeting;
+  for (const f of FACET_ROWS) {
+    const inc = names(o.include?.[f.facet]);
+    if (inc.length) out[f.row] = inc;
+    if (f.exclude) {
+      const exc = names(o.exclude?.[f.facet]);
+      if (exc.length) out[`${f.row}_exclude`] = exc;
+    }
+  }
+  const entries = (l: string[]) => l.map((name) => ({ kind: "region" as const, key: name, name }));
+  const li = names(o.include?.locations);
+  const le = names(o.exclude?.locations);
+  if (li.length || le.length) out.locations_language = { include: entries(li), exclude: entries(le) };
+  if (names(o.matchAll).length) out.match_all = names(o.matchAll);
+  if (names(o.matchedInclude).length || names(o.matchedExclude).length) out.matched = { include: names(o.matchedInclude), exclude: names(o.matchedExclude) };
+  return out;
+}
+
+/**
+ * The ONE `targeting` change for a LinkedIn campaign from the audience rows the person edited. The api replaces the whole audience, so the change carries every row: the
+ * campaign's own (`base`: the last saved `targeting`, else the plan's values) with the edited ones laid over it. `from` is the base as `targeting`, or null when none is known.
+ */
+export function linkedinTargetingChange(base: Readonly<Record<string, unknown>>, edited: Readonly<Record<string, unknown>>): SettingChangeBody | undefined {
+  if (Object.keys(edited).length === 0) return undefined;
+  const merged = { ...base };
+  for (const [k, v] of Object.entries(edited)) {
+    if (v === undefined) delete merged[k];
+    else merged[k] = v;
+  }
+  return { setting: "targeting", from: targetingFromRows(base) ?? null, to: targetingFromRows(merged) ?? {} };
 }
