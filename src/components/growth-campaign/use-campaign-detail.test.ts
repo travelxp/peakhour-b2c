@@ -1,18 +1,31 @@
 import { describe, expect, it, vi } from "vitest";
 
 const get = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/api/tiktok-ads", () => ({ tiktokAdsApi: { getCampaign: get } }));
+const listAds = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/api/tiktok-ads", () => ({ tiktokAdsApi: { getCampaign: get, listAds } }));
 
 const { loadTikTok } = await import("./use-campaign-detail");
 
 describe("the TikTok campaign page loader", () => {
   it("★reads the managed campaign into the page's shape, with the lifetime and daily figures and its account", async () => {
     get.mockResolvedValue({ id: "t1", name: "Hampers", status: "PAUSED", objective: "website_traffic", currency: "INR", adAccountId: "700", confirmed: true, budget: { daily: 66.67, total: 1000, spent: 12 }, schedule: { startsAt: "2026-12-10T00:00:00Z", endsAt: "2026-12-24T00:00:00Z" }, stats: { spend: 12 } });
+    listAds.mockResolvedValue({ ads: [] });
     expect(await loadTikTok("t1")).toMatchObject({
       channel: "tiktok", id: "t1", account: "700", name: "Hampers", status: "paused", objective: "website traffic", currency: "INR", spent: 12,
       current: { name: "Hampers", dailyBudget: 66.67, lifetimeBudget: 1000, startDate: "2026-12-10", endDate: "2026-12-24" },
     });
     expect(get).toHaveBeenCalledWith("t1");
+  });
+  it("★lists the campaign's ads with TikTok's own status, an ad with none as unknown, and a failed read as not listed (never no ads)", async () => {
+    get.mockResolvedValue({ id: "t1", name: "H", status: "ACTIVE", adAccountId: "700", confirmed: true, budget: {}, schedule: {} });
+    listAds.mockResolvedValueOnce({ ads: [{ id: "a1", name: "Ad one", status: "enable" }, { id: "a2", name: "Ad two", status: "disable" }, { id: "a3", name: "Ad three" }] });
+    const d = (await loadTikTok("t1"))!;
+    expect(d.adsListed).toBe(true);
+    expect(d.ads.map((a) => [a.id, a.status, a.statusUnknown ?? false])).toEqual([["a1", "active", false], ["a2", "paused", false], ["a3", "unknown", true]]);
+    listAds.mockRejectedValueOnce(new Error("down"));
+    const f = (await loadTikTok("t1"))!;
+    expect(f.adsListed).toBe(false);
+    expect(f.ads).toEqual([]);
   });
 });
 

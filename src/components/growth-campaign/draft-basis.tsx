@@ -55,25 +55,26 @@ export function isDraftBasisClosed(planId: string): boolean {
 }
 
 /** The card. Renders nothing without a stored basis. `drafted` marks a plan Peakhour drafted for the week. */
-export function DraftBasisCard({ planId, draftedByPeakhour }: { planId: string; draftedByPeakhour: boolean }) {
+export function DraftBasisCard({ planId, draftedByPeakhour, savedBasis }: { planId: string; draftedByPeakhour: boolean; /** The basis the api kept with a weekly draft. The tab's own stored one wins (it carries the tapped suggestion's fact). */ savedBasis?: PlanDraftBasis }) {
   const [basis, setBasis] = React.useState<StoredBasis | null>(null);
   const [closed, setClosed] = React.useState(false);
   React.useEffect(() => {
     setBasis(readDraftBasis(planId));
     setClosed(isDraftBasisClosed(planId));
   }, [planId]);
-  if (closed || (!basis && !draftedByPeakhour)) return null;
+  const shown: StoredBasis | null = basis ?? (savedBasis ? { split: savedBasis.split, budget: savedBasis.budget, gaps: savedBasis.gaps } : null);
+  if (closed || (!shown && !draftedByPeakhour)) return null;
   return (
     <section aria-label="How this draft was worked out" className="space-y-1 rounded-lg border bg-card p-3 text-sm">
       <div className="flex items-start gap-2">
-        <b className="flex-1">{draftedByPeakhour && !basis ? "Peakhour drafted this plan from your store's data" : "How this draft was worked out"}</b>
+        <b className="flex-1">{draftedByPeakhour && !shown ? "Peakhour drafted this plan from your store's data" : "How this draft was worked out"}</b>
         <Button aria-label="Close how this draft was worked out" className="h-auto px-2 py-0.5 text-micro" onClick={() => { clearDraftBasis(planId); setBasis(null); setClosed(true); }}>Close</Button>
       </div>
-      {basis?.fact && <p className="text-muted-foreground">{basis.fact}</p>}
-      {basis?.split && <p className="text-muted-foreground">{basis.split}</p>}
-      {basis?.budget && <p className="text-muted-foreground">{basis.budget}</p>}
-      {basis?.gaps.map((g) => <p key={g} className="text-muted-foreground">Not read: {g}</p>)}
-      {draftedByPeakhour && !basis && <p className="text-muted-foreground">Each app&rsquo;s note below says the figure it is based on. Nothing spends until you start it.</p>}
+      {shown?.fact && <p className="text-muted-foreground">{shown.fact}</p>}
+      {shown?.split && <p className="text-muted-foreground">{shown.split}</p>}
+      {shown?.budget && <p className="text-muted-foreground">{shown.budget}</p>}
+      {shown?.gaps.map((g) => <p key={g} className="text-muted-foreground">Not read: {g}</p>)}
+      {draftedByPeakhour && !shown && <p className="text-muted-foreground">Each app&rsquo;s note below says the figure it is based on. Nothing spends until you start it.</p>}
     </section>
   );
 }

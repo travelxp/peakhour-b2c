@@ -41,6 +41,7 @@ import { cn } from "@/lib/utils";
 import { BackLink } from "./ui-bits";
 import { useCampaignDetail, type CampaignDetail } from "./use-campaign-detail";
 import { useStartedPlans } from "./use-plan-drafts";
+import { PlanResultCard } from "./started-screen";
 import { MetaAdsTab } from "./meta-ads-tab";
 
 function moneyIn(currency: string | undefined) {
@@ -220,7 +221,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
         </div>
       )}
 
-      {tab === "overview" && <Overview detail={detail} money={money} />}
+      {tab === "overview" && <Overview detail={detail} money={money} plan={fromPlan} />}
       {tab === "settings" && <SettingsTab audience={audienceBase} detail={detail} changes={changes} setChanges={setChanges} extras={extras} setExtras={setExtras} apiKeys={apiKeys} writableFields={writableFields} plan={fromPlan} money={money} manager={manager.name} managerUrl={manager.url} />}
       {tab === "ads" && detail.channel === "meta" && <MetaAdsTab detail={detail} canSpend={canSpend} onChanged={refetch} />}
       {tab === "ads" && detail.channel !== "meta" && <AdsTab detail={detail} manager={manager.name} managerUrl={manager.url} canSpend={canSpend === true} refetch={refetch} />}
@@ -259,7 +260,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
  * Overview: the figures the api holds for this campaign, on EVERY channel (`ana_performance_snapshots`, read through the api, no platform call). A figure the api does not hold is
  * "Not available" with the reason, never zero. Meta keeps its live insights as a second source when the api holds no day yet. The newest day held is named, not the time of the read.
  */
-function Overview({ detail, money }: { detail: CampaignDetail; money: (n: number) => string }) {
+function Overview({ detail, money, plan }: { detail: CampaignDetail; money: (n: number) => string; plan?: CampaignPlan }) {
   const w = useWindow();
   const held = useQuery({
     queryKey: ["growth-campaign-performance", detail.channel, detail.id, w.from, w.to],
@@ -283,6 +284,8 @@ function Overview({ detail, money }: { detail: CampaignDetail; money: (n: number
   const clicks = t?.clicks ?? m?.clicks;
   const source = t ? `${CHANNEL_WORDS[detail.channel]}, held by Peakhour${held.data?.asOf ? ` · up to ${held.data.asOf}` : ""}` : m ? "Meta, read just now" : undefined;
   const why = (what: string): string => (failed ? `${what} could not be read just now` : held.isPending ? "Loading" : notHeld ? `Peakhour holds no figures for this campaign` : `Peakhour holds no ${what.toLowerCase()} for this window yet`);
+  // A result is whatever the channel counts for the campaign's objective (purchases, leads, link clicks): the tile says whose count it is, never a bare "leads" or "orders".
+  const resultsSource = t ? `Counted by ${CHANNEL_WORDS[detail.channel]}${detail.objective ? ` for ${detail.objective.toLowerCase()}` : ""}` : m ? "Counted by Meta, read just now" : undefined;
   const cur = held.data?.currency ?? detail.currency;
   const fmt = cur && cur !== detail.currency ? moneyIn(cur) : money;
   return (
@@ -294,11 +297,12 @@ function Overview({ detail, money }: { detail: CampaignDetail; money: (n: number
         <Tile label="Clicks" value={clicks?.toLocaleString()} na={clicks === undefined ? why("Clicks") : undefined} />
         <Tile label="Click rate" value={t?.ctr !== undefined ? `${(t.ctr * 100).toFixed(2)}%` : m?.ctr !== undefined ? `${m.ctr.toFixed(2)}%` : undefined} na={t?.ctr === undefined && m?.ctr === undefined ? why("Click rate") : undefined} />
         <Tile label="Cost per click" value={t?.cpc !== undefined ? fmt(t.cpc) : m?.cpc !== undefined ? fmt(m.cpc) : undefined} na={t?.cpc === undefined && m?.cpc === undefined ? why("Cost per click") : undefined} />
-        <Tile label="Results" value={t?.conversions !== undefined ? t.conversions.toLocaleString() : m?.results?.toLocaleString()} na={t?.conversions === undefined && m?.results === undefined ? (t ? `${CHANNEL_WORDS[detail.channel]} does not report results for this campaign` : why("Results")) : undefined} />
-        <Tile label="Cost per result" value={t?.costPerResult !== undefined ? fmt(t.costPerResult) : undefined} na={t?.costPerResult === undefined ? (t ? "Needs results to work out" : why("Cost per result")) : undefined} />
+        <Tile label="Results" value={t?.conversions !== undefined ? t.conversions.toLocaleString() : m?.results?.toLocaleString()} na={t?.conversions === undefined && m?.results === undefined ? (t ? `${CHANNEL_WORDS[detail.channel]} does not report results for this campaign` : why("Results")) : undefined}  source={resultsSource}/>
+        <Tile label="Cost per result" value={t?.costPerResult !== undefined ? fmt(t.costPerResult) : undefined} na={t?.costPerResult === undefined ? (t ? "Needs results to work out" : why("Cost per result")) : undefined}  source={resultsSource}/>
         <Tile label="Budget" value={detail.current.dailyBudget !== undefined ? `${money(detail.current.dailyBudget)} a day` : detail.current.lifetimeBudget !== undefined ? `${money(detail.current.lifetimeBudget)} in all` : undefined} na={detail.current.dailyBudget === undefined && detail.current.lifetimeBudget === undefined ? "The channel reported no budget" : undefined} />
       </TileGrid>
       {failed && <ErrorState what="this campaign's results" onRetry={() => void held.refetch()} />}
+      {plan?.result && <PlanResultCard result={plan.result} money={money} />}
     </div>
   );
 }
@@ -320,10 +324,11 @@ function AdsTab({ detail, manager, managerUrl, canSpend, refetch }: { detail: Ca
   const qc = useQueryClient();
   const [asking, setAsking] = React.useState<{ id: string; name: string } | null>(null);
   // Meta has its own Ads tab (MetaAdsTab); this one reads every other channel, and Google can pause or resume an ad.
-  const canAct = detail.channel === "google";
+  const canAct = detail.channel === "google" || detail.channel === "tiktok";
   const set = useMutation({
     mutationFn: async (v: { id: string; to: "active" | "paused" }) => {
       if (detail.channel === "google") await googleAdsApi.setAdStatus(detail.id, v.id, v.to === "active" ? "ENABLED" : "PAUSED");
+      if (detail.channel === "tiktok") await tiktokAdsApi.setAdStatus(detail.id, v.id, v.to === "active" ? "ACTIVE" : "PAUSED");
     },
     onSuccess: (_d, v) => { toast.success(v.to === "paused" ? "Ad paused." : "Ad resumed."); void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); refetch(); },
     onError: (e) => toast.error(e instanceof Error ? e.message : "The ad did not change."),
@@ -350,6 +355,7 @@ function AdsTab({ detail, manager, managerUrl, canSpend, refetch }: { detail: Ca
           );
         })}
       </ul>
+      {detail.channel === "x" && <p data-slot="x-no-ad-pause" className="text-micro text-muted-foreground">X pauses ads by the group they sit in, not one by one, so there is no pause for a single ad here. Pause the whole campaign to stop them, or remove one in {manager}.</p>}
       {canAct && !canSpend && <p className="text-micro text-muted-foreground">Resuming an ad spends, so it needs the owner or an admin. Anyone can pause one.</p>}
       <p className="text-sm text-muted-foreground">Ad text, button, link and enhancements are changed in {manager}. <a className="underline" href={managerUrl} target="_blank" rel="noreferrer noopener">Open {manager}</a> · <Link className="underline" href="/dashboard/growth/campaigns/creatives">Ad creatives</Link> holds the ads Peakhour wrote.</p>
       <ConfirmAction

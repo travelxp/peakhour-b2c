@@ -21,5 +21,8 @@ export interface TikTokManagedCampaign {
 
 export const tiktokAdsApi = {
   getCampaign: (id: string) => api.get<TikTokManagedCampaign>(`/v1/tiktok/ads/campaigns/${encodeURIComponent(id)}`),
+  /** The ads TikTok holds for one of this business's campaigns, read live. `status` is TikTok's own word, lower-cased; absent when TikTok sent none. */
+  listAds: (id: string) => api.get<{ ads: Array<{ id: string; name: string; status?: string }> }>(`/v1/tiktok/ads/campaigns/${encodeURIComponent(id)}/ads`),
+  setAdStatus: (id: string, adId: string, status: "ACTIVE" | "PAUSED") => api.patch<unknown>(`/v1/tiktok/ads/campaigns/${encodeURIComponent(id)}/ads/${encodeURIComponent(adId)}/status`, { status }),
   setStatus: (id: string, status: "ACTIVE" | "PAUSED") => api.patch<unknown>(`/v1/tiktok/ads/campaigns/${encodeURIComponent(id)}/status`, { status }),
 };

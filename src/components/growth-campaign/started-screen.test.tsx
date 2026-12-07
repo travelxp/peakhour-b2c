@@ -7,7 +7,7 @@ vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id:
 vi.mock("./use-plan-context", () => ({ usePlanContext: () => ({ money: (n: number) => `Rs ${n}` }) }));
 
 const { StartedScreen } = await import("./started-screen");
-const { PLANS_KEY } = await import("./use-plan-drafts");
+const { PLANS_KEY, planRefetchMs, PLAN_POLL_MS } = await import("./use-plan-drafts");
 const { draftPlan } = await import("@/lib/api/campaign-plan");
 type CampaignPlan = import("@/lib/api/campaign-plan").CampaignPlan;
 
@@ -75,5 +75,16 @@ describe("the started page", () => {
     expect(html).toContain("Spent Rs 9000");
     expect(html).toContain("Pune had too few orders to say.");
     expect(html).not.toContain("added about");
+  });
+  it("★asks again every few seconds only while Start is running", () => {
+    expect(planRefetchMs("starting")).toBe(PLAN_POLL_MS);
+    for (const st of ["started", "start_failed", "draft", undefined]) expect(planRefetchMs(st)).toBe(false);
+  });
+  it("shows who started it and the daily amount, and what happens next", () => {
+    const html = render({ ...base, status: "started", startedByName: "Asha Rao", start: { at: "x", outcome: "all_started", channels: [{ channel: "meta", state: "started", campaignId: "c1" }] } });
+    expect(html).toContain("started by Asha Rao");
+    expect(html).toContain("a day");
+    expect(html).toContain("What happens next");
+    expect(html).toContain("Open the campaign");
   });
 });

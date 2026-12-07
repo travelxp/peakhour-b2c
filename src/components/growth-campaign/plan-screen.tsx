@@ -203,7 +203,7 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
         </p>
       )}
 
-      <DraftBasisCard planId={plan.id} draftedByPeakhour={!!plan.draftedBy} />
+      <DraftBasisCard planId={plan.id} draftedByPeakhour={!!plan.draftedBy} savedBasis={plan.draftedBy?.basis} />
       <PlanWords plan={plan} connections={planCtx.connections} canEdit={canEdit} onApply={replace} />
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_21rem]">

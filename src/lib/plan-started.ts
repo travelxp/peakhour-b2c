@@ -128,3 +128,20 @@ export function startedHeadline(plan: Pick<CampaignPlan, "status" | "start">): s
     ? "One channel could not start, so what was made is paused. Nothing is spending. Fix what it said and retry that channel."
     : "Nothing was created and nothing is spending. Fix what each channel needs, then start again.";
 }
+
+/**
+ * "What happens next" for a plan Start left behind, in plain words and only what is true of the record: the end date it runs to, what watches it, and where its results land.
+ * A plan with no channel running says nothing is running (never promises a result for a start that did not happen).
+ */
+export function nextWords(plan: Pick<CampaignPlan, "status" | "endDate" | "stockGuard" | "rebalance" | "start">): string[] {
+  const running = plan.start?.channels.some((c) => c.state === "started") ?? false;
+  const paused = plan.start?.channels.some((c) => c.state === "created_paused") ?? false;
+  if (!running && !paused) return [];
+  const out: string[] = [];
+  if (running) out.push(`It runs until ${plan.endDate}, or until you pause it.`);
+  if (paused) out.push("A campaign made paused stays paused until you switch it on.");
+  if (running && plan.stockGuard) out.push("Peakhour pauses it if the products run low on stock, and tells you here with an Undo for 24 hours.");
+  if (running && plan.rebalance) out.push("Each week Peakhour moves budget toward the channel that brings results at the lower cost, and records every move.");
+  if (running) out.push("When it ends, how it did shows here and on each campaign's Overview.");
+  return out;
+}

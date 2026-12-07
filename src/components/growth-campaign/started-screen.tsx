@@ -14,9 +14,9 @@ import { useChannelSettingsSpec } from "@/hooks/use-channel-settings-spec";
 import { specRows } from "@/lib/channel-settings-spec";
 import { useCanSpend } from "@/hooks/use-can-spend";
 import { ApiError } from "@/lib/api";
-import { CHANNEL_WORDS, channelStateWord, type CampaignPlan, type PlanChannelResult, type PlanEvent, type PlanResult } from "@/lib/api/campaign-plan";
+import { CHANNEL_WORDS, channelStateWord, dailySpend, type CampaignPlan, type PlanChannelResult, type PlanEvent, type PlanResult } from "@/lib/api/campaign-plan";
 import { PLATFORM_APPS } from "@/lib/growth-console";
-import { campaignHref, canRetryChannel, createdWords, fixHref, fixLabel, openIdsOf, refusalLine, reviewOfAds, reviewWords, startedHeadline } from "@/lib/plan-started";
+import { campaignHref, canRetryChannel, createdWords, fixHref, fixLabel, openIdsOf, refusalLine, nextWords, reviewOfAds, reviewWords, startedHeadline } from "@/lib/plan-started";
 import { AGENT_CHANNEL, SMALL_BTN_CLS } from "./setting-editors/parts";
 import { BackLink, PlanCard, Steps } from "./ui-bits";
 import { usePlanContext } from "./use-plan-context";
@@ -89,7 +89,7 @@ export function StartedScreen({ id }: { id: string }) {
     <PageShell width="narrow">
       <div>
         <BackLink href="/dashboard/growth/campaigns">Campaigns</BackLink>
-        <PageHeader title={plan.name} description={`${money(plan.budget)} over ${plan.startDate} to ${plan.endDate}`} actions={<StatusPill tone={pill.tone}>{pill.word}</StatusPill>} />
+        <PageHeader title={plan.name} description={`${money(plan.budget)} over ${plan.startDate} to ${plan.endDate}${dailySpend(plan.budget, plan.startDate, plan.endDate) > 0 ? ` (${money(dailySpend(plan.budget, plan.startDate, plan.endDate))} a day)` : ""}${plan.startedByName ? ` · started by ${plan.startedByName}` : ""}`} actions={<StatusPill tone={pill.tone}>{pill.word}</StatusPill>} />
       </div>
       <Steps current="start" allDone={plan.status === "started"} hrefs={{ say: "/dashboard/growth/campaigns/new", check: planHref }} />
       <PlanCard title="On each channel" right={plan.start ? "what Start did" : undefined}>
@@ -102,6 +102,11 @@ export function StartedScreen({ id }: { id: string }) {
           <div className="px-4 py-3 text-sm"><b className="font-medium">Nothing has been created from this plan</b><p className="text-muted-foreground">Start it from the plan, and what each channel did shows here.</p></div>
         )}
       </PlanCard>
+      {nextWords(plan).length > 0 && (
+        <PlanCard title="What happens next">
+          <ul className="space-y-1 px-4 py-3 text-sm text-muted-foreground">{nextWords(plan).map((w) => <li key={w}>{w}</li>)}</ul>
+        </PlanCard>
+      )}
       {plan.result && <PlanResultCard result={plan.result} money={money} />}
       {plan.start && plan.start.channels.some((c) => c.state === "started" || c.state === "created_paused") && <PlanEventsCard id={plan.id} canSpend={canSpend} />}
       <div className="flex flex-wrap gap-2">
@@ -160,7 +165,7 @@ function ChannelBlock({ plan, c, money, canSpend, retrying, busy, onRetry }: { p
         {!made && c.budget !== undefined && <p className="text-micro text-muted-foreground">Its share would be {money(c.budget)}.</p>}
         {ids.length > 0 && (
           <p className="flex flex-wrap gap-x-3">
-            {ids.map((cid, i) => <Link key={cid} className="underline" href={campaignHref(c.channel, cid)}>{ids.length > 1 ? `Open campaign ${i + 1}` : "Open"}</Link>)}
+            {ids.map((cid, i) => <Link key={cid} className="underline" href={campaignHref(c.channel, cid)}>{ids.length > 1 ? `Open campaign ${i + 1}` : "Open the campaign"}</Link>)}
           </p>
         )}
       </div>

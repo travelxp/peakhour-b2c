@@ -35,6 +35,9 @@ export function useStartedPlans(): { plans: CampaignPlan[]; ready: boolean } {
 /** How often a plan that is still starting is read again. */
 export const PLAN_POLL_MS = 3000;
 
+/** How long until a plan is read again: every few seconds while Start is running, never otherwise. */
+export const planRefetchMs = (status: string | undefined): number | false => (status === "starting" ? PLAN_POLL_MS : false);
+
 /** One plan by id; `error` is set for a plan that is not this business's (404) and for any failed read. */
 export function usePlan(id: string) {
   const businessId = useBusinessKey();
@@ -45,7 +48,7 @@ export function usePlan(id: string) {
     enabled: !!businessId && !!id,
     staleTime: 0,
     retry: false,
-    refetchInterval: (q) => (q.state.data?.status === "starting" ? PLAN_POLL_MS : false),
+    refetchInterval: (q) => planRefetchMs(q.state.data?.status),
   });
 }
 

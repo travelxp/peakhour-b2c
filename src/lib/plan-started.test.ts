@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { campaignHref, canRetryChannel, createdWords, fixHref, fixLabel, openIdsOf, refusalLine, reviewWords, startedHeadline } from "./plan-started";
 import type { PlanChannelResult } from "@/lib/api/campaign-plan";
+import { nextWords } from "./plan-started";
 
 const money = (n: number) => `Rs ${n}`;
 const ch = (o: Partial<PlanChannelResult> & Pick<PlanChannelResult, "channel" | "state">): PlanChannelResult => o;
@@ -89,5 +90,17 @@ describe("startedHeadline", () => {
     expect(h3).toContain("may be spending");
     expect(h3).not.toContain("retry it");
     expect(startedHeadline({ status: "draft", start: undefined })).toContain("Nothing has been created");
+  });
+});
+
+describe("nextWords", () => {
+  const plan = (channels: PlanChannelResult[], extra = {}) => ({ status: "started" as const, endDate: "2026-12-20", stockGuard: true, rebalance: true, start: { at: "x", outcome: "all_started" as const, channels }, ...extra });
+  it("★says only what is true of the record: nothing for a start that made nothing, the end date and watchers for a running one", () => {
+    expect(nextWords(plan([ch({ channel: "meta", state: "refused" })]))).toEqual([]);
+    const w = nextWords(plan([ch({ channel: "meta", state: "started" })]));
+    expect(w[0]).toBe("It runs until 2026-12-20, or until you pause it.");
+    expect(w.join(" ")).toContain("Undo for 24 hours");
+    expect(nextWords(plan([ch({ channel: "meta", state: "started" })], { stockGuard: false, rebalance: false })).join(" ")).not.toContain("stock");
+    expect(nextWords(plan([ch({ channel: "tiktok", state: "created_paused" })]))).toEqual(["A campaign made paused stays paused until you switch it on."]);
   });
 });

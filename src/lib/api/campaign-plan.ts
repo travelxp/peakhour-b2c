@@ -118,6 +118,8 @@ export interface CampaignPlan {
   stockGuard: boolean;
   /** The cover, in days (1 to 60), the stock guard pauses at; the api answers 5 when none was set. */
   stockGuardDays?: number;
+  /** The display name of the member who pressed Start, when the api can name one (a member of this org). Absent otherwise: the page then says nothing about who. */
+  startedByName?: string;
   /** Hold out a region to measure what the ads caused. */
   holdout: boolean;
   overlap: OverlapChoice;
@@ -134,7 +136,8 @@ export interface CampaignPlan {
   /** The budget split between channels a draft chose from cost per result, whole percent; absent means the fixed weights. It counts only while its keys are exactly the channels that are on (`channelSharesFor`). */
   channelShares?: ChannelShares;
   /** Set when the weekly drafting schedule wrote this plan: Peakhour drafted it, free, from the store's data. */
-  draftedBy?: { week: string; suggestion: string };
+  /** A weekly draft: its week and suggestion, and why it split the budget as it did (the api keeps it with the plan, so it survives a new tab). */
+  draftedBy?: { week: string; suggestion: string; basis?: PlanDraftBasis };
   status: PlanStatus;
   /** When an unopened draft is dropped; set by the api. */
   abandonAt?: string;

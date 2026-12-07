@@ -48,4 +48,10 @@ describe("how this draft was worked out", () => {
     await mount(<DraftBasisCard planId="w1" draftedByPeakhour />);
     expect(host!.textContent).toBe("");
   });
+  it("★RG-P-13 a weekly draft shows the basis the api kept with it, with nothing in this tab's storage", async () => {
+    await mount(<DraftBasisCard planId="w1" draftedByPeakhour savedBasis={{ split: "Split by cost per result.", budget: "About 14 days of spend.", gaps: ["Google results"] }} />);
+    expect(document.body.textContent).toContain("How this draft was worked out");
+    expect(document.body.textContent).toContain("Split by cost per result.");
+    expect(document.body.textContent).toContain("Not read: Google results");
+  });
 });
