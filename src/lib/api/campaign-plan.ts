@@ -140,6 +140,8 @@ export interface CampaignPlan {
   abandonAt?: string;
   /** What Start did on each channel; absent until Start has run. */
   start?: PlanStart;
+  /** How the plan ended (spend, results, and the holdout comparison); absent until it has ended and been counted. */
+  result?: PlanResult;
   createdAt: string;
   updatedAt: string;
 }
@@ -195,12 +197,53 @@ export interface PlanChannelResult {
   fix?: PlanFix;
   /** The api says this channel can be retried alone. */
   retryable?: boolean;
+  /** Who is speaking in a refusal: the platform (its own error) or Peakhour (its own check). Absent for a channel that was not refused. */
+  source?: "platform" | "peakhour";
 }
 
 /** Where a channel's refusal is fixed: a row of "Every channel setting", one of the plan's own sections, or the channel's connection. */
 export interface PlanFix {
   target: "settings" | "landing" | "ads" | "dates" | "budget" | "goal" | "connect";
   settingKey?: string;
+}
+
+/** The held-back region against the rest, scaled by their sales before the plan. `incremental` and its interval exist only when `power` is "ok". */
+export interface PlanHoldoutResult {
+  regionKey: string;
+  label: string;
+  treated: number;
+  control: number;
+  scaledControl: number;
+  incremental?: number;
+  low?: number;
+  high?: number;
+  power: "ok" | "low";
+  lowReason?: string;
+}
+
+/** What a plan did, written once after its end date. Spend and results are absent when they could not be read (never 0). */
+export interface PlanResult {
+  at: string;
+  currency: string;
+  spend?: number;
+  results?: number;
+  costPerResult?: number;
+  holdout?: PlanHoldoutResult;
+  holdoutNote?: string;
+  summary: string;
+}
+
+/** One line of a plan's story: what a switch (stock pause, weekly move, overlap pause at Start, the result) did. */
+export interface PlanEvent {
+  id: string;
+  kind: string;
+  title: string;
+  detail?: string;
+  at: string;
+  needsYou: boolean;
+  /** Offered while the decision's 24 hours last and it has not been undone. */
+  undoable: boolean;
+  undone: boolean;
 }
 
 export interface PlanStart {
@@ -665,6 +708,10 @@ export interface PlanDraftRequest {
   today?: string;
   suggestionKey?: string;
   focusChannel?: SettingsChannelKey;
+  /** What the tapped suggestion chose: the draft is about these products and runs on these days. */
+  productIds?: string[];
+  startDate?: string;
+  endDate?: string;
 }
 
 const BASE = "/v1/growth/plans";
@@ -691,6 +738,10 @@ export const planApi = {
   /** What Start would find, read from the saved plan. */
   preflight: (id: string) => api.get<PreflightAnswer>(`${BASE}/${encodeURIComponent(id)}/preflight`),
   start: (id: string) => api.post<StartOutcome>(`${BASE}/${encodeURIComponent(id)}/start`, undefined, newActionKey()),
+  /** The plan's story, newest first: stock pauses, weekly moves, older campaigns paused at Start, the result. */
+  events: (id: string) => api.get<{ events: PlanEvent[] }>(`${BASE}/${encodeURIComponent(id)}/events`),
+  /** Undo one change within its 24 hours (it can restart spend: owner or admin). */
+  undoEvent: (id: string, eventId: string) => api.post<{ reverted: number }>(`${BASE}/${encodeURIComponent(id)}/events/${encodeURIComponent(eventId)}/undo`, undefined, newActionKey()),
   /** Retry ONE channel of a start that did not finish (the same route and role gate as Start). */
   retryChannel: (id: string, channel: SettingsChannelKey) => api.post<StartOutcome>(`${BASE}/${encodeURIComponent(id)}/start`, { channel }, newActionKey()),
 };

@@ -43,11 +43,11 @@ export const TIME_ZONE_DRAFT_LINE = "Your business has no time zone set, so Peak
 export const STANDARD_DRAFT_LINE = "Peakhour could not read your store's data just now, so this draft uses the standard channel split. Nothing was charged.";
 
 /** What a refused or failed draft says to the merchant; the sentence's own question is shown by the caller. */
-export function draftErrorLine(err: unknown): string {
+export function draftErrorLine(err: unknown, fromWords = true): string {
   const code = err instanceof ApiError ? err.code : undefined;
   switch (code) {
     case "CREDITS_EXHAUSTED": return "You don't have enough Peaks for this. Nothing was drafted and nothing was charged.";
-    case "FORBIDDEN": return "Drafting from your own words uses Peaks, so it takes an editor role. Ask an owner or admin to change your role.";
+    case "FORBIDDEN": return !fromWords ? "Your role cannot draft a plan. Ask an owner or admin to change your role. Nothing was drafted." : "Drafting from your own words uses Peaks, so it takes an editor role. Ask an owner or admin to change your role.";
     case "PRICE_UNAVAILABLE": return "This has no price set just now, so nothing was drafted. You were not charged.";
     case "QUOTE_NOT_HONOURED": return "The price changed while you were looking. Check the new price, then try again. You were not charged.";
     case "TOO_MANY_PLANS": return err instanceof ApiError ? err.message : "You have too many plans waiting.";
@@ -130,7 +130,7 @@ export function NewCampaignScreen() {
         // The sentence was read (and charged once) but the plan could not be saved: say so, rather than the line for a refused read.
         setFailure(`Your sentence was read, but the plan could not be saved${err instanceof ApiError && err.code === "TOO_MANY_PLANS" ? `: ${err.message}` : ". Try again in a moment"}. The reading was charged once, and it shows on your Peaks page.`);
       } else {
-        setFailure(draftErrorLine(err));
+        setFailure(draftErrorLine(err, useWords));
         if (err instanceof ApiError && err.code === "QUOTE_NOT_HONOURED") void queryClient.resetQueries({ queryKey: ["peaks-quote"] });
       }
     } finally {
@@ -153,6 +153,9 @@ export function NewCampaignScreen() {
         ...(brief.budget !== undefined ? { budget: brief.budget } : {}),
         ...(brief.offer ? { offer: brief.offer } : {}),
         ...(picked ? { suggestionKey: picked.key } : {}),
+        // What the tapped suggestion chose goes with its key, so the draft is about those products and ends on that day.
+        ...(picked?.productIds?.length ? { productIds: picked.productIds.slice(0, 50) } : {}),
+        ...(picked?.endDate ? { startDate: localDay(now), endDate: picked.endDate } : {}),
         ...(focus ? { focusChannel: focus } : picked?.focusChannel ? { focusChannel: picked.focusChannel } : {}),
       });
     } catch (err) {
@@ -221,11 +224,12 @@ export function NewCampaignScreen() {
         {planCtx.connectionsError && <ErrorState what="your connected accounts" reason="Peakhour needs them to recommend channels." onRetry={() => void planCtx.refetchConnections()} />}
       </section>
 
+      {!draftsReady && !draftsError && <LoadingState shape="list" label="Loading your saved plans" className="sr-only" />}
       {draftsError && <ErrorState what="your saved plans" onRetry={refetchDrafts} />}
       {draftsReady && peakhourDrafts.length > 0 && (
         <section aria-labelledby="drafted-h" className="space-y-2">
           <div className="flex items-baseline gap-2">
-            <h2 id="drafted-h" className="font-display text-base font-semibold">Peakhour already drafted {peakhourDrafts.length} {peakhourDrafts.length === 1 ? "plan" : "plans"}</h2>
+            <h2 id="drafted-h" className="font-display text-base font-semibold">Peakhour already drafted {Math.min(peakhourDrafts.length, 2)} {Math.min(peakhourDrafts.length, 2) === 1 ? "plan" : "plans"}</h2>
             <span className="text-micro text-muted-foreground">from your store&rsquo;s own data · free to open</span>
           </div>
           {peakhourDrafts.slice(0, 2).map((p) => (

@@ -6,10 +6,11 @@ const money = (n: number) => `Rs ${n}`;
 const ch = (o: Partial<PlanChannelResult> & Pick<PlanChannelResult, "channel" | "state">): PlanChannelResult => o;
 
 describe("refusalLine", () => {
-  it("says it in the channel's own name for a refusal or a need, and plainly for a rollback or a skip", () => {
-    expect(refusalLine(ch({ channel: "meta", state: "refused", message: "Ads are paused." }))).toBe("Meta says: Ads are paused.");
-    expect(refusalLine(ch({ channel: "linkedin", state: "needs", message: "Add a landing page." }))).toBe("LinkedIn says: Add a landing page.");
-    expect(refusalLine(ch({ channel: "google", state: "not_available", message: "Not yet." }))).toBe("Google says: Not yet.");
+  it("★puts a platform's own refusal in its mouth (the apps' names), and Peakhour's own checks in Peakhour's", () => {
+    expect(refusalLine(ch({ channel: "meta", state: "refused", source: "platform", message: "Ads are paused." }))).toBe("Instagram and Facebook says: Ads are paused.");
+    expect(refusalLine(ch({ channel: "meta", state: "refused", source: "peakhour", message: "Ads are paused." }))).toBe("Ads are paused.");
+    expect(refusalLine(ch({ channel: "linkedin", state: "needs", message: "Add a landing page." }))).toBe("Add a landing page.");
+    expect(refusalLine(ch({ channel: "google", state: "not_available", source: "platform", message: "Not yet." }))).toBe("Google says: Not yet.");
     expect(refusalLine(ch({ channel: "meta", state: "rolled_back", message: "Paused again." }))).toBe("Paused again.");
     expect(refusalLine(ch({ channel: "meta", state: "refused" }))).toBeUndefined();
   });

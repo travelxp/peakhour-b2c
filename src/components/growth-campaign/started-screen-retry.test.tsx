@@ -13,7 +13,11 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, replace:
 vi.mock("@/hooks/use-can-spend", () => ({ useCanSpend: () => h.canSpend }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("./use-plan-context", () => ({ usePlanContext: () => ({ money: (n: number) => `Rs ${n}` }) }));
+vi.mock("@/hooks/use-channel-settings-spec", () => ({ useChannelSettingsSpec: () => ({ spec: {}, isPending: false, isError: false, refetch: () => {} }) }));
+vi.mock("./use-campaign-detail", () => ({ useCampaignDetail: () => ({ kind: "loading" }) }));
 vi.mock("./use-plan-drafts", () => ({
+  usePlanEvents: () => ({ data: [] }),
+  useUndoPlanEvent: () => ({ isPending: false, mutate: () => {} }),
   usePlan: () => ({ isPending: false, isError: false, data: h.plan }),
   useRetryChannel: () => ({ isPending: h.pending, variables: undefined, mutate: (c: string, o?: { onSuccess?: (r: unknown) => void }) => { h.retry(c); o?.onSuccess?.({ plan: h.plan }); } }),
 }));
@@ -39,7 +43,7 @@ const section = (ch: string) => document.querySelector(`section[data-channel=${c
 
 const channels = () => [
   { channel: "meta", state: "rolled_back", message: "Paused again: LinkedIn was refused.", campaignId: "row1", platformCampaignId: "555", budget: 8500, retryable: true },
-  { channel: "linkedin", state: "refused", code: "GROUP_ID", message: "The group is its number in Campaign Manager.", budget: 1500, retryable: true, fix: { target: "settings", settingKey: "group" } },
+  { channel: "linkedin", state: "refused", code: "GROUP_ID", source: "platform", message: "The group is its number in Campaign Manager.", budget: 1500, retryable: true, fix: { target: "settings", settingKey: "group" } },
 ];
 
 describe("the Started page, per channel", () => {
@@ -87,7 +91,7 @@ describe("the Started page, per channel", () => {
   });
 
   it("a channel with no known fix shows its sentence and Retry, but no Fix link", async () => {
-    h.plan = failed([{ channel: "google", state: "refused", code: "ADS_HALTED", message: "Ads are paused for this business.", retryable: true }]);
+    h.plan = failed([{ channel: "google", state: "refused", code: "ADS_HALTED", source: "platform", message: "Ads are paused for this business.", retryable: true }]);
     await mount();
     const g = section("google");
     expect(g.textContent).toContain("Google says: Ads are paused for this business.");

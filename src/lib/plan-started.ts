@@ -7,30 +7,41 @@
 import { CHANNEL_WORDS, type CampaignPlan, type PlanChannelResult, type PlanFix } from "@/lib/api/campaign-plan";
 import type { SettingsChannelKey } from "@/lib/channel-settings-spec";
 
-/** Who is speaking when a channel refuses: the platform's name, as the merchant knows it ("Meta says: ..."). */
-const SPEAKER: Record<SettingsChannelKey, string> = { meta: "Meta", google: "Google", linkedin: "LinkedIn", x: "X", tiktok: "TikTok" };
-export const channelSpeaker = (c: SettingsChannelKey): string => SPEAKER[c];
+/** Who is speaking when a PLATFORM refuses: the apps' names as the merchant knows them ("Instagram and Facebook says: ..."), never the company's. */
+export const channelSpeaker = (c: SettingsChannelKey): string => CHANNEL_WORDS[c];
 
 /** A channel's review state in plain words. Unknown tokens are said as they came (lower-cased, spaced), never relabelled as approved. */
 export function reviewWords(raw: string | undefined): string | undefined {
   if (!raw) return undefined;
   const k = raw.trim().toLowerCase().replace(/[\s-]+/g, "_");
   switch (k) {
-    case "approved": case "active": case "enabled": case "eligible": return "Approved and ready to show";
+    case "approved": case "accepted": case "active": case "enabled": case "eligible": return "Approved and ready to show";
     case "pending_review": case "in_review": case "under_review": case "in_process": case "pending": case "review": return "In review. It cannot show until the channel approves it";
-    case "disapproved": case "rejected": case "denied": return "Not approved by the channel";
+    case "disapproved": case "rejected": case "denied": case "circumventing_review": return "Not approved by the channel";
     case "with_issues": case "limited": case "limited_by_policy": return "Approved with limits";
     case "paused": case "campaign_paused": case "adset_paused": return "Paused";
     default: return k.replace(/_/g, " ");
   }
 }
 
-/** The channel's own refusal line: "Meta says: ..." for a refusal or a need, Peakhour's own words for a rollback or a skip. Undefined when the record has no message. */
-export function refusalLine(c: Pick<PlanChannelResult, "channel" | "state" | "message">): string | undefined {
+/**
+ * The channel's refusal line. Only a refusal the platform itself sent ("source: platform") is put in the platform's mouth: "Instagram and Facebook says: ...". Peakhour's own checks
+ * (a missing ad, a limit, a declaration) are Peakhour's sentence as it stands, and a record with no source is read as Peakhour's. Undefined when the record has no message.
+ */
+export function refusalLine(c: Pick<PlanChannelResult, "channel" | "state" | "message"> & { source?: PlanChannelResult["source"] }): string | undefined {
   const m = c.message?.trim();
   if (!m) return undefined;
-  if (c.state === "refused" || c.state === "needs" || c.state === "not_available") return `${SPEAKER[c.channel]} says: ${m}`;
+  if (c.source === "platform" && (c.state === "refused" || c.state === "needs" || c.state === "not_available")) return `${channelSpeaker(c.channel)} says: ${m}`;
   return m;
+}
+
+/** The review state of one campaign's ads, read live: the worst thing any ad reports wins (a rejected ad is not hidden by an approved one). Undefined when no ad reports one. */
+export function reviewOfAds(ads: ReadonlyArray<{ status: string; effectiveStatus?: string; reviewFeedback?: string[] }>): string | undefined {
+  const words = ads.map((a) => (a.reviewFeedback?.length ? "disapproved" : (a.effectiveStatus ?? "").trim().toLowerCase().replace(/[\s-]+/g, "_"))).filter(Boolean);
+  if (words.length === 0) return undefined;
+  for (const bad of ["disapproved", "rejected", "circumventing_review", "with_issues", "limited"]) if (words.includes(bad)) return bad;
+  for (const wait of ["pending_review", "in_process", "review", "under_review"]) if (words.includes(wait)) return wait;
+  return words[0];
 }
 
 /** What the channel made, in words: how many campaigns, whether it is running, and its share of the budget. */
@@ -76,10 +87,10 @@ export function fixHref(planId: string, c: Pick<PlanChannelResult, "channel" | "
   return `${base}#${SECTION[fix.target]}`;
 }
 
-/** The words for a Fix link, by where it goes. */
-export function fixLabel(fix: PlanFix): string {
+/** The words for a Fix link, by where it goes. A setting is named by its row's label when it is known ("Fix: Locations"). */
+export function fixLabel(fix: PlanFix, settingLabel?: string): string {
   switch (fix.target) {
-    case "settings": return "Fix the setting";
+    case "settings": return settingLabel ? `Fix: ${settingLabel}` : "Fix the setting";
     case "landing": return "Add the landing page";
     case "ads": return "Choose the ads";
     case "dates": return "Change the dates";

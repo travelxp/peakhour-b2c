@@ -58,4 +58,22 @@ describe("the started page", () => {
     expect(html).toContain("Nothing has been created from this plan");
     expect(html).not.toContain("created on every channel");
   });
+  it("★only a refusal the platform sent is put in the platform's mouth", () => {
+    const channels = [
+      { channel: "meta", state: "refused", source: "platform", message: "Ad account disabled." },
+      { channel: "google", state: "refused", source: "peakhour", message: "Add a landing page first." },
+    ] as never;
+    const html = render({ ...base, status: "start_failed", start: { at: "x", outcome: "nothing_created", channels } });
+    expect(html).toContain("Instagram and Facebook says: Ad account disabled.");
+    expect(html).toContain("Add a landing page first.");
+    expect(html).not.toContain("says: Add a landing page");
+  });
+  it("★shows how the plan ended, and the lift only when the test had the power", () => {
+    const result = { at: "2026-12-21T00:00:00Z", currency: "INR", spend: 9000, summary: "It ran its 15 days.", holdout: { regionKey: "r", label: "Pune", treated: 1, control: 1, scaledControl: 1, power: "low", lowReason: "Pune had too few orders to say." } };
+    const html = render({ ...base, status: "started", result, start: { at: "x", outcome: "all_started", channels: [{ channel: "meta", state: "started", campaignId: "c1" }] } } as never);
+    expect(html).toContain("How it ended");
+    expect(html).toContain("Spent Rs 9000");
+    expect(html).toContain("Pune had too few orders to say.");
+    expect(html).not.toContain("added about");
+  });
 });
