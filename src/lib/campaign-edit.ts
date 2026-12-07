@@ -47,15 +47,16 @@ export const WRITABLE_FIELDS: Record<SettingsChannelKey, ReadonlyArray<keyof Cam
   google: ["name", "dailyBudget", "endDate", "network", "bidding"],
   linkedin: [],
   x: [],
-  tiktok: [],
+  // TikTok writes ONE budget (its `budget` setting): the page shows it as the lifetime figure when the campaign has one, else the daily one (see `fieldsForRow`, `changesToBody`).
+  tiktok: ["dailyBudget", "lifetimeBudget"],
 };
 
 /** A channel reference from the address: `?channel=meta` with the native id, or an id written `meta:123`. */
 export function parseCampaignRef(id: string, channelParam: string | null | undefined): { channel: SettingsChannelKey | null; id: string } {
   const decoded = decodeURIComponent(id);
-  const m = /^(meta|google|linkedin|x):(.+)$/.exec(decoded);
+  const m = /^(meta|google|linkedin|x|tiktok):(.+)$/.exec(decoded);
   if (m) return { channel: m[1] as SettingsChannelKey, id: m[2]! };
-  const c = channelParam === "meta" || channelParam === "google" || channelParam === "linkedin" || channelParam === "x" ? channelParam : null;
+  const c = channelParam === "meta" || channelParam === "google" || channelParam === "linkedin" || channelParam === "x" || channelParam === "tiktok" ? channelParam : null;
   return { channel: c, id: decoded };
 }
 
@@ -103,7 +104,7 @@ export function mayRestartLearning(channel: SettingsChannelKey, changes: Campaig
 
 /** One setting of a batched save, in the units the page shows: what it is now and what it should become. */
 export interface SettingChangeBody {
-  setting: keyof CampaignChanges;
+  setting: keyof CampaignChanges | "budget";
   from: unknown;
   to: unknown;
 }
@@ -112,10 +113,11 @@ export interface SettingChangeBody {
  * The batched save body for `POST /v1/growth/campaign-edit/:channel/:id/edit`: every changed field with what it was (so the change can be undone for
  * 24 hours). Budgets are in major units; the api writes them in the channel's smallest unit using `currency`. A missing current value is `null`.
  */
-export function changesToBody(changes: CampaignChanges, current: CampaignCurrent): SettingChangeBody[] {
+export function changesToBody(changes: CampaignChanges, current: CampaignCurrent, channel?: SettingsChannelKey): SettingChangeBody[] {
   return (Object.keys(changes) as Array<keyof CampaignChanges>)
     .filter((k) => changes[k] !== undefined)
-    .map((k) => ({ setting: k, from: current[k as keyof CampaignCurrent] ?? null, to: changes[k] }));
+    // ★TikTok has one budget setting; either figure is sent as `budget`.
+    .map((k) => ({ setting: channel === "tiktok" && (k === "dailyBudget" || k === "lifetimeBudget") ? "budget" : k, from: current[k as keyof CampaignCurrent] ?? null, to: changes[k] }));
 }
 
 /** The channel's own ad manager, for "Change in <name>". */
@@ -134,6 +136,8 @@ export const AD_MANAGER: Record<SettingsChannelKey, { name: string; url: string 
  */
 export function fieldsForRow(channel: SettingsChannelKey, row: Pick<SettingRow, "editableLive" | "liveKeys">, current: CampaignCurrent): Array<keyof CampaignChanges> {
   if (!row.editableLive) return [];
+  // TikTok's live-edit key is `budget`: the campaign's lifetime total when it has one, else its daily amount.
+  if (channel === "tiktok") return (row.liveKeys ?? []).includes("budget") ? [current.lifetimeBudget !== undefined ? "lifetimeBudget" : "dailyBudget"] : [];
   const writable = new Set<string>(WRITABLE_FIELDS[channel]);
   let keys = (row.liveKeys ?? []).filter((k): k is keyof CampaignChanges => writable.has(k));
   if (keys.includes("dailyBudget") && keys.includes("lifetimeBudget")) {

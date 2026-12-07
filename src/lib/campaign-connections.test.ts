@@ -12,6 +12,7 @@ describe("connectionsFrom", () => {
     expect(c.x).toBe("absent");
     expect(c.meta).toBe("absent");
     expect(c.tiktok).toBe("absent");
+    expect(connectionsFrom([{ provider: "tiktok_ads", connected: true }]).tiktok).toBe("connected");
   });
   it("is absent for an empty list", () => {
     expect(connectionsFrom([]).google).toBe("absent");

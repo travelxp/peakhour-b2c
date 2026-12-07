@@ -5,6 +5,7 @@ import { googleAdsApi } from "@/lib/api/google-ads";
 import { linkedInAdsApi } from "@/lib/api/linkedin-ads";
 import { metaAdsApi } from "@/lib/api/meta-ads";
 import { xAdsApi, microsToDollars } from "@/lib/api/x-ads";
+import { tiktokAdsApi } from "@/lib/api/tiktok-ads";
 import { minorToMajor } from "@/lib/money";
 import type { CampaignCurrent } from "@/lib/campaign-edit";
 import type { SettingsChannelKey } from "@/lib/channel-settings-spec";
@@ -107,6 +108,17 @@ async function loadX(id: string, account: string | undefined): Promise<CampaignD
   };
 }
 
+export async function loadTikTok(id: string): Promise<CampaignDetail | null> {
+  const c = await tiktokAdsApi.getCampaign(id);
+  return {
+    channel: "tiktok", id, account: c.adAccountId, name: c.name, status: c.status.toLowerCase(), objective: c.objective?.replace(/_/g, " "), currency: c.currency,
+    // The campaign's lifetime figure is shown only when the campaign has one; a daily-only campaign edits its daily budget.
+    current: { name: c.name, dailyBudget: c.budget.daily, lifetimeBudget: c.budget.total, startDate: day(c.schedule.startsAt), endDate: day(c.schedule.endsAt) ?? null },
+    spent: c.budget.spent, ads: [],
+    stats: c.stats,
+  };
+}
+
 /** One campaign on its own channel, read live through that channel's routes. A failed read is an error with Try again, never "not found". */
 export function useCampaignDetail(channel: SettingsChannelKey | null, id: string, account?: string): CampaignDetailState {
   const q = useQuery({
@@ -114,7 +126,7 @@ export function useCampaignDetail(channel: SettingsChannelKey | null, id: string
     enabled: channel !== null,
     retry: false,
     staleTime: 30_000,
-    queryFn: () => (channel === "meta" ? loadMeta(id, account) : channel === "google" ? loadGoogle(id) : channel === "linkedin" ? loadLinkedIn(id) : loadX(id, account)),
+    queryFn: () => (channel === "meta" ? loadMeta(id, account) : channel === "google" ? loadGoogle(id) : channel === "linkedin" ? loadLinkedIn(id) : channel === "tiktok" ? loadTikTok(id) : loadX(id, account)),
   });
   if (channel === null) return { kind: "missing" };
   if (q.isError) return { kind: "error", reason: q.error instanceof Error ? q.error.message : undefined, refetch: () => void q.refetch() };

@@ -66,7 +66,7 @@ export function StartedScreen({ id }: { id: string }) {
                   key={c.channel}
                   title={CHANNEL_WORDS[c.channel]}
                   note={<>{c.message ?? ""}{c.reviewState ? ` Review: ${c.reviewState}.` : ""}{c.budget !== undefined ? ` Budget ${money(c.budget)}.` : ""}</>}
-                  action={<span className="flex flex-col items-end gap-1"><StatusPill tone={w.tone}>{w.word}</StatusPill>{c.campaignId && <Link className="text-sm underline" href={`/dashboard/growth/campaigns/${encodeURIComponent(c.campaignId)}`}>Open</Link>}</span>}
+                  action={<span className="flex flex-col items-end gap-1"><StatusPill tone={w.tone}>{w.word}</StatusPill>{c.campaignId && <Link className="text-sm underline" href={`/dashboard/growth/campaigns/${encodeURIComponent(c.campaignId)}${c.channel === "tiktok" ? "?channel=tiktok" : ""}`}>Open</Link>}</span>}
                 />
               );
             })}

@@ -48,6 +48,11 @@ describe("the started page", () => {
     expect(html).toContain("created on every channel you chose");
     expect(html).not.toContain("Back to the plan");
   });
+  it("★a TikTok campaign's Open link names its channel, so its campaign page can load it", () => {
+    const html = render({ ...base, status: "started", start: { at: "x", outcome: "all_started", channels: [{ channel: "tiktok", state: "created_paused", campaignId: "t1" }, { channel: "meta", state: "started", campaignId: "c1" }] } });
+    expect(html).toContain("/dashboard/growth/campaigns/t1?channel=tiktok");
+    expect(html).toContain('/dashboard/growth/campaigns/c1"');
+  });
   it("never claims a start for a plan that has not been started", () => {
     const html = render({ ...base, status: "draft" });
     expect(html).toContain("Nothing has been created from this plan");

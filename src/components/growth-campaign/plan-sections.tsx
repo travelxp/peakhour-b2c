@@ -136,7 +136,6 @@ export function WhereCard({ plan, update, money, connections }: SectionProps & {
   const set = (k: PlanAppKey, v: boolean) => update({ apps: toggleApp(plan, k, v).apps });
   const main = PLAN_APPS.filter((a) => !a.minor && !a.unavailable);
   const minor = PLAN_APPS.filter((a) => a.minor);
-  const tiktok = PLAN_APPS.find((a) => a.unavailable);
   return (
     <PlanCard num={3} title="Where it runs" right="recommended by Peakhour · turn any channel on or off">
       {on.length > 0 && plan.budget > 0 && (
@@ -177,9 +176,6 @@ export function WhereCard({ plan, update, money, connections }: SectionProps & {
       />
       {plan.apps.linkedin?.on && <LinkedInPostRow urn={plan.boostPostUrn} onChange={(urn) => update({ boostPostUrn: urn })} />}
       <PlanRow note="Instagram and Facebook share one budget in your Meta ad account. Meta moves it between the two each day, so the split is an estimate; turn either one off to run on just the other." />
-      {tiktok && (
-        <PlanRow lead={<span className="opacity-40"><ChannelLogo channel="tiktok" showName={false} size={20} /></span>} title={<span className="text-muted-foreground">TikTok</span>} note="Not available yet" action={<StatusPill tone="med">Not available</StatusPill>} />
-      )}
       <PlanRow title="Move money between channels each week, toward the cheapest results" note="Saved with the plan, within your limits. Raises are at most 20% a step; cuts happen at once." action={<SwitchControl label="Move money between channels each week" checked={plan.rebalance} onChange={(v) => update({ rebalance: v })} />} />
       <PlanRow note={`Turning a channel off moves its share to the others; turning one on takes a share from them. The total stays ${money(plan.budget)}.`} />
     </PlanCard>
