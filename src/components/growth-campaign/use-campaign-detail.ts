@@ -28,6 +28,8 @@ export interface CampaignDetail {
   ads: Array<{ id: string; name: string; status: string; effectiveStatus?: string; reviewFeedback?: string[]; /** The channel reported no status for this ad (never the campaign's own status in its place). */ statusUnknown?: true }>;
   /** False when this page did not ask the channel for its ads: an empty list then means "not listed here", never "no ads". */
   adsListed?: boolean;
+  /** The channel has more ads than this page lists (TikTok lists the first 100). */
+  adsMore?: boolean;
   /** Figures the channel reported for the campaign: absent means not reported, never zero. */
   stats?: { impressions?: number; clicks?: number; spend?: number };
 }
@@ -137,7 +139,8 @@ export async function loadXAds(account: string, campaignId: string): Promise<Cam
 export async function loadTikTok(id: string): Promise<CampaignDetail | null> {
   const c = await tiktokAdsApi.getCampaign(id);
   // TikTok lists its ads through the api; a failed read says "not listed here", never "no ads".
-  const listed = await tiktokAdsApi.listAds(id).then((r) => r.ads).catch(() => null);
+  const listedRes = await tiktokAdsApi.listAds(id).catch(() => null);
+  const listed = listedRes ? listedRes.ads : null;
   return {
     channel: "tiktok", id, account: c.adAccountId, name: c.name, status: c.status.toLowerCase(), objective: c.objective?.replace(/_/g, " "), currency: c.currency,
     // The campaign's lifetime figure is shown only when the campaign has one; a daily-only campaign edits its daily budget.
@@ -145,6 +148,7 @@ export async function loadTikTok(id: string): Promise<CampaignDetail | null> {
     spent: c.budget.spent,
     ads: (listed ?? []).map((a) => (a.status ? { id: a.id, name: a.name, status: a.status === "enable" ? "active" : a.status === "disable" ? "paused" : a.status } : { id: a.id, name: a.name, status: "unknown", statusUnknown: true as const })),
     adsListed: listed !== null,
+    adsMore: listedRes?.more === true ? true : undefined,
     stats: c.stats,
   };
 }

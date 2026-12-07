@@ -357,6 +357,7 @@ function AdsTab({ detail, manager, managerUrl, canSpend, refetch }: { detail: Ca
           );
         })}
       </ul>
+      {detail.adsMore && <p data-slot="ads-more" className="text-micro text-muted-foreground">Showing the first 100 ads. See the rest in {manager}.</p>}
       {detail.channel === "x" && <p data-slot="x-no-ad-pause" className="text-micro text-muted-foreground">X pauses ads by the group they sit in, not one by one, so there is no pause for a single ad here. Pause the whole campaign to stop them, or remove one in {manager}.</p>}
       {canAct && !canSpend && <p className="text-micro text-muted-foreground">Resuming an ad spends, so it needs the owner or an admin.</p>}
       {canAct && canPause === false && <p data-slot="role-note" className="text-micro text-muted-foreground">{VIEWER_PAUSE_NOTE}</p>}

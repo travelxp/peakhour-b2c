@@ -27,6 +27,13 @@ describe("the TikTok campaign page loader", () => {
     expect(f.adsListed).toBe(false);
     expect(f.ads).toEqual([]);
   });
+  it("★carries TikTok's more flag, and leaves it off when the list is whole", async () => {
+    get.mockResolvedValue({ id: "t1", name: "H", status: "ACTIVE", adAccountId: "700", confirmed: true, budget: {}, schedule: {} });
+    listAds.mockResolvedValueOnce({ ads: [{ id: "a1", name: "Ad", status: "enable" }], more: true });
+    expect((await loadTikTok("t1"))!.adsMore).toBe(true);
+    listAds.mockResolvedValueOnce({ ads: [{ id: "a1", name: "Ad", status: "enable" }], more: false });
+    expect((await loadTikTok("t1"))!.adsMore).toBeUndefined();
+  });
 });
 
 describe("★RG-L-03 the LinkedIn campaign page loader reads the bidding the campaign was built with", () => {

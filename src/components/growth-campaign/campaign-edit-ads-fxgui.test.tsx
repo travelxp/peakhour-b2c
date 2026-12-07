@@ -97,6 +97,19 @@ describe("TikTok per-ad actions", () => {
   });
 });
 
+describe("more ads than the page lists", () => {
+  it("★says so when TikTok has more than the first 100, and says nothing otherwise", async () => {
+    h.detail = detail({ ads: [{ id: "a1", name: "Ad", status: "active" }], adsMore: true });
+    await mount();
+    expect(document.querySelector("[data-slot=ads-more]")?.textContent).toBe("Showing the first 100 ads. See the rest in TikTok Ads Manager.");
+    act(() => root?.unmount());
+    document.body.replaceChildren();
+    h.detail = detail({ ads: [{ id: "a1", name: "Ad", status: "active" }] });
+    await mount();
+    expect(document.querySelector("[data-slot=ads-more]")).toBeNull();
+  });
+});
+
 describe("X has no per-ad pause, and says so", () => {
   it("★shows the note on X's Ads tab only, with no Pause or Resume", async () => {
     h.detail = detail({ channel: "x", ads: [{ id: "x1", name: "Post 1", status: "active" }] });
