@@ -231,7 +231,7 @@ export default function SearchConsoleInsightsPage() {
       });
     },
     onSuccess: () => {
-      toast.success("Site chosen. Insights will fill in after the next sync.");
+      toast.success("Site chosen. Numbers will fill in after the next sync.");
       qc.invalidateQueries({ queryKey: ["integration-cap"] });
       qc.invalidateQueries({ queryKey: ["integration-status"] });
       qc.invalidateQueries({ queryKey: ["search-insights"] });
