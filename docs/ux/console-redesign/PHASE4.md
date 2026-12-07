@@ -340,7 +340,7 @@ One lane per area. Each adds an engine under `src/v1/ai/ask/engines/<area>/`, wi
 
 | Lane | Area | Reuse these readers | Migrations |
 |---|---|---|---|
-| K1 | Sales, orders, products, stock, carts | `computeHomeTiles`, `buildCommerceSummary`, `readSalesWindow`, `loadSalesByProduct`, `computeSellThrough`, `stockOfProduct`, `getCatalogHealth`, `readDemandInsights`, `loadOrdersMatched`. Shoppers: counts and masked only. | 1720–1729 |
+| K1 | Sales, orders, products, stock, carts | `computeHomeTiles`, `buildCommerceSummary`, `readSalesWindow`, `loadSalesByProduct`, `computeSellThrough`, `stockOfProduct`, `getCatalogHealth`, `readDemandInsights`, `loadOrdersMatched`. Shoppers: counts and masked only. | 1724–1729 (1720–1723 are taken on master) |
 | K2 | Content, posts, results, followers, Studio, Drive | `readContentResults`, `loadPostResults`, `readChannelWinners`, `readFollowerSeries`, `listPendingPosts`, `readNeedsOk`, `readWhatChanged`, `listCreatives`, `listHistory`, storage quota | 1730–1739 |
 | K3 | Leads, inbox, conversations, reviews | `readInboxWaiting`, `readLeadsWaiting`, `listLeadCompanies`, `listWhatsAppConversations`, `listStorefrontConversations`, `loadSupportMetrics`, `loadSupportResults`, `loadChatRevenue`, review figures. Contact details masked. | 1740–1749 |
 | K4 | Growth: campaigns, plans, results, budget and limits, decisions, audiences, creatives, tracking | `buildHome`, `buildOutcomes`, `readSalesFromAds`, `buildWeeklyFigures`, `listPlans`, `listDecisions`, `listWaitingReviews`, `loadCreativeInsights`, `buildMeasurementHealth`, `buildTrackingSummary`, `readLimitsView`, `planSpend`, `listCampaigns`. Cards: pause (anyone), approve a decision (decider role), open a plan draft. | 1750–1759 |
