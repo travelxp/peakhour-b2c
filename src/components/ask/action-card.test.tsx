@@ -139,4 +139,26 @@ describe("ActionCardView", () => {
     expect((await agent.act(step)).ok).toBe(true);
     expect(h.post).toHaveBeenCalledOnce();
   });
+
+  it("RA-ASK-09: an approve-decision card follows the api's named-approver answer, not the role", async () => {
+    h.role = "editor";
+    m = await mount(<ActionCardView card={card({ canConfirm: true })} />);
+    await click(byName("Approve decision"));
+    expect(h.post).toHaveBeenCalledOnce(); // a named approver who is only an editor may press it
+    m.unmount();
+    h.post.mockClear();
+    h.role = "admin";
+    m = await mount(<ActionCardView card={card({ canConfirm: false, roleNotice: "Only the approvers named for this business can approve a growth decision." })} />);
+    expect(m.container.textContent).toContain("Only the approvers named for this business");
+    await click(byName("Approve decision"));
+    expect(h.post).not.toHaveBeenCalled(); // an admin who is not an approver gets no button
+  });
+
+  it("RA-ASK-09: a NOT_AN_APPROVER refusal shows the api's own sentence, not the role's", async () => {
+    h.post.mockRejectedValueOnce(new ApiError("NOT_AN_APPROVER", "Only the approvers named for this business (or the owner, when none are named) can approve a growth decision.", 403));
+    m = await mount(<ActionCardView card={card({ canConfirm: true })} />);
+    await click(byName("Approve decision"));
+    expect(m.container.textContent).toContain("approvers named for this business");
+    expect(m.container.textContent).not.toContain("Only an owner or admin can do this.");
+  });
 });
