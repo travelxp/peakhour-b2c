@@ -1,5 +1,6 @@
 "use client";
 
+import { safeReturnTo } from "@/lib/safe-return-to";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Check, Clock, Mail, ShieldAlert, Sparkles } from "lucide-react";
@@ -194,9 +195,7 @@ export function AuthFlow({
     // Same-origin relative only: single leading slash, no protocol-relative
     // form (// or /\ — browsers normalize backslash to slash). The server and
     // the verify page re-validate; this just avoids forwarding a doomed value.
-    return raw && raw.startsWith("/") && !raw.startsWith("//") && !raw.includes("\\")
-      ? raw
-      : null;
+    return safeReturnTo(raw);
   })();
   // When `next` is the store-claim page, lift the store+token so the magic-link
   // request can admit a brand-new merchant email through the pre-launch gate
