@@ -1,5 +1,6 @@
 "use client";
 
+import { RoleFence } from "@/components/role-fence";
 import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -140,7 +141,8 @@ export function GoogleCalloutsSection({ account }: { account: GoogleAdAccount })
         <CardTitle>Callouts</CardTitle>
         <CardDescription>{GOOGLE_CALLOUTS_INTRO}</CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent>
+        <RoleFence needs="edit" what="change callouts" className="space-y-4">
         <p className="text-xs text-muted-foreground">{GOOGLE_CALLOUTS_ACCOUNT_LEVEL_NOTE}</p>
 
         {state.kind === "loading" ? <Skeleton className="h-10 w-full" /> : null}
@@ -253,6 +255,7 @@ export function GoogleCalloutsSection({ account }: { account: GoogleAdAccount })
             </div>
           ) : null}
         </form>
+  </RoleFence>
       </CardContent>
 
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>

@@ -21,6 +21,7 @@
  *     whole feature was built to stop telling.
  */
 
+import { RoleFence } from "@/components/role-fence";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -309,9 +310,11 @@ function AskRow({
         </div>
         <div className="flex shrink-0 gap-2">
           {ask.status === "draft" ? (
-            <Button size="sm" onClick={onPublish}>
-              Publish to LinkedIn
-            </Button>
+            <RoleFence needs="edit" what="publish a lead form">
+              <Button size="sm" onClick={onPublish}>
+                Publish to LinkedIn
+              </Button>
+            </RoleFence>
           ) : null}
           {ask.status !== "archived" ? (
             <Button size="sm" variant="outline" onClick={onEdit}>

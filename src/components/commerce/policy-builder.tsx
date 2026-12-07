@@ -1,5 +1,6 @@
 "use client";
 
+import { RoleFence } from "@/components/role-fence";
 import { useId, useState } from "react";
 import { NO_PLAN_HREF, NO_PLAN_ACTION } from "@/lib/no-plan";
 import Link from "next/link";
@@ -866,6 +867,7 @@ export function PublishPanelView({
           </Link>
         </p>
       ) : (
+        <RoleFence needs="edit" what="publish to a channel">
         <ul className="space-y-2">
           {buttons
             .filter((b) => !isDiverged(b))
@@ -906,6 +908,7 @@ export function PublishPanelView({
               );
             })}
         </ul>
+        </RoleFence>
       )}
       {done && (
         <p role="status" className="text-sm">
@@ -958,6 +961,7 @@ export function PublicationRow({ pub, caps, ourText }: { pub: Publication; caps:
           <p className="font-medium">You changed this on {store} after Peakhour published it.</p>
           <p className="text-muted-foreground">{DIVERGED_TEXT}</p>
           <DivergedTexts pub={pub} store={store} ourText={ourText} />
+          <RoleFence needs="edit" what="settle a changed copy">
           <div className="grid gap-2 sm:grid-cols-2">
             <div className="space-y-1">
               <Button size="sm" variant="outline" disabled={busy} onClick={() => void settle("ours")}>
@@ -973,12 +977,15 @@ export function PublicationRow({ pub, caps, ourText }: { pub: Publication; caps:
               {pub.slot === "legal_policy" && <p className="text-xs text-muted-foreground">{KEEP_THEIRS_POLICY_NOTE}</p>}
             </div>
           </div>
+          </RoleFence>
         </div>
       )}
       {pub.state !== "diverged" && (
-        <Button size="sm" variant="ghost" disabled={busy} onClick={() => void take()}>
-          {REMOVE_LABEL}
-        </Button>
+        <RoleFence needs="edit" what="take a copy off a channel">
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => void take()}>
+            {REMOVE_LABEL}
+          </Button>
+        </RoleFence>
       )}
       {note && (
         <p role="status" className="text-sm">

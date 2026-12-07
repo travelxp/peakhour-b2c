@@ -1,5 +1,6 @@
 "use client";
 
+import { RoleFence } from "@/components/role-fence";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Newspaper, AlertCircle, CalendarPlus } from "lucide-react";
@@ -107,9 +108,11 @@ function NewsCard({ idea, onApprove }: { idea: NewsIdea; onApprove: () => void }
           <SourcesPanel provenance={idea.sourceProvenance} />
         </div>
         <div className="flex justify-end">
-          <Button size="sm" onClick={onApprove} className="gap-1.5">
-            <CalendarPlus className="size-3.5" /> Approve &amp; schedule
-          </Button>
+          <RoleFence needs="edit" what="approve or schedule content">
+            <Button size="sm" onClick={onApprove} className="gap-1.5">
+              <CalendarPlus className="size-3.5" /> Approve &amp; schedule
+            </Button>
+          </RoleFence>
         </div>
       </CardContent>
     </Card>

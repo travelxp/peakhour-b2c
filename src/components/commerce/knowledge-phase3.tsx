@@ -1,5 +1,6 @@
 "use client";
 
+import { RoleFence } from "@/components/role-fence";
 import { useId, useState } from "react";
 import Link from "next/link";
 import { Download, Loader2, MessagesSquare, Scale, SearchCheck, Radar } from "lucide-react";
@@ -296,21 +297,23 @@ function StarterSection({ section }: { section: SetSection }) {
     }
   };
   return (
-    <StarterSectionView
-      section={section}
-      data={cand.data}
-      loading={cand.isLoading && section.enabled}
-      failed={cand.isError && !cand.data}
-      onRetry={() => void cand.refetch()}
-      picked={picked}
-      onToggle={(id) => setChosen(toggleChoice(picked, id, maxOf(cand.data)))}
-      replace={replace}
-      onReplace={setReplace}
-      busy={publish.isPending}
-      onPublish={() => void run()}
-      outcome={outcome}
-      error={error}
-    />
+    <RoleFence needs="edit" what="publish to a channel">
+      <StarterSectionView
+        section={section}
+        data={cand.data}
+        loading={cand.isLoading && section.enabled}
+        failed={cand.isError && !cand.data}
+        onRetry={() => void cand.refetch()}
+        picked={picked}
+        onToggle={(id) => setChosen(toggleChoice(picked, id, maxOf(cand.data)))}
+        replace={replace}
+        onReplace={setReplace}
+        busy={publish.isPending}
+        onPublish={() => void run()}
+        outcome={outcome}
+        error={error}
+      />
+    </RoleFence>
   );
 }
 
