@@ -34,11 +34,11 @@ import { roleAtLeast } from "@/lib/api/ask";
 import { choiceReply, formReply, jobCancelRoute, missingFields, type AnswerMeta, type ChoicePart, type FormPart, type FormValues, type KeyedPart, type ProgressPart, type SettingEditorPart, type TablePart } from "@/lib/api/ask-parts";
 import { planApi } from "@/lib/api/campaign-plan";
 import { PLANS_KEY } from "@/components/growth-campaign/use-plan-drafts";
-import { withSettingValue } from "@/lib/channel-setting-values";
 import type { SettingValue } from "@/lib/channel-settings-spec";
-import { PAUSE_SENTENCE } from "@/lib/agent-allow";
 import { cn } from "@/lib/utils";
 
+/** Its own words, not the plan page's: nothing may treat this text as an allow signal. */
+const SAVE_CONFIRM = "Saves this one setting to the plan, paused. Nothing starts and nothing spends.";
 const SEND_CONFIRM = "Sends your answer to Ask Peakhour, which uses Peaks";
 const BOX = "flex w-full max-w-[92%] flex-col gap-2 rounded-lg border bg-background p-3 text-sm";
 const INPUT_CLS = "h-9 w-full rounded-md border bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring data-[disabled]:opacity-50";
@@ -156,7 +156,7 @@ export function FormView({ k, part, name, env }: { k: string; part: FormPart; na
         const label = `${f.label} · ${name}`;
         const v = values[f.name];
         const shown = f.required ? f.label : `${f.label} (optional)`;
-        if (f.kind === "number") return <AmountField key={f.name} label={`${shown} · ${name}`} value={typeof v === "number" ? v : null} min={f.min ?? 0} max={f.max} onChange={(n) => set(f.name, n)} />;
+        if (f.kind === "number") return <AmountField key={f.name} label={`${shown} · ${name}`} value={typeof v === "number" ? v : null} min={f.min} max={f.max} onChange={(n) => set(f.name, n)} />;
         if (f.kind === "switch") return <div key={f.name} className="flex items-center gap-2"><SwitchControl label={label} checked={v === true} onChange={(b) => set(f.name, b)} /><span aria-hidden>{f.label}</span></div>;
         if (f.kind === "date") return <DayField key={f.name} label={`${shown} · ${name}`} value={typeof v === "string" ? v : ""} onChange={(d) => set(f.name, d)} />;
         if (f.kind === "daterange") {
@@ -210,8 +210,8 @@ export function SettingEditorView({ k, part, name, env }: { k: string; part: Set
     setState("saving");
     setProblem(null);
     try {
-      const { plan } = await planApi.get(part.planId);
-      await planApi.update({ ...plan, ...withSettingValue(plan, part.channel, part.row.key, value) });
+      // Only this setting travels (atomic on the server), so a save here cannot overwrite what the plan page saved or autosaves meanwhile.
+      await planApi.setSetting(part.planId, part.channel, part.row.key, value);
       void qc.invalidateQueries({ queryKey: [PLANS_KEY] });
       env.onAnswered(k);
     } catch (err) {
@@ -228,7 +228,7 @@ export function SettingEditorView({ k, part, name, env }: { k: string; part: Set
       <SettingEditor row={part.row} channel={part.channel} value={value} currency={part.currency} disabled={!allowed || state === "saving"} onChange={setValue} onClear={() => setValue(undefined)} />
       {!allowed && <span className="text-micro text-warning-on-tint">{part.roleNotice ?? "Only an editor, admin or owner can change a plan."}</span>}
       <div className="flex flex-wrap items-center gap-2">
-        <AskButton variant="primary" size="sm" aria-label={`Save ${part.row.label.toLowerCase()} paused · ${name}`} data-agent-confirm={PAUSE_SENTENCE} disabled={!allowed || state === "saving"} onClick={save}>
+        <AskButton variant="primary" size="sm" aria-label={`Save ${part.row.label.toLowerCase()} paused · ${name}`} data-agent-confirm={SAVE_CONFIRM} disabled={!allowed || state === "saving"} onClick={save}>
           {state === "saving" ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : null}
           {state === "error" ? "Try again" : "Save to the plan"}
         </AskButton>
@@ -314,16 +314,20 @@ export function TableView({ part, name }: { part: TablePart; name: string }) {
 
 const JOB_ID = /^[0-9a-f]{24}$/i;
 
-function useProgressState(part: ProgressPart): { state: ProgressPart["state"]; percent: number | null; cancelled: boolean } {
+type ProgressNow = { state: ProgressPart["state"]; percent: number | null; cancelled: boolean; unreadable?: boolean };
+
+function useProgressState(part: ProgressPart): ProgressNow {
   const job = part.state === "running" ? part.job : undefined;
   const q = useQuery({
     queryKey: ["ask-part-progress", job?.kind, job?.kind === "plan_start" ? job.planId : job?.kind === "bg_job" ? job.jobId : null],
     enabled: Boolean(job),
-    refetchInterval: (query) => (query.state.data && query.state.data.state !== "running" ? false : 3000),
-    queryFn: async (): Promise<{ state: ProgressPart["state"]; percent: number | null; cancelled: boolean }> => {
+    retry: false,
+    // Settled, or the read failed: stop asking (a dead link must not poll forever).
+    refetchInterval: (query) => (query.state.status === "error" || (query.state.data && query.state.data.state !== "running") ? false : 3000),
+    queryFn: async (): Promise<ProgressNow> => {
       if (job?.kind === "plan_start") {
         const { plan } = await planApi.get(job.planId);
-        return { state: plan.status === "starting" ? "running" : plan.status === "start_failed" ? "failed" : "done", percent: null, cancelled: false };
+        return { state: plan.status === "started" ? "done" : plan.status === "start_failed" ? "failed" : "running", percent: null, cancelled: false };
       }
       if (job?.kind === "bg_job" && JOB_ID.test(job.jobId)) {
         const j = await api.get<{ status?: string; progress?: unknown }>(`/v1/jobs/${job.jobId}`);
@@ -333,6 +337,7 @@ function useProgressState(part: ProgressPart): { state: ProgressPart["state"]; p
       return { state: "running", percent: null, cancelled: false };
     },
   });
+  if (q.isError) return { state: "failed", percent: null, cancelled: false, unreadable: true };
   return q.data ?? { state: part.state, percent: null, cancelled: false };
 }
 
@@ -343,7 +348,7 @@ export function ProgressView({ part, name }: { part: ProgressPart; name: string 
   const [problem, setProblem] = React.useState<string | null>(null);
   const route = part.job?.kind === "bg_job" ? jobCancelRoute(part.job.jobId) : null;
   const running = live.state === "running";
-  const words = live.cancelled ? "Stopped" : live.state === "done" ? "Done" : live.state === "failed" ? "Did not finish" : "Working on it";
+  const words = live.unreadable ? "Could not check progress just now" : live.cancelled ? "Stopped" : live.state === "done" ? "Done" : live.state === "failed" ? "Did not finish" : "Working on it";
 
   async function stop() {
     if (!route) return;

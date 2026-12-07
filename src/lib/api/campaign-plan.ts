@@ -576,6 +576,8 @@ export const planApi = {
   list: () => api.get<{ plans: CampaignPlan[] }>(BASE),
   get: (id: string) => api.get<{ plan: CampaignPlan }>(`${BASE}/${encodeURIComponent(id)}`),
   create: (plan: CampaignPlan | PlanBody) => api.post<{ plan: CampaignPlan }>(BASE, "id" in plan ? planToBody(plan) : plan),
+  /** ONE setting, written alone and atomically (`PATCH /plans/:id/setting`), so a save never rewrites what the plan page saved. `value` undefined clears it. */
+  setSetting: (id: string, channel: SettingsChannelKey, key: string, value: unknown) => api.patch<{ plan: CampaignPlan }>(`${BASE}/${encodeURIComponent(id)}/setting`, { channel, key, ...(value !== undefined ? { value } : {}) }),
   update: (plan: CampaignPlan) => api.put<{ plan: CampaignPlan }>(`${BASE}/${encodeURIComponent(plan.id)}`, planToBody(plan)),
   remove: (id: string) => api.delete<{ deleted: boolean }>(`${BASE}/${encodeURIComponent(id)}`),
   /** A priced task: the signed quote travels as `x-peaks-quote`, one key per click. */

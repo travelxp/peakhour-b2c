@@ -130,11 +130,12 @@ export function AskConversation({
   const answered = answeredRef.current;
   // A choice or form: the reply is the next message, in words, with the structured answer in its metadata; the part is read-only from then on (the reply is in the thread, so a reload shows it too).
   const onAnswer = useCallback(
-    (text: string, meta: AnswerMeta) => {
+    (text: string, meta: AnswerMeta, key: string) => {
       setStopped(false);
+      markPart(key); // the api remembers it (a reload shows it read-only), as it does for a saved setting
       void Promise.resolve(sendMessage({ text, metadata: meta }, { body: { usePage } })).catch(() => setRetry((n) => n + 1));
     },
-    [sendMessage, usePage],
+    [sendMessage, usePage, markPart],
   );
 
   const onFeedback = useCallback(
@@ -206,6 +207,7 @@ export function AskConversation({
             message={m}
             isLast={i === lastIndex}
             busy={busy && i === lastIndex}
+            threadBusy={busy}
             stopped={stopped && i === lastIndex}
             feedback={feedback[m.id] ?? savedFeedback(m)}
             onFeedback={onFeedback}

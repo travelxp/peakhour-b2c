@@ -3,7 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { act } from "react";
 import { installDomStubs, mount, click, byName, settle, type Mounted } from "./__tests__/dom";
 
-const h = vi.hoisted(() => ({ role: "admin" as string | null, get: vi.fn(), post: vi.fn(), put: vi.fn(), plan: null as unknown, send: vi.fn() }));
+const h = vi.hoisted(() => ({ role: "admin" as string | null, get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), plan: null as unknown, send: vi.fn() }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "o1" }, orgs: h.role ? [{ _id: "o1", role: h.role }] : [], business: { _id: "b1" } }) }));
 vi.mock("@/lib/api", () => {
   class ApiError extends Error {
@@ -11,7 +11,7 @@ vi.mock("@/lib/api", () => {
       super(message);
     }
   }
-  return { api: { get: h.get, post: h.post, put: h.put, patch: vi.fn(), delete: vi.fn() }, ApiError, newActionKey: () => ({}), API_BASE_URL: "https://api.test" };
+  return { api: { get: h.get, post: h.post, put: h.put, patch: h.patch, delete: vi.fn() }, ApiError, newActionKey: () => ({}), API_BASE_URL: "https://api.test" };
 });
 vi.mock("@/hooks/use-wa-marketing", () => ({ useWaProducts: () => ({ data: [{ sourceProductId: "p1", title: "Diwali hamper" }] }) }));
 vi.mock("@/hooks/use-audience-library", () => ({ useAudienceSets: () => ({ data: { sets: [] }, isError: false }) }));
@@ -48,6 +48,7 @@ beforeEach(() => {
   h.role = "admin";
   h.get.mockReset().mockImplementation(async (path: string) => (path.startsWith("/v1/growth/plans/") ? { plan } : { status: "running", progress: 40 }));
   h.post.mockReset().mockResolvedValue({});
+  h.patch.mockReset().mockImplementation(async () => ({ plan }));
   h.put.mockReset().mockImplementation(async (_p: string, body: unknown) => ({ plan: { ...plan, ...(body as object) } }));
 });
 afterEach(() => m?.unmount());
@@ -162,28 +163,30 @@ describe("setting_editor", () => {
     });
     await settle();
     await click(byName("Save frequency cap paused"));
-    expect(h.put).toHaveBeenCalledTimes(1);
-    const [path, body] = h.put.mock.calls[0]! as [string, { channelSettings: { meta: { frequency_cap: number } }; status: string }];
-    expect(path).toBe(`/v1/growth/plans/${PLAN_ID}`);
-    expect(body.channelSettings.meta.frequency_cap).toBe(5);
-    expect(body.status).toBe("draft");
+    // only this one setting travels: no GET of the plan and no whole-plan PUT
+    expect(h.patch).toHaveBeenCalledTimes(1);
+    expect(h.patch).toHaveBeenCalledWith(`/v1/growth/plans/${PLAN_ID}/setting`, { channel: "meta", key: "frequency_cap", value: 5 });
+    expect(h.put).not.toHaveBeenCalled();
+    expect(h.get).not.toHaveBeenCalledWith(`/v1/growth/plans/${PLAN_ID}`);
     expect(h.post).not.toHaveBeenCalled();
     expect(answered).toEqual(["call_ui.0"]);
   });
 
-  it("the save is the plan page's own 'saves paused' step, so an agent may press it without a person", async () => {
+  it("the save carries its own plain confirm sentence (not the plan page's allow text), so an agent that allows only the page's step refuses it", async () => {
     m = await mount(draw(ui(EDITOR)));
     await settle(60);
     const { PAUSE_SENTENCE } = await import("@/lib/agent-allow");
-    expect(byName("Save frequency cap paused")!.getAttribute("data-agent-confirm") ?? byName("Save frequency cap paused")!.closest("[data-agent-confirm]")?.getAttribute("data-agent-confirm")).toBe(PAUSE_SENTENCE);
-    const a = agent((step: { confirm?: string }) => !step.confirm || step.confirm === PAUSE_SENTENCE);
+    const said = byName("Save frequency cap paused")!.getAttribute("data-agent-confirm") ?? byName("Save frequency cap paused")!.closest("[data-agent-confirm]")?.getAttribute("data-agent-confirm");
+    expect(said).toMatch(/Saves this one setting/);
+    expect(said).not.toBe(PAUSE_SENTENCE);
+    const a = agent((step: { confirm?: string }) => !step.confirm);
     const labels = a.snapshot().filter((e) => !e.offPage && e.component !== "more").map((e) => e.label);
     expect(labels).toContain("Meta frequency cap");
     const r = await a.act({ steps: [{ ref: "Meta frequency cap", action: "setValue", args: [7] }, { ref: "Save frequency cap paused · Frequency cap · answer 3", action: "press" }] });
     await settle();
-    expect(r.ok, r.error?.message).toBe(true);
-    expect(h.put).toHaveBeenCalledTimes(1);
-    expect((h.put.mock.calls[0]![1] as { channelSettings: { meta: { frequency_cap: number } } }).channelSettings.meta.frequency_cap).toBe(7);
+    // the page's own allow text does not open it: the press is refused and nothing is saved
+    expect(r.ok).toBe(false);
+    expect(h.patch).not.toHaveBeenCalled();
   });
 
   it("a viewer sees the notice and cannot save; the api's canEdit=false does the same for an editor", async () => {
@@ -197,11 +200,11 @@ describe("setting_editor", () => {
     m = await mount(draw(ui({ ...EDITOR, canEdit: false })));
     await settle(60);
     expect((byName("Save frequency cap paused") as HTMLButtonElement).disabled).toBe(true);
-    expect(h.put).not.toHaveBeenCalled();
+    expect(h.patch).not.toHaveBeenCalled();
   });
 
   it("says so when the route refuses (a role the api rechecked), and does not mark it answered", async () => {
-    h.put.mockRejectedValue(new ApiError("FORBIDDEN", "no", 403));
+    h.patch.mockRejectedValue(new ApiError("FORBIDDEN", "no", 403));
     m = await mount(draw(ui(EDITOR)));
     await settle(60);
     await click(byName("Save frequency cap paused"));
@@ -251,6 +254,28 @@ describe("progress", () => {
     m.unmount();
     h.get.mockResolvedValue({ plan: { ...plan, status: "starting" } });
     m = await mount(draw(ui({ type: "progress", title: "Starting", job: { kind: "plan_start", planId: PLAN_ID }, stoppable: true })));
+    expect(m.container.textContent).toContain("Working on it");
+    expect(byName("Stop")).toBeNull();
+  });
+  it("only a started plan is Done: a draft is not; and a failing read stops polling and says so", async () => {
+    h.get.mockResolvedValue({ plan: { ...plan, status: "draft" } });
+    m = await mount(draw(ui({ type: "progress", title: "Starting", job: { kind: "plan_start", planId: PLAN_ID } })));
+    expect(m.container.textContent).not.toContain("Done");
+    m.unmount();
+    h.get.mockResolvedValue({ plan: { ...plan, status: "started" } });
+    m = await mount(draw(ui({ type: "progress", title: "Starting", job: { kind: "plan_start", planId: PLAN_ID } })));
+    expect(m.container.textContent).toContain("Done");
+    m.unmount();
+    h.get.mockReset().mockRejectedValue(new Error("down"));
+    m = await mount(draw(ui({ type: "progress", title: "Drafting", job: { kind: "bg_job", jobId: JOB }, stoppable: true })));
+    await settle(60);
+    expect(m.container.textContent).toContain("Could not check progress");
+    const calls = h.get.mock.calls.length;
+    await settle(200);
+    expect(h.get.mock.calls.length).toBe(calls);
+  });
+  it("no Stop when the api says this member may not stop it (stoppable false)", async () => {
+    m = await mount(draw(ui({ type: "progress", title: "Drafting plans", job: { kind: "bg_job", jobId: JOB }, stoppable: false })));
     expect(m.container.textContent).toContain("Working on it");
     expect(byName("Stop")).toBeNull();
   });

@@ -9,12 +9,13 @@ const h = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
   put: vi.fn(),
+  patch: vi.fn(),
 }));
 vi.mock("@/hooks/use-ask", () => ({ useAsk: () => ({ ...h.chat, sendMessage: h.sendMessage, stop: vi.fn(), regenerate: vi.fn() }) }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard/overview" }));
 vi.mock("@/components/dashboard/action-cost", () => ({ ActionCost: () => null }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "o1" }, orgs: [{ _id: "o1", role: "admin" }], business: { _id: "b1" }, switchBusiness: vi.fn() }) }));
-vi.mock("@/lib/api", () => ({ api: { post: h.post, get: h.get, put: h.put }, API_BASE_URL: "x", getCsrfToken: async () => "t", ApiError: class extends Error {} }));
+vi.mock("@/lib/api", () => ({ api: { post: h.post, get: h.get, put: h.put, patch: h.patch }, API_BASE_URL: "x", getCsrfToken: async () => "t", ApiError: class extends Error {} }));
 
 await import("./ask-markdown");
 const { AskConversation } = await import("./ask-conversation");
@@ -60,6 +61,24 @@ describe("answer parts in the thread", () => {
     expect(h.sendMessage).toHaveBeenCalledWith({ text: "Table Story [a] (answer to: Which business?)", metadata: { answer: { key: "call_ui.0", kind: "choice", value: "a" } } }, { body: { usePage: true } });
   });
 
+  it("a pick is also remembered by the api (the answered route), as a saved setting is", async () => {
+    h.chat.messages = [user("u1", "Show my orders"), ai([uiPart({ label: "x", parts: [CHOICE] }, "call_remember")])];
+    m = await mount(view());
+    await loaded();
+    await click(m.container.querySelector('[role="radio"]'));
+    await click(byName("Use this business"));
+    expect(h.post).toHaveBeenCalledWith("/v1/ask/threads/t1/parts/call_remember.0/answered");
+  });
+
+  it("while a reply streams, no part on an EARLIER message can submit", async () => {
+    h.chat.messages = [user("u1", "pick"), ai([uiPart({ label: "x", parts: [CHOICE] }, "call_busy")]), user("u2", "never mind"), { id: "a2", role: "assistant", parts: [{ type: "text", text: "Sure" }] } as UIMessage];
+    h.chat.status = "streaming";
+    m = await mount(view());
+    await loaded();
+    await click(m.container.querySelector('[role="radio"]'));
+    expect((byName("Use this business") as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("with the reply in the transcript, the part is read-only and says what was answered (so a reload shows it)", async () => {
     const reply = "Walk Club [b] (answer to: Which business?)";
     h.chat.messages = [user("u1", "Show my orders"), ai([uiPart({ label: "x", parts: [CHOICE] })]), user("u2", reply, { answer: { key: "call_ui.0", kind: "choice", value: "b" } })];
@@ -74,14 +93,14 @@ describe("answer parts in the thread", () => {
     const row = { key: "frequency_cap", group: "Ad set", label: "Frequency cap", type: "number", default: null, startText: "No cap", availability: "editable", flags: [], editableLive: false };
     const plan = { id: PLAN_ID, name: "Diwali", status: "draft", currency: "INR", channelSettings: {}, brief: { goal: "orders", text: "x" }, apps: {}, audienceIds: [], creativeIds: [], productIds: [] };
     h.get.mockImplementation(async (url: string) => (url.startsWith("/v1/growth/plans/") ? { plan } : url.includes("/examples") ? { area: null, questions: [], reads: [] } : { labels: {} }));
-    h.put.mockResolvedValue({ plan });
-    h.chat.messages = [user("u1", "set it"), ai([uiPart({ label: "x", parts: [{ type: "setting_editor", planId: PLAN_ID, planName: "Diwali", currency: "INR", channel: "meta", row, canEdit: true }] })])];
+    h.patch.mockResolvedValue({ plan });
+    h.chat.messages = [user("u1", "set it"), ai([uiPart({ label: "x", parts: [{ type: "setting_editor", planId: PLAN_ID, planName: "Diwali", currency: "INR", channel: "meta", row, canEdit: true }] }, "call_set")])];
     m = await mount(view());
     await loaded();
     await settle(80);
     await click(byName("Save frequency cap paused"));
-    expect(h.put).toHaveBeenCalledTimes(1);
-    expect(h.post).toHaveBeenCalledWith("/v1/ask/threads/t1/parts/call_ui.0/answered");
+    expect(h.patch).toHaveBeenCalledTimes(1);
+    expect(h.post).toHaveBeenCalledWith("/v1/ask/threads/t1/parts/call_set.0/answered");
     expect(m.container.querySelector('[data-slot="answer-setting_editor"][data-answered]')?.textContent).toContain("Saved to the plan, paused");
     expect(byName("Save frequency cap paused")).toBeNull();
   });

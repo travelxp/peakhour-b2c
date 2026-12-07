@@ -102,6 +102,7 @@ function MessageViewImpl({
   message,
   isLast,
   busy,
+  threadBusy = busy,
   stopped,
   feedback,
   onFeedback,
@@ -118,6 +119,8 @@ function MessageViewImpl({
   message: UIMessage;
   isLast: boolean;
   busy: boolean;
+  /** True while ANY reply streams (not only this message's): no answer part may submit then. */
+  threadBusy?: boolean;
   stopped?: boolean;
   feedback?: Feedback | null;
   onFeedback?: (messageId: string, value: Feedback) => void;
@@ -202,7 +205,7 @@ function MessageViewImpl({
       )}
       {answerParts.length > 0 && onAnswer && (
         <Suspense fallback={<div aria-hidden className="h-24 w-full max-w-[92%] animate-pulse rounded-lg bg-muted" />}>
-          <AnswerParts parts={answerParts} answered={answered ?? EMPTY_ANSWERED} env={{ ordinal, busy: busy && isLast, onSend: onAnswer, onAnswered: (key) => onPartAnswered?.(key) }} />
+          <AnswerParts parts={answerParts} answered={answered ?? EMPTY_ANSWERED} env={{ ordinal, busy: threadBusy, onSend: onAnswer, onAnswered: (key) => onPartAnswered?.(key) }} />
         </Suspense>
       )}
       {!isUser && stopped && isLast && (
