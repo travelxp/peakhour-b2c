@@ -10,7 +10,7 @@ import { PriceButton } from "@/components/console/price-button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { ApiError } from "@/lib/api";
-import { CHANNEL_WORDS, PLAN_GOALS, applyWords, connectedChannels, draftPlan, focusChannelFrom, planUnclearQuestion, withFocusChannel, type PlanGoalKey } from "@/lib/api/campaign-plan";
+import { CHANNEL_WORDS, PLAN_GOALS, applyWords, connectedChannels, draftPlan, focusChannelFrom, planUnclearQuestion, withFocusChannel, type PlanDraftAnswer, type PlanGoalKey, type PlanSuggestion } from "@/lib/api/campaign-plan";
 import { PEAKS_ACTIONS } from "@/lib/api/peaks";
 import { usePeaksQuote, quoteTokenFor } from "@/hooks/use-peaks-quote";
 import { useAuth } from "@/providers/auth-provider";
@@ -19,7 +19,8 @@ import { TOKEN_LABEL, parseBrief, type BriefTokenKey } from "@/lib/campaign-brie
 import { applyChips, NO_CHIPS, sentenceWithWhere, type DraftChips } from "@/lib/campaign-chips";
 import { DetailChips } from "./plan-pickers";
 import { usePlanContext } from "./use-plan-context";
-import { useCreatePlan, usePlanDrafts, usePlanWords } from "./use-plan-drafts";
+import { localDay, useCreatePlan, usePlanDraftFromData, usePlanDrafts, usePlanSuggestions, usePlanWords } from "./use-plan-drafts";
+import { storeDraftBasis } from "./draft-basis";
 
 /** Starters that fill the box and spend nothing. They are phrasings, not facts. */
 export const STARTERS: ReadonlyArray<{ goal: PlanGoalKey; text: string; why: string }> = [
@@ -33,6 +34,9 @@ const DETAIL_KEYS: BriefTokenKey[] = ["product", "who", "where", "when"];
 
 /** The least a sentence can be for the api to read it (`zPlanWordsRequest`). Shorter, the plan is drafted from the goal alone, free. */
 export const WORDS_MIN = 3;
+
+/** The line shown when the draft could not read the store's data and used the standard one. Nothing was charged: drafting from data is free. */
+export const STANDARD_DRAFT_LINE = "Peakhour could not read your store's data just now, so this draft uses the standard channel split. Nothing was charged.";
 
 /** What a refused or failed draft says to the merchant; the sentence's own question is shown by the caller. */
 export function draftErrorLine(err: unknown): string {
@@ -57,6 +61,7 @@ export function NewCampaignScreen() {
   const planCtx = usePlanContext();
   const create = useCreatePlan();
   const words = usePlanWords();
+  const fromData = usePlanDraftFromData();
   const queryClient = useQueryClient();
   const { org, orgs } = useAuth();
   const canWords = driveAbilities(orgs?.find((o) => o._id === org?._id)?.role).canEdit;
@@ -65,7 +70,12 @@ export function NewCampaignScreen() {
   const [failure, setFailure] = React.useState<string | null>(null);
   const [text, setText] = React.useState("");
   const [chips, setChips] = React.useState<DraftChips>(NO_CHIPS);
+  /** The suggestion the person tapped: its key goes to the api so the draft keeps its products and its occasion's end date. Cleared when the goal changes. */
+  const [picked, setPicked] = React.useState<PlanSuggestion | null>(null);
+  const suggestions = usePlanSuggestions(planCtx.currency);
   const drafts = allDrafts;
+  const peakhourDrafts = drafts.filter((p) => p.draftedBy);
+  const myDrafts = drafts.filter((p) => !p.draftedBy);
 
   const tokens = React.useMemo(() => parseBrief(text), [text]);
   const sentence = text.trim();
@@ -83,15 +93,18 @@ export function NewCampaignScreen() {
     const brief = { goal, text: sentenceText, budget: chips.budget, offer: chips.offerText.trim() || undefined };
     let read = false;
     try {
-      let plan = draftPlan(brief, { id: "new", now, currency: planCtx.currency, connections: planCtx.connections });
+      let fields: Awaited<ReturnType<typeof words.mutateAsync>>["fields"] | undefined;
       if (useWords) {
         const r = await words.mutateAsync({ text: sentenceText.trim(), currency: planCtx.currency, connectedChannels: connectedChannels(planCtx.connections), ...quoteTokenFor(price) });
-        // The goal the sentence gave decides which apps are recommended, so the draft is made again from it.
+        // The goal the sentence gave decides which apps are recommended, so the draft is made from it.
         read = true;
-        plan = applyWords(draftPlan({ ...brief, goal: r.fields.goal ?? goal, budget: r.fields.budget ?? brief.budget, offer: r.fields.offer ?? brief.offer }, { id: "new", now, currency: planCtx.currency, connections: planCtx.connections }), r.fields);
+        fields = r.fields;
       }
+      const drafted = await draftFromData({ ...brief, goal: fields?.goal ?? goal, budget: fields?.budget ?? brief.budget, offer: fields?.offer ?? brief.offer }, now);
+      let plan = fields ? applyWords(drafted.plan, fields) : drafted.plan;
       plan = applyChips(withFocusChannel(plan, focus, planCtx.connections), chips);
       const saved = await create.mutateAsync(plan);
+      storeDraftBasis(saved.id, drafted.basis, drafted.suggestion?.fact);
       router.push(`/dashboard/growth/campaigns/new/plan?draft=${encodeURIComponent(saved.id)}`);
     } catch (err) {
       const q = planUnclearQuestion(err);
@@ -106,7 +119,36 @@ export function NewCampaignScreen() {
     }
   }
 
+  /**
+   * The free draft from the store's own data (sales, ad results, posts and occasions). When the api cannot give it, the standard draft is made here and the page says so: drafting never waits on a failed read.
+   */
+  async function draftFromData(brief: { goal: PlanGoalKey; text: string; budget?: number; offer?: string }, now: Date): Promise<PlanDraftAnswer> {
+    const currency = planCtx.currency!;
+    try {
+      return await fromData.mutateAsync({
+        goal: brief.goal,
+        text: brief.text,
+        currency,
+        today: localDay(now),
+        ...(brief.budget !== undefined ? { budget: brief.budget } : {}),
+        ...(brief.offer ? { offer: brief.offer } : {}),
+        ...(picked ? { suggestionKey: picked.key } : {}),
+        ...(focus ? { focusChannel: focus } : picked?.focusChannel ? { focusChannel: picked.focusChannel } : {}),
+      });
+    } catch {
+      return { plan: draftPlan(brief, { id: "new", now, currency, connections: planCtx.connections! }), basis: { split: STANDARD_DRAFT_LINE, budget: "", gaps: [] } };
+    }
+  }
+
+  function pickSuggestion(sg: PlanSuggestion) {
+    setGoal(sg.goal);
+    setText(sg.text);
+    setPicked(sg);
+    toast.message("Added to the box. Nothing is spent until you start the campaign.");
+  }
+
   function fillFrom(s: (typeof STARTERS)[number]) {
+    setPicked(null);
     setGoal(s.goal);
     setText(s.text);
     toast.message("Added to the box. Nothing is spent until you start the campaign.");
@@ -119,7 +161,7 @@ export function NewCampaignScreen() {
         {focus && <p className="text-sm text-muted-foreground">Starting from {CHANNEL_WORDS[focus]}. Pick a post to put money behind on the next step.</p>}
         <div role="group" aria-label="Goal" className="flex flex-wrap gap-2">
           {PLAN_GOALS.map((g) => (
-            <button key={g.key} type="button" aria-pressed={goal === g.key} onClick={() => setGoal(g.key)} className={cn("rounded-full border px-3 py-1 text-sm focus-visible:outline-2 focus-visible:outline-ring", goal === g.key ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-muted")}>
+            <button key={g.key} type="button" aria-pressed={goal === g.key} onClick={() => { setGoal(g.key); setPicked(null); }} className={cn("rounded-full border px-3 py-1 text-sm focus-visible:outline-2 focus-visible:outline-ring", goal === g.key ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-muted")}>
               {g.label}
             </button>
           ))}
@@ -160,9 +202,24 @@ export function NewCampaignScreen() {
       </section>
 
       {draftsError && <ErrorState what="your saved plans" onRetry={refetchDrafts} />}
-      {draftsReady && drafts.length > 0 && (
+      {draftsReady && peakhourDrafts.length > 0 && (
+        <section aria-labelledby="drafted-h" className="space-y-2">
+          <div className="flex items-baseline gap-2">
+            <h2 id="drafted-h" className="font-display text-base font-semibold">Peakhour already drafted {peakhourDrafts.length} {peakhourDrafts.length === 1 ? "plan" : "plans"}</h2>
+            <span className="text-micro text-muted-foreground">from your store&rsquo;s own data · free to open</span>
+          </div>
+          {peakhourDrafts.slice(0, 2).map((p) => (
+            <Link key={p.id} href={`/dashboard/growth/campaigns/new/plan?draft=${encodeURIComponent(p.id)}`} className="flex items-center gap-3 rounded-lg border bg-card p-3 text-sm hover:bg-muted/50">
+              <span className="rounded-full bg-brand-soft px-2 py-0.5 text-micro font-semibold text-brand-ink">Drafted by Peakhour</span>
+              <span className="min-w-0 flex-1"><b className="block truncate">{p.name}</b><span className="text-muted-foreground">{p.apps && Object.values(p.apps).filter((a) => a.on).length > 0 ? "Nothing spends until you start it" : "Open to see the plan"}</span></span>
+              <span className="font-medium">Open ›</span>
+            </Link>
+          ))}
+        </section>
+      )}
+      {draftsReady && myDrafts.length > 0 && (
         <section aria-label="Plans you have drafted" className="space-y-2">
-          {drafts.slice(0, 3).map((p) => (
+          {myDrafts.slice(0, 3).map((p) => (
             <Link key={p.id} href={`/dashboard/growth/campaigns/new/plan?draft=${encodeURIComponent(p.id)}`} className="flex items-center gap-3 rounded-lg border bg-card p-3 text-sm hover:bg-muted/50">
               <span className="rounded-full bg-brand-soft px-2 py-0.5 text-micro font-semibold text-brand-ink">{p.status === "saved_paused" ? "Saved paused" : "Draft"}</span>
               <span className="min-w-0 flex-1"><b className="block truncate">{p.name}</b><span className="text-muted-foreground">Saved · free to open</span></span>
@@ -172,20 +229,42 @@ export function NewCampaignScreen() {
         </section>
       )}
 
-      <section aria-labelledby="starters-h" className="space-y-2">
-        <div className="flex items-baseline gap-2">
-          <h2 id="starters-h" className="font-display text-base font-semibold">Not sure what to write?</h2>
-          <span className="text-micro text-muted-foreground">tap one to put it in the box</span>
-        </div>
-        <div className="grid gap-2 sm:grid-cols-2">
-          {STARTERS.map((s) => (
-            <button key={s.text} type="button" onClick={() => fillFrom(s)} className="rounded-lg border bg-card p-3 text-left text-sm hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring">
-              <b className="block">{s.text}</b>
-              <span className="text-muted-foreground">{s.why}</span>
-            </button>
-          ))}
-        </div>
-      </section>
+      {suggestions.data && suggestions.data.suggestions.length > 0 && (
+        <section aria-labelledby="suggest-h" className="space-y-2">
+          <div className="flex items-baseline gap-2">
+            <h2 id="suggest-h" className="font-display text-base font-semibold">Suggested from your store</h2>
+            <span className="text-micro text-muted-foreground">each one comes from your own data · tap one to put it in the box</span>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {suggestions.data.suggestions.map((sg) => (
+              <button key={sg.key} type="button" aria-pressed={picked?.key === sg.key} onClick={() => pickSuggestion(sg)} className={cn("rounded-lg border bg-card p-3 text-left text-sm hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring", picked?.key === sg.key && "border-primary")}>
+                <b className="block">{sg.title}</b>
+                <span className="block text-muted-foreground">{sg.fact}</span>
+                <span className="block text-micro text-muted-foreground">{sg.source.label}</span>
+              </button>
+            ))}
+          </div>
+          {suggestions.data.gaps.length > 0 && <p className="text-micro text-muted-foreground">Not enough data for more: {suggestions.data.gaps.join(" ")}</p>}
+        </section>
+      )}
+
+      {(suggestions.isError || (suggestions.data && suggestions.data.suggestions.length === 0)) && (
+        <section aria-labelledby="starters-h" className="space-y-2">
+          <div className="flex items-baseline gap-2">
+            <h2 id="starters-h" className="font-display text-base font-semibold">Not sure what to write?</h2>
+            <span className="text-micro text-muted-foreground">phrasings to start from, not suggestions from your data · tap one to put it in the box</span>
+          </div>
+          {suggestions.data && suggestions.data.gaps.length > 0 && <p className="text-micro text-muted-foreground">Peakhour has nothing to suggest from your store yet: {suggestions.data.gaps.join(" ")}</p>}
+          <div className="grid gap-2 sm:grid-cols-2">
+            {STARTERS.map((s) => (
+              <button key={s.text} type="button" onClick={() => fillFrom(s)} className="rounded-lg border bg-card p-3 text-left text-sm hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring">
+                <b className="block">{s.text}</b>
+                <span className="text-muted-foreground">{s.why}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
     </>
   );
 }
