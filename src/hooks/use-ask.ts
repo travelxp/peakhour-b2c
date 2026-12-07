@@ -28,6 +28,11 @@ export const MAX_PAGE_TOOL_ROUNDS = 6;
 
 type PartLike = { type: string; state?: string; toolName?: string };
 const toolNameOfPart = (p: PartLike): string | null => (p.type === "dynamic-tool" ? (p.toolName ?? null) : p.type.startsWith("tool-") ? p.type.slice(5) : null);
+/** Whether a `ui` tool output holds a part that waits for the person (the api's `outputWaitsForPerson`). */
+const uiWaitsForPerson = (output: unknown): boolean => {
+  const parts = (output as { parts?: Array<{ type?: string }> } | null)?.parts;
+  return Array.isArray(parts) && parts.some((p) => p.type === "choice" || p.type === "form" || p.type === "setting_editor");
+};
 const settled = (p: PartLike) => p.state === "output-available" || p.state === "output-error";
 
 /**
@@ -43,6 +48,9 @@ export function pageToolsAnswered(messages: readonly UIMessage[]): boolean {
   const tools = parts.slice(from).filter((p) => toolNameOfPart(p) !== null);
   if (tools.length === 0 || !tools.every(settled)) return false;
   if (!tools.some((p) => isPageTool(toolNameOfPart(p) ?? ""))) return false;
+  // A step that both acted on the page and asked the person something (a `ui` choice, form or setting editor) ends the turn at the question: the page call still gets
+  // its output, but no follow-up goes, so the model does not talk over the question. The person's answer is the next request.
+  if (tools.some((p) => toolNameOfPart(p) === "ui" && uiWaitsForPerson((p as { output?: unknown }).output))) return false;
   const rounds = parts.filter((p) => isPageTool(toolNameOfPart(p) ?? "")).length;
   return rounds <= MAX_PAGE_TOOL_ROUNDS;
 }
@@ -150,6 +158,8 @@ export function useAsk(threadId: string, opts: { initialMessages?: UIMessage[] }
     [getPageContext, turn],
   );
 
+  // The SDK's `sendMessage` never rejects on a request error: it sets status "error" and RESOLVES. `onError` runs before that resolution, so a flag it sets is already true when the await returns.
+  const failed = useRef(false);
   const chat = useChat({
     id: threadId,
     transport,
@@ -175,6 +185,7 @@ export function useAsk(threadId: string, opts: { initialMessages?: UIMessage[] }
       });
     },
     onError: (err) => {
+      failed.current = true;
       // The follow-up can land a moment before the first request's duplicate guard is released: try again, a few times, with a growing wait.
       if (turn.ended() || !DUPLICATE.test(err.message) || !pageToolsAnswered(chatRef.current?.messages ?? [])) return;
       const wait = turn.retryDelay();
@@ -198,5 +209,19 @@ export function useAsk(threadId: string, opts: { initialMessages?: UIMessage[] }
   // a question queued meanwhile waits for it instead of starting a second one.
   const confirms = useSyncExternalStore(subscribeConfirms, pendingConfirms, pendingConfirms);
   const working = !turn.ended() && (pageToolPending(chat.messages) || pageToolsAnswered(chat.messages) || confirms.length > 0);
-  return { ...chat, status: chat.status === "ready" && working ? ("streaming" as const) : chat.status, stop };
+  const { sendMessage } = chat;
+  /** Sends and says whether the request really went through (false on a request error or a failed stream). Never rejects. */
+  const sendChecked = useCallback(
+    async (...args: Parameters<typeof sendMessage>): Promise<boolean> => {
+      failed.current = false;
+      try {
+        await sendMessage(...args);
+      } catch {
+        return false;
+      }
+      return !failed.current;
+    },
+    [sendMessage],
+  );
+  return { ...chat, status: chat.status === "ready" && working ? ("streaming" as const) : chat.status, stop, sendChecked };
 }

@@ -270,6 +270,37 @@ describe("a page tool, or a question for the person, counts as busy", () => {
   });
 });
 
+describe("a step that calls a page tool and asks the person a question (the `ui` tool)", () => {
+  // THE RULE: `ui` ends the turn at the question. The page tool still runs and gets its output (the part settles, the history stays valid), but no follow-up goes: the
+  // person's answer is the next request, so the model never talks over the question.
+  const mixed = sse([
+    { type: "start", messageId: "a1" }, { type: "start-step" },
+    { type: "tool-input-available", toolCallId: "p1", toolName: "act", input: { steps: [] } },
+    { type: "tool-input-available", toolCallId: "u1", toolName: "ui", input: { parts: [{ type: "choice" }] } },
+    { type: "tool-output-available", toolCallId: "u1", output: { label: "Setting up your answer", parts: [{ type: "choice" }] } },
+    { type: "finish-step" }, { type: "finish" },
+  ]);
+  it("runs the page tool, settles it, sends no follow-up, and the chat is ready for the person's answer", async () => {
+    await mount();
+    h.replies = [mixed, textTurn("should not be asked for")];
+    await send("set the budget and ask me which channel");
+    await idle();
+    expect(h.ran).toHaveLength(1);
+    expect(JSON.stringify(chat.messages.at(-1)!.parts)).toContain("\"toolCallId\":\"p1\"");
+    expect(h.requests).toHaveLength(1);
+    expect(pageToolPending(chat.messages)).toBe(false);
+    expect(chat.status).toBe("ready");
+  });
+  it("a step with a `ui` part that only shows (a table) does not stop the follow-up", () => {
+    const msg = (parts: unknown[]) => ({ id: "m", role: "assistant", parts }) as UIMessage;
+    const act = { type: "tool-act", toolCallId: "1", state: "output-available", input: {}, output: {} };
+    const table = { type: "tool-ui", toolCallId: "2", state: "output-available", input: {}, output: { parts: [{ type: "table" }] } };
+    const choice = { type: "tool-ui", toolCallId: "2", state: "output-available", input: {}, output: { parts: [{ type: "choice" }] } };
+    expect(pageToolsAnswered([msg([{ type: "step-start" }, act, table])])).toBe(true);
+    expect(pageToolsAnswered([msg([{ type: "step-start" }, act, choice])])).toBe(false);
+  });
+});
+
 describe("pageToolsAnswered", () => {
   const msg = (parts: unknown[], role: "assistant" | "user" = "assistant") => ({ id: "m", role, parts }) as UIMessage;
   const done = (tool: string, id = "1") => ({ type: `tool-${tool}`, toolCallId: id, state: "output-available", input: {}, output: {} });

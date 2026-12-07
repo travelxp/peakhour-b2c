@@ -44,3 +44,16 @@ describe("a setting's value", () => {
     expect(withSettingValue({ ...p, channelSettings: { google: { final_url: "u" } } }, "google", "final_url", undefined).channelSettings).toEqual({});
   });
 });
+
+describe("mergeRemoteSettings (K11)", () => {
+  it("treats a value whose keys came back in another order as unchanged, so the server's change is taken", async () => {
+    const { mergeRemoteSettings, deepEqual } = await import("./channel-setting-values");
+    expect(deepEqual({ a: 1, b: { c: [1, { x: 1, y: 2 }] } }, { b: { c: [1, { y: 2, x: 1 }] }, a: 1 })).toBe(true);
+    expect(deepEqual({ a: 1 }, { a: 1, b: 2 })).toBe(false);
+    expect(deepEqual([1, 2], [2, 1])).toBe(false);
+    const base = { meta: { locations: { include: [{ name: "Pune", radiusKm: 5 }] } } } as never;
+    const local = { meta: { locations: { include: [{ radiusKm: 5, name: "Pune" }] } } } as never; // same value, keys reordered: not an edit
+    const remote = { meta: { locations: { include: [{ name: "Mumbai", radiusKm: 5 }] } } } as never;
+    expect(mergeRemoteSettings(base, local, remote)).toEqual(remote);
+  });
+});
