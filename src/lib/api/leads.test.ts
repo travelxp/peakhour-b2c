@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** The Leads client's REQUEST SHAPES: the paths, the verbs and the bodies the api's `/v1/leads/*` routes read. */
 const h = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }));
-vi.mock("@/lib/api", () => ({ api: { get: h.get, post: h.post, put: h.put } }));
+vi.mock("@/lib/api", () => ({ api: { get: h.get, post: h.post, put: h.put }, newActionKey: () => ({ "Idempotency-Key": "click-test-0001" }) }));
 
 const { leadsApi, LEAD_DRAFT_USE_CASE } = await import("./leads");
 
@@ -29,9 +29,9 @@ describe("leadsApi", () => {
     await leadsApi.draftReply("l1");
     expect(h.post).toHaveBeenLastCalledWith("/v1/leads/l1/reply/draft", {});
     await leadsApi.sendReply("l1", "Hello");
-    expect(h.post).toHaveBeenLastCalledWith("/v1/leads/l1/reply", { text: "Hello" });
+    expect(h.post).toHaveBeenLastCalledWith("/v1/leads/l1/reply", { text: "Hello" }, { "Idempotency-Key": "click-test-0001" });
     await leadsApi.sendReply("l1", "Hello", "Re: your enquiry");
-    expect(h.post).toHaveBeenLastCalledWith("/v1/leads/l1/reply", { text: "Hello", subject: "Re: your enquiry" });
+    expect(h.post).toHaveBeenLastCalledWith("/v1/leads/l1/reply", { text: "Hello", subject: "Re: your enquiry" }, { "Idempotency-Key": "click-test-0001" });
   });
   it("reads and starts companies, leaving the domain out when there is none", async () => {
     await leadsApi.companies();
