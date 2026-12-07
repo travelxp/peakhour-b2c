@@ -8,6 +8,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { act, useEffect, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createAgent } from "@ui-sdk/react/agent";
+import { planAgentAllow } from "@/lib/agent-allow";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -243,11 +244,11 @@ describe("composer inside the 24-hour window", () => {
 
   it("Send says who it goes to, with a masked number when there is no name", async () => {
     await mount(composer());
-    expect(document.querySelector("[data-agent-confirm]")?.getAttribute("data-agent-confirm")).toBe("Sends this reply to Lakshmi R.");
+    expect(document.querySelector("[data-agent-confirm^='Sends this reply']")?.getAttribute("data-agent-confirm")).toBe("Sends this reply to Lakshmi R.: \"\"");
     act(() => root?.unmount());
     root = createRoot(host!);
     await act(async () => root!.render(<QueryClientProvider client={new QueryClient()}>{composer({ customerName: null })}</QueryClientProvider>));
-    const text = document.querySelector("[data-agent-confirm]")!.getAttribute("data-agent-confirm")!;
+    const text = document.querySelector("[data-agent-confirm^='Sends this reply']")!.getAttribute("data-agent-confirm")!;
     expect(text).toContain("678");
     expect(text).not.toContain("919812345678");
   });
@@ -327,7 +328,7 @@ describe("composer inside the 24-hour window", () => {
   it("Draft a reply shows an editable draft, Use in reply puts it in the box, and nothing is sent", async () => {
     h.suggest.mockImplementation((_v: unknown, o: { onSuccess: (r: unknown) => void }) => o.onSuccess({ reply: "Yes, it is eggless.", rationale: "From the product page." }));
     const store = createComposerStore();
-    const agent = createAgent();
+    const agent = createAgent({ allow: () => true });
     await mount(composer({ store }));
     expect(names(agent)).toContain("Suggest a reply · 12 Peaks");
     await agent.act({ steps: [{ ref: "Suggest a reply · 12 Peaks", action: "press" }] });
@@ -340,9 +341,18 @@ describe("composer inside the 24-hour window", () => {
     expect(h.mutateAsync).not.toHaveBeenCalled();
   });
 
+  it("Suggest a reply spends Peaks, so a fail-closed bridge refuses it with no person and it is not pressed", async () => {
+    const agent = createAgent({ allow: planAgentAllow() });
+    await mount(composer());
+    expect(document.querySelector("[data-agent-confirm^='Drafts a reply']")).toBeTruthy();
+    const r = await agent.act({ steps: [{ ref: "Suggest a reply · 12 Peaks", action: "press" }] });
+    expect(r.ok).toBe(false);
+    expect(h.suggest).not.toHaveBeenCalled();
+  });
+
   it("Discard draft throws the draft away", async () => {
     h.suggest.mockImplementation((_v: unknown, o: { onSuccess: (r: unknown) => void }) => o.onSuccess({ reply: "Draft", rationale: "r" }));
-    const agent = createAgent();
+    const agent = createAgent({ allow: () => true });
     const store = createComposerStore();
     await mount(composer({ store }));
     await agent.act({ steps: [{ ref: "Suggest a reply · 12 Peaks", action: "press" }] });

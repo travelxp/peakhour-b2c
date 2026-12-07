@@ -39,8 +39,10 @@ export function AskButton({ variant = "outline", size = "default", className, ..
 /** A confirming button that carries its price ("· 8 Peaks", "· free"), as every priced Console button does. */
 export function AskPriceButton({ price, children, ...props }: Omit<ComponentProps<typeof AskButton>, "children"> & { price?: ConsolePrice; children?: React.ReactNode }) {
   const label = priceLabel(price);
+  const priced = typeof price === "number" ? price > 0 : !!price;
+  const confirm = priced && !("data-agent-confirm" in props) ? { "data-agent-confirm": `Spends Peaks${label ? ` (${label.replace(/^\s*·\s*/, "")})` : ""}.` } : {};
   return (
-    <AskButton {...props}>
+    <AskButton {...props} {...confirm}>
       {children}
       {label && <span className="font-normal opacity-75" data-slot="price">{label}</span>}
     </AskButton>

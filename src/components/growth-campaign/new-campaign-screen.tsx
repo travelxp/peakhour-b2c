@@ -6,8 +6,8 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { ErrorState, LoadingState } from "@/components/console/page-states";
-import { PriceButton } from "@/components/console/price-button";
-import { Textarea } from "@/components/ui/textarea";
+import { Button } from "@ui-sdk/react/button";
+import { Textarea } from "@ui-sdk/react/textarea";
 import { cn } from "@/lib/utils";
 import { ApiError } from "@/lib/api";
 import { CHANNEL_WORDS, PLAN_GOALS, activeApps, applyWords, channelSharesFor, connectedChannels, draftPlan, focusChannelFrom, planUnclearQuestion, withFocusChannel, type PlanDraftAnswer, type PlanGoalKey, type PlanSuggestion } from "@/lib/api/campaign-plan";
@@ -18,6 +18,7 @@ import { driveAbilities } from "@/lib/drive/files-state";
 import { TOKEN_LABEL, parseBrief, type BriefTokenKey } from "@/lib/campaign-brief";
 import { applyChips, NO_CHIPS, sentenceWithWhere, type DraftChips } from "@/lib/campaign-chips";
 import { DetailChips } from "./plan-pickers";
+import { ActionButton, PillButton } from "./sdk-controls";
 import { usePlanContext } from "./use-plan-context";
 import { localDay, useCreatePlan, usePlanDraftFromData, usePlanDrafts, usePlanSuggestions, usePlanWords } from "./use-plan-drafts";
 import { storeDraftBasis } from "./draft-basis";
@@ -185,15 +186,10 @@ export function NewCampaignScreen() {
         {focus && <p className="text-sm text-muted-foreground">Starting from {CHANNEL_WORDS[focus]}. Pick a post to put money behind on the next step.</p>}
         <div role="group" aria-label="Goal" className="flex flex-wrap gap-2">
           {PLAN_GOALS.map((g) => (
-            <button key={g.key} type="button" aria-pressed={goal === g.key} onClick={() => { setGoal(g.key); setPicked(null); }} className={cn("rounded-full border px-3 py-1 text-sm focus-visible:outline-2 focus-visible:outline-ring", goal === g.key ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-muted")}>
-              {g.label}
-            </button>
+            <PillButton key={g.key} aria-label={`Goal: ${g.label}`} pressed={goal === g.key} onPressedChange={() => { setGoal(g.key); setPicked(null); }}>{g.label}</PillButton>
           ))}
         </div>
-        <label className="block space-y-1.5">
-          <span className="sr-only">Describe the campaign</span>
-          <Textarea value={text} onChange={(e) => { setText(e.target.value); if (picked && e.target.value !== picked.text) setPicked(null); }} maxLength={600} rows={3} placeholder="For example: Sell Christmas hampers to companies in Kochi and Bengaluru before 20 Dec" />
-        </label>
+        <Textarea aria-label="Describe the campaign" value={text} onValueChange={(v: string) => { setText(v); if (picked && v !== picked.text) setPicked(null); }} maxLength={600} rows={3} placeholder="For example: Sell Christmas hampers to companies in Kochi and Bengaluru before 20 Dec" className="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring" />
         {DETAIL_KEYS.some((k) => tokens[k]) && (
           <p className="flex flex-wrap items-center gap-2 text-sm" aria-live="polite">
             <span className="text-muted-foreground">Peakhour understood</span>
@@ -216,7 +212,7 @@ export function NewCampaignScreen() {
         </div>
         <div className="flex flex-wrap items-center gap-3 border-t pt-3">
           <p className="min-w-0 flex-1 text-sm text-muted-foreground">Peakhour recommends the channels and ads. You choose on the next step.</p>
-          <PriceButton price={useWords ? price.quote?.peaks : 0} onClick={() => void draft()} disabled={!planCtx.connections || !planCtx.currency || busy || (useWords && price.quote === undefined)}>{busy ? "Drafting" : "Draft the plan"}</PriceButton>
+          <ActionButton price={useWords ? price.quote?.peaks : 0} onClick={() => void draft()} disabled={!planCtx.connections || !planCtx.currency || busy || (useWords && price.quote === undefined)} {...(useWords ? { "data-agent-confirm": price.quote ? `Reads your sentence and drafts a plan. Costs ${price.quote.peaks} Peaks.` : "Reads your sentence and drafts a plan. Uses Peaks." } : {})}>{busy ? "Drafting" : "Draft the plan"}</ActionButton>
         </div>
         {useWords && price.quote === undefined && !price.loading && price.unavailable && <p role="status" className="text-sm text-muted-foreground">The price could not be read just now, so nothing can be drafted from your words. Clear the box to draft from the goal alone, or try again in a moment.</p>}
         {question && <p role="status" className="rounded-lg border p-3 text-sm">{question} <span className="text-muted-foreground">You were not charged. Add to your sentence and try again.</span></p>}
@@ -281,10 +277,10 @@ export function NewCampaignScreen() {
           {suggestions.data && suggestions.data.gaps.length > 0 && <p className="text-micro text-muted-foreground">Peakhour has nothing to suggest from your store yet: {suggestions.data.gaps.join(" ")}</p>}
           <div className="grid gap-2 sm:grid-cols-2">
             {STARTERS.map((s) => (
-              <button key={s.text} type="button" onClick={() => fillFrom(s)} className="rounded-lg border bg-card p-3 text-left text-sm hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring">
+              <Button key={s.text} data-agent-free="" onClick={() => fillFrom(s)} className="rounded-lg border bg-card p-3 text-left text-sm hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring">
                 <b className="block">{s.text}</b>
                 <span className="text-muted-foreground">{s.why}</span>
-              </button>
+              </Button>
             ))}
           </div>
         </section>

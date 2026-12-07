@@ -1,11 +1,13 @@
 "use client";
 
 import * as React from "react";
+import { Button } from "@ui-sdk/react/button";
 import { DateInput } from "@ui-sdk/react/date-input";
 import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { NumberInput, NumberInputControl } from "@ui-sdk/react/number-input";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { Toggle } from "@ui-sdk/react/toggle";
+import { priceLabel, type ConsolePrice } from "@/components/console/price";
 import { cn } from "@/lib/utils";
 
 /** An on/off switch with a stable name (never "on" or "off" in it: the state is the switch's own). */
@@ -46,5 +48,27 @@ export function DayField({ label, value, onChange, min }: { label: string; value
 export function PillButton({ pressed, onPressedChange, children, dashed, ...rest }: { pressed: boolean; onPressedChange: (next: boolean) => void; children: React.ReactNode; dashed?: boolean } & Omit<React.ComponentProps<typeof Toggle>, "pressed" | "onPressedChange" | "children">) {
   return (
     <Toggle {...rest} pressed={pressed} onPressedChange={onPressedChange} className={cn("inline-flex items-center gap-1 rounded-full border bg-background px-2.5 py-0.5 text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring data-[pressed]:border-primary data-[pressed]:bg-primary data-[pressed]:text-primary-foreground", dashed && "border-dashed")}>{children}</Toggle>
+  );
+}
+
+const BUTTON_BASE = "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md text-sm font-medium whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring data-[disabled]:pointer-events-none data-[disabled]:opacity-50";
+const BUTTON_LOOK = {
+  primary: "bg-primary text-primary-foreground hover:bg-primary/90",
+  outline: "border bg-background hover:bg-accent",
+  ghost: "hover:bg-accent",
+} as const;
+const BUTTON_SIZE = { default: "h-9 px-4", sm: "h-8 px-3" } as const;
+
+/** A button an agent can find and press (ui-sdk Button), in the Console's look. `price` adds the Peaks label, as every priced button has it. */
+export function ActionButton({ variant = "primary", size = "default", price, className, children, ...rest }: Omit<React.ComponentProps<typeof Button>, "className" | "children"> & { children?: React.ReactNode; variant?: keyof typeof BUTTON_LOOK; size?: keyof typeof BUTTON_SIZE; price?: ConsolePrice; className?: string }) {
+  const label = priceLabel(price);
+  // A priced control always asks the person, whatever the caller wrote: the sentence names the cost.
+  const priced = typeof price === "number" ? price > 0 : !!price;
+  const confirm = priced && !("data-agent-confirm" in rest) ? { "data-agent-confirm": `Spends Peaks${label ? ` (${label.replace(/^\s*·\s*/, "")})` : ""}.` } : {};
+  return (
+    <Button {...rest} {...confirm} className={cn(BUTTON_BASE, BUTTON_LOOK[variant], BUTTON_SIZE[size], className)}>
+      {children}
+      {label && <span className="font-normal opacity-75" data-slot="price">{label}</span>}
+    </Button>
   );
 }

@@ -170,6 +170,7 @@ export function SuggestedReply({ threadId, onUse, hasDraft, disabled }: { thread
         <Button
           size="xs"
           variant="outline"
+          data-agent-confirm={`Drafts a reply with Peakhour. ${price.text.replace("Suggest a reply · ", "Costs ")}.`}
           disabled={disabled || suggest.isPending || !price.available}
           onClick={() => {
             setError(null);
@@ -351,7 +352,7 @@ export function WaComposer({
             />
             <span>{mem.text.trim().length > textMax ? problem : `${mem.text.trim().length}/${textMax}`}</span>
           </span>
-          <Button size="sm" disabled={Boolean(problem) || mem.pending} data-agent-confirm={`Sends this reply to ${maskedCustomerLabel(customerName, threadId)}`} onClick={() => submit("button")}>
+          <Button size="sm" disabled={Boolean(problem) || mem.pending} data-agent-detail={mem.text.trim()} data-agent-confirm={`Sends this reply to ${maskedCustomerLabel(customerName, threadId)}: "${mem.text.trim().length > 120 ? `${mem.text.trim().slice(0, 120)}…` : mem.text.trim()}"`} onClick={() => submit("button")}>
             {mem.pending ? "Sending…" : confirm ? "Send again anyway" : "Send"}
           </Button>
         </div>

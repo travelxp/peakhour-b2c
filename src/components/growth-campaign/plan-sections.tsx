@@ -9,7 +9,7 @@ import { EmptyState, ErrorState, LoadingState, NotAvailableYet } from "@/compone
 import { StatusPill } from "@/components/console/status-pill";
 import { channelName } from "@/lib/channel-catalogue";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Input as SdkInput } from "@ui-sdk/react/input";
 import { growthApi } from "@/lib/api/growth";
 import { linkedInContentApi } from "@/lib/api/linkedin-content";
@@ -23,7 +23,7 @@ import {
 import { settingsChannelForApp } from "@/lib/channel-settings-spec";
 import { PlanCard, PlanRow } from "./ui-bits";
 import { MoreVersionsRow } from "./more-versions";
-import { AmountField, DayField, PillButton, SwitchControl } from "./sdk-controls";
+import { ActionButton, AmountField, DayField, PillButton, SwitchControl } from "./sdk-controls";
 import { OfferFields } from "./plan-pickers";
 import { ChoiceSelect, EditorField, INPUT_CLS } from "./setting-editors/parts";
 
@@ -85,12 +85,12 @@ export function GoalCard({ plan, update, guard, money }: Pick<SectionProps, "pla
   const [open, setOpen] = React.useState(false);
   const goal = goalByKey(plan.brief.goal);
   return (
-    <PlanCard id="plan-goal" num={1} title="Goal and the most you will pay" right={<Button size="sm" variant="ghost" onClick={() => setOpen((v) => !v)} aria-expanded={open}>Change</Button>}>
+    <PlanCard id="plan-goal" num={1} title="Goal and the most you will pay" right={<ActionButton size="sm" variant="ghost" aria-label="Change the goal" data-agent-free="" onClick={() => setOpen((v) => !v)} aria-expanded={open}>Change</ActionButton>}>
       <PlanRow lead={<Check className="size-4 text-success" aria-hidden />} title={`More ${goal.result}${plan.brief.text ? `: ${plan.brief.text}` : ""}`} note="Counted from your connected accounts" />
       {open && (
         <div role="group" aria-label="Goal" className="flex flex-wrap gap-2 px-4 py-3">
           {PLAN_GOALS.map((g) => (
-            <button key={g.key} type="button" aria-pressed={g.key === plan.brief.goal} onClick={() => update({ brief: { ...plan.brief, goal: g.key } })} className={cn("rounded-full border px-3 py-1 text-sm", g.key === plan.brief.goal ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted")}>{g.label}</button>
+            <PillButton key={g.key} aria-label={`Goal: ${g.label}`} pressed={g.key === plan.brief.goal} onPressedChange={() => update({ brief: { ...plan.brief, goal: g.key } })}>{g.label}</PillButton>
           ))}
         </div>
       )}
@@ -196,7 +196,7 @@ export function WhoCard({ plan, update }: Pick<SectionProps, "plan" | "update">)
         ) : (
           <div role="group" aria-label="Audiences" className="flex flex-wrap gap-2">
             {sets.data.sets.slice(0, 12).map((s) => (
-              <button key={s.id} type="button" aria-pressed={chosen.has(s.id)} onClick={() => flip(s.id)} className={cn("rounded-full border px-3 py-1 text-sm", chosen.has(s.id) ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted")}>{s.name}</button>
+              <PillButton key={s.id} aria-label={`Audience: ${s.name}`} pressed={chosen.has(s.id)} onPressedChange={() => flip(s.id)}>{s.name}</PillButton>
             ))}
           </div>
         )}
@@ -240,9 +240,10 @@ export function LandCard({ plan, update }: Pick<SectionProps, "plan" | "update">
   return (
     <PlanCard id="plan-landing" num={7} title="Where people land">
       <div className="space-y-1 px-4 py-3 text-sm">
-        <label className="block space-y-1"><span className="font-medium">Page address</span>
-          <Input inputMode="url" value={plan.landingUrl} onChange={(e) => update({ landingUrl: e.target.value })} placeholder="https://" aria-invalid={plan.landingUrl.trim() !== "" && !ok} />
-        </label>
+        <Field className="block space-y-1">
+          <FieldLabel className="font-medium">Page address</FieldLabel>
+          <SdkInput inputMode="url" value={plan.landingUrl} onValueChange={(v) => update({ landingUrl: v })} placeholder="https://" aria-invalid={plan.landingUrl.trim() !== "" && !ok} className={INPUT_CLS} />
+        </Field>
         {plan.landingUrl.trim() !== "" && !ok ? <p className="text-destructive-on-tint">Use a full address that starts with https://.</p> : <p className="text-muted-foreground">The page every ad sends people to. Whether it is in stock and how fast it loads is not checked yet.</p>}
       </div>
     </PlanCard>
