@@ -125,6 +125,10 @@ export function AskConversation({
   const { ids: confirmedCards, mark: markConfirmed, markPart } = useConfirmedCards(threadId);
   // Same identity while its entries are the same, so the memoised messages are not drawn again on every streamed token.
   const answeredNow = answeredParts(confirmedCards, messages);
+  const errorRef = useRef(error);
+  useEffect(() => {
+    errorRef.current = error;
+  });
   const answeredRef = useRef(answeredNow);
   if (answeredRef.current.size !== answeredNow.size || [...answeredNow].some(([k, v]) => answeredRef.current.get(k) !== v)) answeredRef.current = answeredNow;
   const answered = answeredRef.current;
@@ -132,8 +136,11 @@ export function AskConversation({
   const onAnswer = useCallback(
     (text: string, meta: AnswerMeta, key: string) => {
       setStopped(false);
-      markPart(key); // the api remembers it (a reload shows it read-only), as it does for a saved setting
-      void Promise.resolve(sendMessage({ text, metadata: meta }, { body: { usePage } })).catch(() => setRetry((n) => n + 1));
+      // The api remembers the answer (a reload shows it read-only) only once the send went through: a failed send leaves the part open to answer again.
+      void Promise.resolve(sendMessage({ text, metadata: meta }, { body: { usePage } })).then(
+        () => { if (!errorRef.current) markPart(key); },
+        () => setRetry((n) => n + 1),
+      );
     },
     [sendMessage, usePage, markPart],
   );

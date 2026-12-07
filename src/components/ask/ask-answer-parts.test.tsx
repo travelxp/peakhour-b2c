@@ -67,7 +67,19 @@ describe("answer parts in the thread", () => {
     await loaded();
     await click(m.container.querySelector('[role="radio"]'));
     await click(byName("Use this business"));
+    await settle(30);
     expect(h.post).toHaveBeenCalledWith("/v1/ask/threads/t1/parts/call_remember.0/answered");
+  });
+
+  it("a send that fails leaves the part unremembered (it can be answered again)", async () => {
+    h.sendMessage.mockRejectedValue(new Error("offline"));
+    h.chat.messages = [user("u1", "Show my orders"), ai([uiPart({ label: "x", parts: [CHOICE] }, "call_fail")])];
+    m = await mount(view());
+    await loaded();
+    await click(m.container.querySelector('[role="radio"]'));
+    await click(byName("Use this business"));
+    await settle(30);
+    expect(h.post).not.toHaveBeenCalledWith("/v1/ask/threads/t1/parts/call_fail.0/answered");
   });
 
   it("while a reply streams, no part on an EARLIER message can submit", async () => {

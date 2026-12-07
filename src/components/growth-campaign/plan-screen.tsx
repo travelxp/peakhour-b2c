@@ -11,6 +11,7 @@ import { ApiError } from "@/lib/api";
 import { activeApps, planApi, preflight, preflightBlocksStart, type CampaignPlan } from "@/lib/api/campaign-plan";
 import { useCanSpend } from "@/hooks/use-can-spend";
 import { useAuth } from "@/providers/auth-provider";
+import { mergeRemoteSettings } from "@/lib/channel-setting-values";
 import { driveAbilities } from "@/lib/drive/files-state";
 import { withSettingValue } from "@/lib/channel-setting-values";
 import { ChannelSettingsPanel } from "./channel-settings-panel";
@@ -144,6 +145,20 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
     clearTimeout(timer.current);
     if (dirty.current) void planApi.update(latest.current).catch(() => undefined);
   }, []);
+
+  // The saved plan changed under the page (Ask saved one setting, then the plan query was read again): take it, or the next autosave would write the old settings back over it.
+  // An untouched page adopts the fresh plan; a page with unsaved edits keeps them and takes only the settings the server changed.
+  const seen = React.useRef(initial.updatedAt);
+  const baseSettings = React.useRef(initial.channelSettings);
+  React.useEffect(() => {
+    if (initial.updatedAt === seen.current || saving.current) return;
+    seen.current = initial.updatedAt;
+    const remote = initial.channelSettings;
+    if (dirty.current) latest.current = { ...latest.current, channelSettings: mergeRemoteSettings(baseSettings.current, latest.current.channelSettings, remote) };
+    else latest.current = { ...initial };
+    baseSettings.current = remote;
+    setPlan(latest.current);
+  }, [initial, savedStamp]);
 
   const replace = React.useCallback((next: CampaignPlan) => update({ ...next }), [update]);
 

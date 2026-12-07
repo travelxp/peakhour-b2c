@@ -225,10 +225,10 @@ export function SettingEditorView({ k, part, name, env }: { k: string; part: Set
       <Title>{part.row.label} · {part.planName}</Title>
       {part.row.reason ? <span className="text-micro text-muted-foreground">{part.row.reason}</span> : null}
       <span className="sr-only">{name}</span>
-      <SettingEditor row={part.row} channel={part.channel} value={value} currency={part.currency} disabled={!allowed || state === "saving"} onChange={setValue} onClear={() => setValue(undefined)} />
+      <SettingEditor row={part.row} channel={part.channel} value={value} currency={part.currency} disabled={!allowed || state === "saving" || env.busy} onChange={setValue} onClear={() => setValue(undefined)} />
       {!allowed && <span className="text-micro text-warning-on-tint">{part.roleNotice ?? "Only an editor, admin or owner can change a plan."}</span>}
       <div className="flex flex-wrap items-center gap-2">
-        <AskButton variant="primary" size="sm" aria-label={`Save ${part.row.label.toLowerCase()} paused · ${name}`} data-agent-confirm={SAVE_CONFIRM} disabled={!allowed || state === "saving"} onClick={save}>
+        <AskButton variant="primary" size="sm" aria-label={`Save ${part.row.label.toLowerCase()} paused · ${name}`} data-agent-confirm={SAVE_CONFIRM} disabled={!allowed || state === "saving" || env.busy} onClick={save}>
           {state === "saving" ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : null}
           {state === "error" ? "Try again" : "Save to the plan"}
         </AskButton>
@@ -314,7 +314,7 @@ export function TableView({ part, name }: { part: TablePart; name: string }) {
 
 const JOB_ID = /^[0-9a-f]{24}$/i;
 
-type ProgressNow = { state: ProgressPart["state"]; percent: number | null; cancelled: boolean; unreadable?: boolean };
+type ProgressNow = { state: ProgressPart["state"]; percent: number | null; cancelled: boolean; unreadable?: boolean; notStarted?: boolean };
 
 function useProgressState(part: ProgressPart): ProgressNow {
   const job = part.state === "running" ? part.job : undefined;
@@ -323,10 +323,12 @@ function useProgressState(part: ProgressPart): ProgressNow {
     enabled: Boolean(job),
     retry: false,
     // Settled, or the read failed: stop asking (a dead link must not poll forever).
-    refetchInterval: (query) => (query.state.status === "error" || (query.state.data && query.state.data.state !== "running") ? false : 3000),
+    refetchInterval: (query) => (query.state.status === "error" || (query.state.data && (query.state.data.state !== "running" || query.state.data.notStarted)) ? false : 3000),
     queryFn: async (): Promise<ProgressNow> => {
       if (job?.kind === "plan_start") {
         const { plan } = await planApi.get(job.planId);
+        // A plan that is still a draft was never started (or was put back): that is a state, not progress, so it does not poll.
+        if (plan.status === "draft" || plan.status === "saved_paused") return { state: "running", percent: null, cancelled: false, notStarted: true };
         return { state: plan.status === "started" ? "done" : plan.status === "start_failed" ? "failed" : "running", percent: null, cancelled: false };
       }
       if (job?.kind === "bg_job" && JOB_ID.test(job.jobId)) {
@@ -341,14 +343,14 @@ function useProgressState(part: ProgressPart): ProgressNow {
   return q.data ?? { state: part.state, percent: null, cancelled: false };
 }
 
-export function ProgressView({ part, name }: { part: ProgressPart; name: string }) {
+export function ProgressView({ part, name, busy = false }: { part: ProgressPart; name: string; busy?: boolean }) {
   const live = useProgressState(part);
   const qc = useQueryClient();
   const [stopping, setStopping] = React.useState(false);
   const [problem, setProblem] = React.useState<string | null>(null);
   const route = part.job?.kind === "bg_job" ? jobCancelRoute(part.job.jobId) : null;
-  const running = live.state === "running";
-  const words = live.unreadable ? "Could not check progress just now" : live.cancelled ? "Stopped" : live.state === "done" ? "Done" : live.state === "failed" ? "Did not finish" : "Working on it";
+  const running = live.state === "running" && !live.notStarted;
+  const words = live.notStarted ? "Not started yet" : live.unreadable ? "Could not check progress just now" : live.cancelled ? "Stopped" : live.state === "done" ? "Done" : live.state === "failed" ? "Did not finish" : "Working on it";
 
   async function stop() {
     if (!route) return;
@@ -373,7 +375,7 @@ export function ProgressView({ part, name }: { part: ProgressPart; name: string 
       <span aria-live="polite" className="text-micro text-muted-foreground">{words}{part.detail ? `. ${part.detail}` : ""}</span>
       {running && part.stoppable && route && (
         <div>
-          <AskButton size="xs" aria-label={`Stop · ${name}`} data-agent-confirm="Stops this job. Work already done stays." disabled={stopping} onClick={stop}>Stop</AskButton>
+          <AskButton size="xs" aria-label={`Stop · ${name}`} data-agent-confirm="Stops this job. Work already done stays." disabled={stopping || busy} onClick={stop}>Stop</AskButton>
         </div>
       )}
       {problem && <span aria-live="assertive" className="text-micro text-destructive">{problem}</span>}
@@ -398,7 +400,7 @@ export function AnswerParts({ parts, answered, env }: { parts: KeyedPart[]; answ
           case "form": return <FormView key={key} k={key} part={part} name={name} env={env} />;
           case "setting_editor": return <SettingEditorView key={key} k={key} part={part} name={name} env={env} />;
           case "table": return <TableView key={key} part={part} name={name} />;
-          case "progress": return <ProgressView key={key} part={part} name={name} />;
+          case "progress": return <ProgressView key={key} part={part} name={name} busy={env.busy} />;
         }
       })}
     </>

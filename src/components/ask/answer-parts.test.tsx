@@ -274,6 +274,26 @@ describe("progress", () => {
     await settle(200);
     expect(h.get.mock.calls.length).toBe(calls);
   });
+  it("a draft plan is Not started: no polling and no Stop", async () => {
+    h.get.mockResolvedValue({ plan: { ...plan, status: "saved_paused" } });
+    m = await mount(draw(ui({ type: "progress", title: "Starting", job: { kind: "plan_start", planId: PLAN_ID }, stoppable: true })));
+    await settle(60);
+    expect(m.container.textContent).toContain("Not started yet");
+    const calls = h.get.mock.calls.length;
+    await settle(200);
+    expect(h.get.mock.calls.length).toBe(calls);
+  });
+  it("★while a reply streams the setting Save and the job Stop are disabled", async () => {
+    m = await mount(draw(ui(EDITOR), { busy: true }));
+    await settle(60);
+    expect((byName("Save frequency cap paused") as HTMLButtonElement).disabled).toBe(true);
+    m.unmount();
+    m = await mount(draw(ui({ type: "progress", title: "Drafting plans", job: { kind: "bg_job", jobId: JOB }, stoppable: true }), { busy: true }));
+    await settle(60);
+    expect((byName("Stop") as HTMLButtonElement).disabled).toBe(true);
+    await click(byName("Stop"));
+    expect(h.post).not.toHaveBeenCalled();
+  });
   it("no Stop when the api says this member may not stop it (stoppable false)", async () => {
     m = await mount(draw(ui({ type: "progress", title: "Drafting plans", job: { kind: "bg_job", jobId: JOB }, stoppable: false })));
     expect(m.container.textContent).toContain("Working on it");

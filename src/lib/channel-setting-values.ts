@@ -18,6 +18,28 @@ export function withSettingValue(plan: CampaignPlan, channel: SettingsChannelKey
   return { channelSettings: next };
 }
 
+/**
+ * The plan page's settings after the saved plan changed under it (Ask saved one setting while the page was open): what the page has, plus every setting the SERVER changed since
+ * the page last saw it (`base` -> `remote`) that the page itself did not touch (`local` still equals `base` for that key). A key the person edited on the page keeps their value.
+ */
+export function mergeRemoteSettings(base: CampaignPlan["channelSettings"], local: CampaignPlan["channelSettings"], remote: CampaignPlan["channelSettings"]): CampaignPlan["channelSettings"] {
+  const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  const out: Record<string, Record<string, SettingValue>> = {};
+  const channels = new Set([...Object.keys(base ?? {}), ...Object.keys(local ?? {}), ...Object.keys(remote ?? {})]);
+  for (const ch of channels) {
+    const b = (base as Record<string, Record<string, SettingValue>> | undefined)?.[ch] ?? {};
+    const l = (local as Record<string, Record<string, SettingValue>> | undefined)?.[ch] ?? {};
+    const r = (remote as Record<string, Record<string, SettingValue>> | undefined)?.[ch] ?? {};
+    const mine: Record<string, SettingValue> = {};
+    for (const key of new Set([...Object.keys(b), ...Object.keys(l), ...Object.keys(r)])) {
+      const v = same(l[key], b[key]) ? r[key] : l[key];
+      if (v !== undefined) mine[key] = v;
+    }
+    if (Object.keys(mine).length) out[ch] = mine;
+  }
+  return out as CampaignPlan["channelSettings"];
+}
+
 const optionLabel = (options: SettingOption[] | undefined, v: string) => options?.find((o) => o.value === v)?.label ?? v;
 const place = (e: LocationEntry) => (e.radiusKm ? `${e.name} (${e.radiusKm} km)` : e.name);
 
