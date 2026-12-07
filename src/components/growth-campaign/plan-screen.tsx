@@ -17,6 +17,7 @@ import { ChannelSettingsPanel } from "./channel-settings-panel";
 import { AdsCard, BudgetCard, GoalCard, LandCard, MeasuredCard, OfferCard, WhereCard, WhoCard } from "./plan-sections";
 import { ForecastCard, PreflightCard, StartCard } from "./plan-rail";
 import { PlanWords } from "./plan-words";
+import { DraftBasisCard } from "./draft-basis";
 import { ActionButton } from "./sdk-controls";
 import { BackLink, Steps } from "./ui-bits";
 import { usePlanContext } from "./use-plan-context";
@@ -187,6 +188,7 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
         </p>
       )}
 
+      <DraftBasisCard planId={plan.id} draftedByPeakhour={!!plan.draftedBy} />
       <PlanWords plan={plan} connections={planCtx.connections} canEdit={canEdit} onApply={replace} />
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_21rem]">

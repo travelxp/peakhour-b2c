@@ -65,7 +65,8 @@ export const PLAN_APPS: readonly PlanAppDef[] = [
   { key: "youtube", channel: "google", weight: 8 },
   { key: "linkedin", channel: "linkedin", weight: 15 },
   { key: "x", channel: "x", weight: 8 },
-  { key: "tiktok", channel: "tiktok", weight: 6 },
+  // The api gives TikTok no share of the budget until it creates there (`APP_WEIGHT`), so none here: the page shows the split Start sends. Raise this with the api's.
+  { key: "tiktok", channel: "tiktok", weight: 0 },
 ];
 
 export function appDef(key: PlanAppKey): PlanAppDef {
@@ -128,6 +129,10 @@ export interface CampaignPlan {
   offer?: PlanOffer;
   /** A LinkedIn post to put money behind (a share or ugcPost id); only read when LinkedIn is on. */
   boostPostUrn?: string;
+  /** The budget split between channels a draft chose from cost per result, whole percent; absent means the fixed weights. It counts only while its keys are exactly the channels that are on (`channelSharesFor`). */
+  channelShares?: ChannelShares;
+  /** Set when the weekly drafting schedule wrote this plan: Peakhour drafted it, free, from the store's data. */
+  draftedBy?: { week: string; suggestion: string };
   status: PlanStatus;
   /** When an unopened draft is dropped; set by the api. */
   abandonAt?: string;
@@ -137,6 +142,7 @@ export interface CampaignPlan {
   updatedAt: string;
 }
 
+export type ChannelShares = Partial<Record<SettingsChannelKey, number>>;
 export type ChannelSettingsValues = Partial<Record<SettingsChannelKey, Record<string, SettingValue>>>;
 export const OFFER_KINDS = ["none", "percent", "amount", "free_delivery_over"] as const;
 export interface PlanOffer {
@@ -217,29 +223,61 @@ export function activeApps(plan: Pick<CampaignPlan, "apps">): PlanAppKey[] {
 }
 
 /**
- * Split `total` across the apps that are on, by weight. The parts always add up to `total` exactly (the largest share takes the
- * rounding remainder), so "the total stays the same" is true to the cent. Whole units; a plan under one unit per app gets 0 shares.
+ * The plan's own split between channels, or null when it does not apply: its keys must be EXACTLY the channels that are on and the percents must add to 100. Switch an app on or off and a stale
+ * split is ignored (the fixed weights take over), never half-applied. The api's `sharesFor` is this rule; Start, the forecast and the preflight read the same one.
  */
-export function splitBudget(total: number, on: readonly PlanAppKey[]): Record<string, number> {
-  const out: Record<string, number> = {};
-  if (!on.length || !(total > 0)) return out;
-  const weights = on.map((k) => Math.max(appDef(k).weight, 1));
+export function channelSharesFor(shares: ChannelShares | undefined, allOn: readonly PlanAppKey[]): ChannelShares | null {
+  if (!shares) return null;
+  const on = budgeted(allOn);
+  const channels = [...new Set(on.map((k) => appDef(k).channel))].sort();
+  const keys = (Object.keys(shares) as SettingsChannelKey[]).sort();
+  if (channels.length === 0 || keys.length !== channels.length || keys.some((k, i) => k !== channels[i])) return null;
+  return keys.reduce((a, k) => a + (shares[k] ?? 0), 0) === 100 ? shares : null;
+}
+
+/** The apps that take a share of the budget: an app with no weight cannot be created on yet, and the api's `activeApps` leaves it out of every split (TikTok today). */
+const budgeted = (on: readonly PlanAppKey[]): PlanAppKey[] => on.filter((k) => appDef(k).weight > 0);
+
+/** `total` over `weights` (one entry per key), in whole units; the largest weight takes the rounding remainder so the parts add up to `total` exactly. */
+function splitByWeights<K extends string>(total: number, keys: readonly K[], weights: readonly number[]): Record<K, number> {
+  const out = {} as Record<K, number>;
   const sum = weights.reduce((a, b) => a + b, 0);
   let assigned = 0;
   let biggest = 0;
-  on.forEach((k, i) => {
+  keys.forEach((k, i) => {
     const part = Math.floor((total * weights[i]!) / sum);
     out[k] = part;
     assigned += part;
     if (weights[i]! > weights[biggest]!) biggest = i;
   });
-  out[on[biggest]!] = (out[on[biggest]!] ?? 0) + (total - assigned);
+  out[keys[biggest]!] = (out[keys[biggest]!] ?? 0) + (total - assigned);
   return out;
 }
 
+/**
+ * Split `total` across the apps that are on, by weight, or by the plan's own channel split when it applies (then each channel gets its percent and its apps share that by weight).
+ * The parts always add up to `total` exactly (the largest share takes the rounding remainder), so "the total stays the same" is true to the cent. Whole units; a plan under one unit per app gets 0 shares.
+ */
+export function splitBudget(total: number, allOn: readonly PlanAppKey[], shares?: ChannelShares): Record<string, number> {
+  const out: Record<string, number> = {};
+  const on = budgeted(allOn);
+  if (!on.length || !(total > 0)) return out;
+  const applied = channelSharesFor(shares, on);
+  if (applied) {
+    const channels = Object.keys(applied) as SettingsChannelKey[];
+    const perChannel = splitByWeights(total, channels, channels.map((c) => applied[c] ?? 0));
+    for (const c of channels) {
+      const apps = on.filter((k) => appDef(k).channel === c);
+      Object.assign(out, splitByWeights(perChannel[c], apps, apps.map((k) => Math.max(appDef(k).weight, 1))));
+    }
+    return out;
+  }
+  return splitByWeights(total, on, on.map((k) => Math.max(appDef(k).weight, 1)));
+}
+
 /** Percent share of each active app, summing to 100. */
-export function sharePercents(total: number, on: readonly PlanAppKey[]): Record<string, number> {
-  const parts = splitBudget(total, on);
+export function sharePercents(total: number, on: readonly PlanAppKey[], shares?: ChannelShares): Record<string, number> {
+  const parts = splitBudget(total, on, shares);
   const out: Record<string, number> = {};
   if (!(total > 0)) return out;
   let acc = 0;
@@ -254,9 +292,9 @@ export function sharePercents(total: number, on: readonly PlanAppKey[]): Record<
 }
 
 /** What one settings channel gets: the sum of its apps' shares (Instagram and Facebook are one Meta campaign). */
-export function channelBudget(plan: Pick<CampaignPlan, "apps" | "budget">, channel: SettingsChannelKey): number {
+export function channelBudget(plan: Pick<CampaignPlan, "apps" | "budget"> & { channelShares?: ChannelShares }, channel: SettingsChannelKey): number {
   const on = activeApps(plan);
-  const parts = splitBudget(plan.budget, on);
+  const parts = splitBudget(plan.budget, on, plan.channelShares);
   return on.filter((k) => settingsChannelForApp(k) === channel).reduce((s, k) => s + (parts[k] ?? 0), 0);
 }
 
@@ -536,7 +574,7 @@ export function forecastReason(r: ForecastAnswer["reason"]): string {
 // ── The server ────────────────────────────────────────────────────────────────────────
 
 /** A plan as it is saved: the server owns the id, status (but draft / saved paused), dates of change, abandon time and start result. */
-export type PlanBody = Omit<CampaignPlan, "id" | "status" | "abandonAt" | "start" | "createdAt" | "updatedAt"> & { status: "draft" | "saved_paused" };
+export type PlanBody = Omit<CampaignPlan, "id" | "status" | "abandonAt" | "start" | "createdAt" | "updatedAt" | "draftedBy"> & { status: "draft" | "saved_paused" };
 
 export function planToBody(plan: CampaignPlan): PlanBody {
   const offer = plan.brief.offer?.trim();
@@ -562,6 +600,7 @@ export function planToBody(plan: CampaignPlan): PlanBody {
   };
   const urn = plan.boostPostUrn?.trim();
   if (urn) body.boostPostUrn = urn;
+  if (plan.channelShares && Object.keys(plan.channelShares).length > 0) body.channelShares = plan.channelShares;
   if (plan.holdout && plan.holdoutRegion) body.holdoutRegion = plan.holdoutRegion;
   const offerOk = completeOffer(plan.offer);
   if (offerOk) body.offer = offerOk;
@@ -569,6 +608,49 @@ export function planToBody(plan: CampaignPlan): PlanBody {
 }
 
 export type StartOutcome = { outcome: PlanStart["outcome"]; status: PlanStatus; plan?: CampaignPlan };
+
+/** One of the four suggestions on New campaign: its one fact, and what tapping it puts in the box. */
+export interface PlanSuggestion {
+  key: string;
+  kind: "occasion" | "best_seller" | "rising" | "channel" | "best_post" | "leads";
+  title: string;
+  text: string;
+  goal: PlanGoalKey;
+  /** The fact, from the store's own data (or our own occasion calendar), in plain words. */
+  fact: string;
+  source: { label: string };
+  productIds?: string[];
+  focusChannel?: SettingsChannelKey;
+  endDate?: string;
+}
+export interface PlanSuggestionsAnswer {
+  suggestions: PlanSuggestion[];
+  /** What could not be read, in plain words, when it left the list short. */
+  gaps: string[];
+}
+/** How a draft was worked out: the split, the budget, and what could not be read. Free to show; nothing here is a price. */
+export interface PlanDraftBasis {
+  split: string;
+  budget: string;
+  gaps: string[];
+}
+export interface PlanDraftAnswer {
+  /** Unsaved: the id is "new". The page saves it with `planApi.create`. */
+  plan: CampaignPlan;
+  basis: PlanDraftBasis;
+  suggestion?: { key: string; fact: string };
+}
+export interface PlanDraftRequest {
+  goal: PlanGoalKey;
+  text: string;
+  budget?: number;
+  offer?: string;
+  currency: string;
+  /** The person's own day, used by the api only when the business has no time zone. */
+  today?: string;
+  suggestionKey?: string;
+  focusChannel?: SettingsChannelKey;
+}
 
 const BASE = "/v1/growth/plans";
 
@@ -581,6 +663,10 @@ export const planApi = {
   /** A priced task: the signed quote travels as `x-peaks-quote`, one key per click. */
   words: (body: { text: string; currency: string; planId?: string; connectedChannels?: SettingsChannelKey[] }, quoteToken?: string) =>
     api.post<PlanWordsAnswer>(`${BASE}/words`, body, { ...newActionKey(), ...(quoteToken ? { "x-peaks-quote": quoteToken } : {}) }),
+  /** A free draft from the store's own data (sales, ad results, posts, occasions). Nothing is saved or charged. */
+  draft: (body: PlanDraftRequest) => api.post<PlanDraftAnswer>(`${BASE}/draft`, body),
+  /** Up to four suggestions, each with its one fact. */
+  suggestions: (currency: string, today: string) => api.get<PlanSuggestionsAnswer>(`${BASE}/suggestions`, { currency, today }),
   profitGuard: (currency: string) => api.get<ProfitGuardAnswer>(`${BASE}/profit-guard`, { currency }),
   forecast: (id: string) => api.get<ForecastAnswer>(`${BASE}/${encodeURIComponent(id)}/forecast`),
   /** Every setting each channel offers; the b2c holds no copy. */

@@ -81,6 +81,8 @@ export function BriefScreen({ embeddedIdeaId, planIdea }: { embeddedIdeaId?: str
   const ideaId = embedded ? embeddedIdeaId : params.get("idea");
   const productsParam = embedded ? null : params.get("products");
   const kindParam = embedded ? null : params.get("kind");
+  /** `?count=2` (the plan's "Make 2 more versions"): how many previews the plan starts with. Anything but 2, 4 or 6 is the usual 4. */
+  const countParam = embedded ? null : params.get("count");
   const savedId = embedded ? null : params.get("c");
 
   const availability = useStudioAvailability();
@@ -175,9 +177,9 @@ export function BriefScreen({ embeddedIdeaId, planIdea }: { embeddedIdeaId?: str
       setInitialised(true);
       return;
     }
-    setForm({ ...emptyForm(kindParam === "words" ? "words" : "image"), productIds: (productsParam ?? "").split(",").filter(Boolean).slice(0, 3) });
+    setForm({ ...emptyForm(kindParam === "words" ? "words" : "image"), productIds: (productsParam ?? "").split(",").filter(Boolean).slice(0, 3), ...(countParam === "2" || countParam === "6" ? { count: Number(countParam) as PreviewCount } : {}) });
     setInitialised(true);
-  }, [initialised, savedId, saved.data, ideaId, ideas.data, productsParam, kindParam, planIdea]);
+  }, [initialised, savedId, saved.data, ideaId, ideas.data, productsParam, kindParam, countParam, planIdea]);
 
   // A saved plan that has moved on (previews were made) belongs on the creative page.
   useEffect(() => {

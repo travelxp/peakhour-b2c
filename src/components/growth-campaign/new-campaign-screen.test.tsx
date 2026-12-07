@@ -1,0 +1,184 @@
+// @vitest-environment jsdom
+import * as React from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+vi.setConfig({ testTimeout: 60_000 });
+
+const h = vi.hoisted(() => ({
+  push: vi.fn(),
+  drafts: [] as unknown[],
+  suggestions: { data: undefined as unknown, isError: false },
+  fromData: vi.fn(),
+  created: [] as unknown[],
+}));
+vi.mock("next/link", () => ({ default: ({ href, children, ...r }: { href: string; children: React.ReactNode }) => <a href={href} {...r}>{children}</a> }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: h.push, replace: () => {} }), usePathname: () => "/x", useSearchParams: () => new URLSearchParams() }));
+vi.mock("sonner", () => ({ toast: { message: () => {}, error: () => {}, success: () => {} } }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "o1", currency: "INR" }, orgs: [{ _id: "o1", role: "owner" }], business: { _id: "b1" }, entitlements: { features: [] } }) }));
+vi.mock("@/hooks/use-peaks-quote", () => ({ usePeaksQuote: () => ({ quote: { peaks: 3 }, loading: false, unavailable: false }), quoteTokenFor: () => ({}) }));
+vi.mock("./use-plan-context", () => ({ usePlanContext: () => ({ connections: { meta: "connected", google: "connected", linkedin: "absent", x: "absent" }, connectionsLoading: false, connectionsError: false, refetchConnections: () => {}, currency: "INR", money: (n: number) => `Rs ${n}` }) }));
+vi.mock("./use-plan-drafts", () => ({
+  localDay: (d: Date) => d.toISOString().slice(0, 10),
+  usePlanDrafts: () => ({ drafts: h.drafts, ready: true, isError: false, refetch: () => {} }),
+  usePlanSuggestions: () => h.suggestions,
+  usePlanDraftFromData: () => ({ mutateAsync: h.fromData, isPending: false }),
+  useCreatePlan: () => ({ mutateAsync: async (p: { name: string }) => { h.created.push(p); return { id: "saved-1" }; }, isPending: false }),
+  usePlanWords: () => ({ mutateAsync: async () => ({ fields: {}, restatement: "" }), isPending: false }),
+}));
+
+const { NewCampaignScreen, STANDARD_DRAFT_LINE, TIME_ZONE_DRAFT_LINE } = await import("./new-campaign-screen");
+const { ApiError } = await import("@/lib/api");
+const { readDraftBasis } = await import("./draft-basis");
+const { draftPlan } = await import("@/lib/api/campaign-plan");
+
+const CONN = { meta: "connected", google: "connected", linkedin: "absent", x: "absent" } as const;
+const serverDraft = (name: string) => ({ ...draftPlan({ goal: "orders", text: "x", budget: 5000 }, { id: "new", now: new Date("2026-12-07T09:00:00Z"), currency: "INR", connections: CONN }), name });
+const SUGGESTIONS = [
+  { key: "occasion:christmas", kind: "occasion", title: "Christmas is in 18 days", fact: "Christmas Day is 25 December, 18 days away.", source: { label: "Peakhour occasion calendar" }, goal: "orders", text: "Christmas hampers" },
+  { key: "best_seller:p1", kind: "best_seller", title: "Push your best seller", fact: "Hamper sold 42 units in the last 90 days.", source: { label: "Your orders, last 90 days" }, goal: "orders", text: "Sell Hamper" },
+  { key: "rising:p2", kind: "rising", title: "Gift box is rising", fact: "Gift box sold 9 units in the recent half against 3 before.", source: { label: "Your orders, last 90 days" }, goal: "orders", text: "Sell Gift box" },
+  { key: "channel:google", kind: "channel", title: "Google brings your cheapest orders", fact: "Google brought 20 orders at Rs 150 each in 90 days.", source: { label: "Ad results, last 90 days" }, goal: "orders", text: "More orders from Google" },
+];
+
+let root: Root | undefined;
+let host: HTMLElement | undefined;
+async function mount() {
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => { root!.render(<QueryClientProvider client={new QueryClient()}><NewCampaignScreen /></QueryClientProvider>); });
+}
+const buttonWith = (text: string) => [...host!.querySelectorAll("button")].find((b) => b.textContent?.includes(text)) as HTMLButtonElement;
+
+beforeEach(() => {
+  h.push.mockReset(); h.fromData.mockReset(); h.created.length = 0; h.drafts = [];
+  h.suggestions = { data: { suggestions: SUGGESTIONS, gaps: [] }, isError: false };
+  const store = new Map<string, string>();
+  vi.stubGlobal("sessionStorage", { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) });
+});
+afterEach(() => { act(() => root?.unmount()); host?.remove(); document.body.replaceChildren(); root = undefined; host = undefined; vi.unstubAllGlobals(); });
+
+describe("suggestions from the store's data", () => {
+  it("shows four cards, each with its fact and where it came from", async () => {
+    await mount();
+    for (const s of SUGGESTIONS) {
+      expect(host!.textContent).toContain(s.title);
+      expect(host!.textContent).toContain(s.fact);
+      expect(host!.textContent).toContain(s.source.label);
+    }
+    expect(host!.querySelector("#starters-h")).toBeNull();
+  });
+  it("puts a tapped card in the box and sends its key to the free draft", async () => {
+    h.fromData.mockResolvedValue({ plan: serverDraft("Christmas hampers"), basis: { split: "Split by cost per result.", budget: "Budget from 14 days of spend.", gaps: [] }, suggestion: { key: "occasion:christmas", fact: SUGGESTIONS[0]!.fact } });
+    await mount();
+    await act(async () => { buttonWith("Christmas is in 18 days").click(); });
+    expect((host!.querySelector("textarea") as HTMLTextAreaElement).value).toBe("Christmas hampers");
+    await act(async () => { buttonWith("Draft the plan").click(); });
+    expect(h.fromData).toHaveBeenCalledWith(expect.objectContaining({ goal: "orders", suggestionKey: "occasion:christmas", currency: "INR" }));
+    expect(h.created).toHaveLength(1);
+    expect(h.push).toHaveBeenCalledWith("/dashboard/growth/campaigns/new/plan?draft=saved-1");
+    expect(readDraftBasis("saved-1")).toMatchObject({ split: "Split by cost per result.", fact: SUGGESTIONS[0]!.fact });
+  });
+  it("shows the labelled starter phrasings, not suggestions, when the store has no data", async () => {
+    h.suggestions = { data: { suggestions: [], gaps: ["No orders in the last 90 days."] }, isError: false };
+    await mount();
+    expect(host!.textContent).toContain("phrasings to start from, not suggestions from your data");
+    expect(host!.textContent).toContain("No orders in the last 90 days.");
+  });
+});
+
+describe("Peakhour already drafted N plans", () => {
+  it("lists the weekly drafts, opens each free, and keeps them apart from the person's own", async () => {
+    h.drafts = [
+      { id: "w1", name: "Christmas hampers", draftedBy: { week: "2026-W50", suggestion: "occasion:christmas" }, apps: { instagram: { on: true } } },
+      { id: "w2", name: "Best seller push", draftedBy: { week: "2026-W50", suggestion: "best_seller:p1" }, apps: {} },
+      { id: "m1", name: "My own plan", apps: {} },
+    ];
+    await mount();
+    expect(host!.textContent).toContain("Peakhour already drafted 2 plans");
+    expect(host!.textContent).toContain("free to open");
+    const link = host!.querySelector('a[href="/dashboard/growth/campaigns/new/plan?draft=w1"]');
+    expect(link?.textContent).toContain("Christmas hampers");
+    expect(host!.textContent).not.toMatch(/Peaks/);
+  });
+  it("says nothing about weekly drafts when there are none", async () => {
+    h.drafts = [{ id: "m1", name: "My own plan", apps: {} }];
+    await mount();
+    expect(host!.textContent).not.toContain("already drafted");
+  });
+});
+
+describe("when the draft read fails", () => {
+  it("drafts the standard plan here, saves it, and tells the plan page so", async () => {
+    h.fromData.mockRejectedValue(new Error("down"));
+    await mount();
+    await act(async () => { buttonWith("Draft the plan").click(); });
+    expect(h.created).toHaveLength(1);
+    expect(h.push).toHaveBeenCalledWith("/dashboard/growth/campaigns/new/plan?draft=saved-1");
+    expect(readDraftBasis("saved-1")?.split).toBe(STANDARD_DRAFT_LINE);
+    expect(STANDARD_DRAFT_LINE).toContain("Nothing was charged");
+  });
+});
+
+describe("one click, one draft", () => {
+  it("makes one draft when the button is pressed twice before the first finishes", async () => {
+    let release!: () => void;
+    h.fromData.mockImplementation(() => new Promise((res) => { release = () => res({ plan: serverDraft("Orders"), basis: { split: "s", budget: "b", gaps: [] } }); }));
+    await mount();
+    const btn = buttonWith("Draft the plan");
+    await act(async () => { btn.click(); btn.click(); });
+    await act(async () => { release(); });
+    expect(h.fromData).toHaveBeenCalledTimes(1);
+    expect(h.created).toHaveLength(1);
+  });
+});
+
+describe("a tapped suggestion is only the draft's source while the text is still its own", () => {
+  it("drops the suggestion key when the person changes the text", async () => {
+    h.fromData.mockResolvedValue({ plan: serverDraft("Christmas hampers"), basis: { split: "s", budget: "b", gaps: [] } });
+    await mount();
+    await act(async () => { buttonWith("Christmas is in 18 days").click(); });
+    const box = host!.querySelector("textarea") as HTMLTextAreaElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, "Something else entirely");
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { buttonWith("Draft the plan").click(); });
+    expect(h.fromData.mock.calls[0]![0]).not.toHaveProperty("suggestionKey");
+  });
+});
+
+describe("a split that no longer fits the plan", () => {
+  it("is dropped with its sentence when the saved plan's apps no longer match it", async () => {
+    // the draft says Meta 60 / LinkedIn 40, but LinkedIn is not on in the plan: the split is stale
+    h.fromData.mockResolvedValue({ plan: { ...serverDraft("x"), channelShares: { meta: 60, linkedin: 40 } }, basis: { split: "Split by cost per result.", budget: "b", gaps: [] } });
+    await mount();
+    await act(async () => { buttonWith("Draft the plan").click(); });
+    expect(h.created[0]).not.toHaveProperty("channelShares");
+    expect(readDraftBasis("saved-1")?.split).toBe("");
+  });
+  it("is kept, with its sentence, when it fits", async () => {
+    h.fromData.mockResolvedValue({ plan: { ...serverDraft("x"), channelShares: { meta: 60, google: 40 } }, basis: { split: "Split by cost per result.", budget: "b", gaps: [] } });
+    await mount();
+    await act(async () => { buttonWith("Draft the plan").click(); });
+    expect(h.created[0]).toMatchObject({ channelShares: { meta: 60, google: 40 } });
+    expect(readDraftBasis("saved-1")?.split).toBe("Split by cost per result.");
+  });
+});
+
+describe("when the business has no time zone", () => {
+  it("says so specifically, and the standard draft keeps the tapped suggestion's products and end date", async () => {
+    h.suggestions = { data: { suggestions: [{ ...SUGGESTIONS[0]!, productIds: ["a".repeat(24)], endDate: "2026-12-24" }], gaps: [] }, isError: false };
+    h.fromData.mockRejectedValue(new ApiError("TIME_ZONE_MISSING", "Set its time zone", 422));
+    await mount();
+    await act(async () => { buttonWith("Christmas is in 18 days").click(); });
+    await act(async () => { buttonWith("Draft the plan").click(); });
+    expect(readDraftBasis("saved-1")?.split).toBe(TIME_ZONE_DRAFT_LINE);
+    expect(TIME_ZONE_DRAFT_LINE).toContain("time zone");
+    expect(h.created[0]).toMatchObject({ productIds: ["a".repeat(24)], endDate: "2026-12-24" });
+  });
+});
