@@ -52,7 +52,7 @@ export const AREA_EXAMPLES: Record<AskArea, string[]> = {
   content: ["Which post earned the most this month?", "Which LinkedIn post should I boost?", "Why did Instagram views fall?"],
   studio: ["What did I make in Studio this week?", "Which creative style performed best?", "How many Peaks did Studio use this month?"],
   growth: ["How are my campaigns doing?", "Which campaign should I pause?", "How much did I spend on ads this week?"],
-  commerce: ["Which products sold the most this month?", "What stock should I reorder before Christmas?", "How are my product reviews doing?"],
+  commerce: ["Which products sold the most this month?", "What stock should I reorder before Christmas?", "Which products are low on stock?"],
   presence: ["Close Monday for Diwali", "Bandra shop kal 10 baje khulega", "How are my reviews doing?"],
   website: ["How's my website traffic and search doing?", "What should I do to get more search traffic?", "Which pages get the most visitors?"],
   peaks: ["What needs my attention today?", "How did the business do this week compared with last week?", "Which channels are connected?"],
