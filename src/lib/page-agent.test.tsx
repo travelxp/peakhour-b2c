@@ -135,3 +135,41 @@ describe("masking", () => {
     expect(JSON.stringify(r)).not.toContain("919812345678");
   });
 });
+
+describe("phone masking", () => {
+  const row = (t: string) => (maskPeople([{ ref: "r", component: "row", label: "L", row: t }], "/dashboard/website") as { row: string }[])[0].row;
+  it.each(["98.12.345678", "06.12.34.56.78", "9876-5-43210", "+91 98123 45678", "(98123) 45678"])("masks %s", (n) => {
+    const out = row(`call ${n} now`);
+    expect(out).not.toContain(n);
+    expect(out).toContain("•");
+  });
+  it("leaves numbers under 10 digits, strict dates and a string of digits like 10000000 alone", () => {
+    for (const t of ["10000000", "budget 5000", "2026-12-07", "07/12/2026", "order 1234567"]) expect(row(t)).toBe(t);
+  });
+});
+
+describe("errors on a page of customers", () => {
+  it("never carry the bridge's message, which lists their names", async () => {
+    window.history.pushState({}, "", "/dashboard/inbox");
+    try {
+      host = document.createElement("div");
+      document.body.append(host);
+      root = createRoot(host);
+      await act(async () => { root!.render(<div><Field><FieldLabel>Reply to Asha Krishnan</FieldLabel><Input /></Field><Field><FieldLabel>Reply to Priya Nair</FieldLabel><Input /></Field></div>); });
+      const r = await runPageTool("act", { steps: [{ ref: "Reply to Nobody", action: "setValue", args: ["x"] }] }, here);
+      const text = JSON.stringify(r);
+      expect(r.ok).toBe(false);
+      expect(text).not.toContain("Asha");
+      expect(text).not.toContain("Priya");
+      expect(text).toContain("No matching control on this page");
+      expect(text).toContain("Reply to Nobody");
+    } finally {
+      window.history.pushState({}, "", "/");
+    }
+  });
+  it("still say what went wrong elsewhere", async () => {
+    await mount();
+    const r = await runPageTool("act", { steps: [{ ref: "No such control", action: "press" }] }, here);
+    expect(JSON.stringify(r)).not.toContain("No matching control on this page");
+  });
+});

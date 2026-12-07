@@ -16,7 +16,7 @@ beforeAll(() => {
 });
 
 const { PageAgentHost } = await import("./page-agent-host");
-const { pendingConfirms, answer, resetConfirms } = await import("@/lib/page-agent-confirm");
+const { askThePerson, pendingConfirms, answer, resetConfirms } = await import("@/lib/page-agent-confirm");
 
 let root: Root | undefined;
 let host: HTMLElement | undefined;
@@ -64,6 +64,25 @@ describe("the page agent host", () => {
     await tick();
     expect(document.querySelector("[data-slot=page-agent-confirm-detail]")?.textContent).toBe("Hello, the whole of the draft goes here, to the very last word.");
     await act(async () => { answer(pendingConfirms()[0]!.id, false); await run; });
+  });
+
+  it("finds the draft when the sentence was cut at a length or joined with another control's", async () => {
+    await mount();
+    const long = `${"A long reply to the customer. ".repeat(14)}The very last words.`;
+    const own = `Sends this reply to Asha: "${long.slice(0, 120)}…"`;
+    const holder = document.createElement("button");
+    holder.setAttribute("data-agent-confirm", own);
+    holder.setAttribute("data-agent-detail", long);
+    document.body.append(holder);
+    void askThePerson(`${own}; Opens the page`);
+    await tick();
+    expect(document.querySelector("[data-slot=page-agent-confirm-detail]")?.textContent).toBe(long);
+    answer(pendingConfirms()[0]!.id, false);
+    await tick();
+    void askThePerson(`${own}${" and more".repeat(30)}`.slice(0, 200) + "…");
+    await tick();
+    expect(document.querySelector("[data-slot=page-agent-confirm-detail]")?.textContent).toBe(long);
+    answer(pendingConfirms()[0]!.id, false);
   });
 
   it("a button with no mark at all asks the person, and is not pressed until they allow it", async () => {

@@ -13,7 +13,6 @@
 import { createAgent, registerTools } from "@ui-sdk/react/agent";
 import { planAgentAllow } from "@/lib/agent-allow";
 import { askThePerson } from "@/lib/page-agent-confirm";
-import { maskIdentifier } from "@/lib/mask-identifier";
 
 export const PAGE_TOOLS = ["snapshot", "act", "query"] as const;
 export type PageTool = (typeof PAGE_TOOLS)[number];
@@ -32,17 +31,27 @@ const SNAPSHOT_KEEP = 80;
 type Loose = Record<string, unknown>;
 /** Routes that list customers by name: their row text and prose are withheld from the model, since a name cannot be masked by pattern. */
 const PEOPLE_ROUTE = /^\/dashboard\/(inbox|leads|orders|commerce|activity|content|presence\/reviews|presence\/requests|settings\/team)(\/|$)/;
-// A date ("2026-12-07", "07/12/2026") is tried first at each position, so it is consumed whole and left as it is; any other run of 8 or more digits is a phone number.
-const DATE = /^(\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4})$/;
-const PHONE = /\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|\+?\d[\d\s()-]{6,}\d/g;
+// A strict date (ISO "2026-12-07", "07/12/2026") is tried first at each position, so it is consumed whole and left as it is. Any other run of digits with separators
+// (spaces, dots, dashes, brackets, a leading +) is a phone number when it holds 10 or more digits, however it is cut up: "98.12.345678", "06.12.34.56.78", "9876-5-43210".
+// A plain number under 10 digits ("10000000") stays visible.
+const STRICT_DATE = /^(\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{2,4})$/;
+const PHONE = /\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{2,4}|\+?\d(?:[\d\s().-]*\d)?/g;
 const EMAIL = /[^\s@]+@[^\s@]+\.[^\s@]+/g;
-const maskText = (t: string) => t.replace(EMAIL, "[email]").replace(PHONE, (m) => (DATE.test(m) ? m : maskIdentifier(m)));
+const maskRun = (run: string) => {
+  if (STRICT_DATE.test(run) || run.replace(/\D/g, "").length < 10) return run;
+  const t = run.trim();
+  return `${"•".repeat(Math.max(t.length - 3, 0))}${t.slice(-3)}`;
+};
+const maskText = (t: string) => t.replace(EMAIL, "[email]").replace(PHONE, maskRun);
+const GENERIC_ERROR = "No matching control on this page.";
 const mapStrings = (v: unknown): unknown =>
   typeof v === "string" ? maskText(v) : Array.isArray(v) ? v.map(mapStrings) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v as Loose).map(([k, x]) => [k, mapStrings(x)])) : v;
 
 /** What the model may read of the page's components: phones and emails masked everywhere; on a people route also no row text or prose (names). */
+export const isPeopleRoute = (pathname: string | undefined = typeof window === "undefined" ? undefined : window.location.pathname): boolean => pathname !== undefined && PEOPLE_ROUTE.test(pathname);
+
 export function maskPeople<T>(components: T, pathname: string | undefined = typeof window === "undefined" ? undefined : window.location.pathname): T {
-  const strip = pathname !== undefined && PEOPLE_ROUTE.test(pathname);
+  const strip = isPeopleRoute(pathname);
   // Recursive: an act result nests components too (`appeared`, `open`, `changes`).
   const scrub = (v: unknown): unknown => {
     if (Array.isArray(v)) return v.map(scrub);
@@ -50,6 +59,10 @@ export function maskPeople<T>(components: T, pathname: string | undefined = type
     const o = { ...(v as Loose) };
     if (strip) {
       delete o.row;
+      // `values` is keyed by "<ref> <label>", and a label on these pages can be a customer's name: keep the ref only.
+      if (o.values && typeof o.values === "object" && !Array.isArray(o.values)) o.values = Object.fromEntries(Object.entries(o.values as Loose).map(([k, x]) => [k.split(" ")[0], x]));
+      // An error from the bridge names labels and the items of closed lists: on these pages those are customers.
+      if ("error" in o) o.error = typeof o.error === "string" ? GENERIC_ERROR : { message: GENERIC_ERROR };
       if ("text" in o) o.text = ["[customer details are not shown to Ask]"];
       if (Array.isArray(o.items) && o.component !== "select") o.items = (o.items as Loose[]).map((i) => ({ ...i, label: "[hidden]" }));
     }
@@ -60,6 +73,13 @@ export function maskPeople<T>(components: T, pathname: string | undefined = type
 }
 
 /** The sentinel entries ("more", "closed") that end a long snapshot: kept after the slice so the model knows what it was not shown. */
+/** The refs the model itself put in its steps, for an error that may say nothing else. */
+const askedRefs = (input: unknown): string => {
+  const steps = (input as { steps?: Array<{ ref?: unknown }> } | null)?.steps;
+  const refs = (Array.isArray(steps) ? steps : []).map((st) => st?.ref).filter((r): r is string => typeof r === "string").slice(0, 5);
+  return refs.length ? ` Asked for: ${refs.map((r) => maskText(r)).join(", ")}.` : "";
+};
+
 const isSentinel = (c: unknown) => !!c && typeof c === "object" && ["more", "closed"].includes(String((c as Loose).component));
 
 type Bridge = ReturnType<typeof createAgent>;
@@ -107,8 +127,12 @@ export async function runPageTool(tool: PageTool, input: unknown, run: PageToolR
     if (tool === "query") return { label, found: maskPeople(await agent.query((input ?? {}) as Parameters<Bridge["query"]>[0])) };
     const result = await agent.act((input ?? { steps: [] }) as Parameters<Bridge["act"]>[0], { signal: run.signal });
     // What an act reports (appeared, open, values, changes, the error text) is page text too: masked the same way as a snapshot.
-    return { label, ...maskPeople(result as unknown as Record<string, unknown>) };
+    const out = maskPeople(result as unknown as Record<string, unknown>);
+    if (isPeopleRoute() && out.error) out.error = { message: `${GENERIC_ERROR}${askedRefs(input)}` };
+    return { label, ...out };
   } catch (err) {
+    // On a page of customers the bridge's own message lists their names: say only that nothing matched, and name only what the model already asked for.
+    if (isPeopleRoute()) return { label, ok: false, error: `${GENERIC_ERROR}${askedRefs(input)}` };
     return { label, ok: false, error: maskText(err instanceof Error ? err.message : "That did not work on this page.") };
   }
 }
