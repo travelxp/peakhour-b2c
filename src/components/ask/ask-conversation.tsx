@@ -21,6 +21,7 @@ import { useAskExamples, useAskFeedback, useAskLabels, useConfirmedCards } from 
 import { usePathname } from "next/navigation";
 import { routeKeyFromPath } from "@/providers/ask-context-provider";
 import { MessageView, type Feedback } from "@/components/ask/ask-message";
+import { answeredParts, type AnswerMeta } from "@/lib/api/ask-parts";
 import { AREA_EXAMPLES, AREA_NAMES, AREA_READS, askAreaOf } from "@/lib/ask-examples";
 
 /** The feedback a saved message already carries: the api puts it on the message itself (`{ ...message, feedback }`), not in its metadata. */
@@ -121,7 +122,20 @@ export function AskConversation({
   useEffect(() => {
     feedbackRef.current = feedback;
   });
-  const { ids: confirmedCards, mark: markConfirmed } = useConfirmedCards(threadId);
+  const { ids: confirmedCards, mark: markConfirmed, markPart } = useConfirmedCards(threadId);
+  // Same identity while its entries are the same, so the memoised messages are not drawn again on every streamed token.
+  const answeredNow = answeredParts(confirmedCards, messages);
+  const answeredRef = useRef(answeredNow);
+  if (answeredRef.current.size !== answeredNow.size || [...answeredNow].some(([k, v]) => answeredRef.current.get(k) !== v)) answeredRef.current = answeredNow;
+  const answered = answeredRef.current;
+  // A choice or form: the reply is the next message, in words, with the structured answer in its metadata; the part is read-only from then on (the reply is in the thread, so a reload shows it too).
+  const onAnswer = useCallback(
+    (text: string, meta: AnswerMeta) => {
+      setStopped(false);
+      void Promise.resolve(sendMessage({ text, metadata: meta }, { body: { usePage } })).catch(() => setRetry((n) => n + 1));
+    },
+    [sendMessage, usePage],
+  );
 
   const onFeedback = useCallback(
     async (messageId: string, value: Feedback) => {
@@ -200,6 +214,9 @@ export function AskConversation({
             labels={labels}
             confirmedCards={confirmedCards}
             onCardConfirmed={markConfirmed}
+            answered={answered}
+            onAnswer={onAnswer}
+            onPartAnswered={markPart}
           />
         ))}
 

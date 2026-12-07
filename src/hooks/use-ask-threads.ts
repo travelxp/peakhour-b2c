@@ -106,6 +106,13 @@ export function useMarkAskCardConfirmed() {
   });
 }
 
+/** The person answered an interactive part (K11) without sending a message (a saved setting): the api remembers it as `u:<key>` so a reload shows it read-only. */
+export function useMarkAskPartAnswered() {
+  return useMutation({
+    mutationFn: ({ threadId, key }: { threadId: string; key: string }) => api.post<{ threadId: string; key: string }>(`/v1/ask/threads/${threadId}/parts/${encodeURIComponent(key)}/answered`),
+  });
+}
+
 /** Thumbs up/down on one assistant message; `value: null` clears it. */
 export function useAskFeedback() {
   const qc = useQueryClient();
@@ -152,6 +159,7 @@ const sessionConfirmed = new Set<string>();
 export function useConfirmedCards(threadId: string) {
   const qc = useQueryClient();
   const markOnApi = useMarkAskCardConfirmed();
+  const markPartOnApi = useMarkAskPartAnswered();
   const saved = useQuery({
     queryKey: ["ask-thread", threadId],
     queryFn: () => api.get<AskThreadDetail>(`/v1/ask/threads/${threadId}`),
@@ -175,5 +183,14 @@ export function useConfirmedCards(threadId: string) {
     markOnApiMutate({ threadId, toolCallId }, { onError: (err) => { if (process.env.NODE_ENV !== "production") console.warn(`Ask: could not save that card ${toolCallId} as confirmed`, err); } });
     qc.setQueryData<AskThreadDetail>(["ask-thread", threadId], (d) => (d ? { ...d, confirmedCards: [...(d.confirmedCards ?? []), toolCallId] } : d));
   }, [threadId, markOnApiMutate, qc]);
-  return { ids, mark };
+  const { mutate: markPartMutate } = markPartOnApi;
+  /** An answer part is answered: read-only at once in this session, and remembered by the api (a failure there only means it shows open again after a reload). */
+  const markPart = useCallback((key: string) => {
+    const entry = `u:${key}`;
+    sessionConfirmed.add(`${threadId}:${entry}`);
+    setVersion((v) => v + 1);
+    markPartMutate({ threadId, key });
+    qc.setQueryData<AskThreadDetail>(["ask-thread", threadId], (d) => (d ? { ...d, confirmedCards: [...(d.confirmedCards ?? []), entry] } : d));
+  }, [threadId, markPartMutate, qc]);
+  return { ids, mark, markPart };
 }
