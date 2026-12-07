@@ -17,6 +17,7 @@ import { ChannelSettingsPanel } from "./channel-settings-panel";
 import { AdsCard, BudgetCard, GoalCard, LandCard, MeasuredCard, OfferCard, WhereCard, WhoCard } from "./plan-sections";
 import { ForecastCard, PreflightCard, StartCard } from "./plan-rail";
 import { PlanWords } from "./plan-words";
+import { ActionButton } from "./sdk-controls";
 import { BackLink, Steps } from "./ui-bits";
 import { usePlanContext } from "./use-plan-context";
 import { usePlan, usePlanForecast, usePlanPreflight, useProfitGuard, useSavePlan, useStartPlan } from "./use-plan-drafts";
@@ -182,7 +183,7 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
       {saveFailed && (
         <p role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-destructive bg-destructive/10 p-3 text-sm text-destructive-on-tint">
           Your latest change could not be saved. It is on screen, but not saved yet.
-          <Button size="sm" variant="outline" onClick={() => void flush().catch(() => undefined)}>Try again</Button>
+          <ActionButton size="sm" variant="outline" aria-label="Try saving again" onClick={() => void flush().catch(() => undefined)}>Try again</ActionButton>
         </p>
       )}
 

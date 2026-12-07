@@ -1,8 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { PriceButton } from "@/components/console/price-button";
-import { Input } from "@/components/ui/input";
+import { Input } from "@ui-sdk/react/input";
+import { ActionButton } from "./sdk-controls";
 import { ApiError } from "@/lib/api";
 import { PEAKS_ACTIONS } from "@/lib/api/peaks";
 import { applyWords, connectedChannels, planUnclearQuestion, type CampaignPlan, type ConnectionMap } from "@/lib/api/campaign-plan";
@@ -61,8 +61,8 @@ export function PlanWords({ plan, connections, canEdit, onApply }: { plan: Campa
 
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-card p-3">
-      <Input aria-label="Change the plan in words" value={text} onChange={(e) => setText(e.target.value)} disabled={!canEdit || words.isPending} maxLength={600} placeholder="Change the plan in words, for example “keep it under a set amount”" className="min-w-0 flex-1" />
-      <PriceButton variant="outline" price={price.quote?.peaks} disabled={!ready} onClick={() => void apply()}>{words.isPending ? "Reading" : "Apply"}</PriceButton>
+      <Input aria-label="Change the plan in words" value={text} onValueChange={setText} disabled={!canEdit || words.isPending} maxLength={600} placeholder="Change the plan in words, for example “keep it under a set amount”" className="h-9 min-w-0 flex-1 rounded-md border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+      <ActionButton variant="outline" price={price.quote?.peaks} disabled={!ready} data-agent-confirm={price.quote ? `Reads your sentence and changes this plan. Costs ${price.quote.peaks} Peaks.` : "Reads your sentence and changes this plan. Uses Peaks."} onClick={() => void apply()}>{words.isPending ? "Reading" : "Apply"}</ActionButton>
       {!canEdit && <p className="w-full text-micro text-muted-foreground">Changing a plan in words uses Peaks, so it takes an editor role. Change any part below by hand.</p>}
       {canEdit && price.quote === undefined && !price.loading && price.unavailable && <p role="status" className="w-full text-micro text-muted-foreground">The price could not be read just now, so this is off. Change any part below by hand.</p>}
       {done && <p role="status" className="w-full text-sm"><b>{done}</b> <span className="text-muted-foreground">Check the plan below. It is saved as you go.</span></p>}

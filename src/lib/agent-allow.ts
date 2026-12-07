@@ -12,4 +12,4 @@ export function planAgentAllow(ask?: (sentence: string) => boolean | Promise<boo
   };
 }
 
-// No production agent is created on the plan screen yet; where one is, give it `createAgent({ allow: planAgentAllow(askThePerson) })`. Only tests use it today.
+// The production bridge (lib/page-agent.ts) is created with `allow` = this, asking the person in PageAgentConfirm.

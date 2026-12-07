@@ -49,6 +49,11 @@ const AskLauncher = dynamic(
   () => import("@/components/ask/ask-launcher").then((m) => m.AskLauncher),
   { ssr: false },
 );
+// The page agent (Ask acts on the page): one ui-sdk bridge, made after first paint, and the dialog that asks the person before anything that spends or starts.
+const PageAgentHost = dynamic(
+  () => import("@/components/ask/page-agent-host").then((m) => m.PageAgentHost),
+  { ssr: false },
+);
 const AddSpaceDialog = dynamic(
   () => import("@/components/media/add-space-dialog").then((m) => m.AddSpaceDialog),
   { ssr: false },
@@ -275,6 +280,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
       {/* ── Cmd+K Command Menu ─────────────────────────────── */}
       <CommandMenu />
       <AskLauncher />
+      <PageAgentHost />
       <UploadTrayHost />
 
       {/* ── Main Content ──────────────────────────────────── */}
