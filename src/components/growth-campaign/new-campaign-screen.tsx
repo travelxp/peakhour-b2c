@@ -212,7 +212,7 @@ export function NewCampaignScreen() {
         </div>
         <div className="flex flex-wrap items-center gap-3 border-t pt-3">
           <p className="min-w-0 flex-1 text-sm text-muted-foreground">Peakhour recommends the channels and ads. You choose on the next step.</p>
-          <ActionButton price={useWords ? price.quote?.peaks : 0} onClick={() => void draft()} disabled={!planCtx.connections || !planCtx.currency || busy || (useWords && price.quote === undefined)} {...(useWords ? { "data-agent-confirm": price.quote ? `Reads your sentence and drafts a plan. Costs ${price.quote.peaks} Peaks.` : "Reads your sentence and drafts a plan. Uses Peaks." } : {})}>{busy ? "Drafting" : "Draft the plan"}</ActionButton>
+          <ActionButton price={useWords ? price.quote?.peaks : 0} onClick={() => void draft()} disabled={!planCtx.connections || !planCtx.currency || busy || (useWords && price.quote === undefined)} data-agent-confirm={useWords ? (price.quote ? `Reads your sentence and drafts a plan. Costs ${price.quote.peaks} Peaks.` : "Reads your sentence and drafts a plan. Uses Peaks.") : "Drafts a plan from your store's data and saves it. Nothing is spent until you start it."}>{busy ? "Drafting" : "Draft the plan"}</ActionButton>
         </div>
         {useWords && price.quote === undefined && !price.loading && price.unavailable && <p role="status" className="text-sm text-muted-foreground">The price could not be read just now, so nothing can be drafted from your words. Clear the box to draft from the goal alone, or try again in a moment.</p>}
         {question && <p role="status" className="rounded-lg border p-3 text-sm">{question} <span className="text-muted-foreground">You were not charged. Add to your sentence and try again.</span></p>}
@@ -229,22 +229,22 @@ export function NewCampaignScreen() {
             <span className="text-micro text-muted-foreground">from your store&rsquo;s own data · free to open</span>
           </div>
           {peakhourDrafts.slice(0, 2).map((p) => (
-            <Link key={p.id} href={`/dashboard/growth/campaigns/new/plan?draft=${encodeURIComponent(p.id)}`} className="flex items-center gap-3 rounded-lg border bg-card p-3 text-sm hover:bg-muted/50">
+            <Button key={p.id} render={<Link href={`/dashboard/growth/campaigns/new/plan?draft=${encodeURIComponent(p.id)}`} />} data-agent-free="" aria-label={`Open ${p.name}`} className="flex items-center gap-3 rounded-lg border bg-card p-3 text-sm outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring">
               <span className="rounded-full bg-brand-soft px-2 py-0.5 text-micro font-semibold text-brand-ink">Drafted by Peakhour</span>
               <span className="min-w-0 flex-1"><b className="block truncate">{p.name}</b><span className="text-muted-foreground">{p.apps && Object.values(p.apps).filter((a) => a.on).length > 0 ? "Nothing spends until you start it" : "Open to see the plan"}</span></span>
               <span className="font-medium">Open ›</span>
-            </Link>
+            </Button>
           ))}
         </section>
       )}
       {draftsReady && myDrafts.length > 0 && (
         <section aria-label="Plans you have drafted" className="space-y-2">
           {myDrafts.slice(0, 3).map((p) => (
-            <Link key={p.id} href={`/dashboard/growth/campaigns/new/plan?draft=${encodeURIComponent(p.id)}`} className="flex items-center gap-3 rounded-lg border bg-card p-3 text-sm hover:bg-muted/50">
+            <Button key={p.id} render={<Link href={`/dashboard/growth/campaigns/new/plan?draft=${encodeURIComponent(p.id)}`} />} data-agent-free="" aria-label={`Open ${p.name}`} className="flex items-center gap-3 rounded-lg border bg-card p-3 text-sm outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring">
               <span className="rounded-full bg-brand-soft px-2 py-0.5 text-micro font-semibold text-brand-ink">{p.status === "saved_paused" ? "Saved paused" : "Draft"}</span>
               <span className="min-w-0 flex-1"><b className="block truncate">{p.name}</b><span className="text-muted-foreground">Saved · free to open</span></span>
               <span className="font-medium">Open ›</span>
-            </Link>
+            </Button>
           ))}
         </section>
       )}
@@ -257,11 +257,11 @@ export function NewCampaignScreen() {
           </div>
           <div className="grid gap-2 sm:grid-cols-2">
             {suggestions.data.suggestions.map((sg) => (
-              <button key={sg.key} type="button" aria-pressed={picked?.key === sg.key} onClick={() => pickSuggestion(sg)} className={cn("rounded-lg border bg-card p-3 text-left text-sm hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring", picked?.key === sg.key && "border-primary")}>
+              <Button key={sg.key} data-agent-free="" aria-label={sg.title} aria-pressed={picked?.key === sg.key} onClick={() => pickSuggestion(sg)} className={cn("block w-full rounded-lg border bg-card p-3 text-left text-sm hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring", picked?.key === sg.key && "border-primary")}>
                 <b className="block">{sg.title}</b>
                 <span className="block text-muted-foreground">{sg.fact}</span>
                 <span className="block text-micro text-muted-foreground">{sg.source.label}</span>
-              </button>
+              </Button>
             ))}
           </div>
           {suggestions.data.gaps.length > 0 && <p className="text-micro text-muted-foreground">Not enough data for more: {suggestions.data.gaps.join(" ")}</p>}
