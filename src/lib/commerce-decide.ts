@@ -51,18 +51,31 @@ export function approvalToast(answer: unknown): ApprovalToast {
 /** The api refusals whose sentence is written for the merchant. Anything else (a network error, a 500) says nothing of its own. */
 const KNOWN_REFUSALS = new Set(["OFFER_NOT_READY"]);
 
-/** A refused approve: the api's own sentence for a known refusal code, a plain sentence for a decided, expired or missing action
- *  (★retrying cannot help those), else "Please try again." (network errors and 5xx only). */
+/** The api's two "already decided" 409 shapes: `Action is <status>, can't be approved` and `Recommendation is already <status>`. */
+const DECIDED_409 = /^(Action is \w+|Recommendation is already \w+)/;
+
+/**
+ * A refused approve, in one sentence.
+ * - OFFER_NOT_READY and any other refusal the api words for the merchant: the api's own sentence (any 4xx but a parse error).
+ * - NOT_AUTHORISED: the role sentence.
+ * - 404 NOT_FOUND, and the two decided 409 shapes: nothing a retry can fix, so a plain sentence and no "try again".
+ * - "Recommendation is no longer pending" may be an expiry or a decision, so it is worded neutrally.
+ * - Any other 409 (for example "approved but could not be set up", which a retry fixes): the api's sentence, then a retry line.
+ * - A network error, a 5xx or a parse error: "Please try again."
+ */
 export function approvalFailure(error: unknown): string {
-  if (error instanceof ApiError && KNOWN_REFUSALS.has(error.code) && error.message) return error.message;
-  if (error instanceof ApiError && error.code === "NOT_AUTHORISED") return DECIDER_REASON;
-  if (error instanceof ApiError && error.status === 404) return "This action no longer exists. The list has been refreshed.";
-  if (error instanceof ApiError && error.status === 409) {
-    return /expired/i.test(error.message)
-      ? "This action has expired, so it can't be approved. The list has been refreshed."
-      : "This action was already decided, so it can't be approved again. The list has been refreshed.";
+  const RETRY = "Please try again.";
+  if (!(error instanceof ApiError)) return RETRY;
+  if (error.code === "NOT_AUTHORISED") return DECIDER_REASON;
+  if (KNOWN_REFUSALS.has(error.code) && error.message) return error.message;
+  if (error.status === 404 && error.code === "NOT_FOUND") return "This no longer exists. The list will refresh.";
+  if (error.status === 409) {
+    if (/no longer pending/i.test(error.message)) return "This is no longer waiting for approval. The list will refresh.";
+    if (DECIDED_409.test(error.message)) return "This was already decided, so it can't be approved again. The list will refresh.";
+    return error.message ? `${error.message} ${RETRY}` : RETRY;
   }
-  return "Please try again.";
+  if (error.status >= 400 && error.status < 500 && error.code !== "PARSE_ERROR" && error.message) return error.message;
+  return RETRY;
 }
 
 /** The reason box: trimmed, and absent when empty, so the api records no reason rather than a blank one. */

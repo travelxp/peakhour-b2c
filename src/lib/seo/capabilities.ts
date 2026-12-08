@@ -298,7 +298,7 @@ export const CAPABILITIES: readonly Capability[] = [
           "peakhour-shopify:src/pages/cod-settings.ts",
         ],
         catalogKeys: ["commerce.whatsapp", "whatsapp"],
-        verifiedAt: VERIFIED_AT,
+        verifiedAt: "2026-12-08",
         limitations: [
           "It never cancels on a No or on silence by itself; a cancel only happens when you press Cancel in the app.",
           "Tagging or holding the order in Shopify happens only if you switch it on and grant the extra Shopify permissions.",
@@ -409,10 +409,11 @@ export const CAPABILITIES: readonly Capability[] = [
           "peakhour-api:src/v1/routes/shopify-wa-marketing.ts",
           "peakhour-api:src/v1/services/wa-marketing/broadcasts.ts",
           "peakhour-api:src/v1/cron/wa-marketing.ts",
+          "peakhour-shopify:src/pages/promotion-page.ts",
           "peakhour-shopify:src/pages/cart-reminders.ts",
         ],
         catalogKeys: ["whatsapp"],
-        verifiedAt: VERIFIED_AT,
+        verifiedAt: "2026-12-08",
         limitations: [
           "Approving a campaign sends nothing to shoppers by itself.",
           "The discount is created only if you switched campaign discounts on and granted the discount permission, and it ends on its deadline.",
@@ -440,7 +441,7 @@ export const CAPABILITIES: readonly Capability[] = [
           "peakhour-shopify:src/pages/content-fix-pages.ts",
         ],
         catalogKeys: ["content.meta_sync"],
-        verifiedAt: VERIFIED_AT,
+        verifiedAt: "2026-12-08",
         limitations: [
           "It does not write structured data (schema) or redirects on Shopify.",
           "It leaves alone titles and descriptions that are already good.",
