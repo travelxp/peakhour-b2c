@@ -36,10 +36,11 @@ function replaceCards() {
 }
 
 function LazyCards({ outputs }: { outputs: readonly unknown[] }) {
-  useSyncExternalStore(subscribeCards, () => cardsVersion, () => 0);
+  const version = useSyncExternalStore(subscribeCards, () => cardsVersion, () => 0);
   const Cards = SharedCards;
   return (
     <LazyBoundary
+      resetKey={version}
       fallback={(retry) => (
         <p className="flex items-center gap-2 px-1 text-micro text-muted-foreground">
           Could not load this card.

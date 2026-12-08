@@ -366,6 +366,30 @@ describe("change cards", () => {
     m = undefined;
   });
 
+  it("clears every failed card when one Try again succeeds (shared version)", async () => {
+    const { dom: d, message } = await fresh({ failed: true });
+    const two = (
+      <>
+        <message.MessageView message={msg("a1")} isLast={false} busy={false} />
+        <message.MessageView message={msg("a2")} isLast={false} busy={false} />
+      </>
+    );
+    m = await d.mount(two);
+    await d.settle(80);
+    expect(document.querySelectorAll("button").length).toBeGreaterThanOrEqual(2);
+    expect(document.body.textContent?.match(/Could not load this card/g)).toHaveLength(2);
+    fail = false;
+    const tries = [...document.querySelectorAll<HTMLElement>("button")].filter((b) => b.textContent === "Try again");
+    await d.click(tries[1]);
+    await d.settle(100);
+    expect(document.body.textContent?.match(/CARD LOADED/g)).toHaveLength(2);
+    expect(document.body.textContent).not.toContain("Could not load this card");
+    // A card that has loaded keeps its DOM node when the version moves on or the tree re-renders.
+    const node = [...document.querySelectorAll("p")].find((p) => p.textContent === "CARD LOADED")!;
+    await (m as unknown as { rerender: (n: unknown) => Promise<void> }).rerender(two);
+    expect(node.isConnected).toBe(true);
+  });
+
   it("offers Try again, and renders the card once it loads (D)", async () => {
     const { dom: d, message } = await fresh({ failed: true });
     m = await d.mount(<message.MessageView message={msg("a1")} isLast={false} busy={false} />);
