@@ -10,7 +10,6 @@ import { useState } from "react";
 import { usePathname } from "next/navigation";
 import type { UIMessage } from "ai";
 import { X } from "lucide-react";
-import { Toggle } from "@ui-sdk/react/toggle";
 import { AskToasts } from "@/components/ask/ask-toast";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/providers/auth-provider";
@@ -31,15 +30,17 @@ export function UsingChips({ pageLabel, usePage, onUsePage, businessCount }: { p
     <div className="flex flex-wrap items-center gap-1.5 border-b px-4 py-2 text-sm" data-slot="ask-using">
       <span className="text-muted-foreground">Using:</span>
       {pageLabel && (
-        <Toggle
-          pressed={usePage}
-          onPressedChange={onUsePage}
+        <button
+          type="button"
+          aria-pressed={usePage}
+          data-pressed={usePage ? "" : undefined}
+          onClick={() => onUsePage(!usePage)}
           aria-label={`Use ${pageLabel} as a hint`}
           className={cn("inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-micro font-medium outline-none focus-visible:outline-2 focus-visible:outline-ring", usePage ? "border-primary bg-primary text-primary-foreground" : "bg-card text-muted-foreground line-through")}
         >
           {pageLabel}
           {usePage && <X className="size-3" aria-hidden />}
-        </Toggle>
+        </button>
       )}
       <span className="rounded-full border bg-card px-2.5 py-0.5 text-micro font-medium">
         Whole org{businessCount > 1 ? ` · ${businessCount} businesses` : ""}

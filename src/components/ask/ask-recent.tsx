@@ -1,13 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { ChevronDown, ChevronRight, MoreHorizontal, Search } from "lucide-react";
-import { AlertDialog, AlertDialogBackdrop, AlertDialogClose, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "@ui-sdk/react/alert-dialog";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
-import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
-import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
-import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { ScrollArea, ScrollAreaContent, ScrollAreaScrollbar, ScrollAreaThumb, ScrollAreaViewport } from "@ui-sdk/react/scroll-area";
 import { cn } from "@/lib/utils";
 import { AskButton } from "@/components/ask/ask-ui";
@@ -15,10 +11,32 @@ import { askToast } from "@/components/ask/ask-toast";
 import { LoadingState, ErrorState } from "@/components/console/page-states";
 import { useAskThreads, useDeleteAskThread, useRenameAskThread, type AskThreadSummary } from "@/hooks/use-ask-threads";
 import { useAuth } from "@/providers/auth-provider";
-import { useDebounced } from "@/hooks/use-presence-edit";
+import { useDebounced } from "@/hooks/use-debounced";
 import { formatDate } from "@/lib/locale";
 
 const SHOWN = 8;
+
+// LOADED ON DEMAND (bundle budget): the row menu, the rename dialog and the delete confirm. Until they arrive a stand-in of the same look shows. A press made before the
+// code arrives is kept (the menu opens, or the dialog's state is already set) and shown the moment it loads. The code is also fetched when the browser is idle.
+const loadParts = () => import("@/components/ask/ask-recent-parts");
+const LazyThreadMenu = lazy(() => loadParts().then((m) => ({ default: m.ThreadMenu })));
+const LazyRecentDialogs = lazy(() => loadParts().then((m) => ({ default: m.RecentDialogs })));
+const MENU_TRIGGER_CLASS = "mt-1.5 inline-flex size-7 items-center justify-center rounded-md outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring data-open:bg-muted";
+
+function ThreadMenuLazy({ label, onAction }: { label: string; onAction: (value: "rename" | "delete") => void }) {
+  const [asked, setAsked] = useState(false);
+  return (
+    <Suspense
+      fallback={
+        <button type="button" aria-label={label} aria-haspopup="menu" aria-busy={asked || undefined} onPointerEnter={() => void loadParts()} onFocus={() => void loadParts()} onClick={() => setAsked(true)} className={MENU_TRIGGER_CLASS}>
+          <MoreHorizontal className="size-4" aria-hidden />
+        </button>
+      }
+    >
+      <LazyThreadMenu label={label} openOnMount={asked} onAction={onAction} />
+    </Suspense>
+  );
+}
 
 /**
  * Recent conversations across the member's businesses (the api lists and searches them: `scope=all`, `q`), the business each belongs to,
@@ -47,6 +65,21 @@ export function RecentThreads({
   const [showAll, setShowAll] = useState(false);
   const [editing, setEditing] = useState<{ id: string; title: string } | null>(null);
   const [deleting, setDeleting] = useState<AskThreadSummary | null>(null);
+  // Once a dialog has been wanted it stays mounted, so closing it can hand focus back to the control that opened it.
+  const [partsWanted, setPartsWanted] = useState(false);
+  useEffect(() => {
+    if (editing !== null || deleting !== null) setPartsWanted(true);
+  }, [editing, deleting]);
+  // Fetch the menu and dialogs when the browser is idle, after first paint, so the first press finds them ready.
+  useEffect(() => {
+    const w = window as Window & { requestIdleCallback?: (cb: () => void) => number; cancelIdleCallback?: (id: number) => void };
+    if (w.requestIdleCallback) {
+      const id = w.requestIdleCallback(() => void loadParts());
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const id = window.setTimeout(() => void loadParts(), 1500);
+    return () => window.clearTimeout(id);
+  }, []);
 
   const [switching, setSwitching] = useState<string | null>(null);
   const found = threads.data?.threads ?? [];
@@ -122,20 +155,13 @@ export function RecentThreads({
                         <span className="text-micro text-muted-foreground">{formatDate(t.updatedAt, null)}{biz ? ` · ${biz}` : ""}</span>
                         {away && <span className="text-micro font-medium text-primary">Switch to {biz ?? "that business"}</span>}
                       </AskButton>
-                      <Menu
+                      <ThreadMenuLazy
+                        label={`Actions for ${title}, ${when}`}
                         onAction={(value) => {
                           if (value === "rename") setEditing({ id: t.threadId, title: t.title ?? "" });
                           if (value === "delete") setDeleting(t);
                         }}
-                      >
-                        <MenuTrigger aria-label={`Actions for ${title}, ${when}`} className="mt-1.5 inline-flex size-7 items-center justify-center rounded-md outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring data-open:bg-muted">
-                          <MoreHorizontal className="size-4" aria-hidden />
-                        </MenuTrigger>
-                        <MenuContent className="z-[70] min-w-36 rounded-md border bg-popover p-1 text-sm shadow-md">
-                          <MenuItem value="rename" className="cursor-default rounded px-2 py-1.5 outline-none data-highlighted:bg-muted">Rename</MenuItem>
-                          <MenuItem value="delete" className="cursor-default rounded px-2 py-1.5 text-destructive outline-none data-highlighted:bg-destructive/10">Delete…</MenuItem>
-                        </MenuContent>
-                      </Menu>
+                      />
                     </li>
                   );
                 })}
@@ -173,54 +199,20 @@ export function RecentThreads({
         </>
       )}
 
-      <Dialog open={editing !== null} onOpenChange={(next) => !next && setEditing(null)}>
-        <DialogBackdrop className="fixed inset-0 z-[80] bg-black/40" />
-        <DialogContent className="fixed top-1/2 left-1/2 z-[90] w-[min(24rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-lg border bg-background p-4 shadow-xl">
-          <form
-            className="flex flex-col gap-3"
-            onSubmit={(e) => {
-              e.preventDefault();
-              save();
+      {(editing !== null || deleting !== null || partsWanted) && (
+        <Suspense fallback={null}>
+          <LazyRecentDialogs
+            editing={editing}
+            onEditing={setEditing}
+            onSave={save}
+            deleting={deleting}
+            onDeleteClose={(confirmed) => {
+              if (confirmed && deleting) confirmDelete(deleting);
+              setDeleting(null);
             }}
-          >
-            <DialogTitle className="font-display text-base font-semibold">Rename conversation</DialogTitle>
-            <DialogDescription className="text-sm text-muted-foreground">Give it a name you will recognise in Recent.</DialogDescription>
-            <Field name="title">
-              <FieldLabel className="text-sm font-medium">Conversation name</FieldLabel>
-              <Input value={editing?.title ?? ""} onValueChange={(title) => setEditing((e) => (e ? { ...e, title } : e))} maxLength={120} required className="h-9 w-full rounded-md border bg-background px-2.5 text-sm outline-none focus-visible:outline-2 focus-visible:outline-ring" />
-            </Field>
-            <div className="flex justify-end gap-2">
-              <DialogClose render={<AskButton />}>Cancel rename</DialogClose>
-              <AskButton type="submit" variant="primary" disabled={!editing?.title.trim()}>
-                Save name
-              </AskButton>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      <AlertDialog
-        open={deleting !== null}
-        onOpenChange={(next, details) => {
-          if (next) return;
-          if (details.returnValue === "confirm" && deleting) confirmDelete(deleting);
-          setDeleting(null);
-        }}
-      >
-        <AlertDialogBackdrop className="fixed inset-0 z-[80] bg-black/40" />
-        <AlertDialogContent className="fixed top-1/2 left-1/2 z-[90] w-[min(24rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-lg border bg-background p-4 shadow-xl">
-          <AlertDialogTitle className="font-display text-base font-semibold">Delete this conversation?</AlertDialogTitle>
-          <AlertDialogDescription className="mt-1 text-sm text-muted-foreground">
-            &ldquo;{deleting?.title ?? "Untitled conversation"}&rdquo; will no longer appear in Recent.
-          </AlertDialogDescription>
-          <div className="mt-4 flex justify-end gap-2">
-            <AlertDialogClose render={<AskButton />}>Keep conversation</AlertDialogClose>
-            <AlertDialogClose value="confirm" data-agent-confirm={`Deletes the conversation "${deleting?.title ?? "Untitled conversation"}"`} render={<AskButton variant="danger" />}>
-              Delete forever
-            </AlertDialogClose>
-          </div>
-        </AlertDialogContent>
-      </AlertDialog>
+          />
+        </Suspense>
+      )}
     </section>
   );
 }

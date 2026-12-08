@@ -6,7 +6,7 @@ import { Check, Loader2, X } from "lucide-react";
 import { AskButton } from "@/components/ask/ask-ui";
 import { ApiError } from "@/lib/api";
 import { presenceChangesApi } from "@/lib/api/presence-changes";
-import { cardStatus, expiryOf, TERMINAL_STATUSES, UNREAD_STATUS, UNREADABLE_STATUS, type ListingChangeCardData } from "@/lib/presence-change-card";
+import { uniqueCards, cardStatus, expiryOf, TERMINAL_STATUSES, UNREAD_STATUS, UNREADABLE_STATUS, type ListingChangeCardData } from "@/lib/presence-change-card";
 import { cn } from "@/lib/utils";
 
 /**
@@ -23,6 +23,17 @@ function wordsOf(err: unknown, kind: "approve" | "reject"): string {
     return err.message;
   }
   return "That did not work. Please try again.";
+}
+
+/** One card per change, however many tool calls name it. Loaded on demand by ask-message. */
+export function ListingChangeCards({ outputs }: { outputs: readonly unknown[] }) {
+  return (
+    <>
+      {uniqueCards(outputs).map((c) => (
+        <ListingChangeCard key={c.id} card={c} />
+      ))}
+    </>
+  );
 }
 
 export function ListingChangeCard({ card }: { card: ListingChangeCardData }) {

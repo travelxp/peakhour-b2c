@@ -55,6 +55,8 @@ describe("streaming", () => {
       return <AskConversation threadId="t1" autoFocus={false} />;
     };
     m = await mount(draw("n"));
+    await vi.waitFor(() => expect(h.message.get("a1")).toBeGreaterThan(0)); // the cards load on demand
+    await m.rerender(draw("n"));
     const settled = h.message.get("a1"); // after the labels and examples reads have landed
     for (const t of ["ne", "new", "new ans", "new answer"]) await m.rerender(draw(t));
     // A prop that changed on every render (an inline send, mark or labels object) would redraw the old answer each time.

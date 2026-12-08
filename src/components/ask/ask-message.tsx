@@ -7,15 +7,16 @@ import { AskButton } from "@/components/ask/ask-ui";
 import { cn } from "@/lib/utils";
 import { AskText } from "@/components/ask/ask-markdown-lazy";
 import { ActionCardView } from "@/components/ask/action-card";
-import { ListingChangeCard } from "@/components/ask/listing-change-card";
 import { SwitchBusinessCardView, switchCardsFrom } from "@/components/ask/switch-business-card";
-import { uniqueCards } from "@/lib/presence-change-card";
 import { readOutput, toolNameOf, type AskSource } from "@/lib/api/ask";
 import { UI_TOOL, readUiParts, type AnswerMeta, type KeyedPart } from "@/lib/api/ask-parts";
 import { FOLLOWUPS_TOOL, toolChipLabel } from "@/lib/ask-tool-label";
 
 /** The interactive answer parts (K11) load only when a message has one, so a plain answer pays nothing for them. */
 const AnswerParts = lazy(async () => ({ default: (await import("@/components/ask/answer-parts")).AnswerParts }));
+
+/** The Presence change cards (and the presence code behind them) load only when a message has one, so a plain answer pays nothing for them. */
+const ListingChangeCards = lazy(async () => ({ default: (await import("@/components/ask/listing-change-card")).ListingChangeCards }));
 
 /** The Presence engine's tools that return change cards (PE-09). */
 const CARD_TOOLS = new Set(["propose_listing_change", "presence_waiting"]);
@@ -151,6 +152,7 @@ function MessageViewImpl({
   const [copied, setCopied] = useState(false);
 
   const outputs = done.map((p) => readOutput(p.output));
+  const cardOutputs = done.filter((p) => CARD_TOOLS.has(toolNameOf(p))).map((p) => p.output);
   const actionCards = done.flatMap((p, i) => {
     const o = outputs[i];
     const id = p.toolCallId ?? `${i}`;
@@ -191,10 +193,11 @@ function MessageViewImpl({
       )}
       {!isUser && notAvailable.map(({ n, id }) => <NotAvailableNote key={id} label={n.label} reason={n.reason} connectHref={n.connectHref} />)}
       {/* Listing change cards (PE-09): built by the api from the stored change, with Approve. One per change, however many tool calls name it. */}
-      {!isUser &&
-        uniqueCards(toolParts.flatMap((p) => (CARD_TOOLS.has(toolNameOf(p)) && p.state === "output-available" ? [p.output] : []))).map((c) => (
-          <ListingChangeCard key={c.id} card={c} />
-        ))}
+      {!isUser && cardOutputs.length > 0 && (
+        <Suspense fallback={null}>
+          <ListingChangeCards outputs={cardOutputs} />
+        </Suspense>
+      )}
       {!isUser && switchCardsFrom(done.map((p) => p.output)).map((c) => <SwitchBusinessCardView key={c.businessId} card={c} />)}
       {!isUser && actionCards.map(({ card, id }) => <ActionCardView key={id} card={card} confirmed={confirmedCards?.has(id) ?? false} onConfirmed={() => onCardConfirmed?.(id)} />)}
       {textParts.map((p, i) =>
