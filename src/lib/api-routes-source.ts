@@ -7,7 +7,7 @@ export function basePathOf(index: string): string | undefined {
   const call = /new\s+Hono\s*(?:<[^>]*>)?\s*\(\s*\)\s*\.basePath\s*\(\s*(?:(["'`])([^"'`]+)\1|([A-Za-z_$][\w$]*))\s*\)/.exec(index);
   if (!call) return undefined;
   if (call[2]) return call[2];
-  const name = call[3]!.replace(/\$/g, "\$");
+  const name = call[3]!.replace(/\$/g, "\\$");
   const decl = new RegExp(String.raw`(?:export\s+)?const\s+${name}\s*(?::\s*string\s*)?=\s*(["'` + "`" + String.raw`])([^"'` + "`" + String.raw`]+)\1`);
   return decl.exec(index)?.[2];
 }
