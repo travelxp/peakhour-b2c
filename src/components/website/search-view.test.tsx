@@ -17,10 +17,10 @@ vi.mock("@/providers/ask-context-provider", () => ({ useSetAskEntityIds: () => u
 
 const { SearchView } = await import("@/components/website/search-view");
 
-function render(sites: Array<{ siteUrl: string; permissionLevel: string }>) {
+function render(sites: Array<{ siteUrl: string; permissionLevel: string }> | "not loaded") {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   qc.setQueryData(["integration-status", "google_search_console"], { status: "active" });
-  qc.setQueryData(["integration-cap", "google_search_console"], { account: { extra: { sites } }, properties: [] });
+  if (sites !== "not loaded") qc.setQueryData(["integration-cap", "google_search_console"], { account: { extra: { sites } }, properties: [] });
   for (const days of [7, 14, 28, 56, 90]) qc.setQueryData(["search-insights", "default", days], { connected: true, configured: false, pending: false, actions: [], locked: 0 });
   return renderToStaticMarkup(createElement(QueryClientProvider, { client: qc }, createElement(SearchView)));
 }
@@ -32,6 +32,11 @@ describe("Google search, connected with no site chosen", () => {
     expect(html.match(/Use this site/g)).toHaveLength(2);
     expect(html).toContain("sc-domain:a.example");
     expect(html).not.toContain("Finish setup");
+  });
+  it("while the verified sites are still loading, it does not claim there are none", () => {
+    const html = render("not loaded");
+    expect(html).toContain("Loading your verified sites");
+    expect(html).not.toContain("No verified site yet");
   });
   it("with no verified site, says so and offers no choice", () => {
     const html = render([]);

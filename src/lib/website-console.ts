@@ -143,10 +143,14 @@ export function webPageHistoryLine(kind: "published" | "sent-back", row: { visit
   return why ? `Why: ${why}` : "";
 }
 
-/** The PUT body for choosing a Search Console site: the chosen one is the default, every other property already chosen is kept (with its channel) and is not. */
-export function chooseGscSiteBody(current: ReadonlyArray<{ siteUrl?: string; channel?: string }>, siteUrl: string) {
+/**
+ * The PUT body for choosing a Search Console site: the chosen one is the default, every other property already chosen and still verified is kept (with its channel) and is not.
+ * A kept property that is no longer verified is dropped: the api refuses the whole body for one unverified site.
+ */
+export function chooseGscSiteBody(current: ReadonlyArray<{ siteUrl?: string; channel?: string }>, siteUrl: string, verified: readonly string[]) {
+  const ok = new Set(verified);
   const kept = current
-    .filter((p): p is { siteUrl: string; channel?: string } => !!p.siteUrl && p.siteUrl !== siteUrl)
+    .filter((p): p is { siteUrl: string; channel?: string } => !!p.siteUrl && p.siteUrl !== siteUrl && ok.has(p.siteUrl))
     .map((p) => ({ siteUrl: p.siteUrl, ...(p.channel ? { channel: p.channel } : {}), isDefault: false }));
   return { properties: [{ siteUrl, isDefault: true }, ...kept] };
 }

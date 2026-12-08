@@ -302,15 +302,7 @@ export function metaComposeTargets(integrations: readonly MetaIntegrationRow[] |
 
 // ── After it is published ─────────────────────────────────────────────────
 
-/**
- * Where the merchant can see the post they just published: the hub for Facebook and Instagram (which lists the account's latest
- * posts), the post itself for Threads (it has no hub yet), and the calendar when the post has no address yet.
- */
-export function publishedLink(channel: MetaComposeChannel, externalUrl: string | undefined): { href: string; label: string; external: boolean } {
-  if (channel === "threads") {
-    return externalUrl
-      ? { href: externalUrl, label: "View on Threads", external: true }
-      : { href: "/dashboard/calendar", label: "Open the calendar", external: false };
-  }
+/** Where the merchant can see the post they just published: the channel's hub in the Console (Facebook, Instagram, Threads), which lists the account's latest posts. */
+export function publishedLink(channel: MetaComposeChannel): { href: string; label: string; external: boolean } {
   return { href: `/dashboard/content/${channel}`, label: `See your latest ${META_COMPOSE_RULES[channel].label} posts`, external: false };
 }

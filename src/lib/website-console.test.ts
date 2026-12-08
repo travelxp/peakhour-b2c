@@ -3,11 +3,15 @@ import { chooseGscSiteBody, clickRatePct, compareValue, countedIn, ordersTile, S
 
 describe("choosing a Search Console site", () => {
   it("with nothing chosen, the site becomes the one default property", () => {
-    expect(chooseGscSiteBody([], "sc-domain:a.example")).toEqual({ properties: [{ siteUrl: "sc-domain:a.example", isDefault: true }] });
+    expect(chooseGscSiteBody([], "sc-domain:a.example", ["sc-domain:a.example"])).toEqual({ properties: [{ siteUrl: "sc-domain:a.example", isDefault: true }] });
   });
   it("keeps every property already chosen (and its channel) as non-default, and never lists the chosen site twice", () => {
-    const body = chooseGscSiteBody([{ siteUrl: "https://b.example/", channel: "blog" }, { siteUrl: "sc-domain:a.example" }, { siteUrl: "" }], "sc-domain:a.example");
+    const body = chooseGscSiteBody([{ siteUrl: "https://b.example/", channel: "blog" }, { siteUrl: "sc-domain:a.example" }, { siteUrl: "" }], "sc-domain:a.example", ["sc-domain:a.example", "https://b.example/"]);
     expect(body).toEqual({ properties: [{ siteUrl: "sc-domain:a.example", isDefault: true }, { siteUrl: "https://b.example/", channel: "blog", isDefault: false }] });
+  });
+  it("drops a kept property that is no longer verified (the api would refuse the whole body for it)", () => {
+    const body = chooseGscSiteBody([{ siteUrl: "https://gone.example/" }], "sc-domain:a.example", ["sc-domain:a.example"]);
+    expect(body).toEqual({ properties: [{ siteUrl: "sc-domain:a.example", isDefault: true }] });
   });
 });
 

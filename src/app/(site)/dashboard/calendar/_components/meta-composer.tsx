@@ -257,7 +257,7 @@ export function MetaComposer({ channel, postingTo, brief }: MetaComposerProps) {
       // A 200 does not mean published: the server ran a real attempt and reports how it went.
       const { items } = await scheduler.listItems({ planId: target.planId, limit: 1 }).catch(() => ({ items: [] }));
       const item = items[0];
-      if (result.published) return { channel, ...publishedLink(channel, item?.externalUrl) };
+      if (result.published) return { channel, ...publishedLink(channel) };
       const reason = item?.attempts?.at(-1)?.errorMessage;
       const willRetry = result.outcome === "transient_error" || result.outcome === "rate_limited";
       return {

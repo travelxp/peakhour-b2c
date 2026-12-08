@@ -138,13 +138,12 @@ describe("MetaComposer", () => {
     expect(host.querySelector('a[href="/dashboard/content/instagram"]')).not.toBeNull();
   });
 
-  it("Threads sends text alone, and links to the post it made", async () => {
+  it("Threads sends text alone, and links to the Threads hub that lists the post", async () => {
     mount("threads", "Posting to @acme");
     type("New batch out of the oven");
     await click(button(/Publish now/));
     expect(h.commitPlan.mock.calls[0]![0].channels).toEqual([{ channel: "threads", payload: { text: "New batch out of the oven" } }]);
-    const a = host.querySelector('a[href="https://www.threads.com/@acme/post/1"]');
-    expect(a?.textContent).toBe("View on Threads");
+    expect(host.querySelector('a[href="/dashboard/content/threads"]')).not.toBeNull();
   });
 
   it("Threads refuses 501 characters", () => {

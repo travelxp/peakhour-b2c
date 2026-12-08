@@ -178,7 +178,7 @@ export function SearchView() {
   });
   // Connected with no site chosen: the verified sites are offered here, and the choice is the one the sync reads (`config.properties[]`, the first as default).
   const chooseMut = useMutation({
-    mutationFn: (siteUrl: string) => api.put("/v1/integrations/google_search_console/gsc-properties", chooseGscSiteBody(capQ.data?.properties ?? [], siteUrl)),
+    mutationFn: (siteUrl: string) => api.put("/v1/integrations/google_search_console/gsc-properties", chooseGscSiteBody(capQ.data?.properties ?? [], siteUrl, sites.map((s) => s.siteUrl))),
     onSuccess: () => {
       toast.success("Site chosen. Numbers will fill in after the next sync.");
       void qc.invalidateQueries({ queryKey: ["integration-cap"] });
@@ -225,6 +225,9 @@ export function SearchView() {
   let body: React.ReactNode;
   if (insightsQ.isPending) body = <LoadingState shape="tiles" label="Loading your search numbers" />;
   else if (insightsQ.isError || !data) body = <ErrorState what="your search numbers" reason="This is usually temporary." onRetry={() => void insightsQ.refetch()} />;
+  // The chooser needs the verified sites: they come from the capabilities read, which runs beside the insights read and may answer later or fail.
+  else if (!data.configured && capQ.isPending) body = <LoadingState shape="tiles" label="Loading your verified sites" />;
+  else if (!data.configured && capQ.isError) body = <ErrorState what="your verified Search Console sites" onRetry={() => void capQ.refetch()} />;
   else if (!data.configured && sites.length === 0) body = <EmptyState title="No verified site yet" text="Google Search Console is connected, but this Google account has no verified Search Console site yet. Verify your site in Search Console; it appears here within the hour, with no need to reconnect." action={<Button asChild size="sm"><Link href="/dashboard/integrations">Go to Connected accounts</Link></Button>} />;
   else if (!data.configured) body = (
     <ListCard title="Connected · choose a site">

@@ -21,6 +21,7 @@ import { queryViewState } from "@/lib/query-view-state";
 import { EmptyState } from "@/components/molecules/empty-state";
 import { PageIntro } from "@/components/dashboard/page-intro";
 import { useRoleNote } from "@/hooks/use-role-abilities";
+import { planJsonVerdict } from "@/lib/content-plan-response";
 
 /**
  * Content format the user wants the suggestion run to produce. Drives
@@ -68,12 +69,9 @@ async function readSSEStream(
   const ct = res.headers.get("content-type") || "";
   if (!ct.includes("text/event-stream")) {
     // Non-SSE response — try to parse as JSON
-    const json = await res.json().catch(() => null);
-    if (json?.data?.suggestions) {
-      onComplete({ count: json.data.suggestions.length, ideas: json.data.suggestions });
-    } else if (json?.error) {
-      onError(json.error.message || "Failed");
-    }
+    const v = planJsonVerdict(await res.json().catch(() => null), res.ok);
+    if (v.kind === "complete") onComplete({ count: v.count, ideas: v.ideas });
+    else if (v.kind === "error") onError(v.message);
     return;
   }
 

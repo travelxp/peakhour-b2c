@@ -181,11 +181,10 @@ describe("metaComposeTargets: only what is connected", () => {
 });
 
 describe("publishedLink", () => {
-  it("sends Facebook and Instagram to their hub and Threads to the post", () => {
-    expect(publishedLink("facebook", undefined).href).toBe("/dashboard/content/facebook");
-    expect(publishedLink("instagram", "https://instagram.com/p/x")).toMatchObject({ href: "/dashboard/content/instagram", external: false });
-    expect(publishedLink("threads", "https://www.threads.com/@acme/post/1")).toEqual({ href: "https://www.threads.com/@acme/post/1", label: "View on Threads", external: true });
-    expect(publishedLink("threads", undefined)).toMatchObject({ href: "/dashboard/calendar", external: false });
+  it("sends every channel to its hub in the Console", () => {
+    expect(publishedLink("facebook").href).toBe("/dashboard/content/facebook");
+    expect(publishedLink("instagram")).toMatchObject({ href: "/dashboard/content/instagram", external: false });
+    expect(publishedLink("threads")).toMatchObject({ href: "/dashboard/content/threads", external: false });
   });
 });
 
