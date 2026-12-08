@@ -5,6 +5,7 @@ import {
   homeNeedsGroupRows,
   homeNeedsRows,
   needsYouSummary,
+  setupCardMayShow,
   setupDoneCount,
   setupOutstanding,
   setupSteps,
@@ -229,5 +230,14 @@ describe("homeNeedsGroupRows atLeast (NQ review)", () => {
   it("a group whose count stopped at what was read reads N+ in its pill", () => {
     const [r] = homeNeedsGroupRows([{ pillar: "content", count: 1, titles: ["50+ posts need a fix on Instagram"], more: 0, href: "/h", verb: "Review", atLeast: true }], emptyByPillar(), new Date("2026-12-06T12:00:00Z"));
     expect(r).toMatchObject({ pillarCount: 1, pillarCountAtLeast: true });
+  });
+});
+
+describe("setupCardMayShow", () => {
+  it("waits for the stats, and is true only while onboarding is unfinished", () => {
+    expect(setupCardMayShow(undefined)).toBe(false);
+    expect(setupCardMayShow({ onboarding: { completed: true } })).toBe(false);
+    expect(setupCardMayShow({ onboarding: { completed: false } })).toBe(true);
+    expect(setupCardMayShow({})).toBe(true);
   });
 });
