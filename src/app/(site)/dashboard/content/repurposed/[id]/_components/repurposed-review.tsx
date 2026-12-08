@@ -41,6 +41,7 @@ export function closedSentence(b: RepurposedBatch): string {
     case "skipped":
       return "Rejected. Nothing goes out.";
     case "expired":
+      if (b.closedReason === "superseded_by_week") return "This week's plan replaced these drafts, so they were closed. Review this week's drafts instead.";
       return "These drafts waited too long for an answer and were closed. Repurpose the source again to get fresh drafts.";
     case "pending_approval":
       // Still pending but past its window (the sweep has not closed it yet).

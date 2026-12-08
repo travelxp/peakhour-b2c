@@ -346,6 +346,10 @@ describe("closedSentence", () => {
   ])("%s via %s", (status, via, want) => {
     expect(closedSentence(batch({ status, decidedVia: via, canDecide: false }))).toBe(want);
   });
+  it("a draft retired by a newer week's plan says so plainly", () => {
+    expect(closedSentence(batch({ status: "expired", closedReason: "superseded_by_week", canDecide: false }))).toBe("This week's plan replaced these drafts, so they were closed. Review this week's drafts instead.");
+    expect(closedSentence(batch({ status: "expired", closedReason: "no_reply", canDecide: false }))).toContain("waited too long");
+  });
 });
 
 describe("RepurposedReview: the first comment", () => {
