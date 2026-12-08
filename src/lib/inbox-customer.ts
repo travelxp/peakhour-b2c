@@ -189,11 +189,13 @@ export function deleteCopy(channel: "whatsapp" | "storefront" | "messenger" | "i
 }
 
 /** What the api's erase answer means for the person: held conversations are kept, and that is said. */
-export function deleteContactToast(res: { held?: { deferred?: number } } | null | undefined, done = "Deleted this customer’s data."): string {
+export function deleteContactToast(res: { erased?: boolean; residual?: number; held?: { deferred?: number } } | null | undefined, done = "Deleted this customer’s data."): string {
   const deferred = res?.held?.deferred ?? 0;
-  return deferred > 0
-    ? `Deleted. ${deferred === 1 ? "One conversation is" : `${deferred} conversations are`} under a legal hold, so ${deferred === 1 ? "it was" : "they were"} kept and will be deleted when you lift the hold.`
-    : done;
+  const residual = res?.residual ?? 0;
+  const held = `${deferred === 1 ? "One conversation is" : `${deferred} conversations are`} under a legal hold, so ${deferred === 1 ? "it was" : "they were"} kept and will be deleted when you lift the hold.`;
+  // ★review L1-a: records the api could not confirm were this business's are NOT deleted, and the toast must not say "Deleted" without saying so
+  if (residual > 0) return `Deleted what we could. Some records couldn’t be confirmed as this business’s; contact support to finish.${deferred > 0 ? ` ${held}` : ""}`;
+  return deferred > 0 ? `Deleted. ${held}` : done;
 }
 
 // ── refusals ───────────────────────────────────────────────────────────────────────────────────────────────────────

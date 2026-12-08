@@ -16,6 +16,7 @@ import { WhatsAppIcon } from "@/components/brand/brand-icons";
 import { CheckCircle2, AlertCircle, Loader2, Sparkles } from "lucide-react";
 import { BRAND_COLORS } from "@/components/brand/brand-colors";
 import { useOptionalAuth } from "@/providers/auth-provider";
+import { movedFromNotice, targetPhaseFromError, type MovedFields } from "@/components/integrations/whatsapp-connect-outcome";
 import { ConnectTargetLine, WorkspacePickerDialog, useConnectTarget } from "@/components/integrations/connect-target-dialog";
 
 const APP_ID = process.env.NEXT_PUBLIC_META_APP_ID;
@@ -51,7 +52,7 @@ const COEX_WATCHDOG_MS = 300_000;
 type ConnectFlow = "standard" | "coexistence";
 
 /** Result returned by POST /v1/meta/whatsapp/embedded-signup. */
-interface ConnectResult {
+interface ConnectResult extends MovedFields {
   status: "connected";
   wabaId: string;
   phoneNumberId: string;
@@ -73,6 +74,8 @@ interface StatusResult {
   phoneNumber?: string;
   phoneRegistered?: boolean;
   registrationMessage?: string;
+  /** A plain notice another rule left on the connection (for example, the number is also held in another workspace). */
+  notice?: string;
 }
 
 /** Onboarding surface — drives F5 attribution and (for shopify) the store→
@@ -84,14 +87,14 @@ type ConnectSource = "peakhour" | "shopify" | "wordpress";
  *  land on whatever workspace the dashboard tab last had active. */
 interface TargetBusinessResult {
   shop: string;
-  isMember: boolean;
+  isMember?: boolean;
   businessId?: string;
   businessName?: string | null;
   matchesActive?: boolean;
 }
 
 /** Resolution phases for the store→business lookup (shop flow only). */
-type TargetPhase = "na" | "resolving" | "ok" | "not_linked" | "not_member" | "error";
+type TargetPhase = "na" | "resolving" | "ok" | "not_linked" | "error";
 
 interface TargetState {
   phase: TargetPhase;
@@ -106,6 +109,10 @@ interface ConnectionInfo {
   phoneNumber?: string;
   phoneRegistered: boolean;
   registrationMessage?: string;
+  /** Set when this connect took the number from another business of the organisation. */
+  movedNotice?: string;
+  /** A notice the api left on the connection. */
+  notice?: string;
 }
 
 type Phase =
@@ -320,8 +327,9 @@ function WhatsAppEmbeddedSignupForBusiness({
           { shop },
         );
         if (cancelled) return;
-        if (!t.isMember || !t.businessId) {
-          setTarget({ phase: "not_member" });
+        // (a non-member gets the unlinked-store 404, handled in the catch below: there is no separate answer to read here)
+        if (!t.businessId) {
+          setTarget({ phase: "error" });
         } else {
           setTarget({
             phase: "ok",
@@ -335,11 +343,8 @@ function WhatsAppEmbeddedSignupForBusiness({
         if (cancelled) return;
         // 404 = the store isn't linked to Peakhour yet (distinct, actionable);
         // anything else is a transient/unknown failure.
-        setTarget({
-          phase: err instanceof ApiError && err.code === "STORE_NOT_LINKED"
-            ? "not_linked"
-            : "error",
-        });
+        // A non-member gets the SAME 404 status as an unlinked store (no oracle for which shops are customers); the code says which.
+        setTarget({ phase: targetPhaseFromError(err instanceof ApiError ? err : null) });
         setPhase("idle");
       }
     })();
@@ -365,6 +370,7 @@ function WhatsAppEmbeddedSignupForBusiness({
             phoneNumber: s.phoneNumber,
             phoneRegistered: Boolean(s.phoneRegistered),
             registrationMessage: s.registrationMessage,
+            notice: s.notice,
           });
           setPhase("connected");
         } else {
@@ -410,6 +416,7 @@ function WhatsAppEmbeddedSignupForBusiness({
         phoneNumber: res.account.phoneNumbers[0]?.displayPhoneNumber,
         phoneRegistered: res.phoneRegistered,
         registrationMessage: res.registrationMessage,
+        movedNotice: movedFromNotice(res) ?? undefined,
       });
       setNeedsReauth(false);
       setPhase("connected");
@@ -751,6 +758,12 @@ function WhatsAppEmbeddedSignupForBusiness({
           {connection?.registrationMessage && (
             <p className="text-warning-on-tint">{connection.registrationMessage}</p>
           )}
+          {connection?.notice && (
+            <p role="status" className="text-warning-on-tint">{connection.notice}</p>
+          )}
+          {connection?.movedNotice && (
+            <p role="status" className="text-warning-on-tint">{connection.movedNotice}</p>
+          )}
           <Button
             variant="outline"
             size="sm"
@@ -778,24 +791,20 @@ function WhatsAppEmbeddedSignupForBusiness({
   if (
     shop &&
     (target.phase === "not_linked" ||
-      target.phase === "not_member" ||
       target.phase === "error")
   ) {
     const blocked =
       target.phase === "not_linked"
         ? {
-            title: "Finish linking your store first",
-            body: `${shop} isn’t linked to Peakhour yet. Complete store setup, then connect WhatsApp from your store’s Connected accounts page.`,
+            // One message for both: the api answers a store that is not linked and a store the signed-in user is not a member of with the SAME 404, so a
+            // non-member cannot tell a customer's store from a non-customer's.
+            title: "Store not linked, or not your account",
+            body: `${shop} isn’t linked to Peakhour yet, or it belongs to a different Peakhour account than the one you’re signed in with. Complete store setup, or sign in with the account that owns it, then connect WhatsApp from your store’s Connected accounts page.`,
           }
-        : target.phase === "not_member"
-          ? {
-              title: "Sign in with the store’s account",
-              body: `You’re signed in with a different Peakhour account than the one that owns ${shop}. Sign in with that account, then reopen “Connect WhatsApp” from your store.`,
-            }
-          : {
-              title: "Couldn’t verify your store",
-              body: `We couldn’t confirm which workspace ${shop} belongs to. Please try again in a moment.`,
-            };
+        : {
+            title: "Couldn’t verify your store",
+            body: `We couldn’t confirm which workspace ${shop} belongs to. Please try again in a moment.`,
+          };
     return (
       <Card className="border-warning/40 bg-warning/5">
         <CardHeader>
