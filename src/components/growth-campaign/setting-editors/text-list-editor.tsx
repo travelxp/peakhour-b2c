@@ -4,10 +4,15 @@ import * as React from "react";
 import { Button } from "@ui-sdk/react/button";
 import { Input } from "@ui-sdk/react/input";
 import { EditorField, INPUT_CLS, RemovableChip, SMALL_BTN_CLS, controlName } from "./parts";
+import { MetaDetailedEditor } from "./meta-detailed-editor";
 import type { EditorProps } from "./types";
 
-/** A list of short texts, typed one at a time. */
-export function TextListEditor({ row, channel, value, onChange, disabled }: EditorProps<string[]>) {
+/** A list of short texts, typed one at a time. Meta's detailed targeting is searched instead (RG-M-08) and saves the same strings. */
+export function TextListEditor(props: EditorProps<string[]>) {
+  return props.channel === "meta" && props.row.key === "detailed_targeting" ? <MetaDetailedEditor {...props} /> : <TypedTextList {...props} />;
+}
+
+function TypedTextList({ row, channel, value, onChange, disabled }: EditorProps<string[]>) {
   const [draft, setDraft] = React.useState("");
   const list = value ?? (Array.isArray(row.default) ? (row.default as string[]) : []);
   const max = row.bounds?.maxItems;

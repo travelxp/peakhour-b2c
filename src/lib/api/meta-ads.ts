@@ -217,7 +217,24 @@ export class MetaLaunchError extends Error {
   }
 }
 
+/** RG-M-08: one thing Meta lets an ad set target, as `GET /targeting-search` names it. */
+export type MetaTargetingKind = "interest" | "behavior" | "location";
+export interface MetaTargetingItem {
+  kind: MetaTargetingKind;
+  id: string;
+  name: string;
+  /** People Meta estimates it reaches, as a range; null when Meta gave none. Interests and behaviours only. */
+  audienceSize?: { lower: number; upper: number } | null;
+  path?: string[];
+  /** Locations: `country`, `region`, `city` or `zip`. */
+  type?: string;
+}
+
 export const metaAdsApi = {
+  /** Meta's targeting catalogue (a read: viewers may search, nothing is charged). `q` is 1 to 100 characters. */
+  searchTargeting: (kind: MetaTargetingKind, q: string, limit = 10) =>
+    api.get<{ items: MetaTargetingItem[] }>(metaAdsUrl("/v1/meta/ads/targeting-search"), { kind, q, limit: String(limit) }),
+
   listAdAccounts: () =>
     api.get<MetaAdAccountsResponse>(metaAdsUrl("/v1/meta/ads/ad-accounts")),
 

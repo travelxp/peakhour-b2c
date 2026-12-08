@@ -65,6 +65,7 @@ export const META_ADS_MANAGED_ROUTES = [
   `${META_ADS_PREFIX}/pages`,
   `${META_ADS_PREFIX}/pages/:pageId/ads-posts`,
   `${META_ADS_PREFIX}/pages/:pageId/posts`,
+  `${META_ADS_PREFIX}/targeting-search`,
 ] as const;
 
 /**
