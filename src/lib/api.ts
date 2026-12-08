@@ -287,7 +287,8 @@ class ApiClient {
         errorEnvelope.message || "Request failed",
         finalRes.status,
         requestIdOf(finalJson),
-        errorEnvelope.details
+        errorEnvelope.details,
+        retryAfterOf(finalRes)
       );
     }
 
@@ -563,11 +564,19 @@ export class ApiError extends Error {
      * `unknown` on purpose: the shape is per-code, and each caller narrows the
      * one it asked for rather than this class pretending to know them all.
      */
-    public details?: unknown
+    public details?: unknown,
+    /** Whole seconds from the response's `Retry-After` header, when it sent one (a throttled call says how long to wait). */
+    public retryAfterSec?: number
   ) {
     super(message);
     this.name = "ApiError";
   }
+}
+
+/** `Retry-After` as whole seconds (a delay, not a date); undefined when absent or not a number. */
+function retryAfterOf(res: Response): number | undefined {
+  const raw = res.headers?.get?.("Retry-After");
+  return raw && /^\d{1,5}$/.test(raw.trim()) ? Number(raw.trim()) : undefined;
 }
 
 /** Pull `meta.request_id` out of a parsed api envelope, if present. */

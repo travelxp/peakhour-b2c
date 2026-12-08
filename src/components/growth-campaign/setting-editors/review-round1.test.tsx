@@ -202,7 +202,7 @@ describe("the LinkedIn post picker", () => {
 describe("round 2", () => {
   it("closing the locations picker with unsaved places saves them", async () => {
     const agent = await show(<QueryClientProvider client={new QueryClient()}><Held r={row({ key: "locations", type: "locations", label: "Locations" })} channel="meta" /></QueryClientProvider>);
-    await press(agent, "Meta advanced for locations");
+    await press(agent, "Advanced: Meta advanced for locations");
     await set(agent, "Meta locations", "Kochi");
     await press(agent, "Meta add for locations");
     expect(seen).toEqual([]);

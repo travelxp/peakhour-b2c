@@ -25,7 +25,7 @@ export function parseDetailed(raw: string): DetailedEntry | null {
 export function detailedString(kind: Exclude<MetaTargetingKind, "location">, item: Pick<MetaTargetingItem, "id" | "name">, maxLength = 140): string {
   const head = `${DETAILED_WORD[kind]}:${item.id}:`;
   const name = item.name.replace(/\s+/g, " ").trim().slice(0, Math.max(1, Math.min(NAME_MAX, maxLength - head.length)));
-  return `${head}${name}`;
+  return name ? `${head}${name}` : head.slice(0, -1);
 }
 
 /** What the chip shows: the name, or the raw text when it is not `kind:id:name`. */
@@ -49,7 +49,10 @@ export function locationEntry(item: MetaTargetingItem): LocationEntry | null {
   const kind = item.type === "country" || item.type === "region" || item.type === "city" || item.type === "postcode" ? item.type : null;
   if (!kind) return null;
   const country = item.countryCode && /^[A-Z]{2}$/.test(item.countryCode) ? item.countryCode : /^([A-Z]{2}):/.exec(item.id)?.[1];
-  return { kind, key: item.id, name: item.name, ...(kind === "postcode" && country ? { country } : {}) };
+  // The saved name carries where the place is ("Springfield, Illinois, United States"), so two places of one name stay apart in the chips. Free text: the stored shape is the same (up to 200 characters).
+  const where = [...(item.path ?? [])].reverse().filter((p) => p && p !== item.name);
+  const name = [item.name, ...where].join(", ").slice(0, 200);
+  return { kind, key: item.id, name, ...(kind === "postcode" && country ? { country } : {}) };
 }
 
 /** "1.2M to 3M people": Meta's range, in short form. Null when Meta gave none. */

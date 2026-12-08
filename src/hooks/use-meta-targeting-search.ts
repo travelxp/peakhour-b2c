@@ -14,17 +14,20 @@ export const TARGETING_SEARCH_MIN = 2;
  */
 export function useMetaTargetingSearch(kind: MetaTargetingKind, typed: string) {
   const [q, setQ] = React.useState("");
+  // The words as the api takes them (1 to 100 characters): compared and sent in this form, so a longer paste never waits for a value it will not become.
+  const live = typed.trim().slice(0, 100);
   React.useEffect(() => {
-    const t = setTimeout(() => setQ(typed.trim().slice(0, 100)), TARGETING_SEARCH_DEBOUNCE_MS);
+    const t = setTimeout(() => setQ(live), TARGETING_SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(t);
-  }, [typed]);
-  const ready = q.length >= TARGETING_SEARCH_MIN;
+  }, [live]);
+  const liveReady = live.length >= TARGETING_SEARCH_MIN;
+  const ready = liveReady && q.length >= TARGETING_SEARCH_MIN;
   const query = useQuery({
     queryKey: ["meta-targeting-search", kind, q],
     queryFn: () => metaAdsApi.searchTargeting(kind, q),
-    enabled: ready,
+    enabled: q.length >= TARGETING_SEARCH_MIN,
     staleTime: 5 * 60_000,
     retry: false,
   });
-  return { query, q, ready, waiting: typed.trim() !== q };
+  return { query, q, ready, liveReady, waiting: live !== q };
 }

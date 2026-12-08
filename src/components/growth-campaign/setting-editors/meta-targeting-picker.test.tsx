@@ -101,7 +101,7 @@ describe("RG-M-08 detailed targeting picker", () => {
     expect(document.body.textContent).toContain("Frequent travellers");
     expect(document.body.textContent).not.toContain("6002714895372");
     expect(document.body.textContent).toContain("free text");
-    await act(async () => { await agent.act({ steps: [{ ref: "Meta advanced for detailed targeting", action: "press" }] }); });
+    await act(async () => { await agent.act({ steps: [{ ref: "Advanced: Meta advanced for detailed targeting", action: "press" }] }); });
     await act(async () => { await agent.act({ steps: [{ ref: "Meta kind:id:name for detailed targeting", action: "setValue", args: ["interests:1:Tea"] }] }); });
     await act(async () => { await agent.act({ steps: [{ ref: "Meta add for detailed targeting", action: "press" }] }); });
     expect(document.body.textContent).toContain("Tea");
@@ -114,11 +114,86 @@ describe("RG-M-08 detailed targeting picker", () => {
     await until("could not search");
     expect(document.querySelector("[data-slot=targeting-error]")?.textContent ?? "").toContain("Meta could not search just now.");
     search.mockResolvedValue({ items: [], truncated: false });
-    await act(async () => { await agent.act({ steps: [{ ref: "Retry Meta search for detailed targeting", action: "press" }] }); });
+    await act(async () => { await agent.act({ steps: [{ ref: "Meta retry search for detailed targeting", action: "press" }] }); });
     await wait(50);
     expect(search).toHaveBeenCalledTimes(2);
-    expect(searchFailure({ code: "META_NOT_CONNECTED" })).toEqual({ text: expect.stringContaining("not connected"), retry: false });
+    expect(searchFailure({ code: "META_NOT_CONNECTED" })).toMatchObject({ text: expect.stringContaining("not connected"), retry: false });
     expect(searchFailure({ code: "RATE_LIMITED" }).retry).toBe(true);
+  });
+});
+
+describe("RG-M-08 review round 2", () => {
+  it("a paste of more than 100 characters searches the first 100 and never sticks on Searching", async () => {
+    search.mockResolvedValue({ items: [], truncated: false });
+    const { agent } = await mount();
+    expect((document.querySelector("input[role=combobox]") as HTMLInputElement).maxLength).toBe(100);
+    await type(agent, "a".repeat(130));
+    await until("No matches");
+    expect(search).toHaveBeenCalledWith("interest", "a".repeat(100));
+    expect(document.querySelector("[data-slot=targeting-loading]")).toBeNull();
+  });
+
+  it("no Searching under two letters, and No matches only after a real empty answer", async () => {
+    let release: (v: unknown) => void = () => {};
+    search.mockReturnValue(new Promise((r) => { release = r; }));
+    const { agent } = await mount();
+    await type(agent, "y");
+    await wait(450);
+    expect(document.querySelector("[data-slot=targeting-loading]")).toBeNull();
+    await type(agent, "yoga");
+    await wait(450);
+    expect(document.body.textContent).toContain("Searching");
+    expect(document.body.textContent).not.toContain("No matches");
+    await act(async () => { release({ items: [], truncated: false }); });
+    await until("No matches");
+    await type(agent, "y");
+    await wait(450);
+    expect(document.body.textContent).not.toContain("No matches");
+  });
+
+  it("each failure code gets its own copy; reconnect only for a missing scope; a throttled Retry waits for Retry-After", async () => {
+    expect(searchFailure({ code: "CAPABILITY_DISABLED" }).text).toContain("switched off");
+    expect(searchFailure({ code: "CAPABILITY_DISABLED" }).text).not.toContain("Reconnect");
+    expect(searchFailure({ code: "CAPABILITY_DISABLED" }).link?.href).toBe("/dashboard/integrations");
+    expect(searchFailure({ code: "CAPABILITY_SCOPE_MISSING" }).text).toContain("Reconnect");
+    expect(searchFailure({ code: "NEEDS_REAUTH" }).text).toContain("reconnected");
+    expect(searchFailure({ code: "SEARCH_FAILED" })).toMatchObject({ text: "Meta couldn't search for that. Try different words.", retry: false });
+    search.mockRejectedValue(Object.assign(new Error("x"), { code: "RATE_LIMITED", retryAfterSec: 1 }));
+    const { agent } = await mount();
+    await type(agent, "yoga");
+    await until("a few seconds");
+    const retry = () => document.querySelector("button[aria-label='Meta retry search for detailed targeting']") as HTMLButtonElement;
+    expect(retry().hasAttribute("disabled") || retry().getAttribute("data-disabled") !== null).toBe(true);
+    await wait(1300);
+    expect(retry().hasAttribute("disabled") || retry().getAttribute("data-disabled") !== null).toBe(false);
+  });
+
+  it("an offline (paused) search says so and never says No matches", async () => {
+    const { onlineManager } = await import("@tanstack/react-query");
+    onlineManager.setOnline(false);
+    try {
+      search.mockResolvedValue({ items: [], truncated: false });
+      const { agent } = await mount();
+      await type(agent, "yoga");
+      await until("offline");
+      expect(document.body.textContent).toContain("offline");
+      expect(document.body.textContent).not.toContain("No matches");
+      expect(search).not.toHaveBeenCalled();
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
+  it("two entries of one name get distinct chips and remove buttons; Add is off for a duplicate, and the draft stays", async () => {
+    const { seen, agent } = await mount(["interests:1:Yoga", "interests:2:Yoga"]);
+    const labels = [...document.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
+    expect(labels).toContain("Meta remove Yoga (1) for detailed targeting");
+    expect(labels).toContain("Meta remove Yoga (2) for detailed targeting");
+    await act(async () => { await agent.act({ steps: [{ ref: "Advanced: Meta advanced for detailed targeting", action: "press" }] }); });
+    await act(async () => { await agent.act({ steps: [{ ref: "Meta kind:id:name for detailed targeting", action: "setValue", args: ["interests:1:Yoga again"] }] }); });
+    const add = document.querySelector("button[aria-label='Meta add for detailed targeting']") as HTMLButtonElement;
+    expect(add.hasAttribute("disabled") || add.getAttribute("data-disabled") !== null).toBe(true);
+    expect(seen).toEqual([]);
   });
 });
 
@@ -132,5 +207,8 @@ describe("RG-M-08 saved shape", () => {
     expect(locationEntry({ kind: "location", id: "IN", name: "India", type: "country", countryCode: "IN" })).toEqual({ kind: "country", key: "IN", name: "India" });
     expect(locationEntry({ kind: "location", id: "2418", name: "Kerala", type: "region" })).toEqual({ kind: "region", key: "2418", name: "Kerala" });
     expect(locationEntry({ kind: "location", id: "x", name: "x", type: "geo_market" })).toBeNull();
+    expect(locationEntry({ kind: "location", id: "9", name: "Springfield", type: "city", path: ["United States", "Illinois"] })?.name).toBe("Springfield, Illinois, United States");
+    expect(detailedString("interest", { id: "5", name: "   " })).toBe("interests:5");
+    expect(parseDetailed("interests:5")).toEqual({ word: "interests", id: "5", name: "" });
   });
 });

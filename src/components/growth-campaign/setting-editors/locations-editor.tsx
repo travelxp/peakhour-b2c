@@ -142,9 +142,9 @@ export function LocationsEditor({ row, channel, value, onChange, disabled, place
         <>
           {channel === "meta" && (
             <div className="flex flex-wrap items-center gap-2">
-              <MetaTargetingSearch kind="location" label={controlName(channel, row, "search")} placeholder="Search a place" disabled={disabled || total >= max}
+              <MetaTargetingSearch kind="location" label={controlName(channel, row, "search")} retryLabel={controlName(channel, row, "retry search")} placeholder="Search a place" disabled={disabled || total >= max}
                 onPick={(item) => { const e = locationEntry(item); if (e) put(e, "include"); }} />
-              <Button aria-label={controlName(channel, row, "advanced")} aria-expanded={advanced} className="text-micro underline" onClick={() => setAdvanced(!advanced)}>{advanced ? "Hide advanced" : "Advanced: type a place"}</Button>
+              <Button aria-label={`${advanced ? "Hide advanced" : "Advanced"}: ${controlName(channel, row, "advanced")}`} aria-expanded={advanced} className="text-micro underline" onClick={() => setAdvanced(!advanced)}>{advanced ? "Hide advanced" : "Advanced"}</Button>
             </div>
           )}
           {(channel !== "meta" || advanced) && (

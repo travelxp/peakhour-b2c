@@ -98,7 +98,7 @@ describe("an agent drives the plan page's editors", () => {
     // The editable Meta locations row: press Change, name a place, add it.
     await act(async () => { await agent.act({ steps: [{ ref: "Meta change for locations", action: "press" }] }); });
     await lazyLoaded();
-    await act(async () => { await agent.act({ steps: [{ ref: "Meta advanced for locations", action: "press" }] }); });
+    await act(async () => { await agent.act({ steps: [{ ref: "Advanced: Meta advanced for locations", action: "press" }] }); });
     expect(names()).toContain("Meta locations");
     await act(async () => { await agent.act({ steps: [{ ref: "Meta locations", action: "setValue", args: ["Kochi"] }] }); });
     await act(async () => { await agent.act({ steps: [{ ref: "Meta add for locations", action: "press" }] }); });
@@ -111,7 +111,7 @@ describe("an agent drives the plan page's editors", () => {
     const agent = sharedAgent();
     await act(async () => { await agent.act({ steps: [{ ref: "Meta change for locations", action: "press" }] }); });
     await lazyLoaded();
-    await act(async () => { await agent.act({ steps: [{ ref: "Meta advanced for locations", action: "press" }] }); });
+    await act(async () => { await agent.act({ steps: [{ ref: "Advanced: Meta advanced for locations", action: "press" }] }); });
     const labels = agent.snapshot().map((c) => String(c.label ?? "")).filter(Boolean);
     expect(new Set(labels).size).toBe(labels.length);
     expect(labels).toContain("Meta locations");

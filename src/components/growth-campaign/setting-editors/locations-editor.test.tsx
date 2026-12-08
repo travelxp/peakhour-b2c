@@ -58,7 +58,7 @@ const sharedAgent = () => (bridge ??= createAgent());
 describe("the locations editor", () => {
   it("a typed place can be reached or left out, a city takes a preset radius, and nothing is saved until Save", async () => {
     const { seen, agent } = await mount(row({ key: "locations", type: "locations", label: "Locations" }));
-    await act(async () => { await agent.act({ steps: [{ ref: "Meta advanced for locations", action: "press" }] }); });
+    await act(async () => { await agent.act({ steps: [{ ref: "Advanced: Meta advanced for locations", action: "press" }] }); });
     await act(async () => { await agent.act({ steps: [{ ref: "Meta locations", action: "setValue", args: ["Kochi"] }] }); });
     await act(async () => { await agent.act({ steps: [{ ref: "Meta add for locations", action: "press" }] }); });
     await act(async () => { await agent.act({ steps: [{ ref: "Meta radius Kochi for locations", action: "setValue", args: ["25"] }] }); });
@@ -71,7 +71,7 @@ describe("the locations editor", () => {
 
   it("Cancel drops the unsaved places", async () => {
     const { seen, agent } = await mount(row({ key: "locations", type: "locations", label: "Locations" }));
-    await act(async () => { await agent.act({ steps: [{ ref: "Meta advanced for locations", action: "press" }] }); });
+    await act(async () => { await agent.act({ steps: [{ ref: "Advanced: Meta advanced for locations", action: "press" }] }); });
     await act(async () => { await agent.act({ steps: [{ ref: "Meta locations", action: "setValue", args: ["Kochi"] }] }); });
     await act(async () => { await agent.act({ steps: [{ ref: "Meta add for locations", action: "press" }] }); });
     await act(async () => { await agent.act({ steps: [{ ref: "Meta cancel for locations", action: "press" }] }); });
