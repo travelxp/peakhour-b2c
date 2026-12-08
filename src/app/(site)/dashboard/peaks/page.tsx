@@ -1,5 +1,6 @@
 "use client";
 
+import { useRoleNote } from "@/hooks/use-role-abilities";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
@@ -79,6 +80,7 @@ function BuyPeaks({ noPlan = false, balanceLoading = false }: { noPlan?: boolean
   const qc = useQueryClient();
   const search = useSearchParams();
   const { data, isLoading, isError } = usePeaksPacks();
+  const roleNote = useRoleNote("manage", "buy Peaks");
   const [checkout, setCheckout] = useState<CheckoutResult | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   // The pack waiting on the confirm: buying spends real money, so it asks first (rule E4).
@@ -327,7 +329,8 @@ function BuyPeaks({ noPlan = false, balanceLoading = false }: { noPlan?: boolean
                     </span>
                     <Button
                       size="sm"
-                      disabled={!canBuy(p) || busyKey !== null || checkout !== null}
+                      disabled={!canBuy(p) || busyKey !== null || checkout !== null || roleNote !== null}
+                      title={roleNote ?? undefined}
                       aria-busy={busyKey === p.key}
                       {...(reason && !canBuy(p) ? { "aria-describedby": reasonId } : {})}
                       onClick={() => setConfirming(p)}

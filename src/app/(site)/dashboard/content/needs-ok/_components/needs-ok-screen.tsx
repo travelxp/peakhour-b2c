@@ -1,5 +1,6 @@
 "use client";
 
+import { RoleFence } from "@/components/role-fence";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -205,7 +206,7 @@ function NewsApprove({ id, href }: { id: string; href: string }) {
     <div className="flex flex-col gap-3">
       {preview ? <p className="line-clamp-6 whitespace-pre-wrap rounded-md border bg-background p-3 text-sm">{preview}</p> : null}
       <div className="flex flex-wrap items-center gap-2">
-        <Button onClick={() => setOpen(true)}>Approve</Button>
+        <RoleFence needs="edit" what="approve or schedule content"><Button onClick={() => setOpen(true)}>Approve</Button></RoleFence>
         <Button asChild variant="ghost"><Link href={href}>See the sources</Link></Button>
       </div>
       <ApproveNewsSheet

@@ -1,5 +1,6 @@
 "use client";
 
+import { useRoleNote } from "@/hooks/use-role-abilities";
 import { useState, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import dynamic from "next/dynamic";
@@ -173,6 +174,7 @@ export default function ContentPage() {
   const hasActiveFilters = table.getState().columnFilters.length > 0 || !!globalFilter;
   const hasUntagged = stats && stats.tagged < stats.total;
   const analysing = enqueueJob.isPending;
+  const viewerNote = useRoleNote("edit", "re-analyse newsletters");
   // Disable business-scoped actions until the active business has
   // resolved — prevents the "Pick a business first" toast from firing
   // on a hydration race when stats arrive before AuthProvider does.
@@ -294,7 +296,8 @@ export default function ContentPage() {
                   }
                   startAnalysis("untagged");
                 }}
-                disabled={analysing || !businessReady}
+                disabled={analysing || !businessReady || viewerNote !== null}
+                title={viewerNote ?? undefined}
                 variant={
                   hasPendingAnalyse && !analysing ? "secondary" : "default"
                 }
@@ -320,7 +323,8 @@ export default function ContentPage() {
                 trigger={
                   <Button
                     variant="outline"
-                    disabled={analysing || !businessReady || hasPendingAnalyse}
+                    disabled={analysing || !businessReady || hasPendingAnalyse || viewerNote !== null}
+                    title={viewerNote ?? undefined}
                   >
                     Re-analyse {stats.incomplete} incomplete
                   </Button>

@@ -87,7 +87,9 @@ export function useDraftSaver<T>({
   const serialRef = useRef(0);
   // Track the last value we *attempted to save* so saveNow can dedup
   // (avoid firing again when nothing changed).
-  const lastAttemptedRef = useRef<T | null>(null);
+  // Seeded with the value the host mounted with: a draft that is merely OPENED is not "changed", so it is not saved back after the debounce
+  // (the api reads any save of a draft in review as an edit by the saver).
+  const lastAttemptedRef = useRef<T | null>(value);
   // Stable ref to the host's save fn so the effect doesn't refire on
   // every callback identity change.
   const saveRef = useRef(save);
@@ -214,6 +216,7 @@ export function DraftSaver({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const ago = useMemo(() => formatAgo(lastSavedAt), [lastSavedAt, status, tick]);
 
+  const isConflict = status === "error" && (lastError as { status?: unknown } | null)?.status === 409 && !!lastError?.message;
   let icon: React.ReactNode;
   let label: string;
   let tone = "text-muted-foreground";
@@ -229,7 +232,8 @@ export function DraftSaver({
       break;
     case "error":
       icon = <AlertCircle className="size-3 text-destructive" />;
-      label = "Save failed";
+      // a 409 is the api saying the draft changed under the editor: its own sentence, and no Retry (the host reloads the draft)
+      label = isConflict ? lastError!.message : "Save failed";
       tone = "text-destructive";
       break;
     case "idle":
@@ -256,7 +260,7 @@ export function DraftSaver({
       {status === "error" && lastError && (
         <span className="sr-only">: {lastError.message}</span>
       )}
-      {status === "error" && onRetry && (
+      {status === "error" && onRetry && !isConflict && (
         <Button
           type="button"
           size="sm"

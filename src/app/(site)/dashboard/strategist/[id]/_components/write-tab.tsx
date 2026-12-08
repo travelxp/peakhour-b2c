@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api, ApiError, newActionKey } from "@/lib/api";
+import { autoSaveValue, saveConflictMessage } from "@/lib/autosave-value";
 import { usePeaksQuote, quoteTokenFor } from "@/hooks/use-peaks-quote";
 import { PEAKS_ACTIONS } from "@/lib/api/peaks";
 import { PriceLine } from "@/components/audience/discover-audiences-dialog";
@@ -383,19 +384,26 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
   // there's no body yet. Debounced 2s — same cadence as the publish
   // composers. The manual Save button stays as an explicit affordance.
   const finalizedForSave = !!(idea.content as { textFinalizedAt?: string } | undefined)?.textFinalizedAt;
-  const autoSaveValue = finalizedForSave ? null : html;
+  // Only a body the person CHANGED is auto-saved: opening the draft, or a refresh that pulled in someone else's edit, saves nothing back under their name.
+  const autoSaveBody = autoSaveValue({ html, lastSyncedHtml, finalized: finalizedForSave });
   const saveBody = useCallback(
     async (value: string) => {
-      await api.put(`/v1/content/ideas/${ideaId}/content`, { html: value, subject });
+      try {
+        await api.put(`/v1/content/ideas/${ideaId}/content`, { html: value, subject });
+      } catch (e) {
+        // the draft changed under the editor (409): show what is there now; the pill carries the api's sentence
+        if (saveConflictMessage(e)) onRefresh();
+        throw e;
+      }
     },
-    [ideaId, subject],
+    [ideaId, subject, onRefresh],
   );
   const {
     status: draftStatus,
     lastSavedAt,
     lastError: draftError,
     saveNow,
-  } = useDraftSaver<string>({ value: autoSaveValue, save: saveBody });
+  } = useDraftSaver<string>({ value: autoSaveBody, save: saveBody });
 
   if (idea.content?.html && idea.content.html !== lastSyncedHtml) {
     setLastSyncedHtml(idea.content.html);
@@ -460,8 +468,10 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
       await api.put(`/v1/content/ideas/${ideaId}/content`, { html, subject });
       toast.success("Content saved");
       onRefresh();
-    } catch {
-      toast.error("Save failed");
+    } catch (e) {
+      const conflict = saveConflictMessage(e);
+      toast.error(conflict ?? "Save failed");
+      if (conflict) onRefresh();
     }
     setSaving(false);
   }

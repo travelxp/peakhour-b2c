@@ -17,6 +17,7 @@
  * Not under /dashboard/ads: the ads hub is one surface (ads-hub-single-surface);
  * the hub and the guardrails card link here.
  */
+import { RoleFence } from "@/components/role-fence";
 import { useEffect, useRef } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -319,7 +320,7 @@ function CreativeCard({ item, insight, onChanged }: { item: CreativeReviewItem; 
         {item.rationale && <p className="text-sm text-muted-foreground">Why this ad: {item.rationale}</p>}
 
         {(item.canApprove || item.canWithdraw) && (
-          <div className="flex flex-wrap gap-2">
+          <RoleFence needs="edit" what="approve or withdraw a creative" className="flex flex-wrap gap-2">
             {item.canApprove && (
               <Button size="sm" onClick={() => act.mutate("approve")} disabled={act.isPending}>
                 {pending === "approve" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
@@ -332,7 +333,7 @@ function CreativeCard({ item, insight, onChanged }: { item: CreativeReviewItem; 
                 Take approval back
               </Button>
             )}
-          </div>
+          </RoleFence>
         )}
       </CardContent>
     </Card>

@@ -1,5 +1,6 @@
 "use client";
 
+import { RoleFence } from "@/components/role-fence";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -574,6 +575,7 @@ export default function WhatsAppTemplatesPage() {
               <Button variant="outline" onClick={() => saveDraft.mutate()} disabled={!canSave || saveDraft.isPending}>
                 {saveDraft.isPending ? "Saving…" : "Save draft"}
               </Button>
+              <RoleFence needs="edit" what="submit a template to Meta">
               <Button
                 onClick={async () => {
                   // Always persist the current editor state first so we submit
@@ -590,6 +592,7 @@ export default function WhatsAppTemplatesPage() {
               >
                 {submit.isPending ? "Submitting…" : "Submit for approval"}
               </Button>
+              </RoleFence>
               {editor.id && (
                 <Button variant="ghost" onClick={() => { setEditor(EMPTY_EDITOR); setIssues(null); }}>
                   New template

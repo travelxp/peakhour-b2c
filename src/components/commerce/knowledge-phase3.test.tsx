@@ -83,6 +83,18 @@ const view = (over: Partial<Parameters<typeof StarterSectionView>[0]> = {}) => (
 );
 
 describe("conversation starters", () => {
+  it("for a viewer only the Publish button is off: the picks and Try again stay usable, with one line saying why", () => {
+    const note = "Viewers can't publish to a channel.";
+    const out = renderToStaticMarkup(view({ publishNote: note }));
+    expect(out).toContain("Viewers can&#x27;t publish to a channel.");
+    const publishBtn = out.split("<button").find((b) => b.includes("Publish to Messenger")) ?? "";
+    expect(publishBtn.split(">")[0]).toContain('disabled=""');
+    // the unticked, fitting pick is not disabled
+    expect(out).not.toMatch(/<input[^>]*disabled=""[^>]*aria-describedby="[^"]*e3"/);
+    expect(out).not.toMatch(/<fieldset[^>]*disabled/);
+    const failed = renderToStaticMarkup(view({ publishNote: note, data: undefined, failed: true }));
+    expect(failed).toMatch(/<button(?![^>]*disabled="")[^>]*>Try again/);
+  });
   it("shows the candidates most-asked first with how often, what is out now, and the replace choice", () => {
     const out = renderToStaticMarkup(view());
     expect(out).toContain("Messenger conversation starters");

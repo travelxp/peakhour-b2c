@@ -1,5 +1,6 @@
 "use client";
 
+import { useRoleNote } from "@/hooks/use-role-abilities";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
@@ -337,6 +338,7 @@ export function PostComposer({ identity, seedText, brief }: Props) {
   const anyPending = publish.isPending || carousel.isPending;
   const pollActive = poll !== null;
   const attachments = postAttachments({ showLink, pollActive, pictureCount: postMedia.media.length });
+  const viewerNote = useRoleNote("edit", "publish, schedule or reply");
   const {
     empty,
     linkInvalid,
@@ -655,7 +657,7 @@ export function PostComposer({ identity, seedText, brief }: Props) {
           carouselTooShort={carouselTooShort}
           carouselPending={carousel.isPending}
           onCarousel={onCarousel}
-          publishDisabled={publishDisabled}
+          publishDisabled={publishDisabled || viewerNote !== null}
           publishPending={publish.isPending}
           onPublish={onSubmit}
         />

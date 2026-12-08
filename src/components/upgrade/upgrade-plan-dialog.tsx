@@ -1,5 +1,6 @@
 "use client";
 
+import { useRoleNote } from "@/hooks/use-role-abilities";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -106,6 +107,7 @@ export function UpgradePlanDialog({
   /** Fired after a successful payment so the host can refresh billing state. */
   onPurchased?: () => void;
 }) {
+  const roleNote = useRoleNote("manage", "buy a plan");
   const [selected, setSelected] = useState<string | null>(null);
   // The billing term the buyer picked; null = the default below.
   const [termPick, setTermPick] = useState<BillingTerm | null>(null);
@@ -459,7 +461,8 @@ export function UpgradePlanDialog({
               Cancel
             </Button>
             <Button
-              disabled={!selected || !selectedPrice || !purchasable || busy || !!checkout || selectedCurrent || previewWaiting || action.refused}
+              disabled={!selected || !selectedPrice || !purchasable || busy || !!checkout || selectedCurrent || previewWaiting || action.refused || roleNote !== null}
+              title={roleNote ?? undefined}
               onClick={() => selected && selectedPrice && startCheckout(selected, selectedPrice.term)}
             >
               {checkoutMut.isPending ? "Starting…" : action.label}
