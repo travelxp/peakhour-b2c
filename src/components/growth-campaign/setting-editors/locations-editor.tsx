@@ -9,7 +9,9 @@ import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { googleAdsApi, type GoogleLocationOption } from "@/lib/api/google-ads";
 import type { LocationEntry, LocationKind, LocationsValue } from "@/lib/channel-settings-spec";
+import { locationEntry } from "@/lib/meta-targeting-values";
 import { ChoiceSelect, EditorField, INPUT_CLS, ITEM_CLS, POPUP_CLS, RemovableChip, SMALL_BTN_CLS, controlName } from "./parts";
+import { MetaTargetingSearch } from "./meta-targeting-search";
 import type { EditorProps } from "./types";
 
 const KINDS = [
@@ -84,6 +86,7 @@ export function LocationsEditor({ row, channel, value, onChange, disabled, place
   React.useEffect(() => () => { if (latest.current.dirty) latest.current.onChange(latest.current.cur); }, []);
   const [name, setName] = React.useState("");
   const [kind, setKind] = React.useState("city");
+  const [advanced, setAdvanced] = React.useState(false);
   const max = row.bounds?.maxItems ?? 200;
   const total = cur.include.length + cur.exclude.length;
   const put = (e: LocationEntry, where: "include" | "exclude") => {
@@ -136,6 +139,15 @@ export function LocationsEditor({ row, channel, value, onChange, disabled, place
           <GooglePlaceSearch label={controlName(channel, row)} disabled={disabled || total >= max} onPick={(e) => put(e, "include")} />
         </div>
       ) : (
+        <>
+          {channel === "meta" && (
+            <div className="flex flex-wrap items-center gap-2">
+              <MetaTargetingSearch kind="location" label={controlName(channel, row, "search")} retryLabel={controlName(channel, row, "retry search")} placeholder="Search a place" disabled={disabled || total >= max}
+                onPick={(item) => { const e = locationEntry(item); if (e) put(e, "include"); }} />
+              <Button aria-label={`${advanced ? "Hide advanced" : "Advanced"}: ${controlName(channel, row, "advanced")}`} aria-expanded={advanced} className="text-micro underline" onClick={() => setAdvanced(!advanced)}>{advanced ? "Hide advanced" : "Advanced"}</Button>
+            </div>
+          )}
+          {(channel !== "meta" || advanced) && (
         <div className="flex flex-wrap items-start gap-2">
           <ChoiceSelect label={controlName(channel, row, "kind of place")} items={KINDS} value={kind} onChange={setKind} disabled={disabled} />
           <EditorField label={controlName(channel, row)}>
@@ -145,6 +157,8 @@ export function LocationsEditor({ row, channel, value, onChange, disabled, place
           <Button aria-label={controlName(channel, row, "add")} className={SMALL_BTN_CLS} disabled={disabled || !name.trim() || total >= max} onClick={() => typed("include")}>Add</Button>
           {!places?.noExclude && <Button aria-label={controlName(channel, row, "leave out")} className={SMALL_BTN_CLS} disabled={disabled || !name.trim() || total >= max} onClick={() => typed("exclude")}>Leave out</Button>}
         </div>
+          )}
+        </>
       )}
       {(places?.noRadius || places?.noExclude) && <p data-slot="places-limit" className="text-micro text-muted-foreground">{places.noRadius}</p>}
       {list("include", "Reach")}

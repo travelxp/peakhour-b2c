@@ -3,6 +3,7 @@ import * as React from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 // Each agent step settles the page first, so a test of several steps takes seconds.
@@ -38,9 +39,10 @@ afterEach(() => { act(() => root?.unmount()); host?.remove(); document.body.repl
 /** Mounts one editor with a value it keeps, so a second change builds on the first the way the plan does. */
 async function mount(r: SettingRow, initial?: SettingValue, channel: "meta" | "google" | "linkedin" = "meta") {
   const seen: SettingValue[] = [];
+  const qc = new QueryClient();
   function Host() {
     const [v, setV] = React.useState<SettingValue | undefined>(initial);
-    return <SettingEditor row={r} channel={channel} value={v} currency="INR" onChange={(n) => { seen.push(n); setV(n); }} />;
+    return <QueryClientProvider client={qc}><SettingEditor row={r} channel={channel} value={v} currency="INR" onChange={(n) => { seen.push(n); setV(n); }} /></QueryClientProvider>;
   }
   host = document.createElement("div");
   document.body.append(host);
@@ -56,6 +58,7 @@ const sharedAgent = () => (bridge ??= createAgent());
 describe("the locations editor", () => {
   it("a typed place can be reached or left out, a city takes a preset radius, and nothing is saved until Save", async () => {
     const { seen, agent } = await mount(row({ key: "locations", type: "locations", label: "Locations" }));
+    await act(async () => { await agent.act({ steps: [{ ref: "Advanced: Meta advanced for locations", action: "press" }] }); });
     await act(async () => { await agent.act({ steps: [{ ref: "Meta locations", action: "setValue", args: ["Kochi"] }] }); });
     await act(async () => { await agent.act({ steps: [{ ref: "Meta add for locations", action: "press" }] }); });
     await act(async () => { await agent.act({ steps: [{ ref: "Meta radius Kochi for locations", action: "setValue", args: ["25"] }] }); });
@@ -68,6 +71,7 @@ describe("the locations editor", () => {
 
   it("Cancel drops the unsaved places", async () => {
     const { seen, agent } = await mount(row({ key: "locations", type: "locations", label: "Locations" }));
+    await act(async () => { await agent.act({ steps: [{ ref: "Advanced: Meta advanced for locations", action: "press" }] }); });
     await act(async () => { await agent.act({ steps: [{ ref: "Meta locations", action: "setValue", args: ["Kochi"] }] }); });
     await act(async () => { await agent.act({ steps: [{ ref: "Meta add for locations", action: "press" }] }); });
     await act(async () => { await agent.act({ steps: [{ ref: "Meta cancel for locations", action: "press" }] }); });

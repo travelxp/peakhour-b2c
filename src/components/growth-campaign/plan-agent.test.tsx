@@ -3,6 +3,7 @@ import * as React from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 // Each agent step settles the page first, so a test of several steps takes seconds.
@@ -72,7 +73,7 @@ async function mount() {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  await act(async () => { root!.render(<Harness />); });
+  await act(async () => { root!.render(<QueryClientProvider client={new QueryClient()}><Harness /></QueryClientProvider>); });
   await lazyLoaded();
 }
 
@@ -97,6 +98,7 @@ describe("an agent drives the plan page's editors", () => {
     // The editable Meta locations row: press Change, name a place, add it.
     await act(async () => { await agent.act({ steps: [{ ref: "Meta change for locations", action: "press" }] }); });
     await lazyLoaded();
+    await act(async () => { await agent.act({ steps: [{ ref: "Advanced: Meta advanced for locations", action: "press" }] }); });
     expect(names()).toContain("Meta locations");
     await act(async () => { await agent.act({ steps: [{ ref: "Meta locations", action: "setValue", args: ["Kochi"] }] }); });
     await act(async () => { await agent.act({ steps: [{ ref: "Meta add for locations", action: "press" }] }); });
@@ -109,6 +111,7 @@ describe("an agent drives the plan page's editors", () => {
     const agent = sharedAgent();
     await act(async () => { await agent.act({ steps: [{ ref: "Meta change for locations", action: "press" }] }); });
     await lazyLoaded();
+    await act(async () => { await agent.act({ steps: [{ ref: "Advanced: Meta advanced for locations", action: "press" }] }); });
     const labels = agent.snapshot().map((c) => String(c.label ?? "")).filter(Boolean);
     expect(new Set(labels).size).toBe(labels.length);
     expect(labels).toContain("Meta locations");
