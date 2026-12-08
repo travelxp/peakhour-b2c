@@ -17,7 +17,35 @@ import { FOLLOWUPS_TOOL, toolChipLabel } from "@/lib/ask-tool-label";
 const AnswerParts = lazy(async () => ({ default: (await import("@/components/ask/answer-parts")).AnswerParts }));
 
 /** The Presence change cards (and the presence code behind them) load only when a message has one, so a plain answer pays nothing for them. */
-const ListingChangeCards = lazy(async () => ({ default: (await import("@/components/ask/listing-change-card")).ListingChangeCards }));
+const makeLazyCards = () => lazy(async () => ({ default: (await import("@/components/ask/listing-change-card")).ListingChangeCards }));
+
+/** The cards carry Approve, so a failed load offers "Try again" (with a fresh lazy: a failed one stays failed). A message drawn later starts fresh too. */
+function LazyCards({ outputs }: { outputs: readonly unknown[] }) {
+  const [Cards, setCards] = useState(makeLazyCards);
+  return (
+    <LazyBoundary
+      fallback={(retry) => (
+        <p className="flex items-center gap-2 px-1 text-micro text-muted-foreground">
+          Could not load this card.
+          <AskButton
+            size="xs"
+            onClick={() => {
+              setCards(makeLazyCards);
+              retry();
+            }}
+          >
+            Try again
+          </AskButton>
+        </p>
+      )}
+    >
+      {/* Room is kept for the card, so the answer below it does not jump down when it lands. */}
+      <Suspense fallback={<div aria-hidden className="h-24 w-full max-w-[92%] animate-pulse rounded-lg bg-muted" />}>
+        <Cards outputs={outputs} />
+      </Suspense>
+    </LazyBoundary>
+  );
+}
 
 /** The Presence engine's tools that return change cards (PE-09). */
 const CARD_TOOLS = new Set(["propose_listing_change", "presence_waiting"]);
@@ -194,14 +222,7 @@ function MessageViewImpl({
       )}
       {!isUser && notAvailable.map(({ n, id }) => <NotAvailableNote key={id} label={n.label} reason={n.reason} connectHref={n.connectHref} />)}
       {/* Listing change cards (PE-09): built by the api from the stored change, with Approve. One per change, however many tool calls name it. */}
-      {!isUser && cardOutputs.length > 0 && (
-        <LazyBoundary fallback={() => <p className="px-1 text-micro text-muted-foreground">Could not load this card.</p>}>
-          {/* Room is kept for the card, so the answer below it does not jump down when it lands. */}
-          <Suspense fallback={<div aria-hidden className="h-24 w-full max-w-[92%] animate-pulse rounded-lg bg-muted" />}>
-            <ListingChangeCards outputs={cardOutputs} />
-          </Suspense>
-        </LazyBoundary>
-      )}
+      {!isUser && cardOutputs.length > 0 && <LazyCards outputs={cardOutputs} />}
       {!isUser && switchCardsFrom(done.map((p) => p.output)).map((c) => <SwitchBusinessCardView key={c.businessId} card={c} />)}
       {!isUser && actionCards.map(({ card, id }) => <ActionCardView key={id} card={card} confirmed={confirmedCards?.has(id) ?? false} onConfirmed={() => onCardConfirmed?.(id)} />)}
       {textParts.map((p, i) =>

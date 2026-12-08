@@ -8,7 +8,7 @@ import { ScrollArea, ScrollAreaContent, ScrollAreaScrollbar, ScrollAreaThumb, Sc
 import { cn } from "@/lib/utils";
 import { AskButton } from "@/components/ask/ask-ui";
 import { LazyBoundary } from "@/components/ask/lazy-boundary";
-import { noteStandInLeaving, notePress } from "@/components/ask/ask-menu-handoff";
+import { clearPress, noteStandInLeaving, notePress, takeFocusFromStandIn } from "@/components/ask/ask-menu-handoff";
 import { askToast } from "@/components/ask/ask-toast";
 import { LoadingState, ErrorState } from "@/components/console/page-states";
 import { useAskThreads, useDeleteAskThread, useRenameAskThread, type AskThreadSummary } from "@/hooks/use-ask-threads";
@@ -20,7 +20,13 @@ const SHOWN = 8;
 
 // LOADED ON DEMAND (bundle budget): the row menu, the rename dialog and the delete confirm. Until they arrive a stand-in of the same look shows. A press made before the
 // code arrives is kept (the menu opens, or the dialog's state is already set) and shown the moment it loads. The code is also fetched when the browser is idle.
-const loadParts = () => import("@/components/ask/ask-recent-parts");
+type Parts = typeof import("@/components/ask/ask-recent-parts");
+let parts: Promise<Parts> | undefined;
+// One import for every row; a failed one is forgotten, so the next try asks again.
+const loadParts = () => (parts ??= import("@/components/ask/ask-recent-parts").catch((e) => {
+  parts = undefined;
+  throw e;
+}));
 const makeLazyMenu = () => lazy(() => loadParts().then((m) => ({ default: m.ThreadMenu })));
 const makeLazyDialogs = () => lazy(() => loadParts().then((m) => ({ default: m.RecentDialogs })));
 const MENU_TRIGGER_CLASS = "mt-1.5 inline-flex size-7 items-center justify-center rounded-md outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring data-open:bg-muted";
@@ -30,21 +36,22 @@ function MenuStandIn({ id, label, busy, failed, onPress }: { id: string; label: 
   const ref = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     const button = ref.current;
+    // A stand-in that takes over from one that had focus (the retry after a failed load) keeps it. A failed one ends any press that was waiting.
+    if (takeFocusFromStandIn(id)) button?.focus();
+    if (failed) clearPress(id);
     return () => noteStandInLeaving(id, button);
-  }, [id]);
+  }, [id, failed]);
   return (
     <button
       ref={ref}
       type="button"
-      aria-label={label}
+      aria-label={failed ? `${label}, could not load, press to try again` : label}
       aria-haspopup="menu"
       aria-busy={busy || undefined}
-      aria-disabled={failed || undefined}
-      title={failed ? "Could not load the menu. Press to try again." : undefined}
       onPointerEnter={() => void loadParts().catch(() => {})}
       onFocus={() => void loadParts().catch(() => {})}
       onClick={() => {
-        notePress(id);
+        notePress(id, { sticky: failed });
         onPress();
       }}
       className={MENU_TRIGGER_CLASS}
@@ -116,10 +123,10 @@ export function RecentThreads({
   useEffect(() => {
     const w = window as Window & { requestIdleCallback?: (cb: () => void) => number; cancelIdleCallback?: (id: number) => void };
     if (w.requestIdleCallback) {
-      const id = w.requestIdleCallback(() => void loadParts());
+      const id = w.requestIdleCallback(() => void loadParts().catch(() => {}));
       return () => w.cancelIdleCallback?.(id);
     }
-    const id = window.setTimeout(() => void loadParts(), 1500);
+    const id = window.setTimeout(() => void loadParts().catch(() => {}), 1500);
     return () => window.clearTimeout(id);
   }, []);
 
