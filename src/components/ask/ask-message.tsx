@@ -6,6 +6,7 @@ import { AlertCircle, Check, Copy, ExternalLink, Loader2, RotateCcw, Search, Thu
 import { AskButton } from "@/components/ask/ask-ui";
 import { cn } from "@/lib/utils";
 import { AskText } from "@/components/ask/ask-markdown-lazy";
+import { LazyBoundary } from "@/components/ask/lazy-boundary";
 import { ActionCardView } from "@/components/ask/action-card";
 import { SwitchBusinessCardView, switchCardsFrom } from "@/components/ask/switch-business-card";
 import { readOutput, toolNameOf, type AskSource } from "@/lib/api/ask";
@@ -194,9 +195,12 @@ function MessageViewImpl({
       {!isUser && notAvailable.map(({ n, id }) => <NotAvailableNote key={id} label={n.label} reason={n.reason} connectHref={n.connectHref} />)}
       {/* Listing change cards (PE-09): built by the api from the stored change, with Approve. One per change, however many tool calls name it. */}
       {!isUser && cardOutputs.length > 0 && (
-        <Suspense fallback={null}>
-          <ListingChangeCards outputs={cardOutputs} />
-        </Suspense>
+        <LazyBoundary fallback={() => <p className="px-1 text-micro text-muted-foreground">Could not load this card.</p>}>
+          {/* Room is kept for the card, so the answer below it does not jump down when it lands. */}
+          <Suspense fallback={<div aria-hidden className="h-24 w-full max-w-[92%] animate-pulse rounded-lg bg-muted" />}>
+            <ListingChangeCards outputs={cardOutputs} />
+          </Suspense>
+        </LazyBoundary>
       )}
       {!isUser && switchCardsFrom(done.map((p) => p.output)).map((c) => <SwitchBusinessCardView key={c.businessId} card={c} />)}
       {!isUser && actionCards.map(({ card, id }) => <ActionCardView key={id} card={card} confirmed={confirmedCards?.has(id) ?? false} onConfirmed={() => onCardConfirmed?.(id)} />)}

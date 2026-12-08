@@ -1,12 +1,14 @@
 "use client";
 
-import { Suspense, lazy, useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, MoreHorizontal, Search } from "lucide-react";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { Input } from "@ui-sdk/react/input";
 import { ScrollArea, ScrollAreaContent, ScrollAreaScrollbar, ScrollAreaThumb, ScrollAreaViewport } from "@ui-sdk/react/scroll-area";
 import { cn } from "@/lib/utils";
 import { AskButton } from "@/components/ask/ask-ui";
+import { LazyBoundary } from "@/components/ask/lazy-boundary";
+import { noteStandInLeaving, notePress } from "@/components/ask/ask-menu-handoff";
 import { askToast } from "@/components/ask/ask-toast";
 import { LoadingState, ErrorState } from "@/components/console/page-states";
 import { useAskThreads, useDeleteAskThread, useRenameAskThread, type AskThreadSummary } from "@/hooks/use-ask-threads";
@@ -19,22 +21,61 @@ const SHOWN = 8;
 // LOADED ON DEMAND (bundle budget): the row menu, the rename dialog and the delete confirm. Until they arrive a stand-in of the same look shows. A press made before the
 // code arrives is kept (the menu opens, or the dialog's state is already set) and shown the moment it loads. The code is also fetched when the browser is idle.
 const loadParts = () => import("@/components/ask/ask-recent-parts");
-const LazyThreadMenu = lazy(() => loadParts().then((m) => ({ default: m.ThreadMenu })));
-const LazyRecentDialogs = lazy(() => loadParts().then((m) => ({ default: m.RecentDialogs })));
+const makeLazyMenu = () => lazy(() => loadParts().then((m) => ({ default: m.ThreadMenu })));
+const makeLazyDialogs = () => lazy(() => loadParts().then((m) => ({ default: m.RecentDialogs })));
 const MENU_TRIGGER_CLASS = "mt-1.5 inline-flex size-7 items-center justify-center rounded-md outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring data-open:bg-muted";
 
-function ThreadMenuLazy({ label, onAction }: { label: string; onAction: (value: "rename" | "delete") => void }) {
+/** The stand-in for the row menu. It tells ask-menu-handoff what it had (focus) as it goes, so the real menu keeps it. */
+function MenuStandIn({ id, label, busy, failed, onPress }: { id: string; label: string; busy?: boolean; failed?: boolean; onPress: () => void }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const button = ref.current;
+    return () => noteStandInLeaving(id, button);
+  }, [id]);
+  return (
+    <button
+      ref={ref}
+      type="button"
+      aria-label={label}
+      aria-haspopup="menu"
+      aria-busy={busy || undefined}
+      aria-disabled={failed || undefined}
+      title={failed ? "Could not load the menu. Press to try again." : undefined}
+      onPointerEnter={() => void loadParts().catch(() => {})}
+      onFocus={() => void loadParts().catch(() => {})}
+      onClick={() => {
+        notePress(id);
+        onPress();
+      }}
+      className={MENU_TRIGGER_CLASS}
+    >
+      <MoreHorizontal className="size-4" aria-hidden />
+    </button>
+  );
+}
+
+function ThreadMenuLazy({ id, label, onAction }: { id: string; label: string; onAction: (value: "rename" | "delete") => void }) {
+  // A lazy component that failed to load stays failed, so a retry makes a fresh one.
+  const [Menu, setMenu] = useState(makeLazyMenu);
   const [asked, setAsked] = useState(false);
   return (
-    <Suspense
-      fallback={
-        <button type="button" aria-label={label} aria-haspopup="menu" aria-busy={asked || undefined} onPointerEnter={() => void loadParts()} onFocus={() => void loadParts()} onClick={() => setAsked(true)} className={MENU_TRIGGER_CLASS}>
-          <MoreHorizontal className="size-4" aria-hidden />
-        </button>
-      }
+    <LazyBoundary
+      fallback={(retry) => (
+        <MenuStandIn
+          id={id}
+          label={label}
+          failed
+          onPress={() => {
+            setMenu(makeLazyMenu);
+            retry();
+          }}
+        />
+      )}
     >
-      <LazyThreadMenu label={label} openOnMount={asked} onAction={onAction} />
-    </Suspense>
+      <Suspense fallback={<MenuStandIn id={id} label={label} busy={asked} onPress={() => setAsked(true)} />}>
+        <Menu label={label} threadId={id} onAction={onAction} />
+      </Suspense>
+    </LazyBoundary>
   );
 }
 
@@ -67,6 +108,7 @@ export function RecentThreads({
   const [deleting, setDeleting] = useState<AskThreadSummary | null>(null);
   // Once a dialog has been wanted it stays mounted, so closing it can hand focus back to the control that opened it.
   const [partsWanted, setPartsWanted] = useState(false);
+  const [Dialogs, setDialogs] = useState(makeLazyDialogs);
   useEffect(() => {
     if (editing !== null || deleting !== null) setPartsWanted(true);
   }, [editing, deleting]);
@@ -156,6 +198,7 @@ export function RecentThreads({
                         {away && <span className="text-micro font-medium text-primary">Switch to {biz ?? "that business"}</span>}
                       </AskButton>
                       <ThreadMenuLazy
+                        id={t.threadId}
                         label={`Actions for ${title}, ${when}`}
                         onAction={(value) => {
                           if (value === "rename") setEditing({ id: t.threadId, title: t.title ?? "" });
@@ -200,8 +243,18 @@ export function RecentThreads({
       )}
 
       {(editing !== null || deleting !== null || partsWanted) && (
+        <LazyBoundary
+          fallback={() => null}
+          onError={() => {
+            setEditing(null);
+            setDeleting(null);
+            setPartsWanted(false);
+            setDialogs(makeLazyDialogs);
+            askToast("Could not open that", "Please try again.");
+          }}
+        >
         <Suspense fallback={null}>
-          <LazyRecentDialogs
+          <Dialogs
             editing={editing}
             onEditing={setEditing}
             onSave={save}
@@ -212,6 +265,7 @@ export function RecentThreads({
             }}
           />
         </Suspense>
+        </LazyBoundary>
       )}
     </section>
   );

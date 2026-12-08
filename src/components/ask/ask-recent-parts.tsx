@@ -8,6 +8,7 @@ import { Field, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { AskButton } from "@/components/ask/ask-ui";
+import { takeHandoff } from "@/components/ask/ask-menu-handoff";
 import type { AskThreadSummary } from "@/hooks/use-ask-threads";
 
 /**
@@ -17,11 +18,19 @@ import type { AskThreadSummary } from "@/hooks/use-ask-threads";
 
 const MENU_TRIGGER_CLASS = "mt-1.5 inline-flex size-7 items-center justify-center rounded-md outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring data-open:bg-muted";
 
-export function ThreadMenu({ label, openOnMount, onAction }: { label: string; /** Open at once, as a press does (focus moves into the menu): a press that came before this loaded. */ openOnMount?: boolean; onAction: (value: "rename" | "delete") => void }) {
+export function ThreadMenu({ label, threadId, onAction }: { label: string; threadId: string; onAction: (value: "rename" | "delete") => void }) {
   const trigger = useRef<HTMLButtonElement>(null);
+  // What the stand-in was doing as it was swapped for this menu. Decided and acted on once: React Strict Mode runs the effect twice, and a second press
+  // of the trigger would close the menu again.
+  const handled = useRef(false);
   useEffect(() => {
-    if (openOnMount) trigger.current?.click();
-  }, [openOnMount]);
+    if (handled.current) return;
+    handled.current = true;
+    const todo = takeHandoff(threadId);
+    // "open" is the press the person made, carried on: the same open as a click, so focus moves into the menu as it would.
+    if (todo === "open") trigger.current?.click();
+    else if (todo === "focus") trigger.current?.focus();
+  }, [threadId]);
   return (
     <Menu onAction={(value) => onAction(value as "rename" | "delete")}>
       <MenuTrigger ref={trigger} aria-label={label} className={MENU_TRIGGER_CLASS}>
