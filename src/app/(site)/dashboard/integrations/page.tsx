@@ -17,6 +17,7 @@ import { XPostingCard } from "@/components/integrations/x-posting-card";
 import dynamic from "next/dynamic";
 import { tiktokAdvertisers, tiktokAdvertisersTruncated, tiktokConnectionPresent } from "@/lib/tiktok-tracking";
 import { WordPressImagesCard } from "@/components/integrations/wordpress-images-card";
+import { WordPressBusinessCard } from "@/components/integrations/wordpress-business-card";
 import { WordPressConnectModal } from "@/components/integrations/wordpress-connect-modal";
 import { MeasurementHealthPanel } from "@/components/growth/measurement-health-panel";
 import { affectsMeasurementHealth } from "@/lib/measurement-health";
@@ -657,6 +658,8 @@ export default function IntegrationsPage() {
 
       {/* AI featured images for WordPress: off until turned on here, with a monthly limit in Peaks (CS-5b). Shown once a site is connected. */}
       {integrations.some((i) => i.provider === "wordpress" && i.connected) ? <WordPressImagesCard /> : null}
+      {/* A WordPress site with no business, in an account with several: the owner or admin picks one. */}
+      {integrations.some((i) => i.provider === "wordpress" && i.connected) ? <WordPressBusinessCard /> : null}
 
       {/* Which TikTok pixel receives orders, and the catalog feed URL (TT-PX). Connected TikTok Ads only; the ads panel (T-11) can host the same card later. */}
       {(() => {
