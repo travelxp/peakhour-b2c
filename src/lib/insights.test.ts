@@ -115,7 +115,7 @@ describe("filtering and counts", () => {
 describe("actionFor: the primary action by nextStep.kind", () => {
   const shop = "table-story.myshopify.com";
   it("knowledge goes to the Knowledge base", () => {
-    expect(actionFor(item(), shop)).toEqual({ kind: "link", label: "Add shipping details", href: "/dashboard/commerce/knowledge", external: false });
+    expect(actionFor(item(), shop)).toEqual({ kind: "link", label: "Add shipping details", href: "/dashboard/commerce/assistant?tab=answers", external: false });
   });
   it("product kinds use the admin allow-list and the store's own handle", () => {
     const a = actionFor(item({ nextStep: { label: "Open the product", kind: "product", adminPath: "/products/7002" } }), shop);
@@ -149,7 +149,7 @@ describe("SA-16: destinations, the second option, impact and priority", () => {
   });
   it("the second option follows the same rules as the first", () => {
     expect(secondActionFor(item({ secondStep: { label: "Read", kind: "conversations" } }), shop)).toMatchObject({ kind: "conversations" });
-    expect(secondActionFor(item({ secondStep: { label: "Add it", kind: "knowledge" } }), shop)).toMatchObject({ kind: "link", href: "/dashboard/commerce/knowledge" });
+    expect(secondActionFor(item({ secondStep: { label: "Add it", kind: "knowledge" } }), shop)).toMatchObject({ kind: "link", href: "/dashboard/commerce/assistant?tab=answers" });
     expect(secondActionFor(item(), shop)).toEqual({ kind: "none" });
   });
   it("the impact line is the api's, with the window; an older api falls back to asks and shopper-days", () => {
@@ -202,8 +202,8 @@ describe("the topic filter", () => {
 
 describe("addresses and lines", () => {
   it("insightsHref leaves the default chip out", () => {
-    expect(insightsHref()).toBe("/dashboard/inbox?tab=insights");
-    expect(insightsHref("missing_info")).toBe("/dashboard/inbox?tab=insights&type=missing_info");
+    expect(insightsHref()).toBe("/dashboard/inbox/asks");
+    expect(insightsHref("missing_info")).toBe("/dashboard/inbox/asks?type=missing_info");
   });
   it("countLine names asks and shopper-days", () => {
     expect(countLine({ count: 14, shopperDays: 6 }, 30)).toBe("Asked 14 times on 6 shopper-days, last 30 days");
@@ -255,7 +255,7 @@ describe("insightsState: a failed read is never an empty list", () => {
 
 describe("the knowledge-gap row (AX-A6)", () => {
   it("is one row with the api's count, singular for one, none for zero or an older api", () => {
-    expect(knowledgeGapsRow({ knowledgeGaps: { count: 4, dismissible: false } })).toEqual({ label: "4 questions to answer", href: "/dashboard/commerce/knowledge" });
+    expect(knowledgeGapsRow({ knowledgeGaps: { count: 4, dismissible: false } })).toEqual({ label: "4 questions to answer", href: "/dashboard/commerce/assistant?tab=answers" });
     expect(knowledgeGapsRow({ knowledgeGaps: { count: 1, dismissible: false } })?.label).toBe("1 question to answer");
     expect(knowledgeGapsRow({ knowledgeGaps: { count: 0, dismissible: false } })).toBeNull();
     expect(knowledgeGapsRow({} as never)).toBeNull();

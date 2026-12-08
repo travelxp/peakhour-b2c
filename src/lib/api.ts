@@ -14,6 +14,11 @@ function skipsAuthRetry(path: string): boolean {
   return path.includes("/auth/refresh") || path.includes("/auth/test-login");
 }
 
+/** The api's refusal of a write from a viewer session (`viewerReadOnly`). Matched on its opening words so a copy change to the tail does not break the retry. */
+export function isViewerRefusal(message: string | undefined): boolean {
+  return typeof message === "string" && message.startsWith("Viewers can't make changes");
+}
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
 
 /** Exported for cases where a raw URL is needed (e.g., OAuth redirects) */
@@ -241,6 +246,35 @@ class ApiClient {
         }
       }
 
+      // FX-ROLES (L3): the api's "viewers are read-only" refusal reads the role in the SESSION TOKEN. A member promoted to editor since
+      // sign-in still carries the viewer token until it renews, so their first write is refused by a stale token. Renew once and replay it.
+      // Only that refusal, only a write, only once; a member who really is a viewer gets the same 403 back from the replay.
+      if (
+        finalRes.status === 403 &&
+        method !== "GET" &&
+        !skipsAuthRetry(path) &&
+        isViewerRefusal((finalJson.error as { message?: string } | undefined)?.message)
+      ) {
+        const refreshed = await this.tryRefresh();
+        if (refreshed) {
+          const retryRes = await fetch(url, {
+            credentials: "include",
+            ...fetchOptions,
+            headers,
+          });
+          try {
+            const retryJson = (await retryRes.json()) as Record<string, unknown>;
+            if (retryRes.ok && retryJson.ok) {
+              return retryJson.data as T;
+            }
+            finalRes = retryRes;
+            finalJson = retryJson;
+          } catch {
+            // Keep whatever we had.
+          }
+        }
+      }
+
       const errorEnvelope =
         (finalJson.error as {
           code?: string;
@@ -253,7 +287,8 @@ class ApiClient {
         errorEnvelope.message || "Request failed",
         finalRes.status,
         requestIdOf(finalJson),
-        errorEnvelope.details
+        errorEnvelope.details,
+        retryAfterOf(finalRes)
       );
     }
 
@@ -529,11 +564,19 @@ export class ApiError extends Error {
      * `unknown` on purpose: the shape is per-code, and each caller narrows the
      * one it asked for rather than this class pretending to know them all.
      */
-    public details?: unknown
+    public details?: unknown,
+    /** Whole seconds from the response's `Retry-After` header, when it sent one (a throttled call says how long to wait). */
+    public retryAfterSec?: number
   ) {
     super(message);
     this.name = "ApiError";
   }
+}
+
+/** `Retry-After` as whole seconds (a delay, not a date); undefined when absent or not a number. */
+function retryAfterOf(res: Response): number | undefined {
+  const raw = res.headers?.get?.("Retry-After");
+  return raw && /^\d{1,5}$/.test(raw.trim()) ? Number(raw.trim()) : undefined;
 }
 
 /** Pull `meta.request_id` out of a parsed api envelope, if present. */

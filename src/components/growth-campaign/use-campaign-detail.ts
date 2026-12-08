@@ -1,0 +1,170 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import { googleAdsApi } from "@/lib/api/google-ads";
+import { linkedInAdsApi } from "@/lib/api/linkedin-ads";
+import { metaAdsApi } from "@/lib/api/meta-ads";
+import { xAdsApi, microsToDollars } from "@/lib/api/x-ads";
+import { tiktokAdsApi } from "@/lib/api/tiktok-ads";
+import { minorToMajor } from "@/lib/money";
+import { LINKEDIN_BID_MODES, type CampaignCurrent } from "@/lib/campaign-edit";
+import type { SettingsChannelKey } from "@/lib/channel-settings-spec";
+
+export interface CampaignDetail {
+  channel: SettingsChannelKey;
+  /** The id the channel's own routes take. */
+  id: string;
+  /** Ad account (Meta, X). */
+  account?: string;
+  adSetId?: string;
+  name: string;
+  /** Lower-case status word the channel reports: active, paused, ... */
+  status: string;
+  objective?: string;
+  /** The channel's own currency, or undefined when it did not report one (amounts then show without a symbol). */
+  currency?: string;
+  current: CampaignCurrent;
+  spent?: number;
+  ads: Array<{ id: string; name: string; status: string; effectiveStatus?: string; reviewFeedback?: string[]; /** The channel reported no status for this ad (never the campaign's own status in its place). */ statusUnknown?: true }>;
+  /** False when this page did not ask the channel for its ads: an empty list then means "not listed here", never "no ads". */
+  adsListed?: boolean;
+  /** The channel has more ads than this page lists (TikTok lists the first 100). */
+  adsMore?: boolean;
+  /** Figures the channel reported for the campaign: absent means not reported, never zero. */
+  stats?: { impressions?: number; clicks?: number; spend?: number };
+}
+
+export type CampaignDetailState =
+  | { kind: "loading" }
+  | { kind: "error"; reason?: string; refetch: () => void }
+  | { kind: "missing" }
+  | { kind: "ready"; detail: CampaignDetail; refetch: () => void };
+
+const day = (iso?: string | null) => (iso ? iso.slice(0, 10) : undefined);
+
+async function loadMeta(id: string, account: string | undefined): Promise<CampaignDetail | null> {
+  const accounts = await metaAdsApi.listAdAccounts();
+  const acct = account ?? accounts.defaultId ?? accounts.enabledIds[0] ?? accounts.accounts[0]?.id;
+  if (!acct) return null;
+  const currency = accounts.accounts.find((a) => a.id === acct)?.currency;
+  const { campaigns } = await metaAdsApi.listCampaigns(acct);
+  const c = campaigns.find((x) => x.id === id);
+  if (!c) return null;
+  const { adSets } = await metaAdsApi.listAdSets(acct, id);
+  const adSet = adSets[0];
+  const ads = adSet ? (await metaAdsApi.listAds(acct, adSet.id)).ads : [];
+  const geo = (adSet?.targeting?.geo_locations as { countries?: string[] } | undefined)?.countries;
+  const major = (v?: string) => (v ? minorToMajor(Number(v), currency ?? "") : undefined);
+  const daily = major(c.dailyBudget) ?? major(adSet?.dailyBudget);
+  const lifetime = major(c.lifetimeBudget) ?? major(adSet?.lifetimeBudget);
+  return {
+    channel: "meta", id, account: acct, adSetId: adSet?.id, name: c.name, status: c.status.toLowerCase(), objective: c.objective, currency,
+    current: {
+      name: c.name, dailyBudget: daily, lifetimeBudget: lifetime, startDate: day(adSet?.startTime ?? c.startTime), endDate: day(adSet?.endTime ?? c.stopTime) ?? null,
+      countries: geo, ageMin: adSet?.targeting?.age_min as number | undefined, ageMax: adSet?.targeting?.age_max as number | undefined,
+    },
+    ads: ads.map((a) => ({ id: a.id, name: a.name, status: a.status.toLowerCase(), ...(a.effectiveStatus ? { effectiveStatus: a.effectiveStatus } : {}), ...(a.reviewFeedback?.length ? { reviewFeedback: a.reviewFeedback } : {}) })),
+  };
+}
+
+async function loadGoogle(id: string): Promise<CampaignDetail | null> {
+  const { campaigns } = await googleAdsApi.listCampaigns();
+  const c = campaigns.find((x) => x.id === id);
+  if (!c) return null;
+  // Bidding is read beside the settings: its current value is what an undo puts back. An unreadable one is left out, never guessed.
+  const [s, groups, bidding] = await Promise.all([googleAdsApi.getSettings(id), googleAdsApi.getAdGroups(id).catch(() => null), googleAdsApi.getBidding(id).catch(() => null)]);
+  const b = bidding?.bidding;
+  const net = s.settings.network;
+  return {
+    channel: "google", id, name: s.settings.name, status: c.status.toLowerCase(), objective: s.settings.channelType, currency: s.settings.budget.currencyCode,
+    current: {
+      name: s.settings.name, dailyBudget: s.settings.budget.amount, startDate: s.settings.startDate, endDate: s.settings.endDate,
+      ...(net ? { network: ["search", ...(net.searchPartners ? ["search_partners"] : []), ...(net.displayNetwork ? ["display"] : [])] } : {}),
+      ...(b?.managed && (b.strategy === "MAXIMIZE_CONVERSIONS" || b.strategy === "TARGET_CPA" || b.strategy === "TARGET_ROAS") ? { bidding: { strategy: b.strategy, form: b.form, ...(b.target !== undefined ? { target: b.target } : {}) } } : {}),
+    },
+    spent: c.budget?.spent,
+    ads: (groups?.ads ?? []).map((a) => ({ id: a.id, name: a.headlines[0] ?? "Ad", status: a.status.toLowerCase() })),
+  };
+}
+
+export async function loadLinkedIn(id: string): Promise<CampaignDetail | null> {
+  const { campaigns } = await linkedInAdsApi.managedCampaigns();
+  const c = campaigns.find((x) => x._id === id);
+  if (!c) return null;
+  const bidMode = LINKEDIN_BID_MODES.find((m) => m.value === c.linkedinBuild?.bidding)?.value;
+  return {
+    channel: "linkedin", id, name: c.name, status: String(c.status).toLowerCase(), objective: c.objective, currency: c.currency,
+    current: {
+      name: c.name, dailyBudget: c.budget?.daily, lifetimeBudget: c.budget?.total, endDate: day(c.schedule?.endsAt) ?? null, startDate: day(c.schedule?.activatedAt ?? c.schedule?.launchedAt),
+      // The bidding Peakhour built the campaign with; a campaign it did not build reports none, and the page says so.
+      ...(bidMode ? { bidding: { mode: bidMode, ...(c.linkedinBuild?.bidAmount !== undefined ? { amount: c.linkedinBuild.bidAmount } : {}) } } : {}),
+    },
+    // LinkedIn's list of ads is the creative ids the campaign holds; it reports no status of each one, and the campaign's own status is not an ad's.
+    spent: c.budget?.spent, ads: (c.linkedCreativeUrns ?? []).map((u) => ({ id: u, name: "Ad", status: "unknown", statusUnknown: true as const })),
+  };
+}
+
+export async function loadX(id: string, account: string | undefined): Promise<CampaignDetail | null> {
+  const accounts = await xAdsApi.listAccounts();
+  // The business's default ad account first (it is where its campaigns are made), then its other enabled ones; an account named in the address is the only one asked.
+  const order = account ? [account] : [...new Set([accounts.defaultId, ...(accounts.enabledIds ?? []), accounts.accounts[0]?.id].filter((x): x is string => !!x))];
+  for (const acct of order) {
+    const campaigns = await xAdsApi.listCampaigns(acct);
+    const c = campaigns.find((x) => x.id === id);
+    if (!c) continue;
+    // The campaign's own funding instrument names its currency; the account's first one is not the campaign's.
+    const funding = await xAdsApi.listFundingInstruments(acct).catch(() => []);
+    const currency = (funding.find((f) => f.id === c.fundingInstrumentId) ?? (funding.length === 1 ? funding[0] : undefined))?.currency;
+    // Its ads: the promoted posts of each of its ad groups. A read that fails is "not listed", never "no ads".
+    const ads = await loadXAds(acct, id);
+    return {
+      channel: "x", id, account: acct, name: c.name, status: c.status.toLowerCase(), currency,
+      current: { name: c.name, dailyBudget: microsToDollars(c.dailyBudgetAmountLocalMicro), lifetimeBudget: c.totalBudgetAmountLocalMicro ? microsToDollars(c.totalBudgetAmountLocalMicro) : undefined, startDate: day(c.startTime), endDate: day(c.endTime) ?? null },
+      ads: ads ?? [], adsListed: ads !== null,
+    };
+  }
+  return null;
+}
+
+export async function loadXAds(account: string, campaignId: string): Promise<CampaignDetail["ads"] | null> {
+  try {
+    const lineItems = await xAdsApi.listLineItems(account, campaignId);
+    const lists = await Promise.all(lineItems.map((li) => xAdsApi.listPromotedTweets(account, li.id)));
+    return lists.flat().map((t) => ({ id: t.id, name: `Post ${t.tweetId}`, status: t.status.toLowerCase(), ...(t.approvalStatus ? { effectiveStatus: t.approvalStatus } : {}) }));
+  } catch {
+    return null;
+  }
+}
+
+export async function loadTikTok(id: string): Promise<CampaignDetail | null> {
+  const c = await tiktokAdsApi.getCampaign(id);
+  // TikTok lists its ads through the api; a failed read says "not listed here", never "no ads".
+  const listedRes = await tiktokAdsApi.listAds(id).catch(() => null);
+  const listed = listedRes ? listedRes.ads : null;
+  return {
+    channel: "tiktok", id, account: c.adAccountId, name: c.name, status: c.status.toLowerCase(), objective: c.objective?.replace(/_/g, " "), currency: c.currency,
+    // The campaign's lifetime figure is shown only when the campaign has one; a daily-only campaign edits its daily budget.
+    current: { name: c.name, dailyBudget: c.budget.daily, lifetimeBudget: c.budget.total, startDate: day(c.schedule.startsAt), endDate: day(c.schedule.endsAt) ?? null },
+    spent: c.budget.spent,
+    ads: (listed ?? []).map((a) => (a.status ? { id: a.id, name: a.name, status: a.status === "enable" ? "active" : a.status === "disable" ? "paused" : a.status } : { id: a.id, name: a.name, status: "unknown", statusUnknown: true as const })),
+    adsListed: listed !== null,
+    adsMore: listedRes?.more === true ? true : undefined,
+    stats: c.stats,
+  };
+}
+
+/** One campaign on its own channel, read live through that channel's routes. A failed read is an error with Try again, never "not found". */
+export function useCampaignDetail(channel: SettingsChannelKey | null, id: string, account?: string): CampaignDetailState {
+  const q = useQuery({
+    queryKey: ["growth-campaign-detail", channel, id, account ?? null],
+    enabled: channel !== null,
+    retry: false,
+    staleTime: 30_000,
+    queryFn: () => (channel === "meta" ? loadMeta(id, account) : channel === "google" ? loadGoogle(id) : channel === "linkedin" ? loadLinkedIn(id) : channel === "tiktok" ? loadTikTok(id) : loadX(id, account)),
+  });
+  if (channel === null) return { kind: "missing" };
+  if (q.isError) return { kind: "error", reason: q.error instanceof Error ? q.error.message : undefined, refetch: () => void q.refetch() };
+  if (q.isPending) return { kind: "loading" };
+  if (!q.data) return { kind: "missing" };
+  return { kind: "ready", detail: q.data, refetch: () => void q.refetch() };
+}

@@ -1,14 +1,7 @@
-import type { Metadata } from "next";
-import { CommerceChannels } from "@/components/commerce/channels";
+import { redirect } from "next/navigation";
+import { redirectTarget } from "@/lib/commerce-redirect";
 
-export const metadata: Metadata = {
-  title: "Sales channels · Commerce",
-};
-
-/**
- * Commerce → Channels. The four channel archetypes (D2C live; Marketplace /
- * Quick Commerce / General Trade on the roadmap). Gated on `commerce.nav`.
- */
-export default function CommerceChannelsPage() {
-  return <CommerceChannels />;
+/** Renamed in the Console redesign: this address now opens /dashboard/commerce. */
+export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  redirect(redirectTarget("/dashboard/commerce", await searchParams));
 }

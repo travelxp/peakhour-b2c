@@ -1,14 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { Flag, Search } from "lucide-react";
+import { Flag } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   useDeleteContactData,
@@ -25,18 +25,23 @@ import { useOrgMembers } from "@/hooks/use-control-plane";
 import { useAuth } from "@/providers/auth-provider";
 import { WaComposer, useComposerMemory, useReplyWindow } from "@/components/inbox/wa-composer";
 import { HeldBadge, useThreadHoldFlow } from "@/components/inbox/legal-hold";
+import { canSeeManagePanel } from "@/lib/legal-hold";
 import { Bubble, DaySeparator } from "@/components/inbox/message-bubble";
 import type { MessageMedia } from "@/lib/inbox-media";
-import { ChannelChip, StatusPill, TestChip, UnreadDot } from "@/components/inbox/inbox-badges";
-import { ManagePanel } from "@/components/inbox/manage-panel";
+import { StatusPill, TestChip, UnreadDot } from "@/components/inbox/inbox-badges";
 import { ThreadHeader } from "@/components/inbox/thread-header";
 import { AssigneeBadge, CsatBadge, TagChips, TimerChip, ViewersText } from "@/components/inbox/desk-badges";
 import { SavedViews } from "@/components/inbox/saved-views";
 import { ThreadDeskControls } from "@/components/inbox/desk-controls";
 import { NoteCard } from "@/components/inbox/note-card";
 import { NotesPanel } from "@/components/inbox/notes-panel";
-import { AiPauseControl } from "@/components/inbox/ai-pause";
-import { TeamDeskSheet } from "@/components/inbox/team-desk-card";
+import { AiPausedBanner } from "@/components/inbox/ai-pause";
+import { ChannelLogo } from "@/components/console/channel-logo";
+import { ConfirmAction } from "@/components/console/confirm-action";
+import { ErrorState } from "@/components/console/page-states";
+import { ConversationList, ListShortcutHint, useListShortcuts } from "@/components/inbox/conversation-list";
+import { Toolbar } from "@/components/console/toolbar";
+import { useNeedsYou } from "@/hooks/use-needs-you";
 import { useDeleteNote, useDeskTags, useDeskTeam, usePresence, useThreadNotes, useChatAssistant } from "@/hooks/use-inbox-desk";
 import {
   ASSIGNEE_FILTERS,
@@ -54,7 +59,6 @@ import { deskViewFromParams, tagFromParam } from "@/lib/desk-list-params";
 import { TopicFilterBanner } from "@/components/inbox/topic-filter-banner";
 import { CustomerPanel } from "@/components/inbox/customer-panel";
 import { HandoverCard, StorefrontFooter } from "@/components/inbox/storefront-live";
-import { ResumeDraftDialog } from "@/components/inbox/resume-draft-dialog";
 import {
   memberNameLookup,
   replyingAsLine,
@@ -66,11 +70,13 @@ import {
   type ReplyWindow,
   handBackToast,
   RESUME_DRAFT_BODY_NO_ASSISTANT,
+  RESUME_DRAFT_BODY,
 } from "@/lib/wa-inbox-reply";
 import { listFetchState, showsRows, showsSkeleton } from "@/lib/list-fetch-state";
 import { canExportConversations, downloadConversationExport, expiryBanner, threadExportPath } from "@/lib/wa-conversation-export";
 import {
   actionError,
+  maskedCustomerLabel,
   canChangeConversation,
   canDeleteContactData,
   deleteContactToast,
@@ -82,7 +88,6 @@ import {
   type Channel,
   DEFAULT_STATUS_FILTER,
   SEARCH_DEBOUNCE_MS,
-  STATUS_FILTERS,
   channelOfThread,
   channelOfThreadKey,
   clockLabel,
@@ -97,7 +102,6 @@ import {
   loadReadMarks,
   markRead,
   mergeRows,
-  paneClasses,
   previewTime,
   readMarksKey,
   rowOfStorefront,
@@ -111,7 +115,22 @@ import {
   type InboxState,
   type ReadMarks,
   type StatusFilter,
+  CHANNEL_LABEL,
+  CONVERSATION_CHIPS,
+  chipOfFilters,
+  filtersOfChip,
+  type ConversationChip,
 } from "@/lib/inbox-view";
+
+// ★LOADED ON DEMAND (bundle budget): the team desk sheet and the manage panel are opened from a button, not shown with the list.
+const TeamDeskSheet = dynamic(() => import("@/components/inbox/team-desk-card").then((m) => m.TeamDeskSheet), {
+  ssr: false,
+  loading: () => <span data-loading="true" aria-hidden="true" className="inline-block h-8 w-28 shrink-0" />,
+});
+const ManagePanel = dynamic(() => import("@/components/inbox/manage-panel").then((m) => m.ManagePanel), {
+  ssr: false,
+  loading: () => <span data-loading="true" aria-hidden="true" className="inline-block h-8 w-24 shrink-0" />,
+});
 
 /**
  * The Conversations tab (Inbox phase 1): WhatsApp and storefront chats in one list, a thread beside it, and, below `lg`, the two as
@@ -211,6 +230,7 @@ export function ConversationsPane({
   const [channel, setChannel] = useState<ChannelFilter>("all");
   const [status, setStatus] = useState<StatusFilter>(DEFAULT_STATUS_FILTER);
   const [searchRaw, setSearchRaw] = useState("");
+  const needs = useNeedsYou();
   const q = searchTerm(useDebounced(searchRaw, SEARCH_DEBOUNCE_MS));
   // ★TEAM DESK FILTERS LIVE IN THE URL (`?assignee=mine&tag=<id>`), like the lane does, so a reload, a bookmark or a shared link keeps them.
   //  Read once for the first render and written on every change; a new filter is a new query key, so the list starts from its first page.
@@ -287,6 +307,11 @@ export function ConversationsPane({
   const loadingMore = wa.isFetchingNextPage || storefront.isFetchingNextPage;
   const notice = channel === "storefront" ? null : <WaNoticeCard state={waState} />;
   const expiry = expiryBanner(wa.expiringCount, wa.expiringFrom);
+  // ★A COUNT ONLY WHEN IT IS KNOWN: the Needs-you queue's own count when the api gives one, else the active chip's rows once every page of
+  //  them has loaded (a search narrows the list, so it is not a count). Never a 0 for "not read".
+  const chipCountKey = chipOfFilters(status, assignee);
+  const complete = listState === "ready" && !pagesRemain && !q && channel === "all" && !deskFiltered && topic === null;
+  const chipCount: number | null = chipCountKey === "needs_you" && typeof needs.alsoWaiting.inbox === "number" ? needs.alsoWaiting.inbox : complete && chipCountKey !== "open" ? rows.length : null;
 
   // ── the unread dot: kept in this browser ──────────────────────────────────────────────────────────────────────────────
   const marksKey = readMarksKey(user?._id, business?._id);
@@ -305,7 +330,6 @@ export function ConversationsPane({
   useEffect(() => {
     if (marks) saveReadMarks(browserStorage(), marksKey, marks);
   }, [marks, marksKey]);
-  const open = (row: Pick<InboxRow, "threadId">) => onSelect(row.threadId);
 
   // ── the open conversation ─────────────────────────────────────────────────────────────────────────────────────────────
   const selectedChannel = selected ? channelOfThread(selected) : null;
@@ -396,8 +420,6 @@ export function ConversationsPane({
     if (el && atBottom.current) el.scrollTop = el.scrollHeight;
   }, [selected, lastShown]);
 
-  const panes = paneClasses(selected);
-  const now = new Date();
   const timeline = useMemo(() => timelineOf(messages ?? [], notes), [messages, notes]);
   const days = useMemo(() => groupByDay(timeline, new Date()), [timeline]);
   // a bubble's key is its place in the whole conversation, not in its day, so a message arriving never re-keys the ones before it
@@ -409,11 +431,13 @@ export function ConversationsPane({
   // a WhatsApp chat promises an assistant reply only once the settings have answered that "Order messages only" is off
   const assistant = useChatAssistant(openChannel);
   const assistantReplies = assistant === "replies";
-  const returnToAi = waThread ? handoverAction(waThread.status, assistantReplies) : null;
+  const returnToAi = waThread ? handoverAction(waThread.status) : null;
   // ★THE DIALOG SPEAKS OF THE CHAT THAT IS OPEN (SA-12): a Messenger or Instagram chat is read through the WhatsApp mount, so the mount is not the channel
   const eraseWords = deleteCopy(channelOfThreadKey(selected));
   const threadStateOf: InboxState = openThread?.state ?? (waThread?.needsYou ? "needs_you" : "open");
   const done = openThread ? doneAction(threadStateOf, canChange) : null;
+  // Done can hand the chat back to the assistant (a person holds it and the assistant answers), and a hand-back is always confirmed
+  const doneConfirm = assistantReplies && selectedChannel === "whatsapp" && waThread?.status === "escalated" ? "Marks this chat done and hands it back to the assistant" : "Marks this chat done";
   const updatedAtMs = waThread?.updatedAt ? Date.parse(waThread.updatedAt) : undefined;
 
   function handBack(threadId: string, thread: NonNullable<typeof waThread>) {
@@ -437,207 +461,121 @@ export function ConversationsPane({
     );
   }
 
-  return (
+
+  const initialsOf = (t: string) => t.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
+  // ★STABLE, so a poll that changes no row does not redraw the list: the unread look comes from the row's `data-unread`, and the clock ticks a minute at a time
+  const [minute, setMinute] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setMinute(Date.now()), 60_000);
+    return () => clearInterval(id);
+  }, []);
+  const viewerId = user?._id;
+  const renderRow = useCallback(
+    (row: InboxRow) => (
+      <>
+        <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full bg-muted text-xs font-semibold">
+          {initialsOf(row.title)}
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="flex items-center justify-between gap-2">
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="hidden group-data-[unread]:contents">
+                <UnreadDot />
+              </span>
+              <span className="truncate text-sm font-medium group-data-[unread]:font-semibold">{row.title}</span>
+            </span>
+            <span className="flex shrink-0 items-center gap-1.5">
+              {row.priority === "high" && <Flag className="size-3.5 text-warning-on-tint" role="img" aria-label="High priority" />}
+              <span className="text-micro text-muted-foreground">{previewTime(row.updatedAt, new Date(minute))}</span>
+            </span>
+          </span>
+          <span className="truncate text-xs text-muted-foreground">{row.preview || "…"}</span>
+          <span className="flex flex-wrap items-center gap-1 text-micro text-muted-foreground">
+            {row.channel === "storefront" ? <span>{CHANNEL_LABEL.storefront}</span> : <ChannelLogo channel={row.channel} showName size={12} className="text-micro" />}
+            <AssigneeBadge assignee={row.assignee} />
+            {row.test && <TestChip />}
+            <HeldBadge held={row.held} />
+            <StatusPill status={row.status} needsYou={row.needsYou} state={row.state} />
+            <TimerChip timer={row.timer} />
+            <TagChips tagIds={row.tagIds} tags={deskTags} max={3} />
+          </span>
+          <ViewersText line={viewersLine(row.viewers, viewerId)} />
+        </span>
+      </>
+    ),
+    [deskTags, viewerId, minute],
+  );
+  const rowUnread = useCallback((r: InboxRow) => (marks ? isUnread(r, marks) : false), [marks]);
+  const rowKeys = useMemo(() => rows.map((r) => r.threadId), [rows]);
+  useListShortcuts({ keys: rowKeys, selected, onSelect, enabled: true });
+
+  const listHeader = (
     <>
-      {/* H2: the same count the weekly email states. Shown only when something is about to be deleted. */}
-      {expiry && (
-        <div role="status" className="mb-4 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
-          <p className="font-medium">{expiry.heading}</p>
-          <p className="mt-0.5 text-muted-foreground">{expiry.body}</p>
-          <Button size="sm" variant="outline" className="mt-2" onClick={() => setExpiringOnly((v) => !v)}>
-            {expiringOnly ? "Show all conversations" : "Show only those"}
-          </Button>
+      {notice}
+      {/* ⚠️★★★`showsSkeleton` — `waiting` is a disabled query, and a skeleton for it never resolves. */}
+      {showsSkeleton(listState) && (
+        <div className="space-y-2 p-2" role="status" aria-label="Loading conversations">
+          {[0, 1, 2].map((i) => (
+            <Skeleton key={i} className="h-14 w-full" />
+          ))}
         </div>
       )}
-      {/* H2: the way back from the filter even when the count is gone (the last expiring conversation was exported and aged out) */}
-      {expiringOnly && !expiry && (
-        <div className="mb-4 flex items-center gap-3 rounded-lg border p-3 text-sm">
-          <p className="text-muted-foreground">Showing only conversations about to be deleted.</p>
-          <Button size="sm" variant="outline" onClick={() => setExpiringOnly(false)}>
-            Show all conversations
-          </Button>
+      {listState === "paused" && (
+        <div className="p-2">
+          <WaitingForConnection what="conversations" />
         </div>
       )}
-
-      {/* Team desk (I3a): the pause of the shopper assistant, with the words from the api. A banner with Resume while it is paused. */}
-      <AiPauseControl role={role} variant="inbox" />
-
-      <div className={`mb-3 space-y-2 ${selected ? "max-lg:hidden" : ""}`}>
-        {topic && <TopicFilterBanner topic={topic} />}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5" role="group" aria-label="Status">
-            {STATUS_FILTERS.map((f) => (
-              <Button key={f.value} size="xs" variant={status === f.value ? "default" : "outline"} aria-pressed={status === f.value} onClick={() => setStatus(f.value)}>
-                {f.label}
-              </Button>
-            ))}
-          </div>
-          <div className="flex shrink-0 items-center gap-1.5">
-            <TeamDeskSheet role={role} />
-            <ManagePanel role={role} canExport={canExport} exporting={exporting} onRunExport={runExport} onOpenThread={(id) => onSelect(id)} />
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Assignee">
-            {ASSIGNEE_FILTERS.map((f) => (
-              <Button key={f.value} size="xs" variant={assignee === f.value ? "secondary" : "ghost"} aria-pressed={assignee === f.value} onClick={() => setDeskFilters({ assignee: f.value, tag })}>
-                {f.label}
-              </Button>
-            ))}
-          </div>
-          {(deskTags?.length || tag) && (
-            <select
-              aria-label="Tag"
-              value={tag ?? ""}
-              onChange={(e) => setDeskFilters({ assignee, tag: tagFromParam(e.target.value) })}
-              className="h-6 rounded-md border bg-background px-1.5 text-xs"
-            >
-              <option value="">All tags</option>
-              {(deskTags ?? []).map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-              {tag && !(deskTags ?? []).some((t) => t.id === tag) && <option value={tag}>A tag that was removed</option>}
-            </select>
-          )}
-          <Button
-            size="xs"
-            variant={priority === "high" ? "secondary" : "ghost"}
-            aria-pressed={priority === "high"}
-            onClick={() => setDeskFilters({ assignee, tag, priority: priority === "high" ? "all" : "high" })}
-          >
-            <Flag />
-            High priority
-          </Button>
-          {deskFiltered && (
-            <Button size="xs" variant="ghost" onClick={() => setDeskFilters({ assignee: "all", tag: null, priority: "all" })}>
-              Clear filters
-            </Button>
-          )}
-        </div>
-        <SavedViews role={role} page={pageFilters} onApply={applyPage} />
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Channel">
-            {visibleChannelFilters(seenChannels, channel).map((f) => (
-              <Button key={f.value} size="xs" variant={channel === f.value ? "secondary" : "ghost"} aria-pressed={channel === f.value} onClick={() => setChannel(f.value)}>
-                {f.label}
-              </Button>
-            ))}
-          </div>
-          <div className="relative min-w-40 flex-1">
-            <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={searchRaw}
-              onChange={(e) => setSearchRaw(e.target.value)}
-              placeholder="Name, last 4 digits or order number"
-              aria-label="Search conversations"
-              className="h-8 pl-7 text-xs"
-              maxLength={80}
-            />
-          </div>
-        </div>
+      {listState === "error" && <ErrorState what="your conversations" reason="This is a problem loading the list, not an empty inbox." onRetry={retryList} />}
+      {listState === "empty" && <p className="rounded-lg border bg-card p-4 text-sm text-muted-foreground">{emptyListText(channel, waState, { status, search: q, deskFiltered: deskFiltered || topic !== null })}</p>}
+      {/* ⚠️★★★A FAILED REFRESH SAYS SO WITHOUT TAKING THE ROWS AWAY. This lane polls every thirty seconds, so `error` here is
+          usually a failed BACKGROUND refetch with the last good list still behind it. */}
+      {listState === "stale" && (
+        <p className="px-2 pb-1 text-micro text-muted-foreground">
+          Couldn&apos;t refresh just now — showing the last update.{" "}
+          <button onClick={retryList} className="underline underline-offset-2">
+            Try again
+          </button>
+        </p>
+      )}
+      {listState === "ready" && rows.length === 0 && (
+        <p className="rounded-lg border bg-card p-4 text-sm text-muted-foreground" data-testid="keep-looking">
+          None of the conversations loaded so far match. Show more conversations below to keep looking.
+        </p>
+      )}
+    </>
+  );
+  const listFooter =
+    showsRows(listState) && (moreWa || moreSf) ? (
+      <div className="p-2 text-center">
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={loadingMore}
+          onClick={() => {
+            if (moreWa) void wa.fetchNextPage();
+            if (moreSf) void storefront.fetchNextPage();
+          }}
+        >
+          {loadingMore ? "Loading…" : "Show more conversations"}
+        </Button>
       </div>
+    ) : null;
 
-      <div className="grid gap-6 lg:grid-cols-[340px_1fr]">
-        {/* Thread list */}
-        <Card className={`max-h-[70vh] overflow-y-auto p-2 ${panes.list}`}>
-          {notice}
-          {/* ⚠️★★★`showsSkeleton` — `waiting` is a disabled query, and a skeleton for it never resolves. */}
-          {showsSkeleton(listState) && (
-            <div className="space-y-2 p-2">
-              {[0, 1, 2].map((i) => (
-                <Skeleton key={i} className="h-14 w-full" />
-              ))}
-            </div>
-          )}
-          {listState === "paused" && (
-            <div className="p-2">
-              <WaitingForConnection what="conversations" />
-            </div>
-          )}
-          {listState === "error" && (
-            <div className="space-y-2 p-4 text-center">
-              <p className="text-sm font-medium">Couldn&apos;t load your conversations</p>
-              <p className="text-xs text-muted-foreground">This is a problem loading the list, not an empty inbox.</p>
-              <Button size="sm" variant="outline" onClick={retryList}>
-                Retry
-              </Button>
-            </div>
-          )}
-          {listState === "empty" && <p className="p-4 text-sm text-muted-foreground">{emptyListText(channel, waState, { status, search: q, deskFiltered: deskFiltered || topic !== null })}</p>}
-          {/* ⚠️★★★A FAILED REFRESH SAYS SO WITHOUT TAKING THE ROWS AWAY. This lane polls every thirty seconds, so `error` here is
-              usually a failed BACKGROUND refetch with the last good list still behind it. */}
-          {listState === "stale" && (
-            <p className="px-2 pb-1 text-micro text-muted-foreground">
-              Couldn&apos;t refresh just now — showing the last update.{" "}
-              <button onClick={retryList} className="underline underline-offset-2">
-                Retry
-              </button>
-            </p>
-          )}
-          {listState === "ready" && rows.length === 0 && (
-            <p className="p-4 text-sm text-muted-foreground" data-testid="keep-looking">
-              None of the conversations loaded so far match. Show more conversations below to keep looking.
-            </p>
-          )}
-          {showsRows(listState) &&
-            rows.map((row) => {
-              const unread = marks ? isUnread(row, marks) : false;
-              return (
-                <button
-                  key={row.threadId}
-                  onClick={() => open(row)}
-                  className={`flex w-full min-w-0 flex-col gap-0.5 rounded-lg p-2.5 text-left hover:bg-muted ${selected === row.threadId ? "bg-muted" : ""}`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="flex min-w-0 items-center gap-1.5">
-                      {unread && <UnreadDot />}
-                      <span className={`truncate text-sm ${unread ? "font-semibold" : "font-medium"}`}>{row.title}</span>
-                    </span>
-                    <span className="flex shrink-0 items-center gap-1.5">
-                      {row.priority === "high" && <Flag className="size-3.5 text-warning-on-tint" role="img" aria-label="High priority" />}
-                      <AssigneeBadge assignee={row.assignee} />
-                      <span className="text-micro text-muted-foreground">{previewTime(row.updatedAt, now)}</span>
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1">
-                    <ChannelChip channel={row.channel} />
-                    {row.test && <TestChip />}
-                    <HeldBadge held={row.held} />
-                    <StatusPill status={row.status} needsYou={row.needsYou} state={row.state} />
-                    <TimerChip timer={row.timer} />
-                    <TagChips tagIds={row.tagIds} tags={deskTags} max={3} />
-                  </div>
-                  <span className="truncate text-xs text-muted-foreground">{row.preview || "…"}</span>
-                  <ViewersText line={viewersLine(row.viewers, user?._id)} />
-                </button>
-              );
-            })}
-          {showsRows(listState) && (moreWa || moreSf) && (
-            <div className="p-2 text-center">
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={loadingMore}
-                onClick={() => {
-                  if (moreWa) void wa.fetchNextPage();
-                  if (moreSf) void storefront.fetchNextPage();
-                }}
-              >
-                {loadingMore ? "Loading…" : "Show more conversations"}
-              </Button>
-            </div>
-          )}
-        </Card>
+  function pickChip(chip: ConversationChip) {
+    const f = filtersOfChip(chip);
+    setStatus(f.status);
+    if (chip === "mine") setDeskFilters({ assignee: "mine", tag });
+    else if (assignee === "mine") setDeskFilters({ assignee: "all", tag });
+  }
 
-        {/* Thread view */}
-        <Card className={`h-[calc(100dvh-13rem)] min-h-0 flex-col overflow-hidden p-0 lg:h-auto lg:max-h-[70vh] ${panes.thread}`}>
+  const threadCard = (
+
+        <Card className="flex h-[calc(100dvh-13rem)] min-h-0 flex-col overflow-hidden p-0 lg:h-auto lg:max-h-[70vh]">
           {!selected && <div className="flex flex-1 items-center justify-center p-8 text-sm text-muted-foreground">Select a conversation to view it.</div>}
           {selected && (
             <>
               <ThreadHeader
-                title={contactName || (selectedChannel === "storefront" ? "Storefront visitor" : selected.split(":").slice(2).join(":"))}
+                title={contactName || (selectedChannel === "storefront" ? "Storefront visitor" : maskedCustomerLabel(null, selected))}
                 channel={selected ? openChannel : "whatsapp"}
                 status={(selectedChannel === "storefront" ? sfThread?.status : waThread?.status) ?? "active"}
                 needsYou={selectedChannel === "whatsapp" && waThread?.needsYou === true}
@@ -678,24 +616,34 @@ export function ConversationsPane({
                         variant: returnToAi.variant,
                         pending: resume.isPending,
                         disabled: resume.isPending || replyInFlight,
-                        // ★A reply written and not sent is asked about first (SA-12), as it is under a website chat
-                        onClick: () => (draftAtRisk(composerMemory) ? setConfirmHandBack(true) : handBack(selected, waThread)),
+                        // ★ALWAYS CONFIRMED (E4): handing back changes who answers the customer; a reply written and not sent is named in the confirm (SA-12)
+                        onClick: () => setConfirmHandBack(true),
                       }
                     : null
                 }
                 done={
                   done && openThread
-                    ? { label: done.label, pending: markDone.isPending, disabled: markDone.isPending || replyInFlight, onClick: () => runDone(selected, done.kind === "done") }
+                    ? { label: done.label, kind: done.kind, confirm: doneConfirm, pending: markDone.isPending, disabled: markDone.isPending || replyInFlight, onClick: () => runDone(selected, done.kind === "done") }
                     : null
                 }
                 customer={openThread ? { shown: showCustomer, onToggle: () => setShowCustomer((v) => !v) } : null}
                 onDeleteContact={((selectedChannel === "whatsapp" && waThread) || (selectedChannel === "storefront" && sfThread && sfThread.test !== true)) && canDeleteContactData(role) ? () => setConfirmErase(true) : null}
               />
               {hold.dialog}
-              <ResumeDraftDialog
-                body={assistantReplies ? undefined : RESUME_DRAFT_BODY_NO_ASSISTANT}
+              <ConfirmAction
                 open={confirmHandBack && Boolean(waThread)}
-                onKeep={() => setConfirmHandBack(false)}
+                onOpenChange={setConfirmHandBack}
+                title={`Hand ${contactName || "this customer"} back to the assistant?`}
+                what={
+                  assistantReplies
+                    ? "The Shopper assistant will answer their next messages without asking you. If it cannot answer something, it hands the conversation back to your team."
+                    : "The conversation goes back to the assistant's queue, and nobody on your team is asked about it until it hands back again."
+                }
+                where={CHANNEL_LABEL[openChannel]}
+                stops={draftAtRisk(composerMemory) ? (assistantReplies ? RESUME_DRAFT_BODY : RESUME_DRAFT_BODY_NO_ASSISTANT) : undefined}
+                confirmLabel="Hand back"
+                cancelLabel="Keep it with the team"
+                pending={resume.isPending}
                 onConfirm={() => {
                   setConfirmHandBack(false);
                   if (waThread && selected) handBack(selected, waThread);
@@ -795,6 +743,7 @@ export function ConversationsPane({
                         endsAt={waThread.replyWindowEndsAt}
                         replyingAs={replyingAsLine(selected, connection.data, dmStatus.data?.pages)}
                         store={composerStore}
+                        customerName={contactName}
                       />
                     </div>
                   )}
@@ -814,6 +763,113 @@ export function ConversationsPane({
             </>
           )}
         </Card>
+  );
+
+  return (
+    <>
+      {/* H2: the same count the weekly email states. Shown only when something is about to be deleted. */}
+      {expiry && (
+        <div role="status" className="mb-4 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
+          <p className="font-medium">{expiry.heading}</p>
+          <p className="mt-0.5 text-muted-foreground">{expiry.body}</p>
+          <Button size="sm" variant="outline" className="mt-2" onClick={() => setExpiringOnly((v) => !v)}>
+            {expiringOnly ? "Show all conversations" : "Show only those"}
+          </Button>
+        </div>
+      )}
+      {/* H2: the way back from the filter even when the count is gone (the last expiring conversation was exported and aged out) */}
+      {expiringOnly && !expiry && (
+        <div className="mb-4 flex items-center gap-3 rounded-lg border p-3 text-sm">
+          <p className="text-muted-foreground">Showing only conversations about to be deleted.</p>
+          <Button size="sm" variant="outline" onClick={() => setExpiringOnly(false)}>
+            Show all conversations
+          </Button>
+        </div>
+      )}
+
+      <AiPausedBanner />
+
+      <div className={`mb-3 space-y-2 ${selected ? "max-lg:hidden" : ""}`}>
+        {topic && <TopicFilterBanner topic={topic} />}
+        <div className="flex flex-wrap items-center gap-2">
+          <Toolbar
+            className="min-w-0 flex-1"
+            chips={CONVERSATION_CHIPS.map((c) => ({ ...c, ...(c.key === chipCountKey && chipCount !== null ? { count: chipCount } : {}) }))}
+            value={chipOfFilters(status, assignee)}
+            onChange={(k) => pickChip(k as ConversationChip)}
+            search={{ value: searchRaw, onChange: setSearchRaw, placeholder: "Search name, order number or words…" }}
+            moreFilters={
+              <div className="space-y-3 text-sm">
+                <div role="group" aria-label="Assignee" className="flex flex-wrap items-center gap-1.5">
+                  {ASSIGNEE_FILTERS.filter((f) => f.value !== "mine").map((f) => (
+                    <Button key={f.value} size="xs" variant={assignee === f.value ? "secondary" : "ghost"} aria-pressed={assignee === f.value} onClick={() => setDeskFilters({ assignee: f.value, tag })}>
+                      {f.label}
+                    </Button>
+                  ))}
+                </div>
+                {(deskTags?.length || tag) && (
+                  <select
+                    aria-label="Tag"
+                    value={tag ?? ""}
+                    onChange={(e) => setDeskFilters({ assignee, tag: tagFromParam(e.target.value) })}
+                    className="h-8 w-full rounded-md border bg-background px-1.5 text-xs"
+                  >
+                    <option value="">All tags</option>
+                    {(deskTags ?? []).map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                    {tag && !(deskTags ?? []).some((t) => t.id === tag) && <option value={tag}>A tag that was removed</option>}
+                  </select>
+                )}
+                <Button size="xs" variant={priority === "high" ? "secondary" : "ghost"} aria-pressed={priority === "high"} onClick={() => setDeskFilters({ assignee, tag, priority: priority === "high" ? "all" : "high" })}>
+                  <Flag aria-hidden="true" />
+                  High priority
+                </Button>
+                {deskFiltered && (
+                  <Button size="xs" variant="ghost" onClick={() => setDeskFilters({ assignee: "all", tag: null, priority: "all" })}>
+                    Clear filters
+                  </Button>
+                )}
+                <SavedViews role={role} page={pageFilters} onApply={applyPage} />
+              </div>
+            }
+          />
+          <div className="flex shrink-0 items-center gap-1.5">
+            <TeamDeskSheet role={role} />
+            {canSeeManagePanel(role, canExport) && <ManagePanel role={role} canExport={canExport} exporting={exporting} onRunExport={runExport} onOpenThread={(id) => onSelect(id)} />}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Channel">
+          {visibleChannelFilters(seenChannels, channel).map((f) => (
+            <button
+              key={f.value}
+              type="button"
+              aria-pressed={channel === f.value}
+              onClick={() => setChannel(f.value)}
+              className={`whitespace-nowrap rounded-full border px-2.5 py-0.5 text-sm ${channel === f.value ? "border-primary bg-primary text-primary-foreground" : "bg-card"}`}
+            >
+              {f.value === "all" ? "All channels" : f.value === "storefront" ? CHANNEL_LABEL.storefront : <ChannelLogo channel={f.value} showName />}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div data-slot="queue-split" className="grid items-start gap-3.5 lg:grid-cols-[340px_minmax(0,1fr)]">
+        <div data-slot="queue-list" className={`min-w-0 ${selected ? "max-lg:hidden" : ""}`}>
+          {listHeader}
+          {showsRows(listState) && <ConversationList rows={rows} selected={selected} onSelect={onSelect} renderRow={renderRow} isUnread={rowUnread} />}
+          {showsRows(listState) && rows.length > 0 && <ListShortcutHint />}
+          {listFooter}
+        </div>
+        <div data-slot="queue-detail" className={`flex min-w-0 flex-col gap-3 ${selected ? "" : "max-lg:hidden"}`}>
+          {selected ? (
+            threadCard
+          ) : (
+            <div className="rounded-lg border bg-card p-8 text-center text-sm text-muted-foreground">Select a conversation to view it.</div>
+          )}
+        </div>
       </div>
     </>
   );

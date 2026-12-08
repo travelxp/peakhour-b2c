@@ -11,8 +11,8 @@ import { ProductPicker } from "@/components/studio/product-picker";
 import { usePeaksLeft } from "@/components/studio/studio-quote";
 import { BRAND_KIT_QUERY_KEY, getBrandKit } from "@/lib/api/brand-kit";
 import { ApiError } from "@/lib/api";
-import type { PostFormat, PostIdea } from "@/lib/api/creative";
-import type { BriefBody, BriefPatch, BriefWarning } from "@/lib/api/creative-studio";
+import type { PlanIdea, PostFormat, PostIdea } from "@/lib/api/creative";
+import type { BriefBody, BriefPatch, BriefWarning, PreviewCount } from "@/lib/api/creative-studio";
 import {
   useCreateBrief,
   useConnectedChannels,
@@ -27,11 +27,14 @@ import { usePostIdeas, useStudioAvailability, useStudioPrefs } from "@/hooks/use
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { STUDIO_CHANNELS } from "@/lib/studio-publish";
 import {
+  affordableCount,
   affordableUnits,
   isNotReleased,
   linePlaceholder,
   photoMediaIdsFor,
+  PLAN_IDEA_KIND,
   planBlock,
+  planIdeaLine,
   receiptsOf,
   STUDIO_PATHS,
   studioRefusal,
@@ -51,7 +54,7 @@ interface Form {
   line: string;
   language: string;
   format: PostFormat;
-  count: 3 | 4;
+  count: PreviewCount;
   /** undefined until touched: the business setting then decides (the api reads it). */
   noAiPeople: boolean | undefined;
   /** Words only: the platform the words are written for; null while none is chosen. */
@@ -68,14 +71,19 @@ const emptyForm = (kind: Form["kind"] = "image"): Form => ({ kind, productIds: [
  * is asked of the saved plan. While previews are not available nothing is saved until "Save this plan" is pressed, so no plan piles up
  * for a screen nobody can use. The price is asked when the bar is on screen; the receipts go back on the press.
  */
-export function BriefScreen() {
+export function BriefScreen({ embeddedIdeaId, planIdea }: { embeddedIdeaId?: string; planIdea?: PlanIdea } = {}) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
-  const ideaId = params.get("idea");
-  const productsParam = params.get("products");
-  const kindParam = params.get("kind");
-  const savedId = params.get("c");
+  // Embedded in Make (the idea picked in the list): the idea is the prop, and the address holds none of the plan (no `?c=`), so picking
+  // another idea never reopens the last one's saved plan.
+  const embedded = embeddedIdeaId !== undefined || planIdea !== undefined;
+  const ideaId = embedded ? embeddedIdeaId : params.get("idea");
+  const productsParam = embedded ? null : params.get("products");
+  const kindParam = embedded ? null : params.get("kind");
+  /** `?count=2` (the plan's "Make 2 more versions"): how many previews the plan starts with. Anything but 2, 4 or 6 is the usual 4. */
+  const countParam = embedded ? null : params.get("count");
+  const savedId = embedded ? null : params.get("c");
 
   const availability = useStudioAvailability();
   const { proTools } = useStudioPrefs();
@@ -136,7 +144,7 @@ export function BriefScreen() {
         line: v.brief.line,
         language: v.brief.language,
         format: v.brief.format,
-        count: v.brief.count === 3 ? 3 : 4,
+        count: v.brief.count >= 2 && v.brief.count <= 6 ? (v.brief.count as PreviewCount) : 4,
         noAiPeople: undefined,
         platform: v.brief.platform ?? null,
       });
@@ -144,6 +152,12 @@ export function BriefScreen() {
       setServerPlatform(v.brief.platform ?? null);
       setWarnings(v.warnings);
       setHydrated(true);
+      setInitialised(true);
+      return;
+    }
+    if (planIdea) {
+      // A Content Plan idea: its words start the plan (the merchant can change them), and the product is theirs to pick.
+      setForm({ ...emptyForm(), line: planIdeaLine(planIdea) });
       setInitialised(true);
       return;
     }
@@ -163,9 +177,9 @@ export function BriefScreen() {
       setInitialised(true);
       return;
     }
-    setForm({ ...emptyForm(kindParam === "words" ? "words" : "image"), productIds: (productsParam ?? "").split(",").filter(Boolean).slice(0, 3) });
+    setForm({ ...emptyForm(kindParam === "words" ? "words" : "image"), productIds: (productsParam ?? "").split(",").filter(Boolean).slice(0, 3), ...(countParam === "2" || countParam === "6" ? { count: Number(countParam) as PreviewCount } : {}) });
     setInitialised(true);
-  }, [initialised, savedId, saved.data, ideaId, ideas.data, productsParam, kindParam]);
+  }, [initialised, savedId, saved.data, ideaId, ideas.data, productsParam, kindParam, countParam, planIdea]);
 
   // A saved plan that has moved on (previews were made) belongs on the creative page.
   useEffect(() => {
@@ -182,7 +196,7 @@ export function BriefScreen() {
 
   const body: BriefBody = {
     kind: form.kind,
-    ...(idea ? { ideaId: idea.id, ideaKind: idea.kind } : {}),
+    ...(planIdea ? { ideaId: planIdea.id, ideaKind: PLAN_IDEA_KIND } : idea ? { ideaId: idea.id, ideaKind: idea.kind } : {}),
     productIds: form.productIds,
     line: form.line.trim(),
     language: form.language,
@@ -231,9 +245,11 @@ export function BriefScreen() {
             setWarnings(r.warnings);
             setServerNoAi(r.brief.noAiPeople);
             setServerPlatform(r.brief.platform ?? null);
-            const next = new URLSearchParams(params.toString());
-            next.set("c", r.creativeId);
-            router.replace(`${pathname}?${next.toString()}`);
+            if (!embedded) {
+              const next = new URLSearchParams(params.toString());
+              next.set("c", r.creativeId);
+              router.replace(`${pathname}?${next.toString()}`);
+            }
           } else {
             const { kind: _kind, platform: _platform, ...rest } = body;
             void _kind;
@@ -305,10 +321,12 @@ export function BriefScreen() {
       setCreativeId(null);
       setSynced(null);
       setWarnings([]);
-      const next = new URLSearchParams(params.toString());
-      next.delete("c");
-      const qs = next.toString();
-      router.replace(qs ? `${pathname}?${qs}` : pathname);
+      if (!embedded) {
+        const next = new URLSearchParams(params.toString());
+        next.delete("c");
+        const qs = next.toString();
+        router.replace(qs ? `${pathname}?${qs}` : pathname);
+      }
     }
   };
 
@@ -331,9 +349,11 @@ export function BriefScreen() {
 
   const unitPeaks = quote.quote?.main.perUnit?.peaksPerUnit;
   const instead = !words && refusal?.code === "CREDITS_EXHAUSTED" ? affordableUnits(refusal.left, unitPeaks, form.count, quote.quote?.cutout?.peaks ?? 0) : undefined;
+  // What the balance covers, as the largest count the plan offers (2, 4 or 6): the button says the same number it sets.
+  const insteadCount = affordableCount(instead);
   const makeInstead =
-    instead !== undefined && instead >= 3
-      ? { label: STUDIO_COPY.refusal.makeInstead(instead, "previews"), onPress: () => { setForm((f) => ({ ...f, count: 3 })); setRefusal(undefined); } }
+    insteadCount !== undefined && insteadCount < form.count
+      ? { label: STUDIO_COPY.refusal.makeInstead(insteadCount, "previews"), onPress: () => { setForm((f) => ({ ...f, count: insteadCount })); setRefusal(undefined); } }
       : undefined;
 
   const warnFor = (id: string) => warnings.find((w) => w.productId === id && w.code === "SMALL_PHOTO");
@@ -404,6 +424,7 @@ export function BriefScreen() {
         refusal={refusal}
         makeInstead={makeInstead}
         brandNudge={brandEmpty}
+        embedded={embedded}
         onLine={(line) => setForm((f) => ({ ...f, line }))}
         onLanguage={(language) => setForm((f) => ({ ...f, language }))}
         onFormat={(format) => setForm((f) => ({ ...f, format }))}

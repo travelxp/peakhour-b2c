@@ -20,12 +20,16 @@ describe("New campaign button (NC-1)", () => {
   it("lists the five channels with the right action, and the one-line promise", () => {
     const out = renderToStaticMarkup(<NewCampaignMenuBody options={newCampaignOptions([live("google_ads"), live("linkedin_ads"), live("linkedin_content")])} />);
     for (const name of ["Meta", "Google", "X", "LinkedIn", "TikTok"]) expect(out).toContain(`>${name}<`);
-    expect(out).toContain('href="/dashboard/ads?channel=google&amp;new=1"');
+    expect(out).toContain('href="/dashboard/growth/campaigns/new"');
     expect(out).toContain("Boost a post");
     expect(out).toContain("Starts from one of your LinkedIn posts");
     expect(out).toContain("Connect");
-    expect(out).toContain("TikTok ads aren&#x27;t in Peakhour yet");
-    expect(out).toContain("Not available yet");
+    // TikTok is a normal channel since 0f2b0225 (Phase 4 G5): not connected, it asks to Connect like Meta and X, never "not available".
+    expect(out).not.toContain("TikTok ads aren&#x27;t in Peakhour yet");
+    expect(out).not.toContain("Not available yet");
+    expect(out).not.toContain('data-state="unavailable"');
+    expect(newCampaignOptions([live("google_ads")]).find((o) => o.key === "tiktok")?.state).toBe("connect");
+    expect(newCampaignOptions([live("tiktok_ads")]).find((o) => o.key === "tiktok")?.state).toBe("connected");
     expect(out).toContain("Nothing spends until you turn it on: campaigns are saved paused, LinkedIn boosts as drafts. No Growth setup needed.");
   });
 

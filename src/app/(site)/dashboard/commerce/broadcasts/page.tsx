@@ -1,25 +1,7 @@
-import type { Metadata } from "next";
-import { BroadcastsPanel } from "@/components/commerce/broadcasts";
-import { PageShell, PageHeader } from "@/components/dashboard/page-shell";
-import { PageIntro } from "@/components/dashboard/page-intro";
+import { redirect } from "next/navigation";
+import { redirectTarget } from "@/lib/commerce-redirect";
 
-export const metadata: Metadata = {
-  title: "Promo messages · Commerce",
-};
-
-/**
- * Commerce -> Broadcasts. An approved WhatsApp marketing template to shoppers who opted in: review the audience and an
- * estimated Meta cost, confirm, and watch the results. A broadcast cannot be undone once it starts.
- */
-export default function CommerceBroadcastsPage() {
-  return (
-    <PageShell width="standard">
-      <PageHeader
-        title="Promo messages"
-        description="Send an offer on WhatsApp to shoppers who opted in, and see how it did."
-      />
-      <PageIntro id="broadcasts" />
-      <BroadcastsPanel />
-    </PageShell>
-  );
+/** Renamed in the Console redesign: this address now opens /dashboard/commerce/promos. */
+export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  redirect(redirectTarget("/dashboard/commerce/promos", await searchParams));
 }

@@ -2,6 +2,7 @@
 
 import { PageShell, PageHeader } from "@/components/dashboard/page-shell";
 import { useState } from "react";
+import Link from "next/link";
 import { useAuth } from "@/providers/auth-provider";
 import { updateProfile, type UserPreferences } from "@/lib/auth";
 import { useLocale } from "@/hooks/use-locale";
@@ -21,10 +22,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
-import { TimeZoneCombobox } from "@/components/ui/time-zone-combobox";
-import { browserZone } from "@/lib/time-zones";
 import { Button } from "@/components/ui/button";
-import { Separator } from "@/components/ui/separator";
 import { Globe, CalendarDays, Check } from "lucide-react";
 import { AvatarPicker } from "@/components/dashboard/avatar-picker";
 import { InboxAlertsCard } from "@/components/inbox/inbox-alerts-card";
@@ -38,15 +36,6 @@ const DATE_FORMAT_OPTIONS = [
   { value: "DD-MM-YY ddd", label: "DD-MM-YY ddd (31-12-26 Wed)" },
 ] as const;
 
-const NUMBER_FORMAT_OPTIONS = [
-  { value: "__browser__", label: "Browser default" },
-  { value: "en-US", label: "1,234.56 (US)" },
-  { value: "en-IN", label: "1,23,456.78 (India)" },
-  { value: "en-GB", label: "1,234.56 (UK)" },
-  { value: "de-DE", label: "1.234,56 (Germany)" },
-  { value: "fr-FR", label: "1 234,56 (France)" },
-] as const;
-
 export default function PreferencesPage() {
   const { user, refreshUser, org, orgs } = useAuth();
   const role = orgs.find((o) => o._id === org?._id)?.role ?? null;
@@ -54,14 +43,9 @@ export default function PreferencesPage() {
   const prefs = user?.preferences;
   const [saving, setSaving] = useState(false);
   const [dateFormat, setDateFormat] = useState(prefs?.dateFormat || "__browser__");
-  const [numberFormat, setNumberFormat] = useState(prefs?.numberFormat || "__browser__");
-  const [timezone, setTimezone] = useState(prefs?.timezone || "");
 
-  const browserTimezone = browserZone() ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const hasChanges =
-    (dateFormat === "__browser__" ? undefined : dateFormat) !== prefs?.dateFormat ||
-    (numberFormat === "__browser__" ? undefined : numberFormat) !== prefs?.numberFormat ||
-    (timezone || undefined) !== prefs?.timezone;
+    (dateFormat === "__browser__" ? undefined : dateFormat) !== prefs?.dateFormat;
 
   async function handleSave() {
     if (!user?.name) return;
@@ -69,10 +53,10 @@ export default function PreferencesPage() {
     try {
       await updateProfile({
         name: user.name,
+        // Time zone and number format are saved on General; keep whatever is stored there.
         preferences: {
+          ...(prefs ?? {}),
           dateFormat: dateFormat === "__browser__" ? undefined : dateFormat as UserPreferences["dateFormat"],
-          numberFormat: numberFormat === "__browser__" ? undefined : numberFormat as UserPreferences["numberFormat"],
-          timezone: timezone || undefined,
         },
       });
       await refreshUser();
@@ -90,7 +74,7 @@ export default function PreferencesPage() {
     <PageShell width="narrow">
       <PageHeader
         title="Preferences"
-        description="How you appear, and how dates, numbers and currencies are shown"
+        description="How you appear, and how dates are shown"
       />
 
       {/* ★ABOVE THE FORMATTING CARD, AND ON THIS PAGE RATHER THAN SETTINGS →
@@ -108,7 +92,7 @@ export default function PreferencesPage() {
             <div>
               <CardTitle>Display Preferences</CardTitle>
               <CardDescription>
-                Customize formatting to match your locale
+                Customise how dates are written
               </CardDescription>
             </div>
           </div>
@@ -138,40 +122,10 @@ export default function PreferencesPage() {
             </Select>
           </div>
 
-          <Separator />
-
-          <div className="grid gap-2 sm:grid-cols-2 sm:items-center">
-            <div>
-              <Label>Timezone</Label>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Current: {browserTimezone}
-              </p>
-            </div>
-            <TimeZoneCombobox ariaLabel="Timezone" value={timezone || browserTimezone} onChange={setTimezone} />
-          </div>
-
-          <Separator />
-
-          <div className="grid gap-2 sm:grid-cols-2 sm:items-center">
-            <div>
-              <Label>Number format</Label>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                How numbers and currency are displayed
-              </p>
-            </div>
-            <Select value={numberFormat} onValueChange={setNumberFormat}>
-              <SelectTrigger aria-label="Number format">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {NUMBER_FORMAT_OPTIONS.map((opt) => (
-                  <SelectItem key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          <p className="text-xs text-muted-foreground">
+            Time zone and number format are set in{" "}
+            <Link href="/dashboard/settings" className="underline underline-offset-2">Settings &gt; General</Link>.
+          </p>
 
           {hasChanges && (
             <div className="flex justify-end pt-2">

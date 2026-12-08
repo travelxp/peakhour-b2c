@@ -14,6 +14,26 @@ vi.mock("@/hooks/use-wa-marketing", () => ({
   useWaProducts: () => ({}),
   useWaTemplates: () => ({}),
 }));
+// The cart reminders view reads the window and the weekly detail; here the detail is "still loading" so the static markup holds only what this test is about.
+vi.mock("@/hooks/use-commerce-console", () => ({
+  useCartsDetail: () => ({ isPending: true, isError: false, data: undefined }),
+  useDeletePromoDraft: () => ({ mutate: vi.fn(), isPending: false, isError: false }),
+  usePromoDrafts: () => ({ data: [], isError: false }),
+  useRewritePromo: () => ({}),
+  useSavePromoDraft: () => ({}),
+  useSendPromoTest: () => ({}),
+}));
+vi.mock("@/components/console/window-picker", () => ({
+  useWindow: () => ({ window: "28d", days: 28, from: "2026-11-07", to: "2026-12-04", compareLabel: "vs the 28 days before" }),
+}));
+vi.mock("@/hooks/use-commerce-price", () => ({ useCommercePrice: () => undefined }));
+vi.mock("@/hooks/use-locale", () => ({
+  useLocale: () => ({
+    formatNumber: (n: number, o?: Intl.NumberFormatOptions) => new Intl.NumberFormat("en-US", o).format(n),
+    formatDate: (d: string) => d,
+    formatDateTime: (d: string) => d,
+  }),
+}));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
 
 const { WinBackView } = await import("./win-back");
@@ -36,8 +56,8 @@ describe("Win back carts", () => {
     expect(out).toContain("Off until you turn them on.");
     expect(out).toContain("Measured");
     expect(out).toContain("1,499.00");
-    expect(out).toContain('href="/dashboard/commerce/broadcasts"');
-    expect(out).not.toContain("data-tone");
+    expect(out).toContain('href="/dashboard/commerce/promos"');
+    expect(out).not.toContain("role=\"status\" data-tone");
   });
 
   it("shows Meta's approval as a wait, with the reason nothing is sent", () => {
@@ -79,7 +99,7 @@ describe("a broadcast row", () => {
   it("a scheduled one can be cancelled", () => {
     const out = renderToStaticMarkup(<BroadcastRow b={row()} currency="INR" onCancel={() => undefined} />);
     expect(out).toContain("Scheduled");
-    expect(out).toContain("Cancel broadcast");
+    expect(out).toContain("Cancel promo");
     expect(out).toContain("120 shoppers");
   });
 
@@ -91,7 +111,7 @@ describe("a broadcast row", () => {
         onCancel={() => undefined}
       />,
     );
-    expect(out).not.toContain("Cancel broadcast");
+    expect(out).not.toContain("Cancel promo");
     expect(out).toContain("cannot be cancelled or undone");
     expect(out).toContain("90 (90%)");
     expect(out).toContain("20 still waiting");

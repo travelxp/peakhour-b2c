@@ -124,7 +124,7 @@ describe("decisionNotice: a refusal as something to do", () => {
     expect(notice(code).link?.href).toBe("/dashboard/integrations");
   });
   it.each(["BLACKOUT", "CHANNEL_DENIED"])("%s sends the merchant to their rules", (code) => {
-    expect(notice(code).link?.href).toBe("/dashboard/growth/rules");
+    expect(notice(code).link?.href).toBe("/dashboard/settings/autonomy");
   });
   it("an expired answer says nothing changed", () => {
     expect(notice("EXPIRED")).toMatchObject({ tone: "bad", text: expect.stringContaining("nothing changed") });

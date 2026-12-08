@@ -47,10 +47,6 @@ export const RETIRED: Record<string, RegExp> = {
  * reason. Add an entry only with a reason a reviewer can check.
  */
 export const ALLOWED: Record<string, { names: string[]; why: string }> = {
-  "src/components/molecules/command-menu-dialog.tsx": {
-    names: ["Strategist", "Integrations"],
-    why: "legacy fallback labels; at runtime the nav-copy label replaces them and the old name stays searchable as an alias",
-  },
   "src/components/support/contact-support-dialog.tsx": {
     names: ["Integrations"],
     why: "a support topic (problems with integrations), not the page name",
@@ -63,22 +59,8 @@ export const ALLOWED: Record<string, { names: string[]; why: string }> = {
     names: ["Ledger"],
     why: "the WhatsApp settings activity feed, a different feature from the Results page",
   },
-  "src/components/growth-v2/learning-screen.tsx": {
-    names: ["Ledger"],
-    why: "'Experiment ledger' is a card title in What's working, not the Results page",
-  },
-  "src/components/inbox/insights-pane.tsx": { names: ["Insights"], why: "Inbox insights, not the Reports pillar" },
   "src/components/inbox/team-desk-card.tsx": { names: ["Insights"], why: "Inbox insights, not the Reports pillar" },
-  "src/components/commerce/knowledge-base.tsx": {
-    names: ["Insights"],
-    why: "the link goes to Inbox insights (/dashboard/inbox?tab=insights)",
-  },
-  "src/app/(site)/dashboard/inbox/page.tsx": { names: ["Insights"], why: "the Inbox Insights tab" },
-  "src/app/(site)/dashboard/content/sources/page.tsx": {
-    names: ["Insights"],
-    why: "the Insights tab of the content-sources citation stats, not the Reports pillar",
-  },
-  "src/app/(site)/dashboard/content/sources/components/insights-panel.tsx": {
+  "src/app/(site)/dashboard/content/plan/sources/components/insights-panel.tsx": {
     names: ["Insights"],
     why: "the same sources Insights tab",
   },

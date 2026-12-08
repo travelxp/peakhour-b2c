@@ -72,7 +72,8 @@ describe("each Pay surface: the latch while the POST is in flight, state while a
     const fn = between(s, "const start = async (packKey: string) => {", "function ");
     expect(between(fn, "const start", "buyPack(packKey)")).toContain("if (checkout || !press.take()) return;");
     expect(fn).toMatch(/\} finally \{\s*press\.release\(\);/);
-    expect(s).toContain("disabled={!canBuy(p) || busyKey !== null || checkout !== null}");
+    // FX-ROLES (d359f0d4): a member who cannot buy sees the role note and a disabled Buy
+    expect(s).toContain("disabled={!canBuy(p) || busyKey !== null || checkout !== null || roleNote !== null}");
   });
 
   it("the payment modal: Continue to payment and Skip both take the latch, so the overlay launches once", () => {

@@ -1,0 +1,173 @@
+import type { ActionCost } from "@/lib/action-cost";
+import type { ConsolePrice } from "@/components/console/price";
+import type { CatalogItem } from "@/hooks/use-commerce-catalog";
+import type { InventoryItem } from "@/hooks/use-inventory";
+import type { ReviewListItem } from "@/hooks/use-commerce-reputation";
+import type { Broadcast } from "@/lib/wa-marketing";
+
+/**
+ * Pure helpers for the Commerce pages of the Console redesign: what a button says it costs, how a product's listing health and
+ * a stock row are worded, and how the lists are filtered. Kept out of the components so each rule can be tested on its own.
+ */
+
+/** A rate-card answer as the number a Console button shows: a figure, 0 for free, `{ upTo }` when it varies, undefined while unknown. */
+export function consolePriceOf(cost: ActionCost): ConsolePrice | undefined {
+  if (cost.state === "free") return 0;
+  if (cost.state === "priced") return cost.upTo ? { upTo: cost.peaks } : cost.peaks;
+  return undefined;
+}
+
+/** A listing is healthy from this quality score up (the same cut the old Catalog page used). */
+export const HEALTHY_LISTING = 0.75;
+
+export type ListingBand = "healthy" | "needs_work";
+
+export function listingBand(score: number): ListingBand {
+  return score >= HEALTHY_LISTING ? "healthy" : "needs_work";
+}
+
+export function listingPct(score: number): number {
+  return Math.round(score * 100);
+}
+
+export type ProductFilter = "all" | "needs_work" | "healthy";
+
+export function productCounts(items: readonly CatalogItem[]): Record<ProductFilter, number> {
+  const needs = items.filter((i) => listingBand(i.health.qualityScore) === "needs_work").length;
+  return { all: items.length, needs_work: needs, healthy: items.length - needs };
+}
+
+/** The products in a chip and a search box. The search matches the title, case-blind. */
+export function filterProducts(items: readonly CatalogItem[], filter: ProductFilter, query: string): CatalogItem[] {
+  const q = query.trim().toLowerCase();
+  return items.filter((i) => {
+    if (filter !== "all" && listingBand(i.health.qualityScore) !== filter) return false;
+    return !q || (i.title ?? "").toLowerCase().includes(q);
+  });
+}
+
+/** The rows of one page of a list. `page` is 1-based and clamped to the last page. */
+export function pageOf<T>(rows: readonly T[], page: number, size: number): { rows: T[]; page: number; pages: number; from: number; to: number } {
+  const pages = Math.max(1, Math.ceil(rows.length / size));
+  const p = Math.min(Math.max(1, page), pages);
+  const start = (p - 1) * size;
+  const slice = rows.slice(start, start + size);
+  return { rows: slice, page: p, pages, from: rows.length ? start + 1 : 0, to: start + slice.length };
+}
+
+export type StockFilter = "at_risk" | "sold_out" | "too_much" | "all";
+
+/** Days of stock under this count a product as at risk of selling out (the api's own cut is its `at_risk` band). */
+export function stockFilterOf(item: InventoryItem): Exclude<StockFilter, "all">[] {
+  const out: Exclude<StockFilter, "all">[] = [];
+  if (item.health === "at_risk") out.push("at_risk");
+  if (item.stockKnown !== false && item.stock === 0) out.push("sold_out");
+  if (item.health === "slow") out.push("too_much");
+  return out;
+}
+
+export function stockCounts(items: readonly InventoryItem[]): Record<StockFilter, number> {
+  const c: Record<StockFilter, number> = { at_risk: 0, sold_out: 0, too_much: 0, all: items.length };
+  for (const i of items) for (const f of stockFilterOf(i)) c[f] += 1;
+  return c;
+}
+
+export function filterStock(items: readonly InventoryItem[], filter: StockFilter, query: string): InventoryItem[] {
+  const q = query.trim().toLowerCase();
+  return items.filter((i) => (filter === "all" || stockFilterOf(i).includes(filter)) && (!q || (i.title ?? "").toLowerCase().includes(q)));
+}
+
+/** "4 days", "Out of stock" or "" when the cover is not known. */
+export function coverWords(daysOfCover: number | null, stock: number | null): string {
+  if (stock === 0) return "Out of stock";
+  if (daysOfCover === null) return "";
+  return daysOfCover === 1 ? "1 day" : `${daysOfCover} days`;
+}
+
+/** Units sold per day over the window, one decimal: "9.5". */
+export function perDay(unitsSold: number, windowDays: number): string {
+  if (windowDays <= 0) return "0";
+  return (Math.round((unitsSold / windowDays) * 10) / 10).toFixed(1);
+}
+
+export type ReviewFilter = "needs_reply" | "replied" | "low" | "all";
+
+export function reviewFilterOf(r: ReviewListItem): Exclude<ReviewFilter, "all">[] {
+  const out: Exclude<ReviewFilter, "all">[] = [];
+  if (r.responseStatus !== "published") out.push("needs_reply");
+  else out.push("replied");
+  if (r.rating !== null && r.rating <= 2) out.push("low");
+  return out;
+}
+
+export function reviewCounts(items: readonly ReviewListItem[]): Record<ReviewFilter, number> {
+  const c: Record<ReviewFilter, number> = { needs_reply: 0, replied: 0, low: 0, all: items.length };
+  for (const r of items) for (const f of reviewFilterOf(r)) c[f] += 1;
+  return c;
+}
+
+export function filterReviews(items: readonly ReviewListItem[], filter: ReviewFilter, query: string): ReviewListItem[] {
+  const q = query.trim().toLowerCase();
+  return items.filter((r) => {
+    if (filter !== "all" && !reviewFilterOf(r).includes(filter)) return false;
+    return !q || `${r.authorName ?? ""} ${r.title ?? ""} ${r.bodySnippet ?? ""}`.toLowerCase().includes(q);
+  });
+}
+
+/** Five stars as words beside the glyphs: "2 of 5 stars". */
+export function starsWords(rating: number | null): string {
+  return rating === null ? "No rating" : `${rating} of 5 stars`;
+}
+
+export function initialsOf(name: string | null): string {
+  const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  return (parts[0]![0]! + (parts.length > 1 ? parts[parts.length - 1]![0]! : "")).toUpperCase();
+}
+
+export type PromoFilter = "all" | "scheduled" | "sent";
+
+/** The sent promos are everything that is not waiting to go out: sending, sent and cancelled stay in History. */
+export function promoFilterOf(b: Broadcast): Exclude<PromoFilter, "all"> {
+  return b.status === "scheduled" ? "scheduled" : "sent";
+}
+
+export function promoCounts(items: readonly Broadcast[]): Record<PromoFilter, number> {
+  const c: Record<PromoFilter, number> = { all: items.length, scheduled: 0, sent: 0 };
+  for (const b of items) c[promoFilterOf(b)] += 1;
+  return c;
+}
+
+export function filterPromos(items: readonly Broadcast[], filter: PromoFilter, query: string): Broadcast[] {
+  const q = query.trim().toLowerCase();
+  return items.filter((b) => (filter === "all" || promoFilterOf(b) === filter) && (!q || b.name.toLowerCase().includes(q)));
+}
+
+/** A rate of the messages sent as a whole percent ("97%"); "?" when nothing was sent, never 0%. */
+export function rateOf(part: number, sent: number): string {
+  return sent > 0 ? `${Math.round((part / sent) * 100)}%` : "?";
+}
+
+/**
+ * Each "not yet" answer of the search-visibility read names its own fix (the api shaped it that way); none points at a control that does not exist.
+ * An arm this page does not know is not `pending`: it says so rather than telling the merchant to wait.
+ */
+export function visibilityNotReady(arm: string | undefined): string {
+  if (arm === "not_connected") return "Connect Google Search Console in Connected accounts to see how your products appear in Google.";
+  if (arm === "not_configured") return "No Search Console site is set for this business yet. Pick the site this store sells from in Connected accounts.";
+  if (arm === "pending") return "We read Google Search Console about once a day. This fills in after the first pass finds your store.";
+  return "We can't show this yet. Refresh in a few minutes, and contact support if it persists.";
+}
+
+/** The tone of a search-visibility verdict as a Console status pill tone; the word always comes with it. */
+export function visibilityTone(tone: "success" | "warning" | "neutral" | "critical"): "ok" | "high" | "med" | "crit" {
+  return tone === "success" ? "ok" : tone === "warning" ? "high" : tone === "critical" ? "crit" : "med";
+}
+
+/** The CSV of the products on screen (a download, so every cell is quoted). */
+export function productsCsv(rows: readonly CatalogItem[], money: (minor: number | null, currency: string | null) => string): string {
+  const cell = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+  const head = ["Product", "Listing health", "Issues", "Price", "Status"].map(cell).join(",");
+  const body = rows.map((r) => [r.title || "Untitled product", `${listingPct(r.health.qualityScore)}%`, r.health.issues.join("; "), money(r.priceMinor, r.currency), r.status].map(cell).join(","));
+  return [head, ...body].join("\n");
+}

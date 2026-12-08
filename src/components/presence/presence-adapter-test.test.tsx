@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
-import { createElement } from "react";
+import { createElement, Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
@@ -53,9 +53,14 @@ vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id:
 vi.mock("sonner", () => ({ toast: { success: () => undefined, error: () => undefined } }));
 vi.mock("@/lib/api", () => ({ api: { get: async () => { throw new Error("no network in this test"); }, put: async () => undefined, post: async () => undefined } }));
 
-const { PresenceHome, UnreadableNote } = await import("@/components/presence/presence-home");
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(), useRouter: () => ({ replace: () => undefined }), usePathname: () => "/dashboard/presence" }));
+const { UnreadableNote } = await import("@/components/presence/presence-frame");
+const { PresenceOverview } = await import("@/components/presence/presence-overview");
+const { ListingPage } = await import("@/components/presence/listing-page");
+const { ReviewsPage } = await import("@/components/presence/reviews-page");
+/** The four Presence pages share one scope; the three that draw the panels this test guards are rendered together. */
+const PresenceHome = () => createElement(Fragment, null, createElement(PresenceOverview), createElement(ListingPage), createElement(ReviewsPage));
 const { EditListingCard } = await import("@/components/presence/edit/edit-listing-card");
-const { InsightsPanel } = await import("@/components/presence/insights-panel");
 
 // ── The api answers (shapes of peakhour-api's presence routes) ─────────────────────────────
 
@@ -101,7 +106,7 @@ function render(defaultNet: ConnectableNetwork, nets: ConnectableNetwork[] = NET
   if (primeDefault) qc.setQueryData(presenceListingQueryKey(undefined, undefined), listingAnswer(defaultNet));
   for (const n of nets) {
     qc.setQueryData(presenceListingQueryKey(undefined, n.network), listingAnswer(n));
-    qc.setQueryData(presenceInsightsQueryKey(DEFAULT_INSIGHT_DAYS, undefined, n.network), insightsAnswer(n === GOOGLE_NET ? 9 : n === LOCAL_NET ? 4 : null));
+    qc.setQueryData(presenceInsightsQueryKey(2 * DEFAULT_INSIGHT_DAYS, undefined, n.network), insightsAnswer(n === GOOGLE_NET ? 9 : n === LOCAL_NET ? 4 : null));
     qc.setQueryData([...REVIEW_SUMMARY_QUERY_KEY, "all", n.network], summaryAnswer(n, n === GOOGLE_NET ? 5 : n === LOCAL_NET ? 3 : 1.5, n === GOOGLE_NET ? 2 : n === LOCAL_NET ? 1 : 2));
     qc.setQueryData([...REVIEW_KIT_QUERY_KEY, null, n.network], (kitFor ? kitFor(n) : n.capabilities.listing ? kitAnswer(n) : { state: "no_listing" }));
     qc.setQueryData(presenceScoreQueryKey(undefined, n.network), scoreAnswer(n));
@@ -121,9 +126,9 @@ function primeEdit(qc: QueryClient) {
 
 /** The words a merchant reads under another network's label: the page minus the connect cards and the switcher, which name every network on purpose. */
 function panelsOf(html: string): string {
-  const afterCards = html.slice(html.indexOf('id="presence-network"'));
-  const select = afterCards.slice(0, afterCards.indexOf("</select>"));
-  return afterCards.slice(select.length);
+  const afterCards = html.slice(html.indexOf("</select>", html.indexOf('id="presence-network"')));
+  // each page of the composite repeats the frame, so every switcher (which names every network on purpose) is dropped
+  return afterCards.replace(/<select[\s\S]*?<\/select>/g, "");
 }
 
 describe("the pure helpers, over the three networks' answers", () => {
@@ -231,7 +236,7 @@ describe("the page, rendered, with the read-only listing network as the default"
     expect(panels).not.toContain("cannot be made from Peakhour");
   });
   it("the poster link carries the network the kit was drawn for", () => {
-    const href = /href="(\/dashboard\/presence\/review-poster[^"]*)"/.exec(panels)![1]!.replaceAll("&amp;", "&");
+    const href = /href="(\/dashboard\/presence\/reviews\?[^"]*poster=1[^"]*)"/.exec(panels)![1]!.replaceAll("&amp;", "&");
     expect(new URL(href, "https://x.example").searchParams.get("network")).toBe(LOCAL_NET.network);
   });
 });
@@ -323,33 +328,6 @@ describe("the real edit card, for a network that is not writable", () => {
     const html = renderToStaticMarkup(createElement(QueryClientProvider, { client: qc }, createElement(EditListingCard, { network: LOCAL_NET.network })));
     expect(html).toContain("Changes to this listing cannot be made from Peakhour yet.");
     expect(html).not.toContain("<form");
-  });
-});
-
-describe("the insights panel with no listing entry uses the network's own declaration", () => {
-  const draw = (capabilities: ConnectableNetwork["capabilities"] | undefined) => {
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-    qc.setQueryData(presenceListingQueryKey(undefined, REVIEWS_NET.network), listingAnswer(REVIEWS_NET));
-    qc.setQueryData(presenceInsightsQueryKey(DEFAULT_INSIGHT_DAYS, undefined, REVIEWS_NET.network), insightsAnswer(3));
-    return renderToStaticMarkup(createElement(QueryClientProvider, { client: qc }, createElement(InsightsPanel, { network: REVIEWS_NET.network, capabilities })));
-  };
-  it("draws only the declared tiles, never all six", () => {
-    const html = draw({ ...REVIEWS_NET.capabilities, metricKeys: ["calls"] });
-    expect(html).toContain("Calls");
-    for (const other of ["Directions", "Website clicks", "Bookings", "Profile views", "Messages"]) expect(html).not.toContain(other);
-  });
-  it("draws nothing for a declaration of no figures", () => {
-    expect(draw(REVIEWS_NET.capabilities)).toBe("");
-  });
-});
-
-describe("the poster link", () => {
-  it("round-trips location and network through its query string", () => {
-    const u = new URL(posterHref("a b&c", "pe16_x"), "https://x.example");
-    expect(u.pathname).toBe("/dashboard/presence/review-poster");
-    expect(u.searchParams.get("location")).toBe("a b&c");
-    expect(u.searchParams.get("network")).toBe("pe16_x");
-    expect(posterHref()).toBe("/dashboard/presence/review-poster");
   });
 });
 

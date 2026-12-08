@@ -9,10 +9,12 @@ import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { MediaImage } from "@/components/shared/media-image";
 import { ComingSoon } from "@/components/studio/coming-soon";
-import { QuoteBlock, type QuoteBlockState } from "@/components/studio/studio-quote";
+import { PriceButton } from "@/components/console/price-button";
+import { QuoteBlock, useStudioNoPlan, type QuoteBlockState } from "@/components/studio/studio-quote";
 import { RefusalNote } from "@/components/studio/refusal-note";
 import type { PostFormat } from "@/lib/api/creative";
-import { LINE_MAX, STUDIO_LANGUAGES, STUDIO_PATHS, type PlanBlock, type StudioRefusal } from "@/lib/studio-flow";
+import type { PreviewCount } from "@/lib/api/creative-studio";
+import { countChoices, LINE_MAX, STUDIO_LANGUAGES, STUDIO_PATHS, type PlanBlock, type StudioRefusal } from "@/lib/studio-flow";
 import { STUDIO_ROUTES } from "@/lib/studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { channelLabel } from "@/lib/studio-publish";
@@ -42,7 +44,7 @@ export interface BriefViewProps {
   linePlaceholder: string;
   language: string;
   format: PostFormat;
-  count: 3 | 4;
+  count: PreviewCount;
   noAiPeople: boolean;
   /** Words only: the platform the words are written for (a channel key), or null while none is chosen. */
   platform: string | null;
@@ -65,10 +67,12 @@ export interface BriefViewProps {
   refusal?: StudioRefusal;
   makeInstead?: { label: string; onPress: () => void };
   brandNudge: boolean;
+  /** Inside the Make page's detail pane: the price bar sits in the flow instead of fixed to the screen. */
+  embedded?: boolean;
   onLine: (v: string) => void;
   onLanguage: (v: string) => void;
   onFormat: (v: PostFormat) => void;
-  onCount: (v: 3 | 4) => void;
+  onCount: (v: PreviewCount) => void;
   onKind: (v: "image" | "words") => void;
   onNoAiPeople: (v: boolean) => void;
   onPlatform: (v: string | null) => void;
@@ -159,14 +163,15 @@ function PlatformField({ value, platforms, onChange, onRetry }: { value: string 
   );
 }
 
-function CountField({ value, onChange, words = false }: { value: 3 | 4; onChange: (v: 3 | 4) => void; words?: boolean }) {
+function CountField({ value, onChange, words = false }: { value: PreviewCount; onChange: (v: PreviewCount) => void; words?: boolean }) {
+  const choices = countChoices(value, words);
   return (
     <div className="space-y-1.5">
       <p id="studio-count-label" className="text-sm font-medium">
         {words ? B.wordsPlan.countLabel : B.options.count}
       </p>
       <div role="radiogroup" aria-labelledby="studio-count-label" className="flex gap-2">
-        {([3, 4] as const).map((k) => (
+        {choices.map((k) => (
           <button
             key={k}
             type="button"
@@ -426,7 +431,11 @@ export function BriefView(p: BriefViewProps) {
       ) : (
         <div
           data-slot="studio-brief-bar"
-          className="fixed inset-x-0 bottom-[calc(56px+env(safe-area-inset-bottom))] z-30 border-t bg-background p-3 shadow-[0_-4px_12px_rgba(0,0,0,0.06)] md:bottom-0 md:start-(--sidebar-width,0px)"
+          className={
+            p.embedded
+              ? "rounded-lg border bg-card p-3"
+              : "fixed inset-x-0 bottom-[calc(56px+env(safe-area-inset-bottom))] z-30 border-t bg-background p-3 shadow-[0_-4px_12px_rgba(0,0,0,0.06)] md:bottom-0 md:start-(--sidebar-width,0px)"
+          }
         >
           <div className="mx-auto flex max-w-3xl flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0 space-y-1">
@@ -461,9 +470,12 @@ export function BriefView(p: BriefViewProps) {
               )}
               {!p.block && p.previews === "on" && <p className="text-xs text-muted-foreground">{words ? B.wordsPlan.quoteNote : B.quoteNote}</p>}
             </div>
-            <Button type="button" className="h-12 w-full sm:w-auto sm:min-w-44" disabled={!canPress} onClick={p.onMake}>
-              {p.starting ? (words ? B.wordsPlan.starting : B.starting) : words ? B.wordsPlan.make(p.count) : B.make(p.count)}
-            </Button>
+            <MakeButton
+              disabled={!canPress}
+              onClick={p.onMake}
+              quote={p.starting ? undefined : p.quote}
+              label={p.starting ? (words ? B.wordsPlan.starting : B.starting) : words ? B.wordsPlan.make(p.count) : B.make(p.count)}
+            />
           </div>
           {p.refusal && (
             <div className="mx-auto mt-2 max-w-3xl">
@@ -473,6 +485,20 @@ export function BriefView(p: BriefViewProps) {
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * The Make button carries its price (rule E3): "up to N Peaks" from the quote of the saved plan, "free" for a free step, nothing while the quote is
+ * not in or the business has no active plan (the quote line says why). The figure is the quote's, never ours.
+ */
+function MakeButton({ label, disabled, onClick, quote }: { label: string; disabled: boolean; onClick: () => void; quote: BriefViewProps["quote"] | undefined }) {
+  const noPlan = useStudioNoPlan();
+  const price = !quote || quote.state !== "quote" ? undefined : quote.free ? 0 : noPlan || quote.peaks === undefined ? undefined : { upTo: quote.peaks };
+  return (
+    <PriceButton type="button" className="h-12 w-full sm:w-auto sm:min-w-44" disabled={disabled} onClick={onClick} price={price}>
+      {label}
+    </PriceButton>
   );
 }
 

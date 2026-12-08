@@ -58,17 +58,19 @@ import type {
   ListItemsResponse,
   ScheduledItemStatus,
 } from "@/lib/scheduler/types";
-import { PageShell } from "@/components/dashboard/page-shell";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
+import { TabsStrip } from "@/components/console/tabs-strip";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { parseComposeParam } from "@/lib/compose-channel";
 import { ComposeSheetProvider, useComposeSheet } from "@/components/compose/compose-sheet-provider";
 import { NewPostButton } from "@/components/compose/new-post-button";
-import { CALENDAR_TAB_LABELS, CALENDAR_TABS, parseCalendarTab } from "@/lib/calendar-tabs";
+import { WeekCards } from "./_components/week-cards";
+import { localDay } from "@/lib/calendar-cards";
+import { CALENDAR_IDEAS_MOVED_TO, CALENDAR_TAB_LABELS, CALENDAR_TABS, parseCalendarTab } from "@/lib/calendar-tabs";
 
 // Opened on demand (item click / compose button), so neither ships in the first load.
 const CalendarItemDrawer = dynamic(() => import("./_components/calendar-item-drawer").then((mod) => mod.CalendarItemDrawer));
 // The two tabs that are not shown first load on demand too.
-const IdeasPanel = dynamic(() => import("./_components/ideas-panel").then((mod) => mod.IdeasPanel));
 const RecurringPanel = dynamic(() => import("./_components/recurring-panel").then((mod) => mod.RecurringPanel));
 
 type Mode = "week" | "month";
@@ -172,6 +174,11 @@ function CalendarPageBody() {
   const router = useRouter();
   const pathname = usePathname();
   const tab = parseCalendarTab(searchParams.get("tab"));
+  // the Planned ideas tab moved to Content, Plan: an old link follows it
+  const ideasMoved = searchParams.get("tab") === "ideas";
+  useEffect(() => {
+    if (ideasMoved) router.replace(CALENDAR_IDEAS_MOVED_TO);
+  }, [ideasMoved, router]);
   const setTab = (next: string) => {
     const params = new URLSearchParams(searchParams.toString());
     const value = parseCalendarTab(next);
@@ -521,15 +528,11 @@ function CalendarPageBody() {
 
   return (
     <PageShell width="full">
-      {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Publishing calendar</h1>
-          <p className="mt-0.5 text-sm text-muted-foreground">
-            Every scheduled publish across all your channels.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
+      <PageHeader
+        title="Calendar"
+        description="Every scheduled post across all your channels."
+        actions={
+        <>
           {tab === "calendar" ? (<>
           <div className="inline-flex items-center rounded-full border bg-background p-0.5">
             <Button
@@ -564,20 +567,12 @@ function CalendarPageBody() {
           </Button>
           </>) : null}
           <NewPostButton className="h-8 gap-1.5" />
-        </div>
-      </div>
+        </>
+        }
+      />
 
       <Tabs value={tab} onValueChange={setTab}>
-        <TabsList>
-          {CALENDAR_TABS.map((t) => (
-            <TabsTrigger key={t} value={t}>
-              {CALENDAR_TAB_LABELS[t]}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-        <TabsContent value="ideas" className="mt-4">
-          <IdeasPanel />
-        </TabsContent>
+        <TabsStrip pinnedTitle="Calendar" tabs={CALENDAR_TABS.map((t) => ({ key: t, label: CALENDAR_TAB_LABELS[t] }))} />
         <TabsContent value="recurring" className="mt-4">
           <RecurringPanel />
         </TabsContent>
@@ -743,6 +738,9 @@ function CalendarPageBody() {
           onItemMove={onItemMove}
         />
       )}
+
+      {/* This week and Gaps: read from the week on screen, so they are shown only for an unfiltered week */}
+      {mode === "week" && data && !channelFilter && !statusFilter ? <WeekCards items={data.items} weekStartLocal={localDay(rangeStart, tz)} tz={tz} /> : null}
 
       {/* Keyboard hint */}
       <div className="text-micro text-muted-foreground">

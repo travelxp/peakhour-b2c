@@ -1,5 +1,6 @@
 "use client";
 
+import { useRoleNote } from "@/hooks/use-role-abilities";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -194,6 +195,7 @@ export function BoostCampaignDialog({
   /** Fat-finger ceiling for a daily spend input — the server accepts
    *  any positive number, so the UI is the sanity gate. */
   const MAX_DAILY_BUDGET = 1_000_000;
+  const roleNote = useRoleNote("edit", "boost a post");
   const valid =
     name.trim().length > 0 &&
     Number.isFinite(budgetNumber) &&
@@ -726,6 +728,7 @@ export function BoostCampaignDialog({
           </p>
         </div>
 
+        {roleNote ? <p className="text-micro text-muted-foreground">{roleNote}</p> : null}
         <DialogFooter>
           <Button
             type="button"
@@ -738,7 +741,8 @@ export function BoostCampaignDialog({
           <Button
             type="button"
             onClick={() => boost.mutate({ notPolitical: declares, applyToFuture: applyToFuture && canSetFuture })}
-            disabled={!valid || boost.isPending || blocked !== null}
+            disabled={!valid || boost.isPending || blocked !== null || roleNote !== null}
+            title={roleNote ?? undefined}
           >
             {boost.isPending
               ? "Creating…"

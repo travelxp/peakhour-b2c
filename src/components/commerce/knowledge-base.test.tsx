@@ -81,7 +81,7 @@ describe("Suggested answers", () => {
       routed: { product_info: { count: 12, topics: [], destination: "catalog_manager" }, support: { count: 5, topics: [], destination: "inbox" } },
     });
     expect(out).toContain("12 questions were about products:");
-    expect(out).toContain('href="/dashboard/commerce/catalog"');
+    expect(out).toContain('href="/dashboard/commerce/products"');
     expect(out).toContain("5 were support problems:");
     expect(out).toContain('href="/dashboard/inbox"');
   });

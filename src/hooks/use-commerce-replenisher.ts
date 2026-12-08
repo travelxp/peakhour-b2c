@@ -29,6 +29,11 @@ export interface RestockCandidate {
   lostSalesAvoidedMinor: number | null;
   currency: string | null;
   reason: string;
+  vendor?: string | null;
+  /** The lead time and days of cover this row was sized with (the vendor's saved terms, else the defaults). */
+  leadTimeDays?: number;
+  coverDays?: number;
+  termsAreDefault?: boolean;
 }
 
 export interface RestockLocation {
@@ -38,7 +43,16 @@ export interface RestockLocation {
   isDefault: boolean;
 }
 
+export interface PlanVendor {
+  vendor: string;
+  leadTimeDays: number;
+  coverDays: number;
+  isDefault: boolean;
+  lastDaysToArrive?: number | null;
+}
+
 export interface RestockPlan {
+  vendors?: PlanVendor[];
   windowDays: number;
   targetCoverDays: number;
   leadTimeDays: number;

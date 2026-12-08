@@ -6,6 +6,7 @@ import type { KitColor } from "@/lib/api/brand-kit";
 import type {
   CreativeView,
   FinalRow,
+  PreviewCount,
   PreviewView,
   PressQuote,
   ProductImage,
@@ -13,6 +14,7 @@ import type {
   Swatch,
   WordsSent,
 } from "@/lib/api/creative-studio";
+import { PREVIEW_COUNTS } from "@/lib/api/creative-studio";
 
 /**
  * Pure helpers for the creative flow (UX spec L2 brief, L3 previews, L4 shortlist and finals). No React, no fetching: tested directly.
@@ -147,6 +149,30 @@ export function affordableUnits(left: number | undefined, unitPeaks: number | un
   // `fixedPeaks` is what the press costs whatever the count (the product cut-out on a first press).
   const k = Math.min(wanted - 1, Math.floor((left - fixedPeaks) / unitPeaks));
   return k >= 1 ? k : undefined;
+}
+
+/** The kind a plan carries when it was started from a Content Plan idea (the api links the two by it). */
+export const PLAN_IDEA_KIND = "plan";
+
+/** What a plan starts with from a Content Plan idea: its summary, or its title, cut to what a plan's line holds. */
+export function planIdeaLine(idea: { title: string; summary: string }): string {
+  const text = (idea.summary || idea.title).replace(/\s+/g, " ").trim();
+  return text.length <= LINE_MAX ? text : `${text.slice(0, LINE_MAX - 1).trimEnd()}…`;
+}
+
+/**
+ * The counts the plan offers: 2, 4 or 6 previews (the prototype's choice; the api takes 2 to 6), or 3 or 4 options for words only. A count the plan already holds that is
+ * not among them (a plan saved earlier) is kept in the list so the choice on screen is never blank.
+ */
+export function countChoices(current: PreviewCount, words: boolean): PreviewCount[] {
+  const base: PreviewCount[] = words ? [3, 4] : [...PREVIEW_COUNTS];
+  return base.includes(current) ? base : [...base, current].sort((a, b) => a - b);
+}
+
+/** The largest offered count the balance still covers after a refusal (`affordableUnits` says how many previews it covers), or undefined when it covers fewer than two. */
+export function affordableCount(covered: number | undefined): PreviewCount | undefined {
+  if (covered === undefined) return undefined;
+  return [...PREVIEW_COUNTS].reverse().find((c) => c <= covered);
 }
 
 // ── The quote of a press (UX spec 4.1) ──────────────────────────────────────────────────────────────────────

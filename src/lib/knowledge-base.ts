@@ -269,12 +269,12 @@ export interface RoutedLine {
   href: string;
 }
 
-/** "12 questions were about products: improve them in Catalog Manager" and "5 were support problems: see Inbox". Nothing is drafted for these. */
+/** "12 questions were about products: improve them in Products" and "5 were support problems: see Inbox". Nothing is drafted for these. */
 export function routedLines(routed: KbSuggestionsResponse["routed"] | undefined): RoutedLine[] {
   const out: RoutedLine[] = [];
   const p = routed?.product_info.count ?? 0;
   const s = routed?.support.count ?? 0;
-  if (p > 0) out.push({ text: `${p} ${p === 1 ? "question was" : "questions were"} about products:`, linkLabel: "improve them in Catalog Manager", href: "/dashboard/commerce/catalog" });
+  if (p > 0) out.push({ text: `${p} ${p === 1 ? "question was" : "questions were"} about products:`, linkLabel: "improve them in Products", href: "/dashboard/commerce/products" });
   if (s > 0) out.push({ text: s === 1 ? "1 was a support problem:" : `${s} were support problems:`, linkLabel: "see Inbox", href: "/dashboard/inbox" });
   return out;
 }

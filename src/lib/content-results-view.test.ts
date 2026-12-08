@@ -1,0 +1,65 @@
+import { describe, expect, it } from "vitest";
+import type { SalesCredit, SalesWeek } from "@/lib/api/content-results";
+import { dominantCurrency, followerTile, moneyLabel, naFromApi, salesComparable, salesTile, salesTrend } from "./content-results-view";
+
+const inr = (amount: string) => ({ currency: "INR", amount });
+const wk = (weekStart: string, money: SalesWeek["money"], orders = 1): SalesWeek => ({ weekStart, orders, money });
+
+describe("moneyLabel", () => {
+  it("keeps the amount's own decimals and the currency's symbol", () => {
+    expect(moneyLabel([inr("41200.50")])).toBe("₹41,200.50");
+    expect(moneyLabel([{ currency: "JPY", amount: "1000" }])).toBe("¥1,000");
+    expect(moneyLabel([{ currency: "USD", amount: "20.00" }])).toBe("$20.00");
+  });
+  it("shows two currencies side by side, never added", () => {
+    expect(moneyLabel([inr("599.75"), { currency: "USD", amount: "20.00" }])).toBe("₹599.75 · $20.00");
+  });
+  it("is empty for no money and survives a currency code the runtime does not know", () => {
+    expect(moneyLabel([])).toBe("");
+    expect(moneyLabel([{ currency: "ZZZ", amount: "5.00" }])).toContain("5.00");
+  });
+});
+
+describe("the sales trend", () => {
+  it("draws the currency with the most money and names the ones it left out", () => {
+    const weeks = [wk("2026-11-02", [inr("500.00"), { currency: "USD", amount: "20.00" }]), wk("2026-11-09", [inr("250.00")])];
+    expect(dominantCurrency(weeks)).toBe("INR");
+    const t = salesTrend(weeks);
+    expect(t?.currency).toBe("INR");
+    expect(t?.points).toEqual([{ date: "2026-11-02", value: 500 }, { date: "2026-11-09", value: 250 }]);
+    expect(t?.omitted).toEqual(["USD"]);
+  });
+  it("is null with no sales", () => {
+    expect(salesTrend([])).toBeNull();
+  });
+});
+
+describe("the sales tile", () => {
+  const now: SalesCredit = { orders: 3, money: [inr("1000.00")] };
+  it("says why there is no number while no order was ever credited, never 0", () => {
+    const t = salesTile({ sales: null, salesReason: "no_credited_orders_yet" });
+    expect(t.kind).toBe("na");
+    expect(t.kind === "na" && t.reason).toMatch(/^Not available yet/);
+  });
+  it("shows 0 only once an order was credited at some time", () => {
+    expect(salesTile({ sales: { now: { orders: 0, money: [] }, prev: null }, salesReason: null })).toMatchObject({ kind: "value", value: "0", orders: 0 });
+  });
+  it("shows the money and the order count, and a comparison only in one shared currency", () => {
+    expect(salesTile({ sales: { now, prev: { orders: 2, money: [inr("800.00")] } }, salesReason: null })).toMatchObject({ kind: "value", value: "₹1,000.00", orders: 3, compare: { now: 1000, prev: 800 } });
+    expect(salesComparable(now, { orders: 1, money: [{ currency: "USD", amount: "5.00" }] })).toBeNull();
+    expect(salesComparable({ orders: 2, money: [inr("1.00"), { currency: "USD", amount: "1.00" }] }, { orders: 1, money: [inr("1.00")] })).toBeNull();
+    expect(salesComparable(now, null)).toBeNull();
+  });
+});
+
+describe("api reasons and followers", () => {
+  it("words an api reason as a Not available yet line without a doubled full stop", () => {
+    expect(naFromApi("No lead records the post it came from yet.")).toBe("Not available yet: no lead records the post it came from yet");
+  });
+  it("shows the newest count and its change, or says it has not been read", () => {
+    expect(followerTile({ platform: "linkedin", points: [], latest: 4812, change: 132, reason: null }, "LinkedIn")).toEqual({ value: 4812, change: 132 });
+    expect(followerTile({ platform: "linkedin", points: [], latest: 40, change: null, reason: "too_few_days" }, "LinkedIn")).toEqual({ value: 40, change: null });
+    expect(followerTile({ platform: "linkedin", points: [], latest: null, change: null, reason: "no_reads" }, "LinkedIn")).toEqual({ na: "Not available yet: LinkedIn's follower count has not been read yet" });
+    expect(followerTile(undefined, "Facebook")).toHaveProperty("na");
+  });
+});

@@ -96,11 +96,8 @@ afterEach(async () => {
   host.remove();
 });
 
+/** The posts are a stacked section under the account numbers now (one tab strip per page, the channel frame's): nothing to open. */
 async function openPostsTab() {
-  const tab = [...host.querySelectorAll('[role="tab"]')].find((t) => t.textContent === "Posts")!;
-  await act(async () => {
-    tab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
-  });
   await act(async () => {
     await new Promise((r) => setTimeout(r, 0));
   });
@@ -148,13 +145,7 @@ describe("MetaHub New post", () => {
 
   it("the Facebook Posts tab, empty, offers Create a post for Facebook", async () => {
     await mount("facebook");
-    const tab = [...host.querySelectorAll('[role="tab"]')].find((t) => t.textContent === "Posts")!;
-    await act(async () => {
-      tab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
-    });
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 0));
-    });
+    await openPostsTab();
     expect(host.textContent).toContain("No posts yet");
     const create = newPostButtons().find((b) => b.textContent === "Create a post")!;
     expect(create.getAttribute("data-new-post")).toBe("facebook");

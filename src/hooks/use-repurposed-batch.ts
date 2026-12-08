@@ -42,6 +42,8 @@ export interface RepurposedBatch {
   expiresAt: string | null;
   /** Where it was decided ("whatsapp" | "dashboard"), or null while it waits. */
   decidedVia: string | null;
+  /** Why a closed automatic draft was closed; "superseded_by_week" means this week's plan replaced it. Absent from an older api. */
+  closedReason?: string | null;
   /** Waiting AND inside its window: the same test WhatsApp YES applies. */
   canDecide: boolean;
   /** Per variant, what approving will do. Empty once the batch can no longer be decided. */

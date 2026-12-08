@@ -1,5 +1,6 @@
 "use client";
 
+import { useRoleNote } from "@/hooks/use-role-abilities";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/providers/auth-provider";
@@ -118,6 +119,7 @@ function getInitials(name: string): string {
 export default function AboutPage() {
   const router = useRouter();
   const { refreshUser } = useAuth();
+  const roleNote = useRoleNote("manage", "add a business");
   // Read sessionStorage in the initializer so we don't render
   // anything for one tick before bouncing to step 1 on a missing stash.
   const [stash] = useState<ExtractStashed | null>(readStash);
@@ -381,10 +383,12 @@ export default function AboutPage() {
               </Button>
             )}
           </div>
+          {roleNote ? <p className="text-micro text-muted-foreground">{roleNote}</p> : null}
           <Button
             size="lg"
             onClick={handleConfirm}
-            disabled={submitting || (editing && !displayName.trim())}
+            disabled={submitting || (editing && !displayName.trim()) || roleNote !== null}
+            title={roleNote ?? undefined}
           >
             {submitting ? (
               <span className="flex items-center gap-2">
@@ -418,7 +422,7 @@ function AddBusinessLauncher({ name }: { name: string }) {
         onOpenChange={setOpen}
         defaultName={name}
         description={`${name || "This business"} is created as soon as its plan is paid for. You'll fill in its profile next.`}
-        nextFor={() => "/dashboard/growth/rules/business"}
+        nextFor={() => "/dashboard/growth/campaigns/audiences/business"}
       />
     </>
   );

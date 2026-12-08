@@ -144,7 +144,7 @@ describe("the file panel", () => {
     );
     expect(html).toContain('href="/dashboard/pages/p1"');
     expect(html).toContain('href="/dashboard/strategist/i1"');
-    expect(html).toContain('href="/dashboard/ads"');
+    expect(html).toContain('href="/dashboard/growth/campaigns"');
     expect(flat(html)).toContain("Page: Our story");
     expect(flat(html)).toContain("Ad, live");
     expect(flat(html)).toMatch(/Used in/);
@@ -367,13 +367,13 @@ const usage = (over: Partial<StorageUsage> = {}): StorageUsage => ({
 const storage = (u: StorageUsage, cleanupBytes = 1.9 * 1024 ** 3) => renderToStaticMarkup(<StoragePanel usage={u} cleanupBytes={cleanupBytes} />);
 
 describe("Storage", () => {
-  it("says what is used of what is included, by kind, with the Smart Cleanup line and its link", () => {
+  it("says what is used of what is included, by kind, with the Clean up line and its link", () => {
     const html = storage(usage());
     const text = flat(html);
     expect(text).toContain("6.4 GB");
     expect(text).toContain("of 25 GB");
     for (const t of ["Videos", "3.60 GB", "Images", "2.10 GB", "Documents", "Fonts"]) expect(text).toContain(t);
-    expect(text).toContain("Smart Cleanup can free 1.90 GB");
+    expect(text).toContain("Clean up can free 1.90 GB");
     expect(text).toContain("Trash holds 0.60 GB that does not count");
     expect(html).toContain('href="/dashboard/drive?tab=cleanup"');
   });

@@ -1,0 +1,311 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Progress } from "@/components/ui/progress";
+import { Textarea } from "@/components/ui/textarea";
+import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
+import { PriceButton } from "@/components/console/price-button";
+import { QueueSplit } from "@/components/console/queue-split";
+import { StatusPill } from "@/components/console/status-pill";
+import { Tile, TileGrid } from "@/components/console/tile";
+import { Toolbar } from "@/components/console/toolbar";
+import { CommerceGate, ConnectStore, isNoStore } from "@/components/commerce/commerce-states";
+import { useWindow } from "@/components/console/window-picker";
+import { usePublishReply, useReviewDone, useReviewsWindow } from "@/hooks/use-commerce-console";
+import { publishStance, refusalSentence, sharePct, tileDeltaOf, windowWords, type ReviewsWindow } from "@/lib/api/commerce-console";
+import { useCommercePrice } from "@/hooks/use-commerce-price";
+import { useOrgRole } from "@/hooks/use-autonomy-page";
+import { ROLE_REASON } from "@/lib/autonomy";
+import { useLocale } from "@/hooks/use-locale";
+import {
+  useAnalyzeReviews,
+  useDraftResponse,
+  useProposeFix,
+  useReviewsList,
+  useReviewsSummary,
+  type ReputationSummary,
+  type ReviewListItem,
+  type ReviewSentiment,
+} from "@/hooks/use-commerce-reputation";
+import { filterReviews, initialsOf, reviewCounts, starsWords, type ReviewFilter } from "@/lib/commerce-console";
+
+const SENTIMENT_LABEL: Record<ReviewSentiment, string> = { positive: "Positive", mixed: "Mixed", neutral: "Neutral", negative: "Negative" };
+
+export function ReviewsPage() {
+  return (
+    <CommerceGate name="Product reviews">
+      <ReviewsBody />
+    </CommerceGate>
+  );
+}
+
+function ReviewsBody() {
+  const summary = useReviewsSummary();
+  const list = useReviewsList("all");
+  const w = useWindow();
+  const win = useReviewsWindow(w);
+  const [filter, setFilter] = useState<ReviewFilter>("needs_reply");
+  const [q, setQ] = useState("");
+  const items = list.data?.items;
+  const counts = useMemo(() => reviewCounts(items ?? []), [items]);
+  const rows = useMemo(() => filterReviews(items ?? [], filter, q), [items, filter, q]);
+
+  if (summary.isPending) return <LoadingState shape="tiles" label="Loading your product reviews" />;
+  if (!summary.data) {
+    if (isNoStore(summary.error)) return <ConnectStore what="Product reviews" />;
+    return <ErrorState what="your product reviews" reason="Nothing was changed." onRetry={() => void summary.refetch()} />;
+  }
+  const s = summary.data;
+  if (s.totalReviews === 0) {
+    return <EmptyState title="No reviews have synced yet" text="Once your store's reviews sync, your top issues and what shoppers say appear here." />;
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <ReviewTiles s={s} needsReply={list.isError ? null : counts.needs_reply} listReady={!!items} win={win.data ?? null} winFailed={win.isError} vs={w.compareLabel} words={windowWords(w)} />
+      <div className="grid gap-4 lg:grid-cols-2">
+        <TopIssues s={s} />
+        <WhatShoppersSay s={s} />
+      </div>
+      <Toolbar
+        chips={[
+          { key: "needs_reply", label: "Needs a reply", count: items ? counts.needs_reply : "?" },
+          { key: "replied", label: "Replied", count: items ? counts.replied : "?" },
+          { key: "low", label: "1–2 stars", count: items ? counts.low : "?" },
+          { key: "all", label: "All", count: items ? counts.all : "?" },
+        ]}
+        value={filter}
+        onChange={(k) => setFilter(k as ReviewFilter)}
+        search={{ value: q, onChange: setQ, placeholder: "Search reviews…" }}
+      />
+      {list.isPending ? (
+        <LoadingState shape="split" label="Loading reviews" />
+      ) : list.isError || !items ? (
+        <ErrorState what="the review queue" reason="This is a problem reading it, not an empty queue." onRetry={() => void list.refetch()} />
+      ) : rows.length === 0 ? (
+        <EmptyState title={filter === "needs_reply" ? "No reviews need a reply" : "No reviews in this view"} text="Change the filter or the search to see more." />
+      ) : (
+        <QueueSplit
+          listLabel="Product reviews"
+          items={rows}
+          itemKey={(r) => r.id}
+          renderItem={(r) => (
+            <>
+              <span aria-hidden className="grid size-8 flex-none place-items-center rounded-full bg-muted text-micro font-semibold">{initialsOf(r.authorName)}</span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-baseline gap-2"><b className="line-clamp-1 font-semibold">{r.authorName || "A shopper"} · {starsWords(r.rating)}</b></span>
+                <span className="line-clamp-2 text-micro text-muted-foreground">{r.title ? `${r.title}: ` : ""}{r.bodySnippet ?? ""}</span>
+              </span>
+            </>
+          )}
+          renderDetail={(r) => <ReviewDetail key={r.id} review={r} />}
+        />
+      )}
+    </div>
+  );
+}
+
+function ReviewTiles({ s, needsReply, listReady, win, winFailed, vs, words }: { s: ReputationSummary; needsReply: number | null; listReady: boolean; win: ReviewsWindow | null; winFailed: boolean; vs: string; words: string }) {
+  const { formatNumber } = useLocale();
+  if (win) {
+    const c = win.current;
+    const p = win.prior;
+    const pos = sharePct(c.positive, c.analysed);
+    const posPrev = sharePct(p.positive, p.analysed);
+    return (
+      <TileGrid>
+        <Tile label="Average rating" value={c.averageRating !== null ? `${c.averageRating} ★` : undefined} na={c.averageRating === null ? "No reviews in this period" : undefined} delta={tileDeltaOf(c.averageRating, p.averageRating, vs)} source={`${formatNumber(c.count)} reviews · ${words}`} />
+        <Tile label="Replied" value={formatNumber(c.replied)} delta={tileDeltaOf(c.replied, p.replied, vs)} source={`of ${formatNumber(c.count)} reviews · ${words}`} />
+        <Tile label="Positive" value={pos === null ? undefined : `${pos}%`} na={pos === null ? "Not counted: analyse the new reviews first" : undefined} delta={tileDeltaOf(pos, posPrev, vs)} source={pos === null ? undefined : `${formatNumber(c.analysed)} analysed reviews · 4 and 5 stars read as positive`} />
+        <Tile label="Needs a reply" value={needsReply === null || !listReady ? undefined : formatNumber(needsReply)} na={needsReply === null ? "Couldn't read the queue" : !listReady ? "Loading the queue" : undefined} source="right now, all time" />
+      </TileGrid>
+    );
+  }
+  const analysed = Object.values(s.sentimentBreakdown).reduce((a, b) => a + b, 0);
+  const positive = analysed > 0 ? Math.round((s.sentimentBreakdown.positive / analysed) * 100) : null;
+  return (
+    <TileGrid>
+      <Tile label="Average rating" value={s.averageRating !== null ? `${s.averageRating} ★` : undefined} na={s.averageRating === null ? "No ratings yet" : undefined} source={`${formatNumber(s.totalReviews)} reviews in total · all time${winFailed ? " · this period could not be read" : ""}`} />
+      <Tile label="Replied" value={formatNumber(s.respondedReviews)} source={`of ${formatNumber(s.totalReviews)} reviews · all time`} />
+      <Tile label="Positive" value={positive === null ? undefined : `${positive}%`} na={positive === null ? "Not counted: analyse the new reviews first" : undefined} source={positive === null ? undefined : `${formatNumber(analysed)} analysed reviews · 4 and 5 stars read as positive`} />
+      <Tile label="Needs a reply" value={needsReply === null || !listReady ? undefined : formatNumber(needsReply)} na={needsReply === null ? "Couldn't read the queue" : !listReady ? "Loading the queue" : undefined} />
+    </TileGrid>
+  );
+}
+
+function TopIssues({ s }: { s: ReputationSummary }) {
+  const analyze = useAnalyzeReviews();
+  const propose = useProposeFix();
+  const price = useCommercePrice("reviewAnalysis");
+  const [done, setDone] = useState<Set<string>>(new Set());
+  const themes = s.topThemes.slice(0, 6);
+  return (
+    <section className="flex flex-col gap-2.5 rounded-lg border bg-card px-4 py-3.5">
+      <div className="flex flex-wrap items-baseline gap-2">
+        <h2 className="font-display text-[0.9375rem] font-semibold">Top issues</h2>
+        <span className="ml-auto text-sm text-muted-foreground">from {s.analysedReviews} analysed reviews</span>
+      </div>
+      {themes.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{s.analysedReviews === 0 ? "Analyse your reviews to surface recurring themes." : "No recurring themes yet."}</p>
+      ) : (
+        <ul className="flex flex-col">
+          {themes.map((t) => (
+            <li key={t.theme} className="flex flex-wrap items-center gap-2 border-t py-2 text-sm first:border-t-0">
+              <span className="flex min-w-32 flex-1 flex-col gap-px">
+                <b className="font-semibold capitalize">{t.theme.replace(/_/g, " ")}</b>
+                <span className="text-micro text-muted-foreground">{t.negativeCount > 0 ? `${t.negativeCount} negative of ${t.count}` : `${t.count} mentions`}</span>
+              </span>
+              {t.negativeCount > 0 &&
+                (done.has(t.theme) ? (
+                  <StatusPill tone="gold">Proposed</StatusPill>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={propose.isPending && propose.variables === t.theme}
+                    onClick={() =>
+                      propose.mutate(t.theme, {
+                        onSuccess: () => {
+                          setDone((prev) => new Set(prev).add(t.theme));
+                          toast.success("Fix proposed", { description: "It is waiting for your approval." });
+                        },
+                        onError: () => toast.error("Couldn't propose the fix", { description: "Nothing was changed. Try again." }),
+                      })
+                    }
+                  >
+                    Propose fix
+                  </Button>
+                ))}
+            </li>
+          ))}
+        </ul>
+      )}
+      {s.pendingReviews > 0 && (
+        <div className="flex flex-wrap items-center gap-2 border-t pt-2">
+          <PriceButton
+            size="sm"
+            price={price}
+            disabled={analyze.isPending}
+            onClick={() =>
+              analyze.mutate(undefined, {
+                onSuccess: (r) => toast.success(`Analysed ${r.analysed} ${r.analysed === 1 ? "review" : "reviews"}`),
+                onError: () => toast.error("Couldn't analyse the reviews", { description: "Nothing was changed. Try again." }),
+              })
+            }
+          >
+            {analyze.isPending ? "Analysing…" : `Analyse ${s.pendingReviews} new`}
+          </PriceButton>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function WhatShoppersSay({ s }: { s: ReputationSummary }) {
+  const entries = (Object.keys(SENTIMENT_LABEL) as ReviewSentiment[]).map((k) => ({ k, n: s.sentimentBreakdown[k] ?? 0 })).filter((e) => e.n > 0);
+  const total = entries.reduce((a, e) => a + e.n, 0);
+  return (
+    <section className="flex flex-col gap-2.5 rounded-lg border bg-card px-4 py-3.5">
+      <h2 className="font-display text-[0.9375rem] font-semibold">What shoppers say</h2>
+      {total === 0 ? (
+        <p className="text-sm text-muted-foreground">Analyse your reviews to see how shoppers feel.</p>
+      ) : (
+        entries.map((e) => (
+          <div key={e.k} className="flex flex-col gap-1 text-sm">
+            <span>{SENTIMENT_LABEL[e.k]} · {e.n}</span>
+            <Progress value={(e.n / total) * 100} aria-label={`${SENTIMENT_LABEL[e.k]}: ${e.n} of ${total} reviews`} />
+          </div>
+        ))
+      )}
+    </section>
+  );
+}
+
+function ReviewDetail({ review }: { review: ReviewListItem }) {
+  const draft = useDraftResponse();
+  const price = useCommercePrice("reviewReply");
+  const fresh = draft.data?.reviewId === review.id ? draft.data.draft : null;
+  const stored = fresh ?? review.responseDraft;
+  const [text, setText] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const shown = text ?? stored ?? "";
+  const published = review.responseStatus === "published";
+  const publish = usePublishReply();
+  const done = useReviewDone();
+  // C5, C6: see `publishStance`.
+  const { mayPublish, cannotPost } = publishStance(useOrgRole(), publish.error);
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(shown);
+      toast.success("Reply copied", { description: "Paste it under the review in your store." });
+    } catch {
+      toast.error("Couldn't copy the reply", { description: "Select the text and copy it yourself." });
+    }
+  };
+
+  return (
+    <section className="flex flex-col gap-3 rounded-lg border bg-card px-4 py-3.5">
+      <div className="flex flex-wrap items-baseline gap-2">
+        <h2 className="font-display text-[0.9375rem] font-semibold">{review.authorName || "A shopper"}</h2>
+        <span className="ml-auto text-sm text-muted-foreground">{starsWords(review.rating)}{review.sentiment ? ` · ${SENTIMENT_LABEL[review.sentiment]}` : ""}</span>
+      </div>
+      <div className="flex flex-col gap-2">
+        <div className="rounded-lg bg-muted px-3 py-2 text-sm">{review.title && <b className="block font-semibold">{review.title}</b>}{review.bodySnippet ?? "No text with this review."}</div>
+        {published ? (
+          <div className="rounded-lg border px-3 py-2 text-sm">
+            <small className="block text-micro text-muted-foreground">Published reply</small>
+            {stored}
+          </div>
+        ) : shown ? (
+          <div className="rounded-lg border border-primary px-3 py-2 text-sm">
+            {editing ? <Textarea aria-label="Edit the reply" rows={5} value={shown} onChange={(e) => setText(e.target.value)} /> : <p className="whitespace-pre-wrap">{shown}</p>}
+            <small className="mt-1 block text-micro text-muted-foreground">Draft by Peakhour · edit before you use it</small>
+          </div>
+        ) : null}
+      </div>
+      {!published && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {shown && <Button variant="outline" size="sm" onClick={() => setEditing((e) => !e)}>{editing ? "Done editing" : "Edit"}</Button>}
+          <PriceButton
+            variant={shown ? "outline" : "default"}
+            size="sm"
+            price={price}
+            disabled={draft.isPending}
+            onClick={() => {
+              setText(null);
+              setEditing(false);
+              draft.mutate(review.id, { onError: () => toast.error("Couldn't draft a reply", { description: "You were not charged. Try again." }) });
+            }}
+          >
+            {draft.isPending ? "Drafting…" : shown ? "Draft again" : "Draft reply"}
+          </PriceButton>
+          {shown && <Button variant="outline" size="sm" onClick={() => void copy()}>Copy reply</Button>}
+        </div>
+      )}
+      {!published && shown && (
+        <div className="flex flex-col gap-1.5 border-t pt-2.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {cannotPost ? (
+              <Button size="sm" onClick={() => void copy()}>Copy the reply</Button>
+            ) : (
+              <Button size="sm" disabled={!mayPublish || publish.isPending} title={mayPublish ? undefined : ROLE_REASON.editor} onClick={() => publish.mutate(review.id)}>{publish.isPending ? "Publishing…" : "Publish reply"}</Button>
+            )}
+            <Button
+              size="sm"
+              variant={cannotPost ? "default" : "outline"}
+              disabled={done.isPending}
+              onClick={() => done.mutate({ reviewId: review.id, reply: shown }, { onSuccess: () => toast.success("Marked as done"), onError: (e) => toast.error("Couldn't mark it done", { description: refusalSentence(e, "Nothing was changed.") }) })}
+            >
+              I posted it myself
+            </Button>
+          </div>
+          {!mayPublish && !cannotPost && <p className="text-micro text-muted-foreground">{ROLE_REASON.editor}</p>}
+          {publish.isError && <p role="alert" className="text-micro text-muted-foreground">{refusalSentence(publish.error, "Peakhour cannot post this reply to your store. Copy it and paste it under the review, then press I posted it myself.")}</p>}
+        </div>
+      )}
+    </section>
+  );
+}

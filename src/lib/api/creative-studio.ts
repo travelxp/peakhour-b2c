@@ -26,6 +26,10 @@ export type PreviewState =
 export type FinalState = "queued" | "making" | "checking" | "ready" | "blocked" | "failed";
 export type LapseReason = "text" | "colour" | "product" | "restored";
 
+/** How many previews one press makes: the Make page offers 2, 4 or 6 (the api takes 2 to 6). */
+export type PreviewCount = 2 | 3 | 4 | 5 | 6;
+export const PREVIEW_COUNTS: readonly PreviewCount[] = [2, 4, 6];
+
 /** The plan as the api keeps it. Photos pair to products by position. */
 export interface StudioBrief {
   ideaId?: string;
@@ -57,7 +61,7 @@ export interface BriefBody {
   format: PostFormat;
   noAiPeople?: boolean;
   photoMediaIds?: string[];
-  count?: 3 | 4;
+  count?: PreviewCount;
   /** Words only. Left off when none is chosen. */
   platform?: string;
 }
@@ -92,6 +96,13 @@ export interface HeadlineBackdrop {
   hardToRead: boolean;
 }
 
+/** One reason a preview looks the way it does: what Studio was told, and where that came from. */
+export interface WhyLine {
+  title: string;
+  because: string;
+  source: "brief" | "setting" | "brand_kit";
+}
+
 /** One preview as the polling read sends it. A `dropped` one never comes back as a tile. */
 export interface PreviewView {
   id: string;
@@ -110,6 +121,8 @@ export interface PreviewView {
   layoutVersion: number;
   liked: boolean;
   lapsedBecause: LapseReason | null;
+  /** Why Studio made it this way. Empty for a preview made before the api kept it; absent from an api that predates it. */
+  why?: WhyLine[];
   wordingOptions: string[];
   chosenOption: number;
   canUndo: boolean;
@@ -276,6 +289,8 @@ export interface ShortlistItem {
   lapsed: boolean;
   /** Waiting longer than three days: earns the reminder line. */
   waitingLong: boolean;
+  /** Why Studio made it this way. Empty for a preview made before the api kept it. */
+  why?: WhyLine[];
   /** Words only has no final to make: its cards are not offered to Make final. Absent from an api that predates it (a picture). */
   kind?: "image" | "words";
   /** Words only: where the option went once it was used (null while nowhere). */

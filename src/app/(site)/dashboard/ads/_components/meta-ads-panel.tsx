@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
+import { ConfirmAction } from "@/components/console/confirm-action";
 import {
   Select,
   SelectContent,
@@ -228,7 +229,6 @@ function ConnectedView() {
   // "Promote a post" (MR-H1): the post the New campaign dialog is open for, or null.
   const [promote, setPromote] = useState<{ pageId: string; post: MetaPagePost } | null>(null);
   // The Page chosen on the Page card; the New campaign dialog starts on it.
-  const [adsPageId, setAdsPageId] = useState<string | null>(null);
 
   // Every id compare is bare-id (`123` is `act_123`): see `classifyMetaAccounts`.
   const { list, enabled, others, newOnLogin, defaultId, missingCount, allChosenMissing, resolveFilter } = classifyMetaAccounts(accounts.data);
@@ -367,7 +367,6 @@ function ConnectedView() {
                 defaultAccountId={defaultId}
                 initialAccountId={filter === META_ALL_ACCOUNTS || pauseOnlyAccount ? null : filter}
                 businessId={business?._id}
-                preferredPageId={adsPageId}
                 promote={promote}
                 onPromoteClose={() => setPromote(null)}
                 openOnMount={openNewCampaign}
@@ -401,7 +400,7 @@ function ConnectedView() {
           showAccountLine={enabled.length > 1}
         />
       ))}
-      {noneEnabled ? null : <MetaPagesCard businessId={business?._id} pickedPageId={adsPageId} onPick={setAdsPageId} onPromote={(pageId, post) => setPromote({ pageId, post })} />}
+      {noneEnabled ? null : <MetaPagesCard businessId={business?._id} onPromote={(pageId, post) => setPromote({ pageId, post })} />}
       {noneEnabled ? null : <DatasetCard accounts={enabled} defaultAccountId={defaultId} />}
     </div>
   );
@@ -614,6 +613,7 @@ function CampaignsSection({
                         figures={rowFigures(kpiState, cRow, account.currency, insightSet.has(c.id))}
                         note={null}
                         accountLine={showAccountLine ? `${account.name} (${metaAdAccountShortId(account.id)})` : undefined}
+                        outside={c.onRecord === false}
                         editor={
                           pauseOnly ? (
                             metaStatusToggle(c.status) && budgetKey(c) !== null ? <LowerBudgetButton account={account} level="campaign" node={c} /> : undefined
@@ -730,6 +730,7 @@ function AdSetRows({
                   return next;
                 })
               }
+              outside={s.onRecord === false}
               editor={pauseOnly && metaStatusToggle(s.status) && budgetKey(s) !== null ? <LowerBudgetButton account={account} level="ad set" node={s} /> : undefined}
               pending={pendingId === s.id}
               pauseOnly={pauseOnly}
@@ -792,6 +793,7 @@ function AdRows({
             true,
           )}
           note={metaNotServingBecause(a.status, { campaign: campaign.status, adSet: adSet.status })}
+          outside={a.onRecord === false}
           open={null}
           onExpand={undefined}
           pending={pendingId === a.id}
@@ -854,6 +856,9 @@ function useLevelInsights(account: MetaAdAccount, campaignId: string, level: "ad
 
 const INDENT = ["", "pl-8", "pl-14"] as const;
 
+/** The one line on a row Peakhour did not make: Pause, Resume and Edit are not offered, because the api would refuse them. */
+export const META_OUTSIDE_PEAKHOUR = "Made outside Peakhour. Change it in Meta Ads Manager.";
+
 function NodeRow({
   depth,
   name,
@@ -868,6 +873,7 @@ function NodeRow({
   pending,
   onToggle,
   pauseOnly = false,
+  outside = false,
 }: {
   depth: 0 | 1 | 2;
   name: string;
@@ -886,9 +892,13 @@ function NodeRow({
   onToggle: (next: MetaSettableStatus) => void;
   /** Pause-only account: the switch only ever pauses; it is never offered to turn a node ON. */
   pauseOnly?: boolean;
+  /** Not on record for this business (made in Meta Ads Manager): the api refuses every change, so no control is offered. */
+  outside?: boolean;
 }) {
-  const toggle = metaStatusToggle(status);
+  const toggle = outside ? null : metaStatusToggle(status);
   const level = depth === 0 ? "campaign" : depth === 1 ? "ad set" : "ad";
+  // CA-0a: starting spend is confirmed; pausing is not (anyone can pause, at once).
+  const [confirmingStart, setConfirmingStart] = useState(false);
   return (
     <TableRow>
       <TableCell className={`sticky left-0 z-10 bg-background ${INDENT[depth]}`}>
@@ -911,8 +921,9 @@ function NodeRow({
             <span className={depth === 0 ? "font-medium" : undefined}>{name}</span>
             {accountLine ? <span className="block text-xs text-muted-foreground">{accountLine}</span> : null}
             {note ? <span className="block text-xs text-warning-on-tint">{note}</span> : null}
+            {outside ? <span className="block text-xs text-muted-foreground">{META_OUTSIDE_PEAKHOUR}</span> : null}
           </div>
-          {editor}
+          {outside ? null : editor}
         </div>
       </TableCell>
       <TableCell>
@@ -927,12 +938,26 @@ function NodeRow({
       </TableCell>
       <TableCell className="text-right">
         {toggle && !(pauseOnly && toggle.next === "ACTIVE") ? (
-          <Switch
-            checked={status === "ACTIVE"}
-            onCheckedChange={() => onToggle(toggle.next)}
-            disabled={pending}
-            aria-label={`${toggle.next === "ACTIVE" ? "Activate" : "Pause"} ${level} ${name}`}
-          />
+          <>
+            <Switch
+              checked={status === "ACTIVE"}
+              onCheckedChange={() => (toggle.next === "ACTIVE" ? setConfirmingStart(true) : onToggle(toggle.next))}
+              disabled={pending}
+              aria-label={`${toggle.next === "ACTIVE" ? "Activate" : "Pause"} ${level} ${name}`}
+            />
+            <ConfirmAction
+              open={confirmingStart}
+              onOpenChange={setConfirmingStart}
+              title={`Start ${level} "${name}"?`}
+              what={`It starts spending on Instagram and Facebook at ${budget && budget !== "—" ? budget : "its set budget"}.`}
+              where="Billed by Meta to your ad account"
+              stops="Until you pause it, or it reaches its end date"
+              cost={`${budget && budget !== "—" ? `${budget} ad spend` : "Ad spend at its set budget"}, billed by Meta`}
+              confirmLabel="Yes, start it"
+              pending={pending}
+              onConfirm={() => onToggle(toggle.next)}
+            />
+          </>
         ) : null}
       </TableCell>
     </TableRow>

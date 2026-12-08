@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { WhatsAppEmbeddedSignup } from "@/components/integrations/whatsapp-embedded-signup";
-import { PageShell } from "@/components/dashboard/page-shell";
+import { ChannelPage } from "@/components/content/channel-page";
 import { WaTemplateApprovals } from "@/components/integrations/wa-template-approvals";
 
 type ConnectSource = "peakhour" | "shopify" | "wordpress";
@@ -21,14 +21,7 @@ export default async function WhatsAppConnectPage({ searchParams }: Props) {
   const trimmedShop = shop?.trim();
 
   return (
-    <PageShell width="narrow">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">WhatsApp</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Connect your WhatsApp Business account to message customers directly
-          from Peakhour — order updates, reminders, and support, all in one place.
-        </p>
-      </div>
+    <ChannelPage channel="whatsapp" width="standard" description="Connect your WhatsApp Business account to message customers: order updates, reminders and support." manageLabel="Set up">
 
       <WhatsAppEmbeddedSignup
         shop={trimmedShop || undefined}
@@ -56,12 +49,12 @@ export default async function WhatsAppConnectPage({ searchParams }: Props) {
           Support results, resolved conversations, and orders your assistant helped with. These are figures for your information.
         </p>
         <Link
-          href="/dashboard/inbox?tab=insights"
+          href="/dashboard/inbox/results"
           className="mt-2 inline-block text-sm font-medium text-primary hover:underline"
         >
           See how conversations are going →
         </Link>
       </div>
-    </PageShell>
+    </ChannelPage>
   );
 }

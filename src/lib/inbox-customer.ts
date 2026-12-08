@@ -1,4 +1,5 @@
 import { ApiError } from "@/lib/api";
+import { maskIdentifier } from "@/lib/mask-identifier";
 import { canReply } from "@/lib/wa-inbox-reply";
 import { DELETE_VISITOR_BODY, DELETE_VISITOR_CONFIRM, DELETE_VISITOR_TITLE, DELETE_VISITOR_TOAST } from "@/lib/storefront-handover";
 
@@ -188,11 +189,13 @@ export function deleteCopy(channel: "whatsapp" | "storefront" | "messenger" | "i
 }
 
 /** What the api's erase answer means for the person: held conversations are kept, and that is said. */
-export function deleteContactToast(res: { held?: { deferred?: number } } | null | undefined, done = "Deleted this customer’s data."): string {
+export function deleteContactToast(res: { erased?: boolean; residual?: number; held?: { deferred?: number } } | null | undefined, done = "Deleted this customer’s data."): string {
   const deferred = res?.held?.deferred ?? 0;
-  return deferred > 0
-    ? `Deleted. ${deferred === 1 ? "One conversation is" : `${deferred} conversations are`} under a legal hold, so ${deferred === 1 ? "it was" : "they were"} kept and will be deleted when you lift the hold.`
-    : done;
+  const residual = res?.residual ?? 0;
+  const held = `${deferred === 1 ? "One conversation is" : `${deferred} conversations are`} under a legal hold, so ${deferred === 1 ? "it was" : "they were"} kept and will be deleted when you lift the hold.`;
+  // ★review L1-a: records the api could not confirm were this business's are NOT deleted, and the toast must not say "Deleted" without saying so
+  if (residual > 0) return `Deleted what we could. Some records couldn’t be confirmed as this business’s; contact support to finish.${deferred > 0 ? ` ${held}` : ""}`;
+  return deferred > 0 ? `Deleted. ${held}` : done;
 }
 
 // ── refusals ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -202,4 +205,15 @@ export function actionError(e: unknown, whatFailed: string): string {
   if (e instanceof ApiError && e.message && e.status >= 400 && e.status < 500) return e.message;
   if (e instanceof ApiError && e.status === 503) return e.message || `${whatFailed} isn’t available right now.`;
   return `${whatFailed} didn’t work just now. Check your connection and try again.`;
+}
+
+/**
+ * Who a reply goes to, for the Send button's confirmation: the customer's name, else the end of their number with the rest hidden.
+ * ★MASKED. The thread key holds the full number, and this sentence is read aloud to an agent's owner and shown in a prompt.
+ */
+export function maskedCustomerLabel(contactName: string | null | undefined, threadId: string): string {
+  const name = contactName?.trim();
+  if (name) return name;
+  const tail = threadId.split(":").slice(2).join(":");
+  return tail ? maskIdentifier(tail) : "this customer";
 }

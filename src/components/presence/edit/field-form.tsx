@@ -289,7 +289,7 @@ export function FieldForm({ section, cap, listing, listingId, submitting, onSubm
 
       <div className="flex gap-2">
         <Button type="submit" size="sm" disabled={submitting || !understood}>
-          {submitting ? "Preparing..." : "Review change"}
+          {submitting ? "Sending..." : "Send for approval · free"}
         </Button>
         <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
           Cancel

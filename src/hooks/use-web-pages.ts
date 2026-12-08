@@ -43,6 +43,8 @@ export interface WebPageDraft {
   sourceMetadata?: {
     groundingUnsupportedClaims?: string[];
     lastPublishError?: WebPageLastPublishError;
+    /** The reason a person gave when they sent the page back. */
+    rejectedReason?: string;
   };
   createdAt?: string;
   updatedAt?: string;
@@ -53,6 +55,24 @@ export interface PendingWebPages {
   total: number;
   skip: number;
   limit: number;
+}
+
+/** The two history lists: pages that went live, and pages a person sent back. */
+export type WebPageHistoryKind = "published" | "sent-back";
+
+export interface WebPageHistoryRow extends WebPageDraft {
+  publishedAt?: string;
+  /** Visits to the page; null on every row today because nothing counts them (see `visitsUnavailable`). */
+  visits: number | null;
+}
+
+export interface WebPageHistory {
+  rows: WebPageHistoryRow[];
+  total: number;
+  skip: number;
+  limit: number;
+  /** Why `visits` is null on every row. */
+  visitsUnavailable?: "not_measured";
 }
 
 export interface GenerateOutcome {
@@ -109,6 +129,7 @@ export interface PublishResult {
 export const webPagesKeys = {
   all: ["web-pages"] as const,
   pending: () => ["web-pages", "pending"] as const,
+  history: (kind: WebPageHistoryKind) => ["web-pages", "history", kind] as const,
   detail: (id: string) => ["web-pages", "detail", id] as const,
 };
 
@@ -121,6 +142,14 @@ export function usePendingWebPages(limit = 50) {
   return useQuery({
     queryKey: webPagesKeys.pending(),
     queryFn: () => api.get<PendingWebPages>("/v1/content/web-pages/pending", { limit: String(limit) }),
+  });
+}
+
+/** Published or sent-back pages, newest first (`GET /v1/content/web-pages/published|sent-back`). */
+export function useWebPageHistory(kind: WebPageHistoryKind, limit = 20) {
+  return useQuery({
+    queryKey: webPagesKeys.history(kind),
+    queryFn: () => api.get<WebPageHistory>(`/v1/content/web-pages/${kind}`, { limit: String(limit) }),
   });
 }
 

@@ -29,7 +29,11 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/ads",
   useSearchParams: () => new URLSearchParams(h.search.value),
 }));
-vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "b1", name: "Quests Travel Pvt" } }) }));
+vi.mock("@/providers/auth-provider", () => ({
+  useAuth: () => ({ business: { _id: "b1", name: "Quests Travel Pvt" } }),
+  // no organisations loaded: the role is unknown, so every role-fenced control stays on
+  useOptionalAuth: () => ({ business: { _id: "b1", name: "Quests Travel Pvt" } }),
+}));
 vi.mock("@/lib/api", () => ({
   api: { get: vi.fn(async () => ({ integrations: [] })) },
   ApiError: class extends Error {},

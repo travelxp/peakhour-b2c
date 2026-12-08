@@ -1,5 +1,6 @@
 "use client";
 
+import { useRoleNote } from "@/hooks/use-role-abilities";
 import Link from "next/link";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -125,6 +126,7 @@ export function MetaComposer({ channel, postingTo, brief }: MetaComposerProps) {
   // Nothing is said about an empty box until the merchant has typed or added something: "Write something" under a blank form is noise.
   const touched = text !== "" || media.length > 0 || link !== "" || (firstCommentRule !== undefined && firstComment !== "");
   const blocked = problems.length > 0;
+  const viewerNote = useRoleNote("edit", "publish, schedule or reply");
   const locked = sent !== null;
   // Once the post is on the calendar the scheduler owns it: a failed attempt is retried (or left failed) there, and the api refuses a second
   // send of an item in those states. Only a send that never reached the api (a network error) can be pressed again from here.
@@ -255,7 +257,7 @@ export function MetaComposer({ channel, postingTo, brief }: MetaComposerProps) {
       // A 200 does not mean published: the server ran a real attempt and reports how it went.
       const { items } = await scheduler.listItems({ planId: target.planId, limit: 1 }).catch(() => ({ items: [] }));
       const item = items[0];
-      if (result.published) return { channel, ...publishedLink(channel, item?.externalUrl) };
+      if (result.published) return { channel, ...publishedLink(channel) };
       const reason = item?.attempts?.at(-1)?.errorMessage;
       const willRetry = result.outcome === "transient_error" || result.outcome === "rate_limited";
       return {
@@ -346,7 +348,7 @@ export function MetaComposer({ channel, postingTo, brief }: MetaComposerProps) {
           <Button type="button" variant="outline" size="sm" onClick={() => setMode("schedule")} disabled={blocked || locked || adding} className="gap-1.5">
             <CalendarClock className="size-4" /> Schedule
           </Button>
-          <Button onClick={() => publishNow.mutate()} disabled={blocked || adding || publishNow.isPending || (locked && !resend)} aria-busy={publishNow.isPending} className="gap-1.5">
+          <Button onClick={() => publishNow.mutate()} disabled={blocked || adding || publishNow.isPending || (locked && !resend) || viewerNote !== null} aria-busy={publishNow.isPending} className="gap-1.5">
             {publishNow.isPending ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
             {publishNow.isPending ? "Publishing…" : locked && resend ? "Try again" : "Publish now"}
           </Button>

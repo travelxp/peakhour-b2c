@@ -1,24 +1,26 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
+import { PriceButton } from "@/components/console/price-button";
+import { StatusPill } from "@/components/console/status-pill";
+import { priceLabel } from "@/components/console/price";
 import { useCommercePreview } from "@/hooks/use-commerce-preview";
-import { PeakhourMark } from "@/components/shared/peakhour-logo";
+import { useCommercePrice } from "@/hooks/use-commerce-price";
+import { useCommerceSummary } from "@/hooks/use-commerce-summary";
+import { useActiveStore } from "@/providers/active-store-provider";
+
+/** Chips fill the box; they never send, so a chip never spends Peaks on its own (rule E3). */
+const SUGGESTIONS = ["What do you sell?", "Show me something cheap", "Is this available in small?"];
 
 /**
- * Simulated-WhatsApp preview of the catalog-grounded assistant
- * (shopify-app-submission-plan.md §S5). Lets a merchant try the assistant
- * against their real catalog from the Peakhour dashboard, before/without a
- * live WhatsApp number. Styled to read like a WhatsApp thread.
+ * "Try it as a shopper": the same catalog-grounded assistant that answers shoppers, run against your connected store. Each test message
+ * carries its price on the Send button and in the header, and the card names the store it answers from.
  */
-
-const SUGGESTIONS = [
-  "What do you sell?",
-  "Show me something under 1000",
-  "Is this available in small?",
-];
-
 export function CommerceAssistantPreview() {
   const { messages, isLoading, sendMessage } = useCommercePreview();
+  const price = useCommercePrice("assistantPreview");
+  const active = useActiveStore();
+  const summary = useCommerceSummary();
   const [input, setInput] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -26,100 +28,67 @@ export function CommerceAssistantPreview() {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [messages, isLoading]);
 
-  const submit = (text: string) => {
-    if (!text.trim() || isLoading) return;
+  const submit = () => {
+    if (!input.trim() || isLoading) return;
+    const text = input;
     setInput("");
     void sendMessage(text);
   };
 
+  const label = priceLabel(price);
+  const store = active.store;
+  const products = summary.data?.inventory.scanned;
+
   return (
-    <div className="mx-auto flex h-[560px] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-border shadow-sm">
-      {/* WhatsApp-style header */}
-      <div className="flex items-center gap-3 bg-wa-header px-4 py-3 text-white">
-        <PeakhourMark className="size-9 shrink-0" />
-        <div className="leading-tight">
-          <div className="text-sm font-medium">Store Assistant</div>
-          <div className="text-xs text-white/70">preview · catalog-grounded</div>
-        </div>
+    <section className="flex flex-col gap-2.5 rounded-lg border bg-card px-4 py-3.5">
+      <div className="flex flex-wrap items-baseline gap-2">
+        <h2 className="font-display text-[0.9375rem] font-semibold">Try it as a shopper</h2>
+        <span className="ml-auto">
+          <StatusPill tone="gold">{label ? `Each test message ${label}` : "Each test message uses Peaks"}</StatusPill>
+        </span>
       </div>
-
-      {/* Thread */}
-      <div
-        ref={scrollRef}
-        className="flex-1 space-y-2 overflow-y-auto bg-wa-wallpaper px-3 py-4"
-      >
-        {messages.length === 0 && (
-          <div className="mx-auto mt-6 max-w-xs rounded-lg bg-wa-bubble-in px-3 py-2 text-center text-xs text-wa-text/80">
-            Ask about your products the way a customer would — in any language.
-          </div>
-        )}
-
+      <p className="text-micro text-muted-foreground">
+        Answers from: <b className="font-semibold text-foreground">{store ? `${store.name} · ${store.shopDomain}` : "your connected store"}</b>
+        {products !== undefined ? ` · ${products} products` : ""}
+      </p>
+      <div ref={scrollRef} role="log" aria-label="Test conversation" className="flex max-h-96 min-h-40 flex-col gap-2 overflow-y-auto">
+        {messages.length === 0 && <p className="rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">Ask about your products the way a shopper would, in any language.</p>}
         {messages.map((m, i) => (
-          <div
-            key={i}
-            className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}
-          >
-            <div
-              className={`max-w-[78%] whitespace-pre-wrap rounded-lg px-3 py-2 text-sm shadow-sm ${
-                m.role === "user"
-                  ? "rounded-br-none bg-wa-bubble-out text-wa-text"
-                  : "rounded-bl-none bg-wa-bubble-in text-wa-text"
-              }`}
-            >
-              {m.content}
-            </div>
+          <div key={i} className={m.role === "user" ? "max-w-[85%] self-end whitespace-pre-wrap rounded-lg bg-primary px-3 py-2 text-sm text-primary-foreground" : "max-w-[85%] self-start whitespace-pre-wrap rounded-lg bg-muted px-3 py-2 text-sm"}>
+            <span className="sr-only">{m.role === "user" ? "Shopper: " : "Assistant: "}</span>
+            {m.content}
           </div>
         ))}
-
-        {isLoading && (
-          <div className="flex justify-start">
-            <div className="rounded-lg rounded-bl-none bg-wa-bubble-in px-3 py-2 text-sm text-wa-text/80 shadow-sm">
-              typing…
-            </div>
-          </div>
-        )}
+        {isLoading && <div className="self-start rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">Typing…</div>}
       </div>
-
-      {/* Suggestion chips (only before the first message) */}
       {messages.length === 0 && (
-        <div className="flex flex-wrap gap-2 bg-wa-wallpaper px-3 pb-2">
+        <div className="flex flex-wrap gap-1.5">
           {SUGGESTIONS.map((s) => (
-            <button
-              key={s}
-              type="button"
-              onClick={() => submit(s)}
-              className="rounded-full border border-border bg-wa-bubble-in px-3 py-1 text-xs text-wa-text hover:bg-wa-bubble-out"
-            >
+            <button key={s} type="button" onClick={() => setInput(s)} className="rounded-full border bg-card px-2.5 py-0.5 text-sm hover:bg-muted">
               {s}
             </button>
           ))}
         </div>
       )}
-
-      {/* Composer */}
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          submit(input);
+          submit();
         }}
-        className="flex items-center gap-2 border-t border-border bg-wa-bubble-in px-3 py-2"
+        className="flex flex-wrap items-center gap-2"
       >
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Type a message…"
-          aria-label="Message the store assistant"
-          className="flex-1 rounded-full border border-border bg-transparent px-4 py-2 text-sm text-wa-text outline-none placeholder:text-wa-text/70 focus:border-wa-header"
+          placeholder="Type what a shopper might ask…"
+          aria-label="Message the shopper assistant"
           maxLength={2000}
+          className="min-w-44 flex-1 rounded-lg border bg-card px-2.5 py-1.5 text-sm"
         />
-        <button
-          type="submit"
-          disabled={isLoading || !input.trim()}
-          className="rounded-full bg-wa-header px-4 py-2 text-sm font-medium text-white disabled:opacity-40"
-        >
+        <PriceButton type="submit" price={price} disabled={isLoading || !input.trim()}>
           Send
-        </button>
+        </PriceButton>
       </form>
-    </div>
+    </section>
   );
 }

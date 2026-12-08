@@ -1,160 +1,28 @@
 "use client";
 
-import { useState } from "react";
+import { RoleFence } from "@/components/role-fence";
+import { useMemo, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, ArrowRight, Check } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
-import { EmptyState } from "@/components/molecules/empty-state";
-import { QueryError } from "@/components/dashboard/query-error";
+import { api } from "@/lib/api";
+import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
+import { QueueSplit } from "@/components/console/queue-split";
+import { StatusPill } from "@/components/console/status-pill";
+import { Toolbar } from "@/components/console/toolbar";
+import { AutoWriteCard } from "@/components/content/auto-write-card";
 import { formatDateLabel, formatRelative } from "@/lib/scheduler/format";
-import {
-  fetchNeedsOkPage,
-  useNeedsOk,
-  type NeedsOkGroup,
-  type NeedsOkItem,
-} from "@/hooks/use-needs-ok";
+import { channelName } from "@/lib/channel-catalogue";
+import { useUrlParam } from "@/hooks/use-url-param";
+import { fetchNeedsOkPage, useNeedsOk, type NeedsOkItem } from "@/hooks/use-needs-ok";
+import { allRows, badgeOf, chipCounts, decidedIn, visibleRows, type NeedsOkFilter } from "@/lib/content-needs-ok";
+import { CONTENT_CREATE } from "@/lib/content-nav";
+import { RepurposedReview } from "../../repurposed/[id]/_components/repurposed-review";
+import { ApproveNewsSheet } from "../../plan/news/components/approve-news-sheet";
+import type { NewsIdea } from "../../plan/news/types";
 
-/** Where "Post something" goes: the calendar's composer. */
-export const POST_SOMETHING_HREF = "/dashboard/calendar?compose=1";
-
-/**
- * Every piece of content waiting for the merchant's OK, grouped by where it came from, each row opening the screen that approves it today.
- *
- * ★NO APPROVE LOGIC HERE. A row is a link to the existing approve screen; this page only gathers what waits, so a decision is made in exactly
- * one place per kind of content. The api reads the same module as Home's "Waiting for you", so the numbers agree.
- *
- * ★A GROUP THAT COULD NOT BE READ IS NAMED, NOT HIDDEN. A quiet group and a broken one look the same if the broken one just vanishes.
- */
-export function NeedsOkScreen() {
-  const query = useNeedsOk();
-
-  if (query.isLoading) {
-    return (
-      <div className="space-y-3" aria-busy="true">
-        {[0, 1, 2].map((i) => (
-          <Skeleton key={i} className="h-24 w-full rounded-lg" />
-        ))}
-      </div>
-    );
-  }
-
-  if (query.isError || !query.data) {
-    return (
-      <QueryError what="what is waiting for your OK" onRetry={() => void query.refetch()} />
-    );
-  }
-
-  const groups = query.data.sources;
-  const unreadable = groups.filter((g) => g.failed);
-  const waiting = groups.filter((g) => g.count > 0);
-
-  if (waiting.length === 0) {
-    // ★NEVER "NOTHING WAITING" OVER A SOURCE WE COULD NOT READ: it would be a claim the page cannot back.
-    if (unreadable.length > 0) return <UnreadableNotice groups={unreadable} />;
-    return (
-      <div className="space-y-4">
-        <EmptyState
-          icon={Check}
-          title="Nothing is waiting for your OK"
-          description="When Peakhour has a post, page or design ready for you, it shows up here."
-          action={{ label: "Post something", href: POST_SOMETHING_HREF }}
-        />
-      </div>
-    );
-  }
-
-  const work = waiting.filter((g) => g.holdsWork);
-  const suggestions = waiting.filter((g) => !g.holdsWork);
-  const workTotal = query.data.workTotal;
-
-  return (
-    <div className="space-y-8">
-      <p className="text-sm text-muted-foreground">
-        {workTotal > 0
-          ? `${workTotal} ${workTotal === 1 ? "thing is" : "things are"} waiting for you. Open one to review it where you can approve, fix or change it.`
-          : "Nothing is stuck waiting for you. There are a few suggestions below."}
-      </p>
-      {unreadable.length > 0 && <UnreadableNotice groups={unreadable} />}
-      {work.map((group) => (
-        <Group key={group.source} group={group} level={2} />
-      ))}
-      {suggestions.length > 0 && (
-        <section aria-labelledby="needs-ok-suggestions" className="space-y-6">
-          <div className="space-y-1">
-            <h2 id="needs-ok-suggestions" className="text-base font-semibold">
-              Suggestions
-            </h2>
-            <p className="text-sm text-muted-foreground">Nothing is stuck on these. Use them when you like.</p>
-          </div>
-          {suggestions.map((group) => (
-            <Group key={group.source} group={group} level={3} />
-          ))}
-        </section>
-      )}
-    </div>
-  );
-}
-
-function UnreadableNotice({ groups }: { groups: NeedsOkGroup[] }) {
-  return (
-    <p role="status" className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 text-warning-on-tint px-4 py-3 text-sm">
-      <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
-      <span>
-        We couldn&apos;t check {groups.map((g) => g.label).join(", ")} just now, so those are not counted here. Refresh to try again.
-      </span>
-    </p>
-  );
-}
-
-function Group({ group, level }: { group: NeedsOkGroup; level: 2 | 3 }) {
-  const Heading = level === 2 ? "h2" : "h3";
-  const [more, setMore] = useState<NeedsOkItem[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [failed, setFailed] = useState(false);
-
-  // The page polls, so a row loaded by "Show more" may now also be in the first page: never list one twice.
-  const items = [...new Map([...group.items, ...more].map((i) => [i.id, i])).values()];
-  const remaining = group.count - items.length;
-
-  async function showMore() {
-    setLoading(true);
-    setFailed(false);
-    try {
-      const next = await fetchNeedsOkPage(group.source, items.length);
-      const page = next.sources.find((s) => s.source === group.source);
-      if (!page || page.failed) setFailed(true);
-      else setMore((prev) => [...prev, ...page.items]);
-    } catch {
-      setFailed(true);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  return (
-    <section aria-labelledby={`needs-ok-${group.source}`} className="space-y-3">
-      <Heading id={`needs-ok-${group.source}`} className="text-sm font-semibold text-muted-foreground">
-        {group.label} ({group.count})
-      </Heading>
-      <ul className="space-y-2">
-        {items.map((item) => (
-          <li key={`${item.source}:${item.id}`}>
-            <Row item={item} />
-          </li>
-        ))}
-      </ul>
-      {remaining > 0 && (
-        <div className="flex items-center gap-3">
-          <Button variant="outline" size="sm" onClick={showMore} disabled={loading}>
-            {loading ? "Loading…" : `Show ${Math.min(remaining, 20)} more`}
-          </Button>
-          {failed && <span className="text-xs text-destructive">Couldn&apos;t load more. Try again.</span>}
-        </div>
-      )}
-    </section>
-  );
-}
+/** Where "New post" goes: the Create page. */
+export const POST_SOMETHING_HREF = CONTENT_CREATE;
 
 /**
  * The day an automatic draft expires, on the VIEWER's own calendar (their browser's time zone), as `Mon, 1 Jun`. An automatic draft nobody approves is closed on
@@ -173,28 +41,183 @@ export function autoWriteText(a: { label: string; reason: string }): string {
   return reason ? `${a.label} from ${reason}` : a.label;
 }
 
+const CHIPS: { key: NeedsOkFilter; label: string }[] = [
+  { key: "all", label: "All" },
+  { key: "drafts", label: "Drafts" },
+  { key: "reuse", label: "Reuse sets" },
+  { key: "news", label: "News drafts" },
+];
+
+/**
+ * Content > Needs your OK (template T2): the one list of content waiting for a person, a list beside the detail.
+ * Reuse sets are reviewed in the detail itself (Approve or Not now, behind a confirm); news drafts open their approve-and-schedule sheet;
+ * every other kind opens the screen that approves it today, and a kind decided in another pillar says so ("Decided in Studio, not here").
+ * A group the api could not read is named, never dropped.
+ */
+export function NeedsOkScreen() {
+  const query = useNeedsOk();
+  const [filter, setFilter] = useUrlParam("filter", "all");
+  const [q, setQ] = useState("");
+  const [more, setMore] = useState<NeedsOkItem[]>([]);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreFailed, setMoreFailed] = useState(false);
+
+  const groups = query.data?.sources;
+  const rows = useMemo(() => (groups ? allRows(groups, more) : []), [groups, more]);
+  const active: NeedsOkFilter = CHIPS.some((c) => c.key === filter) ? (filter as NeedsOkFilter) : "all";
+  const shown = useMemo(() => visibleRows(rows, active, q), [rows, active, q]);
+
+  if (query.isLoading) return <LoadingState shape="split" label="Loading what is waiting for your OK" />;
+  if (query.isError || !groups) return <ErrorState what="what is waiting for your OK" onRetry={() => void query.refetch()} />;
+
+  const counts = chipCounts(groups);
+  const unreadable = groups.filter((g) => g.failed);
+  const loadedOf = (source: string, base: number) => base + more.filter((m) => m.source === source).length;
+  const remaining = groups.filter((g) => !g.failed && g.count > loadedOf(g.source, g.items.length));
+  const nothing = groups.every((g) => g.count === 0);
+
+  async function showMore() {
+    const g = remaining[0];
+    if (!g) return;
+    setLoadingMore(true);
+    setMoreFailed(false);
+    try {
+      const next = await fetchNeedsOkPage(g.source, loadedOf(g.source, g.items.length));
+      const page = next.sources.find((s) => s.source === g.source);
+      if (!page || page.failed) setMoreFailed(true);
+      else setMore((prev) => [...prev, ...page.items]);
+    } catch {
+      setMoreFailed(true);
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-3.5">
+      {unreadable.length > 0 && (
+        <ErrorState
+          what={unreadable.map((g) => g.label.toLowerCase()).join(", ")}
+          reason="Those are not counted here."
+          onRetry={() => void query.refetch()}
+        />
+      )}
+
+      {nothing && unreadable.length === 0 ? (
+        <EmptyState
+          title="Nothing is waiting for your OK"
+          text="When Peakhour has a post, page or design ready for you, it shows up here."
+          action={<Button asChild size="sm"><Link href={POST_SOMETHING_HREF}>New post</Link></Button>}
+        />
+      ) : nothing ? null : (
+        <>
+          <Toolbar
+            chips={CHIPS.map((c) => ({ key: c.key, label: c.label, count: counts[c.key] }))}
+            value={active}
+            onChange={setFilter}
+            search={{ value: q, onChange: setQ, placeholder: "Search drafts" }}
+          />
+          {shown.length === 0 ? (
+            <EmptyState title="Nothing matches" text="Try another filter or clear the search." />
+          ) : (
+            <QueueSplit
+              items={shown}
+              itemKey={(i) => `${i.source}:${i.id}`}
+              listLabel="Waiting for your OK"
+              renderItem={(i) => <Row item={i} />}
+              renderDetail={(i) => <Detail key={`${i.source}:${i.id}`} item={i} />}
+            />
+          )}
+          {remaining.length > 0 && (
+            <div className="flex items-center gap-3">
+              <Button variant="outline" size="sm" onClick={() => void showMore()} disabled={loadingMore}>
+                {loadingMore ? "Loading…" : `Show ${Math.min(remaining[0]!.count - loadedOf(remaining[0]!.source, remaining[0]!.items.length), 20)} more ${remaining[0]!.label.toLowerCase()}`}
+              </Button>
+              {moreFailed && <span className="text-sm text-destructive-on-tint">Couldn&apos;t load more. Try again.</span>}
+            </div>
+          )}
+        </>
+      )}
+
+      <section aria-label="Automatic writing" className="mt-2">
+        <AutoWriteCard />
+      </section>
+    </div>
+  );
+}
+
 function Row({ item }: { item: NeedsOkItem }) {
   const expires = item.expiresAt ? expiresOn(item.expiresAt) : null;
   return (
-    <Link
-      href={item.href}
-      className="group flex items-center justify-between gap-4 rounded-lg border bg-card px-4 py-3 transition-colors hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring"
-    >
-      <span className="min-w-0">
-        <span className="block truncate text-sm font-medium">{item.title}</span>
-        <span className="block text-sm text-muted-foreground">{item.why}</span>
-        {item.createdAt && <span className="block text-xs text-muted-foreground">Made {formatRelative(item.createdAt)}</span>}
-        {item.autoWrite && (
-          <span className="line-clamp-2 text-xs text-muted-foreground" data-testid="needs-ok-auto-write">
-            {autoWriteText(item.autoWrite)}
-          </span>
-        )}
-        {expires && <span className="block text-xs text-muted-foreground">Expires {expires}</span>}
+    <>
+      <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-micro font-semibold">{badgeOf(item.source)}</span>
+      <span className="flex min-w-0 flex-col gap-0.5">
+        <span className="flex items-baseline gap-2">
+          <span className="truncate font-medium">{item.title}</span>
+          {expires ? <span className="ml-auto shrink-0 text-micro text-muted-foreground">expires {expires}</span> : null}
+        </span>
+        <span className="line-clamp-2 text-sm text-muted-foreground">{item.why}</span>
       </span>
-      <span className="flex shrink-0 items-center gap-1 text-sm font-medium text-brand-label">
-        {item.holdsWork ? "Open" : "See"}
-        <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" aria-hidden />
-      </span>
-    </Link>
+    </>
+  );
+}
+
+function Detail({ item }: { item: NeedsOkItem }) {
+  const expires = item.expiresAt ? expiresOn(item.expiresAt) : null;
+  const elsewhere = decidedIn(item.source);
+  return (
+    <section className="flex flex-col gap-3 rounded-lg border bg-card px-4 py-3.5" aria-label={item.title}>
+      <div className="flex flex-wrap items-baseline gap-2">
+        <h2 className="font-display text-[0.9375rem] font-semibold">{item.title}</h2>
+        {expires ? <span className="ml-auto"><StatusPill tone="high">Expires {expires}</StatusPill></span> : null}
+      </div>
+      <p className="text-sm text-muted-foreground">{item.why}</p>
+      {item.autoWrite ? <p className="text-sm text-muted-foreground" data-testid="needs-ok-auto-write">{autoWriteText(item.autoWrite)}</p> : null}
+      <p className="text-micro text-muted-foreground">
+        {item.createdAt ? `Made ${formatRelative(item.createdAt)}` : null}
+        {item.createdAt && item.channel ? " · " : null}
+        {item.channel ? channelName(item.channel) : null}
+      </p>
+      {item.source === "repurposed" ? (
+        <RepurposedReview id={item.id} embedded />
+      ) : item.source === "news" ? (
+        <NewsApprove id={item.id} href={item.href} />
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button asChild variant={elsewhere ? "outline" : "default"}>
+            <Link href={item.href}>{elsewhere ? `Open in ${elsewhere}` : item.holdsWork ? "Review" : "Open"}</Link>
+          </Button>
+          {elsewhere ? <span className="text-sm text-muted-foreground">Decided in {elsewhere}, not here.</span> : null}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** A news draft: Approve opens the schedule sheet (the one place that approves it), after the draft is read. */
+function NewsApprove({ id, href }: { id: string; href: string }) {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const idea = useQuery({ queryKey: ["needs-ok-news", id], queryFn: () => api.get<NewsIdea>(`/v1/content/ideas/${id}`), staleTime: 30_000, retry: false });
+  if (idea.isPending) return <LoadingState shape="form" label="Loading the news draft" />;
+  if (idea.isError) return <ErrorState what="this news draft" onRetry={() => void idea.refetch()} />;
+  const preview = idea.data.content?.plainText ?? idea.data.description ?? "";
+  return (
+    <div className="flex flex-col gap-3">
+      {preview ? <p className="line-clamp-6 whitespace-pre-wrap rounded-md border bg-background p-3 text-sm">{preview}</p> : null}
+      <div className="flex flex-wrap items-center gap-2">
+        <RoleFence needs="edit" what="approve or schedule content"><Button onClick={() => setOpen(true)}>Approve</Button></RoleFence>
+        <Button asChild variant="ghost"><Link href={href}>See the sources</Link></Button>
+      </div>
+      <ApproveNewsSheet
+        idea={open ? idea.data : null}
+        open={open}
+        onOpenChange={setOpen}
+        onApproved={() => {
+          setOpen(false);
+          void qc.invalidateQueries({ queryKey: ["needs-ok"] });
+        }}
+      />
+    </div>
   );
 }

@@ -8,7 +8,11 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/providers/auth-provider";
 import { api, ApiError } from "@/lib/api";
-import { useLocale } from "@/hooks/use-locale";
+import { updateProfile, type UserPreferences } from "@/lib/auth";
+import { TimeZoneCombobox } from "@/components/ui/time-zone-combobox";
+import { Switch } from "@/components/ui/switch";
+import { browserZone } from "@/lib/time-zones";
+import { INDIAN_NUMBER_FORMAT, isIndianFormat } from "@/lib/settings-general";
 import { DASHBOARD_ORG_KEY, useBusinessCategoryLabel, useCanChangeCategory, type DashboardOrgPlanSummary } from "@/hooks/use-dashboard-org";
 import { activeBusiness, planRowLabel } from "@/lib/plan-status";
 // Shared with every other surface the OAuth callback can return to
@@ -16,12 +20,13 @@ import { activeBusiness, planRowLabel } from "@/lib/plan-status";
 import { formatProviderName } from "@/lib/provider-names";
 import { metaConnectNoticeMessage } from "@/lib/meta-connect-notice";
 import { IntegrationFitAttention } from "@/components/integrations/integration-fit-attention";
-import { MeasurementHealthPanel } from "@/components/growth/measurement-health-panel";
 import { RequestReviewButton } from "@/components/integrations/request-review-button";
 import { CreateWorkspaceButton } from "@/components/integrations/create-workspace-button";
 import { ContactSupportDialog } from "@/components/support/contact-support-dialog";
 import { Badge } from "@/components/ui/badge";
-import { YourAppsPanel } from "@/components/dashboard/your-apps-panel";
+import { ErrorState } from "@/components/console/page-states";
+import { addressLine, addressToForm, addressUpdate, EMPTY_ADDRESS_FORM, type AddressForm, type BusinessAddress } from "@/lib/business-address";
+import { useCommerceSummary } from "@/hooks/use-commerce-summary";
 import { DrivePrivacyCard } from "@/components/drive/drive-privacy-card";
 import { driveAbilities } from "@/lib/drive/files-state";
 import { Input } from "@/components/ui/input";
@@ -33,19 +38,13 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Separator } from "@/components/ui/separator";
 import {
-  Plug,
-  ArrowRight,
   Building2,
-  Wallet,
-  Shield,
   Tags,
   CheckCircle2,
   AlertCircle,
   Pencil,
   X,
-  Check,
   Plus,
   Globe2,
   RefreshCw,
@@ -85,6 +84,8 @@ interface OrgDetails extends Pick<DashboardOrgPlanSummary, "subscription" | "pro
   location?: {
     country?: string;
   } | null;
+  /** The business's postal address; null when none is saved. */
+  address?: BusinessAddress | null;
   onboarding?: {
     completed?: boolean;
   };
@@ -110,9 +111,8 @@ function SettingsLoading() {
 }
 
 function SettingsContent() {
-  const { org, orgs, business, entitlements } = useAuth();
+  const { org, orgs, business, entitlements, user, refreshUser } = useAuth();
   const active = activeBusiness(entitlements, business);
-  const { formatCurrency } = useLocale();
   const searchParams = useSearchParams();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -125,7 +125,7 @@ function SettingsContent() {
     <span className="inline-flex items-center gap-2">
       {categoryText}
       {canChangeCat ? (
-        <Link href="/dashboard/growth/rules/business" className="text-xs font-normal underline underline-offset-2">
+        <Link href="/dashboard/growth/campaigns/audiences/business" className="text-xs font-normal underline underline-offset-2">
           Edit
         </Link>
       ) : null}
@@ -133,6 +133,10 @@ function SettingsContent() {
   ) : undefined;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // "Try again" on a failed settings read re-runs the details effect.
+  const [reloadTick, setReloadTick] = useState(0);
+  // The store currency (read only): the store's own, never the legacy ad-budget field.
+  const storeCurrency = useCommerceSummary().data?.store.currency ?? null;
   const [justConnectedProvider, setJustConnectedProvider] = useState<string | null>(null);
   // Set beside `justConnectedProvider` from the callback's `?meta_notice=`.
   const [metaNotice, setMetaNotice] = useState<string | null>(null);
@@ -155,11 +159,16 @@ function SettingsContent() {
   const detailsRequest = useRef(0);
   const [saving, setSaving] = useState(false);
   const [rescanning, setRescanning] = useState(false);
+  // Display: the time zone and the Indian number format are the signed-in person's preferences (the same ones Preferences edits).
+  const [zoneEdit, setZoneEdit] = useState<string | null>(null);
+  const [indianEdit, setIndianEdit] = useState<boolean | null>(null);
+  const [savingAll, setSavingAll] = useState(false);
   const [editName, setEditName] = useState("");
   const [editType, setEditType] = useState("");
   const [editUrl, setEditUrl] = useState("");
   const [editSectors, setEditSectors] = useState<string[]>([]);
   const [editCountry, setEditCountry] = useState("");
+  const [editAddress, setEditAddress] = useState<AddressForm>(EMPTY_ADDRESS_FORM);
 
   async function handleRescanCatalog() {
     setRescanning(true);
@@ -210,6 +219,13 @@ function SettingsContent() {
         updates.countryCode = nextCountry;
       }
 
+      const addr = addressUpdate(editAddress, orgDetails?.address);
+      if (!addr.ok) {
+        setError(addr.message);
+        return;
+      }
+      if (addr.value !== undefined) updates.address = addr.value;
+
       if (Object.keys(updates).length === 0) {
         setEditingBusiness(false);
         return;
@@ -224,6 +240,39 @@ function SettingsContent() {
       else setError("Failed to save. Please try again.");
     } finally {
       setSaving(false);
+    }
+  }
+
+  const savedZone = user?.preferences?.timezone || browserZone() || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const savedIndian = isIndianFormat(user?.preferences?.numberFormat);
+  const zone = zoneEdit ?? savedZone;
+  const indian = indianEdit ?? savedIndian;
+  const prefsDirty = (zoneEdit !== null && zoneEdit !== savedZone) || (indianEdit !== null && indianEdit !== savedIndian);
+
+  /** The one Save: the business details (when they are being edited) and the display choices, together. */
+  async function handleSaveAll() {
+    setSavingAll(true);
+    setError("");
+    try {
+      if (editingBusiness) await handleSaveBusinessDetails();
+      if (prefsDirty && user?.name) {
+        await updateProfile({
+          name: user.name,
+          preferences: {
+            ...(user.preferences ?? {}),
+            timezone: zone || undefined,
+            numberFormat: indian ? (INDIAN_NUMBER_FORMAT as UserPreferences["numberFormat"]) : user.preferences?.numberFormat === INDIAN_NUMBER_FORMAT ? undefined : user.preferences?.numberFormat,
+          },
+        });
+        await refreshUser();
+        setZoneEdit(null);
+        setIndianEdit(null);
+        toast.success("Settings saved");
+      }
+    } catch {
+      toast.error("Could not save. Try again.");
+    } finally {
+      setSavingAll(false);
     }
   }
 
@@ -289,7 +338,7 @@ function SettingsContent() {
       .finally(() => {
         if (latest()) setLoading(false);
       });
-  }, [org?._id, business?._id]);
+  }, [org?._id, business?._id, reloadTick]);
 
   if (loading) {
     return <SettingsLoading />;
@@ -299,7 +348,7 @@ function SettingsContent() {
     <PageShell width="narrow">
       <PageHeader
         title="General"
-        description="Business details, budget, and connected accounts"
+        description="Your business details, time zone and how numbers are shown."
         actions={<ContactSupportDialog />}
       />
 
@@ -364,21 +413,19 @@ function SettingsContent() {
         </div>
       )}
 
-      {error && (
+      {error && orgDetails && (
         <div role="alert" className="rounded-lg bg-destructive/10 p-4 text-sm text-destructive">
           {error}
         </div>
       )}
 
+      {!orgDetails && error ? (
+        <ErrorState what="your settings" onRetry={() => setReloadTick((n) => n + 1)} />
+      ) : (
       <div className="space-y-6">
         {/* Wrong-brand integrations flagged by the fit-reconcile cron. Renders
             nothing when there's no pollution. */}
         <IntegrationFitAttention />
-        {/* ★THE SAME PANEL AS THE INTEGRATIONS PAGE, and the same component so
-            the two cannot drift. This is where a merchant comes back to when
-            something looks wrong rather than when they have just connected
-            something — the findings are the same either way. */}
-        <MeasurementHealthPanel manageHref="/dashboard/integrations" />
         {/* Business Details */}
         <Card>
           <CardHeader>
@@ -411,6 +458,7 @@ function SettingsContent() {
                       setEditUrl(orgDetails?.websiteUrl || "");
                       setEditSectors(orgDetails?.taxonomy?.sectors || []);
                       setEditCountry(orgDetails?.location?.country || "");
+                      setEditAddress(addressToForm(orgDetails?.address, orgDetails?.location?.country || ""));
                     }}
                   >
                     <Pencil className="h-3.5 w-3.5" />
@@ -421,10 +469,6 @@ function SettingsContent() {
                 <div className="flex gap-2">
                   <Button size="sm" variant="ghost" onClick={() => setEditingBusiness(false)}>
                     <X className="h-3.5 w-3.5" /> Cancel
-                  </Button>
-                  <Button size="sm" className="gap-1.5" disabled={saving} onClick={handleSaveBusinessDetails}>
-                    <Check className="h-3.5 w-3.5" />
-                    {saving ? "Saving..." : "Save"}
                   </Button>
                 </div>
               )}
@@ -444,8 +488,14 @@ function SettingsContent() {
                   value={editCountry}
                   onChange={(v) => setEditCountry(v.toUpperCase())}
                 />
+                <EditRow label="Address line 1" value={editAddress.line1} onChange={(v) => setEditAddress((a) => ({ ...a, line1: v }))} />
+                <EditRow label="Address line 2" value={editAddress.line2} onChange={(v) => setEditAddress((a) => ({ ...a, line2: v }))} />
+                <EditRow label="City" value={editAddress.city} onChange={(v) => setEditAddress((a) => ({ ...a, city: v }))} />
+                <EditRow label="State or region" value={editAddress.region} onChange={(v) => setEditAddress((a) => ({ ...a, region: v }))} />
+                <EditRow label="Postcode" value={editAddress.postalCode} onChange={(v) => setEditAddress((a) => ({ ...a, postalCode: v }))} />
+                <EditRow label="Address country (ISO-2)" value={editAddress.country} onChange={(v) => setEditAddress((a) => ({ ...a, country: v.toUpperCase() }))} />
                 <SettingRow
-                  label="Plan"
+                  label="Subscription"
                   value={
                     <Badge variant="outline">
                       {/* The plan's NAME, not the raw billing key with a
@@ -464,6 +514,7 @@ function SettingsContent() {
                 <SettingRow label="Category" value={categoryValue} />
                 <SettingRow label="Type" value={orgDetails?.businessType} />
                 <SettingRow label="Website" value={orgDetails?.websiteUrl} />
+                <SettingRow label="Address" value={addressLine(orgDetails?.address) ?? "Not set. Use Edit to add one."} />
                 <SettingRow
                   label="Country"
                   value={
@@ -480,7 +531,7 @@ function SettingsContent() {
                   }
                 />
                 <SettingRow
-                  label="Plan"
+                  label="Subscription"
                   value={
                     <Badge variant="outline">
                       {/* The plan's NAME, not the raw billing key with a
@@ -508,84 +559,38 @@ function SettingsContent() {
           </CardContent>
         </Card>
 
-        <YourAppsPanel />
-
-        {/* Budget & Guardrails */}
+        {/* Display: time zone (the shared searchable picker), the store currency (read only) and the Indian number format. */}
         <Card>
           <CardHeader>
-            <div className="flex items-center gap-2">
-              <Wallet className="h-5 w-5 text-muted-foreground" />
-              <CardTitle>Budget & Guardrails</CardTitle>
-            </div>
-            <CardDescription>Your spending limits and AI safety controls</CardDescription>
+            <CardTitle>Time zone and numbers</CardTitle>
+            <CardDescription>When your day starts, and how amounts and numbers are written.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            {orgDetails?.budget ? (
-              <>
-                <SettingRow
-                  label="Monthly budget"
-                  value={orgDetails.budget.monthly != null ? formatCurrency(orgDetails.budget.monthly) : "--"}
-                />
-                <SettingRow
-                  label="Daily cap"
-                  value={orgDetails.budget.dailyCap != null ? formatCurrency(orgDetails.budget.dailyCap) : "--"}
-                />
-                {orgDetails.guardrails && (
-                  <>
-                    <Separator />
-                    <div className="flex items-center gap-1.5 pt-1">
-                      <Shield className="h-4 w-4 text-muted-foreground" />
-                      <p className="text-sm font-medium text-muted-foreground">Guardrails</p>
-                    </div>
-                    <SettingRow
-                      label="Max cost per customer"
-                      value={
-                        orgDetails.guardrails.maxCAC != null
-                          ? `${orgDetails.budget.currency ?? "USD"} ${orgDetails.guardrails.maxCAC}`
-                          : "--"
-                      }
-                    />
-                    <SettingRow
-                      label="Min AI quality score"
-                      value={
-                        orgDetails.guardrails.minAIScore != null
-                          ? `${orgDetails.guardrails.minAIScore}/10`
-                          : "--"
-                      }
-                    />
-                  </>
-                )}
-              </>
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                No budget configured yet. Set your budget in the onboarding flow.
-              </p>
-            )}
+            <div className="grid gap-1.5">
+              <p className="text-sm font-medium">Time zone</p>
+              <TimeZoneCombobox ariaLabel="Time zone" value={zone} onChange={(z) => setZoneEdit(z)} />
+            </div>
+            <SettingRow label="Currency" value={storeCurrency ?? <span className="text-muted-foreground">Not known yet: connect your store</span>} />
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-medium">Indian number format</p>
+                <p className="text-micro text-muted-foreground">Writes 1,23,456.78 instead of 123,456.78.</p>
+              </div>
+              <Switch checked={indian} aria-label="Indian number format" onCheckedChange={(v) => setIndianEdit(v)} />
+            </div>
           </CardContent>
         </Card>
 
-        {/* Connected Accounts link */}
-        <Link href="/dashboard/integrations" className="block group">
-          <Card className="border-primary/20 bg-linear-to-r from-primary/5 to-primary/10 transition-shadow group-hover:shadow-md">
-            <CardContent className="flex items-center justify-between py-5">
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10">
-                  <Plug className="h-5 w-5 text-primary" />
-                </div>
-                <div>
-                  <p className="text-sm font-medium">Connected Accounts</p>
-                  <p className="text-xs text-muted-foreground">
-                    Manage your ad platforms, content sources, and social accounts
-                  </p>
-                </div>
-              </div>
-              <ArrowRight className="h-5 w-5 text-primary/60 group-hover:text-primary transition-colors" />
-            </CardContent>
-          </Card>
-        </Link>
-
         <DrivePrivacyCard canChange={driveAbilities(orgs.find((o) => o._id === org?._id)?.role).isAdmin} />
+
+        <div className="flex flex-wrap items-center gap-3">
+          <Button disabled={savingAll || saving || (!editingBusiness && !prefsDirty)} onClick={() => void handleSaveAll()}>
+            {savingAll || saving ? "Saving" : "Save"}
+          </Button>
+          <span className="text-micro text-muted-foreground">Saves your business details and your time zone and number choices together.</span>
+        </div>
       </div>
+      )}
     </PageShell>
   );
 }

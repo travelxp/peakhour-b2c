@@ -7,69 +7,33 @@ import { useAuth } from "@/providers/auth-provider";
 import { Button } from "@/components/ui/button";
 
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import {
   Sidebar,
-  SidebarContent,
   SidebarFooter,
-  SidebarGroup,
-  SidebarGroupContent,
-  SidebarGroupLabel,
   SidebarHeader,
   SidebarInset,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarMenuSub,
-  SidebarMenuSubButton,
-  SidebarMenuSubItem,
   SidebarProvider,
   SidebarRail,
-  SidebarTrigger,
 } from "@/components/ui/sidebar";
-import { WorkspaceSwitcher } from "@/components/dashboard/workspace-switcher";
 import { PeakhourMark, PeakhourWordmark } from "@/components/shared/peakhour-logo";
-import { UserAvatar } from "@/components/dashboard/user-avatar";
-import { PlanBadge } from "@/components/dashboard/plan-badge";
-import { AttentionBell } from "@/components/dashboard/attention-bell";
 import { TrialExpiryBanner } from "@/components/dashboard/trial-expiry-banner";
-import { BalanceChip } from "@/components/dashboard/balance-chip";
 import { CreditCapBanner } from "@/components/dashboard/credits-cap-banner";
 import { CommandMenu } from "@/components/molecules/command-menu";
 import { SidebarStorageMeter } from "@/components/dashboard/sidebar-storage-meter";
+import { SidebarNav } from "@/components/dashboard/sidebar-nav";
+import { ConsoleHeader } from "@/components/dashboard/console-header";
 import { AskContextProvider } from "@/providers/ask-context-provider";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ASK_ENABLED } from "@/lib/flags";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { HOME_ROUTE } from "@/lib/nav-home";
-import { activeSubHref, mandateStateOf } from "@/lib/growth-v2-nav";
+import { mandateStateOf } from "@/lib/growth-v2-nav";
 import { forgetPendingPlan } from "@/lib/growth-v2-pending";
-import { navGroupsFor, pillarForPath, STUDIO_FEATURE, type NavBadgeKey } from "@/lib/dashboard-nav";
-import { PillarTabs } from "@/components/dashboard/pillar-tabs";
+import { crumbFor, navGroupsFor, STUDIO_FEATURE } from "@/lib/dashboard-nav";
 import { MobileTabBar } from "@/components/dashboard/mobile-tab-bar";
 import { useGrowthV2Rules } from "@/lib/api/growth-v2";
-import {
-  Settings,
-  LogOut,
-  ChevronsUpDown,
-  ArrowLeftRight,
-  ChevronRight,
-  MoreHorizontal,
-} from "lucide-react";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
 import { useNavIntent } from "@/hooks/use-nav-intent";
-import { useMyTickets } from "@/hooks/use-feedback";
-import { useRunningJobCount } from "@/hooks/use-jobs";
-import { LockedNavItem } from "@/components/dashboard/locked-nav-item";
 
 // Client-only widgets that are not needed for first paint. Each is its own
 // chunk, fetched after hydration, so the dashboard's shared first-load JS does
@@ -80,6 +44,16 @@ const AdvertisingDeclarationBanner = dynamic(
   () => import("@/components/dashboard/advertising-declaration-banner").then((m) => m.AdvertisingDeclarationBanner),
   { ssr: false },
 );
+// The Ask panel pulls the AI SDK and the conversation UI; it only opens on the header box or Cmd+K (openAsk() in lib/dashboard-events is a window event, so nothing needs the panel's code until it is used), so it loads after first paint.
+const AskLauncher = dynamic(
+  () => import("@/components/ask/ask-launcher").then((m) => m.AskLauncher),
+  { ssr: false },
+);
+// The page agent (Ask acts on the page): one ui-sdk bridge, made after first paint, and the dialog that asks the person before anything that spends or starts.
+const PageAgentHost = dynamic(
+  () => import("@/components/ask/page-agent-host").then((m) => m.PageAgentHost),
+  { ssr: false },
+);
 const AddSpaceDialog = dynamic(
   () => import("@/components/media/add-space-dialog").then((m) => m.AddSpaceDialog),
   { ssr: false },
@@ -88,93 +62,14 @@ const UploadTrayHost = dynamic(
   () => import("@/components/drive/upload-tray").then((m) => m.UploadTrayHost),
   { ssr: false },
 );
-const FeedbackWidget = dynamic(
-  () => import("@/components/molecules/feedback-widget").then((m) => m.FeedbackWidget),
-  { ssr: false },
-);
-const ChatPanel = dynamic(
-  () => import("@/components/molecules/chat-panel").then((m) => m.ChatPanel),
-  { ssr: false },
-);
-const AskLauncher = dynamic(
-  () => import("@/components/ask/ask-launcher").then((m) => m.AskLauncher),
-  { ssr: false },
-);
-// Studio's ready toast and shortlist badge: the Studio hooks and copy are only fetched after first paint.
+// Studio's ready toast: the Studio hooks and copy are only fetched after first paint.
 const StudioReadyToaster = dynamic(
   () => import("@/components/studio/studio-strip").then((m) => m.StudioReadyToaster),
   { ssr: false },
 );
-const StudioShortlistBadgeLazy = dynamic(
-  () => import("@/components/studio/studio-shortlist-badge").then((m) => m.StudioShortlistBadge),
-  { ssr: false },
-);
 
-// The navigation itself (pillars, sub-links, their words) lives in
-// @/lib/dashboard-nav and @/lib/nav-copy so the sidebar, the pillar tabs, the
-// mobile bar and the tests read one list.
-
-/**
- * A sidebar count that says what it is counting.
- *
- * ★A BARE NUMBER IN A NAV IS A RIDDLE. "Tasks · 3" does not say whether three
- * things are running, three have failed, or three are waiting on the reader —
- * and the difference between "working" and "broken" is the only thing the badge
- * is there to convey. Worse, the number was previously invisible to assistive
- * tech in any useful form: a screen reader announced "Tasks 3" and a truncated
- * "9+" announced "Tasks 9 plus".
- *
- * So the digit stays (it is a glanceable shape, which is the point of a badge)
- * and the sentence rides along in `title` for the pointer and in visually-hidden
- * text for the reader. The exact figure goes in both, because "9+" is a display
- * convenience and should never be the only number anyone can get.
- */
-function NavCountBadge({ count, description }: { count: number; description: string }) {
-  return (
-    <span className="ml-auto flex items-center" title={description}>
-      <span
-        aria-hidden
-        className="flex size-5 items-center justify-center rounded-full bg-primary text-xs font-medium text-primary-foreground"
-      >
-        {count > 9 ? "9+" : count}
-      </span>
-      <span className="sr-only">{description}</span>
-    </span>
-  );
-}
-
-/** Badge showing count of open tickets — fetches lazily */
-function OpenTicketBadge() {
-  const { data: tickets } = useMyTickets();
-  const openCount = tickets?.filter(
-    (t) => t.status !== "resolved" && t.status !== "closed"
-  ).length;
-  if (!openCount) return null;
-  return (
-    <NavCountBadge
-      count={openCount}
-      description={`${openCount} support ${openCount === 1 ? "ticket" : "tickets"} still open — open Tickets to read the replies`}
-    />
-  );
-}
-
-/** Badge showing count of running/pending background jobs for this business */
-function RunningJobsBadge() {
-  const count = useRunningJobCount();
-  if (!count) return null;
-  return (
-    <NavCountBadge
-      count={count}
-      description={`${count} ${count === 1 ? "job is" : "jobs are"} running for you right now — open Activity to watch progress. Nothing is waiting on you.`}
-    />
-  );
-}
-
-const NAV_BADGES: Record<NavBadgeKey, () => React.ReactNode> = {
-  "studio-shortlist": () => <StudioShortlistBadgeLazy Badge={NavCountBadge} />,
-  "running-jobs": () => <RunningJobsBadge />,
-  "open-tickets": () => <OpenTicketBadge />,
-};
+// The navigation itself (groups, pillars, sub-links, their words and counts) lives in @/lib/dashboard-nav and @/lib/nav-copy, and is
+// drawn by @/components/dashboard/sidebar-nav, so the sidebar, the mobile bar, the command menu and the tests read one list.
 
 export default function DashboardLayout({
   children,
@@ -236,7 +131,7 @@ function DashboardShellSkeleton() {
 
 function DashboardShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { user, org, logout, isLoading, isAuthenticated, entitlements, business } = useAuth();
+  const { isLoading, isAuthenticated, entitlements, business } = useAuth();
   // Whether a mandate exists decides whether Growth shows First run. The same
   // query feeds the Rules screen, so this is one request, not two.
   const rules = useGrowthV2Rules();
@@ -245,17 +140,12 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   const intentProps = useNavIntent();
   const mandateState = mandateStateOf(rules.data);
   const navGroups = navGroupsFor(mandateState);
+  const crumb = crumbFor(pathname ?? "", navGroups);
   // GM-2: once the api reports a plan, the remembered "plan sent, waiting for WhatsApp" is finished.
   const planBusinessId = business?._id;
   useEffect(() => {
     if (mandateState === "present") forgetPendingPlan(planBusinessId);
   }, [mandateState, planBusinessId]);
-  // Which pillars the reader has opened or closed by hand. Unset = follow the
-  // route: the pillar you are in is open, the rest are collapsed, so the first
-  // view is the pillars, not every sub-link of every pillar.
-  const [toggled, setToggled] = useState<Record<string, boolean>>({});
-  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
-
   if (isLoading) {
     return <DashboardShellSkeleton />;
   }
@@ -274,18 +164,6 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
       </div>
     );
   }
-
-  // The multi-page pillar the reader is in gets in-page tabs, so its sub-pages
-  // are reachable without opening the sidebar (essential on a phone). A gated
-  // pillar the org is not entitled to has no sub-pages to show.
-  const inPillar = pillarForPath(pathname ?? "", navGroups);
-  const pillarTabs =
-    inPillar && (!inPillar.feature || entitlements?.features?.includes(inPillar.feature)) ? inPillar : undefined;
-
-  // Initials are no longer derived here: <UserAvatar> resolves the user's
-  // chosen avatar (which may be an illustrated character, not a monogram at
-  // all) and falls back to initials from @/lib/avatars — where the derivation
-  // splits on astral characters properly, which this one did not.
 
   return (
     <AskContextProvider>
@@ -385,180 +263,14 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
               </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>
-          <div className="group-data-[collapsible=icon]:hidden">
-            <WorkspaceSwitcher />
-          </div>
         </SidebarHeader>
 
-        {/* ── Navigation ────────────────────────────────────── */}
-        <SidebarContent role="navigation" aria-label="Dashboard">
-          {navGroups.map((group, idx) => (
-            <SidebarGroup key={group.label || `group-${idx}`}>
-              {group.label && (
-                <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
-              )}
-              <SidebarGroupContent>
-                <SidebarMenu>
-                  {group.items.map((item) => {
-                    // Gated pillar the org isn't entitled to → render it
-                    // locked with an upsell affordance instead of hiding it
-                    // (entitlements are resolved by now; the shell blocks on
-                    // isLoading above, so no locked-flash for entitled orgs).
-                    if (
-                      item.feature &&
-                      !entitlements?.features?.includes(item.feature)
-                    ) {
-                      if (item.hideWhenLocked) return null;
-                      return (
-                        <LockedNavItem
-                          key={item.href}
-                          icon={item.icon}
-                          label={item.label}
-                          description={item.description}
-                          featureKey={item.feature}
-                          tagline={item.upsellTagline}
-                        />
-                      );
-                    }
-                    const Icon = item.icon;
-                    const isActive = item.subItems
-                      ? activeSubHref(pathname ?? "", item.subItems) !== undefined
-                      : pathname === item.href || pathname?.startsWith(item.href + "/");
+        {/* ── Navigation: four groups, sub-items for the active pillar only ── */}
+        <SidebarNav groups={navGroups} pathname={pathname ?? ""} features={entitlements?.features} intentProps={intentProps} />
 
-                    if (item.subItems) {
-                      return (
-                        <Collapsible
-                          key={item.href}
-                          asChild
-                          open={toggled[item.href] ?? isActive}
-                          onOpenChange={(o) => setToggled((t) => ({ ...t, [item.href]: o }))}
-                          className="group/collapsible"
-                        >
-                          <SidebarMenuItem>
-                            <CollapsibleTrigger asChild>
-                              <SidebarMenuButton
-                                tooltip={item.description ? `${item.label}: ${item.description}` : item.label}
-                                isActive={isActive}
-                              >
-                                <Icon />
-                                <span>{item.label}</span>
-                                <ChevronRight className="ml-auto size-4 transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90" />
-                              </SidebarMenuButton>
-                            </CollapsibleTrigger>
-                            <CollapsibleContent>
-                              <SidebarMenuSub>
-                                {item.subItems.map((sub) => {
-                                  // Exactly one sub-item is lit: the one with the
-                                  // longest matching prefix (its href or its
-                                  // `matches`). On /dashboard/settings/team that is
-                                  // "Team", not "General" (href /dashboard/settings),
-                                  // and on /dashboard/growth/rules/audiences it is
-                                  // "Rules", not "Growth home".
-                                  const subActive = activeSubHref(pathname ?? "", item.subItems!) === sub.href;
-                                  return (
-                                    <SidebarMenuSubItem key={sub.href}>
-                                      <SidebarMenuSubButton asChild isActive={subActive}>
-                                        <Link href={sub.href} prefetch={false} {...intentProps(sub.href)} title={sub.description}>
-                                          <span>{sub.label}</span>
-                                          {sub.badge && NAV_BADGES[sub.badge]()}
-                                        </Link>
-                                      </SidebarMenuSubButton>
-                                    </SidebarMenuSubItem>
-                                  );
-                                })}
-                              </SidebarMenuSub>
-                            </CollapsibleContent>
-                          </SidebarMenuItem>
-                        </Collapsible>
-                      );
-                    }
-
-                    return (
-                      <SidebarMenuItem key={item.href}>
-                        <SidebarMenuButton
-                          asChild
-                          isActive={isActive}
-                          tooltip={item.description ? `${item.label}: ${item.description}` : item.label}
-                        >
-                          <Link href={item.href} prefetch={false} {...intentProps(item.href)} title={item.description}>
-                            <Icon />
-                            <span>{item.label}</span>
-                            {item.badge && NAV_BADGES[item.badge]()}
-                          </Link>
-                        </SidebarMenuButton>
-                      </SidebarMenuItem>
-                    );
-                  })}
-                </SidebarMenu>
-              </SidebarGroupContent>
-            </SidebarGroup>
-          ))}
-        </SidebarContent>
-
-        {/* ── Footer: Storage meter + User ──────────────────── */}
+        {/* ── Footer: storage meter. The account chip lives in the header now. ── */}
         <SidebarFooter>
           <SidebarStorageMeter />
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <SidebarMenuButton
-                    size="lg"
-                    className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
-                  >
-                    <UserAvatar className="size-8" glyphClassName="text-xs" />
-                    <div className="grid flex-1 text-left leading-tight">
-                      <span className="truncate text-sm font-medium">
-                        {user?.name || "User"}
-                      </span>
-                      <span className="truncate text-xs text-muted-foreground">
-                        {user?.email}
-                      </span>
-                    </div>
-                    <ChevronsUpDown className="ml-auto size-4" />
-                  </SidebarMenuButton>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent
-                  className="w-[--radix-dropdown-menu-trigger-width] min-w-56 rounded-lg"
-                  side="bottom"
-                  align="end"
-                  sideOffset={4}
-                >
-                  <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
-                    <UserAvatar className="size-8" glyphClassName="text-xs" />
-                    <div className="grid flex-1 text-left leading-tight">
-                      <span className="truncate text-sm font-semibold">
-                        {user?.name || "User"}
-                      </span>
-                      <span className="truncate text-xs text-muted-foreground">
-                        {org?.name}
-                      </span>
-                    </div>
-                  </div>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem asChild>
-                    <Link href="/dashboard/settings">
-                      <Settings className="mr-2 size-4" />
-                      Settings
-                    </Link>
-                  </DropdownMenuItem>
-                  {user?.cmsUser && (
-                    <DropdownMenuItem asChild>
-                      <Link href="/cms/overview">
-                        <ArrowLeftRight className="mr-2 size-4" />
-                        Switch to CMS
-                      </Link>
-                    </DropdownMenuItem>
-                  )}
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={() => logout()}>
-                    <LogOut className="mr-2 size-4" />
-                    Sign out
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </SidebarMenuItem>
-          </SidebarMenu>
         </SidebarFooter>
         </aside>
 
@@ -567,41 +279,13 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
 
       {/* ── Cmd+K Command Menu ─────────────────────────────── */}
       <CommandMenu />
+      <AskLauncher />
+      <PageAgentHost />
       <UploadTrayHost />
 
       {/* ── Main Content ──────────────────────────────────── */}
       <SidebarInset className="min-w-0">
-        <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
-          <SidebarTrigger className="-ml-1" />
-          {/* From md up the four chips sit in the header. Below it they would
-              crowd a 375px bar (a plan badge alone is up to 10rem), so one
-              button opens them as a strip under the header instead. */}
-          <div className="ml-auto hidden items-center gap-3 md:flex">
-            <BalanceChip />
-            <PlanBadge />
-            <AttentionBell />
-            <FeedbackWidget />
-          </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="ml-auto size-8 md:hidden"
-            aria-expanded={headerMenuOpen}
-            aria-controls="header-overflow"
-            onClick={() => setHeaderMenuOpen((o) => !o)}
-          >
-            <MoreHorizontal className="size-4" aria-hidden />
-            <span className="sr-only">{headerMenuOpen ? "Hide balance, plan and alerts" : "Show balance, plan and alerts"}</span>
-          </Button>
-        </header>
-        {headerMenuOpen && (
-          <div id="header-overflow" className="flex shrink-0 flex-wrap items-center gap-3 border-b px-4 py-2 md:hidden">
-            <BalanceChip />
-            <PlanBadge />
-            <AttentionBell />
-            <FeedbackWidget />
-          </div>
-        )}
+        <ConsoleHeader crumb={crumb} />
         {/* The shell is the SINGLE owner of dashboard page padding — routes
             must not re-declare `p-*` on their root (see
             @/components/dashboard/page-shell). Steps down to 16px on mobile:
@@ -626,7 +310,10 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
             padding-box edge, so without a matching scroll-padding every
             sidebar navigation from a scrolled position parked the page's
             first element flush against the header, eating this inset. */}
-        <div className="flex min-w-0 flex-1 flex-col overflow-auto p-4 scroll-pt-4 sm:p-6 sm:scroll-pt-6" data-slot="dashboard-scroll">
+        <div className="flex min-w-0 flex-1 flex-col overflow-auto scroll-pt-4 sm:scroll-pt-6" data-slot="dashboard-scroll">
+          {/* The padding lives on this inner column, not on the scroller, so a sticky tab strip (components/console/tabs-strip)
+              sticks flush at the top of the scroll area instead of leaving the page's padding showing above it. */}
+          <div className="flex min-w-0 flex-1 flex-col p-4 sm:p-6">
           {/* Banner slot — sits above the route content. Trial-expiry shows
               only inside the final 3 days of a trial; the credit-cap banner
               only once usage crosses its cap. Both render nothing otherwise
@@ -658,19 +345,10 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
             <CreditCapBanner />
             <AdvertisingDeclarationBanner />
           </div>
-          {pillarTabs && (
-            <PillarTabs
-              tabs={pillarTabs.subItems ?? []}
-              pathname={pathname ?? ""}
-              label={pillarTabs.label}
-              intentProps={intentProps}
-            />
-          )}
           {children}
-          {/* Room for the fixed bottom bar (h-14 plus the home-indicator inset)
-              AND the Ask button that floats above it (bottom 4.5rem + h-12 =
-              7.5rem). Scrolled to the end, the last card's actions clear both. */}
-          <div aria-hidden className="h-[calc(8rem+env(safe-area-inset-bottom))] shrink-0 md:hidden" />
+          {/* Room for the fixed bottom bar (h-14 plus the home-indicator inset), so the last card's actions clear it. */}
+          <div aria-hidden className="h-[calc(4.5rem+env(safe-area-inset-bottom))] shrink-0 md:hidden" />
+          </div>
         </div>
       </SidebarInset>
 
@@ -678,14 +356,9 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
 
       <MobileTabBar
         pathname={pathname ?? ""}
-        hasCommerce={!!entitlements?.features?.includes("commerce.nav")}
-        hasStudio={!!entitlements?.features?.includes(STUDIO_FEATURE)}
         intentProps={intentProps}
       />
 
-      {/* ── AI Chat FAB ──────────────────────────────────── */}
-      {/* Ask Peakhour (grounded) runs behind a flag; legacy ChatPanel until PR-11 cutover. */}
-      {ASK_ENABLED ? <AskLauncher /> : <ChatPanel />}
     </SidebarProvider>
     </AskContextProvider>
   );

@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useDebounced } from "@/hooks/use-debounced";
+
+export { useDebounced };
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { presenceChangesApi } from "@/lib/api/presence-changes";
 import { presenceEditApi } from "@/lib/api/presence-edit";
@@ -82,16 +84,6 @@ export function useKeepNetworkChange() {
     mutationFn: (b: Parameters<typeof presenceApi.keepNetworkChange>[0]) => presenceApi.keepNetworkChange(b),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["presence", "listing"] }),
   });
-}
-
-/** A value that follows `value` after `ms` of quiet, so typing does not ask the network on every key. */
-export function useDebounced<T>(value: T, ms = 350): T {
-  const [v, setV] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), ms);
-    return () => clearTimeout(t);
-  }, [value, ms]);
-  return v;
 }
 
 /**

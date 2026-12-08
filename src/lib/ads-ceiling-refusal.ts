@@ -5,7 +5,9 @@
  * (`noMandate`, `noTimeZone`, `noExchangeRate`, or none of them for "over the ceiling"). The message says what is wrong; this
  * says where to go. ONE mapping, shared by the Meta, Google, LinkedIn and X create dialogs, so they cannot drift apart.
  */
-import { ADS_ROUTE, GROWTH_HOME, RULES_ROUTE } from "@/lib/growth-v2-nav";
+import { CAMPAIGNS_ROUTE, GROWTH_HOME } from "@/lib/growth-v2-nav";
+
+const AUTONOMY_ROUTE = "/dashboard/settings/autonomy";
 
 export const CEILING_REFUSAL_CODE = "BUDGET_ENVELOPE_EXCEEDED";
 
@@ -34,7 +36,7 @@ export function committedCampaignLinks(details: unknown): CommittedCampaignLink[
     if (!c || typeof c.platform !== "string" || !Object.hasOwn(PLATFORM_LABEL, c.platform)) continue;
     const name = typeof c.name === "string" && c.name.trim() !== "" ? c.name.trim() : "Unnamed campaign";
     const status = typeof c.status === "string" && c.status !== "" ? ` · ${c.status}` : "";
-    out.push({ label: `${PLATFORM_LABEL[c.platform]} · ${name}${status}`, href: `${ADS_ROUTE}?channel=${c.platform}` });
+    out.push({ label: `${PLATFORM_LABEL[c.platform]} · ${name}${status}`, href: `${CAMPAIGNS_ROUTE}?channel=${c.platform}` });
   }
   return out;
 }
@@ -46,12 +48,12 @@ export function committedCampaignLinks(details: unknown): CommittedCampaignLink[
 export function ceilingRefusalFix(code: string | undefined | null, details: unknown): CeilingRefusalFix | undefined {
   if (code !== CEILING_REFUSAL_CODE) return undefined;
   const d = details && typeof details === "object" ? (details as Record<string, unknown>) : {};
-  if (d.noTimeZone === true) return { label: "Open Rules", href: RULES_ROUTE };
+  if (d.noTimeZone === true) return { label: "Open Rules", href: AUTONOMY_ROUTE };
   if (d.noMandate === true) return { label: "Set up Growth", href: GROWTH_HOME };
   if (d.noExchangeRate === true) return undefined;
   // Over the ceiling. The monthly ceiling is edited on Rules (its "Your plan" card); Goals only splits it between goals.
   const committed = committedCampaignLinks(d);
-  return { label: "Change ceiling", href: RULES_ROUTE, ...(committed.length > 0 ? { committed } : {}) };
+  return { label: "Change ceiling", href: AUTONOMY_ROUTE, ...(committed.length > 0 ? { committed } : {}) };
 }
 
 /** The same, from whatever an error handler caught. */

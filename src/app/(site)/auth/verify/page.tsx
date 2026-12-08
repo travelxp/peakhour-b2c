@@ -2,6 +2,7 @@
 
 import { Suspense, useEffect, useState } from "react";
 import { landingRoute } from "@/lib/nav-home";
+import { safeReturnTo } from "@/lib/safe-return-to";
 import { useSearchParams, useRouter } from "next/navigation";
 import { verifyMagicLink } from "@/lib/auth";
 import { useAuth } from "@/providers/auth-provider";
@@ -9,23 +10,6 @@ import { XCircle } from "lucide-react";
 import { ApiError } from "@/lib/api";
 import { LoadingScreen } from "@/components/molecules/loading-screen";
 import { FlowButton, FlowCard, FlowHead, FlowNotice, flowStage } from "@/components/marketing/flow/flow-kit";
-
-/**
- * Same-origin relative path only — the `next` return path is attacker-influenced
- * (it rode through the email link), so re-validate here before navigating even
- * though the server already sanitized it. Rejects protocol-relative ("//host"),
- * backslash ("/\\host" → browsers normalize to "//host"), schemes, and control
- * chars/space.
- */
-function safeReturnTo(v: string | null): string | null {
-  if (!v) return null;
-  if (!v.startsWith("/")) return null;
-  // Reject control chars, space, and backslash (browsers normalize backslash
-  // to "/", so "/\\host" would resolve to the protocol-relative "//host").
-  if (/[\u0000-\u0020\\]/.test(v)) return null;
-  if (v.startsWith("//") || v.includes("://")) return null;
-  return v;
-}
 
 function VerifyContent() {
   const searchParams = useSearchParams();

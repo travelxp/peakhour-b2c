@@ -7,7 +7,7 @@ import { Upload } from "lucide-react";
 import { useAuth } from "@/providers/auth-provider";
 import { Button } from "@/components/ui/button";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { TabsStrip } from "@/components/console/tabs-strip";
 import { BrandKitTab } from "@/components/brand-kit/brand-kit-tab";
 import { CleanupView } from "@/components/drive/cleanup-view";
 import { FilesView, NewCollectionButton } from "@/components/drive/files-view";
@@ -21,7 +21,7 @@ import { cn } from "@/lib/utils";
 /**
  * Drive (D4 + D9): everything the business makes and owns, in one place. Replaces the old Media page at /dashboard/media.
  *
- * The page is a shell: five tabs (Files, Brand Kit, Smart Cleanup, Trash, Storage), the Upload button, and a drop zone that is the whole
+ * The page is a shell: five tabs (Files, Brand Kit, Clean up, Trash, Storage) in the shared TabsStrip, the Upload button, and a drop zone that is the whole
  * page. It starts uploads and leaves them to the one queue (lib/drive/upload-engine.ts) and the tray (mounted in the dashboard layout), so
  * leaving the page or closing the tray stops nothing. When a file lands the lists refresh.
  *
@@ -106,7 +106,7 @@ function DriveHome() {
 
       <PageHeader
         title="Drive"
-        description={`Everything ${business?.name ?? "your business"} makes and owns, in one place.`}
+        description={`Every photo, video and document for ${business?.name ?? "your business"}, including everything made in Studio.`}
         actions={
           abilities.canEdit ? (
             <>
@@ -132,30 +132,14 @@ function DriveHome() {
         }
       />
 
-      <Tabs value={tab} onValueChange={setTab} className="gap-5">
-        <TabsList variant="line" aria-label="Drive sections" className="h-auto w-full flex-wrap justify-start border-b">
-          {DRIVE_TABS.map((t) => (
-            <TabsTrigger key={t.id} value={t.id} className="min-h-11 px-3.5">
-              {t.label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-        <TabsContent value="files">
-          <FilesView abilities={abilities} />
-        </TabsContent>
-        <TabsContent value="brand">
-          <BrandKitTab onUpload={abilities.canEdit ? () => input.current?.click() : undefined} />
-        </TabsContent>
-        <TabsContent value="cleanup">
-          <CleanupView onMoved={() => setTab("trash")} />
-        </TabsContent>
-        <TabsContent value="trash">
-          <TrashView abilities={abilities} />
-        </TabsContent>
-        <TabsContent value="storage">
-          <StorageView />
-        </TabsContent>
-      </Tabs>
+      <TabsStrip label="Drive sections" pinnedTitle="Drive" tabs={DRIVE_TABS.map((t) => ({ key: t.id, label: t.label }))} />
+      <div className="mt-4">
+        {tab === "files" && <FilesView abilities={abilities} />}
+        {tab === "brand" && <BrandKitTab onUpload={abilities.canEdit ? () => input.current?.click() : undefined} />}
+        {tab === "cleanup" && <CleanupView onMoved={() => setTab("trash")} />}
+        {tab === "trash" && <TrashView abilities={abilities} />}
+        {tab === "storage" && <StorageView />}
+      </div>
 
       <div
         aria-hidden={!dragging}

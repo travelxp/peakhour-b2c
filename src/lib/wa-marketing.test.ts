@@ -52,7 +52,7 @@ describe("the sentences", () => {
     expect(CART_INTRO).toMatch(/reply STOP/);
     expect(FEES_NOTE).toBe("Meta bills its WhatsApp fees to you directly. Peakhour adds no markup.");
     expect(BROADCAST_INTRO).toMatch(/estimate of Meta's cost before anything is sent/);
-    expect(NOT_UNDOABLE).toBe("Once a broadcast starts sending it cannot be cancelled or undone.");
+    expect(NOT_UNDOABLE).toBe("Once a promo starts sending it cannot be cancelled or undone.");
   });
 });
 
@@ -102,5 +102,15 @@ describe("winBackPatch sends only what changed", () => {
 describe("audience wording", () => {
   it("a product broadcast without a known title does not claim one product", () => {
     expect(audienceSentence({ kind: "bought_product", sourceProductId: "7" })).toBe("Bought a product you chose");
+  });
+});
+
+describe("money and dates follow the merchant, not India", () => {
+  it("moneyMinor uses the formatter it is given", () => {
+    const fmt = (n: number, o?: Intl.NumberFormatOptions) => `fmt:${n}:${o?.currency}`;
+    expect(moneyMinor(125000, "USD", fmt)).toBe("fmt:1250:USD");
+  });
+  it("confirmSentence uses the date formatter it is given", () => {
+    expect(confirmSentence(2, "", new Date("2026-12-05T10:00:00Z"), () => "WHEN")).toContain("at WHEN");
   });
 });

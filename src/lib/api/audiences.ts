@@ -1,4 +1,4 @@
-import { api } from "@/lib/api";
+import { api, newActionKey } from "@/lib/api";
 
 /**
  * /v1/audiences — the Autonomous Audience Engine's client.
@@ -416,12 +416,49 @@ export const audiencesApi = {
     api.post<AudiencePlanResponse>(
       "/v1/audiences/plan",
       body,
-      quoteToken ? { "x-peaks-quote": quoteToken } : undefined,
+      { ...newActionKey(), ...(quoteToken ? { "x-peaks-quote": quoteToken } : {}) },
     ),
 
   correctProfile: (corrections: CorrectionInput[]) =>
     api.patch<{ profile: AudienceProfile }>("/v1/audiences/profile", { corrections }),
+
+  // ── Customer lists (Console phase 3, lane a8) ──────────────────────────
+
+  /** The lists this business has sent, newest first, and which channels can take one. */
+  customerLists: () => api.get<CustomerListsResponse>("/v1/audiences/customer-lists"),
+
+  /** How many customers a send would use, without sending. Free. Owner or admin. */
+  previewCustomerList: () => api.post<{ counts: CustomerListCounts }>("/v1/audiences/customer-lists/preview"),
+
+  /** Send the customers who agreed to marketing (hashed on our side) to the channel. Owner or admin. */
+  sendCustomerList: (body: { name: string; platform: string }) => api.post<CustomerListRecord>("/v1/audiences/customer-lists", body),
 };
+
+export interface CustomerListCounts {
+  customers: number;
+  withEmail: number;
+  agreed: number;
+  toSend: number;
+  truncated: boolean;
+}
+
+export interface CustomerListRecord {
+  id: string;
+  name: string;
+  platform: string;
+  status: "sent" | "refused";
+  refusalCode?: "TERMS_NOT_ACCEPTED" | "PLATFORM_REFUSED" | "NO_AD_ACCOUNT";
+  counts: CustomerListCounts;
+  platformAudienceId?: string;
+  received?: number;
+  invalid?: number;
+  createdAt: string;
+}
+
+export interface CustomerListsResponse {
+  lists: CustomerListRecord[];
+  platforms: Array<{ platform: string; available: true } | { platform: string; available: false; reason: string }>;
+}
 
 // ── The library ─────────────────────────────────────────────────────────
 //

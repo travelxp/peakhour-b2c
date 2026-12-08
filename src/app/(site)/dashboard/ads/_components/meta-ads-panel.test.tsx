@@ -63,8 +63,8 @@ vi.mock("@/lib/api/meta-ads", async (orig) => {
   };
 });
 vi.mock("./meta-campaign-dialogs", () => ({
-  NewCampaignDialog: (p: { accounts: Array<{ id: string }>; defaultAccountId: string | null; initialAccountId?: string | null; preferredPageId?: string | null; promote?: { pageId: string; post: { id: string } } | null; onPromoteClose?: () => void; onCreated: (campaignId: string, accountId: string) => void }) => (
-    <button data-testid="new-campaign" onClick={() => p.onCreated("new-1", "act_1111")} data-accounts={p.accounts.map((x) => x.id).join(",")} data-default={p.defaultAccountId ?? ""} data-initial={p.initialAccountId ?? ""} data-preferred={p.preferredPageId ?? ""} data-promote={p.promote ? `${p.promote.pageId}/${p.promote.post.id}` : ""} data-close={p.onPromoteClose ? "yes" : ""}>
+  NewCampaignDialog: (p: { accounts: Array<{ id: string }>; defaultAccountId: string | null; initialAccountId?: string | null; promote?: { pageId: string; post: { id: string } } | null; onPromoteClose?: () => void; onCreated: (campaignId: string, accountId: string) => void }) => (
+    <button data-testid="new-campaign" onClick={() => p.onCreated("new-1", "act_1111")} data-accounts={p.accounts.map((x) => x.id).join(",")} data-default={p.defaultAccountId ?? ""} data-initial={p.initialAccountId ?? ""} data-promote={p.promote ? `${p.promote.pageId}/${p.promote.post.id}` : ""} data-close={p.onPromoteClose ? "yes" : ""}>
       New campaign
     </button>
   ),
@@ -74,8 +74,8 @@ vi.mock("./meta-campaign-dialogs", () => ({
 
 // The Page card is its own tested module; here it is a button that asks to promote a post, so the panel's wiring is what is tested.
 vi.mock("./meta-pages-card", () => ({
-  MetaPagesCard: (p: { businessId?: string; pickedPageId: string | null; onPick: (id: string) => void; onPromote: (pageId: string, post: { id: string }) => void }) => (
-    <button data-testid="pages-card" data-business={p.businessId ?? ""} data-picked={p.pickedPageId ?? ""} onClick={() => p.onPromote("9001", { id: "9001_77" })} onDoubleClick={() => p.onPick("9002")}>
+  MetaPagesCard: (p: { businessId?: string; onPromote: (pageId: string, post: { id: string }) => void }) => (
+    <button data-testid="pages-card" data-business={p.businessId ?? ""} onClick={() => p.onPromote("9001", { id: "9001_77" })}>
       Pages card
     </button>
   ),
@@ -194,17 +194,6 @@ describe("Growth > Ads > Meta", () => {
       (container.querySelector('[data-testid="pages-card"]') as HTMLElement).click();
     });
     expect(container.querySelector('[data-testid="new-campaign"]')!.getAttribute("data-promote")).toBe("9001/9001_77");
-  });
-
-  it("MR-H1: the Page picked on the card is the one New campaign starts on", async () => {
-    h.listAdAccounts.mockResolvedValue(answer([QUESTS, CMPL], "act_2222"));
-    await mount();
-    expect(container.querySelector('[data-testid="new-campaign"]')!.getAttribute("data-preferred")).toBe("");
-    await act(async () => {
-      container.querySelector('[data-testid="pages-card"]')!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-    });
-    expect(container.querySelector('[data-testid="new-campaign"]')!.getAttribute("data-preferred")).toBe("9002");
-    expect(container.querySelector('[data-testid="pages-card"]')!.getAttribute("data-picked")).toBe("9002");
   });
 
   it("MR-H1: a promote request does not reopen New campaign by itself when an account is enabled again", async () => {
@@ -503,6 +492,31 @@ describe("Growth > Ads > Meta", () => {
 
   describe("MR-G4 round 2", () => {
     const RUNNING = { ...CAMPAIGN, status: "ACTIVE", dailyBudget: "5000" };
+
+    it("MP: a campaign made outside Peakhour says so, and offers no Pause, Resume or Edit", async () => {
+      h.listAdAccounts.mockResolvedValue(answer([QUESTS, CMPL], "act_2222"));
+      h.listCampaigns.mockResolvedValue({ campaigns: [{ ...RUNNING, onRecord: false }], truncated: false });
+      await mount();
+      expect(container.textContent).toContain("Made outside Peakhour. Change it in Meta Ads Manager.");
+      expect(container.querySelector('[role="switch"]')).toBeNull();
+      expect(container.querySelector('[data-lower-only]')).toBeNull();
+    });
+
+    it("MP: a campaign on record keeps its switch and shows no such line", async () => {
+      h.listAdAccounts.mockResolvedValue(answer([QUESTS, CMPL], "act_2222"));
+      h.listCampaigns.mockResolvedValue({ campaigns: [{ ...RUNNING, onRecord: true }], truncated: false });
+      await mount();
+      expect(container.textContent).not.toContain("Made outside Peakhour");
+      expect(container.querySelector('[role="switch"]')).not.toBeNull();
+    });
+
+    it("MP: an older api that sends no flag is treated as on record", async () => {
+      h.listAdAccounts.mockResolvedValue(answer([QUESTS, CMPL], "act_2222"));
+      h.listCampaigns.mockResolvedValue({ campaigns: [RUNNING], truncated: false });
+      await mount();
+      expect(container.textContent).not.toContain("Made outside Peakhour");
+      expect(container.querySelector('[role="switch"]')).not.toBeNull();
+    });
 
     it("D4: a pause moves the switch at once, even when the refetch after it fails", async () => {
       h.listAdAccounts.mockResolvedValue(answer([QUESTS, CMPL], "act_2222"));

@@ -192,7 +192,7 @@ describe("Not now and Undo", () => {
   });
 
   it("the feed wires both calls and holds nothing back in the page (no delayed send, no pagehide flush)", () => {
-    const src = readFileSync(new URL("../components/studio/ideas-feed.tsx", import.meta.url), "utf8");
+    const src = readFileSync(new URL("../hooks/use-idea-not-now.ts", import.meta.url), "utf8");
     expect(src).toContain("creativeApi.dismissPostIdea(");
     expect(src).toContain("creativeApi.undismissPostIdea(");
     expect(src).not.toMatch(/pagehide|setTimeout|flush[(]/);

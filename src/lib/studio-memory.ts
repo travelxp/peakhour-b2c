@@ -69,6 +69,9 @@ export function assembleMemory(pages: MemoryPage[] | undefined): MemoryRead | un
     note: first.note ?? "",
     trends: first.trends,
     pooledOptIn: first.pooledOptIn ?? false,
+    // the api sends both; absent means on, as it does for a business that never touched them
+    learnFromHearts: first.learnFromHearts ?? true,
+    finalsAsExamples: first.finalsAsExamples ?? true,
   };
 }
 

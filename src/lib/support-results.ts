@@ -51,8 +51,19 @@ export interface ChatRevenue {
   byChannel: { whatsapp: ChatRevenueSide | null; storefront: ChatRevenueSide | null };
 }
 
+/** One teammate's replies in the window (api: `people`). `userId: null` is the row for replies with no recorded author (sent from the phone, or before authors were kept). */
+export interface PersonResult {
+  userId: string | null;
+  name: string;
+  replies: number;
+  conversations: number;
+  firstReply: Spread;
+}
+
 export interface SupportResults {
   metrics: SupportMetrics;
+  /** Absent on an older api; the page then says it cannot split by person, never shows an empty table as "nobody replied". */
+  people?: PersonResult[];
   revenue: ChatRevenue;
   csatEnabled: boolean;
 }
@@ -136,9 +147,9 @@ export function formatRating(avg: number | null): string {
 /** Money in the store's currency; the amount is a major-unit figure. A currency code the runtime does not know falls back to code + number. */
 export function formatMoney(value: number, currency: string): string {
   try {
-    return new Intl.NumberFormat("en-IN", { style: "currency", currency, maximumFractionDigits: 2 }).format(value);
+    return new Intl.NumberFormat(undefined, { style: "currency", currency, maximumFractionDigits: 2 }).format(value);
   } catch {
-    return `${currency} ${value.toLocaleString("en-IN")}`;
+    return `${currency} ${value.toLocaleString()}`;
   }
 }
 
@@ -146,27 +157,27 @@ export function formatMoney(value: number, currency: string): string {
 export function revenueHeadline(r: ChatRevenue): { value: string; note: string } {
   const estimate = "Orders that included items from the assistant's chats. Shoppers might have bought them anyway, so this is an estimate.";
   if (r.orders === 0) return { value: "No orders yet", note: "No order has come through a chat in this range." };
-  if (r.truncated) return { value: `${r.orders.toLocaleString("en-IN")} orders`, note: "There were too many orders to add up in one go, so no total is shown." };
-  if (r.mixedCurrency) return { value: `${r.orders.toLocaleString("en-IN")} orders`, note: "These orders are in more than one currency, so no total is shown." };
-  if (r.value === null || r.currency === null) return { value: `${r.orders.toLocaleString("en-IN")} orders`, note: "Some items had no usable price, so no total is shown." };
+  if (r.truncated) return { value: `${r.orders.toLocaleString()} orders`, note: "There were too many orders to add up in one go, so no total is shown." };
+  if (r.mixedCurrency) return { value: `${r.orders.toLocaleString()} orders`, note: "These orders are in more than one currency, so no total is shown." };
+  if (r.value === null || r.currency === null) return { value: `${r.orders.toLocaleString()} orders`, note: "Some items had no usable price, so no total is shown." };
   return { value: formatMoney(r.value, r.currency), note: estimate };
 }
 
 /** The sub-line under the AI-resolved share. */
 export function resolvedNote(m: SupportMetrics): string {
   if (m.aiResolved.settled === 0) return "No conversation has settled in this range yet.";
-  return `${m.aiResolved.count.toLocaleString("en-IN")} of ${m.aiResolved.settled.toLocaleString("en-IN")} settled conversations were resolved by the assistant.`;
+  return `${m.aiResolved.count.toLocaleString()} of ${m.aiResolved.settled.toLocaleString()} settled conversations were resolved by the assistant.`;
 }
 
 export function firstReplyNote(s: Spread): string {
   if (s.count === 0 || s.p90Ms === null) return "No conversation in this range was answered by a person.";
-  return `9 in 10 first replies came within ${formatWait(s.p90Ms)} (${s.count.toLocaleString("en-IN")} measured).`;
+  return `9 in 10 first replies came within ${formatWait(s.p90Ms)} (${s.count.toLocaleString()} measured).`;
 }
 
 export function ratingNote(m: SupportMetrics, csatEnabled: boolean): string {
-  if (m.csat.responses > 0) return `From ${m.csat.responses.toLocaleString("en-IN")} ${m.csat.responses === 1 ? "rating" : "ratings"}${m.csat.asked > m.csat.responses ? ` out of ${m.csat.asked.toLocaleString("en-IN")} asked` : ""}.`;
+  if (m.csat.responses > 0) return `From ${m.csat.responses.toLocaleString()} ${m.csat.responses === 1 ? "rating" : "ratings"}${m.csat.asked > m.csat.responses ? ` out of ${m.csat.asked.toLocaleString()} asked` : ""}.`;
   if (!csatEnabled) return "Customers are not being asked to rate. Turn it on below.";
-  return m.csat.asked > 0 ? `${m.csat.asked.toLocaleString("en-IN")} asked, none answered yet.` : "No one has been asked in this range yet.";
+  return m.csat.asked > 0 ? `${m.csat.asked.toLocaleString()} asked, none answered yet.` : "No one has been asked in this range yet.";
 }
 
 /** The label for an hour bucket: "09:00". */
@@ -193,16 +204,63 @@ export const DEFINITIONS: ReadonlyArray<{ term: string; text: string }> = [
   { term: "Handed over", text: "A WhatsApp or storefront conversation the assistant passed to the team, because the customer asked for a person, could not be answered twice running, was upset more than once, or raised a payment, refund or discount problem. The rate is of the conversations in the range. A person taking a conversation over on their own is not a hand-over." },
   { term: "Customer rating", text: "Answers received in this range, from 1 (Poor) to 5 (Great)." },
   { term: "Revenue from chats", text: "The value of order items that came through the assistant on your storefront or in WhatsApp. It is an estimate: those shoppers might have bought the items anyway." },
-  { term: "Test chats", text: "Your own Test on your store chats are never counted." },
+  { term: "Test chats", text: "Your own test messages in your store chat are never counted." },
 ];
 
 /** The reason line for a hand-over: the API's label, with the count. */
 export function reasonLine(r: { label: string; count: number }): string {
-  return `${r.label}: ${r.count.toLocaleString("en-IN")}`;
+  return `${r.label}: ${r.count.toLocaleString()}`;
 }
 
 /** Bar widths (percent of the biggest) for a list of counts; 0 when everything is 0. */
 export function barWidths(counts: readonly number[]): number[] {
   const max = Math.max(0, ...counts);
   return counts.map((c) => (max === 0 ? 0 : Math.round((c / max) * 100)));
+}
+
+/** The window's `YYYY-MM-DD` pair as the api's params, with the channel and zone; the Console's window picker feeds it. */
+export function paramsOfWindow(from: string | null, to: string | null, channel: SupportChannel, timeZone: string): SupportParams {
+  return { from: from ?? "", to: to ?? "", channel, timeZone };
+}
+
+/**
+ * "What changed" as sentences, from this window against the one before. Only what both windows measured is said (a null is silence, never
+ * a zero), and only a move big enough to mean something: 2 points on the assistant's share, a fifth on the first-reply time, a tenth of a
+ * star on the rating.
+ */
+export function whatChanged(now: SupportMetrics, prior: SupportMetrics | undefined): string[] {
+  if (!prior) return [];
+  const out: string[] = [];
+  const a = now.aiResolved.share;
+  const b = prior.aiResolved.share;
+  if (a !== null && b !== null && Math.abs(a - b) * 100 >= 2) {
+    const pts = Math.round(Math.abs(a - b) * 100);
+    out.push(`The assistant resolved ${pts} ${pts === 1 ? "point" : "points"} ${a > b ? "more" : "fewer"} conversations than in the window before.`);
+  }
+  const f = now.firstReply.medianMs;
+  const g = prior.firstReply.medianMs;
+  if (f !== null && g !== null && g > 0 && Math.abs(f - g) / g >= 0.2) {
+    out.push(`A person's first reply took ${formatWait(f)}, ${f < g ? "faster" : "slower"} than ${formatWait(g)} before.`);
+  }
+  const r = now.csat.average;
+  const q = prior.csat.average;
+  if (r !== null && q !== null && Math.abs(r - q) >= 0.1) {
+    out.push(`The customer rating ${r > q ? "rose" : "fell"} from ${q.toFixed(1)} to ${r.toFixed(1)}.`);
+  }
+  const hi = now.handOver.rate;
+  const hp = prior.handOver.rate;
+  if (hi !== null && hp !== null && Math.abs(hi - hp) * 100 >= 2) {
+    out.push(`${Math.round(hi * 100)}% of conversations were handed to your team, ${hi > hp ? "up" : "down"} from ${Math.round(hp * 100)}%.`);
+  }
+  return out;
+}
+
+/** The busiest hour and its count, for the chart's description; null when no message was counted. */
+export function busiestHour(byHour: SupportMetrics["volume"]["byHour"]): { hour: number; count: number } | null {
+  let best: { hour: number; count: number } | null = null;
+  for (const h of byHour) {
+    const count = h.whatsapp + h.storefront;
+    if (count > 0 && (best === null || count > best.count)) best = { hour: h.hour, count };
+  }
+  return best;
 }

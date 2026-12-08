@@ -32,6 +32,7 @@ vi.mock("sonner", () => ({ toast: { success: h.success, error: h.error } }));
 vi.mock("@/components/ui/select", () => ({
   Select: ({ value, onValueChange, children }: { value: string; onValueChange: (v: string) => void; children: unknown }) => (
     <select aria-label="Page Peakhour uses" value={value} onChange={(e) => onValueChange(e.target.value)}>
+      {value === "" ? <option value="">Choose a Page</option> : null}
       {children as never}
     </select>
   ),
@@ -116,13 +117,33 @@ describe("MetaAccountsPanel", () => {
     expect(container.querySelectorAll("select")).toHaveLength(1);
   });
 
-  it("shows the saved Page in the picker, and the first Page when none is saved", () => {
+  it("shows the saved Page in the picker; with several Pages and none saved it shows NO Page chosen and a notice", () => {
     mount(EXTRA);
     expect((container.querySelector("select") as HTMLSelectElement).value).toBe("1003");
+    expect(container.textContent).not.toContain("Choose the Page this business uses");
     act(() => root.unmount());
     root = createRoot(container);
     mount({ ...EXTRA, capabilities: {} });
-    expect((container.querySelector("select") as HTMLSelectElement).value).toBe("1001");
+    expect((container.querySelector("select") as HTMLSelectElement).value).toBe("");
+    expect(container.textContent).toContain("Choose the Page this business uses. Posting, ads and messages are paused until you do.");
+  });
+
+  it("with several Pages and no pick, choosing the FIRST Page saves it (it is not already 'chosen')", async () => {
+    h.patch.mockResolvedValue({});
+    mount({ ...EXTRA, capabilities: {} }, { onChanged: () => {} });
+    const select = container.querySelector("select") as HTMLSelectElement;
+    await act(async () => {
+      select.value = "1001";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(h.patch).toHaveBeenCalledWith("/v1/integrations/facebook/capabilities", { capability: "pages", enabled: true, activeResourceId: "1001" });
+    expect(container.textContent).not.toContain("Choose the Page this business uses");
+  });
+
+  it("ONE Page listed and no pick: it is the Page, shown as a line, with no notice", () => {
+    mount({ ...EXTRA, pages: [EXTRA.pages[0]], capabilities: {} });
+    expect(container.querySelector('[aria-label="Meta accounts"] select[aria-label="Page Peakhour uses"]')).toBeNull();
+    expect(container.textContent).not.toContain("Choose the Page this business uses");
   });
 
   it("choosing a Page saves it as the one value, then refetches the hubs and comments", async () => {

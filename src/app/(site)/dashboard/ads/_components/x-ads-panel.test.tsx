@@ -185,6 +185,22 @@ describe("pause-only view", () => {
   });
 });
 
+describe("M2: a campaign made outside Peakhour has no switch and says so", () => {
+  it("onRecord false: no Pause or Activate, the one-line note; a campaign on record (or from an older api) keeps its switch", async () => {
+    h.listAccounts.mockResolvedValue({ accounts: [A1], enabledIds: ["a1"], defaultId: "a1" });
+    h.listCampaigns.mockResolvedValue([
+      { ...RUNNING, onRecord: false },
+      { ...PAUSED, onRecord: true },
+      { ...PAUSED, id: "c3", name: "Older api" },
+    ]);
+    await mount();
+    expect(text()).toContain("Made outside Peakhour. Change it in X Ads Manager.");
+    expect(text().match(/Made outside Peakhour/g)).toHaveLength(1);
+    expect(switches()).toHaveLength(2);
+    expect(container.querySelector('button[aria-label="Pause campaign Running"]')).toBeNull();
+  });
+});
+
 describe("U3: a failed background refetch never hides the pause switches", () => {
   it("keeps the page when the accounts refetch fails after they loaded; shows the full-page error only with nothing to show", async () => {
     h.listAccounts.mockResolvedValue({ accounts: [A1], enabledIds: ["a1"], defaultId: "a1" });

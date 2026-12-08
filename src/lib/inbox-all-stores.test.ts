@@ -64,7 +64,7 @@ describe("a row", () => {
     expect(r).toMatchObject({ businessId: "b1", businessName: "North store", title: "Asha", threadId: "whatsapp:1:a", state: "open" });
   });
   it("falls back to the number, then to a plain word, never to nothing", () => {
-    expect(rowOfAllStores(conv({ contactName: null, waId: "919800000001" })).title).toBe("919800000001");
+    expect(rowOfAllStores(conv({ contactName: null, waId: "919800000001" })).title).toBe("•••••••••001");
     expect(rowOfAllStores(conv({ contactName: null, waId: "" })).title).toBe("Contact");
     expect(rowOfAllStores(conv({ contactName: null, channel: "storefront" })).title).toBe("Storefront visitor");
   });
@@ -126,7 +126,7 @@ describe("opening a row", () => {
 
 describe("the page wiring", () => {
   const read = (p: string) => readFileSync(resolve(__dirname, "../..", p), "utf8");
-  const page = read("src/app/(site)/dashboard/inbox/page.tsx");
+  const page = read("src/components/inbox/conversations-body.tsx");
   const pane = read("src/components/inbox/all-stores-pane.tsx");
 
   it("shows the toggle and the pane only to someone with more than one store, and the scope only through the address", () => {

@@ -10,7 +10,7 @@ describe("loadHome: a refusal is data, a failure is an error", () => {
     const r = await loadHome(async () => { throw new ApiError(code, "refused", 409); });
     expect(r).toEqual({ refusal: code, preview: false });
   });
-  it("reads the series out of a live response, and still falls back to the sample only on 501", async () => {
+  it("reads the series out of a live response, and still falls back to never a sample", async () => {
     const live = (await loadHome(async () => FIXTURE_HOME)) as { preview: boolean; series?: unknown; pacingSeries?: unknown };
     expect(live.preview).toBe(false);
     expect(live.series).toBeDefined();
@@ -22,7 +22,7 @@ describe("loadHome: a refusal is data, a failure is an error", () => {
   });
 });
 
-describe("loadChannels: a refusal is data, a failure is an error, the sample only on 501", () => {
+describe("loadChannels: a refusal is data, a failure is an error, never a sample", () => {
   it.each(["NO_MANDATE", "NO_BUSINESS_CLOCK"] as const)("returns %s as an answer to show", async (code) => {
     expect(await loadChannels(async () => { throw new ApiError(code, "refused", 409); })).toEqual({ refusal: code, preview: false });
   });
@@ -35,9 +35,10 @@ describe("loadChannels: a refusal is data, a failure is an error, the sample onl
     const none = (await loadChannels(async () => FIXTURE_CHANNELS)) as { preview: boolean; pacingSeries?: unknown };
     expect(none.preview).toBe(false);
     expect(none.pacingSeries).toBeUndefined();
-    const prev = (await loadChannels(async () => { throw notBuilt("H3"); })) as { preview: boolean; row?: string; pacingSeries?: unknown };
-    expect(prev).toMatchObject({ preview: true, row: "H3" });
-    expect(prev.pacingSeries).toBeDefined();
+  });
+  it("★fd7: a 501 is an error the screen shows, never the sample figures", async () => {
+    const err = notBuilt("H3");
+    await expect(loadChannels(async () => { throw err; })).rejects.toBe(err);
   });
   it("rethrows a 500", async () => {
     const err = new ApiError("CHANNELS_FAILED", "boom", 500);
@@ -47,6 +48,20 @@ describe("loadChannels: a refusal is data, a failure is an error, the sample onl
     const get = vi.spyOn(api, "get").mockResolvedValue(FIXTURE_CHANNELS);
     await growthV2Api.channels("90d");
     expect(get).toHaveBeenCalledWith("/v1/growth/v2/channels?window=90d");
+    get.mockRestore();
+  });
+  it("sends from and to only for a custom window, on both reads", async () => {
+    const get = vi.spyOn(api, "get").mockResolvedValue(FIXTURE_CHANNELS);
+    await growthV2Api.channels("custom", { from: "2026-10-01", to: "2026-10-09" });
+    await growthV2Api.channels("28d", { from: "2026-10-01", to: "2026-10-09" });
+    await growthV2Api.home("custom", "last_period", { from: "2026-10-01", to: "2026-10-09" });
+    await growthV2Api.home("28d", "last_period");
+    expect(get.mock.calls.map((c) => c[0])).toEqual([
+      "/v1/growth/v2/channels?window=custom&from=2026-10-01&to=2026-10-09",
+      "/v1/growth/v2/channels?window=28d",
+      "/v1/growth/v2/home?window=custom&compare=last_period&from=2026-10-01&to=2026-10-09",
+      "/v1/growth/v2/home?window=28d&compare=last_period",
+    ]);
     get.mockRestore();
   });
 });

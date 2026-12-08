@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { Megaphone } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -31,14 +32,9 @@ function postDate(iso: string | undefined): string {
 
 export function MetaPagesCard({
   businessId,
-  pickedPageId,
-  onPick,
   onPromote,
 }: {
   businessId?: string;
-  /** The Page the merchant chose here, held by the panel so the New campaign dialog starts on the same one. */
-  pickedPageId: string | null;
-  onPick: (pageId: string) => void;
   /** Opens the New campaign dialog with this post as the ad. */
   onPromote: (pageId: string, post: MetaPagePost) => void;
 }) {
@@ -52,9 +48,9 @@ export function MetaPagesCard({
   const [showPosts, setShowPosts] = useState(false);
 
   const list = pages.data?.pages ?? [];
-  // The merchant's pick, else the saved Page, else the first Page an ad can run as.
-  const page: MetaAdsPage | null =
-    list.find((p) => p.id === pickedPageId && p.canAdvertise) ?? defaultAdsPage(list, pages.data?.savedPageId);
+  // The saved Page only (the api refuses any other). With none saved the card asks for one and calls nothing.
+  const noSavedPage = pages.isSuccess && list.length > 0 && !pages.data?.savedPageId;
+  const page: MetaAdsPage | null = defaultAdsPage(list, pages.data?.savedPageId);
 
   const adsPosts = useQuery({
     queryKey: ["meta-ads-page-ads-posts", scope, page?.id ?? ""],
@@ -96,21 +92,28 @@ export function MetaPagesCard({
         ) : (
           <div className="space-y-1.5">
             <Label htmlFor="mp-page">Page</Label>
-            <Select value={page?.id ?? ""} onValueChange={onPick}>
+            <Select value={page?.id ?? ""} onValueChange={() => {}}>
               <SelectTrigger id="mp-page" aria-label="Facebook Page" className="w-80">
                 <SelectValue placeholder="Choose a Page" />
               </SelectTrigger>
               <SelectContent>
                 {list.map((p) => (
-                  <SelectItem key={p.id} value={p.id} disabled={!p.canAdvertise}>
+                  <SelectItem key={p.id} value={p.id} disabled={!p.canAdvertise || !p.isSaved}>
                     {p.name}
-                    {p.isSaved ? " · saved" : ""}
+                    {p.isSaved ? " · saved" : " · choose it in Connected accounts"}
                     {p.canAdvertise ? "" : " · you can't run ads as this Page"}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
-            {page === null ? (
+            {noSavedPage ? (
+              <p role="status" className="text-muted-foreground">
+                Pick your Page in Connected accounts first.{" "}
+                <Link href="/dashboard/integrations" className="font-medium underline underline-offset-4">
+                  Open Connected accounts
+                </Link>
+              </p>
+            ) : page === null ? (
               <p role="status" className="text-muted-foreground">
                 None of your Facebook Pages lets you run ads. Ask the Page&apos;s owner to give you permission to advertise.
               </p>

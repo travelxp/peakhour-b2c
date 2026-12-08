@@ -1,5 +1,6 @@
 "use client";
 
+import { RoleFence } from "@/components/role-fence";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNewCampaignRequest } from "./use-new-campaign-request";
 import Link from "next/link";
@@ -419,7 +420,8 @@ function ConversionTrackingSection({ account }: { account: GoogleAdAccount }) {
           conversion action you choose here, once a day.
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent>
+        <RoleFence needs="edit" what="change conversion tracking" className="space-y-4">
         {state.kind === "loading" ? (
           <Skeleton className="h-10 w-full" />
         ) : (
@@ -480,6 +482,7 @@ function ConversionTrackingSection({ account }: { account: GoogleAdAccount }) {
           </div>
         ) : null}
         <p className="text-xs text-muted-foreground">{GOOGLE_CONVERSION_CONSENT_NOTE}</p>
+  </RoleFence>
       </CardContent>
 
       <AlertDialog open={confirmingCreate} onOpenChange={setConfirmingCreate}>

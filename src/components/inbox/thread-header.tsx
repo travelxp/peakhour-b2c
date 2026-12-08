@@ -3,12 +3,44 @@
 import type { ReactNode } from "react";
 import { ChevronLeft, MoreHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Suspense, lazy, useState } from "react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { HeldBadge } from "@/components/inbox/legal-hold";
 import { ChannelChip, StatusPill, TestChip } from "@/components/inbox/inbox-badges";
 import type { Channel, InboxState } from "@/lib/inbox-view";
 
 type HeldBy = Parameters<typeof HeldBadge>[0]["held"];
+
+// ★LOADED ON DEMAND (bundle budget): ui-sdk's Select. Until it arrives, a button of the same look shows the same status; the fallback is
+// built from the props, so the header reads the same either way.
+const LazyStatusSelect = lazy(() => import("@/components/inbox/thread-status-select").then((m) => ({ default: m.ThreadStatusSelect })));
+function ThreadStatusSelect(props: React.ComponentProps<typeof LazyStatusSelect>) {
+  // ★A PRESS BEFORE THE SELECT LOADS (a click, or the E shortcut, which clicks) is kept: the real Select opens as it arrives. It only
+  //  opens: choosing Done still goes through the real control and its confirm.
+  const [pressed, setPressed] = useState(false);
+  return (
+    <Suspense
+      fallback={
+        <Button
+          variant="outline"
+          size="sm"
+          role="combobox"
+          aria-haspopup="listbox"
+          aria-expanded="false"
+          aria-busy={pressed || undefined}
+          data-loading="true"
+          disabled={props.disabled}
+          aria-label="Conversation status"
+          onClick={() => setPressed(true)}
+        >
+          {props.isDone ? "Done" : "Open"}
+        </Button>
+      }
+    >
+      <LazyStatusSelect {...props} defaultOpen={pressed} />
+    </Suspense>
+  );
+}
 
 /**
  * The open conversation's header (Inbox phase 1; Mark done, Return to AI and the customer toggle, phase 2).
@@ -66,7 +98,7 @@ export function ThreadHeader({
   /** "Return to AI" on a conversation a person holds. Absent otherwise, and for a storefront chat (nobody can be handed a conversation they cannot reply to). */
   handover?: { label: string; variant: "default" | "outline"; pending: boolean; disabled: boolean; onClick: () => void } | null;
   /** "Mark done" / "Reopen"; absent for a viewer. */
-  done?: { label: string; pending: boolean; disabled: boolean; onClick: () => void } | null;
+  done?: { label: string; kind: "done" | "reopen"; confirm?: string; pending: boolean; disabled: boolean; onClick: () => void } | null;
   /** Shows the customer panel below `xl`, where it is not beside the conversation. */
   customer?: { shown: boolean; onToggle: () => void } | null;
   /** "Delete this customer's data" (owner and admin, WhatsApp); the caller renders the confirmation. */
@@ -96,11 +128,7 @@ export function ThreadHeader({
             {handover.pending ? "…" : handover.label}
           </Button>
         )}
-        {done && (
-          <Button size="sm" variant={handover ? "ghost" : "outline"} disabled={done.disabled} onClick={done.onClick}>
-            {done.pending ? "…" : done.label}
-          </Button>
-        )}
+        {done && <ThreadStatusSelect isDone={done.kind === "reopen"} confirm={done.confirm} pending={done.pending} disabled={done.disabled} onChange={done.onClick} />}
         {hasMore && (
           <div className="hidden items-center gap-2 lg:flex" data-testid="header-actions-wide">
             {customer && (

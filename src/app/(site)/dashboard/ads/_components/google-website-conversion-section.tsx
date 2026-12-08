@@ -1,5 +1,6 @@
 "use client";
 
+import { RoleFence } from "@/components/role-fence";
 import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -100,7 +101,8 @@ export function GoogleWebsiteConversionSection({ account }: { account: GoogleAdA
         <CardTitle>Website conversion tag</CardTitle>
         <CardDescription>{GOOGLE_WEBSITE_CONVERSION_INTRO}</CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent>
+        <RoleFence needs="edit" what="change conversion tracking" className="space-y-4">
         {state.kind === "loading" ? <Skeleton className="h-10 w-full" /> : null}
         {state.kind === "offline" ? <p className="text-sm text-muted-foreground">You&apos;re offline. We&apos;ll check when you&apos;re back.</p> : null}
         {state.kind === "error" ? (
@@ -156,6 +158,7 @@ export function GoogleWebsiteConversionSection({ account }: { account: GoogleAdA
           </div>
         ) : null}
         {state.kind === "ready" ? <TagView name={state.name} primaryForGoal={state.primaryForGoal} snippets={state.snippets} /> : null}
+  </RoleFence>
       </CardContent>
 
       <AlertDialog open={confirming} onOpenChange={setConfirming}>

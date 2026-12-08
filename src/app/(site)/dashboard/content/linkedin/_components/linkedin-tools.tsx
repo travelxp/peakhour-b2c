@@ -1,0 +1,343 @@
+"use client";
+
+import { createContext, useContext, useMemo, useState } from "react";
+import { PageShell } from "@/components/dashboard/page-shell";
+import { useQuery } from "@tanstack/react-query";
+import { OAuthConnectResult } from "@/components/integrations/oauth-connect-result";
+import { reconnectHref, LINKEDIN_CONTENT_PROVIDER } from "@/lib/integrations-connect";
+import { api, ApiError } from "@/lib/api";
+import { Card, CardContent } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { EmptyState } from "@/components/molecules/empty-state";
+import { NewPostButton } from "@/components/compose/new-post-button";
+import { WhatChangedCard } from "@/components/content/what-changed-card";
+import { ComposeSheetProvider } from "@/components/compose/compose-sheet-provider";
+import { MessageSquare, RefreshCw } from "lucide-react";
+import { PostComposer } from "./post-composer";
+import {
+  PostComposerSkeleton,
+  useLinkedInIdentity,
+} from "./composer-identity";
+import { AudiencePanel } from "./audience-panel";
+import { LibraryPanel } from "./library-panel";
+import { CommunityFeedPanel } from "./community-feed-panel";
+import type {
+  LinkedInAuthor,
+  LinkedInIdentity,
+} from "@/lib/api/linkedin-content";
+import { SuggestedDraftsPanel } from "./suggested-drafts-panel";
+import { ScheduledPanel } from "./scheduled-panel";
+import { WorkspaceScopeBadge } from "./workspace-scope-badge";
+
+/**
+ * Who the Feed replies AS.
+ *
+ * A Feed row spans every Page a business administers, so unlike the
+ * thread panel — which knows the post it belongs to — there is no
+ * per-row author to infer. Defaults to the first enabled Company Page,
+ * falling back to the member.
+ *
+ * ★A known simplification, and worth stating: replying to a comment on
+ * the SECOND Page currently replies as the first. The server rejects an
+ * author the business has not enabled, so this cannot post as a Page
+ * nobody authorised — but it can post as the wrong one. The fix is to
+ * carry the post's author on each interaction row, which needs the
+ * ingest to record it; until then the thread panel in Library is the
+ * correct surface for a multi-Page business.
+ */
+function feedAuthor(identity?: LinkedInIdentity): LinkedInAuthor | null {
+  const page = identity?.pages?.[0];
+  if (page) return { type: "org", pageId: page.id };
+  return identity ? { type: "person" } : null;
+}
+
+/** Reconnect round trips come back to this hub, not to Settings. */
+const RECONNECT_HREF = reconnectHref("/dashboard/content/linkedin", LINKEDIN_CONTENT_PROVIDER);
+
+interface ApiIntegration {
+  provider: string;
+  connected?: boolean;
+  status?: string;
+}
+
+/** Inside the T4 channel page the tools drop their own page header and shell: the frame already has one. */
+const EmbeddedContext = createContext(false);
+
+export function LinkedInTools({ embedded = false, section = "posts" }: { embedded?: boolean; section?: string }) {
+  return (
+    <EmbeddedContext.Provider value={embedded}>
+      <LinkedInToolsBody section={section} />
+    </EmbeddedContext.Provider>
+  );
+}
+
+function LinkedInToolsBody({ section }: { section: string }) {
+  // Mirror the X hub's pattern — read /v1/integrations once for the
+  // top-level connect gate, then defer to /linkedin/content/me for
+  // the picker data. Two queries because the integrations endpoint
+  // gives us the lifecycle truth that lets us render an EmptyState
+  // before /me would 404.
+  const integrations = useQuery({
+    queryKey: ["content-hub-integrations"],
+    queryFn: () =>
+      api.get<{ integrations: ApiIntegration[] }>("/v1/integrations"),
+    staleTime: 30_000,
+  });
+
+  const linkedInConnection = useMemo(
+    () => integrations.data?.integrations.find((i) => i.provider === "linkedin_content"),
+    [integrations.data]
+  );
+  // Treat `needs_reauth` as "set up, just stale" — the composer
+  // renders + surfaces the in-page banner. Without this, /v1/integrations'
+  // strict `connected = status === "active"` would bounce stale-scope
+  // users to the EmptyState, hiding the very banner that tells them to
+  // reconnect.
+  const isConnected =
+    linkedInConnection?.connected === true ||
+    linkedInConnection?.status === "needs_reauth";
+
+  const identity = useLinkedInIdentity();
+  const enabledIdentity = isConnected ? identity : null;
+
+  if (integrations.isLoading) {
+    return <LinkedInPageShell loading />;
+  }
+
+  if (!isConnected) {
+    return (
+      <LinkedInPageShell>
+        <EmptyState
+          icon={MessageSquare}
+          title="Connect LinkedIn to get started"
+          description="Once connected, you can publish to your personal feed or any company page you administer, all from here."
+          action={{ label: "Connect LinkedIn", href: RECONNECT_HREF }}
+        />
+      </LinkedInPageShell>
+    );
+  }
+
+  // Identity errors that aren't NOT_CONNECTED — surface a Reconnect prompt.
+  // (NOT_CONNECTED itself can't happen here: isConnected gated us in.)
+  if (identity.isError) {
+    const err = identity.error;
+    const code = err instanceof ApiError ? err.code : "UNKNOWN";
+    return (
+      <LinkedInPageShell identity={identity.data}>
+        <EmptyState
+          icon={RefreshCw}
+          title="LinkedIn needs a quick reconnect"
+          description={
+            code === "NO_ACCOUNT"
+              ? "We're missing your LinkedIn member identity. Reconnect to repair the integration."
+              : "We couldn't read your LinkedIn identity. Reconnect to continue posting."
+          }
+          action={{ label: "Reconnect LinkedIn", href: RECONNECT_HREF }}
+        />
+      </LinkedInPageShell>
+    );
+  }
+
+  const needsReauth =
+    enabledIdentity?.data && enabledIdentity.data.status !== "active";
+
+  return (
+    <LinkedInPageShell identity={enabledIdentity?.data}>
+      {needsReauth && (
+        <Card className="border-warning/30 bg-warning/5">
+          <CardContent className="flex items-center justify-between gap-4 p-4 text-sm">
+            <span>
+              Your LinkedIn connection is{" "}
+              <span className="font-medium">{enabledIdentity?.data?.status}</span>.
+              Reconnect to keep publishing.
+            </span>
+            <a
+              href={RECONNECT_HREF}
+              className="font-medium text-warning-on-tint underline underline-offset-4"
+            >
+              Reconnect
+            </a>
+          </CardContent>
+        </Card>
+      )}
+
+      <LinkedInTabs identity={identity} enabledIdentity={enabledIdentity} section={section} />
+    </LinkedInPageShell>
+  );
+}
+
+/**
+ * The sections' content. The channel frame owns the one tab strip (Posts, Scheduled, Feed, Audience; E7) and tells this which is open.
+ * Radix's <TabsContent> eagerly mounts every child (just toggles `hidden`), which would fire the engagers query on every page load even
+ * for people who never open the section. Tracking "has the section ever been opened" in state skips the mount until it is asked for; on later
+ * switches the mounted-once component handles its own visibility (and TanStack Query keeps the data warm via staleTime).
+ *
+ * ★Boosts are chosen, approved, paid and measured in Growth only (E6), so there is no Boost section here.
+ */
+function LinkedInTabs({
+  identity,
+  enabledIdentity,
+  section,
+}: {
+  identity: ReturnType<typeof useLinkedInIdentity>;
+  enabledIdentity: ReturnType<typeof useLinkedInIdentity> | null;
+  section: string;
+}) {
+  const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set([section]));
+  // adjusting state while rendering (React's documented pattern): a section stays mounted once it has been opened
+  if (!opened.has(section)) setOpened(new Set(opened).add(section));
+  // Composer seed text — set when the user clicks "Use this draft" on
+  // the Suggested Drafts panel. PostComposer accepts this as a prop and
+  // seeds its internal text state when the value changes (tracked via
+  // ref inside the composer so re-renders don't blow away edits).
+  const [composerSeed, setComposerSeed] = useState<string | undefined>(undefined);
+  const seen = (key: string) => opened.has(key);
+  const scheduledOpened = seen("scheduled");
+  const feedOpened = seen("feed");
+  const audienceOpened = seen("audience");
+
+  return (
+    <Tabs value={section}>
+      <TabsContent value="posts" className="mt-4 space-y-4">
+        <SuggestedDraftsPanel onUseDraft={setComposerSeed} />
+        <Card>
+          <CardContent className="p-5">
+            {identity.isLoading || !enabledIdentity?.data ? (
+              <PostComposerSkeleton />
+            ) : (
+              <PostComposer
+                identity={enabledIdentity.data}
+                seedText={composerSeed}
+              />
+            )}
+          </CardContent>
+        </Card>
+        <p className="text-xs text-muted-foreground">
+          Compose with AI, schedule for later, publish now, or turn a longer write-up into a swipeable carousel. Image attachments are coming.
+        </p>
+
+        {/* The published archive sits directly under the composer, because
+            what you write next is informed by how the last one landed and
+            that only works if both are on one screen. Mounted with the tab
+            rather than gated: it reads from Mongo (the post-sync cron's
+            output), so it costs no LinkedIn budget. The per-post threads
+            are the on-demand part. */}
+        <LibraryPanel />
+      </TabsContent>
+
+      <TabsContent value="scheduled" className="mt-4">
+        {/* Lazy-mounted like every other non-default tab. This one reads Mongo
+            (scd_scheduled_items), so it costs no LinkedIn budget — but it still
+            costs a round trip on a page nobody may open. */}
+        {scheduledOpened ? <ScheduledPanel /> : null}
+        <p className="mt-3 text-xs text-muted-foreground">
+          Everything written but not yet published, soonest first. Open a post to
+          rewrite it, swap its media, move it, publish it early, or call it off.
+          Published posts move to Posts.
+        </p>
+      </TabsContent>
+
+      <TabsContent value="feed" className="mt-4">
+        {/* Lazy-mounted like every other non-default tab. This one reads
+            Mongo rather than LinkedIn so it costs no API budget — but it
+            still costs a round trip on a page nobody may open. */}
+        {feedOpened ? (
+          <CommunityFeedPanel author={feedAuthor(enabledIdentity?.data)} />
+        ) : null}
+        <p className="mt-3 text-xs text-muted-foreground">
+          Comments, mentions and reposts across your Pages, newest first. Replies
+          you send here post straight to LinkedIn.
+        </p>
+      </TabsContent>
+
+      <TabsContent value="audience" className="mt-4">
+        {audienceOpened ? <AudiencePanel /> : null}
+        <p className="mt-3 text-xs text-muted-foreground">
+          We rank commenters on your LinkedIn posts by frequency, recency, and reactions. Names and titles will appear once profile enrichment lands.
+        </p>
+      </TabsContent>
+    </Tabs>
+  );
+}
+
+/**
+ * Page-local wrapper: rhythm + loading state. Named for this
+ * route specifically because it is NOT the shared layout primitive — that is
+ * <PageShell> in @/components/dashboard/page-shell, which owns measure. This
+ * was called `PageShell` too until the shared one landed and the collision
+ * became a trap for anyone importing the real thing here.
+ */
+function LinkedInPageShell({
+  children,
+  loading,
+  identity,
+}: {
+  children?: React.ReactNode;
+  loading?: boolean;
+  /** Passed so the switcher renders in the header on EVERY branch of this page,
+   *  including the reconnect prompts. A control that vanished whenever the
+   *  connection was unhealthy would hide the one thing that says which brand
+   *  the screen is about. */
+  identity?: LinkedInIdentity;
+}) {
+  const embedded = useContext(EmbeddedContext);
+  if (embedded) {
+    return (
+      <ComposeSheetProvider>
+        <OAuthConnectResult />
+        {loading ? <Skeleton className="h-64 w-full" /> : <div className="flex flex-col gap-4">{children}</div>}
+      </ComposeSheetProvider>
+    );
+  }
+  return (
+    <PageShell width="wide">
+      <ComposeSheetProvider>
+      {/* Confirms a reconnect that started here (the Boost dialog's CTAs pass
+          ?returnTo=/dashboard/content/linkedin) — in the shell so every branch
+          of this page, including the empty states, announces it. */}
+      <OAuthConnectResult />
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          {/* h1: this was the page's only heading and it was an h2, so the
+              route had no page title in the document outline at all. */}
+          <h1 className="text-2xl font-semibold tracking-tight">LinkedIn</h1>
+          <p className="text-muted-foreground">
+            Publish to your personal feed or any company page you administer.
+          </p>
+        </div>
+        {/* ★In the HEADER, not in a tab. This governs every tab below it and
+            the Growth pillar besides; a control sitting inside one tab would
+            read as belonging to that tab alone. */}
+        {/* ★AND THERE IS NO SECOND BUSINESS SELECTOR HERE, DELIBERATELY.
+            Two controls for one concept in one viewport is the classic
+            conflicting-selector bug: the user changes one, the other does not
+            move, and neither reads as authoritative. Switching business is a
+            SESSION-WIDE act — it re-scopes the library, the calendar, the
+            inbox, the ad accounts — so it belongs in the shell, once, where it
+            visibly governs everything.
+            What this page does need is for the reader to know WHICH business
+            they are looking at without going to check, so the workspace is
+            NAMED here and only named. The control beside it changes the
+            LinkedIn Page, which is a different object one level down: it is
+            labelled as such, and the two can never be mistaken for each other
+            because only one of them is a control. */}
+        <div className="flex flex-wrap items-center gap-3">
+          <WorkspaceScopeBadge identity={identity} />
+          <NewPostButton channel="linkedin" />
+        </div>
+      </div>
+      {loading ? (
+        <div className="space-y-4">
+          <Skeleton className="h-64 w-full" />
+        </div>
+      ) : (
+        <>
+          <WhatChangedCard channel="linkedin" />
+          {children}
+        </>
+      )}
+      </ComposeSheetProvider>
+    </PageShell>
+  );
+}

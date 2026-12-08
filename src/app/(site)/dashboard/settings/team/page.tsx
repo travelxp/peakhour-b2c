@@ -10,10 +10,14 @@ import {
   resendInvite,
   updateMemberRole,
   removeMember,
+  updateMemberAreas,
+  MEMBER_AREAS,
+  type MemberArea,
   type TeamMember,
   type PendingInvite,
 } from "@/lib/auth";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ErrorState } from "@/components/console/page-states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -93,8 +97,11 @@ export default function TeamPage() {
     m.userId !== user._id;
 
   const [members, setMembers] = useState<TeamMember[]>([]);
+  const [savingAreas, setSavingAreas] = useState<string | null>(null);
   const [invites, setInvites] = useState<PendingInvite[]>([]);
   const [loading, setLoading] = useState(true);
+  // The team could not be read: the page says so instead of "0 members" and an empty list (E1).
+  const [loadFailed, setLoadFailed] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState("editor");
@@ -111,8 +118,9 @@ export default function TeamPage() {
       ]);
       setMembers(membersRes.members);
       setInvites(invitesRes.invites);
+      setLoadFailed(false);
     } catch {
-      setError("Failed to load team data");
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -177,6 +185,19 @@ export default function TeamPage() {
     }
   };
 
+  const toggleArea = async (userId: string, area: MemberArea, current: MemberArea[]) => {
+    const next = current.includes(area) ? current.filter((a) => a !== area) : [...current, area];
+    setSavingAreas(userId);
+    try {
+      await updateMemberAreas(userId, next);
+      setMembers((all) => all.map((m) => (m.userId === userId ? { ...m, areas: next } : m)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update Areas");
+    } finally {
+      setSavingAreas(null);
+    }
+  };
+
   const handleRemove = async (userId: string) => {
     try {
       await removeMember(userId);
@@ -214,8 +235,8 @@ export default function TeamPage() {
             <ArrowLeft className="h-4 w-4" />
           </Link>
         }
-        title="Team & Permissions"
-        description={`${members.length} member${members.length !== 1 ? "s" : ""} in ${org?.name || "your organization"}`}
+        title="Team"
+        description={loadFailed ? undefined : `${members.length} member${members.length !== 1 ? "s" : ""} in ${org?.name || "your organization"}`}
         actions={
           isAdmin && (
             <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>
@@ -306,101 +327,151 @@ export default function TeamPage() {
       )}
 
       {/* Members */}
+      {loadFailed ? (
+        <ErrorState what="your team" onRetry={() => { setLoading(true); void loadData(); }} />
+      ) : (
+        <>
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base flex items-center gap-2">
+              <Shield className="h-4 w-4" />
+              Members
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="p-0">
+            <div className="divide-y">
+              {members.map((m) => {
+                const RoleIcon = ROLE_ICONS[m.role] || Eye;
+                return (
+                  <div
+                    key={m.userId}
+                    className="flex items-center gap-4 px-6 py-3.5"
+                  >
+                    {/* Avatar */}
+                    <div className="h-9 w-9 rounded-full bg-muted flex items-center justify-center text-sm font-medium text-muted-foreground shrink-0">
+                      {(m.name || m.email).charAt(0).toUpperCase()}
+                    </div>
+
+                    {/* Info */}
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="font-medium text-sm truncate">
+                          {m.name || m.email}
+                        </span>
+                        {m.isOwner && (
+                          <Crown className="h-3.5 w-3.5 text-warning shrink-0" />
+                        )}
+                      </div>
+                      <div className="text-xs text-muted-foreground truncate">
+                        {m.email}
+                      </div>
+                    </div>
+
+                    {/* Role badge */}
+                    <span
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium ${
+                        ROLE_COLORS[m.role] || ROLE_COLORS.viewer
+                      }`}
+                    >
+                      <RoleIcon className="h-3 w-3" />
+                      {ROLE_LABELS[m.role] || m.role}
+                    </span>
+
+                    {/* Actions (owner and admin; never the owner's row or your own) */}
+                    {canManage(m) && (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button variant="ghost" size="icon" aria-label="Member actions" className="h-8 w-8">
+                            <MoreVertical className="h-4 w-4" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          {["admin", "editor", "viewer"]
+                            .filter((r) => r !== m.role)
+                            .map((r) => (
+                              <DropdownMenuItem
+                                key={r}
+                                onClick={() =>
+                                  handleRoleChange(m.userId, r)
+                                }
+                              >
+                                Change to {ROLE_LABELS[r]}
+                              </DropdownMenuItem>
+                            ))}
+                          <ConfirmDialog
+                            trigger={
+                              <DropdownMenuItem
+                                onSelect={(e) => e.preventDefault()}
+                                className="text-destructive-on-tint"
+                              >
+                                <Trash2 className="h-3.5 w-3.5 mr-2" />
+                                Remove
+                              </DropdownMenuItem>
+                            }
+                            title="Remove team member"
+                            description={`Are you sure you want to remove ${m.name || m.email} from the team? They will lose access immediately.`}
+                            confirmLabel="Remove"
+                            variant="destructive"
+                            onConfirm={() => handleRemove(m.userId)}
+                          />
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
+        </>
+      )}
+
+      {/* Areas decide who sees and is told about the Inbox, Leads and Comments queues. */}
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-base flex items-center gap-2">
-            <Shield className="h-4 w-4" />
-            Members
-          </CardTitle>
+          <CardTitle className="text-base">Areas</CardTitle>
         </CardHeader>
-        <CardContent className="p-0">
-          <div className="divide-y">
-            {members.map((m) => {
-              const RoleIcon = ROLE_ICONS[m.role] || Eye;
-              return (
-                <div
-                  key={m.userId}
-                  className="flex items-center gap-4 px-6 py-3.5"
-                >
-                  {/* Avatar */}
-                  <div className="h-9 w-9 rounded-full bg-muted flex items-center justify-center text-sm font-medium text-muted-foreground shrink-0">
-                    {(m.name || m.email).charAt(0).toUpperCase()}
-                  </div>
-
-                  {/* Info */}
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="font-medium text-sm truncate">
-                        {m.name || m.email}
-                      </span>
-                      {m.isOwner && (
-                        <Crown className="h-3.5 w-3.5 text-warning shrink-0" />
-                      )}
-                    </div>
-                    <div className="text-xs text-muted-foreground truncate">
-                      {m.email}
-                    </div>
-                  </div>
-
-                  {/* Role badge */}
-                  <span
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium ${
-                      ROLE_COLORS[m.role] || ROLE_COLORS.viewer
-                    }`}
-                  >
-                    <RoleIcon className="h-3 w-3" />
-                    {ROLE_LABELS[m.role] || m.role}
-                  </span>
-
-                  {/* Actions (owner and admin; never the owner's row or your own) */}
-                  {canManage(m) && (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon" aria-label="Member actions" className="h-8 w-8">
-                          <MoreVertical className="h-4 w-4" />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        {["admin", "editor", "viewer"]
-                          .filter((r) => r !== m.role)
-                          .map((r) => (
-                            <DropdownMenuItem
-                              key={r}
-                              onClick={() =>
-                                handleRoleChange(m.userId, r)
-                              }
-                            >
-                              Change to {ROLE_LABELS[r]}
-                            </DropdownMenuItem>
-                          ))}
-                        <ConfirmDialog
-                          trigger={
-                            <DropdownMenuItem
-                              onSelect={(e) => e.preventDefault()}
-                              className="text-destructive-on-tint"
-                            >
-                              <Trash2 className="h-3.5 w-3.5 mr-2" />
-                              Remove
-                            </DropdownMenuItem>
-                          }
-                          title="Remove team member"
-                          description={`Are you sure you want to remove ${m.name || m.email} from the team? They will lose access immediately.`}
-                          confirmLabel="Remove"
-                          variant="destructive"
-                          onConfirm={() => handleRemove(m.userId)}
-                        />
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+        <CardContent>
+          {loadFailed ? (
+            <p className="text-sm text-muted-foreground">The team could not be read, so Areas are not shown.</p>
+          ) : (
+            <ul className="grid gap-3" aria-label="Areas by person">
+              {members.map((m) => {
+                const mine = m.areas ?? [];
+                return (
+                  <li key={m.userId} className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-sm font-medium">{m.name || m.email}</span>
+                    <span className="flex flex-wrap gap-1.5" role="group" aria-label={`Areas for ${m.name || m.email}`}>
+                      {MEMBER_AREAS.map((a) => {
+                        const on = mine.includes(a.value);
+                        return (
+                          <Button
+                            key={a.value}
+                            type="button"
+                            size="sm"
+                            variant={on ? "default" : "outline"}
+                            aria-pressed={on}
+                            title={a.hint}
+                            disabled={!isAdmin || savingAreas === m.userId}
+                            onClick={() => void toggleArea(m.userId, a.value, mine)}
+                          >
+                            {a.label}
+                          </Button>
+                        );
+                      })}
+                    </span>
+                  </li>
+                );
+              })}
+              {members.length === 0 ? <li className="text-sm text-muted-foreground">No team members yet.</li> : null}
+            </ul>
+          )}
+          {!isAdmin ? <p className="mt-3 text-micro text-muted-foreground">Only an owner or admin changes Areas.</p> : null}
         </CardContent>
       </Card>
 
       {/* Pending Invites */}
-      {isAdmin && invites.length > 0 && (
+      {isAdmin && !loadFailed && invites.length > 0 && (
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="text-base flex items-center gap-2">

@@ -6,9 +6,18 @@ import { NOT_FOUND_DESTINATIONS } from "@/lib/dashboard-not-found";
 import { navLabel } from "@/lib/nav-copy";
 
 const DASH = __dirname;
+// Folders that only redirect to their new home (Website, Presence): no screen of their own, so no boundary of their own.
+const REDIRECT_ONLY = ["insights", "pages"];
 // Pillar folders only: a dynamic segment such as the `[...missing]` catch-all
 // is a route, not a section, and is covered by dashboard/error.tsx.
-const pillars = readdirSync(DASH).filter((n) => statSync(path.join(DASH, n)).isDirectory() && !n.startsWith("["));
+// A folder whose page only redirects (tasks moved into Activity) renders nothing of its own, so it needs no boundary.
+const redirectOnly = (n: string) => {
+  const page = path.join(DASH, n, "page.tsx");
+  if (!existsSync(page)) return false;
+  const src = readFileSync(page, "utf8");
+  return src.includes("redirect(") && !src.includes('"use client"') && src.length < 1200;
+};
+const pillars = readdirSync(DASH).filter((n) => statSync(path.join(DASH, n)).isDirectory() && !n.startsWith("[") && !redirectOnly(n) && !REDIRECT_ONLY.includes(n));
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const n of readdirSync(dir)) {
@@ -21,7 +30,8 @@ function walk(dir: string, out: string[] = []): string[] {
 
 describe("dashboard error and not-found boundaries", () => {
   it("finds the pillar folders", () => {
-    expect(pillars.length).toBeGreaterThanOrEqual(17);
+    // 16 after the Console redesign folded ads, insights, media, pages, strategist and tasks into redirects.
+    expect(pillars.length).toBeGreaterThanOrEqual(16);
   });
 
   it.each(pillars)("pillar %s has its own error.tsx", (pillar) => {

@@ -1,5 +1,6 @@
 "use client";
 
+import { REQUESTS_KEY, SUGGESTIONS_KEY, useKbRequests, useKbSuggestions } from "@/hooks/use-kb-lists";
 import { INSIGHTS_KEY } from "@/hooks/use-insights";
 import { CREDITS_KEY } from "@/hooks/use-credits";
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -26,16 +27,17 @@ import {
 } from "@/lib/policy-builder";
 import type { CandidatesResponse, CoverageDays, CoverageResponse, PolicyEvidence, PolicyStanding, SetBody, SetResult } from "@/lib/knowledge-phase3";
 import { coverageHidden, evidenceOrder } from "@/lib/knowledge-phase3";
-import { FINDINGS_PAGE, KB_LIST_LIMIT, type KbFinding, type KbEntry, type KbFindingsResponse, type KbPayload, type KbRequest, type KbSuggestionsResponse } from "@/lib/knowledge-base";
+import { FINDINGS_PAGE, KB_LIST_LIMIT, type KbFinding, type KbEntry, type KbFindingsResponse, type KbPayload, type KbRequest } from "@/lib/knowledge-base";
 
 /**
  * Knowledge base hooks (GET/POST/PATCH /v1/kb/*). The api scopes every call to
  * the session's pinned org AND business; nothing here names either.
  */
 
+// The two list hooks live in their own small module so the Shopper assistant page can count them without this whole file.
+export { useKbRequests, useKbSuggestions };
+
 const ENTRIES_KEY = "kb-entries";
-const REQUESTS_KEY = "kb-requests";
-const SUGGESTIONS_KEY = "kb-suggestions";
 const FINDINGS_KEY = "kb-findings";
 
 export type EntryFilter = { source: "" | "owner" | "import" | "learned"; status: "active" | "expired" | "archived"; q: string };
@@ -52,16 +54,6 @@ export function useKbEntries(filter: EntryFilter) {
       if (filter.q.trim()) params.q = filter.q.trim();
       return api.get("/v1/kb/entries", params);
     },
-    enabled: isAuthenticated && !!org?._id,
-    retry: false,
-  });
-}
-
-export function useKbRequests() {
-  const { isAuthenticated, org, business } = useAuth();
-  return useQuery<{ requests: KbRequest[] }>({
-    queryKey: [REQUESTS_KEY, org?._id ?? null, business?._id ?? null],
-    queryFn: () => api.get("/v1/kb/requests"),
     enabled: isAuthenticated && !!org?._id,
     retry: false,
   });
@@ -117,17 +109,6 @@ export function useDismissKbRequest() {
   return useMutation({
     mutationFn: (id: string) => api.post<{ request: KbRequest }>(`/v1/kb/requests/${id}/dismiss`),
     onSuccess: refresh,
-  });
-}
-
-/** GET /v1/kb/suggestions: the drafted answers (most-asked first) and what was routed to Catalog Manager and the Inbox. */
-export function useKbSuggestions() {
-  const { isAuthenticated, org, business } = useAuth();
-  return useQuery<KbSuggestionsResponse>({
-    queryKey: [SUGGESTIONS_KEY, org?._id ?? null, business?._id ?? null],
-    queryFn: () => api.get("/v1/kb/suggestions"),
-    enabled: isAuthenticated && !!org?._id,
-    retry: false,
   });
 }
 

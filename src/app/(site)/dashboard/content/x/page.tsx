@@ -1,21 +1,20 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { Suspense, useEffect, useMemo, useState } from "react";
-import { PageShell } from "@/components/dashboard/page-shell";
-import { useSearchParams } from "next/navigation";
+import { Suspense, useMemo, useState } from "react";
+import { ChannelPage } from "@/components/content/channel-page";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { EmptyState } from "@/components/molecules/empty-state";
 import { NewPostButton } from "@/components/compose/new-post-button";
 import { WhatChangedCard } from "@/components/content/what-changed-card";
 import { ComposeSheetProvider } from "@/components/compose/compose-sheet-provider";
-import { MessageCircle, Send, Inbox, MessageSquare, RefreshCw } from "lucide-react";
+import { MessageCircle, MessageSquare, RefreshCw } from "lucide-react";
 import { xApi, type XTweet } from "@/lib/api/x";
 import { createDraft } from "@/lib/api/content";
 import { RepurposeSheet } from "@/components/repurpose/repurpose-sheet";
@@ -34,11 +33,12 @@ interface ApiIntegration {
 
 const RECENT_TWEET_COUNT = 20;
 
-// Whitelist of accepted ?tab= values. Keeping this typed and explicit
-// means a malformed URL silently falls through to the default — we
-// don't render a tab the user can't see and we don't get a TS bypass.
-type XTab = "compose" | "recent" | "mentions";
-const X_TABS: readonly XTab[] = ["compose", "recent", "mentions"];
+/** The one tab strip (E7) is the channel frame's: Overview, then these. The URL's `?tab=` holds the key. */
+const X_SECTIONS = [
+  { key: "compose", label: "Compose" },
+  { key: "recent", label: "Recent" },
+  { key: "mentions", label: "Mentions" },
+] as const;
 
 /**
  * Wraps the page content in a Suspense boundary so useSearchParams()
@@ -56,23 +56,6 @@ export default function XContentDashboardPage() {
 
 function XContentDashboardInner() {
   const queryClient = useQueryClient();
-  const searchParams = useSearchParams();
-  const urlTab: XTab = useMemo(() => {
-    const raw = searchParams?.get("tab");
-    return raw && (X_TABS as readonly string[]).includes(raw) ? (raw as XTab) : "compose";
-  }, [searchParams]);
-  const [tab, setTab] = useState<XTab>(urlTab);
-  // Sync state to URL changes so clicking the AttentionBell while
-  // already on this page switches tabs (Link navigates without
-  // remounting the component, so useState's initial value alone
-  // wouldn't react). Tab clicks update state directly via Tabs'
-  // onValueChange; we don't rewrite the URL on tab clicks today —
-  // shallow URL sync is a follow-up if back/forward navigation
-  // between tabs becomes a desired UX.
-  useEffect(() => {
-    setTab(urlTab);
-  }, [urlTab]);
-
   const integrations = useQuery({
     queryKey: ["content-hub-integrations"],
     queryFn: () =>
@@ -164,6 +147,8 @@ function XContentDashboardInner() {
 
   return (
     <XPageShell>
+      {(section) => (
+        <>
       {/* KPI strip */}
       <div className="grid gap-4 sm:grid-cols-3">
         <KpiCard title="Tweets shown" value={stats?.total} loading={tweets.isLoading} />
@@ -180,18 +165,7 @@ function XContentDashboardInner() {
         />
       </div>
 
-      <Tabs value={tab} onValueChange={(v) => setTab(v as XTab)}>
-        <TabsList>
-          <TabsTrigger value="compose" className="gap-1.5">
-            <Send className="size-4" /> Compose
-          </TabsTrigger>
-          <TabsTrigger value="recent" className="gap-1.5">
-            <MessageSquare className="size-4" /> Recent
-          </TabsTrigger>
-          <TabsTrigger value="mentions" className="gap-1.5">
-            <Inbox className="size-4" /> Mentions
-          </TabsTrigger>
-        </TabsList>
+      <Tabs value={section}>
 
         <TabsContent value="compose" className="mt-4">
           <Card>
@@ -263,6 +237,8 @@ function XContentDashboardInner() {
         }}
         source={repurposeSource}
       />
+        </>
+      )}
     </XPageShell>
   );
 }
@@ -274,34 +250,31 @@ function XContentDashboardInner() {
  * was called `PageShell` too until the shared one landed and the collision
  * became a trap for anyone importing the real thing here.
  */
-function XPageShell({ children, loading }: { children?: React.ReactNode; loading?: boolean }) {
+function XPageShell({ children, loading }: { children?: React.ReactNode | ((section: string) => React.ReactNode); loading?: boolean }) {
   return (
-    <PageShell width="standard">
+    <ChannelPage
+      channel="x"
+      width="standard"
+      description="Publish posts, track engagement, and manage your mentions inbox."
+      headerActions={<NewPostButton channel="x" />}
+      sections={X_SECTIONS}
+    >
+      {(section) => (
       <ComposeSheetProvider>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          {/* h1: this was the page's only heading and it was an h2, so the
-              route had no page title in the document outline at all. */}
-          <h1 className="text-2xl font-semibold tracking-tight">X (Twitter)</h1>
-          <p className="text-muted-foreground">
-            Publish tweets, track engagement, and manage your mentions inbox.
-          </p>
-        </div>
-        <NewPostButton channel="x" />
-      </div>
-      {loading ? (
-        <div className="space-y-4">
-          <Skeleton className="h-24 w-full" />
-          <Skeleton className="h-64 w-full" />
-        </div>
-      ) : (
-        <>
-          <WhatChangedCard channel="x" />
-          {children}
-        </>
-      )}
+        {loading ? (
+          <div className="space-y-4">
+            <Skeleton className="h-24 w-full" />
+            <Skeleton className="h-64 w-full" />
+          </div>
+        ) : (
+          <div className="flex flex-col gap-4">
+            <WhatChangedCard channel="x" />
+            {typeof children === "function" ? children(section) : children}
+          </div>
+        )}
       </ComposeSheetProvider>
-    </PageShell>
+      )}
+    </ChannelPage>
   );
 }
 

@@ -40,7 +40,7 @@ export function reconnectHref(returnTo: string, provider?: string): string {
 
 /** The LinkedIn Ads hub, channel named explicitly — the hub otherwise
  *  defaults to whichever ad channel is connected first. */
-export const ADS_LINKEDIN_PATH = "/dashboard/ads?channel=linkedin";
+export const ADS_LINKEDIN_PATH = "/dashboard/growth/campaigns?channel=linkedin";
 
 /** Provider slugs, matching peakhour-api's `integrations/providers/*`. Only
  *  the ones these CTAs name — this is not the full catalogue. */

@@ -15,7 +15,7 @@ describe("the Studio price line with no active plan (A1)", () => {
   it("says no active plan with the plan link instead of a price nobody can pay, and no 'left' figure", () => {
     h.balance = { ...base, state: "no_plan", remaining: 0, blocked: true, hardCap: 0, softCap: 0, topUpUsable: false, resetAt: undefined, windowStartAt: undefined };
     const html = block();
-    expect(html).toContain("No active plan. Choose a plan to resume.");
+    expect(html).toContain("No active subscription. Choose a subscription to resume.");
     expect(html).toContain('href="/dashboard/settings/billing"');
     expect(html).not.toMatch(/left this month|120/);
   });
@@ -23,7 +23,7 @@ describe("the Studio price line with no active plan (A1)", () => {
     h.balance = base;
     const html = block();
     expect(html).toContain("120");
-    expect(html).not.toContain("No active plan");
+    expect(html).not.toContain("No active subscription");
   });
   it("usePeaksLeft is null for no plan (never 0)", () => {
     h.balance = { ...base, state: "no_plan", remaining: 0 };
@@ -42,7 +42,7 @@ describe("Studio confirms with no active plan (A1)", () => {
         <QuoteBlock state="quote" free kind="total" left={null} />
       </StudioNoPlanProvider>,
     );
-    expect(html).not.toContain("No active plan");
+    expect(html).not.toContain("No active subscription");
     expect(html).toMatch(/Free/);
   });
 

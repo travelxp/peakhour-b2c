@@ -43,6 +43,23 @@ describe("approvalToast (OA5-2)", () => {
     expect(approvalFailure(new ApiError("NOT_AUTHORISED", "You do not have authority over ads", 403))).toBe("Only an owner or admin can change live prices.");
     expect(approvalFailure(null)).toBe("Please try again.");
   });
+  it("a decided, no-longer-pending or missing item says so with no retry; the api's real messages", () => {
+    expect(approvalFailure(new ApiError("CONFLICT", "Action is approved, can't be approved", 409))).toBe("This was already decided, so it can't be approved again. The list will refresh.");
+    expect(approvalFailure(new ApiError("CONFLICT", "Recommendation is already rejected", 409))).toMatch(/already decided/);
+    expect(approvalFailure(new ApiError("CONFLICT", "Recommendation is no longer pending", 409))).toBe("This is no longer waiting for approval. The list will refresh.");
+    expect(approvalFailure(new ApiError("NOT_FOUND", "Recommendation not found", 404))).toBe("This no longer exists. The list will refresh.");
+    expect(approvalFailure(new ApiError("NOT_FOUND", "Action not found", 404))).toMatch(/no longer exists/);
+  });
+  it("the offer-setup 409 is NOT 'already decided': the api's sentence, then a retry line", () => {
+    expect(approvalFailure(new ApiError("CONFLICT", "This offer was approved but could not be set up.", 409))).toBe("This offer was approved but could not be set up. Please try again.");
+  });
+  it("other 4xx show the api's own message; a parse error, a 5xx and a network error stay a retry", () => {
+    expect(approvalFailure(new ApiError("NO_SUCH_STORE", "That store is not connected to this business.", 404))).toBe("That store is not connected to this business.");
+    expect(approvalFailure(new ApiError("NO_STORE_CONNECTED", "Connect a store to this business first.", 400))).toBe("Connect a store to this business first.");
+    expect(approvalFailure(new ApiError("FORBIDDEN", "Only users can access commerce data", 403))).toBe("Only users can access commerce data");
+    expect(approvalFailure(new ApiError("PARSE_ERROR", "Unexpected token <", 404))).toBe("Please try again.");
+    expect(approvalFailure(new ApiError("INTERNAL", "boom", 503))).toBe("Please try again.");
+  });
 });
 
 describe("rejectReason (OA5-3)", () => {

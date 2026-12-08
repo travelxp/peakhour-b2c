@@ -125,28 +125,29 @@ describe("the places that said 'Uses Peaks.'", () => {
   const read = (p: string) => readFileSync(resolve(import.meta.dirname, "..", p), "utf8").replace(/\r\n/g, "\n");
 
   it("no longer say it, and carry the price instead", () => {
-    const pricing = read("components/commerce/pricing.tsx");
-    const replenisher = read("components/commerce/replenisher-panel.tsx");
-    const reviews = read("components/commerce/reviews.tsx");
-    const inventory = read("components/commerce/inventory-panel.tsx");
-    for (const t of [pricing, replenisher, reviews, inventory]) expect(t).not.toMatch(/Uses Peaks|uses Peaks/);
-    expect(pricing).toContain('<ActionCost action="pricerBrief" />');
-    expect(replenisher).toContain('<ActionCost action="replenisherBrief" />');
-    expect(reviews).toContain('<ActionCostShort action="reviewReply" prefix=" · " />');
-    expect(reviews).toContain('<ActionCost action="reviewAnalysis"');
+    // The Console Commerce pages put the price ON the button (PriceButton), read off the rate card by useCommercePrice, never a literal.
+    const pricing = read("components/commerce/pricing-page.tsx");
+    const stock = read("components/commerce/stock-page.tsx");
+    const reviews = read("components/commerce/reviews-page.tsx");
+    for (const t of [pricing, stock, reviews]) expect(t).not.toMatch(/Uses Peaks|uses Peaks/);
+    expect(pricing).toContain('useCommercePrice("pricerBrief")');
+    expect(stock).toContain('useCommercePrice("replenisherBrief")');
+    expect(stock).toContain('useCommercePrice("inventoryDiagnosis")');
+    expect(reviews).toContain('useCommercePrice("reviewReply")');
+    expect(reviews).toContain('useCommercePrice("reviewAnalysis")');
   });
 
   it("the Ask page, Generate pages, Find sources, the Strategist and the LinkedIn composer show a price", () => {
     expect(read("components/ask/ask-conversation.tsx")).toContain('<ActionCost action="ask"');
-    expect(read("app/(site)/dashboard/pages/page.tsx")).toContain('<ActionCost action="webPages" unit="for each page"');
-    expect(read("app/(site)/dashboard/pages/components/generate-pages-dialog.tsx")).toContain('<ActionCost action="webPages" unit="for each page"');
-    expect(read("app/(site)/dashboard/content/sources/components/add-source-drawer.tsx")).toContain('<ActionCost action="findSources" />');
+    expect(read("components/website/web-pages-view.tsx")).toContain('<ActionCostShort action="webPages"');
+    expect(read("components/website/generate-pages-dialog.tsx")).toContain('<ActionCost action="webPages" unit="for each page"');
+    expect(read("app/(site)/dashboard/content/plan/sources/components/add-source-drawer.tsx")).toContain('<ActionCost action="findSources" />');
     expect(read("app/(site)/dashboard/strategist/[id]/_components/brief-tab.tsx")).toContain('<ActionCost action="contentBrief"');
     expect(read("app/(site)/dashboard/strategist/[id]/_components/write-tab.tsx")).toContain('<ActionCost action="contentDraft"');
     expect(read("app/(site)/dashboard/content/linkedin/_components/composer-hook-score.tsx")).toContain('<ActionCost action="linkedinRewrite"');
     expect(read("app/(site)/dashboard/content/linkedin/_components/engage-shared.tsx")).toContain('<ActionCost action="linkedinReply"');
     expect(read("components/composer/ai-compose-toolbar.tsx")).toContain("actionCostSentence(cost)");
-    expect(read("app/(site)/dashboard/strategist/page.tsx")).toContain('<ActionCost action="contentIdeas"');
+    expect(read("app/(site)/dashboard/content/plan/pipeline/page.tsx")).toContain('<ActionCost action="contentIdeas"');
     expect(read("app/(site)/dashboard/content/linkedin/_components/composer-actions.tsx")).toContain('<ActionCost action="linkedinCarousel"');
     // The Repurpose sheet shows the api's binding quote per channel, not a rate-card line (W2-F): see repurpose-sheet.test.tsx.
     expect(read("components/repurpose/repurpose-sheet.tsx")).toContain("useRepurposeQuote(");

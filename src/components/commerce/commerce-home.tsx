@@ -1,0 +1,293 @@
+"use client";
+
+import Link from "next/link";
+import { useMemo } from "react";
+import { Boxes, Percent, Star } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { ErrorState, LoadingState } from "@/components/console/page-states";
+import { useWindow } from "@/components/console/window-picker";
+import { Progress } from "@/components/ui/progress";
+import { Tile, TileGrid } from "@/components/console/tile";
+import { WorkLog, type WorkLogRow } from "@/components/console/work-log";
+import { ApproveRecButton, RejectRecButton, RoleNotice } from "@/components/commerce/approve-rec-button";
+import { PendingExecutions } from "@/components/commerce/pending-executions";
+import { CommerceGate } from "@/components/commerce/commerce-states";
+import { useCommerceMoney } from "@/hooks/use-commerce-money";
+import { useLocale } from "@/hooks/use-locale";
+import { useCommerceSummary } from "@/hooks/use-commerce-summary";
+import { useSalesWindow } from "@/hooks/use-commerce-console";
+import { sharePct, tileDeltaOf, windowWords, type OwnerPart, type SalesWindow } from "@/lib/api/commerce-console";
+import { useCommerceActivity } from "@/hooks/use-commerce-activity";
+import { useCommerceCatalog } from "@/hooks/use-commerce-catalog";
+import { useCommerceStores } from "@/hooks/use-commerce-stores";
+import { useCommerceRecommendations, useDecideRecommendation, type Recommendation } from "@/hooks/use-commerce-recommendations";
+import { useReviewsList } from "@/hooks/use-commerce-reputation";
+import { useWaOverview } from "@/hooks/use-wa-marketing";
+import { agentLabel } from "@/lib/commerce-agents";
+import { statusMeta } from "@/lib/commerce-action-status";
+import { listingBand } from "@/lib/commerce-console";
+import { moneyMinor } from "@/lib/wa-marketing";
+import { useActiveStore } from "@/providers/active-store-provider";
+
+/** Recommendation types the Pricer owns (the % icon); everything else is stock or listing work. */
+const PRICE_TYPES = new Set(["dead_stock_recovery", "aov_increase", "margin_protect"]);
+
+/**
+ * Commerce home (T1): Needs you with Approve / Not now in the row, four tiles that each open their page, What Peakhour did, the Stores
+ * card, and the note that the agent dials moved to Settings. Every figure is read from the api; the summary has no window of its own, so
+ * each source line says which days it covers.
+ */
+export function CommerceHome() {
+  return (
+    <CommerceGate name="Commerce home" feature="commerce.command_center">
+      <div className="flex flex-col gap-4">
+        <NeedsYouCard />
+        <PendingExecutions />
+        <HomeTiles />
+        <DidCard />
+        <StoresCard />
+        <div role="note" className="flex flex-wrap items-center gap-3 rounded-lg border bg-muted/40 px-4 py-3 text-sm">
+          <span className="min-w-0 flex-1">The agent dials and the Emergency stop have moved to Settings › Autonomy, where each one asks before it changes.</span>
+          <Button asChild size="sm" variant="outline">
+            <Link href="/dashboard/settings/autonomy">Open Autonomy</Link>
+          </Button>
+        </div>
+      </div>
+    </CommerceGate>
+  );
+}
+
+function iconFor(rec: Recommendation) {
+  return PRICE_TYPES.has(rec.type) ? <Percent className="size-3.5" aria-hidden /> : <Boxes className="size-3.5" aria-hidden />;
+}
+
+function NeedsYouCard() {
+  const recs = useCommerceRecommendations();
+  const reviews = useReviewsList("needs_response");
+  const decide = useDecideRecommendation();
+  const items = recs.data?.items ?? [];
+  const waiting = reviews.data?.items.length ?? 0;
+
+  const summary = recs.isError ? "?" : `${recs.data?.total ?? 0} to decide${waiting ? ` · ${waiting} ${waiting === 1 ? "review" : "reviews"}` : ""}`;
+
+  return (
+    <section data-slot="needs-you-list" className="flex flex-col gap-2.5 rounded-lg border bg-card px-4 py-3.5">
+      <div className="flex flex-wrap items-baseline gap-2">
+        <h2 className="font-display text-[0.9375rem] font-semibold">Needs you</h2>
+        <span className="ml-auto text-sm text-muted-foreground">
+          {summary} · <Link href={items.length === 0 && waiting > 0 ? "/dashboard/commerce/reviews" : "/dashboard/commerce/pricing"} className="underline-offset-2 hover:underline">See all</Link>
+        </span>
+      </div>
+      {recs.isPending ? (
+        <LoadingState shape="list" label="Loading what is waiting for you" className="[&>div]:border-0 [&>div]:p-0" />
+      ) : recs.isError ? (
+        <ErrorState what="what is waiting for you" reason="This is a problem reading it, not an empty list." onRetry={() => void recs.refetch()} />
+      ) : items.length === 0 && waiting === 0 && !reviews.isError ? (
+        <p className="py-2 text-sm text-muted-foreground">Nothing is waiting on you. Peakhour adds price tests, restocks and review replies here when it finds them.</p>
+      ) : (
+        <ul className="flex flex-col">
+          {items.map((rec) => {
+            return (
+              <li key={rec.id} className="flex flex-wrap items-center gap-2.5 border-t py-2 text-sm first:border-t-0">
+                <span aria-hidden className="grid size-7 flex-none place-items-center rounded-md bg-muted">{iconFor(rec)}</span>
+                <span className="flex min-w-44 flex-1 flex-col gap-px">
+                  <span className="font-semibold">{rec.title}</span>
+                  {rec.reasonSummary ? <span className="text-micro text-muted-foreground">{rec.reasonSummary}</span> : null}
+                </span>
+                <ApproveRecButton rec={rec} decide={decide} />
+                <RejectRecButton rec={rec} decide={decide} doneText="Not now. It won't be suggested again." />
+                <RoleNotice />
+              </li>
+            );
+          })}
+          {waiting > 0 && (
+            <li className="flex flex-wrap items-center gap-2.5 border-t py-2 text-sm first:border-t-0">
+              <span aria-hidden className="grid size-7 flex-none place-items-center rounded-md bg-muted"><Star className="size-3.5" /></span>
+              <span className="flex min-w-44 flex-1 flex-col gap-px">
+                <span className="font-semibold">{waiting} product {waiting === 1 ? "review needs" : "reviews need"} a reply</span>
+              </span>
+              <Button asChild size="sm" variant="outline"><Link href="/dashboard/commerce/reviews">Open Product reviews</Link></Button>
+            </li>
+          )}
+        </ul>
+      )}
+      {reviews.isError && !recs.isError && <ErrorState what="product reviews waiting for a reply" onRetry={() => void reviews.refetch()} />}
+    </section>
+  );
+}
+
+function HomeTiles() {
+  const summary = useCommerceSummary();
+  const wa = useWaOverview();
+  const money = useCommerceMoney();
+  const { formatNumber } = useLocale();
+  const w = useWindow();
+  const sales = useSalesWindow(w);
+
+  if (summary.isPending) return <LoadingState shape="tiles" label="Loading your store numbers" />;
+  if (summary.isError || !summary.data) {
+    return <ErrorState what="your store numbers" reason="Nothing was changed." onRetry={() => void summary.refetch()} />;
+  }
+  const d = summary.data;
+  const cur = d.store.currency;
+  const od = d.orderDerived;
+  const notCounted = "Not counted yet: connect order access to see sales.";
+  // Sales and Average order follow the page's window and compare it with the one before. Until that read arrives, or if it fails, the 30-day summary figures stand and say so.
+  const win = sales.data && sales.data.ordersRead && sales.data.current ? sales.data : null;
+  const salesTile = win
+    ? {
+        value: money(win.current!.gmvMinor, cur),
+        delta: tileDeltaOf(win.current!.gmvMinor, win.prior?.gmvMinor, w.compareLabel),
+        source: `${formatNumber(win.current!.orderCount)} orders · all store orders · ${windowWords(w)}`,
+      }
+    : { value: money(od.gmvMinor, cur), delta: undefined, source: `${formatNumber(od.orderCount)} orders · all store orders · last ${od.windowDays} days` };
+  const aovTile = win
+    ? { value: money(win.current!.aovMinor, cur), delta: tileDeltaOf(win.current!.aovMinor, win.prior?.aovMinor, w.compareLabel), source: `sales ÷ orders · ${windowWords(w)}` }
+    : { value: money(od.aovMinor, cur), delta: undefined, source: `sales ÷ orders · last ${od.windowDays} days` };
+
+  let recovered: { value?: string; na?: string; source?: string };
+  if (wa.isPending) recovered = { na: "Loading recovered carts" };
+  else if (wa.isError || !wa.data) recovered = { na: "Couldn't read recovered carts. Open Abandoned carts to try again." };
+  else if (!wa.data.supported) recovered = { na: "Cart reminders work with Shopify stores." };
+  else {
+    const r = wa.data.recovery;
+    recovered = {
+      value: r.recoveredRevenue.length === 0 ? "None yet" : r.recoveredRevenue.map((x) => moneyMinor(x.minor, x.currency, formatNumber)).join(" + "),
+      source: `${formatNumber(r.counts.recovered)} carts · after a reminder · last ${r.windowDays} days`,
+    };
+  }
+
+  return (
+    <TileGrid>
+      <Tile label="Sales" href="/dashboard/commerce/products" na={od.switchingOn ? notCounted : undefined} value={salesTile.value} delta={salesTile.delta} source={salesTile.source} />
+      <Tile label="Average order" href="/dashboard/commerce/products" na={od.switchingOn ? notCounted : undefined} value={aovTile.value} delta={aovTile.delta} source={aovTile.source} />
+      <Tile label="Products at risk of selling out" href="/dashboard/commerce/stock" value={formatNumber(d.inventory.atRisk)} source={`of ${formatNumber(d.inventory.scanned)} products · from recent sales pace`} />
+      <Tile label="Abandoned carts recovered" href="/dashboard/commerce/carts" value={recovered.value} na={recovered.na} source={recovered.source} />
+    </TileGrid>
+  );
+}
+
+function DidCard() {
+  const activity = useCommerceActivity(8);
+  const { formatRelativeTime } = useLocale();
+  const rows = useMemo<WorkLogRow[]>(
+    () =>
+      (activity.data?.items ?? []).map((i) => ({
+        id: i.id,
+        title: i.title,
+        meta: `${agentLabel(i.agent)} · ${statusMeta(i.status).label} · ${formatRelativeTime(i.at)}`,
+      })),
+    [activity.data, formatRelativeTime],
+  );
+  return (
+    <WorkLog
+      rows={rows}
+      status={activity.isPending ? "loading" : activity.isError ? "error" : "ok"}
+      onRetry={() => void activity.refetch()}
+      windowLabel="most recent"
+      emptyText="Nothing yet. As you approve proposals, Peakhour's work shows up here."
+    />
+  );
+}
+
+function StoresCard() {
+  const stores = useCommerceStores();
+  const active = useActiveStore();
+  const summary = useCommerceSummary();
+  const catalog = useCommerceCatalog(1, 100);
+  const { formatNumber } = useLocale();
+
+  const store = active.store ?? stores.data?.[0] ?? null;
+  const needs = catalog.data ? catalog.data.items.filter((i) => listingBand(i.health.qualityScore) === "needs_work").length : null;
+  const capped = catalog.data ? catalog.data.total > catalog.data.items.length : false;
+
+  return (
+    <section className="flex flex-col gap-3 rounded-lg border bg-card px-4 py-3.5">
+      <div className="flex flex-wrap items-baseline gap-2">
+        <h2 className="font-display text-[0.9375rem] font-semibold">Stores</h2>
+        <span className="ml-auto text-sm"><Link href="/dashboard/integrations" className="underline-offset-2 hover:underline">Connected accounts</Link></span>
+      </div>
+      <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(12rem,1fr))]">
+        {stores.isPending ? (
+          <Tile label="Store" na="Loading your store" />
+        ) : stores.isError || !store ? (
+          <Tile label="Store" na={stores.isError ? "Couldn't read your connected store. Try again from Connected accounts." : "No store is connected yet."} />
+        ) : (
+          <div className="flex flex-col gap-0.5 rounded-lg border bg-card px-3.5 py-3" data-slot="tile">
+            <span className="text-sm text-muted-foreground">{store.platform === "woocommerce" ? "WooCommerce" : "Shopify"} · {store.shopDomain}</span>
+            <span className="font-display text-2xl font-semibold leading-tight">Connected</span>
+            <span className="text-micro text-muted-foreground">{store.name}</span>
+          </div>
+        )}
+        <Tile
+          label="Products"
+          href="/dashboard/commerce/products"
+          value={summary.data ? formatNumber(summary.data.inventory.scanned) : undefined}
+          na={summary.isError ? "Couldn't read your products." : summary.isPending ? "Loading products" : undefined}
+          source="in your store catalogue"
+        />
+        <Tile
+          label="Listings that need work"
+          href="/dashboard/commerce/products?filter=needs_work"
+          value={needs === null ? undefined : formatNumber(needs)}
+          na={catalog.isError ? "Couldn't read your listings." : catalog.isPending ? "Loading listings" : undefined}
+          source={capped ? "in the first 100 products · fix in Products" : "weak titles, short descriptions, missing photos · fix in Products"}
+        />
+      </div>
+      <div className="flex flex-col gap-1 border-t pt-3">
+        <b className="text-sm">Sales by owner</b>
+        <span className="text-micro text-muted-foreground">Each order counts once: a paid click goes to Growth, an organic post link to Content, everything else to the store.</span>
+        <SalesByOwner />
+        <span className="flex flex-wrap gap-3 text-sm">
+          <Link href="/dashboard/growth/working" className="underline-offset-2 hover:underline">Growth results</Link>
+          <Link href="/dashboard/content/results" className="underline-offset-2 hover:underline">Content results</Link>
+        </span>
+      </div>
+    </section>
+  );
+}
+
+const OWNERS: Array<{ key: "store" | "growth" | "content"; label: string; href?: string }> = [
+  // X3: honest about what is counted. This is every order that arrived with an ad click on it; it is NOT the Growth page's "Sales from ads", which counts credited sales from the campaigns that spent.
+  { key: "growth", label: "Orders with an ad click", href: "/dashboard/growth/working" },
+  { key: "content", label: "Content (organic post links)", href: "/dashboard/content/results" },
+  { key: "store", label: "The store itself (everything else)" },
+];
+
+/** Each order counts once: an order that arrived on an ad click is Growth's, every other order is the store's. Content's links are not tagged on an order, so its row says so. */
+function SalesByOwner() {
+  const w = useWindow();
+  const q = useSalesWindow(w);
+  if (q.isPending) return <LoadingState shape="list" label="Loading the sales split" className="[&>div]:border-0 [&>div]:p-0" />;
+  if (q.isError || !q.data) return <ErrorState what="the sales split by owner" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
+  return <OwnerRows data={q.data} words={windowWords(w)} />;
+}
+
+export function OwnerRows({ data, words }: { data: SalesWindow; words: string }) {
+  const money = useCommerceMoney();
+  const { formatNumber } = useLocale();
+  if (!data.ordersRead || !data.byOwner) return <p className="text-sm text-muted-foreground">Not counted yet: connect order access to see who each sale came from.</p>;
+  const by = data.byOwner;
+  const counted = (p: OwnerPart): p is { gmvMinor: number; orderCount: number } => p.gmvMinor !== null;
+  const total = (counted(by.store) ? by.store.gmvMinor : 0) + (counted(by.growth) ? by.growth.gmvMinor : 0);
+  return (
+    <ul className="flex flex-col gap-2" aria-label={`Sales by owner, ${words}`}>
+      {OWNERS.map((o) => {
+        const part = by[o.key];
+        return (
+          <li key={o.key} className="flex flex-col gap-1 text-sm">
+            <span className="flex flex-wrap items-baseline gap-2">
+              <span className="font-medium">{o.label}</span>
+              {counted(part) ? (
+                <span className="ml-auto tabular-nums">{money(part.gmvMinor, data.currency)} · {formatNumber(part.orderCount)} {part.orderCount === 1 ? "order" : "orders"} · {sharePct(part.gmvMinor, total) ?? 0}%</span>
+              ) : (
+                <span className="ml-auto text-micro text-muted-foreground">Not counted yet: organic post links are not recorded on the order</span>
+              )}
+            </span>
+            {counted(part) && <Progress value={sharePct(part.gmvMinor, total) ?? 0} aria-label={`${o.label}: ${sharePct(part.gmvMinor, total) ?? 0} percent of sales`} />}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

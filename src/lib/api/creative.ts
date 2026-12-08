@@ -50,6 +50,22 @@ export interface PostIdeasResponse {
   market: string | null;
 }
 
+/** One Content Plan idea still to be made, and what Studio has made for it (`GET /v1/creative/plan-ideas`). */
+export interface PlanIdea {
+  id: string;
+  title: string;
+  /** What the idea says, trimmed to a line or two. May be empty. */
+  summary: string;
+  channels: string[];
+  /** The day the idea is for (ISO), or null. */
+  targetDate: string | null;
+  made: { plans: number; keptPreviews: number; hasFinal: boolean };
+}
+
+export interface PlanIdeasResponse {
+  ideas: PlanIdea[];
+}
+
 export interface DismissResponse {
   dismissed: true;
   id: string;
@@ -277,6 +293,10 @@ export interface MemoryRead {
   note: string;
   trends: MemoryTrends;
   pooledOptIn: boolean;
+  /** Privacy: Studio learns from the hearts and edits (on until turned off). */
+  learnFromHearts: boolean;
+  /** Privacy: a final that was made counts as an example when Studio learns (on until turned off). */
+  finalsAsExamples: boolean;
 }
 
 /** A later page of "Your taste": lines only. */
@@ -296,8 +316,17 @@ export interface MemoryExport {
 
 export const MEMORY_LINE_MAX = 140;
 
+/** The privacy switches Studio keeps for the business. */
+export interface MemoryPrivacy {
+  learnFromHearts?: boolean;
+  finalsAsExamples?: boolean;
+}
+
 export const creativeApi = {
   postIdeas: () => api.get<PostIdeasResponse>("/v1/creative/post-ideas"),
+
+  /** The business's Content Plan ideas still to be made, soonest first. Free. */
+  planIdeas: () => api.get<PlanIdeasResponse>("/v1/creative/plan-ideas"),
 
   dismissPostIdea: (id: string) => api.post<DismissResponse>("/v1/creative/post-ideas/dismiss", { id }),
 
@@ -356,6 +385,8 @@ export const creativeApi = {
   editMemoryLine: (id: string, text: string) => api.patch<{ id: string }>(`/v1/creative/memory/lines/${encodeURIComponent(id)}`, { text }),
   /** Pro tools. */
   addMemoryLine: (text: string) => api.post<{ id: string }>("/v1/creative/memory/lines", { text }),
+  /** The two privacy switches of "What we've learned"; name the ones that change. Owner, admin or editor. */
+  setPrivacy: (patch: MemoryPrivacy) => api.patch<Required<MemoryPrivacy>>("/v1/creative/memory/privacy", patch),
   setPooled: (optIn: boolean) => api.patch<{ pooledOptIn: boolean }>("/v1/creative/memory/pooled", { optIn }),
   exportMemory: () => api.post<MemoryExport>("/v1/creative/memory/export", {}),
   /** Wipes what Studio learned. The Library is not touched. */

@@ -140,10 +140,18 @@ describe("metaComposeTargets: only what is connected", () => {
   });
 
   it("offers Facebook and Instagram from one connection, naming the saved Page and account", () => {
-    expect(metaComposeTargets([facebookRow({ pages, capabilities: { pages: { activeResourceId: "p2" } }, instagramAccountId: "ig1" })])).toEqual([
-      { channel: "facebook", postingTo: "Posting to Acme Cafe" },
+    expect(metaComposeTargets([facebookRow({ pages, capabilities: { pages: { activeResourceId: "p1" } }, instagramAccountId: "ig1" })])).toEqual([
+      { channel: "facebook", postingTo: "Posting to Acme Bakery" },
       { channel: "instagram", postingTo: "Posting to @acmebakery" },
     ]);
+  });
+
+  it("names no Page when several are listed and none is chosen, and never borrows the login's first Instagram account for the chosen Page", () => {
+    expect(metaComposeTargets([facebookRow({ pages, instagramAccountId: "ig1" })])).toEqual([
+      { channel: "facebook", postingTo: null },
+      { channel: "instagram", postingTo: null },
+    ]);
+    expect(metaComposeTargets([facebookRow({ pages, capabilities: { pages: { activeResourceId: "p2" } }, instagramAccountId: "ig1" })])[1]).toEqual({ channel: "instagram", postingTo: null });
   });
 
   it("does not offer Instagram when no Page has an account linked", () => {
@@ -173,11 +181,10 @@ describe("metaComposeTargets: only what is connected", () => {
 });
 
 describe("publishedLink", () => {
-  it("sends Facebook and Instagram to their hub and Threads to the post", () => {
-    expect(publishedLink("facebook", undefined).href).toBe("/dashboard/content/facebook");
-    expect(publishedLink("instagram", "https://instagram.com/p/x")).toMatchObject({ href: "/dashboard/content/instagram", external: false });
-    expect(publishedLink("threads", "https://www.threads.com/@acme/post/1")).toEqual({ href: "https://www.threads.com/@acme/post/1", label: "View on Threads", external: true });
-    expect(publishedLink("threads", undefined)).toMatchObject({ href: "/dashboard/calendar", external: false });
+  it("sends every channel to its hub in the Console", () => {
+    expect(publishedLink("facebook").href).toBe("/dashboard/content/facebook");
+    expect(publishedLink("instagram")).toMatchObject({ href: "/dashboard/content/instagram", external: false });
+    expect(publishedLink("threads")).toMatchObject({ href: "/dashboard/content/threads", external: false });
   });
 });
 

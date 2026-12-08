@@ -10,7 +10,7 @@ import { PageShell } from "@/components/dashboard/page-shell";
 import { api } from "@/lib/api";
 import { useConfirmPlan } from "@/lib/api/growth-v2";
 import { sendErrorMessage } from "@/lib/growth-v2-firstrun";
-import { ADS_ROUTE, FIRST_RUN_ROUTE } from "@/lib/growth-v2-nav";
+import { CAMPAIGNS_ROUTE, FIRST_RUN_ROUTE } from "@/lib/growth-v2-nav";
 import { CONNECT_AD_ACCOUNT_HREF, hasAdConnection, newCampaignOptions, type NewCampaignOption } from "@/lib/growth-v2-setup";
 import { readPendingPlan, type PendingPlan } from "@/lib/growth-v2-pending";
 import type { AdsIntegrationRow } from "@/app/(site)/dashboard/ads/ads-channels";
@@ -106,12 +106,12 @@ export function ManualCampaignCard({ links, hasConnection = false }: { links: Ne
       <CardContent className="flex flex-wrap gap-2">
         {ready === undefined ? null : ready.length === 0 ? (
           <Button asChild variant="outline">
-            {hasConnection ? <Link href={ADS_ROUTE}>Open Ad campaigns</Link> : <Link href={CONNECT_AD_ACCOUNT_HREF}>Connect an ad account</Link>}
+            {hasConnection ? <Link href={CAMPAIGNS_ROUTE}>Open Campaigns</Link> : <Link href={CONNECT_AD_ACCOUNT_HREF}>Connect an ad account</Link>}
           </Button>
         ) : (
           ready.map((l) => (
             <Button key={l.key} asChild variant="outline">
-              <Link href={l.href ?? ADS_ROUTE}>{`New ${l.label} campaign`}</Link>
+              <Link href={l.href ?? CAMPAIGNS_ROUTE}>{`New ${l.label} campaign`}</Link>
             </Button>
           ))
         )}

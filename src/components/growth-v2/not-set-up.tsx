@@ -20,12 +20,12 @@ export function NotSetUp({ code }: { code: HomeRefusalCode }) {
         <CardDescription>
           {noMandate
             ? "Optional. Tell us what you want more of and what you can spend, and Peakhour will plan and report here. You can create ad campaigns yourself without it."
-            : "Your figures cover whole days on your own clock. Set the time zone in Rules and this page will fill in."}
+            : "Your figures cover whole days on your own clock. Set the time zone in Autonomy settings and this page will fill in."}
         </CardDescription>
       </CardHeader>
       <CardContent>
         <Button asChild>
-          <Link href={noMandate ? `${GROWTH_HOME}/start` : `${GROWTH_HOME}/rules`}>{noMandate ? "Set up Growth" : "Open Rules"}</Link>
+          <Link href={noMandate ? `${GROWTH_HOME}/start` : "/dashboard/settings/autonomy"}>{noMandate ? "Set up Growth" : "Open Autonomy"}</Link>
         </Button>
       </CardContent>
     </Card>

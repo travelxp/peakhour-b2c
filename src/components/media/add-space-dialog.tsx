@@ -11,7 +11,7 @@ import { CREDITS_KEY, useCreditsBalance, isNoPlan } from "@/hooks/use-credits";
 import { NO_PLAN_COPY, NO_PLAN_HREF, NO_PLAN_ACTION } from "@/lib/no-plan";
 import { ADD_SPACE_EVENT } from "@/lib/add-space-event";
 import { onePress } from "@/lib/one-press";
-import { CONFIRM_BUY, USD_NOTE, gbText, longDate, packCostLine, packErrorMessage, peaksText, renewalLine, shortBy } from "@/lib/storage-copy";
+import { CONFIRM_BUY, gbText, longDate, packCostLine, packErrorMessage, peaksText, renewalLine, shortBy } from "@/lib/storage-copy";
 
 /**
  * "Add space" (Peakhour Drive Q4): the packs a customer can choose, their Peaks balance, a confirm step, and the packs they
@@ -169,7 +169,7 @@ export function AddSpacePanel(p: AddSpacePanelProps) {
         </section>
       ) : null}
 
-      <p className="text-xs text-muted-foreground">{USD_NOTE}</p>
+      <p className="text-xs text-muted-foreground">Nothing is charged for the space you use, only for the packs you choose.</p>
     </div>
   );
 }

@@ -13,6 +13,10 @@
  *      delegates to is itself checked to render <PageShell>. Rules 1 and 2
  *      alone let a new page with no shell and no frame classes pass.
  *
+ *   4. (Console redesign, rule E7) A page that renders its own <PageShell> must also render <PageHeader> (or PageHead): no hand-rolled
+ *      h1 or headerless page. Pages that predate this are listed in LEGACY_NO_HEADER, which only ever shrinks (a stale entry fails).
+ *      Every route of the redesign map (NEW_ROUTES) must exist and be a PageShell + PageHeader page, or a redirect.
+ *
  * Read from the AST (as growth-v2-copy.test.ts does), never from text, so a
  * class named in a comment or a string that is not a className is not a hit.
  * Branches of a ternary are alternatives, not siblings: two headers in the
@@ -35,25 +39,71 @@ const SRC = join(__dirname, "..", "..", "..");
  * page.
  */
 export const DELEGATES: Record<string, string> = {
-  // Commerce: one-line pages, the component is the root.
-  "commerce/page.tsx": "components/commerce/command-center.tsx",
-  "commerce/autopilot/page.tsx": "components/commerce/autopilot.tsx",
-  "commerce/catalog/page.tsx": "components/commerce/catalog.tsx",
-  "commerce/channels/page.tsx": "components/commerce/channels.tsx",
-  "commerce/pricing/page.tsx": "components/commerce/pricing.tsx",
-  "commerce/reviews/page.tsx": "components/commerce/reviews.tsx",
   // Growth v2: each screen opens the one shell and PageHead is its h1.
-  "growth/page.tsx": "components/growth-v2/home-screen.tsx",
-  "growth/channels/page.tsx": "components/growth-v2/channels-screen.tsx",
+  "growth/page.tsx": "components/growth-v2/growth-home.tsx",
+  "growth/campaigns/page.tsx": "components/growth-v2/campaigns-screen.tsx",
+  "growth/working/page.tsx": "components/growth-v2/working-screen.tsx",
   "growth/decisions/page.tsx": "components/growth-v2/decisions-screen.tsx",
-  "growth/learning/page.tsx": "components/growth-v2/learning-screen.tsx",
-  "growth/rules/page.tsx": "components/growth-v2/rules-screen.tsx",
   "growth/goals/page.tsx": "components/growth-v2/goals-screen.tsx",
   "growth/start/page.tsx": "components/growth-v2/first-run-screen.tsx",
+  // Content channel pages (T4): ChannelPage owns the shell, the header and the Overview tab.
+  "content/beehiiv/page.tsx": "components/content/channel-page.tsx",
+  "content/facebook/page.tsx": "components/content/channel-page.tsx",
+  "content/instagram/page.tsx": "components/content/channel-page.tsx",
+  "content/linkedin/page.tsx": "components/content/channel-page.tsx",
+  "content/threads/page.tsx": "components/content/channel-page.tsx",
+  "content/tiktok/page.tsx": "components/content/channel-page.tsx",
+  "content/whatsapp/page.tsx": "components/content/channel-page.tsx",
+  "content/x/page.tsx": "components/content/channel-page.tsx",
+  // Growth campaign builder (L6): the title is the plan or campaign name, so the screen opens the shell and header.
+  "growth/campaigns/new/plan/page.tsx": "components/growth-campaign/plan-screen.tsx",
+  "growth/campaigns/[id]/page.tsx": "components/growth-campaign/campaign-edit-screen.tsx",
+  "growth/campaigns/[id]/started/page.tsx": "components/growth-campaign/started-screen.tsx",
   // Presence.
-  "presence/page.tsx": "components/presence/presence-home.tsx",
-  "presence/review-poster/page.tsx": "components/presence/review-poster.tsx",
+  "presence/page.tsx": "components/presence/presence-overview.tsx",
+  "presence/listing/page.tsx": "components/presence/listing-page.tsx",
+  "presence/reviews/page.tsx": "components/presence/reviews-page.tsx",
+  "presence/requests/page.tsx": "components/presence/requests-page.tsx",
+  // Website.
+  "website/traffic/page.tsx": "components/website/traffic-view.tsx",
+  "website/search/page.tsx": "components/website/search-view.tsx",
+  "website/pages/page.tsx": "components/website/web-pages-view.tsx",
 };
+
+/**
+ * Pages with their own <PageShell> that render no PageHeader yet. The page lanes of the Console redesign remove entries as they rebuild
+ * these pages; never add one.
+ */
+export const LEGACY_NO_HEADER: string[] = [];
+
+/** Every target route of the redesign that did not exist before F0 (MAP section C). Each must have a page.tsx. */
+export const NEW_ROUTES = [
+  "leads/page.tsx",
+  "leads/companies/page.tsx",
+  "inbox/asks/page.tsx",
+  "inbox/results/page.tsx",
+  "content/results/page.tsx",
+  "content/plan/page.tsx",
+  "content/comments/page.tsx",
+  "growth/campaigns/page.tsx",
+  "growth/working/page.tsx",
+  "growth/campaigns/new/page.tsx",
+  "growth/campaigns/audiences/page.tsx",
+  "growth/campaigns/creatives/page.tsx",
+  "growth/campaigns/tracking/page.tsx",
+  "commerce/products/page.tsx",
+  "commerce/stock/page.tsx",
+  "commerce/carts/page.tsx",
+  "commerce/promos/page.tsx",
+  "presence/listing/page.tsx",
+  "presence/reviews/page.tsx",
+  "presence/requests/page.tsx",
+  "website/traffic/page.tsx",
+  "website/search/page.tsx",
+  "website/pages/page.tsx",
+  "settings/autonomy/page.tsx",
+  "activity/page.tsx",
+];
 
 const walk = (dir: string): string[] =>
   readdirSync(dir).flatMap((f) => {
@@ -180,6 +230,12 @@ const hasJsx = (sf: ts.SourceFile, tag: string) => {
   return found;
 };
 
+/** True when the file renders a page header (PageHeader, or growth-v2's PageHead which delegates to it). */
+export const rendersHeader = (source: string) => {
+  const sf = parse(source);
+  return hasJsx(sf, "PageHeader") || hasJsx(sf, "PageHead");
+};
+
 /** True when the file renders any JSX at all. */
 const rendersJsx = (sf: ts.SourceFile) => {
   let found = false;
@@ -238,7 +294,30 @@ describe("every page has a shell", () => {
     const pageSource = readFileSync(join(DASH, page), "utf8");
     const base = component.replace(/^components\//, "@/components/").replace(/\.tsx$/, "");
     expect(pageSource, `${page} should import ${base}`).toContain(base);
-    expect(hasJsx(parse(readFileSync(join(SRC, component), "utf8")), "PageShell"), `${component} must render <PageShell>`).toBe(true);
+    // PresenceFrame is the Presence pages' one frame: it renders PageShell and PageHeader for each of them.
+    const sf = parse(readFileSync(join(SRC, component), "utf8"));
+    expect(hasJsx(sf, "PageShell") || hasJsx(sf, "PresenceFrame"), `${component} must render <PageShell>`).toBe(true);
+  });
+});
+
+describe("every PageShell page has a PageHeader (Console redesign)", () => {
+  it.each(PAGES.filter((p) => shellKind(p.source) === "shell").map((p) => [p.file, p.source] as const))("%s renders a PageHeader", (file, source) => {
+    if (LEGACY_NO_HEADER.includes(file)) return;
+    expect(rendersHeader(source), `${file} renders <PageShell> but no <PageHeader>: use the shared header`).toBe(true);
+  });
+
+  it.each(LEGACY_NO_HEADER)("%s is still headerless (else remove it from LEGACY_NO_HEADER)", (file) => {
+    const page = PAGES.find((p) => p.file === file);
+    expect(page, `${file} no longer exists: remove it from LEGACY_NO_HEADER`).toBeDefined();
+    expect(shellKind(page!.source) === "shell" && !rendersHeader(page!.source), `${file} now has a header: remove it from LEGACY_NO_HEADER`).toBe(true);
+  });
+
+  it.each(NEW_ROUTES)("new route %s exists and uses the shared frame", (file) => {
+    const page = PAGES.find((p) => p.file === file);
+    expect(page, `${file} must exist so the navigation never 404s`).toBeDefined();
+    const kind = shellKind(page!.source);
+    if (kind === "shell") expect(rendersHeader(page!.source), `${file} needs <PageHeader>`).toBe(true);
+    else expect(kind === "redirect" || DELEGATES[file] !== undefined, `${file} must render <PageShell>, redirect, or be an allowlisted delegate`).toBe(true);
   });
 });
 
@@ -270,6 +349,11 @@ describe("the checks themselves", () => {
     expect(shellKind(page(`<Delegated />`))).toBe("none");
     // a redirect that also renders is not a bare redirect
     expect(shellKind(`export default function P() { if (a) redirect("/x"); return <div />; }`)).toBe("none");
+  });
+  it("finds a header by PageHeader or PageHead only", () => {
+    expect(rendersHeader(page(`<PageShell><PageHeader title="a" /></PageShell>`))).toBe(true);
+    expect(rendersHeader(page(`<PageShell><PageHead title="a" /></PageShell>`))).toBe(true);
+    expect(rendersHeader(page(`<PageShell><h1>a</h1></PageShell>`))).toBe(false);
   });
   it("counts two headings in one render path, not in alternative arms", () => {
     expect(maxH1In(page(`<PageShell><h1>a</h1><PageHeader title="b" /></PageShell>`))).toBe(2);

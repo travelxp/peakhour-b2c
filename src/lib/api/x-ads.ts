@@ -26,7 +26,12 @@ export interface XCampaign {
   startTime?: string;
   endTime?: string;
   fundingInstrumentId: string;
+  /** Peakhour has this campaign on record for this business. `false`: made outside Peakhour (X Ads Manager), so it cannot be changed here. Absent from an older api: taken as on record. */
+  onRecord?: boolean;
 }
+
+export interface XLineItem { id: string; name: string; campaignId: string; status: string; objective: string }
+export interface XPromotedTweet { id: string; lineItemId: string; tweetId: string; status: string; approvalStatus: string }
 
 export interface XCampaignAnalytics {
   id: string;
@@ -61,6 +66,14 @@ export const xAdsApi = {
 
   listCampaigns: (accountId: string) =>
     api.get<XCampaign[]>("/v1/x/ads/campaigns", { accountId }),
+
+  /** The ad groups (line items) of one campaign. */
+  listLineItems: (accountId: string, campaignId: string) =>
+    api.get<XLineItem[]>("/v1/x/ads/line-items", { accountId, campaignId }),
+
+  /** The promoted posts (X's ads) of one ad group. */
+  listPromotedTweets: (accountId: string, lineItemId: string) =>
+    api.get<XPromotedTweet[]>("/v1/x/ads/promoted-tweets", { accountId, lineItemId }),
 
   createCampaign: (input: CreateCampaignInput) =>
     api.post<XCampaign>("/v1/x/ads/campaigns", input),

@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
+import { ConfirmAction } from "@/components/console/confirm-action";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import {
@@ -582,6 +583,10 @@ function CampaignRow({
   pending: boolean;
 }) {
   const isActive = campaign.status === "ACTIVE";
+  // Made outside Peakhour: the api answers a status change only for a campaign it has on record, so no switch is offered (an older api omits the flag: on record).
+  const outside = campaign.onRecord === false;
+  // CA-0a: starting spend is confirmed; pausing is not (anyone can pause, at once).
+  const [confirmingStart, setConfirmingStart] = useState(false);
   const money = (amount: number) =>
     moneyLoading ? (
       <Skeleton className="ml-auto h-4 w-16" />
@@ -590,7 +595,10 @@ function CampaignRow({
     );
   return (
     <TableRow>
-      <TableCell className="sticky left-0 z-10 bg-background font-medium">{campaign.name}</TableCell>
+      <TableCell className="sticky left-0 z-10 bg-background font-medium">
+        {campaign.name}
+        {outside ? <span className="block text-xs font-normal text-muted-foreground">{X_OUTSIDE_PEAKHOUR}</span> : null}
+      </TableCell>
       <TableCell>
         <Badge variant={isActive ? "default" : "secondary"}>
           {campaign.status}
@@ -603,16 +611,33 @@ function CampaignRow({
         {spend != null ? money(spend) : "—"}
       </TableCell>
       <TableCell className="text-right">
-        <Switch
-          checked={isActive}
-          onCheckedChange={(next) => onToggle(next ? "ACTIVE" : "PAUSED")}
-          disabled={pending || (pauseOnly && !isActive)}
-          aria-label={`${isActive ? "Pause" : "Activate"} campaign ${campaign.name}`}
+        {outside ? null : (
+          <Switch
+            checked={isActive}
+            onCheckedChange={(next) => (next ? setConfirmingStart(true) : onToggle("PAUSED"))}
+            disabled={pending || (pauseOnly && !isActive)}
+            aria-label={`${isActive ? "Pause" : "Activate"} campaign ${campaign.name}`}
+          />
+        )}
+        <ConfirmAction
+          open={confirmingStart}
+          onOpenChange={setConfirmingStart}
+          title={`Start campaign "${campaign.name}"?`}
+          what={`It starts spending on X at its daily budget of ${formatMoneyOrNumber(microsToDollars(campaign.dailyBudgetAmountLocalMicro), currency)}.`}
+          where="Billed by X to your ad account"
+          stops="Until you pause it, or it reaches its end date"
+          cost={`${formatMoneyOrNumber(microsToDollars(campaign.dailyBudgetAmountLocalMicro), currency)} ad spend a day, billed by X`}
+          confirmLabel="Yes, start it"
+          pending={pending}
+          onConfirm={() => onToggle("ACTIVE")}
         />
       </TableCell>
     </TableRow>
   );
 }
+
+/** The one line on a campaign Peakhour did not make: Pause and Activate are not offered, because the api would refuse them. */
+export const X_OUTSIDE_PEAKHOUR = "Made outside Peakhour. Change it in X Ads Manager.";
 
 function CreateCampaignDialog({
   accountId,

@@ -1,12 +1,13 @@
 "use client";
 
+import { useRoleNote } from "@/hooks/use-role-abilities";
 import { useState, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
-import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
+import { ChannelPage } from "@/components/content/channel-page";
 import { useSyncProvider } from "@/hooks/use-sync-provider";
 import { useEnqueueJob, useJobs } from "@/hooks/use-jobs";
 import { useAuth } from "@/providers/auth-provider";
@@ -21,11 +22,10 @@ import { getContentColumns, type Draft } from "./columns";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { FileX, LayoutGrid, List, Library, BrainCircuit, Plus } from "lucide-react";
+import { FileX, LayoutGrid, List, Plus } from "lucide-react";
 import { RepurposeSheet } from "@/components/repurpose/repurpose-sheet";
 import type { RepurposeSource } from "@/lib/api/repurpose";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { flexRender } from "@tanstack/react-table";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -35,6 +35,12 @@ import { AdScoreBar, ArticleCard, KpiCard } from "./_components/cards";
 // The Intelligence tab is not the first one shown, so its charts load on demand.
 const SectorHeatmap = dynamic(() => import("./_components/insight-charts").then((m) => m.SectorHeatmap));
 const AudienceBars = dynamic(() => import("./_components/insight-charts").then((m) => m.AudienceBars));
+
+/** The one tab strip (E7) is the channel frame's: Overview, then these. The URL's `?tab=` holds the key. */
+const BEEHIIV_SECTIONS = [
+  { key: "issues", label: "Issues" },
+  { key: "intelligence", label: "Intelligence" },
+] as const;
 
 // ── Types ────────────────────────────────────────────────────────
 
@@ -168,6 +174,7 @@ export default function ContentPage() {
   const hasActiveFilters = table.getState().columnFilters.length > 0 || !!globalFilter;
   const hasUntagged = stats && stats.tagged < stats.total;
   const analysing = enqueueJob.isPending;
+  const viewerNote = useRoleNote("edit", "re-analyse newsletters");
   // Disable business-scoped actions until the active business has
   // resolved — prevents the "Pick a business first" toast from firing
   // on a hydration race when stats arrive before AuthProvider does.
@@ -250,12 +257,10 @@ export default function ContentPage() {
 
   return (
     <TooltipProvider>
-      <PageShell width="wide">
-        {/* Header */}
-        <PageHeader
-          title="Your newsletters"
-          description="Your past newsletters, sorted by topic and rated for how well they would work as ads"
-          actions={
+      <ChannelPage
+        channel="beehiiv"
+        description="Your past newsletters, sorted by topic and rated for how well they would work as ads."
+        headerActions={
             <>
             <Button
               onClick={handleWriteFromScratch}
@@ -291,7 +296,8 @@ export default function ContentPage() {
                   }
                   startAnalysis("untagged");
                 }}
-                disabled={analysing || !businessReady}
+                disabled={analysing || !businessReady || viewerNote !== null}
+                title={viewerNote ?? undefined}
                 variant={
                   hasPendingAnalyse && !analysing ? "secondary" : "default"
                 }
@@ -317,7 +323,8 @@ export default function ContentPage() {
                 trigger={
                   <Button
                     variant="outline"
-                    disabled={analysing || !businessReady || hasPendingAnalyse}
+                    disabled={analysing || !businessReady || hasPendingAnalyse || viewerNote !== null}
+                    title={viewerNote ?? undefined}
                   >
                     Re-analyse {stats.incomplete} incomplete
                   </Button>
@@ -346,13 +353,15 @@ export default function ContentPage() {
               />
             )}
             </>
-          }
-        />
-
+        }
+        sections={BEEHIIV_SECTIONS}
+      >
+        {(section) => (
+        <>
         {/* KPI Strip */}
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <KpiCard
-            title="Content Library"
+            title="Issues"
             value={stats?.total}
             subtitle={stats ? `from ${stats.total > 0 ? "Beehiiv" : "no source"}` : undefined}
             loading={statsLoading}
@@ -379,20 +388,9 @@ export default function ContentPage() {
         </div>
 
         {/* Tabs */}
-        <Tabs defaultValue="library">
-          <TabsList>
-            <TabsTrigger value="library" className="gap-1.5">
-              <Library className="size-4" />
-              Library
-            </TabsTrigger>
-            <TabsTrigger value="intelligence" className="gap-1.5">
-              <BrainCircuit className="size-4" />
-              Intelligence
-            </TabsTrigger>
-          </TabsList>
-
-          {/* ── Library Tab ─────────────────────────────────── */}
-          <TabsContent value="library" className="mt-4 space-y-4">
+          {/* ── Issues Tab ─────────────────────────────────── */}
+          {section === "issues" ? (
+          <div className="mt-4 space-y-4">
             {/* Toolbar: Search + Faceted Filters + View Toggle */}
             <DataToolbar
               search={
@@ -601,10 +599,12 @@ export default function ContentPage() {
             {table.getRowModel().rows.length > 0 && (
               <DataTablePagination table={table} />
             )}
-          </TabsContent>
+          </div>
+          ) : null}
 
           {/* ── Intelligence Tab ──────────────────────────── */}
-          <TabsContent value="intelligence" className="mt-4 space-y-6">
+          {section === "intelligence" ? (
+          <div className="mt-4 space-y-6">
             {/* Recommendations */}
             {gaps?.recommendations && gaps.recommendations.length > 0 && (
               <Card className="border-warning/30 bg-warning/5">
@@ -740,9 +740,11 @@ export default function ContentPage() {
                 </CardContent>
               </Card>
             </div>
-          </TabsContent>
-        </Tabs>
-      </PageShell>
+          </div>
+          ) : null}
+        </>
+        )}
+      </ChannelPage>
       <RepurposeSheet
         open={repurposeSource !== null}
         onOpenChange={(o) => {

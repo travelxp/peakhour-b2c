@@ -7,8 +7,7 @@ import type { StoragePackOffer, StoragePackView, StorageUsage } from "@/lib/api/
  *
  * WHAT THE MERCHANT IS TOLD, AND WHAT IT RESTS ON:
  *  - Nothing is charged for the space they use. Extra space is a pack they choose, in Peaks, charged when bought and every 30 days.
- *  - USD-facing text says "about", at the LIST price of $1 per 1,000 Peaks. What they actually pay per Peak depends on how they
- *    bought them (top-ups and plan allowances are discounted, and prices are local), so $0.001 is never called the sale price.
+ *  - No currency appears beside Peaks (owner rule): Peaks are the only unit this copy uses.
  *  - A pack that cannot renew pauses NEW uploads only. The space and every file stay.
  */
 
@@ -36,12 +35,6 @@ export const gbUsedText = (gb: number): string => {
   return gb < 1 ? down.toFixed(2) : Number.isInteger(down) ? String(down) : down.toFixed(1);
 };
 export const peaksText = (n: number): string => n.toLocaleString("en-US");
-
-/** About what a number of Peaks is in dollars at the LIST price ($1 per 1,000). Never "the price": see the module note. */
-export function aboutUsd(peaks: number): string {
-  const usd = peaks / 1000;
-  return `about $${usd < 10 ? usd.toFixed(2) : Math.round(usd).toLocaleString("en-US")}`;
-}
 
 /** "12 November 2026", in UTC and en-US so the same instant reads the same on every machine. */
 export function longDate(iso: string): string {
@@ -96,7 +89,7 @@ export function poolLine(u: Pick<StorageUsage, "source" | "pool" | "limitGb">): 
 }
 
 export function packCostLine(p: StoragePackOffer): string {
-  return `${p.gb} GB for ${peaksText(p.peaksPerMonth)} Peaks a month (${aboutUsd(p.peaksPerMonth)})`;
+  return `${p.gb} GB for ${peaksText(p.peaksPerMonth)} Peaks a month`;
 }
 
 /** What an owned pack is doing, in a sentence. */
@@ -107,10 +100,7 @@ export function renewalLine(p: StoragePackView): string {
 }
 
 export const CONFIRM_BUY = (p: StoragePackOffer): string =>
-  `You will be charged ${peaksText(p.peaksPerMonth)} Peaks now (${aboutUsd(p.peaksPerMonth)}) and again every 30 days. You can cancel any time, and the space stays until the date it would have renewed.`;
-
-export const USD_NOTE =
-  "Dollar amounts are about, at the list price of $1 per 1,000 Peaks. What you pay depends on how you bought your Peaks. Nothing is charged for the space you use, only for the packs you choose.";
+  `You will be charged ${peaksText(p.peaksPerMonth)} Peaks now and again every 30 days. You can cancel any time, and the space stays until the date it would have renewed.`;
 
 /** Peaks still needed for a pack, or 0 when the balance covers it. */
 export function shortBy(p: StoragePackOffer, balance: number | null): number {

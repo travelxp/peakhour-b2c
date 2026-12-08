@@ -1,0 +1,140 @@
+import { describe, expect, it } from "vitest";
+import { chooseGscSiteBody, clickRatePct, compareValue, countedIn, ordersTile, SEARCH_WINDOWS, searchFigures, webPageHistoryLine, searchWindow, snapApiWindow, TRAFFIC_WINDOWS, sourceLabel, syncedWords, webPageAddress, WEB_PAGES_BANNER, WEB_PAGES_HOST } from "@/lib/website-console";
+
+describe("choosing a Search Console site", () => {
+  it("with nothing chosen, the site becomes the one default property", () => {
+    expect(chooseGscSiteBody([], "sc-domain:a.example", ["sc-domain:a.example"])).toEqual({ properties: [{ siteUrl: "sc-domain:a.example", isDefault: true }] });
+  });
+  it("keeps every property already chosen (and its channel) as non-default, and never lists the chosen site twice", () => {
+    const body = chooseGscSiteBody([{ siteUrl: "https://b.example/", channel: "blog" }, { siteUrl: "sc-domain:a.example" }, { siteUrl: "" }], "sc-domain:a.example", ["sc-domain:a.example", "https://b.example/"]);
+    expect(body).toEqual({ properties: [{ siteUrl: "sc-domain:a.example", isDefault: true }, { siteUrl: "https://b.example/", channel: "blog", isDefault: false }] });
+  });
+  it("drops a kept property that is no longer verified (the api would refuse the whole body for it)", () => {
+    const body = chooseGscSiteBody([{ siteUrl: "https://gone.example/" }], "sc-domain:a.example", ["sc-domain:a.example"]);
+    expect(body).toEqual({ properties: [{ siteUrl: "sc-domain:a.example", isDefault: true }] });
+  });
+});
+
+describe("web page addresses", () => {
+  it("publishes on pages.peakhour.ai, never on the merchant's own site", () => {
+    expect(webPageAddress("christmas-hamper")).toBe("pages.peakhour.ai/christmas-hamper");
+    expect(webPageAddress("/lead-slash")).toBe(`${WEB_PAGES_HOST}/lead-slash`);
+    expect(WEB_PAGES_BANNER).toContain("pages.peakhour.ai/<slug>");
+    expect(WEB_PAGES_BANNER).not.toMatch(/on your website\b(?! yet)/i);
+  });
+});
+
+describe("who owns the orders from a source", () => {
+  it("sends each source to the one page that counts it", () => {
+    expect(countedIn("Organic Search")).toEqual({ label: "Google search", href: "/dashboard/website/search" });
+    expect(countedIn("Paid Search").label).toBe("Growth");
+    expect(countedIn("Organic Social").href).toBe("/dashboard/content/results");
+    expect(countedIn("Direct")).toEqual({ label: "Store", href: null });
+    expect(countedIn("Something new")).toEqual({ label: "Store", href: null });
+  });
+  it("names sources in the merchant's words", () => {
+    expect(sourceLabel("Direct")).toBe("Typed your address");
+    expect(sourceLabel("Referral")).toBe("Other websites");
+    expect(sourceLabel("Audio")).toBe("Audio");
+  });
+});
+
+describe("click rate", () => {
+  it("is clicks over times shown, and has no value when nothing was shown", () => {
+    expect(clickRatePct(30, 1000)).toBeCloseTo(3);
+    expect(clickRatePct(0, 0)).toBeNull();
+    expect(clickRatePct(5, Number.NaN)).toBeNull();
+  });
+});
+
+describe("synced words", () => {
+  it("says nothing when never synced", () => {
+    expect(syncedWords(undefined, (s) => s)).toBe("");
+    expect(syncedWords("garbage", (s) => s)).toBe("");
+    expect(syncedWords("2026-12-01T06:10:00Z", () => "today")).toBe("synced today");
+  });
+});
+
+
+describe("snapApiWindow", () => {
+  it("asks for the smallest offered window that covers the picker, capped at the biggest", () => {
+    expect(snapApiWindow(7, TRAFFIC_WINDOWS)).toBe(7);
+    expect(snapApiWindow(28, TRAFFIC_WINDOWS)).toBe(28);
+    expect(snapApiWindow(29, TRAFFIC_WINDOWS)).toBe(30);
+    expect(snapApiWindow(45, TRAFFIC_WINDOWS)).toBe(90);
+    expect(snapApiWindow(400, SEARCH_WINDOWS)).toBe(90);
+    expect(snapApiWindow(8, SEARCH_WINDOWS)).toBe(14);
+    expect(snapApiWindow(56, SEARCH_WINDOWS)).toBe(56);
+  });
+});
+
+describe("ordersTile", () => {
+  it("a failed read is an honest reason, not a number", () => {
+    expect(ordersTile(null).na).toMatch(/could not be loaded/);
+  });
+  it("no orders and no verdicts are never shown as a matched 0", () => {
+    expect(ordersTile({ state: "none", orders: 0, matched: null, reason: "no_orders" }).na).toBe("No orders in this window");
+    const t = ordersTile({ state: "none", orders: 12, matched: null, reason: "no_verdicts" });
+    expect(t.value).toBe(12);
+    expect(t.source).toMatch(/none has been matched/);
+  });
+  it("ready says how many were matched out of how many were checked", () => {
+    const t = ordersTile({ state: "ready", orders: 20, decided: 17, matched: 10, byChannel: [] });
+    expect(t).toEqual({ value: 20, source: "10 of 17 checked orders matched to a visit that came from an ad (by its click id)" });
+  });
+});
+
+describe("compareValue", () => {
+  it("is null unless the api had an earlier window", () => {
+    expect(compareValue(undefined, "sessions")).toBeNull();
+    expect(compareValue({ available: false }, "sessions")).toBeNull();
+    expect(compareValue({ available: true, funnel: { sessions: 5 } }, "sessions")).toBe(5);
+    expect(compareValue({ available: true, funnel: { sessions: 5 } }, "conversions")).toBeNull();
+  });
+});
+
+const day = (date: string, clicks: number, impressions: number, position: number) => ({ date, clicks, impressions, ctr: clicks / Math.max(impressions, 1), position });
+
+describe("searchFigures", () => {
+  it("sums clicks and times shown, and weights the position by times shown", () => {
+    const f = searchFigures([day("2026-11-01", 10, 100, 4), day("2026-11-02", 30, 300, 8)]);
+    expect(f).toEqual({ clicks: 40, impressions: 400, ratePct: 10, position: 7 });
+  });
+  it("nothing shown is a null rate and position, never 0", () => {
+    expect(searchFigures([day("2026-11-01", 0, 0, 0)])).toEqual({ clicks: 0, impressions: 0, ratePct: null, position: null });
+  });
+});
+
+describe("searchWindow", () => {
+  const series = Array.from({ length: 6 }, (_, i) => day(`2026-11-0${i + 1}`, i + 1, 10 * (i + 1), 5));
+  it("takes the last n days and, when asked, the n before them", () => {
+    const w = searchWindow(series, 3, true);
+    expect(w.current?.clicks).toBe(4 + 5 + 6);
+    expect(w.prior?.clicks).toBe(1 + 2 + 3);
+    expect(w.covered).toBe(3);
+  });
+  it("no comparison when compare is off, when there are fewer than 2n days, or when a day is missing", () => {
+    expect(searchWindow(series, 3, false).prior).toBeNull();
+    expect(searchWindow(series, 4, true).prior).toBeNull();
+    const holed = series.filter((d) => d.date !== "2026-11-03");
+    expect(searchWindow(series, 2, true).prior).not.toBeNull();
+    expect(searchWindow(holed, 2, true).prior).toBeNull();
+    expect(searchWindow(holed, 3, true).prior).toBeNull();
+  });
+  it("an empty series has no figures", () => {
+    expect(searchWindow(undefined, 7, true)).toMatchObject({ current: null, prior: null, covered: 0 });
+  });
+});
+
+describe("webPageHistoryLine", () => {
+  const fmt = (n: number) => String(n);
+  it("a published page with no visit count says so; it never shows 0 visits", () => {
+    expect(webPageHistoryLine("published", { visits: null }, fmt)).toBe("Visits are not counted yet");
+    expect(webPageHistoryLine("published", { visits: 1 }, fmt)).toBe("1 visit");
+    expect(webPageHistoryLine("published", { visits: 12 }, fmt)).toBe("12 visits");
+  });
+  it("a sent-back page shows the reason only when one was given", () => {
+    expect(webPageHistoryLine("sent-back", { visits: null, sourceMetadata: { rejectedReason: " Wrong tone " } }, fmt)).toBe("Why: Wrong tone");
+    expect(webPageHistoryLine("sent-back", { visits: null }, fmt)).toBe("");
+  });
+});

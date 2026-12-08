@@ -43,6 +43,20 @@ export interface InboxLeadPayload {
   riskFlags?: string[];
   suggestedNextStep?: string;
   outcomeBilled?: boolean;
+  /** A test lead (Campaign Manager's test tool): it is in the list but is not counted as a win. */
+  testLead?: boolean;
+  /** What the owner thinks it may be worth (a person typed it; never estimated). */
+  value?: number;
+  company?: string;
+  companyDomain?: string;
+  /** The page a website form was filled in on. */
+  pageUrl?: string;
+  /** A test lead: when it reached the team's alert route, and what that route said. */
+  testDeliveredAt?: string;
+  testDelivery?: string;
+  /** The last reply a person sent from Peakhour (email only). */
+  lastReplyAt?: string;
+  lastReplyVia?: "email";
 }
 
 export interface InboxItem {
@@ -51,7 +65,7 @@ export interface InboxItem {
   kind: InboxKind;
   category?: string;
   priority: InboxPriority;
-  contact?: { name?: string; email?: string; handle?: string };
+  contact?: { name?: string; email?: string; handle?: string; phone?: string };
   subject?: string;
   body?: string;
   lead?: InboxLeadPayload;
@@ -75,6 +89,8 @@ export interface InboxItem {
     breached?: boolean;
   };
   status: InboxStatus;
+  /** Who the item is assigned to (a user id), when someone holds it. */
+  assignedToId?: string;
   createdAt: string;
 }
 

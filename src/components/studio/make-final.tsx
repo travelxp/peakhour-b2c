@@ -312,7 +312,9 @@ export function MakeFinalBar() {
   const [open, setOpen] = useState(false);
   // The plan screen has its own price and button, and the batch grid has its own bar for its approved ones.
   const onPlan = pathname.startsWith("/dashboard/studio/new") || pathname.startsWith("/dashboard/studio/batches");
-  if (onPlan || flow.eligible.length === 0) return null;
+  // The Shortlist page carries its own "Make final" with its price, so a second bar would be the "two make-final bars" the redesign removes.
+  const onShortlist = pathname.startsWith("/dashboard/studio/shortlist");
+  if (onPlan || onShortlist || flow.eligible.length === 0) return null;
   const quote = flow.barQuote;
   return (
     <>

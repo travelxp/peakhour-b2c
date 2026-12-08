@@ -165,8 +165,8 @@ export const peaksApi = {
  * at a call site is a string nothing checks until a merchant presses the
  * button and gets a 404 where a price should be.
  *
- * ⏸FIVE ENTRIES, and that is the api's shape rather than a sketch: the routes wrapped in `chargedAct` that have a button here are
- * `POST /v1/audiences/plan`, the content image route, Ask Peakhour Summit, Describe a goal in your own words and the LinkedIn carousel preview. A further entry is a further wrapped route with a button.
+ * ⏸SIX ENTRIES, and that is the api's shape rather than a sketch: the routes wrapped in `chargedAct` that have a button here are
+ * `POST /v1/audiences/plan`, the content image route, Ask Peakhour Summit, Describe a goal in your own words, the LinkedIn carousel preview and Describe a campaign in your own words. A further entry is a further wrapped route with a button.
  */
 export const PEAKS_ACTIONS = {
   proposeAudiences: "growth.propose_audiences",
@@ -178,6 +178,10 @@ export const PEAKS_ACTIONS = {
   parseGoal: "growth.goal_parse",
   /** CS-5b: a LinkedIn carousel preview from a newsletter (`POST /v1/linkedin/content/repurpose-newsletter-carousel/preview`): one AI image per slide, five slides, one price. */
   linkedinCarousel: "linkedin.newsletter_carousel",
+  /** CA-2: one sentence turned into a campaign plan, or a change to one (`POST /v1/growth/plans/words`): one price per answer that comes back. */
+  planInWords: "growth.plan_in_words",
+  /** Console phase 3: what a business's best ads have in common (`POST /v1/growth/creatives/traits`), one price per read. */
+  creativeTraits: "growth.creative_traits",
 } as const;
 
 /**

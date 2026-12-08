@@ -11,7 +11,7 @@ import { chargedTaskRefusal, toastChargedRefusal } from "./use-audience-plan";
  */
 describe("chargedTaskRefusal with no active plan (A1)", () => {
   it("PLAN_INACTIVE is the no-plan sentence with the plan link, whatever the api's own message says", () => {
-    expect(chargedTaskRefusal("PLAN_INACTIVE", "api words")).toEqual({ title: "No active plan.", description: "Choose a plan to resume. Nothing was charged.", action: { label: "Choose a plan", href: "/dashboard/settings/billing" } });
+    expect(chargedTaskRefusal("PLAN_INACTIVE", "api words")).toEqual({ title: "No active subscription.", description: "Choose a subscription to resume. Nothing was charged.", action: { label: "Choose a subscription", href: "/dashboard/settings/billing" } });
   });
 });
 
@@ -36,9 +36,9 @@ describe("toastChargedRefusal (the one toast every charged-task site shows)", ()
   it("no active plan: the toast carries the Choose a plan action", () => {
     toastChargedRefusal(chargedTaskRefusal("PLAN_INACTIVE", "api words")!);
     const [title, opts] = toastError.mock.calls[0] as [string, { description: string; action?: { label: string } }];
-    expect(title).toBe("No active plan.");
-    expect(opts.description).toBe("Choose a plan to resume. Nothing was charged."); // the title says no active plan once
-    expect(opts.action?.label).toBe("Choose a plan");
+    expect(title).toBe("No active subscription.");
+    expect(opts.description).toBe("Choose a subscription to resume. Nothing was charged."); // the title says no active plan once
+    expect(opts.action?.label).toBe("Choose a subscription");
     expect(opts).toMatchObject({ id: "plan-inactive", duration: Infinity });
   });
   it("the action opens the plan page through the caller's router, not a full reload", () => {

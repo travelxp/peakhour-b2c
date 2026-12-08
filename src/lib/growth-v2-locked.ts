@@ -8,7 +8,7 @@ import type { DraftLockedGoal, DraftNeed } from "@/lib/api/growth-v2";
 /** Where a need's link goes in this app. Google's own help page carries its address. */
 export function needHref(need: Pick<DraftNeed, "target" | "url">): string {
   if (need.target === "connected_accounts") return "/dashboard/integrations";
-  if (need.target === "your_business") return "/dashboard/growth/rules/business";
+  if (need.target === "your_business") return "/dashboard/growth/campaigns/audiences/business";
   return need.url ?? "https://support.google.com/analytics/answer/9267568";
 }
 

@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import { ApiError } from "@/lib/api";
 import type { CreativeView, FinalRow, PreviewView, PressQuote, ProductImage, ShortlistItem } from "@/lib/api/creative-studio";
 import {
+  affordableCount,
   affordableUnits,
+  countChoices,
+  PLAN_IDEA_KIND,
+  planIdeaLine,
   chosenForFinal,
   creativePhase,
   derivePressQuote,
@@ -82,7 +86,7 @@ import { ApiError as PlanApiError } from "@/lib/api";
 describe("studioRefusal with no active plan (A1)", () => {
   it("PLAN_INACTIVE is the one no-plan sentence with the choose-a-plan action, not Add Peaks", () => {
     const r = studioRefusal(new PlanApiError("PLAN_INACTIVE", "api words", 402));
-    expect(r).toMatchObject({ code: "PLAN_INACTIVE", tone: "error", text: "No active plan. Choose a plan to resume.", action: "choose_plan" });
+    expect(r).toMatchObject({ code: "PLAN_INACTIVE", tone: "error", text: "No active subscription. Choose a subscription to resume.", action: "choose_plan" });
   });
 });
 
@@ -391,5 +395,37 @@ describe("the tweak controls", () => {
     // counted by characters: an emoji is one, and is never cut in two
     const cut = wordingOp("cta", "\u{1F600}".repeat(30))!.text;
     expect(Array.from(cut)).toHaveLength(24);
+  });
+});
+
+describe("how many previews the plan offers (2, 4 or 6; the api takes 2 to 6)", () => {
+  it("offers 2, 4 and 6 for pictures and 3 or 4 for words", () => {
+    expect(countChoices(4, false)).toEqual([2, 4, 6]);
+    expect(countChoices(3, true)).toEqual([3, 4]);
+  });
+  it("keeps a count a plan already holds, in order, so the choice on screen is never blank", () => {
+    expect(countChoices(3, false)).toEqual([2, 3, 4, 6]);
+    expect(countChoices(5, false)).toEqual([2, 4, 5, 6]);
+    expect(countChoices(2, true)).toEqual([2, 3, 4]);
+  });
+  it("after a refusal, offers the largest offered count the balance covers", () => {
+    expect(affordableCount(5)).toBe(4);
+    expect(affordableCount(3)).toBe(2);
+    expect(affordableCount(2)).toBe(2);
+    expect(affordableCount(6)).toBe(6);
+    expect(affordableCount(1)).toBeUndefined();
+    expect(affordableCount(undefined)).toBeUndefined();
+  });
+});
+
+describe("a Content Plan idea starts a plan", () => {
+  it("is linked by the kind 'plan'", () => expect(PLAN_IDEA_KIND).toBe("plan"));
+  it("starts with the idea's words, else its title, cut to the plan's line", () => {
+    expect(planIdeaLine({ title: "Christmas hamper", summary: "A first look at this year's hamper." })).toBe("A first look at this year's hamper.");
+    expect(planIdeaLine({ title: "Christmas hamper", summary: "" })).toBe("Christmas hamper");
+    expect(planIdeaLine({ title: "x", summary: "  two   spaces  and a break " })).toBe("two spaces and a break");
+    const long = planIdeaLine({ title: "x", summary: "word ".repeat(80) });
+    expect(long.length).toBeLessThanOrEqual(140);
+    expect(long.endsWith("…")).toBe(true);
   });
 });

@@ -13,6 +13,7 @@ vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock("@/components/upgrade/payment-modal-lazy", () => ({ PaymentModal: () => null }));
 vi.mock("@/components/media/storage-peaks-card", () => ({ StoragePeaksCard: () => null }));
 vi.mock("@/components/dashboard/shopper-cap-card", () => ({ ShopperCapCard: () => null }));
+vi.mock("@/components/peaks/peaks-overview", () => ({ PeaksOverview: () => null }));
 vi.mock("@/components/peaks/charge-record-card", () => ({ ChargeRecordCard: () => null }));
 vi.mock("@/hooks/use-peaks-packs", async (orig) => ({
   ...(await orig<typeof import("@/hooks/use-peaks-packs")>()),
@@ -38,7 +39,7 @@ describe("the Peaks page with no active plan (A1)", () => {
   it("says no active plan with the plan link, with no cap, reset date or 'resets monthly' header", () => {
     h.balance = noPlan;
     const html = renderToStaticMarkup(<PeaksPage />);
-    expect(html).toContain("No active plan. Choose a plan to resume.");
+    expect(html).toContain("No active subscription. Choose a subscription to resume.");
     expect(html).toContain('href="/dashboard/settings/billing"');
     expect(html).not.toMatch(/Resets on|remaining|% used|Resets monthly/);
   });
@@ -46,9 +47,9 @@ describe("the Peaks page with no active plan (A1)", () => {
   it("switches buying off with the reason and does not sell packs that cannot be spent", () => {
     h.balance = noPlan;
     const html = renderToStaticMarkup(<PeaksPage />);
-    expect(html).toContain("Peaks can&#x27;t be spent without an active plan, so buying is switched off.");
+    expect(html).toContain("Peaks can&#x27;t be spent without an active subscription, so buying is switched off.");
     expect(html.match(/buying is switched off/g)).toHaveLength(1); // the description says it once
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Buy<\/button>/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Buy · [^<]*<\/button>/);
   });
 
   it("buying waits for the balance: while it loads, Buy is disabled (never live and then off)", () => {
@@ -56,15 +57,15 @@ describe("the Peaks page with no active plan (A1)", () => {
     h.balance = base;
     const html = renderToStaticMarkup(<PeaksPage />);
     h.loading = false;
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Buy<\/button>/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Buy · [^<]*<\/button>/);
   });
 
-  it("an ordinary balance is unchanged: its cap, its reset date and a live Buy", () => {
+  it("an ordinary balance is unchanged: no warning banner, its reset line and a live Buy", () => {
     h.balance = base;
     const html = renderToStaticMarkup(<PeaksPage />);
-    expect(html).toMatch(/remaining/);
     expect(html).toContain("Resets monthly on your billing date.");
-    expect(html).not.toContain("No active plan");
-    expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>Buy<\/button>/);
+    expect(html).not.toContain("is not answering shoppers");
+    expect(html).not.toContain("No active subscription");
+    expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>Buy · [^<]*<\/button>/);
   });
 });

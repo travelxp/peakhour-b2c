@@ -21,6 +21,17 @@ export interface NavCopy {
   description: string;
   /** Former or alternative names, searchable in the command menu. */
   aliases?: string[];
+  /**
+   * What the command menu calls it when the sidebar label alone is ambiguous ("Home" exists in four pillars:
+   * "Content home"). The sidebar still shows `label`.
+   */
+  menuLabel?: string;
+  /**
+   * A page that still renders at its old route and is not in the Console sidebar any more. The entry stays so that page keeps its
+   * nav-copy name and its title check until its lane turns the route into a redirect and deletes the entry. Legacy entries are
+   * left out of the command menu (the new route's entry carries the old name as an alias).
+   */
+  legacy?: boolean;
 }
 
 export const MAX_DESCRIPTION = 80;
@@ -32,21 +43,21 @@ export const MAX_DESCRIPTION = 80;
 export const NEEDS_OK_HREF = "/dashboard/content/needs-ok";
 export const NEEDS_OK_LABEL = "Needs your OK";
 
-/** Top-level sidebar items, keyed by href. */
+/** Top-level sidebar items, keyed by href. The sidebar has four groups (Today, Grow, Store, Account), see dashboard-nav.ts. */
 export const PILLAR_COPY: Record<string, NavCopy> = {
   "/dashboard/overview": {
     label: "Home",
     description: "What happened today and what needs your attention.",
     aliases: ["Overview"],
   },
-  "/dashboard/integrations": {
-    label: "Connected accounts",
-    description: "Link your store, Google, social and ad accounts.",
-    aliases: ["Integrations"],
-  },
   "/dashboard/inbox": {
     label: "Inbox",
     description: "Customer messages and replies in one place.",
+  },
+  "/dashboard/leads": {
+    label: "Leads",
+    description: "People who asked to hear from you, with a next step for each.",
+    aliases: ["Enquiries"],
   },
   "/dashboard/content": {
     label: "Content",
@@ -58,30 +69,31 @@ export const PILLAR_COPY: Record<string, NavCopy> = {
   },
   "/dashboard/growth": {
     label: "Growth",
-    description: "Ads and growth actions, with your approval and your rules.",
+    description: "Ads and growth actions, with your approval and your limits.",
   },
   "/dashboard/commerce": {
     label: "Commerce",
     description: "Run your online store: products, stock, prices and shoppers.",
   },
   "/dashboard/presence": {
-    label: "Local presence",
-    description: "Your Google Business Profile, listings and local reviews.",
-    aliases: ["Presence", "Google Business Profile"],
+    label: "Presence",
+    description: "Your Google listing, reviews and the changes you asked for.",
+    aliases: ["Local presence", "Google Business Profile"],
   },
-  "/dashboard/insights/analytics": {
-    label: "Reports",
-    description: "How your website and Google search are performing.",
-    aliases: ["Insights"],
+  "/dashboard/website/traffic": {
+    label: "Website",
+    description: "Visitors, Google search and the pages Peakhour publishes.",
+    aliases: ["Reports"],
   },
-  "/dashboard/ask": {
-    label: "Ask Peakhour",
-    description: "Ask a question or give an instruction in plain words.",
-  },
-  "/dashboard/tasks": {
+  "/dashboard/activity": {
     label: "Activity",
     description: "Work Peakhour is doing for you right now, and what finished.",
     aliases: ["Tasks"],
+  },
+  "/dashboard/integrations": {
+    label: "Connected accounts",
+    description: "Link your store, Google, social and ad accounts.",
+    aliases: ["Integrations"],
   },
   "/dashboard/drive": {
     label: "Drive",
@@ -96,6 +108,11 @@ export const PILLAR_COPY: Record<string, NavCopy> = {
     label: "Settings",
     description: "Your account, team, billing and preferences.",
   },
+  // Ask is in the header (Ask or go to, Cmd+K), not the sidebar; the page stays as a deep link.
+  "/dashboard/ask": {
+    label: "Ask Peakhour",
+    description: "Ask a question or give an instruction in plain words.",
+  },
 };
 
 /**
@@ -109,9 +126,46 @@ export const PLAN_COPY: NavCopy = {
   aliases: ["Strategy", "Planning"],
 };
 
-/** Sub-links inside a pillar, keyed by href. */
+/** Sub-links inside a pillar, keyed by href. Entries marked `legacy` belong to a route that still renders but has left the sidebar. */
 export const SUB_COPY: Record<string, NavCopy> = {
+  // Inbox
+  "/dashboard/inbox": {
+    label: "Conversations",
+    menuLabel: "Inbox",
+    description: "Customer messages, with what each one is waiting on.",
+  },
+  "/dashboard/inbox/asks": {
+    label: "What customers ask about",
+    description: "The questions that keep coming up, and what to answer.",
+    aliases: ["Insights", "Topics"],
+  },
+  "/dashboard/inbox/results": {
+    label: "Support results",
+    description: "How fast and how well questions are answered.",
+  },
+
+  // Leads
+  "/dashboard/leads": {
+    label: "Leads",
+    description: "People who asked to hear from you, with a next step for each.",
+  },
+  "/dashboard/leads/companies": {
+    label: "Companies paying attention",
+    description: "Companies that keep looking at your posts, to follow up.",
+    aliases: ["Company radar"],
+  },
+
   // Content
+  "/dashboard/content": {
+    label: "Home",
+    menuLabel: "Content home",
+    description: "What needs you, what your posts earned and what went out.",
+  },
+  "/dashboard/content/plan": {
+    label: "Plan",
+    description: "What to post about: ideas, holidays, news and your own.",
+    aliases: ["Strategy", "Planning", "Content plan", "Strategist", "Industry news", "Holidays & events", "Content sources"],
+  },
   "/dashboard/content/create": {
     label: "Create",
     description: "Write a post, start a page, or open one of your channels.",
@@ -122,54 +176,35 @@ export const SUB_COPY: Record<string, NavCopy> = {
     description: "Everything waiting for your approval, in one list.",
     aliases: ["Auto-publish", "Autopilot", "Approvals"],
   },
-  "/dashboard/pages": {
-    label: "Web pages",
-    description: "Pages on your website that Peakhour writes and keeps fresh.",
-    aliases: ["Pages"],
-  },
-  "/dashboard/content/sources": {
-    label: "Content sources",
-    description: "Sites and feeds Peakhour reads to ground what it writes.",
-    aliases: ["Sources"],
-  },
-  "/dashboard/content/news": {
-    label: "Industry news",
-    description: "News in your field that you can react to or write about.",
-    aliases: ["News Desk"],
-  },
-  "/dashboard/strategist": {
-    label: "Content plan",
-    description: "The topics and angles Peakhour plans to cover next.",
-    aliases: ["Strategist"],
+  "/dashboard/content/comments": {
+    label: "Comments",
+    description: "Public comments on your posts, across every channel.",
   },
   "/dashboard/calendar": {
-    label: "Publishing calendar",
+    label: "Calendar",
     description: "What goes out, where and when.",
-    aliases: ["Calendar"],
+    aliases: ["Publishing calendar"],
   },
-  "/dashboard/content/ledger": {
+  "/dashboard/content/results": {
     label: "Results",
     description: "What your published content earned: visits, leads and sales.",
     aliases: ["Ledger"],
   },
-  "/dashboard/content/seasonal-events": {
-    label: "Holidays & events",
-    description: "Seasonal moments Peakhour should plan content around.",
-    aliases: ["Seasonal Events"],
+  "/dashboard/content/linkedin": {
+    label: "LinkedIn",
+    description: "Your LinkedIn posts, results and comments.",
   },
 
-  // Studio. "Ideas" shares the pillar's href, as Content's "All content" does.
+  // Studio. "Make" shares the pillar's href.
   "/dashboard/studio": {
-    label: "Ideas",
-    description: "Post ideas for you, each with the reason behind it.",
+    label: "Make",
+    menuLabel: "Studio",
+    description: "Make previews from your products, each with the reason behind it.",
+    aliases: ["Ideas"],
   },
   "/dashboard/studio/shortlist": {
     label: "Shortlist",
     description: "Previews you liked, waiting to be made final.",
-  },
-  "/dashboard/studio/library": {
-    label: "Library",
-    description: "What you've made, and the product photos Studio uses.",
   },
   "/dashboard/studio/learned": {
     label: "What we've learned",
@@ -178,67 +213,72 @@ export const SUB_COPY: Record<string, NavCopy> = {
 
   // Growth
   "/dashboard/growth": {
-    label: "Growth overview",
-    description: "Is your growth working? The short answer, first.",
-    aliases: ["Growth home"],
+    label: "Home",
+    menuLabel: "Growth home",
+    description: "What your ads earned, what they cost and what needs you.",
+    aliases: ["Growth overview", "Get started"],
   },
   "/dashboard/growth/decisions": {
-    label: "Suggested actions",
+    label: "Decisions",
     description: "Changes Peakhour proposes. Approve, edit or decline each.",
-    aliases: ["Decisions"],
+    aliases: ["Suggested actions"],
   },
-  "/dashboard/growth/channels": {
-    label: "Ad channels & budget",
-    description: "Where your ads run and how much can be spent.",
-    aliases: ["Channels & money", "Ads"],
+  "/dashboard/growth/campaigns": {
+    label: "Campaigns",
+    description: "Your ad campaigns, their spend and what they earned.",
+    aliases: ["Ads", "Ad campaigns", "Ad channels & budget", "Audiences", "Ad creatives", "Tracking"],
   },
-  "/dashboard/growth/learning": {
+  "/dashboard/growth/working": {
     label: "What's working",
     description: "What Peakhour has learned from your results so far.",
     aliases: ["Learning"],
   },
   "/dashboard/growth/goals": {
     label: "Goals",
-    description: "What your plan is for, each goal's share and target.",
-    aliases: [],
+    description: "What your ads are for, each goal's share and target.",
+  },
+  // Pre-redesign Growth routes that still render (the Growth lanes redirect them, then delete these entries).
+  "/dashboard/growth/channels": {
+    label: "Ad channels & budget",
+    description: "Where your ads run and how much can be spent.",
+    legacy: true,
+  },
+  "/dashboard/growth/learning": {
+    label: "What's working",
+    description: "What Peakhour has learned from your results so far.",
+    legacy: true,
   },
   "/dashboard/growth/rules": {
     label: "Guardrails",
     description: "The limits and preferences Peakhour must follow.",
     aliases: ["Rules"],
+    legacy: true,
   },
   "/dashboard/growth/start": {
     label: "Get started",
     description: "Set your goals and limits so Growth can begin.",
     aliases: ["First run"],
+    legacy: true,
   },
   "/dashboard/ads": {
     label: "Ad campaigns",
     description: "Create and manage your ad campaigns yourself.",
+    legacy: true,
   },
 
   // Commerce
   "/dashboard/commerce": {
-    label: "Store overview",
+    label: "Home",
+    menuLabel: "Commerce home",
     description: "Your store at a glance and what Peakhour did for it.",
-    aliases: ["Command Center", "Commerce Command Center"],
+    aliases: ["Store overview", "Command Center", "Commerce Command Center", "Sales channels", "Channels"],
   },
-  "/dashboard/commerce/channels": {
-    label: "Sales channels",
-    description: "The storefronts and marketplaces connected to Peakhour.",
-    aliases: ["Channels"],
-  },
-  "/dashboard/commerce/autopilot": {
-    label: "Auto-merchandising",
-    description: "Let Peakhour reorder, retitle and promote products for you.",
-    aliases: ["Autopilot", "Commerce Autopilot"],
-  },
-  "/dashboard/commerce/catalog": {
+  "/dashboard/commerce/products": {
     label: "Products",
     description: "Your product listings, titles and descriptions.",
     aliases: ["Catalog"],
   },
-  "/dashboard/commerce/inventory": {
+  "/dashboard/commerce/stock": {
     label: "Stock",
     description: "What is in stock, what is low and what is running out.",
     aliases: ["Inventory"],
@@ -248,62 +288,94 @@ export const SUB_COPY: Record<string, NavCopy> = {
     description: "Prices and discounts, with suggestions you can approve.",
   },
   "/dashboard/commerce/reviews": {
-    label: "Reviews",
-    description: "Customer reviews to read, answer and show off.",
+    label: "Product reviews",
+    description: "Reviews of your products to read, answer and show off.",
+    aliases: ["Reviews"],
   },
   "/dashboard/commerce/assistant": {
     label: "Shopper assistant",
     description: "The chat helper that answers shoppers on your store.",
-    aliases: ["Assistant"],
+    aliases: ["Assistant", "Assistant answers", "Knowledge base"],
   },
-  "/dashboard/commerce/knowledge": {
-    label: "Assistant answers",
-    description: "Facts and policies the shopper assistant answers from.",
-    aliases: ["Knowledge base"],
-  },
-  "/dashboard/commerce/win-back": {
+  "/dashboard/commerce/carts": {
     label: "Abandoned carts",
     description: "Follow up with shoppers who left without buying.",
     aliases: ["Win back carts", "Win-back"],
   },
-  "/dashboard/commerce/broadcasts": {
+  "/dashboard/commerce/promos": {
     label: "Promo messages",
     description: "Send an offer or announcement to your customers.",
     aliases: ["Broadcasts"],
   },
+  // Presence
+  "/dashboard/presence": {
+    label: "Home",
+    menuLabel: "Presence home",
+    description: "How your Google listing is doing and what needs you.",
+  },
+  "/dashboard/presence/listing": {
+    label: "Listing",
+    description: "Your name, hours, photos and links on Google.",
+  },
+  "/dashboard/presence/reviews": {
+    label: "Reviews",
+    menuLabel: "Google reviews",
+    description: "Google reviews to answer, and how to get more.",
+  },
+  "/dashboard/presence/requests": {
+    label: "Requests",
+    description: "Changes you asked Google for, and where each stands.",
+  },
 
-  // Insights
-  "/dashboard/insights/analytics": {
-    label: "Website traffic",
+  // Website
+  "/dashboard/website/traffic": {
+    label: "Traffic",
+    menuLabel: "Website traffic",
     description: "Visitors, where they came from and what they did.",
     aliases: ["Web Analytics", "Google Analytics"],
   },
-  "/dashboard/insights/search-console": {
+  "/dashboard/website/search": {
     label: "Google search",
     description: "How your site appears in Google results and which queries.",
     aliases: ["Search Console"],
+  },
+  "/dashboard/website/pages": {
+    label: "Web pages",
+    description: "Pages Peakhour writes and publishes for your business.",
+    aliases: ["Pages"],
+  },
+  "/dashboard/studio/library": {
+    label: "Library",
+    description: "What you've made, and the product photos Studio uses.",
+    legacy: true,
   },
 
   // Settings
   "/dashboard/settings": {
     label: "General",
+    menuLabel: "Settings",
     description: "Business name, brand and the basics of your account.",
-  },
-  "/dashboard/settings/preferences": {
-    label: "Preferences",
-    description: "Notifications, language and how Peakhour behaves for you.",
   },
   "/dashboard/settings/team": {
     label: "Team",
     description: "Invite teammates and choose what each can do.",
   },
-  "/dashboard/settings/whatsapp": {
-    label: "Peakhour on WhatsApp",
-    description: "Chat with Peakhour yourself on WhatsApp.",
+  "/dashboard/settings/autonomy": {
+    label: "Autonomy",
+    description: "How much each part of Peakhour may do without asking, and its limits.",
+    aliases: ["Guardrails", "Rules", "Emergency stop", "Autopilot"],
   },
   "/dashboard/settings/billing": {
     label: "Billing",
-    description: "Your plan, invoices and payment method.",
+    description: "Your subscription, invoices and payment method.",
+  },
+  "/dashboard/settings/preferences": {
+    label: "Preferences",
+    description: "Notifications, language and how Peakhour behaves for you.",
+  },
+  "/dashboard/settings/whatsapp": {
+    label: "Peakhour on WhatsApp",
+    description: "Chat with Peakhour yourself on WhatsApp.",
   },
   "/dashboard/settings/tickets": {
     label: "Support tickets",

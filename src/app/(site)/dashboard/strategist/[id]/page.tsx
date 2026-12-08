@@ -1,5 +1,6 @@
 "use client";
 
+import { RoleFence } from "@/components/role-fence";
 import { PageShell, PageHeader } from "@/components/dashboard/page-shell";
 import { useState, useCallback } from "react";
 import dynamic from "next/dynamic";
@@ -93,11 +94,11 @@ export default function IdeaDetailPage() {
       {/* Back + Header */}
       <div>
         <button
-          onClick={() => router.push("/dashboard/strategist")}
+          onClick={() => router.push("/dashboard/content/plan")}
           className="mb-4 flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
         >
           <ArrowLeft className="h-4 w-4" />
-          Back to Pipeline
+          Back to Plan
         </button>
 
         <div className="mb-2 flex items-center gap-2">
@@ -118,7 +119,7 @@ export default function IdeaDetailPage() {
               size="md"
               onChanged={(change) => {
                 if (change.deleted) {
-                  router.push("/dashboard/strategist");
+                  router.push("/dashboard/content/plan");
                 } else {
                   queryClient.invalidateQueries({ queryKey: ["idea-detail", ideaId] });
                 }
@@ -172,6 +173,7 @@ export default function IdeaDetailPage() {
         {activePanel === "brief" && <BriefTab idea={idea} ideaId={ideaId} onRefresh={refresh} />}
         {activePanel === "write" && <WriteTab idea={idea} ideaId={ideaId} onRefresh={refresh} />}
         {activePanel === "review" && (
+          <RoleFence needs="edit" what="approve or reject content">
           <ReviewTab
             idea={idea}
             loading={loading}
@@ -184,8 +186,13 @@ export default function IdeaDetailPage() {
               if (!ok) throw new Error("reject-review failed");
             }}
           />
+          </RoleFence>
         )}
-        {activePanel === "publish" && <PublishTab idea={idea} loading={loading} onPublish={() => action("publish")} onScheduled={refresh} />}
+        {activePanel === "publish" && (
+          <RoleFence needs="edit" what="publish content">
+            <PublishTab idea={idea} loading={loading} onPublish={() => action("publish")} onScheduled={refresh} />
+          </RoleFence>
+        )}
         {activePanel === "versions" && <VersionsTab ideaId={ideaId} />}
       </div>
     </PageShell>

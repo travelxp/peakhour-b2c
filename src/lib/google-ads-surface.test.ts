@@ -12,6 +12,7 @@ import {
   type GoogleAdsManagedRoute,
 } from "./google-ads-surface";
 import { ADS_CHANNELS } from "@/app/(site)/dashboard/ads/ads-channels";
+import { basePathOf } from "./api-routes-source";
 
 /**
  * ★★G-15 — the Google panel reaches Google Ads only through the managed
@@ -430,7 +431,7 @@ describe("★★G-15 — the prefix and the routes are peakhour-api's", () => {
 
   it.skipIf(!present)("★★GOOGLE_ADS_PREFIX is the mount the api serves", () => {
     const index = readSibling(ROUTES_INDEX);
-    const base = /new Hono<[^>]*>\(\)\.basePath\("([^"]+)"\)/.exec(index)?.[1];
+    const base = basePathOf(index);
     const imp = /import (\w+) from "\.\/google-ads\/index\.js";/.exec(index)?.[1];
     expect(base).toBe("/v1");
     expect(imp).toBeTruthy();

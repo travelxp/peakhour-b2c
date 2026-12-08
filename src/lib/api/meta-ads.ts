@@ -74,6 +74,8 @@ export interface MetaCampaign {
   stopTime?: string;
   createdTime: string;
   updatedTime: string;
+  /** Peakhour has this campaign on record for this business. `false`: made outside Peakhour (Ads Manager), so it cannot be changed here. Absent from an older api: taken as on record. */
+  onRecord?: boolean;
 }
 
 export interface MetaAdSet {
@@ -89,6 +91,8 @@ export interface MetaAdSet {
   targeting?: Record<string, unknown>;
   startTime?: string;
   endTime?: string;
+  /** Peakhour has this ad set's campaign on record for this business. `false`: made outside Peakhour (Ads Manager), so it cannot be changed here. Absent from an older api: taken as on record. */
+  onRecord?: boolean;
 }
 
 export interface MetaAd {
@@ -98,6 +102,13 @@ export interface MetaAd {
   status: string;
   creativeId: string;
   createdTime: string;
+  /** Peakhour has this ad's campaign on record for this business. `false`: made outside Peakhour (Ads Manager), so it cannot be changed here. Absent from an older api: taken as on record. */
+  onRecord?: boolean;
+
+  /** What the ad is really doing (`IN_PROCESS`, `PENDING_REVIEW`, `DISAPPROVED`, `WITH_ISSUES`, `ACTIVE`, `PAUSED`, `CAMPAIGN_PAUSED`...). Absent from an older api. */
+  effectiveStatus?: string;
+  /** Meta's own review lines, when it gave any. */
+  reviewFeedback?: string[];
 }
 
 /** Every figure optional: absent means META DID NOT REPORT IT, never zero. */
@@ -206,7 +217,26 @@ export class MetaLaunchError extends Error {
   }
 }
 
+/** RG-M-08: one thing Meta lets an ad set target, as `GET /targeting-search` names it. */
+export type MetaTargetingKind = "interest" | "behavior" | "location";
+export interface MetaTargetingItem {
+  kind: MetaTargetingKind;
+  id: string;
+  name: string;
+  /** People Meta estimates it reaches, as a range; null when Meta gave none. Interests and behaviours only. */
+  audienceSize?: { lower: number; upper: number } | null;
+  path?: string[];
+  /** Locations: the place kind the locations editor takes, `country`, `region`, `city` or `postcode`. */
+  type?: string;
+  /** Locations: the place's country (a postcode entry carries it). */
+  countryCode?: string;
+}
+
 export const metaAdsApi = {
+  /** Meta's targeting catalogue (a read: viewers may search, nothing is charged). `q` is 1 to 100 characters. */
+  searchTargeting: (kind: MetaTargetingKind, q: string, limit = 10) =>
+    api.get<{ items: MetaTargetingItem[]; truncated: boolean }>(metaAdsUrl("/v1/meta/ads/targeting-search"), { kind, q, limit: String(limit) }),
+
   listAdAccounts: () =>
     api.get<MetaAdAccountsResponse>(metaAdsUrl("/v1/meta/ads/ad-accounts")),
 

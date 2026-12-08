@@ -35,6 +35,8 @@ const data = (over: Partial<MemoryRead> = {}): MemoryRead => ({
   totalLines: 1,
   trends: { approvedPosts: 3, enough: false, needs: 10, comparable: false, firstMonth: null, now: null, lines: [] },
   pooledOptIn: false,
+  learnFromHearts: true,
+  finalsAsExamples: true,
   ...over,
 });
 const trends = (over: Partial<MemoryTrends> = {}): MemoryTrends => ({
@@ -51,7 +53,7 @@ const trends = (over: Partial<MemoryTrends> = {}): MemoryTrends => ({
   ],
   ...over,
 });
-const actions = { onStop: () => {}, onSave: async () => true, onAdd: async () => true, onPooled: () => {}, onExport: () => {}, onWipe: () => {} };
+const actions = { onStop: () => {}, onSave: async () => true, onAdd: async () => true, onPooled: () => {}, onPrivacy: () => {}, onExport: () => {}, onWipe: () => {} };
 const render = (over: Partial<Parameters<typeof MemoryView>[0]> = {}) =>
   renderToStaticMarkup(<MemoryView status="ready" data={data()} proTools={false} canChange onRetry={() => {}} actions={actions} {...over} />);
 
@@ -63,11 +65,11 @@ describe("memory page states", () => {
   });
   it("error: an error with Retry, never the empty state", () => {
     const html = render({ status: "error", data: undefined });
-    expect(html).toContain("couldn&#x27;t load what we&#x27;ve learned about you");
-    expect(html).toContain("Retry");
+    expect(html).toContain("Couldn&#x27;t load what we&#x27;ve learned about you");
+    expect(html).toContain("Try again");
     expect(html).not.toContain("Nothing learned yet");
   });
-  it("ready with no data is also an error, never a blank page", () => expect(render({ data: undefined })).toContain("Retry"));
+  it("ready with no data is also an error, never a blank page", () => expect(render({ data: undefined })).toContain("Try again"));
   it("offline: says so", () => expect(render({ status: "offline", data: undefined })).toContain("offline"));
   it("empty: the spec's words, with See ideas; the rules and privacy still show", () => {
     const html = render({ data: data({ lines: [] }) });
@@ -140,14 +142,14 @@ describe("learned lines", () => {
 describe("rules that always win", () => {
   it("are shown apart, with no edit or stop control, and a link to the Brand Kit", () => {
     const html = render({ proTools: true });
-    const rules = html.slice(html.indexOf("Rules that always win"), html.indexOf("Is it getting better?"));
+    const rules = html.slice(html.indexOf("Rules that always win"), html.indexOf("Privacy"));
     expect(rules).toContain("Your logo and legal text stay as they are.");
     expect(rules).toContain("Health claims follow IN rules.");
     expect(rules).toContain("Learning never overrides these.");
     expect(rules).toContain('href="/dashboard/drive?tab=brand"');
     expect(rules).not.toContain("Stop using");
     expect(rules).not.toContain(">Edit<");
-    expect(rules.match(/Change in Brand Kit/g)).toHaveLength(1);
+    expect(rules.match(/Edit in Brand Kit/g)).toHaveLength(1);
   });
   it("two rules with the same words both draw", () => {
     const rule = { text: "Same words.", changeIn: null } as const;
@@ -207,17 +209,35 @@ describe("trend and privacy", () => {
   it("the switch waits while a change is on its way", () => {
     expect(render({ pooledBusy: true })).toMatch(/role="switch"[^>]*disabled=""/);
   });
+  it("the two privacy switches are labelled, on by default, and the old not-available note is gone", () => {
+    const html = render();
+    expect(html).toContain('for="studio-learn-hearts"');
+    expect(html).toContain("Learn from my hearts and edits");
+    expect(html).toContain('for="studio-finals-examples"');
+    expect(html).toContain("Use my finals as examples");
+    expect(html).not.toContain("Not available yet");
+    expect(html.match(/aria-checked="true"/g)).toHaveLength(2);
+  });
+  it("each switch shows what the api says, and waits while a change is on its way", () => {
+    const off = render({ data: data({ learnFromHearts: false }) });
+    expect(off.match(/aria-checked="true"/g)).toHaveLength(1);
+    expect(off.match(/aria-checked="false"/g)).toHaveLength(2); // the opt-in is off too
+    const busy = render({ privacyBusy: true });
+    expect(busy.match(/id="studio-(learn-hearts|finals-examples)"[^>]*disabled=""/g) ?? busy.match(/role="switch"[^>]*disabled=""/g)).not.toBeNull();
+    const viewer = render({ canChange: false });
+    expect((viewer.match(/disabled=""/g) ?? []).length).toBeGreaterThanOrEqual(3);
+  });
   it("on shows checked", () => expect(render({ data: data({ pooledOptIn: true }) })).toContain('aria-checked="true"'));
   it("Export and Wipe are there; a viewer cannot wipe or change the switch", () => {
     const html = render();
     expect(html).toContain("Export");
-    expect(html).toContain("Wipe everything we&#x27;ve learned");
+    expect(html).toContain("Forget everything Studio learned");
     const viewer = render({ canChange: false });
-    const wipe = viewer.slice(viewer.lastIndexOf("<button", viewer.indexOf("Wipe everything")), viewer.indexOf("Wipe everything"));
+    const wipe = viewer.slice(viewer.lastIndexOf("<button", viewer.indexOf("Forget everything Studio learned")), viewer.indexOf("Forget everything Studio learned"));
     expect(wipe).toContain('disabled=""');
   });
   it("the wipe confirmation says it cannot be undone and the Library is untouched", () => {
-    expect(STUDIO_COPY.learned.wipeBody).toBe("This can't be undone. Your Library isn't touched.");
+    expect(STUDIO_COPY.learned.wipeBody).toBe("This can't be undone. Your files in Drive stay.");
   });
 });
 

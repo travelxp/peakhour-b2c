@@ -14,6 +14,7 @@ import {
   metaAdsUrl,
 } from "./meta-ads-surface";
 import { ADS_CHANNELS } from "@/app/(site)/dashboard/ads/ads-channels";
+import { basePathOf } from "./api-routes-source";
 
 /**
  * ★★M-13 — *"no surface creates a campaign invisible to the monitor."*
@@ -401,11 +402,11 @@ describe("★★M-13 — the prefix and the routes are peakhour-api's, not ours"
       // wording — while the router is mounted `/meta/ads` under
       // `.basePath("/v1")`. Nothing is served at `/v1/meta-ads`, so the whole
       // guard matched nothing and reported it as a pass. ★Read the MOUNT.
-      const base = /new Hono<[^>]*>\(\)\.basePath\("([^"]+)"\)/.exec(routesIndex!);
+      const base = basePathOf(routesIndex!);
       const mount = /v1\.route\("([^"]+)", metaAdsRoutes\)/.exec(routesIndex!);
-      expect(base, "could not find the v1 basePath in peakhour-api").not.toBeNull();
+      expect(base, "could not find the v1 basePath in peakhour-api").toBe("/v1");
       expect(mount, "could not find the metaAdsRoutes mount in peakhour-api").not.toBeNull();
-      expect(`${base![1]}${mount![1]}`).toBe(META_ADS_PREFIX);
+      expect(`${base}${mount![1]}`).toBe(META_ADS_PREFIX);
     },
   );
 

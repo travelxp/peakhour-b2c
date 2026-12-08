@@ -57,6 +57,10 @@ export interface ReviewSummary {
   timedCount: number;
   medianResponseMs: number | null;
   worstRecent: WorstReview[];
+  /** Reviews per star over EVERY review the network has sent (all time, exact). Absent from an older api. */
+  ratingDistribution?: Record<"1" | "2" | "3" | "4" | "5", number>;
+  /** How many reviews the distribution counts: those with a 1-5 rating. */
+  ratedEver?: number;
 }
 
 /** `GET /v1/presence/reviews/summary`: the window, and one entry per network (none when no network is connected and none has sent a review). */
@@ -247,8 +251,8 @@ export interface UnansweredCta {
  */
 export const REVIEW_SUMMARY_QUERY_KEY = ["presence-review-summary"] as const;
 
-/** Where the Inbox's review lane lives. */
-export const INBOX_REVIEWS_HREF = "/dashboard/inbox?tab=reviews";
+/** Where the waiting reviews live: the Presence › Reviews queue, filtered to those waiting. */
+export const PRESENCE_REVIEWS_WAITING_HREF = "/dashboard/presence/reviews?filter=waiting";
 
 /**
  * The one thing on this card a merchant can act on.
@@ -265,7 +269,7 @@ export function unansweredCta(summary: ReviewSummary): UnansweredCta | null {
   if (summary.unanswered === 0) return null;
   return {
     label: `Answer ${summary.unanswered} waiting review${summary.unanswered === 1 ? "" : "s"}`,
-    href: INBOX_REVIEWS_HREF,
+    href: PRESENCE_REVIEWS_WAITING_HREF,
   };
 }
 
@@ -295,4 +299,21 @@ export function inboxTabFromParam(value: string | null | undefined): InboxTab {
   if (value === "questions") return "insights";
   if (value === "reviews" || value === "leads" || value === "insights" || value === "ask") return value;
   return "conversations";
+}
+
+/**
+ * The star bars of the Rating card. All time when the api sent the distribution; otherwise the reviews loaded on the page, and the card
+ * says so (`allTime: false`). Never a made-up share: a bar is a count over the population named.
+ */
+export function ratingBars(
+  summary: Pick<ReviewSummary, "ratingDistribution" | "ratedEver"> | undefined,
+  loaded: ReadonlyArray<{ rating: number | undefined }>,
+): { allTime: boolean; rated: number; buckets: Array<{ stars: 1 | 2 | 3 | 4 | 5; count: number }> } {
+  const stars = [5, 4, 3, 2, 1] as const;
+  if (summary?.ratingDistribution && typeof summary.ratedEver === "number") {
+    const d = summary.ratingDistribution;
+    return { allTime: true, rated: summary.ratedEver, buckets: stars.map((s) => ({ stars: s, count: d[String(s) as "1"] ?? 0 })) };
+  }
+  const buckets = stars.map((s) => ({ stars: s, count: loaded.filter((l) => l.rating === s).length }));
+  return { allTime: false, rated: buckets.reduce((n, b) => n + b.count, 0), buckets };
 }
