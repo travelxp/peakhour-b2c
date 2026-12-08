@@ -8,6 +8,9 @@ import { ApiError } from "@/lib/api";
 import { roleAtLeast, runConfirm, type AskActionCard } from "@/lib/api/ask";
 import { useOrgRole } from "@/hooks/use-autonomy-page";
 
+/** Refusals whose own sentence says who may do it ("Only the approvers named for this business ..."): shown as the api wrote them, not as a role. */
+const NAMED_REFUSALS = new Set(["NOT_AN_APPROVER", "NOT_AUTHORISED"]);
+
 /**
  * The generic Ask card (`action_card`): a title, a body, a price, and ONE confirm that goes through the same route the page itself uses.
  * Ask only proposes; the member's press is the action. The role notice is courtesy: the api checks the role again on the route.
@@ -24,7 +27,8 @@ export function ActionCardView({ card, confirmed = false, onConfirmed }: { card:
   const [state, setState] = useState<"idle" | "pending" | "done" | "error">("idle");
   const [problem, setProblem] = useState<string | null>(null);
   // Both must agree: the api's `canConfirm` (its view of the session) and this app's own role check. The route checks again.
-  const allowed = card.canConfirm !== false && roleAtLeast(role, card.confirm.minRole);
+  // An approve-decision card follows the ROUTE's rule (a named approver), which the api works out and sends as `canConfirm`: a role cannot say it, so the api's word stands.
+  const allowed = card.canConfirm !== false && ((card.kind === "approve_decision" && card.canConfirm === true) || roleAtLeast(role, card.confirm.minRole));
   const done = confirmed || state === "done";
 
   // Returned to the ui-sdk button, which stays pending (and ignores a second press) until it settles.
@@ -38,7 +42,7 @@ export function ActionCardView({ card, confirmed = false, onConfirmed }: { card:
       void qc.invalidateQueries();
     } catch (err) {
       setState("error");
-      setProblem(err instanceof ApiError ? (err.status === 403 ? roleNotice(card.confirm.minRole) : err.message) : "That did not work. Please try again.");
+      setProblem(err instanceof ApiError ? (err.status === 403 && !NAMED_REFUSALS.has(err.code) ? roleNotice(card.confirm.minRole) : err.message) : "That did not work. Please try again.");
     }
   }
 

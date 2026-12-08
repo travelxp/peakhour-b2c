@@ -64,11 +64,21 @@ function Title({ children }: { children: React.ReactNode }) {
 }
 
 /** The read-only line a part shows once answered. */
-function Answered({ title, said, slot, done = "Answered" }: { title: string; said: string; slot: string; done?: string }) {
+export type AnsweredBy = ReadonlyMap<string, { by: string; at: string }>;
+
+/** "Picked by Tara, 6 Dec, 09:41": who answered and when (RA-ASK-11). A time that does not parse is left out. */
+export function pickedLine(by: { by: string; at: string }): string {
+  const d = new Date(by.at);
+  const when = Number.isNaN(d.getTime()) ? "" : `, ${d.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`;
+  return `Picked by ${by.by}${when}. It can no longer be changed here; ask again to change it.`;
+}
+
+function Answered({ title, said, slot, done = "Answered", by }: { title: string; said: string; slot: string; done?: string; by?: { by: string; at: string } }) {
   return (
     <div data-slot={slot} data-answered="" className={cn(BOX, "bg-muted/40")}>
       <Title>{title}</Title>
       <span className="inline-flex items-center gap-1 text-micro font-medium text-success"><Check className="size-3.5" aria-hidden /> {said ? `You answered: ${said}` : done}</span>
+      {by && <span data-slot="answered-by" className="block text-micro text-muted-foreground">{pickedLine(by)}</span>}
     </div>
   );
 }
@@ -386,14 +396,14 @@ export function ProgressView({ part, name, busy = false }: { part: ProgressPart;
 // ── the message's parts ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** Draws the parts of one `ui` output. `answered` maps a key to the person's reply in words (empty when only the api remembers it). */
-export function AnswerParts({ parts, answered, env }: { parts: KeyedPart[]; answered: ReadonlyMap<string, string>; env: PartEnv }) {
+export function AnswerParts({ parts, answered, answeredBy, env }: { parts: KeyedPart[]; answered: ReadonlyMap<string, string>; answeredBy?: AnsweredBy; env: PartEnv }) {
   return (
     <>
       {parts.map(({ key, part }, n) => {
         const name = nameOf(part.type === "setting_editor" ? part.row.label : part.title, env.ordinal, n, parts.length);
         const said = answered.get(key);
         if (said !== undefined && (part.type === "choice" || part.type === "form" || part.type === "setting_editor")) {
-          return <Answered key={key} slot={`answer-${part.type}`} title={part.type === "setting_editor" ? `${part.row.label} · ${part.planName}` : part.title} said={part.type === "setting_editor" ? "" : said} done={part.type === "setting_editor" ? "Saved to the plan, paused" : "Answered"} />;
+          return <Answered key={key} slot={`answer-${part.type}`} title={part.type === "setting_editor" ? `${part.row.label} · ${part.planName}` : part.title} said={part.type === "setting_editor" ? "" : said} done={part.type === "setting_editor" ? "Saved to the plan, paused" : "Answered"} {...(answeredBy?.get(key) ? { by: answeredBy.get(key)! } : {})} />;
         }
         switch (part.type) {
           case "choice": return <ChoiceView key={key} k={key} part={part} name={name} env={env} />;

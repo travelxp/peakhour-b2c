@@ -122,7 +122,7 @@ export function AskConversation({
   useEffect(() => {
     feedbackRef.current = feedback;
   });
-  const { ids: confirmedCards, mark: markConfirmed, markPart } = useConfirmedCards(threadId);
+  const { ids: confirmedCards, mark: markConfirmed, markPart, answeredBy } = useConfirmedCards(threadId);
   // Same identity while its entries are the same, so the memoised messages are not drawn again on every streamed token.
   const answeredNow = answeredParts(confirmedCards, messages);
   const answeredRef = useRef(answeredNow);
@@ -220,6 +220,7 @@ export function AskConversation({
             confirmedCards={confirmedCards}
             onCardConfirmed={markConfirmed}
             answered={answered}
+            answeredBy={answeredBy}
             onAnswer={onAnswer}
             onPartAnswered={markPart}
           />
