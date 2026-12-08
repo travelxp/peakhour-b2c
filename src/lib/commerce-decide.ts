@@ -51,10 +51,17 @@ export function approvalToast(answer: unknown): ApprovalToast {
 /** The api refusals whose sentence is written for the merchant. Anything else (a network error, a 500) says nothing of its own. */
 const KNOWN_REFUSALS = new Set(["OFFER_NOT_READY"]);
 
-/** A refused approve: the api's own sentence for a known refusal code only, else a plain one. */
+/** A refused approve: the api's own sentence for a known refusal code, a plain sentence for a decided, expired or missing action
+ *  (★retrying cannot help those), else "Please try again." (network errors and 5xx only). */
 export function approvalFailure(error: unknown): string {
   if (error instanceof ApiError && KNOWN_REFUSALS.has(error.code) && error.message) return error.message;
   if (error instanceof ApiError && error.code === "NOT_AUTHORISED") return DECIDER_REASON;
+  if (error instanceof ApiError && error.status === 404) return "This action no longer exists. The list has been refreshed.";
+  if (error instanceof ApiError && error.status === 409) {
+    return /expired/i.test(error.message)
+      ? "This action has expired, so it can't be approved. The list has been refreshed."
+      : "This action was already decided, so it can't be approved again. The list has been refreshed.";
+  }
   return "Please try again.";
 }
 

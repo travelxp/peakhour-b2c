@@ -43,6 +43,12 @@ describe("approvalToast (OA5-2)", () => {
     expect(approvalFailure(new ApiError("NOT_AUTHORISED", "You do not have authority over ads", 403))).toBe("Only an owner or admin can change live prices.");
     expect(approvalFailure(null)).toBe("Please try again.");
   });
+  it("a decided, expired or missing action says so; retrying is kept for network errors and 5xx", () => {
+    expect(approvalFailure(new ApiError("CONFLICT", "Action is approved, can't be approved", 409))).toMatch(/already decided/);
+    expect(approvalFailure(new ApiError("CONFLICT", "Action is expired, can't be approved", 409))).toMatch(/expired/);
+    expect(approvalFailure(new ApiError("NOT_FOUND", "Action not found", 404))).toMatch(/no longer exists/);
+    expect(approvalFailure(new ApiError("INTERNAL", "boom", 503))).toBe("Please try again.");
+  });
 });
 
 describe("rejectReason (OA5-3)", () => {

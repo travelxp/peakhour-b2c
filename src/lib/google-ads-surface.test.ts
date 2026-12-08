@@ -38,6 +38,13 @@ const PANEL = "src/app/(site)/dashboard/ads/_components/google-ads-panel.tsx";
 const CLIENT = "src/lib/api/google-ads.ts";
 const VIEW = "src/lib/google-ads-view.ts";
 
+/** The api now writes `const V1 = "/v1"; new Hono().basePath(V1)` (api#2240); an older checkout wrote the literal. Read either. */
+function basePathOf(index: string): string | undefined {
+  const arg = /new Hono<[^>]*>\(\)\.basePath\((?:"([^"]+)"|(\w+))\)/.exec(index);
+  if (!arg) return undefined;
+  if (arg[1]) return arg[1];
+  return new RegExp(`const ${arg[2]} = "([^"]+)"`).exec(index)?.[1];
+}
 describe("★★G-15 — no b2c file names a Google ads path but the client", () => {
   const all = sourceFiles(SRC);
   const scanned = all.filter((f) => !ALLOWED.includes(rel(f)));
@@ -430,7 +437,7 @@ describe("★★G-15 — the prefix and the routes are peakhour-api's", () => {
 
   it.skipIf(!present)("★★GOOGLE_ADS_PREFIX is the mount the api serves", () => {
     const index = readSibling(ROUTES_INDEX);
-    const base = /new Hono<[^>]*>\(\)\.basePath\("([^"]+)"\)/.exec(index)?.[1];
+    const base = basePathOf(index);
     const imp = /import (\w+) from "\.\/google-ads\/index\.js";/.exec(index)?.[1];
     expect(base).toBe("/v1");
     expect(imp).toBeTruthy();

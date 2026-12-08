@@ -69,6 +69,13 @@ const SIBLING_ROUTE_FILE = fileURLToPath(
 );
 
 // ══════════════════════════════════════════════════════════════════════════
+/** The api now writes `const V1 = "/v1"; new Hono().basePath(V1)` (api#2240); an older checkout wrote the literal. Read either. */
+function basePathOf(index: string): string | undefined {
+  const arg = /new Hono<[^>]*>\(\)\.basePath\((?:"([^"]+)"|(\w+))\)/.exec(index);
+  if (!arg) return undefined;
+  if (arg[1]) return arg[1];
+  return new RegExp(`const ${arg[2]} = "([^"]+)"`).exec(index)?.[1];
+}
 describe("★★M-13 — b2c points at no Meta passthrough", () => {
   const all = sourceFiles(SRC);
   const scanned = all.filter((f) => !SELF.includes(rel(f)));
@@ -401,11 +408,11 @@ describe("★★M-13 — the prefix and the routes are peakhour-api's, not ours"
       // wording — while the router is mounted `/meta/ads` under
       // `.basePath("/v1")`. Nothing is served at `/v1/meta-ads`, so the whole
       // guard matched nothing and reported it as a pass. ★Read the MOUNT.
-      const base = /new Hono<[^>]*>\(\)\.basePath\("([^"]+)"\)/.exec(routesIndex!);
+      const base = basePathOf(routesIndex!);
       const mount = /v1\.route\("([^"]+)", metaAdsRoutes\)/.exec(routesIndex!);
       expect(base, "could not find the v1 basePath in peakhour-api").not.toBeNull();
       expect(mount, "could not find the metaAdsRoutes mount in peakhour-api").not.toBeNull();
-      expect(`${base![1]}${mount![1]}`).toBe(META_ADS_PREFIX);
+      expect(`${base}${mount![1]}`).toBe(META_ADS_PREFIX);
     },
   );
 

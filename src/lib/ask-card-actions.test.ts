@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { GOOGLE_ADS_PREFIX } from "./google-ads-surface";
 import { ASK_CARD_ACTIONS, cardActionFor, isPlainRoute } from "./ask-card-actions";
 
 const R = "/v1/growth/v2/decisions/d1/approve";
@@ -27,7 +28,7 @@ describe("the Ask card allowlist", () => {
   it("runs a pause card only with a pause body, on the channel's own route and word", () => {
     const meta = "/v1/meta/ads/campaigns/120000001/status";
     expect(cardActionFor("pause_campaign", "PATCH", meta, { status: "PAUSED" })?.verb).toBe("Pause campaign");
-    expect(cardActionFor("pause_campaign", "PATCH", "/v1/google/ads/campaigns/abc/status", { status: "PAUSED" })?.verb).toBe("Pause campaign");
+    expect(cardActionFor("pause_campaign", "PATCH", `${GOOGLE_ADS_PREFIX}/campaigns/abc/status`, { status: "PAUSED" })?.verb).toBe("Pause campaign");
     expect(cardActionFor("pause_campaign", "PATCH", "/v1/linkedin/ads/managed-campaigns/abc/status", { status: "paused" })?.verb).toBe("Pause campaign");
     for (const b of [{ status: "ACTIVE" }, { status: "DELETED" }, { status: "PAUSED", x: 1 }, { status: "paused" }, [], null, undefined, "PAUSED"]) expect(cardActionFor("pause_campaign", "PATCH", meta, b), JSON.stringify(b)).toBeNull();
     expect(cardActionFor("pause_campaign", "PATCH", "/v1/linkedin/ads/managed-campaigns/abc/status", { status: "PAUSED" })).toBeNull();
