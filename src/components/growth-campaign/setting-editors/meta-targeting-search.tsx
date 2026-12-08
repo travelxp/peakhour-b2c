@@ -28,7 +28,7 @@ export function MetaTargetingSearch({ kind, label, onPick, disabled, placeholder
   const [typed, setTyped] = React.useState("");
   const { query, ready, waiting } = useMetaTargetingSearch(kind, typed);
   const data = ready && !query.isError ? query.data : undefined;
-  const byValue = React.useMemo(() => new Map((data ?? []).map((i) => [`${i.kind}:${i.id}`, i] as const)), [data]);
+  const byValue = React.useMemo(() => new Map<string, MetaTargetingItem>((data ?? []).map((i) => [`${i.kind}:${i.id}`, i])), [data]);
   const options = React.useMemo(() => [...byValue].map(([value, i]) => ({ value, label: i.name })), [byValue]);
   const searching = ready && (waiting || query.isFetching);
   const failure = ready && query.isError ? searchFailure(query.error) : null;
