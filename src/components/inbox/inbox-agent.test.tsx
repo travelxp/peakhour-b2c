@@ -113,18 +113,20 @@ const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20
 describe("parts that load on demand", () => {
   it("the reply box takes typing before the menu code arrives, keeps the text, and keeps the focus", async () => {
     const store = createComposerStore();
-    await mount(composer({ store }), { settled: false });
+    // sync acts until the caret is placed: no turn passes, so a cached module cannot swap the stand-in out from under the typing
+    await mount(composer({ store }), { settled: false, sync: true });
     const fallback = document.querySelector<HTMLTextAreaElement>('textarea[data-loading="true"]')!;
     expect(fallback, "a stand-in textarea shows at once").toBeTruthy();
     expect(fallback.disabled).toBe(false);
     expect(fallback.getAttribute("aria-label")).toBe("Reply to the shopper");
-    await act(async () => {
+    act(() => {
       fallback.focus();
       const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
       set.call(fallback, "hello there");
       fallback.dispatchEvent(new Event("input", { bubbles: true }));
+      fallback.setSelectionRange(3, 3);
     });
-    fallback.setSelectionRange(3, 3);
+    expect(fallback.isConnected, "the caret was placed in the stand-in").toBe(true);
     expect(store.get(THREAD).text).toBe("hello there");
     await loaded();
     const real = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Reply to the shopper"]')!;
