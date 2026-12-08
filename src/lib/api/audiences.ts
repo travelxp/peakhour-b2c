@@ -1,4 +1,4 @@
-import { api } from "@/lib/api";
+import { api, newActionKey } from "@/lib/api";
 
 /**
  * /v1/audiences — the Autonomous Audience Engine's client.
@@ -416,7 +416,7 @@ export const audiencesApi = {
     api.post<AudiencePlanResponse>(
       "/v1/audiences/plan",
       body,
-      quoteToken ? { "x-peaks-quote": quoteToken } : undefined,
+      { ...newActionKey(), ...(quoteToken ? { "x-peaks-quote": quoteToken } : {}) },
     ),
 
   correctProfile: (corrections: CorrectionInput[]) =>

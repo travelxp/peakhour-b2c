@@ -23,7 +23,7 @@ const h = vi.hoisted(() => ({
   patch: vi.fn(),
 }));
 
-vi.mock("@/lib/api", () => ({ api: { get: h.get, post: h.post, patch: h.patch } }));
+vi.mock("@/lib/api", () => ({ api: { get: h.get, post: h.post, patch: h.patch }, newActionKey: () => ({ "Idempotency-Key": "click-test-0001" }) }));
 
 const { audiencesApi, AUDIENCE_OBJECTIVES } = await import("./audiences");
 
@@ -81,13 +81,13 @@ describe("audiencesApi", () => {
   it("plans a portfolio on the platform-agnostic path", async () => {
     h.post.mockResolvedValue({ planId: "p1", sets: [], refusal: null });
     await audiencesApi.plan({ objective: "lead_generation" });
-    // ⏸THE THIRD ARGUMENT IS `undefined`, NOT ABSENT (P-10). A caller that
+    // ⏸THE THIRD ARGUMENT CARRIES THE CLICK'S KEY (L1) AND NO `x-peaks-quote` WHEN THERE IS NO RECEIPT (P-10). A caller that
     // showed no price sends no receipt, and the api then charges the live
     // rate card — the behaviour every caller had before quotes existed.
     expect(h.post).toHaveBeenCalledWith(
       "/v1/audiences/plan",
       { objective: "lead_generation" },
-      undefined,
+      { "Idempotency-Key": expect.stringMatching(/^click-/) },
     );
   });
 
@@ -102,7 +102,7 @@ describe("audiencesApi", () => {
     expect(h.post).toHaveBeenCalledWith(
       "/v1/audiences/plan",
       { objective: "lead_generation" },
-      { "x-peaks-quote": "signed.receipt.here" },
+      { "Idempotency-Key": expect.stringMatching(/^click-/), "x-peaks-quote": "signed.receipt.here" },
     );
   });
 
@@ -116,7 +116,7 @@ describe("audiencesApi", () => {
     expect(h.post).toHaveBeenCalledWith(
       "/v1/audiences/plan",
       { objective: "lead_generation" },
-      undefined,
+      { "Idempotency-Key": expect.stringMatching(/^click-/) },
     );
   });
 

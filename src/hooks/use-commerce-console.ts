@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "@/lib/api";
+import { api, newActionKey } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
 import type { ConsoleWindow } from "@/components/console/window";
@@ -221,6 +221,6 @@ export function useSendPromoTest() {
 export function useRewritePromo() {
   const { store } = useScope();
   return useMutation({
-    mutationFn: async (args: { templateBody: string; bodyParams: string[]; hint?: string }) => (await api.post<{ bodyParams: string[] }>(store.path(consolePaths.promoRewrite), args)).bodyParams,
+    mutationFn: async (args: { templateBody: string; bodyParams: string[]; hint?: string }) => (await api.post<{ bodyParams: string[] }>(store.path(consolePaths.promoRewrite), args, newActionKey())).bodyParams,
   });
 }

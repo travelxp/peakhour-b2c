@@ -6,7 +6,6 @@ import { useState, useCallback } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api, newActionKey } from "@/lib/api";
-import { API_BASE_URL } from "@/lib/api";
 import { pipelineIdeasQuery } from "@/lib/nav-queries";
 import { Button } from "@/components/ui/button";
 import { ActionCost } from "@/components/dashboard/action-cost";
@@ -170,8 +169,8 @@ export default function StrategistPage() {
     setGenResult(null);
 
     try {
-      const res = await fetch(`${API_BASE_URL}/v1/content/weekly-plan`, { credentials: "include" });
-      if (!res.ok) { toast.error("Failed to plan week"); setGenerating(false); setGenProgress(null); setGenMode(null); return; }
+      // A POST with a per-click key (S6-03): the plan costs Peaks, so a link or a prefetch must not run it, and a retry is one charge.
+      const res = await api.streamPost("/v1/content/weekly-plan", undefined, newActionKey());
       await readSSEStream(res, setGenProgress, setGenResult, (msg) => toast.error(msg));
       queryClient.invalidateQueries({ queryKey: ["pipeline-ideas"] });
     } catch (err) {
