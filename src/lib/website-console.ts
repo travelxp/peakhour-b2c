@@ -142,3 +142,11 @@ export function webPageHistoryLine(kind: "published" | "sent-back", row: { visit
   const why = row.sourceMetadata?.rejectedReason?.trim();
   return why ? `Why: ${why}` : "";
 }
+
+/** The PUT body for choosing a Search Console site: the chosen one is the default, every other property already chosen is kept (with its channel) and is not. */
+export function chooseGscSiteBody(current: ReadonlyArray<{ siteUrl?: string; channel?: string }>, siteUrl: string) {
+  const kept = current
+    .filter((p): p is { siteUrl: string; channel?: string } => !!p.siteUrl && p.siteUrl !== siteUrl)
+    .map((p) => ({ siteUrl: p.siteUrl, ...(p.channel ? { channel: p.channel } : {}), isDefault: false }));
+  return { properties: [{ siteUrl, isDefault: true }, ...kept] };
+}

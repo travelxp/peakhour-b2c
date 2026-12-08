@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { clickRatePct, compareValue, countedIn, ordersTile, SEARCH_WINDOWS, searchFigures, webPageHistoryLine, searchWindow, snapApiWindow, TRAFFIC_WINDOWS, sourceLabel, syncedWords, webPageAddress, WEB_PAGES_BANNER, WEB_PAGES_HOST } from "@/lib/website-console";
+import { chooseGscSiteBody, clickRatePct, compareValue, countedIn, ordersTile, SEARCH_WINDOWS, searchFigures, webPageHistoryLine, searchWindow, snapApiWindow, TRAFFIC_WINDOWS, sourceLabel, syncedWords, webPageAddress, WEB_PAGES_BANNER, WEB_PAGES_HOST } from "@/lib/website-console";
+
+describe("choosing a Search Console site", () => {
+  it("with nothing chosen, the site becomes the one default property", () => {
+    expect(chooseGscSiteBody([], "sc-domain:a.example")).toEqual({ properties: [{ siteUrl: "sc-domain:a.example", isDefault: true }] });
+  });
+  it("keeps every property already chosen (and its channel) as non-default, and never lists the chosen site twice", () => {
+    const body = chooseGscSiteBody([{ siteUrl: "https://b.example/", channel: "blog" }, { siteUrl: "sc-domain:a.example" }, { siteUrl: "" }], "sc-domain:a.example");
+    expect(body).toEqual({ properties: [{ siteUrl: "sc-domain:a.example", isDefault: true }, { siteUrl: "https://b.example/", channel: "blog", isDefault: false }] });
+  });
+});
 
 describe("web page addresses", () => {
   it("publishes on pages.peakhour.ai, never on the merchant's own site", () => {

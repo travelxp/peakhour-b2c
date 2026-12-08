@@ -21,7 +21,7 @@ import { useLocale } from "@/hooks/use-locale";
 import { describeActionPage, stripUnsafeText } from "@/lib/search-action-page";
 import { BreakdownTable } from "@/components/console/breakdown-table";
 import { WindowPicker, useWindow } from "@/components/console/window-picker";
-import { clickRatePct, SEARCH_WINDOWS, searchWindow, snapApiWindow, syncedWords } from "@/lib/website-console";
+import { chooseGscSiteBody, clickRatePct, SEARCH_WINDOWS, searchWindow, snapApiWindow, syncedWords } from "@/lib/website-console";
 import { useSetAskEntityIds } from "@/providers/ask-context-provider";
 
 interface ConnectionStatus {
@@ -32,7 +32,7 @@ interface ConnectionStatus {
 }
 interface CapabilitiesResponse {
   account?: { extra?: { sites?: Array<{ siteUrl: string; permissionLevel: string }> } };
-  properties?: Array<{ siteUrl: string }>;
+  properties?: Array<{ siteUrl: string; channel?: string }>;
 }
 type ActionType = "win_the_click" | "improve_ranking" | "create_content" | "double_down";
 interface SearchAction {
@@ -176,6 +176,17 @@ export function SearchView() {
     },
     onError: (e: Error) => toast.error(e.message ?? "Sync failed"),
   });
+  // Connected with no site chosen: the verified sites are offered here, and the choice is the one the sync reads (`config.properties[]`, the first as default).
+  const chooseMut = useMutation({
+    mutationFn: (siteUrl: string) => api.put("/v1/integrations/google_search_console/gsc-properties", chooseGscSiteBody(capQ.data?.properties ?? [], siteUrl)),
+    onSuccess: () => {
+      toast.success("Site chosen. Numbers will fill in after the next sync.");
+      void qc.invalidateQueries({ queryKey: ["integration-cap"] });
+      void qc.invalidateQueries({ queryKey: ["integration-status"] });
+      void qc.invalidateQueries({ queryKey: ["search-insights"] });
+    },
+    onError: (e: Error) => toast.error(e.message ?? "Could not choose that site"),
+  });
   useSetAskEntityIds({ siteUrl: insightsQ.data?.siteUrl ?? property });
 
   const status = statusQ.data;
@@ -214,7 +225,20 @@ export function SearchView() {
   let body: React.ReactNode;
   if (insightsQ.isPending) body = <LoadingState shape="tiles" label="Loading your search numbers" />;
   else if (insightsQ.isError || !data) body = <ErrorState what="your search numbers" reason="This is usually temporary." onRetry={() => void insightsQ.refetch()} />;
-  else if (!data.configured) body = <EmptyState title="Finish setup" text={sites.length === 0 ? "This Google account has no verified Search Console site yet. Verify your site in Search Console; it appears here within the hour." : "Pick which verified property to track from Connected accounts."} action={<Button asChild size="sm"><Link href="/dashboard/integrations">Go to Connected accounts</Link></Button>} />;
+  else if (!data.configured && sites.length === 0) body = <EmptyState title="No verified site yet" text="Google Search Console is connected, but this Google account has no verified Search Console site yet. Verify your site in Search Console; it appears here within the hour, with no need to reconnect." action={<Button asChild size="sm"><Link href="/dashboard/integrations">Go to Connected accounts</Link></Button>} />;
+  else if (!data.configured) body = (
+    <ListCard title="Connected · choose a site">
+      <p className="text-sm text-muted-foreground">Google Search Console is connected. Choose which verified site to track to start seeing insights.</p>
+      <ul className="flex flex-col gap-1">
+        {sites.map((s) => (
+          <li key={s.siteUrl} className="flex items-center justify-between gap-2 rounded border px-2 py-1">
+            <span className="font-mono text-xs">{s.siteUrl}</span>
+            <Button size="sm" variant="outline" disabled={chooseMut.isPending} onClick={() => chooseMut.mutate(s.siteUrl)}>Use this site</Button>
+          </li>
+        ))}
+      </ul>
+    </ListCard>
+  );
   else if (data.pending) body = <EmptyState title="Gathering your data" text="Search Console is connected and the first sync is on its way. Check back shortly, or press Sync now." />;
   else {
     const dg = data.digest;
