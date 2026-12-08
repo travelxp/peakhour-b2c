@@ -41,10 +41,15 @@ export const sameDetailed = (a: string, b: string): boolean => {
   return x && y ? x.word === y.word && x.id === y.id : a.trim() === b.trim();
 };
 
-/** A Meta place as the locations editor's entry. Null for a type the editor cannot hold. */
+/**
+ * A Meta place as the locations editor's entry, in the form the api's `geoOf` takes: a country's key is its two-letter code, a region's and a city's is Meta's numeric key,
+ * a postcode's is `CC:code` (Meta's key already is) with its country beside it. Null for a type the editor cannot hold.
+ */
 export function locationEntry(item: MetaTargetingItem): LocationEntry | null {
-  const kind = item.type === "country" ? "country" : item.type === "region" ? "region" : item.type === "city" ? "city" : item.type === "zip" ? "postcode" : null;
-  return kind ? { kind, key: item.id, name: item.name } : null;
+  const kind = item.type === "country" || item.type === "region" || item.type === "city" || item.type === "postcode" ? item.type : null;
+  if (!kind) return null;
+  const country = item.countryCode && /^[A-Z]{2}$/.test(item.countryCode) ? item.countryCode : /^([A-Z]{2}):/.exec(item.id)?.[1];
+  return { kind, key: item.id, name: item.name, ...(kind === "postcode" && country ? { country } : {}) };
 }
 
 /** "1.2M to 3M people": Meta's range, in short form. Null when Meta gave none. */

@@ -61,7 +61,7 @@ const type = (_agent: unknown, v: string) => act(async () => {
 
 describe("RG-M-08 detailed targeting picker", () => {
   it("searches after the debounce, keyed by kind and words; nothing is asked for under two characters", async () => {
-    search.mockResolvedValue({ items: [] });
+    search.mockResolvedValue({ items: [], truncated: false });
     const { agent } = await mount();
     await type(agent, "y");
     await wait(450);
@@ -77,12 +77,13 @@ describe("RG-M-08 detailed targeting picker", () => {
   });
 
   it("picking a result adds a chip in the saved kind:id:name shape; the chip can be removed; a duplicate is not added", async () => {
-    search.mockResolvedValue({ items: [{ kind: "interest", id: "6003107902433", name: "Yoga", path: ["Interests", "Fitness"], audienceSize: { lower: 1_000_000, upper: 2_000_000 } }] });
+    search.mockResolvedValue({ items: [{ kind: "interest", id: "6003107902433", name: "Yoga", path: ["Interests", "Fitness"], audienceSize: { lower: 1_000_000, upper: 2_000_000 } }], truncated: true });
     const { seen, agent } = await mount();
     await type(agent, "yoga");
     await until("Interests > Fitness");
     expect(document.body.textContent).toContain("Interests > Fitness");
     expect(document.body.textContent).toContain("1M to 2M people");
+    expect(document.body.textContent).toContain("Showing the first results; type more to narrow");
     const pick = () => act(async () => { (document.querySelector("[role=option]") as HTMLElement).click(); });
     await pick();
     expect(seen.at(-1)).toEqual(["interests:6003107902433:Yoga"]);
@@ -112,7 +113,7 @@ describe("RG-M-08 detailed targeting picker", () => {
     await type(agent, "yoga");
     await until("could not search");
     expect(document.querySelector("[data-slot=targeting-error]")?.textContent ?? "").toContain("Meta could not search just now.");
-    search.mockResolvedValue({ items: [] });
+    search.mockResolvedValue({ items: [], truncated: false });
     await act(async () => { await agent.act({ steps: [{ ref: "Retry Meta search for detailed targeting", action: "press" }] }); });
     await wait(50);
     expect(search).toHaveBeenCalledTimes(2);
@@ -126,8 +127,10 @@ describe("RG-M-08 saved shape", () => {
     expect(detailedString("behavior", { id: "6002714895372", name: "Frequent  travellers" })).toBe("behaviors:6002714895372:Frequent travellers");
     expect(parseDetailed("interests:6003107902433:Yoga: hot")).toEqual({ word: "interests", id: "6003107902433", name: "Yoga: hot" });
     expect(detailedString("interest", { id: "1", name: "x".repeat(300) }, 140).length).toBeLessThanOrEqual(140);
-    expect(locationEntry({ kind: "location", id: "2418779", name: "Pune", type: "city" })).toEqual({ kind: "city", key: "2418779", name: "Pune" });
-    expect(locationEntry({ kind: "location", id: "US:94025", name: "94025", type: "zip" })).toEqual({ kind: "postcode", key: "US:94025", name: "94025" });
+    expect(locationEntry({ kind: "location", id: "2418779", name: "Pune", type: "city", countryCode: "IN" })).toEqual({ kind: "city", key: "2418779", name: "Pune" });
+    expect(locationEntry({ kind: "location", id: "US:94025", name: "94025", type: "postcode", countryCode: "US" })).toEqual({ kind: "postcode", key: "US:94025", name: "94025", country: "US" });
+    expect(locationEntry({ kind: "location", id: "IN", name: "India", type: "country", countryCode: "IN" })).toEqual({ kind: "country", key: "IN", name: "India" });
+    expect(locationEntry({ kind: "location", id: "2418", name: "Kerala", type: "region" })).toEqual({ kind: "region", key: "2418", name: "Kerala" });
     expect(locationEntry({ kind: "location", id: "x", name: "x", type: "geo_market" })).toBeNull();
   });
 });

@@ -21,7 +21,7 @@ export function useMetaTargetingSearch(kind: MetaTargetingKind, typed: string) {
   const ready = q.length >= TARGETING_SEARCH_MIN;
   const query = useQuery({
     queryKey: ["meta-targeting-search", kind, q],
-    queryFn: () => metaAdsApi.searchTargeting(kind, q).then((r) => { return r.items; }),
+    queryFn: () => metaAdsApi.searchTargeting(kind, q),
     enabled: ready,
     staleTime: 5 * 60_000,
     retry: false,

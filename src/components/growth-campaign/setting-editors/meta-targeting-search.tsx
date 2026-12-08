@@ -27,7 +27,8 @@ export function searchFailure(err: unknown): { text: string; retry: boolean } {
 export function MetaTargetingSearch({ kind, label, onPick, disabled, placeholder }: { kind: MetaTargetingKind; label: string; onPick: (item: MetaTargetingItem) => void; disabled?: boolean; placeholder?: string }) {
   const [typed, setTyped] = React.useState("");
   const { query, ready, waiting } = useMetaTargetingSearch(kind, typed);
-  const data = ready && !query.isError ? query.data : undefined;
+  const data = ready && !query.isError ? query.data?.items : undefined;
+  const truncated = ready && !query.isError && query.data?.truncated === true;
   const byValue = React.useMemo(() => new Map<string, MetaTargetingItem>((data ?? []).map((i) => [`${i.kind}:${i.id}`, i])), [data]);
   const options = React.useMemo(() => [...byValue].map(([value, i]) => ({ value, label: i.name })), [byValue]);
   const searching = ready && (waiting || query.isFetching);
@@ -50,6 +51,7 @@ export function MetaTargetingSearch({ kind, label, onPick, disabled, placeholder
           </div>
         ) : null}
         {ready && !searching && !failure && options.length === 0 ? <div data-slot="targeting-empty" className="px-2 py-1.5 text-muted-foreground">No matches</div> : null}
+        {truncated && !searching ? <div data-slot="targeting-truncated" className="px-2 py-1.5 text-micro text-muted-foreground">Showing the first results; type more to narrow</div> : null}
         <ComboboxEmpty>{() => null}</ComboboxEmpty>
         <ComboboxList>
           {(s) => (s.items as Array<{ value: string; label: string }>).map((o) => {
