@@ -11,4 +11,13 @@ export interface EditorProps<V> {
   /** The plan's currency, for money rows. */
   currency?: string;
   disabled?: boolean;
+  /** Places only: what the channel cannot do with a place, each with the one-line reason shown in its place ("Radius works for Search only"). */
+  places?: PlacesLimits;
+}
+
+export interface PlacesLimits {
+  /** No radius and no dropped pin; the one-line reason, shown above the places. */
+  noRadius?: string;
+  /** No place left out (the reason is the one above). */
+  noExclude?: boolean;
 }

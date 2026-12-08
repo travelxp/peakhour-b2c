@@ -26,6 +26,28 @@ describe("Campaigns grouped under their plan", () => {
     expect(html).toContain("/dashboard/growth/campaigns/g1?channel=google");
     expect(html).toContain("/dashboard/growth/campaigns/p1/started");
   });
+  it("★RG-P-01 a TikTok campaign joins its plan group and the table instead of crashing the page", () => {
+    const plan: CampaignPlan = { ...base, id: "p2", name: "TikTok plan", status: "started", start: { at: "x", outcome: "all_started", channels: [{ channel: "tiktok", state: "started", campaignId: "t1" }] } };
+    const { groups, rest } = groupByPlan([row("tiktok", "t1", 20)], [plan]);
+    expect(rest).toEqual([]);
+    const html = renderToStaticMarkup(<PlanGroups groups={groups} data={data} />);
+    expect(html).toContain("TikTok");
+    expect(html).toContain("/dashboard/growth/campaigns/t1?channel=tiktok");
+  });
+  it("★RG-P-02 a Meta campaign opens by the platform id (the page reads the platform's list), not Peakhour's row id", () => {
+    const plan: CampaignPlan = { ...base, id: "p3", name: "Meta plan", status: "started", start: { at: "x", outcome: "all_started", channels: [{ channel: "meta", state: "started", campaignId: "aaaaaaaaaaaaaaaaaaaaaaaa" }] } };
+    const r = { ...row("meta", "aaaaaaaaaaaaaaaaaaaaaaaa", 5), platformCampaignId: "120000" } as CampaignRow;
+    const html = renderToStaticMarkup(<PlanGroups groups={groupByPlan([r], [plan]).groups} data={data} />);
+    expect(html).toContain("/dashboard/growth/campaigns/120000?channel=meta");
+    expect(html).not.toContain("campaigns/aaaaaaaaaaaaaaaaaaaaaaaa?");
+  });
+  it("★a paused campaign an earlier Start made stays under its plan by planId, even when the latest record no longer names it", () => {
+    const plan: CampaignPlan = { ...base, id: "p4", name: "Retried plan", status: "start_failed", start: { at: "x", outcome: "rolled_back", channels: [{ channel: "google", state: "started", campaignId: "g9" }] } };
+    const old = { ...row("meta", "m-old", 7), planId: "p4" } as CampaignRow;
+    const { groups, rest } = groupByPlan([row("google_ads", "g9", 3), old, row("meta", "m-other", 1)], [plan]);
+    expect(groups[0]!.items.map((i) => i.row.id).sort()).toEqual(["g9", "m-old"]);
+    expect(rest.map((r) => r.id)).toEqual(["m-other"]);
+  });
   it("draws nothing when no plan has a campaign in the list", () => {
     expect(renderToStaticMarkup(<PlanGroups groups={[]} data={data} />)).toBe("");
   });

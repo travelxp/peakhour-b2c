@@ -1,5 +1,4 @@
 import { channelBudget, goalByKey, type CampaignPlan } from "@/lib/api/campaign-plan";
-import { parseBrief } from "@/lib/campaign-brief";
 import type { DateRangeValue, KeywordsValue, LocationEntry, LocationsValue, PickedValue, ScheduleValue, SettingOption, SettingRow, SettingValue, SettingsChannelKey } from "@/lib/channel-settings-spec";
 
 /** The value the merchant set on the plan for this row, or undefined when none. */
@@ -93,10 +92,9 @@ export function settingValue(plan: CampaignPlan, channel: SettingsChannelKey, ro
     }
     case "dates":
       return plan.startDate && plan.endDate ? `${plan.startDate} to ${plan.endDate}` : row.startText;
-    case "locations": {
-      const where = parseBrief(plan.brief.text).where;
-      return where ?? row.startText;
-    }
+    // ★The brief's places are only words: no channel reads them, so a channel with no places of its own runs in the business's country. Say that, never the brief's places.
+    case "locations":
+      return "Your business's country";
     case "landingUrl":
       return plan.landingUrl.trim() ? plan.landingUrl.trim() : row.startText;
     case "name":

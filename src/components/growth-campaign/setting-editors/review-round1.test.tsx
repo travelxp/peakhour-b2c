@@ -16,7 +16,7 @@ const { createAgent } = await import("@ui-sdk/react/agent");
 const { SettingEditor } = await import("./index");
 const { OfferFields } = await import("../plan-pickers");
 const { LiveFieldEditor, liveName } = await import("../live-field-editors");
-const { HoldoutRegionPicker, LinkedInPostRow } = await import("../plan-sections");
+const { LinkedInPostRow } = await import("../plan-sections");
 const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
 const { PillButton } = await import("../sdk-controls");
 const { planAgentAllow, PAUSE_SENTENCE } = await import("@/lib/agent-allow");
@@ -177,17 +177,6 @@ describe("what an agent may press without a person", () => {
   });
 });
 
-describe("the holdout region picker", () => {
-  it("writes holdoutRegion once a place and a two-letter country are given, and clears it when both go", async () => {
-    const out: unknown[] = [];
-    const agent = await show(<HoldoutRegionPicker onChange={(r) => out.push(r)} />);
-    await set(agent, "Hold out region", "Thrissur");
-    expect(out).toEqual([]);
-    await set(agent, "Hold out country", "in");
-    expect(out.at(-1)).toEqual({ country: "IN", regionKey: "thrissur", label: "Thrissur" });
-  });
-});
-
 describe("the LinkedIn post picker", () => {
   const mountRow = (onChange: (u: string | undefined) => void, urn?: string) =>
     show(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><LinkedInPostRow urn={urn} onChange={onChange} /></QueryClientProvider>);
@@ -211,15 +200,6 @@ describe("the LinkedIn post picker", () => {
 });
 
 describe("round 2", () => {
-  it("a holdout key is never empty, in any script, and the label is capped", async () => {
-    const { holdoutRegionKey } = await import("../plan-sections");
-    expect(holdoutRegionKey("Thrissur")).toBe("thrissur");
-    expect(holdoutRegionKey("New Delhi")).toBe("new-delhi");
-    expect(holdoutRegionKey("मुंबई")).toBe("मुंबई");
-    expect(holdoutRegionKey("!!!").length).toBeGreaterThan(0);
-    expect(holdoutRegionKey("x".repeat(300)).length).toBeLessThanOrEqual(80);
-  });
-
   it("closing the locations picker with unsaved places saves them", async () => {
     const agent = await show(<Held r={row({ key: "locations", type: "locations", label: "Locations" })} channel="meta" />);
     await set(agent, "Meta locations", "Kochi");

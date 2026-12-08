@@ -18,7 +18,7 @@ vi.mock("@/lib/api", () => {
 
 const { ApiError } = await import("@/lib/api");
 const {
-  PLAN_API_GAPS, activeApps, activeChannels, applyWords, channelBudget, channelStateWord, connectedChannels, dailySpend, draftPlan, focusChannelFrom, forecastReason, planApi, planDays, planName, planToBody,
+  PLAN_API_GAPS, PLAN_GOALS, activeApps, activeChannels, applyWords, channelBudget, channelStateWord, connectedChannels, dailySpend, draftPlan, focusChannelFrom, forecastReason, planApi, planDays, planName, planToBody,
   completeOffer, offerGap, preflightBlocksStart, planUnclearQuestion, preflight, preflightSummary, profitGuardReason, sharePercents, splitBudget, startHeadline, startSummary, toggleApp, withFocusChannel,
 } = await import("./campaign-plan");
 type CampaignPlan = import("./campaign-plan").CampaignPlan;
@@ -197,6 +197,16 @@ describe("the server calls", () => {
     expect(body.status).toBe("draft");
     expect(planToBody({ ...plan(), status: "saved_paused" }).status).toBe("saved_paused");
   });
+  it("★RG-G-06 sends the stock guard's days only when one is set, so a save does not erase one Ask set", () => {
+    expect(planToBody(plan())).not.toHaveProperty("stockGuardDays");
+    expect(planToBody({ ...plan(), stockGuardDays: 7 }).stockGuardDays).toBe(7);
+  });
+  it("★RG-G-10 says the LinkedIn objective Start sends: the api's LINKEDIN_OBJECTIVE (orders and win-back are website traffic)", () => {
+    // Mirror of api `adapters/ads/plan-start/common.ts` LINKEDIN_OBJECTIVE, in the words of the LinkedIn Objective row's options.
+    const WORDS: Record<string, string> = { website_traffic: "Website visits", lead_generation: "Lead generation", brand_awareness: "Brand awareness", engagement: "Engagement" };
+    const SENT: Record<string, string> = { orders: "website_traffic", leads: "lead_generation", win_back: "website_traffic", visits: "website_traffic", awareness: "brand_awareness", boost_post: "engagement" };
+    for (const [goal, sent] of Object.entries(SENT)) expect(PLAN_GOALS.find((g) => g.key === goal)!.objectives.linkedin).toBe(WORDS[sent]);
+  });
   it("sends a LinkedIn post only when one is set, and drops an empty offer", () => {
     expect(planToBody(plan())).not.toHaveProperty("boostPostUrn");
     expect(planToBody({ ...plan(), boostPostUrn: " urn:li:share:123 " }).boostPostUrn).toBe("urn:li:share:123");
@@ -209,7 +219,8 @@ describe("the server calls", () => {
     expect(body.channelSettings).toEqual({ meta: { age_min: 25 } });
     expect(body.productIds).toEqual(["sku1"]);
     expect(body.offer).toEqual({ kind: "percent", value: 10 });
-    expect(body.holdoutRegion?.regionKey).toBe("kl");
+    // ★RG-G-01 the page never sends a typed region: Start picks the business's own running holdout.
+    expect(body).not.toHaveProperty("holdoutRegion");
     expect(planToBody(plan())).not.toHaveProperty("offer");
     expect(planToBody(plan())).not.toHaveProperty("holdoutRegion");
     expect(draftPlan({ goal: "orders", text: "" }, { id: "n", now: NOW, currency: "INR", connections: ALL })).not.toHaveProperty("overrides");
@@ -283,9 +294,8 @@ describe("an offer is sent only when it is complete", () => {
     expect("offer" in planToBody({ ...plan(), offer: { kind: "percent" } })).toBe(false);
     expect(planToBody({ ...plan(), offer: { kind: "percent", value: 15 } }).offer).toEqual({ kind: "percent", value: 15 });
   });
-  it("planToBody sends the held-out region only while the hold-out is on", () => {
+  it("★RG-G-01 planToBody never sends a held-out region: Start uses the business's own holdout", () => {
     const r = { country: "IN", regionKey: "thrissur", label: "Thrissur" };
-    expect(planToBody({ ...plan(), holdout: true, holdoutRegion: r }).holdoutRegion).toEqual(r);
-    expect("holdoutRegion" in planToBody({ ...plan(), holdout: false, holdoutRegion: r })).toBe(false);
+    expect("holdoutRegion" in planToBody({ ...plan(), holdout: true, holdoutRegion: r })).toBe(false);
   });
 });

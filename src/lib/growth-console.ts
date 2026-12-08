@@ -136,10 +136,21 @@ export const PLATFORM_APPS: Record<AdPlatform, { logos: string[]; label: string 
   google_ads: { logos: ["google_search"], label: "Google" },
   linkedin: { logos: ["linkedin"], label: "LinkedIn" },
   x: { logos: ["x"], label: "X" },
+  tiktok: { logos: ["tiktok"], label: "TikTok" },
 };
 
 /** The `?channel=` key of the manage panels (`ads-channels.ts`) for each platform. */
-export const PLATFORM_PANEL: Record<AdPlatform, "meta" | "google" | "linkedin" | "x"> = { meta: "meta", google_ads: "google", linkedin: "linkedin", x: "x" };
+export const PLATFORM_PANEL: Record<AdPlatform, "meta" | "google" | "linkedin" | "x" | "tiktok"> = { meta: "meta", google_ads: "google", linkedin: "linkedin", x: "x", tiktok: "tiktok" };
+
+/** The id a campaign's page opens by: Meta and X pages read the platform's own campaign list, so they take the platform id; the others take Peakhour's row id. */
+export function campaignPageId(row: Pick<CampaignRow, "platform" | "id" | "platformCampaignId">): string {
+  return (row.platform === "meta" || row.platform === "x") && row.platformCampaignId ? row.platformCampaignId : row.id;
+}
+
+/** The link to one campaign's page, on its own channel. */
+export function campaignPageHref(row: Pick<CampaignRow, "platform" | "id" | "platformCampaignId">): string {
+  return `/dashboard/growth/campaigns/${encodeURIComponent(campaignPageId(row))}?channel=${PLATFORM_PANEL[row.platform]}`;
+}
 
 export type CampaignFilter = "all" | "running" | AdPlatform;
 

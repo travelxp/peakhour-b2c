@@ -125,3 +125,16 @@ describe("what the api says a campaign can write", () => {
     expect(extraKeyFor(row(["frequencyCap"], false), ["frequencyCap"])).toBeUndefined();
   });
 });
+
+describe("★RG-L-02 LinkedIn audience rows as one targeting object", () => {
+  it("maps every row the way the starter does, and back", async () => {
+    const { targetingFromRows, rowsFromTargeting, linkedinTargetingChange } = await import("./campaign-edit");
+    const rows = { job_titles: ["Marketing Manager"], job_titles_exclude: ["Intern"], genders: ["MALE"], match_all: ["titles"], matched: { include: ["urn:li:adSegment:1"], exclude: [] }, locations_language: { include: [{ kind: "city", key: "k", name: "Kochi" }], exclude: [] } };
+    const t = targetingFromRows(rows);
+    expect(t).toEqual({ include: { titles: ["Marketing Manager"], genders: ["MALE"], locations: ["Kochi"] }, exclude: { titles: ["Intern"] }, matchAll: ["titles"], matchedInclude: ["urn:li:adSegment:1"] });
+    expect(targetingFromRows(rowsFromTargeting(t))).toEqual(t);
+    expect(targetingFromRows({})).toBeUndefined();
+    expect(linkedinTargetingChange(rows, {})).toBeUndefined();
+    expect(linkedinTargetingChange({}, { job_titles: ["a"] })).toEqual({ setting: "targeting", from: null, to: { include: { titles: ["a"] } } });
+  });
+});

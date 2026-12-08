@@ -86,6 +86,7 @@ export const PLATFORM_LABEL: Record<AdPlatform, string> = {
   google_ads: "Google Ads",
   x: "X Ads",
   linkedin: "LinkedIn Ads",
+  tiktok: "TikTok Ads",
 };
 
 /** The chart token each platform draws with. */
@@ -94,6 +95,7 @@ export const PLATFORM_COLOR: Record<AdPlatform, string> = {
   google_ads: "var(--chart-3)",
   x: "var(--chart-5)",
   linkedin: "var(--chart-2)",
+  tiktok: "var(--chart-1)",
 };
 
 // -- Dates --------------------------------------------------------------------

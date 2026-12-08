@@ -1,15 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { campaignHref, canRetryChannel, createdWords, fixHref, fixLabel, openIdsOf, refusalLine, reviewWords, startedHeadline } from "./plan-started";
 import type { PlanChannelResult } from "@/lib/api/campaign-plan";
+import { nextWords } from "./plan-started";
 
 const money = (n: number) => `Rs ${n}`;
 const ch = (o: Partial<PlanChannelResult> & Pick<PlanChannelResult, "channel" | "state">): PlanChannelResult => o;
 
 describe("refusalLine", () => {
-  it("says it in the channel's own name for a refusal or a need, and plainly for a rollback or a skip", () => {
-    expect(refusalLine(ch({ channel: "meta", state: "refused", message: "Ads are paused." }))).toBe("Meta says: Ads are paused.");
-    expect(refusalLine(ch({ channel: "linkedin", state: "needs", message: "Add a landing page." }))).toBe("LinkedIn says: Add a landing page.");
-    expect(refusalLine(ch({ channel: "google", state: "not_available", message: "Not yet." }))).toBe("Google says: Not yet.");
+  it("★puts a platform's own refusal in its mouth (the apps' names), and Peakhour's own checks in Peakhour's", () => {
+    expect(refusalLine(ch({ channel: "meta", state: "refused", source: "platform", message: "Ads are paused." }))).toBe("Instagram and Facebook says: Ads are paused.");
+    expect(refusalLine(ch({ channel: "meta", state: "refused", source: "peakhour", message: "Ads are paused." }))).toBe("Ads are paused.");
+    expect(refusalLine(ch({ channel: "linkedin", state: "needs", message: "Add a landing page." }))).toBe("Add a landing page.");
+    expect(refusalLine(ch({ channel: "google", state: "not_available", source: "platform", message: "Not yet." }))).toBe("Google says: Not yet.");
     expect(refusalLine(ch({ channel: "meta", state: "rolled_back", message: "Paused again." }))).toBe("Paused again.");
     expect(refusalLine(ch({ channel: "meta", state: "refused" }))).toBeUndefined();
   });
@@ -88,5 +90,17 @@ describe("startedHeadline", () => {
     expect(h3).toContain("may be spending");
     expect(h3).not.toContain("retry it");
     expect(startedHeadline({ status: "draft", start: undefined })).toContain("Nothing has been created");
+  });
+});
+
+describe("nextWords", () => {
+  const plan = (channels: PlanChannelResult[], extra = {}) => ({ status: "started" as const, endDate: "2026-12-20", stockGuard: true, rebalance: true, start: { at: "x", outcome: "all_started" as const, channels }, ...extra });
+  it("★says only what is true of the record: nothing for a start that made nothing, the end date and watchers for a running one", () => {
+    expect(nextWords(plan([ch({ channel: "meta", state: "refused" })]))).toEqual([]);
+    const w = nextWords(plan([ch({ channel: "meta", state: "started" })]));
+    expect(w[0]).toBe("It runs until 2026-12-20, or until you pause it.");
+    expect(w.join(" ")).toContain("Undo for 24 hours");
+    expect(nextWords(plan([ch({ channel: "meta", state: "started" })], { stockGuard: false, rebalance: false })).join(" ")).not.toContain("stock");
+    expect(nextWords(plan([ch({ channel: "tiktok", state: "created_paused" })]))).toEqual(["A campaign made paused stays paused until you switch it on."]);
   });
 });

@@ -7,7 +7,7 @@ vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id:
 vi.mock("./use-plan-context", () => ({ usePlanContext: () => ({ money: (n: number) => `Rs ${n}` }) }));
 
 const { StartedScreen } = await import("./started-screen");
-const { PLANS_KEY } = await import("./use-plan-drafts");
+const { PLANS_KEY, planRefetchMs, PLAN_POLL_MS } = await import("./use-plan-drafts");
 const { draftPlan } = await import("@/lib/api/campaign-plan");
 type CampaignPlan = import("@/lib/api/campaign-plan").CampaignPlan;
 
@@ -57,5 +57,34 @@ describe("the started page", () => {
     const html = render({ ...base, status: "draft" });
     expect(html).toContain("Nothing has been created from this plan");
     expect(html).not.toContain("created on every channel");
+  });
+  it("★only a refusal the platform sent is put in the platform's mouth", () => {
+    const channels = [
+      { channel: "meta", state: "refused", source: "platform", message: "Ad account disabled." },
+      { channel: "google", state: "refused", source: "peakhour", message: "Add a landing page first." },
+    ] as never;
+    const html = render({ ...base, status: "start_failed", start: { at: "x", outcome: "nothing_created", channels } });
+    expect(html).toContain("Instagram and Facebook says: Ad account disabled.");
+    expect(html).toContain("Add a landing page first.");
+    expect(html).not.toContain("says: Add a landing page");
+  });
+  it("★shows how the plan ended, and the lift only when the test had the power", () => {
+    const result = { at: "2026-12-21T00:00:00Z", currency: "INR", spend: 9000, summary: "It ran its 15 days.", holdout: { regionKey: "r", label: "Pune", treated: 1, control: 1, scaledControl: 1, power: "low", lowReason: "Pune had too few orders to say." } };
+    const html = render({ ...base, status: "started", result, start: { at: "x", outcome: "all_started", channels: [{ channel: "meta", state: "started", campaignId: "c1" }] } } as never);
+    expect(html).toContain("How it ended");
+    expect(html).toContain("Spent Rs 9000");
+    expect(html).toContain("Pune had too few orders to say.");
+    expect(html).not.toContain("added about");
+  });
+  it("★asks again every few seconds only while Start is running", () => {
+    expect(planRefetchMs("starting")).toBe(PLAN_POLL_MS);
+    for (const st of ["started", "start_failed", "draft", undefined]) expect(planRefetchMs(st)).toBe(false);
+  });
+  it("shows who started it and the daily amount, and what happens next", () => {
+    const html = render({ ...base, status: "started", startedByName: "Asha Rao", start: { at: "x", outcome: "all_started", channels: [{ channel: "meta", state: "started", campaignId: "c1" }] } });
+    expect(html).toContain("started by Asha Rao");
+    expect(html).toContain("a day");
+    expect(html).toContain("What happens next");
+    expect(html).toContain("Open the campaign");
   });
 });

@@ -21,9 +21,14 @@ describe("a setting's value", () => {
     const p = plan();
     expect(settingValue(p, "meta", row({ key: "u", type: "text", binds: "landingUrl" }), money)).toBe("https://shop.example/hampers");
     expect(settingValue(p, "meta", row({ key: "d", type: "daterange", binds: "dates" }), money)).toMatch(/ to 2026-12-20$/);
-    expect(settingValue(p, "meta", row({ key: "w", type: "locations", binds: "locations" }), money)).toBe("Kochi");
+    expect(settingValue(p, "meta", row({ key: "w", type: "locations", binds: "locations" }), money)).toBe("Your business's country");
     expect(settingValue(p, "meta", row({ key: "x", type: "text" }), money)).toBe("Starts here");
     expect(settingValue({ ...p, landingUrl: " " }, "meta", row({ key: "u", type: "text", binds: "landingUrl" }), money)).toBe("Starts here");
+  });
+  it("★RG-M-01 the brief's places are never shown as a channel's places: with none set, the channel's country is said", () => {
+    const text = settingValue(plan(), "google", row({ key: "w", type: "locations", binds: "locations" }), money);
+    expect(text).not.toContain("Kochi");
+    expect(text).toContain("business's country");
   });
   it("keeps a falsy own value (off, zero) instead of falling through", () => {
     const p = { ...plan(), channelSettings: { google: { experiments: false } } };

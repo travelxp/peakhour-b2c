@@ -32,10 +32,24 @@ export function useStartedPlans(): { plans: CampaignPlan[]; ready: boolean } {
   return { plans: (q.data?.plans ?? []).filter((p) => p.status === "started" || p.status === "start_failed"), ready: !!businessId && !q.isPending };
 }
 
+/** How often a plan that is still starting is read again. */
+export const PLAN_POLL_MS = 3000;
+
+/** How long until a plan is read again: every few seconds while Start is running, never otherwise. */
+export const planRefetchMs = (status: string | undefined): number | false => (status === "starting" ? PLAN_POLL_MS : false);
+
 /** One plan by id; `error` is set for a plan that is not this business's (404) and for any failed read. */
 export function usePlan(id: string) {
   const businessId = useBusinessKey();
-  return useQuery({ queryKey: [PLANS_KEY, businessId, "one", id], queryFn: async () => (await planApi.get(id)).plan, enabled: !!businessId && !!id, staleTime: 0, retry: false });
+  // ★While Start is running ("starting") the page asks again every few seconds, so each channel's answer appears without a reload.
+  return useQuery({
+    queryKey: [PLANS_KEY, businessId, "one", id],
+    queryFn: async () => (await planApi.get(id)).plan,
+    enabled: !!businessId && !!id,
+    staleTime: 0,
+    retry: false,
+    refetchInterval: (q) => planRefetchMs(q.state.data?.status),
+  });
 }
 
 /** Save a new plan; the list is read again. */
@@ -141,3 +155,22 @@ export function usePlanWords() {
 }
 
 export type { PlanWordsFields };
+
+
+/** The plan's story: what its switches did (stock pauses, weekly moves, older campaigns paused at Start). */
+export function usePlanEvents(id: string, enabled = true) {
+  const businessId = useBusinessKey();
+  return useQuery({ queryKey: [PLANS_KEY, businessId, "events", id], queryFn: async () => (await planApi.events(id)).events, enabled: enabled && !!businessId && !!id, staleTime: 15_000, retry: false });
+}
+
+/** Undo one event's change (owner or admin; the api decides too). The story, the plan and the campaigns are read again. */
+export function useUndoPlanEvent(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (eventId: string) => planApi.undoEvent(id, eventId),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: [PLANS_KEY] });
+      void qc.invalidateQueries({ queryKey: ["growth-v2"] });
+    },
+  });
+}

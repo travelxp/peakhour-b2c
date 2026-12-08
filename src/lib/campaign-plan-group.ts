@@ -24,7 +24,12 @@ function idsOf(c: PlanChannelResult): string[] {
 export const rowKey = (row: Pick<CampaignRow, "platform" | "id">): string => `${PLATFORM_PANEL[row.platform]}:${row.id}`;
 
 export function groupByPlan(rows: readonly CampaignRow[], plans: readonly CampaignPlan[]): { groups: PlanGroup[]; rest: CampaignRow[] } {
-  const byKey = new Map<string, CampaignRow>(rows.map((r) => [rowKey(r), r]));
+  // A row is found by Peakhour's row id or by the platform's own campaign id, whichever Start recorded.
+  const byKey = new Map<string, CampaignRow>();
+  for (const r of rows) {
+    byKey.set(rowKey(r), r);
+    if (r.platformCampaignId) byKey.set(`${PLATFORM_PANEL[r.platform]}:${r.platformCampaignId}`, r);
+  }
   const taken = new Set<string>();
   const groups: PlanGroup[] = [];
   for (const plan of plans) {
@@ -34,10 +39,17 @@ export function groupByPlan(rows: readonly CampaignRow[], plans: readonly Campai
       for (const id of idsOf(result)) {
         const k = `${result.channel}:${id}`;
         const row = byKey.get(k);
-        if (!row || taken.has(k)) continue;
-        taken.add(k);
+        if (!row || taken.has(rowKey(row))) continue;
+        taken.add(rowKey(row));
         items.push({ channel: result.channel, row, result });
       }
+    }
+    // A campaign the plan made carries the plan's id: one an earlier Start left paused stays under the plan's guard and result, even when a later Retry's record no longer names it.
+    for (const row of rows) {
+      if (row.planId !== plan.id || taken.has(rowKey(row))) continue;
+      const channel = PLATFORM_PANEL[row.platform];
+      taken.add(rowKey(row));
+      items.push({ channel, row, result: plan.start.channels.find((c) => c.channel === channel) ?? { channel, state: "created_paused", campaignId: row.id } });
     }
     if (items.length === 0) continue;
     const spends = items.map((i) => i.row.spend);

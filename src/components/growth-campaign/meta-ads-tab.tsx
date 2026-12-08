@@ -1,5 +1,6 @@
 "use client";
 
+import { VIEWER_PAUSE_NOTE, useCanPause } from "./use-can-pause";
 import * as React from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -19,7 +20,7 @@ import type { CampaignDetail } from "./use-campaign-detail";
 
 /**
  * The Ads tab of a running Instagram and Facebook campaign (G1b): each ad with its review state, Pause or Resume per ad, and "Add an ad" from your approved ads.
- * ★Anyone who can see the campaign may pause an ad; switching one on, and adding one, are the owner's or an admin's (`canSpend`). A new ad is made paused.
+ * ★An editor, admin or owner may pause an ad (a viewer sees why it is off); switching one on, and adding one, are the owner's or an admin's (`canSpend`). A new ad is made paused.
  * ★The ad text, button, link and enhancements of an ad Meta already holds cannot be edited (Meta does not allow it): add a changed ad and pause the old one.
  */
 /** Only an ad that is itself paused can be switched on here. One held back by its campaign or ad set (CAMPAIGN_PAUSED, ADSET_PAUSED) is switched on above it. */
@@ -27,6 +28,7 @@ const isOwnPaused = (a: { status: string; effectiveStatus?: string }) => (a.effe
 
 export function MetaAdsTab({ detail, canSpend, onChanged }: { detail: CampaignDetail; canSpend: boolean | undefined; onChanged: () => void }) {
   const qc = useQueryClient();
+  const canPause = useCanPause();
   const [adding, setAdding] = React.useState(false);
   const [pick, setPick] = React.useState("");
   const [confirming, setConfirming] = React.useState(false);
@@ -74,7 +76,7 @@ export function MetaAdsTab({ detail, canSpend, onChanged }: { detail: CampaignDe
                 </span>
                 <StatusPill tone={s.tone}>{s.label}</StatusPill>
                 {s.running ? (
-                  <SdkButton aria-label={`Pause ad ${a.name}`} className={SMALL_BTN_CLS} disabled={setStatus.isPending} onClick={() => setStatus.mutate({ id: a.id, next: "PAUSED" })}>Pause</SdkButton>
+                  <SdkButton aria-label={`Pause ad ${a.name}`} className={SMALL_BTN_CLS} disabled={canPause === false || setStatus.isPending} onClick={() => setStatus.mutate({ id: a.id, next: "PAUSED" })}>Pause</SdkButton>
                 ) : (
                   isOwnPaused(a) ? (
                     <SdkButton aria-label={`Switch on ad ${a.name}`} data-agent-confirm="Switches this ad on, so it can spend" className={SMALL_BTN_CLS} disabled={canSpend !== true || setStatus.isPending} title={canSpend === true ? undefined : "Switching an ad on needs the owner or an admin."} onClick={() => setStatus.mutate({ id: a.id, next: "ACTIVE" })}>Switch on</SdkButton>
@@ -86,6 +88,7 @@ export function MetaAdsTab({ detail, canSpend, onChanged }: { detail: CampaignDe
         </ul>
       )}
 
+      {canPause === false && <p data-slot="role-note" className="text-micro text-muted-foreground">{VIEWER_PAUSE_NOTE}</p>}
       <div className="rounded-lg border bg-card px-4 py-3 text-sm">
         {!adding ? (
           <div className="flex flex-wrap items-center gap-3">
