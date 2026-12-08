@@ -14,16 +14,8 @@ import { createAgent, registerTools } from "@ui-sdk/react/agent";
 import { planAgentAllow } from "@/lib/agent-allow";
 import { askThePerson } from "@/lib/page-agent-confirm";
 
-export const PAGE_TOOLS = ["snapshot", "act", "query"] as const;
-export type PageTool = (typeof PAGE_TOOLS)[number];
-export const isPageTool = (name: string): name is PageTool => (PAGE_TOOLS as readonly string[]).includes(name);
-
-/** The chip words (the api serves the same ones for the moment before a result arrives). */
-export const PAGE_TOOL_LABEL: Record<PageTool, string> = {
-  snapshot: "Looked at this page",
-  act: "Changed this page",
-  query: "Found something on this page",
-};
+import { PAGE_TOOL_LABEL, type PageTool } from "@/lib/page-tools";
+export { PAGE_TOOLS, PAGE_TOOL_LABEL, isPageTool, type PageTool } from "@/lib/page-tools";
 
 /** Components of a snapshot kept in a tool result: the model reads it on every later step of the turn. */
 const SNAPSHOT_KEEP = 80;

@@ -19,7 +19,7 @@ import { DefaultChatTransport, type UIMessage } from "ai";
 import { API_BASE_URL, getCsrfToken, newActionKey } from "@/lib/api";
 import { useAskContext } from "@/providers/ask-context-provider";
 import { useAuth } from "@/providers/auth-provider";
-import { isPageTool, PAGE_TOOL_LABEL, runPageTool } from "@/lib/page-agent";
+import { isPageTool, PAGE_TOOL_LABEL } from "@/lib/page-tools";
 import { pendingConfirms, resetConfirms, subscribeConfirms } from "@/lib/page-agent-confirm";
 
 /** The page context sent when the "this page" chip is off: the whole org, no page hint. */
@@ -181,7 +181,10 @@ export function useAsk(threadId: string, opts: { initialMessages?: UIMessage[] }
       }
       // Not awaited: the SDK holds the stream while this returns, and the result is added when the page has answered. A question that ended meanwhile (Stop, another
       // business, a new question) gets no output and so no follow-up.
-      void runPageTool(tool, toolCall.input, { askedOn: turn.askedOn, openNow: turn.openNow, signal: turn.abort.signal }).then((output) => {
+      // The bridge is loaded here, not at the top of the file: the dashboard layout already fetches it after first paint, so by the time a tool call arrives it is cached.
+      void import("@/lib/page-agent").then((m) => m.runPageTool(tool, toolCall.input, { askedOn: turn.askedOn, openNow: turn.openNow, signal: turn.abort.signal }))
+        .catch(() => ({ label: PAGE_TOOL_LABEL[tool], ok: false, error: "This page could not be read just now." }))
+        .then((output) => {
         if (turn.ended() || turn.id !== callTurn) return;
         chatRef.current?.addToolOutput({ tool, toolCallId: toolCall.toolCallId, output } as never);
       });

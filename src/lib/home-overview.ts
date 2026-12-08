@@ -169,3 +169,11 @@ export function setupDoneCount(steps: readonly HomeSetupStep[]): number {
 export function setupOutstanding(steps: readonly HomeSetupStep[]): boolean {
   return steps.some((s) => s.done !== true);
 }
+
+/**
+ * Whether Home's Setup card may show: the stats have answered and say onboarding is not finished. The card is the only reader of the store, accounts,
+ * test-lead and team reads, so Home starts them only when this is true (a finished business never reads them, and never polls the full Home summary).
+ */
+export function setupCardMayShow(stats: { onboarding?: { completed?: boolean } } | undefined): boolean {
+  return stats !== undefined && !stats.onboarding?.completed;
+}

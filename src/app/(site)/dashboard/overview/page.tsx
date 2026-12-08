@@ -16,7 +16,7 @@ import { useHomeSummary } from "@/hooks/use-home-summary";
 import { useSetupChecks } from "@/hooks/use-home-tiles";
 import { useOrgMembers } from "@/hooks/use-control-plane";
 import { displayBusinessName } from "@/lib/business-name";
-import { connectedAccounts, homeNeedsGroupRows, needsYouSummary, setupDoneCount, setupSteps, type HomeSetupStep } from "@/lib/home-overview";
+import { connectedAccounts, setupCardMayShow, homeNeedsGroupRows, needsYouSummary, setupDoneCount, setupSteps, type HomeSetupStep } from "@/lib/home-overview";
 import type { BusinessApp } from "@/lib/api/business-apps";
 import type { Integration } from "../integrations/_components/shared";
 import { HomeTiles } from "./_components/home-tiles";
@@ -48,14 +48,16 @@ function HomePage() {
   const w = useWindow();
   const needs = useNeedsYou();
   const log = useWorkLogSummary({ window: w });
-  const home = useHomeSummary();
-  const setupChecks = useSetupChecks();
-
   const stats = useQuery({
     queryKey: ["dashboard-stats", org?._id],
     queryFn: () => api.get<DashboardStats>("/v1/dashboard/stats"),
     enabled: !!org,
   });
+  // ★THE SETUP CARD IS THE ONLY READER OF THE FOUR QUERIES BELOW (the store, the connected accounts, the test lead, the team). Once the stats say onboarding is
+  // done the card never shows, so a finished business does not read them, and does not poll the full Home summary (the heaviest of the four) every minute.
+  const setupMayShow = setupCardMayShow(stats.data);
+  const home = useHomeSummary({ enabled: setupMayShow });
+  const setupChecks = useSetupChecks({ enabled: setupMayShow });
   const discovery = useQuery({
     queryKey: ["dashboard-discovery", org?._id, business?._id],
     queryFn: () => api.get<DashboardDiscovery>("/v1/onboarding/discovery"),
@@ -65,10 +67,10 @@ function HomePage() {
   const integrations = useQuery({
     queryKey: ["content-hub-integrations"],
     queryFn: () => api.get<{ integrations: Integration[] }>("/v1/integrations"),
-    enabled: !!org,
+    enabled: !!org && setupMayShow,
     staleTime: 30_000,
   });
-  const members = useOrgMembers();
+  const members = useOrgMembers({ enabled: setupMayShow });
 
   const accounts = integrations.data ? connectedAccounts(integrations.data.integrations) : null;
   const hasStore = home.data?.commerce ? home.data.commerce.connected : home.isError ? null : home.data ? false : null;

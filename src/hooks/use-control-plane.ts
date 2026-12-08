@@ -171,12 +171,12 @@ export function useActivityLedger() {
 /** Every org member — the assignee picker, and the name and role beside each
  *  number. ★Behind `requireAuth + requireOrg` with NO role gate, so an Editor
  *  looking at this page sees the same list. */
-export function useOrgMembers() {
+export function useOrgMembers(options?: { enabled?: boolean }) {
   const { org, isAuthenticated } = useAuth();
   return useQuery<TeamMember[]>({
     queryKey: [CONTROL_PLANE_MEMBERS_KEY, org?._id ?? null],
     queryFn: async () => (await getTeamMembers()).members,
-    enabled: isAuthenticated && !!org?._id,
+    enabled: isAuthenticated && !!org?._id && (options?.enabled ?? true),
     staleTime: 60_000,
   });
 }

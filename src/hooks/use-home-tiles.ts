@@ -23,12 +23,12 @@ export function useHomeTiles(days: number) {
 }
 
 /** GET /v1/home/setup-checks: what the Setup card cannot read from the connections (a test lead delivered). */
-export function useSetupChecks() {
+export function useSetupChecks(options?: { enabled?: boolean }) {
   const { business } = useAuth();
   return useQuery({
     queryKey: ["home", "setup-checks", business?._id ?? "none"],
     queryFn: getSetupChecks,
-    enabled: Boolean(business?._id),
+    enabled: Boolean(business?._id) && (options?.enabled ?? true),
     staleTime: 30_000,
   });
 }
