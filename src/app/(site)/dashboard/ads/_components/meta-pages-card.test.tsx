@@ -68,30 +68,12 @@ const flush = async () => {
   }
 };
 
-import { useState } from "react";
-
-/** The panel holds the picked Page; this stand-in does the same, and reports each pick. */
-function Harness({ onPromote, onPick }: { onPromote: () => void; onPick: (id: string) => void }) {
-  const [picked, setPicked] = useState<string | null>(null);
-  return (
-    <MetaPagesCard
-      businessId="b1"
-      pickedPageId={picked}
-      onPick={(id) => {
-        setPicked(id);
-        onPick(id);
-      }}
-      onPromote={onPromote}
-    />
-  );
-}
-
-function mount(onPromote = vi.fn(), onPick = vi.fn()) {
+function mount(onPromote = vi.fn()) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   act(() => {
     root.render(
       <QueryClientProvider client={client}>
-        <Harness onPromote={onPromote} onPick={onPick} />
+        <MetaPagesCard businessId="b1" onPromote={onPromote} />
       </QueryClientProvider>,
     );
   });
@@ -143,39 +125,40 @@ describe("Facebook Page card", () => {
     const options = [...document.body.querySelectorAll('[role="option"]')];
     expect(options.map((o) => o.textContent)).toEqual([
       "Corner Shop · saved",
-      "Second Page",
-      "Not Mine · you can't run ads as this Page",
+      "Second Page · choose it in Connected accounts",
+      "Not Mine · choose it in Connected accounts · you can't run ads as this Page",
     ]);
     expect(options[2]!.getAttribute("aria-disabled") ?? options[2]!.getAttribute("data-disabled")).not.toBeNull();
   });
 
-  it("reads the ads of the Page that was picked", async () => {
+  it("only the saved Page can be chosen: another Page the login lists is disabled, so the api is never asked for it", async () => {
     mount();
     await flush();
     click(q("#mp-page"));
     await flush();
-    click([...document.body.querySelectorAll('[role="option"]')][1]);
+    const options = [...document.body.querySelectorAll('[role="option"]')];
+    expect(options[1]!.getAttribute("aria-disabled") ?? options[1]!.getAttribute("data-disabled")).not.toBeNull();
+    click(options[1]);
     await flush();
-    expect(mocks.listPageAdsPosts).toHaveBeenLastCalledWith("9002");
+    expect(mocks.listPageAdsPosts).not.toHaveBeenCalledWith("9002");
   });
 
-  it("tells the panel which Page was picked, so New campaign can start on it", async () => {
-    const onPick = vi.fn();
-    mount(vi.fn(), onPick);
-    await flush();
-    click(q("#mp-page"));
-    await flush();
-    click([...document.body.querySelectorAll('[role="option"]')][1]);
-    await flush();
-    expect(onPick).toHaveBeenCalledWith("9002");
-  });
-
-  it("falls to the first Page that can advertise when the saved Page cannot", async () => {
+  it("never falls to another Page when the saved one cannot advertise: no Page, nothing read", async () => {
     mocks.listPages.mockResolvedValue({ pages: [{ ...SAVED, canAdvertise: false }, OTHER], savedPageId: "9001" });
     mount();
     await flush();
-    expect(q("#mp-page")?.textContent).toContain("Second Page");
-    expect(mocks.listPageAdsPosts).toHaveBeenCalledWith("9002");
+    expect(q("#mp-page")?.textContent).not.toContain("Second Page");
+    expect(mocks.listPageAdsPosts).not.toHaveBeenCalled();
+  });
+
+  it("with no saved Page it asks to pick one in Connected accounts, with a link, and calls no Page route", async () => {
+    mocks.listPages.mockResolvedValue({ pages: [SAVED, OTHER], savedPageId: null });
+    mount();
+    await flush();
+    expect(document.body.textContent).toContain("Pick your Page in Connected accounts");
+    expect(q('a[href="/dashboard/integrations"]')).not.toBeNull();
+    expect(mocks.listPageAdsPosts).not.toHaveBeenCalled();
+    expect(mocks.listPagePosts).not.toHaveBeenCalled();
   });
 
   it("says plainly when no ads have run from the Page", async () => {
@@ -203,7 +186,7 @@ describe("Facebook Page card", () => {
   });
 
   it("when no Page can run ads, says so and reads nothing", async () => {
-    mocks.listPages.mockResolvedValue({ pages: [LOCKED], savedPageId: null });
+    mocks.listPages.mockResolvedValue({ pages: [LOCKED], savedPageId: LOCKED.id });
     mount();
     await flush();
     expect(document.body.textContent).toContain("None of your Facebook Pages lets you run ads");

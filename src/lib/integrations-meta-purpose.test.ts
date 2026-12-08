@@ -193,9 +193,13 @@ describe("savedMetaPageId", () => {
   it("is the pick while the connection still lists that Page", () => {
     expect(savedMetaPageId({ pages, capabilities: { pages: { activeResourceId: "1002" } } })).toBe("1002");
   });
-  it("is the first Page with no pick, or a pick the connection no longer lists", () => {
-    expect(savedMetaPageId({ pages })).toBe("1001");
-    expect(savedMetaPageId({ pages, capabilities: { pages: { activeResourceId: "GONE" } } })).toBe("1001");
+  it("is NOT the first Page: with several Pages and no pick, or a pick the connection no longer lists, none is chosen", () => {
+    expect(savedMetaPageId({ pages })).toBeUndefined();
+    expect(savedMetaPageId({ pages, capabilities: { pages: { activeResourceId: "GONE" } } })).toBeUndefined();
+  });
+  it("is the only Page when exactly one is listed, with or without a pick", () => {
+    expect(savedMetaPageId({ pages: [{ pageId: "1001" }] })).toBe("1001");
+    expect(savedMetaPageId({ pages: [{ pageId: "1001" }], capabilities: { pages: { activeResourceId: "GONE" } } })).toBe("1001");
   });
   it("is nothing without Pages", () => {
     expect(savedMetaPageId({ pages: [] })).toBeUndefined();

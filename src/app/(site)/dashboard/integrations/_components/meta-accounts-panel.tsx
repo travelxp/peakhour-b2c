@@ -115,11 +115,11 @@ export function MetaAccountsPanel({
         <div className="space-y-1.5">
           <div className="space-y-1">
             <p className="text-micro text-muted-foreground">Page Peakhour uses</p>
-            {pages.length > 1 && activeId ? (
+            {pages.length > 1 ? (
               <div className="flex items-center gap-1.5">
-                <Select value={activeId} onValueChange={(v) => void choose(v)} disabled={saving}>
+                <Select value={activeId ?? ""} onValueChange={(v) => void choose(v)} disabled={saving}>
                   <SelectTrigger className="h-7 text-xs" aria-label="Page Peakhour uses">
-                    <SelectValue />
+                    <SelectValue placeholder="Choose a Page" />
                   </SelectTrigger>
                   <SelectContent>
                     {pages.map((p) => (
@@ -134,6 +134,11 @@ export function MetaAccountsPanel({
             ) : (
               <p className="text-xs font-medium">{pages[0]!.pageName || `Page ${pages[0]!.pageId}`}</p>
             )}
+            {pages.length > 1 && !activeId ? (
+              <p role="status" className="text-micro text-warning-on-tint">
+                Choose the Page this business uses. Posting, ads and messages are paused until you do.
+              </p>
+            ) : null}
           </div>
           {/* Not while a pick is being saved: the status still describes the old Page until it is re-read. */}
           <MetaMessagingSwitches pageId={activeId} hidden={saving} />

@@ -229,7 +229,6 @@ function ConnectedView() {
   // "Promote a post" (MR-H1): the post the New campaign dialog is open for, or null.
   const [promote, setPromote] = useState<{ pageId: string; post: MetaPagePost } | null>(null);
   // The Page chosen on the Page card; the New campaign dialog starts on it.
-  const [adsPageId, setAdsPageId] = useState<string | null>(null);
 
   // Every id compare is bare-id (`123` is `act_123`): see `classifyMetaAccounts`.
   const { list, enabled, others, newOnLogin, defaultId, missingCount, allChosenMissing, resolveFilter } = classifyMetaAccounts(accounts.data);
@@ -368,7 +367,6 @@ function ConnectedView() {
                 defaultAccountId={defaultId}
                 initialAccountId={filter === META_ALL_ACCOUNTS || pauseOnlyAccount ? null : filter}
                 businessId={business?._id}
-                preferredPageId={adsPageId}
                 promote={promote}
                 onPromoteClose={() => setPromote(null)}
                 openOnMount={openNewCampaign}
@@ -402,7 +400,7 @@ function ConnectedView() {
           showAccountLine={enabled.length > 1}
         />
       ))}
-      {noneEnabled ? null : <MetaPagesCard businessId={business?._id} pickedPageId={adsPageId} onPick={setAdsPageId} onPromote={(pageId, post) => setPromote({ pageId, post })} />}
+      {noneEnabled ? null : <MetaPagesCard businessId={business?._id} onPromote={(pageId, post) => setPromote({ pageId, post })} />}
       {noneEnabled ? null : <DatasetCard accounts={enabled} defaultAccountId={defaultId} />}
     </div>
   );

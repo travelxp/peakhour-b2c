@@ -252,8 +252,8 @@ interface StoredPage {
 }
 
 /**
- * The Page the connection has saved, to NAME it on screen: the merchant's pick while the connection still lists it, else the first Page
- * (`savedMetaPageId`, the mirror of the api's `savedPageId`). The publisher decides where a post lands; this only tells the merchant
+ * The Page the connection has saved, to NAME it on screen: the merchant's pick while the connection still lists it, else the only Page
+ * (`savedMetaPageId`, the mirror of the api's `ownedPageId`). The publisher decides where a post lands; this only tells the merchant
  * the name it will find.
  */
 export function savedPageOf(extra: Record<string, unknown> | undefined): StoredPage | undefined {
@@ -262,13 +262,10 @@ export function savedPageOf(extra: Record<string, unknown> | undefined): StoredP
   return pages.find((p) => id !== undefined && p.pageId === id);
 }
 
-/** The Instagram account the api publishes to: the one linked to the saved Page, else the connection's own `instagramAccountId`. */
+/** The Instagram account the api publishes to: the one stored on the owned Page. No fallback to the connection's own `instagramAccountId` (the first account linked to ANY listed Page). */
 export function savedInstagramOf(extra: Record<string, unknown> | undefined): StoredPage | undefined {
-  const pages = Array.isArray(extra?.pages) ? (extra.pages as StoredPage[]) : [];
   const own = savedPageOf(extra);
-  if (own?.instagramAccountId) return own;
-  const fallback = typeof extra?.instagramAccountId === "string" ? extra.instagramAccountId : undefined;
-  return pages.find((p) => fallback !== undefined && p.instagramAccountId === fallback);
+  return own?.instagramAccountId ? own : undefined;
 }
 
 /**

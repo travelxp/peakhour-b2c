@@ -26,6 +26,8 @@ export interface XCampaign {
   startTime?: string;
   endTime?: string;
   fundingInstrumentId: string;
+  /** Peakhour has this campaign on record for this business. `false`: made outside Peakhour (X Ads Manager), so it cannot be changed here. Absent from an older api: taken as on record. */
+  onRecord?: boolean;
 }
 
 export interface XLineItem { id: string; name: string; campaignId: string; status: string; objective: string }
