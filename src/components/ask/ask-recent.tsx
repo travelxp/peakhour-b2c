@@ -8,7 +8,7 @@ import { ScrollArea, ScrollAreaContent, ScrollAreaScrollbar, ScrollAreaThumb, Sc
 import { cn } from "@/lib/utils";
 import { AskButton } from "@/components/ask/ask-ui";
 import { LazyBoundary } from "@/components/ask/lazy-boundary";
-import { clearPress, noteStandInLeaving, notePress, takeFocusFromStandIn } from "@/components/ask/ask-menu-handoff";
+import { clearHandoffs, clearPress, noteStandInLeaving, notePress, takeFocusFromStandIn } from "@/components/ask/ask-menu-handoff";
 import { askToast } from "@/components/ask/ask-toast";
 import { LoadingState, ErrorState } from "@/components/console/page-states";
 import { useAskThreads, useDeleteAskThread, useRenameAskThread, type AskThreadSummary } from "@/hooks/use-ask-threads";
@@ -50,7 +50,9 @@ function MenuStandIn({ id, label, busy, failed, onPress }: { id: string; label: 
       aria-busy={busy || undefined}
       onPointerEnter={() => void loadParts().catch(() => {})}
       onFocus={() => void loadParts().catch(() => {})}
-      onClick={() => {
+      onClick={(e) => {
+        // Some browsers do not focus a button on click; the press is only kept while this button has focus, so take it.
+        e.currentTarget.focus();
         notePress(id, { sticky: failed });
         onPress();
       }}
@@ -119,6 +121,8 @@ export function RecentThreads({
   useEffect(() => {
     if (editing !== null || deleting !== null) setPartsWanted(true);
   }, [editing, deleting]);
+  // What a stand-in was holding dies with this list: a later visit must not open a menu from it.
+  useEffect(() => clearHandoffs, []);
   // Fetch the menu and dialogs when the browser is idle, after first paint, so the first press finds them ready.
   useEffect(() => {
     const w = window as Window & { requestIdleCallback?: (cb: () => void) => number; cancelIdleCallback?: (id: number) => void };

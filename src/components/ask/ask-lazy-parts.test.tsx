@@ -208,6 +208,42 @@ function RecentThreadsWithInput({ recent }: { recent: typeof import("./ask-recen
   );
 }
 
+async function failedThenRetryHeld(d: Dom, recent: typeof import("./ask-recent")) {
+  const mounted = await d.mount(<recent.RecentThreads onOpen={vi.fn()} />);
+  await d.settle(60);
+  const failedStand = [...document.querySelectorAll<HTMLElement>("button[aria-label]")].find((b) => b.getAttribute("aria-label")!.startsWith("Actions for Third thing") && b.getAttribute("aria-label")!.endsWith("press to try again"))!;
+  let go!: () => void;
+  hold = new Promise<void>((r) => (go = r));
+  fail = false;
+  await d.click(failedStand);
+  return { mounted, go };
+}
+
+describe("a retry press that is no longer wanted", () => {
+  it("is dropped when focus went to the page before the load (1)", async () => {
+    const { dom: d, recent } = await fresh({ failed: true });
+    const { mounted, go } = await failedThenRetryHeld(d, recent);
+    m = mounted;
+    (document.activeElement as HTMLElement).blur();
+    await new Promise((r) => setTimeout(r, 200));
+    go();
+    await d.settle(100);
+    expect(menuOpen()).toBe(false);
+  });
+
+  it("does not open a menu on a later visit after Recent was unmounted (2)", async () => {
+    const { dom: d, recent } = await fresh({ failed: true });
+    const { mounted, go } = await failedThenRetryHeld(d, recent);
+    mounted.unmount();
+    go();
+    await d.settle(100);
+    await new Promise((r) => setTimeout(r, 1000));
+    m = await d.mount(<recent.RecentThreads onOpen={vi.fn()} />);
+    await d.settle(100);
+    expect(menuOpen()).toBe(false);
+  });
+});
+
 describe("the rename and delete dialogs", () => {
   it("renames the chosen row: saves with that thread's id, and focus returns to its trigger", async () => {
     const { dom: d, recent } = await fresh();
@@ -311,6 +347,23 @@ describe("change cards", () => {
     await d.settle(80);
     expect(document.body.textContent).toContain("Here is the answer.");
     expect(document.body.textContent).toContain("Could not load this card.");
+  });
+
+  it("shows a card of a later message on its first commit once the code is in, with no skeleton (3)", async () => {
+    const { dom: d, message } = await fresh();
+    m = await d.mount(<message.MessageView message={msg("a1")} isLast={false} busy={false} />);
+    await d.settle(60);
+    expect(document.body.textContent).toContain("CARD LOADED");
+    m.unmount();
+    const { createRoot } = await import("react-dom/client");
+    const box = document.createElement("div");
+    document.body.append(box);
+    const root = createRoot(box);
+    d.act(() => root.render(<message.MessageView message={msg("a2")} isLast={false} busy={false} />));
+    expect(box.textContent).toContain("CARD LOADED");
+    expect(box.querySelector(".animate-pulse")).toBeNull();
+    d.act(() => root.unmount());
+    m = undefined;
   });
 
   it("offers Try again, and renders the card once it loads (D)", async () => {

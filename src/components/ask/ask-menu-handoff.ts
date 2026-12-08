@@ -4,6 +4,7 @@
  * other rows (which all go in the same commit) never overwrite it. Only ONE press is remembered at a time (a press on another row replaces it).
  */
 const FRESH_MS = 1500;
+const STICKY_MS = 10_000;
 
 let pressed: { id: string; at: number; sticky: boolean } | null = null;
 const left = new Map<string, { focused: boolean; elsewhere: boolean; at: number }>();
@@ -34,6 +35,12 @@ export function takeFocusFromStandIn(id: string, now = Date.now()): boolean {
   return true;
 }
 
+/** The list that owned the stand-ins is gone: nothing it was holding may open a menu on a later visit. */
+export function clearHandoffs() {
+  pressed = null;
+  left.clear();
+}
+
 export type Handoff = "open" | "focus" | "none";
 
 /** What the real menu of row `id` should do as it mounts. Consumed once. */
@@ -43,6 +50,8 @@ export function takeHandoff(id: string, now = Date.now()): Handoff {
   left.delete(id);
   if (p) pressed = null;
   if (!l || now - l.at > FRESH_MS) return "none";
-  if (p && !l.elsewhere && (l.focused || p.sticky || now - p.at < FRESH_MS)) return "open";
+  // A retry press waits as long as the load takes (up to STICKY_MS), but only while its stand-in still has focus: <body> or anything else means the person moved on.
+  if (p?.sticky) return l.focused && now - p.at < STICKY_MS ? "open" : l.focused ? "focus" : "none";
+  if (p && !l.elsewhere && (l.focused || now - p.at < FRESH_MS)) return "open";
   return l.focused ? "focus" : "none";
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, lazy, memo, useState } from "react";
+import { Suspense, lazy, memo, useState, useSyncExternalStore } from "react";
 import type { UIMessage } from "ai";
 import { AlertCircle, Check, Copy, ExternalLink, Loader2, RotateCcw, Search, ThumbsDown, ThumbsUp } from "lucide-react";
 import { AskButton } from "@/components/ask/ask-ui";
@@ -20,8 +20,24 @@ const AnswerParts = lazy(async () => ({ default: (await import("@/components/ask
 const makeLazyCards = () => lazy(async () => ({ default: (await import("@/components/ask/listing-change-card")).ListingChangeCards }));
 
 /** The cards carry Approve, so a failed load offers "Try again" (with a fresh lazy: a failed one stays failed). A message drawn later starts fresh too. */
+// One lazy for every message, so once the code is in, a message drawn later (a thread switch) shows its card on its first commit with no skeleton.
+// Only "Try again" replaces it (a failed lazy stays failed).
+let SharedCards = makeLazyCards();
+let cardsVersion = 0;
+const cardsListeners = new Set<() => void>();
+const subscribeCards = (l: () => void) => {
+  cardsListeners.add(l);
+  return () => cardsListeners.delete(l);
+};
+function replaceCards() {
+  SharedCards = makeLazyCards();
+  cardsVersion++;
+  for (const l of cardsListeners) l();
+}
+
 function LazyCards({ outputs }: { outputs: readonly unknown[] }) {
-  const [Cards, setCards] = useState(makeLazyCards);
+  useSyncExternalStore(subscribeCards, () => cardsVersion, () => 0);
+  const Cards = SharedCards;
   return (
     <LazyBoundary
       fallback={(retry) => (
@@ -30,7 +46,7 @@ function LazyCards({ outputs }: { outputs: readonly unknown[] }) {
           <AskButton
             size="xs"
             onClick={() => {
-              setCards(makeLazyCards);
+              replaceCards();
               retry();
             }}
           >
