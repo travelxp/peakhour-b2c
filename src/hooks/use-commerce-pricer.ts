@@ -105,7 +105,7 @@ export interface PricingPlan {
   currency: string | null;
 }
 
-const PRICER_KEY = "commerce-pricer";
+export const PRICER_KEY = "commerce-pricer";
 
 export function usePricer() {
   const store = useActiveStore();
