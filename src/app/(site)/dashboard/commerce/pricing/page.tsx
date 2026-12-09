@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
+import { OffersEngineCard } from "@/components/commerce/offers-engine-card";
 import { PricingHeaderActions, PricingPage, PricingProvider } from "@/components/commerce/pricing-page";
 
 export const metadata: Metadata = {
@@ -16,6 +17,7 @@ export default function Page() {
           description="Small, timed price tests on slow products. Each test stops if it would go below your margin floor."
           actions={<PricingHeaderActions />}
         />
+        <OffersEngineCard />
         <PricingPage />
       </PricingProvider>
     </PageShell>
