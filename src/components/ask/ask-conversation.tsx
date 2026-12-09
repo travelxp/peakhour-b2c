@@ -8,13 +8,13 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { askErrorWords, askErrorRetryable } from "@/lib/ask-error";
 import type { UIMessage } from "ai";
 import { Bot, ChevronDown, Loader2, RotateCcw, Send, Square, X } from "lucide-react";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { ScrollArea, ScrollAreaContent, ScrollAreaScrollToEnd, ScrollAreaScrollbar, ScrollAreaThumb, ScrollAreaViewport } from "@ui-sdk/react/scroll-area";
 import { AskButton } from "@/components/ask/ask-ui";
 import { askToast } from "@/components/ask/ask-toast";
-import { ActionCost } from "@/components/dashboard/action-cost";
 import { cn } from "@/lib/utils";
 import { useAsk } from "@/hooks/use-ask";
 import { useAskExamples, useAskFeedback, useAskLabels, useConfirmedCards } from "@/hooks/use-ask-threads";
@@ -247,10 +247,12 @@ export function AskConversation({
 
         {error && !busy && (
           <div data-slot="ask-error" aria-live="assertive" className="flex items-center gap-2 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning-on-tint">
-            <span className="flex-1">Something went wrong, so this answer is incomplete. Nothing was changed.</span>
-            <AskButton size="xs" onClick={onRetry}>
-              <RotateCcw className="size-3" aria-hidden /> Retry answer
-            </AskButton>
+            <span className="flex-1">{askErrorWords(error)}</span>
+            {askErrorRetryable(error) && (
+              <AskButton size="xs" onClick={onRetry}>
+                <RotateCcw className="size-3" aria-hidden /> Retry answer
+              </AskButton>
+            )}
           </div>
         )}
           </ScrollAreaContent>
@@ -293,14 +295,13 @@ export function AskConversation({
               <Square className="size-3.5 fill-current" aria-hidden />
             </AskButton>
           )}
-          <AskButton variant="primary" size="icon" aria-label={busy ? "Queue question" : "Send message"} data-agent-confirm="Sends your question to Ask Peakhour, which uses Peaks" onClick={handleSend} disabled={!input.trim()}>
+          <AskButton variant="primary" size="icon" aria-label={busy ? "Queue question" : "Send message"} data-agent-confirm="Sends your question to Ask Peakhour" onClick={handleSend} disabled={!input.trim()}>
             {status === "submitted" ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Send className="size-4" aria-hidden />}
           </AskButton>
         </div>
         <p className="mt-1.5 px-1 text-micro text-muted-foreground">
           Ask Peakhour answers only from your connected data. It won&apos;t make numbers up.
         </p>
-        <ActionCost action="ask" className="mt-0.5 block px-1 text-micro" />
       </div>
     </div>
   );

@@ -11,7 +11,7 @@
  *   progress        a Start or a job, read from the plan or the job; Stop only for a background job.
  *
  * A part the person answered is read-only in the thread (its answer in words, no controls). Typing still works: no part is the only way to answer.
- * Sending a reply is a normal Ask turn (it uses Peaks), so the submit carries `data-agent-confirm` like the composer's Send does.
+ * Sending a reply is a normal Ask turn (Ask is free), so the submit carries `data-agent-confirm` like the composer's Send does.
  */
 
 import * as React from "react";
@@ -39,7 +39,7 @@ import { cn } from "@/lib/utils";
 
 /** Its own words, not the plan page's: nothing may treat this text as an allow signal. */
 const SAVE_CONFIRM = "Saves this one setting to the plan, paused. Nothing starts and nothing spends.";
-const SEND_CONFIRM = "Sends your answer to Ask Peakhour, which uses Peaks";
+const SEND_CONFIRM = "Sends your answer to Ask Peakhour";
 const BOX = "flex w-full max-w-[92%] flex-col gap-2 rounded-lg border bg-background p-3 text-sm";
 const INPUT_CLS = "h-9 w-full rounded-md border bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring data-[disabled]:opacity-50";
 const OPTION_CLS = "flex cursor-pointer items-start gap-2 rounded-md px-1 py-1 hover:bg-muted";

@@ -144,7 +144,7 @@ describe("form", () => {
     m = await mount(draw(ui(FORM)));
     const b = byName("Draft the plan") as HTMLElement;
     expect(b.textContent).toBe("Draft the plan");
-    expect(b.closest("[data-agent-confirm]")?.getAttribute("data-agent-confirm") ?? b.getAttribute("data-agent-confirm")).toMatch(/uses Peaks/);
+    expect(b.closest("[data-agent-confirm]")?.getAttribute("data-agent-confirm") ?? b.getAttribute("data-agent-confirm")).toBe("Sends your answer to Ask Peakhour");
   });
 });
 
