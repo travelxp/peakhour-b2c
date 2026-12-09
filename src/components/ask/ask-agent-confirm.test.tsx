@@ -32,7 +32,7 @@ describe("the Ask panel, to an agent", () => {
     const send = { steps: [{ ref: "Send message", action: "press" }] };
     expect((await agent.act(send)).ok).toBe(false);
     expect(h.sendMessage).not.toHaveBeenCalled();
-    expect(asked).toEqual(["Sends your question to Ask Peakhour, which uses Peaks"]);
+    expect(asked).toEqual(["Sends your question to Ask Peakhour"]);
 
     approve = true;
     const ok = await act(async () => agent.act(send));

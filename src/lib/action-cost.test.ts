@@ -137,8 +137,13 @@ describe("the places that said 'Uses Peaks.'", () => {
     expect(reviews).toContain('useCommercePrice("reviewAnalysis")');
   });
 
-  it("the Ask page, Generate pages, Find sources, the Strategist and the LinkedIn composer show a price", () => {
-    expect(read("components/ask/ask-conversation.tsx")).toContain('<ActionCost action="ask"');
+  it("Ask is FREE by owner decision (2026-12-09): the Ask conversation and its confirms show no price and never say it uses Peaks", () => {
+    const ask = read("components/ask/ask-conversation.tsx");
+    expect(ask).not.toMatch(/ActionCost|useActionCost|Peaks/);
+    expect(read("components/ask/answer-parts.tsx")).not.toMatch(/uses Peaks/);
+  });
+
+  it("Generate pages, Find sources, the Strategist and the LinkedIn composer show a price", () => {
     expect(read("components/website/web-pages-view.tsx")).toContain('<ActionCostShort action="webPages"');
     expect(read("components/website/generate-pages-dialog.tsx")).toContain('<ActionCost action="webPages" unit="for each page"');
     expect(read("app/(site)/dashboard/content/plan/sources/components/add-source-drawer.tsx")).toContain('<ActionCost action="findSources" />');

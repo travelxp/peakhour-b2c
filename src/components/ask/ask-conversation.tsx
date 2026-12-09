@@ -14,7 +14,6 @@ import { Textarea } from "@ui-sdk/react/textarea";
 import { ScrollArea, ScrollAreaContent, ScrollAreaScrollToEnd, ScrollAreaScrollbar, ScrollAreaThumb, ScrollAreaViewport } from "@ui-sdk/react/scroll-area";
 import { AskButton } from "@/components/ask/ask-ui";
 import { askToast } from "@/components/ask/ask-toast";
-import { ActionCost } from "@/components/dashboard/action-cost";
 import { cn } from "@/lib/utils";
 import { useAsk } from "@/hooks/use-ask";
 import { useAskExamples, useAskFeedback, useAskLabels, useConfirmedCards } from "@/hooks/use-ask-threads";
@@ -293,14 +292,13 @@ export function AskConversation({
               <Square className="size-3.5 fill-current" aria-hidden />
             </AskButton>
           )}
-          <AskButton variant="primary" size="icon" aria-label={busy ? "Queue question" : "Send message"} data-agent-confirm="Sends your question to Ask Peakhour, which uses Peaks" onClick={handleSend} disabled={!input.trim()}>
+          <AskButton variant="primary" size="icon" aria-label={busy ? "Queue question" : "Send message"} data-agent-confirm="Sends your question to Ask Peakhour" onClick={handleSend} disabled={!input.trim()}>
             {status === "submitted" ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Send className="size-4" aria-hidden />}
           </AskButton>
         </div>
         <p className="mt-1.5 px-1 text-micro text-muted-foreground">
           Ask Peakhour answers only from your connected data. It won&apos;t make numbers up.
         </p>
-        <ActionCost action="ask" className="mt-0.5 block px-1 text-micro" />
       </div>
     </div>
   );
