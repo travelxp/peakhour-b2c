@@ -85,11 +85,14 @@ describe("mergePlans (three-way, per field)", () => {
 describe("serverWords (round 3)", () => {
   it("says what the saved plan has for each invalid field", () => {
     const t = { ...base(), startDate: "2026-12-05", endDate: "2026-12-12", budget: 500, channelShares: { meta: 70, google: 30 }, offer: { kind: "percent", value: 10 } } as unknown as CampaignPlan;
-    expect(serverWords(["the dates", "the budget", "the budget split", "the offer"], t)).toEqual([
+    expect(serverWords(["the dates", "the budget", "the budget split", "the offer"], t, (n) => `₹${n.toFixed(2)}`)).toEqual([
       "the dates: the saved plan has 5 Dec to 12 Dec",
-      "the budget: the saved plan has 500",
+      "the budget: the saved plan has ₹500.00",
       "the budget split: the saved plan has meta 70%, google 30%",
       "the offer: the saved plan has percent 10",
     ]);
+  });
+  it("writes the budget with its currency when no formatter is given", () => {
+    expect(serverWords(["the budget"], { ...base(), budget: 500, currency: "INR" } as CampaignPlan)[0]).toMatch(/₹|INR/);
   });
 });

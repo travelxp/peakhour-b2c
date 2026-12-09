@@ -49,6 +49,9 @@ let root: Root | undefined;
 afterEach(() => { vi.useRealTimers(); act(() => root?.unmount()); document.body.replaceChildren(); root = undefined; });
 
 
+/** The stash written for plan p1 (one key per visit, `plan-unsaved:p1#<visit>`), or null when there is none. */
+const stashKeys = (): string[] => Object.keys(sessionStorage).filter((k) => k.startsWith("plan-unsaved:p1"));
+const stashed = (): string | null => (stashKeys().length ? sessionStorage.getItem(stashKeys()[0]!) : null);
 const cs = () => JSON.parse(document.querySelector("[data-testid=cs]")!.textContent!) as Record<string, Record<string, unknown>>;
 const base = () => draftPlan({ goal: "leads", text: "Sell hampers", budget: 30000 }, { id: "p1", now: new Date("2026-12-05T00:00:00Z"), currency: "INR", connections: { meta: "connected", google: "absent", linkedin: "absent", x: "absent" } as never });
 
@@ -106,7 +109,7 @@ describe("the plan page when a save is refused as PLAN_CHANGED", () => {
     await act(async () => { (document.querySelector("[data-testid=edit]") as HTMLElement).click(); });
     await act(async () => { root!.unmount(); }); // leaves with the edit unsaved
     await act(async () => { await Promise.resolve(); });
-    expect(sessionStorage.getItem("plan-unsaved:p1")).not.toBeNull();
+    expect(stashed()).not.toBeNull();
     // the next visit
     h.plan = { ...(h.plan as object), updatedAt: "2026-12-05T01:05:00Z" };
     const host2 = document.createElement("div");
@@ -114,9 +117,10 @@ describe("the plan page when a save is refused as PLAN_CHANGED", () => {
     root = createRoot(host2);
     await act(async () => { root!.render(<PlanScreen />); });
     expect(host2.textContent).toMatch(/last edits were not saved because this plan changed/);
-    expect(sessionStorage.getItem("plan-unsaved:p1")).toBeNull();
+    expect(stashed()).not.toBeNull(); // only read: it goes when a save has carried it
     await act(async () => { await vi.advanceTimersByTimeAsync(900); });
     expect(h.sent.at(-1)).toMatchObject({ budget: 777, updatedAt: "2026-12-05T01:05:00Z" });
+    expect(stashed()).toBeNull();
   });
 
   it("★ a merge that cannot be saved (the dates no longer fit) saves nothing, keeps the edits, and names the field", async () => {
@@ -192,12 +196,54 @@ describe("the plan page when a save is refused as PLAN_CHANGED", () => {
     const host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
+    sessionStorage.setItem("plan-unsaved:p1", JSON.stringify({ base: h.plan, mine: h.plan })); // an old stash left behind (merged on mount)
     await act(async () => { root!.render(<PlanScreen />); });
-    sessionStorage.setItem("plan-unsaved:p1", JSON.stringify({ base: h.plan, mine: h.plan })); // an old stash left behind
     await act(async () => { (document.querySelector("[data-testid=edit]") as HTMLElement).click(); });
     await act(async () => { await vi.advanceTimersByTimeAsync(900); });
     expect(h.sent).toHaveLength(1);
-    expect(sessionStorage.getItem("plan-unsaved:p1")).toBeNull();
+    expect(stashed()).toBeNull();
+  });
+
+  it("★ round 4: a held restore survives a reload (the stash is only read), and a save removes only the stashes it merged", async () => {
+    sessionStorage.clear();
+    h.sent = [];
+    h.refuse = 0;
+    const p0 = { ...base(), updatedAt: "2026-12-05T01:00:00Z", channelSettings: {} };
+    sessionStorage.setItem("plan-unsaved:p1#old", JSON.stringify({ base: p0, mine: { ...p0, startDate: "2026-12-25", endDate: "2026-12-30" }, at: 1 }));
+    h.plan = { ...p0, endDate: "2026-12-12", updatedAt: "2026-12-05T01:05:00Z" };
+    vi.useFakeTimers();
+    const mount = async () => { const host = document.createElement("div"); document.body.append(host); root = createRoot(host); await act(async () => { root!.render(<PlanScreen />); }); return host; };
+    let host = await mount();
+    expect(host.textContent).toMatch(/do not fit your edits to the dates/);
+    expect(stashKeys()).toEqual(["plan-unsaved:p1#old"]); // still there
+    await act(async () => { root!.unmount(); });
+    host = await mount(); // a reload: the held edits come back
+    expect(host.textContent).toMatch(/do not fit your edits to the dates/);
+    // an OLD visit's leave-save fails late and writes its own stash
+    sessionStorage.setItem("plan-unsaved:p1#late", JSON.stringify({ base: p0, mine: { ...p0, name: "Late" }, at: 2 }));
+    await act(async () => { (document.querySelector("[data-testid=fixdates]") as HTMLElement).click(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(900); });
+    expect(h.sent).toHaveLength(1);
+    expect(stashKeys()).toEqual(["plan-unsaved:p1#late"]); // the merged one is gone, the late one is kept
+  });
+
+  it("★ round 4: a leave-save that succeeds clears the stash it merged", async () => {
+    sessionStorage.clear();
+    h.sent = [];
+    h.refuse = 0;
+    const p0 = { ...base(), updatedAt: "2026-12-05T01:00:00Z", channelSettings: {} };
+    sessionStorage.setItem("plan-unsaved:p1#old", JSON.stringify({ base: p0, mine: { ...p0, name: "Kept" }, at: 1 }));
+    h.plan = { ...p0, updatedAt: "2026-12-05T01:05:00Z" };
+    vi.spyOn(planApi, "update").mockResolvedValue({ plan: { ...p0, updatedAt: "2026-12-05T01:09:00Z" } as never });
+    vi.useFakeTimers();
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () => { root!.render(<PlanScreen />); });
+    expect(stashKeys()).toHaveLength(1);
+    await act(async () => { root!.unmount(); }); // leaves before the autosave: the leave-save goes out
+    await act(async () => { await Promise.resolve(); });
+    expect(stashKeys()).toEqual([]);
   });
 
   it("★ leaving the page while a 409 is being read: no timer fires afterwards, and the edits are kept for the next visit", async () => {
@@ -219,7 +265,7 @@ describe("the plan page when a save is refused as PLAN_CHANGED", () => {
     await act(async () => { release(); await Promise.resolve(); });
     await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
     expect(h.sent).toHaveLength(1);
-    expect(sessionStorage.getItem("plan-unsaved:p1")).not.toBeNull();
+    expect(stashed()).not.toBeNull();
   });
 
   it("★ the re-read of a refused save fails: the edits are kept for the next visit", async () => {
@@ -235,7 +281,7 @@ describe("the plan page when a save is refused as PLAN_CHANGED", () => {
     await act(async () => { root!.render(<PlanScreen />); });
     await act(async () => { (document.querySelector("[data-testid=edit]") as HTMLElement).click(); });
     await act(async () => { await vi.advanceTimersByTimeAsync(900); });
-    expect(sessionStorage.getItem("plan-unsaved:p1")).not.toBeNull();
+    expect(stashed()).not.toBeNull();
   });
 
   it("an edit does not move the stamp the page sends", async () => {
