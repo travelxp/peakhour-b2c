@@ -493,6 +493,15 @@ describe("New campaign dialog", () => {
     expect(mocks.toastSuccess).toHaveBeenCalledWith(expect.stringContaining("paused"));
   });
 
+  it("★FUP: a campaign the api paused itself shows the api's sentence under the toast", async () => {
+    mocks.launchCampaign.mockResolvedValue({ campaignId: "c1", adSetId: "s1", adId: "a1", pausedNote: "It was paused for safety." });
+    await open();
+    await fillValidForm();
+    click(byText("button", "Create paused campaign"));
+    await flush();
+    expect(mocks.toastSuccess).toHaveBeenCalledWith(expect.stringContaining("paused"), { description: "It was paused for safety." });
+  });
+
   it("shows Meta's refusal in plain words, and that nothing was created", async () => {
     mocks.launchCampaign.mockRejectedValue(
       new MetaLaunchError(new ApiError("BUDGET_ENVELOPE_EXCEEDED", "That is over your weekly limit.", 409), "c1", false),

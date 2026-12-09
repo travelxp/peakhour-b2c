@@ -444,7 +444,8 @@ export function draftPlan(brief: PlanBrief, o: DraftOptions): CampaignPlan {
 /** Switch one app on or off. Returns a new plan; the total never changes (shares are recomputed from it). */
 export function toggleApp(plan: CampaignPlan, key: PlanAppKey, on: boolean): CampaignPlan {
   if (appDef(key).unavailable) return plan;
-  return { ...plan, apps: { ...plan.apps, [key]: { ...plan.apps[key], on } }, updatedAt: new Date().toISOString() };
+  // `updatedAt` is the server's stamp (the save's precondition): an edit never moves it.
+  return { ...plan, apps: { ...plan.apps, [key]: { ...plan.apps[key], on } } };
 }
 
 // ── What the plan says in words (spend lines) ────────────────────────────────────────
@@ -725,7 +726,8 @@ export const planApi = {
   create: (plan: CampaignPlan | PlanBody) => api.post<{ plan: CampaignPlan }>(BASE, "id" in plan ? planToBody(plan) : plan),
   /** ONE setting, written alone and atomically (`PATCH /plans/:id/setting`), so a save never rewrites what the plan page saved. `value` undefined clears it. */
   setSetting: (id: string, channel: SettingsChannelKey, key: string, value: unknown) => api.patch<{ plan: CampaignPlan }>(`${BASE}/${encodeURIComponent(id)}/setting`, { channel, key, ...(value !== undefined ? { value } : {}) }),
-  update: (plan: CampaignPlan) => api.put<{ plan: CampaignPlan }>(`${BASE}/${encodeURIComponent(plan.id)}`, planToBody(plan)),
+  /** ★FUP (K11 r2): carries `updatedAt`, the server's stamp the page loaded. A plan changed since (Ask's PATCH, another tab) answers 409 PLAN_CHANGED instead of being overwritten. */
+  update: (plan: CampaignPlan) => api.put<{ plan: CampaignPlan }>(`${BASE}/${encodeURIComponent(plan.id)}`, { ...planToBody(plan), updatedAt: plan.updatedAt }),
   remove: (id: string) => api.delete<{ deleted: boolean }>(`${BASE}/${encodeURIComponent(id)}`),
   /** A priced task: the signed quote travels as `x-peaks-quote`, one key per click. */
   words: (body: { text: string; currency: string; planId?: string; connectedChannels?: SettingsChannelKey[] }, quoteToken?: string) =>

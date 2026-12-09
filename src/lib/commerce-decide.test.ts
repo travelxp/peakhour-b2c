@@ -36,7 +36,7 @@ describe("approvalToast (OA5-2)", () => {
     expect(approvalToast({ offer: { state: "something_new" } }).tone).toBe("info");
     expect(approvalToast({ offer: { state: "could_not_create", message: "We could not set up this offer just now. Your approval is saved." } }).description).toMatch(/could not set up/);
   });
-  it("a known refusal shows the api's own sentence; anything else is plain", () => {
+  it("OFFER_NOT_READY shows the api's own sentence; anything else is plain", () => {
     expect(approvalFailure(new ApiError("OFFER_NOT_READY", "This offer is not ready: add a cost.", 422))).toBe("This offer is not ready: add a cost.");
     expect(approvalFailure(new ApiError("INTERNAL", "Mongo exploded at host x", 500))).toBe("Please try again.");
     expect(approvalFailure(new Error("Failed to fetch"))).toBe("Please try again.");
@@ -53,12 +53,39 @@ describe("approvalToast (OA5-2)", () => {
   it("the offer-setup 409 is NOT 'already decided': the api's sentence, then a retry line", () => {
     expect(approvalFailure(new ApiError("CONFLICT", "This offer was approved but could not be set up.", 409))).toBe("This offer was approved but could not be set up. Please try again.");
   });
-  it("other 4xx show the api's own message; a parse error, a 5xx and a network error stay a retry", () => {
-    expect(approvalFailure(new ApiError("NO_SUCH_STORE", "That store is not connected to this business.", 404))).toBe("That store is not connected to this business.");
-    expect(approvalFailure(new ApiError("NO_STORE_CONNECTED", "Connect a store to this business first.", 400))).toBe("Connect a store to this business first.");
-    expect(approvalFailure(new ApiError("FORBIDDEN", "Only users can access commerce data", 403))).toBe("Only users can access commerce data");
+  it("every refusal code the approve routes send has its own plain sentence, never a retry", () => {
+    const RETRY = /try again/i;
+    const cases: Array<[string, number, string]> = [
+      ["NO_SUCH_STORE", 404, "That store is not connected to this business."],
+      ["NO_STORE_CONNECTED", 400, "Connect a store to this business first."],
+      ["BAD_STORE_ID", 400, "That store could not be found. Pick a store from the list."],
+      ["FORBIDDEN", 403, "Your role can't approve this."],
+      ["NO_ORG", 400, "Choose a business first."],
+      ["NO_BUSINESS", 400, "Choose a business first."],
+      ["BAD_REQUEST", 400, "No business is selected. Pick one, then approve this again."],
+      ["UNAUTHORIZED", 401, "You have been signed out. Sign in again to approve this."],
+    ];
+    expect(approvalFailure(new ApiError("CSRF_MISSING", "x", 403))).toBe("Reload the page and try again.");
+    expect(approvalFailure(new ApiError("CSRF_INVALID", "x", 403))).toBe("Reload the page and try again.");
+    for (const [code, status, sentence] of cases) {
+      const got = approvalFailure(new ApiError(code, "api words, ignored", status));
+      expect(got).toBe(sentence);
+      if (code !== "BAD_REQUEST") expect(got).not.toMatch(RETRY);
+    }
+  });
+  it("an unknown code, 4xx or CONFLICT gets the non-retry sentence and not the api's raw words", () => {
+    const unknown = "This could not be approved, and nothing was changed.";
+    expect(approvalFailure(new ApiError("SOMETHING_NEW", "raw internal words", 422))).toBe(unknown);
+    expect(approvalFailure(new ApiError("CONFLICT", "Something else is wrong", 409))).toBe(unknown);
+    expect(approvalFailure(new ApiError("WHATEVER", "x", 409))).toBe(unknown);
+    expect(approvalFailure(new ApiError("hasOwnProperty", "x", 400))).toBe(unknown);
+  });
+  it("only a network error, a 5xx, a parse error or a 429 point to another go", () => {
     expect(approvalFailure(new ApiError("PARSE_ERROR", "Unexpected token <", 404))).toBe("Please try again.");
     expect(approvalFailure(new ApiError("INTERNAL", "boom", 503))).toBe("Please try again.");
+    expect(approvalFailure(new ApiError("INTERNAL", "boom", 500))).toBe("Please try again.");
+    expect(approvalFailure(new TypeError("Failed to fetch"))).toBe("Please try again.");
+    expect(approvalFailure(new ApiError("RATE_LIMITED", "slow", 429))).toMatch(/try again/);
   });
 });
 

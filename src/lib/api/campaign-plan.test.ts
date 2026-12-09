@@ -225,6 +225,13 @@ describe("the server calls", () => {
     expect(planToBody(plan())).not.toHaveProperty("holdoutRegion");
     expect(draftPlan({ goal: "orders", text: "" }, { id: "n", now: NOW, currency: "INR", connections: ALL })).not.toHaveProperty("overrides");
   });
+  it("★FUP: the PUT carries the stamp the page loaded, and an edit never moves it", async () => {
+    const p = { ...plan(), updatedAt: "2026-12-05T01:00:00Z" };
+    await planApi.update(p);
+    const call = h.calls.find((c) => c.method === "PUT")!;
+    expect((call.body as { updatedAt?: string }).updatedAt).toBe("2026-12-05T01:00:00Z");
+    expect(toggleApp(p, "linkedin", false).updatedAt).toBe(p.updatedAt);
+  });
   it("calls the plan routes", async () => {
     const p = plan();
     await planApi.list();

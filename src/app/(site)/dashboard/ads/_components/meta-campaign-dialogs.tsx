@@ -257,7 +257,9 @@ export function NewCampaignDialog({
       for (const key of ADS_KEYS) void queryClient.invalidateQueries({ queryKey: [key, target.id] });
       closeDialog();
       reset();
-      toast.success("Campaign created and paused. Turn it on when you're ready.");
+      const created = "Campaign created and paused. Turn it on when you're ready.";
+      if (made.pausedNote) toast.success(created, { description: made.pausedNote });
+      else toast.success(created);
       onCreated(made.campaignId, target.id);
     },
     onError: (err: unknown, target) => {

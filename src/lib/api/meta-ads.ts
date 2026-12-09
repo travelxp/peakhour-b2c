@@ -204,6 +204,14 @@ export interface MetaLaunchBodies {
   ad: (adSetId: string) => Record<string, unknown>;
 }
 
+/** What a launch made. `pausedNote` is the api's sentence when it paused the campaign itself. */
+export interface MetaLaunched {
+  campaignId: string;
+  adSetId: string;
+  adId: string;
+  pausedNote?: string;
+}
+
 /** Where a launch stopped, so the screen can say what exists in the merchant's Meta account. */
 export class MetaLaunchError extends Error {
   constructor(
@@ -347,11 +355,11 @@ export const metaAdsApi = {
    * `DELETED` (the same one Ads Manager's delete uses). If even that fails the error says the campaign is
    * left behind, paused, so the screen can tell the merchant instead of pretending it is gone.
    */
-  launchCampaign: async (bodies: MetaLaunchBodies): Promise<{ campaignId: string; adSetId: string; adId: string }> => {
+  launchCampaign: async (bodies: MetaLaunchBodies): Promise<MetaLaunched> => {
     // Level one is wrapped too: a refusal here (the weekly limit, a missing declaration) must reach the screen
     // the same way, through the merchant-facing filter, and say that nothing was created.
     const campaign = await api
-      .post<{ campaignId: string }>(metaAdsUrl("/v1/meta/ads/campaigns"), bodies.campaign)
+      .post<{ campaignId: string; status?: string; message?: string }>(metaAdsUrl("/v1/meta/ads/campaigns"), bodies.campaign)
       .catch((cause: unknown) => {
         throw new MetaLaunchError(cause, null, false);
       });
@@ -361,7 +369,13 @@ export const metaAdsApi = {
         bodies.adSet(campaign.campaignId),
       );
       const ad = await api.post<{ adId: string }>(metaAdsUrl("/v1/meta/ads/ads"), bodies.ad(adSet.adSetId));
-      return { campaignId: campaign.campaignId, adSetId: adSet.adSetId, adId: ad.adId };
+      // ★FUP: a campaign the api had to PAUSE (its record could not be moved to active) says so; the screen shows the api's sentence.
+      return {
+        campaignId: campaign.campaignId,
+        adSetId: adSet.adSetId,
+        adId: ad.adId,
+        ...(campaign.status === "PAUSED" && campaign.message ? { pausedNote: campaign.message } : {}),
+      };
     } catch (cause) {
       let leftBehind = false;
       try {

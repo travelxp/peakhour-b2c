@@ -49,6 +49,7 @@ describe("sentences for what went wrong", () => {
   });
   it("Start's refusal leads with the api's own words and says nothing was spent", () => {
     expect(startErrorLine(new ApiError("FORBIDDEN", "x", 403))).toContain("owner or an admin");
+    expect(startErrorLine(new ApiError("PLAN_CHANGED", "x", 409), ["the dates"])).toBe("Fix the dates first, then start again. Nothing was created or spent."); // a held merge says what to fix, not PLAN_CHANGED
     expect(startErrorLine(new ApiError("PLAN_NOT_STARTABLE", "This plan has already been started.", 409))).toContain("already been started");
     expect(startErrorLine(new ApiError("NEEDS_CHANNEL", "Turn on at least one channel before starting.", 422))).toBe("Turn on at least one channel before starting. Nothing was created or spent.");
     expect(startErrorLine(new ApiError("START_FAILED", "x", 500))).toContain("Check Campaigns");
