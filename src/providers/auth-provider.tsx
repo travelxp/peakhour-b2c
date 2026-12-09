@@ -111,7 +111,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const isUnreachable = me.isError;
 
   // No session (signed out, expired, a 401, a failed refresh that left nothing): no unsaved plan edit may stay for the next person in this tab.
-  const noSession = !me.isPending && data === null;
+  const noSession = me.isSuccess && me.data === null; // an answer of "signed out", never a failed or pending load (an outage must not wipe the edits)
   useEffect(() => {
     if (noSession) clearAllPlanStashes();
   }, [noSession]);

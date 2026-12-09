@@ -69,7 +69,8 @@ export function clearAllPlanStashes(): void {
  */
 let epoch: object = {};
 export const scopeEpoch = (): object => epoch;
-/** Returns the epoch that was current, to give back if the switch fails. */
-export function beginScopeChange(): object { const before = epoch; epoch = {}; return before; }
+/** Returns the epoch that was current and the one this switch made, to give back only if nothing else has begun since. */
+export interface ScopeChange { before: object; mine: object }
+export function beginScopeChange(): ScopeChange { const before = epoch; epoch = {}; return { before, mine: epoch }; }
 /** The switch failed and the person is still where they were: pages opened before it may keep their edits (one opened during it stays dropped). */
-export function abortScopeChange(before: object): void { epoch = before; }
+export function abortScopeChange(change: ScopeChange): void { if (epoch === change.mine) epoch = change.before; } // a later switch that began meanwhile keeps its own epoch

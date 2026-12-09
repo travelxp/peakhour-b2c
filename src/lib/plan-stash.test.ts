@@ -1,13 +1,31 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
 import type { CampaignPlan } from "@/lib/api/campaign-plan";
-import { STASH_MAX_AGE_MS, clearAllPlanStashes, clearStashes, readStashes, stashEdits, stashScope } from "./plan-stash";
+import { STASH_MAX_AGE_MS, abortScopeChange, beginScopeChange, clearAllPlanStashes, scopeEpoch, clearStashes, readStashes, stashEdits, stashScope } from "./plan-stash";
 
 const plan = (name: string) => ({ id: "p1", name }) as CampaignPlan;
 const kept = (n: string) => ({ base: plan("b"), mine: plan(n) });
 const NOW = 1_000_000_000_000;
 
 beforeEach(() => sessionStorage.clear());
+
+describe("scope epoch", () => {
+  it("two overlapping switches that fail out of order leave the later epoch in place", () => {
+    const a = beginScopeChange();
+    const b = beginScopeChange();
+    abortScopeChange(a); // A fails first: B is still in flight
+    expect(scopeEpoch()).toBe(b.mine);
+    abortScopeChange(b);
+    expect(scopeEpoch()).toBe(b.before);
+  });
+  it("a single failed switch gives the epoch back", () => {
+    const was = scopeEpoch();
+    const a = beginScopeChange();
+    expect(scopeEpoch()).not.toBe(was);
+    abortScopeChange(a);
+    expect(scopeEpoch()).toBe(was);
+  });
+});
 
 describe("plan stashes", () => {
   it("are scoped to the user, org and business: another person reads none of them", () => {

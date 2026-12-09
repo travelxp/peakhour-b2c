@@ -292,6 +292,15 @@ describe("AuthProvider", () => {
       await act(async () => { await seen.switchBusiness("b3").catch(() => undefined); });
       expect(scopeEpoch()).toBe(mid); // still where they were: their page keeps its edits
     });
+    it("a failed load (503, an outage) keeps every plan-unsaved key", async () => {
+      sessionStorage.clear();
+      sessionStorage.setItem("plan-unsaved:u1:o1:b1:p1#v", "{}");
+      getMeMock.mockRejectedValue(new ApiError("INTERNAL", "down", 503));
+      await mount();
+      for (let i = 0; i < 20 && !host.textContent?.includes("We could not reach Peakhour"); i++) await flush(); // the retries run out
+      expect(host.textContent).toContain("We could not reach Peakhour"); // the load failed, it did not answer "signed out"
+      expect(sessionStorage.getItem("plan-unsaved:u1:o1:b1:p1#v")).toBe("{}");
+    });
     it("no session (a 401) drops every plan-unsaved key", async () => {
       sessionStorage.clear();
       sessionStorage.setItem("plan-unsaved:u1:o1:b1:p1#v", "{}");
