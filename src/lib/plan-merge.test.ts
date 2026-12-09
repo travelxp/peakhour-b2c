@@ -49,4 +49,35 @@ describe("mergePlans (three-way, per field)", () => {
     const r = mergePlans(b, with_(b, { startDate: "2026-12-20", endDate: "2026-12-30" }), with_(b, { startDate: "2026-12-11", endDate: "2026-12-31" }));
     expect(r.conflicts).toEqual(["the dates"]);
   });
+
+  const withApps = (p: CampaignPlan, over: Record<string, boolean>): CampaignPlan => ({ ...p, apps: { ...p.apps, ...Object.fromEntries(Object.entries(over).map(([k, on]) => [k, { ...p.apps[k as keyof typeof p.apps], on }])) } }) as CampaignPlan;
+  it("★ apps merge one app at a time: I turn one on, the server turns another on, both stay", () => {
+    const b = withApps(base(), { tiktok: false, linkedin: false });
+    const r = mergePlans(b, withApps(b, { tiktok: true }), withApps(b, { linkedin: true, google_search: true }));
+    expect(r.plan.apps.tiktok?.on).toBe(true);
+    expect(r.plan.apps.linkedin?.on).toBe(true);
+    expect(r.plan.apps.google_search?.on).toBe(true);
+  });
+  it("★ channel shares merge one channel at a time", () => {
+    const b = { ...base(), channelShares: { meta: 60, google: 40 } } as CampaignPlan;
+    const r = mergePlans(b, { ...b, channelShares: { meta: 70, google: 40 } } as CampaignPlan, { ...b, name: "T" } as CampaignPlan);
+    expect(r.plan.channelShares).toEqual({ meta: 70, google: 40 });
+    expect(r.conflicts).toEqual([]);
+    const c = mergePlans(b, { ...b, channelShares: { meta: 70, google: 40 } } as CampaignPlan, { ...b, channelShares: { meta: 55, google: 40 } } as CampaignPlan);
+    expect(c.plan.channelShares).toEqual({ meta: 55, google: 40 });
+    expect(c.conflicts).toEqual(["the meta share"]);
+  });
+  it("★ a merge that makes the dates invalid is reported as invalid, naming the field; each side alone was fine", () => {
+    const b = { ...base(), startDate: "2026-12-10", endDate: "2026-12-20" } as CampaignPlan;
+    const r = mergePlans(b, { ...b, startDate: "2026-12-25", endDate: "2026-12-30" } as CampaignPlan, { ...b, endDate: "2026-12-22" } as CampaignPlan);
+    expect(r.invalid).toEqual(["the dates"]);
+  });
+  it("★ a merge that leaves a budget split that no longer matches the channels is invalid; one that was already odd on a side is not blamed on the merge", () => {
+    const b = withApps(withApps(base(), { instagram: true, facebook: true, google_search: false, linkedin: false }), { google_shopping: false, youtube: false, x: false });
+    const start = { ...b, channelShares: { meta: 100 } } as CampaignPlan;
+    const mine = { ...withApps(start, { google_search: true }), channelShares: { meta: 60, google: 40 } } as CampaignPlan;
+    const theirs = { ...withApps(start, { linkedin: true }), channelShares: { meta: 80, linkedin: 20 } } as CampaignPlan;
+    expect(mergePlans(start, mine, theirs).invalid).toEqual(["the budget split"]);
+    expect(mergePlans(start, { ...start, name: "x" } as CampaignPlan, start).invalid).toEqual([]);
+  });
 });

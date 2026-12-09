@@ -1,4 +1,5 @@
 import type { CampaignPlan } from "@/lib/api/campaign-plan";
+import { activeApps, channelSharesFor, offerGap } from "@/lib/api/campaign-plan";
 import { deepEqual } from "@/lib/channel-setting-values";
 
 /**
@@ -11,6 +12,8 @@ import { deepEqual } from "@/lib/channel-setting-values";
  * Channel settings are compared one setting at a time (`meta age_min`), so Ask saving one setting does not conflict with the person editing another.
  * The server owns `id`, `status` stamps and results: those always come from `theirs`.
  */
+/** Fields merged one KEY at a time (an app, a channel's share), like channel settings, so two people touching different apps do not conflict. */
+const KEYED = new Set<string>(["apps", "channelShares"]);
 const SERVER_OWNED = new Set<string>(["id", "createdAt", "updatedAt", "abandonAt", "start", "result", "draftedBy", "startedByName"]);
 
 const LABEL: Record<string, string> = {
@@ -43,6 +46,24 @@ export interface PlanMerge {
   plan: CampaignPlan;
   /** Plain-words names of the fields both sides changed (the server's value was kept), without repeats. */
   conflicts: string[];
+  /**
+   * Plain-words names of the fields whose MERGED value is not valid although mine and theirs each were (start after end, a half-filled offer, a budget split that no longer matches the
+   * channels that are on). When this is not empty the page must not save the merged plan: it keeps the person's edits and names these fields so they choose.
+   */
+  invalid: string[];
+}
+
+/** What the api's PUT would refuse (or the plan page would not offer), by field. */
+function problems(p: CampaignPlan): Set<string> {
+  const out = new Set<string>();
+  if (p.startDate > p.endDate) out.add("the dates");
+  if (offerGap(p.offer)) out.add("the offer");
+  const shares = p.channelShares;
+  if (shares && Object.keys(shares).length > 0) {
+    if (channelSharesFor(shares, activeApps(p)) === null || Object.values(shares).some((v) => !Number.isInteger(v) || (v as number) < 1 || (v as number) > 100)) out.add("the budget split");
+  }
+  if (!(p.budget >= 0)) out.add("the budget");
+  return out;
 }
 
 function pick3<T>(base: T, mine: T, theirs: T): { value: T; conflict: boolean } {
@@ -56,11 +77,25 @@ export function mergePlans(base: CampaignPlan, mine: CampaignPlan, theirs: Campa
   const out: Record<string, unknown> = { ...theirs };
   const keys = new Set([...Object.keys(base), ...Object.keys(mine), ...Object.keys(theirs)]);
   for (const k of keys) {
-    if (SERVER_OWNED.has(k) || k === "channelSettings") continue;
+    if (SERVER_OWNED.has(k) || k === "channelSettings" || KEYED.has(k)) continue;
     const r = pick3((base as unknown as Record<string, unknown>)[k], (mine as unknown as Record<string, unknown>)[k], (theirs as unknown as Record<string, unknown>)[k]);
     if (r.value === undefined) delete out[k];
     else out[k] = r.value;
     if (r.conflict) conflicts.add(LABEL[k] ?? k);
+  }
+  // apps and channel shares: one key at a time (a set three-way merge)
+  for (const k of KEYED) {
+    const b = ((base as unknown as Record<string, Record<string, unknown> | undefined>)[k]) ?? {};
+    const m = ((mine as unknown as Record<string, Record<string, unknown> | undefined>)[k]) ?? {};
+    const t = ((theirs as unknown as Record<string, Record<string, unknown> | undefined>)[k]) ?? {};
+    const merged: Record<string, unknown> = {};
+    for (const key of new Set([...Object.keys(b), ...Object.keys(m), ...Object.keys(t)])) {
+      const r = pick3(b[key], m[key], t[key]);
+      if (r.conflict) conflicts.add(k === "apps" ? `the ${key.replace(/_/g, " ")} switch` : `the ${key} share`);
+      if (r.value !== undefined) merged[key] = r.value;
+    }
+    if (Object.keys(merged).length > 0 || k === "apps") out[k] = merged;
+    else delete out[k];
   }
   // one setting at a time
   const flat = (p: CampaignPlan): Map<string, unknown> => {
@@ -78,5 +113,9 @@ export function mergePlans(base: CampaignPlan, mine: CampaignPlan, theirs: Campa
   }
   out.channelSettings = settings;
   out.updatedAt = theirs.updatedAt;
-  return { plan: out as unknown as CampaignPlan, conflicts: [...conflicts] };
+  const plan = out as unknown as CampaignPlan;
+  // a problem counts only when the MERGE made it: a plan that was already odd on either side is not blocked here
+  const before = new Set([...problems(mine), ...problems(theirs)]);
+  const invalid = [...problems(plan)].filter((f) => !before.has(f));
+  return { plan, conflicts: [...conflicts], invalid };
 }

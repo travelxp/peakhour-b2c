@@ -120,6 +120,8 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
   /** The server's copy this page last loaded, saved or merged: the base of the three-way merge when a save finds the plan changed (FUP). */
   const base = React.useRef<CampaignPlan>(initial);
   const seen = React.useRef(initial.updatedAt);
+  /** Set when the page has been left: no timer may be started after it, and edits that could not be saved are kept for the next visit. */
+  const gone = React.useRef(false);
   const dirty = React.useRef(false);
   /** An edit is waiting to save (`SAVE_AFTER_MS`) or is saving. State, so Start re-renders as disabled; the refs above cannot do that. */
   const [unsaved, setUnsaved] = React.useState(false);
@@ -157,15 +159,27 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
           const fresh = await planApi.get(sent.id).then((r) => r.plan, () => null);
           if (fresh) {
             const merged = mergePlans(base.current, latest.current, fresh);
+            if (merged.invalid.length > 0) {
+              // The two versions cannot be combined into a plan the api would accept: nothing is saved and nothing is overwritten. The person's edits stay as they are, with the
+              // stamp they were made on, and the line names what to choose.
+              setChangedNote(`This plan was changed somewhere else, and its changes do not fit your edits to ${conflictWords(merged.invalid)}. Your edits are still here and were not saved. Change ${conflictWords(merged.invalid)} to go on.`);
+              setSaveFailed(false);
+              if (gone.current) stashEdits({ base: base.current, mine: latest.current });
+              throw err;
+            }
             latest.current = merged.plan;
             base.current = fresh;
             seen.current = fresh.updatedAt;
             setPlan(latest.current);
             setChangedNote(changedLine(merged.conflicts));
             setSaveFailed(false);
-            timer.current = setTimeout(() => void flush().catch(() => undefined), SAVE_AFTER_MS);
+            // never start a timer once the page is gone: the edits are kept for the next visit instead
+            if (gone.current) stashEdits({ base: fresh, mine: latest.current });
+            else timer.current = setTimeout(() => void flush().catch(() => undefined), SAVE_AFTER_MS);
             throw err;
           }
+          // the plan could not be read again: keep the edits so a reload or a later visit can merge them
+          stashEdits({ base: base.current, mine: latest.current });
         }
         setSaveFailed(true);
         throw err;
@@ -193,6 +207,7 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
 
   // Leaving the page with an unsaved change saves it (the request is sent outside the component, so it survives the unmount).
   React.useEffect(() => () => {
+    gone.current = true;
     clearTimeout(timer.current);
     if (dirty.current) {
       // ★FUP: a leave-save the api refuses (the plan changed meanwhile) must not lose the edit: it is kept for the next visit, with the copy it was made from.
@@ -220,7 +235,8 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
   // ★FUP: a page with unsaved edits never adopts a new stamp (a focus refetch must not let this tab overwrite another with no 409): it keeps its stamp, the save is refused as
   // PLAN_CHANGED, and the three-way merge above takes the server's changes. The effect runs again when the edits are saved (`unsaved` goes false).
   React.useEffect(() => {
-    if (initial.updatedAt === seen.current || saving.current || dirty.current) return;
+    // only a copy NEWER than the last one seen is adopted, never an older one (a slow refetch must not roll the page back)
+    if (!(Date.parse(initial.updatedAt) > Date.parse(seen.current)) || saving.current || dirty.current) return;
     seen.current = initial.updatedAt;
     base.current = initial;
     latest.current = { ...initial };

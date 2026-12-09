@@ -70,6 +70,23 @@ describe("the plan page after Ask saved a setting", () => {
     expect(h.sent[0]!.channelSettings).toEqual({ meta: { age_max: 55 } });
   });
 
+  it("★FUP: an untouched page adopts a refetched copy only if it is NEWER, never an older one", async () => {
+    h.sent = [];
+    h.plan = { ...base(), updatedAt: "2026-12-05T01:05:00Z", channelSettings: { meta: { age_max: 55 } } };
+    vi.useFakeTimers();
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    const render = () => act(async () => { root!.render(<PlanScreen />); });
+    await render();
+    h.plan = { ...(h.plan as object), updatedAt: "2026-12-05T01:00:00Z", channelSettings: {} }; // a slow, older read arrives late
+    await render();
+    expect(cs()).toEqual({ meta: { age_max: 55 } });
+    h.plan = { ...(h.plan as object), updatedAt: "2026-12-05T01:09:00Z", channelSettings: { meta: { age_max: 60 } } };
+    await render();
+    expect(cs()).toEqual({ meta: { age_max: 60 } });
+  });
+
   it("★FUP: a page with an unsaved edit does NOT adopt the refetched plan or its stamp: its save goes out with the stamp it loaded, and the api's 409 decides", async () => {
     h.sent = [];
     h.plan = { ...base(), updatedAt: "2026-12-05T01:00:00Z", channelSettings: {} };

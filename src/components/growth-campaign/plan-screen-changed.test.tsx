@@ -33,7 +33,7 @@ vi.mock("./channel-settings-panel", () => ({ ChannelSettingsPanel: ({ plan, onSe
 vi.mock("./plan-sections", async (orig) => ({
   ...(await orig<typeof import("./plan-sections")>()),
   AdsCard: () => null, GoalCard: () => null, LandCard: () => null, MeasuredCard: () => null, OfferCard: () => null, WhereCard: () => null, WhoCard: () => null,
-  BudgetCard: ({ update }: { update: (p: { budget: number }) => void }) => <button type="button" data-testid="edit" onClick={() => update({ budget: 777 })}>edit</button>,
+  BudgetCard: ({ update }: { update: (p: { budget?: number; startDate?: string; endDate?: string }) => void }) => (<><button type="button" data-testid="edit" onClick={() => update({ budget: 777 })}>edit</button><button type="button" data-testid="dates" onClick={() => update({ startDate: "2026-12-25", endDate: "2026-12-30" })}>dates</button></>),
 }));
 vi.mock("./plan-rail", async (orig) => ({ ...(await orig<typeof import("./plan-rail")>()), ForecastCard: () => null }));
 
@@ -117,6 +117,62 @@ describe("the plan page when a save is refused as PLAN_CHANGED", () => {
     expect(sessionStorage.getItem("plan-unsaved:p1")).toBeNull();
     await act(async () => { await vi.advanceTimersByTimeAsync(900); });
     expect(h.sent.at(-1)).toMatchObject({ budget: 777, updatedAt: "2026-12-05T01:05:00Z" });
+  });
+
+  it("★ a merge that cannot be saved (the dates no longer fit) saves nothing, keeps the edits, and names the field", async () => {
+    h.sent = [];
+    h.refuse = 1;
+    const p0 = { ...base(), updatedAt: "2026-12-05T01:00:00Z", channelSettings: {} };
+    h.plan = p0;
+    vi.spyOn(planApi, "get").mockResolvedValue({ plan: { ...p0, endDate: p0.startDate, updatedAt: "2026-12-05T01:05:00Z" } as never });
+    vi.useFakeTimers();
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () => { root!.render(<PlanScreen />); });
+    await act(async () => { (document.querySelector("[data-testid=dates]") as HTMLElement).click(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(900); });
+    expect(host.textContent).toMatch(/do not fit your edits to the dates/);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(h.sent).toHaveLength(1); // no second save was made
+  });
+
+  it("★ leaving the page while a 409 is being read: no timer fires afterwards, and the edits are kept for the next visit", async () => {
+    sessionStorage.clear();
+    h.sent = [];
+    h.refuse = 1;
+    h.plan = { ...base(), updatedAt: "2026-12-05T01:00:00Z", channelSettings: {} };
+    let release!: () => void;
+    vi.spyOn(planApi, "get").mockReturnValue(new Promise((r) => { release = () => r({ plan: { ...(h.plan as object), name: "Server", updatedAt: "2026-12-05T01:05:00Z" } as never }); }));
+    vi.spyOn(planApi, "update").mockRejectedValue(new Error("offline"));
+    vi.useFakeTimers();
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () => { root!.render(<PlanScreen />); });
+    await act(async () => { (document.querySelector("[data-testid=edit]") as HTMLElement).click(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(900); }); // the save is refused, the re-read is pending
+    await act(async () => { root!.unmount(); });
+    await act(async () => { release(); await Promise.resolve(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(h.sent).toHaveLength(1);
+    expect(sessionStorage.getItem("plan-unsaved:p1")).not.toBeNull();
+  });
+
+  it("★ the re-read of a refused save fails: the edits are kept for the next visit", async () => {
+    sessionStorage.clear();
+    h.sent = [];
+    h.refuse = 1;
+    h.plan = { ...base(), updatedAt: "2026-12-05T01:00:00Z", channelSettings: {} };
+    vi.spyOn(planApi, "get").mockRejectedValue(new Error("offline"));
+    vi.useFakeTimers();
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () => { root!.render(<PlanScreen />); });
+    await act(async () => { (document.querySelector("[data-testid=edit]") as HTMLElement).click(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(900); });
+    expect(sessionStorage.getItem("plan-unsaved:p1")).not.toBeNull();
   });
 
   it("an edit does not move the stamp the page sends", async () => {
