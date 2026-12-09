@@ -248,9 +248,9 @@ describe("answers", () => {
     expect(byName("Bad answer 2")?.getAttribute("aria-pressed")).toBe("true");
     expect(byName("Good answer 2")?.getAttribute("aria-pressed")).toBe("false");
   });
-  it("marks Send for a person, because each question costs Peaks", async () => {
+  it("marks Send for a person, and says nothing of Peaks (Ask is free)", async () => {
     m = await mount(view());
-    expect(byName("Send message")?.getAttribute("data-agent-confirm")).toContain("Peaks");
+    expect(byName("Send message")?.getAttribute("data-agent-confirm")).toBe("Sends your question to Ask Peakhour");
   });
   it("a confirmed card stays Done after the thread is opened again", async () => {
     const card = { kind: "approve_decision", title: "T", body: "", confirm: { route: "/v1/growth/v2/decisions/d1/approve", method: "POST", minRole: "editor" } };
