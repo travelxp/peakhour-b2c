@@ -124,3 +124,62 @@ Every gap the earlier phases listed now has an endpoint, except the ones below. 
 - **Studio:** the taste lines the Studio learns are not fed into the picture prompts.
 - **Owner decision:** customer-list audiences add a fifth shopper-PII reader. The Shopify PCD filing text (`docs/compliance/shopify-pcd-level2-attestations.md` §2e in peakhour-api) still says four.
 - **Logos:** Messenger now uses the official 2020 mark, taken from Wikimedia Commons because Meta's brand page could not be fetched. Email still uses the lucide `Mail` glyph.
+
+## Phase 4: Ask answers everything, every campaign setting is real (owner, 2026-12-06)
+
+The plan is in `PHASE4.md`. Every lane had an independent review, and its findings were fixed before it was merged into `feature-1`. The feature-1 migrations are numbered 1610–1877. The schema-only migrations went to mongodb master first, each in its own PR.
+
+| Row | What it delivered | Migrations | Status | Merge into feature-1 (api / b2c) |
+|---|---|---|---|---|
+| MP | Role gate from master #947 ported into Commerce; "Ready to ship" restored | none | merged | none / b780d3f1 |
+| C1, C1B | Inbox chats on ui-sdk; Inbox back under its bundle budget | none | merged | none / 267fc4df, a85be037 |
+| K0 | Ask foundation: helper kit, engine selection, thread controls, card allowlist | 1620, 1622 | merged | 9a0567560 / 1b90ab6b |
+| K9, K9I | Ask chat on ui-sdk | none | merged | 8520a0c1a / 9b468ccc |
+| NQ | One row per root cause in Needs you and the work log | none | merged | 870b6c745 / 02a44f90 |
+| K1–K7 | Ask helpers for commerce, content, inbox, growth, offers, account and website | 1720–1789 (persona rows) | merged | e32f1395d, 138ac6fc8, 819bb031d, 3c7587f63, fc9f01481, 48ee2e406, 6eb279bd5 / 22ba6eb2 |
+| K8 | Ask across areas: numbers and search | 1790, 1791 | merged | c53291f23 / none |
+| K10 | Ask acts on the page: fail-closed bridge, one charge per question, page tools | 1810 | merged | cb16efe06 / a97ff888 |
+| K11 | Interactive answers: choices, forms, setting editor, progress | 1820 | merged | ec615e29f / b4c085a1 |
+| G0 | Create Campaign plan foundation: channel spec in the api, plan v2, Start split, typed editors | 1610, 1611 | merged | 038a834cf / 0a274268 |
+| G1a, G1b | Meta campaign, ad set, ads and formats from the plan | 1630 | merged | b9337df29, 710a849e4 / 5924b3ca |
+| G2a, G2b | Google Search, Shopping, PMax and Demand Gen from the plan | 1660, 1661 | merged | eb8aee7de, ed93ae56d / none |
+| G3 | LinkedIn in full from the plan | 1670 | merged | 7cce636b0 / none |
+| G4 | X from the plan; live edit is safe when only part of a change lands | none | merged | 643426a2a / none |
+| G5 | TikTok from the plan, with its safety paths | none | merged | 207ecfdd1 / 4160c18c |
+| G6 | Automation switches: stock guard, rebalance, overlap pause, plan results | 1700, 1701 | merged | d8636704a / none |
+| G7, G7B | Recommendations from data: weekly drafts, channel shares, suggestion cards | 1710, 1711 | merged | 94cfe0a04 / d4a444ff, 84567482 |
+| G8 | Campaign pages after Start | none | merged | 3155606c4 / 3e6caa8e |
+| SR | Spend role on every money and Start route | none | merged | e05f47a5f / none |
+| MP (Meta) | Meta changes limited to the business's campaigns on record (owner, 2026-12-07) | none | merged | 93fef179b / 738506ee |
+
+### Phase 4 security audit (SX) and fixes
+
+| Row | What it fixed | Migrations | Merge (api / b2c) |
+|---|---|---|---|
+| FX-S1A, FX-S1B | Tenant scoping on WhatsApp and the crons: one business per number | 1871, 1872 | b48f4c18d / f36d4fd1, 9d2b7c86 |
+| FX-S1C | A business acts only through its own Meta Page and Instagram account | 1873 | b06b73f88 / 5efe3d41 |
+| FX-S3 | SSRF and webhook-target hardening; job ownership checks | none | e631105a7 / 686f92cd |
+| FX-S5 | Data integrity: Start race guards, refund sweep for failed jobs, undo re-reads status | 1830 | cabee9228 / none |
+| FX-ROLES | Review flow cannot be skipped; no self-approval; only admins Start | 1874 | bea1a1a0f / 148ab07f |
+| FXG-START, FXG-UI | Plan Start race guards and server blockers; Create Campaign matches the artifact | 1835, 1836 | 416b963fc, 7c34f8203 / 03a5ca3d |
+| FX-ASK | Ask grounding, continuation buckets, capped body | 1840–1842 | 9750184d3 / 937f44f8 |
+| FX-MONEY | Money display and limits | none | none / b78e7492 |
+| NYS | A new week's plan replaces the older pending drafts | 1875 | da59d0096 / none |
+| REL | Replay entries, org_organizations root closed, API keys need an owner or admin creator | 1876 | 37d142a1a / none |
+| PF | Home and Ask performance: parallel reads, one connections read, inbox waiting counted in the DB | none | 9e4b8ff57 / 8d541c20 |
+| RG-M-08 | Meta targeting search picker | none | 00e1f10cf / 6391aac7 |
+| ASKB | /dashboard/ask from 1591 KB to 1383 KB: menus, dialogs, toasts and cards load on demand | none | none / ae8d80a2..d7cda965 |
+| BFIX | Approval refusals say why; stale tests follow their reviewed code; release CI test fixes | none | none / 2f5d2d90, 4d7c2d86, 878f23b3 |
+
+### Release (2026-12-08)
+
+- mongodb #1468 (bc0ac53f) and #1469 (7e96680b, migration 1877), api #2511 (1a47dfa0) and b2c #950 (1de5286d) are merged to master and live on dev. migrate-dev ran 991, then 1611–1877, with no errors.
+- **Production is the owner's call, and must go in two steps:** migrations up to 1876, then the api deploy, then 1877.
+
+### Still open after phase 4 (2026-12-09)
+
+- K-EV: the 80-question Ask evaluation on Table Story, then the `ask_peakhour` reprice (lane KEV).
+- The rest of the tenant-scope audit: connections loaded by a bare id, and the lint baseline (lane TSA).
+- Follow-ups (lane FUP): any refusal wording BFIX left, Meta /ads nits, optimistic concurrency on the plan PUT, stale weekly drafts on WhatsApp, `planId` on every channel's campaigns.
+- Live browser checks of the redesigned Console on dev.
+- The Shopify side of `needs_reauth` in `isUsableState` belongs to the Shopify session.
