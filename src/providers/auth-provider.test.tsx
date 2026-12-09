@@ -27,6 +27,7 @@ vi.mock("@/lib/auth-session", async (orig) => ({
 import { getMe, logout as logoutApi, switchBusiness, switchOrg } from "@/lib/auth";
 import { ApiError } from "@/lib/api";
 import { resetEarlyMe } from "@/lib/auth-session";
+import { scopeEpoch } from "@/lib/plan-stash";
 import { AuthProvider, useAuth } from "./auth-provider";
 
 const getMeMock = vi.mocked(getMe);
@@ -274,6 +275,31 @@ describe("AuthProvider", () => {
     });
   });
   describe("unsaved plan edits do not outlive the person or the workspace (FUP)", () => {
+    it("the epoch is bumped before the switch goes out, a stash written by a page's late cleanup is cleared after the refresh, and a failed switch gives the epoch back", async () => {
+      getMeMock.mockResolvedValue(meOf(BIZ));
+      await mount();
+      await flush();
+      sessionStorage.clear();
+      const before = scopeEpoch();
+      let during: object | null = null;
+      switchMock.mockImplementationOnce((async () => { during = scopeEpoch(); }) as never);
+      getMeMock.mockImplementationOnce(async () => { sessionStorage.setItem("plan-unsaved:u1:o1:b1:p1#late", "{}"); return meOf(BIZ); }); // the open page's cleanup, after the clear
+      await act(async () => { await seen.switchBusiness("b2"); });
+      expect(during).not.toBe(before);
+      expect(sessionStorage.getItem("plan-unsaved:u1:o1:b1:p1#late")).toBeNull();
+      const mid = scopeEpoch();
+      switchMock.mockRejectedValueOnce(new Error("refused"));
+      await act(async () => { await seen.switchBusiness("b3").catch(() => undefined); });
+      expect(scopeEpoch()).toBe(mid); // still where they were: their page keeps its edits
+    });
+    it("no session (a 401) drops every plan-unsaved key", async () => {
+      sessionStorage.clear();
+      sessionStorage.setItem("plan-unsaved:u1:o1:b1:p1#v", "{}");
+      getMeMock.mockRejectedValue(new ApiError("UNAUTHORIZED", "no", 401));
+      await mount();
+      await flush();
+      expect(sessionStorage.getItem("plan-unsaved:u1:o1:b1:p1#v")).toBeNull();
+    });
     const seed = () => { sessionStorage.clear(); sessionStorage.setItem("plan-unsaved:u1:o1:b1:p1#v", "{}"); sessionStorage.setItem("other-key", "keep"); };
     it("logout, an org switch and a business switch each drop every plan-unsaved key and nothing else", async () => {
       getMeMock.mockResolvedValue(meOf(BIZ));

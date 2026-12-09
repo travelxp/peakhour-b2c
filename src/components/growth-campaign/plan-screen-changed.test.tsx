@@ -39,6 +39,7 @@ vi.mock("./plan-sections", async (orig) => ({
 vi.mock("./plan-rail", async (orig) => ({ ...(await orig<typeof import("./plan-rail")>()), ForecastCard: () => null }));
 
 const { PlanScreen } = await import("./plan-screen");
+const { beginScopeChange, abortScopeChange } = await import("@/lib/plan-stash");
 
 beforeAll(() => {
   HTMLElement.prototype.showPopover ??= function () {};
@@ -302,6 +303,66 @@ describe("the plan page when a save is refused as PLAN_CHANGED", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
     expect(h.sent).toHaveLength(0);
     expect(host.textContent).not.toMatch(/last edits were not saved/);
+  });
+
+  it("★ round 6: once a workspace switch has begun, the open page's leave neither sends nor stashes (and a refusal that lands later stashes nothing)", async () => {
+    sessionStorage.clear();
+    h.sent = []; h.refuse = 0; h.user = "u1";
+    const p0 = { ...base(), updatedAt: "2026-12-05T01:00:00Z", channelSettings: {} };
+    h.plan = p0;
+    let refuse!: () => void;
+    const update = vi.spyOn(planApi, "update").mockReturnValue(new Promise((_, rej) => { refuse = () => rej(new ApiError("PLAN_CHANGED", "changed", 409)); }));
+    update.mockClear();
+    vi.useFakeTimers();
+    // a leave-save already in flight when the switch begins: its refusal must not stash
+    await mountPage();
+    await act(async () => { (document.querySelector("[data-testid=edit]") as HTMLElement).click(); });
+    await act(async () => { root!.unmount(); });
+    expect(update).toHaveBeenCalledTimes(1); // an ordinary leave sends
+    const token = beginScopeChange();
+    await act(async () => { refuse(); await Promise.resolve(); });
+    expect(stashKeys()).toEqual([]);
+    // a page open when the switch begins: not sent, not stashed
+    update.mockClear();
+    abortScopeChange(token); // (the first switch is over for this test's purposes)
+    await mountPage();
+    const token2 = beginScopeChange();
+    await act(async () => { (document.querySelector("[data-testid=edit]") as HTMLElement).click(); });
+    await act(async () => { root!.unmount(); });
+    expect(update).not.toHaveBeenCalled();
+    expect(stashKeys()).toEqual([]);
+    abortScopeChange(token2);
+  });
+
+  it("★ round 6: a held merge on a page that a switch has made stale is not stashed", async () => {
+    sessionStorage.clear();
+    h.sent = []; h.refuse = 1; h.user = "u1";
+    const p0 = { ...base(), updatedAt: "2026-12-05T01:00:00Z", channelSettings: {} };
+    h.plan = p0;
+    vi.spyOn(planApi, "get").mockResolvedValue({ plan: { ...p0, endDate: "2026-12-12", updatedAt: "2026-12-05T01:05:00Z" } as never });
+    vi.useFakeTimers();
+    await mountPage();
+    await act(async () => { (document.querySelector("[data-testid=dates]") as HTMLElement).click(); });
+    const token = beginScopeChange();
+    await act(async () => { await vi.advanceTimersByTimeAsync(900); });
+    expect(h.sent).toHaveLength(0); // nothing went out under the new scope
+    expect(stashKeys()).toEqual([]);
+    abortScopeChange(token);
+  });
+
+  it("★ round 6: a restored stash that fails again is written with the time of that write, so its 24h restarts", async () => {
+    sessionStorage.clear();
+    h.sent = []; h.refuse = 0; h.user = "u1";
+    const p0 = { ...base(), updatedAt: "2026-12-05T01:00:00Z", channelSettings: {} };
+    stashAt("old", { name: "Back" }, Date.now() - 23 * 3600 * 1000, p0);
+    h.plan = { ...p0, updatedAt: "2026-12-05T01:05:00Z" };
+    vi.spyOn(planApi, "update").mockRejectedValue(new ApiError("PLAN_CHANGED", "changed", 409));
+    vi.useFakeTimers();
+    await mountPage();
+    await act(async () => { root!.unmount(); }); // leaves with the restored edits unsaved; the leave-save is refused
+    await act(async () => { await Promise.resolve(); });
+    const kept = JSON.parse(sessionStorage.getItem(stashKeys()[0]!)!) as { at: number };
+    expect(Date.now() - kept.at).toBeLessThan(60_000);
   });
 
   it("★ leaving the page while a 409 is being read: no timer fires afterwards, and the edits are kept for the next visit", async () => {

@@ -35,7 +35,7 @@ import {
   removeScopedQueries,
 } from "@/lib/auth-session";
 import { Button } from "@/components/ui/button";
-import { clearAllPlanStashes } from "@/lib/plan-stash";
+import { abortScopeChange, beginScopeChange, clearAllPlanStashes } from "@/lib/plan-stash";
 
 // Start /me as soon as this chunk is evaluated -- before React hydrates and
 // before the QueryClient exists. fetchMe() hands the in-flight request to the
@@ -110,6 +110,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
   const isUnreachable = me.isError;
 
+  // No session (signed out, expired, a 401, a failed refresh that left nothing): no unsaved plan edit may stay for the next person in this tab.
+  const noSession = !me.isPending && data === null;
+  useEffect(() => {
+    if (noSession) clearAllPlanStashes();
+  }, [noSession]);
+
   const { refetch } = me;
   const refreshUser = useCallback(async () => {
     // Errors land in the query state (isUnreachable), never thrown to callers.
@@ -174,6 +180,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   ]);
 
   const logout = useCallback(async () => {
+    beginScopeChange(); // plan pages still open neither send nor stash from here on
     try {
       await apiLogout();
     } catch {
@@ -185,6 +192,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     removeScopedQueries(queryClient);
     clearAllPlanStashes(); // unsaved plan edits belong to the person who signed out
     queryClient.setQueryData(ME_KEY, null);
+    clearAllPlanStashes(); // and again once the signed-out answer is in (the pages' own cleanups have run)
     // Reset the auto-resolve latch so the next login (which may share
     // this provider instance if the layout doesn't unmount) gets a
     // clean attempt. router.push("/auth") doesn't guarantee remount.
@@ -226,14 +234,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const switchOrg = useCallback(
     async (orgId: string, opts?: SwitchOptions) => {
-      await cancelScopedQueries(queryClient);
-      await apiSwitchOrg(orgId);
+      const token = beginScopeChange(); // before anything else: an open plan page must not send or stash from here on
+      try {
+        await cancelScopedQueries(queryClient);
+        await apiSwitchOrg(orgId);
+      } catch (e) {
+        abortScopeChange(token); // nothing changed: the person is still where they were
+        throw e;
+      }
       removeScopedQueries(queryClient);
       clearAllPlanStashes(); // and the workspace they were made in
       // Reset the auto-resolve latch — the new org may be a single-
       // business org that needs its own pinning round-trip.
       autoResolveAttempted.current = false;
       await refreshUser();
+      clearAllPlanStashes(); // again, after the page that was open has unmounted
       if (opts?.announce) announceWorkspace({ orgId });
     },
     [refreshUser, queryClient, announceWorkspace]
@@ -241,8 +256,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const switchBusiness = useCallback(
     async (businessId: string, opts?: SwitchOptions) => {
-      await cancelScopedQueries(queryClient);
-      await apiSwitchBusiness(businessId);
+      const token = beginScopeChange();
+      try {
+        await cancelScopedQueries(queryClient);
+        await apiSwitchBusiness(businessId);
+      } catch (e) {
+        abortScopeChange(token);
+        throw e;
+      }
       removeScopedQueries(queryClient);
       clearAllPlanStashes();
       // Symmetric with switchOrg: if the backend later invalidates
@@ -250,6 +271,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // business remains, auto-resolve should be free to recover.
       autoResolveAttempted.current = false;
       await refreshUser();
+      clearAllPlanStashes();
       if (opts?.announce) announceWorkspace({ businessId });
     },
     [refreshUser, queryClient, announceWorkspace]

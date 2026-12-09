@@ -12,7 +12,7 @@ import { activeApps, planApi, preflight, preflightBlocksStart, type CampaignPlan
 import { useCanSpend } from "@/hooks/use-can-spend";
 import { useAuth } from "@/providers/auth-provider";
 import { mergePlans, planProblems, serverWords } from "@/lib/plan-merge";
-import { clearStashes, readStashes, stashEdits, stashScope, type Kept } from "@/lib/plan-stash";
+import { clearStashes, readStashes, scopeEpoch, stashEdits, stashScope, type Kept } from "@/lib/plan-stash";
 import { driveAbilities } from "@/lib/drive/files-state";
 import { withSettingValue } from "@/lib/channel-setting-values";
 import { ChannelSettingsPanel } from "./channel-settings-panel";
@@ -132,7 +132,9 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
   const scopeRef = React.useRef(scope);
   scopeRef.current = scope;
   const editedAt = React.useRef(0);
-  const keep = React.useCallback((kept: Kept) => stashEdits(scopeRef.current, kept, sid.current, restored.current, editedAt.current || Date.now()), []);
+  /** The scope epoch this page was opened in: once a switch of org or business (or a logout) has begun, this page neither sends nor stashes anything. */
+  const epoch = React.useRef(scopeEpoch());
+  const keep = React.useCallback((kept: Kept) => epoch.current === scopeEpoch() && stashEdits(scopeRef.current, kept, sid.current, restored.current, editedAt.current || Date.now()), []);
   const moneyRef = React.useRef(money);
   moneyRef.current = money;
 
@@ -157,6 +159,7 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
   /** Save what is on screen now. Resolves when it is saved (or there was nothing to save); rejects when the api refused. */
   const flush = React.useCallback(async (): Promise<void> => {
     clearTimeout(timer.current);
+    if (epoch.current !== scopeEpoch()) return; // the person is switching workspace: nothing from this page goes out under the new one
     if (saving.current) await saving.current.catch(() => undefined);
     if (!dirty.current) {
       setUnsaved(false);
@@ -250,13 +253,14 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
   React.useEffect(() => () => {
     gone.current = true;
     clearTimeout(timer.current);
+    if (epoch.current !== scopeEpoch()) return; // a switch or logout began: the edits are dropped on purpose, not sent and not stashed
     if (dirty.current && invalid.current.length > 0) {
       keep({ base: base.current, mine: latest.current }); // does not fit the saved plan yet: kept for the next visit, not sent
     } else if (dirty.current) {
       // ★FUP: a leave-save the api refuses (the plan changed meanwhile) must not lose the edit: it is kept for the next visit, with the copy it was made from.
       const kept = { base: base.current, mine: latest.current };
       const mySid = sid.current, merged = restored.current, sc = scopeRef.current, at = editedAt.current || Date.now();
-      void planApi.update(latest.current).then((r) => clearStashes(sc, r.plan.id, [...merged, mySid]), () => stashEdits(sc, kept, mySid, merged, at));
+      void planApi.update(latest.current).then((r) => clearStashes(sc, r.plan.id, [...merged, mySid]), () => { if (epoch.current === scopeEpoch()) stashEdits(sc, kept, mySid, merged, at); });
     }
   }, [keep]);
 
@@ -265,7 +269,7 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
     const found = readStashes(scopeRef.current, initial.id); // newest edit first
     if (found.length === 0) return;
     restored.current = found.map((f) => f.sid);
-    editedAt.current = found[0]!.at;
+    editedAt.current = 0; // a restored stash that fails again is written with the time of THAT write: the 24h window restarts once the person is back at it
     // The newest edit wins per field: each stash is merged into the plan as it stands (the server's copy plus the newer stashes), so on a clash between two of the person's own
     // stashes the newer value stays. Only a clash with the SAVED plan is reported ("the other version was kept").
     const all = new Set<string>();

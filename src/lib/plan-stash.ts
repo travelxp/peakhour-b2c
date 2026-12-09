@@ -61,3 +61,15 @@ export function clearAllPlanStashes(): void {
     for (const k of keys) sessionStorage.removeItem(k);
   } catch { /* storage blocked */ }
 }
+
+/**
+ * The scope epoch (FUP review 6). A switch of org or business, and a logout, bump it BEFORE anything else happens. A plan page remembers the epoch it was opened in; once it
+ * differs, that page's leave-save does not go out (it would land in the new workspace) and nothing is stashed for it (it would come back on switching back): the person chose to
+ * switch, so the edits are dropped on purpose. Unlike a flag, an epoch gives the same answer however late the page's unmount or a refused request lands.
+ */
+let epoch: object = {};
+export const scopeEpoch = (): object => epoch;
+/** Returns the epoch that was current, to give back if the switch fails. */
+export function beginScopeChange(): object { const before = epoch; epoch = {}; return before; }
+/** The switch failed and the person is still where they were: pages opened before it may keep their edits (one opened during it stays dropped). */
+export function abortScopeChange(before: object): void { epoch = before; }
