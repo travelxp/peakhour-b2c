@@ -1,0 +1,82 @@
+import type { CampaignPlan } from "@/lib/api/campaign-plan";
+import { deepEqual } from "@/lib/channel-setting-values";
+
+/**
+ * FUP (K11 r2): the plan page's three-way merge, run when a save is refused because the plan changed on the server (409 PLAN_CHANGED).
+ *   base   = the server copy the page last loaded or saved
+ *   mine   = what is on the page now (the person's edits)
+ *   theirs = the server copy now
+ * Per field: the person did not touch it -> the server's value; only the person touched it -> theirs is the same as base, so mine; both changed it to the same value -> that value;
+ * both changed it to different values -> THE SERVER'S value, and the field is named in `conflicts`: a field is never overwritten silently.
+ * Channel settings are compared one setting at a time (`meta age_min`), so Ask saving one setting does not conflict with the person editing another.
+ * The server owns `id`, `status` stamps and results: those always come from `theirs`.
+ */
+const SERVER_OWNED = new Set<string>(["id", "createdAt", "updatedAt", "abandonAt", "start", "result", "draftedBy", "startedByName"]);
+
+const LABEL: Record<string, string> = {
+  name: "the name",
+  brief: "the goal",
+  startDate: "the dates",
+  endDate: "the dates",
+  budget: "the budget",
+  currency: "the currency",
+  apps: "the channels",
+  audienceIds: "who sees it",
+  creativeIds: "the ads",
+  landingUrl: "the landing page",
+  rebalance: "weekly rebalancing",
+  stockGuard: "the stock guard",
+  stockGuardDays: "the stock guard",
+  holdout: "the holdout",
+  holdoutRegion: "the holdout",
+  overlap: "older campaigns",
+  productIds: "the products",
+  offer: "the offer",
+  boostPostUrn: "the boosted post",
+  channelShares: "the budget split",
+  status: "the saved state",
+};
+
+const SETTING_SEP = "\u0000";
+
+export interface PlanMerge {
+  plan: CampaignPlan;
+  /** Plain-words names of the fields both sides changed (the server's value was kept), without repeats. */
+  conflicts: string[];
+}
+
+function pick3<T>(base: T, mine: T, theirs: T): { value: T; conflict: boolean } {
+  if (deepEqual(mine, base)) return { value: theirs, conflict: false };
+  if (deepEqual(theirs, base) || deepEqual(mine, theirs)) return { value: mine, conflict: false };
+  return { value: theirs, conflict: true };
+}
+
+export function mergePlans(base: CampaignPlan, mine: CampaignPlan, theirs: CampaignPlan): PlanMerge {
+  const conflicts = new Set<string>();
+  const out: Record<string, unknown> = { ...theirs };
+  const keys = new Set([...Object.keys(base), ...Object.keys(mine), ...Object.keys(theirs)]);
+  for (const k of keys) {
+    if (SERVER_OWNED.has(k) || k === "channelSettings") continue;
+    const r = pick3((base as unknown as Record<string, unknown>)[k], (mine as unknown as Record<string, unknown>)[k], (theirs as unknown as Record<string, unknown>)[k]);
+    if (r.value === undefined) delete out[k];
+    else out[k] = r.value;
+    if (r.conflict) conflicts.add(LABEL[k] ?? k);
+  }
+  // one setting at a time
+  const flat = (p: CampaignPlan): Map<string, unknown> => {
+    const m = new Map<string, unknown>();
+    for (const [ch, rows] of Object.entries(p.channelSettings ?? {})) for (const [key, v] of Object.entries(rows ?? {})) m.set(`${ch}${SETTING_SEP}${key}`, v);
+    return m;
+  };
+  const b = flat(base), m = flat(mine), t = flat(theirs);
+  const settings: Record<string, Record<string, unknown>> = {};
+  for (const id of new Set([...b.keys(), ...m.keys(), ...t.keys()])) {
+    const r = pick3(b.get(id), m.get(id), t.get(id));
+    const [ch, key] = id.split(SETTING_SEP) as [string, string];
+    if (r.conflict) conflicts.add(`${ch} ${key}`);
+    if (r.value !== undefined) (settings[ch] ??= {})[key] = r.value;
+  }
+  out.channelSettings = settings;
+  out.updatedAt = theirs.updatedAt;
+  return { plan: out as unknown as CampaignPlan, conflicts: [...conflicts] };
+}

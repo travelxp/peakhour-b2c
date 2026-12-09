@@ -12,7 +12,7 @@ const { ApiError } = await import("@/lib/api");
 const h = vi.hoisted(() => ({
   plan: undefined as unknown,
   pre: { data: undefined as unknown, isPending: false, isError: false, isFetching: false, refetch: () => undefined },
-  sent: [] as Array<{ channelSettings?: unknown; updatedAt?: string }>,
+  sent: [] as Array<{ channelSettings?: unknown; updatedAt?: string; budget?: number; name?: string }>,
   refuse: 0,
 }));
 
@@ -73,6 +73,50 @@ describe("the plan page when a save is refused as PLAN_CHANGED", () => {
     expect(h.sent[1]!.updatedAt).toBe("2026-12-05T01:05:00Z");
     expect(h.sent[1]!.channelSettings).toEqual({ meta: { age_min: 30, age_max: 55 } });
     expect(host.textContent).not.toMatch(/changed somewhere else/);
+  });
+
+  it("★FUP: on a 409 the merge is per field: the person's other edit is kept, the server's other field is taken, a field changed on both sides keeps the server's and is named", async () => {
+    h.sent = [];
+    h.refuse = 1;
+    h.plan = { ...base(), updatedAt: "2026-12-05T01:00:00Z", channelSettings: {} };
+    vi.spyOn(planApi, "get").mockResolvedValue({ plan: { ...(h.plan as object), name: "Server name", budget: 999, updatedAt: "2026-12-05T01:05:00Z" } as never });
+    vi.useFakeTimers();
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () => { root!.render(<PlanScreen />); });
+    await act(async () => { (document.querySelector("[data-testid=edit]") as HTMLElement).click(); }); // the person sets budget 777
+    await act(async () => { await vi.advanceTimersByTimeAsync(900); });
+    expect(host.textContent).toMatch(/the budget changed in both places/i);
+    await act(async () => { await vi.advanceTimersByTimeAsync(900); });
+    expect(h.sent[1]).toMatchObject({ budget: 999, name: "Server name", updatedAt: "2026-12-05T01:05:00Z" });
+  });
+
+  it("★FUP: a leave-save the api refuses is kept for the next visit and put back with a line", async () => {
+    sessionStorage.clear();
+    h.sent = [];
+    h.refuse = 0;
+    h.plan = { ...base(), updatedAt: "2026-12-05T01:00:00Z", channelSettings: {} };
+    vi.spyOn(planApi, "update").mockRejectedValue(new ApiError("PLAN_CHANGED", "changed", 409));
+    vi.useFakeTimers();
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () => { root!.render(<PlanScreen />); });
+    await act(async () => { (document.querySelector("[data-testid=edit]") as HTMLElement).click(); });
+    await act(async () => { root!.unmount(); }); // leaves with the edit unsaved
+    await act(async () => { await Promise.resolve(); });
+    expect(sessionStorage.getItem("plan-unsaved:p1")).not.toBeNull();
+    // the next visit
+    h.plan = { ...(h.plan as object), updatedAt: "2026-12-05T01:05:00Z" };
+    const host2 = document.createElement("div");
+    document.body.append(host2);
+    root = createRoot(host2);
+    await act(async () => { root!.render(<PlanScreen />); });
+    expect(host2.textContent).toMatch(/last edits were not saved because this plan changed/);
+    expect(sessionStorage.getItem("plan-unsaved:p1")).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(900); });
+    expect(h.sent.at(-1)).toMatchObject({ budget: 777, updatedAt: "2026-12-05T01:05:00Z" });
   });
 
   it("an edit does not move the stamp the page sends", async () => {

@@ -59,10 +59,14 @@ describe("approvalToast (OA5-2)", () => {
       ["NO_SUCH_STORE", 404, "That store is not connected to this business."],
       ["NO_STORE_CONNECTED", 400, "Connect a store to this business first."],
       ["BAD_STORE_ID", 400, "That store could not be found. Pick a store from the list."],
-      ["FORBIDDEN", 403, "Only signed-in team members can approve this."],
+      ["FORBIDDEN", 403, "Your role can't approve this."],
+      ["NO_ORG", 400, "Choose a business first."],
+      ["NO_BUSINESS", 400, "Choose a business first."],
       ["BAD_REQUEST", 400, "No business is selected. Pick one, then approve this again."],
       ["UNAUTHORIZED", 401, "You have been signed out. Sign in again to approve this."],
     ];
+    expect(approvalFailure(new ApiError("CSRF_MISSING", "x", 403))).toBe("Reload the page and try again.");
+    expect(approvalFailure(new ApiError("CSRF_INVALID", "x", 403))).toBe("Reload the page and try again.");
     for (const [code, status, sentence] of cases) {
       const got = approvalFailure(new ApiError(code, "api words, ignored", status));
       expect(got).toBe(sentence);

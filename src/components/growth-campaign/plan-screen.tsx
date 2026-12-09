@@ -11,7 +11,7 @@ import { ApiError } from "@/lib/api";
 import { activeApps, planApi, preflight, preflightBlocksStart, type CampaignPlan } from "@/lib/api/campaign-plan";
 import { useCanSpend } from "@/hooks/use-can-spend";
 import { useAuth } from "@/providers/auth-provider";
-import { mergeRemoteSettings } from "@/lib/channel-setting-values";
+import { mergePlans } from "@/lib/plan-merge";
 import { driveAbilities } from "@/lib/drive/files-state";
 import { withSettingValue } from "@/lib/channel-setting-values";
 import { ChannelSettingsPanel } from "./channel-settings-panel";
@@ -38,6 +38,26 @@ export function startErrorLine(err: unknown): string {
     if (err.status && err.status < 500) return `${err.message} Nothing was created or spent.`;
   }
   return "We could not finish starting this plan. Check Campaigns for anything that was made, then try again. Nothing is spending without your say.";
+}
+
+const STASH = "plan-unsaved:";
+function stashEdits(kept: { base: CampaignPlan; mine: CampaignPlan }): void {
+  try { sessionStorage.setItem(`${STASH}${kept.mine.id}`, JSON.stringify(kept)); } catch { /* storage full or blocked: nothing more can be done at leave */ }
+}
+function takeStashedEdits(id: string): { base: CampaignPlan; mine: CampaignPlan } | null {
+  try {
+    const raw = sessionStorage.getItem(`${STASH}${id}`);
+    if (!raw) return null;
+    sessionStorage.removeItem(`${STASH}${id}`);
+    return JSON.parse(raw) as { base: CampaignPlan; mine: CampaignPlan };
+  } catch { return null; }
+}
+function conflictWords(fields: string[]): string {
+  return fields.length > 1 ? `${fields.slice(0, -1).join(", ")} and ${fields.at(-1)}` : fields[0]!;
+}
+function changedLine(conflicts: string[]): string {
+  const base = "This plan was changed somewhere else (for example from Ask). Your page now has that change and your edits.";
+  return conflicts.length ? `${base} ${conflictWords(conflicts).replace(/^./, (c) => c.toUpperCase())} changed in both places, so the other version was kept.` : base;
 }
 
 /** The plan: numbered cards 1-8, every channel setting, and a rail with What to expect, the pre-flight check and Start. */
@@ -97,6 +117,9 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
   const [changedNote, setChangedNote] = React.useState<string | null>(null);
 
   const latest = React.useRef(plan);
+  /** The server's copy this page last loaded, saved or merged: the base of the three-way merge when a save finds the plan changed (FUP). */
+  const base = React.useRef<CampaignPlan>(initial);
+  const seen = React.useRef(initial.updatedAt);
   const dirty = React.useRef(false);
   /** An edit is waiting to save (`SAVE_AFTER_MS`) or is saving. State, so Start re-renders as disabled; the refs above cannot do that. */
   const [unsaved, setUnsaved] = React.useState(false);
@@ -117,7 +140,8 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
       (saved) => {
         // The server's stamp after this save is the precondition of the next one (an edit made while this was saving is still waiting).
         latest.current = { ...latest.current, updatedAt: saved.updatedAt };
-        baseSettings.current = saved.channelSettings;
+        base.current = saved;
+        seen.current = saved.updatedAt;
         setChangedNote(null);
         setSaveFailed(false);
         setSavedKey(forecastFingerprint(saved));
@@ -126,16 +150,18 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
       },
       async (err) => {
         dirty.current = true;
-        // ★FUP (K11 r2): the plan changed on the server since this page loaded it (Ask saved a setting). Read it again, keep the person's edits, take the
-        // settings the server changed, say so in one line, and save again with the new stamp. The error still ends a Start that was waiting on this save.
+        // ★FUP (K11 r2): the plan changed on the server since this page loaded it (Ask saved a setting, another tab saved). Read it again and merge FIELD BY FIELD
+        // (base = what this page loaded, mine = its edits, theirs = the server now): what only one side changed is kept; a field both sides changed keeps the SERVER's value and
+        // is named in the notice, never silently overwritten. Then it saves again with the new stamp. The error still ends a Start that was waiting on this save.
         if (err instanceof ApiError && err.code === "PLAN_CHANGED") {
           const fresh = await planApi.get(sent.id).then((r) => r.plan, () => null);
           if (fresh) {
-            latest.current = { ...latest.current, channelSettings: mergeRemoteSettings(baseSettings.current, latest.current.channelSettings, fresh.channelSettings), updatedAt: fresh.updatedAt };
-            baseSettings.current = fresh.channelSettings;
+            const merged = mergePlans(base.current, latest.current, fresh);
+            latest.current = merged.plan;
+            base.current = fresh;
             seen.current = fresh.updatedAt;
             setPlan(latest.current);
-            setChangedNote("This plan was changed somewhere else (for example from Ask). Your page now has that change and your edits.");
+            setChangedNote(changedLine(merged.conflicts));
             setSaveFailed(false);
             timer.current = setTimeout(() => void flush().catch(() => undefined), SAVE_AFTER_MS);
             throw err;
@@ -168,22 +194,38 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
   // Leaving the page with an unsaved change saves it (the request is sent outside the component, so it survives the unmount).
   React.useEffect(() => () => {
     clearTimeout(timer.current);
-    if (dirty.current) void planApi.update(latest.current).catch(() => undefined);
+    if (dirty.current) {
+      // ★FUP: a leave-save the api refuses (the plan changed meanwhile) must not lose the edit: it is kept for the next visit, with the copy it was made from.
+      const kept = { base: base.current, mine: latest.current };
+      void planApi.update(latest.current).catch(() => stashEdits(kept));
+    }
   }, []);
 
-  // The saved plan changed under the page (Ask saved one setting, then the plan query was read again): take it, or the next autosave would write the old settings back over it.
-  // An untouched page adopts the fresh plan; a page with unsaved edits keeps them and takes only the settings the server changed.
-  const seen = React.useRef(initial.updatedAt);
-  const baseSettings = React.useRef(initial.channelSettings);
+  // The edits a leave-save could not keep are put back, merged into the plan as it is now, with one line saying so.
   React.useEffect(() => {
-    if (initial.updatedAt === seen.current || saving.current) return;
+    const stashed = takeStashedEdits(initial.id);
+    if (!stashed) return;
+    const merged = mergePlans(stashed.base, stashed.mine, initial);
+    latest.current = merged.plan;
+    base.current = initial;
+    dirty.current = true;
+    setUnsaved(true);
+    setPlan(merged.plan);
+    setChangedNote(`Your last edits were not saved because this plan changed. They are back on the page${merged.conflicts.length ? `; ${conflictWords(merged.conflicts)} changed in both places, so the other version was kept` : ""}.`);
+    timer.current = setTimeout(() => void flush().catch(() => undefined), SAVE_AFTER_MS);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // The saved plan changed under the page (Ask saved one setting, then the plan query was read again): an UNTOUCHED page adopts it, so its next autosave does not write the old plan back.
+  // ★FUP: a page with unsaved edits never adopts a new stamp (a focus refetch must not let this tab overwrite another with no 409): it keeps its stamp, the save is refused as
+  // PLAN_CHANGED, and the three-way merge above takes the server's changes. The effect runs again when the edits are saved (`unsaved` goes false).
+  React.useEffect(() => {
+    if (initial.updatedAt === seen.current || saving.current || dirty.current) return;
     seen.current = initial.updatedAt;
-    const remote = initial.channelSettings;
-    if (dirty.current) latest.current = { ...latest.current, channelSettings: mergeRemoteSettings(baseSettings.current, latest.current.channelSettings, remote), updatedAt: initial.updatedAt };
-    else latest.current = { ...initial };
-    baseSettings.current = remote;
+    base.current = initial;
+    latest.current = { ...initial };
     setPlan(latest.current);
-  }, [initial, savedStamp]);
+  }, [initial, savedStamp, unsaved]);
 
   const replace = React.useCallback((next: CampaignPlan) => update({ ...next }), [update]);
 

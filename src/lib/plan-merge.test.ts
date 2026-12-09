@@ -1,0 +1,52 @@
+import { describe, expect, it } from "vitest";
+import { draftPlan, type CampaignPlan } from "@/lib/api/campaign-plan";
+import { mergePlans } from "./plan-merge";
+
+const base = (): CampaignPlan => ({ ...draftPlan({ goal: "leads", text: "Sell hampers", budget: 30000 }, { id: "p1", now: new Date("2026-12-05T00:00:00Z"), currency: "INR", connections: { meta: "connected", google: "absent", linkedin: "absent", x: "absent" } as never }), updatedAt: "2026-12-05T01:00:00Z", channelSettings: { meta: { age_min: 20 } } });
+const with_ = (p: CampaignPlan, over: Partial<CampaignPlan>): CampaignPlan => ({ ...p, ...over });
+
+describe("mergePlans (three-way, per field)", () => {
+  it("a field only the person changed is kept, and a field only the server changed is taken", () => {
+    const b = base();
+    const r = mergePlans(b, with_(b, { name: "Mine" }), with_(b, { budget: 99, updatedAt: "2026-12-05T01:05:00Z" }));
+    expect(r.plan.name).toBe("Mine");
+    expect(r.plan.budget).toBe(99);
+    expect(r.plan.updatedAt).toBe("2026-12-05T01:05:00Z");
+    expect(r.conflicts).toEqual([]);
+  });
+  it("a field changed on both sides keeps the server's value and is named, never silently overwritten", () => {
+    const b = base();
+    const r = mergePlans(b, with_(b, { budget: 111, name: "Mine" }), with_(b, { budget: 222, updatedAt: "2026-12-05T01:05:00Z" }));
+    expect(r.plan.budget).toBe(222);
+    expect(r.plan.name).toBe("Mine");
+    expect(r.conflicts).toEqual(["the budget"]);
+  });
+  it("the same change on both sides is no conflict", () => {
+    const b = base();
+    const r = mergePlans(b, with_(b, { budget: 5 }), with_(b, { budget: 5 }));
+    expect(r.plan.budget).toBe(5);
+    expect(r.conflicts).toEqual([]);
+  });
+  it("settings merge one at a time: Ask's setting and the person's other setting both survive; the same setting on both sides is a conflict", () => {
+    const b = base();
+    const mine = with_(b, { channelSettings: { meta: { age_min: 30, age_max: 60 } } });
+    const theirs = with_(b, { channelSettings: { meta: { age_min: 25 } } });
+    const r = mergePlans(b, mine, theirs);
+    expect(r.plan.channelSettings).toEqual({ meta: { age_min: 25, age_max: 60 } });
+    expect(r.conflicts).toEqual(["meta age_min"]);
+    const ask = mergePlans(b, with_(b, { channelSettings: { meta: { age_min: 20, age_max: 60 } } }), with_(b, { channelSettings: { meta: { age_min: 20, gender: "all" as never } } }));
+    expect(ask.plan.channelSettings).toEqual({ meta: { age_min: 20, age_max: 60, gender: "all" } });
+    expect(ask.conflicts).toEqual([]);
+  });
+  it("a setting the person removed stays removed when the server did not touch it", () => {
+    const b = base();
+    const r = mergePlans(b, with_(b, { channelSettings: {} }), with_(b, { name: "Theirs" }));
+    expect(r.plan.channelSettings).toEqual({});
+    expect(r.plan.name).toBe("Theirs");
+  });
+  it("two date fields in conflict are named once", () => {
+    const b = base();
+    const r = mergePlans(b, with_(b, { startDate: "2026-12-20", endDate: "2026-12-30" }), with_(b, { startDate: "2026-12-11", endDate: "2026-12-31" }));
+    expect(r.conflicts).toEqual(["the dates"]);
+  });
+});

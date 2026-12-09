@@ -55,7 +55,12 @@ const DECIDED_409 = /^(Action is \w+|Recommendation is already \w+)/;
 const REFUSAL_SENTENCE: Record<string, string> = {
   NOT_AUTHORISED: DECIDER_REASON,
   NOT_FOUND: "This no longer exists. The list will refresh.",
-  FORBIDDEN: "Only signed-in team members can approve this.",
+  // FORBIDDEN is also what a viewer is answered (viewerReadOnly, requireRole), so the sentence fits both.
+  FORBIDDEN: "Your role can't approve this.",
+  NO_ORG: "Choose a business first.",
+  NO_BUSINESS: "Choose a business first.",
+  CSRF_MISSING: "Reload the page and try again.",
+  CSRF_INVALID: "Reload the page and try again.",
   UNAUTHORIZED: "You have been signed out. Sign in again to approve this.",
   BAD_REQUEST: "No business is selected. Pick one, then approve this again.",
   BAD_STORE_ID: "That store could not be found. Pick a store from the list.",

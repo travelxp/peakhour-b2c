@@ -11,7 +11,7 @@ const { draftPlan } = await import("@/lib/api/campaign-plan");
 const h = vi.hoisted(() => ({
   plan: undefined as unknown,
   pre: { data: undefined as unknown, isPending: false, isError: false, isFetching: false, refetch: () => undefined },
-  sent: [] as Array<{ channelSettings?: unknown }>,
+  sent: [] as Array<{ channelSettings?: unknown; updatedAt?: string }>,
 }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, replace: () => {} }), useSearchParams: () => new URLSearchParams("draft=p1") }));
@@ -70,7 +70,7 @@ describe("the plan page after Ask saved a setting", () => {
     expect(h.sent[0]!.channelSettings).toEqual({ meta: { age_max: 55 } });
   });
 
-  it("a page with an unsaved edit keeps it and takes only the setting the server changed", async () => {
+  it("★FUP: a page with an unsaved edit does NOT adopt the refetched plan or its stamp: its save goes out with the stamp it loaded, and the api's 409 decides", async () => {
     h.sent = [];
     h.plan = { ...base(), updatedAt: "2026-12-05T01:00:00Z", channelSettings: {} };
     vi.useFakeTimers();
@@ -80,10 +80,11 @@ describe("the plan page after Ask saved a setting", () => {
     const render = () => act(async () => { root!.render(<PlanScreen />); });
     await render();
     await act(async () => { (document.querySelector("[data-testid=set-age-min]") as HTMLElement).click(); }); // the person's own edit, not saved yet
-    h.plan = { ...(h.plan as object), updatedAt: "2026-12-05T01:05:00Z", channelSettings: { meta: { age_max: 55 } } };
+    h.plan = { ...(h.plan as object), updatedAt: "2026-12-05T01:05:00Z", channelSettings: { meta: { age_max: 55 } } }; // a focus refetch brings another tab's save
     await render();
-    expect(cs()).toEqual({ meta: { age_min: 30, age_max: 55 } });
+    expect(cs()).toEqual({ meta: { age_min: 30 } }); // not merged behind the person's back
     await act(async () => { await vi.advanceTimersByTimeAsync(900); });
-    expect(h.sent[0]!.channelSettings).toEqual({ meta: { age_min: 30, age_max: 55 } });
+    expect(h.sent[0]!.updatedAt).toBe("2026-12-05T01:00:00Z"); // the OLD stamp, so the api refuses it
+    expect(h.sent[0]!.channelSettings).toEqual({ meta: { age_min: 30 } });
   });
 });
