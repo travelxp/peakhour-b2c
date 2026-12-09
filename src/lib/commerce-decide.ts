@@ -48,34 +48,46 @@ export function approvalToast(answer: unknown): ApprovalToast {
   return { tone: "info", title: "Approval saved, but not set up", description: message ?? "Nothing was changed on your store." };
 }
 
-/** The api refusals whose sentence is written for the merchant. Anything else (a network error, a 500) says nothing of its own. */
-const KNOWN_REFUSALS = new Set(["OFFER_NOT_READY"]);
-
 /** The api's two "already decided" 409 shapes: `Action is <status>, can't be approved` and `Recommendation is already <status>`. */
 const DECIDED_409 = /^(Action is \w+|Recommendation is already \w+)/;
 
+/** Every refusal code the approve routes send (commerce/index.ts, store-pick.ts, the auth middleware), each in one plain sentence with no "try again". */
+const REFUSAL_SENTENCE: Record<string, string> = {
+  NOT_AUTHORISED: DECIDER_REASON,
+  NOT_FOUND: "This no longer exists. The list will refresh.",
+  FORBIDDEN: "Only signed-in team members can approve this.",
+  UNAUTHORIZED: "You have been signed out. Sign in again to approve this.",
+  BAD_REQUEST: "No business is selected. Pick one, then approve this again.",
+  BAD_STORE_ID: "That store could not be found. Pick a store from the list.",
+  NO_SUCH_STORE: "That store is not connected to this business.",
+  NO_STORE_CONNECTED: "Connect a store to this business first.",
+};
+/** The one sentence for a refusal this does not know: nothing was changed, and a retry is not the fix. */
+const UNKNOWN_REFUSAL = "This could not be approved, and nothing was changed.";
+
 /**
- * A refused approve, in one sentence.
- * - OFFER_NOT_READY and any other refusal the api words for the merchant: the api's own sentence (any 4xx but a parse error).
- * - NOT_AUTHORISED: the role sentence.
- * - 404 NOT_FOUND, and the two decided 409 shapes: nothing a retry can fix, so a plain sentence and no "try again".
- * - "Recommendation is no longer pending" may be an expiry or a decision, so it is worded neutrally.
- * - Any other 409 (for example "approved but could not be set up", which a retry fixes): the api's sentence, then a retry line.
+ * A refused approve, in one sentence, chosen by the api's refusal code.
+ * - OFFER_NOT_READY: the api's own sentence (written for the merchant).
+ * - NOT_AUTHORISED, NOT_FOUND, FORBIDDEN, BAD_REQUEST and the store codes: one plain sentence each (REFUSAL_SENTENCE).
+ * - CONFLICT: "no longer pending" and the two decided shapes say so (the list refreshes); "approved but could not be set up" is the only
+ *   refusal a retry fixes (the approve finishes the set-up), so only it says "Please try again."; any other CONFLICT is the unknown sentence.
+ * - 429: wait, then try again.
+ * - Any other 4xx, and any code this does not know: UNKNOWN_REFUSAL (no retry wording).
  * - A network error, a 5xx or a parse error: "Please try again."
  */
 export function approvalFailure(error: unknown): string {
   const RETRY = "Please try again.";
   if (!(error instanceof ApiError)) return RETRY;
-  if (error.code === "NOT_AUTHORISED") return DECIDER_REASON;
-  if (KNOWN_REFUSALS.has(error.code) && error.message) return error.message;
-  if (error.status === 404 && error.code === "NOT_FOUND") return "This no longer exists. The list will refresh.";
-  if (error.status === 409) {
+  if (error.status >= 500 || error.code === "PARSE_ERROR" || error.status === 0) return RETRY;
+  if (error.status === 429) return "Too many requests. Wait a minute, then try again.";
+  if (error.code === "OFFER_NOT_READY" && error.message) return error.message;
+  if (error.code === "CONFLICT" || error.status === 409) {
     if (/no longer pending/i.test(error.message)) return "This is no longer waiting for approval. The list will refresh.";
     if (DECIDED_409.test(error.message)) return "This was already decided, so it can't be approved again. The list will refresh.";
-    return error.message ? `${error.message} ${RETRY}` : RETRY;
+    if (/could not be set up/i.test(error.message)) return `${error.message} ${RETRY}`;
+    return UNKNOWN_REFUSAL;
   }
-  if (error.status >= 400 && error.status < 500 && error.code !== "PARSE_ERROR" && error.message) return error.message;
-  return RETRY;
+  return Object.hasOwn(REFUSAL_SENTENCE, error.code) ? REFUSAL_SENTENCE[error.code]! : UNKNOWN_REFUSAL;
 }
 
 /** The reason box: trimmed, and absent when empty, so the api records no reason rather than a blank one. */

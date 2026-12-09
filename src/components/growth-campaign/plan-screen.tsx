@@ -33,6 +33,7 @@ export function forecastFingerprint(p: Pick<CampaignPlan, "budget" | "currency" 
 export function startErrorLine(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.code === "FORBIDDEN") return "Only the owner or an admin can start a campaign. Nothing was created or spent.";
+    if (err.code === "PLAN_CHANGED") return "The plan was changed somewhere else, so Peakhour loaded the change. Check it, then start again. Nothing was created or spent.";
     if (err.code === "PLAN_NOT_STARTABLE") return `${err.message} Nothing new was created.`;
     if (err.status && err.status < 500) return `${err.message} Nothing was created or spent.`;
   }
@@ -92,6 +93,8 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
   /** Moves with every save: the pre-flight check reads the saved plan, so it asks again after one. */
   const [savedStamp, setSavedStamp] = React.useState(0);
   const [startError, setStartError] = React.useState<string | null>(null);
+  /** One line when a save found the plan changed elsewhere (Ask, another tab) and the page took the change. */
+  const [changedNote, setChangedNote] = React.useState<string | null>(null);
 
   const latest = React.useRef(plan);
   const dirty = React.useRef(false);
@@ -112,13 +115,32 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
     dirty.current = false;
     const run = save.mutateAsync(sent).then(
       (saved) => {
+        // The server's stamp after this save is the precondition of the next one (an edit made while this was saving is still waiting).
+        latest.current = { ...latest.current, updatedAt: saved.updatedAt };
+        baseSettings.current = saved.channelSettings;
+        setChangedNote(null);
         setSaveFailed(false);
         setSavedKey(forecastFingerprint(saved));
         setSavedStamp((n) => n + 1);
         if (!dirty.current) setUnsaved(false);
       },
-      (err) => {
+      async (err) => {
         dirty.current = true;
+        // ★FUP (K11 r2): the plan changed on the server since this page loaded it (Ask saved a setting). Read it again, keep the person's edits, take the
+        // settings the server changed, say so in one line, and save again with the new stamp. The error still ends a Start that was waiting on this save.
+        if (err instanceof ApiError && err.code === "PLAN_CHANGED") {
+          const fresh = await planApi.get(sent.id).then((r) => r.plan, () => null);
+          if (fresh) {
+            latest.current = { ...latest.current, channelSettings: mergeRemoteSettings(baseSettings.current, latest.current.channelSettings, fresh.channelSettings), updatedAt: fresh.updatedAt };
+            baseSettings.current = fresh.channelSettings;
+            seen.current = fresh.updatedAt;
+            setPlan(latest.current);
+            setChangedNote("This plan was changed somewhere else (for example from Ask). Your page now has that change and your edits.");
+            setSaveFailed(false);
+            timer.current = setTimeout(() => void flush().catch(() => undefined), SAVE_AFTER_MS);
+            throw err;
+          }
+        }
         setSaveFailed(true);
         throw err;
       },
@@ -132,7 +154,8 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
   }, [save]);
 
   const update = React.useCallback((patch: Partial<CampaignPlan>) => {
-    const next = { ...latest.current, ...patch, updatedAt: new Date().toISOString() };
+    // `updatedAt` stays the server's stamp: it is the precondition of the save, so an edit must not move it.
+    const next = { ...latest.current, ...patch, updatedAt: latest.current.updatedAt };
     latest.current = next;
     dirty.current = true;
     setUnsaved(true);
@@ -156,7 +179,7 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
     if (initial.updatedAt === seen.current || saving.current) return;
     seen.current = initial.updatedAt;
     const remote = initial.channelSettings;
-    if (dirty.current) latest.current = { ...latest.current, channelSettings: mergeRemoteSettings(baseSettings.current, latest.current.channelSettings, remote) };
+    if (dirty.current) latest.current = { ...latest.current, channelSettings: mergeRemoteSettings(baseSettings.current, latest.current.channelSettings, remote), updatedAt: initial.updatedAt };
     else latest.current = { ...initial };
     baseSettings.current = remote;
     setPlan(latest.current);
@@ -196,6 +219,7 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
       {plan.status === "start_failed" && plan.start && (
         <p role="status" className="rounded-lg border p-3 text-sm">The last start did not go through. <Link className="underline" href={`/dashboard/growth/campaigns/${encodeURIComponent(plan.id)}/started`}>See what each channel said</Link>, change the plan, then start again.</p>
       )}
+      {changedNote && <p role="status" className="rounded-lg border p-3 text-sm">{changedNote}</p>}
       {saveFailed && (
         <p role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-destructive bg-destructive/10 p-3 text-sm text-destructive-on-tint">
           Your latest change could not be saved. It is on screen, but not saved yet.
