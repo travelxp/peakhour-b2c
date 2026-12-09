@@ -12,6 +12,7 @@ import { activeApps, planApi, preflight, preflightBlocksStart, type CampaignPlan
 import { useCanSpend } from "@/hooks/use-can-spend";
 import { useAuth } from "@/providers/auth-provider";
 import { mergePlans, planProblems, serverWords } from "@/lib/plan-merge";
+import { clearStashes, readStashes, stashEdits, stashScope, type Kept } from "@/lib/plan-stash";
 import { driveAbilities } from "@/lib/drive/files-state";
 import { withSettingValue } from "@/lib/channel-setting-values";
 import { ChannelSettingsPanel } from "./channel-settings-panel";
@@ -42,34 +43,6 @@ export function startErrorLine(err: unknown, held: string[] = []): string {
   return "We could not finish starting this plan. Check Campaigns for anything that was made, then try again. Nothing is spending without your say.";
 }
 
-const STASH = "plan-unsaved:";
-type Kept = { base: CampaignPlan; mine: CampaignPlan };
-/** Each page visit writes its own stash (`plan-unsaved:<plan>#<visit>`), so a late leave-save failure of an OLD visit can never overwrite, or be deleted with, a newer one. */
-const stashKey = (id: string, sid: string): string => (sid ? `${STASH}${id}#${sid}` : `${STASH}${id}`);
-/** Write this visit's stash; the stashes it already merged are inside it now, so they go. */
-function stashEdits(kept: Kept, sid: string, merged: string[]): void {
-  try {
-    sessionStorage.setItem(stashKey(kept.mine.id, sid), JSON.stringify({ ...kept, at: Date.now() }));
-    for (const m of merged) if (m !== sid) sessionStorage.removeItem(stashKey(kept.mine.id, m));
-  } catch { /* storage full or blocked: nothing more can be done at leave */ }
-}
-/** Remove only the named stashes: the ones a save merged or included. A stash written meanwhile by another visit stays. */
-function clearStashes(id: string, sids: string[]): void {
-  try { for (const sid of sids) sessionStorage.removeItem(stashKey(id, sid)); } catch { /* storage blocked: nothing to clear */ }
-}
-/** Every stash kept for this plan, oldest first. Nothing is deleted here: a reload before the next successful save finds them again. */
-function readStashes(id: string): Array<{ sid: string; kept: Kept }> {
-  const out: Array<{ sid: string; at: number; kept: Kept }> = [];
-  try {
-    for (let i = 0; i < sessionStorage.length; i++) {
-      const key = sessionStorage.key(i);
-      if (!key || (key !== `${STASH}${id}` && !key.startsWith(`${STASH}${id}#`))) continue;
-      const parsed = JSON.parse(sessionStorage.getItem(key) ?? "null") as (Kept & { at?: number }) | null;
-      if (parsed?.base && parsed.mine) out.push({ sid: key.includes("#") ? key.slice(key.indexOf("#") + 1) : "", at: parsed.at ?? 0, kept: { base: parsed.base, mine: parsed.mine } });
-    }
-  } catch { return []; }
-  return out.sort((x, y) => x.at - y.at);
-}
 function conflictWords(fields: string[]): string {
   return fields.length > 1 ? `${fields.slice(0, -1).join(", ")} and ${fields.at(-1)}` : fields[0]!;
 }
@@ -125,7 +98,7 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
   const [plan, setPlan] = React.useState(initial);
   const planCtx = usePlanContext();
   const canSpend = useCanSpend();
-  const { org, orgs } = useAuth();
+  const { org, orgs, user, business } = useAuth();
   const canEdit = driveAbilities(orgs?.find((o) => o._id === org?._id)?.role).canEdit;
   const money = planCtx.money;
   const save = useSavePlan();
@@ -154,6 +127,12 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
   /** This visit's stash id, and the ids of the stashes this visit merged: a successful save removes exactly those. */
   const sid = React.useRef(Math.random().toString(36).slice(2, 10));
   const restored = React.useRef<string[]>([]);
+  /** Whose stashes these are (user, org, business); the time of the person's last edit orders them and ages them out. */
+  const scope = stashScope(user?._id, org?._id, business?._id);
+  const scopeRef = React.useRef(scope);
+  scopeRef.current = scope;
+  const editedAt = React.useRef(0);
+  const keep = React.useCallback((kept: Kept) => stashEdits(scopeRef.current, kept, sid.current, restored.current, editedAt.current || Date.now()), []);
   const moneyRef = React.useRef(money);
   moneyRef.current = money;
 
@@ -172,7 +151,8 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
     setPlan(merged.plan);
     setChangedNote(invalidLine(merged.invalid, server, moneyRef.current));
     setSaveFailed(false);
-  }, []);
+    keep({ base: server, mine: merged.plan }); // always: a reload must not lose a merge the person has not fixed yet
+  }, [keep]);
 
   /** Save what is on screen now. Resolves when it is saved (or there was nothing to save); rejects when the api refused. */
   const flush = React.useCallback(async (): Promise<void> => {
@@ -192,7 +172,7 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
         latest.current = { ...latest.current, updatedAt: saved.updatedAt };
         base.current = saved;
         seen.current = saved.updatedAt;
-        clearStashes(saved.id, [...restored.current, sid.current]); // what this save merged or included must not come back; a stash another visit wrote since stays
+        clearStashes(scopeRef.current, saved.id, [...restored.current, sid.current]); // what this save merged or included must not come back; a stash another visit wrote since stays
         restored.current = [];
         setChangedNote(null);
         setSaveFailed(false);
@@ -213,7 +193,6 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
               // The two versions cannot be combined into a plan the api would accept: nothing is saved and nothing is overwritten. The line names what to choose and shows the
               // saved plan's value; the server copy is the new base, so the person's next edit is a plain one on top of it.
               holdInvalid(merged, fresh);
-              if (gone.current) stashEdits({ base: fresh, mine: merged.plan }, sid.current, restored.current);
               throw err;
             }
             latest.current = merged.plan;
@@ -223,12 +202,12 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
             setChangedNote(changedLine(merged.conflicts));
             setSaveFailed(false);
             // never start a timer once the page is gone: the edits are kept for the next visit instead
-            if (gone.current) stashEdits({ base: fresh, mine: latest.current }, sid.current, restored.current);
+            if (gone.current) keep({ base: fresh, mine: latest.current });
             else timer.current = setTimeout(() => void flush().catch(() => undefined), SAVE_AFTER_MS);
             throw err;
           }
           // the plan could not be read again: keep the edits so a reload or a later visit can merge them
-          stashEdits({ base: base.current, mine: latest.current }, sid.current, restored.current);
+          keep({ base: base.current, mine: latest.current });
         }
         setSaveFailed(true);
         throw err;
@@ -240,12 +219,13 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
     } finally {
       if (saving.current === run) saving.current = null;
     }
-  }, [save, holdInvalid]);
+  }, [save, holdInvalid, keep]);
 
   const update = React.useCallback((patch: Partial<CampaignPlan>) => {
     // `updatedAt` stays the server's stamp: it is the precondition of the save, so an edit must not move it.
     const next = { ...latest.current, ...patch, updatedAt: latest.current.updatedAt };
     latest.current = next;
+    editedAt.current = Date.now();
     dirty.current = true;
     setUnsaved(true);
     setPlan(next);
@@ -258,39 +238,41 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
       invalid.current = left;
       if (left.length > 0) {
         setChangedNote(invalidLine(left, base.current, moneyRef.current));
+        keep({ base: base.current, mine: next });
         return;
       }
       setChangedNote(null);
     }
     timer.current = setTimeout(() => void flush().catch(() => undefined), SAVE_AFTER_MS);
-  }, [flush]);
+  }, [flush, keep]);
 
   // Leaving the page with an unsaved change saves it (the request is sent outside the component, so it survives the unmount).
   React.useEffect(() => () => {
     gone.current = true;
     clearTimeout(timer.current);
     if (dirty.current && invalid.current.length > 0) {
-      stashEdits({ base: base.current, mine: latest.current }, sid.current, restored.current); // does not fit the saved plan yet: kept for the next visit, not sent
+      keep({ base: base.current, mine: latest.current }); // does not fit the saved plan yet: kept for the next visit, not sent
     } else if (dirty.current) {
       // ★FUP: a leave-save the api refuses (the plan changed meanwhile) must not lose the edit: it is kept for the next visit, with the copy it was made from.
       const kept = { base: base.current, mine: latest.current };
-      const mySid = sid.current, merged = restored.current;
-      void planApi.update(latest.current).then((r) => clearStashes(r.plan.id, [...merged, mySid]), () => stashEdits(kept, mySid, merged));
+      const mySid = sid.current, merged = restored.current, sc = scopeRef.current, at = editedAt.current || Date.now();
+      void planApi.update(latest.current).then((r) => clearStashes(sc, r.plan.id, [...merged, mySid]), () => stashEdits(sc, kept, mySid, merged, at));
     }
-  }, []);
+  }, [keep]);
 
   // The edits a leave-save could not keep are put back, merged into the plan as it is now, with one line saying so.
   React.useEffect(() => {
-    const found = readStashes(initial.id);
+    const found = readStashes(scopeRef.current, initial.id); // newest edit first
     if (found.length === 0) return;
     restored.current = found.map((f) => f.sid);
-    // every stash, oldest first, each merged into the plan as it stands
+    editedAt.current = found[0]!.at;
+    // The newest edit wins per field: each stash is merged into the plan as it stands (the server's copy plus the newer stashes), so on a clash between two of the person's own
+    // stashes the newer value stays. Only a clash with the SAVED plan is reported ("the other version was kept").
     const all = new Set<string>();
     let cur = initial;
     for (const f of found) {
-      const m = mergePlans(f.kept.base, f.kept.mine, cur);
-      m.conflicts.forEach((c) => all.add(c));
-      cur = m.plan;
+      mergePlans(f.kept.base, f.kept.mine, initial).conflicts.forEach((c) => all.add(c));
+      cur = mergePlans(f.kept.base, f.kept.mine, cur).plan;
     }
     const merged = { plan: cur, conflicts: [...all] };
     // a stash can hold a plan that did not fit the saved one: it stays unsaved until the named field is fixed (what the saved plan already had wrong is not blocked here)

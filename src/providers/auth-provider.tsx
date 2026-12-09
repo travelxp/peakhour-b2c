@@ -35,6 +35,7 @@ import {
   removeScopedQueries,
 } from "@/lib/auth-session";
 import { Button } from "@/components/ui/button";
+import { clearAllPlanStashes } from "@/lib/plan-stash";
 
 // Start /me as soon as this chunk is evaluated -- before React hydrates and
 // before the QueryClient exists. fetchMe() hands the in-flight request to the
@@ -182,6 +183,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // clear() would also drop the me query its observer is still holding.
     await queryClient.cancelQueries({ queryKey: ME_KEY });
     removeScopedQueries(queryClient);
+    clearAllPlanStashes(); // unsaved plan edits belong to the person who signed out
     queryClient.setQueryData(ME_KEY, null);
     // Reset the auto-resolve latch so the next login (which may share
     // this provider instance if the layout doesn't unmount) gets a
@@ -227,6 +229,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await cancelScopedQueries(queryClient);
       await apiSwitchOrg(orgId);
       removeScopedQueries(queryClient);
+      clearAllPlanStashes(); // and the workspace they were made in
       // Reset the auto-resolve latch — the new org may be a single-
       // business org that needs its own pinning round-trip.
       autoResolveAttempted.current = false;
@@ -241,6 +244,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await cancelScopedQueries(queryClient);
       await apiSwitchBusiness(businessId);
       removeScopedQueries(queryClient);
+      clearAllPlanStashes();
       // Symmetric with switchOrg: if the backend later invalidates
       // this pin and refreshUser returns business=null while the lone
       // business remains, auto-resolve should be free to recover.

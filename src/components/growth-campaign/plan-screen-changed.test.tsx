@@ -14,10 +14,11 @@ const h = vi.hoisted(() => ({
   pre: { data: undefined as unknown, isPending: false, isError: false, isFetching: false, refetch: () => undefined },
   sent: [] as Array<{ channelSettings?: unknown; updatedAt?: string; budget?: number; name?: string }>,
   refuse: 0,
+  user: "u1",
 }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, replace: () => {} }), useSearchParams: () => new URLSearchParams("draft=p1") }));
-vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "b1" }, org: { _id: "o1", currency: "INR" }, orgs: [{ _id: "o1", role: "owner" }] }) }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ user: { _id: h.user }, business: { _id: "b1" }, org: { _id: "o1", currency: "INR" }, orgs: [{ _id: "o1", role: "owner" }] }) }));
 vi.mock("@/hooks/use-can-spend", () => ({ useCanSpend: () => true }));
 vi.mock("./use-plan-context", () => ({ usePlanContext: () => ({ connections: { meta: "connected" }, connectionsLoading: false, connectionsError: false, refetchConnections: () => undefined, currency: "INR", money: (n: number) => `Rs ${n}` }) }));
 vi.mock("./use-plan-drafts", () => ({
@@ -50,7 +51,7 @@ afterEach(() => { vi.useRealTimers(); act(() => root?.unmount()); document.body.
 
 
 /** The stash written for plan p1 (one key per visit, `plan-unsaved:p1#<visit>`), or null when there is none. */
-const stashKeys = (): string[] => Object.keys(sessionStorage).filter((k) => k.startsWith("plan-unsaved:p1"));
+const stashKeys = (): string[] => Object.keys(sessionStorage).filter((k) => k.startsWith("plan-unsaved:"));
 const stashed = (): string | null => (stashKeys().length ? sessionStorage.getItem(stashKeys()[0]!) : null);
 const cs = () => JSON.parse(document.querySelector("[data-testid=cs]")!.textContent!) as Record<string, Record<string, unknown>>;
 const base = () => draftPlan({ goal: "leads", text: "Sell hampers", budget: 30000 }, { id: "p1", now: new Date("2026-12-05T00:00:00Z"), currency: "INR", connections: { meta: "connected", google: "absent", linkedin: "absent", x: "absent" } as never });
@@ -171,7 +172,7 @@ describe("the plan page when a save is refused as PLAN_CHANGED", () => {
     h.sent = [];
     h.refuse = 0;
     const p0 = { ...base(), updatedAt: "2026-12-05T01:00:00Z", channelSettings: {} };
-    sessionStorage.setItem("plan-unsaved:p1", JSON.stringify({ base: p0, mine: { ...p0, startDate: "2026-12-25", endDate: "2026-12-30" } }));
+    sessionStorage.setItem("plan-unsaved:u1:o1:b1:p1", JSON.stringify({ base: p0, mine: { ...p0, startDate: "2026-12-25", endDate: "2026-12-30" }, at: Date.now() }));
     h.plan = { ...p0, endDate: "2026-12-12", updatedAt: "2026-12-05T01:05:00Z" };
     vi.useFakeTimers();
     const host = document.createElement("div");
@@ -196,7 +197,7 @@ describe("the plan page when a save is refused as PLAN_CHANGED", () => {
     const host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
-    sessionStorage.setItem("plan-unsaved:p1", JSON.stringify({ base: h.plan, mine: h.plan })); // an old stash left behind (merged on mount)
+    sessionStorage.setItem("plan-unsaved:u1:o1:b1:p1", JSON.stringify({ base: h.plan, mine: h.plan, at: Date.now() })); // an old stash left behind (merged on mount)
     await act(async () => { root!.render(<PlanScreen />); });
     await act(async () => { (document.querySelector("[data-testid=edit]") as HTMLElement).click(); });
     await act(async () => { await vi.advanceTimersByTimeAsync(900); });
@@ -209,22 +210,22 @@ describe("the plan page when a save is refused as PLAN_CHANGED", () => {
     h.sent = [];
     h.refuse = 0;
     const p0 = { ...base(), updatedAt: "2026-12-05T01:00:00Z", channelSettings: {} };
-    sessionStorage.setItem("plan-unsaved:p1#old", JSON.stringify({ base: p0, mine: { ...p0, startDate: "2026-12-25", endDate: "2026-12-30" }, at: 1 }));
+    sessionStorage.setItem("plan-unsaved:u1:o1:b1:p1#old", JSON.stringify({ base: p0, mine: { ...p0, startDate: "2026-12-25", endDate: "2026-12-30" }, at: Date.now() - 1000 }));
     h.plan = { ...p0, endDate: "2026-12-12", updatedAt: "2026-12-05T01:05:00Z" };
     vi.useFakeTimers();
     const mount = async () => { const host = document.createElement("div"); document.body.append(host); root = createRoot(host); await act(async () => { root!.render(<PlanScreen />); }); return host; };
     let host = await mount();
     expect(host.textContent).toMatch(/do not fit your edits to the dates/);
-    expect(stashKeys()).toEqual(["plan-unsaved:p1#old"]); // still there
+    expect(stashKeys()).toHaveLength(1); // still there (the held merge is kept under this visit)
     await act(async () => { root!.unmount(); });
     host = await mount(); // a reload: the held edits come back
     expect(host.textContent).toMatch(/do not fit your edits to the dates/);
     // an OLD visit's leave-save fails late and writes its own stash
-    sessionStorage.setItem("plan-unsaved:p1#late", JSON.stringify({ base: p0, mine: { ...p0, name: "Late" }, at: 2 }));
+    sessionStorage.setItem("plan-unsaved:u1:o1:b1:p1#late", JSON.stringify({ base: p0, mine: { ...p0, name: "Late" }, at: Date.now() - 500 }));
     await act(async () => { (document.querySelector("[data-testid=fixdates]") as HTMLElement).click(); });
     await act(async () => { await vi.advanceTimersByTimeAsync(900); });
     expect(h.sent).toHaveLength(1);
-    expect(stashKeys()).toEqual(["plan-unsaved:p1#late"]); // the merged one is gone, the late one is kept
+    expect(stashKeys()).toEqual(["plan-unsaved:u1:o1:b1:p1#late"]); // the merged one is gone, the late one is kept
   });
 
   it("★ round 4: a leave-save that succeeds clears the stash it merged", async () => {
@@ -232,7 +233,7 @@ describe("the plan page when a save is refused as PLAN_CHANGED", () => {
     h.sent = [];
     h.refuse = 0;
     const p0 = { ...base(), updatedAt: "2026-12-05T01:00:00Z", channelSettings: {} };
-    sessionStorage.setItem("plan-unsaved:p1#old", JSON.stringify({ base: p0, mine: { ...p0, name: "Kept" }, at: 1 }));
+    sessionStorage.setItem("plan-unsaved:u1:o1:b1:p1#old", JSON.stringify({ base: p0, mine: { ...p0, name: "Kept" }, at: Date.now() - 1000 }));
     h.plan = { ...p0, updatedAt: "2026-12-05T01:05:00Z" };
     vi.spyOn(planApi, "update").mockResolvedValue({ plan: { ...p0, updatedAt: "2026-12-05T01:09:00Z" } as never });
     vi.useFakeTimers();
@@ -244,6 +245,63 @@ describe("the plan page when a save is refused as PLAN_CHANGED", () => {
     await act(async () => { root!.unmount(); }); // leaves before the autosave: the leave-save goes out
     await act(async () => { await Promise.resolve(); });
     expect(stashKeys()).toEqual([]);
+  });
+
+  const mountPage = async () => { const host = document.createElement("div"); document.body.append(host); root = createRoot(host); await act(async () => { root!.render(<PlanScreen />); }); return host; };
+  const stashAt = (sid: string, mine: object, at: number, p0: object) => sessionStorage.setItem(`plan-unsaved:u1:o1:b1:p1#${sid}`, JSON.stringify({ base: p0, mine: { ...p0, ...mine }, at }));
+
+  it("★ round 5: when two stashes clash on a field the NEWER edit wins, whatever order they were written in", async () => {
+    sessionStorage.clear();
+    h.sent = []; h.refuse = 0; h.user = "u1";
+    const p0 = { ...base(), updatedAt: "2026-12-05T01:00:00Z", channelSettings: {} };
+    stashAt("written-last-edited-first", { name: "Old name" }, Date.now() - 5000, p0);
+    stashAt("written-first-edited-last", { name: "New name" }, Date.now() - 1000, p0);
+    h.plan = { ...p0, updatedAt: "2026-12-05T01:05:00Z" };
+    vi.useFakeTimers();
+    const host = await mountPage();
+    await act(async () => { await vi.advanceTimersByTimeAsync(900); });
+    expect(h.sent[0]).toMatchObject({ name: "New name" });
+    expect(host.textContent).not.toMatch(/changed in both places/); // two of the person's own stashes are not "the other version"
+  });
+
+  it("★ round 5: a held merge from a live 409 is stashed at once, so a reload keeps it", async () => {
+    sessionStorage.clear();
+    h.sent = []; h.refuse = 1; h.user = "u1";
+    const p0 = { ...base(), updatedAt: "2026-12-05T01:00:00Z", channelSettings: {} };
+    h.plan = p0;
+    vi.spyOn(planApi, "get").mockResolvedValue({ plan: { ...p0, endDate: "2026-12-12", updatedAt: "2026-12-05T01:05:00Z" } as never });
+    vi.useFakeTimers();
+    await mountPage();
+    await act(async () => { (document.querySelector("[data-testid=dates]") as HTMLElement).click(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(900); });
+    expect(stashKeys()).toHaveLength(1); // the page is still open
+  });
+
+  it("★ round 5: another person in the same tab gets none of the previous person's stash", async () => {
+    sessionStorage.clear();
+    h.sent = []; h.refuse = 0; h.user = "u2";
+    const p0 = { ...base(), updatedAt: "2026-12-05T01:00:00Z", channelSettings: {} };
+    stashAt("v", { name: "Theirs" }, Date.now(), p0); // u1's
+    h.plan = p0;
+    vi.useFakeTimers();
+    const host = await mountPage();
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(h.sent).toHaveLength(0);
+    expect(host.textContent).not.toMatch(/last edits were not saved/);
+    h.user = "u1";
+  });
+
+  it("★ round 5: a stash older than a day is ignored", async () => {
+    sessionStorage.clear();
+    h.sent = []; h.refuse = 0; h.user = "u1";
+    const p0 = { ...base(), updatedAt: "2026-12-05T01:00:00Z", channelSettings: {} };
+    stashAt("v", { name: "Stale" }, Date.now() - 25 * 3600 * 1000, p0);
+    h.plan = p0;
+    vi.useFakeTimers();
+    const host = await mountPage();
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(h.sent).toHaveLength(0);
+    expect(host.textContent).not.toMatch(/last edits were not saved/);
   });
 
   it("★ leaving the page while a 409 is being read: no timer fires afterwards, and the edits are kept for the next visit", async () => {

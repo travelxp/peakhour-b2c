@@ -24,7 +24,7 @@ vi.mock("@/lib/auth-session", async (orig) => ({
   meRetryDelay: () => 1,
 }));
 
-import { getMe, switchBusiness } from "@/lib/auth";
+import { getMe, logout as logoutApi, switchBusiness, switchOrg } from "@/lib/auth";
 import { ApiError } from "@/lib/api";
 import { resetEarlyMe } from "@/lib/auth-session";
 import { AuthProvider, useAuth } from "./auth-provider";
@@ -271,6 +271,23 @@ describe("AuthProvider", () => {
       await flush();
       await flush();
       expect(switchMock).toHaveBeenCalledTimes(1);
+    });
+  });
+  describe("unsaved plan edits do not outlive the person or the workspace (FUP)", () => {
+    const seed = () => { sessionStorage.clear(); sessionStorage.setItem("plan-unsaved:u1:o1:b1:p1#v", "{}"); sessionStorage.setItem("other-key", "keep"); };
+    it("logout, an org switch and a business switch each drop every plan-unsaved key and nothing else", async () => {
+      getMeMock.mockResolvedValue(meOf(BIZ));
+      switchMock.mockResolvedValue(undefined as never);
+      vi.mocked(switchOrg).mockResolvedValue(undefined as never);
+      vi.mocked(logoutApi).mockResolvedValue(undefined as never);
+      await mount();
+      await flush();
+      for (const act_ of [() => seen.logout(), () => seen.switchOrg("o2"), () => seen.switchBusiness("b2")]) {
+        seed();
+        await act(async () => { await act_(); });
+        expect(Object.keys(sessionStorage).filter((k) => k.startsWith("plan-unsaved:"))).toEqual([]);
+        expect(sessionStorage.getItem("other-key")).toBe("keep");
+      }
     });
   });
 });
