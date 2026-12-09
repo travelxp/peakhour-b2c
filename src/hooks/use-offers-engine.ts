@@ -41,14 +41,19 @@ export function useSetOffersEngine() {
   const store = useActiveStore();
   const qc = useQueryClient();
   const { org } = useAuth();
+  const orgId = org?._id ?? null;
+  const key = [OFFERS_ENGINE_KEY, orgId, store.merchantId ?? null];
   return useMutation<OffersEngineView, Error, "on" | "off">({
     mutationFn: (value) => api.put<OffersEngineView>(store.path("/v1/commerce/settings/offers-engine"), { value }),
-    onSuccess: () => {
-      // by prefix, so no key captured at render is written to; the pricer, tests and activity read what the engine does, so they refetch too
-      qc.invalidateQueries({ queryKey: [OFFERS_ENGINE_KEY, org?._id ?? null] });
-      qc.invalidateQueries({ queryKey: [PRICER_KEY, org?._id ?? null] });
-      qc.invalidateQueries({ queryKey: [TESTS_KEY, org?._id ?? null] });
-      qc.invalidateQueries({ queryKey: [ACTIVITY_KEY, org?._id ?? null] });
+    onSuccess: (view) => {
+      // the answer goes straight into the switch's own key, so it never flicks back to the old value while a refetch is in flight
+      qc.setQueryData(key, view);
+      // the pricer, tests and activity read what the engine does, so they refetch too; awaited so the save settles after they are fresh
+      return Promise.all([
+        qc.invalidateQueries({ queryKey: [PRICER_KEY, orgId] }),
+        qc.invalidateQueries({ queryKey: [TESTS_KEY, orgId] }),
+        qc.invalidateQueries({ queryKey: [ACTIVITY_KEY, orgId] }),
+      ]).then(() => undefined);
     },
   });
 }

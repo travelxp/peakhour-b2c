@@ -7,18 +7,19 @@ import type { OffersEngineView } from "@/hooks/use-offers-engine";
 const h = vi.hoisted(() => ({
   access: { known: true, canDecide: true, canAct: true },
   q: {} as Record<string, unknown>,
-  save: {} as { mutate: ReturnType<typeof vi.fn>; isPending: boolean; isError: boolean },
+  save: {} as { mutate: ReturnType<typeof vi.fn>; isPending: boolean; isError: boolean; error?: unknown },
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock("@/hooks/use-can-decide-prices", () => ({ useCommerceAccess: () => h.access }));
 vi.mock("@/hooks/use-offers-engine", () => ({ useOffersEngine: () => h.q, useSetOffersEngine: () => h.save }));
 
-const { OffersEngineCard, ON_LINE, OWNER_ONLY_LINE, SAVE_ERROR } = await import("./offers-engine-card");
+const { OffersEngineCard, ON_LINE, OWNER_ONLY_LINE, SAVE_ERROR, OFF_LINE_FALLBACK } = await import("./offers-engine-card");
 
 const tasks = [
   { label: "Daily offer ideas", when: "each offer idea", peaks: 3 },
   { label: "Stock check", when: "each few groups", peaks: null },
   { label: "Add-on pairing", when: "each look", peaks: 0 },
+  { label: "Single", when: "each one", peaks: 1 },
 ];
 const on: OffersEngineView = { offersEngine: "on", offLine: null, tasks };
 const OFF_LINE = "Offers that are already live keep running until they end. Waiting offers can still be approved or undone.";
@@ -127,5 +128,30 @@ describe("Offers Engine card", () => {
     show();
     act(() => sw().click());
     expect(container.textContent).toContain(OFF_LINE);
+  });
+
+  it("says 1 Peak, not 1 Peaks", () => {
+    show();
+    expect(container.textContent).toMatch(/each one1 Peak(?!s)/);
+  });
+
+  it("while off, always leads with the off sentence, then the api's offLine", () => {
+    h.q = { ...h.q, data: off };
+    show();
+    expect(container.textContent).toContain(`${OFF_LINE_FALLBACK} ${OFF_LINE}`);
+  });
+
+  it("falls back to the off sentence alone when offLine is null", () => {
+    h.q = { ...h.q, data: { ...off, offLine: null } };
+    show();
+    expect(container.textContent).toContain(OFF_LINE_FALLBACK);
+    expect(container.textContent).not.toContain("null");
+  });
+
+  it("a 403 on save shows the owner-only sentence, not the save error", () => {
+    h.save = { ...h.save, isError: true, error: Object.assign(new Error("x"), { status: 403 }) } as typeof h.save;
+    show();
+    expect(container.textContent).toContain(OWNER_ONLY_LINE);
+    expect(container.textContent).not.toContain(SAVE_ERROR);
   });
 });

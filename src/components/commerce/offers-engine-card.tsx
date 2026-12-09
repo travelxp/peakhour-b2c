@@ -12,6 +12,7 @@ import { useOffersEngine, useSetOffersEngine, type OffersEngineTask } from "@/ho
 export const ON_LINE = "Peakhour writes offer and campaign ideas for you and charges Peaks for each.";
 export const OWNER_ONLY_LINE = "Only an owner or admin can switch this on or off.";
 export const OFF_CONFIRM_LINE = "Offers that are already live keep running until they end. Waiting offers can still be approved or undone.";
+export const OFF_LINE_FALLBACK = "Peakhour isn't writing new offer or campaign ideas.";
 export const SAVE_ERROR = "Couldn't save that. Try again in a moment.";
 
 /** One Peaks line. `null` is "no price row": say so, never "free". */
@@ -19,7 +20,7 @@ export function peaksText(peaks: number | null): string {
   if (peaks === null) return "price not set";
   const q = quotePrice({ free: peaks === 0, peaks });
   // the shared label is the bare figure (or "Free"): the unit is the caller's
-  return q.free ? q.label : `${q.label} Peaks`;
+  return q.free ? q.label : `${q.label} ${peaks === 1 ? "Peak" : "Peaks"}`;
 }
 
 function TaskLine({ t }: { t: OffersEngineTask }) {
@@ -55,7 +56,7 @@ export function OffersEngineCard() {
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 id="offers-engine-title" className="font-display text-base font-semibold">Offers Engine</h2>
-          <p className="text-sm text-muted-foreground">{on ? ON_LINE : view.offLine}</p>
+          <p className="text-sm text-muted-foreground">{on ? ON_LINE : view.offLine ? `${OFF_LINE_FALLBACK} ${view.offLine}` : OFF_LINE_FALLBACK}</p>
         </div>
         <Switch
           aria-labelledby="offers-engine-title"
@@ -66,7 +67,7 @@ export function OffersEngineCard() {
       </div>
       {locked && <p className="text-sm text-muted-foreground">{OWNER_ONLY_LINE}</p>}
       {save.isPending && <p role="status" className="text-sm text-muted-foreground">Saving</p>}
-      {save.isError && <p role="alert" className="text-sm text-destructive-on-tint">{SAVE_ERROR}</p>}
+      {save.isError && <p role="alert" className="text-sm text-destructive-on-tint">{(save.error as { status?: number } | null)?.status === 403 ? OWNER_ONLY_LINE : SAVE_ERROR}</p>}
       <ul className="flex flex-col gap-1.5 border-t pt-3">
         {view.tasks.map((t) => <TaskLine key={`${t.label}|${t.when}`} t={t} />)}
       </ul>
