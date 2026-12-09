@@ -47,7 +47,7 @@ describe("Offers Engine card", () => {
     expect(container.textContent).toContain(ON_LINE);
     expect(container.textContent).toContain("3 Peaks");
     expect(container.textContent).toMatch(/Stock check.*price not set/);
-    expect(container.textContent).toMatch(/Add-on pairing.*free/);
+    expect(container.textContent).toMatch(/Add-on pairing.*Free/);
     expect(container.textContent).not.toMatch(/₹|£|\$|AI credits/);
   });
 
@@ -99,5 +99,33 @@ describe("Offers Engine card", () => {
     show();
     expect(container.querySelector('[data-slot="error-state"]')).not.toBeNull();
     expect(sw()).toBeNull();
+  });
+
+  it("renders nothing with no store connected", () => {
+    h.q = { data: undefined, isPending: false, error: Object.assign(new Error("x"), { code: "NO_STORE_CONNECTED" }), refetch: vi.fn() };
+    show();
+    expect(container.innerHTML).toBe("");
+  });
+
+  it("renders nothing when the read is 404 or 501", () => {
+    for (const status of [404, 501]) {
+      h.q = { data: undefined, isPending: false, error: Object.assign(new Error("x"), { status }), refetch: vi.fn() };
+      show();
+      expect(container.innerHTML).toBe("");
+    }
+  });
+
+  it("Cancel on the confirm does not save", () => {
+    show();
+    act(() => sw().click());
+    act(() => btn("Cancel")!.click());
+    expect(h.save.mutate).not.toHaveBeenCalled();
+    expect(container.textContent).not.toContain("Switch the Offers Engine off?");
+  });
+
+  it("the confirm always carries the fixed off sentence", () => {
+    show();
+    act(() => sw().click());
+    expect(container.textContent).toContain(OFF_LINE);
   });
 });

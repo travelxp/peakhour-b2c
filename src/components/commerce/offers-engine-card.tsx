@@ -5,17 +5,21 @@ import { Switch } from "@/components/ui/switch";
 import { ConfirmAction } from "@/components/console/confirm-action";
 import { ErrorState, LoadingState } from "@/components/console/page-states";
 import { isNoStore } from "@/components/commerce/commerce-states";
+import { quotePrice } from "@/lib/peaks-price-label";
 import { useCommerceAccess } from "@/hooks/use-can-decide-prices";
 import { useOffersEngine, useSetOffersEngine, type OffersEngineTask } from "@/hooks/use-offers-engine";
 
 export const ON_LINE = "Peakhour writes offer and campaign ideas for you and charges Peaks for each.";
 export const OWNER_ONLY_LINE = "Only an owner or admin can switch this on or off.";
+export const OFF_CONFIRM_LINE = "Offers that are already live keep running until they end. Waiting offers can still be approved or undone.";
 export const SAVE_ERROR = "Couldn't save that. Try again in a moment.";
 
 /** One Peaks line. `null` is "no price row": say so, never "free". */
 export function peaksText(peaks: number | null): string {
   if (peaks === null) return "price not set";
-  return peaks === 0 ? "free" : `${peaks} Peaks`;
+  const q = quotePrice({ free: peaks === 0, peaks });
+  // the shared label is the bare figure (or "Free"): the unit is the caller's
+  return q.free ? q.label : `${q.label} Peaks`;
 }
 
 function TaskLine({ t }: { t: OffersEngineTask }) {
@@ -36,7 +40,8 @@ export function OffersEngineCard() {
 
   if (q.data === undefined) {
     if (q.isPending) return <LoadingState shape="form" label="Loading the Offers Engine" />;
-    if (isNoStore(q.error)) return null;
+    const status = (q.error as { status?: number } | null)?.status;
+    if (isNoStore(q.error) || status === 404 || status === 501) return null;
     // a failed read is never shown as a switch: nobody knows whether it is on or off
     return <ErrorState what="the Offers Engine" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
   }
@@ -63,7 +68,7 @@ export function OffersEngineCard() {
       {save.isPending && <p role="status" className="text-sm text-muted-foreground">Saving</p>}
       {save.isError && <p role="alert" className="text-sm text-destructive-on-tint">{SAVE_ERROR}</p>}
       <ul className="flex flex-col gap-1.5 border-t pt-3">
-        {view.tasks.map((t) => <TaskLine key={t.label} t={t} />)}
+        {view.tasks.map((t) => <TaskLine key={`${t.label}|${t.when}`} t={t} />)}
       </ul>
       <ConfirmAction
         inline
@@ -71,7 +76,7 @@ export function OffersEngineCard() {
         onOpenChange={setConfirmOff}
         title="Switch the Offers Engine off?"
         what="Peakhour stops writing new offer and campaign ideas, so nothing new is charged."
-        stops={view.offLine ?? undefined}
+        stops={OFF_CONFIRM_LINE}
         confirmLabel="Switch off"
         destructive
         pending={save.isPending}
