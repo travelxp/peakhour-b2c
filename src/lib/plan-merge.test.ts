@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { draftPlan, type CampaignPlan } from "@/lib/api/campaign-plan";
-import { mergePlans } from "./plan-merge";
+import { mergePlans, serverWords } from "./plan-merge";
 
 const base = (): CampaignPlan => ({ ...draftPlan({ goal: "leads", text: "Sell hampers", budget: 30000 }, { id: "p1", now: new Date("2026-12-05T00:00:00Z"), currency: "INR", connections: { meta: "connected", google: "absent", linkedin: "absent", x: "absent" } as never }), updatedAt: "2026-12-05T01:00:00Z", channelSettings: { meta: { age_min: 20 } } });
 const with_ = (p: CampaignPlan, over: Partial<CampaignPlan>): CampaignPlan => ({ ...p, ...over });
@@ -79,5 +79,17 @@ describe("mergePlans (three-way, per field)", () => {
     const theirs = { ...withApps(start, { linkedin: true }), channelShares: { meta: 80, linkedin: 20 } } as CampaignPlan;
     expect(mergePlans(start, mine, theirs).invalid).toEqual(["the budget split"]);
     expect(mergePlans(start, { ...start, name: "x" } as CampaignPlan, start).invalid).toEqual([]);
+  });
+});
+
+describe("serverWords (round 3)", () => {
+  it("says what the saved plan has for each invalid field", () => {
+    const t = { ...base(), startDate: "2026-12-05", endDate: "2026-12-12", budget: 500, channelShares: { meta: 70, google: 30 }, offer: { kind: "percent", value: 10 } } as unknown as CampaignPlan;
+    expect(serverWords(["the dates", "the budget", "the budget split", "the offer"], t)).toEqual([
+      "the dates: the saved plan has 5 Dec to 12 Dec",
+      "the budget: the saved plan has 500",
+      "the budget split: the saved plan has meta 70%, google 30%",
+      "the offer: the saved plan has percent 10",
+    ]);
   });
 });

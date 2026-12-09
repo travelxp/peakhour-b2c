@@ -11,7 +11,7 @@ import { ApiError } from "@/lib/api";
 import { activeApps, planApi, preflight, preflightBlocksStart, type CampaignPlan } from "@/lib/api/campaign-plan";
 import { useCanSpend } from "@/hooks/use-can-spend";
 import { useAuth } from "@/providers/auth-provider";
-import { mergePlans } from "@/lib/plan-merge";
+import { mergePlans, planProblems, serverWords } from "@/lib/plan-merge";
 import { driveAbilities } from "@/lib/drive/files-state";
 import { withSettingValue } from "@/lib/channel-setting-values";
 import { ChannelSettingsPanel } from "./channel-settings-panel";
@@ -44,6 +44,9 @@ const STASH = "plan-unsaved:";
 function stashEdits(kept: { base: CampaignPlan; mine: CampaignPlan }): void {
   try { sessionStorage.setItem(`${STASH}${kept.mine.id}`, JSON.stringify(kept)); } catch { /* storage full or blocked: nothing more can be done at leave */ }
 }
+function clearStash(id: string): void {
+  try { sessionStorage.removeItem(`${STASH}${id}`); } catch { /* storage blocked: nothing to clear */ }
+}
 function takeStashedEdits(id: string): { base: CampaignPlan; mine: CampaignPlan } | null {
   try {
     const raw = sessionStorage.getItem(`${STASH}${id}`);
@@ -54,6 +57,10 @@ function takeStashedEdits(id: string): { base: CampaignPlan; mine: CampaignPlan 
 }
 function conflictWords(fields: string[]): string {
   return fields.length > 1 ? `${fields.slice(0, -1).join(", ")} and ${fields.at(-1)}` : fields[0]!;
+}
+/** The line for a merge that cannot be saved: what to change, and what the saved plan has there, so the person is not choosing blind. */
+function invalidLine(fields: string[], theirs: CampaignPlan): string {
+  return `This plan was changed somewhere else, and its changes do not fit your edits to ${conflictWords(fields)}. Your edits are still here and were not saved. The saved plan has: ${serverWords(fields, theirs).join("; ")}. Change ${conflictWords(fields)} to go on.`;
 }
 function changedLine(conflicts: string[]): string {
   const base = "This plan was changed somewhere else (for example from Ask). Your page now has that change and your edits.";
@@ -127,6 +134,25 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
   const [unsaved, setUnsaved] = React.useState(false);
   const timer = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const saving = React.useRef<Promise<void> | null>(null);
+  /** The fields a merge made invalid and the person has not fixed yet. While any is left nothing is saved (a save would only be refused). */
+  const invalid = React.useRef<string[]>([]);
+
+  /**
+   * Hold a merge that cannot be saved. The page shows the merged plan (the person's edits on top of the server copy), the server copy becomes the BASE and its stamp the one a
+   * later save carries, so a field the person fixes next is a plain edit on top of the server copy and does not conflict again; the stamp is still checked by the api.
+   */
+  const holdInvalid = React.useCallback((merged: { plan: CampaignPlan; invalid: string[] }, server: CampaignPlan) => {
+    clearTimeout(timer.current);
+    latest.current = merged.plan;
+    base.current = server;
+    seen.current = server.updatedAt;
+    invalid.current = merged.invalid;
+    dirty.current = true;
+    setUnsaved(true);
+    setPlan(merged.plan);
+    setChangedNote(invalidLine(merged.invalid, server));
+    setSaveFailed(false);
+  }, []);
 
   /** Save what is on screen now. Resolves when it is saved (or there was nothing to save); rejects when the api refused. */
   const flush = React.useCallback(async (): Promise<void> => {
@@ -136,6 +162,8 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
       setUnsaved(false);
       return;
     }
+    // a merge that does not fit is not sent, not even by Start: the person fixes the named field first
+    if (invalid.current.length > 0) throw new ApiError("PLAN_CHANGED", "The plan has changes that do not fit together yet.", 409);
     const sent = latest.current;
     dirty.current = false;
     const run = save.mutateAsync(sent).then(
@@ -144,6 +172,7 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
         latest.current = { ...latest.current, updatedAt: saved.updatedAt };
         base.current = saved;
         seen.current = saved.updatedAt;
+        clearStash(saved.id); // an older stash must not come back on the next visit
         setChangedNote(null);
         setSaveFailed(false);
         setSavedKey(forecastFingerprint(saved));
@@ -160,11 +189,10 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
           if (fresh) {
             const merged = mergePlans(base.current, latest.current, fresh);
             if (merged.invalid.length > 0) {
-              // The two versions cannot be combined into a plan the api would accept: nothing is saved and nothing is overwritten. The person's edits stay as they are, with the
-              // stamp they were made on, and the line names what to choose.
-              setChangedNote(`This plan was changed somewhere else, and its changes do not fit your edits to ${conflictWords(merged.invalid)}. Your edits are still here and were not saved. Change ${conflictWords(merged.invalid)} to go on.`);
-              setSaveFailed(false);
-              if (gone.current) stashEdits({ base: base.current, mine: latest.current });
+              // The two versions cannot be combined into a plan the api would accept: nothing is saved and nothing is overwritten. The line names what to choose and shows the
+              // saved plan's value; the server copy is the new base, so the person's next edit is a plain one on top of it.
+              holdInvalid(merged, fresh);
+              if (gone.current) stashEdits({ base: fresh, mine: merged.plan });
               throw err;
             }
             latest.current = merged.plan;
@@ -191,7 +219,7 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
     } finally {
       if (saving.current === run) saving.current = null;
     }
-  }, [save]);
+  }, [save, holdInvalid]);
 
   const update = React.useCallback((patch: Partial<CampaignPlan>) => {
     // `updatedAt` stays the server's stamp: it is the precondition of the save, so an edit must not move it.
@@ -202,6 +230,17 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
     setPlan(next);
     setStartError(null);
     clearTimeout(timer.current);
+    if (invalid.current.length > 0) {
+      // fixing a named field is a plain edit on the server copy; until every one is fixed nothing is saved
+      const now = planProblems(next);
+      const left = invalid.current.filter((f) => now.has(f));
+      invalid.current = left;
+      if (left.length > 0) {
+        setChangedNote(invalidLine(left, base.current));
+        return;
+      }
+      setChangedNote(null);
+    }
     timer.current = setTimeout(() => void flush().catch(() => undefined), SAVE_AFTER_MS);
   }, [flush]);
 
@@ -209,10 +248,12 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
   React.useEffect(() => () => {
     gone.current = true;
     clearTimeout(timer.current);
-    if (dirty.current) {
+    if (dirty.current && invalid.current.length > 0) {
+      stashEdits({ base: base.current, mine: latest.current }); // does not fit the saved plan yet: kept for the next visit, not sent
+    } else if (dirty.current) {
       // ★FUP: a leave-save the api refuses (the plan changed meanwhile) must not lose the edit: it is kept for the next visit, with the copy it was made from.
       const kept = { base: base.current, mine: latest.current };
-      void planApi.update(latest.current).catch(() => stashEdits(kept));
+      void planApi.update(latest.current).then((r) => clearStash(r.plan.id), () => stashEdits(kept));
     }
   }, []);
 
@@ -221,6 +262,12 @@ function PlanEditor({ initial }: { initial: CampaignPlan }) {
     const stashed = takeStashedEdits(initial.id);
     if (!stashed) return;
     const merged = mergePlans(stashed.base, stashed.mine, initial);
+    // a stash can hold a plan that did not fit the saved one: it stays unsaved until the named field is fixed (what the saved plan already had wrong is not blocked here)
+    const wrong = [...planProblems(merged.plan)].filter((f) => !planProblems(initial).has(f));
+    if (wrong.length > 0) {
+      holdInvalid({ plan: merged.plan, invalid: wrong }, initial);
+      return;
+    }
     latest.current = merged.plan;
     base.current = initial;
     dirty.current = true;

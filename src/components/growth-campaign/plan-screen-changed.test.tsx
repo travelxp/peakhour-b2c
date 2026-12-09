@@ -33,7 +33,7 @@ vi.mock("./channel-settings-panel", () => ({ ChannelSettingsPanel: ({ plan, onSe
 vi.mock("./plan-sections", async (orig) => ({
   ...(await orig<typeof import("./plan-sections")>()),
   AdsCard: () => null, GoalCard: () => null, LandCard: () => null, MeasuredCard: () => null, OfferCard: () => null, WhereCard: () => null, WhoCard: () => null,
-  BudgetCard: ({ update }: { update: (p: { budget?: number; startDate?: string; endDate?: string }) => void }) => (<><button type="button" data-testid="edit" onClick={() => update({ budget: 777 })}>edit</button><button type="button" data-testid="dates" onClick={() => update({ startDate: "2026-12-25", endDate: "2026-12-30" })}>dates</button></>),
+  BudgetCard: ({ update }: { update: (p: { budget?: number; startDate?: string; endDate?: string }) => void }) => (<><button type="button" data-testid="edit" onClick={() => update({ budget: 777 })}>edit</button><button type="button" data-testid="dates" onClick={() => update({ startDate: "2026-12-25", endDate: "2026-12-30" })}>dates</button><button type="button" data-testid="fixdates" onClick={() => update({ endDate: "2026-12-31" })}>fixdates</button></>),
 }));
 vi.mock("./plan-rail", async (orig) => ({ ...(await orig<typeof import("./plan-rail")>()), ForecastCard: () => null }));
 
@@ -135,6 +135,69 @@ describe("the plan page when a save is refused as PLAN_CHANGED", () => {
     expect(host.textContent).toMatch(/do not fit your edits to the dates/);
     await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
     expect(h.sent).toHaveLength(1); // no second save was made
+  });
+
+  it("★ round 3: an invalid merge shows the saved plan's value, adopts the server copy as the base, and fixing the field saves with the server's stamp (no loop)", async () => {
+    sessionStorage.clear();
+    h.sent = [];
+    h.refuse = 1;
+    const p0 = { ...base(), updatedAt: "2026-12-05T01:00:00Z", channelSettings: {} };
+    h.plan = p0;
+    vi.spyOn(planApi, "get").mockResolvedValue({ plan: { ...p0, endDate: "2026-12-12", updatedAt: "2026-12-05T01:05:00Z" } as never });
+    vi.useFakeTimers();
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () => { root!.render(<PlanScreen />); });
+    await act(async () => { (document.querySelector("[data-testid=dates]") as HTMLElement).click(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(900); });
+    expect(host.textContent).toMatch(/do not fit your edits to the dates/);
+    expect(host.textContent).toMatch(/the dates: the saved plan has \d+ \w+ to 12 Dec/);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(h.sent).toHaveLength(1); // nothing is sent while it does not fit
+    await act(async () => { (document.querySelector("[data-testid=fixdates]") as HTMLElement).click(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(900); });
+    expect(h.sent).toHaveLength(2);
+    expect(h.sent[1]).toMatchObject({ startDate: "2026-12-25", endDate: "2026-12-31", updatedAt: "2026-12-05T01:05:00Z" }); // the server's stamp, still checked
+    expect(host.textContent).not.toMatch(/do not fit/);
+  });
+
+  it("★ round 3: edits restored from a stash that do not fit the saved plan are not saved, and say so", async () => {
+    sessionStorage.clear();
+    h.sent = [];
+    h.refuse = 0;
+    const p0 = { ...base(), updatedAt: "2026-12-05T01:00:00Z", channelSettings: {} };
+    sessionStorage.setItem("plan-unsaved:p1", JSON.stringify({ base: p0, mine: { ...p0, startDate: "2026-12-25", endDate: "2026-12-30" } }));
+    h.plan = { ...p0, endDate: "2026-12-12", updatedAt: "2026-12-05T01:05:00Z" };
+    vi.useFakeTimers();
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () => { root!.render(<PlanScreen />); });
+    expect(host.textContent).toMatch(/do not fit your edits to the dates/);
+    expect(host.textContent).toMatch(/the saved plan has \d+ \w+ to 12 Dec/);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(h.sent).toHaveLength(0);
+    await act(async () => { (document.querySelector("[data-testid=fixdates]") as HTMLElement).click(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(900); });
+    expect(h.sent[0]).toMatchObject({ endDate: "2026-12-31", updatedAt: "2026-12-05T01:05:00Z" });
+  });
+
+  it("★ round 3: every successful save clears the plan-unsaved stash", async () => {
+    sessionStorage.clear();
+    h.sent = [];
+    h.refuse = 0;
+    h.plan = { ...base(), updatedAt: "2026-12-05T01:00:00Z", channelSettings: {} };
+    vi.useFakeTimers();
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () => { root!.render(<PlanScreen />); });
+    sessionStorage.setItem("plan-unsaved:p1", JSON.stringify({ base: h.plan, mine: h.plan })); // an old stash left behind
+    await act(async () => { (document.querySelector("[data-testid=edit]") as HTMLElement).click(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(900); });
+    expect(h.sent).toHaveLength(1);
+    expect(sessionStorage.getItem("plan-unsaved:p1")).toBeNull();
   });
 
   it("★ leaving the page while a 409 is being read: no timer fires afterwards, and the edits are kept for the next visit", async () => {

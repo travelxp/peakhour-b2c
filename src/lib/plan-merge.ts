@@ -54,7 +54,7 @@ export interface PlanMerge {
 }
 
 /** What the api's PUT would refuse (or the plan page would not offer), by field. */
-function problems(p: CampaignPlan): Set<string> {
+export function planProblems(p: CampaignPlan): Set<string> {
   const out = new Set<string>();
   if (p.startDate > p.endDate) out.add("the dates");
   if (offerGap(p.offer)) out.add("the offer");
@@ -115,7 +115,37 @@ export function mergePlans(base: CampaignPlan, mine: CampaignPlan, theirs: Campa
   out.updatedAt = theirs.updatedAt;
   const plan = out as unknown as CampaignPlan;
   // a problem counts only when the MERGE made it: a plan that was already odd on either side is not blocked here
-  const before = new Set([...problems(mine), ...problems(theirs)]);
-  const invalid = [...problems(plan)].filter((f) => !before.has(f));
+  const before = new Set([...planProblems(mine), ...planProblems(theirs)]);
+  const invalid = [...planProblems(plan)].filter((f) => !before.has(f));
   return { plan, conflicts: [...conflicts], invalid };
+}
+
+const dayWords = (iso: string): string => {
+  const t = Date.parse(`${iso}T00:00:00Z`);
+  return Number.isNaN(t) ? iso : new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+};
+
+/**
+ * What the SAVED plan (theirs) has for each field a merge made invalid, in words, so the person can see the other side's value next to the field they must change
+ * ("the dates: the saved plan has 5 Dec to 12 Dec"). One entry per field name in `fields`, in the same order.
+ */
+export function serverWords(fields: string[], theirs: CampaignPlan): string[] {
+  return fields.map((f) => {
+    switch (f) {
+      case "the dates":
+        return `${f}: the saved plan has ${dayWords(theirs.startDate)} to ${dayWords(theirs.endDate)}`;
+      case "the budget":
+        return `${f}: the saved plan has ${theirs.budget}`;
+      case "the budget split": {
+        const parts = Object.entries(theirs.channelShares ?? {}).map(([k, v]) => `${k.replace(/_/g, " ")} ${String(v)}%`);
+        return `${f}: the saved plan has ${parts.length ? parts.join(", ") : "the standard split"}`;
+      }
+      case "the offer": {
+        const o = theirs.offer;
+        return `${f}: the saved plan has ${!o || o.kind === "none" ? "no offer" : `${o.kind.replace(/_/g, " ")}${o.value !== undefined ? ` ${String(o.value)}` : ""}${o.threshold !== undefined ? ` over ${String(o.threshold)}` : ""}`}`;
+      }
+      default:
+        return `${f}: the saved plan has a different value`;
+    }
+  });
 }
