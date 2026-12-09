@@ -8,6 +8,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { askErrorWords, askErrorRetryable } from "@/lib/ask-error";
 import type { UIMessage } from "ai";
 import { Bot, ChevronDown, Loader2, RotateCcw, Send, Square, X } from "lucide-react";
 import { Textarea } from "@ui-sdk/react/textarea";
@@ -246,10 +247,12 @@ export function AskConversation({
 
         {error && !busy && (
           <div data-slot="ask-error" aria-live="assertive" className="flex items-center gap-2 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning-on-tint">
-            <span className="flex-1">Something went wrong, so this answer is incomplete. Nothing was changed.</span>
-            <AskButton size="xs" onClick={onRetry}>
-              <RotateCcw className="size-3" aria-hidden /> Retry answer
-            </AskButton>
+            <span className="flex-1">{askErrorWords(error)}</span>
+            {askErrorRetryable(error) && (
+              <AskButton size="xs" onClick={onRetry}>
+                <RotateCcw className="size-3" aria-hidden /> Retry answer
+              </AskButton>
+            )}
           </div>
         )}
           </ScrollAreaContent>

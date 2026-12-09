@@ -27,8 +27,6 @@ import { formatPeaks } from "@/lib/pricing";
  * may be shown as a price, and neither may be shown as Free.
  */
 export const ACTION_USE_CASES = {
-  /** The Ask page. */
-  ask: ["ask_peakhour"],
   /** Generate pages (web pages from the business's own content). */
   webPages: ["compose_web_page"],
   /** Ask your inbox (a question over the business's own conversations). */

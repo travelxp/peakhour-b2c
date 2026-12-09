@@ -1,7 +1,6 @@
 {
   "_note": "The rate-card rows each priced button in the web app and the Shopify app reads, by the client's own key. peakhour-b2c (src/lib/shown-price-actions.fixture.json) and peakhour-shopify (src/lib/shown-price-actions.fixture.json) hold byte-identical copies and test their ACTION_USE_CASES against it; tests/unit/shown-price-matches-billing.test.ts proves here that each route bills these rows. Change one, change all three.",
   "b2c": {
-    "ask": ["ask_peakhour"],
     "webPages": ["compose_web_page"],
     "askInbox": ["whatsapp.inbox_intelligence"],
     "pricerBrief": ["commerce.pricer.brief"],

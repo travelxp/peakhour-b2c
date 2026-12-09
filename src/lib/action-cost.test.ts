@@ -24,9 +24,9 @@ const card = [
 
 describe("actionCost", () => {
   it("reads the price off the rate card, not off a constant", () => {
-    expect(actionCost(card, "ask")).toEqual({ state: "priced", peaks: 8, upTo: false });
-    const repriced = card.map((r) => (r.useCase === "ask_peakhour" ? { ...r, creditMultiplier: 12 } : r));
-    expect(actionCost(repriced, "ask")).toEqual({ state: "priced", peaks: 12, upTo: false });
+    expect(actionCost(card, "pricerBrief")).toEqual({ state: "priced", peaks: 4, upTo: false });
+    const repriced = card.map((r) => (r.useCase === "commerce.pricer.brief" ? { ...r, creditMultiplier: 12 } : r));
+    expect(actionCost(repriced, "pricerBrief")).toEqual({ state: "priced", peaks: 12, upTo: false });
   });
 
   it("a free row is Free, and a row the card lacks is NOT free", () => {
@@ -35,9 +35,9 @@ describe("actionCost", () => {
   });
 
   it("a card that has not arrived is loading; one that failed is unknown; neither is a price or Free", () => {
-    expect(actionCost(undefined, "ask")).toEqual({ state: "loading" });
-    expect(actionCost(undefined, "ask", true)).toEqual({ state: "unknown" });
-    for (const c of [actionCost(undefined, "ask"), actionCost(undefined, "ask", true)]) {
+    expect(actionCost(undefined, "pricerBrief")).toEqual({ state: "loading" });
+    expect(actionCost(undefined, "pricerBrief", true)).toEqual({ state: "unknown" });
+    for (const c of [actionCost(undefined, "pricerBrief"), actionCost(undefined, "pricerBrief", true)]) {
       expect(actionCostSentence(c)).not.toMatch(/\d|free/i);
       expect(actionCostShort(c)).toBe("");
     }
@@ -91,8 +91,8 @@ describe("the component", () => {
 
   it("renders the rate card's number beside the button", () => {
     h.card = { data: { useCases: [...card] }, isError: false, isPending: false, fetchStatus: "idle" };
-    expect(html("ask")).toContain("Costs 8 Peaks.");
-    expect(html("ask")).toContain('data-cost-state="priced"');
+    expect(html("pricerBrief")).toContain("Costs 4 Peaks.");
+    expect(html("pricerBrief")).toContain('data-cost-state="priced"');
   });
 
   it("the short form carries its own separator, so no price means no dangling dot", () => {
@@ -111,13 +111,13 @@ describe("the component", () => {
     h.card = { data: { useCases: [...card] }, isError: false, isPending: false, fetchStatus: "idle" };
     expect(html("reviewReply")).toContain("Free — you are never charged for this.");
     h.card = { data: undefined, isError: false, isPending: true, fetchStatus: "fetching" };
-    expect(html("ask")).toContain("Checking the price…");
+    expect(html("pricerBrief")).toContain("Checking the price…");
   });
 
   it("a card that is not running (signed out, paused) and has no data is not 'about to arrive'", () => {
     h.card = { data: undefined, isError: false, isPending: true, fetchStatus: "idle" };
-    expect(html("ask")).toContain("The price is on your Peaks page.");
-    expect(html("ask")).not.toContain("Checking");
+    expect(html("pricerBrief")).toContain("The price is on your Peaks page.");
+    expect(html("pricerBrief")).not.toContain("Checking");
   });
 });
 
@@ -137,7 +137,8 @@ describe("the places that said 'Uses Peaks.'", () => {
     expect(reviews).toContain('useCommercePrice("reviewAnalysis")');
   });
 
-  it("Ask is FREE by owner decision (2026-12-09): the Ask conversation and its confirms show no price and never say it uses Peaks", () => {
+  it("Ask is FREE by owner decision (2026-12-09): the Ask conversation and its confirms show no price and never say it uses Peaks, and Ask is in no shown-price table", () => {
+    expect(read("lib/action-cost.ts")).not.toMatch(/ask_peakhour/);
     const ask = read("components/ask/ask-conversation.tsx");
     expect(ask).not.toMatch(/ActionCost|useActionCost|Peaks/);
     expect(read("components/ask/answer-parts.tsx")).not.toMatch(/uses Peaks/);
