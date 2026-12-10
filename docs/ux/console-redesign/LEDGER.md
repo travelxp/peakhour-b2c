@@ -183,3 +183,13 @@ The plan is in `PHASE4.md`. Every lane had an independent review, and its findin
 - Follow-ups (lane FUP): any refusal wording BFIX left, Meta /ads nits, optimistic concurrency on the plan PUT, stale weekly drafts on WhatsApp, `planId` on every channel's campaigns.
 - Live browser checks of the redesigned Console on dev.
 - The Shopify side of `needs_reauth` in `isUsableState` belongs to the Shopify session.
+
+### Offers Engine screens (queued 2026-12-10, owner review of the design pending)
+
+Designed into the Console Prototype (`#commerce-offers` new, `#commerce-pricing`, `#commerce-products`, `#commerce-overview`, `#growth-decisions`, `#content-channel`, `#acct-peaks`) and the Blueprint section `#offers-engine-peaks`. Not built yet. When built: on `feature-1` first, previewed on feature-1.peakhour.ai, then a PR to master. One owner for the whole set, so two sessions don't build it twice. Pick it up after the items above, once the owner approves the design.
+
+- Already merged: the Offers Engine switch on Commerce › Pricing (#952).
+- OE-1 Commerce › Offers page: each offer and campaign idea shows its Peaks cost; a notice per skip reason (Peaks low, engine off, subscription ended, could not check); approve as Automatic or With a code; codes with Copy on running offers. Needs api work first: Console routes for offers (today only `/v1/shopify/embedded/offers*`), the Peaks cost on each idea, and the day's skip reason (`recordEngineSkipOutcome` is saved but not returned).
+- OE-2 "Tax in your prices" card on Pricing: GET/PUT `/v1/commerce/settings/tax-rate` (exists).
+- OE-3 Cost per item on Commerce › Products: column, "Cost missing" filter and banner; read-only for Shopify stores (PUT `/v1/commerce/products/:id/cost` answers 409 there). Needs `GET /v1/commerce/catalog` to return cost and a missing-cost count.
+- OE-4 Peaks price on charged buttons: "Review LinkedIn ads now" (POST `/v1/growth/adjustments/run`), "Learn my voice again" (POST `/v1/content/voice-cards/generate`), plus the new rate-card rows on Account › Peaks.
