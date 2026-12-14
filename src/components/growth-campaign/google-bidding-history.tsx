@@ -1,19 +1,18 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useAuth } from "@/providers/auth-provider";
+import { useOptionalAuth } from "@/providers/auth-provider";
 import { googleAdsApi } from "@/lib/api/google-ads";
 import { GOOGLE_BIDDING_HISTORY_UNREAD, googleBiddingWarning } from "@/lib/google-bidding-view";
 import type { CampaignDetail } from "./use-campaign-detail";
 
 /**
- * The conversions Google has seen on this campaign's ad account (`GET /bidding/history`), under the Bidding row of Settings: target bidding (Target CPA, Target ROAS) works best with
- * at least the number Google advises. The warning is shown beside a target strategy and never stops a change.
+ * The conversions Google has seen on this campaign's ad account (`GET /bidding/history`), shown at the end of the Settings tab, after the setting groups (the Bidding row sits in one of
+ * them): target bidding (Target CPA, Target ROAS) works best with at least the number Google advises. The warning is shown beside a target strategy and never stops a change.
  */
 export function GoogleBiddingHistory({ detail }: { detail: CampaignDetail }) {
-  const { business } = useAuth();
-  const account = useQuery({ queryKey: ["growth-google-campaign-account", business?._id ?? "none", detail.id], enabled: !!business, retry: false, staleTime: 10 * 60_000, queryFn: async () => (await googleAdsApi.listCampaigns()).campaigns.find((c) => c.id === detail.id)?.adAccountId ?? null });
-  const adAccountId = account.data ?? undefined;
+  const business = useOptionalAuth()?.business;
+  const adAccountId = detail.adAccountId;
   const history = useQuery({ queryKey: ["growth-google-bidding-history", business?._id ?? "none", adAccountId], enabled: !!adAccountId, retry: false, staleTime: 5 * 60_000, queryFn: () => googleAdsApi.getBiddingHistory(adAccountId!) });
   if (!adAccountId) return null;
   const h = history.data?.history ?? (history.isError ? GOOGLE_BIDDING_HISTORY_UNREAD : undefined);

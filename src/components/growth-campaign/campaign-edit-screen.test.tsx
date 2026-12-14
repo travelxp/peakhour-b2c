@@ -23,7 +23,6 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, replace: () => {} }), usePathname: () => "/x", useSearchParams: () => new URLSearchParams(`tab=${h.tab}`) }));
-vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "B1" } }) }));
 vi.mock("@/hooks/use-can-spend", () => ({ useCanSpend: () => h.canSpend }));
 vi.mock("./use-can-pause", async (orig) => ({ ...(await orig<typeof import("./use-can-pause")>()), useCanPause: () => true }));
 vi.mock("@/hooks/use-channel-settings-spec", () => ({ useChannelSettingsSpec: () => ({ spec: h.spec, isPending: false, isError: false, refetch: () => undefined }) }));
@@ -34,6 +33,7 @@ vi.mock("@/components/console/window-picker", () => ({ WindowPicker: () => null,
 vi.mock("./setting-editors", () => ({
   SettingEditor: ({ onChange }: { onChange: (v: unknown) => void }) => <button type="button" data-testid="editor" onClick={() => onChange(7)}>set 7</button>,
 }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "B1" } }), useOptionalAuth: () => ({ business: { _id: "B1" } }) }));
 vi.mock("@/lib/api/campaign-performance", () => ({ campaignPerformanceApi: { read: (...a: unknown[]) => h.performance(...a) } }));
 vi.mock("@/lib/api/meta-ads", () => ({ metaAdsApi: { insights: async () => [], insightsByLevel: (...a: unknown[]) => h.adInsights(...a), setStatus: (...a: unknown[]) => h.setStatus(...a) } }));
 vi.mock("@/lib/api/google-ads", () => ({ googleAdsApi: { getAdGroups: async () => ({ managedCampaignId: "c1", adGroups: [{ id: "g", name: "Group", status: "ENABLED" }], ads: [{ id: "g~1", adGroupId: "g", status: "ENABLED", headlines: ["RSA"], descriptions: [], finalUrls: [] }] }), setAdStatus: (...a: unknown[]) => h.setAdStatus(...a), setStatus: async () => undefined } }));

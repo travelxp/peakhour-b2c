@@ -29,6 +29,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/console/page-states";
 import { useCreativeInsights } from "@/hooks/use-creative-insights";
+import { GoogleCallouts } from "./google-callouts";
 import { BestAdsTraits, PlacementPreviews, TiredLine, WriteNewAds } from "./creative-insights-panels";
 import { Toolbar } from "@/components/console/toolbar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -165,6 +166,7 @@ function CreativeReview() {
       )}
       {insights.isError && <ErrorState what="the placement previews and Getting tired signals" onRetry={insights.refetch} />}
       <WriteNewAds />
+      <GoogleCallouts />
       <BestAdsTraits traits={insights.traits} pending={!page.data || insights.isPending} />
     </div>
   );

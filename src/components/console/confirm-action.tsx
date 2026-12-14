@@ -31,7 +31,8 @@ export interface ConfirmActionProps {
   /** The primary verb ("Yes, spend ₹2,500", "Publish", "Stop everything"). */
   confirmLabel: string;
   cancelLabel?: string;
-  onConfirm: () => void;
+  /** `typed` is what was typed when `typeToConfirm` is set. */
+  onConfirm: (typed?: string) => void;
   /** Red primary button, for stops. */
   destructive?: boolean;
   /** Render the prototype's `.confirm` card in the page instead of a dialog. */
@@ -64,8 +65,10 @@ export function ConfirmAction(props: ConfirmActionProps) {
   const [typed, setTyped] = React.useState("");
   // A typed name is for this one question: it never carries over to the next time the dialog opens.
   React.useEffect(() => { if (!open) setTyped(""); }, [open]);
-  const unconfirmed = typeToConfirm !== undefined && (typed.trim() === "" || typed.trim() !== typeToConfirm.trim());
-  const typing = typeToConfirm === undefined ? null : (
+  // An empty `typeToConfirm` means nothing to type.
+  const needsTyping = typeToConfirm !== undefined && typeToConfirm.trim() !== "";
+  const unconfirmed = needsTyping && (typed.trim() === "" || typed.trim() !== typeToConfirm.trim());
+  const typing = !needsTyping ? null : (
     <label className="mt-2 grid gap-1 text-sm">
       <span>Type <b>{typeToConfirm}</b> to confirm</span>
       <Input aria-label={`Type ${typeToConfirm} to confirm`} autoComplete="off" value={typed} onValueChange={setTyped} className="h-8 w-full rounded-md border bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" />
@@ -79,7 +82,7 @@ export function ConfirmAction(props: ConfirmActionProps) {
         <Facts what={what} where={where} stops={stops} cost={cost} />
         {typing}
         <div className="flex flex-wrap gap-1.5">
-          <Button variant={destructive ? "destructive" : "default"} size="sm" disabled={pending || unconfirmed} onClick={() => { onConfirm(); onOpenChange(false); }}>{confirmLabel}</Button>
+          <Button variant={destructive ? "destructive" : "default"} size="sm" disabled={pending || unconfirmed} onClick={() => { onConfirm(needsTyping ? typed.trim() : undefined); onOpenChange(false); }}>{confirmLabel}</Button>
           <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>{cancelLabel}</Button>
         </div>
       </div>
@@ -96,7 +99,7 @@ export function ConfirmAction(props: ConfirmActionProps) {
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>{cancelLabel}</AlertDialogCancel>
-          <AlertDialogAction disabled={pending || unconfirmed} className={cn(destructive && "bg-destructive text-white hover:bg-destructive/90")} onClick={onConfirm}>{confirmLabel}</AlertDialogAction>
+          <AlertDialogAction disabled={pending || unconfirmed} className={cn(destructive && "bg-destructive text-white hover:bg-destructive/90")} onClick={() => onConfirm(needsTyping ? typed.trim() : undefined)}>{confirmLabel}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

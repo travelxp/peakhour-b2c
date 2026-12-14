@@ -17,6 +17,8 @@ export interface CampaignDetail {
   /** Ad account (Meta, X). */
   account?: string;
   adSetId?: string;
+  /** Google: the ad account the campaign is in (its own routes take it for account-level reads). */
+  adAccountId?: string;
   name: string;
   /** Lower-case status word the channel reports: active, paused, ... */
   status: string;
@@ -76,7 +78,7 @@ async function loadGoogle(id: string): Promise<CampaignDetail | null> {
   const b = bidding?.bidding;
   const net = s.settings.network;
   return {
-    channel: "google", id, name: s.settings.name, status: c.status.toLowerCase(), objective: s.settings.channelType, currency: s.settings.budget.currencyCode,
+    channel: "google", id, ...(c.adAccountId ? { adAccountId: c.adAccountId } : {}), name: s.settings.name, status: c.status.toLowerCase(), objective: s.settings.channelType, currency: s.settings.budget.currencyCode,
     current: {
       name: s.settings.name, dailyBudget: s.settings.budget.amount, startDate: s.settings.startDate, endDate: s.settings.endDate,
       ...(net ? { network: ["search", ...(net.searchPartners ? ["search_partners"] : []), ...(net.displayNetwork ? ["display"] : [])] } : {}),

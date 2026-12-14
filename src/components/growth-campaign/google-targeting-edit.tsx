@@ -8,7 +8,7 @@ import { Input } from "@ui-sdk/react/input";
 import { ConfirmAction } from "@/components/console/confirm-action";
 import { ErrorState, LoadingState } from "@/components/console/page-states";
 import { StatusPill } from "@/components/console/status-pill";
-import { useAuth } from "@/providers/auth-provider";
+import { useOptionalAuth } from "@/providers/auth-provider";
 import { googleAdsApi, type GoogleKeywordStatus, type GoogleLocationOption, type GoogleMatchType, type GoogleRadiusUnit } from "@/lib/api/google-ads";
 import { googleAdsErrorMessage } from "@/lib/google-ads-view";
 import { targetingChangeLines } from "@/lib/google-targeting-diff";
@@ -39,9 +39,9 @@ import { GoogleKeywordIdeasPanel } from "./google-keyword-ideas-panel";
 import { ChoiceSelect, INPUT_CLS, RemovableChip, SMALL_BTN_CLS } from "./setting-editors/parts";
 import { useCanPause } from "./use-can-pause";
 
-/** A keyword taken out is removed in Google Ads: an undo adds the same words back as a NEW keyword, so its history (clicks, quality score) stays with the removed one. */
-export const TAKE_OUT_NOTE = "Undo can put a removed keyword back, but as a new keyword: its history stays with the removed one.";
-const TAKE_OUT_KEYWORD = /^Take out (negative )?keyword:/;
+/** What an undo can and cannot do with keywords: ones this edit added are removed in Google Ads for good (their history with them); ones it took out come back as NEW keywords. */
+export const UNDO_KEYWORD_NOTE = "Undo, for 24 hours and only while Google still holds this, removes keywords you added for good with their history, and brings back keywords you took out as new keywords.";
+const KEYWORD_LINE = /^(Take out|Add) (negative )?keyword:/;
 
 type Edit = (f: (d: TargetingDraft) => TargetingDraft) => void;
 
@@ -52,12 +52,14 @@ export const googleTargetingKey = (businessId: string | undefined, campaignId: s
  * A Google campaign's targeting, held for "Review and save" with the page's other changes. The read is live from Google (`GET …/targeting`); the copy being edited is
  * `edits`, and `lines` is what differs from the read. Saving replaces the targeting on Google (`PUT …/targeting`) and starts nothing. Not Google: nothing is read or held.
  */
-export function useGoogleTargetingEdit(channel: string, campaignId: string) {
+export function useGoogleTargetingEdit(channel: string, campaignId: string, active: boolean) {
   const qc = useQueryClient();
-  const { business } = useAuth();
+  // Optional: this hook runs for every channel's page, and only a Google one reads anything.
+  const business = useOptionalAuth()?.business;
   const on = channel === "google";
   const key = googleTargetingKey(business?._id, campaignId);
-  const read = useQuery({ queryKey: key, enabled: on && !!business, retry: false, staleTime: 15_000, queryFn: () => googleAdsApi.getTargeting(campaignId) });
+  // Read only while the Settings tab is open: what was read stays held (and any edit with it) when the person moves to another tab.
+  const read = useQuery({ queryKey: key, enabled: on && active && !!business, retry: false, staleTime: 15_000, queryFn: () => googleAdsApi.getTargeting(campaignId) });
   const channelType = read.data?.channelType;
   const fromRead = React.useMemo(() => (read.data ? draftFromRead(read.data.targeting) : null), [read.data]);
   const [edits, setEdits] = React.useState<TargetingDraft | null>(null);
@@ -75,8 +77,8 @@ export function useGoogleTargetingEdit(channel: string, campaignId: string) {
   );
   /** After a save (or a partial one): drop the held copy and read Google again. */
   const settled = React.useCallback(() => { setEdits(null); void qc.invalidateQueries({ queryKey: key }); }, [qc, key]);
-  const takesOut = lines.some((l) => TAKE_OUT_KEYWORD.test(l));
-  return { on, read, key, channelType, draft, edit, lines, count: lines.length, problem, paused, discard, change, settled, undoNote: takesOut ? TAKE_OUT_NOTE : null };
+  const touchesKeywords = lines.some((l) => KEYWORD_LINE.test(l));
+  return { on, read, key, channelType, draft, edit, lines, count: lines.length, problem, paused, discard, change, settled, undoNote: touchesKeywords ? UNDO_KEYWORD_NOTE : null };
 }
 export type GoogleTargetingEdit = ReturnType<typeof useGoogleTargetingEdit>;
 
@@ -94,7 +96,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
  * The Settings tab's targeting card for a Google campaign: locations, radii, languages (never on Search: Google retired manual language targeting there, so the page does not offer it),
  * keywords with match types, negative keywords and Google's keyword ideas. Edits are held and go out with Review and save. One keyword's on/off is a direct action.
  */
-export function GoogleTargetingSection({ gt, campaignId, canSpend }: { gt: GoogleTargetingEdit; campaignId: string; canSpend: boolean }) {
+export function GoogleTargetingSection({ gt, campaignId, adAccountId, canSpend }: { gt: GoogleTargetingEdit; campaignId: string; adAccountId: string | undefined; canSpend: boolean }) {
   const { read, draft, channelType, paused, edit, lines } = gt;
   const qc = useQueryClient();
   const canPause = useCanPause();
@@ -105,7 +107,7 @@ export function GoogleTargetingSection({ gt, campaignId, canSpend }: { gt: Googl
     onSuccess: (_d, v) => toast.success(v.status === "PAUSED" ? "Keyword paused." : v.status === "ENABLED" ? "Keyword turned on." : "Keyword removed."),
     onError: (err) => toast.error(googleAdsErrorMessage(err, "Google Ads didn't take that change. Try again in a moment.")),
     // Returned, so the mutation stays pending until the read lands: a removed keyword is not offered again before it drops.
-    onSettled: () => qc.invalidateQueries({ queryKey: gt.key }),
+    onSettled: () => { void qc.invalidateQueries({ queryKey: ["growth-campaign-changes"] }); return qc.invalidateQueries({ queryKey: gt.key }); },
   });
 
   if (read.isPending && !draft) return <LoadingState shape="list" label="Reading the targeting from Google Ads" />;
@@ -138,7 +140,7 @@ export function GoogleTargetingSection({ gt, campaignId, canSpend }: { gt: Googl
             <span className="block text-muted-foreground">Google matches the searcher&rsquo;s language on Search campaigns, so there is nothing to set here.</span>
           </Row>
         ) : (
-          <Row label="Languages"><LanguagesEditor draft={draft} edit={edit} campaignId={campaignId} pausedIds={paused?.ids} /></Row>
+          <Row label="Languages"><LanguagesEditor draft={draft} edit={edit} adAccountId={adAccountId} pausedIds={paused?.ids} /></Row>
         )}
         {paused && paused.places > 0 && <Row label="Paused places"><span className="block text-muted-foreground">{paused.places} {paused.places === 1 ? "place or language is" : "places or languages are"} {GOOGLE_PAUSED_PLACES_NOTE}</span></Row>}
         {search && (
@@ -286,11 +288,9 @@ function RadiiEditor({ draft, edit }: { draft: TargetingDraft; edit: Edit }) {
 }
 
 /** Languages on the types that still take them (Performance Max, YouTube video). The list is the account's own, read when the editor is first used. */
-function LanguagesEditor({ draft, edit, campaignId, pausedIds }: { draft: TargetingDraft; edit: Edit; campaignId: string; pausedIds?: ReadonlySet<string> }) {
-  const { business } = useAuth();
-  const accounts = useQuery({ queryKey: ["growth-google-campaign-account", business?._id ?? "none", campaignId], retry: false, staleTime: 10 * 60_000, queryFn: async () => (await googleAdsApi.listCampaigns()).campaigns.find((c) => c.id === campaignId)?.adAccountId ?? null });
-  const adAccountId = accounts.data ?? undefined;
-  const options = useQuery({ queryKey: ["growth-google-languages", adAccountId], enabled: !!adAccountId, retry: false, staleTime: 10 * 60_000, queryFn: () => googleAdsApi.listLanguages(adAccountId!) });
+function LanguagesEditor({ draft, edit, adAccountId, pausedIds }: { draft: TargetingDraft; edit: Edit; adAccountId: string | undefined; pausedIds?: ReadonlySet<string> }) {
+  const business = useOptionalAuth()?.business;
+  const options = useQuery({ queryKey: ["growth-google-languages", business?._id ?? "none", adAccountId], enabled: !!adAccountId, retry: false, staleTime: 10 * 60_000, queryFn: () => googleAdsApi.listLanguages(adAccountId!) });
   // A paused language is not offered: the api refuses a save that names one.
   const taken = new Set([...draft.languages.map((l) => l.languageConstant), ...(pausedIds ?? [])]);
   const free = (options.data?.languages ?? []).filter((o) => !taken.has(o.languageConstant)).map((o) => ({ value: o.languageConstant, label: o.name }));

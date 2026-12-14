@@ -50,10 +50,10 @@ export function draftFromInput(t: GoogleTargetingInput | null | undefined): Targ
  * A logged targeting change in words, for the Changes tab: the lines from `from` to `to` (or from `to` back to `from` when `undone` reads it as an undo), and whether a keyword
  * was taken out (an undo then adds it back as a new keyword).
  */
-export function targetingEntryWords(from: unknown, to: unknown): { lines: string[]; takesOutKeyword: boolean } {
+export function targetingEntryWords(from: unknown, to: unknown): { lines: string[]; takesOutKeyword: boolean; addedKeyword: boolean } {
   const f = from as GoogleTargetingInput | undefined;
   const t = to as GoogleTargetingInput | undefined;
   const search = f?.keywords !== undefined || t?.keywords !== undefined;
   const lines = targetingChangeLines(draftFromInput(f), draftFromInput(t), search ? "SEARCH" : "PERFORMANCE_MAX");
-  return { lines, takesOutKeyword: lines.some((l) => /^Take out (negative )?keyword:/.test(l)) };
+  return { lines, takesOutKeyword: lines.some((l) => /^Take out (negative )?keyword:/.test(l)), addedKeyword: lines.some((l) => /^Add (negative )?keyword:/.test(l)) };
 }

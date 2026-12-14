@@ -20,7 +20,8 @@ export function GoogleRemoveCampaign({ id, name, canSpend, removed }: { id: stri
   const qc = useQueryClient();
   const [asking, setAsking] = React.useState(false);
   const remove = useMutation({
-    mutationFn: () => googleAdsApi.removeCampaign(id, name),
+    // What the person typed, so the api's own check of it means something.
+    mutationFn: (typed: string) => googleAdsApi.removeCampaign(id, typed),
     onSuccess: () => {
       toast.success("Campaign removed on Google Ads.");
       setAsking(false);
@@ -52,7 +53,7 @@ export function GoogleRemoveCampaign({ id, name, canSpend, removed }: { id: stri
         destructive
         typeToConfirm={name}
         pending={remove.isPending}
-        onConfirm={() => remove.mutate()}
+        onConfirm={(typed) => remove.mutate(typed ?? "")}
       />
     </>
   );

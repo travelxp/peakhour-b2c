@@ -48,7 +48,8 @@ import { GoogleAdsTab } from "./google-ads-tab";
 import { GoogleRemoveCampaign } from "./google-remove-campaign";
 import { GoogleBiddingHistory } from "./google-bidding-history";
 import { targetingEntryWords } from "@/lib/google-targeting-diff";
-import { TAKE_OUT_NOTE, GoogleTargetingSection, useGoogleTargetingEdit, type GoogleTargetingEdit } from "./google-targeting-edit";
+import { GoogleTargetingSection, useGoogleTargetingEdit, type GoogleTargetingEdit } from "./google-targeting-edit";
+import { LinkedInAudienceCard, LinkedInCampaignNotice, LinkedInOverviewExtras, LinkedInStatusActions } from "./linkedin-campaign-parts";
 
 function moneyIn(currency: string | undefined) {
   // Unknown currency: the number alone, never a guessed symbol.
@@ -131,7 +132,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
   const writableFields = React.useMemo(() => writableFieldsFor(detail.channel, apiKeys), [detail.channel, apiKeys]);
   const startedPlans = useStartedPlans();
   const fromPlan = React.useMemo(() => planOf(startedPlans.plans, detail.channel, detail.id), [startedPlans.plans, detail.channel, detail.id]);
-  const gt = useGoogleTargetingEdit(detail.channel, detail.id);
+  const gt = useGoogleTargetingEdit(detail.channel, detail.id, tab === "settings");
   const [reviewing, setReviewing] = React.useState(false);
   const [pausing, setPausing] = React.useState(false);
   const eff = effectiveChanges(changes, detail.current);
@@ -212,7 +213,8 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
           actions={
             <div className="flex flex-wrap items-center gap-2">
               <StatusPill tone={active ? "ok" : "med"}>{active ? "Running" : detail.status.charAt(0).toUpperCase() + detail.status.slice(1)}</StatusPill>
-              {active ? <Button variant="outline" size="sm" disabled={setStatus.isPending} onClick={() => setPausing(true)}>Pause</Button> : <Button variant="outline" size="sm" disabled={setStatus.isPending || canSpend !== true} onClick={() => setStatus.mutate("active")}>Resume</Button>}
+              {detail.channel === "linkedin" ? null : active ? <Button variant="outline" size="sm" disabled={setStatus.isPending} onClick={() => setPausing(true)}>Pause</Button> : <Button variant="outline" size="sm" disabled={setStatus.isPending || canSpend !== true} onClick={() => setStatus.mutate("active")}>Resume</Button>}
+              {detail.channel === "linkedin" && <LinkedInStatusActions id={detail.id} name={detail.name} canSpend={canSpend} />}
               {detail.channel === "google" && <GoogleRemoveCampaign id={detail.id} name={detail.current.name} canSpend={canSpend === true} removed={detail.status === "archived"} />}
               <Button asChild variant="ghost" size="sm"><a href={manager.url} target="_blank" rel="noreferrer noopener">Open in {manager.name} <ExternalLink className="size-3.5" aria-hidden /></a></Button>
             </div>
@@ -220,6 +222,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
         />
       </div>
       <TabsStrip label="Campaign sections" pinnedTitle={detail.name} tabs={tabs} />
+      {detail.channel === "linkedin" && <LinkedInCampaignNotice id={detail.id} />}
 
       {n > 0 && (
         <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border bg-brand-soft px-4 py-2.5 text-sm text-brand-ink">
@@ -232,7 +235,8 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
         </div>
       )}
 
-      {tab === "overview" && <Overview detail={detail} money={money} plan={fromPlan} />}
+      {tab === "overview" && <><Overview detail={detail} money={money} plan={fromPlan} />{detail.channel === "linkedin" && <LinkedInOverviewExtras id={detail.id} />}</>}
+      {tab === "settings" && detail.channel === "linkedin" && <LinkedInAudienceCard id={detail.id} canChange={canSpend === true} />}
       {tab === "settings" && <SettingsTab audience={audienceBase} detail={detail} changes={changes} setChanges={setChanges} extras={extras} setExtras={setExtras} apiKeys={apiKeys} writableFields={writableFields} plan={fromPlan} money={money} manager={manager.name} managerUrl={manager.url} gt={gt} canSpend={canSpend === true} />}
       {tab === "ads" && detail.channel === "meta" && <MetaAdsTab detail={detail} canSpend={canSpend} onChanged={refetch} />}
       {tab === "ads" && detail.channel === "google" && <GoogleAdsTab detail={detail} canSpend={canSpend === true} manager={manager.name} managerUrl={manager.url} onChanged={refetch} />}
@@ -456,7 +460,7 @@ function SettingsTab({ gt, canSpend, detail, changes, setChanges, extras, setExt
         </div>
       ))}
       {detail.channel === "google" && <GoogleBiddingHistory detail={detail} />}
-      {detail.channel === "google" && <GoogleTargetingSection gt={gt} campaignId={detail.id} canSpend={canSpend} />}
+      {detail.channel === "google" && <GoogleTargetingSection gt={gt} campaignId={detail.id} adAccountId={detail.adAccountId} canSpend={canSpend} />}
     </section>
   );
 }
@@ -516,9 +520,18 @@ function TargetingEntry({ change }: { change: { from?: unknown; to?: unknown } }
     <li data-slot="targeting-entry">
       Targeting:
       <ul className="ml-4 list-disc">{w.lines.length === 0 ? <li>No visible difference</li> : w.lines.map((l) => <li key={l}>{l}</li>)}</ul>
-      {w.takesOutKeyword && <span className="block text-micro">{TAKE_OUT_NOTE}</span>}
+      {(w.takesOutKeyword || w.addedKeyword) && <span className="block text-micro">If undone: {undoKeywordWords(change.from, change.to)}</span>}
     </li>
   );
+}
+
+/** The honest words for undoing a targeting edit: keywords it added are removed in Google for good (their history with them), keywords it took out come back as new ones. */
+function undoKeywordWords(from: unknown, to: unknown): string {
+  const w = targetingEntryWords(from, to);
+  return [
+    w.addedKeyword ? "Keywords this edit added are removed in Google Ads for good, with their history." : "",
+    w.takesOutKeyword ? "Keywords this edit took out come back as new keywords: their history stays with the removed ones." : "",
+  ].filter(Boolean).join(" ");
 }
 
 function ChangesTab({ detail, money, manager, canUndo, plan }: { detail: CampaignDetail; money: (n: number) => string; manager: string; canUndo: boolean; plan: CampaignPlan | undefined }) {
@@ -547,7 +560,7 @@ function ChangesTab({ detail, money, manager, canUndo, plan }: { detail: Campaig
           {list.map((e) => (
             <li key={e.id} className="space-y-1 px-3 py-2.5 text-sm">
               <div className="flex flex-wrap items-center gap-2">
-                <b>{e.kind === "undo" ? `${whoOf(e)} undid a change` : `${whoOf(e)} changed ${e.changes.map((c) => c.label.toLowerCase()).join(", ")}`}</b>
+                <b>{e.kind === "undo" ? `${whoOf(e)} undid a change` : e.kind === "action" ? `${whoOf(e)} ${(e.changes[0]?.label ?? "made a change").replace(/^./, (ch) => ch.toLowerCase())}` : `${whoOf(e)} changed ${e.changes.map((c) => c.label.toLowerCase()).join(", ")}`}</b>
                 <span className="text-micro text-muted-foreground">{when(e.at)}</span>
                 {e.relearn && <StatusPill tone="learn">Restarts learning</StatusPill>}
                 {e.partial && <StatusPill tone="med">Only part was saved</StatusPill>}
@@ -555,9 +568,9 @@ function ChangesTab({ detail, money, manager, canUndo, plan }: { detail: Campaig
                 <span className="flex-1" />
                 {e.undoable && <Button size="sm" variant="outline" disabled={!canUndo || undo.isPending} onClick={() => setUndoing(e)}>Undo</Button>}
               </div>
-              <ul className="text-muted-foreground">
+              {e.kind !== "action" && <ul className="text-muted-foreground">
                 {e.changes.map((c) => (c.setting === "targeting" && detail.channel === "google" ? <TargetingEntry key={c.setting} change={c} /> : <li key={c.setting}>{c.label}: {valueText(c.setting, c.from, money)} to {valueText(c.setting, c.to, money)}</li>))}
-              </ul>
+              </ul>}
               {e.undoable && e.undoExpiresAt && <span className="block text-micro text-muted-foreground">Can be undone until {when(e.undoExpiresAt)}.</span>}
             </li>
           ))}
@@ -567,7 +580,7 @@ function ChangesTab({ detail, money, manager, canUndo, plan }: { detail: Campaig
         open={undoing !== null}
         onOpenChange={(o) => { if (!o) setUndoing(null); }}
         title="Undo this change?"
-        what={undoing ? undoing.changes.map((c) => (c.setting === "targeting" && detail.channel === "google" ? `Targeting: back to how it was before.${targetingEntryWords(c.from, c.to).takesOutKeyword ? ` ${TAKE_OUT_NOTE}` : ""}` : `${c.label}: back to ${valueText(c.setting, c.from, money)}.`)).join(" ") : ""}
+        what={undoing ? undoing.changes.map((c) => (c.setting === "targeting" && detail.channel === "google" ? `Targeting: back to how it was before, only while Google still holds what this edit left. ${undoKeywordWords(c.from, c.to)}` : `${c.label}: back to ${valueText(c.setting, c.from, money)}.`)).join(" ") : ""}
         where={`${manager}`}
         stops="Nothing else changes"
         cost="Undoing can change what the campaign spends; the channel decides"

@@ -8,7 +8,7 @@ import { Button as SdkButton } from "@ui-sdk/react/button";
 import { ConfirmAction } from "@/components/console/confirm-action";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
 import { StatusPill } from "@/components/console/status-pill";
-import { useAuth } from "@/providers/auth-provider";
+import { useOptionalAuth } from "@/providers/auth-provider";
 import { googleAdsApi, type GoogleAd, type GoogleAdStatus } from "@/lib/api/google-ads";
 import { googleAdsErrorMessage } from "@/lib/google-ads-view";
 import { googleAdStatusLabel, googleAdSummary, googleAdSavedSentence } from "@/lib/google-management-view";
@@ -25,7 +25,7 @@ const tone = (s: string) => (s === "ENABLED" ? "ok" : "med") as "ok" | "med";
  */
 export function GoogleAdsTab({ detail, canSpend, manager, managerUrl, onChanged }: { detail: CampaignDetail; canSpend: boolean; manager: string; managerUrl: string; onChanged: () => void }) {
   const qc = useQueryClient();
-  const { business } = useAuth();
+  const business = useOptionalAuth()?.business;
   const canPause = useCanPause();
   const key = ["growth-google-ad-groups", business?._id ?? "none", detail.id];
   const pmax = detail.objective === "PERFORMANCE_MAX";
@@ -42,6 +42,7 @@ export function GoogleAdsTab({ detail, canSpend, manager, managerUrl, onChanged 
       setPendingId(null);
       void qc.invalidateQueries({ queryKey: key });
       void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] });
+      void qc.invalidateQueries({ queryKey: ["growth-campaign-changes"] });
       onChanged();
     },
   });

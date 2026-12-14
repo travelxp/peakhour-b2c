@@ -1,6 +1,5 @@
 import { api } from "@/lib/api";
 import type { MetaCommentsPlatform } from "@/lib/meta-comments-view";
-import { activeFirst } from "@/lib/meta-content-view";
 
 /**
  * Comments on Facebook Page posts and Instagram media. Live reads, nothing is stored. Comments, replies and the
@@ -30,7 +29,7 @@ export interface MetaCommentPage {
   nextCursor: string | null;
 }
 
-/** A Page or an Instagram account to moderate. */
+/** The Page or Instagram account this business saved: the only one its posts and comments can be read for. */
 export interface Owner {
   id: string;
   label: string;
@@ -48,8 +47,10 @@ export interface PostRow {
 export interface EngagementApi {
   /** "Facebook" or "Instagram", for the screen's words. */
   name: string;
+  /** The business's own saved Page or account, as a list of zero or one. The api lists every Page the Meta login holds, but serves posts and comments of the saved one only. */
   owners(): Promise<Owner[]>;
-  posts(ownerId: string): Promise<PostRow[]>;
+  /** The newest posts, `limit` of them (the api's default when omitted). */
+  posts(ownerId: string, limit?: number): Promise<PostRow[]>;
   comments(ownerId: string, postId: string, after?: string): Promise<MetaCommentPage>;
   replies(ownerId: string, postId: string, commentId: string, after: string): Promise<MetaCommentPage>;
   reply(ownerId: string, postId: string, commentId: string, message: string): Promise<{ id: string }>;
@@ -69,13 +70,14 @@ const facebook: EngagementApi = {
   owners: async () =>
     await api
       .get<{ pages: Array<{ id: string; name: string }>; activePageId?: string | null }>(`${ENG}/facebook/pages`)
-      .then((r) => activeFirst(r.pages.map((p) => ({ id: p.id, label: p.name })), r.activePageId)),
-  posts: async (pageId) =>
+      .then((r) => r.pages.filter((p) => !!r.activePageId && p.id === r.activePageId).map((p) => ({ id: p.id, label: p.name }))),
+  posts: async (pageId, limit) =>
     (
-      await api.get<{ posts: Array<{ id: string; message?: string; createdTime: string; permalink?: string }> }>(
+      await api.get<{ posts: Array<{ id: string; message?: string; createdTime: string; permalink?: string; commentCount?: number }> }>(
         `${CONTENT}/pages/${enc(pageId)}/posts`,
+        q({ limit: limit ? String(limit) : undefined }),
       )
-    ).posts.map((p) => ({ id: p.id, text: p.message, createdTime: p.createdTime, link: p.permalink })),
+    ).posts.map((p) => ({ id: p.id, text: p.message, createdTime: p.createdTime, commentCount: p.commentCount, link: p.permalink })),
   comments: (pageId, postId, after) =>
     api.get<MetaCommentPage>(`${ENG}/facebook/posts/${enc(postId)}/comments`, q({ pageId, after })),
   replies: (pageId, postId, commentId, after) =>
@@ -96,16 +98,15 @@ const instagram: EngagementApi = {
         activeAccountId?: string | null;
       }>(`${CONTENT}/instagram/accounts`)
       .then((r) =>
-        activeFirst(
-          r.accounts.map((a) => ({ id: a.id, label: a.username ? `@${a.username}` : (a.name ?? a.pageName) })),
-          r.activeAccountId,
-        ),
+        r.accounts
+          .filter((a) => !!r.activeAccountId && a.id === r.activeAccountId)
+          .map((a) => ({ id: a.id, label: a.username ? `@${a.username}` : (a.name ?? a.pageName) })),
       ),
-  posts: async (igUserId) =>
+  posts: async (igUserId, limit) =>
     (
       await api.get<{
         media: Array<{ id: string; caption?: string; timestamp: string; commentsCount?: number; permalink?: string }>;
-      }>(`${CONTENT}/instagram/${enc(igUserId)}/media`)
+      }>(`${CONTENT}/instagram/${enc(igUserId)}/media`, q({ limit: limit ? String(limit) : undefined }))
     ).media.map((m) => ({
       id: m.id,
       text: m.caption,

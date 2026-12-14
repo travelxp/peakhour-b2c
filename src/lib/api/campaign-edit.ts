@@ -43,7 +43,8 @@ export interface ChangeEntry {
   id: string;
   /** A person's edit, or one the engine made on its own. */
   source: "person" | "agent";
-  kind: "edit" | "undo";
+  /** "action": a one-off the person did on the page (a keyword paused, an ad turned on): who and when, never undoable. */
+  kind: "edit" | "undo" | "action";
   at: string;
   /** The signed-in person made it. */
   mine?: boolean;
