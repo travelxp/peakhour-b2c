@@ -199,7 +199,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
         <BackLink href="/dashboard/growth/campaigns">Campaigns</BackLink>
         <PageHeader
           title={detail.name}
-          description={<span className="inline-flex flex-wrap items-center gap-1.5">{spec && <ChannelLogoStack channels={spec.logos} size={14} />}{spec?.label ?? manager.name}{detail.objective ? ` · ${detail.objective}` : ""}{detail.spent !== undefined ? ` · ${money(detail.spent)} spent` : ""}{detail.current.endDate ? ` · ends ${detail.current.endDate}` : ""}{fromPlan && <> · started from <Link className="underline" href={`/dashboard/growth/campaigns/${encodeURIComponent(fromPlan.id)}/started`}>{fromPlan.name}</Link></>}</span>}
+          description={<span className="inline-flex flex-wrap items-center gap-1.5">{spec && <ChannelLogoStack channels={spec.logos} size={14} />}{spec?.label ?? manager.name}{detail.objective ? ` · ${detail.objective}` : ""}{detail.spent !== undefined ? ` · ${money(detail.spent)} spent` : ""}{detail.funding ? ` · billed to ${detail.funding}` : ""}{detail.current.endDate ? ` · ends ${detail.current.endDate}` : ""}{fromPlan && <> · started from <Link className="underline" href={`/dashboard/growth/campaigns/${encodeURIComponent(fromPlan.id)}/started`}>{fromPlan.name}</Link></>}</span>}
           actions={
             <div className="flex flex-wrap items-center gap-2">
               <StatusPill tone={active ? "ok" : "med"}>{active ? "Running" : detail.status.charAt(0).toUpperCase() + detail.status.slice(1)}</StatusPill>

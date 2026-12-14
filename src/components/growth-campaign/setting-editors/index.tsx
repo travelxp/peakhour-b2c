@@ -42,6 +42,8 @@ export const EDITOR_FOR_TYPE: Record<SettingType, React.ComponentType<EditorProp
   schedule: lazyEditor(async () => (await import("./schedule-editor")).ScheduleEditor),
 };
 
+const XFunding = lazyEditor(async () => (await import("./x-funding-editor")).XFundingEditor);
+
 /** The size each editor will take, so the row does not jump when it loads. */
 const FALLBACK_HEIGHT: Partial<Record<SettingType, string>> = { text: "h-14", url: "h-20", number: "h-14", locations: "h-28", keywords: "h-20", audiences: "h-20", products: "h-20", schedule: "h-28", daterange: "h-14", text_list: "h-20" };
 
@@ -56,7 +58,8 @@ export function SettingEditor({ row, channel, value, onChange, onClear, currency
     const text = row.reason ?? (row.availability === "not_offered" ? "The channel does not offer this for this campaign." : "Peakhour does not send this to the channel yet.");
     return <span data-slot="setting-reason" className="block text-sm text-muted-foreground">{text}</span>;
   }
-  const Editor = EDITOR_FOR_TYPE[row.type];
+  // X's funding source is chosen from the ad account's own payment methods, not typed.
+  const Editor = channel === "x" && row.key === "funding" ? XFunding : EDITOR_FOR_TYPE[row.type];
   return (
     <React.Suspense fallback={<div aria-hidden data-slot="editor-loading" className={`${FALLBACK_HEIGHT[row.type] ?? "h-9"} w-full max-w-sm animate-pulse rounded-md bg-muted`} />}>
       <Editor row={row} channel={channel} value={value as never} onChange={onChange as (n: never) => void} onClear={onClear} currency={currency} disabled={disabled} places={places} />

@@ -189,6 +189,20 @@ function CampaignTable({ data, rows, listed }: { data: ChannelsResponse; rows: C
     },
     { key: "status", header: "Status", render: (c) => <StatusPill tone={statusTone(c.status)}>{c.status.charAt(0).toUpperCase() + c.status.slice(1)}</StatusPill> },
     {
+      key: "dailyBudget",
+      header: "Daily budget",
+      numeric: true,
+      sortValue: (c) => figureValue(c.dailyBudget) ?? -1,
+      render: (c) =>
+        figureValue(c.dailyBudget) === undefined ? (
+          <span className="text-muted-foreground" title={absentReason(c.dailyBudget) ?? "Not available yet"}>
+            –
+          </span>
+        ) : (
+          figureText(c.dailyBudget, (n) => formatMoney(n, moneyCurrency(c.dailyBudget) || planCurrency))
+        ),
+    },
+    {
       key: "spend",
       header: "Ad spend",
       numeric: true,
