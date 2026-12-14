@@ -7,6 +7,7 @@ import { Input } from "@ui-sdk/react/input";
 import { linkedInContentApi } from "@/lib/api/linkedin-content";
 import { xApi } from "@/lib/api/x";
 import type { PickedValue } from "@/lib/channel-settings-spec";
+import { MetaPostSelect } from "../meta-post-row";
 import { ChoiceSelect, EditorField, INPUT_CLS, SMALL_BTN_CLS, controlName } from "./parts";
 import type { EditorProps } from "./types";
 
@@ -21,6 +22,7 @@ function usePosts(channel: string, typedOnly?: boolean) {
 export function PostEditor({ row, channel, value, onChange, disabled, typedOnly }: EditorProps<PickedValue> & { typedOnly?: boolean }) {
   const posts = usePosts(channel, typedOnly);
   const [id, setId] = React.useState("");
+  if (channel === "meta" && !typedOnly) return <MetaPostEditor value={value} onChange={onChange} disabled={disabled} />;
   const options = posts?.data ?? [];
   if (posts && options.length > 0) {
     return (
@@ -39,6 +41,11 @@ export function PostEditor({ row, channel, value, onChange, disabled, typedOnly 
       {posts?.isError && <span className="block text-micro text-muted-foreground">The channel&rsquo;s posts could not be read just now, so type the post&rsquo;s id.</span>}
     </div>
   );
+}
+
+/** Instagram and Facebook: the posts of the Page and Instagram account saved for this business, the same list the plan's own row shows. */
+function MetaPostEditor({ value, onChange, disabled }: Pick<EditorProps<PickedValue>, "value" | "onChange" | "disabled">) {
+  return <MetaPostSelect value={value} onChange={onChange} facebook instagram disabled={disabled} />;
 }
 
 /** A lead form, picked the same way: typed id (no reader lists a channel's lead forms yet). */

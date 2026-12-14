@@ -556,6 +556,16 @@ export function withFocusChannel(plan: CampaignPlan, channel: SettingsChannelKey
   return app ? toggleApp(plan, app.key, true) : plan;
 }
 
+/**
+ * A plan that boosts one chosen Facebook or Instagram post (the link from a channel page): the post is the plan's Instagram and Facebook `boost_post` setting, and the app it
+ * is on is switched on. Only for the Boost a post goal: the api refuses a post on any other goal.
+ */
+export function withMetaBoostPost(plan: CampaignPlan, post: { id: string; label?: string } | null): CampaignPlan {
+  if (!post || plan.brief.goal !== "boost_post") return plan;
+  const on = toggleApp(plan, post.id.includes("_") ? "facebook" : "instagram", true);
+  return { ...on, channelSettings: { ...on.channelSettings, meta: { ...on.channelSettings.meta, boost_post: post } } };
+}
+
 /** The apps a connection map lets the sentence name: only channels that are connected. */
 export function connectedChannels(connections: ConnectionMap | null | undefined): SettingsChannelKey[] {
   if (!connections) return [];
