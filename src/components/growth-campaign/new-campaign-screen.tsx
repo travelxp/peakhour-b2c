@@ -213,7 +213,7 @@ export function NewCampaignScreen() {
           <p className="flex flex-wrap items-center gap-2 text-sm" data-testid="boost-post-chosen">
             <span className="text-muted-foreground">Boosting your {kind === "facebook" ? "Facebook" : "Instagram"} post</span>
             {postLabel && <span className="rounded-md bg-brand-soft px-2 py-0.5 text-brand-ink">{postLabel}</span>}
-            <Button size="sm" variant="outline" aria-label="Pick the post later" onClick={() => setBoostPost(null)}>Pick the post later</Button>
+            <Button aria-label="Pick the post later" onClick={() => setBoostPost(null)} className="rounded-md border px-2 py-0.5 text-xs outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring">Pick the post later</Button>
           </p>
         )}
         {focus && !boostPost && <p className="text-sm text-muted-foreground">Starting from {CHANNEL_WORDS[focus]}. Pick a post to put money behind on the next step.</p>}
