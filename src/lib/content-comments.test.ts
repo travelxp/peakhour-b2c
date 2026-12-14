@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chipCount, filterOf, fromLinkedIn, fromMeta, fromX, visibleComments, type CommentRow, type SourceState } from "./content-comments";
+import { chipCount, filterOf, fromLinkedIn, fromMeta, fromX, MODERATION_PERMISSION, dropRow, setRowHidden, visibleComments, type CommentRow, type SourceState } from "./content-comments";
 
 const row = (channel: CommentRow["channel"], id: string, open: boolean, at: string): CommentRow => ({ key: `${channel}:${id}`, channel, id, author: "A", text: "t", on: "p", at, open, category: null, target: {} });
 
@@ -66,5 +66,27 @@ describe("content comments queue", () => {
       expect(fromLinkedIn({ id: "i", kind: "comment", interactionUrn: "u", parentPostUrn: "p", status: "new", redacted: false, text: "My jar arrived broken", receivedAt: "2026-12-01" } as never)?.category).toBe("complaint");
       expect(fromLinkedIn({ id: "i", kind: "comment", interactionUrn: "u", parentPostUrn: "p", status: "new", redacted: true, receivedAt: "2026-12-01" } as never)?.category).toBeNull();
     });
+  });
+});
+
+describe("moderation helpers", () => {
+  it("carries what Meta allows into the row", () => {
+    const m = fromMeta("instagram", "o", "p", "x", { id: "c", text: "x", createdTime: "2026-12-01", isHidden: true, canHide: false, canRemove: true, replies: [] } as never);
+    expect(m.hidden).toBe(true);
+    expect(m.canHide).toBe(true); // an already hidden comment can always be brought back
+    expect(m.canRemove).toBe(true);
+  });
+  it("hides one row at once and takes it off the needs-a-reply list", () => {
+    const rows = [row("facebook", "a", true, "2026-12-01"), row("facebook", "b", true, "2026-12-02")];
+    const next = setRowHidden(rows, "a", true);
+    expect(next[0]).toMatchObject({ hidden: true, open: false });
+    expect(next[1]).toBe(rows[1]);
+    expect(setRowHidden(next, "a", false)[0]!.hidden).toBe(false);
+  });
+  it("drops a deleted row", () => {
+    expect(dropRow([row("facebook", "a", true, "x"), row("facebook", "b", true, "x")], "a").map((r) => r.id)).toEqual(["b"]);
+  });
+  it("names each app's permission", () => {
+    expect(MODERATION_PERMISSION).toEqual({ facebook: "pages_manage_engagement", instagram: "instagram_manage_comments" });
   });
 });

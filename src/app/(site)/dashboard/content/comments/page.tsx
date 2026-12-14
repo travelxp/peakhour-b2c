@@ -24,6 +24,8 @@ import { authorFromKey, buildAuthorOptions } from "@/lib/linkedin-composer";
 import { consolePriceOf, contentChannelKey } from "@/lib/content-console";
 import { formatRelative } from "@/lib/scheduler/format";
 import { CATEGORY_LABEL, CATEGORY_WORD } from "@/lib/comment-category";
+import { canManageDesk } from "@/lib/inbox-desk";
+import { useAuth } from "@/providers/auth-provider";
 import { useLinkedInIdentity } from "../linkedin/_components/composer-identity";
 import {
   COMMENT_CHANNELS,
@@ -32,6 +34,9 @@ import {
   fromLinkedIn,
   fromMeta,
   fromX,
+  MODERATION_PERMISSION,
+  dropRow,
+  setRowHidden,
   visibleComments,
   type CommentChannel,
   type CommentFilter,
@@ -175,6 +180,30 @@ function Detail({ row }: { row: CommentRow }) {
     },
   });
 
+  const { org, orgs } = useAuth();
+  const canModerate = canManageDesk(orgs.find((o) => o._id === org?._id)?.role ?? null);
+  const [deleting, setDeleting] = useState(false);
+  const meta = row.channel === "facebook" || row.channel === "instagram" ? row.channel : null;
+  const listKey = ["content-comments", row.channel];
+  const hide = useMutation({
+    mutationFn: (hidden: boolean) => engagementFor(meta!).hide(row.target.owner!, row.target.postId!, row.target.commentId!, hidden),
+    // the row changes at once; a refused change puts it back
+    onMutate: async (hidden) => {
+      await qc.cancelQueries({ queryKey: listKey });
+      const before = qc.getQueryData<CommentRow[]>(listKey);
+      qc.setQueryData<CommentRow[]>(listKey, (d) => (d ? setRowHidden(d, row.id, hidden) : d));
+      return { before };
+    },
+    onError: (_e, _h, ctx) => qc.setQueryData(listKey, ctx?.before),
+  });
+  const remove = useMutation({
+    mutationFn: () => engagementFor(meta!).remove(row.target.owner!, row.target.postId!, row.target.commentId!),
+    onSuccess: () => {
+      setDeleting(false);
+      qc.setQueryData<CommentRow[]>(listKey, (d) => (d ? dropRow(d, row.id) : d));
+    },
+  });
+
   const canReplyHere = row.channel !== "x";
   const asPage = row.channel === "linkedin" ? options.find((o) => o.value === chosen) : undefined;
   const as = row.channel === "linkedin" ? (asPage ? asPage.label : "your LinkedIn account") : `your ${channelName(row.channel)} Page`;
@@ -215,6 +244,25 @@ function Detail({ row }: { row: CommentRow }) {
         <p className="text-sm text-muted-foreground">Replies to X mentions are sent from the X page, where the price of the post is shown first. <Link className="underline" href="/dashboard/content/x">Open X</Link></p>
       )}
 
+      {meta ? (
+        <div className="flex flex-col gap-2">
+          {canModerate ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {row.canHide ? (
+                <Button variant="outline" onClick={() => hide.mutate(!row.hidden)} disabled={hide.isPending}>{row.hidden ? "Unhide comment" : "Hide comment"}</Button>
+              ) : null}
+              {row.canRemove ? <Button variant="outline" onClick={() => setDeleting(true)} disabled={remove.isPending}>Delete comment</Button> : null}
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">Only an owner or admin can hide or delete comments.</p>
+          )}
+          {row.hidden ? <p className="text-sm text-muted-foreground" role="status">Hidden from the public. You can unhide it any time.</p> : null}
+          {hide.isError ? <p role="alert" className="text-sm text-destructive-on-tint">That change was not saved. Try again.</p> : null}
+          {remove.isError ? <p role="alert" className="text-sm text-destructive-on-tint">The comment was not deleted. Try again.</p> : null}
+          <p className="text-micro text-muted-foreground">Reply, hide, unhide and delete use the {MODERATION_PERMISSION[meta]} permission you gave Peakhour for {channelName(meta)}.</p>
+        </div>
+      ) : null}
+
       <p className="text-sm text-muted-foreground">
         A buying question? <Link className="underline" href="/dashboard/leads">Take it to Leads</Link>. A complaint or a service issue? <Link className="underline" href="/dashboard/inbox">Take it to Inbox</Link>.
       </p>
@@ -230,6 +278,20 @@ function Detail({ row }: { row: CommentRow }) {
         onConfirm={() => send.mutate()}
         pending={send.isPending}
       />
+      {meta ? (
+        <ConfirmAction
+          open={deleting}
+          onOpenChange={setDeleting}
+          title="Delete this comment?"
+          what="The comment is removed from your post for everyone, and it cannot be undone. Hide it instead if you only want it off the post."
+          where={`On ${channelName(row.channel)}`}
+          confirmLabel="Delete comment"
+          cancelLabel="Keep it"
+          destructive
+          onConfirm={() => remove.mutate()}
+          pending={remove.isPending}
+        />
+      ) : null}
     </section>
   );
 }

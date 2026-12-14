@@ -25,6 +25,11 @@ export interface CommentRow {
   open: boolean;
   /** A buying question or a complaint, by `lib/comment-category`; null when it is neither. */
   category: CommentCategory | null;
+  /** Facebook and Instagram only: the comment is hidden from the public. */
+  hidden?: boolean;
+  /** Facebook and Instagram only: what Meta allows this Page to do with the comment. */
+  canHide?: boolean;
+  canRemove?: boolean;
   /** Where the reply goes. */
   target: { owner?: string; postId?: string; commentId?: string; postUrn?: string; commentUrn?: string; tweetId?: string };
 }
@@ -73,8 +78,27 @@ export function fromMeta(channel: "facebook" | "instagram", owner: string, postI
     // a comment with replies already under it has been answered by someone
     open: !c.isHidden && c.replies.length === 0,
     category: categoryOf(c.text),
+    hidden: c.isHidden,
+    canHide: c.isHidden || c.canHide,
+    canRemove: c.canRemove,
     target: { owner, postId, commentId: c.id },
   };
+}
+
+/** The permission each app's Hide, Unhide and Delete actions run on, named once so a reviewer sees it where the actions are. */
+export const MODERATION_PERMISSION = {
+  facebook: "pages_manage_engagement",
+  instagram: "instagram_manage_comments",
+} as const;
+
+/** The queue with one comment's hidden state set. A hidden comment no longer waits for a reply. Other rows are untouched. */
+export function setRowHidden(rows: readonly CommentRow[], id: string, hidden: boolean): CommentRow[] {
+  return rows.map((r) => (r.id === id ? { ...r, hidden, open: hidden ? false : r.open } : r));
+}
+
+/** The queue without one deleted comment. */
+export function dropRow(rows: readonly CommentRow[], id: string): CommentRow[] {
+  return rows.filter((r) => r.id !== id);
 }
 
 export type CommentFilter = "all" | CommentChannel | CommentCategory;
