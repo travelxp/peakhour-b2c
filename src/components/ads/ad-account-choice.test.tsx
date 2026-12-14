@@ -78,7 +78,7 @@ describe("AdAccountChoice", () => {
     expect(h.patch.mock.calls[0]![0]).toBe("/v1/integrations/facebook/ad-accounts");
     // exactly the channel's own readers and the integrations list: no blanket refetch
     const keys = spy.mock.calls.map((c) => JSON.stringify((c[0] as { queryKey?: unknown }).queryKey ?? "predicate")).sort();
-    expect(keys).toEqual(['"predicate"', '["content-hub-integrations"]', '["meta-ads-accounts"]', '["meta-ads-campaigns"]']);
+    expect(keys).toEqual(['"predicate"', '["content-hub-integrations"]', '["growth-meta-live-campaigns"]', '["growth-meta-live-insights"]', '["meta-ads-accounts"]', '["meta-ads-campaigns"]']);
   });
 
   it("LinkedIn: ids as the bare number, a CANCELED account cannot be ticked, and the save goes to its own route", async () => {

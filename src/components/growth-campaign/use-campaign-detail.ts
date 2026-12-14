@@ -7,8 +7,28 @@ import { metaAdsApi } from "@/lib/api/meta-ads";
 import { xAdsApi, microsToDollars } from "@/lib/api/x-ads";
 import { tiktokAdsApi } from "@/lib/api/tiktok-ads";
 import { minorToMajor } from "@/lib/money";
+import { readTargeting } from "@/lib/meta-ads-form";
 import { LINKEDIN_BID_MODES, type CampaignCurrent } from "@/lib/campaign-edit";
 import type { SettingsChannelKey } from "@/lib/channel-settings-spec";
+
+/** One ad set of an Instagram and Facebook campaign, as the page reads it: its own status, budget (major units), schedule and audience. */
+export interface MetaAdSetRow {
+  id: string;
+  name: string;
+  /** Meta's own status word, lower case: active, paused, ... */
+  status: string;
+  dailyBudget?: number;
+  lifetimeBudget?: number;
+  startDate?: string;
+  endDate?: string | null;
+  countries?: string[];
+  ageMin?: number;
+  ageMax?: number;
+  /** The ad set targets cities, regions and the like, which this page cannot show or edit. */
+  finerGeo: boolean;
+  /** Made outside Peakhour: the api refuses every change, so no control is offered. */
+  outside: boolean;
+}
 
 export interface CampaignDetail {
   channel: SettingsChannelKey;
@@ -27,7 +47,15 @@ export interface CampaignDetail {
   currency?: string;
   current: CampaignCurrent;
   spent?: number;
-  ads: Array<{ id: string; name: string; status: string; effectiveStatus?: string; reviewFeedback?: string[]; /** The channel reported no status for this ad (never the campaign's own status in its place). */ statusUnknown?: true }>;
+  /** Instagram and Facebook: every ad set of the campaign. Its ads are read by the Ads tab, per ad set, when opened. */
+  adSets?: MetaAdSetRow[];
+  /** Instagram and Facebook: the campaign has no budget of its own; its ad sets do, and a budget change is made on the ad set. */
+  budgetOnAdSets?: true;
+  /** The campaign has more ad sets than this page lists. */
+  adSetsMore?: boolean;
+  /** The ad account's time zone (Meta reads dates in it). */
+  timezone?: string;
+  ads: Array<{ id: string; name: string; status: string; effectiveStatus?: string; outside?: true; reviewFeedback?: string[]; /** The channel reported no status for this ad (never the campaign's own status in its place). */ statusUnknown?: true }>;
   /** False when this page did not ask the channel for its ads: an empty list then means "not listed here", never "no ads". */
   adsListed?: boolean;
   /** The channel has more ads than this page lists (TikTok lists the first 100). */
@@ -44,28 +72,45 @@ export type CampaignDetailState =
 
 const day = (iso?: string | null) => (iso ? iso.slice(0, 10) : undefined);
 
-async function loadMeta(id: string, account: string | undefined): Promise<CampaignDetail | null> {
+const positive = (v: string | undefined) => (typeof v === "string" && /^\d+$/.test(v) && Number(v) > 0 ? v : undefined);
+export const metaAdRows = (ads: Awaited<ReturnType<typeof metaAdsApi.listAds>>["ads"]): CampaignDetail["ads"] =>
+  ads.map((a) => ({ id: a.id, name: a.name, status: a.status.toLowerCase(), ...(a.effectiveStatus ? { effectiveStatus: a.effectiveStatus } : {}), ...(a.reviewFeedback?.length ? { reviewFeedback: a.reviewFeedback } : {}), ...(a.onRecord === false ? { outside: true as const } : {}) }));
+
+export async function loadMeta(id: string, account: string | undefined): Promise<CampaignDetail | null> {
   const accounts = await metaAdsApi.listAdAccounts();
   const acct = account ?? accounts.defaultId ?? accounts.enabledIds[0] ?? accounts.accounts[0]?.id;
   if (!acct) return null;
-  const currency = accounts.accounts.find((a) => a.id === acct)?.currency;
+  const adAccount = accounts.accounts.find((a) => a.id === acct);
+  const currency = adAccount?.currency;
   const { campaigns } = await metaAdsApi.listCampaigns(acct);
   const c = campaigns.find((x) => x.id === id);
   if (!c) return null;
-  const { adSets } = await metaAdsApi.listAdSets(acct, id);
+  const { adSets, truncated: adSetsTruncated } = await metaAdsApi.listAdSets(acct, id);
   const adSet = adSets[0];
-  const ads = adSet ? (await metaAdsApi.listAds(acct, adSet.id)).ads : [];
+  // ★No ads are read here: each ad set reads its own when the Ads tab opens it (a Graph call each), so landing on the page costs the campaign list and the ad set list only.
   const geo = (adSet?.targeting?.geo_locations as { countries?: string[] } | undefined)?.countries;
   const major = (v?: string) => (v ? minorToMajor(Number(v), currency ?? "") : undefined);
-  const daily = major(c.dailyBudget) ?? major(adSet?.dailyBudget);
-  const lifetime = major(c.lifetimeBudget) ?? major(adSet?.lifetimeBudget);
+  const budgetOnAdSets = !positive(c.dailyBudget) && !positive(c.lifetimeBudget) && adSets.some((s) => positive(s.dailyBudget) || positive(s.lifetimeBudget));
+  // A campaign with no budget of its own reports none: the first ad set's budget is never shown as the campaign's.
+  const daily = major(c.dailyBudget) ?? (budgetOnAdSets ? undefined : major(adSet?.dailyBudget));
+  const lifetime = major(c.lifetimeBudget) ?? (budgetOnAdSets ? undefined : major(adSet?.lifetimeBudget));
+  const adSetRows: MetaAdSetRow[] = adSets.map((s) => {
+    const t = readTargeting(s.targeting);
+    const sMajor = (v?: string) => { const p = positive(v); return p ? minorToMajor(Number(p), currency ?? "") : undefined; };
+    return {
+      id: s.id, name: s.name, status: s.status.toLowerCase(), dailyBudget: sMajor(s.dailyBudget), lifetimeBudget: sMajor(s.lifetimeBudget),
+      startDate: day(s.startTime), endDate: day(s.endTime) ?? null,
+      countries: t.countries.length ? t.countries : undefined, ageMin: t.ageMin ? Number(t.ageMin) : undefined, ageMax: t.ageMax ? Number(t.ageMax) : undefined,
+      finerGeo: t.finerGeo, outside: s.onRecord === false,
+    };
+  });
   return {
-    channel: "meta", id, account: acct, adSetId: adSet?.id, name: c.name, status: c.status.toLowerCase(), objective: c.objective, currency,
+    channel: "meta", id, account: acct, adSetId: adSet?.id, adSets: adSetRows, ...(budgetOnAdSets ? { budgetOnAdSets: true as const } : {}), ...(adSetsTruncated ? { adSetsMore: true } : {}), ...(adAccount?.timezone ? { timezone: adAccount.timezone } : {}), name: c.name, status: c.status.toLowerCase(), objective: c.objective, currency,
     current: {
       name: c.name, dailyBudget: daily, lifetimeBudget: lifetime, startDate: day(adSet?.startTime ?? c.startTime), endDate: day(adSet?.endTime ?? c.stopTime) ?? null,
       countries: geo, ageMin: adSet?.targeting?.age_min as number | undefined, ageMax: adSet?.targeting?.age_max as number | undefined,
     },
-    ads: ads.map((a) => ({ id: a.id, name: a.name, status: a.status.toLowerCase(), ...(a.effectiveStatus ? { effectiveStatus: a.effectiveStatus } : {}), ...(a.reviewFeedback?.length ? { reviewFeedback: a.reviewFeedback } : {}) })),
+    ads: [],
   };
 }
 
