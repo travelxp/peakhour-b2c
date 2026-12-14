@@ -75,6 +75,11 @@ vi.mock("@/lib/api/campaign-edit", async (orig) => ({
 const { CampaignEditScreen } = await import("./campaign-edit-screen");
 
 let root: Root | undefined;
+/** The typed-name box loads as its own chunk (ConfirmAction keeps it out of every other page): wait for it, as long as a slow runner needs. */
+const until = async <T,>(get: () => T | null | undefined): Promise<T> => {
+  for (let i = 0; i < 200; i++) { const v = get(); if (v) return v; await act(async () => { await new Promise((r) => setTimeout(r, 25)); }); }
+  throw new Error("timed out waiting for the element");
+};
 const flush = async () => { for (let i = 0; i < 8; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 async function mount() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -322,6 +327,7 @@ describe("Google campaign page: Changes and remove", () => {
     expect(text()).toContain("can't be undone");
     const go = () => button(/^remove for good$/i)!;
     expect(go().disabled).toBe(true);
+    await until(() => input(/type linen to confirm/i));
     await type(input(/type linen to confirm/i)!, "Lin");
     expect(go().disabled).toBe(true);
     await act(async () => { go().click(); });
