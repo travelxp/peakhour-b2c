@@ -44,6 +44,9 @@ import { useStartedPlans } from "./use-plan-drafts";
 import { PlanResultCard } from "./started-screen";
 import { VIEWER_PAUSE_NOTE, useCanPause } from "./use-can-pause";
 import { MetaAdsTab } from "./meta-ads-tab";
+import { GoogleAdsTab } from "./google-ads-tab";
+import { GoogleBiddingHistory } from "./google-bidding-history";
+import { GoogleTargetingSection, useGoogleTargetingEdit, type GoogleTargetingEdit } from "./google-targeting-edit";
 
 function moneyIn(currency: string | undefined) {
   // Unknown currency: the number alone, never a guessed symbol.
@@ -126,11 +129,12 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
   const writableFields = React.useMemo(() => writableFieldsFor(detail.channel, apiKeys), [detail.channel, apiKeys]);
   const startedPlans = useStartedPlans();
   const fromPlan = React.useMemo(() => planOf(startedPlans.plans, detail.channel, detail.id), [startedPlans.plans, detail.channel, detail.id]);
+  const gt = useGoogleTargetingEdit(detail.channel, detail.id);
   const [reviewing, setReviewing] = React.useState(false);
   const [pausing, setPausing] = React.useState(false);
   const eff = effectiveChanges(changes, detail.current);
   const extraCount = Object.keys(extras).length;
-  const n = changeCount(changes, detail.current) + extraCount;
+  const n = changeCount(changes, detail.current) + extraCount + gt.count;
   const raise = budgetRaise(eff, detail.current);
   const extra = extraSpend(eff, detail.current, new Date());
   const restarts = mayRestartLearning(detail.channel, eff, detail.current) || Object.values(extras).some((e) => e.learn);
@@ -150,13 +154,15 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
   /** The api's answer to "does this restart learning?", read before the review opens (it writes nothing). */
   const [preview, setPreview] = React.useState<RelearnAnswer | null>(null);
   const review = useMutation({
-    mutationFn: () => campaignEditApi.save(detail.channel, detail.id, saveInput(true)),
-    onSuccess: (r) => { setPreview(r.relearn); setReviewing(true); },
+    // Held Google targeting alone has no setting to ask the api about: nothing to preview.
+    mutationFn: () => (body.length === 0 ? Promise.resolve(null) : campaignEditApi.save(detail.channel, detail.id, saveInput(true))),
+    onSuccess: (r) => { setPreview(r ? r.relearn : null); setReviewing(true); },
     onError: (e) => toast.error(refusalOf(e, "We could not check those changes. Nothing changed.").message),
   });
   const save = useMutation({
-    mutationFn: () => campaignEditApi.save(detail.channel, detail.id, saveInput(false)),
-    onSuccess: () => { toast.success("Changes saved."); setChanges({}); setExtras({}); setReviewing(false); void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); void qc.invalidateQueries({ queryKey: ["growth-campaign-changes"] }); refetch(); },
+    // The settings batch first, then Google's held targeting (its own route; it says its own failure and keeps the targeting held).
+    mutationFn: async () => { if (body.length > 0) await campaignEditApi.save(detail.channel, detail.id, saveInput(false)); return gt.save(); },
+    onSuccess: (targetingOk) => { if (targetingOk) toast.success("Changes saved."); setChanges({}); setExtras({}); setReviewing(false); void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); void qc.invalidateQueries({ queryKey: ["growth-campaign-changes"] }); refetch(); },
     onError: (e) => {
       const r = refusalOf(e, "Those changes were not saved. Nothing changed.");
       toast.error(r.message);
@@ -189,6 +195,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
   const whatLines = [
     ...(Object.keys(eff) as Array<keyof CampaignChanges>).map((f) => `${FIELD_LABEL[f]}: ${fieldText(f, detail.current[f as keyof typeof detail.current], money)} to ${fieldText(f, eff[f], money)}.`),
     ...Object.values(extras).map((e) => `${e.label}: ${e.fromText} to ${e.toText}.`),
+    ...gt.lines.map((l) => `${l}.`),
     raise.raises ? (extra === null ? "The raise has no end date, so it keeps spending the higher amount until you stop it." : `Up to ${money(extra)} more ad spend before it ends.`) : "No increase in ad spend.",
     ...(preview?.will ? preview.reasons : restarts && !preview ? ["The channel will relearn for about a week; results may wobble."] : []),
   ].filter(Boolean).join(" ");
@@ -216,16 +223,17 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
           <b>{n} {n === 1 ? "change" : "changes"} not saved yet.</b>
           {restarts && <span>One of them can restart the channel&rsquo;s learning for about a week.</span>}
           <span className="flex-1" />
-          <Button size="sm" variant="outline" onClick={() => { setChanges({}); setExtras({}); }}>Discard</Button>
-          <Button size="sm" disabled={blockedRaise || review.isPending} onClick={() => review.mutate()}>Review and save</Button>
+          <Button size="sm" variant="outline" onClick={() => { setChanges({}); setExtras({}); gt.discard(); }}>Discard</Button>
+          <Button size="sm" disabled={blockedRaise || review.isPending} onClick={() => (gt.problem ? toast.error(gt.problem) : review.mutate())}>Review and save</Button>
           {blockedRaise && <span className="w-full text-micro">Changing a running campaign needs the owner or an admin.</span>}
         </div>
       )}
 
       {tab === "overview" && <Overview detail={detail} money={money} plan={fromPlan} />}
-      {tab === "settings" && <SettingsTab audience={audienceBase} detail={detail} changes={changes} setChanges={setChanges} extras={extras} setExtras={setExtras} apiKeys={apiKeys} writableFields={writableFields} plan={fromPlan} money={money} manager={manager.name} managerUrl={manager.url} />}
+      {tab === "settings" && <SettingsTab audience={audienceBase} detail={detail} changes={changes} setChanges={setChanges} extras={extras} setExtras={setExtras} apiKeys={apiKeys} writableFields={writableFields} plan={fromPlan} money={money} manager={manager.name} managerUrl={manager.url} gt={gt} canSpend={canSpend === true} />}
       {tab === "ads" && detail.channel === "meta" && <MetaAdsTab detail={detail} canSpend={canSpend} onChanged={refetch} />}
-      {tab === "ads" && detail.channel !== "meta" && <AdsTab detail={detail} manager={manager.name} managerUrl={manager.url} canSpend={canSpend === true} refetch={refetch} />}
+      {tab === "ads" && detail.channel === "google" && <GoogleAdsTab detail={detail} canSpend={canSpend === true} manager={manager.name} managerUrl={manager.url} onChanged={refetch} />}
+      {tab === "ads" && detail.channel !== "meta" && detail.channel !== "google" && <AdsTab detail={detail} manager={manager.name} managerUrl={manager.url} canSpend={canSpend === true} refetch={refetch} />}
       {tab === "changes" && <ChangesTab detail={detail} money={money} manager={manager.name} canUndo={canSpend === true} plan={fromPlan} />}
 
       <ConfirmAction
@@ -235,7 +243,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
         what={whatLines}
         where={`${spec?.label ?? manager.name}, in ${manager.name}`}
         stops={detail.current.endDate ? `Runs until ${detail.current.endDate}` : "Runs until you stop it"}
-        cost={raise.raises ? (extra === null ? "A higher daily budget with no end date" : `Up to ${money(extra)} more ad spend`) : "No increase in ad spend"}
+        cost={raise.raises ? (extra === null ? "A higher daily budget with no end date" : `Up to ${money(extra)} more ad spend`) : gt.count > 0 ? "No change to the budget; targeting changes can change what it spends it on" : "No increase in ad spend"}
         confirmLabel="Save changes"
         cancelLabel="Keep editing"
         pending={save.isPending}
@@ -378,7 +386,7 @@ function AdsTab({ detail, manager, managerUrl, canSpend, refetch }: { detail: Ca
   );
 }
 
-function SettingsTab({ detail, changes, setChanges, extras, setExtras, apiKeys, writableFields, plan, money, manager, managerUrl, audience }: { audience: { rows: Record<string, SettingValue>; known: boolean }; detail: CampaignDetail; changes: CampaignChanges; setChanges: React.Dispatch<React.SetStateAction<CampaignChanges>>; extras: ExtraChanges; setExtras: React.Dispatch<React.SetStateAction<ExtraChanges>>; apiKeys: readonly string[] | undefined; writableFields: ReadonlyArray<keyof CampaignChanges>; plan: CampaignPlan | undefined; money: (n: number) => string; manager: string; managerUrl: string }) {
+function SettingsTab({ gt, canSpend, detail, changes, setChanges, extras, setExtras, apiKeys, writableFields, plan, money, manager, managerUrl, audience }: { gt: GoogleTargetingEdit; canSpend: boolean; audience: { rows: Record<string, SettingValue>; known: boolean }; detail: CampaignDetail; changes: CampaignChanges; setChanges: React.Dispatch<React.SetStateAction<CampaignChanges>>; extras: ExtraChanges; setExtras: React.Dispatch<React.SetStateAction<ExtraChanges>>; apiKeys: readonly string[] | undefined; writableFields: ReadonlyArray<keyof CampaignChanges>; plan: CampaignPlan | undefined; money: (n: number) => string; manager: string; managerUrl: string }) {
   const { spec: specMap, isPending, isError, refetch } = useChannelSettingsSpec();
   const spec = specMap[detail.channel];
   const [open, setOpen] = React.useState<string | null>(null);
@@ -440,6 +448,8 @@ function SettingsTab({ detail, changes, setChanges, extras, setExtras, apiKeys, 
           <div className="divide-y rounded-lg border">{g.rows.map(renderRow)}</div>
         </div>
       ))}
+      {detail.channel === "google" && <GoogleBiddingHistory detail={detail} />}
+      {detail.channel === "google" && <GoogleTargetingSection gt={gt} campaignId={detail.id} canSpend={canSpend} />}
     </section>
   );
 }

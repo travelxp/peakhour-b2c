@@ -1,0 +1,236 @@
+// @vitest-environment jsdom
+import * as React from "react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+vi.setConfig({ testTimeout: 60_000 });
+
+/** RV-B1: a Google campaign's page carries the old panel's live targeting, keyword on/off, keyword ideas, ad groups and bidding history. */
+const h = vi.hoisted(() => ({
+  tab: "settings",
+  canSpend: true as boolean | undefined,
+  canPause: true as boolean | undefined,
+  searchChannel: "SEARCH" as string,
+  getTargeting: vi.fn(),
+  setTargeting: vi.fn(),
+  setKeywordStatus: vi.fn(),
+  getKeywordIdeas: vi.fn(),
+  getAdGroups: vi.fn(),
+  setAdStatus: vi.fn(),
+  getBiddingHistory: vi.fn(),
+  save: vi.fn(),
+}));
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, replace: () => {} }), usePathname: () => "/x", useSearchParams: () => new URLSearchParams(`tab=${h.tab}`) }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "B1" }, org: { _id: "O1" }, orgs: [{ _id: "O1", role: "owner" }] }) }));
+vi.mock("@/hooks/use-can-spend", () => ({ useCanSpend: () => h.canSpend }));
+vi.mock("./use-can-pause", async (orig) => ({ ...(await orig<typeof import("./use-can-pause")>()), useCanPause: () => h.canPause }));
+vi.mock("@/hooks/use-channel-settings-spec", () => ({ useChannelSettingsSpec: () => ({ spec: {}, isPending: false, isError: false, refetch: () => undefined }) }));
+vi.mock("./use-campaign-detail", () => ({
+  useCampaignDetail: () => ({
+    kind: "ready", refetch: () => undefined,
+    detail: { channel: "google", id: "c1", name: "Linen", status: "active", objective: h.searchChannel, currency: "INR", current: { name: "Linen", dailyBudget: 500, bidding: { strategy: "TARGET_CPA", form: "standard", target: 100 } }, ads: [] },
+  }),
+}));
+vi.mock("./use-plan-drafts", () => ({ useStartedPlans: () => ({ plans: [], ready: true }) }));
+vi.mock("@/components/console/tabs-strip", () => ({ TabsStrip: () => null }));
+vi.mock("@/components/console/window-picker", () => ({ WindowPicker: () => null, useWindow: () => ({ from: "a", to: "b", label: "Last 28 days" }) }));
+vi.mock("@/lib/api/campaign-performance", () => ({ campaignPerformanceApi: { read: async () => ({ totals: {} }) } }));
+vi.mock("@/lib/api/meta-ads", () => ({ metaAdsApi: {} }));
+vi.mock("@/lib/api/linkedin-ads", () => ({ linkedInAdsApi: {} }));
+vi.mock("@/lib/api/x-ads", () => ({ xAdsApi: {} }));
+vi.mock("@/lib/api/tiktok-ads", () => ({ tiktokAdsApi: {} }));
+vi.mock("@/lib/api/google-ads", () => ({
+  googleAdsApi: {
+    getTargeting: (...a: unknown[]) => h.getTargeting(...a),
+    setTargeting: (...a: unknown[]) => h.setTargeting(...a),
+    setKeywordStatus: (...a: unknown[]) => h.setKeywordStatus(...a),
+    getKeywordIdeas: (...a: unknown[]) => h.getKeywordIdeas(...a),
+    getAdGroups: (...a: unknown[]) => h.getAdGroups(...a),
+    setAdStatus: (...a: unknown[]) => h.setAdStatus(...a),
+    getBiddingHistory: (...a: unknown[]) => h.getBiddingHistory(...a),
+    listCampaigns: async () => ({ campaigns: [{ id: "c1", adAccountId: "123" }] }),
+    listLanguages: async () => ({ languages: [{ languageConstant: "languageConstants/1000", name: "English" }] }),
+    searchLocations: async () => ({ locations: [] }),
+    setStatus: async () => undefined,
+  },
+}));
+vi.mock("@/lib/api/campaign-edit", async (orig) => ({
+  ...(await orig<typeof import("@/lib/api/campaign-edit")>()),
+  campaignEditApi: { writable: async () => ({ channel: "google", settings: ["name"], editable: true }), save: (...a: unknown[]) => h.save(...a), changes: async () => [], undo: async () => ({}) },
+}));
+
+const { CampaignEditScreen } = await import("./campaign-edit-screen");
+
+let root: Root | undefined;
+const flush = async () => { for (let i = 0; i < 8; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+async function mount() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => { root!.render(<QueryClientProvider client={qc}><CampaignEditScreen id="google:c1" /></QueryClientProvider>); });
+  await flush();
+}
+const text = () => document.body.textContent ?? "";
+const button = (name: RegExp) => [...document.querySelectorAll("button")].find((b) => name.test(b.getAttribute("aria-label") ?? b.textContent ?? "")) as HTMLButtonElement | undefined;
+const input = (label: RegExp) => [...document.querySelectorAll("input")].find((i) => label.test(i.getAttribute("aria-label") ?? "")) as HTMLInputElement | undefined;
+async function type(el: HTMLInputElement, v: string) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, v);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+const targeting = {
+  managedCampaignId: "c1",
+  channelType: "SEARCH",
+  targeting: {
+    locations: [{ resourceName: "r1", status: "ENABLED", geoTargetConstant: "geoTargetConstants/1", name: "Spain" }],
+    radii: [],
+    languages: [{ resourceName: "l1", status: "ENABLED", languageConstant: "languageConstants/1000", name: "English" }],
+    keywords: [
+      { resourceName: "customers/1/adGroupCriteria/11~22", status: "ENABLED", text: "linen shirts", matchType: "PHRASE" },
+      { resourceName: "customers/1/adGroupCriteria/11~23", status: "PAUSED", text: "linen dress", matchType: "EXACT" },
+    ],
+    negativeKeywords: [],
+  },
+};
+
+beforeAll(() => { HTMLElement.prototype.showPopover ??= function () {}; HTMLElement.prototype.hidePopover ??= function () {}; Element.prototype.getAnimations ??= () => []; });
+beforeEach(() => {
+  h.tab = "settings"; h.canSpend = true; h.canPause = true; h.searchChannel = "SEARCH";
+  h.getTargeting.mockReset().mockResolvedValue(targeting);
+  h.setTargeting.mockReset().mockResolvedValue({ managedCampaignId: "c1", appliedAt: "x" });
+  h.setKeywordStatus.mockReset().mockResolvedValue({});
+  h.getKeywordIdeas.mockReset().mockResolvedValue({ managedCampaignId: "c1", source: "google_ads_keyword_planner", network: "GOOGLE_SEARCH", seed: "keyword_seed", ideas: [{ text: "linen trousers", avgMonthlySearches: 1200 }], currencyCode: "INR" });
+  h.getAdGroups.mockReset().mockResolvedValue({ managedCampaignId: "c1", channelType: "SEARCH", adGroups: [{ id: "11", name: "Shirts group", status: "ENABLED" }], ads: [{ id: "11~5", adGroupId: "11", status: "ENABLED", headlines: ["Linen shirts"], descriptions: [], finalUrls: ["https://x.test"] }, { id: "11~6", adGroupId: "11", status: "PAUSED", headlines: ["Linen dress"], descriptions: [], finalUrls: [] }] });
+  h.setAdStatus.mockReset().mockResolvedValue({ managedCampaignId: "c1", adId: "11~5", status: "PAUSED", changed: true });
+  h.getBiddingHistory.mockReset().mockResolvedValue({ adAccountId: "123", history: { conversions30d: 4, minimum: 15, days: 30 } });
+  h.save.mockReset().mockResolvedValue({ relearn: { will: false, reasons: [] } });
+});
+afterEach(() => { act(() => root?.unmount()); document.body.replaceChildren(); root = undefined; });
+
+describe("Google campaign page: targeting", () => {
+  it("★shows the live locations, keywords and paused keywords, and offers no language editor on Search", async () => {
+    await mount();
+    expect(h.getTargeting).toHaveBeenCalledWith("c1");
+    expect(text()).toContain("Spain");
+    expect(text()).toContain("linen shirts");
+    expect(text()).toContain("Paused keywords");
+    expect(text()).toContain("nothing to set here");
+    expect(button(/google add a language/i)).toBeUndefined();
+  });
+  it("★a keyword added is held, counted, and goes out through Review and save to the targeting route, once", async () => {
+    await mount();
+    await type(input(/google add keyword/i)!, "linen trousers");
+    await act(async () => { button(/google add the keyword/i)!.click(); });
+    await flush();
+    expect(text()).toContain("1 change not saved yet");
+    expect(h.setTargeting).not.toHaveBeenCalled();
+    await act(async () => { button(/^review and save$/i)!.click(); });
+    await flush();
+    expect(text()).toContain("Add keyword: linen trousers (Phrase)");
+    expect(h.save).not.toHaveBeenCalled();
+    await act(async () => { button(/^save changes$/i)!.click(); });
+    await flush();
+    expect(h.save).not.toHaveBeenCalled();
+    expect(h.setTargeting).toHaveBeenCalledTimes(1);
+    const [id, body] = h.setTargeting.mock.calls[0]!;
+    expect(id).toBe("c1");
+    expect(body.keywords).toEqual([{ text: "linen shirts", matchType: "PHRASE" }, { text: "linen trousers", matchType: "PHRASE" }]);
+    // Languages are carried back unchanged, never dropped by a keyword edit.
+    expect(body.languages).toEqual(["languageConstants/1000"]);
+  });
+  it("★a keyword's own Remove asks first and holds no targeting change", async () => {
+    await mount();
+    await act(async () => { button(/google remove keyword linen shirts/i)!.click(); });
+    await flush();
+    expect(text()).toContain('Remove "linen shirts"?');
+    expect(h.setKeywordStatus).not.toHaveBeenCalled();
+    expect(text()).not.toContain("not saved yet");
+  });
+  it("★taking out the last location is refused at Review and save, and nothing is sent", async () => {
+    await mount();
+    await act(async () => { button(/google remove location spain/i)!.click(); });
+    await flush();
+    expect(text()).toContain("Add at least one location or radius");
+    await act(async () => { button(/^review and save$/i)!.click(); });
+    await flush();
+    expect(text()).not.toContain("Save 1 change?");
+    expect(h.setTargeting).not.toHaveBeenCalled();
+  });
+  it("★pausing a keyword is a direct action, and is disabled while a targeting change is held", async () => {
+    await mount();
+    await act(async () => { button(/google pause keyword linen shirts/i)!.click(); });
+    await flush();
+    expect(h.setKeywordStatus).toHaveBeenCalledWith("c1", "11~22", "PAUSED");
+    await type(input(/google add keyword/i)!, "linen trousers");
+    await act(async () => { button(/google add the keyword/i)!.click(); });
+    await flush();
+    expect(button(/google pause keyword linen shirts/i)!.disabled).toBe(true);
+    expect(text()).toContain("Review and save, or discard, before turning a keyword on or off");
+  });
+  it("turning a paused keyword on needs the owner or an admin", async () => {
+    h.canSpend = false;
+    await mount();
+    expect(button(/google turn on keyword linen dress/i)!.disabled).toBe(true);
+  });
+  it("★keyword ideas are asked for on a press, and an idea joins the held keywords at its match type", async () => {
+    await mount();
+    expect(h.getKeywordIdeas).not.toHaveBeenCalled();
+    await act(async () => { button(/get ideas from google/i)!.click(); });
+    await flush();
+    expect(h.getKeywordIdeas).toHaveBeenCalledTimes(1);
+    expect(h.getKeywordIdeas.mock.calls[0]![1]).toMatchObject({ keywords: ["linen shirts"], geoTargetConstants: ["geoTargetConstants/1"] });
+    expect(h.getKeywordIdeas.mock.calls[0]![1].language).toBeUndefined();
+    expect(text()).toContain("linen trousers");
+    await act(async () => { button(/google add idea linen trousers as keyword/i)!.click(); });
+    await flush();
+    expect(text()).toContain("1 change not saved yet");
+  });
+  it("Performance Max still offers languages", async () => {
+    h.searchChannel = "PERFORMANCE_MAX";
+    h.getTargeting.mockResolvedValue({ ...targeting, channelType: "PERFORMANCE_MAX" });
+    await mount();
+    expect(text()).not.toContain("nothing to set here");
+    expect(h.getKeywordIdeas).not.toHaveBeenCalled();
+    expect(button(/get ideas from google/i)).toBeUndefined();
+  });
+});
+
+describe("Google campaign page: bidding history and ads", () => {
+  it("★says how many conversions Google has seen, with the warning beside a Target CPA", async () => {
+    await mount();
+    expect(h.getBiddingHistory).toHaveBeenCalledWith("123");
+    expect(text()).toContain("4 in the last 30 days");
+    expect(text()).toContain("Target bidding works best with at least 15");
+  });
+  it("★the Ads tab lists the ad group with its status and each ad, and pauses one ad", async () => {
+    h.tab = "ads";
+    await mount();
+    expect(text()).toContain("Shirts group");
+    expect(text()).toContain("Linen shirts");
+    await act(async () => { button(/google pause ad linen shirts/i)!.click(); });
+    await flush();
+    expect(h.setAdStatus).toHaveBeenCalledWith("c1", "11~5", "PAUSED");
+  });
+  it("turning an ad on needs the owner or an admin; removing asks first", async () => {
+    h.tab = "ads"; h.canSpend = false;
+    await mount();
+    expect(button(/google turn on ad linen dress/i)!.disabled).toBe(true);
+    await act(async () => { button(/google remove ad linen shirts/i)!.click(); });
+    await flush();
+    expect(h.setAdStatus).not.toHaveBeenCalled();
+    expect(text()).toContain("Remove this ad?");
+  });
+  it("Performance Max says it has no ad groups and reads none", async () => {
+    h.tab = "ads"; h.searchChannel = "PERFORMANCE_MAX";
+    await mount();
+    expect(h.getAdGroups).not.toHaveBeenCalled();
+    expect(text()).toContain("Performance Max has no ad groups");
+  });
+});
