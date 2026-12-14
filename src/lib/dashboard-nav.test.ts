@@ -373,11 +373,11 @@ describe("mobile bottom bar", () => {
     }
   });
 
-  it("lights Content for its sub-pages, and Growth for the old ads page", () => {
+  it("lights Content for its sub-pages, and Growth for Campaigns", () => {
     const t = tabs();
     expect(isTabActive("/dashboard/strategist", t[2])).toBe(true);
     expect(isTabActive("/dashboard/contentious", t[2])).toBe(false);
-    expect(isTabActive("/dashboard/ads", t[3])).toBe(true);
+    expect(isTabActive("/dashboard/growth/campaigns", t[3])).toBe(true);
   });
 });
 

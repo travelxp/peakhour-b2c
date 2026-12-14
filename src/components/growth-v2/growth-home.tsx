@@ -214,7 +214,7 @@ function ChannelTiles({ windowKey, range }: { windowKey: HomeWindowKey; range?: 
             return (
               <Link
                 key={h.platform}
-                href={`${CAMPAIGNS_ROUTE}?channel=${h.platform === "google_ads" ? "google" : h.platform}`}
+                href={CAMPAIGNS_ROUTE}
                 data-slot="tile"
                 className="flex min-w-0 flex-col gap-0.5 rounded-lg border bg-card px-3.5 py-3 hover:border-primary focus-visible:outline-2 focus-visible:outline-ring"
               >

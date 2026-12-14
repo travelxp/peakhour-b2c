@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { withQuery } from "./growth-redirect";
+import { oldAdsTarget, withQuery } from "./growth-redirect";
 
 describe("withQuery", () => {
   it("carries the query over", () => {
@@ -14,5 +14,17 @@ describe("withQuery", () => {
   });
   it("appends to a target that already has a query", () => {
     expect(withQuery("/x?tab=a", { channel: "x" })).toBe("/x?tab=a&channel=x");
+  });
+});
+
+describe("oldAdsTarget", () => {
+  it("opens Campaigns and drops the old per-channel switches", () => {
+    expect(oldAdsTarget("/dashboard/growth/campaigns", { channel: "meta", adAccount: "act_1", customer: "1" })).toBe("/dashboard/growth/campaigns");
+  });
+  it("keeps connect results", () => {
+    expect(oldAdsTarget("/dashboard/growth/campaigns", { channel: "linkedin", integration: "connected", provider: "linkedin_ads" })).toBe("/dashboard/growth/campaigns?integration=connected&provider=linkedin_ads");
+  });
+  it("sends the old New campaign button to New campaign", () => {
+    expect(oldAdsTarget("/dashboard/growth/campaigns", { channel: "google", new: "1" })).toBe("/dashboard/growth/campaigns/new");
   });
 });

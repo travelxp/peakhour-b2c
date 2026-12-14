@@ -23,6 +23,7 @@
 
 import { RoleFence } from "@/components/role-fence";
 import { useState } from "react";
+import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
@@ -61,7 +62,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { EmptyState } from "@/components/molecules/empty-state";
-import { NoAdAccountState } from "./ad-account-picker";
 import { reconnectHref, ADS_LINKEDIN_PATH, LINKEDIN_ADS_PROVIDER } from "@/lib/integrations-connect";
 import { AlertTriangle, Archive, ClipboardList, RefreshCw, Sparkles } from "lucide-react";
 
@@ -181,7 +181,14 @@ export function LeadFormsPanel() {
           // mapped account has forms we deliberately do not show rather than
           // guess whose they are. Offering "Design a form" here would invite
           // someone to build a second copy of a form they already have.
-          <NoAdAccountState kind="lead forms" />
+          <div className="rounded-lg border border-dashed p-6 text-center">
+            <p className="text-sm font-medium">No ad account chosen yet</p>
+            <p className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
+              Choose the ad accounts Peakhour may use in{" "}
+              <Link href="/dashboard/integrations" className="underline underline-offset-2">Connected accounts</Link>
+              , and your lead forms will appear here.
+            </p>
+          </div>
         ) : (asks.data?.asks?.length ?? 0) === 0 ? (
           <EmptyState
             icon={ClipboardList}
