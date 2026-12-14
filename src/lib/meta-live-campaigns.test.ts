@@ -32,6 +32,14 @@ describe("mergeMetaLive", () => {
   });
 });
 
+describe("status", () => {
+  it("★Meta's status replaces Peakhour's only when Meta reports paused or archived; Peakhour's own words (learning, over target, limited) are kept", () => {
+    const base = [row("1", "meta", { status: "learning" }), row("2", "meta", { status: "limited" }), row("3", "meta", { status: "active" }), row("4", "meta", { status: "active" })];
+    const { rows } = mergeMetaLive(base, reads({ account: acct("act_1"), campaigns: [camp("p1", { status: "ACTIVE" }), camp("p2", { status: "ACTIVE" }), camp("p3", { status: "PAUSED" }), camp("p4", { status: "ARCHIVED" })] }), new Map());
+    expect(rows.map((r) => r.status)).toEqual(["learning", "limited", "paused", "archived"]);
+  });
+});
+
 describe("filterByMetaAccount", () => {
   it("keeps other channels' rows; a Meta row only in that account", () => {
     const base = [row("1", "meta"), row("2", "meta"), row("3", "google_ads")];

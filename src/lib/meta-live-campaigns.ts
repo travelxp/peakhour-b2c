@@ -2,7 +2,7 @@ import type { MetaAdAccount, MetaAdInsights, MetaCampaign } from "@/lib/api/meta
 import type { CampaignRow } from "@/lib/growth-console";
 import { metaMinorToMajor } from "@/lib/meta-ads-view";
 
-/** One ad account's live campaigns, as the Campaigns table's hook reads them. `pauseOnly`: an account the business has not enabled (its campaigns can be paused, never started). */
+/** One ad account's live campaigns, as the Campaigns table's hook reads them. Only accounts the business has enabled are read; `pauseOnly` stays for a row whose own data says so. */
 export interface MetaAccountRead {
   account: Pick<MetaAdAccount, "id" | "name" | "currency">;
   campaigns: readonly MetaCampaign[];
@@ -20,12 +20,17 @@ export interface MetaLive {
 
 export const META_OUTSIDE_NOTE = "Made in Meta Ads Manager. Peakhour does not count its results.";
 
+/** The statuses Meta reports that override Peakhour's own (a deleted campaign is not listed at all). */
+const META_STOPPED: ReadonlySet<string> = new Set(["PAUSED", "ARCHIVED", "DELETED"]);
+
 /** The key a row is known by in the live map. */
 export const metaLiveKey = (row: Pick<CampaignRow, "platform" | "id">): string => `${row.platform}:${row.id}`;
 
 /**
  * The Campaigns table's Instagram and Facebook rows, made live. Peakhour's own rows (its list, from its records) take the status Meta reports now and say which ad account they are in; a
- * campaign Meta lists that Peakhour has no record of (made in Meta Ads Manager) becomes an extra row marked `outside`, read-only except Pause, with the window's spend when Meta gave it.
+ * campaign Meta lists that Peakhour has no record of (made in Meta Ads Manager), in an account this business has enabled, becomes an extra row marked `outside`, with the window's spend when Meta
+ * gave it; its row actions are Pause only (it is not Peakhour's to start). ★Meta's status replaces Peakhour's only when Meta reports paused or archived: Peakhour's own words (learning,
+ * over target, limited) say more than Meta's "active" and are kept.
  * ★A figure Peakhour does not hold is absent with a sentence, never 0. A campaign deleted in Meta is not listed.
  */
 export function mergeMetaLive(base: readonly CampaignRow[], reads: readonly MetaAccountRead[], insights: ReadonlyMap<string, Pick<MetaAdInsights, "spend">>): { rows: CampaignRow[]; live: Map<string, MetaLive> } {
@@ -38,7 +43,7 @@ export function mergeMetaLive(base: readonly CampaignRow[], reads: readonly Meta
     if (!hit) return row;
     seen.add(hit.c.id);
     live.set(metaLiveKey(row), { account: hit.r.account.id, accountName: hit.r.account.name, status: hit.c.status, pauseOnly: hit.r.pauseOnly });
-    return { ...row, status: hit.c.status.toLowerCase() };
+    return META_STOPPED.has(hit.c.status) ? { ...row, status: hit.c.status.toLowerCase() } : row;
   });
   for (const [id, { c, r }] of liveById) {
     if (seen.has(id) || c.onRecord !== false) continue;

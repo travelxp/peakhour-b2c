@@ -47,3 +47,25 @@ describe("ad set edits", () => {
     expect(adSetsBudgetWords([{ dailyBudget: 500 }], money)).toBe("₹500 a day across its ad set");
   });
 });
+
+import { adSetExtraKey, adSetOfExtraKey, afterLanded } from "./meta-adset-edit";
+describe("afterLanded", () => {
+  const held = { changes: { name: "X" }, extras: { frequencyCap: 1, "targeting:a": 2, [adSetExtraKey("1", "bidAmount")]: 3, [adSetExtraKey("2", "bidAmount")]: 4 }, adSetEdits: { "1": { dailyBudget: 700 }, "2": { dailyBudget: 650 } } };
+  it("★a landed ad set request drops that ad set's changes and its own held settings only", () => {
+    const left = afterLanded(held, ["1"]);
+    expect(left.adSetEdits).toEqual({ "2": { dailyBudget: 650 } });
+    expect(Object.keys(left.extras)).toEqual(["frequencyCap", "targeting:a", adSetExtraKey("2", "bidAmount")]);
+    expect(left.changes).toEqual({ name: "X" });
+  });
+  it("★a landed campaign request drops its changes and every spec-row setting held for the campaign, and leaves the ad sets", () => {
+    const left = afterLanded(held, [null]);
+    expect(left.changes).toEqual({});
+    expect(Object.keys(left.extras)).toEqual([adSetExtraKey("1", "bidAmount"), adSetExtraKey("2", "bidAmount")]);
+    expect(left.adSetEdits).toEqual(held.adSetEdits);
+    expect(afterLanded(held, [])).toEqual(held);
+  });
+  it("a held key says its ad set and setting", () => {
+    expect(adSetOfExtraKey(adSetExtraKey("12", "bidAmount"))).toEqual({ adSetId: "12", setting: "bidAmount" });
+    expect(adSetOfExtraKey("bidAmount")).toBeUndefined();
+  });
+});

@@ -101,3 +101,33 @@ export function adSetsBudgetWords(sets: readonly Pick<MetaAdSetRow, "dailyBudget
   if (n > 0 && lifetime) return `${money(sum("lifetimeBudget"))} in all across ${n === 1 ? "its ad set" : `${n} ad sets`}`;
   return `Set on ${n === 1 ? "its ad set" : `${n} ad sets`}`;
 }
+
+/**
+ * Settings written on ONE ad set that the page edits through the settings spec's own row editors (bid amount, minimum return, attribution, placements, audience...). On a campaign with
+ * more than one ad set each is held and sent per ad set, never against one ad set for all.
+ */
+export const AD_SET_LEVEL_EXTRAS: ReadonlySet<string> = new Set(["bidAmount", "minRoas", "attribution", "placements", "devices", "gender", "locales", "detailedTargeting", "customAudiences", "locations", "advantageAudience", "adsetSchedule", "adsetMinSpend", "adsetMaxSpend"]);
+
+const SCOPE = "adset:";
+/** The key a setting held for ONE ad set is stored under, beside the campaign's own. */
+export const adSetExtraKey = (adSetId: string, key: string): string => `${SCOPE}${adSetId}|${key}`;
+/** The ad set a held key belongs to, and its setting; undefined for the campaign's own. */
+export function adSetOfExtraKey(k: string): { adSetId: string; setting: string } | undefined {
+  if (!k.startsWith(SCOPE)) return undefined;
+  const i = k.indexOf("|");
+  return i < 0 ? undefined : { adSetId: k.slice(SCOPE.length, i), setting: k.slice(i + 1) };
+}
+
+/**
+ * What is still held after some requests of a save landed: a request that landed is no longer a pending change, so it is dropped (and not sent again). `null` is the campaign's own request
+ * (its changes and every setting held for it, spec-row ones included); an ad set id is that ad set's request (its changes and its own held settings).
+ */
+export function afterLanded<E>(held: { changes: CampaignChanges; extras: Record<string, E>; adSetEdits: AdSetEdits }, landed: ReadonlyArray<string | null>): { changes: CampaignChanges; extras: Record<string, E>; adSetEdits: AdSetEdits } {
+  const sets = new Set(landed.filter((x): x is string => x !== null));
+  const own = landed.includes(null);
+  return {
+    changes: own ? {} : held.changes,
+    extras: Object.fromEntries(Object.entries(held.extras).filter(([k]) => { const a = adSetOfExtraKey(k); return a ? !sets.has(a.adSetId) : !own; })),
+    adSetEdits: Object.fromEntries(Object.entries(held.adSetEdits).filter(([id]) => !sets.has(id))),
+  };
+}

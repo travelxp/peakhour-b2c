@@ -15,17 +15,17 @@ import type { CampaignDetail, MetaAdSetRow } from "./use-campaign-detail";
  * The Settings tab's "Ad set · <name>" sections of a running Instagram and Facebook campaign (RV-B4): each ad set's own budget, start, end, countries and ages. A change is held with
  * the page's other changes and goes out with its ONE "Review and save"; nothing here saves by itself. An ad set made outside Peakhour is listed read-only (the api refuses it).
  */
-export function MetaAdSetSettings({ detail, edits, setEdits, money }: { detail: CampaignDetail; edits: AdSetEdits; setEdits: React.Dispatch<React.SetStateAction<AdSetEdits>>; money: (n: number) => string }) {
+export function MetaAdSetSettings({ detail, edits, setEdits, money, extraRows }: { detail: CampaignDetail; edits: AdSetEdits; setEdits: React.Dispatch<React.SetStateAction<AdSetEdits>>; money: (n: number) => string; extraRows?: (adSet: { id: string; name: string }) => React.ReactNode }) {
   const sets = detail.adSets ?? [];
   if (sets.length === 0) return null;
   return (
     <div className="space-y-3" data-slot="meta-adset-settings">
-      {sets.map((s) => <AdSetSection key={s.id} adSet={s} edits={edits[s.id] ?? {}} timezone={detail.timezone} money={money} onChange={(f, v) => setEdits((all) => ({ ...all, [s.id]: { ...(all[s.id] ?? {}), [f]: v as never } }))} onUndo={(fs) => setEdits((all) => { const next = { ...(all[s.id] ?? {}) }; for (const f of fs) delete next[f]; return { ...all, [s.id]: next }; })} />)}
+      {sets.map((s) => <AdSetSection key={s.id} adSet={s} extraRows={extraRows} edits={edits[s.id] ?? {}} timezone={detail.timezone} money={money} onChange={(f, v) => setEdits((all) => ({ ...all, [s.id]: { ...(all[s.id] ?? {}), [f]: v as never } }))} onUndo={(fs) => setEdits((all) => { const next = { ...(all[s.id] ?? {}) }; for (const f of fs) delete next[f]; return { ...all, [s.id]: next }; })} />)}
     </div>
   );
 }
 
-function AdSetSection({ adSet, edits, timezone, money, onChange, onUndo }: { adSet: MetaAdSetRow; edits: CampaignChanges; timezone?: string; money: (n: number) => string; onChange: (f: keyof CampaignChanges, v: unknown) => void; onUndo: (fields: Array<keyof CampaignChanges>) => void }) {
+function AdSetSection({ adSet, extraRows, edits, timezone, money, onChange, onUndo }: { extraRows?: (adSet: { id: string; name: string }) => React.ReactNode; adSet: MetaAdSetRow; edits: CampaignChanges; timezone?: string; money: (n: number) => string; onChange: (f: keyof CampaignChanges, v: unknown) => void; onUndo: (fields: Array<keyof CampaignChanges>) => void }) {
   const [open, setOpen] = React.useState<keyof CampaignChanges | null>(null);
   const cur = adSetCurrent(adSet);
   const fields = adSetFields(adSet);
@@ -65,6 +65,7 @@ function AdSetSection({ adSet, edits, timezone, money, onChange, onUndo }: { adS
               </div>
             );
           })}
+          {extraRows?.({ id: adSet.id, name: adSet.name })}
         </div>
       )}
       {!adSet.outside && adSet.dailyBudget === undefined && adSet.lifetimeBudget === undefined && <p className="text-micro text-muted-foreground">This ad set has no budget of its own; its campaign holds it.</p>}

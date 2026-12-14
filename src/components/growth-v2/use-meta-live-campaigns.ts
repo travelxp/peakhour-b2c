@@ -11,8 +11,8 @@ import { useAuth } from "@/providers/auth-provider";
 const STALE = 60_000;
 
 /**
- * The Instagram and Facebook rows of the Campaigns table, made live: ONE read of the ad accounts the login reaches, then ONE read of campaigns per account (never one per row), cached per
- * business for a minute and never refetched on a bare tab focus (every read spends Meta's rate budget). Then, only for campaigns made in Meta Ads Manager, one figures read per window
+ * The Instagram and Facebook rows of the Campaigns table, made live: ONE read of the ad accounts the login reaches, then ONE read of campaigns for each account THIS BUSINESS HAS ENABLED
+ * (never one per row; ★an account the business has not enabled is never read, since with an agency login it holds another client's campaigns), cached per business for a minute and never refetched on a bare tab focus (every read spends Meta's rate budget). Then, only for campaigns made in Meta Ads Manager, one figures read per window
  * for their spend. The api answers each read for the session's own business only, so nothing of another business is listed. Off unless Instagram and Facebook are connected.
  * A failed read lists nothing more and says so (`failed`); the table is never blocked by it. A business that never connected has nothing to read, which is not a failure.
  */
@@ -29,7 +29,7 @@ export function useMetaLiveCampaigns(connected: boolean, base: readonly Campaign
       if (accounts === null) return { reads: [], failed: false, accounts: [] };
       if (accounts === "failed") return { reads: [], failed: true, accounts: [] };
       const c = classifyMetaAccounts(accounts);
-      const targets = [...c.enabled.map((account) => ({ account, pauseOnly: false })), ...c.others.map((account) => ({ account, pauseOnly: true }))];
+      const targets = c.enabled.map((account) => ({ account, pauseOnly: false }));
       const out = await Promise.all(targets.map(async (t): Promise<MetaAccountRead | "failed"> => {
         try {
           return { account: { id: t.account.id, name: t.account.name, currency: t.account.currency }, campaigns: (await metaAdsApi.listCampaigns(t.account.id)).campaigns, pauseOnly: t.pauseOnly };
