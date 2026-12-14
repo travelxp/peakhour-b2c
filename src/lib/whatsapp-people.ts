@@ -80,13 +80,24 @@ export function chipWhen(lastMessageAt: string | null, nowMs: number, timeZone: 
   return dayMonth(day, today);
 }
 
-/** `4 Dec 2026`: a full date, for "verified on". */
-export function fullDate(iso: string | null, timeZone: string): string | null {
+/** `4 Dec 2026`, or `4 Dec` when `nowMs` is given and the date is this year's: a date for "verified on". */
+export function fullDate(iso: string | null, timeZone: string, nowMs?: number): string | null {
   if (!iso) return null;
   const at = Date.parse(iso);
   if (Number.isNaN(at)) return null;
-  const { y, m, d } = parts(dayOf(at, timeZone));
+  const day = dayOf(at, timeZone);
+  if (nowMs !== undefined) return dayMonth(day, dayOf(nowMs, timeZone));
+  const { y, m, d } = parts(day);
   return `${d} ${MONTHS[m - 1]} ${y}`;
+}
+
+/**
+ * The instant the screen reads "now" as. It moves only when the calendar day in
+ * `timeZone` has changed since `prevMs`, so a tab left open past midnight says
+ * Yesterday and Today correctly without redrawing every minute.
+ */
+export function nextNow(prevMs: number, nowMs: number, timeZone: string): number {
+  return dayOf(prevMs, timeZone) === dayOf(nowMs, timeZone) ? prevMs : nowMs;
 }
 
 // ── Grouping, newest day first ────────────────────────────────────────────
@@ -199,17 +210,50 @@ export function defaultPerson(people: readonly WhatsAppPerson[]): WhatsAppPerson
 
 /** The chat header: `Asha's chat with Peakhour`, by name for oneself too. */
 export function chatTitle(p: WhatsAppPerson): string {
-  const name = personName(p);
-  return `${name}${/s$/i.test(name) ? "'" : "'s"} chat with Peakhour`;
+  return `${possessive(personName(p))} chat with Peakhour`;
 }
 
-/** `+9198XXXXXX07 · Admin · verified 4 Dec 2026`. */
-export function chatSubtitle(p: WhatsAppPerson, timeZone: string): string {
-  const role = p.role ? p.role.charAt(0).toUpperCase() + p.role.slice(1) : null;
-  const when = fullDate(p.verifiedAt, timeZone);
+/** `+9198XXXXXX07 · admin · verified 4 Dec` (the year only when it is not this one). */
+export function chatSubtitle(p: WhatsAppPerson, timeZone: string, nowMs: number): string {
+  const role = p.role ? p.role.toLowerCase() : null;
+  const when = fullDate(p.verifiedAt, timeZone, nowMs);
   return [p.maskedNumber, role, when ? `verified ${when}` : null].filter(Boolean).join(" · ");
 }
 
+/** `Asha's`, `Jonas'`. */
+export function possessive(name: string): string {
+  return `${name}${/s$/i.test(name) ? "'" : "'s"}`;
+}
+
+/** The search box's placeholder: `Search Asha's chat…`. */
+export function searchPlaceholder(p: WhatsAppPerson): string {
+  return `Search ${possessive(personName(p))} chat…`;
+}
+
+/** A message's meta line: `Peakhour · 9:40 am` on Peakhour's lines, the time alone on the person's own. */
+export function messageMeta(sender: "merchant" | "peakhour", time: string): string {
+  return sender === "peakhour" ? `Peakhour · ${time}` : time;
+}
+
+/** A line cut into plain and matching runs, for highlighting a search. Case-insensitive; no regex, so no query can break it. */
+export function highlightParts(text: string, query: string): Array<{ text: string; match: boolean }> {
+  const q = query.trim().toLowerCase();
+  if (!q) return [{ text, match: false }];
+  const lower = text.toLowerCase();
+  // Lowercasing can change a string's length (some scripts); then offsets would drift, so show it plain.
+  if (lower.length !== text.length) return [{ text, match: false }];
+  const out: Array<{ text: string; match: boolean }> = [];
+  let from = 0;
+  for (let at = lower.indexOf(q); at !== -1; at = lower.indexOf(q, from)) {
+    if (at > from) out.push({ text: text.slice(from, at), match: false });
+    out.push({ text: text.slice(at, at + q.length), match: true });
+    from = at + q.length;
+  }
+  if (from < text.length) out.push({ text: text.slice(from), match: false });
+  return out;
+}
+
+export const CHAT_NO_MATCH = "No messages match";
 export const CHAT_NO_MESSAGES = "No messages yet";
 export const TAPPED_BUTTON_TEXT = "tapped a button";
 export const SHOW_OLDER_DAYS = "Show older days";

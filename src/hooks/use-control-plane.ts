@@ -22,6 +22,7 @@ import {
   revokeContact,
   verifyContact,
   type ActivityCursor,
+  type ActivityGroup,
   type ActivityPage,
   type ContactRegister,
   type MerchantContact,
@@ -145,7 +146,7 @@ export function useMerchantContacts() {
  * dropped entirely, so a long detour returns them to page one. Both are named
  * rather than discovered; neither is worth `forceMount`ing a tab over.
  */
-export function useActivityLedger(person: string | null = null) {
+export function useActivityLedger(person: string | null = null, group: ActivityGroup | null = null) {
   const { business, isAuthenticated } = useAuth();
   return useInfiniteQuery<
     ActivityPage,
@@ -154,8 +155,8 @@ export function useActivityLedger(person: string | null = null) {
     (string | null)[],
     ActivityCursor | null
   >({
-    queryKey: [CONTROL_PLANE_ACTIVITY_KEY, business?._id ?? null, person],
-    queryFn: ({ pageParam }) => getActivity(pageParam, undefined, person),
+    queryKey: [CONTROL_PLANE_ACTIVITY_KEY, business?._id ?? null, person, group],
+    queryFn: ({ pageParam }) => getActivity(pageParam, undefined, person, group),
     initialPageParam: null,
     // ★★BOTH HALVES OR NO PAGE. `nextBefore` is null on the last page, and
     //  returning a cursor with one half filled would be a 400 from the refine

@@ -12,10 +12,12 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import type { ActivityRow, NotificationDomain } from "@/lib/api/control-plane";
+import type { ActivityGroup, ActivityRow, NotificationDomain } from "@/lib/api/control-plane";
 import { WHATSAPP_SETTINGS_HREF } from "@/lib/control-plane";
 import {
   ACTIVITY_EMPTY_TEXT,
+  ACTIVITY_FILTERS,
+  ACTIVITY_NO_MATCH_TEXT,
   ACTIVITY_LEDE,
   activityActor,
   activityCopy,
@@ -24,6 +26,7 @@ import {
 } from "@/lib/control-plane-activity";
 import { groupActivityByDay, rowTime } from "@/lib/whatsapp-people";
 import { useActivityLedger, useWhatsAppPeople } from "@/hooks/use-control-plane";
+import { useDayNow } from "@/hooks/use-day-now";
 import { PersonPicker } from "@/components/control-plane/person-picker";
 
 /**
@@ -102,7 +105,7 @@ import { PersonPicker } from "@/components/control-plane/person-picker";
  */
 function useClientClock(
   timeZonePreference: string | null | undefined,
-  dataUpdatedAt: number,
+  dayNowMs: number,
   /** The business's own zone, which wins over the viewer's setting. */
   businessZone?: string | null,
 ) {
@@ -120,11 +123,11 @@ function useClientClock(
             // ★`dataUpdatedAt` IS 0 UNTIL THE FIRST ANSWER, and a 1970 clock
             //  would date every row as years old. The caller renders a skeleton
             //  in that window, but the fallback is here rather than relying on it.
-            now: dataUpdatedAt > 0 ? new Date(dataUpdatedAt) : new Date(),
+            now: new Date(dayNowMs),
             timeZone: displayTimeZone(businessZone || timeZonePreference),
           }
         : null,
-    [mounted, timeZonePreference, businessZone, dataUpdatedAt],
+    [mounted, timeZonePreference, businessZone, dayNowMs],
   );
 }
 
@@ -226,9 +229,12 @@ export function ActivityLedger({
   // A person who is no longer in the list (removed, or the list did not load) reads as Everyone, and the picker says so.
   const who = pickedWho === EVERYONE || pickedWho === UNKNOWN || list.some((p) => p.contactId === pickedWho) ? pickedWho : EVERYONE;
   const person = who === EVERYONE ? null : who === UNKNOWN ? UNKNOWN : (list.find((p) => p.contactId === who)?.userId ?? null);
-  const ledger = useActivityLedger(isAdmin ? person : null);
+  const [group, setGroup] = useState<ActivityGroup | null>(null);
+  const ledger = useActivityLedger(isAdmin ? person : null, group);
 
-  const clock = useClientClock(timeZonePreference, ledger.dataUpdatedAt, people.data?.timeZone);
+  // "Now" moves when the business's day does, so a tab left open past midnight says Yesterday and Today correctly.
+  const dayNow = useDayNow(people.data?.timeZone || timeZonePreference || null);
+  const clock = useClientClock(timeZonePreference, dayNow, people.data?.timeZone);
 
   const rows = ledger.data?.pages.flatMap((p) => p.rows) ?? [];
 
@@ -268,12 +274,37 @@ export function ActivityLedger({
       />
     ) : null;
 
+  const filters = (
+    <div role="group" aria-label="Show" className="flex flex-wrap items-center gap-2">
+      <span className="text-sm font-medium">Show:</span>
+      {ACTIVITY_FILTERS.map((f) => (
+        <Button
+          key={f.label}
+          type="button"
+          size="sm"
+          variant={group === f.id ? "default" : "outline"}
+          aria-pressed={group === f.id}
+          className="rounded-full"
+          onClick={() => setGroup(f.id)}
+        >
+          {f.label}
+        </Button>
+      ))}
+    </div>
+  );
+  const toolbar = (
+    <div className="space-y-3">
+      {filters}
+      {picker}
+    </div>
+  );
+
   if (ledger.isError && rows.length === 0) {
     return (
       <Card>
         {header}
         <CardContent className="space-y-4">
-          {picker}
+          {toolbar}
           <div role="alert" className="rounded-lg bg-destructive/10 p-4 text-sm text-destructive">
             Couldn&apos;t load the activity.
           </div>
@@ -290,7 +321,7 @@ export function ActivityLedger({
       <Card>
         {header}
         <CardContent className="space-y-4">
-          {picker}
+          {toolbar}
           <div
             className="space-y-2"
             role="status"
@@ -309,11 +340,11 @@ export function ActivityLedger({
     <Card>
       {header}
       <CardContent className="space-y-4">
-        {picker}
+        {toolbar}
         {rows.length === 0 ? (
           // ★AN EMPTY LEDGER IS THE ORDINARY STATE FOR A NEW BUSINESS, and the
           //  copy says what would fill it rather than apologising for the gap.
-          <p className="text-sm text-muted-foreground">{ACTIVITY_EMPTY_TEXT}</p>
+          <p className="text-sm text-muted-foreground">{group ? ACTIVITY_NO_MATCH_TEXT : ACTIVITY_EMPTY_TEXT}</p>
         ) : (
           <div className="space-y-4">
             {groupActivityByDay(rows, { nowMs: clock.now.getTime(), timeZone: clock.timeZone }).map((day) => (

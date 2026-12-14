@@ -58,12 +58,12 @@ const {
 type Anchor = Parameters<typeof useConversation>[0];
 
 // Called through a plain reference: the recorder stands in for React here.
-const hook: (anchor: Anchor, contactId: string | null) => unknown = useConversation;
+const hook: (anchor: Anchor, contactId: string | null, q?: string) => unknown = useConversation;
 
 const LATEST = latestAnchor("Asia/Kolkata");
-function options(anchor: Anchor = LATEST, contactId: string | null = "c_1"): InfiniteOptions {
+function options(anchor: Anchor = LATEST, contactId: string | null = "c_1", q = ""): InfiniteOptions {
   recorded.length = 0;
-  hook(anchor, contactId);
+  hook(anchor, contactId, q);
   expect(recorded).toHaveLength(1);
   return recorded[0]!;
 }
@@ -148,6 +148,20 @@ describe("useConversation", () => {
     await options().queryFn({ pageParam: { kind: "older", cursor: "1760000000000.abcdef0123456789" } });
     expect(calls).toEqual([
       { path: "/v1/control-plane/conversation", params: { cursor: "1760000000000.abcdef0123456789", contactId: "c_1" } },
+    ]);
+  });
+
+  it("[H10] a search is its own cache entry, opens on the whole chat, and sends the words with every page", async () => {
+    const plain = options();
+    const search = options(LATEST, "c_1", "summer");
+    expect(search.queryKey).not.toEqual(plain.queryKey);
+    expect(options(LATEST, "c_1", "winter").queryKey).not.toEqual(search.queryKey);
+    expect(search.initialPageParam).toEqual({ kind: "all" });
+    await search.queryFn({ pageParam: search.initialPageParam });
+    await search.queryFn({ pageParam: { kind: "older", cursor: "1760000000000.abcdef0123456789" } });
+    expect(calls).toEqual([
+      { path: "/v1/control-plane/conversation", params: { contactId: "c_1", q: "summer" } },
+      { path: "/v1/control-plane/conversation", params: { cursor: "1760000000000.abcdef0123456789", contactId: "c_1", q: "summer" } },
     ]);
   });
 

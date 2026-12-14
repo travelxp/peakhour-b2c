@@ -189,6 +189,9 @@ export interface ActivityRow {
  * page. The api refuses one half without the other for that reason: **half a
  * cursor is worse than none, because it looks like it works.**
  */
+/** The api's filter chips (`ACTIVITY_GROUPS` there holds the outcomes of each). */
+export type ActivityGroup = "changes" | "waiting" | "refused";
+
 export interface ActivityPage {
   rows: ActivityRow[];
   /** ISO, or null when this is the last page. */
@@ -207,9 +210,12 @@ export async function getActivity(
   limit?: number,
   /** A person's user id, or `unknown` for the refused senders. Owner and admin only, except one's own id. */
   person?: string | null,
+  /** One filter chip: changes made, waiting for you, or refused. Omit for everything. */
+  group?: ActivityGroup | null,
 ): Promise<ActivityPage> {
   const qs = new URLSearchParams();
   if (person) qs.set("person", person);
+  if (group) qs.set("group", group);
   if (cursor) {
     qs.set("before", cursor.before);
     qs.set("beforeId", cursor.beforeId);
@@ -261,6 +267,8 @@ export interface WhatsAppPeople {
   people: WhatsAppPerson[];
   /** The business's clock (IANA), or null when it has none. */
   timeZone: string | null;
+  /** The number Peakhour messages from, as displayed (`+91 99200 34300`); absent or null when the api cannot read it. */
+  platformNumber?: string | null;
 }
 
 export async function getWhatsAppPeople(): Promise<WhatsAppPeople> {
@@ -288,6 +296,7 @@ export interface ConversationPage {
  * - `older`: the page before a `nextCursor`.
  */
 export type ConversationPageParam =
+  | { kind: "latest" }
   | { kind: "window"; since: string }
   | { kind: "older"; cursor: string };
 
@@ -301,10 +310,13 @@ export async function getConversation(
   param: ConversationPageParam,
   /** Whose chat (an owner or admin may name anyone verified here); omit for the caller's own. */
   contactId?: string | null,
+  /** Search: only lines whose text contains this (the api matches case-insensitively). */
+  q?: string | null,
 ): Promise<ConversationPage> {
   const params: Record<string, string> = {
-    ...(param.kind === "older" ? { cursor: param.cursor } : { since: param.since }),
+    ...(param.kind === "older" ? { cursor: param.cursor } : param.kind === "window" ? { since: param.since } : {}),
     ...(contactId ? { contactId } : {}),
+    ...(q ? { q } : {}),
   };
   return api.get<ConversationPage>("/v1/control-plane/conversation", params);
 }

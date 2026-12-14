@@ -150,11 +150,13 @@ function bisectDayStart(day: string, timeZone: string): number {
  */
 export type ConversationQueryParam =
   | { kind: "recent"; timeZone: string }
+  /** A search opens on the newest matches of the whole chat, not on the last 3 days. */
+  | { kind: "all" }
   | { kind: "older"; cursor: string };
 
 /** The page the tab opens on. */
-export function initialConversationParam(anchor: ConversationAnchor): ConversationQueryParam {
-  return { kind: "recent", timeZone: anchor.timeZone };
+export function initialConversationParam(anchor: ConversationAnchor, searching = false): ConversationQueryParam {
+  return searching ? { kind: "all" } : { kind: "recent", timeZone: anchor.timeZone };
 }
 
 /** What the api is asked for: a window becomes its instants (half-open). */
@@ -166,6 +168,8 @@ export function apiPageParam(param: ConversationQueryParam, nowMs: number): Conv
       for (let i = 1; i < RECENT_DAYS; i++) first = previousDay(first);
       return { kind: "window", since: new Date(zonedDayStart(first, param.timeZone)).toISOString() };
     }
+    case "all":
+      return { kind: "latest" };
     case "older":
       return param;
   }

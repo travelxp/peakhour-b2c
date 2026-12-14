@@ -3,6 +3,12 @@ import type { ActivityRow, ConversationMessage, WhatsAppPerson } from "@/lib/api
 import {
   CHIP_LIMIT,
   chatSubtitle,
+  highlightParts,
+  messageMeta,
+  nextNow,
+  possessive,
+  searchPlaceholder,
+  CHAT_NO_MATCH,
   chatTitle,
   chipWhen,
   clockTime,
@@ -217,11 +223,16 @@ describe("findPeople, names and the header", () => {
     expect(chatTitle(person("7", "Jonas", null))).toBe("Jonas' chat with Peakhour");
     expect(chatTitle(person("9", "Me", null, { isSelf: true }))).toBe("Me's chat with Peakhour");
   });
-  it("the subtitle is the masked number, the role and the verified date in the business zone", () => {
-    expect(chatSubtitle(person("1", "Asha", null, { role: "admin", verifiedAt: "2026-12-04T22:00:00Z" }), "UTC")).toBe("+9198XXXXXX07 · Admin · verified 4 Dec 2026");
+  it("the subtitle is the masked number, the lowercase role and the verified date in the business zone", () => {
+    expect(chatSubtitle(person("1", "Asha", null, { role: "admin", verifiedAt: "2026-12-04T22:00:00Z" }), "UTC", NOW)).toBe("+9198XXXXXX07 · admin · verified 4 Dec");
     // 22:00Z on the 4th is already the 5th in Auckland.
-    expect(chatSubtitle(person("1", "Asha", null, { verifiedAt: "2026-12-04T22:00:00Z" }), AUCKLAND)).toBe("+9198XXXXXX07 · Editor · verified 5 Dec 2026");
-    expect(chatSubtitle(person("1", "Asha", null, { role: null, verifiedAt: null, maskedNumber: null }), "UTC")).toBe("");
+    expect(chatSubtitle(person("1", "Asha", null, { verifiedAt: "2026-12-04T22:00:00Z" }), AUCKLAND, NOW)).toBe("+9198XXXXXX07 · editor · verified 5 Dec");
+    expect(chatSubtitle(person("1", "Asha", null, { role: null, verifiedAt: null, maskedNumber: null }), "UTC", NOW)).toBe("");
+  });
+  it("the year shows only when the date is not this year", () => {
+    expect(chatSubtitle(person("1", "Asha", null, { role: "owner", verifiedAt: "2025-12-31T10:00:00Z" }), "UTC", NOW)).toBe("+9198XXXXXX07 · owner · verified 31 Dec 2025");
+    // New Year's Eve in UTC is already next year in Auckland: the year is the business's.
+    expect(chatSubtitle(person("1", "Asha", null, { role: "owner", verifiedAt: "2026-12-31T20:00:00Z" }), AUCKLAND, Date.parse("2027-01-02T00:00:00Z"))).toBe("+9198XXXXXX07 · owner · verified 1 Jan");
   });
 });
 
@@ -259,5 +270,51 @@ describe("who sees the switcher, and the states of a chat", () => {
     const tap: ConversationMessage = { sender: "merchant", text: "Yes", sentAt: "2026-12-14T09:01:00Z", tapped: true };
     const [day] = groupChatByDay([sent, tap], { nowMs: NOW, timeZone: "UTC" });
     expect(day!.items).toEqual([sent, tap]);
+  });
+});
+
+describe("search", () => {
+  it("words the placeholder and the possessive", () => {
+    expect(possessive("Asha")).toBe("Asha's");
+    expect(possessive("Jonas")).toBe("Jonas'");
+    expect(searchPlaceholder(PEOPLE[0]!)).toBe("Search Asha's chat…");
+    expect(CHAT_NO_MATCH).toBe("No messages match");
+  });
+  it("cuts a line into plain and matching runs, ignoring case", () => {
+    expect(highlightParts("Boost the summer sale, Summer!", "SUMMER")).toEqual([
+      { text: "Boost the ", match: false },
+      { text: "summer", match: true },
+      { text: " sale, ", match: false },
+      { text: "Summer", match: true },
+      { text: "!", match: false },
+    ]);
+    expect(highlightParts("nothing here", "zzz")).toEqual([{ text: "nothing here", match: false }]);
+    expect(highlightParts("anything", "  ")).toEqual([{ text: "anything", match: false }]);
+  });
+  it("treats the query as plain text, never a pattern", () => {
+    expect(highlightParts("a.b (c) a.b", "a.b")).toEqual([
+      { text: "a.b", match: true },
+      { text: " (c) ", match: false },
+      { text: "a.b", match: true },
+    ]);
+    expect(highlightParts("x", "(")).toEqual([{ text: "x", match: false }]);
+  });
+});
+
+describe("message meta and the day clock", () => {
+  it("names Peakhour on its own lines only", () => {
+    expect(messageMeta("peakhour", "9:40 am")).toBe("Peakhour · 9:40 am");
+    expect(messageMeta("merchant", "9:41 am")).toBe("9:41 am");
+  });
+  it("moves 'now' only when the business's calendar day changes", () => {
+    const before = Date.parse("2026-12-14T08:00:00Z"); // UTC: the 14th
+    expect(nextNow(before, Date.parse("2026-12-14T23:59:00Z"), "UTC")).toBe(before);
+    const after = Date.parse("2026-12-15T00:01:00Z");
+    expect(nextNow(before, after, "UTC")).toBe(after);
+    // The same two instants are one day in UTC and two in Auckland (UTC+13): the zone decides.
+    const a = Date.parse("2026-12-14T10:00:00Z");
+    const b = Date.parse("2026-12-14T12:00:00Z");
+    expect(nextNow(a, b, "UTC")).toBe(a);
+    expect(nextNow(a, b, AUCKLAND)).toBe(b);
   });
 });

@@ -89,6 +89,7 @@ interface OutcomeCopy {
  * previous lede ("Every instruction Peakhour acted on ... every one it
  * refused") left out the last two.
  */
+export const ACTIVITY_NO_MATCH_TEXT = "Nothing here yet";
 export const ACTIVITY_LEDE = "Everything you and your team did with Peakhour on WhatsApp";
 
 /**
@@ -557,3 +558,15 @@ export function displayTimeZone(preferred: string | null | undefined): string {
     return "UTC";
   }
 }
+
+/**
+ * The Activity filter chips, in the order they show. The api's `group` value is
+ * the id; which outcomes each holds is the api's (`ACTIVITY_GROUPS`), so a new
+ * outcome never needs a change here.
+ */
+export const ACTIVITY_FILTERS = [
+  { id: null, label: "All" },
+  { id: "changes", label: "Changes made" },
+  { id: "waiting", label: "Waiting for you" },
+  { id: "refused", label: "Refused" },
+] as const;

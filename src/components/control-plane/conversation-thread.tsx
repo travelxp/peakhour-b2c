@@ -1,9 +1,10 @@
 "use client";
 
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { MessagesSquare, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { displayTimeZone } from "@/lib/control-plane-activity";
@@ -25,6 +26,7 @@ import {
   type ConversationAnchor,
 } from "@/lib/control-plane-conversation";
 import {
+  CHAT_NO_MATCH,
   CHAT_NO_MESSAGES,
   SHOW_OLDER_DAYS,
   TAPPED_BUTTON_TEXT,
@@ -33,9 +35,13 @@ import {
   clockTime,
   defaultPerson,
   groupChatByDay,
+  highlightParts,
+  messageMeta,
+  searchPlaceholder,
   showsPersonPicker,
 } from "@/lib/whatsapp-people";
 import { useConversation } from "@/hooks/use-control-plane-conversation";
+import { useDayNow } from "@/hooks/use-day-now";
 import { useMerchantContacts, useWhatsAppPeople } from "@/hooks/use-control-plane";
 import { PersonPicker } from "@/components/control-plane/person-picker";
 
@@ -101,14 +107,19 @@ export function ConversationThread({
 
   // ★No fetch until the zone is known: the recent window is calendar days in it.
   const anchor = useMemo<ConversationAnchor | null>(() => (timeZone ? latestAnchor(timeZone) : null), [timeZone]);
-  const conversation = useConversation(anchor, contactId);
+  // The search box: the chat is searched a moment after typing stops, and a new person keeps the words.
+  const [searchText, setSearchText] = useState("");
+  const [q, setQ] = useState("");
+  useEffect(() => {
+    const t = window.setTimeout(() => setQ(searchText.trim()), 300);
+    return () => window.clearTimeout(t);
+  }, [searchText]);
+  const conversation = useConversation(anchor, contactId, q);
   const pages = conversation.data?.pages;
   const view = conversationView({ entries: pages, status: conversation.status, fetchStatus: conversation.fetchStatus });
 
-  // "Now" is when the page was fetched, so a list and its dates agree (see the Activity tab's clock).
-  const fetchedAt = conversation.dataUpdatedAt;
-  const [openedAt] = useState(() => Date.now());
-  const nowMs = fetchedAt > 0 ? fetchedAt : openedAt;
+  // "Now" moves when the business's day does (focus, tab shown, once a minute), so a tab left open past midnight stays right.
+  const nowMs = useDayNow(timeZone);
   const days = useMemo(
     () => (pages && timeZone ? groupChatByDay(orderedMessages(pages), { nowMs, timeZone }) : []),
     [pages, timeZone, nowMs],
@@ -120,7 +131,10 @@ export function ConversationThread({
         <MessagesSquare className="size-4" aria-hidden />
         <h2 className="text-base font-semibold">{CONVERSATION_TITLE}</h2>
       </CardTitle>
-      <CardDescription>{CONVERSATION_LEDE}</CardDescription>
+      <CardDescription>
+        {CONVERSATION_LEDE}
+        {people.data?.platformNumber ? ` It messages you from Peakhour's number, ${people.data.platformNumber}.` : ""}
+      </CardDescription>
     </CardHeader>
   );
   const busy = conversation.isFetching || people.isFetching;
@@ -198,8 +212,18 @@ export function ConversationThread({
   const who = selected && (
     <div className="space-y-0.5">
       <h3 className="text-sm font-semibold">{chatTitle(selected)}</h3>
-      <p className="text-xs text-muted-foreground">{chatSubtitle(selected, timeZone)}</p>
+      <p className="text-xs text-muted-foreground">{chatSubtitle(selected, timeZone, nowMs)}</p>
     </div>
+  );
+  const search = selected && (
+    <Input
+      type="search"
+      value={searchText}
+      onChange={(e) => setSearchText(e.target.value)}
+      placeholder={searchPlaceholder(selected)}
+      aria-label={searchPlaceholder(selected).replace("…", "")}
+      className="h-8 max-w-xs"
+    />
   );
 
   function body() {
@@ -242,7 +266,7 @@ export function ConversationThread({
     if (view.kind === "empty") {
       return (
         <>
-          <p className="text-sm text-muted-foreground">{CHAT_NO_MESSAGES}</p>
+          <p role="status" className="text-sm text-muted-foreground">{q ? CHAT_NO_MATCH : CHAT_NO_MESSAGES}</p>
           <Button variant="outline" size="sm" onClick={() => void conversation.refetch()} disabled={busy}>
             {conversation.isFetching ? "Checking…" : "Check for new messages"}
           </Button>
@@ -260,7 +284,9 @@ export function ConversationThread({
         <ol className="space-y-5" aria-label={selected ? chatTitle(selected) : CONVERSATION_TITLE}>
           {days.map((day) => (
             <li key={day.key} className="space-y-2">
-              <p className="text-center text-xs font-medium text-muted-foreground">{day.label}</p>
+              <p className="text-center">
+                <span className="inline-block rounded-full bg-muted px-3 py-0.5 text-xs font-medium text-muted-foreground">{day.label}</span>
+              </p>
               <ol className="space-y-2">
                 {day.items.map((message, i) => {
                   const key = `${message.sentAt}|${message.sender}|${day.items.slice(i + 1).filter((o) => o.sentAt === message.sentAt && o.sender === message.sender).length}`;
@@ -269,7 +295,17 @@ export function ConversationThread({
                     <li key={key} className={cn("flex", mine ? "justify-end" : "justify-start")}>
                       <div className={cn("max-w-[85%] rounded-lg px-3 py-2 text-sm", mine ? "bg-primary text-primary-foreground" : "bg-muted text-foreground")}>
                         <p className="sr-only">{senderLabel(message.sender)}:</p>
-                        <p className="whitespace-pre-wrap break-words">{message.text}</p>
+                        <p className="whitespace-pre-wrap break-words">
+                          {highlightParts(message.text, q).map((part, n) =>
+                            part.match ? (
+                              <mark key={n} className="rounded-sm bg-yellow-200 px-0.5 text-foreground">
+                                {part.text}
+                              </mark>
+                            ) : (
+                              part.text
+                            ),
+                          )}
+                        </p>
                         {message.buttons && message.buttons.length > 0 && (
                           <ul aria-label="Reply buttons" className="mt-2 flex flex-wrap gap-1.5">
                             {message.buttons.map((b) => (
@@ -284,7 +320,7 @@ export function ConversationThread({
                           dateTime={message.sentAt}
                           className={cn("mt-1 block text-right text-xs tabular-nums", mine ? "text-primary-foreground/80" : "text-muted-foreground")}
                         >
-                          {clockTime(Date.parse(message.sentAt), timeZone!)}
+                          {messageMeta(message.sender, clockTime(Date.parse(message.sentAt), timeZone!))}
                         </time>
                       </div>
                     </li>
@@ -312,7 +348,7 @@ export function ConversationThread({
             Could not check for new messages. Showing the chat as it was last loaded.
           </p>
         )}
-        {conversation.hasNextPage && days.length > 0 && <p className="text-xs text-muted-foreground">{CONVERSATION_RECENT_NOTE}</p>}
+        {!q && conversation.hasNextPage && days.length > 0 && <p className="text-xs text-muted-foreground">{CONVERSATION_RECENT_NOTE}</p>}
         <p className="text-xs text-muted-foreground">Read only here. Reply from WhatsApp on your phone.</p>
         <Button variant="outline" size="sm" onClick={() => void conversation.refetch()} disabled={busy}>
           {conversation.isFetching && !conversation.isFetchingNextPage ? "Checking…" : "Check for new messages"}
@@ -327,6 +363,7 @@ export function ConversationThread({
       <CardContent className="space-y-4">
         {picker}
         {who}
+        {search}
         {body()}
         <p className="text-xs text-muted-foreground">{CONVERSATION_SCOPE_NOTE}</p>
       </CardContent>
