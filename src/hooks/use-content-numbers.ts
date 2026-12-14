@@ -173,6 +173,9 @@ export function useContentNumbers(w: ConsoleWindow, connected: ReadonlySet<Conte
     });
   }
 
+  // Threads: Peakhour does not ask for threads_manage_insights, so there are no numbers to show
+  out.push(na("threads", on("threads") ? "Threads does not share numbers with Peakhour yet." : "Not connected."));
+
   // TikTok
   if (!on("tiktok")) out.push(na("tiktok", "Not connected."));
   else if (tt.isError) out.push({ ...na("tiktok", "Couldn't read TikTok numbers."), status: "error" });
