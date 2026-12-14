@@ -8,7 +8,7 @@
  * nothing is created; a warning is said, and "Add anyway" sends it again with the merchant's acceptance. The same text twice is one
  * callout. ★ACCOUNT LEVEL ONLY: the copy says where campaign callouts live.
  *
- * Nothing is added or removed in an account the business has not enabled (the list still reads).
+ * Only the business's enabled accounts are offered (the api refuses any other), so every account shown here can be changed.
  */
 import * as React from "react";
 import Link from "next/link";
@@ -50,7 +50,7 @@ const STALE_MS = 60_000;
 export function GoogleCallouts() {
   return (
     <GoogleAccountScope quiet>
-      {({ account, pauseOnly }) => (
+      {({ account }) => (
         <section aria-labelledby="google-callouts-h" className="space-y-3 rounded-lg border bg-card p-4" data-slot="google-callouts">
           <header className="space-y-1">
             <h2 id="google-callouts-h" className="flex items-center gap-2 font-display text-base font-semibold">
@@ -59,14 +59,14 @@ export function GoogleCallouts() {
             <p className="text-sm text-muted-foreground">{GOOGLE_CALLOUTS_INTRO}</p>
             <p className="text-xs text-muted-foreground">{GOOGLE_CALLOUTS_ACCOUNT_LEVEL_NOTE}</p>
           </header>
-          <CalloutsBody account={account} pauseOnly={pauseOnly} />
+          <CalloutsBody account={account} />
         </section>
       )}
     </GoogleAccountScope>
   );
 }
 
-function CalloutsBody({ account, pauseOnly }: { account: GoogleAdAccount; pauseOnly: boolean }) {
+function CalloutsBody({ account }: { account: GoogleAdAccount }) {
   const queryClient = useQueryClient();
   const { business } = useAuth();
   // ★BUSINESS-SCOPED: a session that switches business must not see the last one's callouts.
@@ -132,7 +132,7 @@ function CalloutsBody({ account, pauseOnly }: { account: GoogleAdAccount; pauseO
   const busy = add.isPending;
   const warnedHere = warning && warning.text === text.trim() ? warning : null;
   // Not while this text's warning is shown: "Check and add" would re-run the check for the same answer; "Add anyway" is the way on.
-  const canAdd = !pauseOnly && !busy && !warnedHere && !length.empty && !length.over && !length.multiline && state.kind !== "loading" && state.kind !== "error" && state.kind !== "offline";
+  const canAdd = !busy && !warnedHere && !length.empty && !length.over && !length.multiline && state.kind !== "loading" && state.kind !== "error" && state.kind !== "offline";
   const removeConfirmation = removing ? googleCalloutRemoveConfirmation(removing.text) : null;
 
   return (
@@ -174,7 +174,7 @@ function CalloutsBody({ account, pauseOnly }: { account: GoogleAdAccount; pauseO
                 <Button
                   variant="outline"
                   size="sm"
-                  disabled={pauseOnly || removingIds.has(c.assetId)}
+                  disabled={removingIds.has(c.assetId)}
                   onClick={() => {
                     setRemoving(c);
                     setConfirmOpen(true);
@@ -188,8 +188,7 @@ function CalloutsBody({ account, pauseOnly }: { account: GoogleAdAccount; pauseO
         </ul>
       ) : null}
 
-      {pauseOnly ? null : (
-        <form
+      <form
           className="space-y-2"
           onSubmit={(e) => {
             e.preventDefault();
@@ -237,7 +236,6 @@ function CalloutsBody({ account, pauseOnly }: { account: GoogleAdAccount; pauseO
             </div>
           ) : null}
         </form>
-      )}
 
       <ConfirmAction
         open={confirmOpen}

@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   getReport: vi.fn(),
   replace: vi.fn(),
   connected: { value: true },
+  role: { value: "owner" },
   search: { value: "" },
 }));
 
@@ -35,11 +36,15 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/providers/auth-provider", () => ({
   useAuth: () => ({ business: { _id: "b1", name: "Table Story" } }),
-  useOptionalAuth: () => ({ business: { _id: "b1", name: "Table Story" } }),
+  useOptionalAuth: () => ({ business: { _id: "b1", name: "Table Story" }, org: { _id: "o1" }, orgs: [{ _id: "o1", role: h.role.value }] }),
 }));
 vi.mock("@/lib/api", () => ({
   api: { get: vi.fn(async () => ({ integrations: [] })) },
-  ApiError: class extends Error {},
+  ApiError: class ApiError extends Error {
+    constructor(public code: string, message: string, public status: number) {
+      super(message);
+    }
+  },
 }));
 vi.mock("@/app/(site)/dashboard/ads/ads-channels", async (orig) => {
   const actual = await orig<typeof import("@/app/(site)/dashboard/ads/ads-channels")>();
@@ -57,6 +62,7 @@ vi.mock("@/lib/api/google-ads", async (orig) => {
   return { ...actual, googleAdsApi: new Proxy({}, { get: (_t, k: string) => calls[k] ?? vi.fn(async () => new Promise(() => undefined)) }) };
 });
 
+const { ApiError } = await import("@/lib/api");
 const { GoogleCallouts } = await import("./google-callouts");
 const { GoogleReportsView } = await import("./google-reports-view");
 
@@ -86,6 +92,7 @@ beforeEach(() => {
   h.listAdAccounts.mockResolvedValue({ adAccounts: [INDIA, OTHER], enabledIds: [INDIA.id], defaultId: INDIA.id });
   h.listCallouts.mockResolvedValue({ adAccountId: INDIA.id, callouts: [callout] });
   h.connected.value = true;
+  h.role.value = "owner";
   h.search.value = "";
 });
 afterEach(() => {
@@ -132,25 +139,73 @@ describe("Google callouts on Ad creatives", () => {
     expect(h.removeCallout).toHaveBeenCalledWith(INDIA.id, "a1");
   });
 
-  it("a login-only account reads callouts but offers no add and no remove", async () => {
+  it("never offers or reads an account the business has not enabled", async () => {
     h.search.value = `customer=${OTHER.id}`;
-    h.listCallouts.mockResolvedValue({ adAccountId: OTHER.id, callouts: [callout] });
     await mount(<GoogleCallouts />);
-    expect(container.textContent).toContain("Free delivery");
-    expect(container.textContent).not.toContain("New callout");
-    expect(button("Remove")!.disabled).toBe(true);
-    expect(h.listCallouts).toHaveBeenCalledWith(OTHER.id);
+    // The unticked account in the address falls back to the business's own.
+    expect(h.listCallouts).toHaveBeenCalledTimes(1);
+    expect(h.listCallouts).toHaveBeenCalledWith(INDIA.id);
+    expect(h.listCallouts).not.toHaveBeenCalledWith(OTHER.id);
+    expect(container.textContent).not.toContain("Other Biz");
+    expect(container.textContent).toContain("Enable more in Connected accounts");
+  });
+
+  const type = async (value: string) => {
+    const input = container.querySelector("input[placeholder='Free UK delivery']") as HTMLInputElement;
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    await act(async () => {
+      set.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+
+  it("adds a callout after the check", async () => {
+    h.addCallout.mockResolvedValue({ created: true, callout: { ...callout, text: "Free UK delivery" } });
+    await mount(<GoogleCallouts />);
+    await type("Free UK delivery");
+    await act(async () => button("Check and add")!.click());
+    await settle();
+    expect(h.addCallout).toHaveBeenCalledWith(INDIA.id, "Free UK delivery", false);
+  });
+
+  it("says the policy warning, then Add anyway sends acceptWarning", async () => {
+    h.addCallout.mockRejectedValueOnce(new ApiError("CALLOUT_POLICY_WARNING", "Google may limit this wording.", 409)).mockResolvedValueOnce({ created: true, callout });
+    await mount(<GoogleCallouts />);
+    await type("Best in Kerala");
+    await act(async () => button("Check and add")!.click());
+    await settle();
+    expect(container.textContent).toContain("Google may limit this wording.");
+    await act(async () => button("Add anyway")!.click());
+    await settle();
+    expect(h.addCallout).toHaveBeenLastCalledWith(INDIA.id, "Best in Kerala", true);
+  });
+
+  it("an add the api could not confirm is a warning that it may exist", async () => {
+    h.addCallout.mockRejectedValue(new ApiError("CALLOUT_UNCONFIRMED", "We could not confirm it was added; check the list.", 502));
+    await mount(<GoogleCallouts />);
+    await type("Free returns");
+    await act(async () => button("Check and add")!.click());
+    await settle();
+    const msg = [...container.querySelectorAll("p")].find((p) => p.textContent?.includes("could not confirm"));
+    expect(msg?.className).toContain("warning");
+  });
+
+  it("a viewer cannot add or remove", async () => {
+    h.role.value = "viewer";
+    await mount(<GoogleCallouts />);
+    expect(container.querySelector("fieldset")!.disabled).toBe(true);
+    expect(container.textContent).toContain("Viewers can't change callouts");
   });
 });
 
 describe("Google reports", () => {
   const report = { range: { from: "2026-11-14", to: "2026-12-13", custom: false }, truncated: false, rows: [{ currencyCode: "INR", clicks: 5, impressions: 100, costMicros: 12_000_000, conversions: 1, allConversions: 1 }] };
 
-  it("reads only the table on screen and says it is the last 30 days", async () => {
+  it("reads only the table on screen and over the page window", async () => {
     h.getReport.mockResolvedValue(report);
     await mount(<GoogleReportsView />);
     expect(h.getReport).toHaveBeenCalledTimes(1);
-    expect(h.getReport).toHaveBeenCalledWith("account", INDIA.id, undefined);
+    expect(h.getReport).toHaveBeenCalledWith("account", INDIA.id, { from: expect.any(String), to: expect.any(String) });
     expect(container.textContent).toContain("Google Ads reports");
     expect(container.textContent).toContain("Clicks");
   });
@@ -161,7 +216,7 @@ describe("Google reports", () => {
     for (const label of ["Account", "Campaigns", "Ads", "Keywords", "Search terms", "Bidding strategies"]) expect(button(label), label).toBeTruthy();
     await act(async () => button("Search terms")!.click());
     await settle();
-    expect(h.getReport).toHaveBeenLastCalledWith("search-terms", INDIA.id, undefined);
+    expect(h.getReport).toHaveBeenLastCalledWith("search-terms", INDIA.id, expect.anything());
   });
 
   it("a failed read is an error with Try again, not an empty report", async () => {
@@ -178,10 +233,35 @@ describe("Google reports", () => {
     expect(h.getReport).not.toHaveBeenCalled();
   });
 
-  it("with two accounts, offers the picker", async () => {
+  it("a custom window sends its own days", async () => {
+    h.search.value = "window=custom&from=2026-11-01&to=2026-11-20";
     h.getReport.mockResolvedValue(report);
     await mount(<GoogleReportsView />);
-    expect(container.querySelector("[aria-label='Google Ads account']")).toBeTruthy();
+    expect(h.getReport).toHaveBeenCalledWith("account", INDIA.id, { from: "2026-11-01", to: "2026-11-20" });
+  });
+
+  it("with two enabled accounts, switching accounts changes the address and the request", async () => {
+    const UK = { id: "2222222222", name: "UK Store", currencyCode: "GBP", testAccount: false };
+    h.listAdAccounts.mockResolvedValue({ adAccounts: [INDIA, UK, OTHER], enabledIds: [INDIA.id, UK.id], defaultId: INDIA.id });
+    h.getReport.mockResolvedValue(report);
+    await mount(<GoogleReportsView />);
+    const trigger = container.querySelector("[aria-label='Google Ads account']") as HTMLElement;
+    expect(trigger).toBeTruthy();
+    await act(async () => {
+      trigger.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerType: "mouse" }));
+    });
+    const options = [...document.querySelectorAll("[role=option]")].map((o) => o.textContent);
+    expect(options.join("|")).toContain("UK Store");
+    expect(options.join("|")).not.toContain("Other Biz");
+    await act(async () => ([...document.querySelectorAll("[role=option]")].find((o) => o.textContent?.includes("UK Store")) as HTMLElement).click());
+    expect(h.replace.mock.calls.at(-1)![0]).toContain(`customer=${UK.id}`);
+    // The address now names the second account: the next read is for it, never for the login's other one.
+    act(() => root.unmount());
+    root = createRoot(container);
+    h.search.value = `customer=${UK.id}`;
+    await mount(<GoogleReportsView />);
+    expect(h.getReport).toHaveBeenLastCalledWith("account", UK.id, expect.anything());
+    expect(h.getReport).not.toHaveBeenCalledWith(expect.anything(), OTHER.id, expect.anything());
   });
 });
 

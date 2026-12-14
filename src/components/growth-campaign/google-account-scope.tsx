@@ -4,8 +4,10 @@
  * Google Ads account scope for the account-level screens (Ad creatives callouts, Campaigns reports).
  *
  * Carried over from the old Google panel: the connection gate (not connected, stale connection banner), the ad accounts the business
- * enabled (default first), the login's other accounts (pause-only: nothing new is written there), the "choose your ad accounts"
- * notice, and the account picker kept in `?customer=`.
+ * enabled (default first), the "choose your ad accounts" notice, and the account picker kept in `?customer=`.
+ *
+ * ★ONLY THE BUSINESS'S ENABLED ACCOUNTS. The api refuses callouts and reports for any other account on the login
+ * (403 AD_ACCOUNT_NOT_IN_BUSINESS), so those accounts are never offered or read here; a link to Connected accounts enables more.
  *
  * Every read is keyed by the session's business, so a business switch never shows the last one's accounts.
  */
@@ -15,12 +17,12 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { ChannelLogo } from "@/components/console/channel-logo";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
-import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api } from "@/lib/api";
 import { googleAdsApi, type GoogleAdAccount } from "@/lib/api/google-ads";
-import { CHOOSE_AD_ACCOUNTS, PAUSE_ONLY_NOTICE } from "@/lib/ad-account-copy";
+import { CHOOSE_AD_ACCOUNTS } from "@/lib/ad-account-copy";
 import { enabledAccounts } from "@/lib/ad-account-choice";
-import { googleBareId, googleSelectedAccountId, otherGoogleAccounts } from "@/lib/google-ads-accounts";
+import { googleBareId, googleSelectedAccountId } from "@/lib/google-ads-accounts";
 import { googleAdsErrorMessage, googleAdsNeedsReconnect } from "@/lib/google-ads-view";
 import { useAuth } from "@/providers/auth-provider";
 import { getAdsChannel, panelConnection, type AdsIntegrationRow } from "@/app/(site)/dashboard/ads/ads-channels";
@@ -30,8 +32,6 @@ const LIST_STALE_MS = 60_000;
 
 export interface GoogleAccountContext {
   account: GoogleAdAccount;
-  /** The login's account the business did not enable: reads only, nothing new is written there. */
-  pauseOnly: boolean;
 }
 
 function ConnectLink({ children }: { children: React.ReactNode }) {
@@ -73,10 +73,9 @@ export function GoogleAccountScope({ children, quiet = false }: { children: (ctx
     () => enabledAccounts(accounts.data ? { accounts: accounts.data.adAccounts, enabledIds: accounts.data.enabledIds, defaultId: accounts.data.defaultId } : undefined, googleBareId),
     [accounts.data],
   );
-  const others = React.useMemo(() => otherGoogleAccounts(accounts.data), [accounts.data]);
-  const accountId = googleSelectedAccountId(list, others, requested);
-  const account = [...list, ...others].find((a) => a.id === accountId);
-  const pauseOnly = accountId !== null && !list.some((a) => a.id === accountId);
+  // No "other accounts": a `?customer=` that is not enabled falls back to the business default.
+  const accountId = googleSelectedAccountId(list, [], requested);
+  const account = list.find((a) => a.id === accountId);
 
   const setAccount = (next: string) => {
     const search = new URLSearchParams(params?.toString() ?? "");
@@ -125,14 +124,14 @@ export function GoogleAccountScope({ children, quiet = false }: { children: (ctx
           <ConnectLink>Choose ad accounts</ConnectLink>
         </p>
       ) : null}
-      {allListed.length > 1 ? <AccountPicker account={account} list={list} others={others} onChange={setAccount} /> : null}
-      {account ? (
-        <>
-          {pauseOnly ? <p className="text-sm text-muted-foreground">{PAUSE_ONLY_NOTICE}</p> : null}
-          {/* Keyed by account: nothing typed or picked for one account carries to another. */}
-          <React.Fragment key={account.id}>{children({ account, pauseOnly })}</React.Fragment>
-        </>
+      {list.length > 1 ? <AccountPicker account={account} list={list} onChange={setAccount} /> : null}
+      {allListed.length > list.length && list.length > 0 ? (
+        <p className="text-xs text-muted-foreground">
+          Other Google Ads accounts on your login are not enabled for this business. <ConnectLink>Enable more in Connected accounts</ConnectLink>
+        </p>
       ) : null}
+      {/* Keyed by account: nothing typed or picked for one account carries to another. */}
+      {account ? <React.Fragment key={account.id}>{children({ account })}</React.Fragment> : null}
     </div>
   );
 }
@@ -141,7 +140,7 @@ function accountLabel(a: GoogleAdAccount): string {
   return `${a.name}${a.currencyCode ? ` (${a.currencyCode})` : ""}${a.testAccount ? " — test account" : ""}`;
 }
 
-function AccountPicker({ account, list, others, onChange }: { account: GoogleAdAccount | undefined; list: GoogleAdAccount[]; others: GoogleAdAccount[]; onChange: (id: string) => void }) {
+function AccountPicker({ account, list, onChange }: { account: GoogleAdAccount | undefined; list: GoogleAdAccount[]; onChange: (id: string) => void }) {
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
       <ChannelLogo channel="google" size={16} />
@@ -156,16 +155,6 @@ function AccountPicker({ account, list, others, onChange }: { account: GoogleAdA
               {accountLabel(a)}
             </SelectItem>
           ))}
-          {others.length > 0 ? (
-            <SelectGroup>
-              <SelectLabel>Other accounts on your Google login</SelectLabel>
-              {others.map((a) => (
-                <SelectItem key={a.id} value={a.id}>
-                  {accountLabel(a)}
-                </SelectItem>
-              ))}
-            </SelectGroup>
-          ) : null}
         </SelectContent>
       </Select>
     </div>
