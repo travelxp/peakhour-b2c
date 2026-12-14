@@ -30,6 +30,7 @@ export interface MetaPostChoices {
  * organisation and business and refuses any other id). The Page posts come from the ads route the old Promote panel read; the Instagram posts from Content.
  */
 export function useMetaPostChoices({ facebook, instagram }: { facebook: boolean; instagram: boolean }): MetaPostChoices {
+  // (`facebook` and `instagram` say which lists are wanted; with neither, nothing is read.)
   const { business } = useAuth();
   const scope = business?._id;
   const pages = useQuery({ queryKey: ["growth-plan-meta-pages", scope], enabled: !!scope && (facebook || instagram), staleTime: 60_000, retry: false, queryFn: () => metaAdsApi.listPages() });

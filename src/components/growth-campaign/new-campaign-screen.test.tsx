@@ -15,7 +15,12 @@ const h = vi.hoisted(() => ({
   fromData: vi.fn(),
   created: [] as unknown[],
   search: "",
+  pages: vi.fn(),
+  pagePosts: vi.fn(),
+  igMedia: vi.fn(),
 }));
+vi.mock("@/lib/api/meta-ads", () => ({ metaAdsApi: { listPages: h.pages, listPagePosts: h.pagePosts } }));
+vi.mock("@/lib/api/meta-content", () => ({ metaContentApi: { igMedia: h.igMedia } }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...r }: { href: string; children: React.ReactNode }) => <a href={href} {...r}>{children}</a> }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: h.push, replace: () => {} }), usePathname: () => "/x", useSearchParams: () => new URLSearchParams(h.search) }));
 vi.mock("sonner", () => ({ toast: { message: () => {}, error: () => {}, success: () => {} } }));
@@ -57,6 +62,9 @@ const buttonWith = (text: string) => [...host!.querySelectorAll("button")].find(
 
 beforeEach(() => {
   h.push.mockReset(); h.fromData.mockReset(); h.created.length = 0; h.drafts = []; h.search = "";
+  h.pages.mockReset().mockResolvedValue({ pages: [], savedPageId: "555", savedInstagramId: "999" });
+  h.pagePosts.mockReset().mockResolvedValue({ posts: [{ id: "555_777", message: "Spring window from Meta" }], truncated: false });
+  h.igMedia.mockReset().mockResolvedValue({ media: [{ id: "17900000000000001", caption: "Tea time", mediaType: "IMAGE", timestamp: "2026-11-01T00:00:00Z" }] });
   h.suggestions = { data: { suggestions: SUGGESTIONS, gaps: [] }, isError: false };
   const store = new Map<string, string>();
   vi.stubGlobal("sessionStorage", { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) });
@@ -186,23 +194,32 @@ describe("when the business has no time zone", () => {
 
 describe("Open in Growth from a Facebook or Instagram post (RV boost)", () => {
   const boostDraft = () => ({ plan: { ...serverDraft("Boost"), brief: { goal: "boost_post", text: "" } }, basis: { split: "s", budget: "b", gaps: [] } });
-  it("opens on the Boost a post goal, names the post, and saves the plan with that post chosen and its app on", async () => {
-    h.search = "goal=boost_post&channel=meta&post=555_777&label=Spring%20window";
+  const chip = () => host!.querySelector('[data-testid="boost-post-chosen"]');
+  const tick = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  it("opens on the Boost a post goal, shows the post's own words from Meta (the link's label is only a placeholder), and saves the plan with the id alone and its app on", async () => {
+    h.search = "goal=boost_post&channel=meta&post=555_777&label=Forged%20label";
     h.fromData.mockResolvedValue(boostDraft());
+    let release!: () => void;
+    h.pages.mockImplementation(() => new Promise((res) => { release = () => res({ pages: [], savedPageId: "555", savedInstagramId: "999" }); }));
     await mount();
     expect(host!.querySelector('[aria-label="Goal: Boost a post"]')?.getAttribute("aria-pressed")).toBe("true");
-    expect(host!.querySelector('[data-testid="boost-post-chosen"]')?.textContent).toContain("Spring window");
-    expect(host!.textContent).toContain("Boosting your Facebook post");
+    expect(chip()?.textContent).toContain("Boosting your Facebook post");
+    expect(chip()?.textContent).toContain("Forged label"); // placeholder while Meta is read
+    await act(async () => { release(); });
+    await tick(); await tick();
+    expect(chip()?.textContent).toContain("Facebook: Spring window from Meta");
+    expect(chip()?.textContent).not.toContain("Forged label");
     await act(async () => { buttonWith("Draft the plan").click(); });
     expect(h.fromData).toHaveBeenCalledWith(expect.objectContaining({ goal: "boost_post" }));
     const saved = h.created[0] as { apps: Record<string, { on: boolean }>; channelSettings: { meta?: { boost_post?: unknown } } };
-    expect(saved.channelSettings.meta?.boost_post).toEqual({ id: "555_777", label: "Spring window" });
+    expect(saved.channelSettings.meta?.boost_post).toEqual({ id: "555_777" });
     expect(saved.apps.facebook?.on).toBe(true);
   });
   it("an Instagram post turns Instagram on", async () => {
     h.search = "goal=boost_post&channel=meta&post=17900000000000001";
     h.fromData.mockResolvedValue(boostDraft());
     await mount();
+    expect(chip()?.textContent).toContain("Boosting your Instagram post");
     await act(async () => { buttonWith("Draft the plan").click(); });
     const saved = h.created[0] as { apps: Record<string, { on: boolean }>; channelSettings: { meta?: { boost_post?: { id: string } } } };
     expect(saved.channelSettings.meta?.boost_post?.id).toBe("17900000000000001");
@@ -212,17 +229,31 @@ describe("Open in Growth from a Facebook or Instagram post (RV boost)", () => {
     h.search = "goal=boost_post&channel=meta&post=javascript:alert(1)";
     h.fromData.mockResolvedValue(boostDraft());
     await mount();
-    expect(host!.querySelector('[data-testid="boost-post-chosen"]')).toBeNull();
+    expect(chip()).toBeNull();
     await act(async () => { buttonWith("Draft the plan").click(); });
     expect((h.created[0] as { channelSettings: Record<string, unknown> }).channelSettings.meta).toBeUndefined();
   });
-  it("tapping another goal drops the post: the api refuses a post on any goal but Boost a post", async () => {
+  it("★tapping another goal clears the post for good: going back to Boost a post does not bring it back, and nothing is saved with it", async () => {
     h.search = "goal=boost_post&channel=meta&post=555_777";
-    h.fromData.mockResolvedValue({ plan: serverDraft("Orders"), basis: { split: "s", budget: "b", gaps: [] } });
+    h.fromData.mockResolvedValue(boostDraft());
     await mount();
     await act(async () => { (host!.querySelector('[aria-label="Goal: More orders"]') as HTMLElement).click(); });
-    expect(host!.querySelector('[data-testid="boost-post-chosen"]')).toBeNull();
+    expect(chip()).toBeNull();
+    await act(async () => { (host!.querySelector('[aria-label="Goal: Boost a post"]') as HTMLElement).click(); });
+    expect(chip()).toBeNull();
     await act(async () => { buttonWith("Draft the plan").click(); });
     expect((h.created[0] as { channelSettings: Record<string, unknown> }).channelSettings.meta).toBeUndefined();
+  });
+  it("★opened again from another post's link (same page, new URL), it follows the URL: the new post and the Boost a post goal", async () => {
+    h.search = "goal=boost_post&channel=meta&post=555_777";
+    h.fromData.mockResolvedValue(boostDraft());
+    await mount();
+    await act(async () => { (host!.querySelector('[aria-label="Goal: More orders"]') as HTMLElement).click(); });
+    expect(chip()).toBeNull();
+    h.search = "goal=boost_post&channel=meta&post=17900000000000001";
+    await act(async () => { root!.render(<QueryClientProvider client={new QueryClient()}><NewCampaignScreen /></QueryClientProvider>); });
+    await tick();
+    expect(host!.querySelector('[aria-label="Goal: Boost a post"]')?.getAttribute("aria-pressed")).toBe("true");
+    expect(chip()?.textContent).toContain("Boosting your Instagram post");
   });
 });

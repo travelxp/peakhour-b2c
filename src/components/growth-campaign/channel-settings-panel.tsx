@@ -34,7 +34,7 @@ function SettingLine({ row: given, channel, plan, money, onSetting }: { row: Set
   React.useEffect(() => { if (target) ref.current?.scrollIntoView?.({ block: "center" }); }, [target]);
   // The plan's goal decides what Instagram and Facebook can do: a row the goal cannot use says why, and an option it cannot use is not listed.
   const row = rowForGoal(channel, given, plan.brief.goal);
-  const blocked = rowBlockedReason(channel, row.key, plan.brief.goal);
+  const blocked = rowBlockedReason(channel, row.key, plan.brief.goal, channel === "meta" && !!plan.channelSettings.meta?.boost_post);
   const own = ownValue(plan, channel, row);
   // A row with a link (Tracking, Audiences) keeps the link beside Change: it is still a setting the plan sends.
   const editable = row.availability === "editable" && !blocked;
