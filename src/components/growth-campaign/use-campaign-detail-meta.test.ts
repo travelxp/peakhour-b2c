@@ -43,7 +43,7 @@ describe("loadMeta", () => {
     expect(h.listAds).not.toHaveBeenCalled();
     expect(d!.adSets).toHaveLength(10);
     expect(d!.budgetOnAdSets).toBe(true);
-    expect(d!.dailyBudget).toBeUndefined();
-    expect(d!.lifetimeBudget).toBeUndefined();
+    expect(d!.current.dailyBudget).toBeUndefined();
+    expect(d!.current.lifetimeBudget).toBeUndefined();
   });
 });
