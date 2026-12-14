@@ -24,6 +24,7 @@ import { ApiError } from "@/lib/api";
 import { reconnectHref } from "@/lib/integrations-connect";
 import { useLocale } from "@/hooks/use-locale";
 import { navLabel } from "@/lib/nav-copy";
+import { boostInGrowthHref, boostSuggestion } from "@/lib/boost-link";
 import { CONTENT_COMMENTS } from "@/lib/content-nav";
 import {
   metaContentApi,
@@ -254,6 +255,7 @@ function MetaHubBody({ channel }: { channel: MetaHubChannel }) {
       <section aria-labelledby="meta-posts" className="flex flex-col gap-3">
         <h2 id="meta-posts" className="font-display text-[0.9375rem] font-semibold">Posts</h2>
         <p className="text-xs text-muted-foreground">{copy.postsHelp}</p>
+        {postTarget === null ? <BoostSuggestion channel={channel} subjectId={subject.id} /> : null}
         <Posts channel={channel} subjectId={subject.id} postTarget={postTarget} />
       </section>
     </div>
@@ -380,6 +382,8 @@ interface Row {
   permalink: string | undefined;
   image: string | undefined;
   badge?: string;
+  likes?: number;
+  comments?: number;
 }
 
 const fbRow = (p: MetaPagePost): Row => ({ id: p.id, text: p.message, date: p.createdTime, permalink: p.permalink, image: p.fullPicture });
@@ -390,6 +394,8 @@ const igRow = (m: MetaInstagramMedia): Row => ({
   permalink: m.permalink,
   image: mediaThumbnail(m),
   badge: mediaTypeLabel(m.mediaType),
+  likes: m.likeCount,
+  comments: m.commentsCount,
 });
 
 /** Shared by the Posts tab and the overview's "what changed" lines, so one request serves both. */
@@ -403,6 +409,29 @@ function usePosts(channel: MetaHubChannel, subjectId: string) {
     staleTime: 60_000,
     retry: false,
   });
+}
+
+/**
+ * "Working well: suggest a boost" (design: content channel page). One post, and a link into Growth's Boost a post goal with that post chosen. Nothing is bought here: the plan
+ * shows the budget and the price first. Only for the account posts go to, because that is the Page and Instagram account Growth's ads run as.
+ */
+function BoostSuggestion({ channel, subjectId }: { channel: MetaHubChannel; subjectId: string }) {
+  const q = usePosts(channel, subjectId);
+  const pick = q.data ? boostSuggestion(q.data) : null;
+  if (!pick) return null;
+  const { row, working, likes, comments } = pick;
+  const text = postExcerpt(row.text, 90, "A post with no text");
+  return (
+    <section aria-label="Suggested boost" className="flex flex-wrap items-center gap-3 rounded-lg border bg-card px-4 py-3">
+      <p className="min-w-0 flex-1 text-sm">
+        <span className="font-medium">{working ? "Working well: suggest a boost." : "Boost a post."}</span>{" "}
+        {working ? `Your post "${text}" has ${likes} ${likes === 1 ? "like" : "likes"} and ${comments} ${comments === 1 ? "comment" : "comments"}.` : `Your latest post is "${text}". You choose which post, and the budget, in Growth.`}
+      </p>
+      <Button asChild variant="outline" size="sm">
+        <Link href={boostInGrowthHref({ id: row.id, label: postExcerpt(row.text, 60, "") })}>Open in Growth</Link>
+      </Button>
+    </section>
+  );
 }
 
 function PostTargetNote({ channel, target }: { channel: MetaHubChannel; target: PostTarget }) {
