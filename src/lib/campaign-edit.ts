@@ -60,7 +60,8 @@ export const WRITABLE_FIELDS: Record<SettingsChannelKey, ReadonlyArray<keyof Cam
   meta: ["name", "dailyBudget", "lifetimeBudget", "startDate", "endDate", "countries", "ageMin", "ageMax"],
   google: ["name", "dailyBudget", "endDate", "network", "bidding"],
   linkedin: [],
-  x: [],
+  // X: name, both budgets, the dates (the api's `PATCH /v1/x/ads/campaigns/:id/details`, `/budget`). The bid is a spec row's own editor.
+  x: ["name", "dailyBudget", "lifetimeBudget", "startDate", "endDate"],
   // TikTok writes ONE budget (its `budget` setting): the page shows it as the lifetime figure when the campaign has one, else the daily one (see `fieldsForRow`, `changesToBody`).
   tiktok: ["dailyBudget", "lifetimeBudget"],
 };

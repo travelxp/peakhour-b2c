@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chipCount, filterOf, fromLinkedIn, fromMeta, fromX, visibleComments, type CommentRow, type SourceState } from "./content-comments";
+import { chipCount, filterOf, fromLinkedIn, fromMeta, fromX, MODERATION_PERMISSION, addReplies, dropRow, setRowAnswered, setRowHidden, visibleComments, type CommentRow, type SourceState } from "./content-comments";
 
 const row = (channel: CommentRow["channel"], id: string, open: boolean, at: string): CommentRow => ({ key: `${channel}:${id}`, channel, id, author: "A", text: "t", on: "p", at, open, category: null, target: {} });
 
@@ -34,7 +34,7 @@ describe("content comments queue", () => {
     expect(li?.text).toContain("no longer kept");
     expect(fromLinkedIn({ kind: "reaction" } as never)).toBeNull();
     expect(fromX({ id: "m", externalId: "9", author: { name: null, handle: "h" }, text: "hi", readAt: null, mentionedAt: "2026-12-01" } as never).author).toBe("@h");
-    const m = fromMeta("facebook", "o", "p", "First line\nsecond", { id: "c", text: "x", createdTime: "2026-12-01", isHidden: false, replies: [{} as never] } as never);
+    const m = fromMeta("facebook", "o", "p", "First line\nsecond", { id: "c", text: "x", createdTime: "2026-12-01", isHidden: false, replies: [{ id: "r", text: "y", createdTime: "2026-12-02", isHidden: false, canHide: true, canRemove: true, replies: [] }] } as never)[0]!;
     expect(m.on).toBe("First line");
     expect(m.open).toBe(false);
   });
@@ -62,9 +62,67 @@ describe("content comments queue", () => {
     });
     it("labels each channel's rows from their words, and an X mention called negative is a complaint", () => {
       expect(fromX({ id: "m", externalId: "9", author: { name: "A", handle: "h" }, text: "lovely", sentiment: "negative", readAt: null, mentionedAt: "2026-12-01" } as never).category).toBe("complaint");
-      expect(fromMeta("instagram", "o", "p", "t", { id: "c", text: "How much is the hamper?", createdTime: "2026-12-01", isHidden: false, replies: [] } as never).category).toBe("buying");
+      expect(fromMeta("instagram", "o", "p", "t", { id: "c", text: "How much is the hamper?", createdTime: "2026-12-01", isHidden: false, replies: [] } as never)[0]!.category).toBe("buying");
       expect(fromLinkedIn({ id: "i", kind: "comment", interactionUrn: "u", parentPostUrn: "p", status: "new", redacted: false, text: "My jar arrived broken", receivedAt: "2026-12-01" } as never)?.category).toBe("complaint");
       expect(fromLinkedIn({ id: "i", kind: "comment", interactionUrn: "u", parentPostUrn: "p", status: "new", redacted: true, receivedAt: "2026-12-01" } as never)?.category).toBeNull();
     });
+  });
+});
+
+describe("moderation helpers", () => {
+  it("carries what Meta allows into the row", () => {
+    const m = fromMeta("instagram", "o", "p", "x", { id: "c", text: "x", createdTime: "2026-12-01", isHidden: true, canHide: false, canRemove: true, replies: [] } as never)[0]!;
+    expect(m.hidden).toBe(true);
+    expect(m.canHide).toBe(true); // an already hidden comment can always be brought back
+    expect(m.canRemove).toBe(true);
+  });
+  it("hides one row at once and takes it off the needs-a-reply list", () => {
+    const rows = [row("facebook", "a", true, "2026-12-01"), row("facebook", "b", true, "2026-12-02")];
+    const next = setRowHidden(rows, "a", true);
+    expect(next[0]).toMatchObject({ hidden: true, open: false });
+    expect(next[1]).toBe(rows[1]);
+    expect(setRowHidden(next, "a", false)[0]!.hidden).toBe(false);
+  });
+  it("drops a deleted row", () => {
+    expect(dropRow([row("facebook", "a", true, "x"), row("facebook", "b", true, "x")], "a").map((r) => r.id)).toEqual(["b"]);
+  });
+  it("names each app's permission", () => {
+    expect(MODERATION_PERMISSION).toEqual({ facebook: "pages_manage_engagement", instagram: "instagram_manage_comments" });
+  });
+});
+
+describe("replies are rows too", () => {
+  const top = { id: "c", authorName: "Asha", text: "x", createdTime: "2026-12-01", isHidden: false, canHide: true, canRemove: true, replyCount: 0, repliesCursor: "next", replies: [{ id: "r", authorName: "Ben", text: "y", createdTime: "2026-12-02", isHidden: false, canHide: true, canRemove: false, replies: [], repliesCursor: null }] };
+  it("gives each reply its own row, with its parent, that never needs a reply", () => {
+    const rows = fromMeta("facebook", "o", "p", "Post", top as never, "My Page");
+    expect(rows.map((r) => r.id)).toEqual(["c", "r"]);
+    expect(rows[1]).toMatchObject({ parentId: "c", open: false, ownerLabel: "My Page", canRemove: false });
+    expect(rows[0]).toMatchObject({ replyCount: 1, repliesCursor: "next", open: false });
+  });
+  it("un-hiding a comment gives back exactly the state it had", () => {
+    const [unanswered] = fromMeta("facebook", "o", "p", "Post", { ...top, replies: [] } as never);
+    const hidden = setRowHidden([unanswered!], "c", true);
+    expect(hidden[0]).toMatchObject({ hidden: true, open: false });
+    expect(setRowHidden(hidden, "c", false)[0]).toMatchObject({ hidden: false, open: true });
+  });
+  it("deleting a comment takes its replies with it", () => {
+    expect(dropRow(fromMeta("facebook", "o", "p", "Post", top as never), "c")).toEqual([]);
+  });
+  it("adds the next replies under a comment and moves its cursor", () => {
+    const rows = fromMeta("facebook", "o", "p", "Post", top as never);
+    const more = fromMeta("facebook", "o", "p", "Post", { ...top, id: "r2", replies: [] } as never).slice(0, 1).map((r) => ({ ...r, parentId: "c" }));
+    const next = addReplies(rows, "c", [...more, rows[1]!], null);
+    expect(next.map((r) => r.id)).toEqual(["c", "r", "r2"]);
+    expect(next[0]!.repliesCursor).toBeNull();
+  });
+});
+
+describe("answering a comment", () => {
+  it("takes it off the needs-a-reply list and counts the reply, without touching other rows", () => {
+    const [c] = fromMeta("facebook", "o", "p", "Post", { id: "c", text: "x", createdTime: "2026-12-01", isHidden: false, replies: [] } as never);
+    const rows = [c!, row("facebook", "z", true, "2026-12-01")];
+    const next = setRowAnswered(rows, "c");
+    expect(next[0]).toMatchObject({ open: false, replyCount: 1 });
+    expect(next[1]).toBe(rows[1]);
   });
 });

@@ -161,6 +161,22 @@ export function firstSeenLine(iso: string | null | undefined): string | null {
 /** The api's `requireRole("editor")`: Mark done, Suggest a reply, Refresh summary. */
 export const canChangeConversation = canReply;
 
+/**
+ * RV-C: which open threads offer "delete this customer's data". WhatsApp and Messenger/Instagram threads are all read through the
+ * WhatsApp mount, and the api erases the DM thread (this org + business only); a storefront test chat has nothing to delete. X stays out:
+ * it has no review requirement and its own flow.
+ */
+export function offersDeleteContact(a: { channel: string; loaded: boolean; storefrontTest?: boolean; role: string | null | undefined }): boolean {
+  if (!a.loaded || !canDeleteContactData(a.role)) return false;
+  if (a.channel === "storefront") return a.storefrontTest !== true;
+  return a.channel === "whatsapp" || a.channel === "messenger" || a.channel === "instagram";
+}
+
+/** RV-C: the live 24-hour reply-window badge shows on WhatsApp, Messenger and Instagram threads (the window is the same kind of clock). */
+export function showsWindowBadge(channel: string): boolean {
+  return channel === "whatsapp" || channel === "messenger" || channel === "instagram";
+}
+
 /** The api's `requireRole("admin")` on the contact-data erase. */
 export function canDeleteContactData(role: string | null | undefined): boolean {
   return role === "owner" || role === "admin";

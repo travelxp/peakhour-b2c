@@ -33,9 +33,10 @@ vi.mock("@/components/console/window-picker", () => ({ WindowPicker: () => null,
 vi.mock("./setting-editors", () => ({
   SettingEditor: ({ onChange }: { onChange: (v: unknown) => void }) => <button type="button" data-testid="editor" onClick={() => onChange(7)}>set 7</button>,
 }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "B1" } }), useOptionalAuth: () => ({ business: { _id: "B1" } }) }));
 vi.mock("@/lib/api/campaign-performance", () => ({ campaignPerformanceApi: { read: (...a: unknown[]) => h.performance(...a) } }));
 vi.mock("@/lib/api/meta-ads", () => ({ metaAdsApi: { insights: async () => [], insightsByLevel: (...a: unknown[]) => h.adInsights(...a), setStatus: (...a: unknown[]) => h.setStatus(...a) } }));
-vi.mock("@/lib/api/google-ads", () => ({ googleAdsApi: { setAdStatus: (...a: unknown[]) => h.setAdStatus(...a), setStatus: async () => undefined } }));
+vi.mock("@/lib/api/google-ads", () => ({ googleAdsApi: { getAdGroups: async () => ({ managedCampaignId: "c1", adGroups: [{ id: "g", name: "Group", status: "ENABLED" }], ads: [{ id: "g~1", adGroupId: "g", status: "ENABLED", headlines: ["RSA"], descriptions: [], finalUrls: [] }] }), setAdStatus: (...a: unknown[]) => h.setAdStatus(...a), setStatus: async () => undefined } }));
 vi.mock("@/lib/api/linkedin-ads", () => ({ linkedInAdsApi: { setStatus: async () => undefined } }));
 vi.mock("@/lib/api/x-ads", () => ({ xAdsApi: { setCampaignStatus: async () => undefined } }));
 vi.mock("@/lib/api/tiktok-ads", () => ({ tiktokAdsApi: { setStatus: async () => undefined } }));
@@ -166,11 +167,11 @@ describe("Settings from the spec", () => {
 describe("Ads", () => {
   beforeEach(() => { h.tab = "ads"; });
   it("Google pauses an ad through its own ad route; LinkedIn lists its ads read-only", async () => {
-    h.detail = detail({ channel: "google", ads: [{ id: "g1", name: "RSA", status: "enabled" }] });
+    h.detail = detail({ channel: "google", ads: [{ id: "g~1", name: "RSA", status: "enabled" }] });
     await mount();
     await act(async () => { button(/google pause ad rsa/i)!.click(); });
     await flush();
-    expect(h.setAdStatus).toHaveBeenCalledWith("c1", "g1", "PAUSED");
+    expect(h.setAdStatus).toHaveBeenCalledWith("c1", "g~1", "PAUSED");
     act(() => root?.unmount());
     document.body.replaceChildren();
     h.detail = detail({ ads: [{ id: "u1", name: "Sponsored post", status: "active" }] });

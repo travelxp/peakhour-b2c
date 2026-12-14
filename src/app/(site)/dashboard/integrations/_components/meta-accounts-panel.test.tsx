@@ -468,6 +468,8 @@ describe("MetaAccountsPanel ad accounts checklist", () => {
     // the Growth signal step's Meta accounts are refetched by a predicate (see C6), the rest by key
     expect(spy.mock.calls.map((c) => (c[0] as { queryKey?: string[] }).queryKey?.[0] ?? "predicate").sort()).toEqual([
       "content-hub-integrations",
+      "growth-meta-live-campaigns",
+      "growth-meta-live-insights",
       "meta-ads-accounts",
       "meta-ads-campaigns",
       "predicate",
