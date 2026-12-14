@@ -263,9 +263,10 @@ export function ConversationThread({
               <p className="text-center text-xs font-medium text-muted-foreground">{day.label}</p>
               <ol className="space-y-2">
                 {day.items.map((message, i) => {
+                  const key = `${message.sentAt}|${message.sender}|${day.items.slice(i + 1).filter((o) => o.sentAt === message.sentAt && o.sender === message.sender).length}`;
                   const mine = message.sender === "merchant";
                   return (
-                    <li key={`${message.sentAt}|${message.sender}|${i}`} className={cn("flex", mine ? "justify-end" : "justify-start")}>
+                    <li key={key} className={cn("flex", mine ? "justify-end" : "justify-start")}>
                       <div className={cn("max-w-[85%] rounded-lg px-3 py-2 text-sm", mine ? "bg-primary text-primary-foreground" : "bg-muted text-foreground")}>
                         <p className="sr-only">{senderLabel(message.sender)}:</p>
                         <p className="whitespace-pre-wrap break-words">{message.text}</p>

@@ -139,6 +139,11 @@ describe("groupActivityByDay: days newest first, rows newest first inside a day"
       ["Yesterday", ["1"]],
     ]);
   });
+  it("keeps rows of one instant in the api's order", () => {
+    const rows = [row("b", "2026-12-14T09:00:00Z"), row("a", "2026-12-14T09:00:00Z"), row("c", "2026-12-14T08:00:00Z")];
+    const [today] = groupActivityByDay(rows, { nowMs: NOW, timeZone: "UTC" });
+    expect(today!.items.map((r) => r.id)).toEqual(["b", "a", "c"]);
+  });
   it("uses the business zone for the day and the time", () => {
     const rows = [row("1", "2026-12-14T11:30:00Z")];
     const [day] = groupActivityByDay(rows, { nowMs: NOW, timeZone: AUCKLAND });

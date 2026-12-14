@@ -136,7 +136,8 @@ export function groupActivityByDay(
   opts: { nowMs: number; timeZone: string },
 ): DayGroup<ActivityRow>[] {
   const groups = groupByDay(rows, (r) => Date.parse(r.occurredAt), opts);
-  for (const g of groups) g.items.reverse(); // newest first inside a day
+  // Newest first inside a day. A stable sort keeps rows of one instant in the api's order.
+  for (const g of groups) g.items.sort((a, b) => (Date.parse(b.occurredAt) || 0) - (Date.parse(a.occurredAt) || 0));
   return groups;
 }
 

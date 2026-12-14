@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Radio, RadioGroup } from "@ui-sdk/react/radio";
 import dynamic from "next/dynamic";
 import { buttonVariants } from "@/components/ui/button";
@@ -21,7 +21,7 @@ export interface PickerChoice {
 }
 
 const CHIP =
-  "inline-flex cursor-pointer items-baseline gap-1.5 rounded-full border px-3 py-1 text-sm has-[[data-checked]]:border-primary has-[[data-checked]]:bg-primary has-[[data-checked]]:text-primary-foreground hover:bg-muted has-[[data-checked]]:hover:bg-primary";
+  "inline-flex cursor-pointer items-baseline gap-1.5 rounded-full border px-3 py-1 text-sm has-[[data-checked]]:border-primary has-[[data-checked]]:bg-primary has-[[data-checked]]:text-primary-foreground hover:bg-muted has-[[data-checked]]:hover:bg-primary has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring";
 
 /**
  * "Chat with:" / "Person:" — the 4 most recent people as chips (name and last
@@ -51,7 +51,9 @@ export function PersonPicker({
   after?: readonly PickerChoice[];
 }) {
   const [pinned, setPinned] = useState<string | null>(null);
-  const { chips, more } = personChips(people, pinned);
+  const groupId = useId();
+  // The person on show is always a chip, even when only the menu can reach them.
+  const { chips, more } = personChips(people, pinned ?? value);
 
   const chip = (key: string, v: string, text: string, when?: string | null) => (
     <label key={key} className={CHIP}>
@@ -63,10 +65,10 @@ export function PersonPicker({
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <span className="text-sm font-medium" id={`${label}-picker`}>
+      <span className="text-sm font-medium" id={groupId}>
         {label}
       </span>
-      <RadioGroup aria-labelledby={`${label}-picker`} value={value} onValueChange={(v) => v && onChange(v)} className="flex flex-wrap items-center gap-2">
+      <RadioGroup aria-labelledby={groupId} value={value} onValueChange={(v) => v && onChange(v)} className="flex flex-wrap items-center gap-2">
         {before.map((c) => chip(c.value, c.value, c.label))}
         {chips.map((p) => chip(p.contactId, p.contactId, personName(p), chipWhen(p.lastMessageAt, nowMs, timeZone)))}
         {after.map((c) => chip(c.value, c.value, c.label))}

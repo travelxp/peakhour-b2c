@@ -222,7 +222,9 @@ export function ActivityLedger({
   const people = useWhatsAppPeople();
   const list = people.data?.people ?? [];
   // "Everyone", a person's contact id, or "unknown" (the refused senders).
-  const [who, setWho] = useState<string>(EVERYONE);
+  const [pickedWho, setWho] = useState<string>(EVERYONE);
+  // A person who is no longer in the list (removed, or the list did not load) reads as Everyone, and the picker says so.
+  const who = pickedWho === EVERYONE || pickedWho === UNKNOWN || list.some((p) => p.contactId === pickedWho) ? pickedWho : EVERYONE;
   const person = who === EVERYONE ? null : who === UNKNOWN ? UNKNOWN : (list.find((p) => p.contactId === who)?.userId ?? null);
   const ledger = useActivityLedger(isAdmin ? person : null);
 
