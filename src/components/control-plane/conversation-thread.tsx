@@ -298,7 +298,7 @@ export function ConversationThread({
                         <p className="whitespace-pre-wrap break-words">
                           {highlightParts(message.text, q).map((part, n) =>
                             part.match ? (
-                              <mark key={n} className="rounded-sm bg-yellow-200 px-0.5 text-foreground">
+                              <mark key={n} className="rounded-sm bg-accent px-0.5 text-accent-foreground">
                                 {part.text}
                               </mark>
                             ) : (
