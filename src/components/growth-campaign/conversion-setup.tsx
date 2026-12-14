@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ChannelLogoStack } from "@/components/console/channel-logo";
+import { ErrorState } from "@/components/console/page-states";
 import { getAdsChannel, panelConnection, type AdsChannelKey, type AdsIntegrationRow } from "@/app/(site)/dashboard/ads/ads-channels";
 import { googleAdsApi } from "@/lib/api/google-ads";
 import { metaAdsApi } from "@/lib/api/meta-ads";
@@ -29,7 +30,16 @@ function useConnected(key: AdsChannelKey) {
     staleTime: 30_000,
   });
   const connection = panelConnection(integrations.data?.integrations ?? [], getAdsChannel(key));
-  return { pending: integrations.isPending, failed: integrations.isError, isConnected: connection.isConnected };
+  return { pending: integrations.isPending, failed: integrations.isError, isConnected: connection.isConnected, retry: () => void integrations.refetch() };
+}
+
+/** The session has no business yet: nothing can be read, so say so rather than leave a skeleton up. */
+function NoBusiness() {
+  return (
+    <p className="rounded-lg border border-dashed px-4 py-3 text-sm text-muted-foreground" data-slot="conversion-no-business">
+      Pick a business to set up conversions.
+    </p>
+  );
 }
 
 function NotConnected({ app, logos }: { app: string; logos: string[] }) {
@@ -56,9 +66,11 @@ export function MetaConversionSetup() {
     retry: false,
     staleTime: STALE_MS,
   });
-  if (link.pending || (link.isConnected && accounts.isPending)) return <Skeleton className="h-28 w-full" />;
-  if (!link.isConnected) return link.failed ? null : <NotConnected app="Instagram and Facebook" logos={["instagram", "facebook"]} />;
-  if (accounts.isError) return null;
+  if (link.failed) return <ErrorState what="your connected accounts" onRetry={link.retry} />;
+  if (link.pending || (link.isConnected && accounts.isPending && !!business)) return <Skeleton className="h-28 w-full" />;
+  if (!link.isConnected) return <NotConnected app="Instagram and Facebook" logos={["instagram", "facebook"]} />;
+  if (!business) return <NoBusiness />;
+  if (accounts.isError) return <ErrorState what="your Instagram and Facebook ad accounts" onRetry={() => void accounts.refetch()} />;
   const { enabled, defaultId } = classifyMetaAccounts(accounts.data);
   if (enabled.length === 0) {
     return (
@@ -86,9 +98,11 @@ export function GoogleConversionSetup() {
     retry: false,
     staleTime: STALE_MS,
   });
-  if (link.pending || (link.isConnected && accounts.isPending)) return <Skeleton className="h-28 w-full" />;
-  if (!link.isConnected) return link.failed ? null : <NotConnected app="Google" logos={["google_search"]} />;
-  if (accounts.isError || !accounts.data) return null;
+  if (link.failed) return <ErrorState what="your connected accounts" onRetry={link.retry} />;
+  if (link.pending || (link.isConnected && accounts.isPending && !!business)) return <Skeleton className="h-28 w-full" />;
+  if (!link.isConnected) return <NotConnected app="Google" logos={["google_search"]} />;
+  if (!business) return <NoBusiness />;
+  if (accounts.isError || !accounts.data) return <ErrorState what="your Google ad accounts" onRetry={() => void accounts.refetch()} />;
   const list = enabledAccounts({ accounts: accounts.data.adAccounts, enabledIds: accounts.data.enabledIds, defaultId: accounts.data.defaultId }, googleBareId);
   if (list.length === 0) {
     return (

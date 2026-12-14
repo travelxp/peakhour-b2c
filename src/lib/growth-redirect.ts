@@ -16,10 +16,12 @@ export function withQuery(to: string, params: Params | undefined, drop: readonly
 const OLD_ADS_PANEL_PARAMS = ["channel", "account", "adAccount", "customer", "new"] as const;
 
 /**
- * Where an old `/dashboard/ads` link lands: `?new=1` was the New campaign button, so it opens New campaign; anything else opens Campaigns.
+ * Where an old `/dashboard/ads` link lands: `?new=1` was the New campaign button, so it opens New campaign (keeping its `?channel=`); anything else opens Campaigns.
  * Every other query (connect results such as `integration=connected`) is kept.
  */
 export function oldAdsTarget(campaignsRoute: string, params: Params | undefined): string {
   const wantsNew = [params?.new].flat().includes("1");
-  return withQuery(wantsNew ? `${campaignsRoute}/new` : campaignsRoute, params, OLD_ADS_PANEL_PARAMS);
+  // New campaign takes `?channel=` (the channel the old button was on), so it is kept there and dropped everywhere else.
+  const drop = wantsNew ? OLD_ADS_PANEL_PARAMS.filter((p) => p !== "channel") : OLD_ADS_PANEL_PARAMS;
+  return withQuery(wantsNew ? `${campaignsRoute}/new` : campaignsRoute, params, drop);
 }

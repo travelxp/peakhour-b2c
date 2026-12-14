@@ -9,7 +9,7 @@ import { OAuthConnectResult } from "@/components/integrations/oauth-connect-resu
 import { AdvertisingDeclarationSection } from "@/components/ads/advertising-declaration-section";
 import { BreakdownTable, type BreakdownColumn } from "@/components/console/breakdown-table";
 import { ChannelLogoStack } from "@/components/console/channel-logo";
-import { ErrorState, LoadingState, NotAvailableYet } from "@/components/console/page-states";
+import { ErrorState, LoadingState } from "@/components/console/page-states";
 import { StatusPill } from "@/components/console/status-pill";
 import { Toolbar } from "@/components/console/toolbar";
 import { WindowPicker, useWindow } from "@/components/console/window-picker";
@@ -36,6 +36,7 @@ import { channelStateWord } from "@/lib/api/campaign-plan";
 import { startedPill } from "@/components/growth-campaign/started-screen";
 import { BilledInLabel } from "./billed-in-label";
 import { LeadFormCard } from "./lead-form-card";
+import { CampaignsNoClock } from "./campaigns-no-clock";
 import { useXOutsideCampaigns } from "./use-x-outside-campaigns";
 import { LinkedInCampaignsNotice } from "@/components/growth-campaign/linkedin-campaign-parts";
 import { CampaignsTabs } from "./campaigns-tabs";
@@ -120,7 +121,7 @@ export function CampaignsScreen() {
       ) : !q.data ? (
         <LoadingState shape="table" label="Loading your campaigns" />
       ) : refused ? (
-        <NotAvailableYet what="the campaigns table. Set your business time zone first." />
+        <CampaignsNoClock reason={refused === "NO_BUSINESS_CLOCK" ? "NO_BUSINESS_CLOCK" : "NO_MANDATE"} />
       ) : data ? (
         <>
           <Toolbar
@@ -140,7 +141,8 @@ export function CampaignsScreen() {
           </div>
         </>
       ) : null}
-
+      {/* The lead form card is not a figure: it is there whether or not the table could be built. */}
+      {!data && <LeadFormCard />}
     </PageShell>
   );
 }

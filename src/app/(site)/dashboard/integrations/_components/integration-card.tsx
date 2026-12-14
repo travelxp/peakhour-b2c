@@ -17,6 +17,7 @@ import { Integration, PROVIDER_ICONS, PROVIDER_TILES } from "./shared";
 import { ChannelLogo } from "@/components/console/channel-logo";
 import { channelEntry } from "@/lib/channel-catalogue";
 import { LinkedInAdsStatus, LinkedInContentPages } from "./linkedin-panels";
+import { LinkedInPageAdAccount } from "./linkedin-page-ad-account";
 import { MetaAccountsPanel } from "./meta-accounts-panel";
 import { AdAccountChoice } from "@/components/ads/ad-account-choice";
 import { XAdAccountChoice } from "@/components/ads/x-ad-account-choice";
@@ -221,10 +222,11 @@ export function IntegrationCard({
               />
             )}
 
-            {/* LinkedIn Ads — the ad accounts Peakhour may use, with the default. A Page's own default is picked on the Ads page. */}
+            {/* LinkedIn Ads — the ad accounts Peakhour may use, with the default. A Page's own default is picked just below. */}
             {integration.provider === "linkedin_ads" && integration.connected && integration.account?.extra && (
               <div className="space-y-2 rounded-md border border-border/40 p-2">
                 <AdAccountChoice provider="linkedin_ads" extra={integration.account.extra} onChanged={onChanged} />
+                <LinkedInPageAdAccount />
                 {integration.account.extra.adAccountsTruncated ? (
                   <p className="text-micro text-muted-foreground">Showing the first 1,000 ad accounts this login can reach.</p>
                 ) : null}

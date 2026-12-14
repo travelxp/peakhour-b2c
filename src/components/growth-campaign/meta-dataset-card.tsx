@@ -13,17 +13,21 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { RoleFence } from "@/components/role-fence";
 import { metaAdsApi, type MetaAdAccount } from "@/lib/api/meta-ads";
+import { useAuth } from "@/providers/auth-provider";
 import { metaAdsErrorMessage, metaAdAccountBareId, metaAdAccountOptionLabel } from "@/lib/meta-ads-view";
 
 export function MetaDatasetCard({ accounts, defaultAccountId }: { accounts: MetaAdAccount[]; defaultAccountId: string | null }) {
   const queryClient = useQueryClient();
+  // ★Business-scoped keys: a session that switches business must not see the last one's dataset.
+  const businessId = useAuth().business?._id ?? "none";
   const [accountPick, setAccountPick] = useState<string>("");
   const [choice, setChoice] = useState<string>("");
   const [editing, setEditing] = useState(false);
 
   const selected = useQuery({
-    queryKey: ["meta-ads-dataset", "selected"],
+    queryKey: ["meta-ads-dataset", businessId, "selected"],
     queryFn: () => metaAdsApi.getSelectedDataset(),
     retry: false,
   });
@@ -36,7 +40,7 @@ export function MetaDatasetCard({ accounts, defaultAccountId }: { accounts: Meta
     accounts.find((a) => a.id === defaultAccountId) ??
     accounts[0]!;
   const datasets = useQuery({
-    queryKey: ["meta-ads-dataset", "list", account.id],
+    queryKey: ["meta-ads-dataset", businessId, "list", account.id],
     queryFn: () => metaAdsApi.listDatasets(account.id),
     enabled: editing,
     retry: false,
@@ -91,6 +95,8 @@ export function MetaDatasetCard({ accounts, defaultAccountId }: { accounts: Meta
           <p className="text-muted-foreground">No dataset chosen — nothing is being sent.</p>
         )}
 
+        {/* Choosing where purchases are sent changes what Meta is told: an editor's or above, as the api's role check. */}
+        <RoleFence needs="edit" what="change the conversions dataset" className="space-y-2">
         {editing ? (
           <div className="space-y-2">
             {accounts.length > 1 ? (
@@ -171,6 +177,7 @@ export function MetaDatasetCard({ accounts, defaultAccountId }: { accounts: Meta
             {current ? "Change dataset" : "Choose a dataset"}
           </Button>
         )}
+        </RoleFence>
 
         {/* ⚠️The M-09 hazard, said where the merchant decides. Our event id
             cannot match the one the Facebook & Instagram sales channel's own

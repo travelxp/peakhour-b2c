@@ -184,9 +184,9 @@ export function LeadFormsPanel() {
           <div className="rounded-lg border border-dashed p-6 text-center">
             <p className="text-sm font-medium">No ad account chosen yet</p>
             <p className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
-              Choose the ad accounts Peakhour may use in{" "}
+              Choose the ad account this Page uses in{" "}
               <Link href="/dashboard/integrations" className="underline underline-offset-2">Connected accounts</Link>
-              , and your lead forms will appear here.
+              {" "}(under LinkedIn Ads), and your lead forms will appear here.
             </p>
           </div>
         ) : (asks.data?.asks?.length ?? 0) === 0 ? (

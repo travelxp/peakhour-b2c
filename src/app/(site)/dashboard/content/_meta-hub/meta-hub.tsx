@@ -25,6 +25,7 @@ import { reconnectHref } from "@/lib/integrations-connect";
 import { useLocale } from "@/hooks/use-locale";
 import { navLabel } from "@/lib/nav-copy";
 import { boostInGrowthHref, boostSuggestion } from "@/lib/boost-link";
+import { PageAdsPosts } from "./page-ads-posts";
 import { CONTENT_COMMENTS } from "@/lib/content-nav";
 import {
   metaContentApi,
@@ -258,6 +259,8 @@ function MetaHubBody({ channel }: { channel: MetaHubChannel }) {
         {postTarget === null ? <BoostSuggestion channel={channel} subjectId={subject.id} /> : null}
         <Posts channel={channel} subjectId={subject.id} postTarget={postTarget} />
       </section>
+      {/* Only the Page posts go to: the api answers this read for the saved Page alone. */}
+      {channel === "facebook" ? <PageAdsPosts pageId={subject.id} enabled={postTarget === null} /> : null}
     </div>
   );
 }

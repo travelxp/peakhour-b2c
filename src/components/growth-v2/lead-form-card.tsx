@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { getAdsChannel, panelConnection, type AdsIntegrationRow } from "@/app/(site)/dashboard/ads/ads-channels";
@@ -22,6 +22,8 @@ export function LeadFormCard() {
   });
   const { isConnected } = panelConnection(integrations.data?.integrations ?? [], getAdsChannel("linkedin"));
   const known = !integrations.isPending && !integrations.isError;
+  // A failed read says why and offers a retry: a disabled "Edit form" would wait for an answer that is not coming.
+  const reason = integrations.error instanceof ApiError ? integrations.error.message : "Peakhour could not check your LinkedIn connection.";
 
   return (
     <section className="flex flex-col gap-2.5 rounded-lg border bg-card px-4 py-3.5" data-slot="lead-form-card">
@@ -36,7 +38,14 @@ export function LeadFormCard() {
       </div>
       <p className="text-sm text-muted-foreground">A lead form reports leads and cost per lead, never sales. Create, edit and check your forms here.</p>
       <div className="flex flex-wrap gap-2">
-        {known && !isConnected ? (
+        {integrations.isError ? (
+          <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive-on-tint" data-slot="lead-form-card-error">
+            <span>{reason}</span>
+            <Button size="sm" variant="outline" onClick={() => void integrations.refetch()} disabled={integrations.isFetching}>
+              Try again
+            </Button>
+          </div>
+        ) : known && !isConnected ? (
           <Button asChild size="sm" variant="outline">
             <Link href="/dashboard/integrations">Connect LinkedIn Ads</Link>
           </Button>

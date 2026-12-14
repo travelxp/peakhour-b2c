@@ -235,8 +235,9 @@ export const CHANNELS: readonly ChannelConfig[] = [
     status: "coming_soon",
     dashboardPath: "/dashboard/growth/campaigns",
   },
-  // Every ad channel manages inside the ONE Ads hub, selected by `?channel=`
-  // — see dashboard/ads/ads-channels.ts. No page-per-platform.
+  // Every ad channel's campaigns are listed in Growth > Campaigns and each opens its own
+  // campaign page (`?channel=`) — see dashboard/ads/ads-channels.ts for the registry.
+  // No page-per-platform, and no Ads hub.
   {
     slug: "linkedin-ads",
     name: "LinkedIn Ads",
