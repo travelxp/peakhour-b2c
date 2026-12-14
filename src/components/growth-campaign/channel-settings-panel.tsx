@@ -16,6 +16,7 @@ import { activeChannels, type CampaignPlan } from "@/lib/api/campaign-plan";
 import { placesLimits } from "@/lib/places-limits";
 import { cn } from "@/lib/utils";
 import { SettingEditor, controlName } from "./setting-editors";
+import { XBudgetHint } from "./x-budget-hint";
 import { SMALL_BTN_CLS } from "./setting-editors/parts";
 
 const TAB_CLS = "inline-flex items-center gap-1.5 border-b-2 border-transparent px-3 py-2 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[selected]:border-primary data-[selected]:text-foreground";
@@ -43,6 +44,7 @@ function SettingLine({ row: given, channel, plan, money, onSetting }: { row: Set
       <span className="text-muted-foreground">{row.label}</span>
       <span className="min-w-0 space-y-1">
         <b className="block font-medium">{settingValue(plan, channel, row, money)}</b>
+        {channel === "x" && row.key === "budget" && <XBudgetHint plan={plan} />}
         {row.availability !== "editable" && <SettingEditor row={row} channel={channel} value={undefined} onChange={() => undefined} />}
         {blocked && <span className="block text-muted-foreground">{blocked}</span>}
         {/* A blocked row that still holds a value (saved before the goal or the post changed) cannot be edited, but it can be given back to the plan, or it would stay and be refused at Start. */}

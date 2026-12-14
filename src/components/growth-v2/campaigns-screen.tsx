@@ -27,6 +27,7 @@ import {
   spendByPlatform,
   statusTone,
   type CampaignFilter,
+  dailyBudgetText,
   type CampaignRow,
 } from "@/lib/growth-console";
 import { useStartedPlans } from "@/components/growth-campaign/use-plan-drafts";
@@ -35,6 +36,7 @@ import { channelStateWord } from "@/lib/api/campaign-plan";
 import { startedPill } from "@/components/growth-campaign/started-screen";
 import { BilledInLabel } from "./billed-in-label";
 import { CampaignManage } from "./campaign-manage";
+import { useXOutsideCampaigns } from "./use-x-outside-campaigns";
 import { LinkedInCampaignsNotice } from "@/components/growth-campaign/linkedin-campaign-parts";
 import { CampaignsTabs } from "./campaigns-tabs";
 import { ChoiceSelect } from "@/components/growth-campaign/setting-editors/parts";
@@ -62,8 +64,11 @@ export function CampaignsScreen() {
   // Instagram and Facebook rows made live: Meta's status now, and the campaigns made in Meta Ads Manager as extra rows. One bounded read per ad account, only when Instagram and Facebook are connected.
   const metaConnected = !!data?.health.some((h) => h.platform === "meta" && h.state !== "not_connected");
   const meta = useMetaLiveCampaigns(metaConnected, base, w.from, w.to);
+  // X campaigns made in X Ads Manager, in the ad accounts this business has enabled: one bounded read, only when X is connected.
+  const xConnected = !!data?.health.some((h) => h.platform === "x" && h.state !== "not_connected");
+  const outside = useXOutsideCampaigns(xConnected);
   const [account, setAccount] = useState("");
-  const rows = meta.rows;
+  const rows = useMemo<CampaignRow[]>(() => [...meta.rows, ...outside.rows], [meta.rows, outside.rows]);
   const filtered = useMemo(() => filterByMetaAccount(filterCampaigns(rows, filter, search), meta.live, account), [rows, filter, search, meta.live, account]);
   const started = useStartedPlans();
   // Campaigns a plan made sit together under the plan; the table keeps every other campaign.
@@ -128,6 +133,7 @@ export function CampaignsScreen() {
             moreFilters={meta.accounts.length > 1 ? <ChoiceSelect label="Instagram and Facebook ad account" items={[{ value: "all", label: "All ad accounts" }, ...meta.accounts.map((a) => ({ value: a.id, label: a.name || a.id }))]} value={account || "all"} onChange={(v) => setAccount(v === "all" ? "" : v)} /> : undefined}
           />
           {meta.failed && <p role="status" className="text-sm text-muted-foreground" data-slot="meta-live-failed">Some Instagram and Facebook ad accounts could not be read just now, so campaigns made in Meta Ads Manager may be missing from this list.</p>}
+          {outside.failed && <p role="status" className="text-sm text-muted-foreground" data-slot="x-outside-failed">Some X ad accounts could not be read just now, so campaigns made outside Peakhour may be missing from this list.</p>}
           <PlanGroups groups={groups} data={data} />
           <CampaignTable data={data} rows={shown} listed={filtered.length} live={meta.live} liveReady={meta.ready && !meta.failed} businessId={meta.businessId} />
           <div className="grid gap-3.5 lg:grid-cols-2">
@@ -214,6 +220,22 @@ function CampaignTable({ data, rows, listed, live, liveReady, businessId }: { da
       ),
     },
     { key: "status", header: "Status", render: (c) => <StatusPill tone={statusTone(c.status)}>{c.status.charAt(0).toUpperCase() + c.status.slice(1)}</StatusPill> },
+    {
+      key: "dailyBudget",
+      header: "Daily budget",
+      numeric: true,
+      sortValue: (c) => figureValue(c.dailyBudget) ?? -1,
+      render: (c) => {
+        const text = dailyBudgetText(c.dailyBudget);
+        return text === undefined ? (
+          <span className="text-muted-foreground" title={absentReason(c.dailyBudget) ?? "Not available yet"}>
+            –
+          </span>
+        ) : (
+          text
+        );
+      },
+    },
     {
       key: "spend",
       header: "Ad spend",
