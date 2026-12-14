@@ -78,7 +78,8 @@ import {
   actionError,
   maskedCustomerLabel,
   canChangeConversation,
-  canDeleteContactData,
+  offersDeleteContact,
+  showsWindowBadge,
   deleteContactToast,
   deleteCopy,
 } from "@/lib/inbox-customer";
@@ -583,7 +584,7 @@ export function ConversationsPane({
                 test={selectedChannel === "storefront" && sfThread?.test === true}
                 held={(selectedChannel === "storefront" ? sfThread?.held : waThread?.held) ?? null}
                 windowBadge={
-                  openChannel === "whatsapp" && waThread ? <WindowBadge store={composerStore} threadId={waThread.threadId} endsAt={waThread.replyWindowEndsAt} /> : null
+                  showsWindowBadge(openChannel) && waThread ? <WindowBadge store={composerStore} threadId={waThread.threadId} endsAt={waThread.replyWindowEndsAt} /> : null
                 }
                 timer={
                   <>
@@ -627,7 +628,7 @@ export function ConversationsPane({
                     : null
                 }
                 customer={openThread ? { shown: showCustomer, onToggle: () => setShowCustomer((v) => !v) } : null}
-                onDeleteContact={((selectedChannel === "whatsapp" && waThread) || (selectedChannel === "storefront" && sfThread && sfThread.test !== true)) && canDeleteContactData(role) ? () => setConfirmErase(true) : null}
+                onDeleteContact={offersDeleteContact({ channel: selectedChannel === "storefront" ? "storefront" : openChannel, loaded: selectedChannel === "storefront" ? Boolean(sfThread) : Boolean(waThread), storefrontTest: sfThread?.test === true, role }) ? () => setConfirmErase(true) : null}
               />
               {hold.dialog}
               <ConfirmAction

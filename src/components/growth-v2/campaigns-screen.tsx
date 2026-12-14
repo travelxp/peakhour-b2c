@@ -35,7 +35,12 @@ import { channelStateWord } from "@/lib/api/campaign-plan";
 import { startedPill } from "@/components/growth-campaign/started-screen";
 import { BilledInLabel } from "./billed-in-label";
 import { CampaignManage } from "./campaign-manage";
+import { LinkedInCampaignsNotice } from "@/components/growth-campaign/linkedin-campaign-parts";
 import { CampaignsTabs } from "./campaigns-tabs";
+import { ChoiceSelect } from "@/components/growth-campaign/setting-editors/parts";
+import { filterByMetaAccount, metaLiveKey, type MetaLive } from "@/lib/meta-live-campaigns";
+import { MetaRowManage } from "./meta-row-actions";
+import { useMetaLiveCampaigns } from "./use-meta-live-campaigns";
 
 /**
  * Campaigns (T2 inside a T4 shell): one table across channels, ad spend in the plan's currency (each campaign says what it is billed in
@@ -53,8 +58,13 @@ export function CampaignsScreen() {
   const [filter, setFilter] = useState<CampaignFilter>("all");
   const [search, setSearch] = useState("");
 
-  const rows = useMemo(() => data?.campaigns ?? [], [data]);
-  const filtered = useMemo(() => filterCampaigns(rows, filter, search), [rows, filter, search]);
+  const base = useMemo(() => data?.campaigns ?? [], [data]);
+  // Instagram and Facebook rows made live: Meta's status now, and the campaigns made in Meta Ads Manager as extra rows. One bounded read per ad account, only when Instagram and Facebook are connected.
+  const metaConnected = !!data?.health.some((h) => h.platform === "meta" && h.state !== "not_connected");
+  const meta = useMetaLiveCampaigns(metaConnected, base, w.from, w.to);
+  const [account, setAccount] = useState("");
+  const rows = meta.rows;
+  const filtered = useMemo(() => filterByMetaAccount(filterCampaigns(rows, filter, search), meta.live, account), [rows, filter, search, meta.live, account]);
   const started = useStartedPlans();
   // Campaigns a plan made sit together under the plan; the table keeps every other campaign.
   const { groups, rest: shown } = useMemo(() => groupByPlan(filtered, started.plans), [filtered, started.plans]);
@@ -100,6 +110,7 @@ export function CampaignsScreen() {
       />
       <CampaignsTabs counts={data ? { campaigns: rows.length } : undefined} />
       <AdvertisingDeclarationSection />
+      <LinkedInCampaignsNotice />
 
       {q.isError && !q.data ? (
         <ErrorState what="your campaigns" onRetry={() => void q.refetch()} />
@@ -109,9 +120,16 @@ export function CampaignsScreen() {
         <NotAvailableYet what="the campaigns table. Set your business time zone first. You can still manage campaigns on each channel below" />
       ) : data ? (
         <>
-          <Toolbar chips={chips} value={filter} onChange={(k) => setFilter(k as CampaignFilter)} search={{ value: search, onChange: setSearch, placeholder: "Search campaigns" }} />
+          <Toolbar
+            chips={chips}
+            value={filter}
+            onChange={(k) => setFilter(k as CampaignFilter)}
+            search={{ value: search, onChange: setSearch, placeholder: "Search campaigns" }}
+            moreFilters={meta.accounts.length > 1 ? <ChoiceSelect label="Instagram and Facebook ad account" items={[{ value: "all", label: "All ad accounts" }, ...meta.accounts.map((a) => ({ value: a.id, label: a.name || a.id }))]} value={account || "all"} onChange={(v) => setAccount(v === "all" ? "" : v)} /> : undefined}
+          />
+          {meta.failed && <p role="status" className="text-sm text-muted-foreground" data-slot="meta-live-failed">Some Instagram and Facebook ad accounts could not be read just now, so campaigns made in Meta Ads Manager may be missing from this list.</p>}
           <PlanGroups groups={groups} data={data} />
-          <CampaignTable data={data} rows={shown} listed={filtered.length} />
+          <CampaignTable data={data} rows={shown} listed={filtered.length} live={meta.live} liveReady={meta.ready && !meta.failed} businessId={meta.businessId} />
           <div className="grid gap-3.5 lg:grid-cols-2">
             <SpendByChannel data={data} windowWords={gw.words} />
             <LeadFormCard />
@@ -160,21 +178,29 @@ export function PlanGroups({ groups, data }: { groups: PlanGroup[]; data: Channe
   );
 }
 
-function CampaignTable({ data, rows, listed }: { data: ChannelsResponse; rows: CampaignRow[]; /** Campaigns in the list, including the ones shown under a plan above. */ listed: number }) {
+function CampaignTable({ data, rows, listed, live, liveReady, businessId }: { data: ChannelsResponse; rows: CampaignRow[]; /** Campaigns in the list, including the ones shown under a plan above. */ listed: number; /** What Meta says now about each Instagram and Facebook row. */ live: ReadonlyMap<string, MetaLive>; /** The live read finished without a failure, so a Meta row with nothing from it is in an account the business has not enabled. */ liveReady: boolean; businessId: string }) {
   const unit = unitFor(data.outcome.kind);
   const metric = data.efficiency.metric;
   const planCurrency = moneyCurrency(data.totals.spend, data.pacing.spentThisMonth);
   // No Growth plan: nothing is counted, so the results columns are left out and the table says why. Spend is in each campaign's own currency.
   const noPlan = data.mandate === "none";
+  // A Peakhour-run Instagram and Facebook campaign opens in the ad account Meta says it is in.
+  const pageHref = (c: CampaignRow) => {
+    const l = live.get(metaLiveKey(c));
+    return l && !c.outside ? `${campaignPageHref(c)}&account=${encodeURIComponent(l.account)}` : campaignPageHref(c);
+  };
   const columns: BreakdownColumn<CampaignRow>[] = [
     {
       key: "name",
       header: "Campaign",
       sortValue: (c) => c.name.toLowerCase(),
       render: (c) => (
-        <Link href={campaignPageHref(c)} className="font-semibold hover:underline" aria-label={`${c.name}: manage on ${PLATFORM_APPS[c.platform].label}`}>
-          {c.name}
-        </Link>
+        <span className="inline-flex flex-col">
+          <Link href={pageHref(c)} className="font-semibold hover:underline" aria-label={`${c.name}: ${c.outside ? "open" : "manage"} on ${PLATFORM_APPS[c.platform].label}`}>
+            {c.name}
+          </Link>
+          {c.outside && <span data-slot="outside-note" className="text-micro text-muted-foreground">{c.platform === "meta" ? `Made in Meta Ads Manager · ${c.outside.accountName}.` : `Made outside Peakhour · ${c.outside.accountName}. Change it in X Ads Manager.`}</span>}
+        </span>
       ),
     },
     {
@@ -235,11 +261,17 @@ function CampaignTable({ data, rows, listed }: { data: ChannelsResponse; rows: C
     {
       key: "manage",
       header: "Manage",
-      render: (c) => (
-        <Link href={campaignPageHref(c)} className="text-state-info-on-tint hover:underline">
-          Start, pause or edit
-        </Link>
-      ),
+      render: (c) => {
+        const l = live.get(metaLiveKey(c));
+        return (
+          <span className="inline-flex flex-wrap items-center gap-2">
+            <Link href={pageHref(c)} className="text-state-info-on-tint hover:underline">
+              {c.outside ? "View" : "Start, pause or edit"}
+            </Link>
+            {c.platform === "meta" && <MetaRowManage row={c} live={l} liveReady={liveReady} businessId={businessId} />}
+          </span>
+        );
+      },
     },
   ];
   const totalOutcomes = figureValue(data.totals.outcomes);
