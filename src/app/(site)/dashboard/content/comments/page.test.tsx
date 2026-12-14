@@ -1,53 +1,66 @@
 // @vitest-environment jsdom
-/** Content > Comments: Hide, Unhide and Delete on a Facebook/Instagram comment, next to Reply. */
+/** Content > Comments: Hide, Unhide, Delete and replies on Facebook and Instagram comments, in the one queue. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const eng = vi.hoisted(() => ({
-  owners: vi.fn(), posts: vi.fn(), comments: vi.fn(), reply: vi.fn(), hide: vi.fn(), remove: vi.fn(),
-}));
-const auth = vi.hoisted(() => ({ role: "owner" as string }));
-vi.mock("@/lib/api/meta-engagement", () => ({ engagementFor: () => eng }));
+const mk = () => ({ owners: vi.fn(), posts: vi.fn(), comments: vi.fn(), replies: vi.fn(), reply: vi.fn(), hide: vi.fn(), remove: vi.fn() });
+const engs = vi.hoisted(() => ({ facebook: undefined as unknown, instagram: undefined as unknown }));
+const state = vi.hoisted(() => ({ role: "owner", channels: ["facebook"] as string[], params: new URLSearchParams() }));
+vi.mock("@/lib/api/meta-engagement", () => ({ engagementFor: (c: "facebook" | "instagram") => engs[c] }));
 vi.mock("@/lib/api/linkedin-content", () => ({ linkedInContentApi: {} }));
 vi.mock("@/lib/api/x", () => ({ xApi: {} }));
-vi.mock("@/hooks/use-home-summary", () => ({ useHomeSummary: () => ({ data: { channels: [{ key: "facebook", health: "ok" }] }, isError: false }) }));
+vi.mock("@/hooks/use-home-summary", () => ({ useHomeSummary: () => ({ data: { channels: state.channels.map((key) => ({ key, health: "ok" })) }, isError: false }) }));
 vi.mock("@/lib/content-console", () => ({ contentChannelKey: (k: string) => k, consolePriceOf: () => 0 }));
 vi.mock("@/components/dashboard/action-cost", () => ({ useActionCost: () => null }));
 vi.mock("../linkedin/_components/composer-identity", () => ({ useLinkedInIdentity: () => ({ data: null }) }));
-vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "o1" }, orgs: [{ _id: "o1", role: auth.role }] }) }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "o1" }, orgs: [{ _id: "o1", role: state.role }] }) }));
 vi.mock("@/components/console/channel-logo", () => ({ ChannelLogo: () => null }));
 vi.mock("@/components/console/price-button", () => ({ PriceButton: () => null }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
-vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(), usePathname: () => "/dashboard/content/comments", useRouter: () => ({ replace: vi.fn() }) }));
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => state.params,
+  usePathname: () => "/dashboard/content/comments",
+  useRouter: () => ({ replace: (url: string) => { state.params = new URLSearchParams(url.split("?")[1] ?? ""); } }),
+}));
 
 import ContentCommentsPage from "./page";
 
-const comment = (over: Record<string, unknown> = {}) => ({ id: "c1", text: "Love it", createdTime: "2026-12-01T10:00:00Z", authorName: "Asha", isHidden: false, likeCount: 0, canHide: true, canRemove: true, replies: [], repliesCursor: null, ...over });
+const comment = (id: string, over: Record<string, unknown> = {}) => ({ id, text: `Text ${id}`, createdTime: "2026-12-01T10:00:00Z", authorName: `Author ${id}`, isHidden: false, likeCount: 0, canHide: true, canRemove: true, replies: [], repliesCursor: null, ...over });
+const deferred = () => { let resolve!: (v?: unknown) => void; let reject!: (e: unknown) => void; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
 
 let host: HTMLDivElement;
 let root: Root;
+let qc: QueryClient;
+const fb = () => engs.facebook as ReturnType<typeof mk>;
+const ig = () => engs.instagram as ReturnType<typeof mk>;
+function load(e: ReturnType<typeof mk>, comments: unknown[], owners = [{ id: "pg1", label: "Page One" }]) {
+  e.owners.mockResolvedValue(owners);
+  e.posts.mockResolvedValue([{ id: "p1", text: "Post", createdTime: "2026-12-01", commentCount: 1 }]);
+  e.comments.mockResolvedValue({ comments, nextCursor: null });
+}
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  auth.role = "owner";
-  Object.values(eng).forEach((f) => f.mockReset());
-  eng.owners.mockResolvedValue([{ id: "pg1", label: "Page" }]);
-  eng.posts.mockResolvedValue([{ id: "p1", text: "Post", createdTime: "2026-12-01", commentCount: 1 }]);
-  eng.comments.mockResolvedValue({ comments: [comment()], nextCursor: null });
+  state.role = "owner"; state.channels = ["facebook"]; state.params = new URLSearchParams();
+  engs.facebook = mk(); engs.instagram = mk();
+  load(fb(), [comment("c1")]);
+  load(ig(), [comment("i1")]);
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
+  qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 });
 afterEach(() => { act(() => root.unmount()); host.remove(); });
 
-async function mount() {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  await act(async () => { root.render(<QueryClientProvider client={qc}><ContentCommentsPage /></QueryClientProvider>); });
-  await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
-}
+const render = () => root.render(<QueryClientProvider client={qc}><ContentCommentsPage /></QueryClientProvider>);
+const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+async function mount() { await act(async () => { render(); }); await settle(); }
+/** The page re-reads the address after a change to it; the test's router only records it. */
+async function go(item: string | null) { state.params = new URLSearchParams(item ? `item=${item}` : ""); await act(async () => { render(); }); await settle(); }
 const btn = (label: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === label) as HTMLButtonElement | undefined;
-const click = async (b: HTMLElement) => { await act(async () => { b.click(); await new Promise((r) => setTimeout(r, 20)); }); };
+const click = async (b: HTMLElement) => { await act(async () => { b.click(); }); await settle(); };
+const detail = () => document.querySelector("section[aria-label^='Comment from']")?.getAttribute("aria-label");
 
 describe("moderating a Facebook comment from the Comments queue", () => {
   it("shows Hide, Delete and the permission they use", async () => {
@@ -58,38 +71,133 @@ describe("moderating a Facebook comment from the Comments queue", () => {
   });
 
   it("hides at once, before the api answers, and offers Unhide", async () => {
-    eng.hide.mockReturnValue(new Promise(() => {}));
+    fb().hide.mockReturnValue(new Promise(() => {}));
     await mount();
     await click(btn("Hide comment")!);
-    expect(eng.hide).toHaveBeenCalledWith("pg1", "p1", "c1", true);
+    expect(fb().hide).toHaveBeenCalledWith("pg1", "p1", "c1", true);
     expect(btn("Unhide comment")).toBeTruthy();
+    expect(host.textContent).toContain("Hidden");
   });
 
-  it("puts the comment back when the hide is refused", async () => {
-    eng.hide.mockRejectedValue(new Error("no"));
+  it("Unhide asks the api to show the comment again", async () => {
+    load(fb(), [comment("c1", { isHidden: true })]);
+    fb().hide.mockResolvedValue({ hidden: false });
     await mount();
-    await click(btn("Hide comment")!);
+    await click(btn("Unhide comment")!);
+    expect(fb().hide).toHaveBeenCalledWith("pg1", "p1", "c1", false);
     expect(btn("Hide comment")).toBeTruthy();
-    expect(host.textContent).toContain("That change was not saved");
   });
 
   it("asks before deleting, and deletes only after the confirm", async () => {
-    eng.remove.mockResolvedValue({ deleted: true });
+    fb().remove.mockResolvedValue({ deleted: true });
     await mount();
     await click(btn("Delete comment")!);
     expect(document.body.textContent).toContain("Delete this comment?");
-    expect(eng.remove).not.toHaveBeenCalled();
-    const confirm = [...document.querySelectorAll("[data-slot=confirm-action] button")].find((b) => b.textContent === "Delete comment") as HTMLElement;
-    await click(confirm);
-    expect(eng.remove).toHaveBeenCalledWith("pg1", "p1", "c1");
+    expect(fb().remove).not.toHaveBeenCalled();
+    await click([...document.querySelectorAll("[data-slot=confirm-action] button")].find((b) => b.textContent === "Delete comment") as HTMLElement);
+    expect(fb().remove).toHaveBeenCalledWith("pg1", "p1", "c1");
     expect(host.textContent).toContain("No comments waiting");
   });
 
-  it("gives a member who is not an owner or admin no Hide or Delete", async () => {
-    auth.role = "viewer";
+  it("gives a member who is not an owner or admin no Reply, Hide or Delete", async () => {
+    state.role = "viewer";
     await mount();
     expect(btn("Hide comment")).toBeUndefined();
     expect(btn("Delete comment")).toBeUndefined();
+    expect(btn("Reply as Page")).toBeUndefined();
     expect(host.textContent).toContain("Only an owner or admin");
+  });
+});
+
+describe("with two comments", () => {
+  beforeEach(() => { load(fb(), [comment("a", { createdTime: "2026-12-02T10:00:00Z" }), comment("b", { createdTime: "2026-12-01T10:00:00Z" })]); });
+
+  it("keeps showing the comment you hid, not the one that moves up", async () => {
+    fb().hide.mockResolvedValue({ hidden: true });
+    await mount();
+    expect(detail()).toBe("Comment from Author a");
+    await click(btn("Hide comment")!);
+    expect(detail()).toBe("Comment from Author a");
+    expect(btn("Unhide comment")).toBeTruthy();
+  });
+
+  it("a refused hide puts back only that comment, so another comment's hide stays", async () => {
+    const a = deferred();
+    fb().hide.mockImplementation((_o: string, _p: string, id: string) => (id === "a" ? a.promise : Promise.resolve({ hidden: true })));
+    await mount();
+    await click(btn("Hide comment")!); // a, still waiting for the api
+    await go("facebook:b");
+    await click(btn("Hide comment")!); // b, accepted
+    await act(async () => { a.reject(new Error("refused")); });
+    await settle();
+    await go("facebook:a");
+    expect(btn("Hide comment")).toBeTruthy(); // a is back to visible
+    await go("facebook:b");
+    expect(btn("Unhide comment")).toBeTruthy(); // b stayed hidden
+  });
+
+  it("marks a hidden comment in the list", async () => {
+    fb().hide.mockResolvedValue({ hidden: true });
+    await mount();
+    await click(btn("Hide comment")!);
+    const list = document.querySelector("ul[aria-label='Comments']")!;
+    expect(list.textContent).toContain("Hidden");
+  });
+});
+
+describe("Instagram", () => {
+  beforeEach(() => { state.channels = ["instagram"]; });
+  it("names its own permission and hides through the Instagram routes", async () => {
+    ig().hide.mockResolvedValue({ hidden: true });
+    await mount();
+    expect(host.textContent).toContain("instagram_manage_comments");
+    expect(host.textContent).not.toContain("pages_manage_engagement");
+    await click(btn("Hide comment")!);
+    expect(ig().hide).toHaveBeenCalledWith("pg1", "p1", "i1", true);
+    expect(fb().hide).not.toHaveBeenCalled();
+  });
+});
+
+describe("everything the business has", () => {
+  it("reads every Page and filters by Page", async () => {
+    load(fb(), [comment("c1")], [{ id: "pg1", label: "Page One" }, { id: "pg2", label: "Page Two" }]);
+    fb().comments.mockImplementation(async (owner: string) => ({ comments: [comment(`c-${owner}`)], nextCursor: null }));
+    await mount();
+    expect(fb().owners).toHaveBeenCalled();
+    expect(fb().comments.mock.calls.map((c: unknown[]) => c[0]).sort()).toEqual(["pg1", "pg2"]);
+    expect(btn("Page Two")).toBeTruthy();
+    await click(btn("Page Two")!);
+    state.params = new URLSearchParams("account=pg2");
+    await act(async () => { render(); });
+    await settle();
+    const list = document.querySelector("ul[aria-label='Comments']")!;
+    expect(list.textContent).toContain("Author c-pg2");
+    expect(list.textContent).not.toContain("Author c-pg1");
+  });
+
+  it("shows replies as rows with Hide and Delete, and loads more replies", async () => {
+    load(fb(), [comment("top", { replies: [comment("rep", { authorName: "Replier" })], repliesCursor: "more" })]);
+    fb().replies.mockResolvedValue({ comments: [comment("rep2", { authorName: "Second" })], nextCursor: null });
+    fb().hide.mockResolvedValue({ hidden: true });
+    await mount();
+    const list = () => document.querySelector("ul[aria-label='Comments']")!.textContent;
+    expect(list()).toContain("Replier");
+    expect(btn("Show more replies")).toBeTruthy();
+    await click(btn("Show more replies")!);
+    expect(fb().replies).toHaveBeenCalledWith("pg1", "p1", "top", "more");
+    expect(list()).toContain("Second");
+    expect(btn("Show more replies")).toBeUndefined();
+    await go("facebook:rep");
+    expect(btn("Reply as Page")).toBeUndefined();
+    await click(btn("Hide comment")!);
+    expect(fb().hide).toHaveBeenCalledWith("pg1", "p1", "rep", true);
+  });
+
+  it("offers older posts when the Page has more, and reads a larger window", async () => {
+    fb().posts.mockImplementation(async (_o: string, limit: number) => Array.from({ length: limit }, (_, i) => ({ id: `p${i}`, text: "x", createdTime: "2026-12-01" })));
+    fb().comments.mockImplementation(async (_o: string, post: string) => ({ comments: [comment(`c-${post}`)], nextCursor: null }));
+    await mount();
+    await click(btn("Load older posts")!);
+    expect(fb().posts).toHaveBeenLastCalledWith("pg1", 24);
   });
 });

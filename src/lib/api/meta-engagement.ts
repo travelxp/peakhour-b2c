@@ -49,7 +49,8 @@ export interface EngagementApi {
   /** "Facebook" or "Instagram", for the screen's words. */
   name: string;
   owners(): Promise<Owner[]>;
-  posts(ownerId: string): Promise<PostRow[]>;
+  /** The newest posts, `limit` of them (the api's default when omitted). */
+  posts(ownerId: string, limit?: number): Promise<PostRow[]>;
   comments(ownerId: string, postId: string, after?: string): Promise<MetaCommentPage>;
   replies(ownerId: string, postId: string, commentId: string, after: string): Promise<MetaCommentPage>;
   reply(ownerId: string, postId: string, commentId: string, message: string): Promise<{ id: string }>;
@@ -70,10 +71,11 @@ const facebook: EngagementApi = {
     await api
       .get<{ pages: Array<{ id: string; name: string }>; activePageId?: string | null }>(`${ENG}/facebook/pages`)
       .then((r) => activeFirst(r.pages.map((p) => ({ id: p.id, label: p.name })), r.activePageId)),
-  posts: async (pageId) =>
+  posts: async (pageId, limit) =>
     (
       await api.get<{ posts: Array<{ id: string; message?: string; createdTime: string; permalink?: string }> }>(
         `${CONTENT}/pages/${enc(pageId)}/posts`,
+        q({ limit: limit ? String(limit) : undefined }),
       )
     ).posts.map((p) => ({ id: p.id, text: p.message, createdTime: p.createdTime, link: p.permalink })),
   comments: (pageId, postId, after) =>
@@ -101,11 +103,11 @@ const instagram: EngagementApi = {
           r.activeAccountId,
         ),
       ),
-  posts: async (igUserId) =>
+  posts: async (igUserId, limit) =>
     (
       await api.get<{
         media: Array<{ id: string; caption?: string; timestamp: string; commentsCount?: number; permalink?: string }>;
-      }>(`${CONTENT}/instagram/${enc(igUserId)}/media`)
+      }>(`${CONTENT}/instagram/${enc(igUserId)}/media`, q({ limit: limit ? String(limit) : undefined }))
     ).media.map((m) => ({
       id: m.id,
       text: m.caption,

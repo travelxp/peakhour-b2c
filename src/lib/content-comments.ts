@@ -25,6 +25,16 @@ export interface CommentRow {
   open: boolean;
   /** A buying question or a complaint, by `lib/comment-category`; null when it is neither. */
   category: CommentCategory | null;
+  /** Facebook and Instagram only: the Page or account the comment is on, by name. */
+  ownerLabel?: string;
+  /** Facebook and Instagram only: set when this row is a reply, the id of the comment it answers. */
+  parentId?: string;
+  /** Facebook and Instagram only: how many replies are already under it (decides whether it still needs one). */
+  replyCount?: number;
+  /** Facebook and Instagram only: set while Meta has more replies than the queue has loaded. */
+  repliesCursor?: string | null;
+  /** Facebook and Instagram only: the comment on the app itself. */
+  permalink?: string;
   /** Facebook and Instagram only: the comment is hidden from the public. */
   hidden?: boolean;
   /** Facebook and Instagram only: what Meta allows this Page to do with the comment. */
@@ -66,24 +76,34 @@ export function fromX(m: XMention): CommentRow {
   };
 }
 
-export function fromMeta(channel: "facebook" | "instagram", owner: string, postId: string, postText: string | undefined, c: MetaComment): CommentRow {
-  return {
-    key: `${channel}:${c.id}`,
+/** A top-level comment's row, then a row for each reply under it. Replies are rows too, so Hide, Unhide and Delete work on them. */
+export function fromMeta(channel: "facebook" | "instagram", owner: string, postId: string, postText: string | undefined, c: MetaComment, ownerLabel?: string): CommentRow[] {
+  const on = postText?.trim() ? postText.trim().split("\n")[0]!.slice(0, 60) : "a post";
+  const one = (m: MetaComment, parent?: MetaComment): CommentRow => ({
+    key: `${channel}:${m.id}`,
     channel,
-    id: c.id,
-    author: c.authorName ?? "Someone",
-    text: c.text,
-    on: postText?.trim() ? postText.trim().split("\n")[0]!.slice(0, 60) : "a post",
-    at: c.createdTime,
-    // a comment with replies already under it has been answered by someone
-    open: !c.isHidden && c.replies.length === 0,
-    category: categoryOf(c.text),
-    hidden: c.isHidden,
-    canHide: c.isHidden || c.canHide,
-    canRemove: c.canRemove,
-    target: { owner, postId, commentId: c.id },
-  };
+    id: m.id,
+    author: m.authorName ?? "Someone",
+    text: m.text,
+    on: parent ? `a reply to ${parent.authorName ?? "someone"} on ${on}` : on,
+    at: m.createdTime,
+    // a comment with replies already under it has been answered by someone; a reply itself never waits
+    open: !parent && metaOpen(m.isHidden, m.replies.length),
+    category: categoryOf(m.text),
+    ownerLabel,
+    parentId: parent?.id,
+    replyCount: parent ? 0 : m.replies.length,
+    repliesCursor: m.repliesCursor,
+    permalink: m.permalink,
+    hidden: m.isHidden,
+    canHide: m.isHidden || m.canHide,
+    canRemove: m.canRemove,
+    target: { owner, postId, commentId: m.id },
+  });
+  return [one(c), ...c.replies.map((r) => one(r, c))];
 }
+
+const metaOpen = (hidden: boolean, replies: number) => !hidden && replies === 0;
 
 /** The permission each app's Hide, Unhide and Delete actions run on, named once so a reviewer sees it where the actions are. */
 export const MODERATION_PERMISSION = {
@@ -93,12 +113,17 @@ export const MODERATION_PERMISSION = {
 
 /** The queue with one comment's hidden state set. A hidden comment no longer waits for a reply. Other rows are untouched. */
 export function setRowHidden(rows: readonly CommentRow[], id: string, hidden: boolean): CommentRow[] {
-  return rows.map((r) => (r.id === id ? { ...r, hidden, open: hidden ? false : r.open } : r));
+  // a Facebook or Instagram row knows its own reply count, so un-hiding it gives back exactly the state it had
+  return rows.map((r) => {
+    if (r.id !== id) return r;
+    const open = r.replyCount === undefined ? (hidden ? false : r.open) : !r.parentId && metaOpen(hidden, r.replyCount);
+    return { ...r, hidden, open };
+  });
 }
 
-/** The queue without one deleted comment. */
+/** The queue without one deleted comment and, with it, the replies under it. */
 export function dropRow(rows: readonly CommentRow[], id: string): CommentRow[] {
-  return rows.filter((r) => r.id !== id);
+  return rows.filter((r) => r.id !== id && r.parentId !== id);
 }
 
 export type CommentFilter = "all" | CommentChannel | CommentCategory;
@@ -131,4 +156,12 @@ const isCategory = (v: unknown): v is CommentCategory => v === "buying" || v ===
 export function filterOf(raw: string | null | undefined): CommentFilter {
   if (isCategory(raw)) return raw;
   return (COMMENT_CHANNELS as readonly string[]).includes(raw ?? "") ? (raw as CommentChannel) : "all";
+}
+
+/** More replies under one comment: appended as rows, with the new cursor (null when Meta has no more). */
+export function addReplies(rows: readonly CommentRow[], parentId: string, more: readonly CommentRow[], cursor: string | null): CommentRow[] {
+  const have = new Set(rows.map((r) => r.id));
+  return rows
+    .map((r) => (r.id === parentId ? { ...r, repliesCursor: cursor, replyCount: (r.replyCount ?? 0) + more.length } : r))
+    .concat(more.filter((r) => !have.has(r.id)));
 }
