@@ -283,7 +283,7 @@ describe("the empty state names only a reason it can know", () => {
   });
 
   it("[C31] the scope note says what the api reads, and the refusal is never an empty conversation", () => {
-    expect(CONVERSATION_SCOPE_NOTE).toContain("Only your own conversation is shown, never a teammate's.");
+    expect(CONVERSATION_SCOPE_NOTE).toContain("Owners and admins can open any verified teammate's chat; everyone else sees only their own.");
     expect(CONVERSATION_SCOPE_NOTE).toContain("last time that number was verified or removed on any business");
     expect(CONVERSATION_SCOPE_NOTE).toContain("keeps each number's latest 50 messages");
     expect(CONVERSATION_SCOPE_NOTE).toContain("A number that someone else has also verified is left out");
@@ -377,15 +377,17 @@ describe("the scroll position", () => {
 });
 
 describe("the cache key and the tab", () => {
-  it("[C28] one cache entry per org, business and user, and per place the tab opened on", () => {
+  it("[C28] one cache entry per org, business, user and person, and per place the tab opened on", () => {
     const L = "latest@UTC";
-    expect(conversationKey("org_1", "biz_a", "u_me", L)).toEqual([CONTROL_PLANE_CONVERSATION_KEY, "org_1", "biz_a", "u_me", L]);
-    expect(conversationKey("org_1", "biz_a", "u_me", L)).not.toEqual(conversationKey("org_1", "biz_b", "u_me", L));
-    expect(conversationKey("org_1", "biz_a", "u_me", L)).not.toEqual(conversationKey("org_1", "biz_a", "u_teammate", L));
-    expect(conversationKey("org_1", "biz_a", "u_me", L)).not.toEqual(conversationKey("org_1", "biz_a", "u_me", "day:2026-10-12@UTC"));
-    expect(conversationKey(undefined, null, undefined, L)).toEqual([CONTROL_PLANE_CONVERSATION_KEY, null, null, null, L]);
+    expect(conversationKey("org_1", "biz_a", "u_me", "c_1", L)).toEqual([CONTROL_PLANE_CONVERSATION_KEY, "org_1", "biz_a", "u_me", "c_1", L]);
+    expect(conversationKey("org_1", "biz_a", "u_me", "c_1", L)).not.toEqual(conversationKey("org_1", "biz_b", "u_me", "c_1", L));
+    expect(conversationKey("org_1", "biz_a", "u_me", "c_1", L)).not.toEqual(conversationKey("org_1", "biz_a", "u_teammate", "c_1", L));
+    // Each person's chat is its own list of pages.
+    expect(conversationKey("org_1", "biz_a", "u_me", "c_1", L)).not.toEqual(conversationKey("org_1", "biz_a", "u_me", "c_2", L));
+    expect(conversationKey("org_1", "biz_a", "u_me", "c_1", L)).not.toEqual(conversationKey("org_1", "biz_a", "u_me", "c_1", "day:2026-10-12@UTC"));
+    expect(conversationKey(undefined, null, undefined, undefined, L)).toEqual([CONTROL_PLANE_CONVERSATION_KEY, null, null, null, null, L]);
     // ★The path stays first, so a prefix invalidation reaches every entry.
-    expect(conversationKey("org_1", "biz_a", "u_me", L)[0]).toBe(CONTROL_PLANE_CONVERSATION_KEY);
+    expect(conversationKey("org_1", "biz_a", "u_me", "c_1", L)[0]).toBe(CONTROL_PLANE_CONVERSATION_KEY);
   });
 
   it("[C29] ?tab=conversation and ?tab=activity open their tabs; anything else is settings", () => {

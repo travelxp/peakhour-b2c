@@ -275,6 +275,7 @@ function WhatsAppSettings() {
           <ActivityLedger
             domains={domains.data ?? []}
             timeZonePreference={user?.preferences?.timezone}
+            isAdmin={isAdmin}
           />
         </div>
         )}

@@ -197,7 +197,7 @@ describe("a quiet window is not an empty conversation", () => {
       "No messages on Mon, 12 Oct 2026. Showing the nearest messages before and after it.",
     );
     expect(conversationQuietWindowText(day, null, both)).toContain("2026-10-12");
-    expect(CONVERSATION_RECENT_NOTE).toBe("Showing the last 3 days first. Scroll up for older messages.");
+    expect(CONVERSATION_RECENT_NOTE).toBe('Showing the last 3 days first. Press "Show older days" for more.');
   });
 
   it("[W16] a jumped-to day is labelled as that day in its own zone (UTC+14), in a pinned locale", () => {

@@ -12,6 +12,7 @@ import {
   deleteRoutingAssignment,
   getActivity,
   getMerchantContacts,
+  getWhatsAppPeople,
   getNotificationDomains,
   getRoutingMatrix,
   patchContactPreferences,
@@ -28,6 +29,7 @@ import {
   type QuietHours,
   type RoutingAssignmentInput,
   type RoutingMatrix,
+  type WhatsAppPeople,
 } from "@/lib/api/control-plane";
 
 /**
@@ -50,6 +52,7 @@ import {
 export const CONTROL_PLANE_DOMAINS_KEY = "/v1/control-plane/domains";
 export const CONTROL_PLANE_ROUTING_KEY = "/v1/control-plane/routing";
 export const CONTROL_PLANE_CONTACTS_KEY = "/v1/control-plane/contacts";
+export const CONTROL_PLANE_PEOPLE_KEY = "/v1/control-plane/conversation/people";
 export const CONTROL_PLANE_ACTIVITY_KEY = "/v1/control-plane/activity";
 export const CONTROL_PLANE_MEMBERS_KEY = "/v1/auth/team/members";
 
@@ -142,7 +145,7 @@ export function useMerchantContacts() {
  * dropped entirely, so a long detour returns them to page one. Both are named
  * rather than discovered; neither is worth `forceMount`ing a tab over.
  */
-export function useActivityLedger() {
+export function useActivityLedger(person: string | null = null) {
   const { business, isAuthenticated } = useAuth();
   return useInfiniteQuery<
     ActivityPage,
@@ -151,8 +154,8 @@ export function useActivityLedger() {
     (string | null)[],
     ActivityCursor | null
   >({
-    queryKey: [CONTROL_PLANE_ACTIVITY_KEY, business?._id ?? null],
-    queryFn: ({ pageParam }) => getActivity(pageParam),
+    queryKey: [CONTROL_PLANE_ACTIVITY_KEY, business?._id ?? null, person],
+    queryFn: ({ pageParam }) => getActivity(pageParam, undefined, person),
     initialPageParam: null,
     // ★★BOTH HALVES OR NO PAGE. `nextBefore` is null on the last page, and
     //  returning a cursor with one half filled would be a 400 from the refine
@@ -162,6 +165,22 @@ export function useActivityLedger() {
       last.nextBefore && last.nextBeforeId
         ? { before: last.nextBefore, beforeId: last.nextBeforeId }
         : null,
+    enabled: isAuthenticated && !!business?._id,
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/**
+ * The verified people of this business whose chats the viewer may open (an owner
+ * or admin: everyone; any other role: themself), most recent chat first, and the
+ * business's clock. ★Short stale time: the order is "who wrote last".
+ */
+export function useWhatsAppPeople() {
+  const { business, user, isAuthenticated } = useAuth();
+  return useQuery<WhatsAppPeople>({
+    queryKey: [CONTROL_PLANE_PEOPLE_KEY, business?._id ?? null, user?._id ?? null],
+    queryFn: getWhatsAppPeople,
     enabled: isAuthenticated && !!business?._id,
     staleTime: 30_000,
     refetchOnWindowFocus: false,

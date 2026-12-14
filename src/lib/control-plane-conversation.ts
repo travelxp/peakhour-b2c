@@ -51,6 +51,8 @@ export function conversationKey(
   orgId: string | null | undefined,
   businessId: string | null | undefined,
   userId: string | null | undefined,
+  /** Whose chat is shown (an owner or admin may open anyone's); each person has their own pages. */
+  contactId: string | null | undefined,
   anchor: string,
 ) {
   return [
@@ -58,6 +60,7 @@ export function conversationKey(
     orgId ?? null,
     businessId ?? null,
     userId ?? null,
+    contactId ?? null,
     anchor,
   ] as const;
 }
@@ -513,10 +516,10 @@ export function conversationEmptyCopy(
 
 // ── Copy ──────────────────────────────────────────────────────────────────
 
-export const CONVERSATION_TITLE = "Your conversation with Peakhour";
+export const CONVERSATION_TITLE = "Chat with Peakhour";
 
 export const CONVERSATION_LEDE =
-  "What you and Peakhour have said to each other on WhatsApp, from the numbers you verified on this business.";
+  "What a teammate and Peakhour have said to each other on WhatsApp, from the numbers verified on this business.";
 
 /**
  * What the tab does and does not include. Each sentence is a rule of the api's
@@ -524,7 +527,7 @@ export const CONVERSATION_LEDE =
  * open owner question, described as it behaves today.
  */
 export const CONVERSATION_SCOPE_NOTE = [
-  "Only your own conversation is shown, never a teammate's.",
+  "Owners and admins can open any verified teammate's chat; everyone else sees only their own.",
   "Only this business's messages are shown: if you verified the same number on another business too, each business shows its own.",
   "A message Peakhour could not tie to one business, because it was sent while the number was verified on more than one, is not shown on any of them.",
   "A message Peakhour labelled with this business shows from when you verified the number here; an older, unlabelled one shows only from the last time that number was verified or removed on any business.",
@@ -534,7 +537,7 @@ export const CONVERSATION_SCOPE_NOTE = [
 ].join(" ");
 
 /** Under the conversation when it opened on the latest messages. */
-export const CONVERSATION_RECENT_NOTE = `Showing the last ${RECENT_DAYS} days first. Scroll up for older messages.`;
+export const CONVERSATION_RECENT_NOTE = `Showing the last ${RECENT_DAYS} days first. Press "Show older days" for more.`;
 
 /**
  * What the tab says when the window it opened on holds nothing, while older or
@@ -600,7 +603,7 @@ export function conversationRefusedText(reason: ConversationRefusal): string {
   return reason === "no_scope" ? CONVERSATION_NO_SCOPE_TEXT : CONVERSATION_REFUSED_TEXT;
 }
 
-export const CONVERSATION_FAILED_TEXT = "Could not load your conversation.";
+export const CONVERSATION_FAILED_TEXT = "Couldn't load this chat";
 
 export const CONVERSATION_OFFLINE_TEXT =
   "Waiting for a connection to load your conversation.";

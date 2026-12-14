@@ -54,7 +54,7 @@ export interface MerchantContact {
   locale: string | null;
   register: ContactRegister | null;
   quietHours: QuietHours | null;
-  /** §02 renders "Code sent · 4:12 left" from this pair. */
+  /** §02 renders "Waiting for code · 4:12 left" from this pair. */
   codeExpiresAt: string | null;
   codeSentAt: string | null;
 }
@@ -205,8 +205,11 @@ export type ActivityCursor = { before: string; beforeId: string };
 export async function getActivity(
   cursor: ActivityCursor | null,
   limit?: number,
+  /** A person's user id, or `unknown` for the refused senders. Owner and admin only, except one's own id. */
+  person?: string | null,
 ): Promise<ActivityPage> {
   const qs = new URLSearchParams();
+  if (person) qs.set("person", person);
   if (cursor) {
     qs.set("before", cursor.before);
     qs.set("beforeId", cursor.beforeId);
@@ -229,6 +232,39 @@ export interface ConversationMessage {
   text: string;
   /** ISO. */
   sentAt: string;
+  /** Titles of the reply buttons this line was sent with, when it was a button send. */
+  buttons?: string[];
+  /** True when this merchant line is a tap on one of those buttons. */
+  tapped?: true;
+}
+
+/**
+ * One verified person of this business, as `GET /conversation/people` lists
+ * them. ★An owner or admin gets everyone; every other role gets only themself.
+ * The number is masked.
+ */
+export interface WhatsAppPerson {
+  /** Pass to `getConversation` to read this person's chat. */
+  contactId: string;
+  userId: string;
+  name: string | null;
+  role: string | null;
+  maskedNumber: string | null;
+  verifiedAt: string | null;
+  /** ISO of the newest message, or null when they have none. */
+  lastMessageAt: string | null;
+  isSelf: boolean;
+}
+
+export interface WhatsAppPeople {
+  /** Most recent chat first. */
+  people: WhatsAppPerson[];
+  /** The business's clock (IANA), or null when it has none. */
+  timeZone: string | null;
+}
+
+export async function getWhatsAppPeople(): Promise<WhatsAppPeople> {
+  return api.get<WhatsAppPeople>("/v1/control-plane/conversation/people");
 }
 
 /**
@@ -265,13 +301,17 @@ export type ConversationPageParam =
  */
 export async function getConversation(
   param: ConversationPageParam,
+  /** Whose chat (an owner or admin may name anyone verified here); omit for the caller's own. */
+  contactId?: string | null,
 ): Promise<ConversationPage> {
-  const params: Record<string, string> =
-    param.kind === "older"
+  const params: Record<string, string> = {
+    ...(param.kind === "older"
       ? { cursor: param.cursor }
       : param.kind === "newer"
         ? { after: param.after }
-        : { since: param.since, ...(param.until ? { until: param.until } : {}) };
+        : { since: param.since, ...(param.until ? { until: param.until } : {}) }),
+    ...(contactId ? { contactId } : {}),
+  };
   return api.get<ConversationPage>("/v1/control-plane/conversation", params);
 }
 
