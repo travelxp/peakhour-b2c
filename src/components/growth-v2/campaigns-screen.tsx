@@ -39,7 +39,7 @@ import { LinkedInCampaignsNotice } from "@/components/growth-campaign/linkedin-c
 import { CampaignsTabs } from "./campaigns-tabs";
 import { ChoiceSelect } from "@/components/growth-campaign/setting-editors/parts";
 import { filterByMetaAccount, metaLiveKey, type MetaLive } from "@/lib/meta-live-campaigns";
-import { MetaRowActions } from "./meta-row-actions";
+import { MetaRowManage } from "./meta-row-actions";
 import { useMetaLiveCampaigns } from "./use-meta-live-campaigns";
 
 /**
@@ -129,7 +129,7 @@ export function CampaignsScreen() {
           />
           {meta.failed && <p role="status" className="text-sm text-muted-foreground" data-slot="meta-live-failed">Some Instagram and Facebook ad accounts could not be read just now, so campaigns made in Meta Ads Manager may be missing from this list.</p>}
           <PlanGroups groups={groups} data={data} />
-          <CampaignTable data={data} rows={shown} listed={filtered.length} live={meta.live} businessId={meta.businessId} />
+          <CampaignTable data={data} rows={shown} listed={filtered.length} live={meta.live} liveReady={meta.ready && !meta.failed} businessId={meta.businessId} />
           <div className="grid gap-3.5 lg:grid-cols-2">
             <SpendByChannel data={data} windowWords={gw.words} />
             <LeadFormCard />
@@ -178,7 +178,7 @@ export function PlanGroups({ groups, data }: { groups: PlanGroup[]; data: Channe
   );
 }
 
-function CampaignTable({ data, rows, listed, live, businessId }: { data: ChannelsResponse; rows: CampaignRow[]; /** Campaigns in the list, including the ones shown under a plan above. */ listed: number; /** What Meta says now about each Instagram and Facebook row. */ live: ReadonlyMap<string, MetaLive>; businessId: string }) {
+function CampaignTable({ data, rows, listed, live, liveReady, businessId }: { data: ChannelsResponse; rows: CampaignRow[]; /** Campaigns in the list, including the ones shown under a plan above. */ listed: number; /** What Meta says now about each Instagram and Facebook row. */ live: ReadonlyMap<string, MetaLive>; /** The live read finished without a failure, so a Meta row with nothing from it is in an account the business has not enabled. */ liveReady: boolean; businessId: string }) {
   const unit = unitFor(data.outcome.kind);
   const metric = data.efficiency.metric;
   const planCurrency = moneyCurrency(data.totals.spend, data.pacing.spentThisMonth);
@@ -268,7 +268,7 @@ function CampaignTable({ data, rows, listed, live, businessId }: { data: Channel
             <Link href={pageHref(c)} className="text-state-info-on-tint hover:underline">
               {c.outside ? "View" : "Start, pause or edit"}
             </Link>
-            {c.platform === "meta" && l && <MetaRowActions id={c.platformCampaignId ?? c.id} name={c.name} status={l.status} pauseOnly={l.pauseOnly} outside={!!c.outside} businessId={businessId} />}
+            {c.platform === "meta" && <MetaRowManage row={c} live={l} liveReady={liveReady} businessId={businessId} />}
           </span>
         );
       },

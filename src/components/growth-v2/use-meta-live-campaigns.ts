@@ -57,5 +57,5 @@ export function useMetaLiveCampaigns(connected: boolean, base: readonly Campaign
     () => mergeMetaLive(base, reads.data?.reads ?? [], new Map((insights.data ?? []).map((i) => [i.campaignId, i] as const))),
     [base, reads.data, insights.data],
   );
-  return { rows: merged.rows, live: merged.live, accounts: reads.data?.accounts ?? [], failed: reads.isError || reads.data?.failed === true, businessId };
+  return { rows: merged.rows, live: merged.live, ready: reads.isSuccess, accounts: reads.data?.accounts ?? [], failed: reads.isError || reads.data?.failed === true, businessId };
 }

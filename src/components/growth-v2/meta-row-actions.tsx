@@ -12,8 +12,8 @@ import { metaAdsApi } from "@/lib/api/meta-ads";
 import { metaAdsErrorMessage, metaStatusToggle } from "@/lib/meta-ads-view";
 
 /**
- * Pause or Switch on for an Instagram and Facebook row of the Campaigns table. Pausing is open to an editor, admin or owner, and to a row in an ad account the business has not enabled
- * (`pauseOnly`: a running campaign can always be stopped); switching on spends, so it is the owner's or an admin's, never offered in a pause-only account, and asks first. A campaign made in
+ * Pause or Switch on for an Instagram and Facebook row of the Campaigns table (only rows in ad accounts the business has enabled are read, so only those have it). Pausing is open to an
+ * editor, admin or owner; switching on spends, so it is the owner's or an admin's, and asks first (`pauseOnly` withholds it for a row whose own data says pause only). A campaign made in
  * Meta Ads Manager has no switch (the api refuses it). The row takes Meta's new status at once, then the table reads again.
  */
 export function MetaRowActions({ id, name, status, pauseOnly, outside, businessId }: { id: string; name: string; status: string; pauseOnly: boolean; outside: boolean; businessId: string }) {
@@ -52,4 +52,14 @@ export function MetaRowActions({ id, name, status, pauseOnly, outside, businessI
       />
     </>
   );
+}
+
+/**
+ * The Manage cell's Instagram and Facebook part: Pause / Switch on for a row Meta has just told us about (an ad account the business enabled), and for a Peakhour campaign that Meta did not
+ * list (an ad account the business has not enabled, which is never read) one line saying where to pause it. Nothing while the read is loading or failed (the table says so itself).
+ */
+export function MetaRowManage({ row, live, liveReady, businessId }: { row: { name: string; id: string; platformCampaignId?: string; outside?: unknown }; live: { status: string; pauseOnly: boolean } | undefined; liveReady: boolean; businessId: string }) {
+  if (live) return <MetaRowActions id={row.platformCampaignId ?? row.id} name={row.name} status={live.status} pauseOnly={live.pauseOnly} outside={!!row.outside} businessId={businessId} />;
+  if (!row.outside && liveReady) return <span className="text-micro text-muted-foreground">Pause it from its page</span>;
+  return null;
 }

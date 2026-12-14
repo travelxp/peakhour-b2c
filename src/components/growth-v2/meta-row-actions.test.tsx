@@ -14,7 +14,7 @@ vi.mock("@/hooks/use-can-spend", () => ({ useCanSpend: () => h.canSpend }));
 vi.mock("@/components/growth-campaign/use-can-pause", async (orig) => ({ ...(await orig<typeof import("@/components/growth-campaign/use-can-pause")>()), useCanPause: () => h.canPause }));
 vi.mock("@/lib/api/meta-ads", () => ({ metaAdsApi: { setStatus: (...a: unknown[]) => h.setStatus(...a) } }));
 
-const { MetaRowActions } = await import("./meta-row-actions");
+const { MetaRowActions, MetaRowManage } = await import("./meta-row-actions");
 let root: Root | undefined;
 async function mount(p: Partial<React.ComponentProps<typeof MetaRowActions>>) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -60,5 +60,28 @@ describe("MetaRowActions", () => {
     h.canSpend = false;
     await mount({ status: "PAUSED" });
     expect(button(/^Switch on campaign/)!.disabled).toBe(true);
+  });
+});
+
+describe("MetaRowManage", () => {
+  const render = async (el: React.ReactElement) => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () => { root!.render(<QueryClientProvider client={new QueryClient()}>{el}</QueryClientProvider>); });
+  };
+  it("★a Peakhour campaign Meta did not list (an ad account the business has not enabled) says where to pause it; nothing while loading, and nothing for one made in Meta Ads Manager", async () => {
+    await render(<MetaRowManage row={{ id: "1", name: "Hampers" }} live={undefined} liveReady businessId="B1" />);
+    expect(document.body.textContent).toBe("Pause it from its page");
+    act(() => root?.unmount()); document.body.replaceChildren();
+    await render(<MetaRowManage row={{ id: "1", name: "Hampers" }} live={undefined} liveReady={false} businessId="B1" />);
+    expect(document.body.textContent).toBe("");
+    act(() => root?.unmount()); document.body.replaceChildren();
+    await render(<MetaRowManage row={{ id: "m1", name: "Made outside", outside: { account: "a", accountName: "A" } }} live={undefined} liveReady businessId="B1" />);
+    expect(document.body.textContent).toBe("");
+  });
+  it("a row Meta listed gets its Pause button", async () => {
+    await render(<MetaRowManage row={{ id: "1", name: "Hampers", platformCampaignId: "p1" }} live={{ status: "ACTIVE", pauseOnly: false }} liveReady businessId="B1" />);
+    expect(button(/^Pause campaign Hampers/)).toBeTruthy();
   });
 });

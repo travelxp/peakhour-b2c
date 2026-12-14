@@ -595,7 +595,7 @@ function ChangesTab({ detail, money, manager, canUndo, plan }: { detail: Campaig
           {list.map((e) => (
             <li key={e.id} className="space-y-1 px-3 py-2.5 text-sm">
               <div className="flex flex-wrap items-center gap-2">
-                <b>{e.kind === "undo" ? `${whoOf(e)} undid a change` : `${whoOf(e)} changed ${e.changes.map((c) => c.label.toLowerCase()).join(", ")}`}</b>
+                <b>{e.kind === "undo" ? `${whoOf(e)} undid a change` : `${whoOf(e)} changed ${e.changes.map((c) => c.label.toLowerCase()).join(", ")}${e.adSetId ? ` on ad set ${detail.adSets?.find((s) => s.id === e.adSetId)?.name ?? "(not listed here)"}` : ""}`}</b>
                 <span className="text-micro text-muted-foreground">{when(e.at)}</span>
                 {e.relearn && <StatusPill tone="learn">Restarts learning</StatusPill>}
                 {e.partial && <StatusPill tone="med">Only part was saved</StatusPill>}

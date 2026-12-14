@@ -8,9 +8,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 /** RV-B4: a save that fails part-way drops the changes that already landed; on several ad sets a spec-row setting is held and sent per ad set. */
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.setConfig({ testTimeout: 60_000 });
-const h = vi.hoisted(() => ({ detail: undefined as unknown, save: vi.fn(), spec: {} as Record<string, unknown> }));
+const h = vi.hoisted(() => ({ detail: undefined as unknown, save: vi.fn(), spec: {} as Record<string, unknown>, tab: "settings", changes: [] as unknown[] }));
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, replace: () => {} }), usePathname: () => "/x", useSearchParams: () => new URLSearchParams("tab=settings") }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, replace: () => {} }), usePathname: () => "/x", useSearchParams: () => new URLSearchParams(`tab=${h.tab}`) }));
 vi.mock("@/hooks/use-can-spend", () => ({ useCanSpend: () => true }));
 vi.mock("./use-can-pause", async (orig) => ({ ...(await orig<typeof import("./use-can-pause")>()), useCanPause: () => true }));
 vi.mock("@/hooks/use-channel-settings-spec", () => ({ useChannelSettingsSpec: () => ({ spec: h.spec, isPending: false, isError: false, refetch: () => undefined }) }));
@@ -26,7 +26,7 @@ vi.mock("@/lib/api/linkedin-ads", () => ({ linkedInAdsApi: {} }));
 vi.mock("@/lib/api/x-ads", () => ({ xAdsApi: {} }));
 vi.mock("@/lib/api/tiktok-ads", () => ({ tiktokAdsApi: {} }));
 vi.mock("sonner", () => ({ toast: { success: () => {}, error: () => {} } }));
-vi.mock("@/lib/api/campaign-edit", async (orig) => ({ ...(await orig<typeof import("@/lib/api/campaign-edit")>()), campaignEditApi: { writable: async () => ({ channel: "meta", settings: ["name", "adsetDailyBudget", "bidAmount"], editable: true }), save: (...a: unknown[]) => h.save(...a), changes: async () => [], undo: async () => ({}) } }));
+vi.mock("@/lib/api/campaign-edit", async (orig) => ({ ...(await orig<typeof import("@/lib/api/campaign-edit")>()), campaignEditApi: { writable: async () => ({ channel: "meta", settings: ["name", "adsetDailyBudget", "bidAmount"], editable: true }), save: (...a: unknown[]) => h.save(...a), changes: async () => h.changes, undo: async () => ({}) } }));
 
 const { CampaignEditScreen } = await import("./campaign-edit-screen");
 let root: Root | undefined;
@@ -58,6 +58,8 @@ beforeEach(() => {
   h.detail = { channel: "meta", id: "C1", account: "act_1", name: "Hampers", status: "active", currency: "INR", current: { name: "Hampers" }, ads: [], budgetOnAdSets: true, adSets: [set("1", "First"), set("2", "Second")] };
   h.save.mockReset().mockResolvedValue({ relearn: { will: false, reasons: [] } });
   h.spec = {};
+  h.tab = "settings";
+  h.changes = [];
 });
 afterEach(() => { act(() => root?.unmount()); document.body.replaceChildren(); root = undefined; });
 
@@ -96,5 +98,17 @@ describe("spec-row settings on several ad sets", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]!.adSetId).toBe("2");
     expect(sent[0]!.changes.map((c) => c.setting)).toEqual(["bidAmount"]);
+  });
+});
+
+describe("the Changes tab", () => {
+  it("★names the ad set of an ad set's change, so two ad sets' changes read differently", async () => {
+    h.tab = "changes";
+    const entry = (id: string, adSetId: string) => ({ id, source: "person", kind: "edit", at: "2026-12-10T10:00:00Z", mine: true, adSetId, changes: [{ setting: "adsetDailyBudget", label: "Daily budget", from: 500, to: 700 }], relearn: false, partial: false, undone: false, undoable: false });
+    h.changes = [entry("a", "1"), entry("b", "2")];
+    await mount();
+    const text = document.body.textContent ?? "";
+    expect(text).toContain("changed daily budget on ad set First");
+    expect(text).toContain("changed daily budget on ad set Second");
   });
 });

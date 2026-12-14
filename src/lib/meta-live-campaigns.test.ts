@@ -38,6 +38,12 @@ describe("status", () => {
     const { rows } = mergeMetaLive(base, reads({ account: acct("act_1"), campaigns: [camp("p1", { status: "ACTIVE" }), camp("p2", { status: "ACTIVE" }), camp("p3", { status: "PAUSED" }), camp("p4", { status: "ARCHIVED" })] }), new Map());
     expect(rows.map((r) => r.status)).toEqual(["learning", "limited", "paused", "archived"]);
   });
+  it("★Meta says active while Peakhour's row says paused or ended: Meta's word is taken, so the pill and the Pause / Switch on button agree", () => {
+    const base = [row("1", "meta", { status: "paused" }), row("2", "meta", { status: "ended" }), row("3", "meta", { status: "learning" })];
+    const { rows, live } = mergeMetaLive(base, reads({ account: acct("act_1"), campaigns: [camp("p1", { status: "ACTIVE" }), camp("p2", { status: "ACTIVE" }), camp("p3", { status: "ACTIVE" })] }), new Map());
+    expect(rows.map((r) => r.status)).toEqual(["active", "active", "learning"]);
+    expect(live.get(metaLiveKey(base[0]!))!.status).toBe("ACTIVE");
+  });
 });
 
 describe("filterByMetaAccount", () => {
