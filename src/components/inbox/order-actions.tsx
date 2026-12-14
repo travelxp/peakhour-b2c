@@ -1,0 +1,400 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
+import { Input } from "@ui-sdk/react/input";
+import { Button } from "@/components/inbox/sdk-button";
+import {
+  useCancelOrder,
+  useChangeAddress,
+  useRefundOrder,
+  useRefundQuote,
+  useSendDiscountCode,
+  type RefundQuote,
+} from "@/hooks/use-wa-conversations";
+import { money, type PanelOrder } from "@/lib/inbox-customer";
+import { mintIdempotencyKey } from "@/lib/wa-inbox-reply";
+import {
+  ACTIONS_NOTE,
+  EMPTY_ADDRESS,
+  DEFAULT_CODE_FORM,
+  NOTIFY_CANCEL_LABEL,
+  NOTIFY_REFUND_LABEL,
+  ORDER_BUTTON_LABEL,
+  REFUND_NOTE,
+  SEND_CODE_LABEL,
+  addressBody,
+  addressDialog,
+  cancelDialog,
+  codeBody,
+  codeDialog,
+  doneToast,
+  nextKey,
+  orderActionError,
+  orderButtons,
+  refundRequest,
+  refundSentence,
+  refundTitle,
+  type AddressForm,
+  type CodeForm,
+} from "@/lib/inbox-order-actions";
+
+/**
+ * Order actions from a conversation (lane G1), beside an order in the customer panel: Change address · Cancel order · Refund, and, on the panel,
+ * Send a discount code. MARKUP ONLY: which buttons show (the api's `actions`), what each dialog says it will do, the forms' checks and the key a
+ * retry goes out under are `lib/inbox-order-actions.ts`'s, tested there.
+ *
+ * ★EVERY ACTION ASKS TO CONFIRM, and the dialog states exactly what happens. ★ONE KEY PER DIALOG: it is minted when the dialog opens, so a
+ * double click or a retry writes once (the api keys the write by it); a refusal spends it and the next press mints another. ★NO PEAKS: none of
+ * it uses AI.
+ */
+
+type Which = "address" | "cancel" | "refund";
+
+function Shell({ open, onClose, title, description, children }: { open: boolean; onClose: () => void; title: string; description: string; children: React.ReactNode }) {
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="fixed top-1/2 left-1/2 z-50 max-h-[85vh] w-[min(30rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 space-y-3 overflow-y-auto rounded-lg border bg-background p-4 shadow-lg">
+        <DialogTitle className="text-base font-semibold">{title}</DialogTitle>
+        <DialogDescription className="sr-only">{description}</DialogDescription>
+        {children}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function Lines({ lines }: { lines: string[] }) {
+  return (
+    <ul className="space-y-1 text-sm text-muted-foreground">
+      {lines.map((l) => (
+        <li key={l}>{l}</li>
+      ))}
+    </ul>
+  );
+}
+
+function Footer({ onClose, closeLabel, confirm, pending, disabled, onConfirm, tone }: { onClose: () => void; closeLabel: string; confirm: string; pending: boolean; disabled?: boolean; onConfirm: () => void; tone?: "destructive" }) {
+  return (
+    <div className="flex justify-end gap-2 pt-1">
+      <Button variant="ghost" size="sm" onClick={onClose} disabled={pending}>
+        {closeLabel}
+      </Button>
+      <Button variant={tone === "destructive" ? "destructive" : "default"} size="sm" onClick={onConfirm} disabled={pending || disabled}>
+        {pending ? "Working…" : confirm}
+      </Button>
+    </div>
+  );
+}
+
+function ErrorLine({ text }: { text: string | null }) {
+  return text ? (
+    <p role="alert" className="rounded-md border border-warning/40 bg-warning/10 p-2 text-xs text-foreground">
+      {text}
+    </p>
+  ) : null;
+}
+
+function CancelDialog({ threadId, order, onClose }: { threadId: string; order: PanelOrder; onClose: () => void }) {
+  const [key, setKey] = useState(mintIdempotencyKey);
+  const [notify, setNotify] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const m = useCancelOrder(threadId, order.orderId);
+  const copy = cancelDialog(order, notify);
+  return (
+    <Shell open onClose={onClose} title={copy.title} description="Confirm cancelling this order.">
+      <Lines lines={copy.lines} />
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} disabled={m.isPending} />
+        {NOTIFY_CANCEL_LABEL}
+      </label>
+      <ErrorLine text={error} />
+      <Footer
+        onClose={onClose}
+        closeLabel={copy.keep}
+        confirm={copy.confirm}
+        tone="destructive"
+        pending={m.isPending}
+        onConfirm={() => {
+          setError(null);
+          m.mutate(
+            { notifyCustomer: notify, idempotencyKey: key },
+            {
+              onSuccess: (r) => {
+                toast.success(doneToast("cancel", r));
+                onClose();
+              },
+              onError: (e) => {
+                setError(orderActionError(e, "Cancelling the order"));
+                setKey((k) => nextKey(k, e));
+              },
+            },
+          );
+        }}
+      />
+    </Shell>
+  );
+}
+
+function RefundDialog({ threadId, order, onClose }: { threadId: string; order: PanelOrder; onClose: () => void }) {
+  const [key, setKey] = useState(mintIdempotencyKey);
+  const [mode, setMode] = useState<"full" | "lines" | "amount">("full");
+  const [amount, setAmount] = useState("");
+  const [qty, setQty] = useState<Record<string, number>>({});
+  const [notify, setNotify] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [quote, setQuote] = useState<RefundQuote | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const quoteM = useRefundQuote(threadId, order.orderId);
+  const refundM = useRefundOrder(threadId, order.orderId);
+  const req = refundRequest({ mode, amount, qty });
+  const { mutate: askQuote } = quoteM;
+
+  // what Shopify would refund for what is chosen, read again as the choice changes (a read: nothing is written)
+  useEffect(() => {
+    setLoadError(null);
+    askQuote(req.ok ? { request: req.request } : {}, {
+      onSuccess: (q) => setQuote(q),
+      onError: (e) => setLoadError(orderActionError(e, "Reading the refund")),
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askQuote, mode, amount, qty, order.orderId]);
+
+  const plan = req.ok && quote?.plan ? quote.plan : null;
+  const lines = quote?.lines ?? [];
+  return (
+    <Shell open onClose={onClose} title={refundTitle(order)} description="Confirm refunding this order.">
+      <fieldset className="space-y-1.5 text-sm" disabled={refundM.isPending}>
+        <legend className="sr-only">What to refund</legend>
+        <label className="flex items-center gap-2">
+          <input type="radio" name="refund-mode" checked={mode === "full"} onChange={() => setMode("full")} /> The whole order
+        </label>
+        <label className="flex items-center gap-2">
+          <input type="radio" name="refund-mode" checked={mode === "lines"} onChange={() => setMode("lines")} /> Some of the items
+        </label>
+        <label className="flex items-center gap-2">
+          <input type="radio" name="refund-mode" checked={mode === "amount"} onChange={() => setMode("amount")} /> An amount
+        </label>
+      </fieldset>
+      {mode === "lines" && (
+        <ul className="space-y-1.5 text-sm">
+          {lines.length === 0 && <li className="text-muted-foreground">Loading the items…</li>}
+          {lines.map((l) => (
+            <li key={l.id} className="flex items-center justify-between gap-2">
+              <span className="truncate">{l.name}</span>
+              <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+                {l.unitPrice ? money({ amount: l.unitPrice, currency: quote?.currency ?? "" }) : ""}
+                <Input
+                  type="number"
+                  min={0}
+                  max={l.refundable}
+                  value={String(qty[l.id] ?? 0)}
+                  aria-label={`Quantity of ${l.name} to refund`}
+                  className="w-16"
+                  onChange={(e) => setQty((cur) => ({ ...cur, [l.id]: Math.max(0, Math.min(l.refundable, Math.floor(Number(e.target.value) || 0))) }))}
+                />
+                of {l.refundable}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {mode === "amount" && (
+        <Input value={amount} inputMode="decimal" placeholder={`Amount in ${quote?.currency || "your store’s currency"}`} aria-label="Amount to refund" onChange={(e) => setAmount(e.target.value)} />
+      )}
+      <p className="text-sm" data-testid="refund-sentence">
+        {req.ok ? refundSentence(order, plan, req.request.mode) : req.reason}
+      </p>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} disabled={refundM.isPending} />
+        {NOTIFY_REFUND_LABEL}
+      </label>
+      <p className="text-xs text-muted-foreground">{REFUND_NOTE}</p>
+      <ErrorLine text={error ?? loadError} />
+      <Footer
+        onClose={onClose}
+        closeLabel="Don’t refund"
+        confirm={plan ? `Refund ${money({ amount: plan.amount, currency: plan.currency })}` : "Refund"}
+        tone="destructive"
+        pending={refundM.isPending}
+        disabled={!plan}
+        onConfirm={() => {
+          if (!req.ok) return;
+          setError(null);
+          refundM.mutate(
+            { request: req.request, notifyCustomer: notify, idempotencyKey: key },
+            {
+              onSuccess: (r) => {
+                toast.success(doneToast("refund", r));
+                onClose();
+              },
+              onError: (e) => {
+                setError(orderActionError(e, "Refunding the order"));
+                setKey((k) => nextKey(k, e));
+              },
+            },
+          );
+        }}
+      />
+    </Shell>
+  );
+}
+
+const ADDRESS_FIELDS: Array<[keyof AddressForm, string, string?]> = [
+  ["firstName", "First name"],
+  ["lastName", "Last name"],
+  ["address1", "Street address"],
+  ["address2", "Apartment, suite (optional)"],
+  ["city", "City"],
+  ["provinceCode", "State or region code (optional)", "like MH"],
+  ["zip", "Postal code"],
+  ["countryCode", "Country code", "like IN"],
+  ["phone", "Phone (optional)"],
+];
+
+function AddressDialog({ threadId, order, onClose }: { threadId: string; order: PanelOrder; onClose: () => void }) {
+  const [key, setKey] = useState(mintIdempotencyKey);
+  const [form, setForm] = useState<AddressForm>(EMPTY_ADDRESS);
+  const [error, setError] = useState<string | null>(null);
+  const m = useChangeAddress(threadId, order.orderId);
+  const copy = addressDialog(order);
+  return (
+    <Shell open onClose={onClose} title={copy.title} description="Confirm changing this order's shipping address.">
+      <Lines lines={copy.lines} />
+      <div className="grid grid-cols-2 gap-2">
+        {ADDRESS_FIELDS.map(([field, label, hint]) => (
+          <label key={field} className={`space-y-0.5 text-xs ${field === "address1" || field === "address2" ? "col-span-2" : ""}`}>
+            <span className="text-muted-foreground">{label}</span>
+            <Input value={form[field]} placeholder={hint} disabled={m.isPending} autoComplete="off" onChange={(e) => setForm((f) => ({ ...f, [field]: e.target.value }))} />
+          </label>
+        ))}
+      </div>
+      <ErrorLine text={error} />
+      <Footer
+        onClose={onClose}
+        closeLabel="Keep the address"
+        confirm={copy.confirm}
+        pending={m.isPending}
+        onConfirm={() => {
+          const body = addressBody(form);
+          if (!body.ok) {
+            setError(body.reason);
+            return;
+          }
+          setError(null);
+          m.mutate(
+            { address: body.address, idempotencyKey: key },
+            {
+              onSuccess: (r) => {
+                toast.success(doneToast("address", r));
+                onClose();
+              },
+              onError: (e) => {
+                setError(orderActionError(e, "Changing the address"));
+                setKey((k) => nextKey(k, e));
+              },
+            },
+          );
+        }}
+      />
+    </Shell>
+  );
+}
+
+/** The buttons under one order. Nothing renders when the api offers this person nothing here (a viewer, a fulfilled order, a store without the grant). */
+export function OrderActions({ threadId, order }: { threadId: string; order: PanelOrder }) {
+  const [open, setOpen] = useState<Which | null>(null);
+  const buttons = orderButtons(order.actions);
+  if (buttons.length === 0) return null;
+  return (
+    <>
+      <div className="mt-1.5 flex flex-wrap gap-1.5" data-testid="order-actions">
+        {buttons.map((b) => (
+          <Button key={b} size="xs" variant="outline" onClick={() => setOpen(b)}>
+            {ORDER_BUTTON_LABEL[b]}
+          </Button>
+        ))}
+      </div>
+      {open === "cancel" && <CancelDialog threadId={threadId} order={order} onClose={() => setOpen(null)} />}
+      {open === "refund" && <RefundDialog threadId={threadId} order={order} onClose={() => setOpen(null)} />}
+      {open === "address" && <AddressDialog threadId={threadId} order={order} onClose={() => setOpen(null)} />}
+    </>
+  );
+}
+
+/** "Send a discount code": makes the code, then hands the sentence to the reply box. ★Never sends it. */
+export function SendCode({ threadId, onInsert }: { threadId: string; onInsert: (text: string) => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button size="xs" variant="outline" onClick={() => setOpen(true)}>
+        {SEND_CODE_LABEL}
+      </Button>
+      {open && <CodeDialog threadId={threadId} onInsert={onInsert} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+function CodeDialog({ threadId, onInsert, onClose }: { threadId: string; onInsert: (text: string) => void; onClose: () => void }) {
+  const [key, setKey] = useState(mintIdempotencyKey);
+  const [form, setForm] = useState<CodeForm>(DEFAULT_CODE_FORM);
+  const [error, setError] = useState<string | null>(null);
+  const m = useSendDiscountCode(threadId);
+  const copy = codeDialog(form);
+  return (
+    <Shell open onClose={onClose} title={copy.title} description="Confirm making a discount code for this customer.">
+      <Lines lines={copy.lines} />
+      <fieldset className="flex gap-4 text-sm" disabled={m.isPending}>
+        <legend className="sr-only">Kind of discount</legend>
+        <label className="flex items-center gap-2">
+          <input type="radio" name="code-kind" checked={form.kind === "percent"} onChange={() => setForm((f) => ({ ...f, kind: "percent" }))} /> Percent off
+        </label>
+        <label className="flex items-center gap-2">
+          <input type="radio" name="code-kind" checked={form.kind === "amount"} onChange={() => setForm((f) => ({ ...f, kind: "amount" }))} /> Amount off
+        </label>
+      </fieldset>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="space-y-0.5 text-xs">
+          <span className="text-muted-foreground">{form.kind === "percent" ? "Percent (1 to 90)" : "Amount, in your store’s currency"}</span>
+          <Input value={form.value} inputMode="decimal" disabled={m.isPending} onChange={(e) => setForm((f) => ({ ...f, value: e.target.value }))} />
+        </label>
+        <label className="space-y-0.5 text-xs">
+          <span className="text-muted-foreground">Lasts (days)</span>
+          <Input value={form.days} inputMode="numeric" disabled={m.isPending} onChange={(e) => setForm((f) => ({ ...f, days: e.target.value }))} />
+        </label>
+      </div>
+      <ErrorLine text={error} />
+      <Footer
+        onClose={onClose}
+        closeLabel="Don’t make a code"
+        confirm={copy.confirm}
+        pending={m.isPending}
+        onConfirm={() => {
+          const body = codeBody(form);
+          if (!body.ok) {
+            setError(body.reason);
+            return;
+          }
+          setError(null);
+          m.mutate(
+            { ...body.body, idempotencyKey: key },
+            {
+              onSuccess: (r) => {
+                onInsert(r.text);
+                onClose();
+              },
+              onError: (e) => {
+                setError(orderActionError(e, "Making the code"));
+                setKey((k) => nextKey(k, e));
+              },
+            },
+          );
+        }}
+      />
+    </Shell>
+  );
+}
+
+export function ActionsNote() {
+  return <p className="text-micro text-muted-foreground">{ACTIONS_NOTE}</p>;
+}

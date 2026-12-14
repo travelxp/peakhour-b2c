@@ -390,6 +390,49 @@ export function useCustomerPanel(threadId: string | null, after?: string) {
   });
 }
 
+/**
+ * G1: an order action from a conversation (cancel, refund, change address, send a discount code). Each takes the idempotency key of the confirmed
+ * dialog, so a double click or a retry writes once; on success the customer panel is read again, so the order shows its new state.
+ */
+function useOrderActionMutation<TBody, TRes>(threadId: string, path: string, refreshPanel = true) {
+  const qc = useQueryClient();
+  const { business } = useAuth();
+  return useMutation({
+    mutationFn: (body: TBody) => api.post<TRes>(`${BASE}/${encodeURIComponent(threadId)}/${path}`, body),
+    onSuccess: () => {
+      if (refreshPanel) void qc.invalidateQueries({ queryKey: ["inbox-customer", business?._id ?? "none", threadId] });
+    },
+  });
+}
+
+export interface RefundQuote {
+  orderName: string;
+  currency: string;
+  plan: { amount: string; currency: string; maximum: string } | null;
+  lines: Array<{ id: string; name: string; quantity: number; refundable: number; unitPrice: string | null }>;
+}
+export interface OrderActionReply {
+  summary: string;
+  duplicate?: boolean;
+  orderName?: string;
+  pending?: boolean;
+  amount?: string;
+  currency?: string;
+}
+export interface DiscountCodeReply {
+  summary: string;
+  code: string;
+  text: string;
+  endsAt: string;
+}
+
+export const useCancelOrder = (threadId: string, orderId: string) => useOrderActionMutation<{ notifyCustomer: boolean; idempotencyKey: string }, OrderActionReply>(threadId, `orders/${orderId}/cancel`);
+export const useRefundQuote = (threadId: string, orderId: string) => useOrderActionMutation<{ request?: unknown }, RefundQuote>(threadId, `orders/${orderId}/refund-quote`, false);
+export const useRefundOrder = (threadId: string, orderId: string) => useOrderActionMutation<{ request: unknown; notifyCustomer: boolean; idempotencyKey: string }, OrderActionReply>(threadId, `orders/${orderId}/refund`);
+export const useChangeAddress = (threadId: string, orderId: string) => useOrderActionMutation<{ address: Record<string, string>; idempotencyKey: string }, OrderActionReply>(threadId, `orders/${orderId}/address`);
+export const useSendDiscountCode = (threadId: string) =>
+  useOrderActionMutation<{ kind: "percent" | "amount"; value: number; days: number; idempotencyKey: string }, DiscountCodeReply>(threadId, "customer/discount-code", false);
+
 /** Mark a conversation Done, or Reopen it. `seenUpdatedAt` is the time the person's view was loaded: a message that arrived since is a refusal, not a hidden message. */
 export function useMarkDone() {
   const qc = useQueryClient();

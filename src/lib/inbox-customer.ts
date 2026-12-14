@@ -23,6 +23,8 @@ export interface PanelOrder {
   total?: { amount: string; currency: string };
   tracking: Array<{ company?: string; number?: string; url?: string }>;
   cod: { isCod: boolean; state?: CodState };
+  /** G1: what this person may do to the order from here; the api decides (role, the order's state, the store's grant). Absent on an older api. */
+  actions?: { cancel: boolean; refund: boolean; address: boolean };
 }
 
 export type OrdersState = "ok" | "no_customer" | "no_store" | "unavailable";
@@ -40,6 +42,8 @@ export interface CustomerPanelData {
     nextCursor: string | null;
     lifetime: { orderCount: number; amountSpent: { amount: string; currency: string } } | null;
     windowLimited: boolean;
+    /** G1: may this person send a one-use discount code to this customer? */
+    canSendCode?: boolean;
   };
   prices: { customerSummary: number | null };
 }

@@ -71,7 +71,9 @@ import {
   handBackToast,
   RESUME_DRAFT_BODY_NO_ASSISTANT,
   RESUME_DRAFT_BODY,
+  replyWindow,
 } from "@/lib/wa-inbox-reply";
+import { appendToDraft, codeAddedToast } from "@/lib/inbox-order-actions";
 import { listFetchState, showsRows, showsSkeleton } from "@/lib/list-fetch-state";
 import { canExportConversations, downloadConversationExport, expiryBanner, threadExportPath } from "@/lib/wa-conversation-export";
 import {
@@ -754,7 +756,16 @@ export function ConversationsPane({
                     aria-label="Customer"
                     className={`min-h-0 overflow-y-auto border-l bg-background xl:block xl:w-[300px] xl:shrink-0 ${showCustomer ? "block flex-1" : "hidden xl:block"}`}
                   >
-                    <CustomerPanel key={selected} threadId={selected} role={role} />
+                    <CustomerPanel
+                      key={selected}
+                      threadId={selected}
+                      role={role}
+                      onInsertReply={(text) => {
+                        // G1: a discount code goes into the reply box for the person to edit and send. ★NEVER sent from here.
+                        composerStore.update(selected, (cur) => ({ text: appendToDraft(cur.text, text) }));
+                        toast.success(codeAddedToast(replyWindow(waThread?.replyWindowEndsAt, Date.now(), composerStore.get(selected).closedFor).open));
+                      }}
+                    />
                     {/* Team desk (I3a): the team's notes, beside the customer's details. */}
                     <NotesPanel key={`notes-${selected}`} threadId={selected} role={role} />
                   </aside>
