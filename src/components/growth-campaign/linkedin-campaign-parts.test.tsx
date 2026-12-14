@@ -7,7 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const h = vi.hoisted(() => ({ campaigns: [] as unknown[], sync: vi.fn(), confirm: vi.fn(), setStatus: vi.fn() }));
+const h = vi.hoisted(() => ({ accounts: undefined as unknown, campaigns: [] as unknown[], sync: vi.fn(), confirm: vi.fn(), setStatus: vi.fn() }));
 
 vi.mock("@ui-sdk/react/button", () => ({ Button: ({ children, ...p }: React.ComponentProps<"button">) => <button type="button" {...p}>{children}</button> }));
 vi.mock("./setting-editors/parts", () => ({ SMALL_BTN_CLS: "btn" }));
@@ -16,14 +16,14 @@ vi.mock("@/components/audience/save-audience-dialog", () => ({ SaveAudienceDialo
 vi.mock("@/components/audience/use-saved-audience-dialog", () => ({ UseSavedAudienceDialog: () => null }));
 vi.mock("@/lib/api/linkedin-ads", () => ({
   linkedInAdsApi: {
-    managedCampaigns: async () => ({ campaigns: h.campaigns }),
+    managedCampaigns: async () => ({ campaigns: h.campaigns, accounts: h.accounts }),
     syncCampaign: (...a: unknown[]) => h.sync(...a),
     confirmAudience: (...a: unknown[]) => h.confirm(...a),
     setStatus: (...a: unknown[]) => h.setStatus(...a),
   },
 }));
 
-const { LinkedInCampaignsNotice, LinkedInCampaignNotice, LinkedInSyncButton, LinkedInOverviewExtras, LinkedInAudienceCard } = await import("./linkedin-campaign-parts");
+const { LinkedInCampaignsNotice, LinkedInCampaignNotice, LinkedInSyncButton, LinkedInOverviewExtras, LinkedInAudienceCard, LinkedInStatusActions } = await import("./linkedin-campaign-parts");
 
 let root: Root | undefined;
 const flush = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
@@ -39,7 +39,7 @@ const text = () => document.body.textContent ?? "";
 const button = (name: RegExp) => [...document.querySelectorAll("button")].find((b) => name.test(b.getAttribute("aria-label") ?? b.textContent ?? "")) as HTMLButtonElement | undefined;
 const row = (over: Record<string, unknown> = {}) => ({ _id: "c1", platform: "linkedin", name: "Hampers", status: "active", currency: "INR", platformCampaignId: "p1", createdAt: "2026-12-01", ...over });
 
-beforeEach(() => { h.campaigns = []; h.sync.mockReset().mockResolvedValue({ performance: {} }); h.confirm.mockReset().mockResolvedValue({ campaignId: "c1", confirmedAt: "x", alreadyConfirmed: false }); });
+beforeEach(() => { h.accounts = undefined; h.setStatus.mockReset().mockResolvedValue({}); h.campaigns = []; h.sync.mockReset().mockResolvedValue({ performance: {} }); h.confirm.mockReset().mockResolvedValue({ campaignId: "c1", confirmedAt: "x", alreadyConfirmed: false }); });
 afterEach(async () => { await act(async () => root?.unmount()); document.body.innerHTML = ""; });
 
 describe("LinkedIn alarms", () => {
@@ -88,5 +88,62 @@ describe("LinkedIn parts", () => {
     await act(async () => { button(/Looks right/)!.click(); });
     await flush();
     expect(h.confirm).toHaveBeenCalledWith("c1");
+  });
+});
+
+describe("LinkedIn status actions", () => {
+  const live = (over: Record<string, unknown> = {}) => row({ platformCampaignGroupId: "g1", budget: { daily: 500, total: 3000, spent: 0 }, ...over });
+  const click = async (b: HTMLButtonElement | undefined) => { await act(async () => { b!.click(); }); await flush(); };
+
+  it("Archive is off for anyone but an owner or admin, and says why", async () => {
+    h.campaigns = [live()];
+    await mount(<LinkedInStatusActions id="c1" name="Hampers" canSpend={false} />);
+    expect(button(/^Archive$/)!.disabled).toBe(true);
+    expect(text()).toContain("needs the owner or an admin");
+  });
+  it("Archive asks first, in words that do not claim it is for good, then calls the api", async () => {
+    h.campaigns = [live()];
+    await mount(<LinkedInStatusActions id="c1" name="Hampers" canSpend />);
+    await click(button(/^Archive$/));
+    expect(h.setStatus).not.toHaveBeenCalled();
+    expect(text()).toContain("cannot be restarted from Peakhour");
+    expect(text()).not.toMatch(/for good|permanent/i);
+    await click(button(/Archive campaign/));
+    expect(h.setStatus).toHaveBeenCalledWith("c1", "archived");
+  });
+  it("Start shows the budget and warns when no audience is set, and only calls after the confirm", async () => {
+    h.campaigns = [live({ status: "draft" })];
+    await mount(<LinkedInStatusActions id="c1" name="Hampers" canSpend />);
+    await click(button(/^Start$/));
+    expect(text()).toMatch(/500/);
+    expect(text()).toMatch(/3,000/);
+    expect(text()).toContain("No audience is set yet");
+    expect(h.setStatus).not.toHaveBeenCalled();
+    await click(button(/Start and spend/));
+    expect(h.setStatus).toHaveBeenCalledWith("c1", "active");
+  });
+  it("Start is off, with its reason, for an account the business does not use and for a missing campaign group", async () => {
+    h.accounts = [{ id: "111", name: "Mine", currency: "INR" }];
+    h.campaigns = [live({ status: "paused", adAccountId: "999" })];
+    await mount(<LinkedInStatusActions id="c1" name="Hampers" canSpend />);
+    expect(button(/^Resume$/)!.disabled).toBe(true);
+    expect(text()).toContain("does not use");
+    await act(async () => root?.unmount());
+    document.body.innerHTML = "";
+    h.campaigns = [live({ status: "draft", adAccountId: "999" })];
+    await mount(<LinkedInStatusActions id="c1" name="Hampers" canSpend />);
+    expect(button(/^Pause$/)).toBeDefined();
+    await act(async () => root?.unmount());
+    document.body.innerHTML = "";
+    h.accounts = undefined;
+    h.campaigns = [live({ status: "paused", platformCampaignGroupId: undefined })];
+    await mount(<LinkedInStatusActions id="c1" name="Hampers" canSpend />);
+    expect(button(/^Resume$/)!.disabled).toBe(true);
+    expect(text()).toContain("no LinkedIn campaign group");
+  });
+  it("offers nothing for an archived campaign", async () => {
+    h.campaigns = [live({ status: "archived" })];
+    await mount(<LinkedInStatusActions id="c1" name="Hampers" canSpend />);
+    expect(document.querySelectorAll("button").length).toBe(0);
   });
 });

@@ -21,6 +21,8 @@ import { SaveAudienceDialog } from "@/components/audience/save-audience-dialog";
 import { UseSavedAudienceDialog } from "@/components/audience/use-saved-audience-dialog";
 import { Button as SdkButton } from "@ui-sdk/react/button";
 import { SMALL_BTN_CLS } from "./setting-editors/parts";
+import { TargetingDialog, editorTargeting } from "./linkedin-targeting-dialog";
+import { useOptionalAuth } from "@/providers/auth-provider";
 
 /**
  * LinkedIn parts of the campaign page and the Campaigns page, carried over from the old "Manage a channel" LinkedIn panel: refresh the figures now, the two alarms
@@ -33,7 +35,9 @@ const RECONNECT_HREF = reconnectHref(ADS_LINKEDIN_PATH, LINKEDIN_ADS_PROVIDER);
 
 /** The business's managed LinkedIn campaigns. A failed read is not an error of the page: the parts that need it show nothing. */
 export function useLinkedInManaged() {
-  return useQuery({ queryKey: LINKEDIN_MANAGED_KEY, queryFn: () => linkedInAdsApi.managedCampaigns(), staleTime: 30_000, refetchOnWindowFocus: false, retry: false });
+  // Scoped to the business as well as the user's session, so switching business never shows the last one's campaigns. Invalidating LINKEDIN_MANAGED_KEY reaches every business's entry.
+  const businessId = useOptionalAuth()?.business?._id;
+  return useQuery({ queryKey: [...LINKEDIN_MANAGED_KEY, businessId ?? null], queryFn: () => linkedInAdsApi.managedCampaigns(), staleTime: 30_000, refetchOnWindowFocus: false, retry: false });
 }
 
 export function moneyText(value: number | undefined, currency?: string): string {
@@ -76,50 +80,107 @@ export function LinkedInSyncButton({ id }: { id: string }) {
     },
   });
   return (
-    <SdkButton aria-label="Refresh figures from LinkedIn now" className={SMALL_BTN_CLS} disabled={sync.isPending} onClick={() => sync.mutate()}>
+    <SdkButton className={SMALL_BTN_CLS} disabled={sync.isPending} onClick={() => sync.mutate()}>
       <RefreshCw className={`mr-1.5 size-3.5 ${sync.isPending ? "animate-spin" : ""}`} aria-hidden />
       {sync.isPending ? "Refreshing" : "Refresh figures now"}
     </SdkButton>
   );
 }
 
-/** "Archive": permanent, and LinkedIn cannot bring it back, so it asks first. Not offered for a campaign Peakhour holds no LinkedIn campaign for (the api refuses it). */
-export function LinkedInArchiveButton({ id, name, active, disabled }: { id: string; name: string; active: boolean; disabled?: boolean }) {
+const NEEDS_OWNER = "Changing a running campaign needs the owner or an admin.";
+
+/** What a failed status change says, one place for pause, start and archive (the old panel's cases). `onChanged` refreshes the row. */
+function statusFailure(err: unknown, verb: string, onChanged: () => void) {
+  const code = err instanceof ApiError ? err.code : undefined;
+  if (code === "NEEDS_REAUTH" || code === "NOT_CONNECTED") toast.error("LinkedIn needs a reconnect before changing campaigns.", { action: { label: "Reconnect", onClick: () => { window.location.href = RECONNECT_HREF; } } });
+  else if (code === "AD_ACCOUNT_NOT_AUTHORIZED") toastAdAccountNotAuthorized(err, "Changing campaigns");
+  else if (code === "AD_ACCOUNT_FORBIDDEN") toastAdAccountForbidden(err, "LinkedIn refused this ad account.");
+  else if (code === "INVALID_TRANSITION") { toast.error("That status change is not possible from the campaign's current state."); onChanged(); }
+  else if (code === "NO_PLATFORM_ID" || code === "VALIDATION_GROUP_ID_REQUIRED") toast.error("This campaign is missing its LinkedIn identity and cannot be changed from here. Contact support.");
+  else if (code === "RATE_LIMITED") toast.error("LinkedIn is rate-limiting us. Give it a minute and try again.");
+  // The change DID apply on LinkedIn and only Peakhour's record failed: the api's own sentence says so, and for a start it means spend began.
+  else if (code === "STATUS_PERSIST_FAILED") { onChanged(); toast.warning((err as ApiError).message, { duration: Infinity }); }
+  else toastUnhandledApiError(err, verb, "LinkedIn");
+}
+
+/**
+ * The LinkedIn campaign's header buttons, replacing the shared Pause / Resume pair (the old panel's safeguards, kept):
+ * Refresh figures; Pause (a running campaign; also a draft or review one in an ad account the business does not use, where it is the one thing left to do);
+ * Start (draft, review or paused only, behind a confirm that shows the budget and warns when no audience is set; off, with its reason, when the account is
+ * not used or cannot be confirmed, the campaign has no LinkedIn campaign group, or the person is not an owner or admin); Archive (owner or admin, behind a confirm).
+ * Nothing is offered for an archived campaign.
+ */
+export function LinkedInStatusActions({ id, name, canSpend }: { id: string; name: string; canSpend: boolean | undefined }) {
   const qc = useQueryClient();
-  const [asking, setAsking] = React.useState(false);
-  const archive = useMutation({
-    mutationFn: () => linkedInAdsApi.setStatus(id, "archived"),
-    onSuccess: () => {
-      toast.success("Campaign archived.");
-      setAsking(false);
-      void qc.invalidateQueries({ queryKey: LINKEDIN_MANAGED_KEY });
-      void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] });
+  const { row, account, locked } = useLinkedInRow(id);
+  const [asking, setAsking] = React.useState<"start" | "pause" | "archive" | null>(null);
+  const refresh = () => { void qc.invalidateQueries({ queryKey: LINKEDIN_MANAGED_KEY }); void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); };
+  const change = useMutation({
+    mutationFn: (next: "active" | "paused" | "archived") => linkedInAdsApi.setStatus(id, next),
+    onSuccess: (_d, next) => {
+      toast.success(next === "active" ? "Campaign started. LinkedIn will start delivery once its review passes." : next === "paused" ? "Campaign paused." : "Campaign archived.");
+      setAsking(null);
+      refresh();
     },
-    onError: (err) => {
-      setAsking(false);
-      const code = err instanceof ApiError ? err.code : undefined;
-      if (code === "INVALID_TRANSITION") toast.error("That status change is not possible from the campaign's current state.");
-      else if (code === "NEEDS_REAUTH" || code === "NOT_CONNECTED") toast.error("LinkedIn needs a reconnect before changing campaigns.", { action: { label: "Reconnect", onClick: () => { window.location.href = RECONNECT_HREF; } } });
-      else if (code === "STATUS_PERSIST_FAILED") { void qc.invalidateQueries({ queryKey: LINKEDIN_MANAGED_KEY }); toast.warning((err as ApiError).message, { duration: Infinity }); }
-      else toastUnhandledApiError(err, "archive the campaign", "LinkedIn");
-    },
+    onError: (err, next) => { setAsking(null); statusFailure(err, next === "archived" ? "archive the campaign" : "update the campaign", refresh); },
   });
+  if (!row?.platformCampaignId || row.status === "archived") return null;
+  const budget = row.budget;
+  const hasAudience = (editorTargeting(row.targeting)?.facets?.locations?.length ?? 0) > 0;
+  const running = row.status === "active";
+  const canPause = running || (account?.notUsed === true && ["draft", "review"].includes(row.status));
+  const startable = ["draft", "review", "paused"].includes(row.status);
+  const startReason = !canSpend ? NEEDS_OWNER
+    : locked ? (account?.notUsed ? "This campaign is in an ad account this business does not use, so it cannot be started." : "Peakhour cannot confirm which ad account this campaign is in, so it cannot be started.")
+    : !row.platformCampaignGroupId ? "This campaign has no LinkedIn campaign group, so it cannot be started from here."
+    : undefined;
+  const money = (n: number | undefined) => moneyText(n, row.currency);
   return (
     <>
-      <SdkButton aria-label="Archive this campaign" className={SMALL_BTN_CLS} disabled={disabled || archive.isPending} onClick={() => setAsking(true)}>Archive</SdkButton>
+      <LinkedInSyncButton id={id} />
+      {canPause && <SdkButton className={SMALL_BTN_CLS} disabled={change.isPending} onClick={() => setAsking("pause")}>Pause</SdkButton>}
+      {startable && !running && <SdkButton className={SMALL_BTN_CLS} disabled={change.isPending || startReason !== undefined} onClick={() => setAsking("start")}>{row.status === "paused" ? "Resume" : "Start"}</SdkButton>}
+      <SdkButton className={SMALL_BTN_CLS} disabled={change.isPending || !canSpend} onClick={() => setAsking("archive")}>Archive</SdkButton>
+      {(startReason && startable && !running) || !canSpend ? <span className="w-full text-micro text-muted-foreground" data-slot="linkedin-action-reason">{!canSpend ? NEEDS_OWNER : startReason}</span> : null}
       <ConfirmAction
-        open={asking}
-        onOpenChange={setAsking}
-        title="Archive this campaign?"
-        what={`"${name}" stops for good on LinkedIn${active ? " (it is running now)" : ""}. An archived campaign cannot be started again here or in Campaign Manager.`}
+        open={asking === "pause"}
+        onOpenChange={(o) => !o && setAsking(null)}
+        title="Pause this campaign?"
+        what="Its ads stop showing and stop spending. Nothing is deleted."
         where="LinkedIn, in Campaign Manager"
-        stops="For good"
+        stops="Until you resume it"
+        cost="Pausing costs nothing"
+        confirmLabel="Pause campaign"
+        cancelLabel="Not now"
+        pending={change.isPending}
+        onConfirm={() => change.mutate("paused")}
+      />
+      <ConfirmAction
+        open={asking === "start"}
+        onOpenChange={(o) => !o && setAsking(null)}
+        title="Start spending on this campaign?"
+        what={`"${name}" and its LinkedIn campaign group are started and submitted for delivery at ${money(budget?.daily)} a day${typeof budget?.total === "number" ? `, up to ${money(budget.total)} in all (Peakhour pauses it at that total)` : ""}. ${hasAudience ? "Its audience is set. LinkedIn reviews it, then delivers." : "No audience is set yet. Set one first, or LinkedIn will refuse delivery."}`}
+        where="LinkedIn, in Campaign Manager"
+        stops={budget?.total !== undefined ? `At ${money(budget.total)} spent, or its end date` : "Until you pause it"}
+        cost={`Real ad spend, ${money(budget?.daily)} a day`}
+        confirmLabel="Start and spend"
+        cancelLabel="Not yet"
+        pending={change.isPending}
+        onConfirm={() => change.mutate("active")}
+      />
+      <ConfirmAction
+        open={asking === "archive"}
+        onOpenChange={(o) => !o && setAsking(null)}
+        title="Archive this campaign?"
+        what={`"${name}" stops${running ? " (it is running now)" : ""} and cannot be restarted from Peakhour. It stays in LinkedIn Campaign Manager, where someone with access can unarchive it.`}
+        where="LinkedIn, in Campaign Manager"
+        stops="Peakhour cannot restart it"
         cost="Archiving costs nothing"
-        confirmLabel="Archive for good"
+        confirmLabel="Archive campaign"
         cancelLabel="Keep it"
         destructive
-        pending={archive.isPending}
-        onConfirm={() => archive.mutate()}
+        pending={change.isPending}
+        onConfirm={() => change.mutate("archived")}
       />
     </>
   );
@@ -173,12 +234,16 @@ export function LinkedInAlarms({ rows, link }: { rows: ManagedCampaign[]; link: 
   );
 }
 
+const ACCOUNTS_NOTE = <>Choose your ad accounts in <Link className="font-medium underline underline-offset-2" href="/dashboard/integrations">Connected accounts</Link> so Peakhour knows which of these campaigns it may start or change.</>;
+
 /** The Campaigns page's notice: every LinkedIn campaign of the business that is past its cap or its end date. Nothing when there is none, or when LinkedIn cannot be read. */
 export function LinkedInCampaignsNotice() {
   const q = useLinkedInManaged();
   const rows = (q.data?.campaigns ?? []).filter((r) => r.spendAlarm?.overCap || r.flightEndAlarm?.pastEnd);
-  if (rows.length === 0) return null;
-  return <LinkedInAlarms rows={rows} link />;
+  // No ad accounts chosen yet: which campaigns are in one of them is unknown, so none is locked. Said once, here.
+  const noAccounts = Array.isArray(q.data?.accounts) && q.data.accounts.length === 0 && (q.data.campaigns ?? []).length > 0;
+  if (rows.length === 0 && !noAccounts) return null;
+  return <>{rows.length > 0 && <LinkedInAlarms rows={rows} link />}{noAccounts && <p className="rounded-lg border border-warning/40 bg-warning/5 px-4 py-2.5 text-sm" data-slot="linkedin-accounts-note">{ACCOUNTS_NOTE}</p>}</>;
 }
 
 /** The campaign page's notice: the alarms of this one campaign. */
@@ -194,7 +259,7 @@ export function useLinkedInRow(id: string) {
   const q = useLinkedInManaged();
   const row = (q.data?.campaigns ?? []).find((r) => r._id === id);
   const account = row ? campaignAccountState(row, q.data?.accounts) : undefined;
-  return { row, account, locked: Boolean(account && (account.notUsed || account.unconfirmed)), isPending: q.isPending };
+  return { row, account, accounts: q.data?.accounts, locked: Boolean(account && (account.notUsed || account.unconfirmed)), isPending: q.isPending };
 }
 
 /**
@@ -202,7 +267,7 @@ export function useLinkedInRow(id: string) {
  * A campaign in an account the business does not use can be paused, not started or retargeted, and says so.
  */
 export function LinkedInOverviewExtras({ id }: { id: string }) {
-  const { row, account } = useLinkedInRow(id);
+  const { row, account, accounts } = useLinkedInRow(id);
   if (!row) return null;
   const perf = row.performance;
   const spent = row.budget?.spent ?? perf?.spend;
@@ -219,6 +284,7 @@ export function LinkedInOverviewExtras({ id }: { id: string }) {
         {syncedText ? `Figures last refreshed from LinkedIn ${syncedText}.` : "Figures have not been refreshed from LinkedIn yet."}
         {account?.line ? ` ${account.line}.` : ""}
       </p>
+      {Array.isArray(accounts) && accounts.length === 0 && <p className="text-sm text-muted-foreground">{ACCOUNTS_NOTE}</p>}
       {account?.notUsed && <p className="text-sm font-medium text-warning-on-tint">This campaign is in an ad account this business does not use. It can be paused here, not started or changed.</p>}
       {account?.unconfirmed && <p className="text-sm font-medium text-warning-on-tint">Peakhour cannot confirm which ad account this campaign is in. It can be paused here, not started or changed.</p>}
     </div>
@@ -235,6 +301,7 @@ export function LinkedInAudienceCard({ id, canChange }: { id: string; canChange:
   const { row, locked } = useLinkedInRow(id);
   const [saveOpen, setSaveOpen] = React.useState(false);
   const [libraryOpen, setLibraryOpen] = React.useState(false);
+  const [targetingOpen, setTargetingOpen] = React.useState(false);
   const confirm = useMutation({
     mutationFn: () => linkedInAdsApi.confirmAudience(id),
     onSuccess: (res) => { toast.success(res.alreadyConfirmed ? "Already noted. Thanks." : "Noted. We will stop calling this one unreviewed."); void qc.invalidateQueries({ queryKey: LINKEDIN_MANAGED_KEY }); },
@@ -271,13 +338,14 @@ export function LinkedInAudienceCard({ id, canChange }: { id: string; canChange:
       {unverified && <p className="text-micro text-muted-foreground">This is what we last recorded. We cannot confirm it still describes the campaign&rsquo;s current audience, so we are not saying who chose it.</p>}
       {row.status === "draft" && !prov?.basis?.length && mayChange && <p className="text-micro text-muted-foreground">Set the audience before starting the campaign: LinkedIn refuses delivery without one.</p>}
       <div className="flex flex-wrap items-center gap-2">
-        {unconfirmed && <><span className="text-micro text-muted-foreground">You can change it, or tell us it is right and we will learn from that.</span><SdkButton aria-label="Looks right" className={SMALL_BTN_CLS} disabled={confirm.isPending || !canChange || locked} onClick={() => confirm.mutate()}>{confirm.isPending ? "Saving" : "Looks right"}</SdkButton></>}
-        {mayChange && <SdkButton aria-label="Choose a saved audience" className={SMALL_BTN_CLS} onClick={() => setLibraryOpen(true)}>Choose a saved audience</SdkButton>}
-        {prov?.basis?.length && !unverified ? <SdkButton aria-label="Save as an audience" className={SMALL_BTN_CLS} onClick={() => setSaveOpen(true)}>Save as an audience</SdkButton> : null}
+        {unconfirmed && <><span className="text-micro text-muted-foreground">You can change it, or tell us it is right and we will learn from that.</span><SdkButton className={SMALL_BTN_CLS} disabled={confirm.isPending || !canChange || locked} onClick={() => confirm.mutate()}>{confirm.isPending ? "Saving" : "Looks right"}</SdkButton></>}
+        {mayChange && <SdkButton className={SMALL_BTN_CLS} onClick={() => setLibraryOpen(true)}>Choose a saved audience</SdkButton>}
+        {prov?.basis?.length && !unverified ? <SdkButton className={SMALL_BTN_CLS} onClick={() => setSaveOpen(true)}>Save as an audience</SdkButton> : null}
       </div>
       {!canChange && <p className="text-micro text-muted-foreground">Changing the audience of a campaign needs the owner or an admin.</p>}
       {saveOpen && <SaveAudienceDialog open={saveOpen} onOpenChange={setSaveOpen} campaignId={row._id} campaignName={row.name} />}
-      {libraryOpen && <UseSavedAudienceDialog open={libraryOpen} onOpenChange={setLibraryOpen} campaignId={row._id} campaignName={row.name} platform={row.platform} objective={row.objective} onApplied={() => void qc.invalidateQueries({ queryKey: LINKEDIN_MANAGED_KEY })} />}
+      {libraryOpen && <UseSavedAudienceDialog open={libraryOpen} onOpenChange={setLibraryOpen} campaignId={row._id} campaignName={row.name} platform={row.platform} objective={row.objective} onApplied={() => void qc.invalidateQueries({ queryKey: LINKEDIN_MANAGED_KEY })} onBuildByHand={() => setTargetingOpen(true)} />}
+      {targetingOpen && <TargetingDialog open={targetingOpen} onOpenChange={setTargetingOpen} campaign={row} />}
     </section>
   );
 }
