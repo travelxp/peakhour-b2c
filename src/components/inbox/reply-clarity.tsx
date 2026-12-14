@@ -119,6 +119,7 @@ export function TeachAssistantCard({ threadId, store, offer }: { threadId: strin
           className="w-full rounded-md border bg-background p-2 text-xs"
         />
       </label>
+      <p className="text-micro text-muted-foreground">The assistant may use this answer for any customer, so take out names, numbers and order details.</p>
       {!plan.ok && <p className="text-micro text-muted-foreground">{plan.problem}</p>}
       {error && (
         <p role="alert" className="text-xs text-warning-on-tint">

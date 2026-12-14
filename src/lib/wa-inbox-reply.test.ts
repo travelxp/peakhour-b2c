@@ -225,6 +225,9 @@ describe("INBOX: a reason whenever the reply box cannot show", () => {
   it("says why while offline", () => {
     expect(threadGate({ selected: sel, thread: undefined, isError: false, paused: true })).toMatchObject({ kind: "paused" });
   });
+  it("is still loading, not failed, while a read is on its way for another thread's data", () => {
+    expect(threadGate({ selected: sel, thread: { threadId: "whatsapp:111:8" }, isError: false, paused: false, fetching: true })).toEqual({ kind: "loading" });
+  });
   it("keeps a loaded thread's box when only a later refresh failed", () => {
     expect(threadGate({ selected: sel, thread: { threadId: sel }, isError: true, paused: false }).kind).toBe("ready");
   });
@@ -269,7 +272,10 @@ describe("INBOX: the with-a-person banner", () => {
     expect(withPersonBanner({ status: "escalated", escalatedAt: at, escalatedBy: null }, ctx)).toBe(
       "With a person since 10:32. The assistant handed this chat to your team, so the assistant stays silent until someone hands it back.",
     );
-    expect(withPersonBanner({ status: "escalated" }, ctx)).toMatch(/^With a person\. /);
+    expect(withPersonBanner({ status: "escalated", escalatedBy: null }, ctx)).toMatch(/^With a person\. /);
+  });
+  it("blames nobody when the api did not say who (an older deploy): a field that is absent is not the assistant", () => {
+    expect(withPersonBanner({ status: "escalated", escalatedAt: at }, ctx)).toBe("With a person since 10:32. The assistant stays silent until someone hands it back.");
   });
   it("puts the day on a stamp from another day", () => {
     expect(sinceLabel(new Date("2026-12-12T09:05:00").toISOString(), now)).toBe("12 Dec, 09:05");

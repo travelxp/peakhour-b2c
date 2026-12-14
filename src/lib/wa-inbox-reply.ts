@@ -1110,9 +1110,10 @@ export type ThreadGate = { kind: "ready" } | { kind: "loading" } | { kind: "paus
  * anything else drew nothing, so a failed read looked like a viewer role or a closed window. A thread that loaded is "ready" even when a
  * later refresh failed (the words on screen are still the thread's); an answer for a different id is never trusted (an error).
  */
-export function threadGate(args: { selected: string; thread: { threadId: string } | null | undefined; isError: boolean; paused: boolean }): ThreadGate {
+export function threadGate(args: { selected: string; thread: { threadId: string } | null | undefined; isError: boolean; paused: boolean; fetching?: boolean }): ThreadGate {
   if (args.thread && args.thread.threadId === args.selected) return { kind: "ready" };
-  if (args.thread || args.isError) return { kind: "error", reason: THREAD_LOAD_ERROR };
+  // an answer for another id is an error, unless a read is still on its way (then it is the old thread passing, not a failure)
+  if (args.isError || (args.thread && !args.fetching)) return { kind: "error", reason: THREAD_LOAD_ERROR };
   if (args.paused) return { kind: "paused", reason: THREAD_PAUSED };
   return { kind: "loading" };
 }
@@ -1139,7 +1140,7 @@ export function sinceLabel(iso: string | null | undefined, now: number): string 
   const t = iso ? Date.parse(iso) : NaN;
   if (!Number.isFinite(t)) return null;
   const d = new Date(t);
-  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false });
+  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   if (d.toDateString() === new Date(now).toDateString()) return time;
   return `${d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}, ${time}`;
 }
@@ -1158,7 +1159,9 @@ export function withPersonBanner(
   const since = sinceLabel(t.escalatedAt, ctx.now);
   const head = since ? `With a person since ${since}.` : "With a person.";
   const silent = "so the assistant stays silent until someone hands it back.";
-  if (!t.escalatedBy) return `${head} The assistant handed this chat to your team, ${silent}`;
+  // ★ONLY AN EXPLICIT null IS THE ASSISTANT: a field the api did not send (an older deploy) must not blame it for a person's take-over
+  if (t.escalatedBy === undefined) return `${head} The assistant stays silent until someone hands it back.`;
+  if (t.escalatedBy === null) return `${head} The assistant handed this chat to your team, ${silent}`;
   const who = ctx.currentUserId && t.escalatedBy === ctx.currentUserId ? "You" : (ctx.memberName(t.escalatedBy) ?? "A team member");
   return `${head} ${who} took over, ${silent}`;
 }
