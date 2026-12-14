@@ -3,9 +3,11 @@
 import * as React from "react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@ui-sdk/react/input";
 import { cn } from "@/lib/utils";
 import { priceLabel, type ConsolePrice } from "./price";
+
+// Loaded only when a dialog asks for typing, so the ui-sdk input is not in every page that has a confirm.
+const TypeToConfirmInput = React.lazy(() => import("./type-to-confirm-input"));
 
 /** Words for the cost line: a Peaks price, or a string you built (ad spend "₹2,500 ad spend", "billed by Meta"). Exported for tests. */
 export function costText(cost: ConsolePrice | string | undefined): string | undefined {
@@ -71,7 +73,7 @@ export function ConfirmAction(props: ConfirmActionProps) {
   const typing = !needsTyping ? null : (
     <label className="mt-2 grid gap-1 text-sm">
       <span>Type <b>{typeToConfirm}</b> to confirm</span>
-      <Input aria-label={`Type ${typeToConfirm} to confirm`} autoComplete="off" value={typed} onValueChange={setTyped} className="h-8 w-full rounded-md border bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+      <React.Suspense fallback={<div className="h-8" />}><TypeToConfirmInput name={typeToConfirm} value={typed} onChange={setTyped} /></React.Suspense>
     </label>
   );
   if (inline) {
