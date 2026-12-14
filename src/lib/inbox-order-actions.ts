@@ -36,14 +36,21 @@ export const ACTIONS_NOTE = "Each one asks you to confirm, then writes to Shopif
 // ── the key ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * The key the NEXT press goes out under. ★A double click or a retry of a dropped response must carry the SAME key (the api writes once per key); a
- * request the api REFUSED is a new decision, and its key is spent (the api answers the same key with the same refusal), so the next press mints one.
- * An "outcome unknown" or "in progress" answer keeps its key: a new one could do the thing twice.
+ * The key the NEXT press goes out under. ★A double click or a retry of a dropped response must carry the SAME key (the api writes once per key). A
+ * key is spent, and the next press mints another, only when the api said DEFINITELY that nothing was written: a 4xx refusal, or "could not reach the
+ * store" (it read nothing and wrote nothing). ★Everything else keeps its key: no answer at all, a 5xx or a gateway timeout with no code (the write may
+ * have happened: the same key then gets its recorded answer), an "outcome unknown" and an "in progress". A new key there could do the thing twice.
  */
 export function nextKey(prev: string, error: unknown): string {
-  if (!(error instanceof ApiError)) return prev; // no answer at all (a dropped connection): the retry is the same request
+  if (!(error instanceof ApiError)) return prev;
   if (error.code === "ORDER_ACTION_OUTCOME_UNKNOWN" || error.code === "ORDER_ACTION_IN_PROGRESS") return prev;
-  return mintIdempotencyKey();
+  if (error.code === "STORE_UNAVAILABLE") return mintIdempotencyKey();
+  return error.status >= 400 && error.status < 500 ? mintIdempotencyKey() : prev;
+}
+
+/** The api could not tell whether the write happened. ★The dialog then stops offering the button: the person checks the order in Shopify first, and a second press (or another amount) could do it twice. */
+export function isUnknownOutcome(error: unknown): boolean {
+  return error instanceof ApiError && error.code === "ORDER_ACTION_OUTCOME_UNKNOWN";
 }
 
 /** The api's own sentence for a refusal (it names the fix), else one with a next step. */

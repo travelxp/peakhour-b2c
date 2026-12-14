@@ -30,6 +30,7 @@ import {
   codeBody,
   codeDialog,
   doneToast,
+  isUnknownOutcome,
   nextKey,
   orderActionError,
   orderButtons,
@@ -52,9 +53,10 @@ import {
 
 type Which = "address" | "cancel" | "refund";
 
-function Shell({ open, onClose, title, description, children }: { open: boolean; onClose: () => void; title: string; description: string; children: React.ReactNode }) {
+function Shell({ open, onClose, title, description, pending, children }: { open: boolean; onClose: () => void; title: string; description: string; pending: boolean; children: React.ReactNode }) {
+  // ★NOT CLOSABLE WHILE A WRITE IS IN FLIGHT (Escape or a click outside would drop its answer: the toast, or the code for the reply box)
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+    <Dialog open={open} onOpenChange={(o) => !o && !pending && onClose()}>
       <DialogContent className="fixed top-1/2 left-1/2 z-50 max-h-[85vh] w-[min(30rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 space-y-3 overflow-y-auto rounded-lg border bg-background p-4 shadow-lg">
         <DialogTitle className="text-base font-semibold">{title}</DialogTitle>
         <DialogDescription className="sr-only">{description}</DialogDescription>
@@ -99,10 +101,11 @@ function CancelDialog({ threadId, order, onClose }: { threadId: string; order: P
   const [key, setKey] = useState(mintIdempotencyKey);
   const [notify, setNotify] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [locked, setLocked] = useState(false);
   const m = useCancelOrder(threadId, order.orderId);
   const copy = cancelDialog(order, notify);
   return (
-    <Shell open onClose={onClose} title={copy.title} description="Confirm cancelling this order.">
+    <Shell open onClose={onClose} title={copy.title} description="Confirm cancelling this order." pending={m.isPending}>
       <Lines lines={copy.lines} />
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} disabled={m.isPending} />
@@ -115,6 +118,7 @@ function CancelDialog({ threadId, order, onClose }: { threadId: string; order: P
         confirm={copy.confirm}
         tone="destructive"
         pending={m.isPending}
+        disabled={locked}
         onConfirm={() => {
           setError(null);
           m.mutate(
@@ -126,6 +130,7 @@ function CancelDialog({ threadId, order, onClose }: { threadId: string; order: P
               },
               onError: (e) => {
                 setError(orderActionError(e, "Cancelling the order"));
+                setLocked(isUnknownOutcome(e));
                 setKey((k) => nextKey(k, e));
               },
             },
@@ -143,27 +148,39 @@ function RefundDialog({ threadId, order, onClose }: { threadId: string; order: P
   const [qty, setQty] = useState<Record<string, number>>({});
   const [notify, setNotify] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [quote, setQuote] = useState<RefundQuote | null>(null);
+  const [quote, setQuote] = useState<{ sig: string; data: RefundQuote } | null>(null);
+  const [locked, setLocked] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const quoteM = useRefundQuote(threadId, order.orderId);
   const refundM = useRefundOrder(threadId, order.orderId);
   const req = refundRequest({ mode, amount, qty });
   const { mutate: askQuote } = quoteM;
+  const sig = JSON.stringify(req.ok ? req.request : null);
 
-  // what Shopify would refund for what is chosen, read again as the choice changes (a read: nothing is written)
+  // What Shopify would refund for what is chosen, read again as the choice changes (a read: nothing is written).
+  // ★THE QUOTE IS TAGGED WITH THE CHOICE IT WAS READ FOR and dropped the moment the choice changes, so the button never offers an amount for another choice.
   useEffect(() => {
+    let current = true;
     setLoadError(null);
-    askQuote(req.ok ? { request: req.request } : {}, {
-      onSuccess: (q) => setQuote(q),
-      onError: (e) => setLoadError(orderActionError(e, "Reading the refund")),
-    });
+    setQuote((q) => (q && q.sig === sig ? q : null));
+    const timer = setTimeout(() => {
+      askQuote(req.ok ? { request: req.request } : {}, {
+        onSuccess: (q) => current && setQuote({ sig, data: q }),
+        onError: (e) => current && setLoadError(orderActionError(e, "Reading the refund")),
+      });
+    }, 250);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [askQuote, mode, amount, qty, order.orderId]);
+  }, [askQuote, sig, order.orderId]);
 
-  const plan = req.ok && quote?.plan ? quote.plan : null;
-  const lines = quote?.lines ?? [];
+  const fresh = quote && quote.sig === sig ? quote.data : null;
+  const plan = req.ok && fresh?.plan ? fresh.plan : null;
+  const lines = (quote ?? { data: null }).data?.lines ?? [];
   return (
-    <Shell open onClose={onClose} title={refundTitle(order)} description="Confirm refunding this order.">
+    <Shell open onClose={onClose} title={refundTitle(order)} description="Confirm refunding this order." pending={refundM.isPending}>
       <fieldset className="space-y-1.5 text-sm" disabled={refundM.isPending}>
         <legend className="sr-only">What to refund</legend>
         <label className="flex items-center gap-2">
@@ -183,7 +200,7 @@ function RefundDialog({ threadId, order, onClose }: { threadId: string; order: P
             <li key={l.id} className="flex items-center justify-between gap-2">
               <span className="truncate">{l.name}</span>
               <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-                {l.unitPrice ? money({ amount: l.unitPrice, currency: quote?.currency ?? "" }) : ""}
+                {l.unitPrice ? money({ amount: l.unitPrice, currency: quote?.data.currency ?? "" }) : ""}
                 <Input
                   type="number"
                   min={0}
@@ -200,7 +217,7 @@ function RefundDialog({ threadId, order, onClose }: { threadId: string; order: P
         </ul>
       )}
       {mode === "amount" && (
-        <Input value={amount} inputMode="decimal" placeholder={`Amount in ${quote?.currency || "your store’s currency"}`} aria-label="Amount to refund" onChange={(e) => setAmount(e.target.value)} />
+        <Input value={amount} inputMode="decimal" placeholder={`Amount in ${quote?.data.currency || "your store’s currency"}`} aria-label="Amount to refund" onChange={(e) => setAmount(e.target.value)} />
       )}
       <p className="text-sm" data-testid="refund-sentence">
         {req.ok ? refundSentence(order, plan, req.request.mode) : req.reason}
@@ -217,7 +234,7 @@ function RefundDialog({ threadId, order, onClose }: { threadId: string; order: P
         confirm={plan ? `Refund ${money({ amount: plan.amount, currency: plan.currency })}` : "Refund"}
         tone="destructive"
         pending={refundM.isPending}
-        disabled={!plan}
+        disabled={!plan || locked}
         onConfirm={() => {
           if (!req.ok) return;
           setError(null);
@@ -230,6 +247,7 @@ function RefundDialog({ threadId, order, onClose }: { threadId: string; order: P
               },
               onError: (e) => {
                 setError(orderActionError(e, "Refunding the order"));
+                setLocked(isUnknownOutcome(e));
                 setKey((k) => nextKey(k, e));
               },
             },
@@ -256,10 +274,11 @@ function AddressDialog({ threadId, order, onClose }: { threadId: string; order: 
   const [key, setKey] = useState(mintIdempotencyKey);
   const [form, setForm] = useState<AddressForm>(EMPTY_ADDRESS);
   const [error, setError] = useState<string | null>(null);
+  const [locked, setLocked] = useState(false);
   const m = useChangeAddress(threadId, order.orderId);
   const copy = addressDialog(order);
   return (
-    <Shell open onClose={onClose} title={copy.title} description="Confirm changing this order's shipping address.">
+    <Shell open onClose={onClose} title={copy.title} description="Confirm changing this order's shipping address." pending={m.isPending}>
       <Lines lines={copy.lines} />
       <div className="grid grid-cols-2 gap-2">
         {ADDRESS_FIELDS.map(([field, label, hint]) => (
@@ -275,6 +294,7 @@ function AddressDialog({ threadId, order, onClose }: { threadId: string; order: 
         closeLabel="Keep the address"
         confirm={copy.confirm}
         pending={m.isPending}
+        disabled={locked}
         onConfirm={() => {
           const body = addressBody(form);
           if (!body.ok) {
@@ -291,6 +311,7 @@ function AddressDialog({ threadId, order, onClose }: { threadId: string; order: 
               },
               onError: (e) => {
                 setError(orderActionError(e, "Changing the address"));
+                setLocked(isUnknownOutcome(e));
                 setKey((k) => nextKey(k, e));
               },
             },
@@ -339,10 +360,11 @@ function CodeDialog({ threadId, onInsert, onClose }: { threadId: string; onInser
   const [key, setKey] = useState(mintIdempotencyKey);
   const [form, setForm] = useState<CodeForm>(DEFAULT_CODE_FORM);
   const [error, setError] = useState<string | null>(null);
+  const [locked, setLocked] = useState(false);
   const m = useSendDiscountCode(threadId);
   const copy = codeDialog(form);
   return (
-    <Shell open onClose={onClose} title={copy.title} description="Confirm making a discount code for this customer.">
+    <Shell open onClose={onClose} title={copy.title} description="Confirm making a discount code for this customer." pending={m.isPending}>
       <Lines lines={copy.lines} />
       <fieldset className="flex gap-4 text-sm" disabled={m.isPending}>
         <legend className="sr-only">Kind of discount</legend>
@@ -369,6 +391,7 @@ function CodeDialog({ threadId, onInsert, onClose }: { threadId: string; onInser
         closeLabel="Don’t make a code"
         confirm={copy.confirm}
         pending={m.isPending}
+        disabled={locked}
         onConfirm={() => {
           const body = codeBody(form);
           if (!body.ok) {
@@ -385,6 +408,7 @@ function CodeDialog({ threadId, onInsert, onClose }: { threadId: string; onInser
               },
               onError: (e) => {
                 setError(orderActionError(e, "Making the code"));
+                setLocked(isUnknownOutcome(e));
                 setKey((k) => nextKey(k, e));
               },
             },

@@ -10,6 +10,7 @@ import {
   codeBody,
   codeDialog,
   doneToast,
+  isUnknownOutcome,
   EMPTY_ADDRESS,
   DEFAULT_CODE_FORM,
   nextKey,
@@ -138,6 +139,19 @@ describe("the key", () => {
     const k = nextKey("k1", refused);
     expect(k).not.toBe("k1");
     expect(k.startsWith("inbox-")).toBe(true);
+  });
+  it("a 5xx or a timeout with no code keeps the key: the write may have happened, and the same key gets its recorded answer", () => {
+    expect(nextKey("k1", new ApiError("INTERNAL", "x", 500))).toBe("k1");
+    expect(nextKey("k1", new ApiError("GATEWAY_TIMEOUT", "x", 504))).toBe("k1");
+  });
+  it("'could not reach the store' (nothing was read or written) spends the key; so does any 4xx", () => {
+    expect(nextKey("k1", new ApiError("STORE_UNAVAILABLE", "x", 502))).not.toBe("k1");
+    expect(nextKey("k1", new ApiError("VALIDATION_ERROR", "x", 400))).not.toBe("k1");
+  });
+  it("an unknown outcome locks the dialog's button", () => {
+    expect(isUnknownOutcome(new ApiError("ORDER_ACTION_OUTCOME_UNKNOWN", "x", 502))).toBe(true);
+    expect(isUnknownOutcome(refused)).toBe(false);
+    expect(isUnknownOutcome(new Error("x"))).toBe(false);
   });
   it("an unknown outcome or an in-progress answer keeps the key, so nothing is done twice", () => {
     expect(nextKey("k1", new ApiError("ORDER_ACTION_OUTCOME_UNKNOWN", "x", 502))).toBe("k1");

@@ -180,6 +180,10 @@ describe("G1: order actions in the panel follow what the api offers", () => {
     withActions({ cancel: false, refund: false, address: false }, true);
     expect(html("editor")).not.toContain("Send a discount code");
   });
+  it("the note is not shown for a code button that is not there", () => {
+    withActions({ cancel: false, refund: false, address: false }, true);
+    expect(html("editor")).not.toContain("Each one asks you to confirm");
+  });
   it("a store that is not connected, or whose orders did not load, offers nothing", () => {
     h.panel.data = base({ orders: { state: "unavailable", items: [], nextCursor: null, lifetime: null, windowLimited: false, canSendCode: true } });
     expect(html("owner", () => {})).not.toContain("Send a discount code");

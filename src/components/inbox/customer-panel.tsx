@@ -224,7 +224,7 @@ export function CustomerPanel({ threadId, role, onInsertReply }: { threadId: str
           {orders.state === "ok" && orders.windowLimited && <p className="text-micro text-muted-foreground">{WINDOW_LIMITED_NOTE}</p>}
           {orders.state === "ok" && orders.items.length === 0 && <p className="text-xs text-muted-foreground">{ORDERS_EMPTY}</p>}
           {orders.state === "ok" && orders.canSendCode && onInsertReply && <SendCode threadId={threadId} onInsert={onInsertReply} />}
-          {orders.state === "ok" && (orders.canSendCode || orders.items.some((o) => orderButtons(o.actions).length > 0)) && <ActionsNote />}
+          {orders.state === "ok" && ((orders.canSendCode && onInsertReply) || orders.items.some((o) => orderButtons(o.actions).length > 0)) && <ActionsNote />}
           {orders.state === "unavailable" && (
             <Button size="xs" variant="outline" onClick={() => void q.refetch()}>
               Try again
