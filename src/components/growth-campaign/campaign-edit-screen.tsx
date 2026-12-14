@@ -44,6 +44,8 @@ import { useStartedPlans } from "./use-plan-drafts";
 import { PlanResultCard } from "./started-screen";
 import { VIEWER_PAUSE_NOTE, useCanPause } from "./use-can-pause";
 import { MetaAdsTab } from "./meta-ads-tab";
+import { MetaAdSetSettings } from "./meta-adset-settings";
+import { adSetsBudgetWords, reviewAdSets, type AdSetEdits } from "./meta-adset-edit";
 import { LinkedInAudienceCard, LinkedInCampaignNotice, LinkedInOverviewExtras, LinkedInStatusActions } from "./linkedin-campaign-parts";
 
 function moneyIn(currency: string | undefined) {
@@ -124,18 +126,28 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
   const [extras, setExtras] = React.useState<ExtraChanges>({});
   const writableQ = useQuery({ queryKey: ["growth-campaign-writable", detail.channel], staleTime: 10 * 60_000, retry: false, queryFn: () => campaignEditApi.writable(detail.channel) });
   const apiKeys = writableQ.data?.settings;
-  // A campaign whose budget lives on its ad sets is changed on the ad set (Ads tab): the campaign's own budget editors are not offered.
-  const writableFields = React.useMemo(() => writableFieldsFor(detail.channel, apiKeys).filter((k) => !(detail.budgetOnAdSets && (k === "dailyBudget" || k === "lifetimeBudget"))), [detail.channel, detail.budgetOnAdSets, apiKeys]);
+  /** Instagram and Facebook: the changes held per ad set (budget, dates, audience), sent beside the campaign's own in the one Review and save. */
+  const [adSetEdits, setAdSetEdits] = React.useState<AdSetEdits>({});
+  const hasAdSets = detail.channel === "meta" && (detail.adSets?.length ?? 0) > 0;
+  // With the ad sets listed, an ad set's dates, countries and ages are changed on the ad set (Settings, "Ad set · name"), and a campaign whose budget lives on its ad sets has no budget editor of its own.
+  const writableFields = React.useMemo(
+    () => writableFieldsFor(detail.channel, apiKeys).filter((k) => !(hasAdSets && (k === "startDate" || k === "endDate" || k === "countries" || k === "ageMin" || k === "ageMax" || (detail.budgetOnAdSets && (k === "dailyBudget" || k === "lifetimeBudget"))))),
+    [detail.channel, detail.budgetOnAdSets, hasAdSets, apiKeys],
+  );
   const startedPlans = useStartedPlans();
   const fromPlan = React.useMemo(() => planOf(startedPlans.plans, detail.channel, detail.id), [startedPlans.plans, detail.channel, detail.id]);
   const [reviewing, setReviewing] = React.useState(false);
   const [pausing, setPausing] = React.useState(false);
   const eff = effectiveChanges(changes, detail.current);
   const extraCount = Object.keys(extras).length;
-  const n = changeCount(changes, detail.current) + extraCount;
-  const raise = budgetRaise(eff, detail.current);
-  const extra = extraSpend(eff, detail.current, new Date());
-  const restarts = mayRestartLearning(detail.channel, eff, detail.current) || Object.values(extras).some((e) => e.learn);
+  const adReview = React.useMemo(() => reviewAdSets(detail.adSets ?? [], adSetEdits, money, new Date()), [detail.adSets, adSetEdits, money]);
+  const n = changeCount(changes, detail.current) + extraCount + adReview.count;
+  const ownRaise = budgetRaise(eff, detail.current);
+  const ownExtra = extraSpend(eff, detail.current, new Date());
+  const raise = { ...ownRaise, raises: ownRaise.raises || adReview.raises };
+  // The most extra spend from every raise held: unknown (no end date) when any one is.
+  const extra = ownRaise.raises && ownExtra === null ? null : adReview.raises && adReview.extra === null ? null : (ownRaise.raises ? (ownExtra ?? 0) : 0) + (adReview.raises ? (adReview.extra ?? 0) : 0);
+  const restarts = mayRestartLearning(detail.channel, eff, detail.current) || Object.values(extras).some((e) => e.learn) || adReview.restarts;
   const active = detail.status === "active" || detail.status === "enabled";
 
   // LinkedIn's audience rows write one `targeting` setting that replaces the whole audience: the edited rows are laid over the audience the campaign holds (the last saved change, else the plan's).
@@ -149,22 +161,36 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
     ...(targetingChange ? [targetingChange] : []),
   ];
   const saveInput = (dryRun: boolean) => ({ changes: body, ...(detail.adSetId ? { adSetId: detail.adSetId } : {}), ...(detail.currency ? { currency: detail.currency } : {}), ...(dryRun ? { dryRun: true } : {}) });
+  // One request for the campaign's own changes, then one per ad set that has changes (the api writes an ad set's changes on that ad set).
+  const requests = (dryRun: boolean) => [
+    ...(body.length > 0 ? [saveInput(dryRun)] : []),
+    ...adReview.groups.map((g) => ({ changes: g.body, adSetId: g.adSetId, ...(detail.currency ? { currency: detail.currency } : {}), ...(dryRun ? { dryRun: true } : {}) })),
+  ];
+  /** How many requests of the real save landed, so a refusal part-way says that some changes were saved first. */
+  const landed = React.useRef(0);
   /** The api's answer to "does this restart learning?", read before the review opens (it writes nothing). */
   const [preview, setPreview] = React.useState<RelearnAnswer | null>(null);
   const review = useMutation({
-    mutationFn: () => campaignEditApi.save(detail.channel, detail.id, saveInput(true)),
+    mutationFn: async () => {
+      const rs = await Promise.all(requests(true).map((i) => campaignEditApi.save(detail.channel, detail.id, i)));
+      return rs.length === 1 ? rs[0]! : { relearn: { will: rs.some((r) => r.relearn?.will), reasons: [...new Set(rs.flatMap((r) => r.relearn?.reasons ?? []))] } };
+    },
     onSuccess: (r) => { setPreview(r.relearn); setReviewing(true); },
     onError: (e) => toast.error(refusalOf(e, "We could not check those changes. Nothing changed.").message),
   });
   const save = useMutation({
-    mutationFn: () => campaignEditApi.save(detail.channel, detail.id, saveInput(false)),
-    onSuccess: () => { toast.success("Changes saved."); setChanges({}); setExtras({}); setReviewing(false); void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); void qc.invalidateQueries({ queryKey: ["growth-campaign-changes"] }); refetch(); },
+    mutationFn: async () => {
+      landed.current = 0;
+      for (const i of requests(false)) { await campaignEditApi.save(detail.channel, detail.id, i); landed.current++; }
+    },
+    onSuccess: () => { toast.success("Changes saved."); setChanges({}); setExtras({}); setAdSetEdits({}); setReviewing(false); void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); void qc.invalidateQueries({ queryKey: ["growth-campaign-changes"] }); refetch(); },
     onError: (e) => {
       const r = refusalOf(e, "Those changes were not saved. Nothing changed.");
-      toast.error(r.message);
+      const earlier = landed.current > 0 && !r.partial;
+      toast.error(earlier ? `${r.message} Some changes were saved first; they are in Changes.` : r.message);
       setReviewing(false);
       // Part of the batch may have landed: show the campaign as the channel now holds it.
-      if (r.partial) { void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); void qc.invalidateQueries({ queryKey: ["growth-campaign-changes"] }); refetch(); }
+      if (r.partial || earlier) { void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); void qc.invalidateQueries({ queryKey: ["growth-campaign-changes"] }); refetch(); }
     },
   });
 
@@ -183,7 +209,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
   const tabs = [
     { key: "overview", label: "Overview" },
     { key: "settings", label: "Settings" },
-    { key: "ads", label: "Ads", count: detail.ads.length },
+    { key: "ads", label: "Ads", count: hasAdSets ? undefined : detail.ads.length },
     { key: "changes", label: "Changes" },
   ];
   // A settings write can raise spend, so the api lets only the owner or an admin save (and undo).
@@ -191,6 +217,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
   const whatLines = [
     ...(Object.keys(eff) as Array<keyof CampaignChanges>).map((f) => `${FIELD_LABEL[f]}: ${fieldText(f, detail.current[f as keyof typeof detail.current], money)} to ${fieldText(f, eff[f], money)}.`),
     ...Object.values(extras).map((e) => `${e.label}: ${e.fromText} to ${e.toText}.`),
+    ...adReview.lines,
     raise.raises ? (extra === null ? "The raise has no end date, so it keeps spending the higher amount until you stop it." : `Up to ${money(extra)} more ad spend before it ends.`) : "No increase in ad spend.",
     ...(preview?.will ? preview.reasons : restarts && !preview ? ["The channel will relearn for about a week; results may wobble."] : []),
   ].filter(Boolean).join(" ");
@@ -220,15 +247,16 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
           <b>{n} {n === 1 ? "change" : "changes"} not saved yet.</b>
           {restarts && <span>One of them can restart the channel&rsquo;s learning for about a week.</span>}
           <span className="flex-1" />
-          <Button size="sm" variant="outline" onClick={() => { setChanges({}); setExtras({}); }}>Discard</Button>
-          <Button size="sm" disabled={blockedRaise || review.isPending} onClick={() => review.mutate()}>Review and save</Button>
+          <Button size="sm" variant="outline" onClick={() => { setChanges({}); setExtras({}); setAdSetEdits({}); }}>Discard</Button>
+          <Button size="sm" disabled={blockedRaise || review.isPending || adReview.problem !== null} onClick={() => review.mutate()}>Review and save</Button>
           {blockedRaise && <span className="w-full text-micro">Changing a running campaign needs the owner or an admin.</span>}
+          {adReview.problem && <span role="alert" className="w-full text-micro text-destructive">{adReview.problem}</span>}
         </div>
       )}
 
       {tab === "overview" && <><Overview detail={detail} money={money} plan={fromPlan} />{detail.channel === "linkedin" && <LinkedInOverviewExtras id={detail.id} />}</>}
       {tab === "settings" && detail.channel === "linkedin" && <LinkedInAudienceCard id={detail.id} canChange={canSpend === true} />}
-      {tab === "settings" && <SettingsTab audience={audienceBase} detail={detail} changes={changes} setChanges={setChanges} extras={extras} setExtras={setExtras} apiKeys={apiKeys} writableFields={writableFields} plan={fromPlan} money={money} manager={manager.name} managerUrl={manager.url} />}
+      {tab === "settings" && <SettingsTab adSetEdits={adSetEdits} setAdSetEdits={setAdSetEdits} audience={audienceBase} detail={detail} changes={changes} setChanges={setChanges} extras={extras} setExtras={setExtras} apiKeys={apiKeys} writableFields={writableFields} plan={fromPlan} money={money} manager={manager.name} managerUrl={manager.url} />}
       {tab === "ads" && detail.channel === "meta" && <MetaAdsTab detail={detail} canSpend={canSpend} onChanged={refetch} />}
       {tab === "ads" && detail.channel !== "meta" && <AdsTab detail={detail} manager={manager.name} managerUrl={manager.url} canSpend={canSpend === true} refetch={refetch} />}
       {tab === "changes" && <ChangesTab detail={detail} money={money} manager={manager.name} canUndo={canSpend === true} plan={fromPlan} />}
@@ -282,6 +310,8 @@ function Overview({ detail, money, plan }: { detail: CampaignDetail; money: (n: 
     queryKey: ["growth-campaign-insights", detail.channel, detail.id, w.from, w.to],
     // Meta's own read also answers reach and frequency, which the held days do not carry.
     enabled: detail.channel === "meta" && !held.isPending,
+    // One read per window: it is not asked again while nothing has changed.
+    staleTime: 5 * 60_000,
     retry: false,
     queryFn: () => metaAdsApi.insights([detail.id], w.from, w.to),
   });
@@ -310,7 +340,7 @@ function Overview({ detail, money, plan }: { detail: CampaignDetail; money: (n: 
         <Tile label="Cost per result" value={costPerResult !== undefined ? fmt(costPerResult) : undefined} na={costPerResult === undefined ? (t || m ? "Needs results to work out" : why("Cost per result")) : undefined}  source={resultsSource}/>
         {detail.channel === "meta" && <Tile label="Reach" value={m?.reach?.toLocaleString()} na={m?.reach === undefined ? (live.isPending ? "Loading" : live.isError ? "Reach could not be read just now" : "Meta did not report reach for this window") : undefined} source="Meta, read just now" />}
         {detail.channel === "meta" && <Tile label="Frequency" value={frequency !== undefined ? frequency.toFixed(2) : undefined} na={frequency === undefined ? (live.isPending ? "Loading" : "Needs reach to work out") : undefined} source="Impressions per person reached" />}
-        <Tile label="Budget" value={detail.current.dailyBudget !== undefined ? `${money(detail.current.dailyBudget)} a day` : detail.current.lifetimeBudget !== undefined ? `${money(detail.current.lifetimeBudget)} in all` : undefined} na={detail.current.dailyBudget === undefined && detail.current.lifetimeBudget === undefined ? "The channel reported no budget" : undefined} />
+        <Tile label="Budget" value={detail.budgetOnAdSets ? adSetsBudgetWords(detail.adSets ?? [], money) : detail.current.dailyBudget !== undefined ? `${money(detail.current.dailyBudget)} a day` : detail.current.lifetimeBudget !== undefined ? `${money(detail.current.lifetimeBudget)} in all` : undefined} na={!detail.budgetOnAdSets && detail.current.dailyBudget === undefined && detail.current.lifetimeBudget === undefined ? "The channel reported no budget" : undefined} />
       </TileGrid>
       {failed && <ErrorState what="this campaign's results" onRetry={() => void held.refetch()} />}
       {plan?.result && <PlanResultCard result={plan.result} money={money} />}
@@ -388,7 +418,7 @@ function AdsTab({ detail, manager, managerUrl, canSpend, refetch }: { detail: Ca
   );
 }
 
-function SettingsTab({ detail, changes, setChanges, extras, setExtras, apiKeys, writableFields, plan, money, manager, managerUrl, audience }: { audience: { rows: Record<string, SettingValue>; known: boolean }; detail: CampaignDetail; changes: CampaignChanges; setChanges: React.Dispatch<React.SetStateAction<CampaignChanges>>; extras: ExtraChanges; setExtras: React.Dispatch<React.SetStateAction<ExtraChanges>>; apiKeys: readonly string[] | undefined; writableFields: ReadonlyArray<keyof CampaignChanges>; plan: CampaignPlan | undefined; money: (n: number) => string; manager: string; managerUrl: string }) {
+function SettingsTab({ adSetEdits, setAdSetEdits, detail, changes, setChanges, extras, setExtras, apiKeys, writableFields, plan, money, manager, managerUrl, audience }: { adSetEdits: AdSetEdits; setAdSetEdits: React.Dispatch<React.SetStateAction<AdSetEdits>>; audience: { rows: Record<string, SettingValue>; known: boolean }; detail: CampaignDetail; changes: CampaignChanges; setChanges: React.Dispatch<React.SetStateAction<CampaignChanges>>; extras: ExtraChanges; setExtras: React.Dispatch<React.SetStateAction<ExtraChanges>>; apiKeys: readonly string[] | undefined; writableFields: ReadonlyArray<keyof CampaignChanges>; plan: CampaignPlan | undefined; money: (n: number) => string; manager: string; managerUrl: string }) {
   const { spec: specMap, isPending, isError, refetch } = useChannelSettingsSpec();
   const spec = specMap[detail.channel];
   const [open, setOpen] = React.useState<string | null>(null);
@@ -400,6 +430,8 @@ function SettingsTab({ detail, changes, setChanges, extras, setExtras, apiKeys, 
     // A row the api lets a running campaign write, with no live editor of this page's own: its spec editor, from the value the plan started it with.
     const extraKey = fields.length === 0 && !locked ? extraKeyFor(r, apiKeys) : undefined;
     const editing = open === r.key;
+    // Instagram and Facebook with its ad sets listed: dates, countries and ages (and a budget that lives on the ad sets) are the ad sets' own, edited under "Ad set · name".
+    const perAdSet = detail.channel === "meta" && (detail.adSets?.length ?? 0) > 0 && (r.liveKeys ?? []).some((k) => ["startDate", "endDate", "countries", "ageMin", "ageMax"].includes(k) || (detail.budgetOnAdSets === true && (k === "dailyBudget" || k === "lifetimeBudget")));
     const changed = (extraKey !== undefined && extras[storeKeyOf(r, extraKey)] !== undefined) || fields.some((f) => changes[f] !== undefined && JSON.stringify(changes[f]) !== JSON.stringify(detail.current[f as keyof typeof detail.current]));
     return (
       <div key={r.key} className={cn("grid gap-x-4 gap-y-1 px-3 py-2.5 text-sm sm:grid-cols-[11rem_minmax(0,1fr)_auto]", changed && "bg-brand-soft/60")}>
@@ -417,6 +449,8 @@ function SettingsTab({ detail, changes, setChanges, extras, setExtras, apiKeys, 
             <><b className="block font-medium">{r.startText}</b><SettingEditor row={r} channel={detail.channel} value={undefined} onChange={() => undefined} /></>
           ) : locked ? (
             <span className="block text-muted-foreground">{lockedWayOut()}</span>
+          ) : perAdSet ? (
+            <span className="block text-muted-foreground">Set on each ad set. Change it under &ldquo;Ad set&rdquo; below.</span>
           ) : (
             <span className="block text-muted-foreground">Set in {manager}. <a className="underline" href={managerUrl} target="_blank" rel="noreferrer noopener">Change in {manager}</a></span>
           )}
@@ -433,7 +467,7 @@ function SettingsTab({ detail, changes, setChanges, extras, setExtras, apiKeys, 
   return (
     <section className="space-y-3 rounded-lg border bg-card p-4">
       <header className="flex items-baseline gap-2"><h2 className="font-display text-base font-semibold">Settings</h2><span className="text-micro text-muted-foreground">every setting {spec?.label ?? "the channel"} offers · grey ones are locked after start</span></header>
-      {detail.budgetOnAdSets && <p data-slot="budget-on-ad-sets" className="text-sm text-muted-foreground">This campaign&rsquo;s budget is set on its ad sets. Change an ad set&rsquo;s budget on the Ads tab.</p>}
+      {detail.budgetOnAdSets && <p data-slot="budget-on-ad-sets" className="text-sm text-muted-foreground">This campaign&rsquo;s budget is set on its ad sets. Change an ad set&rsquo;s budget under &ldquo;Ad set&rdquo; below.</p>}
       {writableFields.length === 0 && <p className="text-sm text-muted-foreground">Peakhour can pause or resume this campaign. Every other setting is changed in <a className="underline" href={managerUrl} target="_blank" rel="noreferrer noopener">{manager}</a>.</p>}
       {writableFields.includes("name") && (
         <div className="divide-y rounded-lg border">
@@ -451,6 +485,7 @@ function SettingsTab({ detail, changes, setChanges, extras, setExtras, apiKeys, 
           <div className="divide-y rounded-lg border">{g.rows.map(renderRow)}</div>
         </div>
       ))}
+      {detail.channel === "meta" && <MetaAdSetSettings detail={detail} edits={adSetEdits} setEdits={setAdSetEdits} money={money} />}
     </section>
   );
 }

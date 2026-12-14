@@ -28,8 +28,6 @@ export interface MetaAdSetRow {
   finerGeo: boolean;
   /** Made outside Peakhour: the api refuses every change, so no control is offered. */
   outside: boolean;
-  /** Its ads, when this page already read them; absent: the row reads them when it opens. */
-  ads?: CampaignDetail["ads"];
 }
 
 export interface CampaignDetail {
@@ -47,7 +45,7 @@ export interface CampaignDetail {
   currency?: string;
   current: CampaignCurrent;
   spent?: number;
-  /** Instagram and Facebook: every ad set of the campaign (the first {@link META_AD_SETS_READ} carry their ads). */
+  /** Instagram and Facebook: every ad set of the campaign. Its ads are read by the Ads tab, per ad set, when opened. */
   adSets?: MetaAdSetRow[];
   /** Instagram and Facebook: the campaign has no budget of its own; its ad sets do, and a budget change is made on the ad set. */
   budgetOnAdSets?: true;
@@ -72,9 +70,6 @@ export type CampaignDetailState =
 
 const day = (iso?: string | null) => (iso ? iso.slice(0, 10) : undefined);
 
-/** How many ad sets have their ads read with the campaign; the others read theirs when opened (each read is a Graph call). */
-export const META_AD_SETS_READ = 10;
-
 const positive = (v: string | undefined) => (typeof v === "string" && /^\d+$/.test(v) && Number(v) > 0 ? v : undefined);
 export const metaAdRows = (ads: Awaited<ReturnType<typeof metaAdsApi.listAds>>["ads"]): CampaignDetail["ads"] =>
   ads.map((a) => ({ id: a.id, name: a.name, status: a.status.toLowerCase(), ...(a.effectiveStatus ? { effectiveStatus: a.effectiveStatus } : {}), ...(a.reviewFeedback?.length ? { reviewFeedback: a.reviewFeedback } : {}), ...(a.onRecord === false ? { outside: true as const } : {}) }));
@@ -90,14 +85,14 @@ export async function loadMeta(id: string, account: string | undefined): Promise
   if (!c) return null;
   const { adSets, truncated: adSetsTruncated } = await metaAdsApi.listAdSets(acct, id);
   const adSet = adSets[0];
-  // The first ad sets' ads are read now (in parallel); a failed read leaves that ad set's ads for its row to read when opened, never "no ads".
-  const read = await Promise.all(adSets.slice(0, META_AD_SETS_READ).map((s) => metaAdsApi.listAds(acct, s.id).then((r) => r.ads).catch(() => null)));
-  const ads = read.flatMap((r) => r ?? []);
+  // ★No ads are read here: each ad set reads its own when the Ads tab opens it (a Graph call each), so landing on the page costs the campaign list and the ad set list only.
   const geo = (adSet?.targeting?.geo_locations as { countries?: string[] } | undefined)?.countries;
   const major = (v?: string) => (v ? minorToMajor(Number(v), currency ?? "") : undefined);
-  const daily = major(c.dailyBudget) ?? major(adSet?.dailyBudget);
-  const lifetime = major(c.lifetimeBudget) ?? major(adSet?.lifetimeBudget);
-  const adSetRows: MetaAdSetRow[] = adSets.map((s, i) => {
+  const budgetOnAdSets = !positive(c.dailyBudget) && !positive(c.lifetimeBudget) && adSets.some((s) => positive(s.dailyBudget) || positive(s.lifetimeBudget));
+  // A campaign with no budget of its own reports none: the first ad set's budget is never shown as the campaign's.
+  const daily = major(c.dailyBudget) ?? (budgetOnAdSets ? undefined : major(adSet?.dailyBudget));
+  const lifetime = major(c.lifetimeBudget) ?? (budgetOnAdSets ? undefined : major(adSet?.lifetimeBudget));
+  const adSetRows: MetaAdSetRow[] = adSets.map((s) => {
     const t = readTargeting(s.targeting);
     const sMajor = (v?: string) => { const p = positive(v); return p ? minorToMajor(Number(p), currency ?? "") : undefined; };
     return {
@@ -105,17 +100,15 @@ export async function loadMeta(id: string, account: string | undefined): Promise
       startDate: day(s.startTime), endDate: day(s.endTime) ?? null,
       countries: t.countries.length ? t.countries : undefined, ageMin: t.ageMin ? Number(t.ageMin) : undefined, ageMax: t.ageMax ? Number(t.ageMax) : undefined,
       finerGeo: t.finerGeo, outside: s.onRecord === false,
-      ...(i < META_AD_SETS_READ && read[i] ? { ads: metaAdRows(read[i]!) } : {}),
     };
   });
-  const budgetOnAdSets = !positive(c.dailyBudget) && !positive(c.lifetimeBudget) && adSets.some((s) => positive(s.dailyBudget) || positive(s.lifetimeBudget));
   return {
     channel: "meta", id, account: acct, adSetId: adSet?.id, adSets: adSetRows, ...(budgetOnAdSets ? { budgetOnAdSets: true as const } : {}), ...(adSetsTruncated ? { adSetsMore: true } : {}), ...(adAccount?.timezone ? { timezone: adAccount.timezone } : {}), name: c.name, status: c.status.toLowerCase(), objective: c.objective, currency,
     current: {
       name: c.name, dailyBudget: daily, lifetimeBudget: lifetime, startDate: day(adSet?.startTime ?? c.startTime), endDate: day(adSet?.endTime ?? c.stopTime) ?? null,
       countries: geo, ageMin: adSet?.targeting?.age_min as number | undefined, ageMax: adSet?.targeting?.age_max as number | undefined,
     },
-    ads: metaAdRows(ads),
+    ads: [],
   };
 }
 

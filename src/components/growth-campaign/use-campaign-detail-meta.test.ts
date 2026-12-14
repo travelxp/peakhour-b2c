@@ -8,7 +8,7 @@ vi.mock("@/lib/api/linkedin-ads", () => ({ linkedInAdsApi: {} }));
 vi.mock("@/lib/api/x-ads", () => ({ xAdsApi: {}, microsToDollars: (n: number) => n / 1_000_000 }));
 vi.mock("@/lib/api/tiktok-ads", () => ({ tiktokAdsApi: {} }));
 
-const { loadMeta, META_AD_SETS_READ } = await import("./use-campaign-detail");
+const { loadMeta } = await import("./use-campaign-detail");
 
 const set = (id: string, over: Record<string, unknown> = {}) => ({ id, name: `Set ${id}`, campaignId: "C1", status: "ACTIVE", billingEvent: "IMPRESSIONS", optimizationGoal: "REACH", dailyBudget: "50000", startTime: "2026-12-01T00:00:00+0530", endTime: "2026-12-31T23:59:00+0530", targeting: { geo_locations: { countries: ["GB"] }, age_min: 25, age_max: 54 }, ...over });
 
@@ -19,14 +19,13 @@ beforeEach(() => {
 });
 
 describe("loadMeta", () => {
-  it("★reads every ad set with its own budget, schedule and audience, and every ad under its ad set", async () => {
+  it("★reads every ad set with its own budget, schedule and audience, and no ads yet (they are read when an ad set is opened)", async () => {
     h.listAdSets.mockResolvedValue({ adSets: [set("1"), set("2", { dailyBudget: undefined, lifetimeBudget: "900000", status: "PAUSED", targeting: { geo_locations: { cities: [{ key: "1" }] }, age_min: 18 } })], truncated: false });
     const d = await loadMeta("C1", undefined);
     expect(d!.adSets).toHaveLength(2);
     expect(d!.adSets![0]).toMatchObject({ id: "1", status: "active", dailyBudget: 500, startDate: "2026-12-01", endDate: "2026-12-31", countries: ["GB"], ageMin: 25, ageMax: 54, finerGeo: false, outside: false });
     expect(d!.adSets![1]).toMatchObject({ id: "2", status: "paused", lifetimeBudget: 9000, dailyBudget: undefined, finerGeo: true, ageMin: 18 });
-    expect(d!.adSets![0]!.ads!.map((a) => a.id)).toEqual(["ad-1"]);
-    expect(d!.ads.map((a) => a.id)).toEqual(["ad-1", "ad-2"]);
+    expect(d!.ads).toEqual([]);
     expect(d!.timezone).toBe("Asia/Kolkata");
     expect(d!.budgetOnAdSets).toBe(true);
   });
@@ -38,13 +37,13 @@ describe("loadMeta", () => {
     expect(d!.adSets![0]!.outside).toBe(true);
     expect(d!.adSetsMore).toBe(true);
   });
-  it("only the first ad sets have their ads read now; a failed ads read leaves that ad set's ads for its row to read, never 'no ads'", async () => {
-    h.listAdSets.mockResolvedValue({ adSets: Array.from({ length: META_AD_SETS_READ + 2 }, (_, i) => set(String(i + 1))), truncated: false });
-    h.listAds.mockImplementation(async (_a: string, id: string) => { if (id === "2") throw new Error("down"); return { ads: [], truncated: false }; });
+  it("★no ads are read on landing, however many ad sets there are; a campaign's budget on its ad sets leaves the campaign's own figure unset", async () => {
+    h.listAdSets.mockResolvedValue({ adSets: Array.from({ length: 10 }, (_, i) => set(String(i + 1))), truncated: false });
     const d = await loadMeta("C1", undefined);
-    expect(h.listAds).toHaveBeenCalledTimes(META_AD_SETS_READ);
-    expect(d!.adSets![1]!.ads).toBeUndefined();
-    expect(d!.adSets![0]!.ads).toEqual([]);
-    expect(d!.adSets![META_AD_SETS_READ]!.ads).toBeUndefined();
+    expect(h.listAds).not.toHaveBeenCalled();
+    expect(d!.adSets).toHaveLength(10);
+    expect(d!.budgetOnAdSets).toBe(true);
+    expect(d!.dailyBudget).toBeUndefined();
+    expect(d!.lifetimeBudget).toBeUndefined();
   });
 });
