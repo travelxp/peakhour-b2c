@@ -196,9 +196,8 @@ export function defaultPerson(people: readonly WhatsAppPerson[]): WhatsAppPerson
   return people.find((p) => p.isSelf) ?? people[0] ?? null;
 }
 
-/** The chat header: `Asha's chat with Peakhour`, or `Your chat with Peakhour` for oneself. */
+/** The chat header: `Asha's chat with Peakhour`, by name for oneself too. */
 export function chatTitle(p: WhatsAppPerson): string {
-  if (p.isSelf) return "Your chat with Peakhour";
   const name = personName(p);
   return `${name}${/s$/i.test(name) ? "'" : "'s"} chat with Peakhour`;
 }

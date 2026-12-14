@@ -11,7 +11,6 @@ type InfiniteOptions = {
   enabled?: boolean;
   queryFn: (ctx: { pageParam: unknown }) => Promise<unknown>;
   getNextPageParam: (last: unknown) => unknown;
-  getPreviousPageParam?: (first: unknown) => unknown;
   initialPageParam: unknown;
   refetchInterval?: unknown;
   refetchOnWindowFocus?: unknown;
@@ -27,7 +26,7 @@ const session: {
 } = { org: null, business: null, user: null, isAuthenticated: true };
 
 const calls: { path: string; params: Record<string, string> | undefined }[] = [];
-let answer: () => Promise<unknown> = async () => ({ messages: [], nextCursor: null, newerCursor: null });
+let answer: () => Promise<unknown> = async () => ({ messages: [], nextCursor: null });
 
 vi.mock("@tanstack/react-query", () => ({
   useInfiniteQuery: (options: InfiniteOptions) => {
@@ -55,7 +54,6 @@ const {
   dayKeyIn,
   shouldRetryConversation,
   olderConversationParam,
-  newerConversationParam,
 } = await import("@/lib/control-plane-conversation");
 type Anchor = Parameters<typeof useConversation>[0];
 
@@ -77,7 +75,7 @@ describe("useConversation", () => {
     session.user = { _id: "u_me" };
     session.isAuthenticated = true;
     calls.length = 0;
-    answer = async () => ({ messages: [], nextCursor: null, newerCursor: null });
+    answer = async () => ({ messages: [], nextCursor: null });
   });
 
   it("[H01] two businesses, and two teammates on one business, read separate cache entries", () => {
@@ -118,7 +116,6 @@ describe("useConversation", () => {
     expect(o.refetchOnReconnect).toBe(false);
     expect(o.retry).toBe(shouldRetryConversation);
     expect(o.getNextPageParam).toBe(olderConversationParam);
-    expect(o.getPreviousPageParam).toBe(newerConversationParam);
     expect(o.initialPageParam).toEqual({ kind: "recent", timeZone: "Asia/Kolkata" });
   });
 
@@ -151,26 +148,6 @@ describe("useConversation", () => {
     await options().queryFn({ pageParam: { kind: "older", cursor: "1760000000000.abcdef0123456789" } });
     expect(calls).toEqual([
       { path: "/v1/control-plane/conversation", params: { cursor: "1760000000000.abcdef0123456789", contactId: "c_1" } },
-    ]);
-  });
-
-  it("[H07] a newer page sends after and nothing else", async () => {
-    await options().queryFn({ pageParam: { kind: "newer", after: "1760000000000.abcdef0123456789" } });
-    expect(calls).toEqual([
-      { path: "/v1/control-plane/conversation", params: { after: "1760000000000.abcdef0123456789", contactId: "c_1" } },
-    ]);
-  });
-
-  it("[H08] a jump to a day is its own cache entry and asks for that day in its zone, half-open", async () => {
-    const anchor = { kind: "day" as const, day: "2026-10-12", timeZone: "Asia/Kolkata" };
-    const o = options(anchor);
-    expect(o.queryKey).toEqual([CONTROL_PLANE_CONVERSATION_KEY, "org_1", "biz_a", "u_me", "c_1", "day:2026-10-12@Asia/Kolkata"]);
-    await o.queryFn({ pageParam: o.initialPageParam });
-    expect(calls).toEqual([
-      {
-        path: "/v1/control-plane/conversation",
-        params: { since: "2026-10-11T18:30:00.000Z", until: "2026-10-12T18:30:00.000Z", contactId: "c_1" },
-      },
     ]);
   });
 

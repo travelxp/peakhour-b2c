@@ -8,7 +8,6 @@ import {
   conversationKey,
   fetchConversationEntry,
   initialConversationParam,
-  newerConversationParam,
   olderConversationParam,
   shouldRetryConversation,
   type ConversationAnchor,
@@ -53,7 +52,6 @@ export function useConversation(anchor: ConversationAnchor | null, contactId: st
     //  fetched, and the placeholder param is never used.
     initialPageParam: anchor ? initialConversationParam(anchor) : { kind: "recent", timeZone: "UTC" },
     getNextPageParam: olderConversationParam,
-    getPreviousPageParam: newerConversationParam,
     enabled: isAuthenticated && !!org?._id && !!business?._id && !!user?._id && anchor !== null && !!contactId,
     staleTime: 30_000,
     refetchOnWindowFocus: false,

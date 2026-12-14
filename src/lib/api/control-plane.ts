@@ -283,15 +283,13 @@ export interface ConversationPage {
 /**
  * Which page to read. The api takes exactly one way of choosing (a 400
  * otherwise):
- * - `window`: the newest messages with `since <= sentAt < until` (ISO
- *   instants), where the tab opens: the last 3 days, or a day it jumped to;
- * - `older`: the page before a `nextCursor`;
- * - `newer`: the page after a `newerCursor`.
+ * - `window`: the newest messages with `sentAt >= since` (ISO instant), where
+ *   the tab opens: the last 3 days;
+ * - `older`: the page before a `nextCursor`.
  */
 export type ConversationPageParam =
-  | { kind: "window"; since: string; until?: string }
-  | { kind: "older"; cursor: string }
-  | { kind: "newer"; after: string };
+  | { kind: "window"; since: string }
+  | { kind: "older"; cursor: string };
 
 /**
  * The caller's own conversation on the current business. The api's query is
@@ -305,11 +303,7 @@ export async function getConversation(
   contactId?: string | null,
 ): Promise<ConversationPage> {
   const params: Record<string, string> = {
-    ...(param.kind === "older"
-      ? { cursor: param.cursor }
-      : param.kind === "newer"
-        ? { after: param.after }
-        : { since: param.since, ...(param.until ? { until: param.until } : {}) }),
+    ...(param.kind === "older" ? { cursor: param.cursor } : { since: param.since }),
     ...(contactId ? { contactId } : {}),
   };
   return api.get<ConversationPage>("/v1/control-plane/conversation", params);

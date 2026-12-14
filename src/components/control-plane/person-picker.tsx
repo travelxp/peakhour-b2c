@@ -67,7 +67,7 @@ export function PersonPicker({
       </span>
       <RadioGroup aria-labelledby={`${label}-picker`} value={value} onValueChange={(v) => v && onChange(v)} className="flex flex-wrap items-center gap-2">
         {before.map((c) => chip(c.value, c.value, c.label))}
-        {chips.map((p) => chip(p.contactId, p.contactId, p.isSelf ? `${personName(p)} (you)` : personName(p), chipWhen(p.lastMessageAt, nowMs, timeZone)))}
+        {chips.map((p) => chip(p.contactId, p.contactId, personName(p), chipWhen(p.lastMessageAt, nowMs, timeZone)))}
         {after.map((c) => chip(c.value, c.value, c.label))}
       </RadioGroup>
       {more.length > 0 && (

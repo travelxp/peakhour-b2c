@@ -210,7 +210,7 @@ describe("findPeople, names and the header", () => {
   it("titles the chat by person, and the viewer's own as theirs", () => {
     expect(chatTitle(PEOPLE[0]!)).toBe("Asha's chat with Peakhour");
     expect(chatTitle(person("7", "Jonas", null))).toBe("Jonas' chat with Peakhour");
-    expect(chatTitle(person("9", "Me", null, { isSelf: true }))).toBe("Your chat with Peakhour");
+    expect(chatTitle(person("9", "Me", null, { isSelf: true }))).toBe("Me's chat with Peakhour");
   });
   it("the subtitle is the masked number, the role and the verified date in the business zone", () => {
     expect(chatSubtitle(person("1", "Asha", null, { role: "admin", verifiedAt: "2026-12-04T22:00:00Z" }), "UTC")).toBe("+9198XXXXXX07 · Admin · verified 4 Dec 2026");
@@ -241,8 +241,6 @@ describe("who sees the switcher, and the states of a chat", () => {
       kind: "page",
       messages: [],
       nextCursor: null,
-      newerCursor: null,
-      window: true,
       ...over,
     });
     expect(conversationView({ entries: [page()], status: "success", fetchStatus: "idle" }).kind).toBe("empty");

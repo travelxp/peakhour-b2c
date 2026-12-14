@@ -16,12 +16,8 @@ import {
   conversationKey,
   conversationView,
   fetchConversationEntry,
-  groupConversationByDay,
-  isNearBottom,
   olderConversationParam,
   orderedMessages,
-  scrollTopAfterPrepend,
-  scrollTopToRestore,
   senderLabel,
   shouldRetryConversation,
   type ConversationEntry,
@@ -45,12 +41,8 @@ function msg(sender: ConversationMessage["sender"], text: string, sentAt: string
   return { sender, text, sentAt };
 }
 
-function page(
-  messages: ConversationMessage[],
-  nextCursor: string | null = null,
-  over: { newerCursor?: string | null; window?: boolean } = {},
-): ConversationEntry {
-  return { kind: "page", messages, nextCursor, newerCursor: over.newerCursor ?? null, window: over.window ?? false };
+function page(messages: ConversationMessage[], nextCursor: string | null = null): ConversationEntry {
+  return { kind: "page", messages, nextCursor };
 }
 
 const RECENT = { kind: "recent", timeZone: "UTC" } as const;
@@ -75,13 +67,6 @@ function contact(over: Partial<MerchantContact>): MerchantContact {
 
 function apiError(status: number, code = "FORBIDDEN"): ApiError {
   return new ApiError(code, `status ${status}`, status);
-}
-
-/** ICU may put a narrow or plain no-break space before AM/PM. Built from code
- *  points so the source holds no invisible characters. */
-const NO_BREAK_SPACES = new RegExp(`[${String.fromCharCode(0x202f, 0x00a0)}]`, "g");
-function plain(s: string): string {
-  return s.replace(NO_BREAK_SPACES, " ");
 }
 
 describe("the query function and pager", () => {
@@ -123,20 +108,20 @@ describe("the query function and pager", () => {
     }
   });
 
-  it("[C03] a page keeps its messages and both cursors, and an older step's cursor reaches the api", async () => {
+  it("[C03] a page keeps its messages and its cursor, and an older step's cursor reaches the api", async () => {
     const seen: unknown[] = [];
     const m = msg("merchant", "hi", "2026-10-21T10:00:00.000Z");
     const entry = await fetchConversationEntry(
       async (param) => {
         seen.push(param);
-        return { messages: [m], nextCursor: "1760000000000.abcdef0123456789", newerCursor: "1760000000002.0000000000000000" };
+        return { messages: [m], nextCursor: "1760000000000.abcdef0123456789" };
       },
       { kind: "older", cursor: "1760000000001.0000000000000000" },
       NOW,
     );
     expect(seen).toEqual([{ kind: "older", cursor: "1760000000001.0000000000000000" }]);
     expect(entry).toEqual(
-      page([m], "1760000000000.abcdef0123456789", { newerCursor: "1760000000002.0000000000000000", window: false }),
+      page([m], "1760000000000.abcdef0123456789"),
     );
   });
 
@@ -207,9 +192,9 @@ describe("what the tab shows", () => {
     ).toEqual({ kind: "loading" });
   });
 
-  it("[C13] only answered pages with no messages and nothing older or newer are empty", () => {
+  it("[C13] only answered pages with no messages and nothing older are empty", () => {
     expect(
-      conversationView({ entries: [page([], null, { window: true })], status: "success", fetchStatus: "idle" }),
+      conversationView({ entries: [page([])], status: "success", fetchStatus: "idle" }),
     ).toEqual({ kind: "empty" });
   });
 
@@ -298,84 +283,6 @@ describe("the empty state names only a reason it can know", () => {
   });
 });
 
-describe("timestamps, in a pinned locale and zone", () => {
-  // 18:45 UTC on the 21st is 00:15 on the 22nd in Kolkata.
-  const late = msg("merchant", "late", "2026-10-21T18:45:00.000Z");
-  const early = msg("peakhour", "early", "2026-10-21T04:00:00.000Z");
-
-  it("[C22] en-US: the date and time are formatted in that locale", () => {
-    const [day] = groupConversationByDay([late], { locale: "en-US", timeZone: "Asia/Kolkata" });
-    expect(plain(day!.label)).toBe("Thu, Oct 22, 2026");
-    expect(plain(day!.items[0]!.time)).toBe("12:15 AM");
-  });
-
-  it("[C23] en-GB: the same instant reads day-first and on a 24-hour clock", () => {
-    const [day] = groupConversationByDay([late], { locale: "en-GB", timeZone: "Asia/Kolkata" });
-    expect(plain(day!.label)).toBe("Thu, 22 Oct 2026");
-    expect(plain(day!.items[0]!.time)).toBe("00:15");
-  });
-
-  it("[C24] the day a message falls on follows the display zone, not UTC", () => {
-    const kolkata = groupConversationByDay([early, late], { locale: "en-GB", timeZone: "Asia/Kolkata" });
-    expect(kolkata.map((d) => d.key)).toEqual(["2026-10-21", "2026-10-22"]);
-    expect(kolkata.map((d) => d.items.length)).toEqual([1, 1]);
-    const utc = groupConversationByDay([early, late], { locale: "en-GB", timeZone: "UTC" });
-    expect(utc.map((d) => d.key)).toEqual(["2026-10-21"]);
-    expect(plain(utc[0]!.items[1]!.time)).toBe("18:45");
-    // On its own the late line is dated the 21st in UTC: the label follows the
-    // display zone too (this host is not UTC, so the host zone would say the 22nd).
-    const [lateUtc] = groupConversationByDay([late], { locale: "en-GB", timeZone: "UTC" });
-    expect(plain(lateUtc!.label)).toBe("Wed, 21 Oct 2026");
-  });
-
-  it("[C25] two lines in one instant get distinct keys that survive older pages being prepended", () => {
-    const one = msg("peakhour", "one", "2026-10-21T10:00:00.000Z");
-    const two = msg("peakhour", "two", "2026-10-21T10:00:00.000Z");
-    const older = msg("merchant", "older", "2026-10-20T10:00:00.000Z");
-    const keysOf = (ms: ConversationMessage[]) =>
-      groupConversationByDay(ms, { locale: "en-GB", timeZone: "UTC" }).flatMap((d) => d.items.map((i) => i.key));
-    const before = keysOf([one, two]);
-    expect(new Set(before).size).toBe(2);
-    expect(keysOf([older, one, two]).slice(1)).toEqual(before);
-    // A page boundary between two lines of one instant: an older page brings the
-    // first of them, and the newer one keeps its key (so it is not remounted
-    // and is not read as a new message).
-    expect(keysOf([one, two]).slice(1)).toEqual(keysOf([two]));
-    // And a refresh bringing a newer, different line of that same instant keeps
-    // the older line's key and gives the new one its own, so the newest key
-    // changes (it is what scrolls a reader at the bottom to the new line).
-    expect(keysOf([one, two])[0]).toEqual(keysOf([one])[0]);
-    expect(keysOf([one, two])[1]).not.toEqual(keysOf([one])[0]);
-    // Byte-identical twins are still told apart, and numbered from the newest
-    // end, so the newer one keeps its key when the older one is prepended.
-    expect(new Set(keysOf([two, { ...two }])).size).toBe(2);
-    expect(keysOf([two, { ...two }]).slice(1)).toEqual(keysOf([{ ...two }]));
-  });
-});
-
-describe("the scroll position", () => {
-  it("[C26] loading older keeps the reader's distance from the bottom", () => {
-    // Reading 100px from the top of 1000px; 600px of older lines arrive above.
-    expect(scrollTopAfterPrepend({ scrollTop: 100, scrollHeight: 1000 }, 1600)).toBe(700);
-    expect(scrollTopAfterPrepend({ scrollTop: 0, scrollHeight: 1000 }, 1000)).toBe(0);
-  });
-
-  it("[C35] the position is restored only for the page it was taken for", () => {
-    const anchor = { scrollTop: 100, scrollHeight: 1000, pages: 1 };
-    expect(scrollTopToRestore(anchor, 2, 1600)).toBe(700);
-    // A cancelled or failed load left the count alone; a refresh shrank it.
-    expect(scrollTopToRestore(anchor, 1, 1600)).toBeNull();
-    expect(scrollTopToRestore({ ...anchor, pages: 3 }, 2, 1600)).toBeNull();
-    expect(scrollTopToRestore(null, 2, 1600)).toBeNull();
-  });
-
-  it("[C27] near the bottom means within the slack of the newest line", () => {
-    expect(isNearBottom({ scrollTop: 600, scrollHeight: 1000, clientHeight: 400 })).toBe(true);
-    expect(isNearBottom({ scrollTop: 580, scrollHeight: 1000, clientHeight: 400 })).toBe(true);
-    expect(isNearBottom({ scrollTop: 500, scrollHeight: 1000, clientHeight: 400 })).toBe(false);
-  });
-});
-
 describe("the cache key and the tab", () => {
   it("[C28] one cache entry per org, business, user and person, and per place the tab opened on", () => {
     const L = "latest@UTC";
@@ -384,7 +291,7 @@ describe("the cache key and the tab", () => {
     expect(conversationKey("org_1", "biz_a", "u_me", "c_1", L)).not.toEqual(conversationKey("org_1", "biz_a", "u_teammate", "c_1", L));
     // Each person's chat is its own list of pages.
     expect(conversationKey("org_1", "biz_a", "u_me", "c_1", L)).not.toEqual(conversationKey("org_1", "biz_a", "u_me", "c_2", L));
-    expect(conversationKey("org_1", "biz_a", "u_me", "c_1", L)).not.toEqual(conversationKey("org_1", "biz_a", "u_me", "c_1", "day:2026-10-12@UTC"));
+    expect(conversationKey("org_1", "biz_a", "u_me", "c_1", L)).not.toEqual(conversationKey("org_1", "biz_a", "u_me", "c_1", "latest@Europe/London"));
     expect(conversationKey(undefined, null, undefined, undefined, L)).toEqual([CONTROL_PLANE_CONVERSATION_KEY, null, null, null, null, L]);
     // ★The path stays first, so a prefix invalidation reaches every entry.
     expect(conversationKey("org_1", "biz_a", "u_me", "c_1", L)[0]).toBe(CONTROL_PLANE_CONVERSATION_KEY);

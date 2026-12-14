@@ -312,6 +312,7 @@ export function ConversationThread({
           </p>
         )}
         {conversation.hasNextPage && days.length > 0 && <p className="text-xs text-muted-foreground">{CONVERSATION_RECENT_NOTE}</p>}
+        <p className="text-xs text-muted-foreground">Read only here. Reply from WhatsApp on your phone.</p>
         <Button variant="outline" size="sm" onClick={() => void conversation.refetch()} disabled={busy}>
           {conversation.isFetching && !conversation.isFetchingNextPage ? "Checking…" : "Check for new messages"}
         </Button>
