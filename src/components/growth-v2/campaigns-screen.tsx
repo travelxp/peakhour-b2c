@@ -27,6 +27,7 @@ import {
   spendByPlatform,
   statusTone,
   type CampaignFilter,
+  dailyBudgetText,
   type CampaignRow,
 } from "@/lib/growth-console";
 import { useStartedPlans } from "@/components/growth-campaign/use-plan-drafts";
@@ -203,14 +204,16 @@ function CampaignTable({ data, rows, listed }: { data: ChannelsResponse; rows: C
       header: "Daily budget",
       numeric: true,
       sortValue: (c) => figureValue(c.dailyBudget) ?? -1,
-      render: (c) =>
-        figureValue(c.dailyBudget) === undefined ? (
+      render: (c) => {
+        const text = dailyBudgetText(c.dailyBudget);
+        return text === undefined ? (
           <span className="text-muted-foreground" title={absentReason(c.dailyBudget) ?? "Not available yet"}>
             –
           </span>
         ) : (
-          figureText(c.dailyBudget, (n) => formatMoney(n, moneyCurrency(c.dailyBudget) || planCurrency))
-        ),
+          text
+        );
+      },
     },
     {
       key: "spend",

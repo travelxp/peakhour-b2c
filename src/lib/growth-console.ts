@@ -92,6 +92,12 @@ export function moneyCurrency(...monies: Array<Money | undefined>): string {
   return "";
 }
 
+/** A campaign's daily budget in its OWN currency, or undefined when it has no figure or no known currency: a number is never shown in a currency it is not in (never the plan's). */
+export function dailyBudgetText(m: Money | undefined): string | undefined {
+  if (m === undefined || !("value" in m) || !m.currency) return undefined;
+  return formatMoney(m.value, m.currency);
+}
+
 // -- Spend against the ceiling -----------------------------------------------------------------
 
 export interface SpendPace {

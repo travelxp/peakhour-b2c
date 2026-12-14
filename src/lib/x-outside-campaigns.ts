@@ -19,7 +19,8 @@ export function outsideCampaignRows(reads: readonly XAccountRead[]): CampaignRow
   for (const { account, campaigns, funding } of reads) {
     const accountCurrency = funding ? deriveAccountCurrency(funding) : null;
     for (const c of campaigns) {
-      if (c.onRecord !== false) continue;
+      // On record here: already a row. Held by another Peakhour business: not ours, and not "outside Peakhour" either.
+      if (c.onRecord !== false || c.heldByAnotherBusiness) continue;
       const currency = funding ? normalizeCurrency(campaignCurrency(c, funding, accountCurrency)) : null;
       const note = "outside_peakhour";
       rows.push({

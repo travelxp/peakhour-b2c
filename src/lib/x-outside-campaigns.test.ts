@@ -24,4 +24,8 @@ describe("outsideCampaignRows", () => {
     expect(campaignPageHref(r!)).toBe("/dashboard/growth/campaigns/9?channel=x&account=a%201");
     expect(campaignPageHref({ platform: "x", id: "row", platformCampaignId: "9" })).toBe("/dashboard/growth/campaigns/9?channel=x");
   });
+  it("★leaves out a campaign another Peakhour business holds in a shared ad account: it is not made outside Peakhour", () => {
+    const rows = outsideCampaignRows([{ account: { id: "a1", name: "Shared" }, campaigns: [camp("1", { onRecord: false, heldByAnotherBusiness: true }), camp("2", { onRecord: false })], funding }]);
+    expect(rows.map((r) => r.id)).toEqual(["2"]);
+  });
 });
