@@ -165,3 +165,8 @@ export function addReplies(rows: readonly CommentRow[], parentId: string, more: 
     .map((r) => (r.id === parentId ? { ...r, repliesCursor: cursor, replyCount: (r.replyCount ?? 0) + more.length } : r))
     .concat(more.filter((r) => !have.has(r.id)));
 }
+
+/** A reply went out under this comment: it no longer waits for one, and the queue is not reloaded to show it. */
+export function setRowAnswered(rows: readonly CommentRow[], id: string): CommentRow[] {
+  return rows.map((r) => (r.id === id ? { ...r, open: false, replyCount: r.replyCount === undefined ? undefined : r.replyCount + 1 } : r));
+}

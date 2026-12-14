@@ -39,6 +39,7 @@ import {
   MODERATION_PERMISSION,
   addReplies,
   dropRow,
+  setRowAnswered,
   setRowHidden,
   visibleComments,
   type CommentChannel,
@@ -46,7 +47,7 @@ import {
   type CommentRow,
   type SourceState,
 } from "@/lib/content-comments";
-import { loadMetaFeed, loadMoreComments, loadOlderPosts, type MetaFeed } from "@/lib/content-comments-meta";
+import { loadMetaFeed, loadMoreComments, loadOlderPosts, mergeLoaded, mergeReload, type MetaFeed } from "@/lib/content-comments-meta";
 
 /**
  * Content > Comments (template T2): one queue of public comments across LinkedIn, Instagram, Facebook and X.
@@ -69,11 +70,15 @@ function patchRows(qc: QueryClient, channel: CommentChannel, fn: (rows: CommentR
   qc.setQueryData<Data>(["content-comments", channel], (d) => (d === undefined ? d : Array.isArray(d) ? fn(d) : { ...d, rows: fn(d.rows) }));
 }
 
+/** Change a Facebook or Instagram feed's own bookkeeping (what is in flight, what was deleted). Other channels keep none. */
+function patchFeed(qc: QueryClient, channel: CommentChannel, fn: (feed: MetaFeed) => MetaFeed) {
+  qc.setQueryData<Data>(["content-comments", channel], (d) => (d === undefined || Array.isArray(d) ? d : fn(d)));
+}
+
 function Comments() {
   const summary = useHomeSummary();
   const [filterRaw, setFilter] = useUrlParam("channel", "all");
   const filter = filterOf(filterRaw);
-  const [account, setAccount] = useUrlParam("account", "all");
   const qc = useQueryClient();
   // The row the detail shows is pinned by its key when a change would re-sort it, so hiding a comment never jumps to another one.
   const urlItem = useSearchParams()?.get("item") ?? null;
@@ -83,11 +88,7 @@ function Comments() {
       await Promise.all(feeds.map(async ({ channel, feed }) => {
         const next = await (kind === "comments" ? loadMoreComments : loadOlderPosts)(engagementFor(channel), channel, feed);
         // merge into the cache as it is now, so a hide made while this loaded is kept
-        qc.setQueryData<Data>(["content-comments", channel], (cur) => {
-          if (!cur || Array.isArray(cur)) return cur;
-          const have = new Set(cur.rows.map((r) => r.id));
-          return { ...next, rows: [...cur.rows, ...next.rows.filter((r) => !have.has(r.id))] };
-        });
+        qc.setQueryData<Data>(["content-comments", channel], (cur) => (!cur || Array.isArray(cur) ? cur : mergeLoaded(cur, next, feed)));
       }));
     },
   });
@@ -98,10 +99,16 @@ function Comments() {
   }, [summary.data]);
   const on = (k: CommentChannel) => connected?.has(k) ?? false;
 
+  // a reload merges into the rows on screen: paged rows stay, and a hide or delete in flight is not overridden
+  const reload = async (channel: "facebook" | "instagram") => {
+    const fresh = await loadMetaFeed(engagementFor(channel), channel);
+    const prev = qc.getQueryData<Data>(["content-comments", channel]);
+    return mergeReload(prev && !Array.isArray(prev) ? prev : undefined, fresh);
+  };
   const li = useQuery({ queryKey: ["content-comments", "linkedin"], enabled: on("linkedin"), staleTime: 60_000, retry: false, queryFn: async () => (await linkedInContentApi.interactions({ filter: "needs_reply", limit: 30 })).rows.map(fromLinkedIn).filter((r): r is CommentRow => !!r) });
   const x = useQuery({ queryKey: ["content-comments", "x"], enabled: on("x"), staleTime: 60_000, retry: false, queryFn: async () => (await xApi.listMentions({ filter: "all", sort: "recent", limit: 30 })).mentions.map(fromX) });
-  const fb = useQuery({ queryKey: ["content-comments", "facebook"], enabled: on("facebook"), staleTime: 60_000, retry: false, queryFn: () => loadMetaFeed(engagementFor("facebook"), "facebook") });
-  const ig = useQuery({ queryKey: ["content-comments", "instagram"], enabled: on("instagram"), staleTime: 60_000, retry: false, queryFn: () => loadMetaFeed(engagementFor("instagram"), "instagram") });
+  const fb = useQuery({ queryKey: ["content-comments", "facebook"], enabled: on("facebook"), staleTime: 60_000, retry: false, queryFn: () => reload("facebook") });
+  const ig = useQuery({ queryKey: ["content-comments", "instagram"], enabled: on("instagram"), staleTime: 60_000, retry: false, queryFn: () => reload("instagram") });
   const qs = { linkedin: li, x, facebook: fb, instagram: ig };
 
   const sources: SourceState[] = COMMENT_CHANNELS.filter(on).map((channel) => {
@@ -120,8 +127,10 @@ function Comments() {
   }
 
   const failed = sources.filter((s) => s.status === "error");
-  const accounts = [fb.data, ig.data].flatMap((d) => (d && !Array.isArray(d) ? d.owners : []));
-  const rows = visibleComments(sources, filter).filter((r) => account === "all" || r.target.owner === account);
+  const rows = visibleComments(sources, filter);
+  // a business that has not saved a Page or an Instagram account is asked to choose one, not shown an error
+  const needAccount = (["facebook", "instagram"] as const).filter((c) => { const d = qs[c].data; return !!d && !Array.isArray(d) && d.owner === null && (filter === "all" || filter === c); });
+  const lacking = (["facebook", "instagram"] as const).flatMap((c) => { const d = qs[c].data; return d && !Array.isArray(d) && d.failed > 0 ? [d.failed] : []; });
   const feeds = (["facebook", "instagram"] as const).flatMap((c) => { const d = qs[c].data; return d && !Array.isArray(d) && (filter === "all" || filter === c || filter === "buying" || filter === "complaint") ? [{ channel: c, feed: d as MetaFeed }] : []; });
   const hasMoreComments = feeds.some((f) => f.feed.cursors.length > 0);
   const hasOlderPosts = feeds.some((f) => !f.feed.exhausted);
@@ -133,11 +142,13 @@ function Comments() {
         <ErrorState key={s.channel} what={`${channelName(s.channel)} comments`} reason="They are not counted here." onRetry={() => refetch(s.channel)} />
       ))}
       <Toolbar chips={chips} value={filter} onChange={setFilter} />
-      {accounts.length > 1 ? <Toolbar chips={[{ key: "all", label: "All accounts" }, ...accounts.map((a) => ({ key: a.id, label: a.label }))]} value={account} onChange={setAccount} /> : null}
+      {needAccount.map((c) => (
+        <EmptyState key={c} title={`Choose your ${channelName(c)} ${c === "facebook" ? "Page" : "account"}`} text={`Peakhour reads and moderates comments for the ${c === "facebook" ? "Page" : "account"} you saved. Save one to see its comments here.`} action={<Button asChild size="sm"><Link href="/dashboard/integrations">Choose in Connected accounts</Link></Button>} />
+      ))}
       {rows.length === 0 ? (
         sources.some((s) => s.status === "loading") ? (
           <LoadingState shape="split" label="Loading comments" />
-        ) : (
+        ) : needAccount.length > 0 ? null : (
           <EmptyState title="No comments waiting" text="New comments on your posts show up here." />
         )
       ) : (
@@ -146,10 +157,11 @@ function Comments() {
           itemKey={(r) => r.key}
           selectedKey={urlItem ?? pinned}
           listLabel="Comments"
-          listFooter={hasMoreComments || hasOlderPosts || more.isError ? (
+          listFooter={hasMoreComments || hasOlderPosts || more.isError || lacking.length > 0 ? (
             <div className="flex flex-wrap items-center gap-2 pt-2">
               {hasMoreComments ? <Button variant="outline" size="sm" disabled={more.isPending} onClick={() => more.mutate({ kind: "comments", feeds })}>Load more comments</Button> : null}
               {hasOlderPosts ? <Button variant="outline" size="sm" disabled={more.isPending} onClick={() => more.mutate({ kind: "posts", feeds })}>Load older posts</Button> : null}
+              {lacking.length > 0 ? <span className="text-sm text-muted-foreground">Some comments could not be loaded just now.</span> : null}
               {more.isError ? <span role="alert" className="text-sm text-destructive-on-tint">That did not load. Try again.</span> : null}
             </div>
           ) : undefined}
@@ -208,7 +220,8 @@ function Detail({ row, onPin }: { row: CommentRow; onPin: () => void }) {
     onSuccess: () => {
       setAsking(false);
       setDone(true);
-      void qc.invalidateQueries({ queryKey: ["content-comments", row.channel] });
+      // the row is answered on screen; the channel is not reloaded
+      patchRows(qc, row.channel, (d) => setRowAnswered(d, row.id));
     },
   });
 
@@ -222,17 +235,26 @@ function Detail({ row, onPin }: { row: CommentRow; onPin: () => void }) {
     // the row changes at once; a refused change undoes just this one row, so another comment's change made meanwhile stays
     onMutate: async (hidden) => {
       onPin();
+      // a reload in flight is dropped, and one that starts meanwhile leaves this comment alone (feed.pending)
       await qc.cancelQueries({ queryKey: listKey });
+      patchFeed(qc, row.channel, (f) => ({ ...f, pending: [...f.pending, row.id] }));
       patchRows(qc, row.channel, (d) => setRowHidden(d, row.id, hidden));
     },
     onError: (_e, hidden) => patchRows(qc, row.channel, (d) => setRowHidden(d, row.id, !hidden)),
+    onSettled: () => patchFeed(qc, row.channel, (f) => ({ ...f, pending: f.pending.filter((id) => id !== row.id) })),
   });
   const remove = useMutation({
     mutationFn: () => engagementFor(meta!).remove(row.target.owner!, row.target.postId!, row.target.commentId!),
+    onMutate: async () => {
+      await qc.cancelQueries({ queryKey: listKey });
+      patchFeed(qc, row.channel, (f) => ({ ...f, pending: [...f.pending, row.id] }));
+    },
     onSuccess: () => {
       setDeleting(false);
       patchRows(qc, row.channel, (d) => dropRow(d, row.id));
+      patchFeed(qc, row.channel, (f) => ({ ...f, removed: [...f.removed, row.id] }));
     },
+    onSettled: () => patchFeed(qc, row.channel, (f) => ({ ...f, pending: f.pending.filter((id) => id !== row.id) })),
   });
   const moreReplies = useMutation({
     mutationFn: () => engagementFor(meta!).replies(row.target.owner!, row.target.postId!, row.id, row.repliesCursor!),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chipCount, filterOf, fromLinkedIn, fromMeta, fromX, MODERATION_PERMISSION, addReplies, dropRow, setRowHidden, visibleComments, type CommentRow, type SourceState } from "./content-comments";
+import { chipCount, filterOf, fromLinkedIn, fromMeta, fromX, MODERATION_PERMISSION, addReplies, dropRow, setRowAnswered, setRowHidden, visibleComments, type CommentRow, type SourceState } from "./content-comments";
 
 const row = (channel: CommentRow["channel"], id: string, open: boolean, at: string): CommentRow => ({ key: `${channel}:${id}`, channel, id, author: "A", text: "t", on: "p", at, open, category: null, target: {} });
 
@@ -114,5 +114,15 @@ describe("replies are rows too", () => {
     const next = addReplies(rows, "c", [...more, rows[1]!], null);
     expect(next.map((r) => r.id)).toEqual(["c", "r", "r2"]);
     expect(next[0]!.repliesCursor).toBeNull();
+  });
+});
+
+describe("answering a comment", () => {
+  it("takes it off the needs-a-reply list and counts the reply, without touching other rows", () => {
+    const [c] = fromMeta("facebook", "o", "p", "Post", { id: "c", text: "x", createdTime: "2026-12-01", isHidden: false, replies: [] } as never);
+    const rows = [c!, row("facebook", "z", true, "2026-12-01")];
+    const next = setRowAnswered(rows, "c");
+    expect(next[0]).toMatchObject({ open: false, replyCount: 1 });
+    expect(next[1]).toBe(rows[1]);
   });
 });

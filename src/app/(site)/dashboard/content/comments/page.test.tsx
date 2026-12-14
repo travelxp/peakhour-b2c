@@ -159,20 +159,42 @@ describe("Instagram", () => {
 });
 
 describe("everything the business has", () => {
-  it("reads every Page and filters by Page", async () => {
-    load(fb(), [comment("c1")], [{ id: "pg1", label: "Page One" }, { id: "pg2", label: "Page Two" }]);
-    fb().comments.mockImplementation(async (owner: string) => ({ comments: [comment(`c-${owner}`)], nextCursor: null }));
+  it("moderates only the saved Page: no chip row of other accounts", async () => {
     await mount();
     expect(fb().owners).toHaveBeenCalled();
-    expect(fb().comments.mock.calls.map((c: unknown[]) => c[0]).sort()).toEqual(["pg1", "pg2"]);
-    expect(btn("Page Two")).toBeTruthy();
-    await click(btn("Page Two")!);
-    state.params = new URLSearchParams("account=pg2");
-    await act(async () => { render(); });
-    await settle();
-    const list = document.querySelector("ul[aria-label='Comments']")!;
-    expect(list.textContent).toContain("Author c-pg2");
-    expect(list.textContent).not.toContain("Author c-pg1");
+    expect(fb().comments.mock.calls.map((c: unknown[]) => c[0])).toEqual(["pg1"]);
+    expect(host.textContent).not.toContain("All accounts");
+  });
+
+  it("asks a business with no saved Page to choose one, not an error", async () => {
+    fb().owners.mockResolvedValue([]);
+    await mount();
+    expect(host.textContent).toContain("Choose your Facebook Page");
+    expect(host.querySelector("a[href='/dashboard/integrations']")).toBeTruthy();
+    expect(fb().posts).not.toHaveBeenCalled();
+    expect(host.textContent).not.toContain("not counted");
+  });
+
+  it("one post whose comments fail leaves the rest, with a quiet note", async () => {
+    fb().posts.mockResolvedValue([{ id: "p1", text: "A", createdTime: "x", commentCount: 1 }, { id: "p2", text: "B", createdTime: "x", commentCount: 1 }]);
+    fb().comments.mockImplementation(async (_o: string, post: string) => { if (post === "p2") throw new Error("404"); return { comments: [comment("ok")], nextCursor: null }; });
+    await mount();
+    expect(document.querySelector("ul[aria-label='Comments']")!.textContent).toContain("Author ok");
+    expect(host.textContent).toContain("Some comments could not be loaded");
+    expect(host.textContent).not.toContain("not counted");
+  });
+
+  it("a reply updates the row in place and does not reload the channel", async () => {
+    fb().reply.mockResolvedValue({ id: "r" });
+    await mount();
+    const textarea = document.querySelector("textarea")!;
+    await act(async () => { const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!; set.call(textarea, "Thanks"); textarea.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click(btn("Reply as Page")!);
+    await click(btn("Send reply")!);
+    expect(fb().reply).toHaveBeenCalled();
+    expect(host.textContent).toContain("Reply sent");
+    expect(fb().comments).toHaveBeenCalledTimes(1);
+    expect(host.textContent).toContain("Answered");
   });
 
   it("shows replies as rows with Hide and Delete, and loads more replies", async () => {

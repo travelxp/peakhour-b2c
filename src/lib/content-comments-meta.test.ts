@@ -1,81 +1,145 @@
 import { describe, expect, it, vi } from "vitest";
 import type { EngagementApi, MetaComment } from "@/lib/api/meta-engagement";
-import { loadMetaFeed, loadMoreComments, loadOlderPosts, mapBounded, MAX_OWNERS, POSTS_STEP } from "./content-comments-meta";
+import { CONCURRENCY, FIRST_LOAD_POSTS, POSTS_STEP, loadMetaFeed, loadMoreComments, loadOlderPosts, mapSettled, mergeLoaded, mergeReload, type MetaFeed } from "./content-comments-meta";
 
 const cm = (id: string, over: Partial<MetaComment> = {}): MetaComment => ({ id, text: `t${id}`, createdTime: "2026-12-01", isHidden: false, likeCount: 0, canHide: true, canRemove: true, replies: [], repliesCursor: null, ...over });
-const posts = (owner: string, n: number) => Array.from({ length: n }, (_, i) => ({ id: `${owner}-p${i}`, text: `post ${i}`, createdTime: "2026-12-01" }));
+const posts = (n: number, count: number | undefined = 1) => Array.from({ length: n }, (_, i) => ({ id: `p${i}`, text: `post ${i}`, createdTime: "2026-12-01", commentCount: count }));
 
-function fake(over: Partial<EngagementApi> = {}) {
-  let inflight = 0;
-  let peak = 0;
-  const eng = {
+function fake(over: Record<string, unknown> = {}) {
+  return {
     name: "Facebook",
-    owners: vi.fn(async () => [{ id: "pg1", label: "Page One" }, { id: "pg2", label: "Page Two" }]),
-    posts: vi.fn(async (owner: string, limit?: number) => posts(owner, Math.min(limit ?? 25, 30))),
-    comments: vi.fn(async (_o: string, post: string) => {
-      inflight++;
-      peak = Math.max(peak, inflight);
-      await new Promise((r) => setTimeout(r, 2));
-      inflight--;
-      return { comments: [cm(`c-${post}`)], nextCursor: null };
-    }),
+    owners: vi.fn(async () => [{ id: "pg1", label: "Page One" }]),
+    posts: vi.fn(async (_o: string, limit?: number) => posts(Math.min(limit ?? 25, 30))),
+    comments: vi.fn(async (_o: string, post: string) => ({ comments: [cm(`c-${post}`)], nextCursor: null })),
     replies: vi.fn(), reply: vi.fn(), hide: vi.fn(), remove: vi.fn(),
     ...over,
   } as unknown as EngagementApi;
-  return { eng, peak: () => peak };
 }
 
 describe("loading Facebook and Instagram comments for the queue", () => {
-  it("reads every Page, not just the first, and tags each comment with its Page", async () => {
-    const { eng } = fake();
+  it("reads only the business's saved Page, never another one the login holds", async () => {
+    const eng = fake();
     const feed = await loadMetaFeed(eng, "facebook");
-    expect(eng.posts).toHaveBeenCalledTimes(2);
-    expect(new Set(feed.rows.map((r) => r.ownerLabel))).toEqual(new Set(["Page One", "Page Two"]));
-    expect(feed.rows).toHaveLength(POSTS_STEP * 2);
+    expect(eng.owners).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(eng.posts).mock.calls.map((c) => c[0])).toEqual(["pg1"]);
+    expect(feed.owner?.label).toBe("Page One");
   });
-  it("reads Facebook posts without a comment count and keeps those that have comments", async () => {
-    const { eng } = fake({ comments: vi.fn(async (_o: string, post: string) => ({ comments: post.endsWith("p3") ? [cm("only")] : [], nextCursor: null })) } as never);
+  it("a business with no saved Page gets an empty feed that says so, and no post or comment call", async () => {
+    const eng = fake({ owners: vi.fn(async () => []) });
     const feed = await loadMetaFeed(eng, "facebook");
-    expect(feed.rows.map((r) => r.id)).toEqual(["only", "only"]);
+    expect(feed.owner).toBeNull();
+    expect(feed.rows).toEqual([]);
+    expect(eng.posts).not.toHaveBeenCalled();
   });
-  it("skips Instagram media that say they have no comments", async () => {
-    const { eng } = fake({ posts: vi.fn(async () => [{ id: "m0", createdTime: "x", commentCount: 0 }, { id: "m1", createdTime: "x", commentCount: 3 }]) } as never);
-    await loadMetaFeed(eng, "instagram");
-    expect(vi.mocked(eng.comments).mock.calls.map((c) => c[1])).toEqual(["m1", "m1"]);
+  it("skips posts with no comments and reads at most eight of the rest: about ten calls on landing", async () => {
+    const eng = fake({ posts: vi.fn(async () => posts(POSTS_STEP).map((p, i) => ({ ...p, commentCount: i % 2 ? 0 : 3 }))) });
+    const feed = await loadMetaFeed(eng, "facebook");
+    expect(vi.mocked(eng.comments).mock.calls.map((c) => c[1])).toEqual(["p0", "p2", "p4", "p6", "p8", "p10"]);
+    expect(feed.rows).toHaveLength(6);
+    const many = fake();
+    await loadMetaFeed(many, "facebook");
+    expect(vi.mocked(many.comments)).toHaveBeenCalledTimes(FIRST_LOAD_POSTS);
+    expect(vi.mocked(many.owners).mock.calls.length + vi.mocked(many.posts).mock.calls.length + FIRST_LOAD_POSTS).toBeLessThanOrEqual(10);
   });
-  it("runs the reads in parallel but never more than six at once", async () => {
-    const { eng, peak } = fake();
-    await loadMetaFeed(eng, "facebook");
-    expect(peak()).toBeGreaterThan(1);
-    expect(peak()).toBeLessThanOrEqual(6);
+  it("one post whose comments fail costs that post, not the channel", async () => {
+    const eng = fake({ comments: vi.fn(async (_o: string, post: string) => { if (post === "p1") throw new Error("404"); return { comments: [cm(`c-${post}`)], nextCursor: null }; }) });
+    const feed = await loadMetaFeed(eng, "facebook");
+    expect(feed.failed).toBe(1);
+    expect(feed.rows).toHaveLength(FIRST_LOAD_POSTS - 1);
+    expect(feed.seen).not.toContain("p1"); // tried again by "Load older posts"
   });
-  it("caps how many accounts one load reads", async () => {
-    const { eng } = fake({ owners: vi.fn(async () => Array.from({ length: 10 }, (_, i) => ({ id: `o${i}`, label: `O${i}` }))) } as never);
-    expect((await loadMetaFeed(eng, "facebook")).owners).toHaveLength(MAX_OWNERS);
-  });
-  it("older posts adds only posts not read yet, with a larger limit", async () => {
-    const { eng } = fake();
+  it("older posts reads the posts the first load left, with a larger window, and only new ones", async () => {
+    const eng = fake();
     const first = await loadMetaFeed(eng, "facebook");
     const next = await loadOlderPosts(eng, "facebook", first);
-    expect(eng.posts).toHaveBeenLastCalledWith("pg2", POSTS_STEP * 2);
-    expect(next.rows).toHaveLength(POSTS_STEP * 4);
+    expect(eng.posts).toHaveBeenLastCalledWith("pg1", POSTS_STEP * 2);
     expect(new Set(next.rows.map((r) => r.id)).size).toBe(next.rows.length);
+    expect(next.rows.length).toBeGreaterThan(first.rows.length);
+    expect(next.exhausted).toBe(false);
   });
-  it("says the posts ran out when a Page returns fewer than asked for", async () => {
-    const { eng } = fake({ posts: vi.fn(async (o: string) => posts(o, 3)) } as never);
+  it("says nothing older is left once a short list comes back with every post handled", async () => {
+    const eng = fake({ posts: vi.fn(async () => posts(3)) });
     expect((await loadMetaFeed(eng, "facebook")).exhausted).toBe(true);
   });
-  it("loads the next page of comments from each saved cursor", async () => {
-    const comments = vi.fn(async (_o: string, post: string, after?: string) => (after ? { comments: [cm("later")], nextCursor: null } : { comments: [cm("first")], nextCursor: "cur" }));
-    const { eng } = fake({ owners: vi.fn(async () => [{ id: "pg1", label: "P" }]), posts: vi.fn(async () => posts("pg1", 1)), comments } as never);
+  it("loads the next page of comments from each saved cursor, and keeps a cursor whose page failed", async () => {
+    let fail = true;
+    const comments = vi.fn(async (_o: string, _p: string, after?: string) => {
+      if (!after) return { comments: [cm("first")], nextCursor: "cur" };
+      if (fail) throw new Error("x");
+      return { comments: [cm("later")], nextCursor: null };
+    });
+    const eng = fake({ posts: vi.fn(async () => posts(1)), comments });
     const feed = await loadMetaFeed(eng, "facebook");
-    expect(feed.cursors).toHaveLength(1);
-    const next = await loadMoreComments(eng, "facebook", feed);
-    expect(comments).toHaveBeenLastCalledWith("pg1", "pg1-p0", "cur");
+    const failed = await loadMoreComments(eng, "facebook", feed);
+    expect(failed.failed).toBe(1);
+    expect(failed.cursors).toHaveLength(1);
+    fail = false;
+    const next = await loadMoreComments(eng, "facebook", failed);
     expect(next.rows.map((r) => r.id)).toEqual(["first", "later"]);
     expect(next.cursors).toEqual([]);
   });
-  it("mapBounded keeps results in order", async () => {
-    expect(await mapBounded([3, 1, 2], 2, async (n) => { await new Promise((r) => setTimeout(r, n)); return n * 2; })).toEqual([6, 2, 4]);
+});
+
+describe("mapSettled", () => {
+  it("never runs more than six at once, and reaches six, with 24 calls", async () => {
+    let running = 0;
+    let peak = 0;
+    const gates: Array<() => void> = [];
+    const done = mapSettled(Array.from({ length: 24 }, (_, i) => i), CONCURRENCY, async (n) => {
+      running++;
+      peak = Math.max(peak, running);
+      await new Promise<void>((r) => gates.push(r));
+      running--;
+      return n;
+    });
+    // release the calls one at a time as they start, so the pool has to refill
+    while (gates.length || running) {
+      await Promise.resolve();
+      gates.shift()?.();
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    const out = await done;
+    expect(peak).toBe(6);
+    expect(out.every((r) => r.ok)).toBe(true);
+    expect(out.map((r) => (r.ok ? r.value : -1))).toEqual(Array.from({ length: 24 }, (_, i) => i));
+  });
+  it("a failed call is its own result and the rest still finish", async () => {
+    const out = await mapSettled([1, 2, 3], 2, async (n) => { if (n === 2) throw new Error("no"); return n; });
+    expect(out.map((r) => r.ok)).toEqual([true, false, true]);
+  });
+});
+
+const feedOf = (ids: string[], over: Partial<MetaFeed> = {}): MetaFeed => ({
+  rows: ids.map((id) => ({ key: `facebook:${id}`, channel: "facebook", id, author: id, text: id, on: "p", at: "2026-12-01", open: true, category: null, target: { owner: "pg1", postId: `post-${id[0]}`, commentId: id } })),
+  owner: { id: "pg1", label: "P" }, seen: [], postLimit: 12, cursors: [], exhausted: false, failed: 0, pending: [], removed: [], ...over,
+});
+
+describe("merging what loaded into what is on screen", () => {
+  it("a comment deleted while Load more ran does not come back", () => {
+    const snapshot = feedOf(["a", "b"]);
+    const next = feedOf(["a", "b", "c"]);
+    const current = feedOf(["b"], { removed: ["a"] }); // a was deleted meanwhile
+    expect(mergeLoaded(current, next, snapshot).rows.map((r) => r.id)).toEqual(["b", "c"]);
+  });
+  it("keeps the hide made while it loaded", () => {
+    const snapshot = feedOf(["a"]);
+    const current = feedOf(["a"]);
+    current.rows[0]!.hidden = true;
+    const merged = mergeLoaded(current, feedOf(["a", "c"]), snapshot);
+    expect(merged.rows.find((r) => r.id === "a")!.hidden).toBe(true);
+  });
+  it("a reload keeps older pages, refreshes the posts it re-read, and leaves a comment with a hide in flight alone", () => {
+    const prev = feedOf(["a1", "a2", "b1"], { pending: ["a1"], seen: ["post-a", "post-b"] });
+    prev.rows[0]!.hidden = true; // optimistic hide, not yet confirmed
+    const fresh = feedOf(["a1", "a3"], { seen: ["post-a"] }); // server still says a1 visible
+    const merged = mergeReload(prev, fresh);
+    expect(merged.rows.map((r) => r.id).sort()).toEqual(["a1", "a3", "b1"]);
+    expect(merged.rows.find((r) => r.id === "a1")!.hidden).toBe(true);
+    expect(merged.rows.find((r) => r.id === "b1")).toBeTruthy();
+  });
+  it("a reload does not bring back a comment deleted here", () => {
+    const prev = feedOf(["b1"], { removed: ["a1"], seen: ["post-b"] });
+    const merged = mergeReload(prev, feedOf(["a1", "b1"], { seen: ["post-a", "post-b"] }));
+    expect(merged.rows.map((r) => r.id)).toEqual(["b1"]);
   });
 });
