@@ -158,6 +158,39 @@ describe("Instagram", () => {
   });
 });
 
+describe("Instagram reply wording", () => {
+  const type = async () => {
+    const textarea = document.querySelector("textarea")!;
+    await act(async () => { const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!; set.call(textarea, "Thanks"); textarea.dispatchEvent(new Event("input", { bubbles: true })); });
+  };
+  beforeEach(() => { state.channels = ["instagram"]; });
+
+  it("says Reply as @username, never Page, when the username is known", async () => {
+    load(ig(), [comment("i1")], [{ id: "pg1", label: "@tablestory" }]);
+    ig().reply.mockResolvedValue({ id: "r" });
+    await mount();
+    expect(btn("Reply as Page")).toBeUndefined();
+    await type();
+    await click(btn("Reply as @tablestory")!);
+    expect(document.body.textContent).toContain("On Instagram, as @tablestory");
+    expect(document.body.textContent).not.toContain("Page");
+    await click(btn("Send reply")!);
+    expect(host.textContent).toContain("Reply sent as @tablestory.");
+  });
+
+  it("says Reply on Instagram when no username is known", async () => {
+    load(ig(), [comment("i1")], [{ id: "pg1", label: "Table Story" }]);
+    ig().reply.mockResolvedValue({ id: "r" });
+    await mount();
+    expect(btn("Reply as Page")).toBeUndefined();
+    await type();
+    await click(btn("Reply on Instagram")!);
+    await click(btn("Send reply")!);
+    expect(host.textContent).toContain("Reply sent on Instagram.");
+    expect(host.textContent).not.toContain("Instagram Page");
+  });
+});
+
 describe("everything the business has", () => {
   it("moderates only the saved Page: no chip row of other accounts", async () => {
     await mount();

@@ -269,6 +269,11 @@ function Detail({ row, onPin }: { row: CommentRow; onPin: () => void }) {
   const canReplyHere = row.channel !== "x" && (!meta || (canModerate && !row.parentId));
   const asPage = row.channel === "linkedin" ? options.find((o) => o.value === chosen) : undefined;
   const as = row.channel === "linkedin" ? (asPage ? asPage.label : "your LinkedIn account") : `your ${channelName(row.channel)} Page`;
+  // Instagram has accounts, not Pages: name the @username when the owner label is one, else say only where the reply goes
+  const igHandle = row.channel === "instagram" && row.ownerLabel?.startsWith("@") ? row.ownerLabel : null;
+  const replyLabel = row.channel === "instagram" ? (igHandle ? `Reply as ${igHandle}` : "Reply on Instagram") : "Reply as Page";
+  const sentLine = row.channel === "instagram" ? (igHandle ? `Reply sent as ${igHandle}.` : "Reply sent on Instagram.") : `Reply sent as ${as}.`;
+  const whereLine = row.channel === "instagram" ? (igHandle ? `On Instagram, as ${igHandle}` : "On Instagram") : `On ${channelName(row.channel)}, as ${as}`;
 
   return (
     <section className="flex flex-col gap-3 rounded-lg border bg-card px-4 py-3.5" aria-label={`Comment from ${row.author}`}>
@@ -283,7 +288,7 @@ function Detail({ row, onPin }: { row: CommentRow; onPin: () => void }) {
 
       {canReplyHere ? (
         done ? (
-          <p className="text-sm" role="status">Reply sent as {as}.</p>
+          <p className="text-sm" role="status">{sentLine}</p>
         ) : (
           <div className="flex flex-col gap-2">
             {row.channel === "linkedin" && options.length > 1 ? (
@@ -297,7 +302,7 @@ function Detail({ row, onPin }: { row: CommentRow; onPin: () => void }) {
             <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} aria-label="Your reply" placeholder="Write a reply" />
             {meta && text.trim() && replyBlocker(text, meta) ? <p className="text-sm text-muted-foreground">{replyBlocker(text, meta)}</p> : null}
             <div className="flex flex-wrap items-center gap-2">
-              <Button onClick={() => setAsking(true)} disabled={!text.trim() || send.isPending || !!(meta && replyBlocker(text, meta))}>Reply as Page</Button>
+              <Button onClick={() => setAsking(true)} disabled={!text.trim() || send.isPending || !!(meta && replyBlocker(text, meta))}>{replyLabel}</Button>
               {row.channel === "linkedin" ? <PriceButton variant="outline" price={draftCost} onClick={() => draft.mutate()} disabled={draft.isPending}>Draft a reply</PriceButton> : null}
             </div>
             {send.isError ? <p role="alert" className="text-sm text-destructive-on-tint">The reply was not sent. Try again.</p> : null}
@@ -338,7 +343,7 @@ function Detail({ row, onPin }: { row: CommentRow; onPin: () => void }) {
         onOpenChange={setAsking}
         title="Send this reply?"
         what="Your reply is posted under the comment, in public."
-        where={`On ${channelName(row.channel)}, as ${as}`}
+        where={whereLine}
         cost={0}
         confirmLabel="Send reply"
         onConfirm={() => send.mutate()}

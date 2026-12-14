@@ -16,6 +16,8 @@ export interface TikTokCreatorInfo {
   stitchDisabled: boolean;
   /** Longest video the account may post, in seconds. */
   maxVideoPostDurationSec?: number;
+  /** Publishing to TikTok is on. Absent from an older api: treat as not known, and keep the notice. */
+  publishing?: boolean;
 }
 
 /** The account's counts, as TikTok sent them: a count TikTok did not send is absent, never 0. */
