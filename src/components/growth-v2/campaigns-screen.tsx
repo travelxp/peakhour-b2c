@@ -9,7 +9,7 @@ import { OAuthConnectResult } from "@/components/integrations/oauth-connect-resu
 import { AdvertisingDeclarationSection } from "@/components/ads/advertising-declaration-section";
 import { BreakdownTable, type BreakdownColumn } from "@/components/console/breakdown-table";
 import { ChannelLogoStack } from "@/components/console/channel-logo";
-import { ErrorState, LoadingState, NotAvailableYet } from "@/components/console/page-states";
+import { ErrorState, LoadingState } from "@/components/console/page-states";
 import { StatusPill } from "@/components/console/status-pill";
 import { Toolbar } from "@/components/console/toolbar";
 import { WindowPicker, useWindow } from "@/components/console/window-picker";
@@ -35,7 +35,8 @@ import { groupByPlan, type PlanGroup } from "@/lib/campaign-plan-group";
 import { channelStateWord } from "@/lib/api/campaign-plan";
 import { startedPill } from "@/components/growth-campaign/started-screen";
 import { BilledInLabel } from "./billed-in-label";
-import { CampaignManage } from "./campaign-manage";
+import { LeadFormCard } from "./lead-form-card";
+import { CampaignsNoClock } from "./campaigns-no-clock";
 import { useXOutsideCampaigns } from "./use-x-outside-campaigns";
 import { LinkedInCampaignsNotice } from "@/components/growth-campaign/linkedin-campaign-parts";
 import { CampaignsTabs } from "./campaigns-tabs";
@@ -46,10 +47,8 @@ import { useMetaLiveCampaigns } from "./use-meta-live-campaigns";
 
 /**
  * Campaigns (T2 inside a T4 shell): one table across channels, ad spend in the plan's currency (each campaign says what it is billed in
- * when that differs), one window, ad spend by channel and the lead form card. Everything the old Ads page and Ad channels page could do
- * stays: a row's Manage link opens that channel's panel below (connect, create, start or pause, edit, lead forms).
- *
- * Works without a Growth plan: the table needs the plan's numbers, so it says so, and the panels below still run manual campaigns.
+ * when that differs), one window, ad spend by channel and the lead form card. Each campaign opens its own page (status, edit); a new one
+ * starts from New campaign; the ad account is chosen in Connected accounts; conversion tracking is under Tracking.
  */
 export function CampaignsScreen() {
   const w = useWindow();
@@ -122,7 +121,7 @@ export function CampaignsScreen() {
       ) : !q.data ? (
         <LoadingState shape="table" label="Loading your campaigns" />
       ) : refused ? (
-        <NotAvailableYet what="the campaigns table. Set your business time zone first. You can still manage campaigns on each channel below" />
+        <CampaignsNoClock reason={refused === "NO_BUSINESS_CLOCK" ? "NO_BUSINESS_CLOCK" : "NO_MANDATE"} />
       ) : data ? (
         <>
           <Toolbar
@@ -142,8 +141,8 @@ export function CampaignsScreen() {
           </div>
         </>
       ) : null}
-
-      <CampaignManage />
+      {/* The lead form card is not a figure: it is there whether or not the table could be built. */}
+      {!data && <LeadFormCard />}
     </PageShell>
   );
 }
@@ -356,30 +355,6 @@ function SpendByChannel({ data, windowWords }: { data: ChannelsResponse; windowW
           ))}
         </ul>
       )}
-    </section>
-  );
-}
-
-/** The lead form card: lead forms are made and edited in the LinkedIn panel; leads themselves arrive in Leads. */
-function LeadFormCard() {
-  return (
-    <section className="flex flex-col gap-2.5 rounded-lg border bg-card px-4 py-3.5" data-slot="lead-form-card">
-      <div className="flex flex-wrap items-baseline gap-2">
-        <h2 className="font-display text-[0.9375rem] font-semibold">Lead forms</h2>
-        <span className="ml-auto text-sm text-muted-foreground">
-          LinkedIn ·{" "}
-          <Link href="/dashboard/leads" className="text-state-info-on-tint hover:underline">
-            Open in Leads
-          </Link>
-        </span>
-      </div>
-      <p className="text-sm text-muted-foreground">A lead form reports leads and cost per lead, never sales. Create, edit and check your forms in the LinkedIn panel below.</p>
-      <div className="flex flex-wrap gap-2">
-        <Button asChild size="sm" variant="outline">
-          <Link href={`${CAMPAIGNS_ROUTE}?channel=linkedin#manage-campaigns`}>Edit forms</Link>
-        </Button>
-      </div>
-      <p className="text-micro text-muted-foreground">Not available yet: leads per form and a test lead need the Leads feed.</p>
     </section>
   );
 }

@@ -19,7 +19,19 @@ export interface TikTokManagedCampaign {
   stats: { impressions?: number; clicks?: number; spend?: number };
 }
 
+/** One row of `GET /v1/tiktok/ads/campaigns`: the business's TikTok campaigns, our own rows, one capped page. */
+export interface TikTokCampaignListRow {
+  id: string;
+  name: string;
+  status: string;
+  adAccountId?: string;
+  confirmed: boolean;
+  currency?: string;
+}
+
 export const tiktokAdsApi = {
+  /** The business's TikTok campaigns (peakhour-api `GET /v1/tiktok/ads/campaigns`). An api that predates it answers 404: the caller reads that as no rows. */
+  listCampaigns: () => api.get<{ campaigns: TikTokCampaignListRow[]; truncated: boolean }>("/v1/tiktok/ads/campaigns"),
   getCampaign: (id: string) => api.get<TikTokManagedCampaign>(`/v1/tiktok/ads/campaigns/${encodeURIComponent(id)}`),
   /** The ads TikTok holds for one of this business's campaigns, read live. `status` is TikTok's own word, lower-cased; absent when TikTok sent none. */
   listAds: (id: string) => api.get<{ ads: Array<{ id: string; name: string; status?: string }>; more?: boolean }>(`/v1/tiktok/ads/campaigns/${encodeURIComponent(id)}/ads`),

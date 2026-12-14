@@ -132,7 +132,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
   const [extras, setExtras] = React.useState<ExtraChanges>({});
   const writableQ = useQuery({ queryKey: ["growth-campaign-writable", detail.channel], staleTime: 10 * 60_000, retry: false, queryFn: () => campaignEditApi.writable(detail.channel) });
   // A campaign made outside Peakhour is read-only: nothing is edited, started or paused here (the api acts only on a campaign it has on record).
-  const readOnly = detail.outside === true;
+  const readOnly = detail.outside === true || detail.pauseOnly === true;
   const apiKeys = readOnly ? undefined : writableQ.data?.settings;
   /** Instagram and Facebook: the changes held per ad set (budget, dates, audience), sent beside the campaign's own in the one Review and save. */
   const [adSetEdits, setAdSetEdits] = React.useState<AdSetEdits>({});
@@ -144,7 +144,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
   );
   const startedPlans = useStartedPlans();
   const fromPlan = React.useMemo(() => planOf(startedPlans.plans, detail.channel, detail.id), [startedPlans.plans, detail.channel, detail.id]);
-  const gt = useGoogleTargetingEdit(detail.channel, detail.id, tab === "settings");
+  const gt = useGoogleTargetingEdit(detail.channel, detail.id, tab === "settings" && !detail.pauseOnly);
   const [reviewing, setReviewing] = React.useState(false);
   const [pausing, setPausing] = React.useState(false);
   const eff = effectiveChanges(changes, detail.current);
@@ -263,9 +263,9 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
           actions={
             <div className="flex flex-wrap items-center gap-2">
               <StatusPill tone={active ? "ok" : "med"}>{active ? "Running" : detail.status.charAt(0).toUpperCase() + detail.status.slice(1)}</StatusPill>
-              {readOnly || detail.channel === "linkedin" ? null : active ? <Button variant="outline" size="sm" disabled={setStatus.isPending} onClick={() => setPausing(true)}>Pause</Button> : <Button variant="outline" size="sm" disabled={setStatus.isPending || canSpend !== true} onClick={() => setStatus.mutate("active")}>Resume</Button>}
+              {detail.outside || detail.notCreated || detail.channel === "linkedin" ? null : active ? <Button variant="outline" size="sm" disabled={setStatus.isPending} onClick={() => setPausing(true)}>Pause</Button> : detail.pauseOnly ? null : <Button variant="outline" size="sm" disabled={setStatus.isPending || canSpend !== true} onClick={() => setStatus.mutate("active")}>Resume</Button>}
               {detail.channel === "linkedin" && <LinkedInStatusActions id={detail.id} name={detail.name} canSpend={canSpend} />}
-              {detail.channel === "google" && <GoogleRemoveCampaign id={detail.id} name={detail.current.name} canSpend={canSpend === true} removed={detail.status === "archived"} />}
+              {detail.channel === "google" && !detail.pauseOnly && <GoogleRemoveCampaign id={detail.id} name={detail.current.name} canSpend={canSpend === true} removed={detail.status === "archived"} />}
               <Button asChild variant="ghost" size="sm"><a href={manager.url} target="_blank" rel="noreferrer noopener">Open in {manager.name} <ExternalLink className="size-3.5" aria-hidden /></a></Button>
             </div>
           }
@@ -273,6 +273,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
       </div>
       <TabsStrip label="Campaign sections" pinnedTitle={detail.name} tabs={tabs} />
       {detail.channel === "linkedin" && <LinkedInCampaignNotice id={detail.id} />}
+      {detail.pauseOnly && <p role="note" className="rounded-lg border bg-card px-4 py-2.5 text-sm text-muted-foreground" data-slot="pause-only-note">{detail.notCreated ? "Not created in Google yet: Google never confirmed this campaign, so there is nothing to pause." : `Peakhour has no ad account on file for this campaign, so it can only be paused here. To change it, use ${manager.name}.`}</p>}
 
       {n > 0 && (
         <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border bg-brand-soft px-4 py-2.5 text-sm text-brand-ink">
@@ -288,9 +289,9 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
 
       {tab === "overview" && <><Overview detail={detail} money={money} plan={fromPlan} />{detail.channel === "linkedin" && <LinkedInOverviewExtras id={detail.id} />}</>}
       {tab === "settings" && detail.channel === "linkedin" && <LinkedInAudienceCard id={detail.id} canChange={canSpend === true} />}
-      {tab === "settings" && <SettingsTab gt={gt} canSpend={canSpend === true} adSetEdits={adSetEdits} setAdSetEdits={setAdSetEdits} audience={audienceBase} detail={detail} changes={changes} setChanges={setChanges} extras={extras} setExtras={setExtras} apiKeys={apiKeys} writableFields={writableFields} plan={fromPlan} money={money} manager={manager.name} managerUrl={manager.url} />}
+      {tab === "settings" && !detail.pauseOnly && <SettingsTab gt={gt} canSpend={canSpend === true} adSetEdits={adSetEdits} setAdSetEdits={setAdSetEdits} audience={audienceBase} detail={detail} changes={changes} setChanges={setChanges} extras={extras} setExtras={setExtras} apiKeys={apiKeys} writableFields={writableFields} plan={fromPlan} money={money} manager={manager.name} managerUrl={manager.url} />}
       {tab === "ads" && detail.channel === "meta" && <MetaAdsTab detail={detail} canSpend={canSpend} onChanged={refetch} />}
-      {tab === "ads" && detail.channel === "google" && <GoogleAdsTab detail={detail} canSpend={canSpend === true} manager={manager.name} managerUrl={manager.url} onChanged={refetch} />}
+      {tab === "ads" && detail.channel === "google" && !detail.pauseOnly && <GoogleAdsTab detail={detail} canSpend={canSpend === true} manager={manager.name} managerUrl={manager.url} onChanged={refetch} />}
       {tab === "ads" && detail.channel !== "meta" && detail.channel !== "google" && <AdsTab detail={detail} manager={manager.name} managerUrl={manager.url} canSpend={canSpend === true} refetch={refetch} />}
       {tab === "changes" && <ChangesTab detail={detail} money={money} manager={manager.name} canUndo={canSpend === true} plan={fromPlan} />}
 

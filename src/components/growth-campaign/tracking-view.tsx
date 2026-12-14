@@ -12,6 +12,7 @@ import { attributionReasonLabel, clickCaptureLine, tagWord, trackingChannelLabel
 import { useLocale } from "@/hooks/use-locale";
 import type { SignalState } from "@/lib/api/signals";
 import { SignalsPanel } from "./signals-panel";
+import { ConversionSetup } from "./conversion-setup";
 
 /** What a tag's state says, in words beside the colour. */
 export function tagStatus(state: SignalState | undefined, fired: boolean): { tone: "ok" | "high" | "med"; word: string } {
@@ -129,7 +130,12 @@ export function TrackingView() {
       <section aria-labelledby="setup-h" className="space-y-2">
         <h2 id="setup-h" className="font-display text-base font-semibold">Set up tags</h2>
         <SignalsPanel />
-        <p className="text-micro text-muted-foreground">Meta&rsquo;s pixel and Google&rsquo;s conversions are set up in <Link className="underline" href="/dashboard/integrations">Connected accounts</Link>.</p>
+      </section>
+
+      <section aria-labelledby="conv-h" className="space-y-2" data-slot="conversions-section">
+        <h2 id="conv-h" className="font-display text-base font-semibold">Send purchases back to your ads</h2>
+        <p className="text-sm text-muted-foreground">Choose where Instagram, Facebook and Google are told about a purchase, so they can credit your ads. The ad accounts themselves are chosen in <Link className="underline" href="/dashboard/integrations">Connected accounts</Link>.</p>
+        <ConversionSetup />
       </section>
     </div>
   );
