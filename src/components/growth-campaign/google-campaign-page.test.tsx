@@ -171,7 +171,7 @@ describe("Google campaign page: targeting", () => {
   });
   it("★Google no longer matches what the page showed (STALE_PREVIOUS): the page reads targeting again and drops the held change", async () => {
     const { ApiError } = await import("@/lib/api");
-    h.save.mockRejectedValueOnce(new ApiError("STALE_PREVIOUS", "Targeting was changed since this page was opened. Reload the campaign and try again.", 409));
+    h.save.mockRejectedValueOnce(new ApiError("STALE_PREVIOUS", "Targeting was changed since this page was opened. Reload the campaign and try again.", 409, undefined, { setting: "targeting" }));
     await mount();
     await type(input(/google add keyword/i)!, "linen trousers");
     await act(async () => { button(/google add the keyword/i)!.click(); });
@@ -182,6 +182,19 @@ describe("Google campaign page: targeting", () => {
     await flush();
     expect(h.getTargeting.mock.calls.length).toBeGreaterThan(reads);
     expect(text()).not.toContain("1 change not saved yet");
+  });
+  it("★another setting that changed (STALE_PREVIOUS on the daily budget) keeps the held targeting edit and does not reload targeting", async () => {
+    const { ApiError } = await import("@/lib/api");
+    h.save.mockRejectedValueOnce(new ApiError("STALE_PREVIOUS", "Daily budget was changed since this page was opened. Reload the campaign and try again.", 409, undefined, { setting: "dailyBudget" }));
+    await mount();
+    await type(input(/google add keyword/i)!, "linen trousers");
+    await act(async () => { button(/google add the keyword/i)!.click(); });
+    await flush();
+    const reads = h.getTargeting.mock.calls.length;
+    await act(async () => { button(/^review and save$/i)!.click(); });
+    await flush();
+    expect(h.getTargeting.mock.calls.length).toBe(reads);
+    expect(text()).toContain("1 change not saved yet");
   });
   it("★taking out a negative keyword says in the review that an undo brings it back as a new keyword", async () => {
     await mount();

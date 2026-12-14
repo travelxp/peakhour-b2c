@@ -69,11 +69,12 @@ export const campaignEditApi = {
 };
 
 /** The sentence to show for a refused save or undo, and whether part of a batch landed before the refusal. */
-export function refusalOf(err: unknown, fallback: string): { message: string; partial: boolean; code?: string } {
+export function refusalOf(err: unknown, fallback: string): { message: string; partial: boolean; code?: string; setting?: string } {
   if (err instanceof ApiError) {
     const applied = (err.details as { applied?: unknown } | undefined)?.applied;
     const partial = Array.isArray(applied) && applied.length > 0;
-    return { message: partial ? `${err.message} Some changes were saved first; they are in Changes.` : err.message, partial, code: err.code };
+    const setting = (err.details as { setting?: unknown } | undefined)?.setting;
+    return { message: partial ? `${err.message} Some changes were saved first; they are in Changes.` : err.message, partial, code: err.code, ...(typeof setting === "string" ? { setting } : {}) };
   }
   return { message: fallback, partial: false };
 }

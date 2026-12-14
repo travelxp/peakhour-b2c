@@ -193,7 +193,8 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
     onError: (e) => {
       const r = refusalOf(e, "We could not check those changes. Nothing changed.");
       // The api read Google and it no longer matches what this page showed: show what Google holds now, and say so.
-      if (r.code === "STALE_PREVIOUS" && gt.on) { gt.settled(); toast.error("This campaign's targeting changed since you opened it, here or in Google Ads. It is reloaded: make your change again."); return; }
+      // Only the targeting is reloaded (and its held edit dropped): another setting that changed keeps every held edit, and the api's sentence names it.
+      if (r.code === "STALE_PREVIOUS" && r.setting === "targeting" && gt.on) { gt.settled(); toast.error("This campaign's targeting changed since you opened it, here or in Google Ads. It is reloaded: make your change again."); return; }
       toast.error(r.message);
     },
   });
@@ -206,7 +207,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
     onError: (e) => {
       const r = refusalOf(e, "Those changes were not saved. Nothing changed.");
       const earlier = landed.current.length > 0 && !r.partial;
-      if (r.code === "STALE_PREVIOUS" && gt.on) { gt.settled(); toast.error("This campaign's targeting changed since you opened it, here or in Google Ads. It is reloaded: make your change again."); setReviewing(false); return; }
+      if (r.code === "STALE_PREVIOUS" && r.setting === "targeting" && gt.on) { gt.settled(); toast.error("This campaign's targeting changed since you opened it, here or in Google Ads. It is reloaded: make your change again."); setReviewing(false); return; }
       // What already landed is not a pending change any more: drop it, so a second Review and save does not send it again.
       if (landed.current.length > 0) {
         const left = afterLanded({ changes, extras, adSetEdits }, landed.current);
