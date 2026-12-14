@@ -18,9 +18,9 @@ export function useXOutsideCampaigns(connected: boolean): { rows: CampaignRow[];
     staleTime: 60_000,
     queryFn: async () => {
       const { accounts, enabledIds } = await xAdsApi.listAccounts();
-      // An account the business did not enable lists only campaigns it has on record (already table rows), so it can produce none: it is not read.
+      // ★TENANT: only accounts THIS business enabled are read. The login's other accounts may be another client's (an agency login): their campaigns and funding are never requested, never listed.
       const reads = await Promise.all(
-        accounts.filter((a) => enabledIds.includes(a.id)).map(async (account): Promise<XAccountRead | "failed"> => {
+        accounts.filter((a) => (enabledIds ?? []).includes(a.id)).map(async (account): Promise<XAccountRead | "failed"> => {
           try {
             const [campaigns, funding] = await Promise.all([xAdsApi.listCampaigns(account.id), xAdsApi.listFundingInstruments(account.id).catch(() => null)]);
             return { account, campaigns, funding };

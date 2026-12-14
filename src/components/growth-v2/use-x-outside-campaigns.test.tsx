@@ -30,12 +30,14 @@ async function mount(connected: boolean) {
 
 describe("useXOutsideCampaigns", () => {
   it("★reads campaigns and funding only for accounts the business enabled, once each", async () => {
-    h.listCampaigns.mockResolvedValue([{ id: "9", name: "Outside", status: "PAUSED", dailyBudgetAmountLocalMicro: 1_000_000, fundingInstrumentId: "f", onRecord: false }]);
+    // Whatever the other account would answer, none of it may appear: it must never be asked.
+    h.listCampaigns.mockImplementation(async (acct: string) => [{ id: acct === "a1" ? "9" : "99", name: acct === "a1" ? "Outside" : "Another client", status: "PAUSED", dailyBudgetAmountLocalMicro: 1_000_000, fundingInstrumentId: "f", onRecord: false }]);
     h.listFunding.mockResolvedValue([{ id: "f", currency: "USD", description: "Visa", status: "ACTIVE", type: "CC" }]);
     await mount(true);
     expect(h.listCampaigns.mock.calls).toEqual([["a1"]]);
     expect(h.listFunding.mock.calls).toEqual([["a1"]]);
     expect(out.rows.map((r) => r.id)).toEqual(["9"]);
+    expect(JSON.stringify(out.rows)).not.toContain("Another client");
   });
   it("reads nothing when X is not connected", async () => {
     h.listCampaigns.mockClear();
