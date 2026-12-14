@@ -36,6 +36,7 @@ import { startedPill } from "@/components/growth-campaign/started-screen";
 import { BilledInLabel } from "./billed-in-label";
 import { CampaignManage } from "./campaign-manage";
 import { useXOutsideCampaigns } from "./use-x-outside-campaigns";
+import { LinkedInCampaignsNotice } from "@/components/growth-campaign/linkedin-campaign-parts";
 import { CampaignsTabs } from "./campaigns-tabs";
 
 /**
@@ -104,6 +105,7 @@ export function CampaignsScreen() {
       />
       <CampaignsTabs counts={data ? { campaigns: rows.length } : undefined} />
       <AdvertisingDeclarationSection />
+      <LinkedInCampaignsNotice />
 
       {q.isError && !q.data ? (
         <ErrorState what="your campaigns" onRetry={() => void q.refetch()} />
