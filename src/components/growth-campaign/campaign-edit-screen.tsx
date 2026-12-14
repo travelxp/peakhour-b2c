@@ -45,8 +45,10 @@ import { PlanResultCard } from "./started-screen";
 import { VIEWER_PAUSE_NOTE, useCanPause } from "./use-can-pause";
 import { MetaAdsTab } from "./meta-ads-tab";
 import { GoogleAdsTab } from "./google-ads-tab";
+import { GoogleRemoveCampaign } from "./google-remove-campaign";
 import { GoogleBiddingHistory } from "./google-bidding-history";
-import { GoogleTargetingSection, useGoogleTargetingEdit, type GoogleTargetingEdit } from "./google-targeting-edit";
+import { targetingEntryWords } from "@/lib/google-targeting-diff";
+import { TAKE_OUT_NOTE, GoogleTargetingSection, useGoogleTargetingEdit, type GoogleTargetingEdit } from "./google-targeting-edit";
 
 function moneyIn(currency: string | undefined) {
   // Unknown currency: the number alone, never a guessed symbol.
@@ -149,26 +151,25 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
     ...changesToBody(eff, detail.current, detail.channel),
     ...Object.entries(extras).filter(([k]) => !k.startsWith(TARGETING_PREFIX)).map(([setting, e]) => ({ setting, from: e.from, to: e.to })),
     ...(targetingChange ? [targetingChange] : []),
+    ...(gt.change ? [gt.change] : []),
   ];
   const saveInput = (dryRun: boolean) => ({ changes: body, ...(detail.adSetId ? { adSetId: detail.adSetId } : {}), ...(detail.currency ? { currency: detail.currency } : {}), ...(dryRun ? { dryRun: true } : {}) });
   /** The api's answer to "does this restart learning?", read before the review opens (it writes nothing). */
   const [preview, setPreview] = React.useState<RelearnAnswer | null>(null);
   const review = useMutation({
-    // Held Google targeting alone has no setting to ask the api about: nothing to preview.
-    mutationFn: () => (body.length === 0 ? Promise.resolve(null) : campaignEditApi.save(detail.channel, detail.id, saveInput(true))),
-    onSuccess: (r) => { setPreview(r ? r.relearn : null); setReviewing(true); },
+    mutationFn: () => campaignEditApi.save(detail.channel, detail.id, saveInput(true)),
+    onSuccess: (r) => { setPreview(r.relearn); setReviewing(true); },
     onError: (e) => toast.error(refusalOf(e, "We could not check those changes. Nothing changed.").message),
   });
   const save = useMutation({
-    // The settings batch first, then Google's held targeting (its own route; it says its own failure and keeps the targeting held).
-    mutationFn: async () => { if (body.length > 0) await campaignEditApi.save(detail.channel, detail.id, saveInput(false)); return gt.save(); },
-    onSuccess: (targetingOk) => { if (targetingOk) toast.success("Changes saved."); setChanges({}); setExtras({}); setReviewing(false); void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); void qc.invalidateQueries({ queryKey: ["growth-campaign-changes"] }); refetch(); },
+    mutationFn: () => campaignEditApi.save(detail.channel, detail.id, saveInput(false)),
+    onSuccess: () => { toast.success("Changes saved."); gt.settled(); setChanges({}); setExtras({}); setReviewing(false); void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); void qc.invalidateQueries({ queryKey: ["growth-campaign-changes"] }); refetch(); },
     onError: (e) => {
       const r = refusalOf(e, "Those changes were not saved. Nothing changed.");
       toast.error(r.message);
       setReviewing(false);
       // Part of the batch may have landed: show the campaign as the channel now holds it.
-      if (r.partial) { void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); void qc.invalidateQueries({ queryKey: ["growth-campaign-changes"] }); refetch(); }
+      if (r.partial) { gt.settled(); void qc.invalidateQueries({ queryKey: ["growth-campaign-detail"] }); void qc.invalidateQueries({ queryKey: ["growth-campaign-changes"] }); refetch(); }
     },
   });
 
@@ -196,6 +197,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
     ...(Object.keys(eff) as Array<keyof CampaignChanges>).map((f) => `${FIELD_LABEL[f]}: ${fieldText(f, detail.current[f as keyof typeof detail.current], money)} to ${fieldText(f, eff[f], money)}.`),
     ...Object.values(extras).map((e) => `${e.label}: ${e.fromText} to ${e.toText}.`),
     ...gt.lines.map((l) => `${l}.`),
+    ...(gt.undoNote ? [gt.undoNote] : []),
     raise.raises ? (extra === null ? "The raise has no end date, so it keeps spending the higher amount until you stop it." : `Up to ${money(extra)} more ad spend before it ends.`) : "No increase in ad spend.",
     ...(preview?.will ? preview.reasons : restarts && !preview ? ["The channel will relearn for about a week; results may wobble."] : []),
   ].filter(Boolean).join(" ");
@@ -211,6 +213,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
             <div className="flex flex-wrap items-center gap-2">
               <StatusPill tone={active ? "ok" : "med"}>{active ? "Running" : detail.status.charAt(0).toUpperCase() + detail.status.slice(1)}</StatusPill>
               {active ? <Button variant="outline" size="sm" disabled={setStatus.isPending} onClick={() => setPausing(true)}>Pause</Button> : <Button variant="outline" size="sm" disabled={setStatus.isPending || canSpend !== true} onClick={() => setStatus.mutate("active")}>Resume</Button>}
+              {detail.channel === "google" && <GoogleRemoveCampaign id={detail.id} name={detail.current.name} canSpend={canSpend === true} removed={detail.status === "archived"} />}
               <Button asChild variant="ghost" size="sm"><a href={manager.url} target="_blank" rel="noreferrer noopener">Open in {manager.name} <ExternalLink className="size-3.5" aria-hidden /></a></Button>
             </div>
           }
@@ -396,7 +399,9 @@ function SettingsTab({ gt, canSpend, detail, changes, setChanges, extras, setExt
     const fields = fieldsForRow(detail.channel, r, detail.current, writableFields);
     const locked = r.flags.includes("locked");
     // A row the api lets a running campaign write, with no live editor of this page's own: its spec editor, from the value the plan started it with.
-    const extraKey = fields.length === 0 && !locked ? extraKeyFor(r, apiKeys) : undefined;
+    // Google's locations and keywords rows are edited together in the Targeting card below, not through a row editor.
+    const inTargetingCard = detail.channel === "google" && r.liveKeys?.includes("targeting") === true;
+    const extraKey = fields.length === 0 && !locked && !inTargetingCard ? extraKeyFor(r, apiKeys) : undefined;
     const editing = open === r.key;
     const changed = (extraKey !== undefined && extras[storeKeyOf(r, extraKey)] !== undefined) || fields.some((f) => changes[f] !== undefined && JSON.stringify(changes[f]) !== JSON.stringify(detail.current[f as keyof typeof detail.current]));
     return (
@@ -411,6 +416,8 @@ function SettingsTab({ gt, canSpend, detail, changes, setChanges, extras, setExt
             </>
           ) : extraKey ? (
             <ExtraRow row={r} channel={detail.channel} campaignId={detail.id} apiKey={extraKey} audience={audience} plan={plan} currency={detail.currency} money={money} extras={extras} setExtras={setExtras} />
+          ) : inTargetingCard ? (
+            <><b className="block font-medium">{r.startText}</b><span className="block text-muted-foreground">Change it under Targeting below.</span></>
           ) : r.availability === "not_offered" || r.availability === "read_only" ? (
             <><b className="block font-medium">{r.startText}</b><SettingEditor row={r} channel={detail.channel} value={undefined} onChange={() => undefined} /></>
           ) : locked ? (
@@ -502,6 +509,18 @@ function ExtraRow({ row, channel, campaignId, apiKey, audience, plan, currency, 
   );
 }
 
+/** One logged Google targeting change, in words: what was added and taken out, and (for a keyword taken out) what an undo can and cannot put back. */
+function TargetingEntry({ change }: { change: { from?: unknown; to?: unknown } }) {
+  const w = targetingEntryWords(change.from, change.to);
+  return (
+    <li data-slot="targeting-entry">
+      Targeting:
+      <ul className="ml-4 list-disc">{w.lines.length === 0 ? <li>No visible difference</li> : w.lines.map((l) => <li key={l}>{l}</li>)}</ul>
+      {w.takesOutKeyword && <span className="block text-micro">{TAKE_OUT_NOTE}</span>}
+    </li>
+  );
+}
+
 function ChangesTab({ detail, money, manager, canUndo, plan }: { detail: CampaignDetail; money: (n: number) => string; manager: string; canUndo: boolean; plan: CampaignPlan | undefined }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["growth-campaign-changes", detail.channel, detail.id], retry: false, staleTime: 15_000, queryFn: () => campaignEditApi.changes(detail.channel, detail.id) });
@@ -537,7 +556,7 @@ function ChangesTab({ detail, money, manager, canUndo, plan }: { detail: Campaig
                 {e.undoable && <Button size="sm" variant="outline" disabled={!canUndo || undo.isPending} onClick={() => setUndoing(e)}>Undo</Button>}
               </div>
               <ul className="text-muted-foreground">
-                {e.changes.map((c) => <li key={c.setting}>{c.label}: {valueText(c.setting, c.from, money)} to {valueText(c.setting, c.to, money)}</li>)}
+                {e.changes.map((c) => (c.setting === "targeting" && detail.channel === "google" ? <TargetingEntry key={c.setting} change={c} /> : <li key={c.setting}>{c.label}: {valueText(c.setting, c.from, money)} to {valueText(c.setting, c.to, money)}</li>))}
               </ul>
               {e.undoable && e.undoExpiresAt && <span className="block text-micro text-muted-foreground">Can be undone until {when(e.undoExpiresAt)}.</span>}
             </li>
@@ -548,7 +567,7 @@ function ChangesTab({ detail, money, manager, canUndo, plan }: { detail: Campaig
         open={undoing !== null}
         onOpenChange={(o) => { if (!o) setUndoing(null); }}
         title="Undo this change?"
-        what={undoing ? undoing.changes.map((c) => `${c.label}: back to ${valueText(c.setting, c.from, money)}.`).join(" ") : ""}
+        what={undoing ? undoing.changes.map((c) => (c.setting === "targeting" && detail.channel === "google" ? `Targeting: back to how it was before.${targetingEntryWords(c.from, c.to).takesOutKeyword ? ` ${TAKE_OUT_NOTE}` : ""}` : `${c.label}: back to ${valueText(c.setting, c.from, money)}.`)).join(" ") : ""}
         where={`${manager}`}
         stops="Nothing else changes"
         cost="Undoing can change what the campaign spends; the channel decides"

@@ -3,6 +3,7 @@
 import * as React from "react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Input } from "@ui-sdk/react/input";
 import { cn } from "@/lib/utils";
 import { priceLabel, type ConsolePrice } from "./price";
 
@@ -36,6 +37,8 @@ export interface ConfirmActionProps {
   /** Render the prototype's `.confirm` card in the page instead of a dialog. */
   inline?: boolean;
   pending?: boolean;
+  /** For what cannot be undone: the exact words the person must type before the primary verb works (a campaign's name). Exact, spaces at the ends aside. */
+  typeToConfirm?: string;
 }
 
 function Facts({ what, where, stops, cost }: Pick<ConfirmActionProps, "what" | "where" | "stops" | "cost">) {
@@ -57,15 +60,26 @@ function Facts({ what, where, stops, cost }: Pick<ConfirmActionProps, "what" | "
  * Example: `<ConfirmAction open={o} onOpenChange={setO} title="Send to 120 shoppers?" what="..." cost="Billed by Meta, about ₹360" confirmLabel="Send" onConfirm={send} />`
  */
 export function ConfirmAction(props: ConfirmActionProps) {
-  const { open, onOpenChange, title, what, where, stops, cost, confirmLabel, cancelLabel = "Cancel", onConfirm, destructive, inline, pending } = props;
+  const { open, onOpenChange, title, what, where, stops, cost, confirmLabel, cancelLabel = "Cancel", onConfirm, destructive, inline, pending, typeToConfirm } = props;
+  const [typed, setTyped] = React.useState("");
+  // A typed name is for this one question: it never carries over to the next time the dialog opens.
+  React.useEffect(() => { if (!open) setTyped(""); }, [open]);
+  const unconfirmed = typeToConfirm !== undefined && (typed.trim() === "" || typed.trim() !== typeToConfirm.trim());
+  const typing = typeToConfirm === undefined ? null : (
+    <label className="mt-2 grid gap-1 text-sm">
+      <span>Type <b>{typeToConfirm}</b> to confirm</span>
+      <Input aria-label={`Type ${typeToConfirm} to confirm`} autoComplete="off" value={typed} onValueChange={setTyped} className="h-8 w-full rounded-md border bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+    </label>
+  );
   if (inline) {
     if (!open) return null;
     return (
       <div role="group" aria-label={title} data-slot="confirm-action" className="flex flex-col gap-2 rounded-lg border border-primary bg-card px-4 py-3.5 shadow-lg">
         <h3 className="font-display text-[0.9375rem] font-semibold">{title}</h3>
         <Facts what={what} where={where} stops={stops} cost={cost} />
+        {typing}
         <div className="flex flex-wrap gap-1.5">
-          <Button variant={destructive ? "destructive" : "default"} size="sm" disabled={pending} onClick={() => { onConfirm(); onOpenChange(false); }}>{confirmLabel}</Button>
+          <Button variant={destructive ? "destructive" : "default"} size="sm" disabled={pending || unconfirmed} onClick={() => { onConfirm(); onOpenChange(false); }}>{confirmLabel}</Button>
           <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>{cancelLabel}</Button>
         </div>
       </div>
@@ -77,12 +91,12 @@ export function ConfirmAction(props: ConfirmActionProps) {
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription asChild>
-            <div><Facts what={what} where={where} stops={stops} cost={cost} /></div>
+            <div><Facts what={what} where={where} stops={stops} cost={cost} />{typing}</div>
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>{cancelLabel}</AlertDialogCancel>
-          <AlertDialogAction disabled={pending} className={cn(destructive && "bg-destructive text-white hover:bg-destructive/90")} onClick={onConfirm}>{confirmLabel}</AlertDialogAction>
+          <AlertDialogAction disabled={pending || unconfirmed} className={cn(destructive && "bg-destructive text-white hover:bg-destructive/90")} onClick={onConfirm}>{confirmLabel}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

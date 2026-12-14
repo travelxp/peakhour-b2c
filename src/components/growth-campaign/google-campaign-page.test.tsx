@@ -22,9 +22,13 @@ const h = vi.hoisted(() => ({
   setAdStatus: vi.fn(),
   getBiddingHistory: vi.fn(),
   save: vi.fn(),
+  removeCampaign: vi.fn(),
+  push: vi.fn(),
+  changes: [] as unknown[],
+  undo: vi.fn(),
 }));
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, replace: () => {} }), usePathname: () => "/x", useSearchParams: () => new URLSearchParams(`tab=${h.tab}`) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: (...a: unknown[]) => h.push(...a), replace: () => {} }), usePathname: () => "/x", useSearchParams: () => new URLSearchParams(`tab=${h.tab}`) }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "B1" }, org: { _id: "O1" }, orgs: [{ _id: "O1", role: "owner" }] }) }));
 vi.mock("@/hooks/use-can-spend", () => ({ useCanSpend: () => h.canSpend }));
 vi.mock("./use-can-pause", async (orig) => ({ ...(await orig<typeof import("./use-can-pause")>()), useCanPause: () => h.canPause }));
@@ -56,11 +60,12 @@ vi.mock("@/lib/api/google-ads", () => ({
     listLanguages: async () => ({ languages: [{ languageConstant: "languageConstants/1000", name: "English" }] }),
     searchLocations: async () => ({ locations: [] }),
     setStatus: async () => undefined,
+    removeCampaign: (...a: unknown[]) => h.removeCampaign(...a),
   },
 }));
 vi.mock("@/lib/api/campaign-edit", async (orig) => ({
   ...(await orig<typeof import("@/lib/api/campaign-edit")>()),
-  campaignEditApi: { writable: async () => ({ channel: "google", settings: ["name"], editable: true }), save: (...a: unknown[]) => h.save(...a), changes: async () => [], undo: async () => ({}) },
+  campaignEditApi: { writable: async () => ({ channel: "google", settings: ["name"], editable: true }), save: (...a: unknown[]) => h.save(...a), changes: async () => h.changes, undo: (...a: unknown[]) => h.undo(...a) },
 }));
 
 const { CampaignEditScreen } = await import("./campaign-edit-screen");
@@ -96,7 +101,7 @@ const targeting = {
       { resourceName: "customers/1/adGroupCriteria/11~22", status: "ENABLED", text: "linen shirts", matchType: "PHRASE" },
       { resourceName: "customers/1/adGroupCriteria/11~23", status: "PAUSED", text: "linen dress", matchType: "EXACT" },
     ],
-    negativeKeywords: [],
+    negativeKeywords: [{ resourceName: "customers/1/adGroupCriteria/11~30", status: "ENABLED", text: "free", matchType: "BROAD" }],
   },
 };
 
@@ -111,6 +116,10 @@ beforeEach(() => {
   h.setAdStatus.mockReset().mockResolvedValue({ managedCampaignId: "c1", adId: "11~5", status: "PAUSED", changed: true });
   h.getBiddingHistory.mockReset().mockResolvedValue({ adAccountId: "123", history: { conversions30d: 4, minimum: 15, days: 30 } });
   h.save.mockReset().mockResolvedValue({ relearn: { will: false, reasons: [] } });
+  h.removeCampaign.mockReset().mockResolvedValue({ managedCampaignId: "c1", status: "REMOVED", changed: true, removedAt: "x" });
+  h.push.mockReset();
+  h.changes = [];
+  h.undo.mockReset().mockResolvedValue({});
 });
 afterEach(() => { act(() => root?.unmount()); document.body.replaceChildren(); root = undefined; });
 
@@ -124,34 +133,40 @@ describe("Google campaign page: targeting", () => {
     expect(text()).toContain("nothing to set here");
     expect(button(/google add a language/i)).toBeUndefined();
   });
-  it("★a keyword added is held, counted, and goes out through Review and save to the targeting route, once", async () => {
+  it("★a keyword added is held, counted, and goes out through the batched save as ONE targeting setting (what it was, what it becomes)", async () => {
     await mount();
     await type(input(/google add keyword/i)!, "linen trousers");
     await act(async () => { button(/google add the keyword/i)!.click(); });
     await flush();
     expect(text()).toContain("1 change not saved yet");
-    expect(h.setTargeting).not.toHaveBeenCalled();
+    expect(h.save).not.toHaveBeenCalled();
     await act(async () => { button(/^review and save$/i)!.click(); });
     await flush();
     expect(text()).toContain("Add keyword: linen trousers (Phrase)");
-    expect(h.save).not.toHaveBeenCalled();
+    expect(h.save).toHaveBeenCalledTimes(1);
+    expect(h.save.mock.calls[0]![2]).toMatchObject({ dryRun: true });
     await act(async () => { button(/^save changes$/i)!.click(); });
     await flush();
-    expect(h.save).not.toHaveBeenCalled();
-    expect(h.setTargeting).toHaveBeenCalledTimes(1);
-    const [id, body] = h.setTargeting.mock.calls[0]!;
-    expect(id).toBe("c1");
-    expect(body.keywords).toEqual([{ text: "linen shirts", matchType: "PHRASE" }, { text: "linen trousers", matchType: "PHRASE" }]);
-    // Languages are carried back unchanged, never dropped by a keyword edit.
-    expect(body.languages).toEqual(["languageConstants/1000"]);
+    expect(h.save).toHaveBeenCalledTimes(2);
+    const input2 = h.save.mock.calls[1]![2];
+    expect(input2.dryRun).toBeUndefined();
+    expect(input2.changes).toHaveLength(1);
+    const c = input2.changes[0];
+    expect(c.setting).toBe("targeting");
+    expect(c.from.keywords).toEqual([{ text: "linen shirts", matchType: "PHRASE" }]);
+    expect(c.to.keywords).toEqual([{ text: "linen shirts", matchType: "PHRASE" }, { text: "linen trousers", matchType: "PHRASE" }]);
+    // Languages are carried back unchanged, never dropped by a keyword edit; the route is not called around the log.
+    expect(c.to.languages).toEqual(["languageConstants/1000"]);
+    expect(h.setTargeting).not.toHaveBeenCalled();
   });
-  it("★a keyword's own Remove asks first and holds no targeting change", async () => {
+  it("★taking out a negative keyword says in the review that an undo brings it back as a new keyword", async () => {
     await mount();
-    await act(async () => { button(/google remove keyword linen shirts/i)!.click(); });
+    await act(async () => { button(/google take out negative keyword free/i)!.click(); });
     await flush();
-    expect(text()).toContain('Remove "linen shirts"?');
-    expect(h.setKeywordStatus).not.toHaveBeenCalled();
-    expect(text()).not.toContain("not saved yet");
+    await act(async () => { button(/^review and save$/i)!.click(); });
+    await flush();
+    expect(text()).toContain("Take out negative keyword: free (Broad)");
+    expect(text()).toContain("Undo can put a removed keyword back, but as a new keyword");
   });
   it("★taking out the last location is refused at Review and save, and nothing is sent", async () => {
     await mount();
@@ -160,8 +175,15 @@ describe("Google campaign page: targeting", () => {
     expect(text()).toContain("Add at least one location or radius");
     await act(async () => { button(/^review and save$/i)!.click(); });
     await flush();
-    expect(text()).not.toContain("Save 1 change?");
-    expect(h.setTargeting).not.toHaveBeenCalled();
+    expect(h.save).not.toHaveBeenCalled();
+  });
+  it("★a keyword's own Remove asks first and holds no targeting change", async () => {
+    await mount();
+    await act(async () => { button(/google remove keyword linen shirts/i)!.click(); });
+    await flush();
+    expect(text()).toContain('Remove "linen shirts"?');
+    expect(h.setKeywordStatus).not.toHaveBeenCalled();
+    expect(text()).not.toContain("not saved yet");
   });
   it("★pausing a keyword is a direct action, and is disabled while a targeting change is held", async () => {
     await mount();
@@ -232,5 +254,47 @@ describe("Google campaign page: bidding history and ads", () => {
     await mount();
     expect(h.getAdGroups).not.toHaveBeenCalled();
     expect(text()).toContain("Performance Max has no ad groups");
+  });
+});
+
+describe("Google campaign page: Changes and remove", () => {
+  const entry = { id: "e1", source: "person", kind: "edit", at: "2026-12-14T10:00:00Z", userId: "u", relearn: false, partial: false, undone: false, undoable: true, undoExpiresAt: "2026-12-15T10:00:00Z",
+    changes: [{ setting: "targeting", label: "Targeting",
+      from: { locations: ["geoTargetConstants/1"], radii: [], languages: [], keywords: [{ text: "linen shirts", matchType: "PHRASE" }], negativeKeywords: [{ text: "free", matchType: "BROAD" }], labels: { "geoTargetConstants/1": "Spain" } },
+      to: { locations: ["geoTargetConstants/1"], radii: [], languages: [], keywords: [{ text: "linen shirts", matchType: "PHRASE" }], negativeKeywords: [], labels: { "geoTargetConstants/1": "Spain" } } }] };
+  it("★a targeting edit is listed in Changes in words, with the undo and its keyword wording", async () => {
+    h.tab = "changes"; h.changes = [entry];
+    await mount();
+    expect(text()).toContain("Take out negative keyword: free (Broad)");
+    expect(text()).toContain("Undo can put a removed keyword back, but as a new keyword");
+    await act(async () => { button(/^undo$/i)!.click(); });
+    await flush();
+    expect(text()).toContain("Targeting: back to how it was before.");
+    await act(async () => { button(/^undo change$/i)!.click(); });
+    await flush();
+    expect(h.undo).toHaveBeenCalledWith("google", "c1", "e1");
+  });
+  it("★Remove campaign asks for the typed name, says it cannot be undone, and goes back to Campaigns", async () => {
+    await mount();
+    await act(async () => { button(/google remove campaign/i)!.click(); });
+    await flush();
+    expect(text()).toContain("can't be undone");
+    const go = () => button(/^remove for good$/i)!;
+    expect(go().disabled).toBe(true);
+    await type(input(/type linen to confirm/i)!, "Lin");
+    expect(go().disabled).toBe(true);
+    await act(async () => { go().click(); });
+    await flush();
+    expect(h.removeCampaign).not.toHaveBeenCalled();
+    await type(input(/type linen to confirm/i)!, "Linen");
+    await act(async () => { go().click(); });
+    await flush();
+    expect(h.removeCampaign).toHaveBeenCalledWith("c1", "Linen");
+    expect(h.push).toHaveBeenCalledWith("/dashboard/growth/campaigns");
+  });
+  it("only the owner or an admin can remove a campaign", async () => {
+    h.canSpend = false;
+    await mount();
+    expect(button(/google remove campaign/i)!.disabled).toBe(true);
   });
 });

@@ -1,4 +1,4 @@
-import type { GoogleChannelType } from "@/lib/api/google-ads";
+import type { GoogleChannelType, GoogleTargetingInput } from "@/lib/api/google-ads";
 import {
   googleLocationLabel,
   googleMatchTypeLabel,
@@ -31,4 +31,29 @@ export function targetingChangeLines(base: TargetingDraft, draft: TargetingDraft
     diff(base.negativeKeywords, draft.negativeKeywords, keywordKey, kw, "negative keyword");
   }
   return lines;
+}
+
+/** A logged targeting value (what the batched save sent: ids, with `labels` for the names) as the step's working copy, so two of them can be told apart in words. */
+export function draftFromInput(t: GoogleTargetingInput | null | undefined): TargetingDraft {
+  const labels = t?.labels ?? {};
+  const kw = (l: GoogleTargetingInput["keywords"]): DraftKeyword[] => (l ?? []).map((k) => ({ text: k.text, matchType: k.matchType }));
+  return {
+    locations: (t?.locations ?? []).map((id) => ({ geoTargetConstant: id, ...(labels[id] ? { name: labels[id] } : {}) })),
+    radii: (t?.radii ?? []).map((r) => ({ ...(r.geoPoint ? { geoPoint: r.geoPoint } : {}), ...(r.address ? { address: r.address } : {}), radius: r.radius, radiusUnits: r.radiusUnits })),
+    languages: (t?.languages ?? []).map((id) => ({ languageConstant: id, ...(labels[id] ? { name: labels[id] } : {}) })),
+    keywords: kw(t?.keywords),
+    negativeKeywords: kw(t?.negativeKeywords),
+  };
+}
+
+/**
+ * A logged targeting change in words, for the Changes tab: the lines from `from` to `to` (or from `to` back to `from` when `undone` reads it as an undo), and whether a keyword
+ * was taken out (an undo then adds it back as a new keyword).
+ */
+export function targetingEntryWords(from: unknown, to: unknown): { lines: string[]; takesOutKeyword: boolean } {
+  const f = from as GoogleTargetingInput | undefined;
+  const t = to as GoogleTargetingInput | undefined;
+  const search = f?.keywords !== undefined || t?.keywords !== undefined;
+  const lines = targetingChangeLines(draftFromInput(f), draftFromInput(t), search ? "SEARCH" : "PERFORMANCE_MAX");
+  return { lines, takesOutKeyword: lines.some((l) => /^Take out (negative )?keyword:/.test(l)) };
 }

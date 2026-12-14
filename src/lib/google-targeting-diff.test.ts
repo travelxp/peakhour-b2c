@@ -36,3 +36,15 @@ describe("targetingChangeLines", () => {
     expect(targetingChangeLines(base, { ...base, keywords: [] }, "PERFORMANCE_MAX")).toEqual([]);
   });
 });
+
+import { targetingEntryWords } from "./google-targeting-diff";
+describe("targetingEntryWords", () => {
+  const from = { locations: ["geoTargetConstants/1"], radii: [], languages: [], keywords: [{ text: "a b", matchType: "PHRASE" as const }], negativeKeywords: [], labels: { "geoTargetConstants/1": "Spain" } };
+  it("words a logged change, with names from labels, and flags a keyword taken out", () => {
+    const to = { ...from, keywords: [], locations: ["geoTargetConstants/2"], labels: { "geoTargetConstants/2": "France" } };
+    expect(targetingEntryWords(from, to)).toEqual({ lines: ["Add location: France", "Take out location: Spain", "Take out keyword: a b (Phrase)"], takesOutKeyword: true });
+  });
+  it("no keyword taken out when only places change", () => {
+    expect(targetingEntryWords(from, { ...from, locations: [] }).takesOutKeyword).toBe(false);
+  });
+});

@@ -39,6 +39,10 @@ import { GoogleKeywordIdeasPanel } from "./google-keyword-ideas-panel";
 import { ChoiceSelect, INPUT_CLS, RemovableChip, SMALL_BTN_CLS } from "./setting-editors/parts";
 import { useCanPause } from "./use-can-pause";
 
+/** A keyword taken out is removed in Google Ads: an undo adds the same words back as a NEW keyword, so its history (clicks, quality score) stays with the removed one. */
+export const TAKE_OUT_NOTE = "Undo can put a removed keyword back, but as a new keyword: its history stays with the removed one.";
+const TAKE_OUT_KEYWORD = /^Take out (negative )?keyword:/;
+
 type Edit = (f: (d: TargetingDraft) => TargetingDraft) => void;
 
 /** The key the live targeting read is cached under: the business's, so switching business never shows another's. */
@@ -64,23 +68,15 @@ export function useGoogleTargetingEdit(channel: string, campaignId: string) {
   // Functional, so two edits before a re-render both land.
   const edit: Edit = React.useCallback((f) => setEdits((prev) => { const base = prev ?? fromRead; return base ? f(base) : prev; }), [fromRead]);
   const discard = React.useCallback(() => setEdits(null), []);
-  /** Sends the held edit. True when nothing was held or Google took it; false (and said) when it did not, with the edit still held. */
-  const save = React.useCallback(async (): Promise<boolean> => {
-    if (!edits || lines.length === 0) return true;
-    try {
-      const res = await googleAdsApi.setTargeting(campaignId, targetingInputFromDraft(edits, channelType));
-      toast.success(res.targetingApplied === false ? "Targeting saved on Google Ads. Audience signals are hints Google may look past; places are limits." : "Targeting saved on Google Ads.");
-      await qc.invalidateQueries({ queryKey: key });
-      setEdits(null);
-      return true;
-    } catch (err) {
-      toast.error(googleAdsErrorMessage(err, "Google Ads didn't take that targeting. Nothing else was changed."));
-      // A save Google did not confirm may have landed: read again, and keep the held edit.
-      void qc.invalidateQueries({ queryKey: key });
-      return false;
-    }
-  }, [edits, lines.length, campaignId, channelType, qc, key]);
-  return { on, read, key, channelType, draft, edit, lines, count: lines.length, problem, paused, discard, save };
+  /** The held edit as ONE batched setting: the whole step as Google holds it now (`from`, what an undo writes back) and as it should become (`to`). Null when nothing is held. */
+  const change = React.useMemo(
+    () => (fromRead && edits && lines.length > 0 ? { setting: "targeting", from: targetingInputFromDraft(fromRead, channelType), to: targetingInputFromDraft(edits, channelType) } : null),
+    [fromRead, edits, lines.length, channelType],
+  );
+  /** After a save (or a partial one): drop the held copy and read Google again. */
+  const settled = React.useCallback(() => { setEdits(null); void qc.invalidateQueries({ queryKey: key }); }, [qc, key]);
+  const takesOut = lines.some((l) => TAKE_OUT_KEYWORD.test(l));
+  return { on, read, key, channelType, draft, edit, lines, count: lines.length, problem, paused, discard, change, settled, undoNote: takesOut ? TAKE_OUT_NOTE : null };
 }
 export type GoogleTargetingEdit = ReturnType<typeof useGoogleTargetingEdit>;
 
