@@ -14,6 +14,14 @@ export interface Spread {
   p90Ms: number | null;
 }
 
+/** First replies within the business's own target: `within` of `of` settled hand-overs. Null (absent) when the business saved no target. */
+export interface TargetAttainment {
+  minutes: number;
+  within: number;
+  of: number;
+  share: number | null;
+}
+
 export interface SupportMetrics {
   from: string;
   to: string;
@@ -22,6 +30,8 @@ export interface SupportMetrics {
   conversations: { total: number; whatsapp: number; storefront: number };
   truncated: boolean;
   firstReply: Spread;
+  /** Absent on an older api and null when no target is saved: the tile is then not shown. */
+  firstReplyTarget?: TargetAttainment | null;
   resolution: Spread;
   aiResolved: { count: number; settled: number; share: number | null };
   handOver: { count: number; rate: number | null; reasons: Array<{ reason: string; label: string; count: number }> };
@@ -49,6 +59,8 @@ export interface ChatRevenue {
   mixedCurrency: boolean;
   truncated: boolean;
   byChannel: { whatsapp: ChatRevenueSide | null; storefront: ChatRevenueSide | null };
+  /** Absent on an older api. The same orders by who handled the conversation; `unsplit` could not be joined to one. */
+  byHandler?: { assistant: ChatRevenueSide; person: ChatRevenueSide; unsplit: ChatRevenueSide };
 }
 
 /** One teammate's replies in the window (api: `people`). `userId: null` is the row for replies with no recorded author (sent from the phone, or before authors were kept). */
@@ -58,6 +70,8 @@ export interface PersonResult {
   replies: number;
   conversations: number;
   firstReply: Spread;
+  /** Absent on an older api and null when no target is saved. */
+  firstReplyTarget?: TargetAttainment | null;
 }
 
 export interface SupportResults {
@@ -163,6 +177,49 @@ export function revenueHeadline(r: ChatRevenue): { value: string; note: string }
   return { value: formatMoney(r.value, r.currency), note: estimate };
 }
 
+/** A target as a person says it: 60 is "1h", 45 is "45 min", 90 is "1h 30m", 1440 is "24h". */
+export function formatTarget(minutes: number): string {
+  if (minutes < 60) return `${minutes} min`;
+  const h = Math.floor(minutes / 60);
+  return minutes % 60 === 0 ? `${h}h` : `${h}h ${minutes % 60}m`;
+}
+
+/**
+ * The "First replies within your target" tile, or null when there is no target to show (the business saved none, or an older api). With a target but nothing
+ * settled yet the tile says so, never a made-up 0%.
+ */
+export function targetTile(m: SupportMetrics): { label: string; value: string | null; na: string | null; source: string | null } | null {
+  const t = m.firstReplyTarget;
+  if (!t) return null;
+  const label = `First replies within your ${formatTarget(t.minutes)} target`;
+  if (t.of === 0 || t.share === null) return { label, value: null, na: "No conversation handed over in this range has settled yet.", source: null };
+  return { label, value: formatPercent(t.share), na: null, source: `${t.within.toLocaleString()} of ${t.of.toLocaleString()} handed-over conversations` };
+}
+
+/** A person's "x of y" within the target, or "None yet". */
+export function personTarget(p: { firstReplyTarget?: TargetAttainment | null }): string {
+  const t = p.firstReplyTarget;
+  return !t || t.of === 0 ? "None yet" : `${t.within.toLocaleString()} of ${t.of.toLocaleString()}`;
+}
+
+/** One side of the sales split as a line: "31 orders, ₹38,600", or the count alone when no total can be stated. */
+export function salesSideLine(s: ChatRevenueSide): string {
+  const orders = `${s.orders.toLocaleString()} ${s.orders === 1 ? "order" : "orders"}`;
+  return s.value === null || s.currency === null ? orders : `${orders}, ${formatMoney(s.value, s.currency)}`;
+}
+
+/** The "Sales from conversations" card: assistant alone against with a person, plus the orders that could not be split. Null on an older api, or with no order at all. */
+export function salesSplit(r: ChatRevenue): { assistant: string; person: string; unsplit: string | null; note: string } | null {
+  const h = r.byHandler;
+  if (!h || r.orders === 0) return null;
+  return {
+    assistant: salesSideLine(h.assistant),
+    person: salesSideLine(h.person),
+    unsplit: h.unsplit.orders > 0 ? `${salesSideLine(h.unsplit)} could not be matched to a conversation.` : null,
+    note: "Estimated: shoppers might have bought these anyway.",
+  };
+}
+
 /** The sub-line under the AI-resolved share. */
 export function resolvedNote(m: SupportMetrics): string {
   if (m.aiResolved.settled === 0) return "No conversation has settled in this range yet.";
@@ -202,6 +259,8 @@ export const DEFINITIONS: ReadonlyArray<{ term: string; text: string }> = [
   { term: "Time to resolve", text: "From the customer's first message to the moment a person marked the conversation as done, for conversations marked done in this range." },
   { term: "Resolved by the assistant", text: "A WhatsApp conversation the assistant closed with no person replying (the outcome check billed it), or a storefront chat the assistant answered start to finish: the visitor wrote, the assistant replied, and the chat was never handed to the team, no person wrote in it, and nothing new has come for 24 hours. The share is of the conversations that have settled: the assistant resolved them, or a person handled or closed them, or the chat was handed to the team and has gone quiet for 24 hours. A conversation still open is not counted either way." },
   { term: "Handed over", text: "A WhatsApp or storefront conversation the assistant passed to the team, because the customer asked for a person, could not be answered twice running, was upset more than once, or raised a payment, refund or discount problem. The rate is of the conversations in the range. A person taking a conversation over on their own is not a hand-over." },
+  { term: "First replies within your target", text: "Of the conversations the assistant handed to your team in this range, the share whose first person reply came within the first-reply target you set in Inbox settings. A hand-over still inside its target with no reply yet is not counted either way. Not shown until you set a target." },
+  { term: "Sales from conversations", text: "The same estimate as revenue from chats, split by who handled the conversation the order began in: the assistant alone (no person wrote in it) or with a person (a team reply exists). An order that cannot be matched to a conversation is shown apart, never guessed." },
   { term: "Customer rating", text: "Answers received in this range, from 1 (Poor) to 5 (Great)." },
   { term: "Revenue from chats", text: "The value of order items that came through the assistant on your storefront or in WhatsApp. It is an estimate: those shoppers might have bought the items anyway." },
   { term: "Test chats", text: "Your own test messages in your store chat are never counted." },
