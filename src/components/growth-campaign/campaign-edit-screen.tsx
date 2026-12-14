@@ -44,6 +44,7 @@ import { useStartedPlans } from "./use-plan-drafts";
 import { PlanResultCard } from "./started-screen";
 import { VIEWER_PAUSE_NOTE, useCanPause } from "./use-can-pause";
 import { MetaAdsTab } from "./meta-ads-tab";
+import { LinkedInAudienceCard, LinkedInCampaignNotice, LinkedInOverviewExtras, LinkedInStatusActions } from "./linkedin-campaign-parts";
 
 function moneyIn(currency: string | undefined) {
   // Unknown currency: the number alone, never a guessed symbol.
@@ -204,13 +205,15 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
           actions={
             <div className="flex flex-wrap items-center gap-2">
               <StatusPill tone={active ? "ok" : "med"}>{active ? "Running" : detail.status.charAt(0).toUpperCase() + detail.status.slice(1)}</StatusPill>
-              {active ? <Button variant="outline" size="sm" disabled={setStatus.isPending} onClick={() => setPausing(true)}>Pause</Button> : <Button variant="outline" size="sm" disabled={setStatus.isPending || canSpend !== true} onClick={() => setStatus.mutate("active")}>Resume</Button>}
+              {detail.channel === "linkedin" ? null : active ? <Button variant="outline" size="sm" disabled={setStatus.isPending} onClick={() => setPausing(true)}>Pause</Button> : <Button variant="outline" size="sm" disabled={setStatus.isPending || canSpend !== true} onClick={() => setStatus.mutate("active")}>Resume</Button>}
+              {detail.channel === "linkedin" && <LinkedInStatusActions id={detail.id} name={detail.name} canSpend={canSpend} />}
               <Button asChild variant="ghost" size="sm"><a href={manager.url} target="_blank" rel="noreferrer noopener">Open in {manager.name} <ExternalLink className="size-3.5" aria-hidden /></a></Button>
             </div>
           }
         />
       </div>
       <TabsStrip label="Campaign sections" pinnedTitle={detail.name} tabs={tabs} />
+      {detail.channel === "linkedin" && <LinkedInCampaignNotice id={detail.id} />}
 
       {n > 0 && (
         <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border bg-brand-soft px-4 py-2.5 text-sm text-brand-ink">
@@ -223,7 +226,8 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
         </div>
       )}
 
-      {tab === "overview" && <Overview detail={detail} money={money} plan={fromPlan} />}
+      {tab === "overview" && <><Overview detail={detail} money={money} plan={fromPlan} />{detail.channel === "linkedin" && <LinkedInOverviewExtras id={detail.id} />}</>}
+      {tab === "settings" && detail.channel === "linkedin" && <LinkedInAudienceCard id={detail.id} canChange={canSpend === true} />}
       {tab === "settings" && <SettingsTab audience={audienceBase} detail={detail} changes={changes} setChanges={setChanges} extras={extras} setExtras={setExtras} apiKeys={apiKeys} writableFields={writableFields} plan={fromPlan} money={money} manager={manager.name} managerUrl={manager.url} />}
       {tab === "ads" && detail.channel === "meta" && <MetaAdsTab detail={detail} canSpend={canSpend} onChanged={refetch} />}
       {tab === "ads" && detail.channel !== "meta" && <AdsTab detail={detail} manager={manager.name} managerUrl={manager.url} canSpend={canSpend === true} refetch={refetch} />}
