@@ -13,6 +13,7 @@ vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id:
 vi.mock("sonner", () => ({ toast: { success: () => {}, error: () => {} } }));
 vi.mock("next/link", () => ({ default: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a> }));
 vi.mock("@/lib/api/campaign-ads", () => ({ campaignAdsApi: { approved: async () => [], add: async () => ({}) } }));
+vi.mock("./meta-ad-sets", () => ({ MetaAdSets: ({ detail }: { detail: { adSets: unknown[] } }) => <div data-testid="ad-sets">{detail.adSets.length} ad sets</div> }));
 vi.mock("@/lib/api/meta-ads", () => ({ metaAdsApi: { setStatus: async () => {} } }));
 
 const { MetaAdsTab } = await import("./meta-ads-tab");
@@ -71,5 +72,10 @@ describe("MetaAdsTab", () => {
   });
   it("no ads says so", () => {
     expect(renderToStaticMarkup(<MetaAdsTab detail={detail({ ads: [] })} canSpend={true} onChanged={() => {}} />)).toContain("No ads listed");
+  });
+  it("RV-B4: a campaign with its ad sets read shows the ad sets list (their ads sit under them), not one flat list", () => {
+    const html = renderToStaticMarkup(<MetaAdsTab detail={detail({ adSets: [{ id: "111", name: "One" }, { id: "222", name: "Two" }] })} canSpend={true} onChanged={() => {}} />);
+    expect(html).toContain("2 ad sets");
+    expect(html).not.toContain('aria-label="Pause ad Hamper one"');
   });
 });
