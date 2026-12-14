@@ -45,6 +45,8 @@ function SettingLine({ row: given, channel, plan, money, onSetting }: { row: Set
         <b className="block font-medium">{settingValue(plan, channel, row, money)}</b>
         {row.availability !== "editable" && <SettingEditor row={row} channel={channel} value={undefined} onChange={() => undefined} />}
         {blocked && <span className="block text-muted-foreground">{blocked}</span>}
+        {/* A blocked row that still holds a value (saved before the goal or the post changed) cannot be edited, but it can be given back to the plan, or it would stay and be refused at Start. */}
+        {blocked && own !== undefined && <Button aria-label={controlName(channel, row, "reset")} className={SMALL_BTN_CLS} onClick={() => onSetting(channel, row.key, undefined)}>Go back to the plan&rsquo;s own</Button>}
         {row.availability === "editable" && row.also && !open && !blocked && <span className="block text-muted-foreground">Also: {row.also}</span>}
         {open && editable && (
           <span className="block space-y-2 pt-1">

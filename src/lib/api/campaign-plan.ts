@@ -540,7 +540,7 @@ export function applyWords(plan: CampaignPlan, f: PlanWordsFields): CampaignPlan
   for (const k of f.appsOn ?? []) next = toggleApp(next, k, true);
   for (const k of f.appsOff ?? []) next = toggleApp(next, k, false);
   if (next.endDate < next.startDate) next = { ...next, endDate: next.startDate };
-  return next;
+  return withoutStrandedBoostPost(next);
 }
 
 /** The settings channels a page link may name in `?channel=`. */
@@ -566,6 +566,17 @@ export function withMetaBoostPost(plan: CampaignPlan, post: { id: string } | nul
   const on = toggleApp(plan, metaPostKind(post.id), true);
   // Only the id is saved. A link's own `label` is never trusted into the plan: the page shows the post's words as Meta returned them.
   return { ...on, channelSettings: { ...on.channelSettings, meta: { ...on.channelSettings.meta, boost_post: { id: post.id } } } };
+}
+
+/**
+ * A post to boost goes with the Boost a post goal alone (the api refuses it on any other goal), so a plan whose goal is anything else keeps no chosen post. Whatever changes the
+ * goal (the goal picker, a sentence) passes the plan through here, so a post chosen before the change is not left behind where the plan can no longer show or clear it.
+ */
+export function withoutStrandedBoostPost(plan: CampaignPlan): CampaignPlan {
+  const meta = plan.channelSettings.meta;
+  if (plan.brief.goal === "boost_post" || !meta || meta.boost_post === undefined) return plan;
+  const rest = Object.fromEntries(Object.entries(meta).filter(([k]) => k !== "boost_post"));
+  return { ...plan, channelSettings: { ...plan.channelSettings, meta: rest } };
 }
 
 /** The apps a connection map lets the sentence name: only channels that are connected. */

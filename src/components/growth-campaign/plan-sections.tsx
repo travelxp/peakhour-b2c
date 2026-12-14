@@ -17,7 +17,7 @@ import { useAuth } from "@/providers/auth-provider";
 import { useAudienceSets } from "@/hooks/use-audience-library";
 import { cn } from "@/lib/utils";
 import {
-  PLAN_APPS, PLAN_GOALS, activeApps, dailySpend, goalByKey, planDays, profitGuardReason, sharePercents, splitBudget, toggleApp,
+  PLAN_APPS, PLAN_GOALS, activeApps, dailySpend, goalByKey, planDays, profitGuardReason, sharePercents, splitBudget, toggleApp, withoutStrandedBoostPost,
   type CampaignPlan, type ConnectionMap, type PlanAppKey, type PreflightCheck, type ProfitGuardAnswer,
 } from "@/lib/api/campaign-plan";
 import { settingsChannelForApp } from "@/lib/channel-settings-spec";
@@ -84,7 +84,8 @@ export interface GuardRead {
 
 /** 1. Goal. The most you will pay per order is the profit guard's number (CA-4), worked out from the store's own margin; with nothing to work it from it says so, never a made-up figure. */
 export function GoalCard({ plan, update, guard, money }: Pick<SectionProps, "plan" | "update"> & { guard: GuardRead; money: (n: number) => string }) {
-  const [open, setOpen] = React.useState(false);
+  // A Fix link to #plan-goal opens the picker, so the person lands on the goals and not on a closed card.
+  const [open, setOpen] = React.useState(() => typeof window !== "undefined" && window.location.hash === "#plan-goal");
   const goal = goalByKey(plan.brief.goal);
   return (
     <PlanCard id="plan-goal" num={1} title="Goal and the most you will pay" right={<ActionButton size="sm" variant="ghost" aria-label="Change the goal" data-agent-free="" onClick={() => setOpen((v) => !v)} aria-expanded={open}>Change</ActionButton>}>
@@ -92,7 +93,7 @@ export function GoalCard({ plan, update, guard, money }: Pick<SectionProps, "pla
       {open && (
         <div role="group" aria-label="Goal" className="flex flex-wrap gap-2 px-4 py-3">
           {PLAN_GOALS.map((g) => (
-            <PillButton key={g.key} aria-label={`Goal: ${g.label}`} pressed={g.key === plan.brief.goal} onPressedChange={() => update({ brief: { ...plan.brief, goal: g.key } })}>{g.label}</PillButton>
+            <PillButton key={g.key} aria-label={`Goal: ${g.label}`} pressed={g.key === plan.brief.goal} onPressedChange={() => { const next = withoutStrandedBoostPost({ ...plan, brief: { ...plan.brief, goal: g.key } }); update({ brief: next.brief, channelSettings: next.channelSettings }); }}>{g.label}</PillButton>
           ))}
         </div>
       )}
