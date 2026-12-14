@@ -36,6 +36,7 @@ import { startedPill } from "@/components/growth-campaign/started-screen";
 import { BilledInLabel } from "./billed-in-label";
 import { CampaignManage } from "./campaign-manage";
 import { CampaignsTabs } from "./campaigns-tabs";
+import { MetaCampaignsTable } from "@/components/growth-campaign/meta-campaigns-table";
 
 /**
  * Campaigns (T2 inside a T4 shell): one table across channels, ad spend in the plan's currency (each campaign says what it is billed in
@@ -118,6 +119,8 @@ export function CampaignsScreen() {
           </div>
         </>
       ) : null}
+
+      <MetaCampaignsTable />
 
       <CampaignManage />
     </PageShell>

@@ -123,7 +123,8 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
   const [extras, setExtras] = React.useState<ExtraChanges>({});
   const writableQ = useQuery({ queryKey: ["growth-campaign-writable", detail.channel], staleTime: 10 * 60_000, retry: false, queryFn: () => campaignEditApi.writable(detail.channel) });
   const apiKeys = writableQ.data?.settings;
-  const writableFields = React.useMemo(() => writableFieldsFor(detail.channel, apiKeys), [detail.channel, apiKeys]);
+  // A campaign whose budget lives on its ad sets is changed on the ad set (Ads tab): the campaign's own budget editors are not offered.
+  const writableFields = React.useMemo(() => writableFieldsFor(detail.channel, apiKeys).filter((k) => !(detail.budgetOnAdSets && (k === "dailyBudget" || k === "lifetimeBudget"))), [detail.channel, detail.budgetOnAdSets, apiKeys]);
   const startedPlans = useStartedPlans();
   const fromPlan = React.useMemo(() => planOf(startedPlans.plans, detail.channel, detail.id), [startedPlans.plans, detail.channel, detail.id]);
   const [reviewing, setReviewing] = React.useState(false);
@@ -275,12 +276,15 @@ function Overview({ detail, money, plan }: { detail: CampaignDetail; money: (n: 
   const failed = held.isError && !notHeld;
   const live = useQuery({
     queryKey: ["growth-campaign-insights", detail.channel, detail.id, w.from, w.to],
-    enabled: detail.channel === "meta" && !held.isPending && !t,
+    // Meta's own read also answers reach and frequency, which the held days do not carry.
+    enabled: detail.channel === "meta" && !held.isPending,
     retry: false,
     queryFn: () => metaAdsApi.insights([detail.id], w.from, w.to),
   });
   const m = live.data?.[0];
   const spend = t?.spend ?? m?.spend;
+  const costPerResult = t?.costPerResult ?? (m?.spend !== undefined && m.results ? m.spend / m.results : undefined);
+  const frequency = m?.impressions !== undefined && m.reach ? m.impressions / m.reach : undefined;
   const impressions = t?.impressions ?? m?.impressions;
   const clicks = t?.clicks ?? m?.clicks;
   const source = t ? `${CHANNEL_WORDS[detail.channel]}, held by Peakhour${held.data?.asOf ? ` · up to ${held.data.asOf}` : ""}` : m ? "Meta, read just now" : undefined;
@@ -299,7 +303,9 @@ function Overview({ detail, money, plan }: { detail: CampaignDetail; money: (n: 
         <Tile label="Click rate" value={t?.ctr !== undefined ? `${(t.ctr * 100).toFixed(2)}%` : m?.ctr !== undefined ? `${m.ctr.toFixed(2)}%` : undefined} na={t?.ctr === undefined && m?.ctr === undefined ? why("Click rate") : undefined} />
         <Tile label="Cost per click" value={t?.cpc !== undefined ? fmt(t.cpc) : m?.cpc !== undefined ? fmt(m.cpc) : undefined} na={t?.cpc === undefined && m?.cpc === undefined ? why("Cost per click") : undefined} />
         <Tile label="Results" value={t?.conversions !== undefined ? t.conversions.toLocaleString() : m?.results?.toLocaleString()} na={t?.conversions === undefined && m?.results === undefined ? (t ? `${CHANNEL_WORDS[detail.channel]} does not report results for this campaign` : why("Results")) : undefined}  source={resultsSource}/>
-        <Tile label="Cost per result" value={t?.costPerResult !== undefined ? fmt(t.costPerResult) : undefined} na={t?.costPerResult === undefined ? (t ? "Needs results to work out" : why("Cost per result")) : undefined}  source={resultsSource}/>
+        <Tile label="Cost per result" value={costPerResult !== undefined ? fmt(costPerResult) : undefined} na={costPerResult === undefined ? (t || m ? "Needs results to work out" : why("Cost per result")) : undefined}  source={resultsSource}/>
+        {detail.channel === "meta" && <Tile label="Reach" value={m?.reach?.toLocaleString()} na={m?.reach === undefined ? (live.isPending ? "Loading" : live.isError ? "Reach could not be read just now" : "Meta did not report reach for this window") : undefined} source="Meta, read just now" />}
+        {detail.channel === "meta" && <Tile label="Frequency" value={frequency !== undefined ? frequency.toFixed(2) : undefined} na={frequency === undefined ? (live.isPending ? "Loading" : "Needs reach to work out") : undefined} source="Impressions per person reached" />}
         <Tile label="Budget" value={detail.current.dailyBudget !== undefined ? `${money(detail.current.dailyBudget)} a day` : detail.current.lifetimeBudget !== undefined ? `${money(detail.current.lifetimeBudget)} in all` : undefined} na={detail.current.dailyBudget === undefined && detail.current.lifetimeBudget === undefined ? "The channel reported no budget" : undefined} />
       </TileGrid>
       {failed && <ErrorState what="this campaign's results" onRetry={() => void held.refetch()} />}
@@ -423,6 +429,7 @@ function SettingsTab({ detail, changes, setChanges, extras, setExtras, apiKeys, 
   return (
     <section className="space-y-3 rounded-lg border bg-card p-4">
       <header className="flex items-baseline gap-2"><h2 className="font-display text-base font-semibold">Settings</h2><span className="text-micro text-muted-foreground">every setting {spec?.label ?? "the channel"} offers · grey ones are locked after start</span></header>
+      {detail.budgetOnAdSets && <p data-slot="budget-on-ad-sets" className="text-sm text-muted-foreground">This campaign&rsquo;s budget is set on its ad sets. Change an ad set&rsquo;s budget on the Ads tab.</p>}
       {writableFields.length === 0 && <p className="text-sm text-muted-foreground">Peakhour can pause or resume this campaign. Every other setting is changed in <a className="underline" href={managerUrl} target="_blank" rel="noreferrer noopener">{manager}</a>.</p>}
       {writableFields.includes("name") && (
         <div className="divide-y rounded-lg border">
