@@ -59,7 +59,7 @@ export function engagementRate(engagements: number | null, views: number | null)
 }
 
 /** The channel keys the Content pillar reports on, in the order Home and Results list them. */
-export const CONTENT_CHANNEL_KEYS = ["linkedin", "instagram", "facebook", "x", "tiktok", "beehiiv"] as const;
+export const CONTENT_CHANNEL_KEYS = ["linkedin", "instagram", "facebook", "x", "threads", "tiktok", "beehiiv"] as const;
 export type ContentChannelKey = (typeof CONTENT_CHANNEL_KEYS)[number];
 
 /** The channel page for each key. */
@@ -68,6 +68,7 @@ export const CHANNEL_PAGE: Record<ContentChannelKey, string> = {
   instagram: "/dashboard/content/instagram",
   facebook: "/dashboard/content/facebook",
   x: "/dashboard/content/x",
+  threads: "/dashboard/content/threads",
   tiktok: "/dashboard/content/tiktok",
   beehiiv: "/dashboard/content/beehiiv",
 };
