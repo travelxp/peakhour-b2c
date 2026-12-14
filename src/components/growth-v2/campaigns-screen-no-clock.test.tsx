@@ -18,6 +18,7 @@ const h = vi.hoisted(() => ({
   linkedinCampaigns: vi.fn(),
   xAccounts: vi.fn(),
   xCampaigns: vi.fn(),
+  tiktokCampaigns: vi.fn(),
 }));
 
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "biz-1" } }), useOptionalAuth: () => ({ business: { _id: "biz-1" } }) }));
@@ -28,6 +29,7 @@ vi.mock("@/lib/api/meta-ads", async (orig) => ({ ...(await orig<typeof import("@
 vi.mock("@/lib/api/google-ads", async (orig) => ({ ...(await orig<typeof import("@/lib/api/google-ads")>()), googleAdsApi: { listCampaigns: h.googleCampaigns } }));
 vi.mock("@/lib/api/linkedin-ads", async (orig) => ({ ...(await orig<typeof import("@/lib/api/linkedin-ads")>()), linkedInAdsApi: { managedCampaigns: h.linkedinCampaigns } }));
 vi.mock("@/lib/api/x-ads", async (orig) => ({ ...(await orig<typeof import("@/lib/api/x-ads")>()), xAdsApi: { listAccounts: h.xAccounts, listCampaigns: h.xCampaigns } }));
+vi.mock("@/lib/api/tiktok-ads", async (orig) => ({ ...(await orig<typeof import("@/lib/api/tiktok-ads")>()), tiktokAdsApi: { listCampaigns: h.tiktokCampaigns } }));
 vi.mock("@/components/integrations/oauth-connect-result", () => ({ OAuthConnectResult: () => null }));
 vi.mock("@/components/ads/advertising-declaration-section", () => ({ AdvertisingDeclarationSection: () => null }));
 vi.mock("@/components/growth-campaign/linkedin-campaign-parts", () => ({ LinkedInCampaignsNotice: () => null }));
@@ -36,6 +38,7 @@ vi.mock("./campaigns-tabs", () => ({ CampaignsTabs: () => null }));
 vi.mock("./lead-form-card", () => ({ LeadFormCard: () => <section data-testid="lead-form-card">LEAD-FORM-CARD</section> }));
 
 const { CampaignsScreen } = await import("./campaigns-screen");
+const { ApiError } = await import("@/lib/api");
 
 let root: Root;
 let container: HTMLDivElement;
@@ -46,7 +49,7 @@ beforeEach(() => {
   root = createRoot(container);
   h.channels = { data: undefined, isError: false, refetch: vi.fn() };
   h.integrations.mockReset().mockResolvedValue({ integrations: [] });
-  for (const f of [h.metaAccounts, h.metaCampaigns, h.googleCampaigns, h.linkedinCampaigns, h.xAccounts, h.xCampaigns]) f.mockReset();
+  for (const f of [h.metaAccounts, h.metaCampaigns, h.googleCampaigns, h.linkedinCampaigns, h.xAccounts, h.xCampaigns, h.tiktokCampaigns]) f.mockReset();
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -106,6 +109,23 @@ describe("Campaigns without a time zone or without a read", () => {
     expect(h.xCampaigns).toHaveBeenCalledWith("x1");
     expect(h.metaCampaigns.mock.calls.map(([id]) => id)).toEqual(["act_1"]);
     expect(text).toContain("Spring reach");
+  });
+
+  it("★TikTok campaigns are listed (a row TikTok never confirmed is not); an api without the list route (404) is no rows and no error note", async () => {
+    h.channels = { data: { refusal: "NO_BUSINESS_CLOCK", preview: false }, isError: false, refetch: vi.fn() };
+    h.integrations.mockResolvedValue({ integrations: [{ provider: "tiktok_ads", connected: true, status: "active" }] });
+    h.tiktokCampaigns.mockResolvedValue({ truncated: false, campaigns: [{ id: "t1", name: "Hampers video", status: "paused", confirmed: true }, { id: "t2", name: "Unsettled", status: "draft", confirmed: false }] });
+    await mount();
+    expect(container.textContent).toContain("Hampers video");
+    expect(container.textContent).not.toContain("Unsettled");
+    expect([...container.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toContain("/dashboard/growth/campaigns/t1?channel=tiktok");
+    act(() => root.unmount());
+    container.replaceChildren();
+    root = createRoot(container);
+    h.tiktokCampaigns.mockReset().mockRejectedValue(new ApiError("NOT_FOUND", "Not found", 404));
+    await mount();
+    expect(container.textContent).not.toContain("could not be read just now");
+    expect(container.querySelector('[data-slot="campaigns-no-clock"]')).not.toBeNull();
   });
 
   it("★a failed campaigns read keeps its Try again and still shows the lead form card", async () => {

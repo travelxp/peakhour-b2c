@@ -47,6 +47,8 @@ export interface CampaignDetail {
   outside?: true;
   /** Google: a campaign with no ad account on file. Google cannot be asked for its settings, ads or targeting, so the page offers Pause only. */
   pauseOnly?: true;
+  /** Google: Google never confirmed the campaign, so there is nothing to pause. */
+  notCreated?: true;
   /** X: the ad account's name, when the campaign page names it. */
   accountName?: string;
   /** X: the payment method that bills the campaign, in words (its description and currency). */
@@ -128,6 +130,8 @@ export async function loadGoogle(id: string): Promise<CampaignDetail | null> {
   if (!c) return null;
   // ★NO AD ACCOUNT ON FILE: every account-level read (settings, ads, bidding) is refused for such a row, but a pause never is, so the page still opens, with Pause only.
   if (!c.adAccountId) {
+    // A row Google never confirmed has nothing in Google to pause: the page says so and offers no Pause.
+    if (!c.platformCampaignId) return { channel: "google", id, name: c.name, status: c.status.toLowerCase(), currency: c.currency, current: { name: c.name }, ads: [], pauseOnly: true, notCreated: true };
     return { channel: "google", id, name: c.name, status: c.status.toLowerCase(), currency: c.currency, current: { name: c.name }, spent: c.budget?.spent, ads: [], pauseOnly: true };
   }
   // Bidding is read beside the settings: its current value is what an undo puts back. An unreadable one is left out, never guessed.

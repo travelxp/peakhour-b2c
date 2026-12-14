@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useLocale } from "@/hooks/use-locale";
 import { useRoleAbilities } from "@/hooks/use-role-abilities";
 import { roleNote } from "@/lib/role-abilities";
@@ -66,6 +67,7 @@ export function IntegrationCard({
   const { formatDate, formatDateTime } = useLocale();
   // FX-ROLES (S2-03): the api asks an owner or admin to disconnect; the button says so instead of failing after the press.
   const disconnectRoleNote = roleNote(useRoleAbilities(), "manage", "disconnect an app");
+  const queryClient = useQueryClient();
   const [reconnectOpen, setReconnectOpen] = useState(false);
   // The official logo beside every app name (E5): the channel catalogue's first, then the brand icon table. Only a provider with
   // neither falls back to the plug glyph. Meta Ads reads as Facebook, never a generic megaphone.
@@ -225,7 +227,12 @@ export function IntegrationCard({
             {/* LinkedIn Ads — the ad accounts Peakhour may use, with the default. A Page's own default is picked just below. */}
             {integration.provider === "linkedin_ads" && integration.connected && integration.account?.extra && (
               <div className="space-y-2 rounded-md border border-border/40 p-2">
-                <AdAccountChoice provider="linkedin_ads" extra={integration.account.extra} onChanged={onChanged} />
+                <AdAccountChoice
+                  provider="linkedin_ads"
+                  extra={integration.account.extra}
+                  // The Page's choice below lists the enabled accounts: reload it when they change.
+                  onChanged={() => { void queryClient.invalidateQueries({ queryKey: ["linkedin-page-ad-account"] }); return onChanged?.(); }}
+                />
                 <LinkedInPageAdAccount />
                 {integration.account.extra.adAccountsTruncated ? (
                   <p className="text-micro text-muted-foreground">Showing the first 1,000 ad accounts this login can reach.</p>

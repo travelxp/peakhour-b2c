@@ -10,7 +10,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const h = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), success: vi.fn(), error: vi.fn() }));
+const h = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), success: vi.fn(), error: vi.fn(), integrations: vi.fn() }));
 
 vi.mock("@/lib/api/linkedin-ads", () => ({ linkedInAdsApi: { pageAdAccount: h.get, setPageAdAccount: h.put } }));
 vi.mock("@/lib/api", () => {
@@ -19,7 +19,7 @@ vi.mock("@/lib/api", () => {
       super(message);
     }
   }
-  return { ApiError };
+  return { ApiError, api: { get: (...a: unknown[]) => h.integrations(...a) } };
 });
 vi.mock("sonner", () => ({ toast: { success: h.success, error: h.error } }));
 vi.mock("@/components/role-fence", () => ({ RoleFence: ({ children }: { children: unknown }) => <>{children as never}</> }));
@@ -54,6 +54,7 @@ beforeEach(() => {
   document.body.appendChild(container);
   root = createRoot(container);
   h.get.mockReset();
+  h.integrations.mockReset().mockResolvedValue({ integrations: [{ provider: "linkedin_content", account: { extra: { pages: [{ organizationId: "9001", organizationName: "Acme Travel" }] } } }] });
   h.put.mockReset().mockResolvedValue({ pageId: "9001", adAccountId: null });
   h.success.mockReset();
   h.error.mockReset();
@@ -88,11 +89,12 @@ describe("LinkedInPageAdAccount", () => {
   it("★two enabled accounts and none chosen: offers exactly those accounts, and saves the pick for the active Page", async () => {
     h.get.mockResolvedValue(state());
     await mount();
-    expect(container.textContent).toContain("Choose which account this Page spends from");
+    expect(container.textContent).toContain("Choose which account Acme Travel spends from");
+    expect(container.textContent).toContain("Ad account for Acme Travel");
     expect([...select()!.options].map((o) => o.value)).toEqual(["", TWO[0]!.id, TWO[1]!.id]);
     await change(TWO[1]!.id);
     expect(h.put).toHaveBeenCalledWith("9001", TWO[1]!.id);
-    expect(h.success).toHaveBeenCalledWith("Default ad account saved for this Page.");
+    expect(h.success).toHaveBeenCalledWith("Default ad account saved for Acme Travel.");
   });
 
   it("★the Page's own override can be cleared back to the business default (sent as null)", async () => {
@@ -109,6 +111,13 @@ describe("LinkedInPageAdAccount", () => {
     await mount();
     expect(select()!.value).toBe("__business_default__");
     expect(container.textContent).toContain("Uses the business default");
+  });
+
+  it("a Page whose name is not known falls back to 'this Page'", async () => {
+    h.integrations.mockResolvedValue({ integrations: [] });
+    h.get.mockResolvedValue(state());
+    await mount();
+    expect(container.textContent).toContain("Choose which account this Page spends from");
   });
 
   it("one enabled account is not a choice: a plain line, no control", async () => {
@@ -159,6 +168,8 @@ describe("LinkedInPageAdAccount", () => {
 describe("where it is mounted", () => {
   it("★in the LinkedIn Ads card of Connected accounts, right under the ad accounts Peakhour may use", () => {
     const card = readFileSync(join(__dirname, "integration-card.tsx"), "utf8");
-    expect(card).toMatch(/<AdAccountChoice provider="linkedin_ads"[^\n]*\/>\s*<LinkedInPageAdAccount \/>/);
+    expect(card).toMatch(/<AdAccountChoice\s+provider="linkedin_ads"[\s\S]*?\/>\s*<LinkedInPageAdAccount \/>/);
+    // Ticking accounts reloads the Page's choice, which lists them.
+    expect(card).toContain('invalidateQueries({ queryKey: ["linkedin-page-ad-account"] })');
   });
 });

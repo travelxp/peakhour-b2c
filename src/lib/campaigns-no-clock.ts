@@ -2,6 +2,7 @@ import type { MetaAccountRead } from "@/lib/meta-live-campaigns";
 import type { XAccountRead } from "@/lib/x-outside-campaigns";
 import type { GoogleCampaign } from "@/lib/api/google-ads";
 import type { ManagedCampaign } from "@/lib/api/linkedin-ads";
+import type { TikTokCampaignListRow } from "@/lib/api/tiktok-ads";
 import { campaignPageHref, type CampaignRow } from "@/lib/growth-console";
 
 /**
@@ -48,11 +49,19 @@ export function xClocklessRows(reads: readonly XAccountRead[]): ClocklessRow[] {
   );
 }
 
-/** Google: includes a campaign with no ad account on file; its page offers Pause only. */
+/**
+ * Google: includes a campaign with no ad account on file (its page offers Pause only). ★A row Google never confirmed (no `platformCampaignId`) is left out,
+ * as the old Google panel's list did: there is nothing in Google to open or pause (the api answers 409 NOT_CREATED_YET).
+ */
 export function googleClocklessRows(campaigns: readonly GoogleCampaign[]): ClocklessRow[] {
-  return campaigns.filter((c) => !c.removedAt && !FINISHED.test(c.status.toLowerCase())).map((c) => row("google_ads", c.id, c.name, c.status, {}));
+  return campaigns.filter((c) => !!c.platformCampaignId && !c.removedAt && !FINISHED.test(c.status.toLowerCase())).map((c) => row("google_ads", c.id, c.name, c.status, {}));
 }
 
 export function linkedinClocklessRows(campaigns: readonly ManagedCampaign[]): ClocklessRow[] {
   return campaigns.filter((c) => !FINISHED.test(String(c.status).toLowerCase())).map((c) => row("linkedin", c._id, c.name, String(c.status), {}));
+}
+
+/** TikTok: a row TikTok has not confirmed (`confirmed` false: a create still being settled) has nothing to open or pause yet, so it is left out. */
+export function tiktokClocklessRows(campaigns: readonly TikTokCampaignListRow[]): ClocklessRow[] {
+  return campaigns.filter((c) => c.confirmed && !FINISHED.test(c.status.toLowerCase())).map((c) => row("tiktok", c.id, c.name, c.status, {}));
 }

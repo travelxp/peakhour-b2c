@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
-import { ApiError } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { linkedInAdsApi } from "@/lib/api/linkedin-ads";
 import { LINKEDIN_PAGE_SCOPED_QUERY_KEYS } from "@/lib/linkedin-cache";
 import { linkedinAdAccountBareId, linkedinAdAccountIdLine, linkedinAdAccountLabel } from "@/lib/linkedin-ad-accounts";
@@ -39,13 +39,24 @@ export function LinkedInPageAdAccount() {
     staleTime: 60_000,
   });
 
+  // The Page's own name, from the connected LinkedIn Pages (the same list Content uses); "this Page" until it is known.
+  const integrations = useQuery({
+    queryKey: ["content-hub-integrations"],
+    queryFn: () => api.get<{ integrations: Array<{ provider: string; account?: { extra?: { pages?: Array<{ organizationId: string; organizationName?: string }> } } }> }>("/v1/integrations"),
+    staleTime: 30_000,
+    retry: false,
+  });
+  const activeId = state.data?.activePageId;
+  const pageName =
+    (integrations.data?.integrations ?? []).filter((i) => i.provider === "linkedin_content").flatMap((i) => i.account?.extra?.pages ?? []).find((p) => String(p.organizationId) === String(activeId))?.organizationName?.trim() || "this Page";
+
   const save = useMutation({
     mutationFn: ({ pageId, adAccountId }: { pageId: string; adAccountId: string | null }) =>
       linkedInAdsApi.setPageAdAccount(pageId, adAccountId),
     onSuccess: () => {
       // Removed, not invalidated: a mounted list would keep rendering the previous account's campaigns through a refetch.
       for (const queryKey of LINKEDIN_PAGE_SCOPED_QUERY_KEYS) queryClient.removeQueries({ queryKey });
-      toast.success("Default ad account saved for this Page.");
+      toast.success(`Default ad account saved for ${pageName}.`);
     },
     onError: (err) => {
       if (err instanceof ApiError && (err.code === "AD_ACCOUNT_NOT_CHOSEN" || err.code === "AD_ACCOUNT_NOT_IN_BUSINESS")) {
@@ -82,7 +93,7 @@ export function LinkedInPageAdAccount() {
     const only = accounts[0]!;
     return (
       <p className="text-xs text-muted-foreground">
-        This Page&apos;s ad account: {linkedinAdAccountLabel(only)}{" "}
+        {pageName === "this Page" ? "This Page" : pageName}&apos;s ad account: {linkedinAdAccountLabel(only)}{" "}
         <span>{linkedinAdAccountIdLine({ id: only.id, currency: only.currency ?? undefined })}</span>
       </p>
     );
@@ -98,13 +109,13 @@ export function LinkedInPageAdAccount() {
     <RoleFence needs="edit" what="change the ad account for a Page" className="space-y-1">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-xs font-medium">Ad account for this Page</p>
+          <p className="text-xs font-medium">Ad account for {pageName}</p>
           <p className="text-micro text-muted-foreground">
             {adAccountId
               ? own
-                ? "Boosts and Lead Gen Forms for this Page use this account."
-                : `Uses the business default${current ? `: ${label(current)}` : ""}. Boosts and Lead Gen Forms for this Page use it.`
-              : "Choose which account this Page spends from. Boosts and Lead Gen Forms wait for it."}
+                ? `Boosts and Lead Gen Forms for ${pageName} use this account.`
+                : `Uses the business default${current ? `: ${label(current)}` : ""}. Boosts and Lead Gen Forms for ${pageName} use it.`
+              : `Choose which account ${pageName} spends from. Boosts and Lead Gen Forms wait for it.`}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -119,7 +130,7 @@ export function LinkedInPageAdAccount() {
             disabled={save.isPending}
             onValueChange={(next) => save.mutate({ pageId: activePageId, adAccountId: next === BUSINESS_DEFAULT ? null : next })}
           >
-            <SelectTrigger aria-label="Ad account for this Page" className="w-60">
+            <SelectTrigger aria-label={`Ad account for ${pageName}`} className="w-60">
               <SelectValue placeholder="Choose an ad account" />
             </SelectTrigger>
             <SelectContent>

@@ -90,6 +90,15 @@ describe("Google campaign with no ad account on file", () => {
     expect(h.getBidding).not.toHaveBeenCalled();
   });
 
+  it("★a row Google never confirmed says so and offers no Pause", async () => {
+    h.listCampaigns.mockResolvedValue({ campaigns: [{ id: "g9", name: "Draft", status: "active", createdAt: "x" }] });
+    expect(await loadGoogle("g9")).toMatchObject({ pauseOnly: true, notCreated: true });
+    await mount();
+    expect(text()).toContain("Not created in Google yet");
+    expect(button(/^Pause$/)).toBeUndefined();
+    expect(h.getSettings).not.toHaveBeenCalled();
+  });
+
   it("a campaign WITH an account is read as before (settings are asked for)", async () => {
     h.listCampaigns.mockResolvedValue({ campaigns: [{ ...ORPHAN, adAccountId: "123" }] });
     h.getSettings.mockResolvedValue({ settings: { name: "Linen search", channelType: "SEARCH", budget: { amount: 500, currencyCode: "INR" } } });

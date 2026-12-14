@@ -263,7 +263,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
           actions={
             <div className="flex flex-wrap items-center gap-2">
               <StatusPill tone={active ? "ok" : "med"}>{active ? "Running" : detail.status.charAt(0).toUpperCase() + detail.status.slice(1)}</StatusPill>
-              {detail.outside || detail.channel === "linkedin" ? null : active ? <Button variant="outline" size="sm" disabled={setStatus.isPending} onClick={() => setPausing(true)}>Pause</Button> : detail.pauseOnly ? null : <Button variant="outline" size="sm" disabled={setStatus.isPending || canSpend !== true} onClick={() => setStatus.mutate("active")}>Resume</Button>}
+              {detail.outside || detail.notCreated || detail.channel === "linkedin" ? null : active ? <Button variant="outline" size="sm" disabled={setStatus.isPending} onClick={() => setPausing(true)}>Pause</Button> : detail.pauseOnly ? null : <Button variant="outline" size="sm" disabled={setStatus.isPending || canSpend !== true} onClick={() => setStatus.mutate("active")}>Resume</Button>}
               {detail.channel === "linkedin" && <LinkedInStatusActions id={detail.id} name={detail.name} canSpend={canSpend} />}
               {detail.channel === "google" && !detail.pauseOnly && <GoogleRemoveCampaign id={detail.id} name={detail.current.name} canSpend={canSpend === true} removed={detail.status === "archived"} />}
               <Button asChild variant="ghost" size="sm"><a href={manager.url} target="_blank" rel="noreferrer noopener">Open in {manager.name} <ExternalLink className="size-3.5" aria-hidden /></a></Button>
@@ -273,7 +273,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
       </div>
       <TabsStrip label="Campaign sections" pinnedTitle={detail.name} tabs={tabs} />
       {detail.channel === "linkedin" && <LinkedInCampaignNotice id={detail.id} />}
-      {detail.pauseOnly && <p role="note" className="rounded-lg border bg-card px-4 py-2.5 text-sm text-muted-foreground" data-slot="pause-only-note">Peakhour has no ad account on file for this campaign, so it can only be paused here. To change it, use {manager.name}.</p>}
+      {detail.pauseOnly && <p role="note" className="rounded-lg border bg-card px-4 py-2.5 text-sm text-muted-foreground" data-slot="pause-only-note">{detail.notCreated ? "Not created in Google yet: Google never confirmed this campaign, so there is nothing to pause." : `Peakhour has no ad account on file for this campaign, so it can only be paused here. To change it, use ${manager.name}.`}</p>}
 
       {n > 0 && (
         <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border bg-brand-soft px-4 py-2.5 text-sm text-brand-ink">
