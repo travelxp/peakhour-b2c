@@ -82,7 +82,7 @@ function ContentResults() {
     const out: PostRow[] = [];
     for (const p of res.data?.posts ?? []) {
       const key = contentChannelKey(p.channel);
-      if (!key) continue; // a channel with no results page (Threads) is not a row here
+      if (!key) continue; // a channel Content does not list is not a row here
       out.push({
         id: `${p.channel}-${p.id}`, channel: key, title: p.title, publishedAt: p.publishedAt, views: p.views, engagements: p.engagementKind === "engagement" ? p.engagement : null,
         opens: p.opens, sales: p.sales,

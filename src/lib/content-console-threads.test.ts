@@ -1,4 +1,4 @@
-﻿import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { CHANNEL_PAGE, CONTENT_CHANNEL_KEYS, contentChannelKey } from "./content-console";
 
 describe("Threads on Content", () => {
