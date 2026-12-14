@@ -394,15 +394,30 @@ export function useCustomerPanel(threadId: string | null, after?: string) {
  * G1: an order action from a conversation (cancel, refund, change address, send a discount code). Each takes the idempotency key of the confirmed
  * dialog, so a double click or a retry writes once; on success the customer panel is read again, so the order shows its new state.
  */
-function useOrderActionMutation<TBody, TRes>(threadId: string, path: string, refreshPanel = true) {
+/** The options of an order-action mutation, apart from the hook, so what happens when the answer arrives can be tested without a screen. */
+export function orderActionMutationOptions<TBody, TRes>(
+  qc: Pick<ReturnType<typeof useQueryClient>, "invalidateQueries">,
+  biz: string,
+  threadId: string,
+  path: string,
+  refreshPanel = true,
+  onSuccessKept?: (r: TRes) => void,
+) {
+  return {
+    // a website chat has its own mount (not behind the WhatsApp gate); the api serves the same actions on both
+    mutationFn: (body: TBody) => api.post<TRes>(`${mountOf(threadId)}/${path}`, body),
+    // ★OPTIONS-LEVEL, NOT `mutate(…, { onSuccess })`: react-query drops a per-call callback when the component has unmounted (the person opened another conversation), and an answer that is dropped is a code that was made and is lost
+    onSuccess: (r: TRes) => {
+      onSuccessKept?.(r);
+      if (refreshPanel) void qc.invalidateQueries({ queryKey: ["inbox-customer", biz, threadId] });
+    },
+  };
+}
+
+function useOrderActionMutation<TBody, TRes>(threadId: string, path: string, refreshPanel = true, onSuccessKept?: (r: TRes) => void) {
   const qc = useQueryClient();
   const { business } = useAuth();
-  return useMutation({
-    mutationFn: (body: TBody) => api.post<TRes>(`${BASE}/${encodeURIComponent(threadId)}/${path}`, body),
-    onSuccess: () => {
-      if (refreshPanel) void qc.invalidateQueries({ queryKey: ["inbox-customer", business?._id ?? "none", threadId] });
-    },
-  });
+  return useMutation(orderActionMutationOptions<TBody, TRes>(qc, business?._id ?? "none", threadId, path, refreshPanel, onSuccessKept));
 }
 
 export interface RefundQuote {
@@ -430,8 +445,9 @@ export const useCancelOrder = (threadId: string, orderId: string) => useOrderAct
 export const useRefundQuote = (threadId: string, orderId: string) => useOrderActionMutation<{ request?: unknown }, RefundQuote>(threadId, `orders/${orderId}/refund-quote`, false);
 export const useRefundOrder = (threadId: string, orderId: string) => useOrderActionMutation<{ request: unknown; notifyCustomer: boolean; idempotencyKey: string }, OrderActionReply>(threadId, `orders/${orderId}/refund`);
 export const useChangeAddress = (threadId: string, orderId: string) => useOrderActionMutation<{ address: Record<string, string>; idempotencyKey: string }, OrderActionReply>(threadId, `orders/${orderId}/address`);
-export const useSendDiscountCode = (threadId: string) =>
-  useOrderActionMutation<{ kind: "percent" | "amount"; value: number; days: number; idempotencyKey: string }, DiscountCodeReply>(threadId, "customer/discount-code", false);
+/** `onCode` runs when the code is made, even if the person has since opened another conversation (it is given the thread it was made for). */
+export const useSendDiscountCode = (threadId: string, onCode?: (r: DiscountCodeReply) => void) =>
+  useOrderActionMutation<{ kind: "percent" | "amount"; value: number; days: number; idempotencyKey: string }, DiscountCodeReply>(threadId, "customer/discount-code", false, onCode);
 
 /** Mark a conversation Done, or Reopen it. `seenUpdatedAt` is the time the person's view was loaded: a message that arrived since is a refusal, not a hidden message. */
 export function useMarkDone() {

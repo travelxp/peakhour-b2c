@@ -361,7 +361,8 @@ function CodeDialog({ threadId, onInsert, onClose }: { threadId: string; onInser
   const [form, setForm] = useState<CodeForm>(DEFAULT_CODE_FORM);
   const [error, setError] = useState<string | null>(null);
   const [locked, setLocked] = useState(false);
-  const m = useSendDiscountCode(threadId);
+  // the sentence goes to the reply box from the hook's own success callback, so it still lands if the person has opened another conversation meanwhile
+  const m = useSendDiscountCode(threadId, (r) => onInsert(r.text));
   const copy = codeDialog(form);
   return (
     <Shell open onClose={onClose} title={copy.title} description="Confirm making a discount code for this customer." pending={m.isPending}>
@@ -402,10 +403,7 @@ function CodeDialog({ threadId, onInsert, onClose }: { threadId: string; onInser
           m.mutate(
             { ...body.body, idempotencyKey: key },
             {
-              onSuccess: (r) => {
-                onInsert(r.text);
-                onClose();
-              },
+              onSuccess: () => onClose(),
               onError: (e) => {
                 setError(orderActionError(e, "Making the code"));
                 setLocked(isUnknownOutcome(e));

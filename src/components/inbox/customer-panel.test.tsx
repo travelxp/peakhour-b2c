@@ -45,7 +45,8 @@ const base = (over: Partial<CustomerPanelData> = {}): CustomerPanelData => ({
   prices: { customerSummary: 10 },
   ...over,
 });
-const html = (role: string | null = "editor", onInsertReply?: (t: string) => void) => renderToStaticMarkup(<CustomerPanel threadId="whatsapp:1:a" role={role} onInsertReply={onInsertReply} />);
+const html = (role: string | null = "editor", onInsertReply?: (threadId: string, t: string) => void, threadId = "whatsapp:1:a") =>
+  renderToStaticMarkup(<CustomerPanel threadId={threadId} role={role} onInsertReply={onInsertReply} />);
 
 beforeEach(() => {
   h.panel = { isLoading: false, isError: false, data: base(), refetch: () => {} };
@@ -183,6 +184,18 @@ describe("G1: order actions in the panel follow what the api offers", () => {
   it("the note is not shown for a code button that is not there", () => {
     withActions({ cancel: false, refund: false, address: false }, true);
     expect(html("editor")).not.toContain("Each one asks you to confirm");
+  });
+  it("a website chat whose visitor is signed in gets the same buttons, by the same rules", () => {
+    withActions({ cancel: true, refund: true, address: true }, true);
+    h.panel.data = { ...(h.panel.data as CustomerPanelData), channel: "storefront" } as CustomerPanelData;
+    const sf = `storefront:${"c".repeat(32)}`;
+    const m = html("admin", () => {}, sf);
+    for (const t of ["Change address", "Cancel order", ">Refund<", "Send a discount code"]) expect(m).toContain(t);
+    withActions({ cancel: false, refund: false, address: true }, true);
+    h.panel.data = { ...(h.panel.data as CustomerPanelData), channel: "storefront" } as CustomerPanelData;
+    const e = html("editor", () => {}, sf);
+    expect(e).toContain("Change address");
+    expect(e).not.toContain("Cancel order");
   });
   it("a store that is not connected, or whose orders did not load, offers nothing", () => {
     h.panel.data = base({ orders: { state: "unavailable", items: [], nextCursor: null, lifetime: null, windowLimited: false, canSendCode: true } });

@@ -217,6 +217,9 @@ export function codeAddedToast(windowOpen: boolean): string {
   return windowOpen ? "Code added to your reply box. Edit it, then send." : "Code made, and kept in your reply box. This chat is outside the 24-hour window, so you can only send an approved template.";
 }
 
+/** The code finished after the person had opened another conversation: it is in the reply box of the one it was made for. */
+export const CODE_ADDED_ELSEWHERE = "Code made. It is in the reply box of the conversation you made it for.";
+
 /** The sentence under a finished order action. */
 export function doneToast(kind: "cancel" | "refund" | "address", r: { pending?: boolean; amount?: string; currency?: string; orderName?: string }): string {
   if (kind === "cancel") return r.pending ? `Shopify is cancelling order ${r.orderName ?? ""}. It can take a minute to show.`.replace("  ", " ") : `Cancelled order ${r.orderName ?? ""}.`.replace("  ", " ");

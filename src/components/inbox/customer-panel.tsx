@@ -108,7 +108,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-export function CustomerPanel({ threadId, role, onInsertReply }: { threadId: string; role: string | null; onInsertReply?: (text: string) => void }) {
+export function CustomerPanel({ threadId, role, onInsertReply }: { threadId: string; role: string | null; onInsertReply?: (threadId: string, text: string) => void }) {
   const q = useCustomerPanel(threadId);
   const refresh = useRefreshSummary(threadId);
   const canRefresh = canChangeConversation(role);
@@ -223,7 +223,7 @@ export function CustomerPanel({ threadId, role, onInsertReply }: { threadId: str
           {note && <p className="text-xs text-muted-foreground">{note}</p>}
           {orders.state === "ok" && orders.windowLimited && <p className="text-micro text-muted-foreground">{WINDOW_LIMITED_NOTE}</p>}
           {orders.state === "ok" && orders.items.length === 0 && <p className="text-xs text-muted-foreground">{ORDERS_EMPTY}</p>}
-          {orders.state === "ok" && orders.canSendCode && onInsertReply && <SendCode threadId={threadId} onInsert={onInsertReply} />}
+          {orders.state === "ok" && orders.canSendCode && onInsertReply && <SendCode threadId={threadId} onInsert={(text) => onInsertReply(threadId, text)} />}
           {orders.state === "ok" && ((orders.canSendCode && onInsertReply) || orders.items.some((o) => orderButtons(o.actions).length > 0)) && <ActionsNote />}
           {orders.state === "unavailable" && (
             <Button size="xs" variant="outline" onClick={() => void q.refetch()}>
