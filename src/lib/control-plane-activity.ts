@@ -89,8 +89,10 @@ interface OutcomeCopy {
  * previous lede ("Every instruction Peakhour acted on ... every one it
  * refused") left out the last two.
  */
-export const ACTIVITY_NO_MATCH_TEXT = "Nothing here yet";
 export const ACTIVITY_LEDE = "Everything you and your team did with Peakhour on WhatsApp";
+
+/** The empty state when a person or filter chip is chosen: the business may still have other activity. */
+export const ACTIVITY_NO_MATCH_TEXT = "Nothing here yet";
 
 /**
  * The tab's empty state, rendered by `activity-ledger.tsx`. ★It names the

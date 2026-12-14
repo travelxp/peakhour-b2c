@@ -233,7 +233,7 @@ export function ActivityLedger({
   const ledger = useActivityLedger(isAdmin ? person : null, group);
 
   // "Now" moves when the business's day does, so a tab left open past midnight says Yesterday and Today correctly.
-  const dayNow = useDayNow(people.data?.timeZone || timeZonePreference || null);
+  const dayNow = useDayNow(displayTimeZone(people.data?.timeZone || timeZonePreference));
   const clock = useClientClock(timeZonePreference, dayNow, people.data?.timeZone);
 
   const rows = ledger.data?.pages.flatMap((p) => p.rows) ?? [];
@@ -344,7 +344,7 @@ export function ActivityLedger({
         {rows.length === 0 ? (
           // ★AN EMPTY LEDGER IS THE ORDINARY STATE FOR A NEW BUSINESS, and the
           //  copy says what would fill it rather than apologising for the gap.
-          <p className="text-sm text-muted-foreground">{group ? ACTIVITY_NO_MATCH_TEXT : ACTIVITY_EMPTY_TEXT}</p>
+          <p className="text-sm text-muted-foreground">{group || who !== EVERYONE ? ACTIVITY_NO_MATCH_TEXT : ACTIVITY_EMPTY_TEXT}</p>
         ) : (
           <div className="space-y-4">
             {groupActivityByDay(rows, { nowMs: clock.now.getTime(), timeZone: clock.timeZone }).map((day) => (

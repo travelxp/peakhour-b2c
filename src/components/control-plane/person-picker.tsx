@@ -53,7 +53,7 @@ export function PersonPicker({
   const [pinned, setPinned] = useState<string | null>(null);
   const groupId = useId();
   // The person on show is always a chip, even when only the menu can reach them.
-  const { chips, more } = personChips(people, pinned ?? value);
+  const { chips, more } = personChips(people, people.some((p) => p.contactId === value) ? value : pinned);
 
   const chip = (key: string, v: string, text: string, when?: string | null) => (
     <label key={key} className={CHIP}>

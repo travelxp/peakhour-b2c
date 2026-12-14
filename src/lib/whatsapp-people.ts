@@ -54,6 +54,7 @@ export function dayHeading(day: string, today: string): string {
 
 /** `9:40 am` in `timeZone`. */
 export function clockTime(ms: number, timeZone: string): string {
+  if (Number.isNaN(ms)) return "";
   const f = new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(ms));
   return f.replace(/\s?(AM|PM)$/, (_, ap: string) => ` ${ap.toLowerCase()}`).replace(/ /g, " ");
 }
@@ -232,7 +233,8 @@ export function searchPlaceholder(p: WhatsAppPerson): string {
 
 /** A message's meta line: `Peakhour · 9:40 am` on Peakhour's lines, the time alone on the person's own. */
 export function messageMeta(sender: "merchant" | "peakhour", time: string): string {
-  return sender === "peakhour" ? `Peakhour · ${time}` : time;
+  if (sender !== "peakhour") return time;
+  return time ? `Peakhour · ${time}` : "Peakhour";
 }
 
 /** A line cut into plain and matching runs, for highlighting a search. Case-insensitive; no regex, so no query can break it. */

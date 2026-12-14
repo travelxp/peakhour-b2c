@@ -318,3 +318,12 @@ describe("message meta and the day clock", () => {
     expect(nextNow(a, b, AUCKLAND)).toBe(b);
   });
 });
+
+describe("an unreadable time", () => {
+  it("has no clock and never throws, and Peakhour's meta still names the sender", async () => {
+    const { clockTime } = await import("./whatsapp-people");
+    expect(clockTime(Number.NaN, "UTC")).toBe("");
+    expect(messageMeta("peakhour", "")).toBe("Peakhour");
+    expect(messageMeta("merchant", "")).toBe("");
+  });
+});

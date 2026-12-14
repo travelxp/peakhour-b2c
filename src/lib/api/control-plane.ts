@@ -189,15 +189,15 @@ export interface ActivityRow {
  * page. The api refuses one half without the other for that reason: **half a
  * cursor is worse than none, because it looks like it works.**
  */
-/** The api's filter chips (`ACTIVITY_GROUPS` there holds the outcomes of each). */
-export type ActivityGroup = "changes" | "waiting" | "refused";
-
 export interface ActivityPage {
   rows: ActivityRow[];
   /** ISO, or null when this is the last page. */
   nextBefore: string | null;
   nextBeforeId: string | null;
 }
+
+/** The api's filter chips (`ACTIVITY_GROUPS` there holds the outcomes of each). */
+export type ActivityGroup = "changes" | "waiting" | "refused";
 
 /** The pair, or null for the first page. ★ONE TYPE so a caller cannot hold one
  *  half of it. */

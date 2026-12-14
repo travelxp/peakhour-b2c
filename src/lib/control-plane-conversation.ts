@@ -418,7 +418,7 @@ export function conversationRefusedText(reason: ConversationRefusal): string {
 export const CONVERSATION_FAILED_TEXT = "Couldn't load this chat";
 
 export const CONVERSATION_OFFLINE_TEXT =
-  "Waiting for a connection to load your conversation.";
+  "Waiting for a connection to load this conversation.";
 
 /** Who said a line, from the viewer's side: `merchant` is the viewer's own number. */
 export function senderLabel(sender: ConversationMessage["sender"]): string {
