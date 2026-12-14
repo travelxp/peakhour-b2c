@@ -190,7 +190,12 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
       return rs.length === 1 ? rs[0]! : { relearn: { will: rs.some((r) => r.relearn?.will), reasons: [...new Set(rs.flatMap((r) => r.relearn?.reasons ?? []))] } };
     },
     onSuccess: (r) => { setPreview(r.relearn); setReviewing(true); },
-    onError: (e) => toast.error(refusalOf(e, "We could not check those changes. Nothing changed.").message),
+    onError: (e) => {
+      const r = refusalOf(e, "We could not check those changes. Nothing changed.");
+      // The api read Google and it no longer matches what this page showed: show what Google holds now, and say so.
+      if (r.code === "STALE_PREVIOUS" && gt.on) { gt.settled(); toast.error("This campaign's targeting changed since you opened it, here or in Google Ads. It is reloaded: make your change again."); return; }
+      toast.error(r.message);
+    },
   });
   const save = useMutation({
     mutationFn: async () => {
@@ -201,6 +206,7 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
     onError: (e) => {
       const r = refusalOf(e, "Those changes were not saved. Nothing changed.");
       const earlier = landed.current.length > 0 && !r.partial;
+      if (r.code === "STALE_PREVIOUS" && gt.on) { gt.settled(); toast.error("This campaign's targeting changed since you opened it, here or in Google Ads. It is reloaded: make your change again."); setReviewing(false); return; }
       // What already landed is not a pending change any more: drop it, so a second Review and save does not send it again.
       if (landed.current.length > 0) {
         const left = afterLanded({ changes, extras, adSetEdits }, landed.current);
