@@ -771,7 +771,10 @@ export function ConversationsPane({
                         composerStore.update(forThread, (cur) => ({ text: appendToDraft(cur.text, text) }));
                         const here = selectedRef.current === forThread;
                         toast.success(
-                          here ? codeAddedToast(replyWindow(waThreadRef.current?.replyWindowEndsAt, Date.now(), composerStore.get(forThread).closedFor).open) : CODE_ADDED_ELSEWHERE,
+                          here
+                            ? // a website chat has no 24-hour window: only a WhatsApp thread is judged by one
+                              codeAddedToast(forThread.startsWith("storefront:") || replyWindow(waThreadRef.current?.replyWindowEndsAt, Date.now(), composerStore.get(forThread).closedFor).open)
+                            : CODE_ADDED_ELSEWHERE,
                         );
                       }}
                     />

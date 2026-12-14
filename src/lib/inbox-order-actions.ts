@@ -74,9 +74,26 @@ export function orderWasPaid(o: DialogOrder): boolean {
   return PAID.has((o.financialStatus ?? "").toUpperCase());
 }
 
+/** What happens to the customer's money on a cancel, by what Shopify says the payment is. An unknown status is worded neutrally, never as "nothing to refund". */
+function moneyLine(o: DialogOrder): string {
+  if (orderWasPaid(o)) return `The money is refunded to the original payment method${o.total ? ` (${money(o.total)})` : ""}.`;
+  switch ((o.financialStatus ?? "").toUpperCase()) {
+    case "AUTHORIZED":
+      return "The payment is only on hold, so Shopify releases the hold. Nothing is charged to the customer.";
+    case "REFUNDED":
+      return "There is no money left to refund on this order.";
+    case "PENDING":
+    case "EXPIRED":
+    case "VOIDED":
+      return "No payment has been taken on this order, so there is nothing to refund.";
+    default:
+      return "Shopify decides what happens to any payment on this order.";
+  }
+}
+
 export function cancelDialog(o: DialogOrder, notify: boolean): { title: string; lines: string[]; confirm: string; keep: string } {
   const lines = ["Shopify cancels the order and puts its items back in stock."];
-  lines.push(orderWasPaid(o) ? `The money is refunded to the original payment method${o.total ? ` (${money(o.total)})` : ""}.` : "There is no money left to refund on this order.");
+  lines.push(moneyLine(o));
   lines.push(notify ? "Shopify emails the customer that the order was cancelled." : "The customer is not emailed. Tell them in this chat.");
   lines.push("This can’t be undone.");
   return { title: `Cancel order ${o.name}?`, lines, confirm: "Cancel order", keep: "Keep the order" };
@@ -97,7 +114,9 @@ export interface RefundLine {
 
 /** "250" and "250.5" as the api's amount string ("250.00", "250.50"), or null when it is not an amount of at most two decimals. */
 export function amountString(raw: string): string | null {
-  const t = raw.trim().replace(/,/g, "");
+  // ★A COMMA IS A THOUSANDS SEPARATOR ONLY IN ITS PLACE ("1,250.50"). "12,5" is NOT 125: it is refused, never read as a different number.
+  const trimmed = raw.trim();
+  const t = /^\d{1,3}(,\d{3})+(\.\d{1,2})?$/.test(trimmed) ? trimmed.replace(/,/g, "") : trimmed;
   if (!/^\d{1,9}(\.\d{1,2})?$/.test(t)) return null;
   const n = Number(t);
   if (!(n > 0)) return null;

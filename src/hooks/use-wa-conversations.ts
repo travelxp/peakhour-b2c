@@ -441,10 +441,14 @@ export interface DiscountCodeReply {
   endsAt: string;
 }
 
-export const useCancelOrder = (threadId: string, orderId: string) => useOrderActionMutation<{ notifyCustomer: boolean; idempotencyKey: string }, OrderActionReply>(threadId, `orders/${orderId}/cancel`);
+// `onDone` is the options-level success callback: it still runs when the person has opened another conversation before Shopify answered (a `mutate()` callback would not)
+export const useCancelOrder = (threadId: string, orderId: string, onDone?: (r: OrderActionReply) => void) =>
+  useOrderActionMutation<{ notifyCustomer: boolean; idempotencyKey: string }, OrderActionReply>(threadId, `orders/${orderId}/cancel`, true, onDone);
 export const useRefundQuote = (threadId: string, orderId: string) => useOrderActionMutation<{ request?: unknown }, RefundQuote>(threadId, `orders/${orderId}/refund-quote`, false);
-export const useRefundOrder = (threadId: string, orderId: string) => useOrderActionMutation<{ request: unknown; notifyCustomer: boolean; idempotencyKey: string }, OrderActionReply>(threadId, `orders/${orderId}/refund`);
-export const useChangeAddress = (threadId: string, orderId: string) => useOrderActionMutation<{ address: Record<string, string>; idempotencyKey: string }, OrderActionReply>(threadId, `orders/${orderId}/address`);
+export const useRefundOrder = (threadId: string, orderId: string, onDone?: (r: OrderActionReply) => void) =>
+  useOrderActionMutation<{ request: unknown; notifyCustomer: boolean; idempotencyKey: string }, OrderActionReply>(threadId, `orders/${orderId}/refund`, true, onDone);
+export const useChangeAddress = (threadId: string, orderId: string, onDone?: (r: OrderActionReply) => void) =>
+  useOrderActionMutation<{ address: Record<string, string>; idempotencyKey: string }, OrderActionReply>(threadId, `orders/${orderId}/address`, true, onDone);
 /** `onCode` runs when the code is made, even if the person has since opened another conversation (it is given the thread it was made for). */
 export const useSendDiscountCode = (threadId: string, onCode?: (r: DiscountCodeReply) => void) =>
   useOrderActionMutation<{ kind: "percent" | "amount"; value: number; days: number; idempotencyKey: string }, DiscountCodeReply>(threadId, "customer/discount-code", false, onCode);

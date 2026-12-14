@@ -102,13 +102,14 @@ function CancelDialog({ threadId, order, onClose }: { threadId: string; order: P
   const [notify, setNotify] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [locked, setLocked] = useState(false);
-  const m = useCancelOrder(threadId, order.orderId);
+  const [kept, setKept] = useState(false);
+  const m = useCancelOrder(threadId, order.orderId, (r) => toast.success(doneToast("cancel", r)));
   const copy = cancelDialog(order, notify);
   return (
     <Shell open onClose={onClose} title={copy.title} description="Confirm cancelling this order." pending={m.isPending}>
       <Lines lines={copy.lines} />
       <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} disabled={m.isPending} />
+        <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} disabled={m.isPending || kept} />
         {NOTIFY_CANCEL_LABEL}
       </label>
       <ErrorLine text={error} />
@@ -124,14 +125,13 @@ function CancelDialog({ threadId, order, onClose }: { threadId: string; order: P
           m.mutate(
             { notifyCustomer: notify, idempotencyKey: key },
             {
-              onSuccess: (r) => {
-                toast.success(doneToast("cancel", r));
-                onClose();
-              },
+              onSuccess: () => onClose(),
               onError: (e) => {
                 setError(orderActionError(e, "Cancelling the order"));
                 setLocked(isUnknownOutcome(e));
-                setKey((k) => nextKey(k, e));
+                const next = nextKey(key, e);
+                setKey(next);
+                setKept(next === key);
               },
             },
           );
@@ -150,9 +150,13 @@ function RefundDialog({ threadId, order, onClose }: { threadId: string; order: P
   const [error, setError] = useState<string | null>(null);
   const [quote, setQuote] = useState<{ sig: string; data: RefundQuote } | null>(null);
   const [locked, setLocked] = useState(false);
+  // ★THE KEY IS KEPT AFTER AN ANSWER WE CANNOT READ, SO THE FORM IS FROZEN: the api keys a write by what it says, so a changed refund under the old key would be a SECOND refund
+  const [kept, setKept] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // the last quote read, whatever it was read for: the item list and the currency come from it, so they stay put while the next quote loads (a focused quantity box must not unmount)
+  const [last, setLast] = useState<RefundQuote | null>(null);
   const quoteM = useRefundQuote(threadId, order.orderId);
-  const refundM = useRefundOrder(threadId, order.orderId);
+  const refundM = useRefundOrder(threadId, order.orderId, (r) => toast.success(doneToast("refund", r)));
   const req = refundRequest({ mode, amount, qty });
   const { mutate: askQuote } = quoteM;
   const sig = JSON.stringify(req.ok ? req.request : null);
@@ -165,7 +169,11 @@ function RefundDialog({ threadId, order, onClose }: { threadId: string; order: P
     setQuote((q) => (q && q.sig === sig ? q : null));
     const timer = setTimeout(() => {
       askQuote(req.ok ? { request: req.request } : {}, {
-        onSuccess: (q) => current && setQuote({ sig, data: q }),
+        onSuccess: (q) => {
+          if (!current) return;
+          setQuote({ sig, data: q });
+          setLast(q);
+        },
         onError: (e) => current && setLoadError(orderActionError(e, "Reading the refund")),
       });
     }, 250);
@@ -178,10 +186,11 @@ function RefundDialog({ threadId, order, onClose }: { threadId: string; order: P
 
   const fresh = quote && quote.sig === sig ? quote.data : null;
   const plan = req.ok && fresh?.plan ? fresh.plan : null;
-  const lines = (quote ?? { data: null }).data?.lines ?? [];
+  const lines = last?.lines ?? [];
+  const frozen = refundM.isPending || kept;
   return (
     <Shell open onClose={onClose} title={refundTitle(order)} description="Confirm refunding this order." pending={refundM.isPending}>
-      <fieldset className="space-y-1.5 text-sm" disabled={refundM.isPending}>
+      <fieldset className="space-y-1.5 text-sm" disabled={frozen}>
         <legend className="sr-only">What to refund</legend>
         <label className="flex items-center gap-2">
           <input type="radio" name="refund-mode" checked={mode === "full"} onChange={() => setMode("full")} /> The whole order
@@ -200,7 +209,7 @@ function RefundDialog({ threadId, order, onClose }: { threadId: string; order: P
             <li key={l.id} className="flex items-center justify-between gap-2">
               <span className="truncate">{l.name}</span>
               <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-                {l.unitPrice ? money({ amount: l.unitPrice, currency: quote?.data.currency ?? "" }) : ""}
+                {l.unitPrice ? money({ amount: l.unitPrice, currency: last?.currency ?? "" }) : ""}
                 <Input
                   type="number"
                   min={0}
@@ -208,6 +217,7 @@ function RefundDialog({ threadId, order, onClose }: { threadId: string; order: P
                   value={String(qty[l.id] ?? 0)}
                   aria-label={`Quantity of ${l.name} to refund`}
                   className="w-16"
+                  disabled={frozen}
                   onChange={(e) => setQty((cur) => ({ ...cur, [l.id]: Math.max(0, Math.min(l.refundable, Math.floor(Number(e.target.value) || 0))) }))}
                 />
                 of {l.refundable}
@@ -217,13 +227,13 @@ function RefundDialog({ threadId, order, onClose }: { threadId: string; order: P
         </ul>
       )}
       {mode === "amount" && (
-        <Input value={amount} inputMode="decimal" placeholder={`Amount in ${quote?.data.currency || "your store’s currency"}`} aria-label="Amount to refund" onChange={(e) => setAmount(e.target.value)} />
+        <Input value={amount} inputMode="decimal" placeholder={`Amount in ${last?.currency || "your store’s currency"}`} aria-label="Amount to refund" disabled={frozen} onChange={(e) => setAmount(e.target.value)} />
       )}
       <p className="text-sm" data-testid="refund-sentence">
         {req.ok ? refundSentence(order, plan, req.request.mode) : req.reason}
       </p>
       <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} disabled={refundM.isPending} />
+        <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} disabled={frozen} />
         {NOTIFY_REFUND_LABEL}
       </label>
       <p className="text-xs text-muted-foreground">{REFUND_NOTE}</p>
@@ -241,14 +251,13 @@ function RefundDialog({ threadId, order, onClose }: { threadId: string; order: P
           refundM.mutate(
             { request: req.request, notifyCustomer: notify, idempotencyKey: key },
             {
-              onSuccess: (r) => {
-                toast.success(doneToast("refund", r));
-                onClose();
-              },
+              onSuccess: () => onClose(),
               onError: (e) => {
                 setError(orderActionError(e, "Refunding the order"));
                 setLocked(isUnknownOutcome(e));
-                setKey((k) => nextKey(k, e));
+                const next = nextKey(key, e);
+                setKey(next);
+                setKept(next === key);
               },
             },
           );
@@ -275,7 +284,8 @@ function AddressDialog({ threadId, order, onClose }: { threadId: string; order: 
   const [form, setForm] = useState<AddressForm>(EMPTY_ADDRESS);
   const [error, setError] = useState<string | null>(null);
   const [locked, setLocked] = useState(false);
-  const m = useChangeAddress(threadId, order.orderId);
+  const [kept, setKept] = useState(false);
+  const m = useChangeAddress(threadId, order.orderId, (r) => toast.success(doneToast("address", r)));
   const copy = addressDialog(order);
   return (
     <Shell open onClose={onClose} title={copy.title} description="Confirm changing this order's shipping address." pending={m.isPending}>
@@ -284,7 +294,7 @@ function AddressDialog({ threadId, order, onClose }: { threadId: string; order: 
         {ADDRESS_FIELDS.map(([field, label, hint]) => (
           <label key={field} className={`space-y-0.5 text-xs ${field === "address1" || field === "address2" ? "col-span-2" : ""}`}>
             <span className="text-muted-foreground">{label}</span>
-            <Input value={form[field]} placeholder={hint} disabled={m.isPending} autoComplete="off" onChange={(e) => setForm((f) => ({ ...f, [field]: e.target.value }))} />
+            <Input value={form[field]} placeholder={hint} disabled={m.isPending || kept} autoComplete="off" onChange={(e) => setForm((f) => ({ ...f, [field]: e.target.value }))} />
           </label>
         ))}
       </div>
@@ -305,14 +315,13 @@ function AddressDialog({ threadId, order, onClose }: { threadId: string; order: 
           m.mutate(
             { address: body.address, idempotencyKey: key },
             {
-              onSuccess: (r) => {
-                toast.success(doneToast("address", r));
-                onClose();
-              },
+              onSuccess: () => onClose(),
               onError: (e) => {
                 setError(orderActionError(e, "Changing the address"));
                 setLocked(isUnknownOutcome(e));
-                setKey((k) => nextKey(k, e));
+                const next = nextKey(key, e);
+                setKey(next);
+                setKept(next === key);
               },
             },
           );
@@ -361,13 +370,14 @@ function CodeDialog({ threadId, onInsert, onClose }: { threadId: string; onInser
   const [form, setForm] = useState<CodeForm>(DEFAULT_CODE_FORM);
   const [error, setError] = useState<string | null>(null);
   const [locked, setLocked] = useState(false);
+  const [kept, setKept] = useState(false);
   // the sentence goes to the reply box from the hook's own success callback, so it still lands if the person has opened another conversation meanwhile
   const m = useSendDiscountCode(threadId, (r) => onInsert(r.text));
   const copy = codeDialog(form);
   return (
     <Shell open onClose={onClose} title={copy.title} description="Confirm making a discount code for this customer." pending={m.isPending}>
       <Lines lines={copy.lines} />
-      <fieldset className="flex gap-4 text-sm" disabled={m.isPending}>
+      <fieldset className="flex gap-4 text-sm" disabled={m.isPending || kept}>
         <legend className="sr-only">Kind of discount</legend>
         <label className="flex items-center gap-2">
           <input type="radio" name="code-kind" checked={form.kind === "percent"} onChange={() => setForm((f) => ({ ...f, kind: "percent" }))} /> Percent off
@@ -379,11 +389,11 @@ function CodeDialog({ threadId, onInsert, onClose }: { threadId: string; onInser
       <div className="grid grid-cols-2 gap-2">
         <label className="space-y-0.5 text-xs">
           <span className="text-muted-foreground">{form.kind === "percent" ? "Percent (1 to 90)" : "Amount, in your store’s currency"}</span>
-          <Input value={form.value} inputMode="decimal" disabled={m.isPending} onChange={(e) => setForm((f) => ({ ...f, value: e.target.value }))} />
+          <Input value={form.value} inputMode="decimal" disabled={m.isPending || kept} onChange={(e) => setForm((f) => ({ ...f, value: e.target.value }))} />
         </label>
         <label className="space-y-0.5 text-xs">
           <span className="text-muted-foreground">Lasts (days)</span>
-          <Input value={form.days} inputMode="numeric" disabled={m.isPending} onChange={(e) => setForm((f) => ({ ...f, days: e.target.value }))} />
+          <Input value={form.days} inputMode="numeric" disabled={m.isPending || kept} onChange={(e) => setForm((f) => ({ ...f, days: e.target.value }))} />
         </label>
       </div>
       <ErrorLine text={error} />
@@ -407,7 +417,9 @@ function CodeDialog({ threadId, onInsert, onClose }: { threadId: string; onInser
               onError: (e) => {
                 setError(orderActionError(e, "Making the code"));
                 setLocked(isUnknownOutcome(e));
-                setKey((k) => nextKey(k, e));
+                const next = nextKey(key, e);
+                setKey(next);
+                setKept(next === key);
               },
             },
           );

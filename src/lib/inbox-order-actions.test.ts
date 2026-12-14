@@ -48,11 +48,19 @@ describe("the confirm dialogs say exactly what happens", () => {
   });
   it("cancel on an unpaid order says there is nothing to refund", () => {
     const d = cancelDialog({ name: "#9", financialStatus: "PENDING" }, false);
-    expect(d.lines.join(" ")).toContain("no money left to refund");
+    expect(d.lines.join(" ")).toContain("No payment has been taken");
     expect(d.lines.join(" ")).not.toContain("refunded to the original");
     expect(orderWasPaid({ name: "#9", financialStatus: "PENDING" })).toBe(false);
     expect(orderWasPaid({ name: "#9", financialStatus: "REFUNDED" })).toBe(false);
     expect(orderWasPaid(order)).toBe(true);
+  });
+  it("cancel on an authorised order says the hold is released; a refunded order, and a status we do not know, are worded for what they are", () => {
+    expect(cancelDialog({ name: "#9", financialStatus: "AUTHORIZED" }, false).lines.join(" ")).toContain("releases the hold");
+    expect(cancelDialog({ name: "#9", financialStatus: "AUTHORIZED" }, false).lines.join(" ")).not.toContain("nothing to refund");
+    expect(cancelDialog({ name: "#9", financialStatus: "REFUNDED" }, false).lines.join(" ")).toContain("no money left to refund");
+    const odd = cancelDialog({ name: "#9", financialStatus: "SOMETHING_NEW" }, false).lines.join(" ");
+    expect(odd).toContain("Shopify decides");
+    expect(odd).not.toContain("no money left");
   });
   it("the refund states the amount and what it is of, and that it goes to the original payment", () => {
     const s = refundSentence(order, { amount: "250.50", currency: "INR", maximum: "1000.00" }, "amount");
@@ -80,6 +88,9 @@ describe("the refund form", () => {
     expect(refundRequest({ mode: "amount", amount: "1,250", qty: {} })).toEqual({ ok: true, request: { mode: "amount", amount: "1250.00" } });
     for (const bad of ["", "0", "-5", "1.234", "abc"]) expect(refundRequest({ mode: "amount", amount: bad, qty: {} }).ok, bad).toBe(false);
     expect(amountString(" 7 ")).toBe("7.00");
+    // a comma is a thousands separator only in its place; "12,50" is refused, never read as 1250
+    expect(amountString("1,250.50")).toBe("1250.50");
+    for (const bad of ["12,50", "12,5", "1,50", "1,2500", ",5", "1,,000"]) expect(amountString(bad), bad).toBeNull();
   });
   it("items: only the ones with a quantity, and at least one", () => {
     expect(refundRequest({ mode: "lines", amount: "", qty: { a: 2, b: 0 } })).toEqual({ ok: true, request: { mode: "lines", lines: [{ lineItemId: "a", quantity: 2 }] } });
