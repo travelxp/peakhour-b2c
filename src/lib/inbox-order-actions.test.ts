@@ -47,9 +47,10 @@ describe("the confirm dialogs say exactly what happens", () => {
   });
   it("cancel on an unpaid order says there is nothing to refund", () => {
     const d = cancelDialog({ name: "#9", financialStatus: "PENDING" }, false);
-    expect(d.lines.join(" ")).toContain("Nothing was paid");
+    expect(d.lines.join(" ")).toContain("no money left to refund");
     expect(d.lines.join(" ")).not.toContain("refunded to the original");
     expect(orderWasPaid({ name: "#9", financialStatus: "PENDING" })).toBe(false);
+    expect(orderWasPaid({ name: "#9", financialStatus: "REFUNDED" })).toBe(false);
     expect(orderWasPaid(order)).toBe(true);
   });
   it("the refund states the amount and what it is of, and that it goes to the original payment", () => {

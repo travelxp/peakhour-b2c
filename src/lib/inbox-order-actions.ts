@@ -61,15 +61,15 @@ export interface DialogOrder {
   total?: { amount: string; currency: string };
 }
 
-const PAID = new Set(["PAID", "PARTIALLY_PAID", "PARTIALLY_REFUNDED", "REFUNDED"]);
-/** Was money taken on this order, so a cancel refunds the original payment? (The api decides the same from Shopify's own status.) */
+const PAID = new Set(["PAID", "PARTIALLY_PAID", "PARTIALLY_REFUNDED"]);
+/** Is there money still to give back, so a cancel refunds the original payment? (The api decides the same from Shopify's own status.) */
 export function orderWasPaid(o: DialogOrder): boolean {
   return PAID.has((o.financialStatus ?? "").toUpperCase());
 }
 
 export function cancelDialog(o: DialogOrder, notify: boolean): { title: string; lines: string[]; confirm: string; keep: string } {
   const lines = ["Shopify cancels the order and puts its items back in stock."];
-  lines.push(orderWasPaid(o) ? `The money is refunded to the original payment method${o.total ? ` (${money(o.total)})` : ""}.` : "Nothing was paid, so there is nothing to refund.");
+  lines.push(orderWasPaid(o) ? `The money is refunded to the original payment method${o.total ? ` (${money(o.total)})` : ""}.` : "There is no money left to refund on this order.");
   lines.push(notify ? "Shopify emails the customer that the order was cancelled." : "The customer is not emailed. Tell them in this chat.");
   lines.push("This can’t be undone.");
   return { title: `Cancel order ${o.name}?`, lines, confirm: "Cancel order", keep: "Keep the order" };
