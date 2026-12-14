@@ -101,6 +101,13 @@ describe("LinkedIn status actions", () => {
     expect(button(/^Archive$/)!.disabled).toBe(true);
     expect(text()).toContain("needs the owner or an admin");
   });
+  it("shows no reason while the role is still loading, but keeps the buttons off", async () => {
+    h.campaigns = [live({ status: "draft" })];
+    await mount(<LinkedInStatusActions id="c1" name="Hampers" canSpend={undefined} />);
+    expect(text()).not.toContain("needs the owner or an admin");
+    expect(button(/^Archive$/)!.disabled).toBe(true);
+    expect(button(/^Start$/)!.disabled).toBe(true);
+  });
   it("Archive asks first, in words that do not claim it is for good, then calls the api", async () => {
     h.campaigns = [live()];
     await mount(<LinkedInStatusActions id="c1" name="Hampers" canSpend />);

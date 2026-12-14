@@ -87,7 +87,7 @@ export function LinkedInSyncButton({ id }: { id: string }) {
   );
 }
 
-const NEEDS_OWNER = "Changing a running campaign needs the owner or an admin.";
+const NEEDS_OWNER = "Starting or archiving a campaign needs the owner or an admin.";
 
 /** What a failed status change says, one place for pause, start and archive (the old panel's cases). `onChanged` refreshes the row. */
 function statusFailure(err: unknown, verb: string, onChanged: () => void) {
@@ -130,7 +130,7 @@ export function LinkedInStatusActions({ id, name, canSpend }: { id: string; name
   const running = row.status === "active";
   const canPause = running || (account?.notUsed === true && ["draft", "review"].includes(row.status));
   const startable = ["draft", "review", "paused"].includes(row.status);
-  const startReason = !canSpend ? NEEDS_OWNER
+  const startReason = canSpend === false ? NEEDS_OWNER
     : locked ? (account?.notUsed ? "This campaign is in an ad account this business does not use, so it cannot be started." : "Peakhour cannot confirm which ad account this campaign is in, so it cannot be started.")
     : !row.platformCampaignGroupId ? "This campaign has no LinkedIn campaign group, so it cannot be started from here."
     : undefined;
@@ -139,9 +139,9 @@ export function LinkedInStatusActions({ id, name, canSpend }: { id: string; name
     <>
       <LinkedInSyncButton id={id} />
       {canPause && <SdkButton className={SMALL_BTN_CLS} disabled={change.isPending} onClick={() => setAsking("pause")}>Pause</SdkButton>}
-      {startable && !running && <SdkButton className={SMALL_BTN_CLS} disabled={change.isPending || startReason !== undefined} onClick={() => setAsking("start")}>{row.status === "paused" ? "Resume" : "Start"}</SdkButton>}
+      {startable && !running && <SdkButton className={SMALL_BTN_CLS} disabled={change.isPending || !canSpend || startReason !== undefined} onClick={() => setAsking("start")}>{row.status === "paused" ? "Resume" : "Start"}</SdkButton>}
       <SdkButton className={SMALL_BTN_CLS} disabled={change.isPending || !canSpend} onClick={() => setAsking("archive")}>Archive</SdkButton>
-      {(startReason && startable && !running) || !canSpend ? <span className="w-full text-micro text-muted-foreground" data-slot="linkedin-action-reason">{!canSpend ? NEEDS_OWNER : startReason}</span> : null}
+      {canSpend === false || (startReason && startable && !running) ? <span className="w-full text-micro text-muted-foreground" data-slot="linkedin-action-reason">{canSpend === false ? NEEDS_OWNER : startReason}</span> : null}
       <ConfirmAction
         open={asking === "pause"}
         onOpenChange={(o) => !o && setAsking(null)}
