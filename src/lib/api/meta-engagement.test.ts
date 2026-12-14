@@ -20,6 +20,10 @@ describe("which Page or account the Comments queue moderates", () => {
     get.mockResolvedValue({ accounts: [{ id: "1", username: "other", pageName: "P" }, { id: "2", username: "mine", pageName: "P" }], activeAccountId: "2" });
     expect(await engagementFor("instagram").owners()).toEqual([{ id: "2", label: "@mine" }]);
   });
+  it("is nothing when no Instagram account was saved", async () => {
+    get.mockResolvedValue({ accounts: [{ id: "1", username: "other", pageName: "P" }], activeAccountId: null });
+    expect(await engagementFor("instagram").owners()).toEqual([]);
+  });
   it("reads Facebook comment counts and passes the post limit on", async () => {
     get.mockResolvedValue({ posts: [{ id: "p", message: "m", createdTime: "t", commentCount: 3 }] });
     const posts = await engagementFor("facebook").posts("b", 12);

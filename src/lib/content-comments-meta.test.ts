@@ -142,4 +142,19 @@ describe("merging what loaded into what is on screen", () => {
     const merged = mergeReload(prev, feedOf(["a1", "b1"], { seen: ["post-a", "post-b"] }));
     expect(merged.rows.map((r) => r.id)).toEqual(["b1"]);
   });
+  it("a reload keeps comments from later pages and show-more replies of a re-read post, and drops one the first page proves deleted", () => {
+    const at = (id: string, d: string, parentId?: string) => ({ id, at: d, parentId });
+    const prev = feedOf(["a1", "a2", "a3", "a4"], { seen: ["post-a"], cursors: [{ owner: "pg1", ownerLabel: "P", postId: "post-a", postText: "t", cursor: "page3" }] });
+    Object.assign(prev.rows[0]!, at("a1", "2026-12-09")); // first page
+    Object.assign(prev.rows[1]!, at("a2", "2026-12-08")); // first page; since deleted on Facebook
+    Object.assign(prev.rows[2]!, at("a3", "2026-12-01")); // page 2, loaded by "Load more comments"
+    Object.assign(prev.rows[3]!, at("a4", "2026-12-08", "a1")); // a reply loaded by "Show more replies"
+    const fresh = feedOf(["a1", "a9"], { seen: ["post-a"], cursors: [{ owner: "pg1", ownerLabel: "P", postId: "post-a", postText: "t", cursor: "page2" }] });
+    Object.assign(fresh.rows[0]!, at("a1", "2026-12-09"));
+    Object.assign(fresh.rows[1]!, at("a9", "2026-12-07"));
+    const merged = mergeReload(prev, fresh);
+    expect(merged.rows.map((r) => r.id).sort()).toEqual(["a1", "a3", "a4", "a9"]);
+    expect(merged.cursors.map((c) => c.cursor)).toEqual(["page3"]); // keeps where it had paged to
+  });
 });
+

@@ -158,15 +158,30 @@ export function mergeReload(prev: MetaFeed | undefined, fresh: MetaFeed): MetaFe
   const gone = new Set(prev.removed);
   const holdOn = new Set(prev.pending);
   const prevById = new Map(prev.rows.map((r) => [r.id, r]));
-  const kept = prev.rows.filter((r) => !reread.has(r.target.postId ?? "") || holdOn.has(r.id));
+  const freshIds = new Set(fresh.rows.map((r) => r.id));
+  // the oldest top-level comment of each re-read post the fresh first page shows: newer ones that it lacks are proven deleted
+  const oldest = new Map<string, string>();
+  for (const r of fresh.rows) if (!r.parentId) { const at = oldest.get(r.target.postId ?? ""); if (!at || r.at < at) oldest.set(r.target.postId ?? "", r.at); }
+  const survives = (r: CommentRow): boolean => {
+    if (holdOn.has(r.id)) return true;
+    const post = r.target.postId ?? "";
+    if (!reread.has(post)) return true; // a post this reload did not read
+    if (freshIds.has(r.id)) return false; // refreshed from the fresh copy below
+    // a row the fresh first page lacks: a reply (from "Show more replies") or a top-level comment from a later page stays; one the
+    // first page should have shown, because it is newer than the oldest it shows, was deleted
+    if (r.parentId) return true;
+    const edge = oldest.get(post);
+    return edge !== undefined && r.at < edge;
+  };
+  const kept = prev.rows.filter(survives);
   const keptIds = new Set(kept.map((r) => r.id));
   const refreshed = fresh.rows.filter((r) => !gone.has(r.id) && !keptIds.has(r.id)).map((r) => (holdOn.has(r.id) ? (prevById.get(r.id) ?? r) : r));
-  const cursorPosts = new Set(fresh.cursors.map((c) => c.postId));
+  const prevCursor = new Map(prev.cursors.map((c) => [c.postId, c]));
   return {
     ...prev,
-    rows: [...kept, ...refreshed],
-    // keep paging state of older posts; the re-read posts take the fresh cursors
-    cursors: [...prev.cursors.filter((c) => !reread.has(c.postId) && !cursorPosts.has(c.postId)), ...fresh.cursors],
+    rows: [...kept.filter((r) => !gone.has(r.id)), ...refreshed],
+    // a post paged further on screen keeps its own cursor; the others take the fresh one
+    cursors: [...prev.cursors, ...fresh.cursors.filter((c) => !prevCursor.has(c.postId))],
     seen: [...new Set([...prev.seen, ...fresh.seen])],
     failed: fresh.failed,
   };

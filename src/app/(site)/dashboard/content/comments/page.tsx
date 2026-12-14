@@ -107,8 +107,8 @@ function Comments() {
   };
   const li = useQuery({ queryKey: ["content-comments", "linkedin"], enabled: on("linkedin"), staleTime: 60_000, retry: false, queryFn: async () => (await linkedInContentApi.interactions({ filter: "needs_reply", limit: 30 })).rows.map(fromLinkedIn).filter((r): r is CommentRow => !!r) });
   const x = useQuery({ queryKey: ["content-comments", "x"], enabled: on("x"), staleTime: 60_000, retry: false, queryFn: async () => (await xApi.listMentions({ filter: "all", sort: "recent", limit: 30 })).mentions.map(fromX) });
-  const fb = useQuery({ queryKey: ["content-comments", "facebook"], enabled: on("facebook"), staleTime: 60_000, retry: false, queryFn: () => reload("facebook") });
-  const ig = useQuery({ queryKey: ["content-comments", "instagram"], enabled: on("instagram"), staleTime: 60_000, retry: false, queryFn: () => reload("instagram") });
+  const fb = useQuery({ queryKey: ["content-comments", "facebook"], enabled: on("facebook"), staleTime: 5 * 60_000, refetchOnWindowFocus: false, retry: false, queryFn: () => reload("facebook") });
+  const ig = useQuery({ queryKey: ["content-comments", "instagram"], enabled: on("instagram"), staleTime: 5 * 60_000, refetchOnWindowFocus: false, retry: false, queryFn: () => reload("instagram") });
   const qs = { linkedin: li, x, facebook: fb, instagram: ig };
 
   const sources: SourceState[] = COMMENT_CHANNELS.filter(on).map((channel) => {
