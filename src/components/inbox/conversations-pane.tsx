@@ -24,6 +24,7 @@ import {
 import { useOrgMembers } from "@/hooks/use-control-plane";
 import { useAuth } from "@/providers/auth-provider";
 import { WaComposer, useComposerMemory, useReplyWindow } from "@/components/inbox/wa-composer";
+import { TakeOverBar, TeachAssistantCard, ThreadUnavailable, WithPersonBanner } from "@/components/inbox/reply-clarity";
 import { HeldBadge, useThreadHoldFlow } from "@/components/inbox/legal-hold";
 import { canSeeManagePanel } from "@/lib/legal-hold";
 import { Bubble, DaySeparator } from "@/components/inbox/message-bubble";
@@ -62,6 +63,10 @@ import { HandoverCard, StorefrontFooter } from "@/components/inbox/storefront-li
 import {
   memberNameLookup,
   replyingAsLine,
+  threadNumberState,
+  threadGate,
+  withPersonBanner,
+  takeOverOffered,
   dmChannelOfThread,
   senderLabel,
   draftAtRisk,
@@ -432,6 +437,12 @@ export function ConversationsPane({
   const assistant = useChatAssistant(openChannel);
   const assistantReplies = assistant === "replies";
   const returnToAi = waThread ? handoverAction(waThread.status) : null;
+  // ── INBOX: who answers, from which number, and why a box may be missing ──
+  const gate = threadGate({ selected: selected ?? "", thread: waThread, isError: waThreadQuery.isError, paused: waThreadQuery.fetchStatus === "paused" });
+  const numberState = selectedChannel === "whatsapp" && !isDmThread && selected ? threadNumberState(selected, connection.data) : "unknown";
+  const personBanner = waThread && openChannel === "whatsapp" && numberState !== "old" ? withPersonBanner(waThread, { currentUserId: user?._id ?? null, memberName, now: Date.now() }) : null;
+  // a visible Take over on a WhatsApp chat the assistant still answers: an editor, a number that can send, and only once the settings say the assistant replies on WhatsApp
+  const showTakeOver = Boolean(waThread) && takeOverOffered({ status: waThread?.status ?? "", channel: openChannel, role, numberState, assistantReplies });
   // ★THE DIALOG SPEAKS OF THE CHAT THAT IS OPEN (SA-12): a Messenger or Instagram chat is read through the WhatsApp mount, so the mount is not the channel
   const eraseWords = deleteCopy(channelOfThreadKey(selected));
   const threadStateOf: InboxState = openThread?.state ?? (waThread?.needsYou ? "needs_you" : "open");
@@ -733,18 +744,30 @@ export function ConversationsPane({
                   {selectedChannel === "storefront" && sfThread && sfThread.threadId === selected && <StorefrontFooter key={selected} thread={sfThread} role={role} store={composerStore} />}
                   {/* ✅WA T4: the composer. ★KEYED BY THREAD, so a draft written to one shopper can never be sent to the next one opened.
                       It sits outside the scrolling pane, so on a phone it stays at the bottom while the messages scroll. */}
-                  {selectedChannel === "whatsapp" && waThread && waThread.threadId === selected && (
+                  {selectedChannel === "whatsapp" && gate.kind === "ready" && waThread && (
                     <div className="sticky bottom-0 border-t bg-background">
+                      {/* INBOX: who holds the chat. With a person: since when and who, and why the assistant is silent. Held by the assistant: a visible Take over. */}
+                      {personBanner && <WithPersonBanner text={personBanner} />}
+                      {showTakeOver && <TakeOverBar threadId={selected} disabled={replyInFlight} />}
+                      {composerMemory.teach && <TeachAssistantCard key={composerMemory.teach.key} threadId={selected} store={composerStore} offer={composerMemory.teach} />}
                       <WaComposer
                         key={selected}
                         threadId={selected}
                         status={waThread.status}
                         role={role}
                         endsAt={waThread.replyWindowEndsAt}
-                        replyingAs={replyingAsLine(selected, connection.data, dmStatus.data?.pages)}
+                        replyingAs={replyingAsLine(selected, connection.data, dmStatus.data?.pages, business?.name)}
                         store={composerStore}
                         customerName={contactName}
+                        numberState={numberState}
+                        {...(openChannel === "whatsapp" ? { teachFrom: waThread } : {})}
                       />
+                    </div>
+                  )}
+                  {/* INBOX: never an empty space where the box should be: a skeleton while the chat loads, a reason and Try again when it cannot. */}
+                  {selectedChannel === "whatsapp" && gate.kind !== "ready" && (
+                    <div className="sticky bottom-0 bg-background">
+                      <ThreadUnavailable gate={gate} onRetry={() => void waThreadQuery.refetch()} retrying={waThreadQuery.isFetching} />
                     </div>
                   )}
                 </div>
