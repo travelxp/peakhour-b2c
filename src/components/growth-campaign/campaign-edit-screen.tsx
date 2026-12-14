@@ -49,6 +49,7 @@ import { GoogleRemoveCampaign } from "./google-remove-campaign";
 import { GoogleBiddingHistory } from "./google-bidding-history";
 import { targetingEntryWords } from "@/lib/google-targeting-diff";
 import { GoogleTargetingSection, useGoogleTargetingEdit, type GoogleTargetingEdit } from "./google-targeting-edit";
+import { XEngagementTiles, useXAnalytics } from "./x-overview-tiles";
 import { MetaAdSetSettings } from "./meta-adset-settings";
 import { AD_SET_LEVEL_EXTRAS, adSetExtraKey, adSetOfExtraKey, adSetsBudgetWords, afterLanded, reviewAdSets, type AdSetEdits } from "./meta-adset-edit";
 import { LinkedInAudienceCard, LinkedInCampaignNotice, LinkedInOverviewExtras, LinkedInStatusActions } from "./linkedin-campaign-parts";
@@ -130,14 +131,16 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
   /** Settings edited through their spec row's own editor (the api names them writable; this page has no live editor of its own for them). */
   const [extras, setExtras] = React.useState<ExtraChanges>({});
   const writableQ = useQuery({ queryKey: ["growth-campaign-writable", detail.channel], staleTime: 10 * 60_000, retry: false, queryFn: () => campaignEditApi.writable(detail.channel) });
-  const apiKeys = writableQ.data?.settings;
+  // A campaign made outside Peakhour is read-only: nothing is edited, started or paused here (the api acts only on a campaign it has on record).
+  const readOnly = detail.outside === true;
+  const apiKeys = readOnly ? undefined : writableQ.data?.settings;
   /** Instagram and Facebook: the changes held per ad set (budget, dates, audience), sent beside the campaign's own in the one Review and save. */
   const [adSetEdits, setAdSetEdits] = React.useState<AdSetEdits>({});
   const hasAdSets = detail.channel === "meta" && (detail.adSets?.length ?? 0) > 0;
   // With the ad sets listed, an ad set's dates, countries and ages are changed on the ad set (Settings, "Ad set · name"), and a campaign whose budget lives on its ad sets has no budget editor of its own.
   const writableFields = React.useMemo(
-    () => writableFieldsFor(detail.channel, apiKeys).filter((k) => !(hasAdSets && (k === "startDate" || k === "endDate" || k === "countries" || k === "ageMin" || k === "ageMax" || (detail.budgetOnAdSets && (k === "dailyBudget" || k === "lifetimeBudget"))))),
-    [detail.channel, detail.budgetOnAdSets, hasAdSets, apiKeys],
+    () => (readOnly ? [] : writableFieldsFor(detail.channel, apiKeys)).filter((k) => !(hasAdSets && (k === "startDate" || k === "endDate" || k === "countries" || k === "ageMin" || k === "ageMax" || (detail.budgetOnAdSets && (k === "dailyBudget" || k === "lifetimeBudget"))))),
+    [detail.channel, detail.budgetOnAdSets, hasAdSets, apiKeys, readOnly],
   );
   const startedPlans = useStartedPlans();
   const fromPlan = React.useMemo(() => planOf(startedPlans.plans, detail.channel, detail.id), [startedPlans.plans, detail.channel, detail.id]);
@@ -256,11 +259,11 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
         <BackLink href="/dashboard/growth/campaigns">Campaigns</BackLink>
         <PageHeader
           title={detail.name}
-          description={<span className="inline-flex flex-wrap items-center gap-1.5">{spec && <ChannelLogoStack channels={spec.logos} size={14} />}{spec?.label ?? manager.name}{detail.objective ? ` · ${detail.objective}` : ""}{detail.spent !== undefined ? ` · ${money(detail.spent)} spent` : ""}{detail.current.endDate ? ` · ends ${detail.current.endDate}` : ""}{fromPlan && <> · started from <Link className="underline" href={`/dashboard/growth/campaigns/${encodeURIComponent(fromPlan.id)}/started`}>{fromPlan.name}</Link></>}</span>}
+          description={<span className="inline-flex flex-wrap items-center gap-1.5">{spec && <ChannelLogoStack channels={spec.logos} size={14} />}{spec?.label ?? manager.name}{detail.objective ? ` · ${detail.objective}` : ""}{detail.spent !== undefined ? ` · ${money(detail.spent)} spent` : ""}{detail.funding ? ` · billed to ${detail.funding}` : ""}{detail.outside ? " · made outside Peakhour" : ""}{detail.current.endDate ? ` · ends ${detail.current.endDate}` : ""}{fromPlan && <> · started from <Link className="underline" href={`/dashboard/growth/campaigns/${encodeURIComponent(fromPlan.id)}/started`}>{fromPlan.name}</Link></>}</span>}
           actions={
             <div className="flex flex-wrap items-center gap-2">
               <StatusPill tone={active ? "ok" : "med"}>{active ? "Running" : detail.status.charAt(0).toUpperCase() + detail.status.slice(1)}</StatusPill>
-              {detail.channel === "linkedin" ? null : active ? <Button variant="outline" size="sm" disabled={setStatus.isPending} onClick={() => setPausing(true)}>Pause</Button> : <Button variant="outline" size="sm" disabled={setStatus.isPending || canSpend !== true} onClick={() => setStatus.mutate("active")}>Resume</Button>}
+              {readOnly || detail.channel === "linkedin" ? null : active ? <Button variant="outline" size="sm" disabled={setStatus.isPending} onClick={() => setPausing(true)}>Pause</Button> : <Button variant="outline" size="sm" disabled={setStatus.isPending || canSpend !== true} onClick={() => setStatus.mutate("active")}>Resume</Button>}
               {detail.channel === "linkedin" && <LinkedInStatusActions id={detail.id} name={detail.name} canSpend={canSpend} />}
               {detail.channel === "google" && <GoogleRemoveCampaign id={detail.id} name={detail.current.name} canSpend={canSpend === true} removed={detail.status === "archived"} />}
               <Button asChild variant="ghost" size="sm"><a href={manager.url} target="_blank" rel="noreferrer noopener">Open in {manager.name} <ExternalLink className="size-3.5" aria-hidden /></a></Button>
@@ -346,12 +349,15 @@ function Overview({ detail, money, plan }: { detail: CampaignDetail; money: (n: 
     queryFn: () => metaAdsApi.insights([detail.id], w.from, w.to),
   });
   const m = live.data?.[0];
-  const spend = t?.spend ?? m?.spend;
+  // X: its own figures for the window, read live (spend, impressions, clicks when Peakhour holds none, and the two engagement tiles).
+  const xRead = useXAnalytics(detail.channel, detail.account, detail.id, w.from, w.to);
+  const xl = xRead.data ?? undefined;
+  const spend = t?.spend ?? m?.spend ?? xl?.spend;
   const costPerResult = t?.costPerResult ?? (m?.spend !== undefined && m.results ? m.spend / m.results : undefined);
   const frequency = m?.impressions !== undefined && m.reach ? m.impressions / m.reach : undefined;
-  const impressions = t?.impressions ?? m?.impressions;
-  const clicks = t?.clicks ?? m?.clicks;
-  const source = t ? `${CHANNEL_WORDS[detail.channel]}, held by Peakhour${held.data?.asOf ? ` · up to ${held.data.asOf}` : ""}` : m ? "Meta, read just now" : undefined;
+  const impressions = t?.impressions ?? m?.impressions ?? xl?.impressions;
+  const clicks = t?.clicks ?? m?.clicks ?? xl?.clicks;
+  const source = t ? `${CHANNEL_WORDS[detail.channel]}, held by Peakhour${held.data?.asOf ? ` · up to ${held.data.asOf}` : ""}` : m ? "Meta, read just now" : xl ? "X, read just now" : undefined;
   const why = (what: string): string => (failed ? `${what} could not be read just now` : held.isPending ? "Loading" : notHeld ? `Peakhour holds no figures for this campaign` : `Peakhour holds no ${what.toLowerCase()} for this window yet`);
   // A result is whatever the channel counts for the campaign's objective (purchases, leads, link clicks): the tile says whose count it is, never a bare "leads" or "orders".
   const resultsSource = t ? `Counted by ${CHANNEL_WORDS[detail.channel]}${detail.objective ? ` for ${detail.objective.toLowerCase()}` : ""}` : m ? "Counted by Meta, read just now" : undefined;
@@ -370,6 +376,7 @@ function Overview({ detail, money, plan }: { detail: CampaignDetail; money: (n: 
         <Tile label="Cost per result" value={costPerResult !== undefined ? fmt(costPerResult) : undefined} na={costPerResult === undefined ? (t || m ? "Needs results to work out" : why("Cost per result")) : undefined}  source={resultsSource}/>
         {detail.channel === "meta" && <Tile label="Reach" value={m?.reach?.toLocaleString()} na={m?.reach === undefined ? (live.isPending ? "Loading" : live.isError ? "Reach could not be read just now" : "Meta did not report reach for this window") : undefined} source="Meta, read just now" />}
         {detail.channel === "meta" && <Tile label="Frequency" value={frequency !== undefined ? frequency.toFixed(2) : undefined} na={frequency === undefined ? (live.isPending ? "Loading" : "Needs reach to work out") : undefined} source="Impressions per person reached" />}
+        {detail.channel === "x" && <XEngagementTiles read={xRead} money={fmt} windowLabel={w.label} />}
         <Tile label="Budget" value={detail.budgetOnAdSets ? adSetsBudgetWords(detail.adSets ?? [], money) : detail.current.dailyBudget !== undefined ? `${money(detail.current.dailyBudget)} a day` : detail.current.lifetimeBudget !== undefined ? `${money(detail.current.lifetimeBudget)} in all` : undefined} na={!detail.budgetOnAdSets && detail.current.dailyBudget === undefined && detail.current.lifetimeBudget === undefined ? "The channel reported no budget" : undefined} />
       </TileGrid>
       {failed && <ErrorState what="this campaign's results" onRetry={() => void held.refetch()} />}
@@ -506,8 +513,9 @@ function SettingsTab({ gt, canSpend, adSetEdits, setAdSetEdits, detail, changes,
   return (
     <section className="space-y-3 rounded-lg border bg-card p-4">
       <header className="flex items-baseline gap-2"><h2 className="font-display text-base font-semibold">Settings</h2><span className="text-micro text-muted-foreground">every setting {spec?.label ?? "the channel"} offers · grey ones are locked after start</span></header>
+      {detail.outside && <p data-slot="outside-readonly" className="text-sm text-muted-foreground">Made outside Peakhour, so it is read-only here. Change it in <a className="underline" href={managerUrl} target="_blank" rel="noreferrer noopener">{manager}</a>.</p>}
       {detail.budgetOnAdSets && <p data-slot="budget-on-ad-sets" className="text-sm text-muted-foreground">This campaign&rsquo;s budget is set on its ad sets. Change an ad set&rsquo;s budget under &ldquo;Ad set&rdquo; below.</p>}
-      {writableFields.length === 0 && <p className="text-sm text-muted-foreground">Peakhour can pause or resume this campaign. Every other setting is changed in <a className="underline" href={managerUrl} target="_blank" rel="noreferrer noopener">{manager}</a>.</p>}
+      {!detail.outside && writableFields.length === 0 && <p className="text-sm text-muted-foreground">Peakhour can pause or resume this campaign. Every other setting is changed in <a className="underline" href={managerUrl} target="_blank" rel="noreferrer noopener">{manager}</a>.</p>}
       {writableFields.includes("name") && (
         <div className="divide-y rounded-lg border">
           <div className="grid gap-x-4 gap-y-1 px-3 py-2.5 text-sm sm:grid-cols-[11rem_minmax(0,1fr)]">

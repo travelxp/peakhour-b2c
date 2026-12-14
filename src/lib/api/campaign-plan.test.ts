@@ -306,3 +306,18 @@ describe("an offer is sent only when it is complete", () => {
     expect("holdoutRegion" in planToBody({ ...plan(), holdout: true, holdoutRegion: r })).toBe(false);
   });
 });
+
+describe("RV boost: a post goes with the Boost a post goal alone", () => {
+  const base = plan({ goal: "boost_post" });
+  const withPost = (goal: "boost_post" | "orders") => ({ ...base, brief: { ...base.brief, goal }, channelSettings: { meta: { boost_post: { id: "555_777" }, age_min: 30 } } }) as never;
+  it("withoutStrandedBoostPost drops the post under any other goal, keeps the other settings, and leaves Boost a post alone", async () => {
+    const { withoutStrandedBoostPost } = await import("./campaign-plan");
+    const p = withPost("boost_post");
+    expect(withoutStrandedBoostPost(p)).toBe(p);
+    expect(withoutStrandedBoostPost(withPost("orders")).channelSettings).toEqual({ meta: { age_min: 30 } });
+  });
+  it("a sentence that changes the goal drops it too", () => {
+    expect(applyWords(withPost("boost_post"), { goal: "orders" } as never).channelSettings.meta).toEqual({ age_min: 30 });
+    expect(applyWords(withPost("boost_post"), { budget: 100 } as never).channelSettings.meta).toEqual({ boost_post: { id: "555_777" }, age_min: 30 });
+  });
+});

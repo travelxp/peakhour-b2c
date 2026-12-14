@@ -200,3 +200,37 @@ describe("MetaHub: turn a post into posts for other channels", () => {
     expect(btn!.title).toBe("This post has no text to write from.");
   });
 });
+
+describe("MetaHub: suggest a boost, opened in Growth", () => {
+  const link = () => host.querySelector('a[href^="/dashboard/growth/campaigns/new?"]') as HTMLAnchorElement | null;
+  it("Instagram: the post with the most likes and comments is suggested, and the link names it with the Boost a post goal", async () => {
+    api.igMedia.mockResolvedValue({
+      media: [
+        { id: "9001", caption: "Quiet day", mediaType: "IMAGE", timestamp: "2026-11-01T08:00:00+0000", likeCount: 2, commentsCount: 0 },
+        { id: "9002", caption: "Tea time", mediaType: "IMAGE", timestamp: "2026-11-02T08:00:00+0000", likeCount: 40, commentsCount: 6 },
+      ],
+    });
+    await mount("instagram");
+    await openPostsTab();
+    expect(host.textContent).toContain("Working well: suggest a boost.");
+    expect(host.textContent).toContain("40 likes and 6 comments");
+    const q = new URL(link()!.getAttribute("href")!, "https://x.test").searchParams;
+    expect([q.get("goal"), q.get("channel"), q.get("post")]).toEqual(["boost_post", "meta", "9002"]);
+    expect(link()!.textContent).toBe("Open in Growth");
+  });
+  it("Facebook lists no numbers, so it suggests the latest post without claiming it is working", async () => {
+    api.pagePosts.mockResolvedValue({ posts: [{ id: "p1_100", message: "Autumn tea is back", createdTime: "2026-11-01T08:00:00+0000" }] });
+    await mount("facebook");
+    await openPostsTab();
+    expect(host.textContent).not.toContain("Working well");
+    expect(new URL(link()!.getAttribute("href")!, "https://x.test").searchParams.get("post")).toBe("p1_100");
+  });
+  it("shows no suggestion when the Page on screen is not the one ads run as, and none for an empty page", async () => {
+    api.pages.mockResolvedValue({ pages: [{ id: "p1", name: "A" }, { id: "p2", name: "B" }], activePageId: "p1" });
+    api.pagePosts.mockResolvedValue({ posts: [{ id: "p1_100", message: "Autumn tea", createdTime: "2026-11-01T08:00:00+0000" }] });
+    await mount("facebook");
+    await act(async () => (host.querySelector('[data-option="p2"]') as HTMLElement).click());
+    await openPostsTab();
+    expect(link()).toBeNull();
+  });
+});
