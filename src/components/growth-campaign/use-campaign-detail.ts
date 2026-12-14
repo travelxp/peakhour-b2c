@@ -21,6 +21,10 @@ export interface CampaignDetail {
   /** Lower-case status word the channel reports: active, paused, ... */
   status: string;
   objective?: string;
+  /** X: made outside Peakhour (Peakhour has no record of it): read-only, and the api refuses a pause on it. */
+  outside?: true;
+  /** X: the ad account's name, when the campaign page names it. */
+  accountName?: string;
   /** X: the payment method that bills the campaign, in words (its description and currency). */
   funding?: string;
   /** The channel's own currency, or undefined when it did not report one (amounts then show without a symbol). */
@@ -121,7 +125,7 @@ export async function loadX(id: string, account: string | undefined): Promise<Ca
     // Its ads: the promoted posts of each of its ad groups. A read that fails is "not listed", never "no ads".
     const ads = await loadXAds(acct, id);
     return {
-      channel: "x", id, account: acct, name: c.name, status: c.status.toLowerCase(), currency, ...(instrument ? { funding: `${instrument.description || "Payment method"}${currency ? ` (${currency})` : ""}` } : {}),
+      channel: "x", id, account: acct, name: c.name, status: c.status.toLowerCase(), currency, ...(c.onRecord === false ? { outside: true as const } : {}), ...(instrument ? { funding: `${instrument.description || "Payment method"}${currency ? ` (${currency})` : ""}` } : {}),
       current: { name: c.name, dailyBudget: microsToDollars(c.dailyBudgetAmountLocalMicro), lifetimeBudget: c.totalBudgetAmountLocalMicro ? microsToDollars(c.totalBudgetAmountLocalMicro) : undefined, startDate: day(c.startTime), endDate: day(c.endTime) ?? null },
       ads: ads ?? [], adsListed: ads !== null,
     };

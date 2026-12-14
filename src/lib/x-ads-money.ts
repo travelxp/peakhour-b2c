@@ -172,3 +172,27 @@ export function dailyBudgetLine(
   if (!plan || plan.planAmount === null || !plan.planCurrency) return own;
   return `${own} (about ${format(plan.planAmount, plan.planCurrency)})`;
 }
+
+/** What X's analytics read says of one campaign over a window, with the cost of one engagement (null with no engagements: never a division by zero). */
+export function xEngagement(a: { spend: number; impressions: number; engagements: number; clicks?: number }): { spend: number; impressions: number; engagements: number; clicks?: number; costPerEngagement: number | null } {
+  return { ...a, costPerEngagement: a.engagements > 0 ? a.spend / a.engagements : null };
+}
+
+/**
+ * The plan's X daily budget against the payment method's currency (the plan row's version of `dailyBudgetLine`): the plan's amount a day, in the method's currency, with the
+ * plan's own amount beside it. `unitInPlan` is what 1 unit of the method's currency is worth in the plan's (the api's budget-in-plan-currency read of 1). Null when the
+ * currencies are the same or any figure is missing: nothing is said that is not known.
+ */
+export function planBudgetHint(
+  dailyInPlan: number,
+  planCurrency: string | null,
+  fundingCurrency: string | null,
+  unitInPlan: number | null | undefined,
+  format: (amount: number, currency: string | null) => string,
+): string | null {
+  const plan = normalizeCurrency(planCurrency);
+  const funding = normalizeCurrency(fundingCurrency);
+  if (!plan || !funding || plan === funding || !(dailyInPlan > 0) || !unitInPlan || !(unitInPlan > 0)) return null;
+  const inFunding = Math.round((dailyInPlan / unitInPlan) * 100) / 100;
+  return `${dailyBudgetLine(inFunding, funding, { planCurrency: plan, planAmount: dailyInPlan }, format)}. Your X payment method bills in ${funding} and this plan is in ${plan}: Peakhour does not convert, so start X from a plan in ${funding}.`;
+}

@@ -261,3 +261,29 @@ describe("dailyBudgetLine: both amounts when the funding source bills in another
     expect(dailyBudgetLine(30, "USD", { planCurrency: null, planAmount: null }, fmt)).toBe(`${fmt(30, "USD")} a day`);
   });
 });
+
+describe("xEngagement", () => {
+  it("works out the cost of one engagement, and is null with none (never a division by zero)", async () => {
+    const { xEngagement } = await import("./x-ads-money");
+    expect(xEngagement({ spend: 50, impressions: 1000, engagements: 25 }).costPerEngagement).toBe(2);
+    expect(xEngagement({ spend: 50, impressions: 1000, engagements: 0 }).costPerEngagement).toBeNull();
+  });
+});
+
+describe("planBudgetHint", () => {
+  const f = (a: number, c: string | null) => `${c} ${a}`;
+  it("shows the amount in the payment method's currency with the plan's own beside it, and says why it will not start", async () => {
+    const { planBudgetHint } = await import("./x-ads-money");
+    // 1 USD is worth 83 INR; the plan spends 2490 INR a day.
+    const t = planBudgetHint(2490, "inr", "USD", 83, f)!;
+    expect(t).toContain("USD 30 a day (about INR 2490)");
+    expect(t).toContain("start X from a plan in USD");
+  });
+  it("says nothing when the currencies match or a figure is missing", async () => {
+    const { planBudgetHint } = await import("./x-ads-money");
+    expect(planBudgetHint(100, "USD", "usd", 1, f)).toBeNull();
+    expect(planBudgetHint(100, "INR", "USD", null, f)).toBeNull();
+    expect(planBudgetHint(100, "INR", null, 83, f)).toBeNull();
+    expect(planBudgetHint(0, "INR", "USD", 83, f)).toBeNull();
+  });
+});

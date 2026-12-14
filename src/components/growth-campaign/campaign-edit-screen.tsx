@@ -44,6 +44,7 @@ import { useStartedPlans } from "./use-plan-drafts";
 import { PlanResultCard } from "./started-screen";
 import { VIEWER_PAUSE_NOTE, useCanPause } from "./use-can-pause";
 import { MetaAdsTab } from "./meta-ads-tab";
+import { XEngagementTiles, useXAnalytics } from "./x-overview-tiles";
 
 function moneyIn(currency: string | undefined) {
   // Unknown currency: the number alone, never a guessed symbol.
@@ -122,8 +123,10 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
   /** Settings edited through their spec row's own editor (the api names them writable; this page has no live editor of its own for them). */
   const [extras, setExtras] = React.useState<ExtraChanges>({});
   const writableQ = useQuery({ queryKey: ["growth-campaign-writable", detail.channel], staleTime: 10 * 60_000, retry: false, queryFn: () => campaignEditApi.writable(detail.channel) });
-  const apiKeys = writableQ.data?.settings;
-  const writableFields = React.useMemo(() => writableFieldsFor(detail.channel, apiKeys), [detail.channel, apiKeys]);
+  // A campaign made outside Peakhour is read-only: nothing is edited, started or paused here (the api acts only on a campaign it has on record).
+  const readOnly = detail.outside === true;
+  const apiKeys = readOnly ? undefined : writableQ.data?.settings;
+  const writableFields = React.useMemo(() => (readOnly ? [] : writableFieldsFor(detail.channel, apiKeys)), [detail.channel, apiKeys, readOnly]);
   const startedPlans = useStartedPlans();
   const fromPlan = React.useMemo(() => planOf(startedPlans.plans, detail.channel, detail.id), [startedPlans.plans, detail.channel, detail.id]);
   const [reviewing, setReviewing] = React.useState(false);
@@ -199,11 +202,11 @@ function EditBody({ detail, refetch }: { detail: CampaignDetail; refetch: () => 
         <BackLink href="/dashboard/growth/campaigns">Campaigns</BackLink>
         <PageHeader
           title={detail.name}
-          description={<span className="inline-flex flex-wrap items-center gap-1.5">{spec && <ChannelLogoStack channels={spec.logos} size={14} />}{spec?.label ?? manager.name}{detail.objective ? ` · ${detail.objective}` : ""}{detail.spent !== undefined ? ` · ${money(detail.spent)} spent` : ""}{detail.funding ? ` · billed to ${detail.funding}` : ""}{detail.current.endDate ? ` · ends ${detail.current.endDate}` : ""}{fromPlan && <> · started from <Link className="underline" href={`/dashboard/growth/campaigns/${encodeURIComponent(fromPlan.id)}/started`}>{fromPlan.name}</Link></>}</span>}
+          description={<span className="inline-flex flex-wrap items-center gap-1.5">{spec && <ChannelLogoStack channels={spec.logos} size={14} />}{spec?.label ?? manager.name}{detail.objective ? ` · ${detail.objective}` : ""}{detail.spent !== undefined ? ` · ${money(detail.spent)} spent` : ""}{detail.funding ? ` · billed to ${detail.funding}` : ""}{detail.outside ? " · made outside Peakhour" : ""}{detail.current.endDate ? ` · ends ${detail.current.endDate}` : ""}{fromPlan && <> · started from <Link className="underline" href={`/dashboard/growth/campaigns/${encodeURIComponent(fromPlan.id)}/started`}>{fromPlan.name}</Link></>}</span>}
           actions={
             <div className="flex flex-wrap items-center gap-2">
               <StatusPill tone={active ? "ok" : "med"}>{active ? "Running" : detail.status.charAt(0).toUpperCase() + detail.status.slice(1)}</StatusPill>
-              {active ? <Button variant="outline" size="sm" disabled={setStatus.isPending} onClick={() => setPausing(true)}>Pause</Button> : <Button variant="outline" size="sm" disabled={setStatus.isPending || canSpend !== true} onClick={() => setStatus.mutate("active")}>Resume</Button>}
+              {readOnly ? null : active ? <Button variant="outline" size="sm" disabled={setStatus.isPending} onClick={() => setPausing(true)}>Pause</Button> : <Button variant="outline" size="sm" disabled={setStatus.isPending || canSpend !== true} onClick={() => setStatus.mutate("active")}>Resume</Button>}
               <Button asChild variant="ghost" size="sm"><a href={manager.url} target="_blank" rel="noreferrer noopener">Open in {manager.name} <ExternalLink className="size-3.5" aria-hidden /></a></Button>
             </div>
           }
@@ -280,10 +283,13 @@ function Overview({ detail, money, plan }: { detail: CampaignDetail; money: (n: 
     queryFn: () => metaAdsApi.insights([detail.id], w.from, w.to),
   });
   const m = live.data?.[0];
-  const spend = t?.spend ?? m?.spend;
-  const impressions = t?.impressions ?? m?.impressions;
-  const clicks = t?.clicks ?? m?.clicks;
-  const source = t ? `${CHANNEL_WORDS[detail.channel]}, held by Peakhour${held.data?.asOf ? ` · up to ${held.data.asOf}` : ""}` : m ? "Meta, read just now" : undefined;
+  // X: its own figures for the window, read live (spend, impressions, clicks when Peakhour holds none, and the two engagement tiles).
+  const xRead = useXAnalytics(detail.channel, detail.account, detail.id, w.from, w.to);
+  const xl = xRead.data ?? undefined;
+  const spend = t?.spend ?? m?.spend ?? xl?.spend;
+  const impressions = t?.impressions ?? m?.impressions ?? xl?.impressions;
+  const clicks = t?.clicks ?? m?.clicks ?? xl?.clicks;
+  const source = t ? `${CHANNEL_WORDS[detail.channel]}, held by Peakhour${held.data?.asOf ? ` · up to ${held.data.asOf}` : ""}` : m ? "Meta, read just now" : xl ? "X, read just now" : undefined;
   const why = (what: string): string => (failed ? `${what} could not be read just now` : held.isPending ? "Loading" : notHeld ? `Peakhour holds no figures for this campaign` : `Peakhour holds no ${what.toLowerCase()} for this window yet`);
   // A result is whatever the channel counts for the campaign's objective (purchases, leads, link clicks): the tile says whose count it is, never a bare "leads" or "orders".
   const resultsSource = t ? `Counted by ${CHANNEL_WORDS[detail.channel]}${detail.objective ? ` for ${detail.objective.toLowerCase()}` : ""}` : m ? "Counted by Meta, read just now" : undefined;
@@ -300,6 +306,7 @@ function Overview({ detail, money, plan }: { detail: CampaignDetail; money: (n: 
         <Tile label="Cost per click" value={t?.cpc !== undefined ? fmt(t.cpc) : m?.cpc !== undefined ? fmt(m.cpc) : undefined} na={t?.cpc === undefined && m?.cpc === undefined ? why("Cost per click") : undefined} />
         <Tile label="Results" value={t?.conversions !== undefined ? t.conversions.toLocaleString() : m?.results?.toLocaleString()} na={t?.conversions === undefined && m?.results === undefined ? (t ? `${CHANNEL_WORDS[detail.channel]} does not report results for this campaign` : why("Results")) : undefined}  source={resultsSource}/>
         <Tile label="Cost per result" value={t?.costPerResult !== undefined ? fmt(t.costPerResult) : undefined} na={t?.costPerResult === undefined ? (t ? "Needs results to work out" : why("Cost per result")) : undefined}  source={resultsSource}/>
+        {detail.channel === "x" && <XEngagementTiles read={xRead} money={fmt} windowLabel={w.label} />}
         <Tile label="Budget" value={detail.current.dailyBudget !== undefined ? `${money(detail.current.dailyBudget)} a day` : detail.current.lifetimeBudget !== undefined ? `${money(detail.current.lifetimeBudget)} in all` : undefined} na={detail.current.dailyBudget === undefined && detail.current.lifetimeBudget === undefined ? "The channel reported no budget" : undefined} />
       </TileGrid>
       {failed && <ErrorState what="this campaign's results" onRetry={() => void held.refetch()} />}
@@ -423,7 +430,8 @@ function SettingsTab({ detail, changes, setChanges, extras, setExtras, apiKeys, 
   return (
     <section className="space-y-3 rounded-lg border bg-card p-4">
       <header className="flex items-baseline gap-2"><h2 className="font-display text-base font-semibold">Settings</h2><span className="text-micro text-muted-foreground">every setting {spec?.label ?? "the channel"} offers · grey ones are locked after start</span></header>
-      {writableFields.length === 0 && <p className="text-sm text-muted-foreground">Peakhour can pause or resume this campaign. Every other setting is changed in <a className="underline" href={managerUrl} target="_blank" rel="noreferrer noopener">{manager}</a>.</p>}
+      {detail.outside && <p data-slot="outside-readonly" className="text-sm text-muted-foreground">Made outside Peakhour, so it is read-only here. Change it in <a className="underline" href={managerUrl} target="_blank" rel="noreferrer noopener">{manager}</a>.</p>}
+      {!detail.outside && writableFields.length === 0 && <p className="text-sm text-muted-foreground">Peakhour can pause or resume this campaign. Every other setting is changed in <a className="underline" href={managerUrl} target="_blank" rel="noreferrer noopener">{manager}</a>.</p>}
       {writableFields.includes("name") && (
         <div className="divide-y rounded-lg border">
           <div className="grid gap-x-4 gap-y-1 px-3 py-2.5 text-sm sm:grid-cols-[11rem_minmax(0,1fr)]">

@@ -35,6 +35,7 @@ import { channelStateWord } from "@/lib/api/campaign-plan";
 import { startedPill } from "@/components/growth-campaign/started-screen";
 import { BilledInLabel } from "./billed-in-label";
 import { CampaignManage } from "./campaign-manage";
+import { useXOutsideCampaigns } from "./use-x-outside-campaigns";
 import { CampaignsTabs } from "./campaigns-tabs";
 
 /**
@@ -53,7 +54,10 @@ export function CampaignsScreen() {
   const [filter, setFilter] = useState<CampaignFilter>("all");
   const [search, setSearch] = useState("");
 
-  const rows = useMemo(() => data?.campaigns ?? [], [data]);
+  // X campaigns made outside Peakhour, and in the login's other ad accounts: one bounded read, only when X is connected.
+  const xConnected = !!data?.health.some((h) => h.platform === "x" && h.state !== "not_connected");
+  const outside = useXOutsideCampaigns(xConnected);
+  const rows = useMemo<CampaignRow[]>(() => [...(data?.campaigns ?? []), ...outside.rows], [data, outside.rows]);
   const filtered = useMemo(() => filterCampaigns(rows, filter, search), [rows, filter, search]);
   const started = useStartedPlans();
   // Campaigns a plan made sit together under the plan; the table keeps every other campaign.
@@ -110,6 +114,7 @@ export function CampaignsScreen() {
       ) : data ? (
         <>
           <Toolbar chips={chips} value={filter} onChange={(k) => setFilter(k as CampaignFilter)} search={{ value: search, onChange: setSearch, placeholder: "Search campaigns" }} />
+          {outside.failed && <p role="status" className="text-sm text-muted-foreground" data-slot="x-outside-failed">Some X ad accounts could not be read just now, so campaigns made outside Peakhour may be missing from this list.</p>}
           <PlanGroups groups={groups} data={data} />
           <CampaignTable data={data} rows={shown} listed={filtered.length} />
           <div className="grid gap-3.5 lg:grid-cols-2">
@@ -172,9 +177,12 @@ function CampaignTable({ data, rows, listed }: { data: ChannelsResponse; rows: C
       header: "Campaign",
       sortValue: (c) => c.name.toLowerCase(),
       render: (c) => (
-        <Link href={campaignPageHref(c)} className="font-semibold hover:underline" aria-label={`${c.name}: manage on ${PLATFORM_APPS[c.platform].label}`}>
-          {c.name}
-        </Link>
+        <span className="inline-flex flex-col">
+          <Link href={campaignPageHref(c)} className="font-semibold hover:underline" aria-label={`${c.name}: ${c.outside ? "open" : "manage"} on ${PLATFORM_APPS[c.platform].label}`}>
+            {c.name}
+          </Link>
+          {c.outside && <span data-slot="outside-note" className="text-micro text-muted-foreground">Made outside Peakhour · {c.outside.accountName}. Change it in X Ads Manager.</span>}
+        </span>
       ),
     },
     {
@@ -251,7 +259,7 @@ function CampaignTable({ data, rows, listed }: { data: ChannelsResponse; rows: C
       header: "Manage",
       render: (c) => (
         <Link href={campaignPageHref(c)} className="text-state-info-on-tint hover:underline">
-          Start, pause or edit
+          {c.outside ? "View" : "Start, pause or edit"}
         </Link>
       ),
     },
