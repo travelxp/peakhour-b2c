@@ -48,6 +48,8 @@ export interface ChangeEntry {
   /** The signed-in person made it. */
   mine?: boolean;
   changes: ChangeEntryValue[];
+  /** The ad set the change was made on, when it was one (Instagram and Facebook). */
+  adSetId?: string;
   relearn: boolean;
   /** Some settings landed before the channel refused a later one. */
   partial: boolean;
