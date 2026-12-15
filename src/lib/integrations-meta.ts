@@ -287,6 +287,19 @@ export function metaDisconnectCopy(
   return `This disconnects ${list(names)}${shared}.${rest}`;
 }
 
+/**
+ * The rule a person should know BEFORE connecting Facebook or Instagram: the same Facebook account can be connected in several
+ * Peakhour businesses, each independent, but a Page's Messenger and Instagram messages arrive in one business at a time. It names
+ * no business or organisation (tenant privacy).
+ */
+export const META_SHARED_ACCOUNT_NOTE =
+  "You can connect the same Facebook account in more than one Peakhour business, and each keeps working on its own. Publishing, comments and numbers work in all of them. A Page can receive Messenger and Instagram messages in only one business at a time.";
+
+/** The note for the Facebook and Instagram cards and hubs, or null for any other provider. */
+export function metaSharedAccountNote(provider: string): string | null {
+  return provider === "facebook_pages" || provider === "instagram" ? META_SHARED_ACCOUNT_NOTE : null;
+}
+
 /** Resolve a virtual Meta provider back to "facebook" for API calls. */
 export function resolveProvider(provider: string): string {
   return META_VIRTUAL_PROVIDERS.has(provider) ? "facebook" : provider;

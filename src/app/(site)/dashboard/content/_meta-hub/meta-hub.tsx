@@ -22,6 +22,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { DeltaChip } from "@/components/viz/delta-chip";
 import { ApiError } from "@/lib/api";
 import { reconnectHref } from "@/lib/integrations-connect";
+import { META_SHARED_ACCOUNT_NOTE } from "@/lib/integrations-meta";
 import { useLocale } from "@/hooks/use-locale";
 import { navLabel } from "@/lib/nav-copy";
 import { boostInGrowthHref, boostSuggestion } from "@/lib/boost-link";
@@ -155,7 +156,7 @@ function MetaHubBody({ channel }: { channel: MetaHubChannel }) {
       <EmptyState
         icon={Unplug}
         title={copy.connectTitle}
-        description={copy.connectBody}
+        description={`${copy.connectBody} ${META_SHARED_ACCOUNT_NOTE}`}
         action={{ label: `Connect ${copy.name}`, href: reconnect }}
       />
     );
