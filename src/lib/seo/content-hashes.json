@@ -1,6 +1,6 @@
 {
   "about": "sha256:5993129dfe0ac174fd8c2fdc9da62bc96252c2df3c5d3c02c557ed7ce4f198ba",
-  "commerce": "sha256:8bfc190a734987db58dcf7395651babe70f2b5fd191ea533dc7c57964ccf13e3",
+  "commerce": "sha256:f5c4c29e25030c5c00525c1649efa8041650a4be57a6637b8e33d6fe0e654ed7",
   "compare": "sha256:efaf0aac8ccc469f070fb01754ce44d58080c52613311031bf735d1580be8249",
   "compare.birdeye": "sha256:4997e5d9af823d4ec60811cc2148095a8f23ea17d7941a63760c064e193c14f7",
   "compare.buffer": "sha256:90c7093acbf6241ba63fcc031906d10ca75363675e8fb67e71944cfab36d944e",
@@ -17,7 +17,7 @@
   "features.newsletter.writer": "sha256:8bf2c70692664e1a6c11e4deaea4d75d1cc1ee9dc1562ff2ade38e1c515a3392",
   "features.review.management": "sha256:f4d5cfed5be477bcd91a9bd484bbe9370b99d659df51b746b2b3fd3d5fd629d8",
   "features.social.media.content": "sha256:376ca1ae851c2d376de4717c3ed6bdef9f8e7bb895b42df38469040ce88157ef",
-  "growth": "sha256:88698cff2c3ca3d5bc1c52630c99ddae434f25b506781911c975305b38bce3c1",
+  "growth": "sha256:5717929f5d49b75e24b93088cdb4efa01ab033ed2143c306862d507262da1bf8",
   "guides": "sha256:8299b54e4a0596bbdb1af1e1450e6761d4a5445c810455d8eec669f70140620b",
   "home": "sha256:02549be857b9fedc8f58a772efd5540de66b3233ab1f0bece7f105b0fe42895c",
   "how.it.works": "sha256:e3c21e960d62e56d00cc40ded4ae90b3a51f9ca96963e478f16aefc891990a3b",

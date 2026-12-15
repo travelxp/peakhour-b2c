@@ -69,7 +69,7 @@ export const COMMERCE_CONCEPT: PillarConcept = {
   steps: [
     { title: "Connect Shopify", body: "Peakhour reads your products, stock and orders." },
     { title: "Set the rules", body: "Tone, policies and what it should never promise." },
-    { title: "Approve the first fixes", body: "Then watch the overnight sales roll in." },
+    { title: "Approve the first fixes", body: "Then it keeps working from your approvals." },
   ],
   team: [
     { key: "content", note: "Shares your catalogue with Content, so posts are about real products." },
@@ -157,7 +157,7 @@ export const GROWTH_CONCEPT: PillarConcept = {
   key: "growth",
   kicker: "Peakhour Growth",
   h1: ["The marketer", "who looks beyond the numbers."],
-  lede: "Builds campaigns from your goal and budget, checks them every day, and explains every change before it happens.",
+  lede: "Drafts a growth strategy and a channel recommendation from your goal and budget, shows how your campaigns are doing, and waits for your approval before anything changes.",
   status: "live",
   pains: ["“Is that campaign even working?”", "“I boosted a post and hoped for the best.”", "“The agency report is 14 pages. I read one.”"],
   jobs: [
@@ -165,16 +165,16 @@ export const GROWTH_CONCEPT: PillarConcept = {
       "growth.campaign_planning",
       "web",
       "Plans from your goal",
-      "Tell it what you want. It suggests the how.",
-      "Pick a goal and a budget. It suggests who to reach, what to show and where, with reasons.",
+      "Tell it what you want. It drafts the how.",
+      "Pick a goal and a budget. It drafts a first growth strategy and a channel recommendation, for you to approve.",
       "plan",
     ),
     job(
       "growth.meta_ads",
       "web",
-      "A daily check-in",
-      "What’s working, in plain words.",
-      "Every morning it checks your campaigns and tells you what to keep, fix or stop. No dashboards to decode.",
+      "Your campaigns, in plain words",
+      "See what’s working.",
+      "Lists your Meta campaigns, ad sets and ads with their results, and lets you pause or resume them.",
       "daily",
     ),
     job(

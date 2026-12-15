@@ -275,7 +275,7 @@ function Daily() {
       <div className="hd">
         <Cimg src="logos/meta.svg" style={{ width: 16 }} />
         <b>Campaigns today</b>
-        <span className="t">8:00 am</span>
+        <span className="t">Meta Ads</span>
       </div>
       <div className="bd2c">
         {rows.map((r) => (
@@ -306,7 +306,7 @@ function Confirm() {
       <div className="bubble wa">
         <span className="cf">CONFIRM</span>
       </div>
-      <div className="bubble wi">Done. It’s live. I’ll check it tomorrow at 8 am.</div>
+      <div className="bubble wi">Done. It’s live.</div>
     </div>
   );
 }

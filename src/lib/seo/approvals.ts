@@ -21,7 +21,7 @@ export type { PageApproval } from "./approvals-format";
 
 export const PAGE_APPROVALS: readonly PageApproval[] = [
   // approvals:begin
-  { pageId: "commerce", contentHash: "sha256:8bfc190a734987db58dcf7395651babe70f2b5fd191ea533dc7c57964ccf13e3", reviewer: "owner", approvedAt: "2026-12-15", source: "placeholder" },
+  { pageId: "commerce", contentHash: "sha256:f5c4c29e25030c5c00525c1649efa8041650a4be57a6637b8e33d6fe0e654ed7", reviewer: "owner", approvedAt: "2026-12-15", source: "placeholder" },
   { pageId: "contact", contentHash: "sha256:7d80b860a091f48754609a7e845956705b55e06506430dd36dc8dfc1a99cb7e4", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "content", contentHash: "sha256:1cd351b933797888a29753afe52999160d9858bcd45beb71795dc55800968359", reviewer: "owner", approvedAt: "2026-12-15", source: "placeholder" },
   { pageId: "feature.peakhour.summit", contentHash: "sha256:a40919d3b3db58f93a26dfc61a38333f54a47af14ff2caa92c3fec8ee18d33af", reviewer: "owner", approvedAt: "2026-11-26", source: "placeholder" },
@@ -31,7 +31,7 @@ export const PAGE_APPROVALS: readonly PageApproval[] = [
   { pageId: "features.local.listing.health", contentHash: "sha256:4e491d3eaed5a350524ec803e42af05141b97353f18798f587af13793c3b0518", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "features.review.management", contentHash: "sha256:f4d5cfed5be477bcd91a9bd484bbe9370b99d659df51b746b2b3fd3d5fd629d8", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "features.social.media.content", contentHash: "sha256:376ca1ae851c2d376de4717c3ed6bdef9f8e7bb895b42df38469040ce88157ef", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
-  { pageId: "growth", contentHash: "sha256:88698cff2c3ca3d5bc1c52630c99ddae434f25b506781911c975305b38bce3c1", reviewer: "owner", approvedAt: "2026-12-15", source: "placeholder" },
+  { pageId: "growth", contentHash: "sha256:5717929f5d49b75e24b93088cdb4efa01ab033ed2143c306862d507262da1bf8", reviewer: "owner", approvedAt: "2026-12-15", source: "placeholder" },
   { pageId: "home", contentHash: "sha256:02549be857b9fedc8f58a772efd5540de66b3233ab1f0bece7f105b0fe42895c", reviewer: "owner", approvedAt: "2026-12-15", source: "placeholder" },
   { pageId: "how.it.works", contentHash: "sha256:e3c21e960d62e56d00cc40ded4ae90b3a51f9ca96963e478f16aefc891990a3b", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "integrations.beehiiv", contentHash: "sha256:22ead43827f2fa79fd78af8b3743aa5370834e789ab166dd60ed1c7a17d89235", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
