@@ -110,7 +110,8 @@ export function IntegrationRow({
   // Manage holds what a working connection has; a broken row also gets it when it carries cards of its own (TikTok's pixel and feed, paused).
   const hasManage = integration.connected || (isRecoverable && !!manageExtras);
   // These panels act on mount (LinkedIn Page names poll until they land, the Pages dialog opens from the URL, X ad accounts are looked up
-  // once), so they stay mounted, hidden, while Manage is closed. Everything else mounts when Manage opens.
+  // once), so they stay mounted while Manage is closed. Radix does not hide forced content, so the
+  // `data-[state=closed]:hidden` class below does. Everything else mounts when Manage opens.
   const keepMounted = integration.provider === "linkedin_content" || integration.provider === "x_ads";
   const showWebhook = integration.connected && integration.webhookHealth && integration.webhookHealth.band !== "green";
 
@@ -195,7 +196,7 @@ export function IntegrationRow({
       </div>
 
       {hasManage ? (
-        <CollapsibleContent forceMount={keepMounted ? true : undefined} className="space-y-3 border-t bg-muted/20 px-4 py-3">
+        <CollapsibleContent forceMount={keepMounted ? true : undefined} className="space-y-3 border-t bg-muted/20 px-4 py-3 data-[state=closed]:hidden">
           {/* Choosing comes first: nothing below works until it is done. */}
           {integration.provider === "facebook_pages" && integration.account?.extra ? (
             <MetaAccountsPanel

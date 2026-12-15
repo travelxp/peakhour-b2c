@@ -182,6 +182,10 @@ describe("the page", () => {
   it("LinkedIn's Pages panel stays mounted while Manage is closed (it polls for Page names), others mount on open", async () => {
     await mount([linkedIn, row({ provider: "beehiiv", name: "Beehiiv", category: "newsletter", connected: true, status: "active", account: { externalId: "b", name: "n" } })]);
     expect(container.querySelector('[data-testid="account-row-linkedin_content"] [data-testid="li-pages"]')).not.toBeNull();
+    // Radix leaves forced content on screen when closed, so the class that hides it must be there.
+    const kept = container.querySelector('[data-testid="account-row-linkedin_content"] [data-slot="collapsible-content"]')!;
+    expect(kept.getAttribute("data-state")).toBe("closed");
+    expect(kept.className).toContain("data-[state=closed]:hidden");
     expect(container.querySelector('[data-testid="account-row-beehiiv"] button[aria-label="Disconnect Beehiiv"]')).toBeNull();
   });
 
