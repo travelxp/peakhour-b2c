@@ -2,12 +2,15 @@
 
 import Link from "next/link";
 import dynamic from "next/dynamic";
+import { useId, useState } from "react";
+import { ChevronRight } from "lucide-react";
 import {
   SidebarContent,
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
   SidebarMenu,
+  SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSub,
@@ -109,9 +112,11 @@ function renderBadge(key: NavBadgeKey) {
 }
 
 /**
- * The Console sidebar body (MAP A2): four groups with their labels, each pillar a link, and a sub-list for the ACTIVE pillar
- * only. A pillar's own count is hidden while it is active (the page and its sub-items show the same numbers). Gated pillars
- * keep their locked upsell or stay hidden (Studio). Every link is `prefetch={false}` with hover intent.
+ * The Console sidebar body (MAP A2): four groups with their labels, each pillar a link. A pillar with pages inside carries an
+ * arrow: the name opens the pillar, the arrow shows its pages without leaving this one. The active pillar opens by itself; one
+ * opened with its arrow stays open until it is closed with it. A pillar's own count is hidden while its pages are shown (they
+ * carry the same numbers). Gated pillars keep their locked upsell or stay hidden (Studio). Every link is `prefetch={false}`
+ * with hover intent.
  */
 export function SidebarNav({
   groups,
@@ -125,6 +130,18 @@ export function SidebarNav({
   features: string[] | undefined;
   intentProps: (href: string) => NavIntentProps;
 }) {
+  const baseId = useId();
+  const current = groups.flatMap((g) => g.items).find((i) => i.subItems && isPillarActive(pathname, i))?.href;
+  // What the arrows were last set to, by pillar. Unset means "open while active".
+  const [picked, setPicked] = useState<Record<string, boolean>>({});
+  const [lastCurrent, setLastCurrent] = useState(current);
+  const reopen = (href: string | undefined) => setPicked((p) => (href && p[href] === false ? Object.fromEntries(Object.entries(p).filter(([k]) => k !== href)) : p));
+  // Entering or leaving a pillar forgets that it was closed, so the pillar you are in always shows its pages on arrival.
+  if (current !== lastCurrent) {
+    setLastCurrent(current);
+    reopen(lastCurrent);
+    reopen(current);
+  }
   return (
     <SidebarContent role="navigation" aria-label="Dashboard">
       {groups.map((group) => (
@@ -150,6 +167,8 @@ export function SidebarNav({
                 const Icon = item.icon;
                 const active = isPillarActive(pathname, item);
                 const activeSub = item.subItems ? activeSubHref(pathname, item.subItems) : undefined;
+                const open = !!item.subItems && (picked[item.href] ?? active);
+                const subId = `${baseId}${item.href}`;
                 return (
                   <SidebarMenuItem key={item.href}>
                     <SidebarMenuButton
@@ -163,16 +182,30 @@ export function SidebarNav({
                         prefetch={false}
                         {...intentProps(item.href)}
                         title={item.description}
+                        onClick={() => reopen(item.href)}
                         aria-current={active && (!item.subItems || activeSub === item.href) ? "page" : undefined}
                       >
                         <Icon aria-hidden />
                         <span>{item.label}</span>
-                        {/* The pillar's count is hidden while the pillar is active (prototype .pill-on em). */}
-                        {item.badge && !active && renderBadge(item.badge)}
+                        {/* The pillar's count is hidden on its own page and while its pages show theirs. */}
+                        {item.badge && !open && (!active || !!item.subItems) && renderBadge(item.badge)}
                       </Link>
                     </SidebarMenuButton>
-                    {active && item.subItems && (
-                      <SidebarMenuSub>
+                    {item.subItems && (
+                      <SidebarMenuAction
+                        type="button"
+                        aria-expanded={open}
+                        aria-controls={open ? subId : undefined}
+                        aria-label={`${item.label} pages`}
+                        title={open ? "Hide pages" : "Show pages"}
+                        className="text-muted-foreground"
+                        onClick={() => setPicked((p) => ({ ...p, [item.href]: !open }))}
+                      >
+                        <ChevronRight aria-hidden className={open ? "rotate-90 transition-transform motion-reduce:transition-none" : "transition-transform motion-reduce:transition-none"} />
+                      </SidebarMenuAction>
+                    )}
+                    {open && item.subItems && (
+                      <SidebarMenuSub id={subId}>
                         {item.subItems.map((s) => (
                           <SidebarMenuSubItem key={s.href}>
                             <SidebarMenuSubButton asChild isActive={activeSub === s.href}>
