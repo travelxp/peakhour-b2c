@@ -76,7 +76,9 @@ import {
   handBackToast,
   RESUME_DRAFT_BODY_NO_ASSISTANT,
   RESUME_DRAFT_BODY,
+  replyWindow,
 } from "@/lib/wa-inbox-reply";
+import { appendToDraft, CODE_ADDED_ELSEWHERE, codeAddedToast } from "@/lib/inbox-order-actions";
 import { listFetchState, showsRows, showsSkeleton } from "@/lib/list-fetch-state";
 import { canExportConversations, downloadConversationExport, expiryBanner, threadExportPath } from "@/lib/wa-conversation-export";
 import {
@@ -345,6 +347,11 @@ export function ConversationsPane({
   const waThread = waThreadQuery.data;
   const sfThread = sfThreadQuery.data;
   const threadQuery = selectedChannel === "storefront" ? sfThreadQuery : waThreadQuery;
+  // read by a code that finishes after the person has moved on (see the customer panel's onInsertReply)
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+  const waThreadRef = useRef(waThread);
+  waThreadRef.current = waThread;
   const messages: Line[] | undefined = selectedChannel === "storefront" ? sfThread?.messages : waThread?.messages;
   // ★AND THE SAME `enabled`-GATED TRAP: with no thread selected the query is pending and idle for ever. Silent rather than false.
   const threadState = listFetchState(threadQuery, messages?.length ?? 0);
@@ -794,7 +801,23 @@ export function ConversationsPane({
                     aria-label="Customer"
                     className={`min-h-0 overflow-y-auto border-l bg-background xl:block xl:w-[300px] xl:shrink-0 ${showCustomer ? "block flex-1" : "hidden xl:block"}`}
                   >
-                    <CustomerPanel key={selected} threadId={selected} role={role} />
+                    <CustomerPanel
+                      key={selected}
+                      threadId={selected}
+                      role={role}
+                      onInsertReply={(forThread, text) => {
+                        // G1: a discount code goes into the reply box OF THE CONVERSATION IT WAS MADE FOR, for the person to edit and send. ★NEVER sent from here.
+                        // It can arrive after the person opened another conversation (the answer is kept by the request, not by this panel), so the thread is explicit.
+                        composerStore.update(forThread, (cur) => ({ text: appendToDraft(cur.text, text) }));
+                        const here = selectedRef.current === forThread;
+                        toast.success(
+                          here
+                            ? // a website chat has no 24-hour window: only a WhatsApp thread is judged by one
+                              codeAddedToast(forThread.startsWith("storefront:") || replyWindow(waThreadRef.current?.replyWindowEndsAt, Date.now(), composerStore.get(forThread).closedFor).open)
+                            : CODE_ADDED_ELSEWHERE,
+                        );
+                      }}
+                    />
                     {/* Team desk (I3a): the team's notes, beside the customer's details. */}
                     <NotesPanel key={`notes-${selected}`} threadId={selected} role={role} />
                   </aside>

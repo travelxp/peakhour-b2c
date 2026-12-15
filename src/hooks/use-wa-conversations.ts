@@ -395,6 +395,69 @@ export function useCustomerPanel(threadId: string | null, after?: string) {
   });
 }
 
+/**
+ * G1: an order action from a conversation (cancel, refund, change address, send a discount code). Each takes the idempotency key of the confirmed
+ * dialog, so a double click or a retry writes once; on success the customer panel is read again, so the order shows its new state.
+ */
+/** The options of an order-action mutation, apart from the hook, so what happens when the answer arrives can be tested without a screen. */
+export function orderActionMutationOptions<TBody, TRes>(
+  qc: Pick<ReturnType<typeof useQueryClient>, "invalidateQueries">,
+  biz: string,
+  threadId: string,
+  path: string,
+  refreshPanel = true,
+  onSuccessKept?: (r: TRes) => void,
+) {
+  return {
+    // a website chat has its own mount (not behind the WhatsApp gate); the api serves the same actions on both
+    mutationFn: (body: TBody) => api.post<TRes>(`${mountOf(threadId)}/${path}`, body),
+    // ★OPTIONS-LEVEL, NOT `mutate(…, { onSuccess })`: react-query drops a per-call callback when the component has unmounted (the person opened another conversation), and an answer that is dropped is a code that was made and is lost
+    onSuccess: (r: TRes) => {
+      onSuccessKept?.(r);
+      if (refreshPanel) void qc.invalidateQueries({ queryKey: ["inbox-customer", biz, threadId] });
+    },
+  };
+}
+
+function useOrderActionMutation<TBody, TRes>(threadId: string, path: string, refreshPanel = true, onSuccessKept?: (r: TRes) => void) {
+  const qc = useQueryClient();
+  const { business } = useAuth();
+  return useMutation(orderActionMutationOptions<TBody, TRes>(qc, business?._id ?? "none", threadId, path, refreshPanel, onSuccessKept));
+}
+
+export interface RefundQuote {
+  orderName: string;
+  currency: string;
+  plan: { amount: string; currency: string; maximum: string } | null;
+  lines: Array<{ id: string; name: string; quantity: number; refundable: number; unitPrice: string | null }>;
+}
+export interface OrderActionReply {
+  summary: string;
+  duplicate?: boolean;
+  orderName?: string;
+  pending?: boolean;
+  amount?: string;
+  currency?: string;
+}
+export interface DiscountCodeReply {
+  summary: string;
+  code: string;
+  text: string;
+  endsAt: string;
+}
+
+// `onDone` is the options-level success callback: it still runs when the person has opened another conversation before Shopify answered (a `mutate()` callback would not)
+export const useCancelOrder = (threadId: string, orderId: string, onDone?: (r: OrderActionReply) => void) =>
+  useOrderActionMutation<{ notifyCustomer: boolean; idempotencyKey: string }, OrderActionReply>(threadId, `orders/${orderId}/cancel`, true, onDone);
+export const useRefundQuote = (threadId: string, orderId: string) => useOrderActionMutation<{ request?: unknown }, RefundQuote>(threadId, `orders/${orderId}/refund-quote`, false);
+export const useRefundOrder = (threadId: string, orderId: string, onDone?: (r: OrderActionReply) => void) =>
+  useOrderActionMutation<{ request: unknown; notifyCustomer: boolean; idempotencyKey: string }, OrderActionReply>(threadId, `orders/${orderId}/refund`, true, onDone);
+export const useChangeAddress = (threadId: string, orderId: string, onDone?: (r: OrderActionReply) => void) =>
+  useOrderActionMutation<{ address: Record<string, string>; idempotencyKey: string }, OrderActionReply>(threadId, `orders/${orderId}/address`, true, onDone);
+/** `onCode` runs when the code is made, even if the person has since opened another conversation (it is given the thread it was made for). */
+export const useSendDiscountCode = (threadId: string, onCode?: (r: DiscountCodeReply) => void) =>
+  useOrderActionMutation<{ kind: "percent" | "amount"; value: number; days: number; idempotencyKey: string }, DiscountCodeReply>(threadId, "customer/discount-code", false, onCode);
+
 /** Mark a conversation Done, or Reopen it. `seenUpdatedAt` is the time the person's view was loaded: a message that arrived since is a refusal, not a hidden message. */
 export function useMarkDone() {
   const qc = useQueryClient();

@@ -6,6 +6,8 @@ import { ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCustomerPanel, useRefreshSummary } from "@/hooks/use-wa-conversations";
+import { ActionsNote, OrderActions, SendCode } from "@/components/inbox/order-actions";
+import { orderButtons } from "@/lib/inbox-order-actions";
 import {
   WINDOW_LIMITED_NOTE,
   ORDERS_EMPTY,
@@ -37,7 +39,7 @@ import {
  * "no orders". The panel opens by itself with the conversation; nothing on it costs anything until a person presses Refresh summary.
  */
 
-function OrderRow({ o }: { o: PanelOrder }) {
+function OrderRow({ o, threadId }: { o: PanelOrder; threadId: string }) {
   const cod = codLine(o.cod);
   const status = [plainStatus(o.financialStatus), plainStatus(o.fulfillmentStatus)].filter(Boolean).join(" · ");
   return (
@@ -63,6 +65,7 @@ function OrderRow({ o }: { o: PanelOrder }) {
           )}
         </p>
       ))}
+      <OrderActions threadId={threadId} order={o} />
     </li>
   );
 }
@@ -85,7 +88,7 @@ function MoreOrders({ threadId, after }: { threadId: string; after: string }) {
   }
   return (
     <>
-      <ul className="space-y-1.5">{orders.items.map((o) => <OrderRow key={o.orderId} o={o} />)}</ul>
+      <ul className="space-y-1.5">{orders.items.map((o) => <OrderRow key={o.orderId} o={o} threadId={threadId} />)}</ul>
       {orders.nextCursor && !more && (
         <Button size="xs" variant="outline" onClick={() => setMore(true)}>
           Show older orders
@@ -105,7 +108,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-export function CustomerPanel({ threadId, role }: { threadId: string; role: string | null }) {
+export function CustomerPanel({ threadId, role, onInsertReply }: { threadId: string; role: string | null; onInsertReply?: (threadId: string, text: string) => void }) {
   const q = useCustomerPanel(threadId);
   const refresh = useRefreshSummary(threadId);
   const canRefresh = canChangeConversation(role);
@@ -220,6 +223,8 @@ export function CustomerPanel({ threadId, role }: { threadId: string; role: stri
           {note && <p className="text-xs text-muted-foreground">{note}</p>}
           {orders.state === "ok" && orders.windowLimited && <p className="text-micro text-muted-foreground">{WINDOW_LIMITED_NOTE}</p>}
           {orders.state === "ok" && orders.items.length === 0 && <p className="text-xs text-muted-foreground">{ORDERS_EMPTY}</p>}
+          {orders.state === "ok" && orders.canSendCode && onInsertReply && <SendCode threadId={threadId} onInsert={(text) => onInsertReply(threadId, text)} />}
+          {orders.state === "ok" && ((orders.canSendCode && onInsertReply) || orders.items.some((o) => orderButtons(o.actions).length > 0)) && <ActionsNote />}
           {orders.state === "unavailable" && (
             <Button size="xs" variant="outline" onClick={() => void q.refetch()}>
               Try again
@@ -227,7 +232,7 @@ export function CustomerPanel({ threadId, role }: { threadId: string; role: stri
           )}
           {orders.state === "ok" && orders.items.length > 0 && (
             <>
-              <ul className="space-y-1.5">{orders.items.map((o) => <OrderRow key={o.orderId} o={o} />)}</ul>
+              <ul className="space-y-1.5">{orders.items.map((o) => <OrderRow key={o.orderId} o={o} threadId={threadId} />)}</ul>
               {orders.nextCursor && <OlderOrders threadId={threadId} after={orders.nextCursor} />}
             </>
           )}
