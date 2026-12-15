@@ -165,6 +165,11 @@ export interface RewriteHookResponse {
  * `GET /v1/linkedin/content/voice-card` — audit fields + internal signals
  * stripped server-side; this is exactly what the panel needs.
  */
+/** What `POST /v1/linkedin/content/voice-card/generate` answers when it was not refused. */
+export type LearnVoiceResult =
+  | { outcome: "learned"; version: number; generatedFrom: number; lastGeneratedAt: string }
+  | { outcome: "too_few_posts"; minPosts: number };
+
 export interface LinkedInVoiceCard {
   voice: {
     perspective: "first_person_singular" | "first_person_plural" | "third_person";
@@ -361,6 +366,13 @@ export const linkedInContentApi = {
    *  render an empty state, not surface an error. */
   voiceCard: () =>
     api.get<LinkedInVoiceCard>("/v1/linkedin/content/voice-card"),
+
+  /**
+   * "Learn my voice again": re-read the business's published LinkedIn posts and write a new voice card, now. A CHARGED TASK the api gates itself
+   * (no receipt is sent): a refusal, too few posts and a failed run charge nothing; one successful run is one charge. Editor or above. One run at a
+   * time per business (409 ALREADY_RUNNING).
+   */
+  learnVoice: () => api.post<LearnVoiceResult>("/v1/linkedin/content/voice-card/generate"),
 
   /** AQS-ranked recent engagers for the active business. Server returns
    *  an empty `engagers` array (not 404) when no comments have been
