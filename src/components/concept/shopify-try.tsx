@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { SOON_TRY, type TryKey } from "./shopify-try-keys";
 import { Cimg } from "./img";
 
 /**
@@ -9,7 +10,6 @@ import { Cimg } from "./img";
  * cart" and "The Brief" are in the artifact but have no capability record, so their tabs and panels say "Coming soon".
  * Nothing is sent anywhere. Sample data, labelled as a sample.
  */
-export type TryKey = "ask" | "rails" | "catalog" | "cod" | "cart" | "brief";
 export const TRY_EVENT = "cx:try";
 
 const RAIL = [
@@ -35,8 +35,6 @@ const BRIEF = [
   ["Growth", "“Festive edit” is your best ad at 4.1× return.", "Add ₹500/day"],
   ["Presence", "New 2-star review. Reply drafted.", "Send reply"],
 ] as const;
-/** The artifact's two jobs that no capability record backs yet: shown, and labelled. */
-export const SOON_TRY: readonly TryKey[] = ["cart", "brief"];
 const TABS: { k: TryKey; label: string; img: string }[] = [
   { k: "ask", label: "Ask the assistant", img: "e-support.webp" },
   { k: "rails", label: "See why it suggests", img: "e-commerce.webp" },
