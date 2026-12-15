@@ -14,7 +14,7 @@ vi.mock("@/hooks/use-wa-marketing", async (orig) => ({ ...(await orig<object>())
 vi.mock("@/hooks/use-commerce-summary", () => ({ useCommerceSummary: noStore }));
 vi.mock("@/hooks/use-commerce-recommendations", () => ({ useCommerceRecommendations: noStore, useDecideRecommendation: noStore }));
 
-const { StoreRequired } = await import("./store-required");
+const { StoreRequired, WhenStore } = await import("./store-required");
 const { CommerceHome } = await import("./commerce-home");
 const { CartsPage } = await import("./win-back");
 const { PromosPage } = await import("./broadcasts");
@@ -43,4 +43,14 @@ describe("StoreRequired", () => {
   it("asks for a store when the only shop is a marketplace one that is not named", () => { h.list = { data: [{ primary: false }] }; show(page); expect(container.textContent).toContain("Connect a store"); });
   it("shows the page for a named shop", () => { h.list = { data: [{ primary: false }, { primary: false }] }; h.merchantId = "m1"; show(page); expect(container.textContent).toBe("the page"); });
   it("a failed store list is not read as no store", () => { h.list = { data: undefined, isError: true }; show(page); expect(container.textContent).toBe("the page"); });
+});
+
+describe("WhenStore (header actions that act on a store)", () => {
+  const actions = <WhenStore><button type="button">Open Products</button></WhenStore>;
+  it("draws them with a store", () => { h.list = { data: [{ primary: true }] }; show(actions); expect(container.textContent).toBe("Open Products"); });
+  it("draws nothing for a business with no store", () => { h.list = { data: [] }; show(actions); expect(container.textContent).toBe(""); });
+  it("draws them while the list loads or after it failed: nothing is hidden on a guess", () => {
+    h.list = { data: undefined }; show(actions); expect(container.textContent).toBe("Open Products");
+    h.list = { data: undefined, isError: true }; show(actions); expect(container.textContent).toBe("Open Products");
+  });
 });

@@ -131,6 +131,9 @@ function panelsOf(html: string): string {
   return afterCards.replace(/<select[\s\S]*?<\/select>/g, "");
 }
 
+// the kit card's own heading: the page header has a button with the same words, drawn for every network
+const KIT_HEADING = "Get more reviews</h2>";
+
 describe("the pure helpers, over the three networks' answers", () => {
   it("connectedNetworks lists every connected network; the switcher offers each by its own label and defaults to the api's", () => {
     const connected = connectedNetworks(NETS, () => "active");
@@ -204,7 +207,7 @@ describe("the page, rendered, with Google as the default network", () => {
     expect(html).toContain("Your listing");
     expect(html).toContain("How customers found you");
     expect(html).toContain("Reviews");
-    expect(html).toContain("Get more reviews");
+    expect(html).toContain(KIT_HEADING);
     expect(html).toContain("Change your listing");
     expect(html).toContain("70 out of 100");
   });
@@ -250,7 +253,7 @@ describe("the page, rendered, with the reviews-only network as the default", () 
     expect(panels).not.toContain("Change your listing");
     expect(panels).not.toContain("How customers found you");
     // and no review kit: a link is kept on a listing, and this network has none
-    expect(panels).not.toContain("Get more reviews");
+    expect(panels).not.toContain(KIT_HEADING);
     expect(panels).not.toContain("Connect your listing");
     expect(panels).not.toMatch(/bringing in your listing/);
   });
@@ -260,7 +263,7 @@ describe("the page, rendered, with the reviews-only network as the default", () 
         n.capabilities.listing ? kitAnswer(n) : { state: "ready", listingId: null, businessName: "Shop Co", link: "https://reviewly.example/r/shop", network: n.network, networkLabel: n.label, qrSvg: "<svg xmlns='http://www.w3.org/2000/svg'></svg>" },
       ),
     );
-    expect(withLink).toContain("Get more reviews");
+    expect(withLink).toContain(KIT_HEADING);
     expect(withLink).toContain("Review us on Reviewly");
     expect(withLink).toContain("https://reviewly.example/r/shop");
     expect(withLink).not.toMatch(/google/i);
@@ -270,7 +273,7 @@ describe("the page, rendered, with the reviews-only network as the default", () 
   it("★PE-R: with no link on the connection the kit stays hidden, and does not offer to 'connect your listing' to a network with none", () => {
     for (const state of ["no_listing", "no_link"]) {
       const hidden = panelsOf(render(REVIEWS_NET, NETS, () => "active", true, (n) => (n.capabilities.listing ? kitAnswer(n) : { state })));
-      expect(hidden).not.toContain("Get more reviews");
+      expect(hidden).not.toContain(KIT_HEADING);
       expect(hidden).not.toContain("Connect your listing");
     }
   });

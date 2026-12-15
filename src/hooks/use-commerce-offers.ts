@@ -5,7 +5,7 @@ import { api } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { ACTIONS_KEY } from "@/hooks/use-commerce-actions";
-import { offerPaths, type AddCodeInput, type ApproveOfferInput, type OffersData } from "@/lib/api/commerce-offers";
+import { offerPaths, type AddCodeInput, type ApproveOfferInput, type CampaignIdeasAnswer, type OffersData } from "@/lib/api/commerce-offers";
 
 /**
  * Commerce > Offers (GET /v1/commerce/offers and its writes). ★EVERY KEY NAMES THE ORG, THE BUSINESS AND THE STORE: a single-store business sends no
@@ -90,6 +90,16 @@ export function useAddOfferCode() {
   return useMutation<unknown, Error, AddCodeInput>({
     mutationFn: ({ campaignId, channel, code, usageLimit }) =>
       api.post(store.path(offerPaths.addCode(campaignId)), { channel, ...(code ? { code } : {}), ...(usageLimit !== undefined ? { usageLimit } : {}) }),
+    onSettled: refresh,
+  });
+}
+
+/** "Get campaign ideas": one press asks the api for one set (one charge). Not optimistic; the lists refresh when it has answered, charged or not. */
+export function useGetCampaignIdeas() {
+  const store = useActiveStore();
+  const refresh = useRefreshAfterWrite();
+  return useMutation<CampaignIdeasAnswer, Error, void>({
+    mutationFn: () => api.post<CampaignIdeasAnswer>(store.path(offerPaths.campaignIdeas), {}),
     onSettled: refresh,
   });
 }

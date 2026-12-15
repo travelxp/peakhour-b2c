@@ -14,6 +14,7 @@ export const offerPaths = {
   approve: (id: string) => `${COMMERCE}/offers/${encodeURIComponent(id)}/approve`,
   stop: (actionId: string) => `${COMMERCE}/offers/${encodeURIComponent(actionId)}/stop`,
   addCode: (campaignId: string) => `${COMMERCE}/offers/${encodeURIComponent(campaignId)}/codes`,
+  campaignIdeas: `${COMMERCE}/offers/campaign-ideas`,
   reject: (id: string) => `${COMMERCE}/recommendations/${encodeURIComponent(id)}/reject`,
 } as const;
 
@@ -75,6 +76,12 @@ export interface RunningOffer {
   holdReason?: string;
   can: { ship: boolean; stop: boolean };
   codes: OfferCodes;
+  /** Orders the offer brought and the discount it gave (minor units of `currency`). Null = not known, never zero. */
+  orders: number | null;
+  discountGivenMinor: number | null;
+  /** The most the offer may give away, minor units of `currency`. Null = no limit is recorded. */
+  spendLimitMinor: number | null;
+  currency: string | null;
 }
 
 export interface OffersData {
@@ -84,6 +91,17 @@ export interface OffersData {
   canDecide: boolean;
   codeWriting: "on" | "stage";
   engineSkip: { reason: EngineSkipReason; day: string } | null;
+  /** The Peaks one press of "Get campaign ideas" costs. Null = no price row: not available, never free. */
+  campaignIdeasPeaks: number | null;
+}
+
+/** The api's answer to a press that came back: `created` ideas, or `created: 0` with a reason and the sentence (nothing found is an answer, not an error). */
+export interface CampaignIdeasAnswer {
+  created: number;
+  types?: string[];
+  peaksCharged?: number;
+  reason?: string;
+  message?: string;
 }
 
 export interface ApproveOfferInput {
@@ -305,3 +323,55 @@ export function addCodeMessage(answer: unknown): string {
   const m = (answer as { message?: unknown } | null)?.message;
   return typeof m === "string" && m.trim() ? m : "Code added.";
 }
+
+
+// -- Get campaign ideas ----------------------------------------------------------------------------
+
+export interface IdeasNotice {
+  tone: "ok" | "info" | "problem";
+  text: string;
+  link: { label: string; href: string } | null;
+}
+
+/** What a press that came back says. A set that was written says how many; "nothing found" says why, in the api's own sentence. */
+export function ideasAnswerNotice(a: CampaignIdeasAnswer): IdeasNotice {
+  if (a.created > 0) return { tone: "ok", text: `${a.created} ${a.created === 1 ? "campaign idea" : "campaign ideas"} written. They are in Campaign ideas.`, link: null };
+  return { tone: "info", text: a.message?.trim() || "Peakhour found nothing new to build a campaign around right now. Nothing was charged.", link: null };
+}
+
+/**
+ * A press that was refused or failed, by the api's typed code, in plain words with the one link that fixes it. A refusal made no model call.
+ * 403 is a viewer; the api sentence is used where it wrote one for the merchant.
+ */
+export function ideasFailureNotice(e: unknown): IdeasNotice {
+  const code = codeOf(e);
+  const status = statusOf(e);
+  const said = messageOf(e);
+  switch (code) {
+    case "PEAKS_LOW":
+      return { tone: "problem", text: said ?? "Your Peaks are low, so nothing was written. Nothing was charged.", link: { label: "Add Peaks", href: "/dashboard/peaks" } };
+    case "NO_PLAN":
+      return { tone: "problem", text: said ?? "Your subscription has ended, so nothing was written. Nothing was charged.", link: { label: "Open Billing", href: "/dashboard/settings/billing" } };
+    case "ENGINE_OFF":
+      return { tone: "problem", text: said ?? "The Offers Engine is switched off, so nothing was written.", link: { label: "Open the switch", href: "/dashboard/commerce/pricing" } };
+    case "NO_PRICE":
+      return { tone: "problem", text: "Campaign ideas are not available right now, so Peakhour did not run them. Nothing was charged.", link: null };
+    case "CHECK_FAILED":
+      return { tone: "problem", text: "Peakhour could not check your settings just now, so it did not run this. Nothing was charged. Try again in a moment.", link: null };
+    case "ALREADY_RUNNING":
+      return { tone: "info", text: "Peakhour is already writing campaign ideas for this store. They appear here in a moment.", link: null };
+    case "NOT_READY":
+      return { tone: "info", text: said ?? "Peakhour is still setting your store up. Try again in a few minutes.", link: null };
+    case "CREDITS_EXHAUSTED":
+      return { tone: "problem", text: "Your Peaks are used up, so nothing was written. Nothing was charged.", link: { label: "Add Peaks", href: "/dashboard/peaks" } };
+    case "FAILED":
+      return { tone: "problem", text: said ?? "Peakhour couldn't write campaign ideas just now. Try again shortly.", link: null };
+    default:
+  }
+  if (status === 403 || code === "FORBIDDEN" || code === "NOT_AUTHORISED") return { tone: "problem", text: "Only an editor, admin or owner can ask for campaign ideas.", link: null };
+  if (status === 401) return { tone: "problem", text: "You have been signed out. Sign in again, then try once more.", link: null };
+  return { tone: "problem", text: "We could not write campaign ideas just now. Try again in a moment.", link: null };
+}
+
+/** The Peaks line for the button, or why there is no price. Null price means no rate-card row: the press is not offered. */
+export const IDEAS_NOT_AVAILABLE = "Campaign ideas are not available right now.";

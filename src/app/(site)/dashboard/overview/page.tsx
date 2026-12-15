@@ -2,9 +2,11 @@
 
 import { Suspense } from "react";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/providers/auth-provider";
 import { api } from "@/lib/api";
+import { Button } from "@/components/ui/button";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { NeedsYouList } from "@/components/console/needs-you-list";
 import { WindowPicker, useWindow } from "@/components/console/window-picker";
@@ -94,7 +96,12 @@ function HomePage() {
         title="Home"
         description={description}
         actions={
-          <WindowPicker />
+          <>
+            <WindowPicker />
+            <Button asChild variant="outline" size="sm">
+              <Link href="/dashboard/activity">Open Activity</Link>
+            </Button>
+          </>
         }
       />
 

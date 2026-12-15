@@ -11,6 +11,7 @@ import { useTrackingSummary } from "@/hooks/use-tracking-summary";
 import { attributionReasonLabel, clickCaptureLine, tagWord, trackingChannelLabel } from "@/lib/tracking-copy";
 import { useLocale } from "@/hooks/use-locale";
 import type { SignalState } from "@/lib/api/signals";
+import type { TrackingWindow } from "@/lib/api/growth";
 import { SignalsPanel } from "./signals-panel";
 import { ConversionSetup } from "./conversion-setup";
 
@@ -23,11 +24,11 @@ export function tagStatus(state: SignalState | undefined, fired: boolean): { ton
 }
 
 /** Tracking: can Peakhour see what your ads sell? Order attribution, click capture, each channel's tag, the site tags, the measurement checks and the setup cards. */
-export function TrackingView() {
+export function TrackingView({ window = "28d" }: { window?: TrackingWindow }) {
   const { formatDateTime, formatNumber } = useLocale();
   const signals = useSignals();
   const site = useSiteTag();
-  const summary = useTrackingSummary("28d");
+  const summary = useTrackingSummary(window);
   const linkedin = signals.data?.signals.find((s) => s.provider === "linkedin_insight");
   const s = summary.data;
   const att = s?.attribution.available ? s.attribution : null;

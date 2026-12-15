@@ -59,7 +59,7 @@ function changedLine(conflicts: string[]): string {
 export function PlanScreen() {
   const draftId = useSearchParams()?.get("draft") ?? "";
   const q = usePlan(draftId);
-  if (q.isPending) return <PageShell width="wide"><LoadingState shape="form" label="Loading the plan" /></PageShell>;
+  if (q.isPending) return <PageShell width="wide"><h1 className="sr-only">Campaign plan</h1><LoadingState shape="form" label="Loading the plan" /></PageShell>;
   if (q.isError && !(q.error instanceof ApiError && q.error.status === 404)) {
     return (
       <PageShell width="narrow">

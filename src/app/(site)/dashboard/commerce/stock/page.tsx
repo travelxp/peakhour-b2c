@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { StockHeaderActions, StockPage, StockProvider } from "@/components/commerce/stock-page";
+import { WhenStore } from "@/components/commerce/store-required";
 
 export const metadata: Metadata = {
   title: "Stock · Commerce",
@@ -14,7 +15,7 @@ export default function Page() {
         <PageHeader
           title="Stock"
           description="What will run out, and how much to reorder. Days of stock use your recent sales pace."
-          actions={<StockHeaderActions />}
+          actions={<WhenStore><StockHeaderActions /></WhenStore>}
         />
         <StockPage />
       </StockProvider>
