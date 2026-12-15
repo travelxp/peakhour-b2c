@@ -541,9 +541,9 @@ export function chatAssistant(channel: Channel, orderOnly: boolean | null, keepO
 export function doneToast(done: boolean, resumed: boolean, assistant: ChatAssistant = "replies"): string {
   if (!done) return "Reopened.";
   // a chat that is not about an order is not saved then, so it cannot bring this one back
-  if (assistant === "quiet_kept_out") return "Marked done. A new message brings it back to your Open list only if it is about an order Peakhour asked about.";
+  if (assistant === "quiet_kept_out") return "Marked done. A new message brings it back to your Open list only if it is about an order: a change of address, a cancellation, a refund or an order question, or an order Peakhour asked about.";
   if (resumed && assistant === "unknown") return "Marked done.";
-  // on a quiet number the next saved message leaves Done and is handed to the team, so it is back in Open
+  // on a number set to "Order messages only" the next saved message leaves Done and is handed to the team, so it is back in Open
   return resumed && assistant === "replies"
     ? "Marked done. The assistant will answer again if the customer writes back."
     : "Marked done. If the customer writes back, it will return to your Open list.";

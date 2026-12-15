@@ -93,7 +93,7 @@ import { Highlighted } from "@/components/commerce/highlighted";
 /**
  * The Shopper assistant page's Answers tab: what your assistant knows beyond the catalog. Suggested answers to approve come first, then
  * coverage, your policies, conversation starters, the policy check and the entries. (The questions it could not answer have their own tab.)
- * The answers are given on your storefront, and on WhatsApp unless "Order messages only" is on. Imported store policies are shown read-only
+ * The answers are given on your storefront, and on WhatsApp unless "Order messages only" is on (then WhatsApp answers only order requests). Imported store policies are shown read-only
  * (they refresh from Shopify); take one over to write your own version.
  */
 export function AnswersTab() {

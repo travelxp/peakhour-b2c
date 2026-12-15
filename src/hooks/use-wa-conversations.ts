@@ -13,6 +13,7 @@ import type { InboxState } from "@/lib/inbox-view";
 import { dmStatusQuery, type DmStatus } from "@/lib/meta-dm";
 import type { Priority, ResponseTimer, ThreadAssignee, ThreadCsat, Viewer } from "@/lib/inbox-desk";
 import type { MessageMedia, ProductHit } from "@/lib/inbox-media";
+import type { OrderRequestDecision, OrderRequestDecisionResult } from "@/lib/order-request";
 import { isStorefrontThread, storefrontMount, storefrontReplyRequest, storefrontResumeBody, type StorefrontDelivery, type StorefrontHandover } from "@/lib/storefront-handover";
 import {
   replyRequest,
@@ -169,6 +170,8 @@ export interface WaThread {
   escalatedBy?: string | null;
   /** AQ: what the shopper needs from the team, when the assistant handed the thread over. `at` is when. Cleared by a hand-back. */
   handOverNote?: { text: string; at: string | null } | null;
+  /** OR: the shopper's order request (change address, cancel, refund) waiting for the team. Read with `readOrderRequest`; absent = an older api. */
+  orderRequest?: unknown;
   messages: WaMessage[];
 }
 
@@ -335,6 +338,20 @@ export function useInboxProducts(threadId: string, q: string, enabled: boolean) 
     queryFn: () => api.get<{ products: ProductHit[] }>(`${BASE}/${encodeURIComponent(threadId)}/products`, { q }),
     enabled: Boolean(business?._id && threadId && enabled),
     staleTime: 60_000,
+  });
+}
+
+/**
+ * OR: decide a shopper's order request. The api's `message` is the toast. ★SETTLED, NOT ONLY SUCCESS: a refusal usually means the request
+ * changed (decided elsewhere), so the thread and the list are re-read either way.
+ */
+export function useWaOrderRequestDecision(threadId: string) {
+  const qc = useQueryClient();
+  const { business } = useAuth();
+  return useMutation({
+    mutationFn: ({ requestId, decision }: { requestId: string; decision: OrderRequestDecision }) =>
+      api.post<OrderRequestDecisionResult>(`${BASE}/${encodeURIComponent(threadId)}/order-request/${encodeURIComponent(requestId)}`, { decision }),
+    onSettled: () => invalidateThread(qc, business?._id ?? "none", threadId),
   });
 }
 

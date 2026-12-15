@@ -14,6 +14,10 @@ import { canPauseAssistant, createFlightGuard, type WhatsappOrderOnly, type What
  * cannot say different things. Only an owner or admin has the switches, as with the pause. Everyone else reads the state.
  * Each switch saves on its own and shows the saved value only.
  */
+/** OR: beside "Order messages only"; drawn only when the api sends the field. */
+export const AUTO_ADDRESS_TITLE = "Change addresses without asking me";
+export const AUTO_ADDRESS_HELP = "Only for orders that have not shipped. The customer is told once Shopify has the new address.";
+
 export function WhatsappRepliesView({
   copy,
   value,
@@ -34,10 +38,10 @@ export function WhatsappRepliesView({
         <p className="mt-0.5 text-xs text-muted-foreground">{line}</p>
       </div>
       {canToggle ? (
-        <Switch checked={value[key]} disabled={busy[key]} aria-label={title} onCheckedChange={(next) => onToggle(key, next)} />
+        <Switch checked={value[key] === true} disabled={busy[key]} aria-label={title} onCheckedChange={(next) => onToggle(key, next)} />
       ) : (
         // the second switch has one sentence for both states, so a reader is told which it is
-        key === "keepOtherChatsOut" && <span className="shrink-0 text-xs text-muted-foreground">{value[key] ? "On" : "Off"}</span>
+        key !== "on" && <span className="shrink-0 text-xs text-muted-foreground">{value[key] === true ? "On" : "Off"}</span>
       )}
     </div>
   );
@@ -46,6 +50,7 @@ export function WhatsappRepliesView({
       <p className="text-xs font-medium text-muted-foreground">WhatsApp replies</p>
       {row("on", copy.title, value.on ? copy.on : copy.off)}
       {value.on && row("keepOtherChatsOut", copy.keepOutTitle, copy.keepOut)}
+      {typeof value.autoAddressChanges === "boolean" && row("autoAddressChanges", AUTO_ADDRESS_TITLE, AUTO_ADDRESS_HELP)}
       <p className="mt-2 text-xs text-muted-foreground">{copy.note}</p>
     </div>
   );
@@ -72,6 +77,7 @@ export function WhatsappRepliesControl({ role }: { role: string | null }) {
   const { data } = useDeskSettings();
   const onSave = useSwitchSave();
   const keepSave = useSwitchSave();
+  const addressSave = useSwitchSave();
   // nothing before the server has answered, and nothing from an older api without the fields
   if (!data?.whatsappOrderOnly || !data.whatsappOrderOnlyCopy) return null;
   return (
@@ -79,8 +85,8 @@ export function WhatsappRepliesControl({ role }: { role: string | null }) {
       copy={data.whatsappOrderOnlyCopy}
       value={data.whatsappOrderOnly}
       canToggle={canPauseAssistant(role)}
-      busy={{ on: onSave.busy, keepOtherChatsOut: keepSave.busy }}
-      onToggle={(key, next) => (key === "on" ? onSave : keepSave).run({ [key]: next })}
+      busy={{ on: onSave.busy, keepOtherChatsOut: keepSave.busy, autoAddressChanges: addressSave.busy }}
+      onToggle={(key, next) => (key === "on" ? onSave : key === "keepOtherChatsOut" ? keepSave : addressSave).run({ [key]: next })}
     />
   );
 }
