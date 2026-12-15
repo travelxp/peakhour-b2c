@@ -58,7 +58,7 @@ const JOBS: { k: TryKey; img: string; time: string; h: string; p: string }[] = [
   { k: "rails", img: "e-commerce.webp", time: "11:20 am", h: "Smart Rails", p: "“Complete the look” suggestions that say why." },
   { k: "catalog", img: "e-content.webp", time: "4:00 pm", h: "Catalogue checks", p: "Missing sizes, photos and mismatched prices, with fixes drafted." },
   { k: "cod", img: "e-support.webp", time: "12:05 pm", h: "COD confirmation", p: "Cash-on-delivery orders confirmed on WhatsApp before they ship." },
-  { k: "cart", img: "e-growth.webp", time: "7:30 pm", h: "Win back carts", p: "One friendly reminder, with what goes with it, for your yes." },
+  { k: "cart", img: "e-growth.webp", time: "7:30 pm", h: "Abandoned carts", p: "One friendly reminder, with what goes with it, for your yes." },
   { k: "brief", img: "e-app.webp", time: "8:00 am", h: "The Brief", p: "Your store’s night, in one message at 8 am." },
 ];
 
