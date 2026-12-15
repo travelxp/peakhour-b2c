@@ -117,7 +117,7 @@ function ReviewTiles({ s, needsReply, listReady, win, winFailed, vs, words }: { 
     return (
       <TileGrid>
         <Tile label="Average rating" value={c.averageRating !== null ? `${c.averageRating} ★` : undefined} na={c.averageRating === null ? "No reviews in this period" : undefined} delta={tileDeltaOf(c.averageRating, p.averageRating, vs)} source={`${formatNumber(c.count)} reviews · ${words}`} />
-        <Tile label="Replied" value={formatNumber(c.replied)} delta={tileDeltaOf(c.replied, p.replied, vs)} source={`of ${formatNumber(c.count)} reviews · ${words}`} />
+        <Tile label="New reviews" value={formatNumber(c.count)} delta={tileDeltaOf(c.count, p.count, vs)} source={`${formatNumber(c.replied)} replied · ${words}`} />
         <Tile label="Positive" value={pos === null ? undefined : `${pos}%`} na={pos === null ? "Not counted: analyse the new reviews first" : undefined} delta={tileDeltaOf(pos, posPrev, vs)} source={pos === null ? undefined : `${formatNumber(c.analysed)} analysed reviews · 4 and 5 stars read as positive`} />
         <Tile label="Needs a reply" value={needsReply === null || !listReady ? undefined : formatNumber(needsReply)} na={needsReply === null ? "Couldn't read the queue" : !listReady ? "Loading the queue" : undefined} source="right now, all time" />
       </TileGrid>
