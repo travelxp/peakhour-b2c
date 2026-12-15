@@ -87,8 +87,8 @@
 .cx .store .sz{display:flex;gap:6px;margin-top:12px}
 .cx .store .sz span{font:500 12px var(--mf);border:1px solid #E3E0D8;border-radius:8px;padding:5px 9px}
 .cx .store .sz .on{background:var(--ink);color:var(--day);border-color:var(--ink)}
-.cx .frag{position:absolute;width:280px;text-align:left;opacity:0;transform:translateY(16px) scale(.97);transition:all .7s cubic-bezier(.2,.7,.2,1),box-shadow .4s}
-.cx .frag.in{opacity:1;transform:none}
+.cx .frag{position:absolute;width:280px;text-align:left;visibility:hidden;transform:translateY(16px) scale(.97);transition:transform .7s cubic-bezier(.2,.7,.2,1),box-shadow .4s}
+.cx .frag.in{visibility:visible;transform:none}
 .cx .frag.hot{box-shadow:0 0 0 2px var(--peak),0 30px 70px rgba(22,20,15,.16)}
 .cx .frag .emo{position:absolute;width:60px;top:-40px;right:-30px;z-index:3}
 .cx .frag .bd{padding:12px 14px;display:grid;gap:8px}
@@ -133,7 +133,7 @@
 .cx .nl .ic img{width:34px;height:auto;max-height:38px;object-fit:contain}
 .cx .nl .ic b{position:absolute;top:-5px;right:-5px;width:18px;height:18px;border-radius:50%;background:var(--ember);color:#fff;font:600 10.5px var(--bf);display:grid;place-items:center}
 .cx .nl p{font-size:16.5px;font-weight:500}
-.cx .nl .t{margin-left:auto;font-size:12.5px;color:#8C877C}
+.cx .nl .t{margin-left:auto;font-size:12.5px;color:#6B665C}
 .cx .prob .after{margin-top:28px;font-size:18px;color:#BEB9AD}
 @media(max-width:900px){.cx .prob .g{grid-template-columns:1fr}
 }
@@ -177,7 +177,7 @@
 .cx .fan .a,.cx .fan .c{transition:transform .5s cubic-bezier(.3,1.4,.5,1)}
 .cx .plan{width:100%;max-width:470px;padding:18px;display:grid;gap:14px}
 .cx .plan .r{display:grid;grid-template-columns:96px minmax(0,1fr);gap:12px;align-items:center;font-size:13.5px}
-.cx .plan .r>span:first-child{font:500 11.5px var(--mf);color:#9A958A}
+.cx .plan .r>span:first-child{font:500 11.5px var(--mf);color:#6B665C}
 .cx .seg3{display:flex;gap:6px;flex-wrap:wrap}
 .cx .seg3 em{font-style:normal;font-size:12.5px;padding:5px 10px;border-radius:999px;border:1px solid #E3E0D8}
 .cx .seg3 em.on{background:var(--ink);color:var(--day);border-color:var(--ink)}
@@ -192,7 +192,7 @@
 .cx .gbp{width:100%;max-width:440px}
 .cx .gbp .bd{padding:14px;display:grid;gap:10px;font-size:13.5px}
 .cx .gbp .kv{display:grid;grid-template-columns:96px 1fr auto;gap:8px;align-items:center}
-.cx .gbp .kv span:first-child{font:500 11px var(--mf);color:#9A958A}
+.cx .gbp .kv span:first-child{font:500 11px var(--mf);color:#6B665C}
 .cx .rv2{border-radius:12px;background:#FBF0F5;padding:12px;font-size:13px}
 .cx .rv2 .rp{margin-top:8px;background:#fff;border-radius:10px;padding:10px}
 .cx .rv2 .ac{display:flex;gap:8px;justify-content:flex-end;margin-top:8px}
@@ -246,7 +246,7 @@
 .cx .phone .top small{display:block;font-size:11px;opacity:.8}
 .cx .phone .msgs{flex:1;padding:12px;display:grid;gap:8px;align-content:start;overflow:hidden}
 .cx .phone .bubble{font-size:13px;box-shadow:0 1px 0 rgba(0,0,0,.06)}
-.cx .phone .bubble .t{display:block;text-align:right;font-size:10px;color:#8C877C;margin-top:4px}
+.cx .phone .bubble .t{display:block;text-align:right;font-size:10px;color:#5E5A52;margin-top:4px}
 .cx .phone .act{display:flex;gap:6px;margin-top:8px}
 .cx .phone .act span{font:600 12px var(--bf);padding:6px 12px;border-radius:8px;background:#E9F7EF;color:#128C7E}
 .cx .phone .act span.y{background:#128C7E;color:#fff}
@@ -316,7 +316,7 @@
 .cx .cr{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 14px;border-bottom:1px solid #EFECE6}
 .cx .cr .pimg{aspect-ratio:1;border-radius:9px}
 .cx .cr b{display:block;font-weight:600}
-.cx .cr small{color:#8C877C;font-size:11.5px}
+.cx .cr small{color:#6B665C;font-size:11.5px}
 .cx .cf2{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 14px;font-size:13px;color:var(--ash);flex-wrap:wrap}
 .cx .ring line.base{stroke:#E3DDCF;stroke-width:.5;stroke-dasharray:none;animation:none}
 .cx .ring line.flow{stroke:var(--peak);stroke-width:.6;stroke-dasharray:6 30;stroke-linecap:round;animation:cx-energy 1.8s linear infinite}
