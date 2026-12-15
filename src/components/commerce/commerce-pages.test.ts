@@ -8,7 +8,7 @@ import { join } from "node:path";
  */
 const SRC = join(__dirname, "..", "..");
 const read = (p: string) => readFileSync(join(SRC, p), "utf8");
-const PAGES = ["commerce-home", "products-page", "stock-page", "pricing-page", "reviews-page", "assistant-page", "assistant-preview", "win-back", "broadcasts"].map((n) => `components/commerce/${n}.tsx`);
+const PAGES = ["commerce-home", "products-page", "stock-page", "pricing-page", "offers-page", "offers-ideas", "offers-running", "offers-campaign-ideas", "reviews-page", "assistant-page", "assistant-preview", "win-back", "broadcasts"].map((n) => `components/commerce/${n}.tsx`);
 
 describe("Commerce pages follow the Console rules", () => {
   it.each(PAGES)("%s has no literal Peaks price, currency symbol or retired word", (file) => {

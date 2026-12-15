@@ -20,6 +20,7 @@ import { sharePct, tileDeltaOf, windowWords, type OwnerPart, type SalesWindow } 
 import { useCommerceActivity } from "@/hooks/use-commerce-activity";
 import { useCommerceCatalog } from "@/hooks/use-commerce-catalog";
 import { useCommerceStores } from "@/hooks/use-commerce-stores";
+import { useOffers } from "@/hooks/use-commerce-offers";
 import { useCommerceRecommendations, useDecideRecommendation, type Recommendation } from "@/hooks/use-commerce-recommendations";
 import { useReviewsList } from "@/hooks/use-commerce-reputation";
 import { useWaOverview } from "@/hooks/use-wa-marketing";
@@ -65,7 +66,11 @@ function NeedsYouCard() {
   const recs = useCommerceRecommendations();
   const reviews = useReviewsList("needs_response");
   const decide = useDecideRecommendation();
-  const items = recs.data?.items ?? [];
+  // Offer ideas are decided on Offers (reach, codes, cost). One line here replaces them; if that read fails they stay listed so nothing is lost.
+  const offers = useOffers();
+  const offerIds = new Set((offers.data?.waiting ?? []).map((w) => w.id));
+  const offerCount = offerIds.size;
+  const items = (recs.data?.items ?? []).filter((r) => !offerIds.has(r.id));
   const waiting = reviews.data?.items.length ?? 0;
 
   const summary = recs.isError ? "?" : `${recs.data?.total ?? 0} to decide${waiting ? ` · ${waiting} ${waiting === 1 ? "review" : "reviews"}` : ""}`;
@@ -82,7 +87,7 @@ function NeedsYouCard() {
         <LoadingState shape="list" label="Loading what is waiting for you" className="[&>div]:border-0 [&>div]:p-0" />
       ) : recs.isError ? (
         <ErrorState what="what is waiting for you" reason="This is a problem reading it, not an empty list." onRetry={() => void recs.refetch()} />
-      ) : items.length === 0 && waiting === 0 && !reviews.isError ? (
+      ) : items.length === 0 && waiting === 0 && offerCount === 0 && !reviews.isError ? (
         <p className="py-2 text-sm text-muted-foreground">Nothing is waiting on you. Peakhour adds price tests, restocks and review replies here when it finds them.</p>
       ) : (
         <ul className="flex flex-col">
@@ -100,6 +105,13 @@ function NeedsYouCard() {
               </li>
             );
           })}
+          {offerCount > 0 && (
+            <li className="flex flex-wrap items-center gap-2.5 border-t py-2 text-sm first:border-t-0">
+              <span aria-hidden className="grid size-7 flex-none place-items-center rounded-md bg-muted"><Percent className="size-3.5" /></span>
+              <span className="flex min-w-44 flex-1 flex-col gap-px"><span className="font-semibold">{offerCount} offer {offerCount === 1 ? "idea is" : "ideas are"} waiting for a yes</span></span>
+              <Button asChild size="sm" variant="outline"><Link href="/dashboard/commerce/offers">Open Offers</Link></Button>
+            </li>
+          )}
           {waiting > 0 && (
             <li className="flex flex-wrap items-center gap-2.5 border-t py-2 text-sm first:border-t-0">
               <span aria-hidden className="grid size-7 flex-none place-items-center rounded-md bg-muted"><Star className="size-3.5" /></span>
