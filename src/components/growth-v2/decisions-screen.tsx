@@ -37,6 +37,7 @@ import { DecisionCard } from "./decision-card";
 import { PageHead } from "./page-head";
 import { PageShell } from "@/components/dashboard/page-shell";
 import { QueryBoundary } from "./query-boundary";
+import { ReviewAdsButton, ReviewAdsNotice, useAdsReview } from "./review-ads-now";
 import { ToneBadge } from "./tone";
 
 const PREVIEW_NOTE = "Preview data: nothing is sent.";
@@ -64,6 +65,7 @@ export function DecisionsScreen() {
   const counts = useGrowthV2DecisionCounts();
   const rules = useGrowthV2Rules();
   const { business } = useAuth();
+  const review = useAdsReview();
   const chips = QUEUE_TABS.map((t) => {
     const n = counts.data?.data[TAB_QUEUE[t.id]];
     return { key: t.id, label: t.label, count: n };
@@ -74,11 +76,15 @@ export function DecisionsScreen() {
         title="Decisions"
         description="Changes Peakhour wants to make to your ads. Nothing that spends more happens until you approve it."
         actions={
-          <Button asChild variant="outline">
-            <Link href="/dashboard/settings/autonomy">What Peakhour may do alone</Link>
-          </Button>
+          <>
+            <Button asChild variant="outline">
+              <Link href="/dashboard/settings/autonomy">What Peakhour may do alone</Link>
+            </Button>
+            <ReviewAdsButton review={review} />
+          </>
         }
       />
+      <ReviewAdsNotice review={review} />
       <Toolbar chips={chips} value={tab} onChange={(k) => setTab(k as QueueTab)} search={{ value: search, onChange: setSearch, placeholder: "Search decisions" }} />
       <QueryBoundary query={query} what="your decisions" shape="split">
         {(r) => (

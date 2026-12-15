@@ -701,7 +701,18 @@ export const growthApi = {
 
   /** What the best ads have in common. A CHARGED TASK: send the receipt of the price shown. Owner or admin. */
   creativeTraits: (quoteToken?: string) => api.post<CreativeTraitsResult>("/v1/growth/creatives/traits", undefined, { ...newActionKey(), ...(quoteToken ? { "x-peaks-quote": quoteToken } : {}) }),
+
+  /**
+   * "Review LinkedIn ads now": the weekly ads review, run at once for the session's business. A CHARGED TASK that the api gates itself (no receipt is sent):
+   * a balance that does not cover it refuses with 402, and a review that finds nothing to do is not charged. One review per business per week.
+   */
+  runAdsReview: () => api.post<AdsReviewResult>("/v1/growth/adjustments/run"),
 };
+
+/** What `POST /v1/growth/adjustments/run` answers when it was not refused. `created: false` is a typed "nothing to do", never an error, and nothing was charged. */
+export type AdsReviewResult =
+  | { created: false; reason: "already_ran" | "already_running" | "optimizer_disabled" | "no_data" }
+  | { created: true; runId: string; proposalCount: number; deferredCount: number; councilUnavailable: number };
 
 export type TrackingWindow = "7d" | "28d" | "90d";
 export type Unavailable = { available: false; reason: string };
