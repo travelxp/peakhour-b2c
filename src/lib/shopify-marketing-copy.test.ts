@@ -205,7 +205,7 @@ describe("privacy policy", () => {
     expect(policy).not.toMatch(/not granted today|we have prepared a request|If it is approved/i);
   });
   it("the stamp moved to the date of this change", () => {
-    expect(SITE.legalLastUpdated).toBe("November 3, 2026");
+    expect(SITE.legalLastUpdated).toBe("December 4, 2026");
   });
 });
 
