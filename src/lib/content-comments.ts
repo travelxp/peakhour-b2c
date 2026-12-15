@@ -2,6 +2,8 @@ import type { LinkedInInteraction } from "@/lib/api/linkedin-content";
 import type { XMention } from "@/lib/api/x";
 import type { MetaComment } from "@/lib/api/meta-engagement";
 import { categoryOf, type CommentCategory } from "@/lib/comment-category";
+import { ApiError } from "@/lib/api";
+import { reconnectHref } from "@/lib/integrations-connect";
 
 /**
  * The pure half of Content > Comments, the one queue across LinkedIn, Instagram, Facebook and X (Console redesign, MAP content-comments).
@@ -133,6 +135,25 @@ export interface SourceState {
   channel: CommentChannel;
   status: "loading" | "ok" | "error";
   rows: CommentRow[];
+  /** The channel's login has expired (the api's 409 NEEDS_REAUTH): a retry cannot help, only reconnecting does. */
+  reauth?: boolean;
+}
+
+/** ★409 NEEDS_REAUTH IS A DEAD LOGIN, NOT A HICCUP: the same read fails until the merchant reconnects. */
+export function needsReauth(err: unknown): boolean {
+  return err instanceof ApiError && err.code === "NEEDS_REAUTH";
+}
+
+const REAUTH_PROVIDER: Partial<Record<CommentChannel, string>> = { facebook: "facebook_pages", instagram: "instagram", linkedin: "linkedin_content" };
+
+/** What to say, and where to reconnect, for a channel whose login has expired; the link returns to `returnTo`. */
+export function reauthNotice(channel: CommentChannel, name: string, returnTo = "/dashboard/content/comments"): { title: string; text: string; label: string; href: string } {
+  return {
+    title: `Your ${name} login has expired`,
+    text: `${name} comments are not shown, and they are not counted here, until you reconnect ${name}. Your other channels are not affected.`,
+    label: `Reconnect ${name}`,
+    href: reconnectHref(returnTo, REAUTH_PROVIDER[channel]),
+  };
 }
 
 /** The chip count for a filter: a number, "?" when a source behind it failed, "…" while it loads. */
