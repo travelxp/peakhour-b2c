@@ -421,6 +421,7 @@ export const PAGES: readonly PageRecord[] = [
   page({
     pageId: "help",
     path: "/help",
+    capabilityIds: ["commerce.ai_shopping_assistant", "content.brand_voice", "presence.gbp_management"],
     h1: "How can we help?",
     title: "Help Centre - Peakhour",
     description: "Answers on getting started, the shop assistant, COD confirmations, approvals, Google, Peaks and deleting your data.",

@@ -605,3 +605,8 @@
 .cx .legal-body strong{color:var(--ink)}
 .cx .legal-body a{color:var(--ink);font-weight:600;text-decoration:underline;text-decoration-color:var(--peak);text-decoration-thickness:2px;text-underline-offset:3px}
 .cx .legal-body a:hover{text-decoration-color:var(--ink)}
+
+/* The data-deletion status block (above the document, inside .cx): explicit rules so .cx h2 / .cx p do not reach it; the tone classes on the section set its tint. */
+.cx .dd-status h2{font:600 20px/1.3 var(--hf);letter-spacing:-.02em;color:var(--ink)}
+.cx .dd-status p{margin-top:8px;font-size:15px;line-height:1.6;color:var(--ash)}
+.cx .dd-status dl{color:var(--ash)}

@@ -796,13 +796,29 @@
       "title": "Help Centre - Peakhour",
       "editorialStatus": "published",
       "devUrl": "https://dev.peakhour.ai/help",
-      "claims": [],
-      "contentHash": "sha256:2922ece21efebba4257ce3d83255be6f9434cf8ebf5e43488e4bf4b8ad4d38d5",
+      "claims": [
+        {
+          "id": "commerce.ai_shopping_assistant.answers_from_catalogue",
+          "text": "Answers shoppers from your real catalogue, inside Shopify.",
+          "status": "live"
+        },
+        {
+          "id": "content.brand_voice.learns_your_voice",
+          "text": "Peakhour learns how your brand writes from your existing posts, per channel, uses that voice when drafting, and keeps adjusting from what you approve or reject.",
+          "status": "live"
+        },
+        {
+          "id": "presence.gbp_management.prepare_and_approve",
+          "text": "Prepare changes to your Google Business Profile hours, details, photos and posts, and nothing is sent to Google until an admin on your team approves it.",
+          "status": "beta"
+        }
+      ],
+      "contentHash": "sha256:b6495576ab3121ec0f8a47fd83a12a08ab76198ce3d5e2fb3d0b2c32db7e7fda",
       "approval": {
         "source": "placeholder",
         "reviewer": "owner",
         "approvedAt": "2026-12-15",
-        "contentHash": "sha256:2922ece21efebba4257ce3d83255be6f9434cf8ebf5e43488e4bf4b8ad4d38d5"
+        "contentHash": "sha256:b6495576ab3121ec0f8a47fd83a12a08ab76198ce3d5e2fb3d0b2c32db7e7fda"
       },
       "reviewedBy": null
     },

@@ -35,7 +35,7 @@ export function helpTopics({ trialSentence, peaksIncluded }: { trialSentence: st
       id: "cod",
       icon: "e-support",
       title: "How COD confirmations work",
-      body: "After a cash-on-delivery order, the shopper gets a WhatsApp message to confirm or cancel before it ships.",
+      body: "When a cash-on-delivery order arrives on Shopify, Peakhour asks the shopper on WhatsApp to confirm or cancel.",
     },
     {
       id: "voice",

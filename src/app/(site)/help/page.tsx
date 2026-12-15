@@ -7,7 +7,7 @@ import { helpTopics } from "@/content/pages/help";
 import { getPublicCatalog } from "@/lib/catalog";
 import { findBundleTier, formatPeaks, getPricing, marketingTrialDays, resolveCountry } from "@/lib/pricing";
 import { pageMeta } from "@/lib/seo/metadata";
-import { approvedTrialSentence, hasTrial, trialStart } from "@/lib/trial-copy";
+import { trialStartSentence } from "@/lib/trial-copy";
 import { SITE } from "@/lib/utils";
 
 export const metadata = pageMeta("help");
@@ -20,10 +20,9 @@ export default async function HelpPage({ searchParams }: { searchParams: Promise
   const country = resolveCountry((await searchParams).country, (await headers()).get("x-vercel-ip-country"));
   const [catalog, trialDays, pricing] = await Promise.all([getPublicCatalog(), marketingTrialDays(), getPricing(country)]);
   const mode = catalog?.platform?.signupMode;
-  const when = trialStart(mode, mode ? trialDays : null);
   const suite = findBundleTier(pricing, "suite");
   const topics = helpTopics({
-    trialSentence: hasTrial(trialDays) && when === "on_approval" ? approvedTrialSentence(trialDays) : hasTrial(trialDays) && when === "now" ? `Your first business starts with a ${trialDays}-day free trial.` : null,
+    trialSentence: trialStartSentence(mode, mode ? trialDays : null),
     peaksIncluded: typeof suite?.peaksIncluded === "number" ? formatPeaks(suite.peaksIncluded) : null,
   });
 

@@ -75,9 +75,9 @@ function StatusBlock({
   }
 
   return (
-    <section className={`rounded-[18px] border bg-white p-5 ${tone}`}>
-      <h2 className="text-lg font-semibold text-foreground">{heading}</h2>
-      <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{body}</p>
+    <section className={`dd-status rounded-[18px] border p-5 ${tone}`}>
+      <h2>{heading}</h2>
+      <p>{body}</p>
       <dl className="mt-4 space-y-1 text-xs text-muted-foreground">
         <div>
           <span className="font-medium text-foreground">Reference code:</span>{" "}
