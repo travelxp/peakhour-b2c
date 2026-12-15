@@ -89,7 +89,7 @@ export function ShopifyPageView({
   country = "DEFAULT",
   comingSoon,
   signup,
-  signupMode = "open",
+  signupMode,
 }: {
   pricing: PricingResponse | null;
   /** The country `pricing` was fetched for (`resolveCountry`). */
@@ -98,7 +98,7 @@ export function ShopifyPageView({
   comingSoon: boolean;
   /** `signupCta(...)`: what the hero shows in place of Install while coming soon. */
   signup: SignupCta;
-  /** The catalog's signup mode: decides whether a trial starts now or on approval (lib/trial-copy). */
+  /** The catalog's signup mode: decides whether a trial starts now or on approval (lib/trial-copy). Left out when the catalog is unreadable: no trial is promised then. */
   signupMode?: PlatformSignupMode;
 }) {
   const suite = findBundleTier(pricing, "suite");
