@@ -26,12 +26,15 @@ import {
   formatWait,
   hourLabel,
   paramsOfWindow,
+  personTarget,
   rangeProblem,
   ratingNote,
   reasonLine,
   resolvedNote,
   revenueHeadline,
+  salesSplit,
   supportExportPath,
+  targetTile,
   whatChanged,
   type PersonResult,
   type SupportMetrics,
@@ -69,6 +72,14 @@ const PEOPLE_COLUMNS: BreakdownColumn<PersonResult>[] = [
   { key: "conversations", header: "Conversations", numeric: true, render: (r) => r.conversations.toLocaleString() },
   { key: "firstReply", header: "First reply (median)", numeric: true, sortValue: (r) => r.firstReply.medianMs ?? Number.POSITIVE_INFINITY, render: (r) => (r.firstReply.medianMs === null ? "None yet" : formatWait(r.firstReply.medianMs)) },
 ];
+/** Added only when the business saved a first-reply target (the tile's own rule). */
+const TARGET_COLUMN: BreakdownColumn<PersonResult> = {
+  key: "withinTarget",
+  header: "Within your target",
+  numeric: true,
+  sortValue: (r) => r.firstReplyTarget?.share ?? -1,
+  render: (r) => personTarget(r),
+};
 
 const COLUMNS: BreakdownColumn<ChannelRow>[] = [
   { key: "channel", header: "Channel" },
@@ -131,6 +142,9 @@ export function ResultsView() {
     else if (q.isError) failed.push({ name, retry: () => void q.refetch() });
   }
   const changes = whatChanged(m, pm);
+  const target = targetTile(m);
+  const pt = pm ? targetTile(pm) : null;
+  const split = salesSplit(revenue);
   const ratingBars = barWidths([5, 4, 3, 2, 1].map((s) => m.csat.distribution[String(s) as "1"]));
 
   return (
@@ -170,6 +184,15 @@ export function ResultsView() {
           delta={deltaOf(m.csat.average, pm?.csat.average, { asPoints: true, vs })}
           source={m.csat.average === null ? undefined : ratingNote(m, csatEnabled)}
         />
+        {target && (
+          <Tile
+            label={target.label}
+            value={target.value ?? undefined}
+            na={target.na ?? undefined}
+            delta={deltaOf(m.firstReplyTarget?.share == null ? null : m.firstReplyTarget.share * 100, pt && pm?.firstReplyTarget?.minutes === m.firstReplyTarget?.minutes && pm?.firstReplyTarget?.share != null ? pm.firstReplyTarget.share * 100 : null, { asPoints: true, vs })}
+            source={target.source ?? undefined}
+          />
+        )}
         {outcomes.isError ? (
           <Tile label="Orders the assistant helped with" na="Couldn't load this number. Try again from the page menu." />
         ) : outcomes.data ? (
@@ -227,7 +250,7 @@ export function ResultsView() {
           {results.data?.people === undefined ? (
             <p className="text-sm text-muted-foreground">Results per teammate are not available from the server yet.</p>
           ) : (
-            <BreakdownTable caption="Support results by teammate" columns={PEOPLE_COLUMNS} rows={results.data.people} rowKey={(r) => r.userId ?? "no-author"} empty="No teammate replied in this window." />
+            <BreakdownTable caption="Support results by teammate" columns={target ? [...PEOPLE_COLUMNS, TARGET_COLUMN] : PEOPLE_COLUMNS} rows={results.data.people} rowKey={(r) => r.userId ?? "no-author"} empty="No teammate replied in this window." />
           )}
         </section>
         <section className="rounded-lg border bg-card p-4">
@@ -293,6 +316,17 @@ export function ResultsView() {
           <p className="mt-2 font-display text-2xl font-semibold tabular-nums">{revenueHeadline(revenue).value}</p>
           <p className="text-xs text-muted-foreground">{revenueHeadline(revenue).note}</p>
         </section>
+        {split && (
+          <section className="rounded-lg border bg-card p-4" aria-label="Sales from conversations">
+            <h2 className="text-base font-semibold">Sales from conversations <span className="ml-1 rounded-full bg-muted px-2 py-0.5 text-micro font-medium">Estimated</span></h2>
+            <dl className="mt-2 space-y-1 text-sm">
+              <div className="flex items-baseline justify-between gap-3"><dt className="text-muted-foreground">Assistant alone</dt><dd className="font-display text-lg font-semibold tabular-nums">{split.assistant}</dd></div>
+              <div className="flex items-baseline justify-between gap-3"><dt className="text-muted-foreground">With a person</dt><dd className="font-display text-lg font-semibold tabular-nums">{split.person}</dd></div>
+            </dl>
+            {split.unsplit && <p className="mt-2 text-xs text-muted-foreground">{split.unsplit}</p>}
+            <p className="mt-1 text-xs text-muted-foreground">{split.note}</p>
+          </section>
+        )}
       </div>
 
       <section className="space-y-3" aria-label="What the assistant reached">
