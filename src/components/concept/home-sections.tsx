@@ -21,12 +21,12 @@ export function SquadLinks({ className }: { className: string }) {
 }
 
 export function ProblemSection() {
-  const rows = [
-    ["e-commerce.webp", "Restock the bestsellers", "9:12 am"],
-    ["e-content.webp", "Post something today", "11:40 am"],
-    ["e-growth.webp", "Is that campaign working?", "2:05 pm"],
-    ["e-support.webp", "A customer is waiting", "5:30 pm"],
-    ["e-presence.webp", "Your opening hours are wrong", "9:40 pm"],
+  const thoughts: [string, string][] = [
+    ["e-support.webp", "“I’ll reply to that DM after this order.”"],
+    ["e-content.webp", "“I should post something. Anything.”"],
+    ["e-growth.webp", "“Is that ad even working?”"],
+    ["e-commerce.webp", "“Did the bestseller just sell out?”"],
+    ["e-presence.webp", "“Did I update the Diwali hours on Google?”"],
   ];
   return (
     <section className="band ink prob" id="problem" aria-labelledby="problem-h">
@@ -36,32 +36,20 @@ export function ProblemSection() {
           <h2 id="problem-h" style={{ marginTop: 18 }}>
             You started a business. <em>Not five different jobs.</em>
           </h2>
-          <div className="thoughts">
-            <p>“I’ll reply to that DM after this order.”</p>
-            <p>“I should post something. Anything.”</p>
-            <p>“Is that ad even working?”</p>
-            <p>“Did I update the Diwali hours on Google?”</p>
-          </div>
         </div>
         <div>
-          <div className="nlist">
-            {rows.map(([img, text, t]) => (
-              <div key={text} className="nl rv">
-                <span className="ic">
-                  <Cimg src={img} w={34} h={41} />
-                  <b aria-hidden>1</b>
-                </span>
-                <p>{text}</p>
-                <span className="t">{t}</span>
-              </div>
+          <div className="thoughts big">
+            {thoughts.map(([img, text]) => (
+              <p key={text} className="rv">
+                <Cimg src={img} w={36} h={44} />
+                {text}
+              </p>
             ))}
           </div>
-          <p className="after">
-            Every one of them is urgent. There is only one of you.{" "}
-            <a href="#team" style={{ color: "var(--peak)", textDecoration: "underline", textUnderlineOffset: "3px" }}>
-              Meet the team →
-            </a>
-          </p>
+          <p className="after">Every one of them is urgent. There is only one of you.</p>
+          <a className="btn pk" href="#team" style={{ marginTop: 24 }}>
+            Meet the team →
+          </a>
         </div>
       </div>
     </section>
@@ -72,21 +60,27 @@ function Member({
   p,
   flip,
   n,
+  roleNote,
   title,
   out,
   copy,
   href,
   mod,
+  sample,
   children,
 }: {
   p: (typeof PILLARS)[number];
   flip?: boolean;
   n: string;
+  /** Text after the name in the role line ("Support · the helping hand..."). */
+  roleNote?: string;
   title: string;
   out: string;
   copy: string;
   href: string;
   mod?: HomeModule;
+  /** The sample label under the card, for a card that shows Neel & Co. data as if it were connected. */
+  sample?: string;
   children: ReactNode;
 }) {
   return (
@@ -95,6 +89,7 @@ function Member({
         <Cimg className="emo bob" src={p.img} w={96} h={117} />
         <p className="role">
           {n} · {p.name}
+          {roleNote ? ` · ${roleNote}` : ""}
           {mod && <StatusChip status={mod.status} />}
         </p>
         <h3>{title}</h3>
@@ -110,7 +105,10 @@ function Member({
           Meet {p.name} →
         </Link>
       </div>
-      <div className="md">{children}</div>
+      <div className="md">
+        {children}
+        {sample && <p className="sample">{sample}</p>}
+      </div>
     </article>
   );
 }
@@ -133,11 +131,11 @@ export function TeamSection({ modules }: { modules: HomeModule[] }) {
           <SquadLinks className="squad" />
         </div>
 
-        <Member p={P.commerce} n="01" title="The salesperson who never clocks out." out="Your catalogue, always shop-ready." copy="Writes and fixes product listings, keeps stock and prices right across channels, and builds “Complete the look” rails that say why." href={href("Commerce")} mod={m("Commerce")}>
+        <Member p={P.commerce} n="01" title="The salesperson who never clocks out." out="Your catalogue, always shop-ready." copy="Writes and fixes product listings, keeps stock and prices right across channels, and builds “Complete the look” rails that say why." href={href("Commerce")} mod={m("Commerce")} sample="Sample catalogue">
           <div className="ui catd">
             <div className="hd">
               <Cimg src="logos/shopify.svg" w={16} h={16} style={{ width: 16 }} />
-              <b>Products</b> · Neel &amp; Co.<span className="t">Sample catalogue</span>
+              <b>Products</b> · Neel &amp; Co.<span className="t">Peakhour is watching your catalogue</span>
             </div>
             {[
               ["shirt.jpg", "Ivory satin shirt", "₹2,499 · 4 left in M", "chip ok", "✓ Description written"],
@@ -243,7 +241,7 @@ export function TeamSection({ modules }: { modules: HomeModule[] }) {
           </div>
         </Member>
 
-        <Member p={P.support} flip n="04" title="The helping hand that’s always around." out="Every customer feels heard. In their language." copy="Replies on WhatsApp and site chat in seconds, confirms cash-on-delivery orders, and hands you only the chats that need you." href={href("Support")} mod={m("Support")}>
+        <Member p={P.support} flip n="04" roleNote="the helping hand that’s always around" title="Answers every customer, in seconds." out="On WhatsApp and your site, in their language." copy="Replies on WhatsApp and site chat in seconds, confirms cash-on-delivery orders, and hands you only the chats that need you." href={href("Support")} mod={m("Support")}>
           <div className="ui chatd">
             <div className="bubble in">Will this come in M?</div>
             <div className="lang">
@@ -261,7 +259,7 @@ export function TeamSection({ modules }: { modules: HomeModule[] }) {
           </div>
         </Member>
 
-        <Member p={P.presence} n="05" title="The one who makes sure you’re seen." out="Be found. Be trusted. Stay current." copy="Keeps your Google profile right, drafts replies to every review, and tells you when you slip in search." href={href("Presence")} mod={m("Presence")}>
+        <Member p={P.presence} n="05" title="The one who makes sure you’re seen." out="Be found. Be trusted. Stay current." copy="Keeps your Google profile right, drafts replies to every review, and tells you when you slip in search." href={href("Presence")} mod={m("Presence")} sample="Sample profile">
           <div className="pin-map" />
           <div className="ui gbp">
             <div className="hd">
@@ -360,20 +358,21 @@ export function PocketSection() {
             </div>
           </div>
         </div>
-        <p className="sample" style={{ textAlign: "center" }}>Sample conversation</p>
+        <p className="sample" style={{ textAlign: "center" }}>Sample conversation, as shown in our launch film</p>
       </div>
     </section>
   );
 }
 
-/** The shopify teaser: the six real groups of Peakhour for Shopify, from lib/shopify-features. */
-export function ShopifyTeaser({
-  groups,
-  shopifyHref,
-}: {
-  groups: { id: string; name: string; img: string }[];
-  shopifyHref: string;
-}) {
+/** The Shopify teaser: the store jobs the artifact lists, as the artifact lists them. */
+const SHOP_LINES: [string, string][] = [
+  ["e-support.webp", "A shopping assistant that knows your stock"],
+  ["e-commerce.webp", "Smart Rails that say why"],
+  ["e-content.webp", "Catalogue checks with fixes drafted"],
+  ["logos/whatsapp.svg", "COD orders confirmed on WhatsApp"],
+];
+
+export function ShopifyTeaser({ shopifyHref }: { shopifyHref: string }) {
   return (
     <section className="band paper" id="shopify" aria-labelledby="shopify-h">
       <div className="wrap shp">
@@ -382,12 +381,12 @@ export function ShopifyTeaser({
           <h2 id="shopify-h" style={{ marginTop: 18 }}>
             On Shopify? Peakhour works inside your store too.
           </h2>
-          <p className="lede">{`${groups.length === 6 ? "Six" : groups.length} parts of your store, on top of everything above.`}</p>
+          <p className="lede">Store jobs on top of everything above. Try each one first on the Shopify page.</p>
           <ul className="shl">
-            {groups.map((g) => (
-              <li key={g.id}>
-                {g.img.startsWith("logos/") ? <Cimg src={g.img} w={30} h={30} /> : <Cimg src={g.img} w={30} h={36} />}
-                {g.name}
+            {SHOP_LINES.map(([img, text]) => (
+              <li key={text}>
+                {img.startsWith("logos/") ? <Cimg src={img} w={30} h={30} /> : <Cimg src={img} w={30} h={36} />}
+                {text}
               </li>
             ))}
           </ul>

@@ -77,7 +77,7 @@ describe("the emergency stop pauses automatic work, not everything", () => {
   it("the FAQ and the feature card", () => {
     const answer = shopifyFaq({ trialDays: 14, peaksIncluded: null }).find((f) => f.q === "Will Peakhour change my store without asking?")?.a;
     expect(answer).toBe(
-      "It changes only what you switch on. Each change appears in your activity feed with an Undo, and the emergency stop pauses its automatic work.",
+      "You choose what needs your approval. Turn on autopilot for what doesn’t. Each change appears in your activity feed with an Undo, and the emergency stop pauses its automatic work.",
     );
     expect(src).toContain("You can pause its automatic work in a second.");
     expect(src).toContain("One button that pauses Peakhour's automatic work in your store.");

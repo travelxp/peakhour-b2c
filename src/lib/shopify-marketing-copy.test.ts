@@ -86,11 +86,11 @@ describe("shopifyFaq", () => {
   it("coming soon: no question about Shopify billing", () => {
     const qs = shopifyFaq({ trialDays: 14, peaksIncluded: null, comingSoon: true }).map((f) => f.q);
     expect(qs).not.toContain("How am I billed?");
-    expect(qs).toHaveLength(11);
+    expect(qs).toHaveLength(12);
   });
-  it("answers the owner's ten questions plus the team's two, and never calls Peakhour a free plan", () => {
+  it("answers the owner's ten questions plus the team's two and the artifact's theme question, and never calls Peakhour a free plan", () => {
     const faq = shopifyFaq({ trialDays: 14, peaksIncluded: "5,000" });
-    expect(faq).toHaveLength(12);
+    expect(faq).toHaveLength(13);
     expect(faq.map((f) => f.a).join(" ")).not.toMatch(/free (plan|tier)/i);
   });
   it("runs setup, WhatsApp, control, privacy, then pricing", () => {

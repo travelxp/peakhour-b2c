@@ -1,15 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { SOON_TRY, type TryKey } from "./shopify-try-keys";
 import { Cimg } from "./img";
 
 /**
- * "Try it on a sample store": four hands-on demos on the made-up Neel & Co. store, ported from the concept's shop.js.
- * Only jobs the app does today have a demo (assistant, Smart Rails, catalogue health, COD confirmation); the artifact's
- * "win back a cart" and "the Brief" demos are left out because lib/shopify-features does not describe those features.
+ * "Try it on a sample store": six hands-on demos on the made-up Neel & Co. store, ported from the concept's shop.js.
+ * The first four are jobs the app does today (assistant, Smart Rails, catalogue health, COD confirmation). "Win back a
+ * cart" and "The Brief" are in the artifact but have no capability record, so their tabs and panels say "Coming soon".
  * Nothing is sent anywhere. Sample data, labelled as a sample.
  */
-export type TryKey = "ask" | "rails" | "catalog" | "cod";
 export const TRY_EVENT = "cx:try";
 
 const RAIL = [
@@ -28,17 +28,28 @@ const ISS = [
   ["3 products have one photo", "Pages with more photos sell better", "Request photos"],
   ["Bag price differs on Google", "Google says ₹4,699, store says ₹4,499", "Sync to ₹4,499"],
 ] as const;
+const BRIEF = [
+  ["Commerce", "23 orders overnight, ₹41,800. Satin shirt in M down to 6.", "Restock 40"],
+  ["Support", "41 messages. 39 answered, 2 need you.", "Open the 2"],
+  ["Content", "Thursday’s newsletter is drafted.", "Review draft"],
+  ["Growth", "“Festive edit” is your best ad at 4.1× return.", "Add ₹500/day"],
+  ["Presence", "New 2-star review. Reply drafted.", "Send reply"],
+] as const;
 const TABS: { k: TryKey; label: string; img: string }[] = [
   { k: "ask", label: "Ask the assistant", img: "e-support.webp" },
   { k: "rails", label: "See why it suggests", img: "e-commerce.webp" },
   { k: "catalog", label: "Run a catalogue check", img: "e-content.webp" },
   { k: "cod", label: "Confirm a COD order", img: "e-support.webp" },
+  { k: "cart", label: "Abandoned carts", img: "e-growth.webp" },
+  { k: "brief", label: "Read the Brief", img: "e-app.webp" },
 ];
 const META: Record<TryKey, { h: string; d: string; img: string }> = {
   ask: { h: "Ask the shopping assistant", d: "Pick a question a shopper would ask.", img: "e-support.webp" },
   rails: { h: "See why Smart Rails picks these", d: "Every suggestion comes with its reason.", img: "e-commerce.webp" },
   catalog: { h: "Run a catalogue check", d: "Finds what costs you sales, and drafts the fix.", img: "e-content.webp" },
   cod: { h: "Confirm a cash-on-delivery order", d: "You’re the shopper. Reply on WhatsApp.", img: "e-support.webp" },
+  cart: { h: "Recover an abandoned cart", d: "Rohan left two items behind. One reminder is ready.", img: "e-growth.webp" },
+  brief: { h: "Read this morning’s Brief", d: "Overnight, on one page. Try a button.", img: "e-app.webp" },
 };
 const COD_REPLY = ["Confirmed. It ships today. Thank you, Aditi! 🙌", "Here’s your payment link. ₹50 off when you pay now.", "Cancelled. Hope to see you again soon."];
 const COD_STATUS = ["Confirmed · ready to ship", "Payment link sent", "Cancelled · restocked"];
@@ -188,6 +199,70 @@ function Cod() {
   );
 }
 
+function Cart() {
+  const [s, setS] = useState<"idle" | "sent" | "skipped">("idle");
+  return (
+    <>
+      <div style={{ marginTop: 12 }}>
+        {[
+          ["shirt", "Ivory satin shirt, M", "₹2,499"],
+          ["earrings", "Pearl drop earrings", "₹1,299"],
+        ].map(([img, n, p]) => (
+          <div className="srow" key={n}>
+            <div className="pimg">
+              <Cimg src={`${img}.jpg`} w={48} h={48} />
+            </div>
+            <div>
+              <b>{n}</b>
+            </div>
+            <span className="mono">{p}</span>
+          </div>
+        ))}
+      </div>
+      <div className="wa2">
+        <div className="bubble wi">Hi Rohan, your satin shirt is still waiting. Only 4 left in M. Finish your order here: neelandco.in/c/8Kx</div>
+      </div>
+      <div style={{ display: "flex", gap: 8, marginTop: 14, flexWrap: "wrap" }}>
+        {s === "idle" && (
+          <>
+            <button type="button" className="btn dk sm" onClick={() => setS("sent")}>
+              Preview the approval
+            </button>
+            <button type="button" className="btn ln sm" onClick={() => setS("skipped")}>
+              Not now
+            </button>
+          </>
+        )}
+        {s === "sent" && <span className="chip ok">✓ Preview only. Nothing was sent.</span>}
+        {s === "skipped" && <span className="chip">Skipped. No message sent.</span>}
+      </div>
+    </>
+  );
+}
+
+function Brief() {
+  const [done, setDone] = useState<number[]>([]);
+  return (
+    <div style={{ marginTop: 10 }}>
+      {BRIEF.map(([k, v, a], i) => (
+        <div className="srow nb" key={k}>
+          <div>
+            <small className="k">{k}</small>
+            <b style={{ fontWeight: 500 }}>{v}</b>
+          </div>
+          {done.includes(i) ? (
+            <span className="chip ok">✓ Done</span>
+          ) : (
+            <button type="button" className="btn ln sm" onClick={() => setDone((d) => [...d, i])}>
+              {a}
+            </button>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function ShopifyTry() {
   const [k, setK] = useState<TryKey>("ask");
   useEffect(() => {
@@ -206,6 +281,7 @@ export function ShopifyTry() {
           <button key={t.k} type="button" role="tab" id={`tab-${t.k}`} aria-selected={k === t.k} aria-controls="pnl" onClick={() => setK(t.k)}>
             <Cimg src={t.img} w={24} h={29} />
             {t.label}
+            {SOON_TRY.includes(t.k) ? " · soon" : ""}
           </button>
         ))}
       </div>
@@ -267,7 +343,10 @@ export function ShopifyTry() {
           <div className="phd">
             <Cimg src={m.img} w={56} h={68} />
             <div>
-              <h3>{m.h}</h3>
+              <h3>
+                {m.h}
+                {SOON_TRY.includes(k) && <span className="chip wait" style={{ marginLeft: 10, verticalAlign: "middle" }}>Coming soon</span>}
+              </h3>
               <p className="pd">{m.d}</p>
             </div>
           </div>
@@ -275,6 +354,8 @@ export function ShopifyTry() {
           {k === "rails" && <Rails />}
           {k === "catalog" && <Catalog />}
           {k === "cod" && <Cod />}
+          {k === "cart" && <Cart />}
+          {k === "brief" && <Brief />}
         </div>
       </div>
     </>

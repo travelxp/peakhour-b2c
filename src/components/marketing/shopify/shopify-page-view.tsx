@@ -1,3 +1,5 @@
+import type { PlatformSignupMode } from "@/lib/catalog";
+import { trialNote } from "@/lib/trial-copy";
 import Link from "next/link";
 import { StatusChip } from "@/components/marketing/pricing/status-chip";
 import { Breadcrumbs } from "@/components/marketing/seo/breadcrumbs";
@@ -6,17 +8,21 @@ import { ConceptFaq } from "@/components/concept/faq";
 import { Cimg } from "@/components/concept/img";
 import { ConceptPriceCard } from "@/components/concept/price-card";
 import { ConceptRoot } from "@/components/concept/root";
-import { ShopifyTry, TryButton, type TryKey } from "@/components/concept/shopify-try";
+import { ShopifyTry, TryButton } from "@/components/concept/shopify-try";
+import { SOON_TRY, type TryKey } from "@/components/concept/shopify-try-keys";
 import { PeakhourMark } from "@/components/shared/peakhour-logo";
 import type { SignupCta } from "@/lib/catalog";
 import { safeJsonLd } from "@/lib/json-ld";
 import { CHANNELS, suiteModuleSlugs } from "@/lib/pricing-catalog";
 import {
   findBundleTier,
+  formatMonthly,
+  formatOfferMonthly,
   formatPeaks,
   hasMonthlyOffer,
   offerMonthly,
   suiteTrialDays,
+  yearlyPrice,
   type PricingResponse,
 } from "@/lib/pricing";
 import {
@@ -29,6 +35,7 @@ import {
   shopifyHeroTicks,
   shopifyInstallCta,
   shopifyJsonLd,
+  shopifyTrialNote,
   shopifyTrust,
   type ShopifyInstallCta,
 } from "@/lib/shopify-features";
@@ -41,6 +48,20 @@ import { ShopifyOwnerChat } from "./shopify-owner-chat";
 const SHOPIFY_CRUMBS = [
   { label: "Home", href: "/" },
   { label: "Peakhour for Shopify", href: SHOPIFY_SEO.path },
+];
+
+/**
+ * "Six store jobs, handled": the concept artifact's six cards, in its words (owner 2026-12-15: the artifact wins on
+ * copy). The time stamp is a design motif, not a claim. `soon` marks the two jobs no capability record backs yet
+ * (win back a cart, the Brief): they are shown, labelled "Coming soon", and their demos say so too.
+ */
+const JOBS: { k: TryKey; img: string; time: string; h: string; p: string }[] = [
+  { k: "ask", img: "e-support.webp", time: "2:14 am", h: "Shopping assistant", p: "Answers from your real catalogue, sizes and delivery times." },
+  { k: "rails", img: "e-commerce.webp", time: "11:20 am", h: "Smart Rails", p: "“Complete the look” suggestions that say why." },
+  { k: "catalog", img: "e-content.webp", time: "4:00 pm", h: "Catalogue checks", p: "Missing sizes, photos and mismatched prices, with fixes drafted." },
+  { k: "cod", img: "e-support.webp", time: "12:05 pm", h: "COD confirmation", p: "Cash-on-delivery orders confirmed on WhatsApp before they ship." },
+  { k: "cart", img: "e-growth.webp", time: "7:30 pm", h: "Abandoned carts", p: "One friendly reminder, with what goes with it, for your yes." },
+  { k: "brief", img: "e-app.webp", time: "8:00 am", h: "The Brief", p: "Your store’s night, in one message at 8 am." },
 ];
 
 /**
@@ -68,6 +89,7 @@ export function ShopifyPageView({
   country = "DEFAULT",
   comingSoon,
   signup,
+  signupMode,
 }: {
   pricing: PricingResponse | null;
   /** The country `pricing` was fetched for (`resolveCountry`). */
@@ -76,16 +98,25 @@ export function ShopifyPageView({
   comingSoon: boolean;
   /** `signupCta(...)`: what the hero shows in place of Install while coming soon. */
   signup: SignupCta;
+  /** The catalog's signup mode: decides whether a trial starts now or on approval (lib/trial-copy). Left out when the catalog is unreadable: no trial is promised then. */
+  signupMode?: PlatformSignupMode;
 }) {
   const suite = findBundleTier(pricing, "suite");
   const trialDays = suiteTrialDays(pricing);
+  const trialLine = trialNote(trialDays, signupMode);
   const install = shopifyInstallCta({
     comingSoon,
     installHref: CHANNELS.shopify.href,
     signup,
   });
   const peaks = typeof suite?.peaksIncluded === "number" ? formatPeaks(suite.peaksIncluded) : null;
-  const faqs = shopifyFaq({ trialDays, peaksIncluded: peaks, comingSoon });
+  // The cost answer is the catalog's: price (campaign price when one is live), yearly price and Peaks allowance.
+  const cost = suite
+    ? `${suite.name} is ${hasMonthlyOffer(suite.pricing) ? formatOfferMonthly(suite.pricing) : formatMonthly(suite.pricing)} a month${
+        yearlyPrice(suite.pricing) ? `, or ${yearlyPrice(suite.pricing)?.price} a year` : ""
+      }${peaks ? `, with ${peaks} Peaks a month` : ""}.`
+    : null;
+  const faqs = shopifyFaq({ trialDays, peaksIncluded: peaks, cost, comingSoon });
   const jsonLd = shopifyJsonLd({
     url: `${SITE.url.replace(/\/$/, "")}${SHOPIFY_SEO.path}`,
     faqs,
@@ -127,7 +158,7 @@ export function ShopifyPageView({
               </a>
             </div>
             <ul className="sample" style={{ listStyle: "none", padding: 0, display: "flex", flexWrap: "wrap", gap: "4px 18px" }}>
-              {shopifyHeroTicks(trialDays, comingSoon).map((tick) => (
+              {["Works with current Shopify themes", ...shopifyHeroTicks(trialDays, comingSoon)].map((tick) => (
                 <li key={tick}>{tick}</li>
               ))}
             </ul>
@@ -190,12 +221,131 @@ export function ShopifyPageView({
         </div>
       </section>
 
-      {/* What it does: the groups of lib/shopify-features */}
-      <section className="band" id="features" aria-labelledby="features-h">
+      {/* Six store jobs: the artifact's cards */}
+      <section className="band" id="jobs" aria-labelledby="jobs-h" style={{ paddingTop: 40 }}>
         <div className="wrap">
           <p className="kick">Inside your store</p>
+          <h2 id="jobs-h" style={{ marginTop: 16 }}>
+            Six store jobs, handled.
+          </h2>
+          <div className="six">
+            {JOBS.map((j) => (
+              <div className="sx rv" key={j.k}>
+                <Cimg src={j.img} w={56} h={68} />
+                <span className="t">{j.time}</span>
+                <h3>
+                  {j.h}
+                  {SOON_TRY.includes(j.k) && (
+                    <span className="chip wait" style={{ marginLeft: 10, verticalAlign: "middle" }}>
+                      Coming soon
+                    </span>
+                  )}
+                </h3>
+                <p>{j.p}</p>
+                <TryButton k={j.k} />
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Try it */}
+      <section className="band paper" id="try" aria-labelledby="try-h">
+        <div className="wrap">
+          <p className="kick">Try it</p>
+          <h2 id="try-h" style={{ marginTop: 16 }}>
+            Try it on a sample store.
+          </h2>
+          <p className="lede">Neel &amp; Co. is a made-up womenswear brand with Peakhour switched on. Pick a job and do it yourself.</p>
+          <ShopifyTry />
+          <p className="sample">Sample store, sample data.</p>
+        </div>
+      </section>
+
+      {/* Install */}
+      <section className="band ink" id="install" aria-labelledby="install-h" style={{ borderTop: "1px solid var(--line)" }}>
+        <div className="wrap pg2">
+          <div>
+            <p className="kick">{install.kind === "install" ? "Install" : "Coming soon"}</p>
+            {install.kind === "install" ? (
+              <>
+                <h2 id="install-h" style={{ marginTop: 16 }}>
+                  Up and running before lunch.
+                </h2>
+                <div className="st4">
+                  {SHOPIFY_STEPS.map((s, i) => (
+                    <div key={s.title} className="rv">
+                      <b>{i + 1}</b>
+                      <div>
+                        <h3>{s.title}</h3>
+                        <p>{s.body}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <>
+                <h2 id="install-h" style={{ marginTop: 16 }}>
+                  Peakhour for Shopify is coming soon.
+                </h2>
+                <p className="lede">The Shopify App Store listing is not open yet. You can start with Peakhour on peakhour.ai in the meantime.</p>
+              </>
+            )}
+          </div>
+          <div className="ibox">
+            <PeakhourMark className="mx-auto mb-6 size-16" />
+            <h3 style={{ textAlign: "center" }}>{install.kind === "install" ? "Install Peakhour" : "Start with Peakhour"}</h3>
+            {trialDays !== null && trialDays > 0 && (
+              <p style={{ textAlign: "center", color: "var(--dim)", marginTop: 8 }}>
+                {install.kind === "install" ? shopifyTrialNote(trialDays) : trialLine}
+              </p>
+            )}
+            <div style={{ display: "grid", gap: 12, justifyItems: "center", marginTop: 24 }}>
+              <InstallActions install={install} wide />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Pricing */}
+      <section className="band" id="pricing" aria-labelledby="pricing-h">
+        <div className="wrap">
+          <p className="kick">Pricing</p>
+          <h2 id="pricing-h" style={{ marginTop: 18 }}>
+            One team. One price.
+          </h2>
+          {!comingSoon && <p className="lede">One plan, billed through Shopify.</p>}
+          <div style={{ marginTop: 52 }}>
+            <ConceptPriceCard
+              tier={suite ?? null}
+              includedSlugs={suiteModuleSlugs(pricing)}
+              cta={cardCta}
+              openSignup={false}
+              trialWhen={comingSoon ? "on_approval" : "none"}
+              // Coming soon, the button is the peakhour.ai signup, so the card is the plain Suite card: its trial is
+              // not billed through Shopify.
+              channel={comingSoon ? undefined : "shopify"}
+              country={country}
+              scopeAction="/shopify#pricing"
+            />
+          </div>
+        </div>
+      </section>
+
+      <ConceptFaq
+        id="faq"
+        kicker="Shopify questions"
+        title="Before you install."
+        faqs={faqs.map((f) => (f.q === "What does it cost?" ? { ...f, link: { href: "#pricing", label: "See pricing" } } : f))}
+      />
+
+      {/* Every feature, by group (lib/shopify-features): the long list behind the six jobs */}
+      <section className="band" id="features" aria-labelledby="features-h">
+        <div className="wrap">
+          <p className="kick">Every feature</p>
           <h2 id="features-h" style={{ marginTop: 16 }}>
-            {SHOPIFY_GROUPS.length === 6 ? "Six" : SHOPIFY_GROUPS.length} parts of your store, handled.
+            {SHOPIFY_GROUPS.length === 6 ? "Six" : SHOPIFY_GROUPS.length} parts of the app, in full.
           </h2>
           <p className="lede">Every feature here is built, and you stay in charge of all of it. Pick one to try it on the sample store.</p>
           <nav className="jump" aria-label="Jump to a group">
@@ -226,19 +376,6 @@ export function ShopifyPageView({
               );
             })}
           </div>
-        </div>
-      </section>
-
-      {/* Try it */}
-      <section className="band paper" id="try" aria-labelledby="try-h">
-        <div className="wrap">
-          <p className="kick">Try it</p>
-          <h2 id="try-h" style={{ marginTop: 16 }}>
-            Try it on a sample store.
-          </h2>
-          <p className="lede">Neel &amp; Co. is a made-up womenswear brand with Peakhour switched on. Pick a job and do it yourself.</p>
-          <ShopifyTry />
-          <p className="sample">Sample store, sample data.</p>
         </div>
       </section>
 
@@ -274,47 +411,6 @@ export function ShopifyPageView({
       {/* The top comparisons and the directory link (CMP-HUB); only what a visitor can open, nothing while all are drafts on production. */}
       <ShopifyCompareSection />
 
-      {/* Install */}
-      <section className="band ink" id="install" aria-labelledby="install-h" style={{ borderTop: "1px solid var(--line)" }}>
-        <div className="wrap pg2">
-          <div>
-            <p className="kick">{install.kind === "install" ? "Install" : "Coming soon"}</p>
-            {install.kind === "install" ? (
-              <>
-                <h2 id="install-h" style={{ marginTop: 16 }}>
-                  From install to first answer in one sitting.
-                </h2>
-                <div className="st4">
-                  {SHOPIFY_STEPS.map((s, i) => (
-                    <div key={s.title} className="rv">
-                      <b>{i + 1}</b>
-                      <div>
-                        <h3>{s.title}</h3>
-                        <p>{s.body}</p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </>
-            ) : (
-              <>
-                <h2 id="install-h" style={{ marginTop: 16 }}>
-                  Peakhour for Shopify is coming soon.
-                </h2>
-                <p className="lede">The Shopify App Store listing is not open yet. You can start with Peakhour on peakhour.ai in the meantime.</p>
-              </>
-            )}
-          </div>
-          <div className="ibox">
-            <PeakhourMark className="mx-auto mb-6 size-16" />
-            <h3 style={{ textAlign: "center" }}>{install.kind === "install" ? "Install Peakhour" : "Start with Peakhour"}</h3>
-            <div style={{ display: "grid", gap: 12, justifyItems: "center", marginTop: 24 }}>
-              <InstallActions install={install} wide />
-            </div>
-          </div>
-        </div>
-      </section>
-
       {/* The rest of Peakhour */}
       <section className="band paper related-l" aria-labelledby="more-h">
         <div className="wrap">
@@ -326,32 +422,6 @@ export function ShopifyPageView({
         </div>
       </section>
 
-      {/* Pricing */}
-      <section className="band" id="pricing" aria-labelledby="pricing-h">
-        <div className="wrap">
-          <p className="kick">Pricing</p>
-          <h2 id="pricing-h" style={{ marginTop: 18 }}>
-            {comingSoon ? "One plan, everything included." : "One plan, billed through Shopify."}
-          </h2>
-          <div style={{ marginTop: 52 }}>
-            <ConceptPriceCard
-              tier={suite ?? null}
-              includedSlugs={suiteModuleSlugs(pricing)}
-              cta={cardCta}
-              openSignup={false}
-              trialWhen={comingSoon ? "on_approval" : "none"}
-              // Coming soon, the button is the peakhour.ai signup, so the card is the plain Suite card: its trial is
-              // not billed through Shopify.
-              channel={comingSoon ? undefined : "shopify"}
-              country={country}
-              scopeAction="/shopify#pricing"
-            />
-          </div>
-        </div>
-      </section>
-
-      <ConceptFaq id="faq" kicker="Shopify questions" title="Before you install." faqs={faqs} />
-
       {/* Closing */}
       <section className="fin2" aria-labelledby="closing-h">
         <div className="wrap">
@@ -360,7 +430,9 @@ export function ShopifyPageView({
             <p style={{ font: "600 20px var(--hf)", color: "var(--day)" }}>
               {install.kind === "install" ? "Install Peakhour for Shopify" : "Start with Peakhour"}
             </p>
-            <p className="fine" style={{ marginTop: -6 }}>Chatbots answer. Peakhour does the work.</p>
+            <p className="fine" style={{ marginTop: -6 }}>
+              Current themes · No code{install.kind === "install" ? (trialDays !== null && trialDays > 0 ? ` · ${trialDays}-day free trial` : "") : trialLine ? ` · ${trialLine}` : ""}
+            </p>
             <InstallActions install={install} wide />
             <Link className="btn ln" href="/" style={{ color: "var(--day)", borderColor: "var(--line2)" }}>
               See everything Peakhour does
