@@ -237,7 +237,8 @@ export async function verifyMagicLink(
 export async function updateProfile(data: {
   name: string;
   mobile?: string;
-  preferences?: Partial<UserPreferences>;
+  /** A null value clears that preference (the api unsets it); an absent key leaves it alone. */
+  preferences?: { [K in keyof UserPreferences]?: UserPreferences[K] | null };
 }): Promise<{ user: { name: string; mobile: string | null; profileCompleted: boolean; preferences: UserPreferences | null } }> {
   return api.put<{ user: { name: string; mobile: string | null; profileCompleted: boolean; preferences: UserPreferences | null } }>("/v1/auth/profile", data);
 }
