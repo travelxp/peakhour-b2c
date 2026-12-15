@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
   access: { known: true, canDecide: true, canAct: true },
   save: {} as { mutate: ReturnType<typeof vi.fn>; isPending: boolean },
   business: { _id: "b1" } as { _id: string },
+  merchant: "m1" as string | undefined,
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock("@/hooks/use-can-decide-prices", () => ({ useCommerceAccess: () => h.access }));
@@ -15,6 +16,7 @@ vi.mock("@/hooks/use-product-cost", () => ({ useSetProductCost: () => h.save }))
 vi.mock("@/hooks/use-locale", () => ({
   useLocale: () => ({ formatNumber: (n: number, o?: { currency?: string }) => (o?.currency ? `${o.currency} ${n}` : String(n)) }),
 }));
+vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ merchantId: h.merchant }) }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: h.business }) }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
 vi.mock("next/dynamic", () => ({ default: () => () => null }));
@@ -38,12 +40,13 @@ const type = (value: string) => {
   act(() => { set.call(input(), value); input().dispatchEvent(new Event("input", { bubbles: true })); });
 };
 const notice = (over: Partial<Parameters<typeof CostNotice>[0]> = {}) =>
-  <CostNotice worked storeCount={23} loadedCount={23} capped={false} owner="Shopify" anyEditable={false} canShow onShow={() => {}} onRetry={() => {}} retrying={false} {...over} />;
+  <CostNotice read="worked" storeCount={23} loadedCount={23} capped={false} owner="Shopify" anyEditable={false} canShow onShow={() => {}} onRetry={() => {}} retrying={false} {...over} />;
 
 beforeEach(() => {
   h.access = { known: true, canDecide: true, canAct: true };
   h.save = { mutate: vi.fn(), isPending: false };
   h.business = { _id: "b1" };
+  h.merchant = "m1";
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -59,11 +62,15 @@ describe("Cost missing banner", () => {
   });
   it("a failed cost read claims nothing is missing and offers Try again", () => {
     const onRetry = vi.fn();
-    show(notice({ worked: false, storeCount: undefined, onRetry }));
+    show(notice({ read: "failed", storeCount: undefined, onRetry }));
     expect(container.textContent).not.toContain("Costs missing on");
     expect(container.textContent).toContain("says nothing about missing costs");
     act(() => btn("Try again")!.click());
     expect(onRetry).toHaveBeenCalled();
+  });
+  it("while page 1 is still loading it says nothing: no failure, no missing claim", () => {
+    show(notice({ read: "loading", storeCount: undefined }));
+    expect(container.textContent).toBe("");
   });
   it("shows nothing at a count of zero, and admits when only some are in the loaded page", () => {
     show(notice({ storeCount: 0 }));
@@ -75,13 +82,13 @@ describe("Cost missing banner", () => {
 
 describe("Cost per item in the product panel", () => {
   it("is read only where the store owns the field, and says where to change it", () => {
-    show(<CostSection item={item({ costEditable: false, channel: "shopify", unitCost: 12.5 })} worked />);
+    show(<CostSection item={item({ costEditable: false, channel: "shopify", unitCost: 12.5 })} read="worked" />);
     expect(input()).toBeNull();
     expect(container.textContent).toContain("INR 12.5");
     expect(container.textContent).toContain("Set in Shopify");
   });
   it("saves the typed figure as a string, and clears with null", () => {
-    show(<CostSection item={item({ unitCost: 12.5 })} worked />);
+    show(<CostSection item={item({ unitCost: 12.5 })} read="worked" />);
     expect(input().value).toBe("12.5");
     type("13.20");
     act(() => btn("Save")!.click());
@@ -90,14 +97,14 @@ describe("Cost per item in the product panel", () => {
     expect(h.save.mutate).toHaveBeenLastCalledWith({ productId: "p1", cost: null }, expect.anything());
   });
   it("respects minor units and sends nothing for a bad figure", () => {
-    show(<CostSection item={item({ currency: "JPY" })} worked />);
+    show(<CostSection item={item({ currency: "JPY" })} read="worked" />);
     type("12.5");
     act(() => btn("Save")!.click());
     expect(h.save.mutate).not.toHaveBeenCalled();
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("whole number");
   });
   it("shows a 409 in the api's words, and a 5xx in plain ones", () => {
-    show(<CostSection item={item()} worked />);
+    show(<CostSection item={item()} read="worked" />);
     type("5");
     act(() => btn("Save")!.click());
     const o = h.save.mutate.mock.calls[0]![1] as { onError: (e: unknown) => void };
@@ -108,22 +115,36 @@ describe("Cost per item in the product panel", () => {
   });
   it("is read only for an editor, with the reason", () => {
     h.access = { known: true, canDecide: false, canAct: true };
-    show(<CostSection item={item()} worked />);
+    show(<CostSection item={item()} read="worked" />);
     expect(input()).toBeNull();
     expect(container.textContent).toContain("Only an owner or admin can change a cost per item");
   });
   it("a missing cost reads Missing, an unreadable one Not available, never 0", () => {
-    show(<CostSection item={item({ costEditable: false })} worked />);
+    show(<CostSection item={item({ costEditable: false })} read="worked" />);
     expect(container.textContent).toContain("Missing");
-    show(<CostSection item={item({ costEditable: false })} worked={false} />);
+    show(<CostSection item={item({ costEditable: false })} read="failed" />);
     expect(container.textContent).toContain("Not available");
     expect(container.textContent).not.toMatch(/\b0\b/);
   });
   it("a business switch drops a half-typed cost", () => {
-    show(<CostSection item={item()} worked />);
+    show(<CostSection item={item()} read="worked" />);
     type("9");
     h.business = { _id: "b2" };
-    show(<CostSection item={item()} worked />);
+    show(<CostSection item={item()} read="worked" />);
+    expect(input().value).toBe("");
+  });
+  it("a loading cost reads Reading, not Not available", () => {
+    show(<CostSection item={item({ costEditable: false })} read="loading" />);
+    expect(container.textContent).toContain("Reading");
+    expect(container.textContent).not.toContain("Not available");
+    expect(container.textContent).not.toContain("couldn't read");
+    expect(input()).toBeNull();
+  });
+  it("a store switch drops a half-typed cost, even inside one business", () => {
+    show(<CostSection item={item()} read="worked" />);
+    type("9");
+    h.merchant = "m2";
+    show(<CostSection item={item()} read="worked" />);
     expect(input().value).toBe("");
   });
 });

@@ -23,8 +23,9 @@ import { useCommerceMoney } from "@/hooks/use-commerce-money";
 import { useLocale } from "@/hooks/use-locale";
 import { useCommerceAccess } from "@/hooks/use-can-decide-prices";
 import { useSetProductCost } from "@/hooks/use-product-cost";
+import { useActiveStore } from "@/providers/active-store-provider";
 import { useAuth } from "@/providers/auth-provider";
-import { costCell, costDecimals, costOwnerName, costReadWorked, missingCostItems, type CostCell } from "@/lib/product-cost";
+import { costCell, costDecimals, costOwnerName, costReadOf, missingCostItems, type CostCell, type CostRead } from "@/lib/product-cost";
 import { COST_BAD, parseCostInput, writeFailureSentence } from "@/lib/commerce-settings-words";
 import { atBatchCap } from "@/lib/studio-batch-start";
 import { MAX_BATCH_PRODUCTS } from "@/lib/studio-flow";
@@ -117,7 +118,8 @@ function ProductsBody() {
   const filter: ViewFilter = filterRaw === "needs_work" || filterRaw === "healthy" || filterRaw === "cost_missing" ? filterRaw : "all";
   // The store-wide cost count rides on page 1 only (and is absent when the cost read failed), so every page asks page 1 whether the read worked.
   const first = useCommerceCatalog(1, API_PAGE);
-  const costWorked = costReadWorked(first.data);
+  const costRead = costReadOf(first);
+  const costWorked = costRead === "worked";
   const costFormat = useCostFormat();
   const [, setApiPage] = useUrlParam("page", "1");
   const [item, setItem] = useUrlParam("item", "");
@@ -156,7 +158,7 @@ function ProductsBody() {
 
   const items = useMemo(() => query.data?.items ?? [], [query.data]);
   const counts = useMemo(() => productCounts(items), [items]);
-  const missing = useMemo(() => missingCostItems(items, costWorked), [items, costWorked]);
+  const missing = useMemo(() => missingCostItems(items, costRead), [items, costRead]);
   const rows = useMemo(() => {
     const filtered = filter === "cost_missing" ? filterProducts(missing, "all", q) : filterProducts(items, filter, q);
     if (!sortHealth) return filtered;
@@ -183,7 +185,7 @@ function ProductsBody() {
           { key: "all", label: "All", count: counts.all },
           { key: "needs_work", label: "Needs work", count: counts.needs_work },
           { key: "healthy", label: "Healthy", count: counts.healthy },
-          { key: "cost_missing", label: "Cost missing", count: costWorked ? missing.length : "?" },
+          { key: "cost_missing", label: "Cost missing", count: costWorked ? missing.length : costRead === "loading" ? "…" : "?" },
         ]}
         value={filter}
         onChange={(k) => {
@@ -197,7 +199,7 @@ function ProductsBody() {
       {ready ? <VisibilityNote ready={ready} /> : visibility.isError ? <p className="text-micro text-muted-foreground">We couldn&apos;t load your search data just now, so Search visibility shows a dash.</p> : visibility.data ? <p className="text-micro text-muted-foreground">{visibilityNotReady(visibility.data.state)}</p> : null}
 
       <CostNotice
-        worked={costWorked}
+        read={costRead}
         storeCount={first.data?.missingCostCount}
         loadedCount={missing.length}
         capped={capped}
@@ -246,7 +248,9 @@ function ProductsBody() {
         <div className="overflow-hidden rounded-lg border bg-card">
           {view.rows.length === 0 ? (
             <div className="p-4">
-              {filter === "cost_missing" && !costWorked ? (
+              {filter === "cost_missing" && costRead === "loading" ? (
+                <LoadingState shape="list" label="Reading cost per item" />
+              ) : filter === "cost_missing" && !costWorked ? (
                 <ErrorState what="cost per item" reason="So we can't tell which products are missing one. Nothing was changed." onRetry={() => void first.refetch()} />
               ) : filter === "cost_missing" && !q.trim() ? (
                 <EmptyState title="Every product loaded has a cost" text={capped ? "That covers the products loaded on this page. Use the buttons above to look at the others." : "Margins, price tests and offers can use all of them."} />
@@ -287,7 +291,7 @@ function ProductsBody() {
                       onOpen={() => (choosing ? toggleChosen(p.productId) : setItem(p.productId))}
                       visibility={ready ? byProduct.get(p.productId) : undefined}
                       price={money(p.priceMinor, p.currency)}
-                      cost={costCell(p, costWorked)}
+                      cost={costCell(p, costRead)}
                       costFormat={costFormat}
                     />
                   ))}
@@ -304,7 +308,7 @@ function ProductsBody() {
         </div>
 
         {selected ? (
-          <ListingCard item={selected} visibility={ready ? byProduct.get(selected.productId) : undefined} price={money(selected.priceMinor, selected.currency)} costWorked={costWorked} onClose={() => setItem("")} />
+          <ListingCard item={selected} visibility={ready ? byProduct.get(selected.productId) : undefined} price={money(selected.priceMinor, selected.currency)} costRead={costRead} onClose={() => setItem("")} />
         ) : (
           <div className="hidden rounded-lg border border-dashed p-4 text-sm text-muted-foreground lg:block">Pick a product to see what to fix on its listing.</div>
         )}
@@ -367,13 +371,13 @@ function ProductRowView({ p, on, choosing, checked, onToggle, onOpen, visibility
       <td className="px-3 py-2">{v ? <StatusPill tone={visibilityTone(v.tone)}>{v.label}</StatusPill> : <span className="text-muted-foreground" title="Search visibility is not available for this product">—</span>}</td>
       <td className="px-3 py-2 text-right tabular-nums">{price}</td>
       <td className="px-3 py-2 text-right tabular-nums">
-        {cost.kind === "known" ? costFormat(cost.amount, p.currency) : cost.kind === "missing" ? <StatusPill tone="high">Missing</StatusPill> : <span className="text-muted-foreground" title="We couldn't read the cost per item just now">{"\u2014"}</span>}
+        {cost.kind === "known" ? costFormat(cost.amount, p.currency) : cost.kind === "missing" ? <StatusPill tone="high">Missing</StatusPill> : cost.kind === "loading" ? <span className="text-muted-foreground" title="Reading cost per item">…</span> : <span className="text-muted-foreground" title={cost.kind === "not_on_sale" ? "Not on sale, so no cost is needed" : "We couldn't read the cost per item just now"}>{"\u2014"}</span>}
       </td>
     </tr>
   );
 }
 
-function ListingCard({ item, visibility, price, costWorked, onClose }: { item: CatalogItem; visibility: ProductRow | undefined; price: string; costWorked: boolean; onClose: () => void }) {
+function ListingCard({ item, visibility, price, costRead, onClose }: { item: CatalogItem; visibility: ProductRow | undefined; price: string; costRead: CostRead; onClose: () => void }) {
   const pct = listingPct(item.health.qualityScore);
   const v = visibility ? stateLabel(String(visibility.state ?? "")) : null;
   return (
@@ -387,7 +391,7 @@ function ListingCard({ item, visibility, price, costWorked, onClose }: { item: C
         <span className="text-sm font-medium">Listing health · {pct}%</span>
         <Progress value={pct} aria-label={`Listing health ${pct} percent`} />
       </div>
-      <CostSection item={item} worked={costWorked} />
+      <CostSection item={item} read={costRead} />
       {v && (
         <div className="flex flex-col gap-0.5">
           <span className="text-sm font-medium">Search visibility · {v.label}</span>
@@ -417,9 +421,10 @@ function ListingCard({ item, visibility, price, costWorked, onClose }: { item: C
 }
 
 /** The note over the table: how many products have no cost per item, or that the count could not be read. Never claims "missing" without the count. */
-export function CostNotice({ worked, storeCount, loadedCount, capped, owner, anyEditable, canShow, onShow, onRetry, retrying }: { worked: boolean; storeCount: number | undefined; loadedCount: number; capped: boolean; owner: string; anyEditable: boolean; canShow: boolean; onShow: () => void; onRetry: () => void; retrying: boolean }) {
+export function CostNotice({ read, storeCount, loadedCount, capped, owner, anyEditable, canShow, onShow, onRetry, retrying }: { read: CostRead; storeCount: number | undefined; loadedCount: number; capped: boolean; owner: string; anyEditable: boolean; canShow: boolean; onShow: () => void; onRetry: () => void; retrying: boolean }) {
   const { formatNumber } = useLocale();
-  if (!worked) {
+  if (read === "loading") return null;
+  if (read === "failed") {
     return (
       <p role="status" className="flex flex-wrap items-center gap-2 text-micro text-muted-foreground">
         We couldn&apos;t read cost per item just now, so this page says nothing about missing costs.
@@ -443,20 +448,23 @@ export function CostNotice({ worked, storeCount, loadedCount, capped, owner, any
 }
 
 /** Cost per item in the product's panel: read only where the store's platform owns the field, editable (owner or admin) where it does not. */
-export function CostSection({ item, worked }: { item: CatalogItem; worked: boolean }) {
+export function CostSection({ item, read }: { item: CatalogItem; read: CostRead }) {
   const { business } = useAuth();
+  const store = useActiveStore();
   const format = useCostFormat();
-  const cell = costCell(item, worked);
+  const cell = costCell(item, read);
   // An older api sends neither field: there is nothing true to show, so the section stays out.
   if (item.unitCost === undefined && item.costEditable === undefined) return null;
-  const figure = cell.kind === "known" ? format(cell.amount, item.currency) : cell.kind === "missing" ? "Missing" : "Not available";
-  if (item.costEditable !== true) {
+  const figure = cell.kind === "known" ? format(cell.amount, item.currency) : cell.kind === "missing" ? "Missing" : cell.kind === "loading" ? "Reading\u2026" : "Not available";
+  if (item.costEditable !== true || cell.kind === "loading") {
     const owner = costOwnerName(item.channel);
     return (
       <div className="flex flex-col gap-0.5" data-slot="cost-readonly">
         <span className="text-sm font-medium">Cost per item · {figure}</span>
         <span className="text-micro text-muted-foreground">
-          {cell.kind === "unknown"
+          {cell.kind === "loading"
+            ? "Reading the cost per item."
+            : cell.kind === "unknown"
             ? "We couldn't read it just now."
             : `${cell.kind === "missing" ? "Not set" : "Set"} in ${owner}, so it is changed there and arrives with the next sync.`}
         </span>
@@ -464,7 +472,7 @@ export function CostSection({ item, worked }: { item: CatalogItem; worked: boole
     );
   }
   // One editor per product and business: another product or a business switch starts from what is saved, never from a half-typed figure.
-  return <CostEditor key={`${business?._id ?? "none"}:${item.productId}`} item={item} cell={cell} figure={figure} />;
+  return <CostEditor key={`${business?._id ?? "none"}:${store.merchantId ?? "one"}:${item.productId}`} item={item} cell={cell} figure={figure} />;
 }
 
 function CostEditor({ item, cell, figure }: { item: CatalogItem; cell: CostCell; figure: string }) {

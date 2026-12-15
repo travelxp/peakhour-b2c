@@ -44,7 +44,7 @@ export interface RecommendationPage {
   pages: number;
 }
 
-const RECS_KEY = "commerce-recommendations";
+export const RECS_KEY = "commerce-recommendations";
 const SUMMARY_KEY = "commerce-summary";
 
 export function useCommerceRecommendations() {

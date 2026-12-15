@@ -10,11 +10,13 @@ const h = vi.hoisted(() => ({
   save: {} as { mutate: ReturnType<typeof vi.fn>; isPending: boolean },
   business: { _id: "b1" } as { _id: string } | null,
   noStore: false,
+  merchant: "m1" as string | undefined,
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock("@/hooks/use-can-decide-prices", () => ({ useCommerceAccess: () => h.access }));
 vi.mock("@/hooks/use-tax-rate", () => ({ useTaxRate: () => h.q, useSetTaxRate: () => h.save }));
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatNumber: (n: number) => String(n) }) }));
+vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ merchantId: h.merchant }) }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: h.business }) }));
 vi.mock("@/components/commerce/commerce-states", () => ({ isNoStore: () => h.noStore }));
 
@@ -39,6 +41,7 @@ beforeEach(() => {
   h.access = { known: true, canDecide: true, canAct: true };
   h.business = { _id: "b1" };
   h.noStore = false;
+  h.merchant = "m1";
   h.q = { data: view(), isPending: false, error: null, refetch: vi.fn() };
   h.save = { mutate: vi.fn(), isPending: false };
   container = document.createElement("div");
@@ -131,6 +134,47 @@ describe("Tax in your prices card", () => {
     type("9");
     expect(input().value).toBe("9");
     h.business = { _id: "b2" };
+    show();
+    expect(input().value).toBe("");
+  });
+
+  it("tax-inclusive with no rate says price tests and offers wait, and never says the tax is taken out", () => {
+    h.q = { ...h.q, data: view({ taxInclusive: true, taxRatePct: null, source: null, learnedPct: null }) };
+    show();
+    expect(container.textContent).toContain("price tests and offers wait until there is one");
+    expect(container.textContent).not.toContain("takes the tax out");
+  });
+
+  it("an unknown inclusive flag says it is read from the store and margins assume no tax", () => {
+    h.q = { ...h.q, data: view({ taxInclusive: null, taxRatePct: null, source: null, learnedPct: null }) };
+    show();
+    expect(container.textContent).toContain("Peakhour reads this from your store. Until then, margins are worked out as if tax is not included.");
+  });
+
+  it("tax not included takes nothing out", () => {
+    h.q = { ...h.q, data: view({ taxInclusive: false }) };
+    show();
+    expect(container.textContent).toContain("Nothing is taken out");
+  });
+
+  it("after Clear the message follows the returned view: no orders rate means no rate, never 'orders again'", () => {
+    h.q = { ...h.q, data: view({ setPct: 18, taxRatePct: 18, source: "merchant", learnedPct: null }) };
+    show();
+    expect(container.textContent).not.toContain("from your orders again");
+    act(() => btn("Clear my rate")!.click());
+    const o = h.save.mutate.mock.calls[0]![1] as { onSuccess: (v: TaxRateView) => void };
+    act(() => o.onSuccess(view({ taxInclusive: true, taxRatePct: null, source: null, setPct: null, learnedPct: null })));
+    const msg = container.querySelector('[role="status"]')?.textContent ?? "";
+    expect(msg).toContain("no rate now");
+    expect(msg).not.toContain("orders");
+    act(() => o.onSuccess(view({ taxRatePct: 5, setPct: null, learnedPct: 5 })));
+    expect(container.querySelector('[role="status"]')?.textContent).toContain("rate from your orders (5%) again");
+  });
+
+  it("a store switch inside one business drops a half-typed rate", () => {
+    show();
+    type("9");
+    h.merchant = "m2";
     show();
     expect(input().value).toBe("");
   });
