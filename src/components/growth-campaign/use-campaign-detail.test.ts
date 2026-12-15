@@ -56,7 +56,7 @@ describe("★RG-P-09 and RG-P-10 the X campaign page loader", () => {
     const x = {
       listAccounts: vi.fn(async () => ({ accounts: [{ id: "acc1" }, { id: "acc2" }], enabledIds: ["acc1", "acc2"], defaultId: "acc2" })),
       listCampaigns: vi.fn(async (a: string) => (a === "acc2" ? [camp] : [])),
-      listFundingInstruments: vi.fn(async () => [{ id: "fi1", currency: "USD" }, { id: "fi2", currency: "INR" }]),
+      listFundingInstruments: vi.fn(async () => [{ id: "fi1", currency: "USD", description: "Amex" }, { id: "fi2", currency: "INR", description: "Visa 4242" }]),
       listLineItems: vi.fn(async () => [{ id: "li1" }]),
       listPromotedTweets: vi.fn(async () => [{ id: "pt1", tweetId: "77", status: "ACTIVE", approvalStatus: "ACCEPTED" }]),
       ...over,
@@ -71,6 +71,10 @@ describe("★RG-P-09 and RG-P-10 the X campaign page loader", () => {
     expect(d?.account).toBe("acc2");
     expect(d?.currency).toBe("INR");
     expect(x.listCampaigns.mock.calls[0]![0]).toBe("acc2");
+  });
+  it("names the payment method that bills the campaign, in its own currency", async () => {
+    const { loadX } = await mk();
+    expect((await loadX("c9", undefined))?.funding).toBe("Visa 4242 (INR)");
   });
   it("lists the campaign's ads (its promoted posts) instead of asking nothing", async () => {
     const { loadX } = await mk();

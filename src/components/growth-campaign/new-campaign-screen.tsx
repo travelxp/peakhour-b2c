@@ -10,7 +10,7 @@ import { Button } from "@ui-sdk/react/button";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { cn } from "@/lib/utils";
 import { ApiError } from "@/lib/api";
-import { CHANNEL_WORDS, PLAN_GOALS, activeApps, applyWords, channelSharesFor, connectedChannels, draftPlan, focusChannelFrom, planUnclearQuestion, withFocusChannel, type PlanDraftAnswer, type PlanGoalKey, type PlanSuggestion } from "@/lib/api/campaign-plan";
+import { CHANNEL_WORDS, PLAN_GOALS, activeApps, applyWords, channelSharesFor, connectedChannels, draftPlan, focusChannelFrom, planUnclearQuestion, withFocusChannel, withMetaBoostPost, type PlanDraftAnswer, type PlanGoalKey, type PlanSuggestion } from "@/lib/api/campaign-plan";
 import { PEAKS_ACTIONS } from "@/lib/api/peaks";
 import { usePeaksQuote, quoteTokenFor } from "@/hooks/use-peaks-quote";
 import { useAuth } from "@/providers/auth-provider";
@@ -22,6 +22,8 @@ import { ActionButton, PillButton } from "./sdk-controls";
 import { usePlanContext } from "./use-plan-context";
 import { localDay, useCreatePlan, usePlanDraftFromData, usePlanDrafts, usePlanSuggestions, usePlanWords } from "./use-plan-drafts";
 import { storeDraftBasis } from "./draft-basis";
+import { boostPostFromParams, metaPostKind } from "@/lib/boost-link";
+import { useMetaPostChoices } from "./meta-post-row";
 
 /** Starters that fill the box and spend nothing. They are phrasings, not facts. */
 export const STARTERS: ReadonlyArray<{ goal: PlanGoalKey; text: string; why: string }> = [
@@ -60,7 +62,12 @@ export function draftErrorLine(err: unknown, fromWords = true): string {
 /** The body of New campaign (the page supplies the frame, title and steps): the box is the only action; nothing spends until the plan is started. */
 export function NewCampaignScreen() {
   const router = useRouter();
-  const focus = focusChannelFrom(useSearchParams()?.get("channel"));
+  const params = useSearchParams();
+  const focus = focusChannelFrom(params?.get("channel"));
+  /** "Open in Growth" from a Facebook or Instagram post: the Boost a post goal with that post chosen. Cleared by the chip below; never spends. */
+  const linkedPost = React.useMemo(() => boostPostFromParams((k) => params?.get(k)), [params]);
+  const linkedId = linkedPost?.id;
+  const [boostPost, setBoostPost] = React.useState(linkedPost);
   const { drafts: allDrafts, ready: draftsReady, isError: draftsError, refetch: refetchDrafts } = usePlanDrafts();
   const planCtx = usePlanContext();
   const create = useCreatePlan();
@@ -69,7 +76,17 @@ export function NewCampaignScreen() {
   const queryClient = useQueryClient();
   const { org, orgs } = useAuth();
   const canWords = driveAbilities(orgs?.find((o) => o._id === org?._id)?.role).canEdit;
-  const [goal, setGoal] = React.useState<PlanGoalKey>(focus === "linkedin" ? "boost_post" : "orders");
+  const [goal, setGoalState] = React.useState<PlanGoalKey>(focus === "linkedin" || linkedPost ? "boost_post" : "orders");
+  /** Every way the goal changes: a post to boost goes with the Boost a post goal alone, so any other goal drops it. */
+  const setGoal = React.useCallback((g: PlanGoalKey) => { setGoalState(g); if (g !== "boost_post") setBoostPost(null); }, []);
+  // The same page opened again from another post's link (the URL changes, the page does not remount): follow the URL.
+  const linkSeen = React.useRef(linkedId);
+  React.useEffect(() => {
+    if (linkSeen.current === linkedId) return;
+    linkSeen.current = linkedId;
+    setBoostPost(linkedPost);
+    if (linkedPost) setGoalState("boost_post");
+  }, [linkedId, linkedPost]);
   const [question, setQuestion] = React.useState<string | null>(null);
   const [failure, setFailure] = React.useState<string | null>(null);
   const [text, setText] = React.useState("");
@@ -84,6 +101,12 @@ export function NewCampaignScreen() {
   const drafts = allDrafts;
   const peakhourDrafts = drafts.filter((p) => p.draftedBy);
   const myDrafts = drafts.filter((p) => !p.draftedBy);
+
+  // The post's own words, from the Page or Instagram account saved for this business. A link's `label` is only a placeholder until these arrive, and is never saved.
+  const kind = boostPost ? metaPostKind(boostPost.id) : null;
+  const postChoices = useMetaPostChoices({ facebook: kind === "facebook", instagram: kind === "instagram" });
+  const fetchedLabel = boostPost ? postChoices.items.find((i) => i.value === boostPost.id)?.label : undefined;
+  const postLabel = fetchedLabel ?? (postChoices.isPending ? boostPost?.label : undefined);
 
   const tokens = React.useMemo(() => parseBrief(text), [text]);
   const sentence = text.trim();
@@ -112,7 +135,7 @@ export function NewCampaignScreen() {
       }
       const drafted = await draftFromData({ ...brief, goal: fields?.goal ?? goal, budget: fields?.budget ?? brief.budget, offer: fields?.offer ?? brief.offer }, now);
       let plan = fields ? applyWords(drafted.plan, fields) : drafted.plan;
-      plan = applyChips(withFocusChannel(plan, focus, planCtx.connections), chips);
+      plan = withMetaBoostPost(applyChips(withFocusChannel(plan, focus, planCtx.connections), chips), boostPost);
       // A split that no longer fits the apps now on (a tapped chip or a sentence changed them) is dropped, and the sentence that described it with it: the page never says "split by cost per result" over a split Start would not use.
       let basis = drafted.basis;
       if (plan.channelShares && !channelSharesFor(plan.channelShares, activeApps(plan))) {
@@ -186,7 +209,14 @@ export function NewCampaignScreen() {
     <>
       <section aria-labelledby="prompt-q" className="space-y-4 rounded-lg border bg-card p-4">
         <h2 id="prompt-q" className="font-display text-base font-semibold">What do you want more of?</h2>
-        {focus && <p className="text-sm text-muted-foreground">Starting from {CHANNEL_WORDS[focus]}. Pick a post to put money behind on the next step.</p>}
+        {boostPost && goal === "boost_post" && (
+          <p className="flex flex-wrap items-center gap-2 text-sm" data-testid="boost-post-chosen">
+            <span className="text-muted-foreground">Boosting your {kind === "facebook" ? "Facebook" : "Instagram"} post</span>
+            {postLabel && <span className="rounded-md bg-brand-soft px-2 py-0.5 text-brand-ink">{postLabel}</span>}
+            <Button aria-label="Pick the post later" onClick={() => setBoostPost(null)} className="rounded-md border px-2 py-0.5 text-xs outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring">Pick the post later</Button>
+          </p>
+        )}
+        {focus && !boostPost && <p className="text-sm text-muted-foreground">Starting from {CHANNEL_WORDS[focus]}. Pick a post to put money behind on the next step.</p>}
         <div role="group" aria-label="Goal" className="flex flex-wrap gap-2">
           {PLAN_GOALS.map((g) => (
             <PillButton key={g.key} aria-label={`Goal: ${g.label}`} pressed={goal === g.key} onPressedChange={() => { setGoal(g.key); setPicked(null); }}>{g.label}</PillButton>

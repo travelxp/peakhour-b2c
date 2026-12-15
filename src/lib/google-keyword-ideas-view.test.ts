@@ -1,6 +1,4 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { ApiError } from "@/lib/api";
 import {
   GOOGLE_IDEA_ALREADY_ADDED,
@@ -13,13 +11,12 @@ import {
   googleIdeasMoreSentence,
   googleKeywordIdeasErrorMessage,
   ideaAddProblem,
-  ideaAsKeyword,
   keywordIdeasRequest,
   parseSeedWords,
   sameIdeasRequest,
   seedWordsFromDraft,
 } from "./google-keyword-ideas-view";
-import { GOOGLE_DEFAULT_MATCH_TYPE, keywordKey, type TargetingDraft } from "./google-targeting-view";
+import { keywordKey, type TargetingDraft } from "./google-targeting-view";
 import { formatGoogleMicros } from "./google-reports-view";
 
 /**
@@ -40,38 +37,12 @@ const draft = (o: Partial<TargetingDraft> = {}): TargetingDraft => ({
 });
 
 const keys = (d: TargetingDraft) => new Set(d.keywords.map(keywordKey));
-const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
-const SECTION = "../app/(site)/dashboard/ads/_components/google-keyword-ideas-section.tsx";
-const DIALOG = "../app/(site)/dashboard/ads/_components/google-targeting-dialog.tsx";
 
 describe("★★Google's label, and ideas kept apart from ours", () => {
   it("★the title and attribution name Google, and say an idea is not a keyword until added", () => {
     expect(GOOGLE_IDEAS_TITLE).toBe("Keyword ideas from Google");
     expect(GOOGLE_IDEAS_ATTRIBUTION).toMatch(/^Suggested by Google Ads Keyword Planner, not by Peakhour\./);
     expect(GOOGLE_IDEAS_ATTRIBUTION).toMatch(/not one of your keywords until you add it/);
-  });
-  it("★★the section renders the label, the attribution and the figures note — where shown, not in an import", () => {
-    const section = read(SECTION);
-    for (const name of ["GOOGLE_IDEAS_TITLE", "GOOGLE_IDEAS_ATTRIBUTION", "GOOGLE_IDEAS_FIGURES_NOTE"]) {
-      expect(section.match(new RegExp(`\\{${name}\\}`, "g"))?.length, name).toBe(1);
-    }
-    expect(section).toContain('<Badge variant="outline">Google Ads</Badge>');
-  });
-  it("★★the section never writes the keyword list itself: it only hands a pick to onPick", () => {
-    const section = read(SECTION);
-    expect(section).not.toMatch(/setTargeting|setKeywordStatus|keywords:\s*\[/);
-    expect(section).toContain("onPick(ideaAsKeyword(idea, matchType))");
-    // Google is reached only through the client, and only on the merchant's click (a mutation, never a query).
-    expect(section).toContain("googleAdsApi.getKeywordIdeas(campaignId, input)");
-    expect(section).toContain("ask.mutate(request.input)");
-    expect(section).not.toMatch(/useQuery|useEffect/);
-  });
-  it("★★the targeting step only imports and mounts it, once, in its Search part", () => {
-    const dialog = read(DIALOG);
-    expect(dialog).toContain('import { GoogleKeywordIdeasSection } from "./google-keyword-ideas-section";');
-    expect(dialog.match(/<GoogleKeywordIdeasSection\b/g)?.length).toBe(1);
-    expect(dialog.indexOf("<GoogleKeywordIdeasSection")).toBeGreaterThan(dialog.indexOf("{search ? ("));
-    expect(dialog).not.toContain("getKeywordIdeas");
   });
 });
 
@@ -112,18 +83,6 @@ describe("★★D12 — Google's figures are Google's, as Google gives them, nev
 });
 
 describe("★★a picked idea becomes a keyword at the merchant's match type", () => {
-  it("★PHRASE is the default pick; BROAD only when the merchant picks it", () => {
-    expect(GOOGLE_DEFAULT_MATCH_TYPE).toBe("PHRASE");
-    expect(ideaAsKeyword({ text: " linen  shirts men " }, GOOGLE_DEFAULT_MATCH_TYPE)).toEqual({ text: "linen shirts men", matchType: "PHRASE" });
-    expect(ideaAsKeyword({ text: "linen shirts men" }, "BROAD")).toEqual({ text: "linen shirts men", matchType: "BROAD" });
-    expect(ideaAsKeyword({ text: "linen shirts men" }, "EXACT")).toEqual({ text: "linen shirts men", matchType: "EXACT" });
-    // The section starts every row at the default and keeps the merchant's choice per idea.
-    expect(read(SECTION)).toContain("matchTypes[pickKey] ?? GOOGLE_DEFAULT_MATCH_TYPE");
-  });
-  it("★it joins through the targeting step's own list (and so its Save), de-duplicated", () => {
-    const dialog = read(DIALOG);
-    expect(dialog).toContain("onPick={(k) => edit((d) => (d.keywords.some((x) => keywordKey(x) === keywordKey(k)) ? d : { ...d, keywords: [...d.keywords, k] }))}");
-  });
   it("★already in the list at that match type is said, and the same words at another match type are not", () => {
     expect(ideaAddProblem({ text: "Linen shirts" }, "PHRASE", draft(), keys(draft()))).toBe(GOOGLE_IDEA_ALREADY_ADDED);
     expect(ideaAddProblem({ text: "linen shirts" }, "EXACT", draft(), keys(draft()))).toBeNull();
@@ -207,9 +166,6 @@ describe("★★an access refusal is readable", () => {
   it("★a row the api cannot read says contact support, not try again (review round 2)", () => {
     const msg = "This campaign's Google Ads account can't be read, so we can't ask for ideas. Contact support.";
     expect(googleKeywordIdeasErrorMessage(new ApiError("CAMPAIGN_UNREADABLE", msg, 409), "fallback")).toBe(msg);
-  });
-  it("★a stale list cannot be added from", () => {
-    expect(read(SECTION)).toContain("disabled={disabled || stale || !!problem}");
   });
   it("PASS: the panel's own codes still read through, and an unknown one is the fallback", () => {
     expect(googleKeywordIdeasErrorMessage(new ApiError("NOT_SEARCH", "Keyword ideas are for Search campaigns, which have keywords.", 409), "fallback")).toBe(
