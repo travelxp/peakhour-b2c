@@ -70,13 +70,13 @@ export function ConceptPillarPage({
   const children = hubChildren(page, hub);
   const related = [...hub.related, ...children];
   const Hero = MOCKS[concept.jobs[0].mock];
-  const wholeTeam = "Commerce, Content, Growth, Support and Presence, in one plan.";
+  const wholeTeam = "Set up Commerce, Content, Growth, Support and Presence from one account.";
 
   return (
     <ConceptRoot>
       <JsonLd data={breadcrumbListLd(hub.crumbs)} />
       <JsonLd data={faqPageLd(faqs)} />
-      <div className="pp">
+      <div className="ppg">
         <section className="phx" data-p={concept.key} aria-labelledby="hero-h">
           <div className="wrap pg2">
             <div>
@@ -335,7 +335,7 @@ export function ConceptPillarPage({
           <div className="wrap">
             <h2 id="start-h">Your next peak hour is already on its way.</h2>
             <div className="jf">
-              <p style={{ font: "600 20px var(--hf)", color: "var(--day)" }}>Get the whole team</p>
+              <p style={{ font: "600 20px var(--hf)", color: "var(--day)" }}>Set up the whole team</p>
               <p className="fine" style={{ marginTop: -6 }}>
                 {wholeTeam}
               </p>

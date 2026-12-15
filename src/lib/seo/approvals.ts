@@ -21,9 +21,9 @@ export type { PageApproval } from "./approvals-format";
 
 export const PAGE_APPROVALS: readonly PageApproval[] = [
   // approvals:begin
-  { pageId: "commerce", contentHash: "sha256:29fa20f419c134fba73837b283a6682f171160b44c3bd807c326cfb2be550a9b", reviewer: "owner", approvedAt: "2026-12-15", source: "placeholder" },
+  { pageId: "commerce", contentHash: "sha256:8bfc190a734987db58dcf7395651babe70f2b5fd191ea533dc7c57964ccf13e3", reviewer: "owner", approvedAt: "2026-12-15", source: "placeholder" },
   { pageId: "contact", contentHash: "sha256:7d80b860a091f48754609a7e845956705b55e06506430dd36dc8dfc1a99cb7e4", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
-  { pageId: "content", contentHash: "sha256:8d534902907322d556c62f3bbd30c90432aa036ae0277e05ec101acdc84907eb", reviewer: "owner", approvedAt: "2026-12-15", source: "placeholder" },
+  { pageId: "content", contentHash: "sha256:1cd351b933797888a29753afe52999160d9858bcd45beb71795dc55800968359", reviewer: "owner", approvedAt: "2026-12-15", source: "placeholder" },
   { pageId: "feature.peakhour.summit", contentHash: "sha256:a40919d3b3db58f93a26dfc61a38333f54a47af14ff2caa92c3fec8ee18d33af", reviewer: "owner", approvedAt: "2026-11-26", source: "placeholder" },
   { pageId: "features.brand.voice", contentHash: "sha256:01f0bb84506f257795c4143b84e3258e6ccdcf2960527faab8486c731ebdcd64", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "features.google.business.profile.management", contentHash: "sha256:06c9b20a4b6bc950f667a9bc84e8897f90b6c40e1804929e0f9e61f2adc3fcf8", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
@@ -31,7 +31,7 @@ export const PAGE_APPROVALS: readonly PageApproval[] = [
   { pageId: "features.local.listing.health", contentHash: "sha256:4e491d3eaed5a350524ec803e42af05141b97353f18798f587af13793c3b0518", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "features.review.management", contentHash: "sha256:f4d5cfed5be477bcd91a9bd484bbe9370b99d659df51b746b2b3fd3d5fd629d8", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "features.social.media.content", contentHash: "sha256:376ca1ae851c2d376de4717c3ed6bdef9f8e7bb895b42df38469040ce88157ef", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
-  { pageId: "growth", contentHash: "sha256:fe5a4acb86a900299117edd0f4b62f0a07330bf4de22a92c08ca54af78cac383", reviewer: "owner", approvedAt: "2026-12-15", source: "placeholder" },
+  { pageId: "growth", contentHash: "sha256:88698cff2c3ca3d5bc1c52630c99ddae434f25b506781911c975305b38bce3c1", reviewer: "owner", approvedAt: "2026-12-15", source: "placeholder" },
   { pageId: "home", contentHash: "sha256:02549be857b9fedc8f58a772efd5540de66b3233ab1f0bece7f105b0fe42895c", reviewer: "owner", approvedAt: "2026-12-15", source: "placeholder" },
   { pageId: "how.it.works", contentHash: "sha256:e3c21e960d62e56d00cc40ded4ae90b3a51f9ca96963e478f16aefc891990a3b", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "integrations.beehiiv", contentHash: "sha256:22ead43827f2fa79fd78af8b3743aa5370834e789ab166dd60ed1c7a17d89235", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
@@ -50,7 +50,7 @@ export const PAGE_APPROVALS: readonly PageApproval[] = [
   { pageId: "legal.privacy", contentHash: "sha256:013fac6ef2d1a2ccf1630c679fcbd1585ff5b14c9cb1ce51c953b63a4c27f775", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "legal.terms", contentHash: "sha256:2e63e835d63150fdd550774852bd84e382dd6fef5d4c4f83ae23420a8d495a3a", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "peaks", contentHash: "sha256:12b08d741ef1863e80370b092c018b3fb0bfd6957db3be52717d80461fe27017", reviewer: "owner", approvedAt: "2026-11-26", source: "placeholder" },
-  { pageId: "presence", contentHash: "sha256:fca38d7aed317c25f3be2f609559820c856187806ab3262b922248c2d2c27a78", reviewer: "owner", approvedAt: "2026-12-15", source: "placeholder" },
+  { pageId: "presence", contentHash: "sha256:e4f8e22b0d1b39b4fcf06ae137bc83e3f259d493472b95e7f2d2a31406e08a3e", reviewer: "owner", approvedAt: "2026-12-15", source: "placeholder" },
   { pageId: "pricing", contentHash: "sha256:adb1094335585d05d2603780ac2837bcd682fc15fda05d3ae271a874d9d4f842", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "pricing.teams", contentHash: "sha256:4dad2e536b8b521b82f2d90003e0253d9c5c5a8862fee9fafcf90352390411d1", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "shopify", contentHash: "sha256:a1d7d87413ad2f4fd6f93f896100559c758f66fd92f6260b80fcf573696702af", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
@@ -72,7 +72,7 @@ export const PAGE_APPROVALS: readonly PageApproval[] = [
   { pageId: "shopify.features.seo.audit", contentHash: "sha256:95e517773cc0ea1b4bc1a7b72e5e003df188116c5f4edc0df2b269f54748eea4", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "shopify.features.whatsapp.ai.shopping", contentHash: "sha256:8058ed3f8e70c0042ec0a00da096c7f2f59643046634f71b473bc111911cfd37", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "shopify.features.whatsapp.cod.confirmation", contentHash: "sha256:9f6a639aeb0d054916ba36dcfef0648bda52439653e3e707ebb6d5333041d361", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
-  { pageId: "support", contentHash: "sha256:a5e3d07caf8dde2242cfde688c371ccdfeafe6cc6da1d58ca7f3d0d11a93f187", reviewer: "owner", approvedAt: "2026-12-15", source: "placeholder" },
+  { pageId: "support", contentHash: "sha256:486dd23618ee11f7aa17d63c8b312b10081d4c808bbd96584bb9bdb42c9e9ccc", reviewer: "owner", approvedAt: "2026-12-15", source: "placeholder" },
   { pageId: "trust.data.processing", contentHash: "sha256:df3c389f72989d2c04771038f5784429115c35d6e651886f9a517c948120910c", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   // approvals:end
 ];

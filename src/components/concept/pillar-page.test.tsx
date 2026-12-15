@@ -29,7 +29,7 @@ describe("the five pillar pages", () => {
       expect(html.match(/<h1[ >]/g)).toHaveLength(1);
       expect(html).toContain("Sample store and data");
       expect(html).toContain("Start now");
-      expect(html).not.toMatch(/AI credits|Free plan|14-day|Get started free/i);
+      expect(html).not.toMatch(/AI credits|Free plan|14-day|Get started free|Win back carts|Growth plan|no credit card|in one plan/i);
       // the team ring links every other pillar
       for (const other of Object.keys(HUBS)) if (other !== id) expect(html).toContain(`href="/${other}"`);
     });

@@ -72,9 +72,9 @@ export const COMMERCE_CONCEPT: PillarConcept = {
     { title: "Approve the first fixes", body: "Then watch the overnight sales roll in." },
   ],
   team: [
-    { key: "content", note: "Tells Content what’s in stock, so posts never promote what’s gone." },
-    { key: "growth", note: "Tells Growth when stock runs low, so ads slow down in time." },
-    { key: "support", note: "Shares orders and stock, so every answer is right." },
+    { key: "content", note: "Shares your catalogue with Content, so posts are about real products." },
+    { key: "growth", note: "Sends you a WhatsApp when a selling product is about to run out." },
+    { key: "support", note: "Will share orders and stock, so answers come from real data." },
     { key: "presence", note: "Keeps product details the same everywhere." },
   ],
   connects: [
@@ -127,9 +127,9 @@ export const CONTENT_CONCEPT: PillarConcept = {
     { title: "Approve the week", body: "Edit anything. It learns from every change." },
   ],
   team: [
-    { key: "commerce", note: "Knows your stock, prices and sizes for every post." },
+    { key: "commerce", note: "Knows your catalogue for every post." },
     { key: "support", note: "Turns the most-asked questions into posts." },
-    { key: "growth", note: "Hands the best posts to Growth for ads." },
+    { key: "growth", note: "Lets you boost a published LinkedIn post into an ad." },
     { key: "presence", note: "Keeps your Google posts fresh too." },
   ],
   connects: [
@@ -192,10 +192,10 @@ export const GROWTH_CONCEPT: PillarConcept = {
     { title: "Approve, then CONFIRM", body: "Plans need your yes. Spending needs your CONFIRM." },
   ],
   team: [
-    { key: "commerce", note: "Knows which products have stock to sell." },
-    { key: "content", note: "Uses your best posts as ad ideas." },
-    { key: "support", note: "Learns what shoppers ask before they buy." },
-    { key: "presence", note: "Sees how people find you on Google." },
+    { key: "commerce", note: "Knows your catalogue and stock." },
+    { key: "content", note: "Lets you boost a published LinkedIn post into an ad." },
+    { key: "support", note: "Shows what shoppers ask your assistant before they buy." },
+    { key: "presence", note: "Search tracking for Google is coming soon." },
   ],
   connects: [
     { key: "meta_ads", name: "Meta Ads", logo: "meta", record: "live" },
@@ -218,7 +218,7 @@ export const SUPPORT_CONCEPT: PillarConcept = {
   key: "support",
   kicker: "Peakhour Support",
   h1: ["Answers every customer,", "in seconds."],
-  lede: "Answers shoppers on WhatsApp and site chat in seconds, confirms COD orders and hands you only what needs you.",
+  lede: "Coming soon: answers shoppers on WhatsApp and site chat in seconds and hands you only what needs you. Confirming COD orders on WhatsApp works today.",
   status: status("support.whatsapp_support", "whatsapp"),
   statusNote:
     "Coming soon: answering shoppers on WhatsApp and handing you the ones that need a person. Live today: cash-on-delivery confirmations on WhatsApp, and a list of what shoppers asked your assistant that it could not answer.",
@@ -228,7 +228,7 @@ export const SUPPORT_CONCEPT: PillarConcept = {
       "support.whatsapp_support",
       "whatsapp",
       "Replies in seconds",
-      "Every chat answered. Day or night.",
+      "Every chat answered, day or night, once it opens.",
       "Product, order and delivery questions answered on WhatsApp and site chat, from your real orders and policies.",
       "convo",
     ),
@@ -250,15 +250,15 @@ export const SUPPORT_CONCEPT: PillarConcept = {
     ),
   ],
   steps: [
-    { title: "Connect WhatsApp and your store", body: "Your business number, your orders." },
-    { title: "Teach it your policies", body: "Returns, delivery, sizing. In plain words." },
-    { title: "Choose what needs you", body: "Everything else gets answered." },
+    { title: "Connect WhatsApp and your store", body: "Your business number, your orders. COD confirmation works today." },
+    { title: "Teach it your policies", body: "Returns, delivery, sizing. In plain words, once replies open." },
+    { title: "Choose what needs you", body: "Everything else will get answered." },
   ],
   team: [
-    { key: "commerce", note: "Answers from your live catalogue and orders." },
-    { key: "content", note: "Passes the most-asked questions to Content." },
-    { key: "growth", note: "Shares what shoppers ask before they buy." },
-    { key: "presence", note: "Keeps answers in line with your Google profile." },
+    { key: "commerce", note: "Will answer from your live catalogue and orders." },
+    { key: "content", note: "Shows what shoppers asked that your assistant could not answer." },
+    { key: "growth", note: "Shows the questions shoppers ask before they buy." },
+    { key: "presence", note: "Answers will line up with your Google profile." },
   ],
   connects: [
     { key: "whatsapp", name: "WhatsApp Business", logo: "whatsapp", record: "live" },
@@ -269,7 +269,7 @@ export const SUPPORT_CONCEPT: PillarConcept = {
       q: "Can I see what it couldn’t answer?",
       a: "Yes. Every unanswered question is listed so you can teach it. A shared inbox is coming soon.",
     },
-    { q: "Does it replace me?", a: "No. It answers the repeat questions and hands you the ones that need a person." },
+    { q: "Does it replace me?", a: "No. When replies open, it will answer the repeat questions and hand you the ones that need a person." },
     {
       q: "Which channels does it cover?",
       a: "WhatsApp and your website chat. The WhatsApp support assistant is coming soon; shoppers can already ask your shopping assistant on your site and on WhatsApp.",
@@ -322,10 +322,10 @@ export const PRESENCE_CONCEPT: PillarConcept = {
     { title: "See your listing score", body: "The next fixes, in order, and an email when something changes." },
   ],
   team: [
-    { key: "commerce", note: "Keeps product and store details the same everywhere." },
-    { key: "content", note: "Shares your posts to your Google profile." },
-    { key: "support", note: "Answers line up with what Google shows." },
-    { key: "growth", note: "Search trends feed into campaigns." },
+    { key: "commerce", note: "Product and store details come from Commerce." },
+    { key: "content", note: "Lets you prepare Google posts for your approval." },
+    { key: "support", note: "Answers will line up with your Google profile." },
+    { key: "growth", note: "Search tracking is coming soon." },
   ],
   connects: [
     { key: "google_business_profile", name: "Google Business Profile", logo: "gbp", record: "beta" },
