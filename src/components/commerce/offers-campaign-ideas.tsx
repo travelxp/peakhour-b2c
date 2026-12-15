@@ -7,7 +7,9 @@ import { EmptyState } from "@/components/console/page-states";
 import { useDismissOfferIdea } from "@/hooks/use-commerce-offers";
 import { useCommerceAccess } from "@/hooks/use-can-decide-prices";
 import type { Recommendation } from "@/hooks/use-commerce-recommendations";
+import { useLocale } from "@/hooks/use-locale";
 import { SAFETY_REASON } from "@/lib/commerce-decide";
+import { ideaCostWords } from "@/lib/api/commerce-offers";
 
 export const NO_CAMPAIGN_TITLE = "No campaign ideas waiting";
 export const NO_CAMPAIGN_TEXT = "Peakhour writes a set of campaign ideas every night when it finds something worth promoting. Nothing is charged when it finds none.";
@@ -16,6 +18,7 @@ export const NO_CAMPAIGN_TEXT = "Peakhour writes a set of campaign ideas every n
 export function CampaignIdeas({ ideas }: { ideas: Recommendation[] }) {
   const { canAct } = useCommerceAccess();
   const dismiss = useDismissOfferIdea();
+  const { formatNumber } = useLocale();
   if (ideas.length === 0) return <EmptyState title={NO_CAMPAIGN_TITLE} text={NO_CAMPAIGN_TEXT} />;
   return (
     <ul aria-label="Campaign ideas" className="flex flex-col rounded-lg border bg-card px-4">
@@ -26,6 +29,7 @@ export function CampaignIdeas({ ideas }: { ideas: Recommendation[] }) {
             <span className="flex min-w-48 flex-1 flex-col gap-px">
               <b>{i.title}</b>
               {(i.reasonSummary || i.subtitle) && <span className="text-micro text-muted-foreground">{i.reasonSummary || i.subtitle}</span>}
+              <span className="text-micro text-muted-foreground">Written by Peakhour · {ideaCostWords({ peaksCharged: i.peaksCharged ?? null, peaksUnits: i.peaksUnits ?? null }, (n) => formatNumber(n, { maximumFractionDigits: 2 }))}</span>
             </span>
             <Button asChild size="sm" variant="outline"><Link href="/dashboard/growth/campaigns/new">Plan a campaign</Link></Button>
             <Button

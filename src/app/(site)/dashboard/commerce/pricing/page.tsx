@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { PricingHeaderActions, PricingPage, PricingProvider } from "@/components/commerce/pricing-page";
+import { WhenStore } from "@/components/commerce/store-required";
 
 export const metadata: Metadata = {
   title: "Pricing · Commerce",
@@ -14,7 +15,7 @@ export default function Page() {
         <PageHeader
           title="Pricing"
           description="Small, timed price tests on slow products. Each test stops if it would go below your margin floor."
-          actions={<PricingHeaderActions />}
+          actions={<WhenStore><PricingHeaderActions /></WhenStore>}
         />
         <PricingPage />
       </PricingProvider>

@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { WindowPicker } from "@/components/console/window-picker";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { ReviewsPage } from "@/components/commerce/reviews-page";
+import { WhenStore } from "@/components/commerce/store-required";
 
 export const metadata: Metadata = {
   title: "Product reviews · Commerce",
@@ -21,7 +22,7 @@ export default function Page() {
             <Link href="/dashboard/presence/reviews" className="underline">Presence › Reviews</Link>.
           </>
         }
-        actions={<Suspense fallback={null}><WindowPicker /></Suspense>}
+        actions={<WhenStore><Suspense fallback={null}><WindowPicker /></Suspense></WhenStore>}
       />
       <Suspense fallback={null}>
         <ReviewsPage />

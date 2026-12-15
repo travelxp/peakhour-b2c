@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { WindowPicker } from "@/components/console/window-picker";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { CartsPage } from "@/components/commerce/win-back";
+import { WhenStore } from "@/components/commerce/store-required";
 
 export const metadata: Metadata = {
   title: "Abandoned carts · Commerce",
@@ -15,7 +16,7 @@ export default function Page() {
       <PageHeader
         title="Abandoned carts"
         description="Peakhour sends a WhatsApp reminder to shoppers who leave a cart, if they agreed to messages."
-        actions={<Suspense fallback={null}><WindowPicker /></Suspense>}
+        actions={<WhenStore><Suspense fallback={null}><WindowPicker /></Suspense></WhenStore>}
       />
       <Suspense fallback={null}>
         <CartsPage />

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { PromosPage } from "@/components/commerce/broadcasts";
 import { Button } from "@/components/ui/button";
+import { WhenStore } from "@/components/commerce/store-required";
 
 export const metadata: Metadata = {
   title: "Promo messages · Commerce",
@@ -16,9 +17,11 @@ export default function Page() {
         title="Promo messages"
         description="WhatsApp messages to shoppers who agreed to hear about offers."
         actions={
-          <Button asChild>
-            <Link href="/dashboard/commerce/promos?new=1">New promo</Link>
-          </Button>
+          <WhenStore>
+            <Button asChild>
+              <Link href="/dashboard/commerce/promos?new=1">New promo</Link>
+            </Button>
+          </WhenStore>
         }
       />
       <PromosPage />
