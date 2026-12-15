@@ -510,7 +510,7 @@
 .cx .sx2.good::before{content:"";position:absolute;left:-60px;top:50%;width:60px;height:3px;transform:translateY(-50%);background:linear-gradient(90deg,rgba(255,194,26,.3),var(--peak),rgba(255,194,26,.3));background-size:200% 100%;animation:cx-pipe2 1.2s linear infinite}
 @keyframes cx-pipe2{from{background-position:100% 0}to{background-position:-100% 0}}
 .cx .sx2.bad::before{content:"✕";position:absolute;right:-38px;top:50%;transform:translateY(-50%);font-size:11px;color:#B33A22;background:#FBFAF7;padding:0 2px;z-index:1}
-@media(max-width:760px){.cx .sh3{display:none}
+@media(max-width:760px){
 .cx .rows2::before{display:none}
 .cx .rows2{gap:22px}
 .cx .sr{grid-template-columns:1fr 1fr;gap:8px}

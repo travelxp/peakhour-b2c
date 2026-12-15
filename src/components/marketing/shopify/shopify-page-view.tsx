@@ -425,7 +425,7 @@ export function ShopifyPageView({
               {install.kind === "install" ? "Install Peakhour for Shopify" : "Start with Peakhour"}
             </p>
             <p className="fine" style={{ marginTop: -6 }}>
-              Current themes · No code{trialDays !== null && trialDays > 0 ? ` · ${trialDays}-day free trial` : ""}
+              Current themes · No code{trialDays !== null && trialDays > 0 ? ` · ${trialDays}-day free trial${install.kind === "install" ? "" : " once approved"}` : ""}
             </p>
             <InstallActions install={install} wide />
             <Link className="btn ln" href="/" style={{ color: "var(--day)", borderColor: "var(--line2)" }}>

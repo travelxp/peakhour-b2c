@@ -32,7 +32,7 @@ export const PAGE_APPROVALS: readonly PageApproval[] = [
   { pageId: "features.review.management", contentHash: "sha256:f4d5cfed5be477bcd91a9bd484bbe9370b99d659df51b746b2b3fd3d5fd629d8", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "features.social.media.content", contentHash: "sha256:376ca1ae851c2d376de4717c3ed6bdef9f8e7bb895b42df38469040ce88157ef", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "growth", contentHash: "sha256:caf383726e8eddebb67e42423f6ffb8f96673b3ff9133ff4c548b0e31d1966ec", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
-  { pageId: "home", contentHash: "sha256:ac044fb75e6c428726c68959ed153b61dfc5287907a0c3c37455a0feae40faf5", reviewer: "owner", approvedAt: "2026-12-15", source: "placeholder" },
+  { pageId: "home", contentHash: "sha256:e24cd9e1c9b131bcdb58ecf4b904e8a5804e1704f055d8e7eea1bba38b5ce1e3", reviewer: "owner", approvedAt: "2026-12-15", source: "placeholder" },
   { pageId: "how.it.works", contentHash: "sha256:e3c21e960d62e56d00cc40ded4ae90b3a51f9ca96963e478f16aefc891990a3b", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "integrations.beehiiv", contentHash: "sha256:22ead43827f2fa79fd78af8b3743aa5370834e789ab166dd60ed1c7a17d89235", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "integrations.facebook", contentHash: "sha256:5c3424c72577fc2a14050b93815dbb286e203a3b24bc7b462639c25a008d0583", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },

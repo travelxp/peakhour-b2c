@@ -226,17 +226,16 @@ function Cart() {
         {s === "idle" && (
           <>
             <button type="button" className="btn dk sm" onClick={() => setS("sent")}>
-              Approve and send
+              Preview the approval
             </button>
             <button type="button" className="btn ln sm" onClick={() => setS("skipped")}>
               Not now
             </button>
           </>
         )}
-        {s === "sent" && <span className="chip ok">✓ Sent to Rohan on WhatsApp</span>}
+        {s === "sent" && <span className="chip ok">✓ Preview only. Nothing was sent.</span>}
         {s === "skipped" && <span className="chip">Skipped. No message sent.</span>}
       </div>
-      <p className="st">One reminder. Never twice.</p>
     </>
   );
 }

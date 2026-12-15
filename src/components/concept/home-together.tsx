@@ -22,7 +22,7 @@ export function HomeTogether() {
       </div>
       <div className="ev rv">
         <span className="evi">
-          <Cimg className="lgo" src="logos/shopify.svg" alt="Shopify" w={20} h={20} />
+          <Cimg className="lgo" src="logos/shopify.svg" alt="" w={20} h={20} />
         </span>
         <div>
           <b>Camel trousers just sold out</b>
@@ -38,7 +38,7 @@ export function HomeTogether() {
             </div>
             <div className="sn">
               <span className="lo2">
-                <Cimg className="lgo" src={r.logo} alt={r.alt} w={22} h={22} />
+                <Cimg className="lgo" src={r.logo} alt="" w={22} h={22} />
               </span>
               <small>{r.label}</small>
             </div>
