@@ -216,7 +216,7 @@ describe("retired names and over-claims are gone", () => {
     "app/(site)/launch-partner/launch-partner-form.tsx",
     "lib/pillars.ts",
     "lib/pricing-catalog.ts",
-    "components/marketing/pricing/pricing-faq.tsx",
+    "app/(site)/pricing/page.tsx",
     "app/(site)/pricing/teams/page.tsx",
     "content/pages/growth.ts",
     "lib/how-it-works.ts",
@@ -256,7 +256,7 @@ describe("retired names and over-claims are gone", () => {
   it("the new live copy is there", () => {
     expect(flat(read("content/pages/commerce.ts"))).toContain("The shopper pays on your Shopify checkout page, or on a Razorpay link");
     expect(flat(read("lib/pricing-catalog.ts"))).toContain("Your AI team inside Shopify: assistant, Smart Rails, COD confirmation and more.");
-    expect(flat(read("components/marketing/pricing/pricing-faq.tsx"))).toContain(
+    expect(flat(read("app/(site)/pricing/page.tsx"))).toContain(
       "Install the Shopify app and the assistant, Smart Rails, COD confirmation, catalogue fixes and more run inside your Shopify admin; the rest of Peakhour is in your peakhour.ai dashboard.",
     );
     expect(flat(read("lib/how-it-works.ts"))).toContain("WordPress and WooCommerce are coming soon");

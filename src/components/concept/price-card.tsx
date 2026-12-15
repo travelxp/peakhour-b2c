@@ -17,6 +17,7 @@ import type { PillarSlug } from "@/lib/pillars";
 import { shopifyTrialNote } from "@/lib/shopify-features";
 import type { TrialStart } from "@/lib/trial-copy";
 import { Cimg } from "./img";
+import { cardPromises } from "./card-promises";
 
 const PILLAR_IMG: Record<string, string> = {
   commerce: "e-commerce.webp",
@@ -24,18 +25,6 @@ const PILLAR_IMG: Record<string, string> = {
   growth: "e-growth.webp",
   support: "e-support.webp",
   presence: "e-presence.webp",
-};
-
-/**
- * What each module line says in the concept artifact (the artifact wins on copy, owner 2026-12-15). Each line keeps the
- * status the capability records give it: Presence is in beta, the shared inbox and Google Ads are coming soon.
- */
-const CARD_PROMISE: Partial<Record<PillarSlug, string>> = {
-  presence: "Google profile edits and review replies, approved by you. In beta.",
-  commerce: "A shop assistant that answers buyers from your real catalogue, 24/7.",
-  content: "Social, blog and newsletters, drafted in your voice, on schedule.",
-  support: "See what shoppers asked that the assistant couldn’t answer. Shared inbox coming soon.",
-  growth: "Campaign drafts, Meta and X ads and LinkedIn posts, with your approval. Google Ads coming soon.",
 };
 
 /**
@@ -70,6 +59,7 @@ export function ConceptPriceCard({
   const yearly = yearlyPrice(p);
   const badge = offerBadge(p);
   const peaks = tier.peaksIncluded;
+  const promises = cardPromises();
   return (
     <div className="price">
       <div className="l">
@@ -116,7 +106,7 @@ export function ConceptPriceCard({
         )}
         <div className="cta">
           {cta.disabled ? (
-            <span aria-disabled="true" className="btn ln" style={{ opacity: 0.7, cursor: "not-allowed" }}>
+            <span aria-disabled="true" className="btn ln" style={{ color: "var(--stone)", cursor: "not-allowed" }}>
               {cta.label}
             </span>
           ) : (
@@ -149,7 +139,7 @@ export function ConceptPriceCard({
                 <Cimg src={PILLAR_IMG[slug] ?? "e-app.webp"} w={36} h={36} />
                 <div>
                   <b>Peakhour {meta.name}</b>
-                  <span>{CARD_PROMISE[slug] ?? meta.promise}</span>
+                  <span>{promises[slug] ?? meta.promise}</span>
                 </div>
               </li>
             );

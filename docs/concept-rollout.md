@@ -15,9 +15,9 @@ Each lane ticks its own row in its PR.
 | growth | `/growth` | no |
 | support | `/support` | no |
 | presence | `/presence` | no |
-| integrations | `/integrations` | no |
-| pricing | `/pricing` | no |
-| peaks | `/peaks` | no |
+| integrations | `/integrations` | yes (lane B, hub only) |
+| pricing | `/pricing` | yes (lane B) |
+| peaks | `/peaks` | yes (lane B) |
 | help | `/help` | yes (lane C) |
 | privacy | `/privacy-policy` | yes (lane C) |
 | terms | `/terms` | yes (lane C) |
@@ -42,6 +42,13 @@ Each lane ticks its own row in its PR.
   journey, drag-to-compare, shared-context ring v3.3, hero film, `.snd`, `.playb` (the film uses `SiteVideo`), the nav
   additions (`.shp-tab`, `.clockr`, nav spacing), since the site keeps its own nav.
 
+## Lane B notes (pricing, Peaks, integrations hub)
+
+Left out of the artifact on purpose: the billing toggle and its own price card (the shared `ConceptPriceCard` already prints the monthly and
+yearly price and the Peaks allowance from the catalog); the Peaks estimator (its rates are illustrative, "to be confirmed" in the artifact);
+every "To confirm" placeholder; the artifact's hard-coded rupee prices, "50,000" and "14 days". The Support job "Draft a tricky reply" is
+left out because it leans on the shared inbox, which is coming soon. The hub lists the catalog's connectors, so it also shows connectors the
+artifact does not (for example Ghost or Mailchimp) with the status the catalog gives them.
 ## Lane C: Help and legal pages (2026-12-15)
 
 - The artifact's privacy, terms and data-deletion pages are placeholders ("[To be provided]", "Placeholder page" note), so
