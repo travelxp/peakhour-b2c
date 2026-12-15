@@ -8,7 +8,7 @@ import "@/components/concept/concept.css";
 export const wrap = "mx-auto w-full max-w-[1200px] px-[max(5vw,20px)]";
 export const sectionPad = "py-[clamp(56px,8vw,112px)]";
 export const eyebrowCls = "kx-kick";
-export const h2Cls = "mt-[18px] text-[clamp(34px,4.6vw,66px)] leading-[1.02] tracking-[-0.045em] text-balance";
+export const h2Cls = "mt-[18px] font-semibold text-[clamp(34px,4.6vw,66px)] leading-[1.02] tracking-[-0.045em] text-balance";
 export const subCls = "mt-5 max-w-[620px] text-[clamp(18px,1.6vw,21px)] text-muted-foreground";
 export const primaryBtn = "kx-btn kx-pk group";
 export const ghostBtn = "kx-btn kx-ln";
