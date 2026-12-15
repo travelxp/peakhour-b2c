@@ -1,0 +1,112 @@
+/**
+ * Connected accounts, one slim row per account (the Console page design, `#acct-accounts`): the words and the one main action of a row,
+ * decided from the row the api sent. Pure, so the page stays markup. Nothing here calls the api.
+ */
+import { hasConnection, isRecoverableStatus, showsComingSoon } from "@/lib/integration-card-state";
+import { resolveProvider, savedMetaPageId } from "@/lib/integrations-meta";
+
+export interface RowInput {
+  provider: string;
+  name: string;
+  description?: string;
+  availability: string;
+  connected: boolean;
+  status?: string;
+  lastError?: string;
+  lastSyncAt?: string;
+  account?: { name: string; extra?: Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
+}
+
+/** The name a row shows. The Meta cards read as the apps a merchant knows, never as "Meta" (rule E5); every other row keeps the api's name. */
+const ROW_NAMES: Record<string, string> = {
+  facebook_pages: "Facebook",
+  instagram: "Instagram",
+  meta_ads: "Instagram and Facebook ads",
+  whatsapp: "WhatsApp",
+  linkedin_content: "LinkedIn",
+  linkedin_ads: "LinkedIn ads",
+};
+
+export function rowName(row: Pick<RowInput, "provider" | "name">): string {
+  return ROW_NAMES[row.provider] ?? row.name;
+}
+
+/**
+ * The Facebook row where the login lists several Pages and none is chosen yet: posting, ads and messages are paused until it is.
+ * Same test as the Pages picker, so the row and the picker never disagree.
+ */
+export function needsPageChoice(row: Pick<RowInput, "provider" | "connected" | "account">): boolean {
+  if (row.provider !== "facebook_pages" || !row.connected) return false;
+  const extra = row.account?.extra;
+  const pages = Array.isArray(extra?.pages) ? extra.pages.filter((p: { pageId?: unknown }) => typeof p?.pageId === "string" && p.pageId !== "") : [];
+  return pages.length > 1 && !savedMetaPageId(extra);
+}
+
+export type RowTone = "ok" | "high" | "med";
+
+export interface RowStatus {
+  tone: RowTone;
+  label: string;
+}
+
+/** The pill: a word, never colour alone. A row that is simply not connected has no pill (its action says Connect). */
+export function rowStatus(row: RowInput): RowStatus | null {
+  if (isRecoverableStatus(row.status)) return { tone: "high", label: "Needs reconnecting" };
+  if (row.connected) return needsPageChoice(row) ? { tone: "high", label: "Choose a Page" } : { tone: "ok", label: "Connected" };
+  if (showsComingSoon(row.availability, row.status)) return { tone: "med", label: "Coming soon" };
+  return null;
+}
+
+/** Whether the row has a working way to reconnect. Only Shopify can while its provider is coming soon (its install runs on Shopify's side). */
+export function offersReconnect(row: Pick<RowInput, "provider" | "status" | "availability">): boolean {
+  return isRecoverableStatus(row.status) && (row.availability !== "coming_soon" || resolveProvider(row.provider) === "shopify");
+}
+
+/** The one detail line under the name. `formatSynced` turns the last sync time into the merchant's own date. */
+export function rowDetail(row: RowInput, formatSynced: (iso: string) => string): string {
+  if (isRecoverableStatus(row.status)) {
+    if (!offersReconnect(row)) {
+      const why = `${rowName(row)} needs reconnecting, but isn't open for new connections yet. Contact support and we'll restore it.`;
+      return row.lastError ? `${why} ${row.lastError}` : why;
+    }
+    return row.lastError || "Sign in again to keep it working.";
+  }
+  if (row.connected) {
+    if (needsPageChoice(row)) return "Choose the Page this business uses. Posting, ads and messages are paused until you do.";
+    const email = typeof row.account?.extra?.email === "string" ? row.account.extra.email : "";
+    const parts = [row.account?.name, email, row.lastSyncAt ? `synced ${formatSynced(row.lastSyncAt)}` : ""].filter((p): p is string => !!p);
+    return parts.join(" · ") || "Connected";
+  }
+  if (showsComingSoon(row.availability, row.status)) return "Coming soon";
+  return row.description ?? "";
+}
+
+export type RowAction =
+  | { kind: "reconnect" }
+  | { kind: "connect" }
+  | { kind: "link"; href: string; label: string }
+  | { kind: "none" };
+
+const CHANNEL_LINKS: Record<string, string> = { linkedin_content: "/dashboard/content/linkedin" };
+const CAMPAIGNS = "/dashboard/growth/campaigns";
+
+/** The one main action. A connected row may also have Manage, which is separate (everything the old box held lives under it). */
+export function rowAction(row: RowInput): RowAction {
+  if (isRecoverableStatus(row.status)) return offersReconnect(row) ? { kind: "reconnect" } : { kind: "none" };
+  if (row.connected) {
+    const channel = CHANNEL_LINKS[row.provider];
+    if (channel) return { kind: "link", href: channel, label: "Open channel" };
+    if (row.provider.endsWith("_ads")) return { kind: "link", href: CAMPAIGNS, label: "Open Campaigns" };
+    return { kind: "none" };
+  }
+  if (showsComingSoon(row.availability, row.status)) return { kind: "none" };
+  return hasConnection(row.status) ? { kind: "none" } : { kind: "connect" };
+}
+
+/** The count on a group's heading: "3 connected", "1 account", "2 available". */
+export function groupCount(key: string, rows: Array<Pick<RowInput, "connected">>): string {
+  if (key === "none") return `${rows.length} available`;
+  if (key === "fix") return `${rows.length} ${rows.length === 1 ? "account" : "accounts"}`;
+  const connected = rows.filter((r) => r.connected).length;
+  return `${connected} connected`;
+}

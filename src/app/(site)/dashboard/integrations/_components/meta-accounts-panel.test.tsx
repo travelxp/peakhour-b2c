@@ -142,7 +142,7 @@ describe("MetaAccountsPanel", () => {
 
   it("ONE Page listed and no pick: it is the Page, shown as a line, with no notice", () => {
     mount({ ...EXTRA, pages: [EXTRA.pages[0]], capabilities: {} });
-    expect(container.querySelector('[aria-label="Meta accounts"] select[aria-label="Page Peakhour uses"]')).toBeNull();
+    expect(container.querySelector('[aria-label="Facebook Pages and messages"] select[aria-label="Page Peakhour uses"]')).toBeNull();
     expect(container.textContent).not.toContain("Choose the Page this business uses");
   });
 
