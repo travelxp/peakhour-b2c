@@ -182,7 +182,7 @@ export default async function PricingPage({
                   {cta.label}
                 </Link>
               )}
-              <Link className="btn ln" href="/shopify" style={{ color: "var(--day)", borderColor: "#33302A" }}>
+              <Link className="btn ln" href="/shopify" style={{ color: "var(--day)", borderColor: "var(--night)" }}>
                 On Shopify? Install the app
               </Link>
             </div>

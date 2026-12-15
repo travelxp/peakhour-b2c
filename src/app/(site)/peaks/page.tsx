@@ -195,7 +195,7 @@ export default async function PeaksPage({ searchParams }: { searchParams: Promis
                   {door.label}
                 </Link>
               )}
-              <Link className="btn ln" href="/pricing" style={{ color: "var(--day)", borderColor: "#33302A" }}>
+              <Link className="btn ln" href="/pricing" style={{ color: "var(--day)", borderColor: "var(--night)" }}>
                 See pricing
               </Link>
             </div>
