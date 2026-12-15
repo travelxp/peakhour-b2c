@@ -248,8 +248,8 @@
 .cx .phone .bubble{font-size:13px;box-shadow:0 1px 0 rgba(0,0,0,.06)}
 .cx .phone .bubble .t{display:block;text-align:right;font-size:10px;color:#5E5A52;margin-top:4px}
 .cx .phone .act{display:flex;gap:6px;margin-top:8px}
-.cx .phone .act span{font:600 12px var(--bf);padding:6px 12px;border-radius:8px;background:#E9F7EF;color:#128C7E}
-.cx .phone .act span.y{background:#128C7E;color:#fff}
+.cx .phone .act span{font:600 12px var(--bf);padding:6px 12px;border-radius:8px;background:#E9F7EF;color:#0B6B5F}
+.cx .phone .act span.y{background:#0B6B5F;color:#fff}
 .cx .phone .cf{font:600 11.5px var(--mf);background:var(--peak);color:var(--ink);padding:2px 6px;border-radius:4px}
 .cx .legend{display:grid;gap:14px}
 .cx .lg{padding:18px;border-radius:18px;background:var(--night);border:1px solid #2F2C26}
