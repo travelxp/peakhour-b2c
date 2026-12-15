@@ -18,7 +18,7 @@ import { sumPair, useContentNumbers, type ChannelNumbers } from "@/hooks/use-con
 import { CHANNEL_PAGE, CONTENT_CHANNEL_KEYS, contentChannelKey, figure, type ContentChannelKey } from "@/lib/content-console";
 import { CONTENT_CREATE, CONTENT_RESULTS } from "@/lib/content-nav";
 import { channelName } from "@/lib/channel-catalogue";
-import { naFromApi, ordersLabel, salesTile } from "@/lib/content-results-view";
+import { moneyLabel, naFromApi, ordersLabel, salesTile } from "@/lib/content-results-view";
 
 /**
  * Content home (template T1): what needs you, four totals, what Peakhour did, and the channels at full width.
@@ -132,7 +132,7 @@ function ContentHome() {
         </div>
         <TileGrid>
           {CONTENT_CHANNEL_KEYS.map((key) => (
-            <ChannelTile key={key} channelKey={key} row={numbers.find((n) => n.key === key)} health={widgets.get(key)?.health ?? "disconnected"} />
+            <ChannelTile key={key} channelKey={key} row={numbers.find((n) => n.key === key)} sales={results.data?.salesByChannel[key]} health={widgets.get(key)?.health ?? "disconnected"} />
           ))}
         </TileGrid>
       </section>
@@ -140,13 +140,16 @@ function ContentHome() {
   );
 }
 
-function ChannelTile({ channelKey, row, health }: { channelKey: ContentChannelKey; row?: ChannelNumbers; health: ChannelHealth }) {
+function ChannelTile({ channelKey, row, sales, health }: { channelKey: ContentChannelKey; row?: ChannelNumbers; sales?: { money: readonly { amount: string; currency: string }[]; orders: number }; health: ChannelHealth }) {
   const h = HEALTH[health];
   const reason = row?.status === "na" || row?.status === "error" ? row.reason : undefined;
   return (
     <Link href={CHANNEL_PAGE[channelKey]} className="flex flex-col gap-1.5 rounded-lg border bg-card p-3 hover:bg-muted/50" aria-label={`${channelName(channelKey)}, ${h.word}`}>
       <ChannelLogo channel={channelKey} showName />
-      {row?.status === "ok" && row.views !== null ? (
+      {sales ? (
+        // the design leads with what the channel earned (organic post links), then its views
+        <span className="font-display text-2xl font-semibold leading-tight tabular-nums">{moneyLabel(sales.money)}</span>
+      ) : row?.status === "ok" && row.views !== null ? (
         <span className="font-display text-2xl font-semibold leading-tight tabular-nums">
           {figure(row.views)} <span className="text-sm font-normal text-muted-foreground">views</span>
         </span>
@@ -159,7 +162,8 @@ function ChannelTile({ channelKey, row, health }: { channelKey: ContentChannelKe
       ) : (
         <span className="text-sm text-muted-foreground">{reason ?? "No numbers yet"}</span>
       )}
-      {row?.status === "ok" && row.note ? <span className="text-micro text-muted-foreground">{row.note}</span> : null}
+      {sales && row?.status === "ok" && row.views !== null ? <span className="text-micro text-muted-foreground">{figure(row.views)} views · {ordersLabel(sales.orders)}</span> : null}
+      {!sales && row?.status === "ok" && row.note ? <span className="text-micro text-muted-foreground">{row.note}</span> : null}
       <span>
         <StatusPill tone={h.tone}>{h.word}</StatusPill>
       </span>
