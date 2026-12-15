@@ -125,3 +125,21 @@ export function schedulePrice(channels: readonly string[], xPeaks: number | null
   if (!channels.includes("x")) return 0;
   return typeof xPeaks === "number" ? xPeaks : null;
 }
+
+/** "Publish to 3 channels now" / "Publish to 1 channel now". */
+export function publishVerb(n: number): string {
+  return `Publish now to ${n} ${n === 1 ? "channel" : "channels"}`;
+}
+
+/** The sentence under the Publish now confirm: it is public at once, as written, and what it costs. `names` are the channels' own names. */
+export function publishConfirmSentence(names: readonly string[], xPeaks: number | null): string {
+  const where = names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  const cost = xPeaks && names.includes("X") ? `The X post uses ${xPeaks.toLocaleString("en-US")} Peaks; the rest are free.` : "It is free.";
+  return `${where}. Your text goes out publicly at once, as written. ${cost}`;
+}
+
+/** The line after every channel took the post: "Published to Facebook and Instagram." */
+export function publishedTitle(names: readonly string[]): string {
+  const list = names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return `Published to ${list}.`;
+}

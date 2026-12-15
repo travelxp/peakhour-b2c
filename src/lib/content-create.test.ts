@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { channelProblems, confirmSentence, fitRows, schedulePrice, scheduleVerb, tickedChannels } from "./content-create";
+import { publishConfirmSentence, publishVerb, publishedTitle, channelProblems, confirmSentence, fitRows, schedulePrice, scheduleVerb, tickedChannels } from "./content-create";
 
 describe("content create", () => {
   const recs = [
@@ -31,5 +31,15 @@ describe("content create", () => {
     expect(s).toContain("LINKEDIN and X");
     expect(s).toContain("4 Peaks");
     expect(confirmSentence(["linkedin"], (c) => c, null)).toContain("free");
+  });
+});
+
+describe("publish now words", () => {
+  it("names the verb, the channels, that it is public at once, and the X cost", () => {
+    expect(publishVerb(1)).toBe("Publish now to 1 channel");
+    expect(publishVerb(2)).toBe("Publish now to 2 channels");
+    expect(publishConfirmSentence(["Facebook", "Instagram"], null)).toBe("Facebook and Instagram. Your text goes out publicly at once, as written. It is free.");
+    expect(publishConfirmSentence(["Facebook", "X"], 40)).toContain("The X post uses 40 Peaks; the rest are free.");
+    expect(publishedTitle(["Facebook", "Instagram"])).toBe("Published to Facebook and Instagram.");
   });
 });

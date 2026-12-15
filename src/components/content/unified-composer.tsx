@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { useRoleNote } from "@/hooks/use-role-abilities";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
@@ -24,6 +25,8 @@ import { rewriteContent } from "@/lib/api/content";
 import { recommendPlatforms } from "@/lib/api/repurpose";
 import { xApi } from "@/lib/api/x";
 import { scheduler } from "@/lib/scheduler/client";
+import { commitNow, isRefusal, refreshQueued, sendAllNow, settlePolling, type NowPlan } from "@/lib/scheduler/publish-now";
+import { createKeyKeeper } from "@/lib/scheduler/idempotency-key";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
 import type { CommitPlanRequest, CommitPlanResponse } from "@/lib/scheduler/types";
 import { buildAuthorOptions } from "@/lib/linkedin-composer";
@@ -32,7 +35,7 @@ import { contentHubIntegrationsQuery } from "@/lib/nav-queries";
 import { channelName } from "@/lib/channel-catalogue";
 import { consolePriceOf } from "@/lib/content-console";
 import type { ComposeChannel } from "@/lib/compose-channel";
-import { buildChannels, channelProblems, confirmSentence, fitRows, postTitle, schedulePrice, scheduleVerb, tickedChannels, type FitRow } from "@/lib/content-create";
+import { buildChannels, channelProblems, confirmSentence, publishConfirmSentence, publishVerb, publishedTitle, fitRows, postTitle, schedulePrice, scheduleVerb, tickedChannels, type FitRow } from "@/lib/content-create";
 import { useAuth } from "@/providers/auth-provider";
 import { CONTENT_CALENDAR } from "@/lib/content-nav";
 import Link from "next/link";
@@ -56,6 +59,19 @@ export function UnifiedComposer({ seedText = "", seedLabel }: { seedText?: strin
   const [rewriting, setRewriting] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
   const [done, setDone] = useState<CommitPlanResponse | null>(null);
+  // Publish now: the plan it created (once it exists the post is on the calendar and is never committed again) and what each channel said.
+  const [now, setNow] = useState<NowPlan | null>(null);
+  const nowRef = useRef<NowPlan | null>(null);
+  const nowBusy = useRef(false);
+  const [publishing, setPublishing] = useState(false);
+  const [publishAsk, setPublishAsk] = useState(false);
+  const viewerNote = useRoleNote("edit", "publish, schedule or reply");
+  // One Idempotency-Key per post, kept across retries of the same post, so a commit whose reply was lost is never made twice.
+  const scheduleKeys = useRef(createKeyKeeper());
+  const nowKeys = useRef(createKeyKeeper());
+  const pollTries = useRef(0);
+  // From the moment Publish now is confirmed, and once its plan exists, nothing the post is made of can change: an edit would look as if it would be sent.
+  const locked = publishing || now !== null;
 
   // seed text arrives after mount (query string): take it once, never over the merchant's own typing
   const seeded = useRef(seedText !== "");
@@ -81,7 +97,7 @@ export function UnifiedComposer({ seedText = "", seedLabel }: { seedText?: strin
     return out;
   }, [integrations.data, identity.data]);
 
-  const media = usePostMedia(connected.includes("instagram") ? "instagram" : (connected[0] ?? "linkedin"));
+  const media = usePostMedia(connected.includes("instagram") ? "instagram" : (connected[0] ?? "linkedin"), { disabled: locked });
   const mediaItems = useMemo(() => media.media.map((m) => ({ url: m.url, mime: m.mime })), [media.media]);
 
   // Channel fit: asked after the merchant pauses typing, never on every key.
@@ -163,13 +179,18 @@ export function UnifiedComposer({ seedText = "", seedLabel }: { seedText?: strin
   async function confirmSchedule() {
     const p = pending.current;
     if (!p) return;
+    // Claim the request before anything is awaited. Pressing the verb also closes the dialog, and that close reaches `cancelConfirm`
+    // in this same tick: with the request already taken it finds nothing to reject (so a confirm never reports "Not scheduled"), and a
+    // second press finds nothing to commit (so it never makes a duplicate).
+    pending.current = null;
     setCommitting(true);
     try {
-      p.resolve(await scheduler.commitPlan(p.body));
+      p.resolve(await scheduler.commitPlan(p.body, { idempotencyKey: scheduleKeys.current.keyFor(p.body) }));
+      scheduleKeys.current.clear();
     } catch (e) {
-      p.reject(e instanceof Error ? e : new Error("Scheduling failed."));
+      // Only an answer from the api (a 4xx) proves nothing was scheduled. After a network error or a server error it may have been.
+      p.reject(isRefusal(e) ? (e as Error) : new Error("We could not confirm it was scheduled. Press Schedule again: it will not make a second post, and your draft is still here."));
     } finally {
-      pending.current = null;
       setCommitting(false);
       setConfirmBody(null);
     }
@@ -181,7 +202,91 @@ export function UnifiedComposer({ seedText = "", seedLabel }: { seedText?: strin
     setConfirmBody(null);
   }
 
+  /** Where each ticked channel posts, as the connection names it: the Page, the account, who LinkedIn posts as. */
+  const whereNames = useMemo(() => {
+    const rows = integrations.data?.integrations ?? [];
+    const out: Partial<Record<ComposeChannel, string>> = {};
+    for (const t of metaComposeTargets(rows)) if (t.postingTo) out[t.channel] = t.postingTo.replace(/^Posting to /, "");
+    const li = authorOptions.find((o) => o.value === activeAuthor);
+    if (li) out.linkedin = li.label;
+    return out;
+  }, [integrations.data, authorOptions, activeAuthor]);
+  const publishWhere = ticked.map((c) => (whereNames[c] ? `${channelName(c)} (${whereNames[c]})` : channelName(c))).join(", ");
+
+  // Publish now commits ONE plan for this minute, then sends each channel on its own. A retry sends only the channels that never reached
+  // the api: the plan is never committed twice and a channel that went out is never sent twice.
+  async function runPublishNow() {
+    if (nowBusy.current) return;
+    nowBusy.current = true;
+    pollTries.current = 0;
+    setPublishing(true);
+    try {
+      let plan = nowRef.current;
+      if (!plan) {
+        try {
+          plan = await commitNow({ fingerprint: JSON.stringify({ text, channelsPayload }), keeper: nowKeys.current, title: postTitle(text), source, channels: channelsPayload });
+        } catch (e) {
+          // Only the api refusing (a 4xx) proves nothing was made. After a network or server error it may have been: pressing again repeats the same commit.
+          toast.error(
+            isRefusal(e)
+              ? `${e instanceof Error && e.message ? e.message.replace(/[.\s]+$/, "") : "The post was not accepted"}. Nothing was published and your text is still here.`
+              : "We could not confirm whether the post was made. Press Publish now again: it will not make a second post. Your text is still here.",
+          );
+          return;
+        }
+        nowRef.current = plan;
+        setNow(plan);
+      }
+      const next = await sendAllNow(plan);
+      nowRef.current = next;
+      setNow(next);
+      void qc.invalidateQueries({ queryKey: ["scheduler:items"] });
+      if (next.entries.length > 0 && next.entries.every((e) => e.state === "published")) {
+        for (const c of ["facebook", "instagram"]) void qc.invalidateQueries({ queryKey: ["meta-content", c, "posts"] });
+        toast.success(publishedTitle(next.entries.map((e) => e.label)));
+      }
+    } finally {
+      nowBusy.current = false;
+      setPublishing(false);
+    }
+  }
+  // An item still being sent, or waiting to retry, is read back a few times so the screen follows it instead of staying on "Will retry".
+  useEffect(() => {
+    if (!now || publishing || !now.entries.some((e) => e.state === "queued") || pollTries.current >= settlePolling.tries) return;
+    const t = setTimeout(() => {
+      pollTries.current += 1;
+      void refreshQueued(now).then((next) => {
+        if (nowBusy.current || next === now) return;
+        nowRef.current = next;
+        setNow(next);
+      });
+    }, settlePolling.delayMs);
+    return () => clearTimeout(t);
+  }, [now, publishing]);
+  function startAnother() {
+    pollTries.current = 0;
+    nowRef.current = null;
+    setNow(null);
+    setText("");
+    setStep("edit");
+    media.clear();
+    setChoices({});
+  }
+
   const source = useMemo(() => ({ sourceType: "ad_hoc" as const, sourceTextHash: sourceTextHash(`${text}|${ticked.join(",")}`) }), [text, ticked]);
+
+  if (now && now.entries.length > 0 && now.entries.every((e) => e.state === "published")) {
+    return (
+      <div className="flex flex-col gap-3 rounded-lg border bg-card p-4" role="status">
+        <h2 className="font-display text-base font-semibold">{publishedTitle(now.entries.map((e) => e.label))}</h2>
+        <p className="text-sm text-muted-foreground">It is live now, and it is in your calendar.</p>
+        <div className="flex flex-wrap gap-2">
+          <Button asChild><Link href={CONTENT_CALENDAR}>Open Calendar</Link></Button>
+          <Button variant="outline" onClick={startAnother}>Write another</Button>
+        </div>
+      </div>
+    );
+  }
 
   if (done) {
     return (
@@ -212,6 +317,7 @@ export function UnifiedComposer({ seedText = "", seedLabel }: { seedText?: strin
   const previewChannel = previewOf && ticked.includes(previewOf) ? previewOf : (ticked[0] ?? null);
   const limit = previewChannel ? PLATFORM_LIMITS[previewChannel].maxChars : null;
   const count = text.trim().length;
+  const retryable = now?.entries.some((e) => e.state === "unsent") ?? false;
 
   return (
     <div className="grid items-start gap-3.5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]" data-slot="unified-composer">
@@ -221,9 +327,9 @@ export function UnifiedComposer({ seedText = "", seedLabel }: { seedText?: strin
             <h2 id="create-post" className="font-display text-[0.9375rem] font-semibold">Post</h2>
             {seedLabel ? <span className="ml-auto text-sm text-muted-foreground">from Plan: &ldquo;{seedLabel}&rdquo;</span> : null}
           </div>
-          <Textarea aria-labelledby="create-post" value={text} onChange={(e) => setText(e.target.value)} rows={8} placeholder="Write your post. Peakhour checks it against each channel before you schedule." />
+          <Textarea aria-labelledby="create-post" value={text} onChange={(e) => setText(e.target.value)} readOnly={locked} rows={8} placeholder="Write your post. Peakhour checks it against each channel before you schedule." />
           <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-            <PriceButton size="sm" variant="outline" price={rewritePrice} disabled={!text.trim() || rewriting || rewritePrice === undefined} onClick={() => void rewriteOpening()}>
+            <PriceButton size="sm" variant="outline" price={rewritePrice} disabled={locked || !text.trim() || rewriting || rewritePrice === undefined} onClick={() => void rewriteOpening()}>
               {rewriting ? "Rewriting…" : "Rewrite the post"}
             </PriceButton>
             <span aria-live="polite">{count.toLocaleString("en-US")}{limit ? ` of ${limit.toLocaleString("en-US")} characters` : " characters"}</span>
@@ -267,7 +373,7 @@ export function UnifiedComposer({ seedText = "", seedLabel }: { seedText?: strin
             const id = `fit-${r.channel}`;
             return (
               <div key={r.channel} className="flex items-start gap-3 border-t pt-2.5 first:border-t-0 first:pt-0">
-                <Switch id={id} checked={on} onCheckedChange={(v) => setChoices((c) => ({ ...c, [r.channel]: v }))} className="mt-0.5" />
+                <Switch id={id} checked={on} disabled={locked} onCheckedChange={(v) => setChoices((c) => ({ ...c, [r.channel]: v }))} className="mt-0.5" />
                 <Label htmlFor={id} className="flex min-w-0 flex-1 flex-col gap-0.5 font-normal">
                   <span className="flex items-center gap-2 font-medium"><ChannelLogo channel={r.channel} showName /> <StatusPill tone={TONE[r.band]}>{r.word}</StatusPill></span>
                   {r.rationale ? <span className="text-sm text-muted-foreground">{r.rationale}</span> : null}
@@ -281,7 +387,7 @@ export function UnifiedComposer({ seedText = "", seedLabel }: { seedText?: strin
         {ticked.includes("linkedin") && authorOptions.length > 1 ? (
           <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5">
             <Label htmlFor="create-li-author" className="font-display text-[0.9375rem] font-semibold">LinkedIn posts as</Label>
-            <Select value={activeAuthor ?? undefined} onValueChange={setAuthorKey}>
+            <Select value={activeAuthor ?? undefined} onValueChange={setAuthorKey} disabled={locked}>
               <SelectTrigger id="create-li-author"><SelectValue placeholder="Choose who posts" /></SelectTrigger>
               <SelectContent>
                 {authorOptions.map((o) => (
@@ -294,15 +400,41 @@ export function UnifiedComposer({ seedText = "", seedLabel }: { seedText?: strin
 
         <section className="flex flex-col gap-3 rounded-lg border bg-card px-4 py-3.5" aria-labelledby="create-when">
           <h2 id="create-when" className="font-display text-[0.9375rem] font-semibold">When</h2>
-          {step === "edit" ? (
+          {now ? (
+            <>
+              <ul className="flex flex-col gap-2 text-sm" aria-label="Where your post went" data-slot="publish-results">
+                {now.entries.map((e) => (
+                  <li key={e.itemId} className="flex flex-col gap-0.5 border-t pt-2 first:border-t-0 first:pt-0">
+                    <span className="flex items-center gap-2 font-medium">
+                      <ChannelLogo channel={(e.channel.startsWith("linkedin") ? "linkedin" : e.channel) as ComposeChannel} showName />
+                      <StatusPill tone={e.state === "published" ? "ok" : e.state === "unsent" || e.state === "failed" ? "lock" : "info"}>
+                        {e.state === "published" ? "Published" : e.state === "unsent" && publishing ? "Sending…" : e.state === "unsent" ? "Not confirmed" : e.state === "queued" ? "Will retry" : e.state === "waiting" ? "Waiting for approval" : "Not published"}
+                      </StatusPill>
+                    </span>
+                    {e.message ? <span className="text-muted-foreground">{e.message}{" "}{e.reconnect ? <Link href="/dashboard/integrations" className="font-medium text-primary underline underline-offset-2">Open Connected accounts</Link> : null}</span> : null}
+                  </li>
+                ))}
+              </ul>
+              <p className="text-sm text-muted-foreground">The post is on your calendar, so it is not made twice. {retryable ? "Press Try again to send the channels that were not sent." : "The calendar is where the rest is followed."}</p>
+              <div className="flex flex-wrap gap-2">
+                {retryable ? <Button type="button" onClick={() => void runPublishNow()} disabled={publishing || viewerNote !== null}>{publishing ? "Publishing…" : "Try again"}</Button> : null}
+                <Button asChild variant="outline"><Link href={CONTENT_CALENDAR}>Open Calendar</Link></Button>
+                <Button type="button" variant="ghost" onClick={startAnother}>Start a new post</Button>
+              </div>
+            </>
+          ) : step === "edit" ? (
             <>
               <p className="text-sm text-muted-foreground">Pick the time next. Peakhour shows your best time for each channel.</p>
               {blockers.length > 0 ? (
                 <ul className="list-disc pl-5 text-sm text-destructive-on-tint">{blockers.slice(0, 4).map((b) => <li key={b}>{b}</li>)}</ul>
               ) : null}
+              {viewerNote ? <p className="text-sm text-muted-foreground">{viewerNote}</p> : null}
               <div className="flex flex-wrap gap-2">
-                <Button type="button" variant="outline" onClick={() => void saveDraft()} disabled={!text.trim() || savingDraft}>Save draft</Button>
-                <Button type="button" onClick={() => setStep("schedule")} disabled={!text.trim() || ticked.length === 0 || blockers.length > 0}>Schedule</Button>
+                <Button type="button" variant="outline" onClick={() => void saveDraft()} disabled={locked || !text.trim() || savingDraft}>Save draft</Button>
+                <Button type="button" variant="outline" onClick={() => setStep("schedule")} disabled={locked || !text.trim() || ticked.length === 0 || blockers.length > 0}>Schedule</Button>
+                <Button type="button" onClick={() => setPublishAsk(true)} disabled={!text.trim() || ticked.length === 0 || blockers.length > 0 || publishing || viewerNote !== null || (ticked.includes("x") && price === null)}>
+                  {publishVerb(ticked.length)}
+                </Button>
               </div>
             </>
           ) : (
@@ -333,6 +465,17 @@ export function UnifiedComposer({ seedText = "", seedLabel }: { seedText?: strin
         cancelLabel="Back to editing"
         pending={committing}
         onConfirm={() => void confirmSchedule()}
+      />
+      <ConfirmAction
+        open={publishAsk}
+        onOpenChange={setPublishAsk}
+        title={`${publishVerb(ticked.length)}?`}
+        what={publishConfirmSentence(ticked.map(channelName), xPeaks)}
+        where={publishWhere}
+        cost={price === null ? "The price of the X post could not be read, so Peakhour will not send it until it can." : price}
+        confirmLabel={publishVerb(ticked.length)}
+        cancelLabel="Back to editing"
+        onConfirm={() => void runPublishNow()}
       />
     </div>
   );
