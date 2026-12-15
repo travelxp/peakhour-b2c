@@ -14,6 +14,7 @@ import { Tile, TileGrid } from "@/components/console/tile";
 import { Toolbar } from "@/components/console/toolbar";
 import { ApproveRecButton, RejectRecButton, RoleNotice } from "@/components/commerce/approve-rec-button";
 import { OffersEngineCard } from "@/components/commerce/offers-engine-card";
+import { TaxCard } from "@/components/commerce/tax-card";
 import { CommerceGate, ConnectStore, isNoStore } from "@/components/commerce/commerce-states";
 import { useCommercePrice } from "@/hooks/use-commerce-price";
 import { useCommerceMoney } from "@/hooks/use-commerce-money";
@@ -68,6 +69,7 @@ export function PricingPage() {
   return (
     <CommerceGate name="Pricing">
       <OffersEngineCard />
+      <TaxCard />
       <PricingBody />
     </CommerceGate>
   );
