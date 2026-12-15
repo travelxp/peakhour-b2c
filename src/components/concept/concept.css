@@ -589,7 +589,7 @@
 .cx .pu ul{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:10px}
 .cx .pu li{display:flex;justify-content:space-between;gap:10px;align-items:center;font-size:14px;color:var(--ash)}
 .cx .pu em{display:flex;gap:3px}.cx .pu em i{width:7px;height:7px;border-radius:50%;background:#E3E0D8}
-.cx .pu .sz1 i:nth-child(-n+1),.cx .pu .sz2 i:nth-child(-n+2),.cx .pu .sz3 i{background:var(--peak)}
+.cx .pu .sz1 i:nth-child(-n+1),.cx .pu .sz2 i:nth-child(-n+2),.cx .pu .sz3 i{background:var(--ink)}
 .cx .packs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:40px}
 .cx .pack{position:relative;background:#fff;border:1px solid var(--stone);border-radius:20px;padding:26px;display:flex;flex-direction:column;gap:6px}
 .cx .pack.best{box-shadow:0 0 0 2px var(--peak)}

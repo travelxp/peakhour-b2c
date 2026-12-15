@@ -10,7 +10,7 @@ import { badgedComingSoonKeys } from "@/lib/pillar-channels";
 import { signupDoor } from "@/lib/signup-door";
 import { ChannelsStrip } from "@/components/marketing/pricing/channels-strip";
 import { ContextualLinks } from "@/components/marketing/seo/contextual-links";
-import { findBundleTier, formatPeaks, getPricing, hasCountryOverride, resolveCountry, suiteTrialDays } from "@/lib/pricing";
+import { findBundleTier, formatPeaks, getPricing, hasCountryOverride, resolveCountry, suiteTrialDays, withCountry } from "@/lib/pricing";
 import { suiteModuleSlugs } from "@/lib/pricing-catalog";
 import { breadcrumbListLd, faqPageLd } from "@/lib/seo/structured-data";
 import { pageMeta } from "@/lib/seo/metadata";
@@ -58,6 +58,8 @@ export default async function PricingPage({
   const query = (await searchParams).country;
   const country = resolveCountry(query, h.get("x-vercel-ip-country"));
   const carried = hasCountryOverride(query) ? country : null;
+  const peaksHref = withCountry(pathFor("peaks"), carried);
+  const teamsHref = withCountry(pathFor("pricing.teams"), carried);
   const [pricing, catalog] = await Promise.all([getPricing(country), getPublicCatalog()]);
 
   const knownMode = catalog?.platform?.signupMode;
@@ -91,7 +93,7 @@ export default async function PricingPage({
     {
       q: "What are Peaks?",
       a: `Peaks are one shared wallet across everything in Peakhour Suite. The plan includes ${peaks ? `${peaks} a month` : "a monthly allowance"} and you can top up any time.`,
-      link: { href: pathFor("peaks"), label: "How Peaks work" },
+      link: { href: peaksHref, label: "How Peaks work" },
     },
     {
       q: "Can I use it inside Shopify?",
@@ -163,7 +165,7 @@ export default async function PricingPage({
               </p>
             </div>
             <div className="cta">
-              <Link className="btn pk" href={pathFor("pricing.teams")}>
+              <Link className="btn pk" href={teamsHref}>
                 See Agency and Enterprise plans
               </Link>
               <Link className="btn ln" href={pathFor("contact")}>
@@ -196,8 +198,8 @@ export default async function PricingPage({
             <div style={{ marginTop: 20 }}>
               <ContextualLinks
                 links={[
-                  { label: "Peaks, what pays for the work", href: pathFor("peaks"), note: "What Peaks pay for, and how top-ups work." },
-                  { label: "Agency and Enterprise plans", href: pathFor("pricing.teams"), note: "Many businesses under one account." },
+                  { label: "Peaks, what pays for the work", href: peaksHref, note: "What Peaks pay for, and how top-ups work." },
+                  { label: "Agency and Enterprise plans", href: teamsHref, note: "Many businesses under one account." },
                   { label: "Peakhour for Shopify", href: pathFor("shopify"), note: "Install it and be billed through Shopify." },
                   { label: "How Peakhour works", href: pathFor("how.it.works"), note: "Connect, approve, then let it run." },
                 ]}

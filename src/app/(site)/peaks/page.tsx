@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { evidenceOf } from "@/content/pages/shared";
 import { Cimg } from "@/components/concept/img";
 import { ConceptFaq } from "@/components/concept/faq";
 import { ConceptRoot } from "@/components/concept/root";
@@ -12,7 +13,7 @@ import { signupDoor } from "@/lib/signup-door";
 import { formatPackPrice, formatPackUnitPrice, getPeaks, type PeakPack } from "@/lib/peaks";
 import { bestValueKey, perThousandLabel } from "@/lib/peaks-pack-unit-price";
 import { PEAKS_REFUND_SENTENCE } from "@/lib/peaks-refund-terms";
-import { findBundleTier, formatPeaks, getPricing, resolveCountry, suiteTrialDays } from "@/lib/pricing";
+import { findBundleTier, formatPeaks, getPricing, hasCountryOverride, resolveCountry, suiteTrialDays, withCountry } from "@/lib/pricing";
 import { pageMeta } from "@/lib/seo/metadata";
 import { getPage } from "@/lib/seo/pages";
 import { canOpen } from "@/lib/seo/publish";
@@ -22,12 +23,12 @@ import { breadcrumbListLd, faqPageLd } from "@/lib/seo/structured-data";
 export const metadata = pageMeta("peaks");
 
 /** What each job size means in the "What uses Peaks" cards: dots show RELATIVE size, never a rate (the account holds the rates). */
-const JOBS: { name: string; img: string; beta?: boolean; rows: [string, 1 | 2 | 3][] }[] = [
+const JOBS: { name: string; img: string; rows: [string, 1 | 2 | 3][] }[] = [
   { name: "Commerce", img: "e-commerce.webp", rows: [["Answer a shopper", 1], ["Suggest a Smart Rail", 2], ["Check the catalogue", 3]] },
   { name: "Content", img: "e-content.webp", rows: [["Write a caption", 1], ["Draft a newsletter", 2], ["Plan a week of posts", 3]] },
   { name: "Growth", img: "e-growth.webp", rows: [["Daily campaign check", 1], ["Explain a change", 1], ["Build a campaign plan", 3]] },
   { name: "Support", img: "e-support.webp", rows: [["Reply on WhatsApp", 1], ["Confirm a COD order", 1]] },
-  { name: "Presence", img: "e-presence.webp", beta: true, rows: [["Draft a review reply", 1], ["Update your profile", 1], ["Weekly search check", 2]] },
+  { name: "Presence", img: "e-presence.webp", rows: [["Draft a review reply", 1], ["Update your profile", 1], ["Weekly search check", 2]] },
 ];
 
 /** The policy lines under the packs. */
@@ -56,7 +57,12 @@ export default async function PeaksPage({ searchParams }: { searchParams: Promis
   if (!canOpen(record)) notFound();
 
   const h = await headers();
-  const country = resolveCountry((await searchParams).country, h.get("x-vercel-ip-country"));
+  const query = (await searchParams).country;
+  const country = resolveCountry(query, h.get("x-vercel-ip-country"));
+  // A country the visitor chose is carried to the pricing page, so the two quote one currency.
+  const pricingHref = withCountry(pathFor("pricing"), hasCountryOverride(query) ? country : null);
+  const presenceStatus = evidenceOf("presence.gbp_management").status;
+  const presenceChip = presenceStatus === "live" ? null : presenceStatus === "beta" ? "Beta" : "Coming soon";
   const [peaks, pricing, catalog] = await Promise.all([getPeaks(country), getPricing(country), getPublicCatalog()]);
   const knownMode = catalog?.platform?.signupMode;
   const trialDays = suiteTrialDays(pricing);
@@ -104,7 +110,7 @@ export default async function PeaksPage({ searchParams }: { searchParams: Promis
                     {door.label}
                   </Link>
                 )}
-                <Link className="btn ln" href="/pricing">
+                <Link className="btn ln" href={pricingHref}>
                   See pricing
                 </Link>
               </div>
@@ -124,7 +130,7 @@ export default async function PeaksPage({ searchParams }: { searchParams: Promis
                 <div key={j.name} className="rv">
                   <Cimg src={j.img} w={52} h={52} />
                   <h3>
-                    {j.name} {j.beta && <span className="chip wait">Beta</span>}
+                    {j.name} {j.name === "Presence" && presenceChip && <span className="chip wait">{presenceChip}</span>}
                   </h3>
                   <ul>
                     {j.rows.map(([label, size]) => (
@@ -165,7 +171,7 @@ export default async function PeaksPage({ searchParams }: { searchParams: Promis
               <p className="lede">
                 Peaks come bundled with every paid plan. Self-serve top-up packs are rolling out soon. In the meantime, your plan’s allowance has you
                 covered, and our team can add Peaks on request.{" "}
-                <Link href="/pricing" style={{ textDecoration: "underline" }}>
+                <Link href={pricingHref} style={{ textDecoration: "underline" }}>
                   View plans
                 </Link>
                 .
@@ -194,7 +200,7 @@ export default async function PeaksPage({ searchParams }: { searchParams: Promis
                   {door.label}
                 </Link>
               )}
-              <Link className="btn ln" href="/pricing" style={{ color: "var(--day)", borderColor: "var(--night)" }}>
+              <Link className="btn ln" href={pricingHref} style={{ color: "var(--day)", borderColor: "var(--night)" }}>
                 See pricing
               </Link>
             </div>
