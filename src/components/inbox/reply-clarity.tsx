@@ -35,7 +35,7 @@ export function WithPersonBanner({ text }: { text: string }) {
 /** "What the shopper needs: Wants a refund for order 1042, the dress arrived torn." Every channel, just above where the team replies. */
 export function HandOverNoteLine({ text }: { text: string }) {
   return (
-    <p data-testid="handover-note" className="border-t bg-background px-3 py-2 text-sm wrap-anywhere">
+    <p data-testid="handover-note" tabIndex={0} className="max-h-28 overflow-y-auto border-t bg-background px-3 py-2 text-sm wrap-anywhere">
       <span className="font-medium">What the shopper needs:</span> {text}
     </p>
   );

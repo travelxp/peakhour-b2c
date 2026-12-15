@@ -975,9 +975,8 @@ describe("handOverNoteText", () => {
     expect(handOverNoteText({ status: "escalated", handOverNote: note("  ") })).toBeNull();
     expect(handOverNoteText(undefined)).toBeNull();
   });
-  it("is cut at 300 characters", () => {
-    const t = handOverNoteText({ status: "escalated", handOverNote: note("a".repeat(400)) })!;
-    expect(t).toHaveLength(300);
-    expect(t.endsWith("…")).toBe(true);
+  it("is never cut: the api's longest note keeps its end", () => {
+    const long = `${"a".repeat(480)} order 1042`;
+    expect(handOverNoteText({ status: "escalated", handOverNote: note(long) })).toBe(long);
   });
 });

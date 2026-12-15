@@ -430,10 +430,6 @@ export function ConversationsPane({
   useEffect(() => {
     atBottom.current = true;
   }, [selected]);
-  useEffect(() => {
-    const el = scroller.current;
-    if (el && atBottom.current) el.scrollTop = el.scrollHeight;
-  }, [selected, lastShown]);
 
   const timeline = useMemo(() => timelineOf(messages ?? [], notes), [messages, notes]);
   const days = useMemo(() => groupByDay(timeline, new Date()), [timeline]);
@@ -451,6 +447,11 @@ export function ConversationsPane({
   const gate = threadGate({ selected: selected ?? "", thread: waThread, isError: waThreadQuery.isError, paused: waThreadQuery.fetchStatus === "paused", fetching: waThreadQuery.isFetching });
   const numberState = selectedChannel === "whatsapp" && !isDmThread && selected ? threadNumberState(selected, connection.data) : "unknown";
   const handOverNote = openThread && openThread.threadId === selected ? handOverNoteText(openThread) : null;
+  // the note takes height from the messages, so a reader at the bottom is kept there when it appears
+  useEffect(() => {
+    const el = scroller.current;
+    if (el && atBottom.current) el.scrollTop = el.scrollHeight;
+  }, [selected, lastShown, handOverNote]);
   const personBanner = waThread && openChannel === "whatsapp" && numberState !== "old" ? withPersonBanner(waThread, { currentUserId: user?._id ?? null, memberName, now: Date.now() }) : null;
   // a visible Take over on a WhatsApp chat the assistant still answers: an editor, a number that can send, and only once the settings say the assistant replies on WhatsApp
   const showTakeOver = Boolean(waThread) && takeOverOffered({ status: waThread?.status ?? "", channel: openChannel, role, numberState, assistantReplies });
@@ -766,7 +767,7 @@ export function ConversationsPane({
                     ))}
                     {threadState === "empty" && notes.length === 0 && <p className="p-4 text-center text-sm text-muted-foreground">No messages.</p>}
                   </div>
-                  {/* What the shopper needs, in English, whichever channel and language the chat is in. */}
+                  {/* What the shopper needs, as the api noted it, on every channel. */}
                   {handOverNote && <HandOverNoteLine text={handOverNote} />}
                   {/* SA-9: a storefront chat is read-only while the assistant has it; Take over (or the assistant's own hand-over) gives the team the reply box. */}
                   {selectedChannel === "storefront" && sfThread && sfThread.threadId === selected && <StorefrontFooter key={selected} thread={sfThread} role={role} store={composerStore} />}
