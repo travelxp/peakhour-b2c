@@ -8,6 +8,7 @@ import { ErrorState, LoadingState } from "@/components/console/page-states";
 import { StatusPill } from "@/components/console/status-pill";
 import { TabsStrip, type TabItem } from "@/components/console/tabs-strip";
 import { CommerceGate, ConnectStore, isNoStore } from "@/components/commerce/commerce-states";
+import { StoreRequired } from "@/components/commerce/store-required";
 import { CampaignIdeas } from "@/components/commerce/offers-campaign-ideas";
 import { WaitingIdeas } from "@/components/commerce/offers-ideas";
 import { OfferList } from "@/components/commerce/offers-running";
@@ -36,7 +37,9 @@ export function OffersHeaderActions() {
 export function OffersPage() {
   return (
     <CommerceGate name="Offers">
-      <OffersBody />
+      <StoreRequired what="Offers">
+        <OffersBody />
+      </StoreRequired>
     </CommerceGate>
   );
 }
