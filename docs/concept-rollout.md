@@ -10,14 +10,14 @@ Each lane ticks its own row in its PR.
 | --- | --- | --- |
 | index | `/` | yes (lane 0) |
 | shopify | `/shopify` | yes (lane 0) |
-| commerce | `/commerce` | no |
-| content | `/content` | no |
-| growth | `/growth` | no |
-| support | `/support` | no |
-| presence | `/presence` | no |
-| integrations | `/integrations` | no |
-| pricing | `/pricing` | no |
-| peaks | `/peaks` | no |
+| commerce | `/commerce` | yes (lane A) |
+| content | `/content` | yes (lane A) |
+| growth | `/growth` | yes (lane A) |
+| support | `/support` | yes (lane A) |
+| presence | `/presence` | yes (lane A) |
+| integrations | `/integrations` | yes (lane B, hub only) |
+| pricing | `/pricing` | yes (lane B) |
+| peaks | `/peaks` | yes (lane B) |
 | help | `/help` | yes (lane C) |
 | privacy | `/privacy-policy` | yes (lane C) |
 | terms | `/terms` | yes (lane C) |
@@ -59,6 +59,28 @@ unlayered `.cx p{margin:0}` would beat every utility). Instead:
 - No words, links, status chips or JSON-LD changed, so no content hash moved. Pages that still use `styles.ts` and sit in
   `.kx` (contact, coming-soon, launch-partner, 404, /pricing/teams) take the palette and fonts but keep their own spacing.
 
+
+## Pillar pages (lane A)
+
+`/commerce /content /growth /support /presence` share one component set (`src/components/concept/pillar-page.tsx`, sample screens in
+`pillar-mocks.tsx`, the route in `pillar-route.tsx`). Each page is a record in `src/content/pages/pillar-concept.ts` (the artifact's
+words; every job and page status is read from the capability records) beside its HubContent (claims, limits, related links), which a
+"What works today" band prints. Where the artifact says more than the records allow, the page says the narrower thing:
+
+- Support is Coming soon (WhatsApp support assistant is in development); COD confirmations (Commerce) are live.
+- Presence is Beta; Search watch is Coming soon (Search Console is in development).
+- Content connects to Facebook Pages, Instagram, LinkedIn, X and Beehiiv (live in the records); TikTok shows only when the catalog
+  publishes it; WordPress, YouTube and Threads are soon.
+- Growth: Meta Ads and X Ads today; LinkedIn Ads, Google Ads and TikTok Ads are soon.
+- Commerce catalogue checks: thin descriptions, missing photos and gaps in details (what the audit checks), not Google price mismatches.
+
+## Lane B notes (pricing, Peaks, integrations hub)
+
+Left out of the artifact on purpose: the billing toggle and its own price card (the shared `ConceptPriceCard` already prints the monthly and
+yearly price and the Peaks allowance from the catalog); the Peaks estimator (its rates are illustrative, "to be confirmed" in the artifact);
+every "To confirm" placeholder; the artifact's hard-coded rupee prices, "50,000" and "14 days". The Support job "Draft a tricky reply" is
+left out because it leans on the shared inbox, which is coming soon. The hub lists the catalog's connectors, so it also shows connectors the
+artifact does not (for example Ghost or Mailchimp) with the status the catalog gives them.
 ## Lane C: Help and legal pages (2026-12-15)
 
 - The artifact's privacy, terms and data-deletion pages are placeholders ("[To be provided]", "Placeholder page" note), so

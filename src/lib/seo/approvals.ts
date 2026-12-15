@@ -16,14 +16,14 @@ export type { PageApproval } from "./approvals-format";
  *   capability record, 2026-11-15). They are honest placeholders, not a review of today's copy; the CMS lists them under
  *   its "placeholder" tab until each gets a real "cms" row. A placeholder row dated later is the owner re-approving a page
  *   whose copy changed, still dev only (2026-11-26: five pages' "AI credits" wording became Peaks, owner in chat;
- *   2026-12-15: home took the concept artifact's hero line and FAQ, owner decision "the artifact wins on copy").
+ *   2026-12-15: home took the concept artifact's hero line and FAQ, and commerce, content, growth, support and presence took its pillar pages, owner decision "the artifact wins on copy").
  */
 
 export const PAGE_APPROVALS: readonly PageApproval[] = [
   // approvals:begin
-  { pageId: "commerce", contentHash: "sha256:9f15b478c10fedd3235aa394be37d445e12f901ba0b0d2263c3c400ea8b67617", reviewer: "owner", approvedAt: "2026-11-26", source: "placeholder" },
+  { pageId: "commerce", contentHash: "sha256:f5c4c29e25030c5c00525c1649efa8041650a4be57a6637b8e33d6fe0e654ed7", reviewer: "owner", approvedAt: "2026-12-15", source: "placeholder" },
   { pageId: "contact", contentHash: "sha256:7d80b860a091f48754609a7e845956705b55e06506430dd36dc8dfc1a99cb7e4", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
-  { pageId: "content", contentHash: "sha256:3e4b472c09d69e216c8eb27a2345fb3f77bbdc1a6937e5eca06f7693bce11afd", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
+  { pageId: "content", contentHash: "sha256:1cd351b933797888a29753afe52999160d9858bcd45beb71795dc55800968359", reviewer: "owner", approvedAt: "2026-12-15", source: "placeholder" },
   { pageId: "feature.peakhour.summit", contentHash: "sha256:a40919d3b3db58f93a26dfc61a38333f54a47af14ff2caa92c3fec8ee18d33af", reviewer: "owner", approvedAt: "2026-11-26", source: "placeholder" },
   { pageId: "features.brand.voice", contentHash: "sha256:01f0bb84506f257795c4143b84e3258e6ccdcf2960527faab8486c731ebdcd64", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "features.google.business.profile.management", contentHash: "sha256:06c9b20a4b6bc950f667a9bc84e8897f90b6c40e1804929e0f9e61f2adc3fcf8", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
@@ -31,7 +31,7 @@ export const PAGE_APPROVALS: readonly PageApproval[] = [
   { pageId: "features.local.listing.health", contentHash: "sha256:4e491d3eaed5a350524ec803e42af05141b97353f18798f587af13793c3b0518", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "features.review.management", contentHash: "sha256:f4d5cfed5be477bcd91a9bd484bbe9370b99d659df51b746b2b3fd3d5fd629d8", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "features.social.media.content", contentHash: "sha256:376ca1ae851c2d376de4717c3ed6bdef9f8e7bb895b42df38469040ce88157ef", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
-  { pageId: "growth", contentHash: "sha256:caf383726e8eddebb67e42423f6ffb8f96673b3ff9133ff4c548b0e31d1966ec", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
+  { pageId: "growth", contentHash: "sha256:5717929f5d49b75e24b93088cdb4efa01ab033ed2143c306862d507262da1bf8", reviewer: "owner", approvedAt: "2026-12-15", source: "placeholder" },
   { pageId: "help", contentHash: "sha256:b6495576ab3121ec0f8a47fd83a12a08ab76198ce3d5e2fb3d0b2c32db7e7fda", reviewer: "owner", approvedAt: "2026-12-15", source: "placeholder" },
   { pageId: "home", contentHash: "sha256:02549be857b9fedc8f58a772efd5540de66b3233ab1f0bece7f105b0fe42895c", reviewer: "owner", approvedAt: "2026-12-15", source: "placeholder" },
   { pageId: "how.it.works", contentHash: "sha256:e3c21e960d62e56d00cc40ded4ae90b3a51f9ca96963e478f16aefc891990a3b", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
@@ -51,7 +51,7 @@ export const PAGE_APPROVALS: readonly PageApproval[] = [
   { pageId: "legal.privacy", contentHash: "sha256:013fac6ef2d1a2ccf1630c679fcbd1585ff5b14c9cb1ce51c953b63a4c27f775", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "legal.terms", contentHash: "sha256:2e63e835d63150fdd550774852bd84e382dd6fef5d4c4f83ae23420a8d495a3a", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "peaks", contentHash: "sha256:12b08d741ef1863e80370b092c018b3fb0bfd6957db3be52717d80461fe27017", reviewer: "owner", approvedAt: "2026-11-26", source: "placeholder" },
-  { pageId: "presence", contentHash: "sha256:519c0ac229edaad39a1da0f317befa0ca2c163ebd2b7076fe8596b522a6b80c2", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
+  { pageId: "presence", contentHash: "sha256:e4f8e22b0d1b39b4fcf06ae137bc83e3f259d493472b95e7f2d2a31406e08a3e", reviewer: "owner", approvedAt: "2026-12-15", source: "placeholder" },
   { pageId: "pricing", contentHash: "sha256:adb1094335585d05d2603780ac2837bcd682fc15fda05d3ae271a874d9d4f842", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "pricing.teams", contentHash: "sha256:4dad2e536b8b521b82f2d90003e0253d9c5c5a8862fee9fafcf90352390411d1", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "shopify", contentHash: "sha256:a1d7d87413ad2f4fd6f93f896100559c758f66fd92f6260b80fcf573696702af", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
@@ -73,7 +73,7 @@ export const PAGE_APPROVALS: readonly PageApproval[] = [
   { pageId: "shopify.features.seo.audit", contentHash: "sha256:95e517773cc0ea1b4bc1a7b72e5e003df188116c5f4edc0df2b269f54748eea4", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "shopify.features.whatsapp.ai.shopping", contentHash: "sha256:8058ed3f8e70c0042ec0a00da096c7f2f59643046634f71b473bc111911cfd37", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   { pageId: "shopify.features.whatsapp.cod.confirmation", contentHash: "sha256:9f6a639aeb0d054916ba36dcfef0648bda52439653e3e707ebb6d5333041d361", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
-  { pageId: "support", contentHash: "sha256:2f2b92bec60060bf0b3d2951aeb0ae2f1f0750427d072db35c400b15a269595d", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
+  { pageId: "support", contentHash: "sha256:486dd23618ee11f7aa17d63c8b312b10081d4c808bbd96584bb9bdb42c9e9ccc", reviewer: "owner", approvedAt: "2026-12-15", source: "placeholder" },
   { pageId: "trust.data.processing", contentHash: "sha256:df3c389f72989d2c04771038f5784429115c35d6e651886f9a517c948120910c", reviewer: "owner", approvedAt: "2026-11-15", source: "placeholder" },
   // approvals:end
 ];
