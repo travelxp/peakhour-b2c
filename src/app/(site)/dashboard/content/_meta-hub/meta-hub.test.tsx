@@ -234,3 +234,24 @@ describe("MetaHub: suggest a boost, opened in Growth", () => {
     expect(link()).toBeNull();
   });
 });
+
+describe("MetaHub before connecting", () => {
+  async function notConnected(channel: "facebook" | "instagram") {
+    const { ApiError } = await import("@/lib/api");
+    const err = Object.assign(new (ApiError as unknown as new (...a: unknown[]) => Error)("NOT_CONNECTED", "not connected", 404), { status: 404 });
+    api.pages.mockRejectedValue(err);
+    api.instagramAccounts.mockRejectedValue(err);
+    await mount(channel);
+  }
+
+  it.each(["facebook", "instagram"] as const)("%s: the Connect panel says the account can be used in several businesses, and the Page rule, before the button", async (channel) => {
+    await notConnected(channel);
+    const text = host.textContent ?? "";
+    expect(text).toContain("same Facebook account in more than one Peakhour business");
+    expect(text).toContain("only one business at a time");
+    const connect = [...host.querySelectorAll("a")].find((a) => a.textContent?.startsWith("Connect "));
+    expect(connect).toBeDefined();
+    const note = [...host.querySelectorAll("p, div")].filter((e) => e.textContent?.includes("only one business at a time")).pop()!;
+    expect(note.compareDocumentPosition(connect!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});

@@ -12,7 +12,7 @@ import { ConnectTargetDialog } from "@/components/integrations/connect-target-di
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Plug, CheckCircle, AlertCircle, ExternalLink, Unplug, RefreshCw, Loader2, Download } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { resolveProvider, isMetaVirtual, metaDisconnectCopy } from "@/lib/integrations-meta";
+import { resolveProvider, isMetaVirtual, metaDisconnectCopy, metaSharedAccountNote } from "@/lib/integrations-meta";
 import { isRecoverableStatus, showsComingSoon } from "@/lib/integration-card-state";
 import { Integration, PROVIDER_ICONS, PROVIDER_TILES } from "./shared";
 import { ChannelLogo } from "@/components/console/channel-logo";
@@ -420,14 +420,19 @@ export function IntegrationCard({
                 )}
               </>
             ) : (
-              <Button
-                size="sm"
-                className="w-full gap-1.5 h-8 text-xs"
-                onClick={onConnect}
-              >
-                <ExternalLink className="h-3.5 w-3.5" />
-                {isMetaVirtual(integration.provider) ? "Connect with Meta" : "Connect"}
-              </Button>
+              <>
+                {metaSharedAccountNote(integration.provider) && (
+                  <p className="mb-2 text-micro text-muted-foreground">{metaSharedAccountNote(integration.provider)}</p>
+                )}
+                <Button
+                  size="sm"
+                  className="w-full gap-1.5 h-8 text-xs"
+                  onClick={onConnect}
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  {isMetaVirtual(integration.provider) ? "Connect with Meta" : "Connect"}
+                </Button>
+              </>
             )}
             {integration.grantNote && (offerReconnect || !isRecoverable) && (
               // ★What THIS card's connect asks Meta for — only under a button
