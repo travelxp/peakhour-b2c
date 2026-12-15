@@ -500,18 +500,10 @@ export const SHOPIFY_OWNER_WHATSAPP = {
  * install, so the page shows these only while the connector is open.
  */
 export const SHOPIFY_STEPS: { title: string; body: string }[] = [
-  {
-    title: "Install from the App Store",
-    body: "Add Peakhour to your store. Billing goes through your Shopify account.",
-  },
-  {
-    title: "Preview the assistant",
-    body: "Ask it a shopper's question in your admin and read the answer before any shopper does.",
-  },
-  {
-    title: "Add it to your theme",
-    body: "Switch on the assistant and your shelves from the theme editor, then watch Conversations.",
-  },
+  { title: "Install the app", body: "From the Shopify App Store. Any theme, no code." },
+  { title: "Tell it how you work", body: "Your voice, your policies, what you’d never say." },
+  { title: "Choose what needs your yes", body: "Automatic, ask me, or always CONFIRM." },
+  { title: "Get your evenings back", body: "The team starts with your real catalogue." },
 ];
 
 /** The closing band: what sets Peakhour apart from a chatbot. */
@@ -590,11 +582,14 @@ const BILLING_Q = "How am I billed?";
 export function shopifyFaq({
   trialDays,
   peaksIncluded,
+  cost = null,
   comingSoon = false,
 }: {
   trialDays: number | null;
   /** Suite's monthly allowance, formatted; null when the catalog gives none. */
   peaksIncluded: string | null;
+  /** What the catalog charges, as a sentence ("Peakhour Suite is $61 a month, ..."); null when it gives no price: no cost question. */
+  cost?: string | null;
   /** The connector is not open: no question about Shopify billing. */
   comingSoon?: boolean;
 }): { q: string; a: string }[] {
@@ -608,6 +603,10 @@ export function shopifyFaq({
     {
       q: "Do I need to change my theme code?",
       a: "No. You add the assistant and the shelves from the theme editor, with no code.",
+    },
+    {
+      q: "Does it work with my theme?",
+      a: "Yes. Peakhour works with any Shopify theme and needs no code.",
     },
     {
       q: "Which languages does it speak?",
@@ -633,6 +632,7 @@ export function shopifyFaq({
       q: "What happens to my shoppers' data?",
       a: "Shoppers' personal details are encrypted with a key for your store alone. Shopify's customer data requests and deletion requests are handled for you automatically.",
     },
+    ...(cost ? [{ q: "What does it cost?", a: cost }] : []),
     {
       q: "Is Peakhour free?",
       a: `No. There is one plan, Peakhour Suite, and it has everything. ${trial}`,
@@ -652,8 +652,8 @@ export function shopifyFaq({
       a: "Yes. Each store you add has its own Peakhour Suite charge, and no trial.",
     },
     {
-      q: "What else is in Peakhour?",
-      a: "Your plan also covers content for LinkedIn, X, Facebook, Instagram and Beehiiv, Growth with Peakhour Summit (beta) and Google Business Profile tools (beta). Support shows what shoppers asked that your assistant could not answer; a shared inbox is coming soon. They run in your peakhour.ai dashboard.",
+      q: "Can I use the rest of Peakhour too?",
+      a: "Yes. Your plan also covers content for LinkedIn, X, Facebook, Instagram and Beehiiv, Growth with Peakhour Summit (beta) and Google Business Profile tools (beta). Support shows what shoppers asked that your assistant could not answer; a shared inbox is coming soon. They run in your peakhour.ai dashboard.",
     },
   ];
   return comingSoon ? faqs.filter((f) => f.q !== BILLING_Q) : faqs;

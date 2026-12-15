@@ -27,6 +27,18 @@ const PILLAR_IMG: Record<string, string> = {
 };
 
 /**
+ * What each module line says in the concept artifact (the artifact wins on copy, owner 2026-12-15). Each line keeps the
+ * status the capability records give it: Presence is in beta, the shared inbox and Google Ads are coming soon.
+ */
+const CARD_PROMISE: Partial<Record<PillarSlug, string>> = {
+  presence: "Google profile edits and review replies, approved by you. In beta.",
+  commerce: "A shop assistant that answers buyers from your real catalogue, 24/7.",
+  content: "Social, blog and newsletters, drafted in your voice, on schedule.",
+  support: "See what shoppers asked that the assistant couldn’t answer. Shared inbox coming soon.",
+  growth: "Campaign drafts, Meta and X ads and LinkedIn posts, with your approval. Google Ads coming soon.",
+};
+
+/**
  * The concept's one-price card. Every number is the catalog's, as on /pricing (the same `lib/pricing` helpers and the
  * same SuiteCard rules): price, campaign offer, yearly price, Peaks allowance, trial line and the module list. With no
  * Suite row it says the price is shown at sign-up and states no number.
@@ -137,15 +149,15 @@ export function ConceptPriceCard({
                 <Cimg src={PILLAR_IMG[slug] ?? "e-app.webp"} w={36} h={36} />
                 <div>
                   <b>Peakhour {meta.name}</b>
-                  <span>{meta.promise}</span>
+                  <span>{CARD_PROMISE[slug] ?? meta.promise}</span>
                 </div>
               </li>
             );
           })}
         </ul>
         <p className="peaksx">
-          <b>What are Peaks?</b> Peaks pay for the work Peakhour does, like drafting a post or answering a chat. You only
-          use them when Peakhour does something.{" "}
+          <b>What are Peaks?</b> They’re how Peakhour counts work, like drafting a post or answering a chat. You only use
+          them when Peakhour does something.{" "}
           {shopify
             ? "One plan, one invoice through Shopify. New modules are included as they ship."
             : "One login, one Peaks wallet, one invoice. New modules are included as they ship."}

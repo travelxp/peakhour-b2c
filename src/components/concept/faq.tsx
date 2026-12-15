@@ -12,7 +12,7 @@ export function ConceptFaq({
   kicker: string;
   title: string;
   lede?: ReactNode;
-  faqs: { q: string; a: string }[];
+  faqs: { q: string; a: string; link?: { href: string; label: string } }[];
 }) {
   return (
     <section className="band" id={id} aria-labelledby={`${id}-h`}>
@@ -28,7 +28,18 @@ export function ConceptFaq({
           {faqs.map((f, i) => (
             <details key={f.q} open={i === 0}>
               <summary>{f.q}</summary>
-              <p>{f.a}</p>
+              <p>
+                {f.a}
+                {f.link && (
+                  <>
+                    {" "}
+                    <a href={f.link.href} style={{ textDecoration: "underline" }}>
+                      {f.link.label}
+                    </a>
+                    .
+                  </>
+                )}
+              </p>
             </details>
           ))}
         </div>

@@ -10,7 +10,6 @@ import { ConceptRoot } from "@/components/concept/root";
 import { ConceptFaq } from "@/components/concept/faq";
 import { SiteVideo } from "@/components/concept/site-video";
 import { HomeInbox } from "@/components/concept/home-inbox";
-import { HomeStage } from "@/components/concept/home-stage";
 import { HomeTogether } from "@/components/concept/home-together";
 import { IntegrationStrip, type StripItem } from "@/components/concept/integration-strip";
 import { ConceptPriceCard } from "@/components/concept/price-card";
@@ -24,7 +23,6 @@ import { suiteModuleSlugs } from "@/lib/pricing-catalog";
 import { getPage } from "@/lib/seo/pages";
 import { pageMeta } from "@/lib/seo/metadata";
 import { faqPageLd, organizationLd, webSiteLd } from "@/lib/seo/structured-data";
-import { SHOPIFY_GROUPS } from "@/lib/shopify-features";
 import { JsonLd } from "@/components/marketing/seo/json-ld";
 import { approvedTrialSentence, hasTrial, trialNote, trialStart } from "@/lib/trial-copy";
 
@@ -57,16 +55,6 @@ function closingLede(mode: PlatformSignupMode, trialDays: number | null): string
       return hasTrial(trialDays) ? `Start a free trial of Peakhour and ${tail}` : `Start with Peakhour and ${tail}`;
   }
 }
-
-/** The groups of Peakhour for Shopify (lib/shopify-features), each with the emoji of the pillar it sits nearest. */
-const GROUP_IMG: Record<string, string> = {
-  sell: "e-support.webp",
-  shelves: "e-commerce.webp",
-  run: "e-growth.webp",
-  catalogue: "e-presence.webp",
-  content: "e-content.webp",
-  control: "e-app.webp",
-};
 
 export default async function Home({
   searchParams,
@@ -122,19 +110,24 @@ export default async function Home({
   // The FAQ: the approved answers, plus the trial and Peaks answers only when the catalog backs them.
   const peaksIncluded = typeof suite?.peaksIncluded === "number" ? formatPeaks(suite.peaksIncluded) : null;
   const when = trialStart(knownMode, suiteTrial);
+  const [faqWhat, faqWho, faqShopify, faqGoesOut, faqNotLive] = content.faqs;
   const faqs = [
-    ...content.faqs,
+    faqWhat,
     ...(when === "now"
       ? [{ q: "How does the free trial work?", a: `Start a ${suiteTrial}-day free trial and use everything. No credit card needed.` }]
       : when === "on_approval"
         ? [{ q: "How does the free trial work?", a: `${approvedTrialSentence(suiteTrial as number)} No credit card needed.` }]
         : []),
+    faqWho,
     {
       q: "What are Peaks?",
       a: peaksIncluded
         ? `Peaks are how Peakhour counts work, like drafting a post or answering a chat. Peakhour Suite includes ${peaksIncluded} a month.`
         : "Peaks are how Peakhour counts work, like drafting a post or answering a chat. Peakhour Suite includes a monthly amount.",
     },
+    faqShopify,
+    faqGoesOut,
+    faqNotLive,
   ];
 
   const banner =
@@ -180,26 +173,31 @@ export default async function Home({
               <Link className="btn pk" href={page.primaryCta.href}>
                 {page.primaryCta.label}
               </Link>
-              <a className="btn ln" href="#film">
-                ▶ Watch the 2-minute film
+              <a className="btn ln" href="#team">
+                Meet the team
               </a>
             </div>
             <SquadLinks className="p5 rv" />
           </div>
-          <HomeStage />
         </section>
 
         <IntegrationStrip items={stripItems} />
         <ProblemSection />
         <TeamSection modules={HOME_MODULES} />
 
-        <section className="band paper tog" id="together" aria-labelledby="together-h">
+        <section className="band paper tog4" id="together" aria-labelledby="together-h">
           <div className="wrap">
-            <p className="kick">How they work together</p>
-            <h2 id="together-h" style={{ marginTop: 18, maxWidth: 900 }}>
-              They talk to each other. So you don’t have to.
-            </h2>
+            <div className="th3">
+              <p className="kick">Shared context</p>
+              <h2 id="together-h" style={{ marginTop: 18 }}>
+                One thing changes. Every channel knows.
+              </h2>
+              <p className="lede">
+                Peakhour keeps one shared picture of your business. When something changes, every channel hears about it at once.
+              </p>
+            </div>
             <HomeTogether />
+            <p className="sample">Sample store. On the left, each tool only knows its own corner.</p>
           </div>
         </section>
 
@@ -225,16 +223,13 @@ export default async function Home({
                 Two minutes. The whole business.
               </h2>
               <p className="lede">Our launch film, start to finish: one store, five jobs, one platform.</p>
-              <p className="len">2 minutes · sound on</p>
+              <p className="len">2:01 · sound on</p>
             </div>
             <SiteVideo name="launch-film" />
           </div>
         </section>
 
-        <ShopifyTeaser
-          shopifyHref="/shopify"
-          groups={SHOPIFY_GROUPS.map((g) => ({ id: g.id, name: g.name, img: GROUP_IMG[g.id] ?? "e-app.webp" }))}
-        />
+        <ShopifyTeaser shopifyHref="/shopify" />
 
         <section className="band" id="pricing" aria-labelledby="pricing-h">
           <div className="wrap">
@@ -261,9 +256,9 @@ export default async function Home({
           title="Questions to help you start faster."
           lede={
             <>
-              More about{" "}
-              <Link href="/how-it-works" style={{ textDecoration: "underline" }}>
-                how Peakhour works
+              More in the{" "}
+              <Link href="/help" style={{ textDecoration: "underline" }}>
+                Help Centre
               </Link>
               .
             </>
