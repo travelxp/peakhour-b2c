@@ -203,7 +203,7 @@ export function TeamSection({ modules }: { modules: HomeModule[] }) {
         <Member p={P.growth} n="03" title="The marketer who looks beyond the numbers." out="Growth with a plan. Not guesswork." copy="Builds campaigns from your goal and budget, checks them every day, and tells you why before it changes anything." href={href("Growth")} mod={m("Growth")}>
           <div className="ui plan">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <b style={{ font: "600 16px var(--hf)" }}>Your growth plan</b>
+              <b style={{ font: "600 16px var(--hf)" }}>Your campaign plan</b>
               <span className="chip">Draft</span>
             </div>
             <div className="r">
