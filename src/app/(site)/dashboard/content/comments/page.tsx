@@ -38,6 +38,8 @@ import {
   fromX,
   MODERATION_PERMISSION,
   addReplies,
+  needsReauth,
+  reauthNotice,
   dropRow,
   setRowAnswered,
   setRowHidden,
@@ -113,7 +115,7 @@ function Comments() {
 
   const sources: SourceState[] = COMMENT_CHANNELS.filter(on).map((channel) => {
     const q = qs[channel];
-    return { channel, status: q.isError ? "error" : q.data ? "ok" : "loading", rows: rowsOf(q.data as Data | undefined) ?? [] };
+    return { channel, status: q.isError ? "error" : q.data ? "ok" : "loading", rows: rowsOf(q.data as Data | undefined) ?? [], ...(q.isError && needsReauth(q.error) ? { reauth: true } : {}) };
   });
 
   if (summary.isError) return <Shell><ErrorState what="your connected channels" onRetry={() => void summary.refetch()} /></Shell>;
@@ -138,9 +140,19 @@ function Comments() {
 
   return (
     <Shell>
-      {failed.map((s) => (
-        <ErrorState key={s.channel} what={`${channelName(s.channel)} comments`} reason="They are not counted here." onRetry={() => refetch(s.channel)} />
-      ))}
+      {failed.map((s) => {
+        if (!s.reauth) return <ErrorState key={s.channel} what={`${channelName(s.channel)} comments`} reason="They are not counted here." onRetry={() => refetch(s.channel)} />;
+        // ★AN EXPIRED LOGIN HAS NO RETRY: the one way out is to reconnect, so that is the one button
+        const n = reauthNotice(s.channel, channelName(s.channel));
+        return (
+          <div key={s.channel} role="alert" data-slot="reauth-state" className="flex flex-wrap items-center gap-3 rounded-lg border border-destructive bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive-on-tint">
+            <span className="min-w-0 flex-1">
+              <strong className="font-semibold">{n.title}.</strong> {n.text}
+            </span>
+            <Button asChild size="sm" variant="outline"><Link href={n.href}>{n.label}</Link></Button>
+          </div>
+        );
+      })}
       <Toolbar chips={chips} value={filter} onChange={setFilter} />
       {needAccount.map((c) => (
         <EmptyState key={c} title={`Choose your ${channelName(c)} ${c === "facebook" ? "Page" : "account"}`} text={`Peakhour reads and moderates comments for the ${c === "facebook" ? "Page" : "account"} you saved. Save one to see its comments here.`} action={<Button asChild size="sm"><Link href="/dashboard/integrations">Choose in Connected accounts</Link></Button>} />

@@ -65,23 +65,33 @@ export const DEFAULT_STATUS_FILTER: StatusFilter = "needs_you";
  * The Console's filter chips (prototype inbox-conversations): Needs you, Waiting on customer, Done, Mine. Mine is not a status: it is
  * "open and assigned to me", so it maps to the status "open" plus the assignee filter "mine".
  */
-export type ConversationChip = "needs_you" | "waiting" | "done" | "mine";
+export type ConversationChip = "needs_you" | "waiting" | "open" | "done" | "mine";
 export const CONVERSATION_CHIPS: Array<{ key: ConversationChip; label: string }> = [
   { key: "needs_you", label: "Needs you" },
   { key: "waiting", label: "Waiting on customer" },
+  // ★EVERY CONVERSATION NOBODY MARKED DONE (the api's status=open), a chat the assistant is answering included. Without it such a chat is on no chip.
+  { key: "open", label: "All open" },
   { key: "done", label: "Done" },
   { key: "mine", label: "Mine" },
 ];
 
-/** The chip a filter state lights: Mine wins over the status; "open" (a saved view's) lights none. */
-export function chipOfFilters(status: StatusFilter, assignee: string): ConversationChip | "open" {
-  if (assignee === "mine") return "mine";
-  return status === "open" ? "open" : status;
+/** The chip a filter state lights: Mine wins over the status, so "All open" and "Mine" never both light. */
+export function chipOfFilters(status: StatusFilter, assignee: string): ConversationChip {
+  return assignee === "mine" ? "mine" : status;
 }
 
 /** The filters a chip sets. Choosing a status chip also drops "Mine", so the two never combine into an empty list by surprise. */
 export function filtersOfChip(chip: ConversationChip): { status: StatusFilter; assignee: "mine" | "all" } {
   return chip === "mine" ? { status: "open", assignee: "mine" } : { status: chip, assignee: "all" };
+}
+
+/**
+ * ★AN EMPTY "NEEDS YOU" IS NOT AN EMPTY INBOX: a chat the assistant answered is "open", on no queue. When that queue is empty (no search, no
+ * desk filter) the page offers the way to the open list. It claims nothing about what is there; it only says where else to look.
+ */
+export function emptyListSwitch(view: { status: StatusFilter; assignee: string; search?: string; deskFiltered?: boolean }): { chip: ConversationChip; label: string; hint: string } | null {
+  if (view.status !== "needs_you" || view.assignee === "mine" || view.search || view.deskFiltered) return null;
+  return { chip: "open", label: "Show all open conversations", hint: "This queue lists only chats waiting for you. Chats the assistant is answering are in All open." };
 }
 
 /** The shortest search sent to the api: one character matches everyone and is not a search. */

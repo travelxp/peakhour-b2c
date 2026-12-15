@@ -126,3 +126,20 @@ describe("answering a comment", () => {
     expect(next[1]).toBe(rows[1]);
   });
 });
+
+describe("an expired login", () => {
+  it("is recognised by the api's NEEDS_REAUTH code only", async () => {
+    const { needsReauth } = await import("./content-comments");
+    const { ApiError } = await import("@/lib/api");
+    expect(needsReauth(new ApiError("NEEDS_REAUTH", "x", 409))).toBe(true);
+    expect(needsReauth(new ApiError("META_UNAVAILABLE", "x", 502))).toBe(false);
+    expect(needsReauth(new Error("NEEDS_REAUTH"))).toBe(false);
+  });
+  it("names the channel and returns to the page it came from", async () => {
+    const { reauthNotice } = await import("./content-comments");
+    const n = reauthNotice("instagram", "Instagram", "/dashboard/content/results");
+    expect(n.title).toBe("Your Instagram login has expired");
+    expect(n.label).toBe("Reconnect Instagram");
+    expect(decodeURIComponent(n.href)).toBe("/dashboard/integrations?returnTo=/dashboard/content/results&returnFor=instagram");
+  });
+});

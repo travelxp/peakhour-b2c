@@ -448,13 +448,29 @@ describe("channelOfThreadKey: what the person is looking at, not which mount rea
 });
 
 describe("the Console's conversation chips", () => {
-  it("Mine wins over the status, and an 'open' status lights no chip", async () => {
+  it("Mine wins over the status, and an 'open' status lights All open", async () => {
     const { chipOfFilters, CONVERSATION_CHIPS, DEFAULT_STATUS_FILTER } = await import("./inbox-view");
-    expect(CONVERSATION_CHIPS.map((c) => c.label)).toEqual(["Needs you", "Waiting on customer", "Done", "Mine"]);
+    expect(CONVERSATION_CHIPS.map((c) => c.label)).toEqual(["Needs you", "Waiting on customer", "All open", "Done", "Mine"]);
     expect(DEFAULT_STATUS_FILTER).toBe("needs_you");
     expect(chipOfFilters("needs_you", "mine")).toBe("mine");
     expect(chipOfFilters("done", "all")).toBe("done");
     expect(chipOfFilters("open", "all")).toBe("open");
+    // Mine is open + mine: only Mine lights, never both
+    expect(chipOfFilters("open", "mine")).toBe("mine");
+  });
+  it("All open lists every conversation not Done (status open, nobody's filter) and drops Mine", async () => {
+    const { filtersOfChip } = await import("./inbox-view");
+    expect(filtersOfChip("open")).toEqual({ status: "open", assignee: "all" });
+  });
+  it("an empty Needs-you queue offers the open list, and only then", async () => {
+    const { emptyListSwitch } = await import("./inbox-view");
+    expect(emptyListSwitch({ status: "needs_you", assignee: "all" })?.chip).toBe("open");
+    expect(emptyListSwitch({ status: "needs_you", assignee: "all" })?.hint).not.toMatch(/\d|you have/i);
+    expect(emptyListSwitch({ status: "needs_you", assignee: "all", search: "ab" })).toBeNull();
+    expect(emptyListSwitch({ status: "needs_you", assignee: "all", deskFiltered: true })).toBeNull();
+    expect(emptyListSwitch({ status: "needs_you", assignee: "mine" })).toBeNull();
+    expect(emptyListSwitch({ status: "done", assignee: "all" })).toBeNull();
+    expect(emptyListSwitch({ status: "open", assignee: "all" })).toBeNull();
   });
   it("a status chip drops Mine, and Mine is open + assigned to me", async () => {
     const { filtersOfChip } = await import("./inbox-view");

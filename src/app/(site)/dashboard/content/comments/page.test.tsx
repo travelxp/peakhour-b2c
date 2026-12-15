@@ -25,6 +25,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: (url: string) => { state.params = new URLSearchParams(url.split("?")[1] ?? ""); } }),
 }));
 
+import { ApiError } from "@/lib/api";
 import ContentCommentsPage from "./page";
 
 const comment = (id: string, over: Record<string, unknown> = {}) => ({ id, text: `Text ${id}`, createdTime: "2026-12-01T10:00:00Z", authorName: `Author ${id}`, isHidden: false, likeCount: 0, canHide: true, canRemove: true, replies: [], repliesCursor: null, ...over });
@@ -254,5 +255,36 @@ describe("everything the business has", () => {
     await mount();
     await click(btn("Load older posts")!);
     expect(fb().posts).toHaveBeenLastCalledWith("pg1", 24);
+  });
+});
+
+describe("an expired login (409 NEEDS_REAUTH)", () => {
+  const reauth = () => new ApiError("NEEDS_REAUTH", "reconnect", 409);
+  it("says the login expired and links to reconnect, with no retry", async () => {
+    fb().owners.mockRejectedValue(reauth());
+    await mount();
+    const text = host.textContent ?? "";
+    expect(text).toContain("Your Facebook login has expired");
+    expect(text).not.toContain("Couldn't load Facebook comments");
+    expect(btn("Try again")).toBeUndefined();
+    const link = host.querySelector('a[href*="/dashboard/integrations"]') as HTMLAnchorElement;
+    expect(link.textContent).toBe("Reconnect Facebook");
+    expect(decodeURIComponent(link.getAttribute("href")!)).toContain("returnTo=/dashboard/content/comments");
+    expect(decodeURIComponent(link.getAttribute("href")!)).toContain("returnFor=facebook_pages");
+  });
+  it("any other failure keeps the retry", async () => {
+    fb().owners.mockRejectedValue(new ApiError("META_UNAVAILABLE", "down", 502));
+    await mount();
+    expect(host.textContent).toContain("Couldn't load Facebook comments");
+    expect(btn("Try again")).toBeDefined();
+    expect(host.textContent).not.toContain("login has expired");
+  });
+  it("one dead login does not hide another channel's comments", async () => {
+    state.channels = ["facebook", "instagram"];
+    fb().owners.mockRejectedValue(reauth());
+    await mount();
+    expect(host.textContent).toContain("Your Facebook login has expired");
+    expect(host.textContent).toContain("Author i1");
+    expect(host.textContent).not.toContain("Instagram login has expired");
   });
 });
