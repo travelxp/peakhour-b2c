@@ -797,12 +797,12 @@
       "editorialStatus": "published",
       "devUrl": "https://dev.peakhour.ai/",
       "claims": [],
-      "contentHash": "sha256:e24cd9e1c9b131bcdb58ecf4b904e8a5804e1704f055d8e7eea1bba38b5ce1e3",
+      "contentHash": "sha256:02549be857b9fedc8f58a772efd5540de66b3233ab1f0bece7f105b0fe42895c",
       "approval": {
         "source": "placeholder",
         "reviewer": "owner",
         "approvedAt": "2026-12-15",
-        "contentHash": "sha256:ac044fb75e6c428726c68959ed153b61dfc5287907a0c3c37455a0feae40faf5"
+        "contentHash": "sha256:02549be857b9fedc8f58a772efd5540de66b3233ab1f0bece7f105b0fe42895c"
       },
       "reviewedBy": null
     },

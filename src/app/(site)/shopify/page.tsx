@@ -42,7 +42,7 @@ export default async function ShopifyPage({
     // page so the Header and Footer inside it follow without being forked.
     <div className="theme-daylight flex min-h-screen supports-[min-height:100dvh]:min-h-dvh flex-col">
       <Header />
-      <ShopifyPageView pricing={pricing} comingSoon={comingSoon} signup={signup} country={country} />
+      <ShopifyPageView pricing={pricing} comingSoon={comingSoon} signup={signup} signupMode={catalog?.platform?.signupMode ?? "open"} country={country} />
       <Footer />
     </div>
   );

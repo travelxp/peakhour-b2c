@@ -40,7 +40,7 @@ const TABS: { k: TryKey; label: string; img: string }[] = [
   { k: "rails", label: "See why it suggests", img: "e-commerce.webp" },
   { k: "catalog", label: "Run a catalogue check", img: "e-content.webp" },
   { k: "cod", label: "Confirm a COD order", img: "e-support.webp" },
-  { k: "cart", label: "Win back a cart", img: "e-growth.webp" },
+  { k: "cart", label: "Abandoned carts", img: "e-growth.webp" },
   { k: "brief", label: "Read the Brief", img: "e-app.webp" },
 ];
 const META: Record<TryKey, { h: string; d: string; img: string }> = {
@@ -48,7 +48,7 @@ const META: Record<TryKey, { h: string; d: string; img: string }> = {
   rails: { h: "See why Smart Rails picks these", d: "Every suggestion comes with its reason.", img: "e-commerce.webp" },
   catalog: { h: "Run a catalogue check", d: "Finds what costs you sales, and drafts the fix.", img: "e-content.webp" },
   cod: { h: "Confirm a cash-on-delivery order", d: "You’re the shopper. Reply on WhatsApp.", img: "e-support.webp" },
-  cart: { h: "Win back an abandoned cart", d: "Rohan left two items behind. One reminder is ready.", img: "e-growth.webp" },
+  cart: { h: "Recover an abandoned cart", d: "Rohan left two items behind. One reminder is ready.", img: "e-growth.webp" },
   brief: { h: "Read this morning’s Brief", d: "Overnight, on one page. Try a button.", img: "e-app.webp" },
 };
 const COD_REPLY = ["Confirmed. It ships today. Thank you, Aditi! 🙌", "Here’s your payment link. ₹50 off when you pay now.", "Cancelled. Hope to see you again soon."];

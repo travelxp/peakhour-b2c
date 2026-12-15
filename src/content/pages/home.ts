@@ -33,7 +33,7 @@ export const HOME_FAQ = {
   },
   who: {
     q: "Which businesses does it work for?",
-    a: "Online brands on Shopify get every feature. Any business can use Content, Growth and Google presence (in beta). The shared inbox and AI replies in Support are coming soon.",
+    a: "Online brands on Shopify get every feature that is live. Any business can use Content, Growth and Google presence (in beta). The shared inbox and AI replies in Support are coming soon.",
   },
   shopify: { q: "Do I need Shopify?", a: "No. Shopify unlocks the store features. Everything else works without it." },
   goesOut: {

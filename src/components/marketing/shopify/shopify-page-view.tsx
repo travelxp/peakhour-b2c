@@ -1,3 +1,5 @@
+import type { PlatformSignupMode } from "@/lib/catalog";
+import { trialNote } from "@/lib/trial-copy";
 import Link from "next/link";
 import { StatusChip } from "@/components/marketing/pricing/status-chip";
 import { Breadcrumbs } from "@/components/marketing/seo/breadcrumbs";
@@ -87,6 +89,7 @@ export function ShopifyPageView({
   country = "DEFAULT",
   comingSoon,
   signup,
+  signupMode = "open",
 }: {
   pricing: PricingResponse | null;
   /** The country `pricing` was fetched for (`resolveCountry`). */
@@ -95,9 +98,12 @@ export function ShopifyPageView({
   comingSoon: boolean;
   /** `signupCta(...)`: what the hero shows in place of Install while coming soon. */
   signup: SignupCta;
+  /** The catalog's signup mode: decides whether a trial starts now or on approval (lib/trial-copy). */
+  signupMode?: PlatformSignupMode;
 }) {
   const suite = findBundleTier(pricing, "suite");
   const trialDays = suiteTrialDays(pricing);
+  const trialLine = trialNote(trialDays, signupMode);
   const install = shopifyInstallCta({
     comingSoon,
     installHref: CHANNELS.shopify.href,
@@ -292,7 +298,7 @@ export function ShopifyPageView({
             <h3 style={{ textAlign: "center" }}>{install.kind === "install" ? "Install Peakhour" : "Start with Peakhour"}</h3>
             {trialDays !== null && trialDays > 0 && (
               <p style={{ textAlign: "center", color: "var(--dim)", marginTop: 8 }}>
-                {install.kind === "install" ? shopifyTrialNote(trialDays) : `${trialDays}-day free trial once approved · no card`}
+                {install.kind === "install" ? shopifyTrialNote(trialDays) : trialLine}
               </p>
             )}
             <div style={{ display: "grid", gap: 12, justifyItems: "center", marginTop: 24 }}>
@@ -425,7 +431,7 @@ export function ShopifyPageView({
               {install.kind === "install" ? "Install Peakhour for Shopify" : "Start with Peakhour"}
             </p>
             <p className="fine" style={{ marginTop: -6 }}>
-              Current themes · No code{trialDays !== null && trialDays > 0 ? ` · ${trialDays}-day free trial${install.kind === "install" ? "" : " once approved"}` : ""}
+              Current themes · No code{install.kind === "install" ? (trialDays !== null && trialDays > 0 ? ` · ${trialDays}-day free trial` : "") : trialLine ? ` · ${trialLine}` : ""}
             </p>
             <InstallActions install={install} wide />
             <Link className="btn ln" href="/" style={{ color: "var(--day)", borderColor: "var(--line2)" }}>

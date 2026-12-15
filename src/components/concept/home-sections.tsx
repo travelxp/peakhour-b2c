@@ -265,7 +265,7 @@ export function TeamSection({ modules }: { modules: HomeModule[] }) {
             <div className="hd">
               <b>Neel &amp; Co.</b> · Google Business Profile
               <span className="t">
-                <span className="chip ok">Connected</span>
+                <span className="chip ok">Sample</span>
               </span>
             </div>
             <div className="bd">
@@ -364,7 +364,7 @@ export function PocketSection() {
   );
 }
 
-/** The Shopify teaser: the store jobs the artifact lists, each one live in the catalog. */
+/** The Shopify teaser: the store jobs the artifact lists, as the artifact lists them. */
 const SHOP_LINES: [string, string][] = [
   ["e-support.webp", "A shopping assistant that knows your stock"],
   ["e-commerce.webp", "Smart Rails that say why"],
@@ -381,7 +381,7 @@ export function ShopifyTeaser({ shopifyHref }: { shopifyHref: string }) {
           <h2 id="shopify-h" style={{ marginTop: 18 }}>
             On Shopify? Peakhour works inside your store too.
           </h2>
-          <p className="lede">Six store jobs on top of everything above. Try each one first.</p>
+          <p className="lede">Store jobs on top of everything above. Try each one first on the Shopify page.</p>
           <ul className="shl">
             {SHOP_LINES.map(([img, text]) => (
               <li key={text}>
