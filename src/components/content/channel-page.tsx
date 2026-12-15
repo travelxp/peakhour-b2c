@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { Button } from "@/components/ui/button";
+import { ComposeSheetProvider } from "@/components/compose/compose-sheet-provider";
 import { ChannelLogo } from "@/components/console/channel-logo";
 import { Tile, TileGrid, deltaOf } from "@/components/console/tile";
 import { TrendChart } from "@/components/console/trend-chart";
@@ -37,7 +38,8 @@ const COMMENT_CHANNELS: readonly string[] = ["linkedin", "instagram", "facebook"
 
 /**
  * The channel page frame (template T4, MAP content-channel): back link, the channel's name and logo, the window, an Overview tab and the
- * channel's own tab (its posts and tools). `channel` is a catalogue key; channels without numbers (Threads, WhatsApp) get the frame and the links only.
+ * channel's own tab (its posts and tools). It holds the page's one New post sheet, above the header, because `headerActions` carries a
+ * New post button too. `channel` is a catalogue key; channels without numbers (Threads, WhatsApp) get the frame and the links only.
  */
 export function ChannelPage({ channel, description, headerActions, manageLabel = "Posts", sections, overviewExtra, children, width = "wide" }: {
   channel: string;
@@ -57,9 +59,11 @@ export function ChannelPage({ channel, description, headerActions, manageLabel =
 }) {
   return (
     <PageShell width={width}>
-      <Suspense fallback={null}>
-        <Frame channel={channel} description={description} headerActions={headerActions} sections={sections ?? [{ key: "posts", label: manageLabel }]} overviewExtra={overviewExtra}>{children}</Frame>
-      </Suspense>
+      <ComposeSheetProvider>
+        <Suspense fallback={null}>
+          <Frame channel={channel} description={description} headerActions={headerActions} sections={sections ?? [{ key: "posts", label: manageLabel }]} overviewExtra={overviewExtra}>{children}</Frame>
+        </Suspense>
+      </ComposeSheetProvider>
     </PageShell>
   );
 }
