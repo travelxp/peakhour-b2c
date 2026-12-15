@@ -13,7 +13,6 @@ import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { EmptyState } from "@/components/molecules/empty-state";
 import { NewPostButton } from "@/components/compose/new-post-button";
 import { WhatChangedCard } from "@/components/content/what-changed-card";
-import { ComposeSheetProvider } from "@/components/compose/compose-sheet-provider";
 import { MessageCircle, MessageSquare, RefreshCw } from "lucide-react";
 import { xApi, type XTweet } from "@/lib/api/x";
 import { createDraft } from "@/lib/api/content";
@@ -259,9 +258,8 @@ function XPageShell({ children, loading }: { children?: React.ReactNode | ((sect
       headerActions={<NewPostButton channel="x" />}
       sections={X_SECTIONS}
     >
-      {(section) => (
-      <ComposeSheetProvider>
-        {loading ? (
+      {(section) =>
+        loading ? (
           <div className="space-y-4">
             <Skeleton className="h-24 w-full" />
             <Skeleton className="h-64 w-full" />
@@ -271,9 +269,8 @@ function XPageShell({ children, loading }: { children?: React.ReactNode | ((sect
             <WhatChangedCard channel="x" />
             {typeof children === "function" ? children(section) : children}
           </div>
-        )}
-      </ComposeSheetProvider>
-      )}
+        )
+      }
     </ChannelPage>
   );
 }

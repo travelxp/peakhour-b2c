@@ -284,10 +284,10 @@ function LinkedInPageShell({
   const embedded = useContext(EmbeddedContext);
   if (embedded) {
     return (
-      <ComposeSheetProvider>
+      <>
         <OAuthConnectResult />
         {loading ? <Skeleton className="h-64 w-full" /> : <div className="flex flex-col gap-4">{children}</div>}
-      </ComposeSheetProvider>
+      </>
     );
   }
   return (
