@@ -45,7 +45,9 @@ vi.mock("@/providers/auth-provider", () => {
   return { useAuth: value, useOptionalAuth: value, AuthProvider: ({ children }: { children: React.ReactNode }) => children };
 });
 
-type PageModule = { default: React.ComponentType };
+// pages take different props (a server page gets searchParams, a redirect returns nothing); each table row says how to call its own
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type PageModule = { default: (props: any) => unknown };
 const loaders: Array<{ route: string; load: () => Promise<PageModule>; params?: Record<string, string>; server?: boolean; loadingHasNoH1?: boolean }> = [
   { route: "/dashboard/content", load: () => import("./page") },
   { route: "/dashboard/content/plan", load: () => import("./plan/page") },
@@ -105,7 +107,7 @@ describe("every Content, Calendar and Strategist page opens", () => {
     const { default: Page } = await load();
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     // a server page (WhatsApp) is an async function returning its tree: resolve it the way Next does
-    const tree = server ? await (Page as unknown as (p: unknown) => unknown)({ searchParams: Promise.resolve({}) }) : <Page />;
+    const tree = server ? await (Page as unknown as (p: unknown) => unknown)({ searchParams: Promise.resolve({}) }) : React.createElement(Page as React.ComponentType);
     await act(async () =>
       root.render(
         <QueryClientProvider client={client}>
