@@ -162,6 +162,11 @@ export interface WaThread {
   viewers?: Viewer[];
   /** The shopper's rating of this conversation (Inbox CSAT); null = never asked. */
   csat?: ThreadCsat | null;
+  /** INBOX: while the thread is with a person, since when and who took it over (`org_users._id`); `escalatedBy` null = the assistant handed it over. Absent = an older api, or a Messenger, Instagram or X thread. */
+  escalatedAt?: string | null;
+  escalatedBy?: string | null;
+  /** AQ: what the shopper needs from the team, when the assistant handed the thread over. `at` is when. Cleared by a hand-back. */
+  handOverNote?: { text: string; at: string | null } | null;
   messages: WaMessage[];
 }
 

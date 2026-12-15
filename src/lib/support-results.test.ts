@@ -213,3 +213,76 @@ describe("what changed and the busiest hour", () => {
     expect(busiestHour([{ hour: 1, whatsapp: 0, storefront: 0 }])).toBeNull();
   });
 });
+
+describe("G4: first replies within your target, and sales by who handled it", () => {
+  const metrics = (t: unknown) => ({ firstReplyTarget: t }) as unknown as import("./support-results").SupportMetrics;
+  const side = (orders: number, value: number | null, currency: string | null = "INR") => ({ orders, value, currency });
+  const revenue = (over: Record<string, unknown> = {}) =>
+    ({ basis: "estimated", orders: 47, value: 60500, currency: "INR", mixedCurrency: false, truncated: false, byChannel: { whatsapp: null, storefront: null }, byHandler: { assistant: side(31, 38600), person: side(16, 21900), unsplit: side(0, null) }, ...over }) as unknown as import("./support-results").ChatRevenue;
+
+  it("the tile is hidden with no target, and on an older api", async () => {
+    const { targetTile } = await import("./support-results");
+    expect(targetTile(metrics(null))).toBeNull();
+    expect(targetTile({} as never)).toBeNull();
+  });
+
+  it("the tile reads as the prototype: label with the target, the share, and x of y", async () => {
+    const { targetTile } = await import("./support-results");
+    expect(targetTile(metrics({ minutes: 60, within: 127, of: 157, share: 127 / 157 }))).toEqual({
+      label: "First replies within your 1h target",
+      value: "81%",
+      na: null,
+      source: "127 of 157 handed-over conversations",
+    });
+  });
+
+  it("with a target but nothing settled it says so, never 0%", async () => {
+    const { targetTile } = await import("./support-results");
+    const t = targetTile(metrics({ minutes: 45, within: 0, of: 0, share: null }))!;
+    expect(t.label).toBe("First replies within your 45 min target");
+    expect(t.value).toBeNull();
+    expect(t.na).toContain("settled");
+  });
+
+  it("formats a target the way a person says it", async () => {
+    const { formatTarget } = await import("./support-results");
+    expect([15, 60, 90, 1440].map(formatTarget)).toEqual(["15 min", "1h", "1h 30m", "24h"]);
+  });
+
+  it("per person: x of y, or None yet", async () => {
+    const { personTarget } = await import("./support-results");
+    expect(personTarget({ firstReplyTarget: { minutes: 60, within: 9, of: 12, share: 0.75 } })).toBe("9 of 12");
+    expect(personTarget({ firstReplyTarget: { minutes: 60, within: 0, of: 0, share: null } })).toBe("None yet");
+    expect(personTarget({ firstReplyTarget: null })).toBe("None yet");
+  });
+
+  it("the card shows assistant alone and with a person, with orders and money in the store currency", async () => {
+    const { salesSplit } = await import("./support-results");
+    const s = salesSplit(revenue())!;
+    expect(s.assistant).toMatch(/^31 orders, .*38,600/);
+    expect(s.person).toMatch(/^16 orders, .*21,900/);
+    expect(s.unsplit).toBeNull();
+    expect(s.note).toContain("Estimated");
+  });
+
+  it("states orders without a total when money cannot be stated, and names the unmatched orders", async () => {
+    const { salesSplit } = await import("./support-results");
+    const s = salesSplit(revenue({ byHandler: { assistant: side(1, null), person: side(2, 50, "USD"), unsplit: side(3, 10) } }))!;
+    expect(s.assistant).toBe("1 order");
+    expect(s.person).toMatch(/^2 orders, .*50/);
+    expect(s.unsplit).toMatch(/^3 orders, .* could not be matched to a conversation\.$/);
+  });
+
+  it("is hidden with no orders, or on an older api", async () => {
+    const { salesSplit } = await import("./support-results");
+    expect(salesSplit(revenue({ orders: 0 }))).toBeNull();
+    expect(salesSplit(revenue({ byHandler: undefined }))).toBeNull();
+  });
+
+  it("both new figures are explained in the page's definitions", async () => {
+    const { DEFINITIONS } = await import("./support-results");
+    const terms = DEFINITIONS.map((d) => d.term);
+    expect(terms).toContain("First replies within your target");
+    expect(terms).toContain("Sales from conversations");
+  });
+});

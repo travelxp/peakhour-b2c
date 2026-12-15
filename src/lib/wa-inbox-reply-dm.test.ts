@@ -201,8 +201,8 @@ describe("the Replying as line", () => {
     expect(replyingAsLine(M, conn, pages)).not.toMatch(/WhatsApp|\+91/);
   });
   it("a WhatsApp thread is unchanged", () => {
-    expect(replyingAsLine(W, undefined, pages)).toBe("Replying from your WhatsApp Business number");
-    expect(replyingAsLine(W, { phoneNumberId: "111", phoneNumber: "+91 98000 00000" }, pages)).toBe("Replying as +91 98000 00000");
+    expect(replyingAsLine(W, undefined, pages)).toBe("Replying on WhatsApp");
+    expect(replyingAsLine(W, { phoneNumberId: "111", phoneNumber: "+91 98000 00000" }, pages)).toBe("Replying on WhatsApp · •••• 0000");
   });
 });
 
@@ -218,7 +218,7 @@ describe("the composer and the pane pass the thread through", () => {
   const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
   it("wa-composer hands the thread to composerMode, the error copy and the saved-reply picker", () => {
     const src = read("../components/inbox/wa-composer.tsx");
-    expect(src).toMatch(/composerMode\(\{ status, role, window: win, threadId \}\)/);
+    expect(src).toMatch(/composerMode\(\{ status, role, window: win, threadId, numberState \}\)/);
     expect(src).toMatch(/replyErrorCopy\(e, payload\.kind, threadId\)/);
     expect(src).toMatch(/channel=\{savedReplyChannelFor\(threadId\)\}/);
     expect(src).not.toMatch(/channel="whatsapp"/);
@@ -227,6 +227,6 @@ describe("the composer and the pane pass the thread through", () => {
     const src = read("../components/inbox/conversations-pane.tsx");
     expect(src).toMatch(/useWaConnection\(selectedChannel === "whatsapp" && !isDmThread\)/);
     expect(src).toMatch(/useDmStatus\(isDmThread\)/);
-    expect(src).toMatch(/replyingAsLine\(selected, connection\.data, dmStatus\.data\?\.pages\)/);
+    expect(src).toMatch(/replyingAsLine\(selected, connection\.data, dmStatus\.data\?\.pages, business\?\.name\)/);
   });
 });
