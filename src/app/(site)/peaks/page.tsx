@@ -7,7 +7,8 @@ import { ConceptRoot } from "@/components/concept/root";
 import { JsonLd } from "@/components/marketing/seo/json-ld";
 import { DaylightShell } from "@/components/marketing/seo/shell";
 import { peaksContent, peaksNeedPlanSentence } from "@/content/pages/peaks";
-import { getPublicCatalog, signupCta } from "@/lib/catalog";
+import { getPublicCatalog } from "@/lib/catalog";
+import { signupDoor } from "@/lib/signup-door";
 import { formatPackPrice, formatPackUnitPrice, getPeaks, type PeakPack } from "@/lib/peaks";
 import { bestValueKey, perThousandLabel } from "@/lib/peaks-pack-unit-price";
 import { PEAKS_REFUND_SENTENCE } from "@/lib/peaks-refund-terms";
@@ -17,7 +18,6 @@ import { getPage } from "@/lib/seo/pages";
 import { canOpen } from "@/lib/seo/publish";
 import { pathFor } from "@/lib/seo/resolve";
 import { breadcrumbListLd, faqPageLd } from "@/lib/seo/structured-data";
-import { trialStart } from "@/lib/trial-copy";
 
 export const metadata = pageMeta("peaks");
 
@@ -60,8 +60,7 @@ export default async function PeaksPage({ searchParams }: { searchParams: Promis
   const [peaks, pricing, catalog] = await Promise.all([getPeaks(country), getPricing(country), getPublicCatalog()]);
   const knownMode = catalog?.platform?.signupMode;
   const trialDays = suiteTrialDays(pricing);
-  const door = signupCta(knownMode ?? "open", trialDays);
-  const when = trialStart(knownMode, trialDays);
+  const { cta: door, when } = signupDoor(knownMode, trialDays);
   const packs = peaks?.packs ?? [];
   const bestKey = bestValueKey(packs);
   const suite = findBundleTier(pricing, "suite");
@@ -251,7 +250,7 @@ function PackCard({ pack, bestValue }: { pack: PeakPack; bestValue: boolean }) {
     <div className={`pack${bestValue ? " best" : ""}`}>
       {bestValue && <span className="chip pk">Best value</span>}
       <h3>{pack.name}</h3>
-      <p className="pp">
+      <p className="pk-amt">
         {formatPackPrice(pack)}
         <small>one-time</small>
       </p>

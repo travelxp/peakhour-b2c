@@ -5,13 +5,17 @@ import { ConceptFaq } from "@/components/concept/faq";
 import { ConceptPriceCard } from "@/components/concept/price-card";
 import { JsonLd } from "@/components/marketing/seo/json-ld";
 import { DaylightShell } from "@/components/marketing/seo/shell";
-import { getPublicCatalog, signupCta, type PlatformSignupMode } from "@/lib/catalog";
-import { findBundleTier, formatPeaks, getPricing, resolveCountry, suiteTrialDays } from "@/lib/pricing";
+import { getPublicCatalog, publicMarketingIntegrations, type PlatformSignupMode } from "@/lib/catalog";
+import { badgedComingSoonKeys } from "@/lib/pillar-channels";
+import { signupDoor } from "@/lib/signup-door";
+import { ChannelsStrip } from "@/components/marketing/pricing/channels-strip";
+import { ContextualLinks } from "@/components/marketing/seo/contextual-links";
+import { findBundleTier, formatPeaks, getPricing, hasCountryOverride, resolveCountry, suiteTrialDays } from "@/lib/pricing";
 import { suiteModuleSlugs } from "@/lib/pricing-catalog";
 import { breadcrumbListLd, faqPageLd } from "@/lib/seo/structured-data";
 import { pageMeta } from "@/lib/seo/metadata";
 import { pathFor } from "@/lib/seo/resolve";
-import { trialFaq, trialStart, type TrialStart } from "@/lib/trial-copy";
+import { trialFaq, type TrialStart } from "@/lib/trial-copy";
 
 export const metadata = pageMeta("pricing");
 
@@ -51,14 +55,17 @@ export default async function PricingPage({
 }) {
   const h = await headers();
   // ONE RESOLUTION, SHARED WITH / AND /shopify: a chosen country (?country=XX), else the edge geo header.
-  const country = resolveCountry((await searchParams).country, h.get("x-vercel-ip-country"));
+  const query = (await searchParams).country;
+  const country = resolveCountry(query, h.get("x-vercel-ip-country"));
+  const carried = hasCountryOverride(query) ? country : null;
   const [pricing, catalog] = await Promise.all([getPricing(country), getPublicCatalog()]);
 
   const knownMode = catalog?.platform?.signupMode;
-  const signupMode = knownMode ?? "open";
   const trialDays = suiteTrialDays(pricing);
-  const when = trialStart(knownMode, trialDays);
-  const cta = signupCta(signupMode, trialDays);
+  // Fail closed: an unreadable catalog promises no trial anywhere (button, notes, steps).
+  const { cta, openSignup, when } = signupDoor(knownMode, trialDays);
+  const published = catalog ? publicMarketingIntegrations(catalog.integrations) : [];
+  const comingSoonKeys = badgedComingSoonKeys({ published, all: catalog?.integrations ?? [] });
   const suite = findBundleTier(pricing, "suite") ?? null;
   const peaks = typeof suite?.peaksIncluded === "number" ? formatPeaks(suite.peaksIncluded) : null;
   const start = startSteps(when, knownMode, trialDays ?? 0);
@@ -70,7 +77,7 @@ export default async function PricingPage({
   const faqs = [
     {
       q: "What do I get for one price?",
-      a: "Peakhour Suite is one plan and one price for everything Peakhour does: Commerce, Content, Growth, Support and Presence, with one login and one Peaks wallet. Presence is in beta, and some channels are coming soon, as the card above says. New modules are included as they ship.",
+      a: "Peakhour Suite is one plan and one price for everything Peakhour does: Commerce, Content, Growth, Support and Presence, with one login and one Peaks wallet. A module or channel that is still in beta or coming soon says so on the card above. New modules are included as they ship.",
     },
     {
       q: "Which prices will I see?",
@@ -109,11 +116,12 @@ export default async function PricingPage({
               {heroLede}
             </p>
             <div style={{ textAlign: "left", maxWidth: 1080, margin: "0 auto" }}>
+              <h2 className="sr-only">The Peakhour Suite plan</h2>
               <ConceptPriceCard
                 tier={suite}
                 includedSlugs={suiteModuleSlugs(pricing)}
                 cta={cta}
-                openSignup={signupMode === "open"}
+                openSignup={openSignup}
                 trialWhen={when}
                 country={country}
                 scopeAction="/pricing"
@@ -155,17 +163,48 @@ export default async function PricingPage({
               </p>
             </div>
             <div className="cta">
-              <Link className="btn pk" href="/pricing/teams">
+              <Link className="btn pk" href={pathFor("pricing.teams")}>
                 See Agency and Enterprise plans
               </Link>
-              <Link className="btn ln" href="/contact">
+              <Link className="btn ln" href={pathFor("contact")}>
                 Talk to us
               </Link>
             </div>
           </div>
         </section>
 
+        <section className="band paper" id="channels" aria-labelledby="channels-h">
+          <div className="wrap">
+            <p className="kick">Where it runs</p>
+            <h2 id="channels-h" style={{ marginTop: 16 }}>
+              Use Peakhour where you already work.
+            </h2>
+            <p className="lede">Each card shows what runs in that tool, and whether it is live yet.</p>
+            <div style={{ marginTop: 32 }}>
+              <ChannelsStrip comingSoonKeys={comingSoonKeys} country={carried} />
+            </div>
+          </div>
+        </section>
+
         <ConceptFaq kicker="Billing questions" title="Straight answers." faqs={faqs} />
+
+        <section className="band" aria-labelledby="related-h">
+          <div className="wrap">
+            <h2 id="related-h" style={{ fontSize: 28 }}>
+              Keep reading
+            </h2>
+            <div style={{ marginTop: 20 }}>
+              <ContextualLinks
+                links={[
+                  { label: "Peaks, what pays for the work", href: pathFor("peaks"), note: "What Peaks pay for, and how top-ups work." },
+                  { label: "Agency and Enterprise plans", href: pathFor("pricing.teams"), note: "Many businesses under one account." },
+                  { label: "Peakhour for Shopify", href: pathFor("shopify"), note: "Install it and be billed through Shopify." },
+                  { label: "How Peakhour works", href: pathFor("how.it.works"), note: "Connect, approve, then let it run." },
+                ]}
+              />
+            </div>
+          </div>
+        </section>
 
         <section className="fin2" aria-labelledby="pricing-fin-h">
           <div className="wrap">

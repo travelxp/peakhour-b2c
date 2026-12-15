@@ -26,17 +26,19 @@ describe("the refund sentence", () => {
     expect(t).not.toContain("All fees are non-refundable");
   });
 
-  it("the Peaks page says it in its top-up card, its policy and its FAQ, and nowhere calls Peaks flatly non-refundable", () => {
+  it("the Peaks page says it in its policy list and its FAQ, and nowhere calls Peaks flatly non-refundable", () => {
     const p = flat(page("peaks/page.tsx"));
-    // The description (registry, <= 160 characters since SEO-7) no longer has room for the sentence; the top-up card,
-    // the policy and the FAQ carry it.
+    // The description (registry, <= 160 characters since SEO-7) no longer has room for the sentence; the policy list
+    // and the FAQ carry it.
     const registry = flat(readFileSync(resolve(import.meta.dirname, "seo", "pages.ts"), "utf8"));
     expect(registry).not.toContain("PEAKS_REFUND_SENTENCE");
     const content = flat(readFileSync(resolve(import.meta.dirname, "..", "content", "pages", "peaks.ts"), "utf8"));
     expect(content).toContain("a: PEAKS_REFUND_SENTENCE");
     // The page names it twice: the import and the one policy list (the FAQ lives in content/pages/peaks.ts).
     expect(p.match(/PEAKS_REFUND_SENTENCE/g)).toHaveLength(2);
+    // ...and the list is actually rendered, not just declared.
     expect(p).toContain("PEAKS_REFUND_SENTENCE,");
+    expect(p).toMatch(/GOOD_TO_KNOW\(.*\)\.map\(/);
     expect(p).not.toMatch(/are non-refundable,/);
     expect(p).not.toMatch(/>non-refundable</);
   });

@@ -37,7 +37,10 @@ export function IntegrationsGrid({ items, icons }: { items: HubItem[]; icons: Re
           </button>
         ))}
       </div>
-      <div className="ig" aria-live="polite">
+      <p className="sr-only" role="status">
+        {count} {count === 1 ? "integration" : "integrations"} shown
+      </p>
+      <div className="ig">
         {items.map((i) => (
           <div key={i.id} className="it" hidden={!shown(i)}>
             <div className="ih">
