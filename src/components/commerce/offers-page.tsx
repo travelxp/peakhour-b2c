@@ -1,10 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { useMemo } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { toast } from "sonner";
+import { ConfirmAction } from "@/components/console/confirm-action";
 import { ErrorState, LoadingState } from "@/components/console/page-states";
+import { PriceButton } from "@/components/console/price-button";
 import { StatusPill } from "@/components/console/status-pill";
 import { TabsStrip, type TabItem } from "@/components/console/tabs-strip";
 import { CommerceGate, ConnectStore, isNoStore } from "@/components/commerce/commerce-states";
@@ -12,25 +15,104 @@ import { StoreRequired } from "@/components/commerce/store-required";
 import { CampaignIdeas } from "@/components/commerce/offers-campaign-ideas";
 import { WaitingIdeas } from "@/components/commerce/offers-ideas";
 import { OfferList } from "@/components/commerce/offers-running";
-import { useOffers } from "@/hooks/use-commerce-offers";
+import { useGetCampaignIdeas, useOffers } from "@/hooks/use-commerce-offers";
 import { useOffersEngine } from "@/hooks/use-offers-engine";
 import { useCommerceRecommendations } from "@/hooks/use-commerce-recommendations";
 import { useCommerceAccess } from "@/hooks/use-can-decide-prices";
 import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
-import { CAMPAIGN_IDEA_TYPES, isEndedOffer, parseTab, skipHeadline, skipNotice, type OffersData } from "@/lib/api/commerce-offers";
+import { CAMPAIGN_IDEA_TYPES, IDEAS_NOT_AVAILABLE, ideasAnswerNotice, ideasFailureNotice, isEndedOffer, parseTab, skipHeadline, skipNotice, type IdeasNotice, type OffersData } from "@/lib/api/commerce-offers";
 
-/** The header's one action: the Offers Engine switch lives on Pricing, so this says its state and goes there. */
+/** The header: the Offers Engine switch lives on Pricing, so its button says the state and goes there; then "Get campaign ideas", priced on the button. */
 export function OffersHeaderActions() {
+  const { business } = useAuth();
+  const store = useActiveStore();
+  // ★a fresh header per business and store: an open confirm or the last answer never outlives a switch
+  return <HeaderInner key={`${business?._id ?? ""}:${store.merchantId ?? ""}`} />;
+}
+
+function HeaderInner() {
   const engine = useOffersEngine();
   const on = engine.data ? engine.data.offersEngine === "on" : null;
   return (
-    <Button asChild variant="outline">
-      <Link href="/dashboard/commerce/pricing">
-        Offers Engine
-        {on !== null && <StatusPill tone={on ? "ok" : "med"}>{on ? "On" : "Off"}</StatusPill>}
-      </Link>
-    </Button>
+    <div className="flex flex-col items-end gap-1.5 max-sm:items-start">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button asChild variant="outline">
+          <Link href="/dashboard/commerce/pricing">
+            Offers Engine
+            {on !== null && <StatusPill tone={on ? "ok" : "med"}>{on ? "On" : "Off"}</StatusPill>}
+          </Link>
+        </Button>
+        <GetCampaignIdeas />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * "Get campaign ideas": the price comes from the api (the gate's own rate-card row), and a press asks first because it spends Peaks (E4). No price row means the
+ * press is not offered, never "free". An editor, admin or owner may press; the api is the authority and says why in a typed answer, shown here in plain words.
+ */
+export function GetCampaignIdeas() {
+  const offers = useOffers();
+  const ideas = useGetCampaignIdeas();
+  const access = useCommerceAccess();
+  const router = useRouter();
+  const pathname = usePathname() ?? "";
+  const [confirming, setConfirming] = useState(false);
+  const [notice, setNotice] = useState<IdeasNotice | null>(null);
+
+  const price = offers.data?.campaignIdeasPeaks;
+  const priced = typeof price === "number";
+  const locked = !access.canAct;
+  const why = locked
+    ? "Only an editor, admin or owner can ask for campaign ideas."
+    : offers.isError
+      ? "Couldn't read the price, so this is off. Reload the offers to try again."
+      : offers.data && !priced
+        ? IDEAS_NOT_AVAILABLE
+        : undefined;
+
+  const run = () => {
+    setNotice(null);
+    ideas.mutate(undefined, {
+      onSuccess: (answer) => {
+        const n = ideasAnswerNotice(answer);
+        setNotice(n);
+        if (answer.created > 0) {
+          toast.success(n.text);
+          router.replace(`${pathname}?tab=campaign`, { scroll: false });
+        }
+      },
+      onError: (e) => setNotice(ideasFailureNotice(e)),
+    });
+  };
+
+  return (
+    <>
+      <PriceButton price={priced ? price : undefined} disabled={locked || !priced || ideas.isPending} title={why} aria-describedby={why ? "ideas-why" : undefined} onClick={() => setConfirming(true)}>
+        {ideas.isPending ? "Writing…" : "Get campaign ideas"}
+      </PriceButton>
+      {why && !locked && <span id="ideas-why" className="basis-full text-micro text-muted-foreground">{why}</span>}
+      {notice && (
+        <p role="status" data-slot="ideas-notice" className="basis-full text-sm" data-tone={notice.tone}>
+          {notice.text}
+          {notice.link && <> <Link href={notice.link.href} className="underline underline-offset-2">{notice.link.label}</Link></>}
+        </p>
+      )}
+      <ConfirmAction
+        open={confirming}
+        onOpenChange={setConfirming}
+        title="Get campaign ideas?"
+        what="Peakhour reads your sales and stock and writes a set of campaign ideas for your store."
+        where="In Offers, under Campaign ideas"
+        stops="Nothing reaches your store or your customers until you approve an idea."
+        cost={priced ? price : undefined}
+        confirmLabel="Get campaign ideas"
+        onConfirm={run}
+        pending={ideas.isPending}
+      />
+    </>
   );
 }
 

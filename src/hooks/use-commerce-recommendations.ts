@@ -33,6 +33,9 @@ export interface Recommendation {
   approvalStatus: string;
   productCount: number;
   productsPreview: RecommendationPreview[];
+  /** The Peaks the model call that wrote this idea cost (the WHOLE set's charge when `peaksUnits` > 1). Null or absent = not recorded. */
+  peaksCharged?: number | null;
+  peaksUnits?: number | null;
   createdAt: string | null;
 }
 

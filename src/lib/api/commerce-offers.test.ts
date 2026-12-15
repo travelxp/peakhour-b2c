@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ApiError } from "@/lib/api";
 import {
   codeOffReason, codeStateWords, dayIn, durationWords, ideaCostWords, ideaPeaks, isEndedOffer, listWords, offerActionFailure, offerApproveFailure,
-  parseTab, skipHeadline, skipNotice, validOwnCode, WHY_CODE_OFF_STAGE, WHY_CODE_OFF_STORE, OWNER_OR_ADMIN,
+  ideasAnswerNotice, ideasFailureNotice, parseTab, skipHeadline, skipNotice, validOwnCode, WHY_CODE_OFF_STAGE, WHY_CODE_OFF_STORE, OWNER_OR_ADMIN,
 } from "./commerce-offers";
 
 const fmt = (n: number) => String(n);
@@ -89,5 +89,33 @@ describe("refusals in plain words", () => {
     expect(offerActionFailure(new ApiError("X", "m", 503), "stop")).toContain("could not be reached");
     expect(offerActionFailure(new ApiError("NOT_FOUND", "m", 404), "stop")).toContain("not found");
     expect(offerActionFailure(new Error("net"), "stop")).toContain("Try again");
+  });
+});
+
+describe("Get campaign ideas: every typed answer in plain words", () => {
+  it("a set that was written says how many; nothing found uses the api's sentence and charges nothing", () => {
+    expect(ideasAnswerNotice({ created: 2 }).text).toContain("2 campaign ideas written");
+    expect(ideasAnswerNotice({ created: 1 }).text).toContain("1 campaign idea written");
+    expect(ideasAnswerNotice({ created: 0, message: "Everything is already waiting." })).toMatchObject({ tone: "info", text: "Everything is already waiting." });
+    expect(ideasAnswerNotice({ created: 0 }).text).toContain("Nothing was charged");
+  });
+  it.each([
+    ["PEAKS_LOW", 402, "Add Peaks", "/dashboard/peaks"],
+    ["CREDITS_EXHAUSTED", 429, "Add Peaks", "/dashboard/peaks"],
+    ["NO_PLAN", 402, "Open Billing", "/dashboard/settings/billing"],
+    ["ENGINE_OFF", 409, "Open the switch", "/dashboard/commerce/pricing"],
+  ])("%s has its one fixing link", (code, status, label, href) => {
+    expect(ideasFailureNotice(new ApiError(code, "", status)).link).toEqual({ label, href });
+  });
+  it.each([["NO_PRICE", 409], ["CHECK_FAILED", 503], ["ALREADY_RUNNING", 409], ["FAILED", 502], ["NOT_READY", 409]])("%s has no link", (code, status) => {
+    const n = ideasFailureNotice(new ApiError(code, "", status));
+    expect(n.link).toBeNull();
+    expect(n.text.length).toBeGreaterThan(10);
+  });
+  it("already running is information, not a problem; a viewer and a signed-out user are told plainly", () => {
+    expect(ideasFailureNotice(new ApiError("ALREADY_RUNNING", "", 409)).tone).toBe("info");
+    expect(ideasFailureNotice(new ApiError("FORBIDDEN", "", 403)).text).toContain("editor");
+    expect(ideasFailureNotice(new ApiError("UNAUTHORIZED", "", 401)).text).toContain("signed out");
+    expect(ideasFailureNotice(new Error("net")).text).toContain("Try again");
   });
 });
