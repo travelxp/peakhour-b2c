@@ -21,6 +21,9 @@ let m: { unmount: () => void } | undefined;
 let release: () => void;
 let fail: boolean;
 let hold: Promise<void> = Promise.resolve();
+/** Real module loads now running (past the gate). A busy machine can take longer than any fixed wait, so `settle` waits for these too. */
+const loading = new Set<Promise<unknown>>();
+vi.setConfig({ testTimeout: 20_000 });
 
 async function fresh(opts: { gated?: boolean; failed?: boolean } = {}) {
   vi.resetModules();
@@ -33,7 +36,13 @@ async function fresh(opts: { gated?: boolean; failed?: boolean } = {}) {
     await gate;
     await hold;
     if (fail) throw new Error("chunk load failed");
-    return orig();
+    const load = orig();
+    loading.add(load);
+    try {
+      return await load;
+    } finally {
+      loading.delete(load);
+    }
   };
   vi.doMock("@/lib/api", () => ({ api: { get: h.get, patch: h.patch, delete: h.del, post: vi.fn() }, ApiError: class extends Error {}, API_BASE_URL: "x" }));
   vi.doMock("@/providers/auth-provider", () => ({ useAuth: () => ({ businesses: [], switchBusiness: vi.fn() }) }));
@@ -44,7 +53,17 @@ async function fresh(opts: { gated?: boolean; failed?: boolean } = {}) {
     if (fail) throw new Error("chunk load failed");
     return { ListingChangeCards: () => <p>CARD LOADED</p> };
   });
-  dom = await import("./__tests__/dom");
+  const real = await import("./__tests__/dom");
+  dom = {
+    ...real,
+    settle: async (ms = 20) => {
+      await real.settle(ms);
+      while (loading.size > 0) {
+        await Promise.allSettled([...loading]);
+        await real.settle(60);
+      }
+    },
+  };
   dom.installDomStubs();
   return { dom, recent: await import("./ask-recent"), toast: await import("./ask-toast"), message: await import("./ask-message") };
 }

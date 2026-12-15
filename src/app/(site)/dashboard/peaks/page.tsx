@@ -372,8 +372,8 @@ export default function PeaksPage() {
         title="Peaks"
         description={
           noPlan
-            ? "The Peaks that power every feature. Your Peaks are available once a subscription is active. Figures are for this month."
-            : "The Peaks that power every feature. Figures are for this month. Resets monthly on your billing date."
+            ? "Peaks pay for the work Peakhour does: drafts, replies, images and checks. Your Peaks are available once a subscription is active. Figures are for this month."
+            : "Peaks pay for the work Peakhour does: drafts, replies, images and checks. Figures are for this month and reset on your billing date."
         }
       />
 

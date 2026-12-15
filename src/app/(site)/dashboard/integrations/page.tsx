@@ -621,7 +621,7 @@ export default function IntegrationsPage() {
       <OAuthConnectResult />
       <PageHeader
         title="Connected accounts"
-        description="Every app Peakhour works in for you: what is connected, what needs fixing and what you can connect."
+        description="The platforms Peakhour posts to, reads from and runs ads on. Broken ones are listed first."
       />
 
       {/* ★★CAN THE NUMBERS BE BELIEVED — HERE, BECAUSE THIS IS WHERE A MERCHANT
@@ -638,7 +638,7 @@ export default function IntegrationsPage() {
       <DataToolbar
         search={
           <DataToolbarSearch
-            placeholder="Search accounts..."
+            placeholder="Search platforms…"
             aria-label="Search accounts"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
