@@ -23,6 +23,7 @@ import { useCommerceMoney } from "@/hooks/use-commerce-money";
 import { useLocale } from "@/hooks/use-locale";
 import { useCommerceAccess } from "@/hooks/use-can-decide-prices";
 import { useSetProductCost } from "@/hooks/use-product-cost";
+import { PriceButton } from "@/components/console/price-button";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { useAuth } from "@/providers/auth-provider";
 import { costCell, costDecimals, costOwnerName, costReadOf, missingCostItems, type CostCell, type CostRead } from "@/lib/product-cost";
@@ -79,6 +80,7 @@ export function ProductsHeaderActions() {
   const { query } = useCatalogPage();
   const money = useCommerceMoney();
   const resync = useResync();
+  const { store } = useActiveStore();
   const sync = useSyncStatus(resync.isSuccess);
   const download = () => {
     if (!query.data) return;
@@ -94,9 +96,10 @@ export function ProductsHeaderActions() {
     <div className="flex flex-wrap items-center gap-2">
       {resync.isError && <span role="alert" className="text-micro text-destructive">{refusalSentence(resync.error, "We could not start a re-sync.")}</span>}
       {!resync.isError && sync.data?.failReason && <span className="text-micro text-destructive">The last sync failed: {sync.data.failReason}</span>}
-      <Button variant="outline" disabled={resync.isPending} onClick={() => resync.mutate()}>
-        {resync.isPending ? "Starting…" : "Re-sync"}
-      </Button>
+      {/* A re-sync only reads the store: it is free (the design's "Sync from Shopify · free"). */}
+      <PriceButton variant="outline" price={0} disabled={resync.isPending} onClick={() => resync.mutate()}>
+        {resync.isPending ? "Starting…" : `Sync from ${store?.platform === "woocommerce" ? "WooCommerce" : "Shopify"}`}
+      </PriceButton>
       <Button variant="outline" disabled={!query.data} onClick={download}>
         Download CSV
       </Button>
