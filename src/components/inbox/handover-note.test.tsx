@@ -16,6 +16,7 @@ const { ConversationsPane } = await import("./conversations-pane");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const NOTE = "Wants a refund for order 1042, the dress arrived torn.";
+const WORDS = "मुझे रिफंड चाहिए";
 const at = "2026-12-15T10:00:00.000Z";
 let root: Root | null = null;
 let host: HTMLElement;
@@ -38,11 +39,12 @@ async function open(thread: Record<string, unknown>) {
   document.body.appendChild(host);
   root = createRoot(host);
   act(() => root!.render(<QueryClientProvider client={client}><ConversationsPane role="owner" selected={id} onSelect={() => {}} composerStore={createComposerStore()} /></QueryClientProvider>));
-  for (let i = 0; i < 8; i++) await act(async () => void (await new Promise((r) => setTimeout(r, 0))));
+  // until the chat is drawn, however busy the machine is
+  for (let i = 0; i < 400 && !host.textContent?.includes(WORDS); i++) await act(async () => void (await new Promise((r) => setTimeout(r, 10))));
 }
 const line = () => host.querySelector('[data-testid="handover-note"]')?.textContent ?? null;
 
-const messages = [{ role: "user", content: "मुझे रिफंड चाहिए", timestamp: at }];
+const messages = [{ role: "user", content: WORDS, timestamp: at }];
 const wa = (over: object = {}) => ({ threadId: "whatsapp:111:919800000000", channel: "whatsapp", contactName: "Asha", status: "escalated", escalatedAt: at, escalatedBy: null, messages, handOverNote: { text: NOTE, at }, ...over });
 const web = (over: object = {}) => ({ threadId: "storefront:abc", channel: "storefront", contactName: "Website visitor", status: "escalated", readOnly: false, messages, handOverNote: { text: NOTE, at }, ...over });
 
@@ -53,7 +55,7 @@ describe("what the shopper needs, above the reply box", () => {
     ["a website chat", web()],
   ])("is shown on %s", async (_n, t) => {
     await open(t);
-    expect(host.textContent).toContain("मुझे रिफंड चाहिए"); // the chat itself is open
+    expect(host.textContent).toContain(WORDS); // the chat itself is open
     expect(line()).toBe(`What the shopper needs: ${NOTE}`);
   });
   it.each([
@@ -62,7 +64,7 @@ describe("what the shopper needs, above the reply box", () => {
     ["the website chat is back with the assistant", web({ status: "active", readOnly: true })],
   ])("is not shown when %s", async (_n, t) => {
     await open(t);
-    expect(host.textContent).toContain("मुझे रिफंड चाहिए");
+    expect(host.textContent).toContain(WORDS);
     expect(line()).toBeNull();
   });
 });
