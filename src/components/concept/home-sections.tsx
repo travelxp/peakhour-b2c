@@ -58,7 +58,7 @@ export function ProblemSection() {
           </div>
           <p className="after">
             Every one of them is urgent. There is only one of you.{" "}
-            <a href="#team" style={{ color: "var(--peak)" }}>
+            <a href="#team" style={{ color: "var(--peak)", textDecoration: "underline", textUnderlineOffset: "3px" }}>
               Meet the team →
             </a>
           </p>
