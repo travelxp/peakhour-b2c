@@ -569,7 +569,7 @@ function SettingsContent() {
             <div className="grid gap-1.5">
               <p className="text-sm font-medium">Time zone</p>
               <TimeZoneCombobox ariaLabel="Time zone" value={zone} onChange={(z) => setZoneEdit(z)} />
-              <p className="text-micro text-muted-foreground">Search by city or country. Posts, reports and quiet hours follow this time.</p>
+              <p className="text-micro text-muted-foreground">Search by city or country. Posts and reports follow this time.</p>
             </div>
             <SettingRow label="Currency" value={storeCurrency ?? <span className="text-muted-foreground">Not known yet: connect your store</span>} />
             <div className="flex items-center justify-between gap-3">
