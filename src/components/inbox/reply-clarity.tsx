@@ -32,6 +32,15 @@ export function WithPersonBanner({ text }: { text: string }) {
   );
 }
 
+/** "What the shopper needs: Wants a refund for order 1042, the dress arrived torn." Every channel, just above where the team replies. */
+export function HandOverNoteLine({ text }: { text: string }) {
+  return (
+    <p data-testid="handover-note" tabIndex={0} className="max-h-28 overflow-y-auto border-t bg-background px-3 py-2 text-sm wrap-anywhere">
+      <span className="font-medium">What the shopper needs:</span> {text}
+    </p>
+  );
+}
+
 /**
  * A visible Take over, next to the composer, on a thread the assistant still holds. ★Typing and sending still takes the thread over (the
  * api does it on the send); this is the same act, one press, for a person who wants the assistant quiet before they have words.

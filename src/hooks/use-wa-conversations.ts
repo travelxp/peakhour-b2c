@@ -100,6 +100,8 @@ export interface StorefrontThread {
   hasContactEmail?: boolean;
   /** The package the assistant prepared when it handed the chat over; null when it was not handed over. */
   handover?: StorefrontHandover | null;
+  /** What the shopper needs from the team, when the assistant handed the chat over. `at` is when. Cleared by a hand-back. */
+  handOverNote?: { text: string; at: string | null } | null;
   summary?: { text: string; at: string | null } | null;
   messages: Array<{ role: string; content: string; timestamp: string | null; source?: "phone" | "inbox"; authorUserId?: string | null }>;
 }

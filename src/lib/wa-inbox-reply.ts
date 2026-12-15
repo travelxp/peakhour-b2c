@@ -1166,6 +1166,16 @@ export function withPersonBanner(
   return `${head} ${who} took over, ${silent}`;
 }
 
+/**
+ * What the shopper needs, as the assistant noted it when it handed the chat over; null when there is no note or the chat is not with the
+ * team. ★Never cut here: the api keeps it to 500 characters, and the end is often the order number. ★The api already leaves out a note from an earlier hand-over, so this does not compare times again.
+ */
+export function handOverNoteText(t: { status: string; handOverNote?: { text: string; at: string | null } | null } | null | undefined): string | null {
+  if (t?.status !== "escalated") return null;
+  const text = (t.handOverNote?.text ?? "").replace(/\s+/g, " ").trim();
+  return text || null;
+}
+
 // ── INBOX: "Teach the assistant this answer?" ────────────────────────────────────────────────────────────────────────
 
 /** The knowledge route's own bounds (`zCreateEntry`: title 256, content 8192). */
