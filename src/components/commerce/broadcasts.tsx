@@ -21,6 +21,7 @@ import { useCommercePrice } from "@/hooks/use-commerce-price";
 import { useDeletePromoDraft, usePromoDrafts, useRewritePromo, useSavePromoDraft, useSendPromoTest } from "@/hooks/use-commerce-console";
 import { refusalSentence, type PromoDraft } from "@/lib/api/commerce-console";
 import { CommerceGate } from "@/components/commerce/commerce-states";
+import { StoreRequired } from "@/components/commerce/store-required";
 import { useUrlParam } from "@/components/commerce/use-url-param";
 import { useLocale } from "@/hooks/use-locale";
 import { filterPromos, promoCounts, rateOf, type PromoFilter } from "@/lib/commerce-console";
@@ -70,7 +71,7 @@ const field = "block h-9 w-full max-w-md rounded-md border bg-background px-3 te
 export function PromosPage() {
   return (
     <CommerceGate name="Promo messages">
-      <PromosBody />
+      <StoreRequired what="Promo messages"><PromosBody /></StoreRequired>
     </CommerceGate>
   );
 }

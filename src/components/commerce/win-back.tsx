@@ -16,6 +16,7 @@ import { ErrorState, LoadingState } from "@/components/console/page-states";
 import { StatusPill } from "@/components/console/status-pill";
 import { Tile, TileGrid } from "@/components/console/tile";
 import { CommerceGate } from "@/components/commerce/commerce-states";
+import { StoreRequired } from "@/components/commerce/store-required";
 import { useSaveWaSettings, useWaOverview } from "@/hooks/use-wa-marketing";
 import { CART_INTRO, FEES_NOTE, moneyMinor, readinessCopy, winBackPatch, type WaOverview } from "@/lib/wa-marketing";
 import { rateOf } from "@/lib/commerce-console";
@@ -32,7 +33,7 @@ const delayLabel = (m: number) => (m === 1440 ? "24 hours" : m % 60 === 0 ? (m =
 export function CartsPage() {
   return (
     <CommerceGate name="Abandoned carts">
-      <CartsBody />
+      <StoreRequired what="Abandoned carts"><CartsBody /></StoreRequired>
     </CommerceGate>
   );
 }
