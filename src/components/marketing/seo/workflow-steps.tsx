@@ -36,12 +36,12 @@ export function WorkflowSteps({ steps }: { steps: StepItem[] }) {
           )}
           <span
             aria-hidden
-            className="relative z-10 flex size-14 shrink-0 items-center justify-center rounded-full bg-brand-gradient font-serif text-xl italic text-brand-contrast shadow-lg shadow-brand/20"
+            className="relative z-10 flex size-14 shrink-0 items-center justify-center rounded-full bg-brand-gradient text-xl font-semibold text-brand-contrast"
           >
             {i + 1}
           </span>
           <div className="min-w-0 pt-1 lg:pt-0">
-            <h3 className="text-lg font-bold tracking-tight">{s.title}</h3>
+            <h3 className="text-xl tracking-[-0.03em]">{s.title}</h3>
             <p className="mt-1.5 text-[15px] leading-relaxed text-muted-foreground lg:mx-auto lg:max-w-xs">{s.body}</p>
           </div>
         </li>

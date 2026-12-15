@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import "@/components/concept/concept.css";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { getTranslations } from "next-intl/server";
@@ -42,7 +43,7 @@ export async function PublicNotFoundMain() {
 /** Sync and prop-driven so the English-text test renders it without a request. */
 export function PublicNotFoundBody({ t }: { t: Translate }) {
   return (
-    <main className="flex flex-1 bg-[linear-gradient(180deg,var(--daylight-hero)_0%,var(--background)_88%)]">
+    <main className="kx flex flex-1 bg-[linear-gradient(180deg,var(--daylight-hero)_0%,var(--background)_88%)]">
       <div className="mx-auto flex w-full max-w-3xl flex-col justify-center px-4 py-20 sm:px-6 sm:py-28">
         <p className="text-xs font-bold uppercase tracking-[0.16em] text-muted-foreground">
           {t("eyebrow")}

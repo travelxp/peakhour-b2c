@@ -49,7 +49,7 @@ export function DraftRibbon({ page }: { page: RibbonPage }) {
       aria-label={LABEL[kind]}
       className="pointer-events-none fixed inset-x-0 bottom-0 z-50 flex justify-center px-3 pb-3"
     >
-      <p className="max-w-full text-center rounded-3xl border-2 border-[var(--daylight-amber)] bg-ink px-4 py-2 text-sm font-extrabold tracking-wide text-on-ink shadow-[var(--daylight-shadow)]">
+      <p className="max-w-full text-center rounded-[24px] border-2 border-[var(--daylight-amber)] bg-ink px-4 py-2 text-sm font-extrabold tracking-wide text-on-ink shadow-[var(--daylight-shadow)]">
         {LABEL[kind]}
         <span className="ml-2 hidden font-mono text-xs font-semibold text-on-ink-dim sm:inline">
           {page.pageId} · {page.editorialStatus}

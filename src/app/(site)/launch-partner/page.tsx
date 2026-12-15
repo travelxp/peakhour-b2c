@@ -1,4 +1,5 @@
 import { headers } from "next/headers";
+import "@/components/concept/concept.css";
 import { cn } from "@/lib/utils";
 import { LaunchFooter, LaunchPerks, LaunchSteps, LaunchTopBar, launchEyebrow, launchWrap } from "@/components/marketing/launch/launch-chrome";
 import { LaunchPartnerForm } from "./launch-partner-form";
@@ -54,7 +55,7 @@ export default async function LaunchPartnerPage({
         <LaunchTopBar back />
         {/* DOM order is the phone order: heading, form, perks, steps. On lg the grid puts the form in its own
             right-hand column, spanning the three left-hand rows. */}
-        <main className={cn(launchWrap, "grid grid-cols-1 gap-8 pb-14 pt-4 sm:pt-8 lg:grid-cols-[1fr_0.95fr] lg:gap-x-14 lg:gap-y-10 lg:pb-20")}>
+        <main className={cn("kx", launchWrap, "grid grid-cols-1 gap-8 pb-14 pt-4 sm:pt-8 lg:grid-cols-[1fr_0.95fr] lg:gap-x-14 lg:gap-y-10 lg:pb-20")}>
           <div className="min-w-0 lg:col-start-1 lg:row-start-1 lg:pt-4">
             <p className={launchEyebrow}>Launch Partner programme</p>
             <h1 className="mt-3 text-[2.4rem] font-black leading-[1.03] tracking-[-0.04em] text-balance sm:text-6xl">

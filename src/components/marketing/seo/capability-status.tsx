@@ -1,7 +1,7 @@
 import { CircleCheck, Clock3, FlaskConical, PauseCircle } from "lucide-react";
 import type { ReleaseStatus } from "@/lib/seo/types";
 import { cn } from "@/lib/utils";
-import { cardCls } from "./styles";
+import { cardCls } from "./kx-styles";
 import { statusMeta, TONE_CLASS } from "./status-meta";
 
 const ICON = { ok: CircleCheck, warn: FlaskConical, mute: Clock3 } as const;
@@ -55,7 +55,7 @@ export function CapabilityStatus({
       </div>
       {limitations.length > 0 && (
         <>
-          <h3 className="mt-5 text-sm font-extrabold uppercase tracking-[0.12em] text-muted-foreground">Limits</h3>
+          <h3 className="mt-5 text-sm font-semibold uppercase tracking-[0.12em] text-muted-foreground">Limits</h3>
           <ul className="mt-2 grid gap-1.5 text-[15px]">
             {limitations.map((l) => (
               <li key={l} className="flex gap-2.5">

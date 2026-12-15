@@ -3,7 +3,7 @@ import type { DetailSectionContent } from "./content-types";
 import { Bullets } from "./frame";
 import { Section } from "./section";
 import { safeHref } from "./safe-href";
-import { cardCls, linkCls } from "./styles";
+import { cardCls, linkCls } from "./kx-styles";
 
 /** Three columns when the count divides by three, four when it divides by four, else two. */
 function columnsClass(n: number): string {
@@ -36,7 +36,7 @@ export function DetailSection({ section, tone = "plain" }: { section: DetailSect
         <ul role="list" className={`mt-7 grid gap-3 sm:grid-cols-2 sm:gap-4 ${columnsClass(items.length)}`}>
           {items.map((i) => (
             <li key={i.title} className={`${cardCls} p-5 ${lastCardClass(items.length)}`}>
-              <h3 className="text-lg font-extrabold tracking-tight">{i.title}</h3>
+              <h3 className="text-lg font-semibold tracking-tight">{i.title}</h3>
               <p className="mt-1.5 text-[15px] text-muted-foreground">
                 {i.body}
                 {i.href && i.linkLabel && (
@@ -54,7 +54,7 @@ export function DetailSection({ section, tone = "plain" }: { section: DetailSect
       )}
       {section.limitations && section.limitations.length > 0 && (
         <div className={`${cardCls} mt-6 max-w-3xl p-5`}>
-          <h3 className="text-sm font-extrabold uppercase tracking-[0.12em] text-muted-foreground">Limits</h3>
+          <h3 className="text-sm font-semibold uppercase tracking-[0.12em] text-muted-foreground">Limits</h3>
           <Bullets items={section.limitations} className="mt-2" />
         </div>
       )}

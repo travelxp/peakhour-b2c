@@ -1,4 +1,5 @@
 import { headers } from "next/headers";
+import "@/components/concept/concept.css";
 import Link from "next/link";
 import { Check } from "lucide-react";
 import { Header } from "@/components/shared/header";
@@ -70,7 +71,7 @@ export default async function TeamsPricingPage() {
     <div className="flex min-h-screen supports-[min-height:100dvh]:min-h-dvh flex-col">
       <Header />
 
-      <main>
+      <main className="kx">
         {/* ── Hero ─────────────────────────────────────────────────────── */}
         <section className="bg-[linear-gradient(180deg,var(--daylight-hero)_0%,var(--background)_92%)]">
           <div className={`${wrap} py-8 sm:py-12 lg:pb-6 lg:pt-16`}>

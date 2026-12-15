@@ -29,7 +29,7 @@ import { JsonLd } from "./json-ld";
 import { PlatformChooser } from "./platform-chooser";
 import { ProofStrip } from "./proof-strip";
 import { Section } from "./section";
-import { cardCls, linkCls } from "./styles";
+import { cardCls, linkCls } from "./kx-styles";
 import { WorkflowSteps } from "./workflow-steps";
 import { linkAttrs, safeHref } from "./safe-href";
 
@@ -116,7 +116,7 @@ export function ShopifyFeaturePage({ page, content }: { page: PageRecord; conten
         </p>
         {comparedInside && (
           <div id="compared" className="mt-10 border-t pt-8 scroll-mt-20">
-            <h3 className="text-2xl font-extrabold tracking-tight">Compared with other apps.</h3>
+            <h3 className="text-2xl font-semibold tracking-tight">Compared with other apps.</h3>
             <p className="mt-2 max-w-2xl text-[15px] text-muted-foreground">
               Side-by-side comparisons whose table covers this feature, each with its sources and the date it was checked.
             </p>
@@ -178,7 +178,7 @@ export function SolutionPage({ page, content }: { page: PageRecord; content: Sol
         <div className="grid gap-3 md:grid-cols-2 md:gap-4">
           {content.examples.map((e) => (
             <div key={e.title} className={`${cardCls} p-5`}>
-              <h3 className="text-lg font-extrabold tracking-tight">{e.title}</h3>
+              <h3 className="text-lg font-semibold tracking-tight">{e.title}</h3>
               <p className="mt-1.5 text-[15px] text-muted-foreground">{e.body}</p>
             </div>
           ))}
@@ -227,7 +227,7 @@ export function IndustryPage({ page, content }: { page: PageRecord; content: Ind
           {content.useCases.map((u) => (
             <li key={u.title} className={`${cardCls} flex flex-col gap-1.5 p-5`}>
               <span className="text-xs font-bold uppercase tracking-[0.14em] text-muted-foreground">{u.pillar}</span>
-              <h3 className="text-lg font-extrabold tracking-tight">{u.title}</h3>
+              <h3 className="text-lg font-semibold tracking-tight">{u.title}</h3>
               <p className="text-[15px] text-muted-foreground">{u.body}</p>
             </li>
           ))}
@@ -265,7 +265,7 @@ export function PlatformPage({ page, content }: { page: PageRecord; content: Pla
           {content.included.map((i) => (
             <li key={i.label} className={`${cardCls} p-5`}>
               <div className="flex items-start justify-between gap-3">
-                <h3 className="text-lg font-extrabold tracking-tight">{i.label}</h3>
+                <h3 className="text-lg font-semibold tracking-tight">{i.label}</h3>
                 <StatusChip status={i.status} className="shrink-0" />
               </div>
               <p className="mt-1.5 text-[15px] text-muted-foreground">{i.body}</p>
@@ -345,7 +345,7 @@ export function ComparisonPage({ page, content }: { page: PageRecord; content: C
         <div className="grid gap-3 md:grid-cols-2 md:gap-4">
           {content.buyerUseCases.map((u) => (
             <div key={u.title} className={`${cardCls} p-5`}>
-              <h3 className="text-lg font-extrabold tracking-tight">{u.title}</h3>
+              <h3 className="text-lg font-semibold tracking-tight">{u.title}</h3>
               <p className="mt-1.5 text-[15px] text-muted-foreground">{u.body}</p>
             </div>
           ))}
@@ -355,7 +355,7 @@ export function ComparisonPage({ page, content }: { page: PageRecord; content: C
         <ComparisonTable comparison={comparison} />
       </Section>
       <Section id="pricing" eyebrow="Pricing" title={`Pricing as listed on each vendor's page, seen ${pricing.asOf}.`}>
-        <div className="overflow-x-auto rounded-2xl border">
+        <div className="overflow-x-auto rounded-[20px] border">
           <table className="w-full min-w-0 border-collapse text-left text-sm sm:text-[15px]">
             <caption className="sr-only">
               Pricing as listed on each vendor&apos;s page, seen {pricing.asOf}; each row states its currency and region
@@ -443,7 +443,7 @@ export function GuidePage({ page, content }: { page: PageRecord; content: GuideC
       <section aria-labelledby="guide-h" className="py-12 sm:py-16">
         <div className="mx-auto grid max-w-6xl grid-cols-1 gap-8 px-4 sm:px-6 lg:grid-cols-[14rem_1fr] lg:gap-14">
           <nav aria-label="In this guide" className="lg:sticky lg:top-28 lg:self-start">
-            <h2 id="guide-h" className="text-sm font-extrabold uppercase tracking-[0.12em] text-muted-foreground">
+            <h2 id="guide-h" className="text-sm font-semibold uppercase tracking-[0.12em] text-muted-foreground">
               In this guide
             </h2>
             <ol role="list" className="mt-3 grid gap-1.5 text-[15px] font-semibold">
@@ -459,7 +459,7 @@ export function GuidePage({ page, content }: { page: PageRecord; content: GuideC
           <div className="min-w-0 max-w-[68ch]">
             {content.sections.map((s) => (
               <section key={s.id} id={`guide-${s.id}`} aria-labelledby={`guide-${s.id}-h`} className="scroll-mt-24 border-t-2 border-foreground pt-5 first:border-t-0 first:pt-0 [&:not(:first-child)]:mt-9">
-                <h2 id={`guide-${s.id}-h`} className="text-2xl font-extrabold leading-tight tracking-tight">
+                <h2 id={`guide-${s.id}-h`} className="text-2xl font-semibold leading-tight tracking-tight">
                   {s.heading}
                 </h2>
                 {s.paragraphs.map((p) => (
@@ -629,7 +629,7 @@ function HubCards({ items }: { items: HubContent["items"] }) {
       {items.map((i) => (
         <li key={i.title} className={`${cardCls} flex flex-col gap-2 p-5`}>
           <span className="flex items-start justify-between gap-3">
-            <h3 className="text-lg font-extrabold tracking-tight">{i.title}</h3>
+            <h3 className="text-lg font-semibold tracking-tight">{i.title}</h3>
             <StatusChip status={i.status} className="shrink-0" />
           </span>
           <p className="text-[15px] text-muted-foreground">{i.body}</p>

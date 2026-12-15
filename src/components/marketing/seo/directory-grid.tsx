@@ -4,8 +4,8 @@ import { StatusChip } from "./capability-status";
 import type { DirectoryItem } from "./content-types";
 import { safeHref } from "./safe-href";
 
-const cardCls = "flex h-full flex-col gap-2 rounded-2xl border bg-card p-5";
-const compactCls = "flex h-full flex-col gap-1.5 rounded-2xl border bg-card p-4";
+const cardCls = "flex h-full flex-col gap-2 rounded-[20px] border bg-card p-5";
+const compactCls = "flex h-full flex-col gap-1.5 rounded-[20px] border bg-card p-4";
 
 function CardBody({ it, linked, compact }: { it: DirectoryItem; linked: boolean; compact: boolean }) {
   return (

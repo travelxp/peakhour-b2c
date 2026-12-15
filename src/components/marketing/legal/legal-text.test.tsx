@@ -24,7 +24,7 @@ const PAGES = {
 } as const;
 
 const textOf = (markup: string) => markup.replace(/<[^>]+>/g, "");
-const hrefsOf = (markup: string) => [...markup.matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
+const hrefsOf = (markup: string) => [...markup.replace(/<link[^>]*rel="preload"[^>]*>/g, "").matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
 
 describe("legal text is byte-identical to the golden", () => {
   for (const [key, load] of Object.entries(PAGES)) {

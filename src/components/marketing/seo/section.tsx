@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
-import { eyebrowCls, h2Cls, sectionPad, subCls, wrap } from "./styles";
+import { eyebrowCls, h2Cls, sectionPad, subCls, wrap } from "./kx-styles";
 
 /** One section: the shared padding, container and heading block, so no template opens a gap of its own. */
 export function Section({
@@ -22,7 +22,7 @@ export function Section({
     <section
       id={id}
       aria-labelledby={`${id}-h`}
-      className={cn(sectionPad, "scroll-mt-20", tone === "muted" && "border-y bg-muted")}
+      className={cn(sectionPad, "scroll-mt-20", tone === "muted" && "border-y bg-[var(--kx-paper)]")}
     >
       <div className={wrap}>
         {eyebrow && <p className={eyebrowCls}>{eyebrow}</p>}
@@ -30,7 +30,7 @@ export function Section({
           {title}
         </h2>
         {intro && <div className={subCls}>{intro}</div>}
-        <div className="mt-7 sm:mt-9">{children}</div>
+        <div className="mt-9 sm:mt-12">{children}</div>
       </div>
     </section>
   );
