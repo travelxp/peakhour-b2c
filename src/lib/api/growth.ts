@@ -711,7 +711,7 @@ export const growthApi = {
 
 /** What `POST /v1/growth/adjustments/run` answers when it was not refused. `created: false` is a typed "nothing to do", never an error, and nothing was charged. */
 export type AdsReviewResult =
-  | { created: false; reason: "already_ran" | "optimizer_disabled" | "no_data" }
+  | { created: false; reason: "already_ran" | "already_running" | "optimizer_disabled" | "no_data" }
   | { created: true; runId: string; proposalCount: number; deferredCount: number; councilUnavailable: number };
 
 export type TrackingWindow = "7d" | "28d" | "90d";

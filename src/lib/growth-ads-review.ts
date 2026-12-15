@@ -23,10 +23,12 @@ export function reviewResultLine(r: AdsReviewResult): ReviewLine {
   switch (r.reason) {
     case "already_ran":
       return { tone: "info", text: "Your LinkedIn ads were already reviewed this week. Nothing was charged." };
+    case "already_running":
+      return { tone: "info", text: "A review of your LinkedIn ads is already running. Wait for it to finish. You are charged once." };
     case "optimizer_disabled":
       return { tone: "info", text: "Growth is not set up for your business yet, so there is nothing to review. Nothing was charged." };
     case "no_data":
-      return { tone: "info", text: "There are no LinkedIn posts or campaigns to review yet. Nothing was charged." };
+      return { tone: "info", text: "There are no LinkedIn posts from the last 7 days and no campaigns to review. Nothing was charged." };
   }
 }
 

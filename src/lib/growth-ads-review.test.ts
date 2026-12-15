@@ -10,6 +10,9 @@ describe("reviewResultLine", () => {
   });
   it("every 'nothing to do' answer says nothing was charged", () => {
     for (const reason of ["already_ran", "optimizer_disabled", "no_data"] as const) expect(reviewResultLine({ created: false, reason }).text).toContain("Nothing was charged");
+    expect(reviewResultLine({ created: false, reason: "no_data" }).text).toContain("last 7 days");
+    // already_running is not "nothing was charged": the run that holds the lock is the one charged, once.
+    expect(reviewResultLine({ created: false, reason: "already_running" }).text).toContain("charged once");
   });
 });
 

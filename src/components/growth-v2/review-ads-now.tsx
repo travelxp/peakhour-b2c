@@ -59,8 +59,6 @@ export function useAdsReview() {
   const cost = priceUseCases(card.data?.useCases, [REVIEW_USE_CASE], card.isError || (!card.data && !waiting));
   const m = useMutation({
     mutationFn: async (v: { businessId: string }) => {
-      if (RUNNING.has(v.businessId)) throw new DuplicateReview();
-      setRunning(v.businessId, true);
       try {
         return await growthApi.runAdsReview();
       } finally {
@@ -88,16 +86,12 @@ export function useAdsReview() {
     failed: mine && m.isError ? m.error : undefined,
     result: mine ? m.data : undefined,
     run: () => {
-      if (!businessId || !canRun || busy) return;
+      // the shared set is read and taken in the same tick, so a second press before the button re-renders off is a no-op
+      if (!businessId || !canRun || RUNNING.has(businessId)) return;
+      setRunning(businessId, true);
       m.mutate({ businessId });
     },
   };
-}
-
-class DuplicateReview extends Error {
-  constructor() {
-    super("A review is already running.");
-  }
 }
 
 type AdsReview = ReturnType<typeof useAdsReview>;
