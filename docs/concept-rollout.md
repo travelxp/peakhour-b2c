@@ -18,10 +18,10 @@ Each lane ticks its own row in its PR.
 | integrations | `/integrations` | no |
 | pricing | `/pricing` | no |
 | peaks | `/peaks` | no |
-| help | `/help` | no |
-| privacy | `/privacy-policy` | no |
-| terms | `/terms` | no |
-| data-deletion | `/data-deletion` | no |
+| help | `/help` | yes (lane C) |
+| privacy | `/privacy-policy` | yes (lane C) |
+| terms | `/terms` | yes (lane C) |
+| data-deletion | `/data-deletion` | yes (lane C) |
 
 ## Rules every page follows
 
@@ -58,3 +58,20 @@ unlayered `.cx p{margin:0}` would beat every utility). Instead:
 - The buttons (`kx-btn kx-pk`, `kx-ln`), the FAQ (`kx-faq`) and the closing band (`kx-fin`) are plain classes in `concept.css`.
 - No words, links, status chips or JSON-LD changed, so no content hash moved. Pages that still use `styles.ts` and sit in
   `.kx` (contact, coming-soon, launch-partner, 404, /pricing/teams) take the palette and fonts but keep their own spacing.
+
+## Lane C: Help and legal pages (2026-12-15)
+
+- The artifact's privacy, terms and data-deletion pages are placeholders ("[To be provided]", "Placeholder page" note), so
+  none of their copy is published. The repo's legal text is kept word for word (pinned by `legal-golden.json`); only the
+  layout moved: `LegalPage` now renders inside `.cx` (page head, 46rem reading column, contents rail, "Last updated" stamp).
+  Cookie policy and `/help/data-retention` use the same component and follow.
+- Differences the owner should know about: the artifact's terms page quotes a rupee price and "14 days free"; the repo's
+  terms have no such lines and pricing and trial wording come from the catalog. The artifact's lede lines ("How Peakhour
+  handles...", "The agreement between you and Media Worldwide Limited...") are not added: they are copy the legal team
+  has not reviewed.
+- `/help` is new (registry id `help`, `src/content/pages/help.ts`). Reworded from the artifact: the trial sentence and the
+  Peaks allowance come from the catalog; "delivery times" is dropped from the shop assistant line (only catalogue and
+  policies are claimed); the CONFIRM line uses the approved home wording (the "within the time shown" clause is not
+  backed). "Talk to a person" uses the general contact address and /contact: the artifact's WhatsApp number and hours were
+  "[To be provided]".
+
