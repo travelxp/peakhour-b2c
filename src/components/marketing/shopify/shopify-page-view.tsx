@@ -152,7 +152,7 @@ export function ShopifyPageView({
               </a>
             </div>
             <ul className="sample" style={{ listStyle: "none", padding: 0, display: "flex", flexWrap: "wrap", gap: "4px 18px" }}>
-              {["Works with any Shopify theme", ...shopifyHeroTicks(trialDays, comingSoon)].map((tick) => (
+              {["Works with current Shopify themes", ...shopifyHeroTicks(trialDays, comingSoon)].map((tick) => (
                 <li key={tick}>{tick}</li>
               ))}
             </ul>
@@ -425,7 +425,7 @@ export function ShopifyPageView({
               {install.kind === "install" ? "Install Peakhour for Shopify" : "Start with Peakhour"}
             </p>
             <p className="fine" style={{ marginTop: -6 }}>
-              Any theme · No code{trialDays !== null && trialDays > 0 ? ` · ${trialDays}-day free trial` : ""}
+              Current themes · No code{trialDays !== null && trialDays > 0 ? ` · ${trialDays}-day free trial` : ""}
             </p>
             <InstallActions install={install} wide />
             <Link className="btn ln" href="/" style={{ color: "var(--day)", borderColor: "var(--line2)" }}>

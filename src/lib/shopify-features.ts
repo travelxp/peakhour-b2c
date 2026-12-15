@@ -500,7 +500,7 @@ export const SHOPIFY_OWNER_WHATSAPP = {
  * install, so the page shows these only while the connector is open.
  */
 export const SHOPIFY_STEPS: { title: string; body: string }[] = [
-  { title: "Install the app", body: "From the Shopify App Store. Any theme, no code." },
+  { title: "Install the app", body: "From the Shopify App Store. Current themes, no code." },
   { title: "Tell it how you work", body: "Your voice, your policies, what you’d never say." },
   { title: "Choose what needs your yes", body: "Automatic, ask me, or always CONFIRM." },
   { title: "Get your evenings back", body: "The team starts with your real catalogue." },
@@ -606,7 +606,7 @@ export function shopifyFaq({
     },
     {
       q: "Does it work with my theme?",
-      a: "Yes. Peakhour works with any Shopify theme and needs no code.",
+      a: "Yes, with any current Shopify theme (Online Store 2.0), and it needs no code. The assistant and the shelves are added from the theme editor as app blocks, which older themes cannot take. On an older theme they will not show on your storefront, and the rest of Peakhour still works with your store.",
     },
     {
       q: "Which languages does it speak?",
