@@ -348,7 +348,7 @@ function SettingsContent() {
     <PageShell width="narrow">
       <PageHeader
         title="General"
-        description="Your business details, time zone and how numbers are shown."
+        description="Details about this business that Peakhour uses in posts, replies, invoices and reports."
         actions={<ContactSupportDialog />}
       />
 
@@ -432,7 +432,7 @@ function SettingsContent() {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Building2 className="h-5 w-5 text-muted-foreground" />
-                <CardTitle>Business Details</CardTitle>
+                <CardTitle>Business details</CardTitle>
               </div>
               {!editingBusiness ? (
                 <div className="flex gap-2">
@@ -562,13 +562,14 @@ function SettingsContent() {
         {/* Display: time zone (the shared searchable picker), the store currency (read only) and the Indian number format. */}
         <Card>
           <CardHeader>
-            <CardTitle>Time zone and numbers</CardTitle>
+            <CardTitle>Time and money</CardTitle>
             <CardDescription>When your day starts, and how amounts and numbers are written.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid gap-1.5">
               <p className="text-sm font-medium">Time zone</p>
               <TimeZoneCombobox ariaLabel="Time zone" value={zone} onChange={(z) => setZoneEdit(z)} />
+              <p className="text-micro text-muted-foreground">Search by city or country. Posts, reports and quiet hours follow this time.</p>
             </div>
             <SettingRow label="Currency" value={storeCurrency ?? <span className="text-muted-foreground">Not known yet: connect your store</span>} />
             <div className="flex items-center justify-between gap-3">

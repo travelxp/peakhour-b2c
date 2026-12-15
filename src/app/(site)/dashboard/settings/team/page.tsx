@@ -243,7 +243,7 @@ export default function TeamPage() {
               <DialogTrigger asChild>
                 <Button size="sm" className="gap-2">
                   <UserPlus className="h-4 w-4" />
-                  Invite
+                  Invite<span className="font-normal opacity-75"> · free</span>
                 </Button>
               </DialogTrigger>
               <DialogContent className="sm:max-w-md">
