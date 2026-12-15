@@ -21,15 +21,17 @@ import { WordPressBusinessCard } from "@/components/integrations/wordpress-busin
 import { WordPressConnectModal } from "@/components/integrations/wordpress-connect-modal";
 import { MeasurementHealthPanel } from "@/components/growth/measurement-health-panel";
 import { affectsMeasurementHealth } from "@/lib/measurement-health";
+import { Card } from "@/components/ui/card";
 import { DataToolbar, DataToolbarSearch } from "@/components/molecules/data-table/data-toolbar";
 import { AlertCircle } from "lucide-react";
-import { flattenMetaIntegration as flattenMetaIntegrationBase, resolveProvider, isMetaVirtual, metaActionPurpose, metaCardsDisconnectedBy, metaGrantNote, metaLoginPurposeFor, withMetaLoginPurpose, type MetaLoginInfo } from "@/lib/integrations-meta";
+import { flattenMetaIntegration as flattenMetaIntegrationBase, metaSharedAccountNote, resolveProvider, isMetaVirtual, metaActionPurpose, metaCardsDisconnectedBy, metaGrantNote, metaLoginPurposeFor, withMetaLoginPurpose, type MetaLoginInfo } from "@/lib/integrations-meta";
 import { Integration } from "./_components/shared";
 import { AppStoreConnectConnectModal, AppsFlyerConnectModal, BeehiivConnectModal, PlayConsoleConnectModal, WhatsAppConnectModal } from "./_components/connect-modals";
 import { stripReturnParams } from "@/lib/strip-return-params";
 import { OverseasAckDialog } from "@/components/integrations/overseas-ack-dialog";
 import { ACK_UNAVAILABLE_MESSAGE, ACK_REDIRECT_PARAMS, ackPromptFor, ackPromptForRedirect, isAckRequiredRedirect, withOverseasAck } from "@/lib/overseas-ack";
-import { IntegrationCard } from "./_components/integration-card";
+import { IntegrationRow } from "./_components/integration-row";
+import { groupCount } from "@/lib/integrations-row";
 import { ConnectTargetDialog } from "@/components/integrations/connect-target-dialog";
 import { formatProviderName } from "@/lib/provider-names";
 
@@ -568,6 +570,49 @@ export default function IntegrationsPage() {
   }, [integrations, search]);
   const groups = useMemo(() => groupAccounts(filtered), [filtered]);
 
+  /**
+   * The cards that belong to one provider, drawn under its Manage (they used to sit loose above and below the grid):
+   * X posting price and switch and X messages under X, WordPress images and business under WordPress, and the TikTok pixel and
+   * catalog feed under TikTok Ads (a connected TikTok Ads row only).
+   */
+  function manageExtrasFor(item: Integration): React.ReactNode {
+    if (item.provider === "tiktok_ads" && tiktokConnectionPresent(item.status)) {
+      // Which TikTok pixel receives orders, and the catalog feed URL (TT-PX). It needs this page's reconnect (acknowledgement and
+      // target confirm), which the Tracking screen cannot run, so the card stays here under the row rather than losing its Reconnect.
+      // It shows for a broken connection too, paused, as before.
+      return (
+        <TikTokTrackingCard
+          advertisers={tiktokAdvertisers(item.account?.extra)}
+          advertisersTruncated={tiktokAdvertisersTruncated(item.account?.extra)}
+          connectionStatus={item.status}
+          onReconnect={() => void handleConnect("tiktok_ads", item.authType)}
+        />
+      );
+    }
+    if (!item.connected) return null;
+    if (item.provider === "x") {
+      return (
+        <>
+          {/* Posting to X in Peaks, and the switch for posts with links (MR-X1). */}
+          <XPostingCard />
+          {/* X messages (Inbox lane I3g): renders nothing until the api says they are released. */}
+          <XDmConnect />
+        </>
+      );
+    }
+    if (item.provider === "wordpress") {
+      return (
+        <>
+          {/* AI featured images for WordPress: off until turned on here, with a monthly limit in Peaks (CS-5b). */}
+          <WordPressImagesCard />
+          {/* A WordPress site with no business, in an account with several: the owner or admin picks one. */}
+          <WordPressBusinessCard />
+        </>
+      );
+    }
+    return null;
+  }
+
   return (
     <PageShell width="standard">
       {/* Confirms an OAuth round trip that came back here (?returnTo=). The
@@ -587,7 +632,7 @@ export default function IntegrationsPage() {
 
           It renders nothing for a business with nothing connected, and nothing
           when it cannot load. */}
-      <MeasurementHealthPanel />
+      <MeasurementHealthPanel compact />
 
       {/* One filter row: search. The groups below replace the old tabs and category chips. */}
       <DataToolbar
@@ -619,63 +664,45 @@ export default function IntegrationsPage() {
       ) : filtered.length === 0 ? (
         <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">No account matches &ldquo;{search}&rdquo;. Clear the search to see them all.</p>
       ) : (
-        groups.map((group) => (
-          <div key={group.key} className="space-y-3">
-            <div className="flex items-center gap-3">
-              {/* h2, not h3: PageHeader emits the page's <h1> (axe `heading-order`). */}
-              <h2 className="text-sm font-semibold text-foreground">{group.label}</h2>
-              <div className="h-px flex-1 bg-border" />
-              <span className="text-micro text-muted-foreground">{group.rows.length} {group.rows.length === 1 ? "account" : "accounts"}</span>
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {group.rows.map((item) => (
-                <IntegrationCard
-                  key={item.provider}
-                  integration={item}
-                  onConnect={() => handleConnect(item.provider, item.authType)}
-                  onConnectConfirmed={() => handleConnect(item.provider, item.authType, undefined, true)}
-                  onDisconnect={() => handleDisconnect(item.provider)}
-                  onRefresh={() => handleRefresh(item.provider)}
-                  onSync={() => handleSync(item.provider)}
-                  onBackfillSync={item.provider === "beehiiv" ? handleBackfillSync : undefined}
-                  onRepairWebhook={() => handleRepairWebhook(item.provider)}
-                  onChanged={loadIntegrations}
-                  backfillResult={item.provider === "beehiiv" ? backfillResult : null}
-                  disconnecting={disconnecting === item.provider}
-                  refreshing={refreshing === item.provider}
-                  syncing={syncing === item.provider}
-                  backfilling={item.provider === "beehiiv" ? backfilling : false}
-                  repairingWebhook={repairingWebhook === item.provider}
-                />
-              ))}
-            </div>
-          </div>
-        ))
+        groups.map((group) => {
+          // The shared Facebook account note, once per group (not per row).
+          const sharedNote = group.rows.map((r) => metaSharedAccountNote(r.provider)).find((n) => n !== null) ?? null;
+          return (
+            <Card key={group.key} className={group.key === "fix" ? "gap-0 border-warning p-0" : "gap-0 p-0"} data-testid={`account-group-${group.key}`}>
+              <div className="flex items-center justify-between gap-3 px-4 pt-3 pb-1">
+                {/* h2, not h3: PageHeader emits the page's <h1> (axe `heading-order`). */}
+                <h2 className="text-sm font-semibold text-foreground">{group.label}</h2>
+                <span className="text-micro text-muted-foreground">{groupCount(group.key, group.rows)}</span>
+              </div>
+              {sharedNote ? <p className="px-4 pb-1 text-xs text-muted-foreground">{sharedNote}</p> : null}
+              <div className="divide-y">
+                {group.rows.map((item) => (
+                  <IntegrationRow
+                    // Keyed on the business too: an open Manage, a pending Reconnect or a picker's state never carries over a business switch.
+                    key={`${businessId ?? "none"}:${item.provider}`}
+                    integration={item}
+                    onConnect={() => handleConnect(item.provider, item.authType)}
+                    onConnectConfirmed={() => handleConnect(item.provider, item.authType, undefined, true)}
+                    onDisconnect={() => handleDisconnect(item.provider)}
+                    onRefresh={() => handleRefresh(item.provider)}
+                    onSync={() => handleSync(item.provider)}
+                    onBackfillSync={item.provider === "beehiiv" ? handleBackfillSync : undefined}
+                    onRepairWebhook={() => handleRepairWebhook(item.provider)}
+                    onChanged={loadIntegrations}
+                    backfillResult={item.provider === "beehiiv" ? backfillResult : null}
+                    disconnecting={disconnecting === item.provider}
+                    refreshing={refreshing === item.provider}
+                    syncing={syncing === item.provider}
+                    backfilling={item.provider === "beehiiv" ? backfilling : false}
+                    repairingWebhook={repairingWebhook === item.provider}
+                    manageExtras={manageExtrasFor(item)}
+                  />
+                ))}
+              </div>
+            </Card>
+          );
+        })
       )}
-
-      {/* Posting to X in Peaks, and the switch for posts with links (MR-X1). */}
-      <XPostingCard />
-
-      {/* AI featured images for WordPress: off until turned on here, with a monthly limit in Peaks (CS-5b). Shown once a site is connected. */}
-      {integrations.some((i) => i.provider === "wordpress" && i.connected) ? <WordPressImagesCard /> : null}
-      {/* A WordPress site with no business, in an account with several: the owner or admin picks one. */}
-      {integrations.some((i) => i.provider === "wordpress" && i.connected) ? <WordPressBusinessCard /> : null}
-
-      {/* Which TikTok pixel receives orders, and the catalog feed URL (TT-PX). Connected TikTok Ads only; the ads panel (T-11) can host the same card later. */}
-      {(() => {
-        const tiktok = integrations.find((i) => i.provider === "tiktok_ads" && tiktokConnectionPresent(i.status));
-        return tiktok ? (
-          <TikTokTrackingCard
-            advertisers={tiktokAdvertisers(tiktok.account?.extra)}
-            advertisersTruncated={tiktokAdvertisersTruncated(tiktok.account?.extra)}
-            connectionStatus={tiktok.status}
-            onReconnect={() => void handleConnect("tiktok_ads", tiktok.authType)}
-          />
-        ) : null;
-      })()}
-
-      {/* X messages (Inbox lane I3g): renders nothing until the api says they are released. */}
-      <XDmConnect />
 
       <ConnectTargetDialog
         open={targetPending !== null}

@@ -166,8 +166,8 @@ describe("LinkedInPageAdAccount", () => {
 });
 
 describe("where it is mounted", () => {
-  it("★in the LinkedIn Ads card of Connected accounts, right under the ad accounts Peakhour may use", () => {
-    const card = readFileSync(join(__dirname, "integration-card.tsx"), "utf8");
+  it("★in the LinkedIn ads row of Connected accounts, right under the ad accounts Peakhour may use", () => {
+    const card = readFileSync(join(__dirname, "integration-row.tsx"), "utf8");
     expect(card).toMatch(/<AdAccountChoice\s+provider="linkedin_ads"[\s\S]*?\/>\s*<LinkedInPageAdAccount \/>/);
     // Ticking accounts reloads the Page's choice, which lists them.
     expect(card).toContain('invalidateQueries({ queryKey: ["linkedin-page-ad-account"] })');

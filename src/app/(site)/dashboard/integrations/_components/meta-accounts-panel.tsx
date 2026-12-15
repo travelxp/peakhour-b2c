@@ -98,9 +98,9 @@ export function MetaAccountsPanel({
   }
 
   return (
-    <div className="space-y-2 rounded-md border border-border/40 p-2" aria-label="Meta accounts">
+    <div className="space-y-2 rounded-md border border-border/40 p-2" aria-label="Facebook Pages and messages">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-micro font-medium">Meta accounts</p>
+        <p className="text-micro font-medium">Facebook Pages and messages</p>
         <Button size="sm" variant="ghost" onClick={onRefresh} disabled={refreshing || saving} className="h-6 gap-1 px-1.5 text-micro">
           <RefreshCw className={`h-2.5 w-2.5 ${refreshing ? "animate-spin" : ""}`} />
           {refreshing ? "Refreshing" : "Refresh"}
