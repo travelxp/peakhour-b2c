@@ -3,7 +3,7 @@ import { DecisionsScreen } from "@/components/growth-v2/decisions-screen";
 
 export default function GrowthDecisionsPage() {
   return (
-    <RequirePlan>
+    <RequirePlan title="Decisions">
       <DecisionsScreen />
     </RequirePlan>
   );

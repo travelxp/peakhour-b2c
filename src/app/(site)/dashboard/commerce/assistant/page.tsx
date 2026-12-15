@@ -6,6 +6,7 @@ import { AssistantPage } from "@/components/commerce/assistant-page";
 import { AssistantPageDescription } from "@/components/commerce/assistant-page-description";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { Button } from "@/components/ui/button";
+import { WhenStore } from "@/components/commerce/store-required";
 
 export const metadata: Metadata = {
   title: "Shopper assistant · Commerce",
@@ -22,12 +23,12 @@ export default function Page() {
         title="Shopper assistant"
         description={<AssistantPageDescription />}
         actions={
-          <>
+          <WhenStore>
             <Suspense fallback={null}><WindowPicker /></Suspense>
             <Button asChild variant="outline">
               <Link href="/dashboard/settings/autonomy">Pause in Settings › Autonomy</Link>
             </Button>
-          </>
+          </WhenStore>
         }
       />
       <AssistantPage />

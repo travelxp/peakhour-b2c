@@ -15,7 +15,6 @@ import dynamic from "next/dynamic";
 // (the hub's bundle budget allows 10% growth). It stays mounted (closed) so a failed posts refetch cannot unmount it mid-flow.
 const RepurposeSheet = dynamic(() => import("@/components/repurpose/repurpose-sheet").then((mod) => mod.RepurposeSheet));
 import type { RepurposeSource } from "@/lib/api/repurpose";
-import { ComposeSheetProvider } from "@/components/compose/compose-sheet-provider";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -102,11 +101,8 @@ const COPY = {
 
 /** The body of the Facebook and Instagram hubs. The route's page owns the shell and the h1. */
 export function MetaHub({ channel }: { channel: MetaHubChannel }) {
-  return (
-    <ComposeSheetProvider>
-      <MetaHubBody channel={channel} />
-    </ComposeSheetProvider>
-  );
+  // the compose sheet provider is ChannelPage's: one sheet per page
+  return <MetaHubBody channel={channel} />;
 }
 
 function MetaHubBody({ channel }: { channel: MetaHubChannel }) {

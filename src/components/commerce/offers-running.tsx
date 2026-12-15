@@ -10,6 +10,7 @@ import { EmptyState } from "@/components/console/page-states";
 import { PriceButton } from "@/components/console/price-button";
 import { StatusPill } from "@/components/console/status-pill";
 import { useAddOfferCode, useStopOffer } from "@/hooks/use-commerce-offers";
+import { useCommerceMoney } from "@/hooks/use-commerce-money";
 import { useLocale } from "@/hooks/use-locale";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { DECIDER_REASON } from "@/lib/commerce-decide";
@@ -112,6 +113,7 @@ function OfferCard({ offer, canDecide, codeWriting, timezone }: { offer: Running
         <StatusPill tone="info">{isCode ? "With a code" : "Automatic at checkout"}</StatusPill>
       </div>
       {note && <p className="text-micro text-muted-foreground">{note}</p>}
+      {(offer.state === "live" || over) && offer.state !== "failed" && <Totals offer={offer} />}
 
       {isCode ? (
         <Codes codes={offer.codes.codes} sentences={offer.codes.sentences} />
@@ -150,6 +152,26 @@ function OfferCard({ offer, canDecide, codeWriting, timezone }: { offer: Running
         pending={stop.isPending}
       />
     </section>
+  );
+}
+
+/** Orders and discount given, from the store's own orders. "Not known yet" is never a zero: the api sends null when orders cannot be read or counted exactly. */
+export function totalsWords(o: Pick<RunningOffer, "orders" | "discountGivenMinor" | "spendLimitMinor" | "currency">, money: (minor: number, currency: string | null) => string, formatNumber: (n: number) => string): { orders: string; given: string } {
+  const orders = o.orders === null ? "Not known yet" : `${formatNumber(o.orders)} ${o.orders === 1 ? "order" : "orders"}`;
+  if (o.discountGivenMinor === null) return { orders, given: o.spendLimitMinor === null ? "Not known yet" : `Not known yet, of ${money(o.spendLimitMinor, o.currency)}` };
+  const given = money(o.discountGivenMinor, o.currency);
+  return { orders, given: o.spendLimitMinor === null ? given : `${given} of ${money(o.spendLimitMinor, o.currency)}` };
+}
+
+function Totals({ offer }: { offer: RunningOffer }) {
+  const money = useCommerceMoney();
+  const { formatNumber } = useLocale();
+  const w = totalsWords(offer, (m, c) => money(m, c, { decimals: true }), (n) => formatNumber(n));
+  return (
+    <dl data-slot="offer-totals" className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
+      <div><dt className="text-micro text-muted-foreground">Orders</dt><dd className="font-semibold">{w.orders}</dd></div>
+      <div><dt className="text-micro text-muted-foreground">Discount given</dt><dd className="font-semibold">{w.given}</dd></div>
+    </dl>
   );
 }
 

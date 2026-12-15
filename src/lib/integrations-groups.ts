@@ -7,7 +7,7 @@ import { isRecoverableStatus } from "@/lib/integration-card-state";
 export type AccountGroup = "fix" | "store" | "social" | "ads" | "web" | "email" | "none";
 
 export const ACCOUNT_GROUPS: ReadonlyArray<{ key: AccountGroup; label: string }> = [
-  { key: "fix", label: "Needs fixing first" },
+  { key: "fix", label: "Needs fixing" },
   { key: "store", label: "Store" },
   { key: "social", label: "Social and messaging" },
   { key: "ads", label: "Ads" },

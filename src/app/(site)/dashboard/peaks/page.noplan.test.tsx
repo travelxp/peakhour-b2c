@@ -36,12 +36,12 @@ const base = { unlimited: false, plan: "suite", metric: "ai.credits.consumed", h
 const noPlan = { ...base, state: "no_plan", plan: "none", hardCap: 0, softCap: 0, used: 0, chargedUsed: 0, blocked: true, remaining: 0, topUpBalance: 400, topUpUsable: false, resetAt: undefined, windowStartAt: undefined };
 
 describe("the Peaks page with no active plan (A1)", () => {
-  it("says no active plan with the plan link, with no cap, reset date or 'resets monthly' header", () => {
+  it("says no active plan with the plan link, with no cap, reset date or 'reset on your billing date' header", () => {
     h.balance = noPlan;
     const html = renderToStaticMarkup(<PeaksPage />);
     expect(html).toContain("No active subscription. Choose a subscription to resume.");
     expect(html).toContain('href="/dashboard/settings/billing"');
-    expect(html).not.toMatch(/Resets on|remaining|% used|Resets monthly/);
+    expect(html).not.toMatch(/Resets on|remaining|% used|reset on your billing date/);
   });
 
   it("switches buying off with the reason and does not sell packs that cannot be spent", () => {
@@ -63,7 +63,7 @@ describe("the Peaks page with no active plan (A1)", () => {
   it("an ordinary balance is unchanged: no warning banner, its reset line and a live Buy", () => {
     h.balance = base;
     const html = renderToStaticMarkup(<PeaksPage />);
-    expect(html).toContain("Resets monthly on your billing date.");
+    expect(html).toContain("Figures are for this month and reset on your billing date.");
     expect(html).not.toContain("is not answering shoppers");
     expect(html).not.toContain("No active subscription");
     expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>Buy · [^<]*<\/button>/);

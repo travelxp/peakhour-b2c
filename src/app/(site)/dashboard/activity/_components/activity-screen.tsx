@@ -9,7 +9,7 @@ import { ConfirmAction } from "@/components/console/confirm-action";
 import { ErrorState, EmptyState, LoadingState } from "@/components/console/page-states";
 import { StatusPill } from "@/components/console/status-pill";
 import { Toolbar } from "@/components/console/toolbar";
-import { WindowPicker, useWindow } from "@/components/console/window-picker";
+import { useWindow } from "@/components/console/window-picker";
 import { WorkLog } from "@/components/console/work-log";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
@@ -47,8 +47,6 @@ export function ActivityScreen() {
 
   return (
     <div className="grid gap-4">
-      <div className="flex justify-end"><WindowPicker /></div>
-
       <section className="grid gap-2 rounded-lg border bg-card px-4 py-3.5" aria-labelledby="running-now">
         <h2 id="running-now" className="font-display text-[0.9375rem] font-semibold">Running now</h2>
         {active.isError ? (

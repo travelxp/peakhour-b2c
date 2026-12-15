@@ -53,7 +53,7 @@ export function StartedScreen({ id }: { id: string }) {
   const canSpend = useCanSpend();
   const retry = useRetryChannel(id);
   const [asking, setAsking] = React.useState<PlanChannelResult | null>(null);
-  if (q.isPending) return <PageShell width="narrow"><LoadingState shape="list" label="Loading" /></PageShell>;
+  if (q.isPending) return <PageShell width="narrow"><h1 className="sr-only">Campaign</h1><LoadingState shape="list" label="Loading" /></PageShell>;
   if (q.isError && !(q.error instanceof ApiError && q.error.status === 404)) {
     return (
       <PageShell width="narrow">

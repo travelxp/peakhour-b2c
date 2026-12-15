@@ -25,7 +25,7 @@ export default function MyTicketsPage() {
       <PageHeader
         title="Support tickets"
         description="Bug reports and ideas you sent from this business, with where each one stands and what our team said."
-        actions={<Button onClick={openFeedback}>Send feedback</Button>}
+        actions={<Button onClick={openFeedback}>Send feedback<span className="font-normal opacity-75"> · free</span></Button>}
       />
       <Suspense fallback={<LoadingState shape="split" label="Loading your tickets" />}>
         <TicketsBody />
