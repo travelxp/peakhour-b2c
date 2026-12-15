@@ -33,9 +33,9 @@ const SEG_ON = "bg-primary text-primary-foreground";
 /**
  * `7d | 28d | 90d | Custom` plus the compare switch ("vs prior 28 days" / "Off"), both kept in the URL. Put it in the PageHeader `actions`
  * of every results or home page. A block that cannot follow the window must say its own window in its source line.
- * Custom shows two date inputs. Example: `<PageHeader title="Results" actions={<WindowPicker />} />`
+ * Custom shows two date inputs. `compare={false}` hides the compare switch for a page that has no prior window. Example: `<PageHeader title="Results" actions={<WindowPicker />} />`
  */
-export function WindowPicker({ className }: { className?: string }) {
+export function WindowPicker({ className, compare = true }: { className?: string; compare?: boolean }) {
   const w = useWindow();
   const choose = (k: WindowKey) => w.set(k === "custom" ? { window: "custom", from: w.from, to: w.to } : { window: k });
   return (
@@ -47,6 +47,7 @@ export function WindowPicker({ className }: { className?: string }) {
           </button>
         ))}
       </div>
+      {compare && (
       <div role="group" aria-label="Compare with the window before" className={SEG}>
         <button type="button" aria-pressed={w.compare} className={cn(SEG_BTN, w.compare && SEG_ON)} onClick={() => w.set({ compare: true })}>
           vs prior {w.days} days
@@ -55,6 +56,7 @@ export function WindowPicker({ className }: { className?: string }) {
           Off
         </button>
       </div>
+      )}
       {w.window === "custom" && (
         <div className="flex items-center gap-1.5 text-sm">
           <label className="sr-only" htmlFor="window-from">From</label>

@@ -17,11 +17,13 @@ import { useAuth } from "@/providers/auth-provider";
 import { useAudienceSets } from "@/hooks/use-audience-library";
 import { cn } from "@/lib/utils";
 import {
-  PLAN_APPS, PLAN_GOALS, activeApps, dailySpend, goalByKey, planDays, profitGuardReason, sharePercents, splitBudget, toggleApp,
+  PLAN_APPS, PLAN_GOALS, activeApps, dailySpend, goalByKey, planDays, profitGuardReason, sharePercents, splitBudget, toggleApp, withoutStrandedBoostPost,
   type CampaignPlan, type ConnectionMap, type PlanAppKey, type PreflightCheck, type ProfitGuardAnswer,
 } from "@/lib/api/campaign-plan";
 import { settingsChannelForApp } from "@/lib/channel-settings-spec";
 import { PlanCard, PlanRow } from "./ui-bits";
+import { MetaPostRow } from "./meta-post-row";
+import type { PickedValue } from "@/lib/channel-settings-spec";
 import { MoreVersionsRow } from "./more-versions";
 import { ActionButton, AmountField, DayField, PillButton, SwitchControl } from "./sdk-controls";
 import { OfferFields } from "./plan-pickers";
@@ -82,7 +84,8 @@ export interface GuardRead {
 
 /** 1. Goal. The most you will pay per order is the profit guard's number (CA-4), worked out from the store's own margin; with nothing to work it from it says so, never a made-up figure. */
 export function GoalCard({ plan, update, guard, money }: Pick<SectionProps, "plan" | "update"> & { guard: GuardRead; money: (n: number) => string }) {
-  const [open, setOpen] = React.useState(false);
+  // A Fix link to #plan-goal opens the picker, so the person lands on the goals and not on a closed card.
+  const [open, setOpen] = React.useState(() => typeof window !== "undefined" && window.location.hash === "#plan-goal");
   const goal = goalByKey(plan.brief.goal);
   return (
     <PlanCard id="plan-goal" num={1} title="Goal and the most you will pay" right={<ActionButton size="sm" variant="ghost" aria-label="Change the goal" data-agent-free="" onClick={() => setOpen((v) => !v)} aria-expanded={open}>Change</ActionButton>}>
@@ -90,7 +93,7 @@ export function GoalCard({ plan, update, guard, money }: Pick<SectionProps, "pla
       {open && (
         <div role="group" aria-label="Goal" className="flex flex-wrap gap-2 px-4 py-3">
           {PLAN_GOALS.map((g) => (
-            <PillButton key={g.key} aria-label={`Goal: ${g.label}`} pressed={g.key === plan.brief.goal} onPressedChange={() => update({ brief: { ...plan.brief, goal: g.key } })}>{g.label}</PillButton>
+            <PillButton key={g.key} aria-label={`Goal: ${g.label}`} pressed={g.key === plan.brief.goal} onPressedChange={() => { const next = withoutStrandedBoostPost({ ...plan, brief: { ...plan.brief, goal: g.key } }); update({ brief: next.brief, channelSettings: next.channelSettings }); }}>{g.label}</PillButton>
           ))}
         </div>
       )}
@@ -185,6 +188,17 @@ export function WhereCard({ plan, update, money, connections }: SectionProps & {
         </>}
       />
       {plan.apps.linkedin?.on && <LinkedInPostRow urn={plan.boostPostUrn} onChange={(urn) => update({ boostPostUrn: urn })} />}
+      {plan.brief.goal === "boost_post" && (plan.apps.facebook?.on || plan.apps.instagram?.on) && (
+        <MetaPostRow
+          value={plan.channelSettings.meta?.boost_post as PickedValue | undefined}
+          facebook={!!plan.apps.facebook?.on}
+          instagram={!!plan.apps.instagram?.on}
+          onChange={(v) => {
+            const rest = Object.fromEntries(Object.entries(plan.channelSettings.meta ?? {}).filter(([k]) => k !== "boost_post"));
+            update({ channelSettings: { ...plan.channelSettings, meta: v ? { ...rest, boost_post: v } : rest } });
+          }}
+        />
+      )}
       <PlanRow note="Instagram and Facebook share one budget in your Meta ad account. Meta moves it between the two each day, so the split is an estimate; turn either one off to run on just the other." />
       <PlanRow title="Move money between channels each week, toward the cheapest results" note="Saved with the plan, within your limits. Raises are at most 20% a step; cuts happen at once." action={<SwitchControl label="Move money between channels each week" checked={plan.rebalance} onChange={(v) => update({ rebalance: v })} />} />
       <PlanRow note={`Turning a channel off moves its share to the others; turning one on takes a share from them. The total stays ${money(plan.budget)}.`} />

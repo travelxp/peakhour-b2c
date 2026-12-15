@@ -5,6 +5,7 @@ import { metaContentApi, type InsightWindow } from "@/lib/api/meta-content";
 import { linkedInContentApi } from "@/lib/api/linkedin-content";
 import { tiktokContentApi } from "@/lib/api/tiktok-content";
 import { useContentResults, useFollowerSeries } from "@/hooks/use-content-results";
+import { needsReauth } from "@/lib/content-comments";
 import { feedMayBeCut, inDayRange, linkedInWindowSums, type ContentChannelKey } from "@/lib/content-console";
 import type { ConsoleWindow } from "@/components/console/window";
 
@@ -29,6 +30,8 @@ export interface ChannelNumbers {
   status: "ok" | "error" | "loading" | "na";
   /** Why there is no number (status "na" or "error"). */
   reason?: string;
+  /** The channel's login has expired (409 NEEDS_REAUTH): only reconnecting helps. */
+  reauth?: boolean;
   views: number | null;
   prevViews: number | null;
   engagements: number | null;
@@ -134,7 +137,7 @@ export function useContentNumbers(w: ConsoleWindow, connected: ReadonlySet<Conte
 
   // Instagram
   if (!on("instagram")) out.push(na("instagram", "Not connected."));
-  else if (ig.isError) out.push({ ...na("instagram", "Couldn't read Instagram numbers."), status: "error" });
+  else if (ig.isError) out.push({ ...na("instagram", needsReauth(ig.error) ? "Your Instagram login has expired. Reconnect Instagram to see these numbers." : "Couldn't read Instagram numbers."), status: "error", ...(needsReauth(ig.error) ? { reauth: true } : {}) });
   else if (ig.isPending) out.push(loading("instagram"));
   else if (!ig.data) out.push(na("instagram", "No Instagram account is linked."));
   else {
@@ -148,7 +151,7 @@ export function useContentNumbers(w: ConsoleWindow, connected: ReadonlySet<Conte
 
   // Facebook
   if (!on("facebook")) out.push(na("facebook", "Not connected."));
-  else if (fb.isError) out.push({ ...na("facebook", "Couldn't read Facebook numbers."), status: "error" });
+  else if (fb.isError) out.push({ ...na("facebook", needsReauth(fb.error) ? "Your Facebook login has expired. Reconnect Facebook to see these numbers." : "Couldn't read Facebook numbers."), status: "error", ...(needsReauth(fb.error) ? { reauth: true } : {}) });
   else if (fb.isPending) out.push(loading("facebook"));
   else if (!fb.data) out.push(na("facebook", "No Facebook Page is linked."));
   else {

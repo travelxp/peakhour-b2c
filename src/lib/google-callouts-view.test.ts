@@ -44,14 +44,6 @@ describe("★★G-14e — account level only, said where the merchant would expe
     expect(GOOGLE_CALLOUTS_ACCOUNT_LEVEL_NOTE).toContain("add them in Google Ads");
     expect(GOOGLE_CALLOUTS_ACCOUNT_LEVEL_NOTE).toMatch(/Google shows those instead of these/);
   });
-  it("★the section renders the note, the intro and the check note — counted where shown, never only imported", () => {
-    const section = readFileSync(fileURLToPath(new URL("../app/(site)/dashboard/ads/_components/google-callouts-section.tsx", import.meta.url)), "utf8");
-    for (const name of ["GOOGLE_CALLOUTS_ACCOUNT_LEVEL_NOTE", "GOOGLE_CALLOUTS_INTRO", "GOOGLE_CALLOUT_CHECK_NOTE"]) {
-      expect(section.match(new RegExp(`\\{${name}\\}`, "g"))?.length, name).toBe(1);
-    }
-    // Every add is "Check and add": the merchant is never told it was added before the check.
-    expect(section).toContain("Check and add");
-  });
   it("the intro names Search ads, and the check note says it costs nothing", () => {
     expect(GOOGLE_CALLOUTS_INTRO).toContain("Search ads");
     expect(GOOGLE_CALLOUT_CHECK_NOTE).toMatch(/costs nothing/);

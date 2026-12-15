@@ -1027,7 +1027,7 @@ export const CAPABILITIES: readonly Capability[] = [
         surface: "web",
         status: "live",
         evidence: [
-          "peakhour-b2c:src/app/(site)/dashboard/ads/_components/meta-ads-panel.tsx",
+          "peakhour-b2c:src/components/growth-campaign/meta-ads-tab.tsx",
           "peakhour-b2c:src/lib/api/meta-ads.ts",
           "peakhour-api:src/v1/routes/meta-ads/index.ts",
           "peakhour-api:src/v1/adapters/ads/boost-profile.ts",
@@ -1108,7 +1108,7 @@ export const CAPABILITIES: readonly Capability[] = [
           "peakhour-api:src/v1/integrations/routes.ts",
           "peakhour-api:src/v1/adapters/ads/google.ts",
           "peakhour-api:src/v1/routes/google-ads/index.ts",
-          "peakhour-b2c:src/app/(site)/dashboard/ads/_components/google-ads-panel.tsx",
+          "peakhour-b2c:src/components/growth-campaign/google-conversion-section.tsx",
         ],
         catalogKeys: ["google_ads"],
         verifiedAt: VERIFIED_AT,

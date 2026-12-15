@@ -56,6 +56,20 @@ describe("WorkLog", () => {
   });
 });
 
+describe("ConfirmAction typeToConfirm", () => {
+  const html = (typeToConfirm: string | undefined) => renderToStaticMarkup(<ConfirmAction inline open onOpenChange={() => {}} title="Remove?" what="x" confirmLabel="Remove" typeToConfirm={typeToConfirm} onConfirm={() => {}} />);
+  it("asks for the name and holds the verb until it is typed", () => {
+    const h = html("Linen");
+    expect(h).toContain("to confirm");
+    expect(h).toMatch(/<button[^>]*disabled[^>]*>Remove<\/button>/);
+  });
+  it("an empty name means nothing to type", () => {
+    const h = html("");
+    expect(h).not.toContain("to confirm");
+    expect(h).not.toMatch(/<button[^>]* disabled(=""| )[^>]*>Remove<\/button>/);
+  });
+});
+
 describe("ConfirmAction inline", () => {
   it("states what, where, when it stops and the cost", () => {
     const html = renderToStaticMarkup(<ConfirmAction inline open onOpenChange={() => {}} title="Start?" what="Runs ads" where="Instagram" stops="31 Dec" cost="₹2,500 ad spend" confirmLabel="Yes, spend" onConfirm={() => {}} />);

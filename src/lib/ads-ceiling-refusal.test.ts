@@ -36,12 +36,12 @@ describe("NC-3 committed campaigns", () => {
       { platform: "constructor", name: "proto" },
     ],
   };
-  it("lists the named campaigns as links to their channel tab, and keeps the Change ceiling button", () => {
+  it("lists the named campaigns as links to Campaigns, and keeps the Change ceiling button", () => {
     const fix = ceilingRefusalFix("BUDGET_ENVELOPE_EXCEEDED", details)!;
     expect(fix.label).toBe("Change ceiling");
     expect(fix.committed).toEqual([
-      { label: "LinkedIn · TEST CAMPAIGN · paused", href: "/dashboard/growth/campaigns?channel=linkedin" },
-      { label: "Meta · Unnamed campaign · active", href: "/dashboard/growth/campaigns?channel=meta" },
+      { label: "LinkedIn · TEST CAMPAIGN · paused", href: "/dashboard/growth/campaigns" },
+      { label: "Meta · Unnamed campaign · active", href: "/dashboard/growth/campaigns" },
     ]);
   });
   it("tolerates garbage", () => {

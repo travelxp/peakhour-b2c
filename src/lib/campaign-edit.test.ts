@@ -61,7 +61,7 @@ describe("what is editable", () => {
   it("lets Meta and Google write only what their routes accept, and LinkedIn and X nothing", () => {
     expect(WRITABLE_FIELDS.google).toEqual(["name", "dailyBudget", "endDate", "network", "bidding"]);
     expect(WRITABLE_FIELDS.linkedin).toEqual([]);
-    expect(WRITABLE_FIELDS.x).toEqual([]);
+    expect(WRITABLE_FIELDS.x).toEqual(["name", "dailyBudget", "lifetimeBudget", "startDate", "endDate"]);
   });
   const live = (liveKeys: string[], editableLive = true) => ({ editableLive, liveKeys });
   it("maps a row's liveKeys to the fields a running campaign can write", () => {
