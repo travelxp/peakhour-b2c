@@ -140,6 +140,12 @@ describe("a connected row", () => {
     click(btn("Re-register"));
     expect(f.onRepairWebhook).toHaveBeenCalledTimes(1);
   });
+  it("a grey or yellow webhook is explained as plain text under Manage (a tooltip does not open on touch)", () => {
+    mount(mk({ connected: true, status: "active", account: { externalId: "1", name: "x" }, webhookHealth: { band: "yellow", computedAt: "", postsLast30dViaCron: 5, postsLast30dViaWebhook: 3, registeredOnProvider: true, lastWebhookAt: "2026-12-01" } }));
+    expect(container.querySelector('[data-testid="webhook-explanation"]')).toBeNull();
+    click(btn("Manage Beehiiv"));
+    expect(container.querySelector('[data-testid="webhook-explanation"]')!.textContent).toMatch(/2 of your last 5 posts missed the webhook.*Last webhook: DT:2026-12-01/);
+  });
   it("other connected accounts, the error and the cards of the provider are under Manage", () => {
     mount(
       mk({

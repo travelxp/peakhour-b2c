@@ -65,7 +65,10 @@ export function offersReconnect(row: Pick<RowInput, "provider" | "status" | "ava
 /** The one detail line under the name. `formatSynced` turns the last sync time into the merchant's own date. */
 export function rowDetail(row: RowInput, formatSynced: (iso: string) => string): string {
   if (isRecoverableStatus(row.status)) {
-    if (!offersReconnect(row)) return `${rowName(row)} needs reconnecting, but isn't open for new connections yet. Contact support and we'll restore it.`;
+    if (!offersReconnect(row)) {
+      const why = `${rowName(row)} needs reconnecting, but isn't open for new connections yet. Contact support and we'll restore it.`;
+      return row.lastError ? `${why} ${row.lastError}` : why;
+    }
     return row.lastError || "Sign in again to keep it working.";
   }
   if (row.connected) {

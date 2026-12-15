@@ -10,11 +10,12 @@ import { act } from "react";
 const state = vi.hoisted(() => ({
   fetch: null as null | (() => Promise<{ integrations: unknown[] }>),
   businessId: "b1",
+  query: "",
 }));
 const fetchQuery = vi.hoisted(() => vi.fn());
 
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "o1" }, business: { _id: state.businessId } }), useOptionalAuth: () => null }));
-vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(), useRouter: () => ({ replace: vi.fn() }), usePathname: () => "/dashboard/integrations" }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(state.query), useRouter: () => ({ replace: vi.fn() }), usePathname: () => "/dashboard/integrations" }));
 vi.mock("next/dynamic", () => ({ default: () => () => <div data-testid="tiktok-card" /> }));
 vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: vi.fn(), getQueryData: () => undefined, fetchQuery }) }));
 vi.mock("@/lib/nav-queries", () => ({ integrationsListQuery: () => ({ queryKey: ["integrations"] }) }));
@@ -32,7 +33,23 @@ vi.mock("./_components/connect-modals", () => ({
   AppStoreConnectConnectModal: () => null, AppsFlyerConnectModal: () => null, BeehiivConnectModal: () => null, PlayConsoleConnectModal: () => null, WhatsAppConnectModal: () => null,
 }));
 vi.mock("./_components/meta-accounts-panel", () => ({ MetaAccountsPanel: () => <div data-testid="meta-panel" /> }));
-vi.mock("./_components/linkedin-panels", () => ({ LinkedInAdsStatus: () => null, LinkedInContentPages: () => null }));
+// Like the real panel: the Pages dialog opens from the URL in a lazy useState on MOUNT, and polls for names while mounted.
+vi.mock("./_components/linkedin-panels", async () => {
+  const React = await import("react");
+  const { useSearchParams } = await import("next/navigation");
+  return {
+    LinkedInAdsStatus: () => null,
+    LinkedInContentPages: () => {
+      const sp = useSearchParams();
+      const [open, setOpen] = React.useState(() => sp?.get("manage_pages") === "1");
+      return (
+        <div data-testid="li-pages">
+          {open ? <div role="dialog" data-testid="pages-dialog"><button onClick={() => setOpen(false)}>Close pages</button></div> : null}
+        </div>
+      );
+    },
+  };
+});
 vi.mock("./_components/linkedin-page-ad-account", () => ({ LinkedInPageAdAccount: () => null }));
 vi.mock("@/components/ads/ad-account-choice", () => ({ AdAccountChoice: () => null }));
 vi.mock("@/components/ads/x-ad-account-choice", () => ({ XAdAccountChoice: () => null }));
@@ -43,6 +60,7 @@ let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
   state.businessId = "b1";
+  state.query = "";
   fetchQuery.mockReset();
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -141,6 +159,30 @@ describe("the page", () => {
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
     expect(container.textContent).toContain("No account matches");
+  });
+
+  const linkedIn = row({ provider: "linkedin_content", name: "LinkedIn", connected: true, status: "active", account: { externalId: "l", name: "2 pages", extra: { pages: [{ organizationId: "1" }] } } });
+  it("?manage_pages=1 opens the LinkedIn row's Manage and its Pages dialog, and closing the dialog does not reopen it", async () => {
+    state.query = "manage_pages=1";
+    await mount([linkedIn]);
+    expect(manage("LinkedIn").getAttribute("aria-expanded")).toBe("true");
+    expect(container.querySelector('[data-testid="pages-dialog"]')).not.toBeNull();
+    act(() => ([...container.querySelectorAll("button")].find((b) => b.textContent === "Close pages") as HTMLElement).click());
+    expect(container.querySelector('[data-testid="pages-dialog"]')).toBeNull();
+    // Collapsing and opening Manage again does not bring it back.
+    act(() => manage("LinkedIn").click());
+    act(() => manage("LinkedIn").click());
+    expect(container.querySelector('[data-testid="pages-dialog"]')).toBeNull();
+  });
+  it("without the param the LinkedIn row starts closed", async () => {
+    await mount([linkedIn]);
+    expect(manage("LinkedIn").getAttribute("aria-expanded")).toBe("false");
+    expect(container.querySelector('[data-testid="pages-dialog"]')).toBeNull();
+  });
+  it("LinkedIn's Pages panel stays mounted while Manage is closed (it polls for Page names), others mount on open", async () => {
+    await mount([linkedIn, row({ provider: "beehiiv", name: "Beehiiv", category: "newsletter", connected: true, status: "active", account: { externalId: "b", name: "n" } })]);
+    expect(container.querySelector('[data-testid="account-row-linkedin_content"] [data-testid="li-pages"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="account-row-beehiiv"] button[aria-label="Disconnect Beehiiv"]')).toBeNull();
   });
 
   it("a business switch remounts the rows: an open Manage does not carry over", async () => {

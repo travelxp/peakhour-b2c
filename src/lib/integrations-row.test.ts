@@ -61,6 +61,7 @@ describe("rowDetail", () => {
     expect(rowDetail(row({ status: "error", lastError: "Token revoked" }), fmt)).toBe("Token revoked");
     expect(rowDetail(row({ status: "error" }), fmt)).toBe("Sign in again to keep it working.");
     expect(rowDetail(row({ status: "error", availability: "coming_soon" }), fmt)).toMatch(/Contact support/);
+    expect(rowDetail(row({ status: "error", availability: "coming_soon", lastError: "Token revoked" }), fmt)).toMatch(/Contact support.*Token revoked/);
   });
   it("not connected: the description", () => {
     expect(rowDetail(row({ description: "Newsletter" }), fmt)).toBe("Newsletter");

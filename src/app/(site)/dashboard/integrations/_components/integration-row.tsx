@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocale } from "@/hooks/use-locale";
 import { useRoleAbilities } from "@/hooks/use-role-abilities";
@@ -81,7 +82,12 @@ export function IntegrationRow({
   const name = rowName(integration);
   // A row that cannot work until the merchant chooses opens by default, and opens when the choice turns up after the list reloads.
   const choiceNeeded = needsPageChoice(integration);
-  const [manageOpen, setManageOpen] = useState(choiceNeeded);
+  // The deep link from the post-connect "choose your Company Page" prompt (?manage_pages=1) opens the LinkedIn row's Manage, where the
+  // Pages dialog opens itself from the same param. Read once, on mount: closing the dialog or Manage never reopens it.
+  const searchParams = useSearchParams();
+  const linkedInPages = integration.provider === "linkedin_content" && Array.isArray(integration.account?.extra?.pages) ? integration.account!.extra!.pages.length : 0;
+  const deepLinked = integration.connected && linkedInPages > 0 && searchParams?.get("manage_pages") === "1";
+  const [manageOpen, setManageOpen] = useState(choiceNeeded || deepLinked);
   const [sawChoice, setSawChoice] = useState(choiceNeeded);
   if (sawChoice !== choiceNeeded) {
     setSawChoice(choiceNeeded);
@@ -103,6 +109,9 @@ export function IntegrationRow({
   const isShopify = resolveProvider(integration.provider) === "shopify";
   // Manage holds what a working connection has; a broken row also gets it when it carries cards of its own (TikTok's pixel and feed, paused).
   const hasManage = integration.connected || (isRecoverable && !!manageExtras);
+  // These panels act on mount (LinkedIn Page names poll until they land, the Pages dialog opens from the URL, X ad accounts are looked up
+  // once), so they stay mounted, hidden, while Manage is closed. Everything else mounts when Manage opens.
+  const keepMounted = integration.provider === "linkedin_content" || integration.provider === "x_ads";
   const showWebhook = integration.connected && integration.webhookHealth && integration.webhookHealth.band !== "green";
 
   return (
@@ -186,7 +195,7 @@ export function IntegrationRow({
       </div>
 
       {hasManage ? (
-        <CollapsibleContent className="space-y-3 border-t bg-muted/20 px-4 py-3">
+        <CollapsibleContent forceMount={keepMounted ? true : undefined} className="space-y-3 border-t bg-muted/20 px-4 py-3">
           {/* Choosing comes first: nothing below works until it is done. */}
           {integration.provider === "facebook_pages" && integration.account?.extra ? (
             <MetaAccountsPanel
@@ -268,6 +277,14 @@ export function IntegrationRow({
             </ul>
           ) : null}
 
+          {/* The same explanation the chip's tooltip gives, as plain text: a tooltip does not open on touch. */}
+          {integration.webhookHealth && integration.webhookHealth.band !== "green" ? (
+            <p className="text-xs text-muted-foreground" data-testid="webhook-explanation">
+              {webhookExplanation(integration.webhookHealth)}
+              {integration.webhookHealth.lastWebhookAt ? ` Last webhook: ${formatDateTime(integration.webhookHealth.lastWebhookAt)}.` : ""}
+            </p>
+          ) : null}
+
           {manageExtras}
 
           {integration.lastError ? <p className="text-xs text-destructive">{integration.lastError}</p> : null}
@@ -328,6 +345,30 @@ export function IntegrationRow({
 //
 // All bands are user-readable explanations — no internal acronyms.
 
+function webhookExplanation(health: NonNullable<Integration["webhookHealth"]>): string {
+  const missing = Math.max(0, health.postsLast30dViaCron - health.postsLast30dViaWebhook);
+  if (health.band === "red") {
+    switch (health.redReason) {
+      case "not_registered_on_provider":
+        return "The webhook is no longer registered on the provider's side — likely revoked in the provider's UI. Click Re-register to fix.";
+      case "signature_invalid":
+        return "Recent webhooks failed signature verification — usually means the signing secret is out of sync. Click Re-register to rotate.";
+      case "reconciliation_gap":
+        return `${missing} of your last ${health.postsLast30dViaCron} posts didn't arrive via webhook. The hourly sync rescued them, but real-time delivery is broken.`;
+      default:
+        return "Webhook delivery looks broken.";
+    }
+  }
+  if (health.band === "yellow") {
+    if (missing > 0) {
+      return `${missing} of your last ${health.postsLast30dViaCron} posts missed the webhook. The hourly sync picked them up — investigate if this keeps happening.`;
+    }
+    return "An isolated webhook signature failure was recorded recently. Worth keeping an eye on but no action needed yet.";
+  }
+  // grey
+  return "Not enough recent posts to verify the webhook end-to-end yet. The chip will turn green once you publish a post and the hourly sync confirms it arrived in real time.";
+}
+
 function WebhookHealthChip({
   health,
   onRepair,
@@ -344,10 +385,6 @@ function WebhookHealthChip({
   // healthy. We surface ONLY when there's something to communicate.
   if (health.band === "green") return null;
 
-  const missing = Math.max(
-    0,
-    health.postsLast30dViaCron - health.postsLast30dViaWebhook,
-  );
 
   // Per-band copy + style.
   const label =
@@ -364,28 +401,7 @@ function WebhookHealthChip({
         ? "bg-warning/15 text-warning-on-tint border-warning/40"
         : "bg-muted text-muted-foreground border-border";
 
-  const longExplanation = (() => {
-    if (health.band === "red") {
-      switch (health.redReason) {
-        case "not_registered_on_provider":
-          return "The webhook is no longer registered on the provider's side — likely revoked in the provider's UI. Click Re-register to fix.";
-        case "signature_invalid":
-          return "Recent webhooks failed signature verification — usually means the signing secret is out of sync. Click Re-register to rotate.";
-        case "reconciliation_gap":
-          return `${missing} of your last ${health.postsLast30dViaCron} posts didn't arrive via webhook. The hourly sync rescued them, but real-time delivery is broken.`;
-        default:
-          return "Webhook delivery looks broken.";
-      }
-    }
-    if (health.band === "yellow") {
-      if (missing > 0) {
-        return `${missing} of your last ${health.postsLast30dViaCron} posts missed the webhook. The hourly sync picked them up — investigate if this keeps happening.`;
-      }
-      return "An isolated webhook signature failure was recorded recently. Worth keeping an eye on but no action needed yet.";
-    }
-    // grey
-    return "Not enough recent posts to verify the webhook end-to-end yet. The chip will turn green once you publish a post and the hourly sync confirms it arrived in real time.";
-  })();
+  const longExplanation = webhookExplanation(health);
 
   // Red bands also render an inline "Re-register" button next to the
   // chip so the action is reachable on touch devices (Tooltip doesn't
