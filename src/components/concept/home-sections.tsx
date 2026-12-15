@@ -1,0 +1,440 @@
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { StatusChip } from "@/components/marketing/seo/capability-status";
+import type { HomeModule } from "@/content/pages/home";
+import { PeakhourMark, PeakhourWordmark } from "@/components/shared/peakhour-logo";
+import { Cimg, PILLARS } from "./img";
+
+/** The home page's static sections, copied from the concept artifact (sample data stays labelled as a sample). */
+
+export function SquadLinks({ className }: { className: string }) {
+  return (
+    <div className={className} role="list" aria-label="The team">
+      {PILLARS.map((p) => (
+        <a key={p.key} href={`#m-${p.key}`} className="wig" role="listitem">
+          <Cimg className="emo" src={p.img} w={52} h={63} />
+          <span>{p.name}</span>
+        </a>
+      ))}
+    </div>
+  );
+}
+
+export function ProblemSection() {
+  const rows = [
+    ["e-commerce.webp", "Restock the bestsellers", "9:12 am"],
+    ["e-content.webp", "Post something today", "11:40 am"],
+    ["e-growth.webp", "Is that campaign working?", "2:05 pm"],
+    ["e-support.webp", "A customer is waiting", "5:30 pm"],
+    ["e-presence.webp", "Your opening hours are wrong", "9:40 pm"],
+  ];
+  return (
+    <section className="band ink prob" id="problem" aria-labelledby="problem-h">
+      <div className="wrap g">
+        <div>
+          <p className="kick">A normal day</p>
+          <h2 id="problem-h" style={{ marginTop: 18 }}>
+            You started a business. <em>Not five different jobs.</em>
+          </h2>
+          <div className="thoughts">
+            <p>“I’ll reply to that DM after this order.”</p>
+            <p>“I should post something. Anything.”</p>
+            <p>“Is that ad even working?”</p>
+            <p>“Did I update the Diwali hours on Google?”</p>
+          </div>
+        </div>
+        <div>
+          <div className="nlist">
+            {rows.map(([img, text, t]) => (
+              <div key={text} className="nl rv">
+                <span className="ic">
+                  <Cimg src={img} w={34} h={41} />
+                  <b aria-hidden>1</b>
+                </span>
+                <p>{text}</p>
+                <span className="t">{t}</span>
+              </div>
+            ))}
+          </div>
+          <p className="after">
+            Every one of them is urgent. There is only one of you.{" "}
+            <a href="#team" style={{ color: "var(--peak)", textDecoration: "underline", textUnderlineOffset: "3px" }}>
+              Meet the team →
+            </a>
+          </p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Member({
+  p,
+  flip,
+  n,
+  title,
+  out,
+  copy,
+  href,
+  mod,
+  children,
+}: {
+  p: (typeof PILLARS)[number];
+  flip?: boolean;
+  n: string;
+  title: string;
+  out: string;
+  copy: string;
+  href: string;
+  mod?: HomeModule;
+  children: ReactNode;
+}) {
+  return (
+    <article className={`mem${flip ? " flip" : ""} rv`} data-p={p.key} id={`m-${p.key}`}>
+      <div className="mt">
+        <Cimg className="emo bob" src={p.img} w={96} h={117} />
+        <p className="role">
+          {n} · {p.name}
+          {mod && <StatusChip status={mod.status} />}
+        </p>
+        <h3>{title}</h3>
+        <p className="out">{out}</p>
+        <p className="c">{copy}</p>
+        {/* A module the catalog has not made live says so in its own words, under the sample. */}
+        {mod && mod.status !== "live" && (
+          <p className="c" style={{ marginTop: 10 }}>
+            {mod.body}
+          </p>
+        )}
+        <Link className="arrow" href={href}>
+          Meet {p.name} →
+        </Link>
+      </div>
+      <div className="md">{children}</div>
+    </article>
+  );
+}
+
+export function TeamSection({ modules }: { modules: HomeModule[] }) {
+  const m = (title: string) => modules.find((x) => x.title === title);
+  const P = Object.fromEntries(PILLARS.map((p) => [p.key, p])) as Record<string, (typeof PILLARS)[number]>;
+  const href = (t: string) => m(t)?.href ?? "/";
+  return (
+    <section className="band" id="team" aria-labelledby="team-h">
+      <div className="wrap">
+        <div className="team-h">
+          <div>
+            <p className="kick">Your new team</p>
+            <h2 id="team-h" style={{ marginTop: 18 }}>
+              Meet the team behind your next big move.
+            </h2>
+            <p className="lede">Five specialists who share one picture of your business. They start the day you connect your store.</p>
+          </div>
+          <SquadLinks className="squad" />
+        </div>
+
+        <Member p={P.commerce} n="01" title="The salesperson who never clocks out." out="Your catalogue, always shop-ready." copy="Writes and fixes product listings, keeps stock and prices right across channels, and builds “Complete the look” rails that say why." href={href("Commerce")} mod={m("Commerce")}>
+          <div className="ui catd">
+            <div className="hd">
+              <Cimg src="logos/shopify.svg" w={16} h={16} style={{ width: 16 }} />
+              <b>Products</b> · Neel &amp; Co.<span className="t">Sample catalogue</span>
+            </div>
+            {[
+              ["shirt.jpg", "Ivory satin shirt", "₹2,499 · 4 left in M", "chip ok", "✓ Description written"],
+              ["pants.jpg", "Camel wide-leg trousers", "₹2,899 · 3 left", "chip wait", "Running low · Reorder"],
+              ["bag.jpg", "Taupe top-handle bag", "₹4,499 · ₹4,699 on Google", "chip no", "Price mismatch · Fix"],
+              ["earrings.jpg", "Pearl drop earrings", "₹1,299 · 1 photo", "chip pk", "Add photos · Improve"],
+            ].map(([img, name, sub, cls, chip]) => (
+              <div className="cr" key={name}>
+                <div className="pimg">
+                  <Cimg src={img} w={44} h={44} />
+                </div>
+                <div>
+                  <b>{name}</b>
+                  <small className="mono">{sub}</small>
+                </div>
+                <span className={cls}>{chip}</span>
+              </div>
+            ))}
+            <div className="cf2">
+              <span>4 listings checked · 3 fixes drafted</span>
+              <span className="btn dk sm" style={{ minHeight: 34 }}>
+                Approve fixes
+              </span>
+            </div>
+          </div>
+        </Member>
+
+        <Member p={P.content} flip n="02" title="The creative team that never runs out of ideas." out="One idea in. Every format out." copy="Plans the week from what’s selling, writes the way you write, and publishes once you say yes." href={href("Content")} mod={m("Content")}>
+          <div className="fan">
+            <div className="ui a">
+              <div className="hd">
+                <b>LinkedIn</b>
+                <span className="t">Thu</span>
+              </div>
+              <div className="cp">
+                <b>What 40 customers taught us about satin.</b>
+                <br />
+                <span style={{ color: "var(--ash)" }}>Lesson one: they ask if it’s see-through…</span>
+              </div>
+            </div>
+            <div className="ui b">
+              <div className="hd">
+                <b>Instagram</b>
+                <span className="t">Fri</span>
+              </div>
+              <div className="pimg">
+                <Cimg src="shirt.jpg" w={220} h={176} />
+              </div>
+              <div className="cp">One shirt, three ways. Swipe for the third. ✨</div>
+            </div>
+            <div className="ui c">
+              <div className="hd">
+                <b>Newsletter</b>
+                <span className="t">Sat</span>
+              </div>
+              <div className="pimg">
+                <Cimg src="earrings.jpg" w={220} h={220} />
+              </div>
+              <div className="cp">The December edit is here.</div>
+            </div>
+            <span className="go btn dk sm">Approve all three</span>
+          </div>
+        </Member>
+
+        <Member p={P.growth} n="03" title="The marketer who looks beyond the numbers." out="Growth with a plan. Not guesswork." copy="Builds campaigns from your goal and budget, checks them every day, and tells you why before it changes anything." href={href("Growth")} mod={m("Growth")}>
+          <div className="ui plan">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <b style={{ font: "600 16px var(--hf)" }}>Your campaign plan</b>
+              <span className="chip">Draft</span>
+            </div>
+            <div className="r">
+              <span>Goal</span>
+              <div className="seg3">
+                <em className="on">More sales</em>
+                <em>New customers</em>
+                <em>Win back</em>
+              </div>
+            </div>
+            <div className="r">
+              <span>Who</span>
+              <div style={{ fontSize: 13.5 }}>Women 22–35 · Mumbai, Pune</div>
+            </div>
+            <div className="r">
+              <span>Monthly</span>
+              <div>
+                <div className="slider">
+                  <i />
+                  <b />
+                </div>
+                <div className="mono" style={{ fontSize: 12.5, marginTop: 8 }}>
+                  ₹5,000 a month
+                </div>
+              </div>
+            </div>
+            <div className="rec">
+              <span>
+                <b>Recommended:</b> “Festive edit” on Meta, the satin shirt first
+              </span>
+              <span className="btn dk sm" style={{ minHeight: 34 }}>
+                Approve
+              </span>
+            </div>
+          </div>
+        </Member>
+
+        <Member p={P.support} flip n="04" title="The helping hand that’s always around." out="Every customer feels heard. In their language." copy="Replies on WhatsApp and site chat in seconds, confirms cash-on-delivery orders, and hands you only the chats that need you." href={href("Support")} mod={m("Support")}>
+          <div className="ui chatd">
+            <div className="bubble in">Will this come in M?</div>
+            <div className="lang">
+              English <b>→ हिन्दी</b> same answer, their language
+            </div>
+            <div className="bubble in hi" lang="hi">
+              क्या यह M साइज़ में मिलेगी?
+            </div>
+            <div className="bubble out hi" lang="hi">
+              जी हाँ, M साइज़ उपलब्ध है। ये ट्राउज़र इसके साथ बहुत अच्छे लगेंगे।
+            </div>
+            <div style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, marginTop: 4 }}>
+              <span className="tick">✓</span>Order <span className="mono">#1043</span> confirmed on WhatsApp
+            </div>
+          </div>
+        </Member>
+
+        <Member p={P.presence} n="05" title="The one who makes sure you’re seen." out="Be found. Be trusted. Stay current." copy="Keeps your Google profile right, drafts replies to every review, and tells you when you slip in search." href={href("Presence")} mod={m("Presence")}>
+          <div className="pin-map" />
+          <div className="ui gbp">
+            <div className="hd">
+              <b>Neel &amp; Co.</b> · Google Business Profile
+              <span className="t">
+                <span className="chip ok">Sample</span>
+              </span>
+            </div>
+            <div className="bd">
+              <div className="kv">
+                <span>Category</span>
+                <span>Clothing store</span>
+                <span />
+              </div>
+              <div className="kv">
+                <span>Hours</span>
+                <span>Mon–Sat · 10 am – 9 pm</span>
+                <span className="chip ok">Updated</span>
+              </div>
+              <div className="rv2">
+                <span className="stars" aria-label="5 stars">
+                  ★★★★★
+                </span>{" "}
+                <b>Meera K.</b> “Fits perfectly and arrived in two days.”
+                <div className="rp">Thank you, Meera! So glad it fits. See you again soon. Team Neel</div>
+                <div className="ac">
+                  <span className="chip">Edit</span>
+                  <span className="chip pk">Approve</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </Member>
+      </div>
+    </section>
+  );
+}
+
+export function PocketSection() {
+  return (
+    <section className="band ink" id="pocket" aria-labelledby="pocket-h">
+      <div className="wrap">
+        <div style={{ textAlign: "center" }}>
+          <p className="kick" style={{ justifyContent: "center" }}>
+            On WhatsApp
+          </p>
+          <h2 id="pocket-h" style={{ marginTop: 18 }}>
+            Your business in your pocket.
+          </h2>
+          <p className="lede" style={{ margin: "20px auto 0" }}>
+            Ask what needs you next. Approve with one reply. Anything that spends money waits for your CONFIRM.
+          </p>
+        </div>
+        <div className="pk-g">
+          <div className="legend">
+            <div className="lg rv" style={{ ["--c" as string]: "var(--peak)" }}>
+              <b><i />For you</b>
+              <p>Updates, summaries and alerts about your business.</p>
+              <em>“What needs my attention next?”</em>
+            </div>
+            <div className="lg rv" style={{ ["--c" as string]: "var(--wa-green)" }}>
+              <b><i />Needs your yes</b>
+              <p>Posts, replies and offers wait for one tap.</p>
+              <em>Approve · Skip</em>
+            </div>
+          </div>
+          <div className="phone" role="img" aria-label="A sample WhatsApp chat with Peakhour: the owner asks what needs attention, approves a post, and replies CONFIRM before an ad spends money.">
+            <div className="s" aria-hidden>
+              <div className="top">
+                <PeakhourMark className="size-9 shrink-0" />
+                <div>
+                  <PeakhourWordmark className="h-4 w-auto" decorative />
+                  <small>Business account</small>
+                </div>
+              </div>
+              <div className="msgs">
+                <div className="bubble wa">What needs my attention next?<span className="t">9:02</span></div>
+                <div className="bubble wi">Three things:<br />1. A bulk order for 40 shirts. Reply drafted.<br />2. Satin shirt in M is down to 4.<br />3. “Festive edit” is ready and needs your CONFIRM.<span className="t">9:02</span></div>
+                <div className="bubble wi">LinkedIn post is ready: “What 40 customers taught us about satin.”<div className="act"><span className="y">Approve</span><span>Skip</span></div><span className="t">9:03</span></div>
+                <div className="bubble wa">Approve<span className="t">9:04 ✓✓</span></div>
+                <div className="bubble wi">An ad spends money, so I check first. Reply <span className="cf">CONFIRM</span> within 10 minutes to start “Festive edit” at <span className="mono">₹500</span>/day.<span className="t">9:05</span></div>
+                <div className="bubble wa"><span className="cf">CONFIRM</span><span className="t">9:05 ✓✓</span></div>
+              </div>
+            </div>
+          </div>
+          <div className="legend">
+            <div className="lg rv" style={{ ["--c" as string]: "var(--c-support)" }}>
+              <b><i />For your shoppers</b>
+              <p>A separate assistant answers customers on your business number.</p>
+              <em>“Is COD available in Pune?”</em>
+            </div>
+            <div className="lg rv" style={{ ["--c" as string]: "var(--c-commerce)" }}>
+              <b><i />Automatic</b>
+              <p>Order messages, like COD confirmations, go out on their own.</p>
+              <em>Order #1042 · Confirm or cancel</em>
+            </div>
+          </div>
+        </div>
+        <p className="sample" style={{ textAlign: "center" }}>Sample conversation</p>
+      </div>
+    </section>
+  );
+}
+
+/** The shopify teaser: the six real groups of Peakhour for Shopify, from lib/shopify-features. */
+export function ShopifyTeaser({
+  groups,
+  shopifyHref,
+}: {
+  groups: { id: string; name: string; img: string }[];
+  shopifyHref: string;
+}) {
+  return (
+    <section className="band paper" id="shopify" aria-labelledby="shopify-h">
+      <div className="wrap shp">
+        <div>
+          <p className="kick">Peakhour for Shopify</p>
+          <h2 id="shopify-h" style={{ marginTop: 18 }}>
+            On Shopify? Peakhour works inside your store too.
+          </h2>
+          <p className="lede">{`${groups.length === 6 ? "Six" : groups.length} parts of your store, on top of everything above.`}</p>
+          <ul className="shl">
+            {groups.map((g) => (
+              <li key={g.id}>
+                {g.img.startsWith("logos/") ? <Cimg src={g.img} w={30} h={30} /> : <Cimg src={g.img} w={30} h={36} />}
+                {g.name}
+              </li>
+            ))}
+          </ul>
+          <div className="cta" style={{ marginTop: 32 }}>
+            <Link className="btn dk" href={shopifyHref}>
+              Explore Peakhour for Shopify
+            </Link>
+          </div>
+        </div>
+        <div className="ui mini2">
+          <div className="bar">
+            <i />
+            <i />
+            <i />
+            <span>neelandco.in · sample store</span>
+          </div>
+          <div className="bd2">
+            <div className="pimg">
+              <Cimg src="shirt.jpg" alt="Ivory satin shirt" w={300} h={375} />
+            </div>
+            <div>
+              <b className="pn">Ivory satin shirt</b>
+              <p className="mono" style={{ marginTop: 6, fontSize: 17 }}>₹2,499</p>
+              <div className="qb">
+                “Is this in XL? I need it in Pune by Friday.”
+                <br />
+                Yes, XL is in stock. Order before 6 PM and it arrives Thursday.
+                <small>Answered from your catalogue in 2 s</small>
+              </div>
+              <div className="rl3">
+                {[
+                  ["pants.jpg", "Bought together"],
+                  ["bag.jpg", "Bought together"],
+                  ["earrings.jpg", "Most added at checkout"],
+                ].map(([img, label], i) => (
+                  <div key={i}>
+                    <div className="pimg">
+                      <Cimg src={img} w={80} h={80} />
+                    </div>
+                    <small>{label}</small>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

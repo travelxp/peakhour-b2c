@@ -1,27 +1,32 @@
 import Link from "next/link";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { AlertTriangle, ArrowRight, CheckCircle2, Info } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Info } from "lucide-react";
 import { DaylightShell } from "@/components/marketing/seo/shell";
-import { Frame } from "@/components/marketing/seo/frame";
-import { ShopifyHeroDemo } from "@/components/marketing/shopify/shopify-hero-demo";
-import { Section } from "@/components/marketing/seo/section";
-import { StatusChip } from "@/components/marketing/seo/capability-status";
-import { WorkflowSteps } from "@/components/marketing/seo/workflow-steps";
+import { ContextualLinks } from "@/components/marketing/seo/contextual-links";
 import { withCatalogCta } from "@/components/marketing/seo/hub-route";
-import { cardCls } from "@/components/marketing/seo/styles";
-import { IntegrationBrandIcon, integrationBrandTile } from "@/components/marketing/integration-brand";
+import { IntegrationBrandIcon } from "@/components/marketing/integration-brand";
+import { ConceptRoot } from "@/components/concept/root";
+import { ConceptFaq } from "@/components/concept/faq";
+import { SiteVideo } from "@/components/concept/site-video";
+import { HomeInbox } from "@/components/concept/home-inbox";
+import { HomeStage } from "@/components/concept/home-stage";
+import { HomeTogether } from "@/components/concept/home-together";
+import { IntegrationStrip, type StripItem } from "@/components/concept/integration-strip";
+import { ConceptPriceCard } from "@/components/concept/price-card";
+import { PocketSection, ProblemSection, ShopifyTeaser, SquadLinks, TeamSection } from "@/components/concept/home-sections";
 import { HOME_MODULES, homeContent } from "@/content/pages/home";
-import { AUDIENCE_SEGMENTS } from "@/lib/audience-segments";
-import { HOW_IT_WORKS_STEPS } from "@/lib/how-it-works";
-import { getPublicCatalog, publicMarketingIntegrations, type PlatformSignupMode } from "@/lib/catalog";
+import { getPublicCatalog, publicMarketingIntegrations, signupCta, type PlatformSignupMode } from "@/lib/catalog";
 import { STATIC_FALLBACK_INTEGRATIONS } from "@/lib/integrations-fallback";
 import { badgedComingSoonKeys } from "@/lib/pillar-channels";
-import { marketingTrialDays } from "@/lib/pricing";
+import { findBundleTier, formatPeaks, getPricing, marketingTrialDays, resolveCountry } from "@/lib/pricing";
+import { suiteModuleSlugs } from "@/lib/pricing-catalog";
 import { getPage } from "@/lib/seo/pages";
 import { pageMeta } from "@/lib/seo/metadata";
-import { organizationLd, webSiteLd } from "@/lib/seo/structured-data";
+import { faqPageLd, organizationLd, webSiteLd } from "@/lib/seo/structured-data";
+import { SHOPIFY_GROUPS } from "@/lib/shopify-features";
 import { JsonLd } from "@/components/marketing/seo/json-ld";
-import { announcementBar, hasTrial, startPanel, trialNote } from "@/lib/trial-copy";
+import { approvedTrialSentence, hasTrial, trialNote, trialStart } from "@/lib/trial-copy";
 
 export const metadata = pageMeta("home");
 
@@ -29,8 +34,10 @@ export const metadata = pageMeta("home");
  * Trial → plan: the current pricing architecture (billing plan D19). There is no free tier and no per-module Pro: a
  * new account's first business starts on a Peakhour Suite trial when the catalog gives one (once per person, P3.1d),
  * and buys Suite, or Agency for many businesses, to keep going. Do not reintroduce "Free plan" or "Move to Pro".
- * Every trial sentence on this page is the catalog's (`marketingTrialDays` -> `lib/trial-copy`; owner rule 2026-10-06):
- * no trial, no promise.
+ * Every trial sentence and every price on this page is the catalog's (`marketingTrialDays` / `getPricing` ->
+ * `lib/trial-copy`, `lib/pricing`; owner rule 2026-10-06): no trial, no promise; no price row, no number.
+ *
+ * The design is the concept artifact (2026-12): see components/concept. Sample content (Neel & Co.) is labelled as such.
  */
 
 // Same validator as /auth: sanitises a tampered ?ref= so the redirect target only ever carries a well-formed code.
@@ -51,10 +58,20 @@ function closingLede(mode: PlatformSignupMode, trialDays: number | null): string
   }
 }
 
+/** The groups of Peakhour for Shopify (lib/shopify-features), each with the emoji of the pillar it sits nearest. */
+const GROUP_IMG: Record<string, string> = {
+  sell: "e-support.webp",
+  shelves: "e-commerce.webp",
+  run: "e-growth.webp",
+  catalogue: "e-presence.webp",
+  content: "e-content.webp",
+  control: "e-app.webp",
+};
+
 export default async function Home({
   searchParams,
 }: {
-  searchParams: Promise<{ ref?: string | string[]; n?: string | string[] }>;
+  searchParams: Promise<{ ref?: string | string[]; n?: string | string[]; country?: string | string[] }>;
 }) {
   // Back-compat redirect for waitlist share links minted with the old `/?ref=...` shape: forward to /auth so the
   // inviter code is captured and the inviter credited on signup. `n` (cache-bust nonce) is forwarded when present.
@@ -70,194 +87,213 @@ export default async function Home({
     }
   }
 
+  // The same country resolution /pricing runs: a chosen country, else the geo header.
+  const country = resolveCountry(params.country, (await headers()).get("x-vercel-ip-country"));
   // Integration catalog from the platform resolver (CMS-driven, env-gated, stage-capped); the static list below is the
   // fallback so the landing never hard-fails, on an EMPTY published set too, not just a null catalog.
-  const [catalog, trialDays] = await Promise.all([getPublicCatalog(), marketingTrialDays()]);
+  const [catalog, trialDays, pricing] = await Promise.all([getPublicCatalog(), marketingTrialDays(), getPricing(country)]);
   const platform = catalog?.platform;
-  const signupMode = platform?.signupMode ?? "open";
   const knownMode = platform?.signupMode;
-  const bar = announcementBar(trialDays, knownMode);
-  const panel = startPanel(trialDays, knownMode);
+  const signupMode = knownMode ?? "open";
   const closingNote = trialNote(trialDays, knownMode);
   const published = catalog ? publicMarketingIntegrations(catalog.integrations) : [];
   const badged = new Set(badgedComingSoonKeys({ published, all: catalog?.integrations ?? [] }));
-  const integrationCards = published.length
+  const stripItems: StripItem[] = published.length
     ? published.map((i) => ({
         id: i.key,
         name: i.name,
-        // `||` not `??`: the CMS accepts an empty tagline, and `??` would treat "" as present.
-        description: i.tagline || i.description || i.comingSoon?.copy || "",
-        tile: integrationBrandTile(i.display?.groupKey, i.key),
-        icon: <IntegrationBrandIcon groupKey={i.display?.groupKey} integrationKey={i.key} name={i.name} />,
         // Read PER ROW (see badgedComingSoonKeys): it marks the connectors live under a pre-launch platform.
         comingSoon: badged.has(i.key),
+        fallbackIcon: <IntegrationBrandIcon groupKey={i.display?.groupKey} integrationKey={i.key} name={i.name} />,
       }))
-    : STATIC_FALLBACK_INTEGRATIONS.map((item) => {
-        const IntIcon = item.icon;
-        return {
-          id: item.key,
-          name: item.name,
-          description: item.description,
-          tile: { className: "", style: item.tile },
-          icon: <IntIcon className="h-5 w-5" />,
-          comingSoon: false,
-        };
-      });
+    : STATIC_FALLBACK_INTEGRATIONS.map((item) => ({
+        id: item.key,
+        name: item.name,
+        comingSoon: false,
+        fallbackIcon: <item.icon className="h-4 w-4" />,
+      }));
 
   const page = await withCatalogCta(getPage("home"));
   const content = homeContent(closingLede(signupMode, knownMode ? trialDays : null));
+  const cta = signupCta(signupMode, trialDays);
+  const suite = findBundleTier(pricing, "suite");
+  const suiteTrial = knownMode ? trialDays : null;
 
-  const banner = (
-    <>
-      {platform?.banner?.enabled && platform.banner.copy ? (
-        <div
-          role="status"
-          className={
-            "flex items-center justify-center gap-2 border-b px-4 py-2 text-center text-sm " +
-            (platform.banner.tone === "warn"
-              ? "bg-warning/15 text-warning-on-tint"
-              : platform.banner.tone === "success"
-                ? "bg-success/15 text-success-on-tint"
-                : "bg-state-info/15 text-state-info-on-tint")
-          }
-        >
-          {/* Leading icon so the tone is not conveyed by color alone (a11y). */}
-          {platform.banner.tone === "warn" ? (
-            <AlertTriangle className="size-4 shrink-0" aria-hidden />
-          ) : platform.banner.tone === "success" ? (
-            <CheckCircle2 className="size-4 shrink-0" aria-hidden />
-          ) : (
-            <Info className="size-4 shrink-0" aria-hidden />
-          )}
-          <span>{platform.banner.copy}</span>
-        </div>
-      ) : null}
-      {bar ? (
-        <div className="bg-brand-gradient px-4 py-2 text-center text-sm font-semibold text-brand-contrast">
-          {bar.lead} <span className="font-normal opacity-80">{bar.tail}</span>
-        </div>
-      ) : null}
-    </>
-  );
+  // The FAQ: the approved answers, plus the trial and Peaks answers only when the catalog backs them.
+  const peaksIncluded = typeof suite?.peaksIncluded === "number" ? formatPeaks(suite.peaksIncluded) : null;
+  const when = trialStart(knownMode, suiteTrial);
+  const faqs = [
+    ...content.faqs,
+    ...(when === "now"
+      ? [{ q: "How does the free trial work?", a: `Start a ${suiteTrial}-day free trial and use everything. No credit card needed.` }]
+      : when === "on_approval"
+        ? [{ q: "How does the free trial work?", a: `${approvedTrialSentence(suiteTrial as number)} No credit card needed.` }]
+        : []),
+    {
+      q: "What are Peaks?",
+      a: peaksIncluded
+        ? `Peaks are how Peakhour counts work, like drafting a post or answering a chat. Peakhour Suite includes ${peaksIncluded} a month.`
+        : "Peaks are how Peakhour counts work, like drafting a post or answering a chat. Peakhour Suite includes a monthly amount.",
+    },
+  ];
+
+  const banner =
+    platform?.banner?.enabled && platform.banner.copy ? (
+      <div
+        role="status"
+        className={
+          "flex items-center justify-center gap-2 border-b px-4 py-2 text-center text-sm " +
+          (platform.banner.tone === "warn"
+            ? "bg-warning/15 text-warning-on-tint"
+            : platform.banner.tone === "success"
+              ? "bg-success/15 text-success-on-tint"
+              : "bg-state-info/15 text-state-info-on-tint")
+        }
+      >
+        {/* Leading icon so the tone is not conveyed by color alone (a11y). */}
+        {platform.banner.tone === "warn" ? (
+          <AlertTriangle className="size-4 shrink-0" aria-hidden />
+        ) : platform.banner.tone === "success" ? (
+          <CheckCircle2 className="size-4 shrink-0" aria-hidden />
+        ) : (
+          <Info className="size-4 shrink-0" aria-hidden />
+        )}
+        <span>{platform.banner.copy}</span>
+      </div>
+    ) : null;
 
   return (
     <DaylightShell banner={banner}>
       {/* The company and the site, on the home page only (Bible 9.2): from SITE and the brand lockup, nothing the page does not show. */}
       <JsonLd data={organizationLd()} />
       <JsonLd data={webSiteLd()} />
-      <Frame
-        page={page}
-        content={content}
-        art={
-          // The sample store, labelled as one (SAMPLE STORE tag). Desktop only: on a phone the hero is the sentence and the button.
-          <div className="hidden lg:block">
-            <ShopifyHeroDemo />
+      <JsonLd data={faqPageLd(faqs)} />
+      <ConceptRoot>
+        <section className="hero" aria-labelledby="hero-h">
+          <div className="wrap">
+            <p className="kick rv">Every hour is Peakhour</p>
+            <h1 id="hero-h" className="rv">
+              <b>Spend your hours growing your business.</b> <span className="y">Not running it.</span>
+            </h1>
+            <p className="lede rv">{content.directAnswer}</p>
+            <div className="cta rv">
+              <Link className="btn pk" href={page.primaryCta.href}>
+                {page.primaryCta.label}
+              </Link>
+              <a className="btn ln" href="#film">
+                ▶ Watch the 2-minute film
+              </a>
+            </div>
+            <SquadLinks className="p5 rv" />
           </div>
-        }
-      >
-        <Section id="modules" eyebrow="What Peakhour does" title="Open a part to see what runs today.">
-          <ul role="list" className="grid gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-6">
-            {HOME_MODULES.map((m, i) => (
-              <li key={m.title} className={`sm:max-lg:last:col-span-2 ${i < 3 ? "lg:col-span-2" : "lg:col-span-3"}`}>
-                <Link
-                  href={m.href}
-                  className={`${cardCls} group flex h-full flex-col gap-2 p-5 transition-all hover:-translate-y-1 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none motion-reduce:hover:translate-y-0`}
-                >
-                  <span className="flex items-start justify-between gap-3">
-                    <span className="text-lg font-extrabold tracking-tight">{m.title}</span>
-                    <StatusChip status={m.status} className="shrink-0" />
-                  </span>
-                  <span className="text-[15px] text-muted-foreground">{m.body}</span>
-                  <span className="mt-auto flex items-center pt-1 text-sm font-bold">
-                    See {m.title}
-                    <ArrowRight aria-hidden className="ml-auto size-4 transition-transform group-hover:translate-x-1 motion-reduce:transition-none" />
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </Section>
+          <HomeStage />
+        </section>
 
-        <Section id="for" eyebrow="Who it is for" title="Who Peakhour is for" tone="muted">
-          <ul role="list" className="grid gap-3 sm:grid-cols-2 sm:gap-4">
-            {AUDIENCE_SEGMENTS.map((segment) => {
-              const SegmentIcon = segment.icon;
-              return (
-                <li key={segment.id} className={`${cardCls} flex flex-col gap-3 p-5 sm:p-6`}>
-                  <div className="flex items-center gap-3">
-                    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand-soft">
-                      <SegmentIcon className="size-[18px] text-brand-ink" strokeWidth={2} aria-hidden />
-                    </span>
-                    <h3 className="text-lg font-extrabold tracking-tight">{segment.name}</h3>
-                  </div>
-                  <p className="font-semibold text-pretty">{segment.problem}</p>
-                  <p className="text-[15px] text-muted-foreground">{segment.fit}</p>
-                </li>
-              );
-            })}
-          </ul>
-        </Section>
+        <IntegrationStrip items={stripItems} />
+        <ProblemSection />
+        <TeamSection modules={HOME_MODULES} />
 
-        <Section id="how" eyebrow="How it works" title="Connect, approve, then let it run.">
-          <WorkflowSteps steps={HOW_IT_WORKS_STEPS.map((s) => ({ title: s.title, body: s.description }))} />
-        </Section>
+        <section className="band paper tog" id="together" aria-labelledby="together-h">
+          <div className="wrap">
+            <p className="kick">How they work together</p>
+            <h2 id="together-h" style={{ marginTop: 18, maxWidth: 900 }}>
+              They talk to each other. So you don’t have to.
+            </h2>
+            <HomeTogether />
+          </div>
+        </section>
 
-        <section aria-labelledby="plan-h" className="pb-12 sm:pb-16">
-          <div className="mx-auto max-w-6xl px-4 sm:px-6">
-            <div className="grid gap-8 rounded-[28px] bg-ink p-6 text-on-ink sm:p-10 lg:grid-cols-[1.1fr_0.9fr] lg:gap-12 lg:p-12">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-[0.16em] text-on-ink-dim">{panel.eyebrow}</p>
-                <h2 id="plan-h" className="mt-3 text-[1.75rem] font-black leading-[1.06] tracking-[-0.03em] text-balance sm:text-4xl">
-                  One plan for everything Peakhour does.
-                </h2>
-                <p className="mt-3 max-w-lg text-lg text-on-ink-dim">{panel.lede}</p>
-              </div>
-              <ul role="list" className="grid content-center">
-                {panel.points.map((point) => (
-                  <li key={point.title} className="border-t border-ink-line py-4 first:border-t-0 first:pt-0 last:pb-0">
-                    <p className="font-bold">{point.title}</p>
-                    <p className="mt-0.5 text-sm text-on-ink-dim">{point.detail}</p>
-                  </li>
-                ))}
-              </ul>
+        <section className="band" id="inbox" aria-labelledby="inbox-h">
+          <div className="wrap">
+            <p className="kick">One list</p>
+            <h2 id="inbox-h" style={{ marginTop: 18, maxWidth: 980 }}>
+              Your to-do list from every channel, in one place.
+            </h2>
+            <p className="lede">WhatsApp, Instagram, Shopify, ads and Google, brought together. No more hopping between apps.</p>
+            <HomeInbox />
+            <p className="sample">Sample tasks. Try the buttons.</p>
+          </div>
+        </section>
+
+        <PocketSection />
+
+        <section className="band ink filmb" id="film" aria-labelledby="film-h">
+          <div className="wrap g">
+            <div>
+              <p className="kick">The film</p>
+              <h2 id="film-h" style={{ marginTop: 18 }}>
+                Two minutes. The whole business.
+              </h2>
+              <p className="lede">Our launch film, start to finish: one store, five jobs, one platform.</p>
+              <p className="len">2 minutes · sound on</p>
+            </div>
+            <SiteVideo name="launch-film" />
+          </div>
+        </section>
+
+        <ShopifyTeaser
+          shopifyHref="/shopify"
+          groups={SHOPIFY_GROUPS.map((g) => ({ id: g.id, name: g.name, img: GROUP_IMG[g.id] ?? "e-app.webp" }))}
+        />
+
+        <section className="band" id="pricing" aria-labelledby="pricing-h">
+          <div className="wrap">
+            <p className="kick">Pricing</p>
+            <h2 id="pricing-h" style={{ marginTop: 18 }}>
+              One team. One price.
+            </h2>
+            <div style={{ marginTop: 52 }}>
+              <ConceptPriceCard
+                tier={suite ?? null}
+                includedSlugs={suiteModuleSlugs(pricing)}
+                cta={cta}
+                openSignup={signupMode === "open"}
+                trialWhen={when}
+                country={country}
+                scopeAction="/#pricing"
+              />
             </div>
           </div>
         </section>
 
-        <Section id="stack" eyebrow="Works with your stack" title="Plugged into the tools you already use." tone="muted">
-          <IntegrationList items={integrationCards.filter((i) => !i.comingSoon)} />
-          {integrationCards.some((i) => i.comingSoon) && (
+        <ConceptFaq
+          kicker="FAQ"
+          title="Questions to help you start faster."
+          lede={
             <>
-              <h3 className="mt-8 text-sm font-extrabold uppercase tracking-[0.12em] text-muted-foreground">Coming soon</h3>
-              <div className="mt-3">
-                <IntegrationList items={integrationCards.filter((i) => i.comingSoon)} />
-              </div>
+              More about{" "}
+              <Link href="/how-it-works" style={{ textDecoration: "underline" }}>
+                how Peakhour works
+              </Link>
+              .
             </>
-          )}
-          {closingNote && <p className="mt-6 text-sm text-muted-foreground">{closingNote}</p>}
-        </Section>
-      </Frame>
+          }
+          faqs={faqs}
+        />
+
+        <section className="band paper related-l" aria-label="Related pages">
+          <div className="wrap">
+            <ContextualLinks links={content.related} />
+          </div>
+        </section>
+
+        <section className="fin2" id="start" aria-labelledby="start-h">
+          <div className="wrap">
+            <h2 id="start-h">Your next peak hour is already on its way.</h2>
+            <div className="jf">
+              <p style={{ font: "600 20px var(--hf)", color: "var(--day)" }}>{content.closing.body}</p>
+              {!cta.disabled && (
+                <Link className="btn pk" href={cta.href}>
+                  {cta.label}
+                </Link>
+              )}
+              <p className="fine">
+                {closingNote ? `${closingNote} · ` : ""}On Shopify? <Link href="/shopify#install">Install the app</Link>
+              </p>
+            </div>
+          </div>
+        </section>
+      </ConceptRoot>
     </DaylightShell>
-  );
-}
-
-type IntegrationCard = { id: string; name: string; description: string; tile: { className: string; style?: React.CSSProperties }; icon: React.ReactNode; comingSoon: boolean };
-
-function IntegrationList({ items }: { items: IntegrationCard[] }) {
-  return (
-    <ul role="list" className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
-      {items.map((item) => (
-        <li key={item.id} className={`${cardCls} flex items-center gap-3 p-4`}>
-          {/* No `text-white` here: the foreground ships with the brand style (see integrationBrandTile). */}
-          <div className={`flex size-10 shrink-0 items-center justify-center rounded-lg ${item.tile.className}`} style={item.tile.style}>
-            {item.icon}
-          </div>
-          <div className="min-w-0">
-            <p className="truncate text-sm font-bold">{item.name}</p>
-            {item.description && <p className="line-clamp-1 text-xs text-muted-foreground">{item.description}</p>}
-          </div>
-        </li>
-      ))}
-    </ul>
   );
 }
