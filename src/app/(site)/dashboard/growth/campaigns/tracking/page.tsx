@@ -16,7 +16,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
       <PageHeader
         title="Tracking"
         description="Can Peakhour see what your ads sell? Every tag, every channel and every order, checked in one place."
-        actions={<WindowPicker compare={false} />}
+        actions={<WindowPicker compare={false} custom={false} />}
       />
       <CampaignsTabs />
       <Suspense>
