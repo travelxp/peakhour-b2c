@@ -57,9 +57,12 @@ export const settlePolling = { delayMs: 3000, tries: 8 };
 
 const stripStop = (s: string) => s.trim().replace(/[.\s]+$/, "");
 
-/** The api answered and said no: nothing was created or sent by that call. A network error or a 5xx proves nothing. */
+/**
+ * The api answered and said no: nothing was created or sent by that call. A network error or a 5xx proves nothing, and neither does
+ * IDEMPOTENCY_IN_PROGRESS: the first press of this same post is still being written.
+ */
 export function isRefusal(err: unknown): boolean {
-  return err instanceof ApiError && err.status >= 400 && err.status < 500;
+  return err instanceof ApiError && err.status >= 400 && err.status < 500 && err.code !== "IDEMPOTENCY_IN_PROGRESS";
 }
 
 /** The scheduler key as a merchant says it ("linkedin_org" is LinkedIn). */
