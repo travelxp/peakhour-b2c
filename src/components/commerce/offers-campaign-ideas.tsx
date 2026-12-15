@@ -1,0 +1,45 @@
+"use client";
+
+import Link from "next/link";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/console/page-states";
+import { useDismissOfferIdea } from "@/hooks/use-commerce-offers";
+import { useCommerceAccess } from "@/hooks/use-can-decide-prices";
+import type { Recommendation } from "@/hooks/use-commerce-recommendations";
+import { SAFETY_REASON } from "@/lib/commerce-decide";
+
+export const NO_CAMPAIGN_TITLE = "No campaign ideas waiting";
+export const NO_CAMPAIGN_TEXT = "Peakhour writes a set of campaign ideas every night when it finds something worth promoting. Nothing is charged when it finds none.";
+
+/** Campaign ideas: written by Peakhour, planned in Growth. Not now is a safety action, so an editor may press it. */
+export function CampaignIdeas({ ideas }: { ideas: Recommendation[] }) {
+  const { canAct } = useCommerceAccess();
+  const dismiss = useDismissOfferIdea();
+  if (ideas.length === 0) return <EmptyState title={NO_CAMPAIGN_TITLE} text={NO_CAMPAIGN_TEXT} />;
+  return (
+    <ul aria-label="Campaign ideas" className="flex flex-col rounded-lg border bg-card px-4">
+      {ideas.map((i) => {
+        const busy = dismiss.isPending && dismiss.variables?.id === i.id;
+        return (
+          <li key={i.id} className="flex flex-wrap items-center gap-2.5 border-t py-2.5 text-sm first:border-t-0">
+            <span className="flex min-w-48 flex-1 flex-col gap-px">
+              <b>{i.title}</b>
+              {(i.reasonSummary || i.subtitle) && <span className="text-micro text-muted-foreground">{i.reasonSummary || i.subtitle}</span>}
+            </span>
+            <Button asChild size="sm" variant="outline"><Link href="/dashboard/growth/campaigns/new">Plan a campaign</Link></Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={!canAct || busy}
+              title={canAct ? undefined : SAFETY_REASON}
+              onClick={() => dismiss.mutate({ id: i.id }, { onSuccess: () => toast.success("Not now. It won't be suggested again."), onError: () => toast.error("Couldn't update that.", { description: "Nothing was changed. Try again." }) })}
+            >
+              Not now
+            </Button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

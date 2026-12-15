@@ -35,6 +35,13 @@ describe("the sidebar", () => {
     for (const l of ["Home", "Inbox", "Leads", "Content", "Studio", "Growth", "Commerce", "Presence", "Website", "Activity", "Connected accounts", "Drive", "Peaks", "Settings"]) expect(html).toContain(`<span>${l}</span>`);
   });
 
+  it("marks every pillar that has pages inside with an arrow, open on the active one, and no other", () => {
+    const html = nav("/dashboard/growth");
+    for (const l of ["Inbox", "Content", "Studio", "Commerce", "Settings"]) expect(html).toMatch(new RegExp(`<button[^>]*aria-expanded="false"[^>]*aria-label="${l} pages"`));
+    expect(html).toMatch(/<button[^>]*aria-expanded="true"[^>]*aria-label="Growth pages"/);
+    for (const l of ["Home", "Drive", "Peaks", "Activity"]) expect(html).not.toContain(`aria-label="${l} pages"`);
+  });
+
   it("shows sub-items for the active pillar only", () => {
     const html = nav("/dashboard/content/needs-ok");
     expect(html).toContain("Needs your OK");

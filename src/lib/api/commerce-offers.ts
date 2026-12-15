@@ -1,0 +1,307 @@
+import { approvalFailure } from "@/lib/commerce-decide";
+
+/**
+ * Typed adapter for Commerce > Offers (`/v1/commerce/offers*`, peakhour-api src/v1/routes/commerce/offers.ts). Pure: path builders, the api's response
+ * types and the sentences a screen shows for them. The hooks that call them are `@/hooks/use-commerce-offers`.
+ *
+ * ★A figure the api did not record is `null`. This file never turns that into a number: an unrecorded cost is "not recorded", never free.
+ */
+
+const COMMERCE = "/v1/commerce";
+
+export const offerPaths = {
+  list: `${COMMERCE}/offers`,
+  approve: (id: string) => `${COMMERCE}/offers/${encodeURIComponent(id)}/approve`,
+  stop: (actionId: string) => `${COMMERCE}/offers/${encodeURIComponent(actionId)}/stop`,
+  addCode: (campaignId: string) => `${COMMERCE}/offers/${encodeURIComponent(campaignId)}/codes`,
+  reject: (id: string) => `${COMMERCE}/recommendations/${encodeURIComponent(id)}/reject`,
+} as const;
+
+// -- types (the api's `ConsoleOffersData`) ------------------------------------------------------
+
+export type OfferState = "pending" | "scheduled" | "live" | "held" | "failed" | "ended" | "stopped";
+export type OfferReach = "automatic" | "code";
+export type EngineSkipReason = "engine_off" | "peaks_low" | "no_plan" | "unavailable";
+
+export interface WaitingOfferIdea {
+  id: string;
+  title: string;
+  subtitle: string | null;
+  archetype: string;
+  depthPercent: number | null;
+  durationHours: number | null;
+  reason: string | null;
+  criticLine: string | null;
+  /** Set when a review withdrew the idea: it cannot be approved. */
+  withdrawn: string | null;
+  productCount: number;
+  /** False when the store's channel cannot make discount codes. */
+  canCode: boolean;
+  /** The Peaks the model call cost, for the whole set when `peaksUnits` > 1. Null = not recorded. */
+  peaksCharged: number | null;
+  peaksUnits: number | null;
+  createdAt: string | null;
+}
+
+export interface OfferCode {
+  id: string;
+  channel: string;
+  code: string;
+  state: string;
+  usageLimit: number;
+  used: number;
+  endedReason?: string;
+}
+
+export interface OfferCodes {
+  reach: OfferReach;
+  codes: OfferCode[];
+  pool: number | null;
+  unallocated: number | null;
+  /** "12 orders used WA15": counts only. */
+  sentences: string[];
+}
+
+export interface RunningOffer {
+  campaignId: string;
+  actionId: string;
+  title: string;
+  archetype: string;
+  state: OfferState;
+  startsAt: string | null;
+  endsAt: string | null;
+  depthPercent: number | null;
+  reason?: string;
+  holdReason?: string;
+  can: { ship: boolean; stop: boolean };
+  codes: OfferCodes;
+}
+
+export interface OffersData {
+  waiting: WaitingOfferIdea[];
+  offers: RunningOffer[];
+  timezone: string | null;
+  canDecide: boolean;
+  codeWriting: "on" | "stage";
+  engineSkip: { reason: EngineSkipReason; day: string } | null;
+}
+
+export interface ApproveOfferInput {
+  id: string;
+  reach: OfferReach;
+  /** 1 to 9 channels, only with reach "code". */
+  codeChannels?: string[];
+}
+
+export interface AddCodeInput {
+  campaignId: string;
+  channel: string;
+  code?: string;
+  usageLimit?: number;
+}
+
+// -- the places a code can be for (the api's OFFER_CODE_CHANNELS) --------------------------------
+
+export const CODE_CHANNELS: Array<{ key: string; label: string }> = [
+  { key: "whatsapp", label: "WhatsApp" },
+  { key: "email", label: "Email" },
+  { key: "instagram", label: "Instagram" },
+  { key: "facebook", label: "Facebook" },
+  { key: "ads", label: "Ads" },
+  { key: "gbp", label: "Google listing" },
+  { key: "website", label: "Website" },
+  { key: "offline", label: "In the shop" },
+  { key: "general", label: "Anywhere else" },
+];
+
+export function channelLabel(key: string): string {
+  return CODE_CHANNELS.find((c) => c.key === key)?.label ?? key;
+}
+
+/** "WhatsApp and Email", "WhatsApp, Email and Ads". */
+export function listWords(items: string[]): string {
+  if (items.length <= 1) return items[0] ?? "";
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+// -- tabs -----------------------------------------------------------------------------------------
+
+export type OffersTab = "waiting" | "running" | "campaign" | "ended";
+export const OFFER_TABS: OffersTab[] = ["waiting", "running", "campaign", "ended"];
+
+const ENDED_STATES: ReadonlySet<string> = new Set<OfferState>(["ended", "stopped", "failed"]);
+
+/** Running: everything not over (starting, held, scheduled, live). Ended: ended, stopped and failed. */
+export const isEndedOffer = (o: Pick<RunningOffer, "state">): boolean => ENDED_STATES.has(o.state);
+
+export function parseTab(raw: string | null | undefined): OffersTab {
+  return OFFER_TABS.find((t) => t === raw) ?? "waiting";
+}
+
+/** The campaign recommendation types the merchandiser writes as campaign ideas (api RECOMMENDATION_AGENT). Price types belong to Pricing. */
+export const CAMPAIGN_IDEA_TYPES: ReadonlySet<string> = new Set(["trending_boost", "new_arrival_push", "category_revival"]);
+
+// -- sentences ------------------------------------------------------------------------------------
+
+export interface SkipNotice {
+  text: string;
+  link: { label: string; href: string } | null;
+}
+
+/**
+ * Why the engine made no ideas, in plain words, with the ONE link that fixes it (Add Peaks, the switch, Billing). A failed check has no link: it
+ * retries by itself. A reason this does not know gets the general sentence, never a guess at a fix.
+ */
+export function skipNotice(reason: string): SkipNotice {
+  switch (reason) {
+    case "peaks_low":
+      return { text: "Peakhour paused this because your Peaks are low. Add Peaks and it picks up again. Nothing was charged.", link: { label: "Add Peaks", href: "/dashboard/peaks" } };
+    case "engine_off":
+      return { text: "The Offers Engine is switched off, so Peakhour is not looking for new offers. Offers that are already live run to their own end.", link: { label: "Open the switch", href: "/dashboard/commerce/pricing" } };
+    case "no_plan":
+      return { text: "Peakhour paused this because your subscription has ended. Nothing was charged. Choose a subscription to carry on.", link: { label: "Open Billing", href: "/dashboard/settings/billing" } };
+    case "unavailable":
+      return { text: "Peakhour could not check your settings just now, so it did not run this. Nothing was charged, and it tries again soon.", link: null };
+    default:
+      return { text: "This is not available right now, so Peakhour did not run it. Nothing was charged.", link: null };
+  }
+}
+
+/** The ymd of `now` in `timeZone` (UTC when the zone is missing or not valid). */
+export function dayIn(now: Date, timeZone: string | null): string {
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: timeZone ?? "UTC", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+  } catch {
+    return now.toISOString().slice(0, 10);
+  }
+}
+
+/** The notice's headline: "Today's offer ideas were paused." when the skip is today's (the business's day), else the day it was for. */
+export function skipHeadline(day: string, now: Date, timeZone: string | null, formatDay: (ymd: string) => string): string {
+  return day === dayIn(now, timeZone) ? "Today's offer ideas were paused." : `Offer ideas for ${formatDay(day)} were paused.`;
+}
+
+/** "7 days", "1 day", "36 hours", "1 hour"; null when the length is not known. */
+export function durationWords(hours: number | null): string | null {
+  if (hours === null || !Number.isFinite(hours) || hours <= 0) return null;
+  if (hours % 24 === 0) {
+    const d = hours / 24;
+    return `${d} ${d === 1 ? "day" : "days"}`;
+  }
+  return `${hours} ${hours === 1 ? "hour" : "hours"}`;
+}
+
+/** What one idea cost: the set's charge shared by the ideas in it. Null when nothing was recorded (never zero). */
+export function ideaPeaks(idea: Pick<WaitingOfferIdea, "peaksCharged" | "peaksUnits">): number | null {
+  if (idea.peaksCharged === null || !Number.isFinite(idea.peaksCharged) || idea.peaksCharged < 0) return null;
+  const units = idea.peaksUnits !== null && Number.isFinite(idea.peaksUnits) && idea.peaksUnits >= 1 ? idea.peaksUnits : 1;
+  return Math.round((idea.peaksCharged / units) * 100) / 100;
+}
+
+/**
+ * The line under an idea in the list and its cost row. `format` is the locale's number format.
+ * Not recorded says so; a recorded charge of nothing says nothing was charged. Never "free", never a guess.
+ */
+export function ideaCostWords(idea: Pick<WaitingOfferIdea, "peaksCharged" | "peaksUnits">, format: (n: number) => string): string {
+  const p = ideaPeaks(idea);
+  if (p === null) return "Cost not recorded";
+  if (p === 0) return "No Peaks charged";
+  return `${format(p)} ${p === 1 ? "Peak" : "Peaks"}`;
+}
+
+export const WHY_CODE_OFF_STORE = "This store can't take discount codes. The offer can still run automatically.";
+export const WHY_CODE_OFF_STAGE = "Writing codes into your store is not switched on yet. The offer can still run automatically.";
+
+/** Why "With a code" is greyed out, or null when it can be chosen. */
+export function codeOffReason(idea: Pick<WaitingOfferIdea, "canCode">, codeWriting: "on" | "stage"): string | null {
+  if (!idea.canCode) return WHY_CODE_OFF_STORE;
+  if (codeWriting !== "on") return WHY_CODE_OFF_STAGE;
+  return null;
+}
+
+/** The word for an offer's state, with the date it starts or ends (already formatted) when there is one. */
+export function stateWords(o: Pick<RunningOffer, "state">): string {
+  switch (o.state) {
+    case "live":
+      return "Running";
+    case "scheduled":
+      return "Starts later";
+    case "pending":
+      return "Starting";
+    case "held":
+      return "Waiting to start";
+    case "ended":
+      return "Ended";
+    case "stopped":
+      return "Stopped";
+    case "failed":
+      return "Could not start";
+    default:
+      return "In progress";
+  }
+}
+
+export type OfferTone = "ok" | "info" | "med" | "high" | "crit";
+export function stateTone(state: string): OfferTone {
+  if (state === "live") return "ok";
+  if (state === "scheduled" || state === "pending") return "info";
+  if (state === "held") return "high";
+  if (state === "failed") return "crit";
+  return "med";
+}
+
+/** A code's own state in words; "live" and "active" are the normal case and say nothing. */
+export function codeStateWords(c: Pick<OfferCode, "state" | "endedReason">): string | null {
+  if (c.state === "live" || c.state === "active") return null;
+  const word = c.state.replace(/_/g, " ");
+  return c.endedReason ? `${word}: ${c.endedReason.replace(/_/g, " ")}` : word;
+}
+
+/** A code a merchant typed: capital letters and numbers, 4 to 20 long (the api's rule, said up front). */
+export function validOwnCode(code: string): boolean {
+  return /^[A-Z0-9]{4,20}$/.test(code);
+}
+
+// -- what a refusal says --------------------------------------------------------------------------
+
+function codeOf(e: unknown): string | null {
+  const c = (e as { code?: unknown } | null)?.code;
+  return typeof c === "string" ? c : null;
+}
+const statusOf = (e: unknown): number | null => {
+  const s = (e as { status?: unknown } | null)?.status;
+  return typeof s === "number" ? s : null;
+};
+const messageOf = (e: unknown): string | null => {
+  const m = (e as { message?: unknown } | null)?.message;
+  return typeof m === "string" && m.trim() ? m : null;
+};
+
+export const OWNER_OR_ADMIN = "Only an owner or admin can start, stop or add a code to an offer.";
+
+/** An approve that was refused. The api's own sentence for a withdrawn idea or a store that cannot code; the shared sentences for the rest. */
+export function offerApproveFailure(e: unknown): string {
+  const code = codeOf(e);
+  if ((code === "WITHDRAWN" || code === "CHANNEL_CANNOT_CODE") && messageOf(e)) return messageOf(e)!;
+  return approvalFailure(e);
+}
+
+/** A stop or an add-code that was refused: 401/402/403/409/503 in plain words, the api's sentence where it wrote one for the merchant. */
+export function offerActionFailure(e: unknown, what: "stop" | "add"): string {
+  const status = statusOf(e);
+  const code = codeOf(e);
+  if (status === 403 || code === "NOT_AUTHORISED" || code === "FORBIDDEN") return OWNER_OR_ADMIN;
+  if (status === 401) return "You have been signed out. Sign in again, then try once more.";
+  if (status === 402) return "This needs Peaks or a subscription that is not available right now. Nothing was changed.";
+  if (status === 503) return "Your store could not be reached just now. Nothing was changed. Try again in a moment.";
+  if (status === 404) return "That offer was not found. The list will refresh.";
+  if ((status === 409 || status === 422 || code === "CONFLICT" || code === "BAD_REQUEST") && messageOf(e)) return messageOf(e)!;
+  if (status !== null && status >= 400 && status < 500) return what === "stop" ? "This offer could not be stopped, and nothing was changed." : "This code could not be added, and nothing was changed.";
+  return what === "stop" ? "We could not stop this offer just now. Try again." : "We could not add this code just now. Try again.";
+}
+
+/** The toast after adding a code: the api's sentence, else a plain one. */
+export function addCodeMessage(answer: unknown): string {
+  const m = (answer as { message?: unknown } | null)?.message;
+  return typeof m === "string" && m.trim() ? m : "Code added.";
+}

@@ -53,7 +53,7 @@ const MAP_A2: Array<{ group: string; item: [string, string]; subs?: Array<[strin
     group: "Store",
     item: ["Commerce", "/dashboard/commerce"],
     subs: [
-      ["Home", "/dashboard/commerce"], ["Products", "/dashboard/commerce/products"], ["Stock", "/dashboard/commerce/stock"], ["Pricing", "/dashboard/commerce/pricing"],
+      ["Home", "/dashboard/commerce"], ["Products", "/dashboard/commerce/products"], ["Stock", "/dashboard/commerce/stock"], ["Pricing", "/dashboard/commerce/pricing"], ["Offers", "/dashboard/commerce/offers"],
       ["Product reviews", "/dashboard/commerce/reviews"], ["Shopper assistant", "/dashboard/commerce/assistant"], ["Abandoned carts", "/dashboard/commerce/carts"], ["Promo messages", "/dashboard/commerce/promos"],
     ],
   },
