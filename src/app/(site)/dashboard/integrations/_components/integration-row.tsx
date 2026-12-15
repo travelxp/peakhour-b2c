@@ -119,7 +119,7 @@ export function IntegrationRow({
     <Collapsible open={hasManage ? manageOpen : false} onOpenChange={setManageOpen} data-testid={`account-row-${integration.provider}`}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
         <div
-          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${useCatalogueLogo ? "border bg-card" : tile ? "" : "bg-muted text-white"}`}
+          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${useCatalogueLogo ? "border bg-card" : tile ? "" : "bg-muted text-muted-foreground"}`}
           style={tile}
         >
           {useCatalogueLogo ? <ChannelLogo channel={integration.provider} size={18} /> : <Icon className="h-4 w-4" aria-hidden />}

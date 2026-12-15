@@ -39,6 +39,8 @@ describe("rowStatus", () => {
 describe("rowAction", () => {
   it("connect, reconnect, channel link, campaigns link", () => {
     expect(rowAction(row({}))).toEqual({ kind: "connect" });
+    // Facebook is connected and ads are not: the ads card carries the shared login's "active" and still needs its Connect.
+    expect(rowAction(row({ provider: "meta_ads", connected: false, status: "active" }))).toEqual({ kind: "connect" });
     expect(rowAction(row({ status: "expired" }))).toEqual({ kind: "reconnect" });
     expect(rowAction(row({ provider: "linkedin_content", connected: true }))).toEqual({ kind: "link", href: "/dashboard/content/linkedin", label: "Open channel" });
     expect(rowAction(row({ provider: "google_ads", connected: true }))).toMatchObject({ kind: "link", label: "Open Campaigns" });
