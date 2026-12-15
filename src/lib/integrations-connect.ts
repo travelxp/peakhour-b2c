@@ -38,9 +38,8 @@ export function reconnectHref(returnTo: string, provider?: string): string {
   return provider ? `${base}&returnFor=${encodeURIComponent(provider)}` : base;
 }
 
-/** The LinkedIn Ads hub, channel named explicitly — the hub otherwise
- *  defaults to whichever ad channel is connected first. */
-export const ADS_LINKEDIN_PATH = "/dashboard/growth/campaigns?channel=linkedin";
+/** Where a LinkedIn Ads reconnect or "see your lead forms" link lands: Growth › Campaigns (its lead form card holds the forms). */
+export const ADS_LINKEDIN_PATH = "/dashboard/growth/campaigns";
 
 /** Provider slugs, matching peakhour-api's `integrations/providers/*`. Only
  *  the ones these CTAs name — this is not the full catalogue. */

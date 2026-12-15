@@ -59,7 +59,7 @@ describe("resolveChannelCta", () => {
   it("manageViaIntegrations is false whenever a path exists, and for unconnected rows", () => {
     expect(
       resolveChannelCta(
-        chan({ status: "live", dashboardPath: "/dashboard/growth/campaigns?channel=x", providerKey: "x_ads" }),
+        chan({ status: "live", dashboardPath: "/dashboard/growth/campaigns", providerKey: "x_ads" }),
         { connected: true },
         STATIC,
       ).manageViaIntegrations,
@@ -113,7 +113,7 @@ describe("resolveChannelCta", () => {
     ).toBe(false);
     expect(
       resolveChannelCta(
-        chan({ status: "live", dashboardPath: "/dashboard/growth/campaigns?channel=x", providerKey: "x_ads" }),
+        chan({ status: "live", dashboardPath: "/dashboard/growth/campaigns", providerKey: "x_ads" }),
         { connected: true },
         STATIC,
       ).configGap,
@@ -274,22 +274,22 @@ describe("resolveChannelCta — showsComingSoon", () => {
     );
   });
 
-  it("real STATIC_DASHBOARD_PATHS routes both ad channels into the Ads hub", () => {
+  it("real STATIC_DASHBOARD_PATHS routes both ad channels into Growth › Campaigns", () => {
     // linkedin_ads had NO path in either source, so a connected org's Manage
     // fell through to /dashboard/integrations. Both ad channels now deep-link
     // into the one hub with the channel pre-selected.
-    expect(STATIC_DASHBOARD_PATHS.get("linkedin_ads")).toBe("/dashboard/growth/campaigns?channel=linkedin");
-    expect(STATIC_DASHBOARD_PATHS.get("x_ads")).toBe("/dashboard/growth/campaigns?channel=x");
+    expect(STATIC_DASHBOARD_PATHS.get("linkedin_ads")).toBe("/dashboard/growth/campaigns");
+    expect(STATIC_DASHBOARD_PATHS.get("x_ads")).toBe("/dashboard/growth/campaigns");
   });
 
-  it("★★M-16 every Ads hub channel's static Manage path opens its own tab", () => {
+  it("★★M-16 every Ads hub channel's static Manage path opens Growth › Campaigns", () => {
     // The registry's own contract: adding a channel means pointing its
     // channels.config dashboardPath at /dashboard/growth/campaigns?channel=<key>. Checked
     // from the REGISTRY outward, so a fourth channel cannot be added without
     // its deep-link — which is exactly what meta_ads lacked until M-16.
     for (const c of ADS_CHANNELS) {
       expect(STATIC_DASHBOARD_PATHS.get(c.providerKey), c.providerKey).toBe(
-        `/dashboard/growth/campaigns?channel=${c.key}`,
+        "/dashboard/growth/campaigns",
       );
     }
     expect(ADS_CHANNELS.some((c) => c.providerKey === "meta_ads")).toBe(true);
@@ -303,7 +303,7 @@ describe("resolveChannelCta — showsComingSoon", () => {
       { connected: true },
       STATIC_DASHBOARD_PATHS,
     );
-    expect(r.dashboardPath).toBe("/dashboard/growth/campaigns?channel=meta");
+    expect(r.dashboardPath).toBe("/dashboard/growth/campaigns");
     expect(r.manageViaIntegrations).toBe(false);
     expect(INTEGRATIONS_MANAGED_PROVIDERS.has("meta_ads")).toBe(false);
   });

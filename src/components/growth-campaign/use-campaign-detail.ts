@@ -7,8 +7,28 @@ import { metaAdsApi } from "@/lib/api/meta-ads";
 import { xAdsApi, microsToDollars } from "@/lib/api/x-ads";
 import { tiktokAdsApi } from "@/lib/api/tiktok-ads";
 import { minorToMajor } from "@/lib/money";
+import { readTargeting } from "@/lib/meta-ads-form";
 import { LINKEDIN_BID_MODES, type CampaignCurrent } from "@/lib/campaign-edit";
 import type { SettingsChannelKey } from "@/lib/channel-settings-spec";
+
+/** One ad set of an Instagram and Facebook campaign, as the page reads it: its own status, budget (major units), schedule and audience. */
+export interface MetaAdSetRow {
+  id: string;
+  name: string;
+  /** Meta's own status word, lower case: active, paused, ... */
+  status: string;
+  dailyBudget?: number;
+  lifetimeBudget?: number;
+  startDate?: string;
+  endDate?: string | null;
+  countries?: string[];
+  ageMin?: number;
+  ageMax?: number;
+  /** The ad set targets cities, regions and the like, which this page cannot show or edit. */
+  finerGeo: boolean;
+  /** Made outside Peakhour: the api refuses every change, so no control is offered. */
+  outside: boolean;
+}
 
 export interface CampaignDetail {
   channel: SettingsChannelKey;
@@ -17,15 +37,35 @@ export interface CampaignDetail {
   /** Ad account (Meta, X). */
   account?: string;
   adSetId?: string;
+  /** Google: the ad account the campaign is in (its own routes take it for account-level reads). */
+  adAccountId?: string;
   name: string;
   /** Lower-case status word the channel reports: active, paused, ... */
   status: string;
   objective?: string;
+  /** X: made outside Peakhour (Peakhour has no record of it): read-only, and the api refuses a pause on it. */
+  outside?: true;
+  /** Google: a campaign with no ad account on file. Google cannot be asked for its settings, ads or targeting, so the page offers Pause only. */
+  pauseOnly?: true;
+  /** Google: Google never confirmed the campaign, so there is nothing to pause. */
+  notCreated?: true;
+  /** X: the ad account's name, when the campaign page names it. */
+  accountName?: string;
+  /** X: the payment method that bills the campaign, in words (its description and currency). */
+  funding?: string;
   /** The channel's own currency, or undefined when it did not report one (amounts then show without a symbol). */
   currency?: string;
   current: CampaignCurrent;
   spent?: number;
-  ads: Array<{ id: string; name: string; status: string; effectiveStatus?: string; reviewFeedback?: string[]; /** The channel reported no status for this ad (never the campaign's own status in its place). */ statusUnknown?: true }>;
+  /** Instagram and Facebook: every ad set of the campaign. Its ads are read by the Ads tab, per ad set, when opened. */
+  adSets?: MetaAdSetRow[];
+  /** Instagram and Facebook: the campaign has no budget of its own; its ad sets do, and a budget change is made on the ad set. */
+  budgetOnAdSets?: true;
+  /** The campaign has more ad sets than this page lists. */
+  adSetsMore?: boolean;
+  /** The ad account's time zone (Meta reads dates in it). */
+  timezone?: string;
+  ads: Array<{ id: string; name: string; status: string; effectiveStatus?: string; outside?: true; reviewFeedback?: string[]; /** The channel reported no status for this ad (never the campaign's own status in its place). */ statusUnknown?: true }>;
   /** False when this page did not ask the channel for its ads: an empty list then means "not listed here", never "no ads". */
   adsListed?: boolean;
   /** The channel has more ads than this page lists (TikTok lists the first 100). */
@@ -42,41 +82,64 @@ export type CampaignDetailState =
 
 const day = (iso?: string | null) => (iso ? iso.slice(0, 10) : undefined);
 
-async function loadMeta(id: string, account: string | undefined): Promise<CampaignDetail | null> {
+const positive = (v: string | undefined) => (typeof v === "string" && /^\d+$/.test(v) && Number(v) > 0 ? v : undefined);
+export const metaAdRows = (ads: Awaited<ReturnType<typeof metaAdsApi.listAds>>["ads"]): CampaignDetail["ads"] =>
+  ads.map((a) => ({ id: a.id, name: a.name, status: a.status.toLowerCase(), ...(a.effectiveStatus ? { effectiveStatus: a.effectiveStatus } : {}), ...(a.reviewFeedback?.length ? { reviewFeedback: a.reviewFeedback } : {}), ...(a.onRecord === false ? { outside: true as const } : {}) }));
+
+export async function loadMeta(id: string, account: string | undefined): Promise<CampaignDetail | null> {
   const accounts = await metaAdsApi.listAdAccounts();
   const acct = account ?? accounts.defaultId ?? accounts.enabledIds[0] ?? accounts.accounts[0]?.id;
   if (!acct) return null;
-  const currency = accounts.accounts.find((a) => a.id === acct)?.currency;
+  const adAccount = accounts.accounts.find((a) => a.id === acct);
+  const currency = adAccount?.currency;
   const { campaigns } = await metaAdsApi.listCampaigns(acct);
   const c = campaigns.find((x) => x.id === id);
   if (!c) return null;
-  const { adSets } = await metaAdsApi.listAdSets(acct, id);
+  const { adSets, truncated: adSetsTruncated } = await metaAdsApi.listAdSets(acct, id);
   const adSet = adSets[0];
-  const ads = adSet ? (await metaAdsApi.listAds(acct, adSet.id)).ads : [];
+  // ★No ads are read here: each ad set reads its own when the Ads tab opens it (a Graph call each), so landing on the page costs the campaign list and the ad set list only.
   const geo = (adSet?.targeting?.geo_locations as { countries?: string[] } | undefined)?.countries;
   const major = (v?: string) => (v ? minorToMajor(Number(v), currency ?? "") : undefined);
-  const daily = major(c.dailyBudget) ?? major(adSet?.dailyBudget);
-  const lifetime = major(c.lifetimeBudget) ?? major(adSet?.lifetimeBudget);
+  const budgetOnAdSets = !positive(c.dailyBudget) && !positive(c.lifetimeBudget) && adSets.some((s) => positive(s.dailyBudget) || positive(s.lifetimeBudget));
+  // A campaign with no budget of its own reports none: the first ad set's budget is never shown as the campaign's.
+  const daily = major(c.dailyBudget) ?? (budgetOnAdSets ? undefined : major(adSet?.dailyBudget));
+  const lifetime = major(c.lifetimeBudget) ?? (budgetOnAdSets ? undefined : major(adSet?.lifetimeBudget));
+  const adSetRows: MetaAdSetRow[] = adSets.map((s) => {
+    const t = readTargeting(s.targeting);
+    const sMajor = (v?: string) => { const p = positive(v); return p ? minorToMajor(Number(p), currency ?? "") : undefined; };
+    return {
+      id: s.id, name: s.name, status: s.status.toLowerCase(), dailyBudget: sMajor(s.dailyBudget), lifetimeBudget: sMajor(s.lifetimeBudget),
+      startDate: day(s.startTime), endDate: day(s.endTime) ?? null,
+      countries: t.countries.length ? t.countries : undefined, ageMin: t.ageMin ? Number(t.ageMin) : undefined, ageMax: t.ageMax ? Number(t.ageMax) : undefined,
+      finerGeo: t.finerGeo, outside: s.onRecord === false,
+    };
+  });
   return {
-    channel: "meta", id, account: acct, adSetId: adSet?.id, name: c.name, status: c.status.toLowerCase(), objective: c.objective, currency,
+    channel: "meta", id, account: acct, adSetId: adSet?.id, adSets: adSetRows, ...(budgetOnAdSets ? { budgetOnAdSets: true as const } : {}), ...(adSetsTruncated ? { adSetsMore: true } : {}), ...(adAccount?.timezone ? { timezone: adAccount.timezone } : {}), name: c.name, status: c.status.toLowerCase(), objective: c.objective, currency,
     current: {
       name: c.name, dailyBudget: daily, lifetimeBudget: lifetime, startDate: day(adSet?.startTime ?? c.startTime), endDate: day(adSet?.endTime ?? c.stopTime) ?? null,
       countries: geo, ageMin: adSet?.targeting?.age_min as number | undefined, ageMax: adSet?.targeting?.age_max as number | undefined,
     },
-    ads: ads.map((a) => ({ id: a.id, name: a.name, status: a.status.toLowerCase(), ...(a.effectiveStatus ? { effectiveStatus: a.effectiveStatus } : {}), ...(a.reviewFeedback?.length ? { reviewFeedback: a.reviewFeedback } : {}) })),
+    ads: [],
   };
 }
 
-async function loadGoogle(id: string): Promise<CampaignDetail | null> {
+export async function loadGoogle(id: string): Promise<CampaignDetail | null> {
   const { campaigns } = await googleAdsApi.listCampaigns();
   const c = campaigns.find((x) => x.id === id);
   if (!c) return null;
+  // ★NO AD ACCOUNT ON FILE: every account-level read (settings, ads, bidding) is refused for such a row, but a pause never is, so the page still opens, with Pause only.
+  if (!c.adAccountId) {
+    // A row Google never confirmed has nothing in Google to pause: the page says so and offers no Pause.
+    if (!c.platformCampaignId) return { channel: "google", id, name: c.name, status: c.status.toLowerCase(), currency: c.currency, current: { name: c.name }, ads: [], pauseOnly: true, notCreated: true };
+    return { channel: "google", id, name: c.name, status: c.status.toLowerCase(), currency: c.currency, current: { name: c.name }, spent: c.budget?.spent, ads: [], pauseOnly: true };
+  }
   // Bidding is read beside the settings: its current value is what an undo puts back. An unreadable one is left out, never guessed.
   const [s, groups, bidding] = await Promise.all([googleAdsApi.getSettings(id), googleAdsApi.getAdGroups(id).catch(() => null), googleAdsApi.getBidding(id).catch(() => null)]);
   const b = bidding?.bidding;
   const net = s.settings.network;
   return {
-    channel: "google", id, name: s.settings.name, status: c.status.toLowerCase(), objective: s.settings.channelType, currency: s.settings.budget.currencyCode,
+    channel: "google", id, ...(c.adAccountId ? { adAccountId: c.adAccountId } : {}), name: s.settings.name, status: c.status.toLowerCase(), objective: s.settings.channelType, currency: s.settings.budget.currencyCode,
     current: {
       name: s.settings.name, dailyBudget: s.settings.budget.amount, startDate: s.settings.startDate, endDate: s.settings.endDate,
       ...(net ? { network: ["search", ...(net.searchPartners ? ["search_partners"] : []), ...(net.displayNetwork ? ["display"] : [])] } : {}),
@@ -114,11 +177,12 @@ export async function loadX(id: string, account: string | undefined): Promise<Ca
     if (!c) continue;
     // The campaign's own funding instrument names its currency; the account's first one is not the campaign's.
     const funding = await xAdsApi.listFundingInstruments(acct).catch(() => []);
-    const currency = (funding.find((f) => f.id === c.fundingInstrumentId) ?? (funding.length === 1 ? funding[0] : undefined))?.currency;
+    const instrument = funding.find((f) => f.id === c.fundingInstrumentId) ?? (funding.length === 1 ? funding[0] : undefined);
+    const currency = instrument?.currency;
     // Its ads: the promoted posts of each of its ad groups. A read that fails is "not listed", never "no ads".
     const ads = await loadXAds(acct, id);
     return {
-      channel: "x", id, account: acct, name: c.name, status: c.status.toLowerCase(), currency,
+      channel: "x", id, account: acct, name: c.name, status: c.status.toLowerCase(), currency, ...(c.onRecord === false ? { outside: true as const } : {}), ...(instrument ? { funding: `${instrument.description || "Payment method"}${currency ? ` (${currency})` : ""}` } : {}),
       current: { name: c.name, dailyBudget: microsToDollars(c.dailyBudgetAmountLocalMicro), lifetimeBudget: c.totalBudgetAmountLocalMicro ? microsToDollars(c.totalBudgetAmountLocalMicro) : undefined, startDate: day(c.startTime), endDate: day(c.endTime) ?? null },
       ads: ads ?? [], adsListed: ads !== null,
     };

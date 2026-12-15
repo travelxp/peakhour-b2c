@@ -78,7 +78,8 @@ import {
   actionError,
   maskedCustomerLabel,
   canChangeConversation,
-  canDeleteContactData,
+  offersDeleteContact,
+  showsWindowBadge,
   deleteContactToast,
   deleteCopy,
 } from "@/lib/inbox-customer";
@@ -118,6 +119,7 @@ import {
   CHANNEL_LABEL,
   CONVERSATION_CHIPS,
   chipOfFilters,
+  emptyListSwitch,
   filtersOfChip,
   type ConversationChip,
 } from "@/lib/inbox-view";
@@ -311,7 +313,7 @@ export function ConversationsPane({
   //  them has loaded (a search narrows the list, so it is not a count). Never a 0 for "not read".
   const chipCountKey = chipOfFilters(status, assignee);
   const complete = listState === "ready" && !pagesRemain && !q && channel === "all" && !deskFiltered && topic === null;
-  const chipCount: number | null = chipCountKey === "needs_you" && typeof needs.alsoWaiting.inbox === "number" ? needs.alsoWaiting.inbox : complete && chipCountKey !== "open" ? rows.length : null;
+  const chipCount: number | null = chipCountKey === "needs_you" && typeof needs.alsoWaiting.inbox === "number" ? needs.alsoWaiting.inbox : complete ? rows.length : null;
 
   // ── the unread dot: kept in this browser ──────────────────────────────────────────────────────────────────────────────
   const marksKey = readMarksKey(user?._id, business?._id);
@@ -526,7 +528,22 @@ export function ConversationsPane({
         </div>
       )}
       {listState === "error" && <ErrorState what="your conversations" reason="This is a problem loading the list, not an empty inbox." onRetry={retryList} />}
-      {listState === "empty" && <p className="rounded-lg border bg-card p-4 text-sm text-muted-foreground">{emptyListText(channel, waState, { status, search: q, deskFiltered: deskFiltered || topic !== null })}</p>}
+      {listState === "empty" && (
+        <div className="space-y-2 rounded-lg border bg-card p-4 text-sm text-muted-foreground">
+          <p>{emptyListText(channel, waState, { status, search: q, deskFiltered: deskFiltered || topic !== null })}</p>
+          {(() => {
+            const sw = emptyListSwitch({ status, assignee, search: q, deskFiltered: deskFiltered || topic !== null });
+            return sw ? (
+              <>
+                <p>{sw.hint}</p>
+                <Button size="sm" variant="outline" onClick={() => pickChip(sw.chip)}>
+                  {sw.label}
+                </Button>
+              </>
+            ) : null;
+          })()}
+        </div>
+      )}
       {/* ⚠️★★★A FAILED REFRESH SAYS SO WITHOUT TAKING THE ROWS AWAY. This lane polls every thirty seconds, so `error` here is
           usually a failed BACKGROUND refetch with the last good list still behind it. */}
       {listState === "stale" && (
@@ -583,7 +600,7 @@ export function ConversationsPane({
                 test={selectedChannel === "storefront" && sfThread?.test === true}
                 held={(selectedChannel === "storefront" ? sfThread?.held : waThread?.held) ?? null}
                 windowBadge={
-                  openChannel === "whatsapp" && waThread ? <WindowBadge store={composerStore} threadId={waThread.threadId} endsAt={waThread.replyWindowEndsAt} /> : null
+                  showsWindowBadge(openChannel) && waThread ? <WindowBadge store={composerStore} threadId={waThread.threadId} endsAt={waThread.replyWindowEndsAt} /> : null
                 }
                 timer={
                   <>
@@ -627,7 +644,7 @@ export function ConversationsPane({
                     : null
                 }
                 customer={openThread ? { shown: showCustomer, onToggle: () => setShowCustomer((v) => !v) } : null}
-                onDeleteContact={((selectedChannel === "whatsapp" && waThread) || (selectedChannel === "storefront" && sfThread && sfThread.test !== true)) && canDeleteContactData(role) ? () => setConfirmErase(true) : null}
+                onDeleteContact={offersDeleteContact({ channel: selectedChannel === "storefront" ? "storefront" : openChannel, loaded: selectedChannel === "storefront" ? Boolean(sfThread) : Boolean(waThread), storefrontTest: sfThread?.test === true, role }) ? () => setConfirmErase(true) : null}
               />
               {hold.dialog}
               <ConfirmAction

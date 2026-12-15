@@ -142,9 +142,12 @@ function Ready({ creator }: { creator: TikTokCreatorInfo }) {
         </CardContent>
       </Card>
 
-      <p className="rounded-md border bg-muted/30 px-3 py-2 text-sm text-muted-foreground" data-testid="tiktok-notice">
-        Posting to TikTok opens once TikTok approves Peakhour. Until then, posts you choose to post are saved and wait for that approval.
-      </p>
+      {/* the api says whether publishing is on; an older api sends nothing, and the notice stays */}
+      {creator.publishing !== true ? (
+        <p className="rounded-md border bg-muted/30 px-3 py-2 text-sm text-muted-foreground" data-testid="tiktok-notice">
+          Posting to TikTok opens once TikTok approves Peakhour. Until then, posts you choose to post are saved and wait for that approval.
+        </p>
+      ) : null}
 
       <section aria-label="Your TikTok posts" className="space-y-3">
         <h2 className="text-sm font-semibold">Your TikTok posts</h2>

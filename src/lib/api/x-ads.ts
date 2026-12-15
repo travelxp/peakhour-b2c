@@ -28,6 +28,8 @@ export interface XCampaign {
   fundingInstrumentId: string;
   /** Peakhour has this campaign on record for this business. `false`: made outside Peakhour (X Ads Manager), so it cannot be changed here. Absent from an older api: taken as on record. */
   onRecord?: boolean;
+  /** Another Peakhour business holds it (a shared ad account): not "made outside Peakhour", and not listed as such. Only a flag; nothing of that business is sent. */
+  heldByAnotherBusiness?: boolean;
 }
 
 export interface XLineItem { id: string; name: string; campaignId: string; status: string; objective: string }

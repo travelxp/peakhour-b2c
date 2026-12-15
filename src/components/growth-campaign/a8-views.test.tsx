@@ -18,6 +18,7 @@ vi.mock("@/hooks/use-tracking-summary", () => ({ useTrackingSummary: () => h.sum
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatNumber: (n: number) => String(n), formatDateTime: (s: string) => s, formatCurrency: (n: number) => String(n) }) }));
 vi.mock("@/components/growth/measurement-health-panel", () => ({ MeasurementHealthPanel: () => null }));
 vi.mock("./signals-panel", () => ({ SignalsPanel: () => null }));
+vi.mock("./conversion-setup", () => ({ ConversionSetup: () => "CONVERSION-SETUP-STUB" }));
 vi.mock("@/hooks/use-autonomy-page", () => ({ useOrgRole: () => h.role }));
 vi.mock("@/hooks/use-customer-lists", () => ({
   useCustomerLists: () => h.lists,
@@ -29,6 +30,16 @@ const { TrackingView } = await import("./tracking-view");
 const { CustomerListsCard, sendRefusal } = await import("./customer-lists-card");
 const { PlacementPreviews, TiredLine } = await import("./creative-insights-panels");
 const { ApiError } = await import("@/lib/api");
+
+describe("TrackingView conversions", () => {
+  it("★holds where each channel is told about a purchase (moved here from the old per-channel panels), under Tracking", () => {
+    h.summary.data = undefined;
+    const html = renderToStaticMarkup(<TrackingView />);
+    expect(html).toContain("Send purchases back to your ads");
+    expect(html).toContain("CONVERSION-SETUP-STUB");
+    expect(html).not.toContain("are set up in");
+  });
+});
 
 describe("TrackingView", () => {
   it("★shows the api's numbers and, for a part that could not be read, its reason instead of a zero", () => {

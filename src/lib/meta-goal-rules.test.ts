@@ -23,4 +23,19 @@ describe("what the goal allows on Instagram and Facebook", () => {
     expect(rowForGoal("meta", d, "orders").options!.map((o) => o.value)).toEqual(["WEBSITE"]);
     expect(rowForGoal("meta", d, "leads").options!.map((o) => o.value)).toEqual(["WEBSITE", "ON_AD"]);
   });
+  it("★a boosted post is shown as it stands: the rows that write an ad are blocked with it chosen, and only then", () => {
+    for (const k of ["primary_texts", "headlines", "descriptions", "cta", "url_tags", "enhancements", "landing_link"]) {
+      expect(rowBlockedReason("meta", k, "boost_post", true)).toMatch(/shown as it is/);
+      expect(rowBlockedReason("meta", k, "boost_post", false)).toBeNull();
+    }
+    expect(rowBlockedReason("meta", "format", "boost_post", true)).toBeNull();
+    expect(rowBlockedReason("google", "cta", "boost_post", true)).toBeNull();
+  });
+  it("the post to boost goes with the Boost a post goal; On post is offered for it alone", () => {
+    expect(rowBlockedReason("meta", "boost_post", "boost_post")).toBeNull();
+    expect(rowBlockedReason("meta", "boost_post", "orders")).toMatch(/Boost a post/);
+    const d = row("destination_type", ["WEBSITE", "ON_AD", "ON_POST"]);
+    expect(rowForGoal("meta", d, "boost_post").options!.map((o) => o.value)).toEqual(["WEBSITE", "ON_POST"]);
+    expect(rowForGoal("meta", d, "leads").options!.map((o) => o.value)).toEqual(["WEBSITE", "ON_AD"]);
+  });
 });

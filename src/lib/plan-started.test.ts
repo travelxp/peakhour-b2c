@@ -27,12 +27,19 @@ describe("reviewWords", () => {
   });
 });
 
+describe("fixHref: the boost fix links land where the merchant can act (RV boost)", () => {
+  it("a post under the wrong goal opens the goal picker's card; ad-writing rows with a post open the post's row, which has its Clear", () => {
+    expect(fixHref("p1", ch({ channel: "meta", state: "needs", fix: { target: "goal" } }))).toBe("/dashboard/growth/campaigns/new/plan?draft=p1#plan-goal");
+    expect(fixHref("p1", ch({ channel: "meta", state: "needs", fix: { target: "settings", settingKey: "boost_post" } }))).toBe("/dashboard/growth/campaigns/new/plan?draft=p1&tab=meta&setting=boost_post#plan-settings");
+  });
+});
+
 describe("fixHref", () => {
   it("links to the one place the api named, and to nothing when it named none", () => {
     expect(fixHref("p1", ch({ channel: "linkedin", state: "needs", fix: { target: "settings", settingKey: "group" } }))).toBe("/dashboard/growth/campaigns/new/plan?draft=p1&tab=linkedin&setting=group#plan-settings");
     expect(fixHref("p1", ch({ channel: "meta", state: "needs", fix: { target: "landing" } }))).toBe("/dashboard/growth/campaigns/new/plan?draft=p1#plan-landing");
     expect(fixHref("p1", ch({ channel: "meta", state: "needs", fix: { target: "ads" } }))).toContain("#plan-ads");
-    expect(fixHref("p1", ch({ channel: "google", state: "needs", fix: { target: "connect" } }))).toBe("/dashboard/growth/campaigns?channel=google#manage-campaigns");
+    expect(fixHref("p1", ch({ channel: "google", state: "needs", fix: { target: "connect" } }))).toBe("/dashboard/integrations");
     expect(fixHref("p1", ch({ channel: "meta", state: "refused" }))).toBeUndefined();
     expect(fixLabel({ target: "landing" })).toBe("Add the landing page");
   });
@@ -102,5 +109,13 @@ describe("nextWords", () => {
     expect(w.join(" ")).toContain("Undo for 24 hours");
     expect(nextWords(plan([ch({ channel: "meta", state: "started" })], { stockGuard: false, rebalance: false })).join(" ")).not.toContain("stock");
     expect(nextWords(plan([ch({ channel: "tiktok", state: "created_paused" })]))).toEqual(["A campaign made paused stays paused until you switch it on."]);
+  });
+});
+
+describe("fixHref for a connection", () => {
+  it("★sends 'Fix the connection' to Connected accounts, not to a section Campaigns no longer has", () => {
+    const href = fixHref("p1", ch({ channel: "meta", state: "needs", fix: { target: "connect" } }));
+    expect(href).toBe("/dashboard/integrations");
+    expect(href).not.toContain("manage-campaigns");
   });
 });

@@ -327,7 +327,7 @@ export const metaAdsApi = {
     ),
 
   listPages: () =>
-    api.get<{ pages: MetaAdsPage[]; savedPageId: string | null }>(metaAdsUrl("/v1/meta/ads/pages")),
+    api.get<{ pages: MetaAdsPage[]; savedPageId: string | null; savedInstagramId?: string | null }>(metaAdsUrl("/v1/meta/ads/pages")),
 
   /** The ads that have run from this Page. */
   listPageAdsPosts: (pageId: string) =>

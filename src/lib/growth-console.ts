@@ -92,6 +92,12 @@ export function moneyCurrency(...monies: Array<Money | undefined>): string {
   return "";
 }
 
+/** A campaign's daily budget in its OWN currency, or undefined when it has no figure or no known currency: a number is never shown in a currency it is not in (never the plan's). */
+export function dailyBudgetText(m: Money | undefined): string | undefined {
+  if (m === undefined || !("value" in m) || !m.currency) return undefined;
+  return formatMoney(m.value, m.currency);
+}
+
 // -- Spend against the ceiling -----------------------------------------------------------------
 
 export interface SpendPace {
@@ -148,8 +154,8 @@ export function campaignPageId(row: Pick<CampaignRow, "platform" | "id" | "platf
 }
 
 /** The link to one campaign's page, on its own channel. */
-export function campaignPageHref(row: Pick<CampaignRow, "platform" | "id" | "platformCampaignId">): string {
-  return `/dashboard/growth/campaigns/${encodeURIComponent(campaignPageId(row))}?channel=${PLATFORM_PANEL[row.platform]}`;
+export function campaignPageHref(row: Pick<CampaignRow, "platform" | "id" | "platformCampaignId" | "outside">): string {
+  return `/dashboard/growth/campaigns/${encodeURIComponent(campaignPageId(row))}?channel=${PLATFORM_PANEL[row.platform]}${row.outside ? `&account=${encodeURIComponent(row.outside.account)}` : ""}`;
 }
 
 export type CampaignFilter = "all" | "running" | AdPlatform;
@@ -165,7 +171,8 @@ export function statusTone(status: string): "ok" | "high" | "med" | "crit" {
 
 export const isRunning = (status: string) => statusTone(status) === "ok" || status.toLowerCase().includes("learning");
 
-export type CampaignRow = ChannelsResponse["campaigns"][number];
+/** A campaign row. `outside`: an X campaign made outside Peakhour (in X Ads Manager), listed read-only with the ad account it is in; its page opens in that account. */
+export type CampaignRow = ChannelsResponse["campaigns"][number] & { outside?: { account: string; accountName: string } };
 
 /** The campaigns the chip and search leave in. `query` is matched against the name and the platform's words. */
 export function filterCampaigns(rows: readonly CampaignRow[], filter: CampaignFilter, query: string): CampaignRow[] {

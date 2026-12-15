@@ -35,11 +35,6 @@ const EXTRA_FILES = [
  * why). Keep the reason honest; a new entry needs one.
  */
 export const ALLOW: Record<string, string> = {
-  // Report / campaign tables whose selects belong to a form or report picker inside a Card (not a list filter).
-  "app/(site)/dashboard/ads/_components/google-reports-section.tsx": "report picker inside a card, not a list filter",
-  "app/(site)/dashboard/ads/_components/google-ads-panel.tsx": "campaign editor selects inside a card",
-  "app/(site)/dashboard/ads/_components/meta-ads-panel.tsx": "campaign editor selects inside a card",
-  "app/(site)/dashboard/ads/_components/x-ads-panel.tsx": "campaign editor selects inside a card",
 };
 
 const walk = (dir: string): string[] =>
