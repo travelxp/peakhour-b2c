@@ -61,6 +61,8 @@ export const AD_ACCOUNT_FORMATS: Record<string, AdAccountFormat> = {
       Promise.all([
         client.invalidateQueries({ queryKey: ["meta-ads-accounts"] }),
         client.invalidateQueries({ queryKey: ["meta-ads-campaigns"] }),
+        client.invalidateQueries({ queryKey: ["growth-meta-live-campaigns"] }),
+        client.invalidateQueries({ queryKey: ["growth-meta-live-insights"] }),
         // Only the Growth signal step's META accounts (["growth-v2", "signal", scope, "meta-accounts"]), not Google's or the rest.
         client.invalidateQueries({ predicate: (q) => q.queryKey[0] === "growth-v2" && q.queryKey[1] === "signal" && q.queryKey[3] === "meta-accounts" }),
       ]),

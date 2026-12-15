@@ -224,7 +224,7 @@ describe("★★M-13 — b2c points at no Meta passthrough", () => {
     // ⚠️⚠️★REVIEW ROUND 3, AND THE ONE FILE THIS GUARD EXISTS FOR WALKED PAST
     // IT. The round-2 matcher enumerated three specifier spellings, and the
     // relative one was reachable only from a file one level under `src/`.
-    // M-16's panel lives at `src/app/(site)/dashboard/ads/_components/`, whose
+    // a component under `src/app/(site)/dashboard/ads/_components/`, whose
     // specifier is five `..` deep.
     const deep = 'import { META_ADS_PREFIX } from "../../../../../lib/meta-ads-surface";';
     expect(findForbiddenSurfaceImports(deep)).toEqual(["META_ADS_PREFIX"]);
@@ -310,7 +310,7 @@ describe("★★M-16 — the ads hub HAS a Meta tab, and it reaches Meta only th
    * These cases are that confirmation, made checkable rather than claimed.
    */
   const CLIENT = "src/lib/api/meta-ads.ts";
-  const PANEL = "src/app/(site)/dashboard/ads/_components/meta-ads-panel.tsx";
+  const PANEL = "src/components/growth-campaign/meta-dataset-card.tsx";
   const readRel = (p: string) => readFileSync(join(SRC, "..", p), "utf8");
 
   it("★★M-16 b2c ADS_CHANNELS registers the Meta channel", () => {
@@ -326,7 +326,7 @@ describe("★★M-16 — the ads hub HAS a Meta tab, and it reaches Meta only th
     //  thing it exists to permit"*, re-made in the case written to extend it.
     expect(findMetaAdsPaths(panel).filter((p) => !isBareMetaAdsMount(p))).toEqual([]);
     // ⏸PAIRED: the file read is the panel, not an empty or unrelated one.
-    expect(panel).toContain("export function MetaAdsPanel");
+    expect(panel).toContain("export function MetaDatasetCard");
   });
 
   it("★★M-16 b2c every Meta path in the client is built by metaAdsUrl, not handed to `api` raw", () => {

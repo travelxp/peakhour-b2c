@@ -155,6 +155,19 @@ describe("TikTok page", () => {
     expect(text()).toContain("Posting to TikTok opens once TikTok approves Peakhour");
   });
 
+  it("shows the notice while the api says publishing is off, and when an older api says nothing", async () => {
+    h.creatorInfo.mockResolvedValue({ ...CREATOR, publishing: false });
+    await mount(<TikTokHub />);
+    expect(text()).toContain("Posting to TikTok opens once TikTok approves Peakhour");
+  });
+
+  it("shows no notice once the api says publishing is on", async () => {
+    h.creatorInfo.mockResolvedValue({ ...CREATOR, publishing: true });
+    await mount(<TikTokHub />);
+    expect(text()).toContain("Acme Bakes");
+    expect(text()).not.toContain("Posting to TikTok opens once");
+  });
+
   it("an item with no choices reads Approved and offers Post to TikTok, which opens the sheet", async () => {
     h.listItems.mockResolvedValue({ items: [item()] });
     await mount(<TikTokHub />);

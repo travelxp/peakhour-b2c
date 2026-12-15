@@ -15,7 +15,6 @@ const ANALYTICS = read("../../../../../components/inbox/results-view.tsx");
 const HUB = read("./page.tsx");
 const HOOK = read("../../../../../hooks/use-wa-analytics.ts");
 const PEAKS = read("../../peaks/page.tsx");
-const LINKEDIN = read("../../ads/_components/linkedin-ads-panel.tsx");
 
 describe("the WhatsApp results page", () => {
   it("says the figures are for information and that credits are for the assistant's work, not for these results", () => {
@@ -66,12 +65,5 @@ describe("the rate card sentence", () => {
   it("no longer speaks of an outcome that is charged each time it happens", () => {
     expect(PEAKS).toContain("The Peaks each task costs when it runs — or, for a task that happens as an event (a boost, an X message), each time it happens.");
     expect(PEAKS).not.toContain("or, for an outcome, each time it happens");
-  });
-});
-
-describe("the LinkedIn qualified-lead column", () => {
-  it("calls them qualified leads, not billable ones", () => {
-    expect(LINKEDIN).toContain('title="Qualified leads · cost per qualified lead (spend ÷ qualified leads)"');
-    expect(LINKEDIN).not.toContain("Billable qualified leads");
   });
 });

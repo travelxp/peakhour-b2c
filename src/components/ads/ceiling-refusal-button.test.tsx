@@ -16,7 +16,7 @@ describe("CeilingRefusalButton with named campaigns (NC-3)", () => {
   it("shows each as a link above the button", () => {
     const fix = ceilingRefusalFix("BUDGET_ENVELOPE_EXCEEDED", { committedCampaigns: [{ platform: "linkedin", name: "TEST CAMPAIGN", status: "paused" }] })!;
     const out = renderToStaticMarkup(<CeilingRefusalButton fix={fix} />);
-    expect(out).toContain('href="/dashboard/growth/campaigns?channel=linkedin"');
+    expect(out).toContain('href="/dashboard/growth/campaigns"');
     expect(out).toContain("LinkedIn · TEST CAMPAIGN · paused");
     expect(out).toContain("Change ceiling");
   });

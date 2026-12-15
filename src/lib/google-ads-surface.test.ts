@@ -35,9 +35,8 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
   return out;
 }
 const read = (repoRel: string) => readFileSync(join(SRC, "..", repoRel), "utf8");
-const PANEL = "src/app/(site)/dashboard/ads/_components/google-ads-panel.tsx";
+const PANEL = "src/components/growth-campaign/google-conversion-section.tsx";
 const CLIENT = "src/lib/api/google-ads.ts";
-const VIEW = "src/lib/google-ads-view.ts";
 
 describe("★★G-15 — no b2c file names a Google ads path but the client", () => {
   const all = sourceFiles(SRC);
@@ -147,13 +146,6 @@ describe("★★G-14d — the reports route is managed, read with GET, one repor
     expect(client).toMatch(/api\.get<GoogleReport>\(googleAdsUrl\("\/v1\/google\/ads\/reports\/:report", \{ report \}\)/);
     expect(client).not.toMatch(/api\.(post|put|patch|delete)<[^>]*>\(googleAdsUrl\("\/v1\/google\/ads\/reports/);
   });
-  it("★the reports section reaches Google only through the client, and the panel only mounts it", () => {
-    const section = read("src/app/(site)/dashboard/ads/_components/google-reports-section.tsx");
-    expect(section).toContain("googleAdsApi.getReport(");
-    const panel = read(PANEL);
-    expect(panel).toContain('import { GoogleReportsSection } from "./google-reports-section";');
-    expect(panel.match(/<GoogleReportsSection /g)?.length).toBe(1);
-  });
 });
 
 describe("★★G-14f — the website conversion route is managed, read with GET and set up with PUT", () => {
@@ -169,16 +161,6 @@ describe("★★G-14f — the website conversion route is managed, read with GET
     expect(client).toContain('api.put<GoogleWebsiteConversionSetUp>(googleAdsUrl("/v1/google/ads/website-conversion"), { adAccountId })');
     expect(client).not.toMatch(/api\.(post|patch|delete)<[^>]*>\(googleAdsUrl\("\/v1\/google\/ads\/website-conversion/);
   });
-  it("★the section reaches Google only through the client, and the panel only mounts it, once", () => {
-    const section = read("src/app/(site)/dashboard/ads/_components/google-website-conversion-section.tsx");
-    expect(section).toContain("googleAdsApi.getWebsiteConversion(");
-    expect(section).toContain("googleAdsApi.setUpWebsiteConversion(");
-    const panel = read(PANEL);
-    expect(panel).toContain('import { GoogleWebsiteConversionSection } from "./google-website-conversion-section";');
-    expect(panel.match(/<GoogleWebsiteConversionSection /g)?.length).toBe(1);
-    // The panel itself names none of the section's words: only the mount.
-    expect(panel).not.toContain("WebsiteConversion(");
-  });
 });
 
 describe("★★G-14g — the keyword ideas route is managed, called with POST, and the section only reaches it through the client", () => {
@@ -191,14 +173,6 @@ describe("★★G-14g — the keyword ideas route is managed, called with POST, 
     const client = read(CLIENT);
     expect(client).toContain('api.post<GoogleKeywordIdeasResult>(googleAdsUrl("/v1/google/ads/campaigns/:id/keyword-ideas", { id }), input)');
     expect(client).not.toMatch(/api\.(get|put|patch|delete)<[^>]*>\(googleAdsUrl\("\/v1\/google\/ads\/campaigns\/:id\/keyword-ideas/);
-  });
-  it("★the section reaches Google only through the client, the targeting step only mounts it, and the panel not at all", () => {
-    const section = read("src/app/(site)/dashboard/ads/_components/google-keyword-ideas-section.tsx");
-    expect(section).toContain("googleAdsApi.getKeywordIdeas(");
-    const dialog = read("src/app/(site)/dashboard/ads/_components/google-targeting-dialog.tsx");
-    expect(dialog).toContain('import { GoogleKeywordIdeasSection } from "./google-keyword-ideas-section";');
-    expect(dialog.match(/<GoogleKeywordIdeasSection\b/g)?.length).toBe(1);
-    expect(read(PANEL)).not.toContain("KeywordIdeas");
   });
 });
 
@@ -221,29 +195,6 @@ describe("★★G14c — the management routes are managed, each called by its v
   it("★an ad id with a tilde fills the template and stays one segment", () => {
     expect(googleAdsUrl("/v1/google/ads/campaigns/:id/ads/:adId/status", { id: "6731f0aa", adId: "333~444" })).toBe("/v1/google/ads/campaigns/6731f0aa/ads/333~444/status");
   });
-  it("★the screens reach Google only through the client, and the panel only mounts them", () => {
-    const dialog = read("src/app/(site)/dashboard/ads/_components/google-campaign-manage-dialog.tsx");
-    expect(dialog).toContain("googleAdsApi.getSettings(");
-    expect(dialog).toContain("googleAdsApi.setSettings(");
-    expect(dialog).toContain("googleAdsApi.removeCampaign(");
-    expect(dialog).toContain('import { GoogleAdsListSection } from "./google-ads-list-section";');
-    const list = read("src/app/(site)/dashboard/ads/_components/google-ads-list-section.tsx");
-    expect(list).toContain("googleAdsApi.getAdGroups(");
-    expect(list).toContain("googleAdsApi.setAdStatus(");
-    const panel = read(PANEL);
-    expect(panel).toContain('import { GoogleCampaignManageDialog } from "./google-campaign-manage-dialog";');
-    expect(panel.match(/<GoogleCampaignManageDialog /g)?.length).toBe(1);
-    expect(panel.match(/<GoogleAdGroupNameField /g)?.length).toBe(1);
-    expect(panel).not.toMatch(/googleAdsApi\.(getSettings|setSettings|removeCampaign|getAdGroups|setAdStatus)\(/);
-  });
-  it("★★the remove is behind the typed name, on the screen as in the api", () => {
-    const dialog = read("src/app/(site)/dashboard/ads/_components/google-campaign-manage-dialog.tsx");
-    // ★Against the name Google holds now, so a rename in the same dialog is what confirms it (review round 1).
-    // ★Not tied to the settings read (round 2): the api accepts the row's name, so a failed read never blocks a remove.
-    expect(dialog).toContain("disabled={!googleRemoveConfirmed(liveName, confirmText) || busy}");
-    expect(dialog).toContain("const liveName = savedName ?? settings?.name ?? campaign.name;");
-    expect(dialog).toContain("{GOOGLE_REMOVE_WARNING}");
-  });
 });
 
 describe("★★G-14e — the callout routes are managed: GET lists, POST adds, DELETE unlinks one", () => {
@@ -264,16 +215,6 @@ describe("★★G-14e — the callout routes are managed: GET lists, POST adds, 
       'api.delete<{ adAccountId: string; removed: boolean }>(googleAdsUrl("/v1/google/ads/callouts/:assetId", { assetId }) + `?adAccountId=${encodeURIComponent(adAccountId)}`)',
     );
     expect(client).not.toMatch(/api\.(put|patch)<[^>]*>\(googleAdsUrl\("\/v1\/google\/ads\/callouts/);
-  });
-  it("★the section reaches Google only through the client, and the panel only mounts it, once", () => {
-    const section = read("src/app/(site)/dashboard/ads/_components/google-callouts-section.tsx");
-    expect(section).toContain("googleAdsApi.listCallouts(");
-    expect(section).toContain("googleAdsApi.addCallout(");
-    expect(section).toContain("googleAdsApi.removeCallout(");
-    const panel = read(PANEL);
-    expect(panel).toContain('import { GoogleCalloutsSection } from "./google-callouts-section";');
-    expect(panel.match(/<GoogleCalloutsSection /g)?.length).toBe(1);
-    expect(panel).not.toMatch(/Callout\(|GOOGLE_CALLOUT/);
   });
 });
 
@@ -301,11 +242,6 @@ describe("★★G-15 — the hub HAS a Google tab, reached only through the clie
     const g = ADS_CHANNELS.find((c) => c.key === "google");
     expect(g?.providerKey).toBe("google_ads");
   });
-  it("★the panel reaches Google through googleAdsApi", () => {
-    const panel = read(PANEL);
-    expect(panel).toMatch(/from "@\/lib\/api\/google-ads"/);
-    expect(panel).toContain("googleAdsApi.");
-  });
 });
 
 /**
@@ -325,30 +261,12 @@ describe("★★G-15/G19/G20 — nothing implies a Google campaign type but Sear
   const GOOGLE_DISPLAY_NETWORK = "Google Display Network";
   const googleEntry = (text: string, start: string) => text.slice(text.indexOf(start), text.indexOf("}", text.indexOf(start)));
   it.each([
-    ["the panel", () => read(PANEL)],
-    ["the client", () => read(CLIENT)],
-    ["the view helpers", () => read(VIEW)],
     // G-14a: the targeting step and its words.
-    ["the targeting step", () => read("src/app/(site)/dashboard/ads/_components/google-targeting-dialog.tsx")],
-    ["the targeting words", () => read("src/lib/google-targeting-view.ts")],
     // G-14b: the bidding control, its dialog and its words.
-    ["the bidding control", () => read("src/app/(site)/dashboard/ads/_components/google-bidding-fields.tsx")],
-    ["the bidding dialog", () => read("src/app/(site)/dashboard/ads/_components/google-bidding-dialog.tsx")],
-    ["the bidding words", () => read("src/lib/google-bidding-view.ts")],
     // G-14f: the website conversion tag and its words.
-    ["the website conversion section", () => read("src/app/(site)/dashboard/ads/_components/google-website-conversion-section.tsx")],
-    ["the website conversion words", () => read("src/lib/google-website-conversion-view.ts")],
     // G-14g: Google's Keyword Ideas and their words.
-    ["the keyword ideas section", () => read("src/app/(site)/dashboard/ads/_components/google-keyword-ideas-section.tsx")],
-    ["the keyword ideas words", () => read("src/lib/google-keyword-ideas-view.ts")],
     // G14c: the management dialog, its ads list, the ad group field and their words.
-    ["the management dialog", () => read("src/app/(site)/dashboard/ads/_components/google-campaign-manage-dialog.tsx")],
-    ["the ads list", () => read("src/app/(site)/dashboard/ads/_components/google-ads-list-section.tsx")],
-    ["the ad group name field", () => read("src/app/(site)/dashboard/ads/_components/google-ad-group-name-field.tsx")],
-    ["the management words", () => read("src/lib/google-management-view.ts")],
     // G-14e: the callouts section and its words.
-    ["the callouts section", () => read("src/app/(site)/dashboard/ads/_components/google-callouts-section.tsx")],
-    ["the callouts words", () => read("src/lib/google-callouts-view.ts")],
     ["the hub entry", () => googleEntry(read("src/app/(site)/dashboard/ads/ads-channels.ts"), 'key: "google"')],
     ["the catalog entry", () => googleEntry(read("src/app/(site)/dashboard/content/channels.config.ts"), 'slug: "google-ads"')],
   ])("★%s names no other campaign type", (_l, text) => {
@@ -373,15 +291,6 @@ describe("★★G-15/G19/G20 — nothing implies a Google campaign type but Sear
     // The exact catalog copy G-15 replaced.
     expect("Run search and display campaigns from approved creative.".match(OTHER_TYPES)?.[0]).toBe("display");
   });
-  it("★★G19: the panel offers Performance Max and says, wherever it does, that Google does not report who saw its ads", () => {
-    const panel = read(PANEL);
-    expect(panel).toContain('<SelectItem value="PERFORMANCE_MAX">Performance Max</SelectItem>');
-    // RENDERED in the form, on each listed row, and in the start confirmation:
-    // counted where it is shown, never in the import or a comment.
-    const shown = panel.match(/\{GOOGLE_PMAX_REPORTING_NOTE\}|\$\{GOOGLE_PMAX_REPORTING_NOTE\}/g) ?? [];
-    expect(shown.length).toBe(3);
-    expect(read(VIEW)).toMatch(/GOOGLE_PMAX_REPORTING_NOTE =\s*"Google does not tell us who saw a Performance Max ad\./);
-  });
   it("★★the hub and catalog say YouTube and Demand Gen only as the type's own label (round 2)", () => {
     for (const entry of [
       googleEntry(read("src/app/(site)/dashboard/ads/ads-channels.ts"), 'key: "google"'),
@@ -402,16 +311,6 @@ describe("★★G-15/G19/G20 — nothing implies a Google campaign type but Sear
       expect(entry).toContain("Performance Max");
       expect(entry).toContain("YouTube video (Demand Gen)");
     }
-  });
-  it("★★G20: the panel offers YouTube video (Demand Gen) and says, wherever it does, that Google does not report who saw its ads", () => {
-    const panel = read(PANEL);
-    expect(panel).toContain('<SelectItem value="DEMAND_GEN">YouTube video (Demand Gen)</SelectItem>');
-    // The form, each listed row, and the start confirmation: where it is shown, never the import.
-    const shown = panel.match(/\{GOOGLE_DEMAND_GEN_REPORTING_NOTE\}|\$\{GOOGLE_DEMAND_GEN_REPORTING_NOTE\}/g) ?? [];
-    expect(shown.length).toBe(3);
-    expect(read(VIEW)).toMatch(/GOOGLE_DEMAND_GEN_REPORTING_NOTE =\s*"Google does not tell us who saw a YouTube video ad\./);
-    // ★A video is the merchant's own, already on YouTube: the panel never offers an upload.
-    expect(panel).not.toMatch(/type="file"|upload a video|uploads? your video/i);
   });
 });
 

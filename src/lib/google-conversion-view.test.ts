@@ -181,13 +181,13 @@ describe("refusals, each with its reason", () => {
   });
 });
 
-/** The panel wires the module: the create is only reachable through the confirmation. */
-describe("the panel", () => {
+/** The card wires the module: the create is only reachable through the confirmation. */
+describe("the Tracking card", () => {
   const panel = readFileSync(
-    fileURLToPath(new URL("../app/(site)/dashboard/ads/_components/google-ads-panel.tsx", import.meta.url)),
+    fileURLToPath(new URL("../components/growth-campaign/google-conversion-section.tsx", import.meta.url)),
     "utf8",
   );
-  const section = panel.slice(panel.indexOf("function ConversionTrackingSection"), panel.indexOf("function CampaignsSection"));
+  const section = panel;
   it("★the section was found", () => expect(section.length).toBeGreaterThan(1000));
   it("★★a create (no id) is sent from one place only — the confirmation's button", () => {
     const creates = [...section.matchAll(/choose\.mutate\(undefined\)/g)];
@@ -215,7 +215,8 @@ describe("the panel", () => {
     expect(section).toContain("query.isError && !query.data ? (");
   });
   it("the section is mounted per account", () => {
-    expect(panel).toMatch(/<ConversionTrackingSection key=\{`conv-\$\{account\.id\}`\} account=\{account\} \/>/);
+    const setup = readFileSync(fileURLToPath(new URL("../components/growth-campaign/conversion-setup.tsx", import.meta.url)), "utf8");
+    expect(setup).toMatch(/<GoogleConversionTrackingSection key=\{`conv-\$\{account\.id\}`\} account=\{account\} \/>/);
   });
   it("the consent and secondary notes are shown", () => {
     expect(section).toContain("GOOGLE_CONVERSION_CONSENT_NOTE");

@@ -82,7 +82,7 @@ export function fixHref(planId: string, c: Pick<PlanChannelResult, "channel" | "
   const fix = c.fix;
   if (!fix) return undefined;
   const base = `${PLAN_PATH}?draft=${encodeURIComponent(planId)}`;
-  if (fix.target === "connect") return `/dashboard/growth/campaigns?channel=${c.channel}#manage-campaigns`;
+  if (fix.target === "connect") return "/dashboard/integrations";
   if (fix.target === "settings") return `${base}&tab=${c.channel}${fix.settingKey ? `&setting=${encodeURIComponent(fix.settingKey)}` : ""}#plan-settings`;
   return `${base}#${SECTION[fix.target]}`;
 }

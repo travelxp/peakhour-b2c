@@ -25,7 +25,7 @@ export function primaryTabs({ homeHref }: { homeHref: string }): MobileTab[] {
     copyHref: "/dashboard/overview",
     prefixes: [homeHref],
   };
-  const growth: MobileTab = { key: "growth", href: GROWTH_HOME, copyHref: "/dashboard/growth", prefixes: [GROWTH_HOME, "/dashboard/ads"] };
+  const growth: MobileTab = { key: "growth", href: GROWTH_HOME, copyHref: "/dashboard/growth", prefixes: [GROWTH_HOME] };
   const inbox: MobileTab = { key: "inbox", href: "/dashboard/inbox", copyHref: "/dashboard/inbox", prefixes: ["/dashboard/inbox"] };
   return [
     home,

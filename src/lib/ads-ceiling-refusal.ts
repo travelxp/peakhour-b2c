@@ -36,7 +36,7 @@ export function committedCampaignLinks(details: unknown): CommittedCampaignLink[
     if (!c || typeof c.platform !== "string" || !Object.hasOwn(PLATFORM_LABEL, c.platform)) continue;
     const name = typeof c.name === "string" && c.name.trim() !== "" ? c.name.trim() : "Unnamed campaign";
     const status = typeof c.status === "string" && c.status !== "" ? ` · ${c.status}` : "";
-    out.push({ label: `${PLATFORM_LABEL[c.platform]} · ${name}${status}`, href: `${CAMPAIGNS_ROUTE}?channel=${c.platform}` });
+    out.push({ label: `${PLATFORM_LABEL[c.platform]} · ${name}${status}`, href: CAMPAIGNS_ROUTE });
   }
   return out;
 }
