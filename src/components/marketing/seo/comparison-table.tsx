@@ -2,7 +2,7 @@ import { Check, CircleHelp, FileQuestion, Minus, X } from "lucide-react";
 import { PeakhourWordmark } from "@/components/shared/peakhour-logo";
 import { cn } from "@/lib/utils";
 import type { CellValue, ComparisonCell, ComparisonContent, ComparisonVendor } from "./content-types";
-import { linkCls } from "./styles";
+import { linkCls } from "./kx-styles";
 import { linkAttrs, safeHref } from "./safe-href";
 
 /**
@@ -128,7 +128,7 @@ export function ComparisonTable({ comparison }: { comparison: ComparisonContent 
         </thead>
         <tbody role="rowgroup" className="grid gap-3 md:table-row-group">
           {rows.map((r) => (
-            <tr key={r.dimension} role="row" className="block rounded-2xl border bg-card p-4 md:table-row md:rounded-none md:border-0 md:border-b md:bg-transparent md:p-0">
+            <tr key={r.dimension} role="row" className="block rounded-[20px] border bg-card p-4 md:table-row md:rounded-none md:border-0 md:border-b md:bg-transparent md:p-0">
               <th role="rowheader" scope="row" className="block pb-3 text-base font-extrabold md:table-cell md:px-3 md:py-4 md:align-top md:text-[15px]">
                 {r.dimension}
               </th>

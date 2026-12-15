@@ -41,7 +41,7 @@ export function PlatformChooser({ platforms, showLimits = true }: { platforms: P
             )}
           </>
         );
-        const cls = "group flex h-full flex-col gap-2.5 rounded-2xl border bg-card p-5";
+        const cls = "group flex h-full flex-col gap-2.5 rounded-[20px] border bg-card p-5";
         return (
           <li key={p.surface}>
             {p.href ? (

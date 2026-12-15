@@ -1,7 +1,7 @@
 import { CircleCheck, Clock3, FlaskConical, PauseCircle } from "lucide-react";
 import type { ReleaseStatus } from "@/lib/seo/types";
 import { cn } from "@/lib/utils";
-import { cardCls } from "./styles";
+import { cardCls } from "./kx-styles";
 import { statusMeta, TONE_CLASS } from "./status-meta";
 
 const ICON = { ok: CircleCheck, warn: FlaskConical, mute: Clock3 } as const;

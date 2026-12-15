@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { preload } from "react-dom";
 import type { PageRecord } from "@/lib/seo/types";
 import { cn } from "@/lib/utils";
 import { ContextualLinks } from "./contextual-links";
@@ -9,7 +10,7 @@ import { FaqSection } from "./faq-section";
 import { PageHero } from "./page-hero";
 import { ProofStrip } from "./proof-strip";
 import { Section } from "./section";
-import { cardCls } from "./styles";
+import { cardCls } from "./kx-styles";
 
 /**
  * What every template shares: the draft ribbon, the hero (H1 from the PageRecord, the direct answer from the
@@ -30,10 +31,11 @@ export function Frame({
   heroProof?: boolean;
   children: ReactNode;
 }) {
+  preload("/concept/fonts/instrument.woff2", { as: "font", type: "font/woff2", crossOrigin: "anonymous" });
   const heroArt = art ?? (heroProof && content.proof ? <ProofStrip proof={content.proof} /> : undefined);
   return (
     // pb-16 on a draft keeps the fixed ribbon off the last lines of the page.
-    <main className={isDraftPage(page) ? "pb-16" : undefined}>
+    <main className={cn("kx", isDraftPage(page) && "pb-16")}>
       <DraftRibbon page={page} />
       <PageHero
         crumbs={content.crumbs}
@@ -66,7 +68,7 @@ export function Frame({
 export function FactsCard({ title, facts, className }: { title: string; facts: { label: string; value: ReactNode }[]; className?: string }) {
   return (
     <aside aria-label={title} className={cn(cardCls, "p-5 shadow-[var(--daylight-shadow)] sm:p-6", className)}>
-      <p className="text-sm font-extrabold uppercase tracking-[0.12em] text-muted-foreground">{title}</p>
+      <p className="kx-kick">{title}</p>
       <dl className="mt-3 grid gap-3">
         {facts.map((f) => (
           <div key={f.label} className="flex items-baseline justify-between gap-4 border-b pb-3 last:border-b-0 last:pb-0">
@@ -97,7 +99,7 @@ export function Bullets({ items, className }: { items: string[]; className?: str
 export function ListCard({ title, items }: { title: string; items: string[] }) {
   return (
     <div className={cn(cardCls, "p-5 sm:p-6")}>
-      <h3 className="text-lg font-extrabold tracking-tight">{title}</h3>
+      <h3 className="text-xl tracking-[-0.03em]">{title}</h3>
       <Bullets items={items} className="mt-3" />
     </div>
   );

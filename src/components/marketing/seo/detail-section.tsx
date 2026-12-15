@@ -3,7 +3,7 @@ import type { DetailSectionContent } from "./content-types";
 import { Bullets } from "./frame";
 import { Section } from "./section";
 import { safeHref } from "./safe-href";
-import { cardCls, linkCls } from "./styles";
+import { cardCls, linkCls } from "./kx-styles";
 
 /** Three columns when the count divides by three, four when it divides by four, else two. */
 function columnsClass(n: number): string {

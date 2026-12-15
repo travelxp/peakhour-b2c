@@ -12,7 +12,7 @@ export function ProofStrip({ proof, className }: { proof: ProofContent; classNam
   return (
     <figure
       className={cn(
-        "relative overflow-hidden rounded-3xl border bg-card p-4 shadow-[var(--daylight-shadow)] sm:p-5",
+        "relative overflow-hidden rounded-[24px] border bg-card p-4 shadow-[var(--daylight-shadow)] sm:p-5",
         className,
       )}
     >

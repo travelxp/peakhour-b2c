@@ -29,7 +29,7 @@ import { JsonLd } from "./json-ld";
 import { PlatformChooser } from "./platform-chooser";
 import { ProofStrip } from "./proof-strip";
 import { Section } from "./section";
-import { cardCls, linkCls } from "./styles";
+import { cardCls, linkCls } from "./kx-styles";
 import { WorkflowSteps } from "./workflow-steps";
 import { linkAttrs, safeHref } from "./safe-href";
 
@@ -355,7 +355,7 @@ export function ComparisonPage({ page, content }: { page: PageRecord; content: C
         <ComparisonTable comparison={comparison} />
       </Section>
       <Section id="pricing" eyebrow="Pricing" title={`Pricing as listed on each vendor's page, seen ${pricing.asOf}.`}>
-        <div className="overflow-x-auto rounded-2xl border">
+        <div className="overflow-x-auto rounded-[20px] border">
           <table className="w-full min-w-0 border-collapse text-left text-sm sm:text-[15px]">
             <caption className="sr-only">
               Pricing as listed on each vendor&apos;s page, seen {pricing.asOf}; each row states its currency and region

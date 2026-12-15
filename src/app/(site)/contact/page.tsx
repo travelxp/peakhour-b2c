@@ -1,4 +1,5 @@
 import Link from "next/link";
+import "@/components/concept/concept.css";
 import { Header } from "@/components/shared/header";
 import { Footer } from "@/components/shared/footer";
 import { pageMeta } from "@/lib/seo/metadata";
@@ -78,7 +79,7 @@ export default function ContactPage() {
     <div className="flex min-h-screen supports-[min-height:100dvh]:min-h-dvh flex-col">
       <Header />
 
-      <main className="flex-1">
+      <main className="kx flex-1">
         {/* Hero */}
         <section className="bg-[linear-gradient(180deg,var(--daylight-hero)_0%,var(--background)_92%)]">
           <div className={`${wrap} py-10 sm:py-14 lg:py-16`}>

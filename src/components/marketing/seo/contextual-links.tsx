@@ -21,7 +21,7 @@ export function ContextualLinks({ links, className }: { links: LinkItem[]; class
         <li key={l.href} className="sm:max-lg:[&:last-child:nth-child(odd)]:col-span-2">
           <Link
             href={safeHref(l.href)}
-            className="group flex h-full flex-col gap-1.5 rounded-2xl border bg-card p-4 transition-all hover:-translate-y-1 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none motion-reduce:hover:translate-y-0"
+            className="group flex h-full flex-col gap-1.5 rounded-[20px] border bg-card p-4 transition-all hover:-translate-y-1 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none motion-reduce:hover:translate-y-0"
           >
             <span className="flex items-center gap-2 font-extrabold tracking-tight">
               {l.label}

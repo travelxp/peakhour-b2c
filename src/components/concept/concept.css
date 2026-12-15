@@ -565,3 +565,47 @@
 .cx .jump{display:flex;gap:8px;flex-wrap:wrap;margin-top:28px}
 .cx .jump a{font:600 14px var(--bf);padding:8px 14px;border-radius:999px;border:1px solid var(--stone);background:#fff;text-decoration:none;min-height:40px;display:inline-flex;align-items:center}
 .cx .jump a:hover{border-color:var(--ink)}
+
+/*
+ * Shared templates (the SEO kit: Frame, hub, directory, feature, compare, guide, integration and the other registry pages).
+ * `.kx` is NOT `.cx`: those pages are Tailwind, so instead of element resets (which would beat every utility) this scope maps
+ * the daylight tokens to the concept's Ink, Day and Peak, and sets the concept fonts. Header and Footer sit outside it.
+ */
+.kx{--kx-paper:#FBFAF7;--background:#F6F5F1;--foreground:#16140F;--card:#fff;--card-foreground:#16140F;--muted:#EFEDE6;--muted-foreground:#5E5A52;
+ --accent:#EFEDE6;--secondary:#EFEDE6;--border:#E3E0D8;--input:#E3E0D8;--ring:#FFC21A;
+ --brand:#FFC21A;--brand-strong:#8A5200;--brand-soft:#FFF1CC;--brand-ink:#8A5200;--brand-contrast:#16140F;--brand-label:#5E5A52;
+ --brand-gradient:linear-gradient(#FFC21A,#FFC21A);
+ --ink:#16140F;--ink-2:#24221D;--on-ink:#F6F5F1;--on-ink-dim:#BEB9AD;--ink-line:rgb(246 245 241 / 14%);
+ --daylight-hero:#FFF8E4;--daylight-amber:#FFC21A;--daylight-ok:#0F6A42;--daylight-ok-soft:#E3F5EC;--daylight-ok-ink:#0F6A42;
+ --daylight-warn-soft:#FFF1CC;--daylight-warn-ink:#8A5200;
+ --daylight-shadow:0 1px 0 rgba(22,20,15,.04),0 0 0 1px rgba(22,20,15,.07),0 24px 60px rgba(22,20,15,.10);
+ --hf:"Instrument Sans","Bricolage Grotesque",system-ui,sans-serif;--mf:"Geist Mono",ui-monospace,monospace;
+ font-family:var(--hf);background:var(--background);color:var(--foreground);-webkit-font-smoothing:antialiased}
+.kx :is(h1,h2,h3,h4){font-family:var(--hf);font-weight:600;text-wrap:balance}
+.kx-kick{display:inline-flex;align-items:center;gap:10px;font:500 13px/1 "Geist Mono",ui-monospace,monospace;color:var(--deep,#8A5200)}
+.kx-kick::before{content:"";width:18px;height:1.5px;background:currentColor}
+.kx-kick-on-ink{color:#FFC21A}
+.kx :is(a,button,summary):focus-visible{outline:3px solid #FFC21A;outline-offset:3px}
+.kx-btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:50px;padding:0 24px;border-radius:999px;font:600 16px "Instrument Sans","Bricolage Grotesque",system-ui,sans-serif;text-decoration:none;cursor:pointer;border:1.5px solid transparent;transition:transform .2s,background .2s,box-shadow .2s;white-space:nowrap}
+.kx-btn:hover{transform:translateY(-2px)}
+.kx-pk{background:#FFC21A;color:#16140F}
+.kx-pk:hover{box-shadow:0 10px 30px rgba(255,194,26,.45)}
+.kx-ln{border-color:currentColor;background:transparent;color:inherit}
+.kx-ln:hover{background:rgba(22,20,15,.06)}
+.kx-fin{background:#FFC21A;color:#16140F;padding:clamp(64px,8vw,112px) 0}
+.kx-fin .kx-fin-in{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,440px);gap:clamp(40px,6vw,90px);align-items:center}
+.kx-fin h2{font-size:clamp(40px,5.6vw,80px);line-height:.95;letter-spacing:-.045em}
+.kx-jf{background:#16140F;color:#F6F5F1;border-radius:24px;padding:32px;display:grid;gap:16px}
+.kx-jf p{color:#BEB9AD}
+.kx-jf .kx-btn{width:100%;min-height:54px}
+.kx-jf .kx-ln{border-color:#33302A;color:#F6F5F1}
+.kx-jf .kx-ln:hover{background:rgba(246,245,241,.08)}
+.kx-faq details{border-bottom:1px solid #E3E0D8}
+.kx-faq summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;gap:20px;padding:22px 0;font:600 clamp(18px,1.6vw,21px) "Instrument Sans","Bricolage Grotesque",system-ui,sans-serif;letter-spacing:-.015em}
+.kx-faq summary::-webkit-details-marker{display:none}
+.kx-faq summary::after{content:"+";font:400 26px/1 "Instrument Sans","Bricolage Grotesque",system-ui,sans-serif;transition:transform .3s}
+.kx-faq details[open] summary::after{transform:rotate(45deg)}
+.kx-faq summary h3{font:inherit;letter-spacing:inherit}
+.kx-faq details p{padding:0 0 22px;color:#5E5A52;max-width:640px}
+@media(max-width:900px){.kx-fin .kx-fin-in{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){.kx-btn,.kx-faq summary::after{transition:none}.kx-btn:hover{transform:none}}

@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { Breadcrumbs } from "./breadcrumbs";
 import type { Crumb, Cta } from "./content-types";
-import { eyebrowCls, ghostBtn, primaryBtn, wrap } from "./styles";
+import { eyebrowCls, ghostBtn, primaryBtn, wrap } from "./kx-styles";
 import { safeHref } from "./safe-href";
 
 /**
@@ -35,18 +35,18 @@ export function PageHero({
       <div
         className={cn(
           wrap,
-          "grid grid-cols-1 items-center gap-8 py-8 sm:py-12",
-          art && "lg:grid-cols-[1.05fr_0.95fr] lg:gap-14 lg:py-16",
+          "grid grid-cols-1 items-center gap-8 pb-[clamp(48px,6vw,80px)] pt-8 sm:pt-12",
+          art && "lg:grid-cols-[1.05fr_0.95fr] lg:gap-14 lg:pt-16",
         )}
       >
         <div className={cn("min-w-0", !art && "max-w-3xl")}>
           <Breadcrumbs crumbs={crumbs} />
           <p className={cn(eyebrowCls, crumbs.length > 1 && "mt-5")}>{eyebrow}</p>
-          <h1 className="mt-3 text-[2.2rem] font-black leading-[1.04] tracking-[-0.04em] text-balance sm:text-5xl lg:text-[3.5rem]">
+          <h1 className={cn("mt-4 text-[clamp(44px,6.8vw,100px)] leading-[.95] tracking-[-0.055em] text-balance", art && "lg:text-[clamp(44px,5vw,76px)]")}>
             {h1}
           </h1>
-          <p className="mt-4 max-w-xl text-lg text-foreground/80 sm:text-xl">{directAnswer}</p>
-          <div className="mt-6 flex flex-wrap items-center gap-3">
+          <p className="mt-5 max-w-[620px] text-[clamp(18px,1.6vw,21px)] text-muted-foreground">{directAnswer}</p>
+          <div className="mt-8 flex flex-wrap items-center gap-3">
             <Link href={safeHref(primaryCta.href)} className={primaryBtn}>
               {primaryCta.label}
               <ArrowRight className="size-4 transition-transform group-hover:translate-x-1 motion-reduce:transition-none" aria-hidden />

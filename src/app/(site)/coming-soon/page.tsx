@@ -1,4 +1,5 @@
 import Link from "next/link";
+import "@/components/concept/concept.css";
 import type { Metadata } from "next";
 import { ArrowRight } from "lucide-react";
 import { ShopifyHeroDemo } from "@/components/marketing/shopify/shopify-hero-demo";
@@ -75,7 +76,7 @@ export default function ComingSoonPage() {
       <div className="bg-[linear-gradient(180deg,var(--daylight-hero)_0%,var(--background)_92%)]">
         <LaunchTopBar />
       </div>
-      <main className="flex-1">
+      <main className="kx flex-1">
         <div className="bg-[linear-gradient(180deg,var(--daylight-hero)_-40%,var(--background)_92%)]">
           {/* Hero: what Peakhour does, and the product doing it */}
           <section className={cn(launchWrap, "grid grid-cols-1 items-center gap-10 pb-14 pt-6 sm:pt-10 lg:grid-cols-[1fr_1.05fr] lg:gap-14 lg:pb-20")}>
