@@ -486,7 +486,6 @@
 .cx .ph-film .poster{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .cx .ph-film .pbtn{position:absolute;inset:0;display:grid;place-items:center;background:rgba(22,20,15,.28);border:0;cursor:pointer;color:var(--day)}
 .cx .ph-film .pbtn span{display:inline-flex;gap:12px;align-items:center;background:var(--peak);color:var(--ink);font:600 16px var(--bf);padding:14px 22px;border-radius:999px}
-.cx .ph-film .soon-note{position:absolute;left:16px;bottom:14px;font:500 12.5px var(--mf);color:#fff}
 /* status chips beside team members and the stack strip */
 .cx .role .chip{margin-left:8px;vertical-align:middle}
 .cx .mq span.soon{color:#6B665C}

@@ -8,7 +8,7 @@ import { withCatalogCta } from "@/components/marketing/seo/hub-route";
 import { IntegrationBrandIcon } from "@/components/marketing/integration-brand";
 import { ConceptRoot } from "@/components/concept/root";
 import { ConceptFaq } from "@/components/concept/faq";
-import { FilmEmbed } from "@/components/concept/film-embed";
+import { SiteVideo } from "@/components/concept/site-video";
 import { HomeInbox } from "@/components/concept/home-inbox";
 import { HomeStage } from "@/components/concept/home-stage";
 import { HomeTogether } from "@/components/concept/home-together";
@@ -227,7 +227,7 @@ export default async function Home({
               <p className="lede">Our launch film, start to finish: one store, five jobs, one platform.</p>
               <p className="len">2 minutes · sound on</p>
             </div>
-            <FilmEmbed />
+            <SiteVideo name="launch-film" />
           </div>
         </section>
 
