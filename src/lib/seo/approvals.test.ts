@@ -49,9 +49,9 @@ describe("approvals.ts, the file the api edits by text", () => {
     }
   });
 
-  it("seeds exactly the pages published before approvals began (53)", () => {
+  it("seeds exactly the pages published before approvals began (54)", () => {
     const before = PAGES.filter((p) => p.editorialStatus === "published" && p.indexable && capabilitiesSatisfied(p)).map((p) => p.pageId).sort();
-    expect(before).toHaveLength(53);
+    expect(before).toHaveLength(54);
     expect(PAGE_APPROVALS.map((r) => r.pageId)).toEqual(before);
   });
 });

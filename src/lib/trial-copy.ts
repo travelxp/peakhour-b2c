@@ -70,6 +70,13 @@ export function trialStart(mode: SignupModeInput, trialDays: number | null | und
 /** The sentence for a trial that starts on approval; the same words wherever a page needs one. */
 export const approvedTrialSentence = (trialDays: number) => `When you’re approved, your first business starts with a ${trialDays}-day free trial.`;
 
+/** The sentence that says when the first business's trial starts, for a page that gives it one line; null without a trial or an open/gated door. */
+export function trialStartSentence(mode: SignupModeInput, trialDays: number | null | undefined): string | null {
+  const when = trialStart(mode, trialDays);
+  if (when === "none") return null;
+  return when === "now" ? `Your first business starts with a ${trialDays}-day free trial.` : approvedTrialSentence(trialDays as number);
+}
+
 /** Whether a trial may be promised: `suiteTrialDays` served a length. */
 export function hasTrial(trialDays: number | null | undefined): trialDays is number {
   return typeof trialDays === "number" && trialDays > 0;
