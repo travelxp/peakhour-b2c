@@ -32,6 +32,7 @@ import { ApiError } from "@/lib/api";
 import { rewriteContent } from "@/lib/api/content";
 import { insertAtCaret } from "@/lib/composer/caret";
 import { scheduler } from "@/lib/scheduler/client";
+import { describeAttempt } from "@/lib/scheduler/publish-now";
 import { detectTimezone } from "@/lib/scheduler/format";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
 import {
@@ -258,13 +259,8 @@ export function MetaComposer({ channel, postingTo, brief }: MetaComposerProps) {
       const { items } = await scheduler.listItems({ planId: target.planId, limit: 1 }).catch(() => ({ items: [] }));
       const item = items[0];
       if (result.published) return { channel, ...publishedLink(channel) };
-      const reason = item?.attempts?.at(-1)?.errorMessage;
-      const willRetry = result.outcome === "transient_error" || result.outcome === "rate_limited";
-      return {
-        failed:
-          (reason ? `${rules.label} said: ${reason.trim().replace(/[.\s]+$/, "")}. ` : `${rules.label} did not take the post. `) +
-          (willRetry ? "We will try again shortly; you can follow it on the calendar." : "You can see it on the calendar."),
-      };
+      const d = describeAttempt(rules.label, result, item);
+      return { failed: d.state === "published" ? "" : d.message };
     },
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ["scheduler:items"] });
