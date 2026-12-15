@@ -565,3 +565,43 @@
 .cx .jump{display:flex;gap:8px;flex-wrap:wrap;margin-top:28px}
 .cx .jump a{font:600 14px var(--bf);padding:8px 14px;border-radius:999px;border:1px solid var(--stone);background:#fff;text-decoration:none;min-height:40px;display:inline-flex;align-items:center}
 .cx .jump a:hover{border-color:var(--ink)}
+
+/* Help centre (/help): search and topic list, from the artifact's help.html */
+.cx .hs{width:100%;max-width:640px;min-height:58px;border-radius:999px;border:1.5px solid var(--ink);padding:0 24px;font:17px var(--bf);margin-top:30px;background:#fff;color:var(--ink)}
+.cx .hg{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:36px;align-items:start}
+.cx .hi2{background:#fff;border:1px solid var(--stone);border-radius:18px;padding:0 20px}
+.cx .hi2[hidden]{display:none}
+.cx .hi2 summary{list-style:none;cursor:pointer;display:flex;gap:14px;align-items:center;padding:18px 0;font:600 19px var(--hf)}
+.cx .hi2 summary::-webkit-details-marker{display:none}
+.cx .hi2 img{width:36px;height:36px;object-fit:contain}
+.cx .hi2 p{color:var(--ash);padding:0 0 18px 50px}
+@media(max-width:760px){.cx .hg{grid-template-columns:1fr}}
+
+/* Legal documents (LegalPage): the artifact's page head and reading column. The document's own markup is untouched
+   (a golden test pins its words), so the rhythm is set here, by element, and wins over the Tailwind classes it carries. */
+.cx .lg-head{padding:clamp(48px,6vw,88px) 0 clamp(32px,4vw,56px);border-bottom:1px solid var(--stone)}
+.cx .lg-head h1{margin-top:18px;font-size:clamp(42px,5.6vw,80px)}
+.cx .lg-stamp{display:inline-flex;margin-top:24px;padding:7px 14px;border-radius:999px;background:#F1EEE7;color:var(--ink);font:600 14px var(--bf)}
+.cx .lg-main{padding:clamp(32px,5vw,64px) 0 clamp(56px,8vw,112px)}
+.cx .lg-grid{display:block}
+@media(min-width:1024px){.cx .lg-grid.has-toc{display:grid;grid-template-columns:15rem minmax(0,1fr);gap:56px;align-items:start}}
+.cx .lg-toc{margin-bottom:32px;border:1px solid var(--stone);border-radius:18px;background:#fff}
+.cx .lg-toc summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;gap:12px;padding:14px 18px;font:600 15px var(--bf)}
+.cx .lg-toc summary::-webkit-details-marker{display:none}
+.cx .lg-toc ol{border-top:1px solid var(--stone);padding:10px 18px}
+.cx .lg-rail{display:none}
+@media(min-width:1024px){.cx .lg-toc{display:none}.cx .lg-rail{display:block}}
+.cx .lg-rail-in{position:sticky;top:96px;max-height:calc(100dvh - 8rem);overflow-y:auto;padding-right:8px}
+.cx .lg-rail p{font:500 12px/1 var(--mf);letter-spacing:.08em;text-transform:uppercase;color:var(--ash);margin-bottom:14px}
+.cx .lg-list{list-style:none;margin:0;padding:0;font-size:14px}
+.cx .lg-list a{display:block;padding:7px 8px;margin:0 -8px;border-radius:8px;color:var(--ash);text-decoration:none}
+.cx .lg-list a:hover{background:#F1EEE7;color:var(--ink)}
+.cx .lg-doc{max-width:46rem}
+.cx .legal-body{font-size:17px;line-height:1.7;color:var(--ash)}
+.cx .legal-body > section + section{border-top:1px solid var(--stone);padding-top:40px}
+.cx .legal-body h2{font:600 clamp(26px,2.6vw,32px)/1.12 var(--hf);letter-spacing:-.035em;color:var(--ink);scroll-margin-top:96px}
+.cx .legal-body h3{margin-top:28px;font:600 20px/1.3 var(--hf);letter-spacing:-.02em;color:var(--ink);scroll-margin-top:96px}
+.cx .legal-body p,.cx .legal-body ul,.cx .legal-body ol{margin-top:14px}
+.cx .legal-body strong{color:var(--ink)}
+.cx .legal-body a{color:var(--ink);font-weight:600;text-decoration:underline;text-decoration-color:var(--peak);text-decoration-thickness:2px;text-underline-offset:3px}
+.cx .legal-body a:hover{text-decoration-color:var(--ink)}

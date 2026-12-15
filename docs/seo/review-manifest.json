@@ -790,6 +790,23 @@
       "reviewedBy": null
     },
     {
+      "pageId": "help",
+      "path": "/help",
+      "family": "core",
+      "title": "Help Centre - Peakhour",
+      "editorialStatus": "published",
+      "devUrl": "https://dev.peakhour.ai/help",
+      "claims": [],
+      "contentHash": "sha256:2922ece21efebba4257ce3d83255be6f9434cf8ebf5e43488e4bf4b8ad4d38d5",
+      "approval": {
+        "source": "placeholder",
+        "reviewer": "owner",
+        "approvedAt": "2026-12-15",
+        "contentHash": "sha256:2922ece21efebba4257ce3d83255be6f9434cf8ebf5e43488e4bf4b8ad4d38d5"
+      },
+      "reviewedBy": null
+    },
+    {
       "pageId": "home",
       "path": "/",
       "family": "core",

@@ -8,10 +8,10 @@ import { RevealObserver } from "./reveal";
  * fonts (Bricolage Grotesque, Instrument Sans, Geist Mono, from /public/concept/fonts) live under `.cx`, so the Header
  * and Footer around it, and every other page, are not restyled.
  */
-export function ConceptRoot({ children }: { children: ReactNode }) {
+export function ConceptRoot({ children, className }: { children: ReactNode; className?: string }) {
   preload("/concept/fonts/instrument.woff2", { as: "font", type: "font/woff2", crossOrigin: "anonymous" });
   return (
-    <div className="cx">
+    <div className={className ? `cx ${className}` : "cx"}>
       <a href="#main" className="skip">
         Skip to content
       </a>

@@ -419,6 +419,15 @@ export const PAGES: readonly PageRecord[] = [
     cta: { label: "Contact us", href: "/contact", kind: "contact" },
   }),
   page({
+    pageId: "help",
+    path: "/help",
+    h1: "How can we help?",
+    title: "Help Centre - Peakhour",
+    description: "Answers on getting started, the shop assistant, COD confirmations, approvals, Google, Peaks and deleting your data.",
+    cta: { label: "Contact us", href: "/contact", kind: "contact" },
+    relatedIds: ["contact", "legal.data.deletion", "trust.data.processing", "peaks"],
+  }),
+  page({
     pageId: "legal.privacy",
     path: "/privacy-policy",
     h1: "Privacy Policy",

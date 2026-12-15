@@ -75,7 +75,7 @@ function StatusBlock({
   }
 
   return (
-    <section className={`rounded-lg border p-5 ${tone}`}>
+    <section className={`rounded-[18px] border bg-white p-5 ${tone}`}>
       <h2 className="text-lg font-semibold text-foreground">{heading}</h2>
       <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{body}</p>
       <dl className="mt-4 space-y-1 text-xs text-muted-foreground">
@@ -109,6 +109,7 @@ export default async function DataDeletionPage({
   return (
     <LegalPage
       title="Data Deletion"
+      kicker="Data deletion"
       lastUpdated={SITE.helpLastUpdated}
       aboveBody={
         code ? (
