@@ -516,19 +516,25 @@ export function DirectoryPage({ page, content }: { page: PageRecord; content: Di
  * says. And no card carries its own "Limit:" footnote: every limit is gathered, once each, in one "What it does not do"
  * block, so a twelve-card page does not read as a wall of small print.
  */
-export function HubPage({ page, content }: { page: PageRecord; content: HubContent }) {
-  const shipped = content.items.filter((i) => i.status === "live" || i.status === "beta");
-  const coming = content.items.filter((i) => i.status !== "live" && i.status !== "beta");
-  const limits = hubLimits(content);
-  // The hub's publishable feature and integration pages, from the registry's relatedIds, so a page appears here the
-  // moment it is publishable and never before. Anything the hub already links in "Related pages" is left out (no duplicates).
+/**
+ * The hub's publishable feature and integration pages, from the registry's relatedIds, so a page appears here the
+ * moment it is publishable and never before. Anything the hub already links in "Related pages" is left out (no duplicates).
+ */
+export function hubChildren(page: PageRecord, content: HubContent): { label: string; href: string; note?: string }[] {
   const already = new Set(content.related.map((l) => l.href));
-  const children = page.relatedIds
+  return page.relatedIds
     .map((id) => PAGES.find((p) => p.pageId === id))
     .filter((p): p is PageRecord => !!p && (p.family === "feature" || p.family === "integration") && isPublishable(p))
     .map((p) => ({ label: cardLabel(p), href: pathFor(p.pageId), note: p.description }))
     .filter((l) => !already.has(l.href))
     .slice(0, 6);
+}
+
+export function HubPage({ page, content }: { page: PageRecord; content: HubContent }) {
+  const shipped = content.items.filter((i) => i.status === "live" || i.status === "beta");
+  const coming = content.items.filter((i) => i.status !== "live" && i.status !== "beta");
+  const limits = hubLimits(content);
+  const children = hubChildren(page, content);
   return (
     <Frame
       page={page}

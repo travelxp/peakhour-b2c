@@ -10,11 +10,11 @@ Each lane ticks its own row in its PR.
 | --- | --- | --- |
 | index | `/` | yes (lane 0) |
 | shopify | `/shopify` | yes (lane 0) |
-| commerce | `/commerce` | no |
-| content | `/content` | no |
-| growth | `/growth` | no |
-| support | `/support` | no |
-| presence | `/presence` | no |
+| commerce | `/commerce` | yes (lane A) |
+| content | `/content` | yes (lane A) |
+| growth | `/growth` | yes (lane A) |
+| support | `/support` | yes (lane A) |
+| presence | `/presence` | yes (lane A) |
 | integrations | `/integrations` | no |
 | pricing | `/pricing` | no |
 | peaks | `/peaks` | no |
@@ -41,3 +41,17 @@ Each lane ticks its own row in its PR.
   (`.thoughts.big`, `.prob .after`), hero bottom padding, `.lgo`. Not taken because no artifact page uses them any more:
   journey, drag-to-compare, shared-context ring v3.3, hero film, `.snd`, `.playb` (the film uses `SiteVideo`), the nav
   additions (`.shp-tab`, `.clockr`, nav spacing), since the site keeps its own nav.
+
+## Pillar pages (lane A)
+
+`/commerce /content /growth /support /presence` share one component set (`src/components/concept/pillar-page.tsx`, sample screens in
+`pillar-mocks.tsx`, the route in `pillar-route.tsx`). Each page is a record in `src/content/pages/pillar-concept.ts` (the artifact's
+words; every job and page status is read from the capability records) beside its HubContent (claims, limits, related links), which a
+"What works today" band prints. Where the artifact says more than the records allow, the page says the narrower thing:
+
+- Support is Coming soon (WhatsApp support assistant is in development); COD confirmations (Commerce) are live.
+- Presence is Beta; Search watch is Coming soon (Search Console is in development).
+- Content connects to Facebook Pages, Instagram, LinkedIn, X and Beehiiv (live in the records); TikTok shows only when the catalog
+  publishes it; WordPress, YouTube and Threads are soon.
+- Growth: Meta Ads and X Ads today; LinkedIn Ads, Google Ads and TikTok Ads are soon.
+- Commerce catalogue checks: thin descriptions, missing photos and gaps in details (what the audit checks), not Google price mismatches.

@@ -21,12 +21,12 @@
       "editorialStatus": "published",
       "devUrl": "https://dev.peakhour.ai/commerce",
       "claims": [],
-      "contentHash": "sha256:9f15b478c10fedd3235aa394be37d445e12f901ba0b0d2263c3c400ea8b67617",
+      "contentHash": "sha256:29fa20f419c134fba73837b283a6682f171160b44c3bd807c326cfb2be550a9b",
       "approval": {
         "source": "placeholder",
         "reviewer": "owner",
-        "approvedAt": "2026-11-26",
-        "contentHash": "sha256:9f15b478c10fedd3235aa394be37d445e12f901ba0b0d2263c3c400ea8b67617"
+        "approvedAt": "2026-12-15",
+        "contentHash": "sha256:29fa20f419c134fba73837b283a6682f171160b44c3bd807c326cfb2be550a9b"
       },
       "reviewedBy": null
     },
@@ -535,12 +535,12 @@
           "status": "live"
         }
       ],
-      "contentHash": "sha256:3e4b472c09d69e216c8eb27a2345fb3f77bbdc1a6937e5eca06f7693bce11afd",
+      "contentHash": "sha256:8d534902907322d556c62f3bbd30c90432aa036ae0277e05ec101acdc84907eb",
       "approval": {
         "source": "placeholder",
         "reviewer": "owner",
-        "approvedAt": "2026-11-15",
-        "contentHash": "sha256:3e4b472c09d69e216c8eb27a2345fb3f77bbdc1a6937e5eca06f7693bce11afd"
+        "approvedAt": "2026-12-15",
+        "contentHash": "sha256:8d534902907322d556c62f3bbd30c90432aa036ae0277e05ec101acdc84907eb"
       },
       "reviewedBy": null
     },
@@ -768,12 +768,12 @@
           "status": "live"
         }
       ],
-      "contentHash": "sha256:caf383726e8eddebb67e42423f6ffb8f96673b3ff9133ff4c548b0e31d1966ec",
+      "contentHash": "sha256:fe5a4acb86a900299117edd0f4b62f0a07330bf4de22a92c08ca54af78cac383",
       "approval": {
         "source": "placeholder",
         "reviewer": "owner",
-        "approvedAt": "2026-11-15",
-        "contentHash": "sha256:caf383726e8eddebb67e42423f6ffb8f96673b3ff9133ff4c548b0e31d1966ec"
+        "approvedAt": "2026-12-15",
+        "contentHash": "sha256:fe5a4acb86a900299117edd0f4b62f0a07330bf4de22a92c08ca54af78cac383"
       },
       "reviewedBy": null
     },
@@ -1284,12 +1284,12 @@
           "status": "beta"
         }
       ],
-      "contentHash": "sha256:519c0ac229edaad39a1da0f317befa0ca2c163ebd2b7076fe8596b522a6b80c2",
+      "contentHash": "sha256:fca38d7aed317c25f3be2f609559820c856187806ab3262b922248c2d2c27a78",
       "approval": {
         "source": "placeholder",
         "reviewer": "owner",
-        "approvedAt": "2026-11-15",
-        "contentHash": "sha256:519c0ac229edaad39a1da0f317befa0ca2c163ebd2b7076fe8596b522a6b80c2"
+        "approvedAt": "2026-12-15",
+        "contentHash": "sha256:fca38d7aed317c25f3be2f609559820c856187806ab3262b922248c2d2c27a78"
       },
       "reviewedBy": null
     },
@@ -6322,12 +6322,12 @@
           "status": "live"
         }
       ],
-      "contentHash": "sha256:2f2b92bec60060bf0b3d2951aeb0ae2f1f0750427d072db35c400b15a269595d",
+      "contentHash": "sha256:a5e3d07caf8dde2242cfde688c371ccdfeafe6cc6da1d58ca7f3d0d11a93f187",
       "approval": {
         "source": "placeholder",
         "reviewer": "owner",
-        "approvedAt": "2026-11-15",
-        "contentHash": "sha256:2f2b92bec60060bf0b3d2951aeb0ae2f1f0750427d072db35c400b15a269595d"
+        "approvedAt": "2026-12-15",
+        "contentHash": "sha256:a5e3d07caf8dde2242cfde688c371ccdfeafe6cc6da1d58ca7f3d0d11a93f187"
       },
       "reviewedBy": null
     },

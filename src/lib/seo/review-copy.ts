@@ -11,6 +11,7 @@ import { HOW_IT_WORKS } from "@/content/pages/how-it-works";
 import { FASHION_APPAREL } from "@/content/pages/industry-fashion-apparel";
 import { INTEGRATION_CONTENT } from "@/content/pages/integrations";
 import { peaksContent } from "@/content/pages/peaks";
+import { PILLAR_CONCEPTS } from "@/content/pages/pillar-concept";
 import { PRESENCE } from "@/content/pages/presence";
 import { SUPPORT } from "@/content/pages/support";
 import { CONTENT as SF_AI_BLOG_GENERATOR } from "@/content/pages/shopify.features.ai.blog.generator";
@@ -49,11 +50,11 @@ export const PAGE_COPY: Readonly<Record<string, unknown>> = {
   home: { modules: HOME_MODULES, content: homeContent("") },
   peaks: peaksContent(true),
   "how.it.works": HOW_IT_WORKS,
-  presence: PRESENCE,
-  commerce: COMMERCE,
-  content: CONTENT_HUB,
-  support: SUPPORT,
-  growth: GROWTH,
+  presence: { hub: PRESENCE, concept: PILLAR_CONCEPTS.presence },
+  commerce: { hub: COMMERCE, concept: PILLAR_CONCEPTS.commerce },
+  content: { hub: CONTENT_HUB, concept: PILLAR_CONCEPTS.content },
+  support: { hub: SUPPORT, concept: PILLAR_CONCEPTS.support },
+  growth: { hub: GROWTH, concept: PILLAR_CONCEPTS.growth },
   about: ABOUT,
   industries: INDUSTRIES,
   guides: GUIDES,
