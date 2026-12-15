@@ -6,6 +6,7 @@ import { PEAKHOUR_SUMMIT } from "@/content/pages/feature-peakhour-summit";
 import { FEATURE_CONTENT } from "@/content/pages/features";
 import { GROWTH } from "@/content/pages/growth";
 import { COD_GUIDE } from "@/content/pages/guide-whatsapp-cod-confirmation";
+import { helpTopics } from "@/content/pages/help";
 import { HOME_MODULES, homeContent } from "@/content/pages/home";
 import { HOW_IT_WORKS } from "@/content/pages/how-it-works";
 import { FASHION_APPAREL } from "@/content/pages/industry-fashion-apparel";
@@ -48,6 +49,7 @@ if (!isAuthoredMode()) {
  */
 export const PAGE_COPY: Readonly<Record<string, unknown>> = {
   home: { modules: HOME_MODULES, content: homeContent("") },
+  help: helpTopics({ trialSentence: null, peaksIncluded: null }),
   peaks: peaksContent(true),
   "how.it.works": HOW_IT_WORKS,
   presence: { hub: PRESENCE, concept: PILLAR_CONCEPTS.presence },

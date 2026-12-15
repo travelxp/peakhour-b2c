@@ -15,13 +15,13 @@ Each lane ticks its own row in its PR.
 | growth | `/growth` | yes (lane A) |
 | support | `/support` | yes (lane A) |
 | presence | `/presence` | yes (lane A) |
-| integrations | `/integrations` | no |
-| pricing | `/pricing` | no |
-| peaks | `/peaks` | no |
-| help | `/help` | no |
-| privacy | `/privacy-policy` | no |
-| terms | `/terms` | no |
-| data-deletion | `/data-deletion` | no |
+| integrations | `/integrations` | yes (lane B, hub only) |
+| pricing | `/pricing` | yes (lane B) |
+| peaks | `/peaks` | yes (lane B) |
+| help | `/help` | yes (lane C) |
+| privacy | `/privacy-policy` | yes (lane C) |
+| terms | `/terms` | yes (lane C) |
+| data-deletion | `/data-deletion` | yes (lane C) |
 
 ## Rules every page follows
 
@@ -55,3 +55,27 @@ words; every job and page status is read from the capability records) beside its
   publishes it; WordPress, YouTube and Threads are soon.
 - Growth: Meta Ads and X Ads today; LinkedIn Ads, Google Ads and TikTok Ads are soon.
 - Commerce catalogue checks: thin descriptions, missing photos and gaps in details (what the audit checks), not Google price mismatches.
+
+## Lane B notes (pricing, Peaks, integrations hub)
+
+Left out of the artifact on purpose: the billing toggle and its own price card (the shared `ConceptPriceCard` already prints the monthly and
+yearly price and the Peaks allowance from the catalog); the Peaks estimator (its rates are illustrative, "to be confirmed" in the artifact);
+every "To confirm" placeholder; the artifact's hard-coded rupee prices, "50,000" and "14 days". The Support job "Draft a tricky reply" is
+left out because it leans on the shared inbox, which is coming soon. The hub lists the catalog's connectors, so it also shows connectors the
+artifact does not (for example Ghost or Mailchimp) with the status the catalog gives them.
+## Lane C: Help and legal pages (2026-12-15)
+
+- The artifact's privacy, terms and data-deletion pages are placeholders ("[To be provided]", "Placeholder page" note), so
+  none of their copy is published. The repo's legal text is kept word for word (pinned by `legal-golden.json`); only the
+  layout moved: `LegalPage` now renders inside `.cx` (page head, 46rem reading column, contents rail, "Last updated" stamp).
+  Cookie policy and `/help/data-retention` use the same component and follow.
+- Differences the owner should know about: the artifact's terms page quotes a rupee price and "14 days free"; the repo's
+  terms have no such lines and pricing and trial wording come from the catalog. The artifact's lede lines ("How Peakhour
+  handles...", "The agreement between you and Media Worldwide Limited...") are not added: they are copy the legal team
+  has not reviewed.
+- `/help` is new (registry id `help`, `src/content/pages/help.ts`). Reworded from the artifact: the trial sentence and the
+  Peaks allowance come from the catalog; "delivery times" is dropped from the shop assistant line (only catalogue and
+  policies are claimed); the CONFIRM line uses the approved home wording (the "within the time shown" clause is not
+  backed). "Talk to a person" uses the general contact address and /contact: the artifact's WhatsApp number and hours were
+  "[To be provided]".
+

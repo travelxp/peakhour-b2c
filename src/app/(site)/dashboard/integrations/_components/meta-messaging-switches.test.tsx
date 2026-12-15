@@ -189,8 +189,16 @@ describe("MetaMessagingSwitches", () => {
   it("another Peakhour business uses the Page: disabled with that line and no Reconnect", async () => {
     await mount(status({ pages: [page({ messenger: { available: true, enabled: false, otherBusiness: true } })] }));
     expect(sw("messenger")!.disabled).toBe(true);
-    expect(why("messenger")).toContain("Another Peakhour business");
+    expect(why("messenger")).toBe("This Page's messages go to another Peakhour business. To get them here, turn them off there first, or contact support.");
     expect(container.querySelector('[data-testid="dm-why-messenger"] button')).toBeNull();
+  });
+
+  it("names the business when the api does (same organisation), for Messenger and Instagram", async () => {
+    const held = { available: true, enabled: false, otherBusiness: true, otherBusinessName: "Second Shop" };
+    await mount(status({ pages: [page({ messenger: held, instagram: held })] }));
+    expect(why("messenger")).toBe("This Page's messages go to Second Shop. To get them here, turn them off there first.");
+    expect(why("instagram")).toBe("This Instagram account's messages go to Second Shop. To get them here, turn them off there first.");
+    expect(sw("instagram")!.disabled).toBe(true);
   });
 
   it("an enabled channel can always be switched off, and shows no reason", async () => {

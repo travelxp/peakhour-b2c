@@ -694,3 +694,94 @@
 .cx .ppg .rv2.low{background:#FDEDEA}
 .cx .ppg .stars.off{color:#6B665C}
 .cx .ppg .fin2 .btn.ln{color:var(--day);border-color:#33302A}
+/* Pricing, Peaks and Integrations (lane B), taken from the artifact's page styles, scoped under .cx. */
+.cx .phx{padding:clamp(56px,7vw,100px) 0;background:radial-gradient(70% 70% at 80% 20%,color-mix(in srgb,var(--tint,var(--peak)) 16%,transparent),transparent 70%)}
+.cx .phx h1{font-size:clamp(44px,6vw,88px);margin-top:18px}
+.cx .phx h1 .y{display:block;color:var(--deep)}
+.cx .st3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;margin-top:40px}
+.cx .st3>div{padding:26px;border-radius:20px;background:#fff;border:1px solid var(--stone)}
+.cx .st3 b{width:40px;height:40px;border-radius:50%;background:var(--ink);color:var(--peak);display:grid;place-items:center;font:500 15px var(--mf)}
+.cx .st3 h3{font-size:22px;margin-top:20px}.cx .st3 p{color:var(--ash);margin-top:6px}
+.cx .many{display:flex;justify-content:space-between;align-items:end;gap:30px;flex-wrap:wrap}
+.cx .wal{width:100%;max-width:460px;margin:0 auto}
+.cx .wbd{padding:20px}.cx .wtop{display:flex;justify-content:space-between;align-items:center}
+.cx .wtop .big{font-size:46px;letter-spacing:-.05em;display:block;line-height:1}.cx .wtop small{color:var(--ash);font-size:13.5px}
+.cx .wtop .emo{width:84px}
+.cx .wbar{display:flex;height:12px;border-radius:6px;overflow:hidden;background:#ECE8E0;margin-top:20px}
+.cx .wleg{display:grid;grid-template-columns:1fr 1fr;gap:8px 16px;margin-top:16px;font-size:13.5px}
+.cx .wleg span{display:flex;gap:8px;align-items:center}.cx .wleg i{width:9px;height:9px;border-radius:50%}.cx .wleg b{margin-left:auto;font-weight:500;font-size:12.5px}
+.cx .wnote{margin-top:16px;font:500 12px var(--mf);color:#6B665C}
+.cx .pu{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px;margin-top:44px}
+.cx .pu>div{background:#fff;border:1px solid var(--stone);border-radius:20px;padding:20px}
+.cx .pu img{width:52px;height:52px;object-fit:contain}.cx .pu h3{font-size:20px;margin-top:12px}
+.cx .pu ul{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:10px}
+.cx .pu li{display:flex;justify-content:space-between;gap:10px;align-items:center;font-size:14px;color:var(--ash)}
+.cx .pu em{display:flex;gap:3px}.cx .pu em i{width:7px;height:7px;border-radius:50%;background:#E3E0D8}
+.cx .pu .sz1 i:nth-child(-n+1),.cx .pu .sz2 i:nth-child(-n+2),.cx .pu .sz3 i{background:var(--ink)}
+.cx .packs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:40px}
+.cx .pack{position:relative;background:#fff;border:1px solid var(--stone);border-radius:20px;padding:26px;display:flex;flex-direction:column;gap:6px}
+.cx .pack.best{box-shadow:0 0 0 2px var(--peak)}
+.cx .pack .chip{position:absolute;top:-12px;left:22px}
+.cx .pack h3{font-size:22px}.cx .pack .pk-amt{font:500 clamp(34px,3.4vw,44px)/1.1 var(--mf);letter-spacing:-.04em;margin-top:10px}
+.cx .pack .pk-amt small{font:500 14px var(--bf);color:var(--ash);letter-spacing:0;margin-left:6px}
+.cx .pack p{color:var(--ash);font-size:15px}
+.cx .flt{display:flex;gap:6px;flex-wrap:wrap;margin-top:36px}
+.cx .flt button{font:600 14px var(--bf);padding:9px 16px;border-radius:999px;border:1px solid var(--stone);background:#fff;cursor:pointer;min-height:40px;color:var(--ink)}
+.cx .flt button[aria-pressed=true]{background:var(--ink);color:var(--day);border-color:var(--ink)}
+.cx .ig{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:28px}
+.cx .it{background:#fff;border:1px solid var(--stone);border-radius:20px;padding:22px;display:flex;flex-direction:column}
+.cx .it[hidden]{display:none}
+.cx .ih{display:flex;justify-content:space-between;align-items:center}
+.cx .lo{width:48px;height:48px;border-radius:12px;background:#fff;box-shadow:0 0 0 1px var(--stone);display:grid;place-items:center}.cx .lo img{width:26px;height:26px;object-fit:contain}
+.cx .it h2{font-size:22px;margin-top:16px}.cx .it .c{font:500 12px var(--mf);color:var(--deep);margin-top:4px}
+.cx .it p{color:var(--ash);font-size:15px;margin-top:6px}
+.cx .it .more{margin-top:12px;font-size:14.5px;color:var(--ink);text-decoration:underline}
+.cx .pe{display:flex;gap:6px;margin-top:auto;padding-top:14px}.cx .pe img{height:28px;width:auto}
+.cx .none{color:var(--ash);margin-top:28px}
+@media(max-width:1100px){.cx .pu{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:900px){.cx .st3{grid-template-columns:1fr}.cx .pu{grid-template-columns:1fr 1fr}.cx .packs{grid-template-columns:1fr}.cx .ig{grid-template-columns:1fr 1fr}}
+@media(max-width:520px){.cx .pu{grid-template-columns:1fr}.cx .ig{grid-template-columns:1fr}}
+/* Help centre (/help): search and topic list, from the artifact's help.html */
+.cx .hs{width:100%;max-width:640px;min-height:58px;border-radius:999px;border:1.5px solid var(--ink);padding:0 24px;font:17px var(--bf);margin-top:30px;background:#fff;color:var(--ink)}
+.cx .hg{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:36px;align-items:start}
+.cx .hi2{background:#fff;border:1px solid var(--stone);border-radius:18px;padding:0 20px}
+.cx .hi2[hidden]{display:none}
+.cx .hi2 summary{list-style:none;cursor:pointer;display:flex;gap:14px;align-items:center;padding:18px 0;font:600 19px var(--hf)}
+.cx .hi2 summary::-webkit-details-marker{display:none}
+.cx .hi2 img{width:36px;height:36px;object-fit:contain}
+.cx .hi2 p{color:var(--ash);padding:0 0 18px 50px}
+@media(max-width:760px){.cx .hg{grid-template-columns:1fr}}
+
+/* Legal documents (LegalPage): the artifact's page head and reading column. The document's own markup is untouched
+   (a golden test pins its words), so the rhythm is set here, by element, and wins over the Tailwind classes it carries. */
+.cx .lg-head{padding:clamp(48px,6vw,88px) 0 clamp(32px,4vw,56px);border-bottom:1px solid var(--stone)}
+.cx .lg-head h1{margin-top:18px;font-size:clamp(42px,5.6vw,80px)}
+.cx .lg-stamp{display:inline-flex;margin-top:24px;padding:7px 14px;border-radius:999px;background:#F1EEE7;color:var(--ink);font:600 14px var(--bf)}
+.cx .lg-main{padding:clamp(32px,5vw,64px) 0 clamp(56px,8vw,112px)}
+.cx .lg-grid{display:block}
+@media(min-width:1024px){.cx .lg-grid.has-toc{display:grid;grid-template-columns:15rem minmax(0,1fr);gap:56px;align-items:start}}
+.cx .lg-toc{margin-bottom:32px;border:1px solid var(--stone);border-radius:18px;background:#fff}
+.cx .lg-toc summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;gap:12px;padding:14px 18px;font:600 15px var(--bf)}
+.cx .lg-toc summary::-webkit-details-marker{display:none}
+.cx .lg-toc ol{border-top:1px solid var(--stone);padding:10px 18px}
+.cx .lg-rail{display:none}
+@media(min-width:1024px){.cx .lg-toc{display:none}.cx .lg-rail{display:block}}
+.cx .lg-rail-in{position:sticky;top:96px;max-height:calc(100dvh - 8rem);overflow-y:auto;padding-right:8px}
+.cx .lg-rail p{font:500 12px/1 var(--mf);letter-spacing:.08em;text-transform:uppercase;color:var(--ash);margin-bottom:14px}
+.cx .lg-list{list-style:none;margin:0;padding:0;font-size:14px}
+.cx .lg-list a{display:block;padding:7px 8px;margin:0 -8px;border-radius:8px;color:var(--ash);text-decoration:none}
+.cx .lg-list a:hover{background:#F1EEE7;color:var(--ink)}
+.cx .lg-doc{max-width:46rem}
+.cx .legal-body{font-size:17px;line-height:1.7;color:var(--ash)}
+.cx .legal-body > section + section{border-top:1px solid var(--stone);padding-top:40px}
+.cx .legal-body h2{font:600 clamp(26px,2.6vw,32px)/1.12 var(--hf);letter-spacing:-.035em;color:var(--ink);scroll-margin-top:96px}
+.cx .legal-body h3{margin-top:28px;font:600 20px/1.3 var(--hf);letter-spacing:-.02em;color:var(--ink);scroll-margin-top:96px}
+.cx .legal-body p,.cx .legal-body ul,.cx .legal-body ol{margin-top:14px}
+.cx .legal-body strong{color:var(--ink)}
+.cx .legal-body a{color:var(--ink);font-weight:600;text-decoration:underline;text-decoration-color:var(--peak);text-decoration-thickness:2px;text-underline-offset:3px}
+.cx .legal-body a:hover{text-decoration-color:var(--ink)}
+
+/* The data-deletion status block (above the document, inside .cx): explicit rules so .cx h2 / .cx p do not reach it; the tone classes on the section set its tint. */
+.cx .dd-status h2{font:600 20px/1.3 var(--hf);letter-spacing:-.02em;color:var(--ink)}
+.cx .dd-status p{margin-top:8px;font-size:15px;line-height:1.6;color:var(--ash)}
+.cx .dd-status dl{color:var(--ash)}

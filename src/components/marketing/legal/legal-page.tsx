@@ -1,11 +1,11 @@
 import { Children, cloneElement, Fragment, isValidElement, type ReactElement, type ReactNode } from "react";
 import { Footer } from "@/components/shared/footer";
 import { Header } from "@/components/shared/header";
-import { eyebrowCls, wrap } from "@/components/marketing/seo/styles";
+import { ConceptRoot } from "@/components/concept/root";
 
 /**
  * The shared page for the legal and policy documents (privacy, terms, cookies, data deletion, data retention): Daylight,
- * the minimal header, a readable measure, a table of contents, and a "Last updated" chip.
+ * the minimal header, the concept design (`.cx`: page head, reading column, contents), and a "Last updated" chip.
  *
  * ★IT NEVER TOUCHES THE LEGAL TEXT. The document arrives as `children` and is rendered as it came; this component only
  * adds `id`s to `h2`s that have none (so the table of contents can link to them) and reads the h2 text for the contents
@@ -75,6 +75,7 @@ export function LegalPage({
   title,
   lastUpdated,
   aboveBody,
+  kicker = "Legal",
   children,
 }: {
   title: string;
@@ -82,6 +83,8 @@ export function LegalPage({
   lastUpdated: string;
   /** Live content that is not part of the document (the data-deletion status). */
   aboveBody?: ReactNode;
+  /** The small line above the title; "Legal" unless the page is another kind of document. */
+  kicker?: string;
   children: ReactNode;
 }) {
   const headings: Heading[] = [];
@@ -94,65 +97,58 @@ export function LegalPage({
     <div className="flex min-h-screen supports-[min-height:100dvh]:min-h-dvh flex-col">
       <Header minimal />
 
-      <main className="flex-1">
-        <section className="border-b bg-[linear-gradient(180deg,var(--daylight-hero)_0%,var(--background)_100%)]">
-          <div className={`${wrap} py-8 sm:py-12`}>
-            <p className={eyebrowCls}>Legal</p>
-            <h1 className="mt-3 text-[2rem] font-black leading-[1.06] tracking-[-0.03em] text-balance sm:text-5xl">{title}</h1>
-            <p className="mt-4 inline-flex rounded-full bg-muted px-3.5 py-1.5 text-sm font-semibold text-foreground">
-              Last updated: {lastUpdated}
-            </p>
+      <ConceptRoot className="flex-1">
+        <section className="lg-head">
+          <div className="wrap">
+            <p className="kick">{kicker}</p>
+            <h1>{title}</h1>
+            <p className="lg-stamp">Last updated: {lastUpdated}</p>
           </div>
         </section>
 
-        <div className={`${wrap} py-8 sm:py-12 ${toc ? "lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-14" : ""}`}>
-          {toc && (
-            <>
-              {/* Phone and tablet: one closed row, so the document starts straight away. */}
-              <details className="group mb-8 rounded-2xl border bg-card lg:hidden">
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-                  On this page
-                  <span aria-hidden className="text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none">
-                    ▾
-                  </span>
-                </summary>
-                <TocList headings={headings} className="border-t px-4 py-3" />
-              </details>
-              {/* Desktop: a sticky rail beside the text. */}
-              <nav aria-label="On this page" className="hidden lg:block">
-                <div className="sticky top-24 max-h-[calc(100dvh-8rem)] overflow-y-auto pr-2">
-                  <p className="text-xs font-bold uppercase tracking-[0.16em] text-muted-foreground">On this page</p>
-                  <TocList headings={headings} className="mt-3" />
-                </div>
-              </nav>
-            </>
-          )}
+        <div className="lg-main">
+          <div className={`wrap lg-grid${toc ? " has-toc" : ""}`}>
+            {toc && (
+              <>
+                {/* Phone and tablet: one closed row, so the document starts straight away. */}
+                <details className="lg-toc">
+                  <summary>
+                    On this page
+                    <span aria-hidden>▾</span>
+                  </summary>
+                  <TocList headings={headings} />
+                </details>
+                {/* Desktop: a sticky rail beside the text. */}
+                <nav aria-label="On this page" className="lg-rail">
+                  <div className="lg-rail-in">
+                    <p>On this page</p>
+                    <TocList headings={headings} />
+                  </div>
+                </nav>
+              </>
+            )}
 
-          <article className="min-w-0 max-w-[46rem]">
-            {aboveBody}
-            <div data-legal-body className="legal-body space-y-10">
-              {body}
-            </div>
-          </article>
+            <article className="lg-doc">
+              {aboveBody}
+              <div data-legal-body className="legal-body space-y-10">
+                {body}
+              </div>
+            </article>
+          </div>
         </div>
-      </main>
+      </ConceptRoot>
 
       <Footer />
     </div>
   );
 }
 
-function TocList({ headings, className }: { headings: Heading[]; className?: string }) {
+function TocList({ headings }: { headings: Heading[] }) {
   return (
-    <ol className={`space-y-0.5 text-sm ${className ?? ""}`}>
+    <ol className="lg-list">
       {headings.map((h) => (
         <li key={h.id}>
-          <a
-            href={`#${h.id}`}
-            className="-mx-2 block rounded-md px-2 py-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {h.label}
-          </a>
+          <a href={`#${h.id}`}>{h.label}</a>
         </li>
       ))}
     </ol>
