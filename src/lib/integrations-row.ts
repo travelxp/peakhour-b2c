@@ -2,7 +2,7 @@
  * Connected accounts, one slim row per account (the Console page design, `#acct-accounts`): the words and the one main action of a row,
  * decided from the row the api sent. Pure, so the page stays markup. Nothing here calls the api.
  */
-import { hasConnection, isRecoverableStatus, showsComingSoon } from "@/lib/integration-card-state";
+import { isRecoverableStatus, showsComingSoon } from "@/lib/integration-card-state";
 import { resolveProvider, savedMetaPageId } from "@/lib/integrations-meta";
 
 export interface RowInput {
@@ -100,7 +100,9 @@ export function rowAction(row: RowInput): RowAction {
     return { kind: "none" };
   }
   if (showsComingSoon(row.availability, row.status)) return { kind: "none" };
-  return hasConnection(row.status) ? { kind: "none" } : { kind: "connect" };
+  // Whatever the status says: the Meta cards share one login, so a card that is not connected can carry the login's own "active"
+  // (Facebook connected, ads not). It still needs its own Connect.
+  return { kind: "connect" };
 }
 
 /** The count on a group's heading: "3 connected", "1 account", "2 available". */
