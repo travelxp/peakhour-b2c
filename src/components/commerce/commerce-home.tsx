@@ -12,6 +12,7 @@ import { WorkLog, type WorkLogRow } from "@/components/console/work-log";
 import { ApproveRecButton, RejectRecButton, RoleNotice } from "@/components/commerce/approve-rec-button";
 import { PendingExecutions } from "@/components/commerce/pending-executions";
 import { CommerceGate } from "@/components/commerce/commerce-states";
+import { StoreRequired } from "@/components/commerce/store-required";
 import { useCommerceMoney } from "@/hooks/use-commerce-money";
 import { useLocale } from "@/hooks/use-locale";
 import { useCommerceSummary } from "@/hooks/use-commerce-summary";
@@ -40,6 +41,7 @@ const PRICE_TYPES = new Set(["dead_stock_recovery", "aov_increase", "margin_prot
 export function CommerceHome() {
   return (
     <CommerceGate name="Commerce home" feature="commerce.command_center">
+      <StoreRequired what="Commerce">
       <div className="flex flex-col gap-4">
         <NeedsYouCard />
         <PendingExecutions />
@@ -53,6 +55,7 @@ export function CommerceHome() {
           </Button>
         </div>
       </div>
+      </StoreRequired>
     </CommerceGate>
   );
 }

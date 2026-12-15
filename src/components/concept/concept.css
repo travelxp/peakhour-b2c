@@ -18,6 +18,9 @@
 .cx .wrap{max-width:var(--wrap);margin:0 auto;padding:0 max(5vw,20px)}
 .cx .band{padding:clamp(56px,8vw,112px) 0;position:relative}
 .cx .ink{background:var(--ink);color:var(--day)}
+/* two dark bands in a row (WhatsApp then the film) read as one void of double padding: the second starts where the first ends */
+.cx .band.ink + .band.ink{padding-top:0}
+.cx .band.ink:has(+ .band.ink){padding-bottom:clamp(32px,4vw,56px)}
 .cx .paper{background:var(--paper)}
 .cx .kick{font:500 13px/1 var(--mf);color:var(--deep);display:inline-flex;gap:10px;align-items:center}
 .cx .ink .kick{color:var(--peak)}
