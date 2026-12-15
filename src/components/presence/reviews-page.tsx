@@ -179,7 +179,7 @@ export function ReviewsPage() {
       description="Your reviews, answered here. Publishing a reply is public, so it asks first."
       actions={
         <Button variant="outline" onClick={() => document.getElementById("get-more-reviews")?.scrollIntoView({ behavior: "smooth" })}>
-          Ask for reviews
+          Get more reviews
         </Button>
       }
     >
