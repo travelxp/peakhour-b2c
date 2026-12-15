@@ -16,6 +16,7 @@ import { useStudioAvailability } from "@/hooks/use-studio";
 import { useWaConnection } from "@/hooks/use-wa-conversations";
 import type { StudioSettings } from "@/lib/api/creative";
 import type { SettingsPatch } from "@/lib/api/creative-studio";
+import { WHATSAPP_SETTINGS_HREF } from "@/lib/control-plane";
 import { formatPeaks } from "@/lib/pricing";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { parseCap } from "@/lib/studio-publish";
@@ -156,7 +157,7 @@ export function SettingsView({ settings, proTools, whatsappConnected, canChange,
         onChange={(on) => onPatch({ whatsappUpdates: on })}
       >
         {whatsappConnected === false && (
-          <Link href="/dashboard/settings/whatsapp" className="text-xs font-medium underline underline-offset-2">
+          <Link href={WHATSAPP_SETTINGS_HREF} className="text-xs font-medium underline underline-offset-2">
             {T.whatsapp.connect}
           </Link>
         )}

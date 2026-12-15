@@ -297,23 +297,24 @@ describe("the cache key and the tab", () => {
     expect(conversationKey("org_1", "biz_a", "u_me", "c_1", L)[0]).toBe(CONTROL_PLANE_CONVERSATION_KEY);
   });
 
-  it("[C29] ?tab=conversation and ?tab=activity open their tabs; anything else is settings", () => {
+  it("[C29] ?tab=conversation and ?tab=activity open their tabs, ?tab=settings the numbers; anything else is the conversation", () => {
     expect(whatsappTabFromParam("conversation")).toBe(WHATSAPP_CONVERSATION_TAB);
     expect(whatsappTabFromParam("activity")).toBe(WHATSAPP_ACTIVITY_TAB);
-    expect(whatsappTabFromParam(null)).toBe(WHATSAPP_SETTINGS_TAB);
-    expect(whatsappTabFromParam("conversations")).toBe(WHATSAPP_SETTINGS_TAB);
+    expect(whatsappTabFromParam("settings")).toBe(WHATSAPP_SETTINGS_TAB);
+    expect(whatsappTabFromParam(null)).toBe(WHATSAPP_CONVERSATION_TAB);
+    expect(whatsappTabFromParam("conversations")).toBe(WHATSAPP_CONVERSATION_TAB);
   });
 
-  it("[C30] selecting settings drops ?tab=, and every tab keeps the other parameters", () => {
-    expect(whatsappTabQuery("tab=conversation&x=1", WHATSAPP_SETTINGS_TAB)).toBe("x=1");
-    expect(whatsappTabQuery("x=1", WHATSAPP_CONVERSATION_TAB)).toBe("x=1&tab=conversation");
+  it("[C30] selecting the conversation drops ?tab=, and every tab keeps the other parameters", () => {
+    expect(whatsappTabQuery("tab=settings&x=1", WHATSAPP_CONVERSATION_TAB)).toBe("x=1");
+    expect(whatsappTabQuery("x=1", WHATSAPP_SETTINGS_TAB)).toBe("x=1&tab=settings");
     expect(whatsappTabQuery("tab=conversation", WHATSAPP_ACTIVITY_TAB)).toBe("tab=activity");
   });
 
   it("[C36] the empty state's Numbers & routing link keeps the page's other parameters", () => {
-    const path = WHATSAPP_SETTINGS_HREF;
-    expect(whatsappTabHref(path, "tab=conversation", WHATSAPP_SETTINGS_TAB)).toBe(path);
-    expect(whatsappTabHref(path, "tab=conversation&x=1", WHATSAPP_SETTINGS_TAB)).toBe(`${path}?x=1`);
-    expect(whatsappTabHref(path, "", WHATSAPP_CONVERSATION_TAB)).toBe(`${path}?tab=conversation`);
+    const path = "/dashboard/settings/whatsapp";
+    expect(whatsappTabHref(path, "tab=settings", WHATSAPP_CONVERSATION_TAB)).toBe(path);
+    expect(whatsappTabHref(path, "tab=settings&x=1", WHATSAPP_CONVERSATION_TAB)).toBe(`${path}?x=1`);
+    expect(whatsappTabHref(path, "", WHATSAPP_SETTINGS_TAB)).toBe(WHATSAPP_SETTINGS_HREF);
   });
 });
