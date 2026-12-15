@@ -622,7 +622,7 @@ export function shopifyFaq({
     },
     {
       q: "Will Peakhour change my store without asking?",
-      a: "It changes only what you switch on. Each change appears in your activity feed with an Undo, and the emergency stop pauses its automatic work.",
+      a: "You choose what needs your approval. Turn on autopilot for what doesn’t. Each change appears in your activity feed with an Undo, and the emergency stop pauses its automatic work.",
     },
     {
       q: "How long do you keep conversations?",
