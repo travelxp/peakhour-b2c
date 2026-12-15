@@ -310,7 +310,9 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
             padding-box edge, so without a matching scroll-padding every
             sidebar navigation from a scrolled position parked the page's
             first element flush against the header, eating this inset. */}
-        <div className="flex min-w-0 flex-1 flex-col overflow-auto scroll-pt-4 sm:scroll-pt-6" data-slot="dashboard-scroll">
+        {/* `relative`: an absolute child (every `sr-only` label) must be placed inside this scroller. Without it the label is
+            placed against SidebarInset, is not clipped here, and makes the document itself scroll as well. */}
+        <div className="relative flex min-w-0 flex-1 flex-col overflow-auto scroll-pt-4 sm:scroll-pt-6" data-slot="dashboard-scroll">
           {/* The padding lives on this inner column, not on the scroller, so a sticky tab strip (components/console/tabs-strip)
               sticks flush at the top of the scroll area instead of leaving the page's padding showing above it. */}
           <div className="flex min-w-0 flex-1 flex-col p-4 sm:p-6">
