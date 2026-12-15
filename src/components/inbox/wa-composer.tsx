@@ -31,6 +31,7 @@ import {
   replySuccessNote,
   sentToast,
   replyWindow,
+  teachOfferFor,
   templateContentProblem,
   templateListTruncated,
   templatePayload,
@@ -230,6 +231,8 @@ export function WaComposer({
   replyingAs,
   store,
   customerName,
+  numberState,
+  teachFrom,
 }: {
   threadId: string;
   status: string;
@@ -239,10 +242,17 @@ export function WaComposer({
   store: ComposerStore;
   /** The customer's name, for the Send confirmation; the number is masked when there is none. */
   customerName?: string | null;
+  /** INBOX: `threadNumberState`; "old" = the chat's number is not connected, so there is no box, only the reason. */
+  numberState?: "current" | "old" | "unknown";
+  /**
+   * INBOX: the thread as it stood when this render was made, for "Teach the assistant this answer?". ★READ AT SEND, NOT AT SETTLE: the
+   * send re-reads the thread and a person taking over clears `needsYou`, so the offer is judged on the thread the reply answered.
+   */
+  teachFrom?: Parameters<typeof teachOfferFor>[0]["thread"];
 }) {
   const mem = useComposerMemory(store, threadId);
   const win = windowFor(threadId, useReplyWindow(store, threadId, endsAt));
-  const mode = composerMode({ status, role, window: win, threadId });
+  const mode = composerMode({ status, role, window: win, threadId, numberState });
   // on WhatsApp the note waits until the settings have answered that "Order messages only" is off: until then no assistant is claimed
   const assistant = useChatAssistant(channelOfThreadKey(threadId));
   const showTakesOver = mode.kind !== "readonly" && mode.takesOver && assistant === "replies";
@@ -261,6 +271,7 @@ export function WaComposer({
   /** Send a reply. ★Answers whether it was sent (Inbox rich messages): the attachment and product panels clear only then. */
   async function send(payload: ReplyPayload): Promise<boolean> {
     const sig = replySignature(payload);
+    const offerFrom = teachFrom;
     const prev = store.get(threadId).attempt;
     const attempt = attemptFor(prev, sig, mintIdempotencyKey);
     update({ attempt, error: null, note: null, pending: true });
@@ -268,7 +279,8 @@ export function WaComposer({
       const res = await reply.mutateAsync({ payload, idempotencyKey: attempt.key });
       const channel = channelOfThreadKey(threadId);
       const note = replySuccessNote(res, channel);
-      update((cur) => ({ ...clearAfterSend(cur, sig), attempt: null, error: null, note, pending: false }));
+      const teach = payload.kind === "text" && offerFrom ? teachOfferFor({ thread: offerFrom, sentText: payload.text, duplicate: res.duplicate, key: attempt.key }) : null;
+      update((cur) => ({ ...clearAfterSend(cur, sig), attempt: null, error: null, note, pending: false, ...(teach ? { teach } : {}) }));
       if (!note) toast.success(sentToast(channel));
       return true;
     } catch (e) {

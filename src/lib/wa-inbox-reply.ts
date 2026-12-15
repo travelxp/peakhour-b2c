@@ -205,34 +205,60 @@ export function threadPhoneNumberId(threadId: string): string | null {
 }
 
 export interface ConnectionLike {
+  /** `GET /connection`'s `connected`: false, with no number id, when the business has no WhatsApp connection at all. */
+  connected?: boolean;
   phoneNumberId?: string;
   phoneNumber?: string;
+}
+
+/** INBOX: said instead of a reply box when the chat's number is not the one connected now. The api refuses a send there too (SF14). */
+export const OLD_NUMBER_REASON = "This chat came in on an old number; replies can't be sent from it.";
+
+/**
+ * Whether the connected number is the thread's.
+ *
+ * ★"old" ONLY WHEN THE CONNECTION HAS ANSWERED AND IS ANOTHER NUMBER (or none): while it is loading, or failed to load, nothing is known, and
+ * a reply box is not taken away on a guess (the api still refuses a send from a number that is not connected). A thread with no number in
+ * its id (Messenger, Instagram, X, a malformed id) has no number to compare.
+ */
+export function threadNumberState(threadId: string, conn: ConnectionLike | null | undefined): "current" | "old" | "unknown" {
+  const pnid = threadPhoneNumberId(threadId);
+  if (!pnid || !conn) return "unknown";
+  if (conn.phoneNumberId === pnid) return "current";
+  if (conn.phoneNumberId || conn.connected === false) return "old";
+  return "unknown";
+}
+
+/** "•••• 3210": the last four digits of a display number, never the rest (the line sits on a screen a viewer and a shared desk can see). */
+export function maskPhone(display: string | null | undefined): string | null {
+  const digits = (display ?? "").replace(/\D/g, "");
+  if (digits.length < 4) return null;
+  return `•••• ${digits.slice(-4)}`;
 }
 
 /**
  * The line above the composer.
  *
- * ★THE NUMBER IS NAMED ONLY WHEN THE CONNECTION'S NUMBER IS THE THREAD'S. The
- * api sends from the thread's own number, never from the client's choice, so
- * naming the connection's display number for a thread on another number would
- * tell the merchant the reply comes from somewhere it does not.
+ * ★IT NAMES THE THREAD'S OWN NUMBER, from the thread (INBOX). The api sends from the thread's own number, never from the client's choice,
+ * so the number named is the one in the thread's id: the connection's display number is used only when the connection IS that number.
+ * The line never falls back to a generic sentence once the number is known; a thread on a number that is no longer connected has no
+ * reply box at all (`OLD_NUMBER_REASON`).
  *
- * Since api#1530 `GET /connection`'s `phoneNumber` is the active number's own
- * display, and is absent when the row does not list it, which falls through
- * to the generic line below.
+ * Since api#1530 `GET /connection`'s `phoneNumber` is the active number's own display, and is absent when the row does not list it:
+ * the line then names the business and the channel without a number.
  */
 export function replyingAsLine(
   threadId: string,
   conn: ConnectionLike | null | undefined,
   dmPages?: ReadonlyArray<DmPageLike> | null,
+  businessName?: string | null,
 ): string {
   const dm = dmChannelOfThread(threadId);
   if (dm) return dmReplyingAsLine(threadId, dm, dmPages);
-  const pnid = threadPhoneNumberId(threadId);
-  if (pnid && conn?.phoneNumberId === pnid && conn.phoneNumber?.trim()) {
-    return `Replying as ${conn.phoneNumber.trim()}`;
-  }
-  return "Replying from your WhatsApp Business number";
+  const name = businessName?.trim();
+  const head = name ? `Replying as ${name} on WhatsApp` : "Replying on WhatsApp";
+  const masked = threadNumberState(threadId, conn) === "current" ? maskPhone(conn?.phoneNumber) : null;
+  return masked ? `${head} · ${masked}` : head;
 }
 
 // ── What the composer offers ─────────────────────────────────────────
@@ -273,13 +299,21 @@ export function windowFor(threadId: string, win: ReplyWindow): ReplyWindow {
  * offered on an assistant-held thread too, with a note (`TAKES_OVER_NOTE`) that sending pauses the assistant. A viewer gets the
  * reason and no box.
  */
-export function composerMode(args: { status: string; role: string | null | undefined; window: ReplyWindow; threadId?: string }): ComposerMode {
+export function composerMode(args: {
+  status: string;
+  role: string | null | undefined;
+  window: ReplyWindow;
+  threadId?: string;
+  /** INBOX: `threadNumberState`; "old" = the chat's number is not connected, so nothing can be sent from it. */
+  numberState?: "current" | "old" | "unknown";
+}): ComposerMode {
   if (!canReply(args.role)) {
     return {
       kind: "readonly",
       reason: "You can read this conversation, but replying to shoppers needs Editor access or above.",
     };
   }
+  if (args.numberState === "old") return { kind: "readonly", reason: OLD_NUMBER_REASON };
   const takesOver = args.status !== "escalated";
   if (args.window.open) return { kind: "text", takesOver };
   // ★NO TEMPLATE MODE FOR A MESSENGER OR INSTAGRAM THREAD: a closed window disables the box and says why, in the api's own sentence.
@@ -997,6 +1031,8 @@ export interface ComposerMemory {
   pending: boolean;
   /** The `replyWindowEndsAt` the api called closed (`replyWindow`). */
   closedFor: string | null;
+  /** INBOX: "Teach the assistant this answer?", offered once after the first reply to a thread the assistant handed over; null once saved or dismissed. */
+  teach: TeachOffer | null;
 }
 
 export const EMPTY_MEMORY: ComposerMemory = {
@@ -1009,6 +1045,7 @@ export const EMPTY_MEMORY: ComposerMemory = {
   body: [],
   pending: false,
   closedFor: null,
+  teach: null,
 };
 
 export interface ComposerStore {
@@ -1057,4 +1094,138 @@ export function clearAfterSend(cur: ComposerMemory, sentSig: string): Partial<Co
     return { templateId: null, header: [], body: [] };
   }
   return {};
+}
+
+// ── INBOX: a reason whenever the reply box cannot show ───────────────────────────────────────────────────────────────
+
+export const THREAD_LOAD_ERROR = "Couldn't load this chat, so you can't reply yet";
+export const THREAD_PAUSED = "Waiting for a connection, so you can't reply yet.";
+
+export type ThreadGate = { kind: "ready" } | { kind: "loading" } | { kind: "paused"; reason: string } | { kind: "error"; reason: string };
+
+/**
+ * What stands where the reply box goes for an open WhatsApp-mount thread.
+ *
+ * ★EVERY CASE THAT HIDES THE BOX SAYS WHY. The box used to be drawn only when the thread had loaded AND its id matched the one selected;
+ * anything else drew nothing, so a failed read looked like a viewer role or a closed window. A thread that loaded is "ready" even when a
+ * later refresh failed (the words on screen are still the thread's); an answer for a different id is never trusted (an error).
+ */
+export function threadGate(args: { selected: string; thread: { threadId: string } | null | undefined; isError: boolean; paused: boolean; fetching?: boolean }): ThreadGate {
+  if (args.thread && args.thread.threadId === args.selected) return { kind: "ready" };
+  // an answer for another id is an error, unless a read is still on its way (then it is the old thread passing, not a failure)
+  if (args.isError || (args.thread && !args.fetching)) return { kind: "error", reason: THREAD_LOAD_ERROR };
+  if (args.paused) return { kind: "paused", reason: THREAD_PAUSED };
+  return { kind: "loading" };
+}
+
+/**
+ * Whether a visible Take over stands next to the composer: a WhatsApp chat the assistant still holds (`active`), an editor who may take it,
+ * a number a reply can be sent from, and a settings answer that the assistant replies on WhatsApp (otherwise no assistant is answering, and
+ * "the assistant is answering this chat" would be untrue). ★A thread already with a person has Hand back instead, never both.
+ */
+export function takeOverOffered(args: {
+  status: string;
+  channel: string;
+  role: string | null | undefined;
+  numberState: "current" | "old" | "unknown";
+  assistantReplies: boolean;
+}): boolean {
+  return args.channel === "whatsapp" && args.status === "active" && canReply(args.role) && args.numberState !== "old" && args.assistantReplies;
+}
+
+// ── INBOX: "With a person since ..." ─────────────────────────────────────────────────────────────────────────────────
+
+/** "10:32" for today, "14 Dec, 10:32" for another day, in the viewer's own zone. */
+export function sinceLabel(iso: string | null | undefined, now: number): string | null {
+  const t = iso ? Date.parse(iso) : NaN;
+  if (!Number.isFinite(t)) return null;
+  const d = new Date(t);
+  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  if (d.toDateString() === new Date(now).toDateString()) return time;
+  return `${d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}, ${time}`;
+}
+
+/**
+ * The banner above the reply box while a WhatsApp thread is with a person; null otherwise.
+ *
+ * ★NAMES WHO ONLY WHEN THE API DID. `escalatedBy` is the team member who took the thread over; it is null when the assistant handed
+ * it over (nobody has picked it up), and the sentence says so instead of inventing a name. The signed-in person is "You".
+ */
+export function withPersonBanner(
+  t: { status: string; escalatedAt?: string | null; escalatedBy?: string | null },
+  ctx: { currentUserId: string | null; memberName: (userId: string) => string | null; now: number },
+): string | null {
+  if (t.status !== "escalated") return null;
+  const since = sinceLabel(t.escalatedAt, ctx.now);
+  const head = since ? `With a person since ${since}.` : "With a person.";
+  const silent = "so the assistant stays silent until someone hands it back.";
+  // ★ONLY AN EXPLICIT null IS THE ASSISTANT: a field the api did not send (an older deploy) must not blame it for a person's take-over
+  if (t.escalatedBy === undefined) return `${head} The assistant stays silent until someone hands it back.`;
+  if (t.escalatedBy === null) return `${head} The assistant handed this chat to your team, ${silent}`;
+  const who = ctx.currentUserId && t.escalatedBy === ctx.currentUserId ? "You" : (ctx.memberName(t.escalatedBy) ?? "A team member");
+  return `${head} ${who} took over, ${silent}`;
+}
+
+// ── INBOX: "Teach the assistant this answer?" ────────────────────────────────────────────────────────────────────────
+
+/** The knowledge route's own bounds (`zCreateEntry`: title 256, content 8192). */
+export const KB_TITLE_MAX = 256;
+export const KB_CONTENT_MAX = 8192;
+
+export interface TeachOffer {
+  /** Changes with every offer, so an edited card starts again on a new reply. */
+  key: string;
+  question: string;
+  answer: string;
+}
+
+interface TeachThread {
+  status: string;
+  needsYou?: boolean;
+  handOverNote?: { text: string; at: string | null } | null;
+  messages: Array<{ role: string; content: string; timestamp: string | null }>;
+}
+
+/**
+ * Whether a person's reply now is the first answer to a hand-over: the assistant handed the thread over and no person has written since.
+ * ★`needsYou` is the api's own "handed over and nobody has picked it up"; a hand-over note with no team line after it covers a person who
+ * pressed Take over first. A second reply is neither, so it is never offered again.
+ */
+export function handedOverAwaitingReply(t: TeachThread): boolean {
+  if (t.needsYou) return true;
+  const at = t.handOverNote?.at ? Date.parse(t.handOverNote.at) : NaN;
+  if (t.status !== "escalated" || !Number.isFinite(at)) return false;
+  return !t.messages.some((m) => m.role === "merchant" && m.timestamp !== null && Date.parse(m.timestamp) > at);
+}
+
+/** The customer's last written message, trimmed to what the knowledge title takes. Empty when they sent only media. */
+export function lastCustomerQuestion(messages: ReadonlyArray<{ role: string; content: string }>): string {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]!;
+    if (m.role !== "user") continue;
+    const text = m.content.trim().replace(/\s+/g, " ");
+    if (!text) continue;
+    return text.length > KB_TITLE_MAX ? `${text.slice(0, KB_TITLE_MAX - 1).trimEnd()}…` : text;
+  }
+  return "";
+}
+
+/** The offer after a text reply was sent, or null when none is due. A repeat of an earlier send (`duplicate`) is not a new reply. */
+export function teachOfferFor(args: { thread: TeachThread; sentText: string; duplicate: boolean; key: string }): TeachOffer | null {
+  if (args.duplicate || !handedOverAwaitingReply(args.thread)) return null;
+  const answer = args.sentText.trim();
+  if (!answer) return null;
+  return { key: args.key, question: lastCustomerQuestion(args.thread.messages), answer: answer.slice(0, KB_CONTENT_MAX) };
+}
+
+/** What "Save to Knowledge" sends (`POST /v1/kb/entries`: the question is the entry's title, the answer its content), or why it cannot yet. */
+export function teachPayload(question: string, answer: string): { ok: true; payload: { title: string; content: string; tags: string[]; channels: string[] } } | { ok: false; problem: string } {
+  const title = question.trim();
+  const content = answer.trim();
+  if (!title) return { ok: false, problem: "Write the customer's question first." };
+  if (!content) return { ok: false, problem: "Write the answer first." };
+  if (title.length > KB_TITLE_MAX) return { ok: false, problem: `The question can be at most ${KB_TITLE_MAX} characters (this is ${title.length}).` };
+  if (content.length > KB_CONTENT_MAX) return { ok: false, problem: `The answer can be at most ${KB_CONTENT_MAX.toLocaleString("en-US")} characters.` };
+  // no tags and no channel limit: the entry answers on every channel, as one written on the Knowledge page with none chosen
+  return { ok: true, payload: { title, content, tags: [], channels: [] } };
 }

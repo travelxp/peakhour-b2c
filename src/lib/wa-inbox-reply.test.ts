@@ -41,6 +41,18 @@ import {
   templateListTruncated,
   templatePayload,
   EMPTY_MEMORY,
+  threadNumberState,
+  OLD_NUMBER_REASON,
+  threadGate,
+  takeOverOffered,
+  withPersonBanner,
+  sinceLabel,
+  teachOfferFor,
+  handedOverAwaitingReply,
+  lastCustomerQuestion,
+  teachPayload,
+  KB_TITLE_MAX,
+  KB_CONTENT_MAX,
 } from "./wa-inbox-reply";
 
 const H = 60 * 60 * 1000;
@@ -154,19 +166,155 @@ describe("replying as", () => {
   it("refuses a thread id that is not a WhatsApp one", () => {
     expect(threadPhoneNumberId("sms:111:9198")).toBeNull();
   });
-  it("names the number when the connection is the thread's number", () => {
-    expect(replyingAsLine(T, { phoneNumberId: "111", phoneNumber: "+91 98000 00000" })).toBe("Replying as +91 98000 00000");
+  it("names the business, the channel and the masked number when the connection is the thread's number", () => {
+    expect(replyingAsLine(T, { phoneNumberId: "111", phoneNumber: "+91 98000 03210" }, null, "Table Story")).toBe("Replying as Table Story on WhatsApp · •••• 3210");
   });
-  it("names no number when the connection is another number", () => {
-    expect(replyingAsLine(T, { phoneNumberId: "222", phoneNumber: "+91 98000 00000" })).toBe(
-      "Replying from your WhatsApp Business number",
-    );
+  it("INBOX: never shows the whole number", () => {
+    expect(replyingAsLine(T, { phoneNumberId: "111", phoneNumber: "+91 98000 03210" }, null, "Table Story")).not.toContain("98000");
   });
-  it("names no number before the connection loads", () => {
-    expect(replyingAsLine(T, undefined)).toBe("Replying from your WhatsApp Business number");
+  it("INBOX: names no number for a thread on another number (it has no box at all)", () => {
+    expect(replyingAsLine(T, { phoneNumberId: "222", phoneNumber: "+91 98000 00000" }, null, "Table Story")).toBe("Replying as Table Story on WhatsApp");
+  });
+  it("INBOX: names the business before the connection loads, with no generic fallback", () => {
+    expect(replyingAsLine(T, undefined, null, "Table Story")).toBe("Replying as Table Story on WhatsApp");
+    expect(replyingAsLine(T, undefined)).toBe("Replying on WhatsApp");
   });
   it("names no number when the display number is blank", () => {
-    expect(replyingAsLine(T, { phoneNumberId: "111", phoneNumber: " " })).toBe("Replying from your WhatsApp Business number");
+    expect(replyingAsLine(T, { phoneNumberId: "111", phoneNumber: " " }, null, "Table Story")).toBe("Replying as Table Story on WhatsApp");
+  });
+});
+
+describe("INBOX: the thread's number against the connected one", () => {
+  const T = "whatsapp:111:919800000000";
+  it("is current when the connection is the thread's number", () => {
+    expect(threadNumberState(T, { connected: true, phoneNumberId: "111" })).toBe("current");
+  });
+  it("is old when another number is connected, or none is", () => {
+    expect(threadNumberState(T, { connected: true, phoneNumberId: "222" })).toBe("old");
+    expect(threadNumberState(T, { connected: false })).toBe("old");
+  });
+  it("is unknown until the connection has answered, and for a thread with no number", () => {
+    expect(threadNumberState(T, undefined)).toBe("unknown");
+    expect(threadNumberState(T, {})).toBe("unknown");
+    expect(threadNumberState("storefront:abc", { phoneNumberId: "111" })).toBe("unknown");
+  });
+  it("an old-number thread has no box, only the reason", () => {
+    const m = composerMode({ status: "active", role: "editor", window: OPEN, numberState: "old" });
+    expect(m).toEqual({ kind: "readonly", reason: OLD_NUMBER_REASON });
+    expect(OLD_NUMBER_REASON).toBe("This chat came in on an old number; replies can't be sent from it.");
+  });
+  it("a viewer is told their role first, and a current or unknown number changes nothing", () => {
+    expect(composerMode({ status: "active", role: "viewer", window: OPEN, numberState: "old" })).toMatchObject({ kind: "readonly", reason: expect.stringContaining("Editor access") });
+    expect(composerMode({ status: "active", role: "editor", window: OPEN, numberState: "current" }).kind).toBe("text");
+    expect(composerMode({ status: "active", role: "editor", window: OPEN, numberState: "unknown" }).kind).toBe("text");
+  });
+});
+
+describe("INBOX: a reason whenever the reply box cannot show", () => {
+  const sel = "whatsapp:111:9";
+  it("is ready only for a loaded thread with the selected id", () => {
+    expect(threadGate({ selected: sel, thread: { threadId: sel }, isError: false, paused: false })).toEqual({ kind: "ready" });
+  });
+  it("is a skeleton while loading", () => {
+    expect(threadGate({ selected: sel, thread: undefined, isError: false, paused: false })).toEqual({ kind: "loading" });
+  });
+  it("says why on an error, and for an answer about another thread", () => {
+    expect(threadGate({ selected: sel, thread: undefined, isError: true, paused: false })).toEqual({ kind: "error", reason: "Couldn't load this chat, so you can't reply yet" });
+    expect(threadGate({ selected: sel, thread: { threadId: "whatsapp:111:8" }, isError: false, paused: false }).kind).toBe("error");
+  });
+  it("says why while offline", () => {
+    expect(threadGate({ selected: sel, thread: undefined, isError: false, paused: true })).toMatchObject({ kind: "paused" });
+  });
+  it("is still loading, not failed, while a read is on its way for another thread's data", () => {
+    expect(threadGate({ selected: sel, thread: { threadId: "whatsapp:111:8" }, isError: false, paused: false, fetching: true })).toEqual({ kind: "loading" });
+  });
+  it("keeps a loaded thread's box when only a later refresh failed", () => {
+    expect(threadGate({ selected: sel, thread: { threadId: sel }, isError: true, paused: false }).kind).toBe("ready");
+  });
+});
+
+describe("INBOX: Take over is visible on assistant-held chats only", () => {
+  const base = { status: "active", channel: "whatsapp", role: "editor", numberState: "current" as const, assistantReplies: true };
+  it("is offered on an active WhatsApp chat to an editor", () => {
+    expect(takeOverOffered(base)).toBe(true);
+    expect(takeOverOffered({ ...base, numberState: "unknown" })).toBe(true);
+  });
+  it("is not offered once a person holds it, or on a chat that is done", () => {
+    expect(takeOverOffered({ ...base, status: "escalated" })).toBe(false);
+    expect(takeOverOffered({ ...base, status: "resolved" })).toBe(false);
+  });
+  it("is not offered to a viewer, on an old number, off WhatsApp, or when the assistant does not reply there", () => {
+    expect(takeOverOffered({ ...base, role: "viewer" })).toBe(false);
+    expect(takeOverOffered({ ...base, numberState: "old" })).toBe(false);
+    expect(takeOverOffered({ ...base, channel: "messenger" })).toBe(false);
+    expect(takeOverOffered({ ...base, assistantReplies: false })).toBe(false);
+  });
+});
+
+describe("INBOX: the with-a-person banner", () => {
+  const now = Date.parse("2026-12-14T15:00:00");
+  const ctx = { currentUserId: "u1", memberName: (id: string) => (id === "u2" ? "Joseph" : null), now };
+  const at = new Date("2026-12-14T10:32:00").toISOString();
+  it("shows nothing unless the thread is with a person", () => {
+    expect(withPersonBanner({ status: "active", escalatedAt: at, escalatedBy: "u2" }, ctx)).toBeNull();
+    expect(withPersonBanner({ status: "resolved" }, ctx)).toBeNull();
+  });
+  it("says since when and who took over", () => {
+    expect(withPersonBanner({ status: "escalated", escalatedAt: at, escalatedBy: "u2" }, ctx)).toBe(
+      "With a person since 10:32. Joseph took over, so the assistant stays silent until someone hands it back.",
+    );
+  });
+  it("says You for the signed-in person, and A team member for one it cannot name", () => {
+    expect(withPersonBanner({ status: "escalated", escalatedAt: at, escalatedBy: "u1" }, ctx)).toContain("You took over");
+    expect(withPersonBanner({ status: "escalated", escalatedAt: at, escalatedBy: "u9" }, ctx)).toContain("A team member took over");
+  });
+  it("names nobody when the assistant handed it over, and drops the time when there is none", () => {
+    expect(withPersonBanner({ status: "escalated", escalatedAt: at, escalatedBy: null }, ctx)).toBe(
+      "With a person since 10:32. The assistant handed this chat to your team, so the assistant stays silent until someone hands it back.",
+    );
+    expect(withPersonBanner({ status: "escalated", escalatedBy: null }, ctx)).toMatch(/^With a person\. /);
+  });
+  it("blames nobody when the api did not say who (an older deploy): a field that is absent is not the assistant", () => {
+    expect(withPersonBanner({ status: "escalated", escalatedAt: at }, ctx)).toBe("With a person since 10:32. The assistant stays silent until someone hands it back.");
+  });
+  it("puts the day on a stamp from another day", () => {
+    expect(sinceLabel(new Date("2026-12-12T09:05:00").toISOString(), now)).toBe("12 Dec, 09:05");
+  });
+});
+
+describe("INBOX: teach the assistant this answer", () => {
+  const msgs = [
+    { role: "user", content: "Do you ship to Pune?", timestamp: "2026-12-14T10:00:00Z" },
+    { role: "assistant", content: "Let me ask the team.", timestamp: "2026-12-14T10:00:05Z" },
+  ];
+  const handed = { status: "escalated", needsYou: true, messages: msgs };
+  it("offers after the first reply to a hand-over, with the customer's last question and the reply", () => {
+    const o = teachOfferFor({ thread: handed, sentText: "  Yes, in 2 days.  ", duplicate: false, key: "k1" });
+    expect(o).toEqual({ key: "k1", question: "Do you ship to Pune?", answer: "Yes, in 2 days." });
+  });
+  it("offers when a person pressed Take over first, until a team line follows the hand-over", () => {
+    const t = { status: "escalated", needsYou: false, handOverNote: { text: "x", at: "2026-12-14T10:00:10Z" }, messages: msgs };
+    expect(handedOverAwaitingReply(t)).toBe(true);
+    expect(handedOverAwaitingReply({ ...t, messages: [...msgs, { role: "merchant", content: "Hi", timestamp: "2026-12-14T10:05:00Z" }] })).toBe(false);
+  });
+  it("does not offer for an assistant-held thread, a repeat of an earlier send, or an empty reply", () => {
+    expect(teachOfferFor({ thread: { status: "active", messages: msgs }, sentText: "Yes", duplicate: false, key: "k" })).toBeNull();
+    expect(teachOfferFor({ thread: handed, sentText: "Yes", duplicate: true, key: "k" })).toBeNull();
+    expect(teachOfferFor({ thread: handed, sentText: "   ", duplicate: false, key: "k" })).toBeNull();
+  });
+  it("takes the customer's last written line, trims it to the title bound, and is empty for media only", () => {
+    expect(lastCustomerQuestion([{ role: "user", content: "a" }, { role: "user", content: "  b\n c " }, { role: "assistant", content: "d" }])).toBe("b c");
+    expect(lastCustomerQuestion([{ role: "user", content: "x".repeat(400) }]).length).toBe(KB_TITLE_MAX);
+    expect(lastCustomerQuestion([{ role: "user", content: "" }])).toBe("");
+  });
+  it("sends the question as the title and the answer as the content, to every channel", () => {
+    expect(teachPayload(" Do you ship to Pune? ", " Yes. ")).toEqual({ ok: true, payload: { title: "Do you ship to Pune?", content: "Yes.", tags: [], channels: [] } });
+  });
+  it("refuses an empty or too long question or answer, naming the problem", () => {
+    expect(teachPayload("", "Yes")).toMatchObject({ ok: false });
+    expect(teachPayload("Q", " ")).toMatchObject({ ok: false });
+    expect(teachPayload("q".repeat(KB_TITLE_MAX + 1), "a")).toMatchObject({ ok: false, problem: expect.stringContaining("at most 256") });
+    expect(teachPayload("q", "a".repeat(KB_CONTENT_MAX + 1))).toMatchObject({ ok: false });
   });
 });
 

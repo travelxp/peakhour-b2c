@@ -158,6 +158,6 @@ describe("the composer's rich buttons", () => {
 
   it("the storefront (read-only) view never reaches them: the composer is only mounted for a WhatsApp thread", () => {
     const pane = here("conversations-pane.tsx");
-    expect(pane).toMatch(/selectedChannel === "whatsapp" && waThread && waThread\.threadId === selected && \(\s*<div className="sticky bottom-0 border-t bg-background">\s*<WaComposer/);
+    expect(pane).toMatch(/selectedChannel === "whatsapp" && gate\.kind === "ready" && waThread && \(\s*<div className="sticky bottom-0 border-t bg-background">[\s\S]*?<WaComposer/);
   });
 });
