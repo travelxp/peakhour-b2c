@@ -1,46 +1,48 @@
 import { headers } from "next/headers";
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
-import { Header } from "@/components/shared/header";
-import { Footer } from "@/components/shared/footer";
-import { CtaBand } from "@/components/marketing/seo/cta-band";
-import { Section } from "@/components/marketing/seo/section";
-import { cardCls, eyebrowCls, ghostBtn, h2Cls, primaryBtn, wrap } from "@/components/marketing/seo/styles";
-import { getPricing, findBundleTier, hasCountryOverride, moduleBadge, PRICE_AT_SIGNUP, resolveCountry, suiteCtaLabel, suiteTrialDays } from "@/lib/pricing";
-import { getPublicCatalog, publicMarketingIntegrations, signupCta } from "@/lib/catalog";
-import { pricingHeroTrial, trialStart } from "@/lib/trial-copy";
-import { badgedComingSoonKeys } from "@/lib/pillar-channels";
-import {
-  PRICING_PILLAR_ORDER,
-  pricingPillar,
-  suiteModuleSlugs,
-} from "@/lib/pricing-catalog";
+import { ConceptRoot } from "@/components/concept/root";
+import { ConceptFaq } from "@/components/concept/faq";
+import { ConceptPriceCard } from "@/components/concept/price-card";
+import { JsonLd } from "@/components/marketing/seo/json-ld";
+import { DaylightShell } from "@/components/marketing/seo/shell";
+import { getPublicCatalog, signupCta, type PlatformSignupMode } from "@/lib/catalog";
+import { findBundleTier, formatPeaks, getPricing, resolveCountry, suiteTrialDays } from "@/lib/pricing";
+import { suiteModuleSlugs } from "@/lib/pricing-catalog";
+import { breadcrumbListLd, faqPageLd } from "@/lib/seo/structured-data";
 import { pageMeta } from "@/lib/seo/metadata";
 import { pathFor } from "@/lib/seo/resolve";
-import { Breadcrumbs } from "@/components/marketing/seo/breadcrumbs";
-import { ContextualLinks } from "@/components/marketing/seo/contextual-links";
-import { SuiteCard } from "@/components/marketing/pricing/suite-card";
-import { ChannelsStrip } from "@/components/marketing/pricing/channels-strip";
-import { PricingFaq } from "@/components/marketing/pricing/pricing-faq";
+import { trialFaq, trialStart, type TrialStart } from "@/lib/trial-copy";
 
 export const metadata = pageMeta("pricing");
 
+/** "How it starts": the artifact's three steps, said for the door the catalog has open. No trial, no steps. */
+function startSteps(when: TrialStart, mode: PlatformSignupMode | undefined, days: number) {
+  if (when === "none") return null;
+  if (when === "now") {
+    return {
+      title: `Free for ${days} days. No card.`,
+      steps: [
+        { h: "Sign up", p: "Tell us your email and your store or website." },
+        { h: "Connect your tools", p: "Add your store and the channels you use." },
+        { h: "Use everything free", p: `${days} days, every module, no card.` },
+      ],
+    };
+  }
+  return {
+    title: `Free for ${days} days once you’re approved. No card.`,
+    steps: [
+      { h: mode === "invite_only" ? "Request an invite" : "Join the waitlist", p: "Tell us your email and your store or website." },
+      { h: "Get approved", p: "We’ll let you in as soon as there’s room." },
+      { h: "Use everything free", p: `${days} days, every module, no card.` },
+    ],
+  };
+}
+
 /**
- * /pricing — the pricing hub. One catalog (billing plan D19): Peakhour Suite
- * for a business, Agency and Enterprise for teams (their own page, reached by
- * the band below). There is no free tier and there are no per-module plans: a
- * new account's first business starts on a Suite trial, once per person
- * (P3.1d), and when it ends buys Suite or Agency to continue; every other
- * business pays first.
- *
- * ★THE PER-MODULE LADDER, THE FREE PRESENCE BAND AND THE FOUR PAID MODULE CARDS
- * WENT, with the per-module pricing pages they linked to (P4.7). Each one sold
- * a Free and a Pro tier the catalog no longer has.
- *
- * Prices, the trial length and which modules Suite includes are read from the
- * live pricing API (env-gated server-side); module identity and copy are static
- * (lib/pricing-catalog). Without a Suite in this environment's catalog the page
- * names no price and no trial rather than inventing either.
+ * /pricing, in the concept design. One catalog (billing plan D19): Peakhour Suite for a business; Agency and Enterprise
+ * for teams (their own page). There is no free tier and no per-module plan. Prices, currency (?country=), the Peaks
+ * allowance, the module list and the trial all come from the live pricing API and catalog, through the same helpers
+ * the home page runs; without a Suite row the page names no price and no trial.
  */
 export default async function PricingPage({
   searchParams,
@@ -48,224 +50,145 @@ export default async function PricingPage({
   searchParams: Promise<{ country?: string | string[] }>;
 }) {
   const h = await headers();
-  const query = (await searchParams).country;
-  // ★ONE RESOLUTION, SHARED WITH /shopify: a chosen country (?country=XX), else
-  // the edge geo header. Both pages call this, so one visitor is never quoted
-  // two currencies.
-  const country = resolveCountry(query, h.get("x-vercel-ip-country"));
-  const carried = hasCountryOverride(query) ? country : null;
+  // ONE RESOLUTION, SHARED WITH / AND /shopify: a chosen country (?country=XX), else the edge geo header.
+  const country = resolveCountry((await searchParams).country, h.get("x-vercel-ip-country"));
+  const [pricing, catalog] = await Promise.all([getPricing(country), getPublicCatalog()]);
 
-  const [pricing, catalog] = await Promise.all([
-    getPricing(country),
-    getPublicCatalog(),
-  ]);
-  // Same rule the homepage runs — the channel strip below states connector
-  // availability, so it has to answer from the same place the integrations
-  // grid does.
-  const published = catalog ? publicMarketingIntegrations(catalog.integrations) : [];
-  const comingSoonKeys = badgedComingSoonKeys({
-    published,
-    all: catalog?.integrations ?? [],
-  });
   const knownMode = catalog?.platform?.signupMode;
   const signupMode = knownMode ?? "open";
-  const trialWhen = trialStart(knownMode, suiteTrialDays(pricing));
-  const openSignup = signupMode === "open";
-  const cta = signupCta(signupMode, suiteTrialDays(pricing));
+  const trialDays = suiteTrialDays(pricing);
+  const when = trialStart(knownMode, trialDays);
+  const cta = signupCta(signupMode, trialDays);
+  const suite = findBundleTier(pricing, "suite") ?? null;
+  const peaks = typeof suite?.peaksIncluded === "number" ? formatPeaks(suite.peaksIncluded) : null;
+  const start = startSteps(when, knownMode, trialDays ?? 0);
 
-  const suite = findBundleTier(pricing, "suite");
-  // What Suite composes AND this site renders: the hero list and the card ask
-  // the same question, so a module cannot read "Included" in one and be
-  // missing from the other.
-  const included = new Set(suiteModuleSlugs(pricing));
-  // The one trial rule /auth reads too (`suiteTrialDays`): no trial, no promise.
-  const trialDays = suiteTrialDays(pricing) ?? 0;
-  const heroTrial = pricingHeroTrial(trialDays, knownMode);
+  const heroLede = `Every Peakhour product${peaks ? `, ${peaks} Peaks a month` : ""}${
+    when === "now" ? `, and ${trialDays} days free` : when === "on_approval" ? `, and ${trialDays} days free once you’re approved` : ""
+  }.`;
+
+  const faqs = [
+    {
+      q: "What do I get for one price?",
+      a: "Peakhour Suite is one plan and one price for everything Peakhour does: Commerce, Content, Growth, Support and Presence, with one login and one Peaks wallet. Presence is in beta, and some channels are coming soon, as the card above says. New modules are included as they ship.",
+    },
+    {
+      q: "Which prices will I see?",
+      a: "Prices are shown in your local currency, detected from your location, and charged that way at checkout. The line under the price says which region it is for and whether tax is included, and you can pick another region there.",
+    },
+    {
+      q: "What’s the difference between monthly and yearly?",
+      a: "Same plan. Yearly is billed once a year at a lower price, shown under the monthly price when your region has one.",
+    },
+    trialFaq(trialDays, knownMode),
+    {
+      q: "What are Peaks?",
+      a: `Peaks are one shared wallet across everything in Peakhour Suite. The plan includes ${peaks ? `${peaks} a month` : "a monthly allowance"} and you can top up any time.`,
+      link: { href: pathFor("peaks"), label: "How Peaks work" },
+    },
+    {
+      q: "Can I use it inside Shopify?",
+      a: "Install the Shopify app and the assistant, Smart Rails, COD confirmation, catalogue fixes and more run inside your Shopify admin; the rest of Peakhour is in your peakhour.ai dashboard. Buy Peakhour Suite inside the Shopify admin and Shopify bills you; buy it on peakhour.ai and you’re billed here. You don’t need Shopify to use the rest.",
+    },
+  ];
 
   return (
-    <div className="flex min-h-screen supports-[min-height:100dvh]:min-h-dvh flex-col">
-      <Header />
-
-      <main>
-        {/* ── Hero ─────────────────────────────────────────────────────── */}
-        <section className="bg-[linear-gradient(180deg,var(--daylight-hero)_0%,var(--background)_92%)]">
-          <div className={`${wrap} grid items-center gap-8 py-8 sm:py-12 lg:grid-cols-[1.05fr_0.95fr] lg:gap-14 lg:py-16`}>
-            <div className="min-w-0">
-              <Breadcrumbs
-                crumbs={[
-                  { label: "Home", href: pathFor("home") },
-                  { label: "Pricing", href: pathFor("pricing") },
-                ]}
+    <DaylightShell>
+      <JsonLd data={breadcrumbListLd([{ label: "Home", href: pathFor("home") }, { label: "Pricing", href: pathFor("pricing") }])} />
+      <JsonLd data={faqPageLd(faqs)} />
+      <ConceptRoot>
+        <section className="phx" style={{ textAlign: "center" }} aria-labelledby="pricing-h">
+          <div className="wrap">
+            <p className="kick" style={{ justifyContent: "center" }}>
+              Pricing
+            </p>
+            <h1 id="pricing-h" style={{ maxWidth: 1000, margin: "18px auto 0" }}>
+              One team. One price. <span className="y">Everything included.</span>
+            </h1>
+            <p className="lede" style={{ margin: "20px auto 0" }}>
+              {heroLede}
+            </p>
+            <div style={{ textAlign: "left", maxWidth: 1080, margin: "0 auto" }}>
+              <ConceptPriceCard
+                tier={suite}
+                includedSlugs={suiteModuleSlugs(pricing)}
+                cta={cta}
+                openSignup={signupMode === "open"}
+                trialWhen={when}
+                country={country}
+                scopeAction="/pricing"
               />
-              <p className={`${eyebrowCls} mt-5`}>Pricing</p>
-              <h1 className="mt-3 text-[2.2rem] font-black leading-[1.04] tracking-[-0.04em] text-balance sm:text-5xl lg:text-[3.5rem]">
-                One plan for everything{" "}
-                <span className="daylight-mark whitespace-nowrap">Peakhour does.</span>
-              </h1>
-              <p className="mt-4 max-w-xl text-lg text-foreground/80 sm:text-xl">
-                Peakhour Suite covers Commerce, Content, Growth, Support and
-                Presence for one business, with one login and one Peaks wallet.
-                Running many businesses? Agency and Enterprise are for you.
-                {heroTrial ? ` ${heroTrial}` : null}
-              </p>
-              <div className="mt-6 flex flex-wrap items-center gap-3">
-                {!cta.disabled && (
-                  <Link href={cta.href} className={primaryBtn}>
-                    {openSignup ? suiteCtaLabel(trialDays) : cta.label}
-                    <ArrowRight className="size-4 transition-transform group-hover:translate-x-1 motion-reduce:transition-none" aria-hidden />
-                  </Link>
-                )}
-                {suite && (
-                  <Link href="#suite" className={ghostBtn}>
-                    See what&rsquo;s included
-                  </Link>
-                )}
-              </div>
-              {/* No card: the signup trial collects none (D19). Only stated
-                  when there is a trial to start. */}
-              {trialWhen !== "none" && (
-                <p className="mt-4 text-sm text-muted-foreground">
-                  <span aria-hidden className="font-bold text-brand-strong">
-                    ✓
-                  </span>{" "}
-                  {trialWhen === "now" ? "No card to start · one Peaks wallet · cancel anytime" : "No card for the trial · one Peaks wallet · cancel anytime"}
-                </p>
-              )}
-            </div>
-
-            {/* What one plan covers. No per-module price,
-                there is no per-module plan to price (D19). Each row links to
-                the module's own page. */}
-            <div className={`${cardCls} min-w-0 p-2 shadow-[var(--daylight-shadow)] sm:p-3`}>
-              <ul className="flex flex-col">
-                {PRICING_PILLAR_ORDER.map((slug) => {
-                  const pillar = pricingPillar(slug);
-                  const Icon = pillar.icon;
-                  const isIn = included.has(slug);
-                  const badge = moduleBadge(Boolean(suite), isIn);
-                  return (
-                    <li key={slug}>
-                      <Link
-                        href={`/${slug}`}
-                        className="flex items-start gap-3.5 rounded-xl px-3 py-2.5 transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:px-4 sm:py-3"
-                      >
-                        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand-ink">
-                          <Icon className="size-4" strokeWidth={2} aria-hidden />
-                        </span>
-                        <span className="min-w-0">
-                          <span className="block text-sm font-bold">
-                            {pillar.name}
-                          </span>
-                          <span className="block text-xs text-muted-foreground">
-                            {pillar.promise}
-                          </span>
-                        </span>
-                        {/* ★"Included" ONLY WHERE THE CATALOG SAYS SO
-                            (`suiteModuleSlugs`); a module Suite does not
-                            compose here reads "Soon", never a price. With no
-                            Suite at all (an outage, or an env with no
-                            pricing) the catalog has said nothing about any
-                            module, so no badge: "Soon" on a live product is
-                            false. */}
-                        {badge && (
-                          <span
-                            className={`ml-auto shrink-0 pt-0.5 text-sm font-bold tabular-nums ${
-                              isIn ? "text-[color:var(--daylight-ok)]" : "text-muted-foreground"
-                            }`}
-                            style={{ fontFamily: "var(--font-space-grotesk)" }}
-                          >
-                            {badge}
-                          </span>
-                        )}
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-              {!suite && (
-                <p className="px-3 pb-2 pt-3 text-xs text-muted-foreground sm:px-4">
-                  {PRICE_AT_SIGNUP}
-                </p>
-              )}
             </div>
           </div>
         </section>
 
-        {/* ── Peakhour Suite ───────────────────────────────────────────── */}
-        {suite && (
-          // ★`scroll-mt` BECAUSE THE HEADER IS `sticky top-0`: `/pricing/teams`
-          // and the hero link to `#suite`, and without this they land with the
-          // card's badge behind the header.
-          <section id="suite" className="scroll-mt-20 py-8 sm:py-12">
-            <div className={wrap}>
-              <SuiteCard
-                tier={suite}
-                includedSlugs={[...included]}
-                cta={cta}
-                openSignup={openSignup}
-                trialWhen={trialWhen}
-                country={country}
-                scopeAction="/pricing#suite"
-              />
+        {start && (
+          <section className="band" aria-labelledby="starts-h">
+            <div className="wrap">
+              <p className="kick">How it starts</p>
+              <h2 id="starts-h" style={{ marginTop: 16 }}>
+                {start.title}
+              </h2>
+              <div className="st3">
+                {start.steps.map((s, i) => (
+                  <div key={s.h}>
+                    <b>{i + 1}</b>
+                    <h3>{s.h}</h3>
+                    <p>{s.p}</p>
+                  </div>
+                ))}
+              </div>
             </div>
           </section>
         )}
 
-        {/* ── Agency / Enterprise ──────────────────────────────────────── */}
-        <div className="pt-4 sm:pt-6">
-          <CtaBand
-            headline="Running many businesses?"
-            body="Agency and Enterprise give each client business every module, with volume Peaks, one unit per client and central billing."
-            primary={{ label: "See Agency and Enterprise plans", href: "/pricing/teams" }}
-          />
-        </div>
-
-        {/* ── Channels ─────────────────────────────────────────────────── */}
-        <Section
-          id="channels"
-          tone="muted"
-          eyebrow="Where it runs"
-          title="Use Peakhour where you already work"
-          intro="Each card shows what runs in that tool, and whether it is live yet."
-        >
-          <ChannelsStrip comingSoonKeys={comingSoonKeys} country={carried} />
-        </Section>
-
-        {/* ── FAQ ──────────────────────────────────────────────────────── */}
-        <section id="faq" aria-labelledby="faq-h" className="scroll-mt-20 py-12 sm:py-16">
-          <div className={`${wrap} grid grid-cols-1 gap-7 lg:grid-cols-[0.8fr_1.2fr] lg:gap-14`}>
-            <div className="lg:sticky lg:top-28 lg:self-start">
-              <p className={eyebrowCls}>Good to know</p>
-              <h2 id="faq-h" className={h2Cls}>
-                Questions merchants ask first
+        <section className="band ink" aria-labelledby="many-h">
+          <div className="wrap many">
+            <div>
+              <p className="kick">More than one brand?</p>
+              <h2 id="many-h" style={{ marginTop: 16 }}>
+                Running many businesses?
               </h2>
+              <p className="lede">
+                One login for all of them, each with its own store, voice and team. Agency and Enterprise give each client business every module,
+                with volume Peaks and central billing.
+              </p>
             </div>
-            <div className="min-w-0 border-t-2 border-foreground">
-              <PricingFaq trialDays={trialDays} signupMode={knownMode} />
+            <div className="cta">
+              <Link className="btn pk" href="/pricing/teams">
+                See Agency and Enterprise plans
+              </Link>
+              <Link className="btn ln" href="/contact">
+                Talk to us
+              </Link>
             </div>
           </div>
         </section>
 
-        {/* ── Related ──────────────────────────────────────────────────── */}
-        <section aria-labelledby="related-h" className="pb-12 sm:pb-16">
-          <div className={wrap}>
-            <h2 id="related-h" className="text-2xl font-extrabold tracking-tight">
-              Keep reading
-            </h2>
-            <ContextualLinks
-              className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
-              links={[
-                { label: "Peaks, what pays for the AI work", href: pathFor("peaks"), note: "What Peaks pay for, and how top-ups work." },
-                { label: "Agency and Enterprise plans", href: pathFor("pricing.teams"), note: "Many businesses under one account." },
-                { label: "Peakhour for Shopify", href: pathFor("shopify"), note: "Install it and be billed through Shopify." },
-                { label: "How Peakhour works", href: pathFor("how.it.works"), note: "Connect, approve, then let it run." },
-              ]}
-            />
+        <ConceptFaq kicker="Billing questions" title="Straight answers." faqs={faqs} />
+
+        <section className="fin2" aria-labelledby="pricing-fin-h">
+          <div className="wrap">
+            <h2 id="pricing-fin-h">Your next peak hour is already on its way.</h2>
+            <div className="jf">
+              <p style={{ font: "600 20px var(--hf)", color: "var(--day)" }}>Peakhour Suite</p>
+              {when !== "none" && (
+                <p className="fine" style={{ marginTop: -6 }}>
+                  {when === "now" ? `${trialDays}-day free trial · no card` : `${trialDays} days free once approved · no card`}
+                </p>
+              )}
+              {!cta.disabled && (
+                <Link className="btn pk" href={cta.href}>
+                  {cta.label}
+                </Link>
+              )}
+              <Link className="btn ln" href="/shopify" style={{ color: "var(--day)", borderColor: "#33302A" }}>
+                On Shopify? Install the app
+              </Link>
+            </div>
           </div>
         </section>
-      </main>
-
-      <Footer />
-    </div>
+      </ConceptRoot>
+    </DaylightShell>
   );
 }

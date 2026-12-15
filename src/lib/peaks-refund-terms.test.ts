@@ -34,7 +34,8 @@ describe("the refund sentence", () => {
     expect(registry).not.toContain("PEAKS_REFUND_SENTENCE");
     const content = flat(readFileSync(resolve(import.meta.dirname, "..", "content", "pages", "peaks.ts"), "utf8"));
     expect(content).toContain("a: PEAKS_REFUND_SENTENCE");
-    expect(p.match(/\$\{PEAKS_REFUND_SENTENCE\}/g)).toHaveLength(1);
+    // The page names it twice: the import and the one policy list (the FAQ lives in content/pages/peaks.ts).
+    expect(p.match(/PEAKS_REFUND_SENTENCE/g)).toHaveLength(2);
     expect(p).toContain("PEAKS_REFUND_SENTENCE,");
     expect(p).not.toMatch(/are non-refundable,/);
     expect(p).not.toMatch(/>non-refundable</);

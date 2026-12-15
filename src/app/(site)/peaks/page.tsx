@@ -1,135 +1,244 @@
 import { headers } from "next/headers";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Peaks } from "@/components/peaks/peaks";
-import { PeaksGlyph } from "@/components/peaks/peaks-glyph";
-import { Bullets, FactsCard, Frame } from "@/components/marketing/seo/frame";
-import { Section } from "@/components/marketing/seo/section";
+import { Cimg } from "@/components/concept/img";
+import { ConceptFaq } from "@/components/concept/faq";
+import { ConceptRoot } from "@/components/concept/root";
+import { JsonLd } from "@/components/marketing/seo/json-ld";
 import { DaylightShell } from "@/components/marketing/seo/shell";
-import { cardCls, linkCls } from "@/components/marketing/seo/styles";
 import { peaksContent, peaksNeedPlanSentence } from "@/content/pages/peaks";
+import { getPublicCatalog, signupCta } from "@/lib/catalog";
 import { formatPackPrice, formatPackUnitPrice, getPeaks, type PeakPack } from "@/lib/peaks";
 import { bestValueKey, perThousandLabel } from "@/lib/peaks-pack-unit-price";
 import { PEAKS_REFUND_SENTENCE } from "@/lib/peaks-refund-terms";
-import { marketingTrialDays } from "@/lib/pricing";
+import { findBundleTier, formatPeaks, getPricing, resolveCountry, suiteTrialDays } from "@/lib/pricing";
 import { pageMeta } from "@/lib/seo/metadata";
 import { getPage } from "@/lib/seo/pages";
 import { canOpen } from "@/lib/seo/publish";
-import { getPublicCatalog, signupCta } from "@/lib/catalog";
+import { pathFor } from "@/lib/seo/resolve";
+import { breadcrumbListLd, faqPageLd } from "@/lib/seo/structured-data";
 import { trialStart } from "@/lib/trial-copy";
 
 export const metadata = pageMeta("peaks");
 
+/** What each job size means in the "What uses Peaks" cards: dots show RELATIVE size, never a rate (the account holds the rates). */
+const JOBS: { name: string; img: string; beta?: boolean; rows: [string, 1 | 2 | 3][] }[] = [
+  { name: "Commerce", img: "e-commerce.webp", rows: [["Answer a shopper", 1], ["Suggest a Smart Rail", 2], ["Check the catalogue", 3]] },
+  { name: "Content", img: "e-content.webp", rows: [["Write a caption", 1], ["Draft a newsletter", 2], ["Plan a week of posts", 3]] },
+  { name: "Growth", img: "e-growth.webp", rows: [["Daily campaign check", 1], ["Explain a change", 1], ["Build a campaign plan", 3]] },
+  { name: "Support", img: "e-support.webp", rows: [["Reply on WhatsApp", 1], ["Confirm a COD order", 1]] },
+  { name: "Presence", img: "e-presence.webp", beta: true, rows: [["Draft a review reply", 1], ["Update your profile", 1], ["Weekly search check", 2]] },
+];
+
+/** The policy lines under the packs. */
+const GOOD_TO_KNOW = (hasTrialOpen: boolean) => [
+  peaksNeedPlanSentence(hasTrialOpen),
+  "Purchased Peaks never expire and work across any Peakhour product.",
+  PEAKS_REFUND_SENTENCE,
+];
+
+/** The sample wallet's spend by module, as a share of the allowance. A sample, labelled so; the numbers scale with the plan's allowance. */
+const SAMPLE_SPEND: { name: string; color: string; pct: number }[] = [
+  { name: "Support", color: "var(--c-support)", pct: 14 },
+  { name: "Commerce", color: "var(--c-commerce)", pct: 10 },
+  { name: "Content", color: "var(--c-content)", pct: 7 },
+  { name: "Growth", color: "var(--c-growth)", pct: 4 },
+  { name: "Presence", color: "var(--c-presence)", pct: 2 },
+];
+
 /**
- * /peaks: the Peaks currency and the one-time top-up packs, in the Daylight kit. Server-rendered with the visitor's
- * country from the Vercel edge geo header (`x-vercel-ip-country`), so the API returns packs in the right currency
- * without client-side flicker. Packs are data-driven from peakhour-api `/v1/platform/peaks` (cfg_addons); when ops has
- * published none, the plan-managed fallback renders instead of a broken grid.
+ * /peaks, in the concept design. Server-rendered with the visitor's country (`?country=` beats the edge geo header, as on
+ * /pricing), so the api returns packs and the plan's Peaks allowance in the right currency. Packs are data-driven from
+ * peakhour-api `/v1/platform/peaks` (cfg_addons); with none published, the plan-managed fallback renders instead.
  */
-export default async function PeaksPage() {
+export default async function PeaksPage({ searchParams }: { searchParams: Promise<{ country?: string | string[] }> }) {
   const record = getPage("peaks");
   if (!canOpen(record)) notFound();
 
   const h = await headers();
-  const vercelCountry = h.get("x-vercel-ip-country");
-  const country = vercelCountry && /^[A-Za-z]{2}$/.test(vercelCountry) ? vercelCountry.toUpperCase() : "DEFAULT";
-
-  // The trial is named only when the catalog gives one (owner rule 2026-10-06, `lib/trial-copy`).
-  const [peaks, trialDays, catalog] = await Promise.all([getPeaks(country), marketingTrialDays(), getPublicCatalog()]);
+  const country = resolveCountry((await searchParams).country, h.get("x-vercel-ip-country"));
+  const [peaks, pricing, catalog] = await Promise.all([getPeaks(country), getPricing(country), getPublicCatalog()]);
   const knownMode = catalog?.platform?.signupMode;
-  const signupMode = knownMode ?? "open";
-  const door = signupCta(signupMode, trialDays);
+  const trialDays = suiteTrialDays(pricing);
+  const door = signupCta(knownMode ?? "open", trialDays);
   const when = trialStart(knownMode, trialDays);
   const packs = peaks?.packs ?? [];
   const bestKey = bestValueKey(packs);
+  const suite = findBundleTier(pricing, "suite");
+  const allowance = typeof suite?.peaksIncluded === "number" ? suite.peaksIncluded : null;
+  const allowanceText = allowance !== null ? formatPeaks(allowance) : null;
+  const content = peaksContent(when !== "none");
 
-  const page = { ...record, primaryCta: { label: "View plans", href: "/pricing", kind: "trial" as const } };
-  const content = { ...peaksContent(when !== "none"), secondaryCta: door.disabled ? undefined : { label: door.label, href: door.href } };
+  const faqs = [
+    { q: "What is a Peak?", a: "A unit of work. Every job the team does for you, like a reply, a draft or a check, uses some Peaks." },
+    {
+      q: "How many do I get?",
+      a: allowanceText
+        ? `Peakhour Suite includes ${allowanceText} Peaks a month, shared across Commerce, Content, Growth, Support and Presence.`
+        : "Peakhour Suite includes a monthly allowance of Peaks, shared across Commerce, Content, Growth, Support and Presence.",
+    },
+    ...content.faqs,
+  ];
+
+  const fin =
+    when === "now" ? `${trialDays} days free` : when === "on_approval" ? `${trialDays} days free once approved` : null;
 
   return (
     <DaylightShell>
-      <Frame
-        page={page}
-        content={content}
-        art={
-          <FactsCard
-            title="Peaks at a glance"
-            facts={[
-              { label: "Monthly allowance", value: "In every plan" },
-              { label: "Top-up packs", value: "Never expire" },
-              { label: "Writing and editing yourself", value: "Free" },
-              { label: "An example AI action", value: <Peaks amount={5} glyphSize={16} /> },
-            ]}
-          />
-        }
-      >
-        <Section id="how" eyebrow="How Peaks work" title="Peaks come with your plan. Top up any time.">
-          <div className="grid gap-3 sm:gap-4 md:grid-cols-3">
-            <HowCard
-              title="Included with your plan"
-              body={`Peaks power every Peakhour product, and every plan comes with a monthly allowance${when === "now" ? ", your free trial included" : when === "on_approval" ? ", and your free trial once you are approved" : ""}. Agency and Enterprise carry more.`}
-            />
-            <HowCard
-              title="Spent only when AI works"
-              body="Peaks are consumed when the AI actually runs: drafting, generating, analysing. Writing and editing yourself costs nothing."
-            />
-            <HowCard
-              title="Top up when you need more"
-              body={`Need more? Buy a Peaks pack any time. Purchased Peaks never expire and work across every Peakhour product. ${PEAKS_REFUND_SENTENCE}`}
-            />
-          </div>
-        </Section>
-
-        <Section
-          id="packs"
-          eyebrow="Top-up packs"
-          title="One-time packs add Peaks to your balance."
-          tone="muted"
-          intro="Purchased Peaks never expire and work across every Peakhour product. No new subscription, no monthly reset."
-        >
-          {packs.length > 0 ? (
-            <>
-              <div className="grid gap-4 md:grid-cols-3">
-                {packs.map((pack) => (
-                  <PackCard key={pack.key} pack={pack} bestValue={pack.key === bestKey} />
-                ))}
-              </div>
-              <p className="mt-5 text-sm text-muted-foreground">Pack prices are in {currencyList(packs)}.</p>
-            </>
-          ) : (
-            <div className={`${cardCls} max-w-xl p-6`}>
-              <PeaksGlyph size={40} />
-              <p className="mt-4 text-[15px] text-muted-foreground">
-                Peaks come bundled with every paid plan. Self-serve top-up packs are rolling out soon. In the
-                meantime, your plan&rsquo;s allowance has you covered, and our team can add Peaks on request.
+      <JsonLd data={breadcrumbListLd([{ label: "Home", href: pathFor("home") }, { label: "Peaks", href: pathFor("peaks") }])} />
+      <JsonLd data={faqPageLd(faqs)} />
+      <ConceptRoot>
+        <section className="phx" aria-labelledby="peaks-h">
+          <div className="wrap pg2">
+            <div>
+              <p className="kick">Peaks</p>
+              <h1 id="peaks-h">
+                Peaks count the work. <span className="y">One wallet. Every job.</span>
+              </h1>
+              <p className="lede">
+                Peaks are how Peakhour counts work. Every time the team does something for you, like answering a chat or drafting a post, it uses
+                Peaks.{allowanceText ? ` Peakhour Suite includes ${allowanceText} every month.` : " Peakhour Suite includes a monthly allowance."}
               </p>
-              <Link href="/pricing" className={`${linkCls} mt-4 inline-block`}>
-                View plans
+              <div className="cta" style={{ marginTop: 30 }}>
+                {!door.disabled && (
+                  <Link className="btn pk" href={door.href}>
+                    {door.label}
+                  </Link>
+                )}
+                <Link className="btn ln" href="/pricing">
+                  See pricing
+                </Link>
+              </div>
+            </div>
+            {allowance !== null && <SampleWallet allowance={allowance} />}
+          </div>
+        </section>
+
+        <section className="band" aria-labelledby="uses-h">
+          <div className="wrap">
+            <p className="kick">What uses Peaks</p>
+            <h2 id="uses-h" style={{ marginTop: 16, maxWidth: 820 }}>
+              Small jobs use a little. Big jobs use more.
+            </h2>
+            <div className="pu">
+              {JOBS.map((j) => (
+                <div key={j.name} className="rv">
+                  <Cimg src={j.img} w={52} h={52} />
+                  <h3>
+                    {j.name} {j.beta && <span className="chip wait">Beta</span>}
+                  </h3>
+                  <ul>
+                    {j.rows.map(([label, size]) => (
+                      <li key={label}>
+                        <span>{label}</span>
+                        <em className={`sz${size}`} role="img" aria-label={`size ${size} of 3`}>
+                          <i />
+                          <i />
+                          <i />
+                        </em>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+            <p className="sample">Dots show relative size. Exact Peak rates live in your account.</p>
+          </div>
+        </section>
+
+        <section className="band paper" id="packs" aria-labelledby="packs-h">
+          <div className="wrap">
+            <p className="kick">Top-up packs</p>
+            <h2 id="packs-h" style={{ marginTop: 16, maxWidth: 820 }}>
+              One-time packs add Peaks to your balance.
+            </h2>
+            <p className="lede">Purchased Peaks never expire and work across every Peakhour product. No new subscription, no monthly reset.</p>
+            {packs.length > 0 ? (
+              <>
+                <div className="packs">
+                  {packs.map((pack) => (
+                    <PackCard key={pack.key} pack={pack} bestValue={pack.key === bestKey} />
+                  ))}
+                </div>
+                <p className="sample">Pack prices are in {currencyList(packs)}.</p>
+              </>
+            ) : (
+              <p className="lede">
+                Peaks come bundled with every paid plan. Self-serve top-up packs are rolling out soon. In the meantime, your plan’s allowance has you
+                covered, and our team can add Peaks on request.{" "}
+                <Link href="/pricing" style={{ textDecoration: "underline" }}>
+                  View plans
+                </Link>
+                .
+              </p>
+            )}
+            <ul style={{ marginTop: 28, display: "grid", gap: 8, color: "var(--ash)", maxWidth: 760, paddingLeft: 20, listStyle: "disc" }}>
+              {GOOD_TO_KNOW(when !== "none").map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </div>
+        </section>
+
+        <ConceptFaq kicker="Peaks questions" title="Simple answers." faqs={faqs} />
+
+        <section className="fin2" aria-labelledby="peaks-fin-h">
+          <div className="wrap">
+            <h2 id="peaks-fin-h">Your next peak hour is already on its way.</h2>
+            <div className="jf">
+              <p style={{ font: "600 20px var(--hf)", color: "var(--day)" }}>{allowanceText ? `${allowanceText} Peaks a month` : "Peaks with every plan"}</p>
+              <p className="fine" style={{ marginTop: -6 }}>
+                Included with Peakhour Suite{fin ? ` · ${fin}` : ""}
+              </p>
+              {!door.disabled && (
+                <Link className="btn pk" href={door.href}>
+                  {door.label}
+                </Link>
+              )}
+              <Link className="btn ln" href="/pricing" style={{ color: "var(--day)", borderColor: "#33302A" }}>
+                See pricing
               </Link>
             </div>
-          )}
-          <div className={`${cardCls} mt-6 p-5 sm:p-6`}>
-            <h3 className="text-lg font-extrabold tracking-tight">Good to know</h3>
-            <Bullets
-              className="mt-3 md:grid-cols-3 md:gap-x-8"
-              items={[
-                peaksNeedPlanSentence(when !== "none"),
-                "Purchased Peaks never expire and work across any Peakhour product.",
-                PEAKS_REFUND_SENTENCE,
-              ]}
-            />
           </div>
-        </Section>
-      </Frame>
+        </section>
+      </ConceptRoot>
     </DaylightShell>
   );
 }
 
-function HowCard({ title, body }: { title: string; body: string }) {
+/** A made-up month for a made-up business, scaled to the plan's allowance and labelled Sample. */
+function SampleWallet({ allowance }: { allowance: number }) {
+  const spend = SAMPLE_SPEND.map((s) => ({ ...s, used: Math.round((allowance * s.pct) / 100) }));
+  const left = allowance - spend.reduce((a, s) => a + s.used, 0);
   return (
-    <div className={`${cardCls} p-5 sm:p-6`}>
-      <h3 className="text-lg font-extrabold tracking-tight">{title}</h3>
-      <p className="mt-2 text-[15px] text-muted-foreground">{body}</p>
+    <div className="ui wal">
+      <div className="hd">
+        <b>Peaks this month</b> · Neel &amp; Co.<span className="t">Sample</span>
+      </div>
+      <div className="wbd">
+        <div className="wtop">
+          <div>
+            <span className="mono big">{formatPeaks(left)}</span>
+            <small>left of {formatPeaks(allowance)}</small>
+          </div>
+          <Cimg className="emo" src="e-clock.webp" w={84} h={84} eager />
+        </div>
+        <div className="wbar" role="img" aria-label="Sample Peaks spent by module">
+          {spend.map((s) => (
+            <i key={s.name} style={{ width: `${s.pct}%`, background: s.color }} title={s.name.toLowerCase()} />
+          ))}
+        </div>
+        <div className="wleg">
+          {spend.map((s) => (
+            <span key={s.name}>
+              <i style={{ background: s.color }} />
+              {s.name}
+              <b className="mono">{formatPeaks(s.used)}</b>
+            </span>
+          ))}
+        </div>
+        <p className="wnote">Resets every month · one wallet for the whole team</p>
+      </div>
     </div>
   );
 }
@@ -139,41 +248,23 @@ function HowCard({ title, body }: { title: string; body: string }) {
 function PackCard({ pack, bestValue }: { pack: PeakPack; bestValue: boolean }) {
   const unit = perThousandLabel(pack, (n) => formatPackUnitPrice(pack, n));
   return (
-    <div className={`${cardCls} relative flex flex-col p-6 ${bestValue ? "border-brand ring-2 ring-brand" : ""}`}>
-      {bestValue && (
-        <span className="absolute -top-3 left-5 rounded-full bg-brand-gradient px-3 py-0.5 text-xs font-bold text-brand-contrast">
-          Best value
-        </span>
-      )}
-      <div className="flex items-center gap-2.5">
-        <PeaksGlyph size={32} />
-        <h3 className="font-extrabold tracking-tight">{pack.name}</h3>
-      </div>
-      <div className="mt-5 flex items-baseline gap-1">
-        <span className="text-4xl font-bold tabular-nums tracking-tight" style={{ fontFamily: "var(--font-space-grotesk)" }}>
-          {formatPackPrice(pack)}
-        </span>
-        <span className="text-sm text-muted-foreground">one-time</span>
-      </div>
-      {unit && <p className="mt-1 text-sm tabular-nums text-muted-foreground">{unit}</p>}
-      <p className="mt-3 text-sm font-bold">
-        <span className="tabular-nums" style={{ fontFamily: "var(--font-space-grotesk)" }}>
-          +{pack.credits.toLocaleString()}
-        </span>{" "}
-        Peaks added
+    <div className={`pack${bestValue ? " best" : ""}`}>
+      {bestValue && <span className="chip pk">Best value</span>}
+      <h3>{pack.name}</h3>
+      <p className="pp">
+        {formatPackPrice(pack)}
+        <small>one-time</small>
       </p>
-      <p className="mt-3 text-sm text-muted-foreground">
-        Added to your balance. Never expires, works across every Peakhour product.
+      {unit && <p className="mono">{unit}</p>}
+      <p style={{ color: "var(--ink)", fontWeight: 600 }}>
+        <span className="mono">+{pack.credits.toLocaleString()}</span> Peaks added
       </p>
+      <p>Added to your balance. Never expires, works across every Peakhour product.</p>
     </div>
   );
 }
 
-/**
- * The currency the packs are priced in, read from the packs themselves ("USD"). The old line said "Prices shown for IN,
- * detected from your IP" beside dollar prices: the api answers a country with the currency it has packs for, which can
- * be another one, so the page states the currency it was given and never the visitor's country.
- */
+/** The currency the packs are priced in, read from the packs themselves ("USD"), never the visitor's country. */
 function currencyList(packs: PeakPack[]): string {
   return [...new Set(packs.map((p) => p.currency.toUpperCase()))].join(" and ");
 }
