@@ -467,3 +467,15 @@ describe("the tab's lede and empty state (owner answer 2026-10-21, item 21)", ()
     expect(ACTIVITY_EMPTY_TEXT).toMatch(/^Nothing yet\. When you or a teammate messages Peakhour on WhatsApp/);
   });
 });
+
+describe("the Activity filter chips", () => {
+  it("are All first, then the api's three groups, in the prototype's words", async () => {
+    const { ACTIVITY_FILTERS } = await import("./control-plane-activity");
+    expect(ACTIVITY_FILTERS.map((f) => [f.id, f.label])).toEqual([
+      [null, "All"],
+      ["changes", "Changes made"],
+      ["waiting", "Waiting for you"],
+      ["refused", "Refused"],
+    ]);
+  });
+});

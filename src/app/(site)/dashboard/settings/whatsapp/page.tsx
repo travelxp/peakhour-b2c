@@ -29,6 +29,7 @@ import {
 } from "@/lib/control-plane";
 import {
   useMerchantContacts,
+  useWhatsAppPeople,
   useNotificationDomains,
   useOrgMembers,
   useRoutingMatrix,
@@ -94,11 +95,11 @@ export default function WhatsAppSettingsPage() {
   );
 }
 
-function header() {
+function header(platformNumber?: string | null) {
   return (
     <PageHeader
       title="Peakhour on WhatsApp"
-      description="Who at this business can tell Peakhour what to do, who hears about what, what Peakhour did, and your own conversation with it."
+      description={`Who at this business can tell Peakhour what to do, who hears about what, what Peakhour did, and your own conversation with it.${platformNumber ? ` It messages you from Peakhour's number, ${platformNumber}.` : ""}`}
       actions={
         <Button asChild variant="ghost" size="sm">
           <Link href="/dashboard/settings">
@@ -133,6 +134,7 @@ function WhatsAppSettings() {
   const domains = useNotificationDomains();
   const matrix = useRoutingMatrix();
   const contacts = useMerchantContacts();
+  const people = useWhatsAppPeople();
   const members = useOrgMembers();
 
   // ★★ONLY `activity` AND `conversation` SWITCH THE TAB; EVERYTHING ELSE IS
@@ -154,7 +156,7 @@ function WhatsAppSettings() {
   if (!business?._id) {
     return (
       <PageShell width="narrow">
-        {header()}
+        {header(people.data?.platformNumber)}
         <Card>
           <CardHeader>
             <CardTitle>
@@ -189,7 +191,7 @@ function WhatsAppSettings() {
 
   return (
     <PageShell width="narrow">
-      {header()}
+      {header(people.data?.platformNumber)}
 
       <Card>
         <CardHeader>
@@ -275,6 +277,7 @@ function WhatsAppSettings() {
           <ActivityLedger
             domains={domains.data ?? []}
             timeZonePreference={user?.preferences?.timezone}
+            isAdmin={isAdmin}
           />
         </div>
         )}
