@@ -22,7 +22,7 @@ export function Section({
     <section
       id={id}
       aria-labelledby={`${id}-h`}
-      className={cn(sectionPad, "scroll-mt-20", tone === "muted" && "bg-[var(--kx-paper)]")}
+      className={cn(sectionPad, "scroll-mt-20", tone === "muted" && "border-y bg-[var(--kx-paper)]")}
     >
       <div className={wrap}>
         {eyebrow && <p className={eyebrowCls}>{eyebrow}</p>}
