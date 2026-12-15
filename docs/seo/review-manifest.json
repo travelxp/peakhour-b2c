@@ -768,7 +768,7 @@
           "status": "live"
         }
       ],
-      "contentHash": "sha256:caf383726e8eddebb67e42423f6ffb8f96673b3ff9133ff4c548b0e31d1966ec",
+      "contentHash": "sha256:d117fc6e2575e3fcf25106e99b0d730ea1681aa42c610f8951fa6232a22ec958",
       "approval": {
         "source": "placeholder",
         "reviewer": "owner",
@@ -1070,7 +1070,7 @@
           "status": "live"
         }
       ],
-      "contentHash": "sha256:4fc5509a27dee027664548c4244c4e63ec1acb2fe4f69ee481676c9d63e3bf4e",
+      "contentHash": "sha256:ee3cef53fe8701feef05f0481f14e6fdebdf6525c65b6c18658d1de1938e0bb8",
       "approval": {
         "source": "placeholder",
         "reviewer": "owner",
