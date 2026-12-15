@@ -76,6 +76,9 @@ function useCatalogPage() {
 }
 
 /** Header actions: Re-sync (asks the store for its products again; admin only on the api) and the CSV of the products loaded. */
+/** The store named on the sync button. A store list that could not be read names no platform, so the button says "your store". */
+const STORE_NAME: Record<string, string> = { shopify: "Shopify", woocommerce: "WooCommerce" };
+
 export function ProductsHeaderActions() {
   const { query } = useCatalogPage();
   const money = useCommerceMoney();
@@ -98,7 +101,7 @@ export function ProductsHeaderActions() {
       {!resync.isError && sync.data?.failReason && <span className="text-micro text-destructive">The last sync failed: {sync.data.failReason}</span>}
       {/* A re-sync only reads the store: it is free (the design's "Sync from Shopify · free"). */}
       <PriceButton variant="outline" price={0} disabled={resync.isPending} onClick={() => resync.mutate()}>
-        {resync.isPending ? "Starting…" : `Sync from ${store?.platform === "woocommerce" ? "WooCommerce" : "Shopify"}`}
+        {resync.isPending ? "Starting…" : `Sync from ${STORE_NAME[store?.platform ?? ""] ?? "your store"}`}
       </PriceButton>
       <Button variant="outline" disabled={!query.data} onClick={download}>
         Download CSV
