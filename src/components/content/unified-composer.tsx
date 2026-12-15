@@ -25,7 +25,8 @@ import { rewriteContent } from "@/lib/api/content";
 import { recommendPlatforms } from "@/lib/api/repurpose";
 import { xApi } from "@/lib/api/x";
 import { scheduler } from "@/lib/scheduler/client";
-import { commitNow, sendAllNow, type NowPlan } from "@/lib/scheduler/publish-now";
+import { commitNow, isRefusal, refreshQueued, sendAllNow, settlePolling, type NowPlan } from "@/lib/scheduler/publish-now";
+import { createKeyKeeper } from "@/lib/scheduler/idempotency-key";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
 import type { CommitPlanRequest, CommitPlanResponse } from "@/lib/scheduler/types";
 import { buildAuthorOptions } from "@/lib/linkedin-composer";
@@ -65,6 +66,12 @@ export function UnifiedComposer({ seedText = "", seedLabel }: { seedText?: strin
   const [publishing, setPublishing] = useState(false);
   const [publishAsk, setPublishAsk] = useState(false);
   const viewerNote = useRoleNote("edit", "publish, schedule or reply");
+  // One Idempotency-Key per post, kept across retries of the same post, so a commit whose reply was lost is never made twice.
+  const scheduleKeys = useRef(createKeyKeeper());
+  const nowKeys = useRef(createKeyKeeper());
+  const pollTries = useRef(0);
+  // From the moment Publish now is confirmed, and once its plan exists, nothing the post is made of can change: an edit would look as if it would be sent.
+  const locked = publishing || now !== null;
 
   // seed text arrives after mount (query string): take it once, never over the merchant's own typing
   const seeded = useRef(seedText !== "");
@@ -90,7 +97,7 @@ export function UnifiedComposer({ seedText = "", seedLabel }: { seedText?: strin
     return out;
   }, [integrations.data, identity.data]);
 
-  const media = usePostMedia(connected.includes("instagram") ? "instagram" : (connected[0] ?? "linkedin"));
+  const media = usePostMedia(connected.includes("instagram") ? "instagram" : (connected[0] ?? "linkedin"), { disabled: locked });
   const mediaItems = useMemo(() => media.media.map((m) => ({ url: m.url, mime: m.mime })), [media.media]);
 
   // Channel fit: asked after the merchant pauses typing, never on every key.
@@ -178,9 +185,11 @@ export function UnifiedComposer({ seedText = "", seedLabel }: { seedText?: strin
     pending.current = null;
     setCommitting(true);
     try {
-      p.resolve(await scheduler.commitPlan(p.body));
+      p.resolve(await scheduler.commitPlan(p.body, { idempotencyKey: scheduleKeys.current.keyFor(p.body) }));
+      scheduleKeys.current.clear();
     } catch (e) {
-      p.reject(e instanceof Error ? e : new Error("Scheduling failed."));
+      // Only an answer from the api (a 4xx) proves nothing was scheduled. After a network error or a server error it may have been.
+      p.reject(isRefusal(e) ? (e as Error) : new Error("We could not confirm it was scheduled. Press Schedule again: it will not make a second post, and your draft is still here."));
     } finally {
       setCommitting(false);
       setConfirmBody(null);
@@ -209,14 +218,20 @@ export function UnifiedComposer({ seedText = "", seedLabel }: { seedText?: strin
   async function runPublishNow() {
     if (nowBusy.current) return;
     nowBusy.current = true;
+    pollTries.current = 0;
     setPublishing(true);
     try {
       let plan = nowRef.current;
       if (!plan) {
         try {
-          plan = await commitNow({ title: postTitle(text), source, channels: channelsPayload });
+          plan = await commitNow({ fingerprint: JSON.stringify({ text, channelsPayload }), keeper: nowKeys.current, title: postTitle(text), source, channels: channelsPayload });
         } catch (e) {
-          toast.error(`${e instanceof Error && e.message ? e.message.replace(/[.\s]+$/, "") : "The post was not accepted"}. Nothing was published and your text is still here.`);
+          // Only the api refusing (a 4xx) proves nothing was made. After a network or server error it may have been: pressing again repeats the same commit.
+          toast.error(
+            isRefusal(e)
+              ? `${e instanceof Error && e.message ? e.message.replace(/[.\s]+$/, "") : "The post was not accepted"}. Nothing was published and your text is still here.`
+              : "We could not confirm whether the post was made. Press Publish now again: it will not make a second post. Your text is still here.",
+          );
           return;
         }
         nowRef.current = plan;
@@ -235,7 +250,21 @@ export function UnifiedComposer({ seedText = "", seedLabel }: { seedText?: strin
       setPublishing(false);
     }
   }
+  // An item still being sent, or waiting to retry, is read back a few times so the screen follows it instead of staying on "Will retry".
+  useEffect(() => {
+    if (!now || publishing || !now.entries.some((e) => e.state === "queued") || pollTries.current >= settlePolling.tries) return;
+    const t = setTimeout(() => {
+      pollTries.current += 1;
+      void refreshQueued(now).then((next) => {
+        if (nowBusy.current || next === now) return;
+        nowRef.current = next;
+        setNow(next);
+      });
+    }, settlePolling.delayMs);
+    return () => clearTimeout(t);
+  }, [now, publishing]);
   function startAnother() {
+    pollTries.current = 0;
     nowRef.current = null;
     setNow(null);
     setText("");
@@ -288,7 +317,6 @@ export function UnifiedComposer({ seedText = "", seedLabel }: { seedText?: strin
   const previewChannel = previewOf && ticked.includes(previewOf) ? previewOf : (ticked[0] ?? null);
   const limit = previewChannel ? PLATFORM_LIMITS[previewChannel].maxChars : null;
   const count = text.trim().length;
-  const locked = now !== null;
   const retryable = now?.entries.some((e) => e.state === "unsent") ?? false;
 
   return (
@@ -301,7 +329,7 @@ export function UnifiedComposer({ seedText = "", seedLabel }: { seedText?: strin
           </div>
           <Textarea aria-labelledby="create-post" value={text} onChange={(e) => setText(e.target.value)} readOnly={locked} rows={8} placeholder="Write your post. Peakhour checks it against each channel before you schedule." />
           <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-            <PriceButton size="sm" variant="outline" price={rewritePrice} disabled={!text.trim() || rewriting || rewritePrice === undefined} onClick={() => void rewriteOpening()}>
+            <PriceButton size="sm" variant="outline" price={rewritePrice} disabled={locked || !text.trim() || rewriting || rewritePrice === undefined} onClick={() => void rewriteOpening()}>
               {rewriting ? "Rewriting…" : "Rewrite the post"}
             </PriceButton>
             <span aria-live="polite">{count.toLocaleString("en-US")}{limit ? ` of ${limit.toLocaleString("en-US")} characters` : " characters"}</span>
@@ -345,7 +373,7 @@ export function UnifiedComposer({ seedText = "", seedLabel }: { seedText?: strin
             const id = `fit-${r.channel}`;
             return (
               <div key={r.channel} className="flex items-start gap-3 border-t pt-2.5 first:border-t-0 first:pt-0">
-                <Switch id={id} checked={on} onCheckedChange={(v) => setChoices((c) => ({ ...c, [r.channel]: v }))} className="mt-0.5" />
+                <Switch id={id} checked={on} disabled={locked} onCheckedChange={(v) => setChoices((c) => ({ ...c, [r.channel]: v }))} className="mt-0.5" />
                 <Label htmlFor={id} className="flex min-w-0 flex-1 flex-col gap-0.5 font-normal">
                   <span className="flex items-center gap-2 font-medium"><ChannelLogo channel={r.channel} showName /> <StatusPill tone={TONE[r.band]}>{r.word}</StatusPill></span>
                   {r.rationale ? <span className="text-sm text-muted-foreground">{r.rationale}</span> : null}
@@ -359,7 +387,7 @@ export function UnifiedComposer({ seedText = "", seedLabel }: { seedText?: strin
         {ticked.includes("linkedin") && authorOptions.length > 1 ? (
           <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5">
             <Label htmlFor="create-li-author" className="font-display text-[0.9375rem] font-semibold">LinkedIn posts as</Label>
-            <Select value={activeAuthor ?? undefined} onValueChange={setAuthorKey}>
+            <Select value={activeAuthor ?? undefined} onValueChange={setAuthorKey} disabled={locked}>
               <SelectTrigger id="create-li-author"><SelectValue placeholder="Choose who posts" /></SelectTrigger>
               <SelectContent>
                 {authorOptions.map((o) => (
@@ -380,7 +408,7 @@ export function UnifiedComposer({ seedText = "", seedLabel }: { seedText?: strin
                     <span className="flex items-center gap-2 font-medium">
                       <ChannelLogo channel={(e.channel.startsWith("linkedin") ? "linkedin" : e.channel) as ComposeChannel} showName />
                       <StatusPill tone={e.state === "published" ? "ok" : e.state === "unsent" || e.state === "failed" ? "lock" : "info"}>
-                        {e.state === "published" ? "Published" : e.state === "unsent" && publishing ? "Sending…" : e.state === "queued" ? "Will retry" : e.state === "waiting" ? "Waiting for approval" : e.state === "unsent" ? "Not sent yet" : "Not published"}
+                        {e.state === "published" ? "Published" : e.state === "unsent" && publishing ? "Sending…" : e.state === "unsent" ? "Not confirmed" : e.state === "queued" ? "Will retry" : e.state === "waiting" ? "Waiting for approval" : "Not published"}
                       </StatusPill>
                     </span>
                     {e.message ? <span className="text-muted-foreground">{e.message}{" "}{e.reconnect ? <Link href="/dashboard/integrations" className="font-medium text-primary underline underline-offset-2">Open Connected accounts</Link> : null}</span> : null}
@@ -402,8 +430,8 @@ export function UnifiedComposer({ seedText = "", seedLabel }: { seedText?: strin
               ) : null}
               {viewerNote ? <p className="text-sm text-muted-foreground">{viewerNote}</p> : null}
               <div className="flex flex-wrap gap-2">
-                <Button type="button" variant="outline" onClick={() => void saveDraft()} disabled={!text.trim() || savingDraft}>Save draft</Button>
-                <Button type="button" variant="outline" onClick={() => setStep("schedule")} disabled={!text.trim() || ticked.length === 0 || blockers.length > 0}>Schedule</Button>
+                <Button type="button" variant="outline" onClick={() => void saveDraft()} disabled={locked || !text.trim() || savingDraft}>Save draft</Button>
+                <Button type="button" variant="outline" onClick={() => setStep("schedule")} disabled={locked || !text.trim() || ticked.length === 0 || blockers.length > 0}>Schedule</Button>
                 <Button type="button" onClick={() => setPublishAsk(true)} disabled={!text.trim() || ticked.length === 0 || blockers.length > 0 || publishing || viewerNote !== null || (ticked.includes("x") && price === null)}>
                   {publishVerb(ticked.length)}
                 </Button>

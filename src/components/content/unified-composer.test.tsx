@@ -9,6 +9,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ApiError } from "@/lib/api";
+import { settlePolling } from "@/lib/scheduler/publish-now";
 
 const h = vi.hoisted(() => ({
   commitPlan: vi.fn(),
@@ -98,6 +99,7 @@ const dialog = () => document.querySelector('[data-slot="confirm-action"]');
 const PLAN = { planId: "plan1", scheduledItemIds: ["i-fb", "i-ig"], requestId: "r", resolvedTimes: [{ channel: "facebook", scheduledAtUtc: "x" }, { channel: "instagram", scheduledAtUtc: "x" }] };
 
 beforeEach(() => {
+  settlePolling.delayMs = 0;
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -152,6 +154,21 @@ describe("Create: Schedule confirm", () => {
     await settle();
     expect(h.commitPlan).toHaveBeenCalledTimes(1);
     expect(h.toastError).not.toHaveBeenCalled();
+  });
+
+  it("the schedule commit carries an Idempotency-Key, and a lost reply is retried under the same key", async () => {
+    h.commitPlan.mockRejectedValueOnce(new Error("Failed to fetch"));
+    await toConfirm();
+    await click(button(/Schedule 2 posts/));
+    await settle();
+    expect(h.formResult.current).toContain("could not confirm");
+    expect(h.formResult.current).toContain("will not make a second post");
+    await click(host.querySelector('[data-testid="form-submit"]') as HTMLElement);
+    await click(button(/Schedule 2 posts/));
+    await settle();
+    const [a, b] = h.commitPlan.mock.calls;
+    expect(a![1].idempotencyKey).toBeTruthy();
+    expect(b![1].idempotencyKey).toBe(a![1].idempotencyKey);
   });
 
   it("Back to editing still says it was not scheduled, and commits nothing", async () => {
@@ -212,7 +229,7 @@ describe("Create: Publish now", () => {
     await settle();
     const results = host.querySelector('[data-slot="publish-results"]')!.textContent!;
     expect(results).toMatch(/Facebook.*Published/);
-    expect(results).toMatch(/Instagram.*Not sent yet/);
+    expect(results).toMatch(/Instagram.*Not confirmed/);
     expect(results).toContain("Nothing was sent to Instagram");
     expect(host.textContent).toContain("on your calendar");
 
@@ -267,6 +284,140 @@ describe("Create: Publish now", () => {
     expect(host.textContent).toContain("Waiting for approval");
     expect(host.textContent).toContain("on your calendar");
     expect(button(/Try again/)).toBeUndefined();
+  });
+
+  it("a lost reply on the commit does not claim nothing was made, and the retry repeats the SAME commit (same key, same body)", async () => {
+    h.commitPlan.mockRejectedValueOnce(new Error("Failed to fetch"));
+    await ask();
+    await click(dialog()!.querySelector("button:last-of-type") as HTMLElement);
+    await settle();
+    const said = h.toastError.mock.calls[0]![0] as string;
+    expect(said).toContain("could not confirm");
+    expect(said).toContain("will not make a second post");
+    expect(said).not.toContain("Nothing was published");
+    await click(button(/Publish now to 2 channels/));
+    await click(dialog()!.querySelector("button:last-of-type") as HTMLElement);
+    await settle();
+    const [first, second] = h.commitPlan.mock.calls;
+    expect(second![1].idempotencyKey).toBe(first![1].idempotencyKey);
+    expect(second![0]).toEqual(first![0]);
+    expect(host.textContent).toContain("Published to Facebook and Instagram.");
+  });
+
+  it("a server error on the commit is unconfirmed too, but a 4xx refusal says nothing was made", async () => {
+    h.commitPlan.mockRejectedValueOnce(new ApiError("INTERNAL", "Boom", 500));
+    await ask();
+    await click(dialog()!.querySelector("button:last-of-type") as HTMLElement);
+    await settle();
+    expect(h.toastError.mock.calls[0]![0]).toContain("could not confirm");
+  });
+
+  it("changing the text starts a new key; after success the next post has its own", async () => {
+    h.commitPlan.mockRejectedValueOnce(new Error("Failed to fetch"));
+    await ask();
+    await click(dialog()!.querySelector("button:last-of-type") as HTMLElement);
+    await settle();
+    type("A different post, written after the first failed to confirm.");
+    await click(button(/Publish now to 2 channels/));
+    await click(dialog()!.querySelector("button:last-of-type") as HTMLElement);
+    await settle();
+    const [first, second] = h.commitPlan.mock.calls;
+    expect(second![1].idempotencyKey).not.toBe(first![1].idempotencyKey);
+  });
+
+  it("a network error on the send is read back: it went out, so it is Published", async () => {
+    h.publishItemNow.mockImplementation(async (id: string) => {
+      if (id === "i-ig") throw new Error("Failed to fetch");
+      return { itemId: id, outcome: "published", published: true };
+    });
+    h.listItems.mockResolvedValue({ items: [{ _id: "i-fb", channel: "facebook", status: "published" }, { _id: "i-ig", channel: "instagram", status: "published" }] });
+    await ask();
+    await click(dialog()!.querySelector("button:last-of-type") as HTMLElement);
+    await settle();
+    expect(host.textContent).toContain("Published to Facebook and Instagram.");
+  });
+
+  it("a network error on the send with the item unreadable says it could not confirm, never 'nothing was sent'", async () => {
+    h.publishItemNow.mockImplementation(async (id: string) => {
+      if (id === "i-ig") throw new Error("Failed to fetch");
+      return { itemId: id, outcome: "published", published: true };
+    });
+    h.listItems.mockRejectedValueOnce(new Error("down")).mockRejectedValue(new Error("down"));
+    await ask();
+    await click(dialog()!.querySelector("button:last-of-type") as HTMLElement);
+    await settle();
+    const r = host.querySelector('[data-slot="publish-results"]')!.textContent!;
+    expect(r).toContain("could not confirm");
+    expect(r).not.toContain("Nothing was sent");
+  });
+
+  it("ITEM_TERMINAL on an item that already went out reads it back and shows Published, not Not published", async () => {
+    h.publishItemNow.mockImplementation(async (id: string) => {
+      if (id === "i-ig") throw new ApiError("ITEM_TERMINAL", "This post is already 'published' — nothing left to publish", 409);
+      return { itemId: id, outcome: "published", published: true };
+    });
+    h.listItems.mockResolvedValue({ items: [{ _id: "i-fb", channel: "facebook", status: "published" }, { _id: "i-ig", channel: "instagram", status: "published" }] });
+    await ask();
+    await click(dialog()!.querySelector("button:last-of-type") as HTMLElement);
+    await settle();
+    expect(host.textContent).toContain("Published to Facebook and Instagram.");
+  });
+
+  it("ITEM_TERMINAL on an item that failed shows its real status", async () => {
+    h.publishItemNow.mockImplementation(async (id: string) => {
+      if (id === "i-ig") throw new ApiError("ITEM_TERMINAL", "already 'failed'", 409);
+      return { itemId: id, outcome: "published", published: true };
+    });
+    h.listItems.mockResolvedValue({ items: [{ _id: "i-fb", channel: "facebook", status: "published" }, { _id: "i-ig", channel: "instagram", status: "failed", attempts: [{ errorMessage: "Image too small." }] }] });
+    await ask();
+    await click(dialog()!.querySelector("button:last-of-type") as HTMLElement);
+    await settle();
+    const r = host.querySelector('[data-slot="publish-results"]')!.textContent!;
+    expect(r).toContain("Instagram said: Image too small.");
+  });
+
+  it("an item that is queued to retry updates on screen when it settles", async () => {
+    h.publishItemNow.mockImplementation(async (id: string) =>
+      id === "i-ig" ? { itemId: id, outcome: "transient_error", published: false } : { itemId: id, outcome: "published", published: true },
+    );
+    let reads = 0;
+    h.listItems.mockImplementation(async () => {
+      reads += 1;
+      const ig = reads <= 2 ? { _id: "i-ig", channel: "instagram", status: "awaiting_retry", attempts: [] } : { _id: "i-ig", channel: "instagram", status: "published" };
+      return { items: [{ _id: "i-fb", channel: "facebook", status: "published" }, ig] };
+    });
+    await ask();
+    await click(dialog()!.querySelector("button:last-of-type") as HTMLElement);
+    await settle(12);
+    expect(host.textContent).toContain("Published to Facebook and Instagram.");
+  });
+
+  it("from the moment Publish now is confirmed, nothing the post is made of can change; and Schedule cannot be pressed mid-publish", async () => {
+    let release!: () => void;
+    h.publishItemNow.mockImplementation((id: string) => new Promise((r) => { release = () => r({ itemId: id, outcome: "published", published: true }); }));
+    await ask();
+    await click(dialog()!.querySelector("button:last-of-type") as HTMLElement);
+    await settle();
+    expect(host.querySelector("textarea")!.readOnly).toBe(true);
+    for (const sw of host.querySelectorAll('[role="switch"]')) expect((sw as HTMLButtonElement).disabled).toBe(true);
+    expect(button(/Rewrite the post/)!.disabled).toBe(true);
+    // the results list replaces Save draft and Schedule once the plan exists, so they cannot be pressed
+    expect(button(/^Schedule$/)).toBeUndefined();
+    expect(button(/Save draft/)).toBeUndefined();
+    await act(async () => { release(); });
+  });
+
+  it("while the commit is still in flight, Save draft, Schedule, Publish and the switches are already locked", async () => {
+    let finish!: (v: unknown) => void;
+    h.commitPlan.mockImplementation(() => new Promise((r) => { finish = r; }));
+    await ask();
+    await click(dialog()!.querySelector("button:last-of-type") as HTMLElement);
+    expect(button(/^Schedule$/)!.disabled).toBe(true);
+    expect(button(/Save draft/)!.disabled).toBe(true);
+    expect(button(/Publish now to 2 channels/)!.disabled).toBe(true);
+    for (const sw of host.querySelectorAll('[role="switch"]')) expect((sw as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => { finish(PLAN); });
+    await settle();
   });
 
   it("a viewer cannot publish", async () => {

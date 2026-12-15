@@ -61,8 +61,9 @@ function buildQuery(record: Record<string, unknown>): Record<string, string> {
 }
 
 export const scheduler = {
-  commitPlan(body: CommitPlanRequest) {
-    return api.post<CommitPlanResponse>("/v1/scheduler/plans", body);
+  /** `idempotencyKey`: a repeat with the same key and body returns the first commit instead of making a second post (an api that ignores it behaves as before). */
+  commitPlan(body: CommitPlanRequest, opts?: { idempotencyKey?: string }) {
+    return api.post<CommitPlanResponse>("/v1/scheduler/plans", body, opts?.idempotencyKey ? { "Idempotency-Key": opts.idempotencyKey } : undefined);
   },
 
   cancelPlan(planId: string, reason?: string) {
