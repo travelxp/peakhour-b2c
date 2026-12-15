@@ -191,7 +191,7 @@ export function ShopifyPageView({
       </section>
 
       {/* What it does: the groups of lib/shopify-features */}
-      <section className="band" id="features" style={{ paddingTop: 40 }} aria-labelledby="features-h">
+      <section className="band" id="features" aria-labelledby="features-h">
         <div className="wrap">
           <p className="kick">Inside your store</p>
           <h2 id="features-h" style={{ marginTop: 16 }}>
