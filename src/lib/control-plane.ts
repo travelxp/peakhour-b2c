@@ -30,9 +30,10 @@ import type { TeamMember } from "@/lib/auth";
  * somebody may already have written down, so it is a constant rather than a
  * string typed in three files.
  *
- * ★THE SETTINGS TAB IS THE ABSENCE OF THE PARAMETER, not a second value. The
- * page had no tabs until 2.5d, so every existing link to it must go on landing
- * where it did — and `?tab=settings` is then a synonym nobody needs.
+ * ★THE CONVERSATION TAB IS THE ABSENCE OF THE PARAMETER (owner, 2026-12-15:
+ * Conversation, Activity, Numbers, in that order): it is the first tab, so it is
+ * what the page opens on. A link meant for the numbers must say `?tab=settings`
+ * (`WHATSAPP_SETTINGS_HREF`).
  */
 export const WHATSAPP_TAB_PARAM = "tab";
 export const WHATSAPP_ACTIVITY_TAB = "activity";
@@ -42,8 +43,7 @@ export const WHATSAPP_CONVERSATION_TAB = "conversation";
 
 /**
  * The tab a `?tab=` value opens. Only a known value switches the tab; anything
- * else, absent included, is the settings tab, so every older link still lands
- * where it did and a typo is not a new tab.
+ * else, absent included, is the conversation tab, so a typo is not a new tab.
  */
 export type WhatsAppTab =
   | typeof WHATSAPP_SETTINGS_TAB
@@ -51,19 +51,19 @@ export type WhatsAppTab =
   | typeof WHATSAPP_CONVERSATION_TAB;
 
 export function whatsappTabFromParam(value: string | null): WhatsAppTab {
-  return value === WHATSAPP_ACTIVITY_TAB || value === WHATSAPP_CONVERSATION_TAB
+  return value === WHATSAPP_ACTIVITY_TAB || value === WHATSAPP_SETTINGS_TAB
     ? value
-    : WHATSAPP_SETTINGS_TAB;
+    : WHATSAPP_CONVERSATION_TAB;
 }
 
 /**
  * The query string after selecting `next`, keeping every other parameter. The
- * settings tab drops `?tab=` rather than writing `?tab=settings`. Typed to the
+ * conversation tab drops `?tab=` rather than writing it. Typed to the
  * known tabs, so no caller can write a `?tab=` the page would not read back.
  */
 export function whatsappTabQuery(current: string, next: WhatsAppTab): string {
   const q = new URLSearchParams(current);
-  if (next === WHATSAPP_SETTINGS_TAB) q.delete(WHATSAPP_TAB_PARAM);
+  if (next === WHATSAPP_CONVERSATION_TAB) q.delete(WHATSAPP_TAB_PARAM);
   else q.set(WHATSAPP_TAB_PARAM, next);
   return q.toString();
 }
@@ -74,7 +74,7 @@ export function whatsappTabHref(pathname: string, current: string, next: WhatsAp
   return qs ? `${pathname}?${qs}` : pathname;
 }
 /** Where the ledger's footnote sends a merchant to fix a pending number. */
-export const WHATSAPP_SETTINGS_HREF = "/dashboard/settings/whatsapp";
+export const WHATSAPP_SETTINGS_HREF = `/dashboard/settings/whatsapp?${WHATSAPP_TAB_PARAM}=${WHATSAPP_SETTINGS_TAB}`;
 
 // ── The channel axis ──────────────────────────────────────────────────────
 

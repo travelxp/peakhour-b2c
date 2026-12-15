@@ -137,14 +137,12 @@ function WhatsAppSettings() {
   const people = useWhatsAppPeople();
   const members = useOrgMembers();
 
-  // ★★ONLY `activity` AND `conversation` SWITCH THE TAB; EVERYTHING ELSE IS
-  //  THE SETTINGS ONE. This page had no tabs before 2.5d, so every link anybody
-  //  has already written must land where it did — and an unrecognised `?tab=`
-  //  value is a typo, not another tab. See `whatsappTabFromParam`.
+  // ★★ONLY `activity` AND `settings` SWITCH THE TAB; EVERYTHING ELSE IS THE
+  //  CONVERSATION, the first tab. An unrecognised `?tab=` value is a typo, not
+  //  another tab. See `whatsappTabFromParam`.
   const urlTab = whatsappTabFromParam(params.get(WHATSAPP_TAB_PARAM));
 
-  // The shared sticky TabsStrip writes `?tab=` itself (the first tab drops the parameter, so the canonical URL is the one that has
-  // always existed) and the panel follows the address.
+  // The shared sticky TabsStrip writes `?tab=` itself (the first tab drops the parameter) and the panel follows the address.
   const tab = urlTab;
 
   // ⚠️★★THE MATRIX NEEDS A BUSINESS AND THE REGISTRY DOES NOT — the api draws
@@ -212,9 +210,9 @@ function WhatsAppSettings() {
       <TabsStrip
         pinnedTitle="Peakhour on WhatsApp"
         tabs={[
-          { key: WHATSAPP_SETTINGS_TAB, label: "Numbers & routing" },
-          { key: WHATSAPP_ACTIVITY_TAB, label: "Activity" },
           { key: WHATSAPP_CONVERSATION_TAB, label: "Conversation" },
+          { key: WHATSAPP_ACTIVITY_TAB, label: "Activity" },
+          { key: WHATSAPP_SETTINGS_TAB, label: "Numbers & routing" },
         ]}
       />
 
