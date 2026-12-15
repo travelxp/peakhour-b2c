@@ -375,9 +375,9 @@ function TopEngagersBlock() {
       </ol>
       {longWindow ? (
         <RetentionFootnote>
-          Everyone active in the last {formatLookback(data.lookbackDays)}, across
-          all your Pages, ranked on every comment, reshare and mention we have
-          recorded from them. Likes aren&rsquo;t counted: LinkedIn doesn&rsquo;t
+          Everyone active in the last {formatLookback(data.lookbackDays)}, ranked
+          on every comment, reshare and mention we have recorded from them. Pages
+          you have switched off aren&rsquo;t counted. Nor are likes: LinkedIn doesn&rsquo;t
           say who liked a post. LinkedIn lets us keep names for 24 hours, so most
           people here show as &ldquo;A member&rdquo;.
         </RetentionFootnote>
