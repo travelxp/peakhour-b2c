@@ -25,9 +25,12 @@ export const DATE_FORMAT_OPTIONS = [
  * Settings > Preferences: how dates are written. Like the other cards on the page it SAVES AT ONCE: the page has no Save button, so every
  * control behaves the same way. The select shows what is stored, never a guess, so a failed save leaves it where it was.
  *
- * ★"Browser default" can be shown but not chosen once a format is stored: the api cannot clear `dateFormat` (its schema has no null for it,
- * and an absent key is a merge no-op), so the option is disabled with its reason rather than pretending to work.
+ * ★"Browser default" is saved as `dateFormat: null`, which the api unsets; an absent key would be a merge no-op and never clear it.
  */
+export function dateFormatPatch(next: string): { dateFormat: UserPreferences["dateFormat"] | null } {
+  return { dateFormat: next === BROWSER_DEFAULT ? null : (next as UserPreferences["dateFormat"]) };
+}
+
 export function DateFormatCard() {
   const { user, refreshUser } = useAuth();
   const { formatDate } = useLocale();
@@ -39,10 +42,9 @@ export function DateFormatCard() {
     if (saving || next === stored) return;
     // the api requires a name on every profile write: say so rather than a select that snaps back with no reason
     if (!user?.name) return void toast.error("Add your name to your profile first, then try again.");
-    if (next === BROWSER_DEFAULT) return;
     setSaving(next);
     try {
-      await updateProfile({ name: user.name, preferences: { dateFormat: next as UserPreferences["dateFormat"] } });
+      await updateProfile({ name: user.name, preferences: dateFormatPatch(next) });
     } catch {
       toast.error("Couldn't save that. Try again in a moment.");
       setSaving(null);
@@ -77,7 +79,7 @@ export function DateFormatCard() {
             </SelectTrigger>
             <SelectContent>
               {DATE_FORMAT_OPTIONS.map((opt) => (
-                <SelectItem key={opt.value} value={opt.value} disabled={opt.value === BROWSER_DEFAULT && stored !== BROWSER_DEFAULT}>
+                <SelectItem key={opt.value} value={opt.value}>
                   {opt.label}
                 </SelectItem>
               ))}

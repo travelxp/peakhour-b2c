@@ -29,3 +29,11 @@ describe("DateFormatCard", () => {
     expect(DATE_FORMAT_OPTIONS.map((o) => o.value)).toEqual(["__browser__", "DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD", "DD-MM-YY ddd"]);
   });
 });
+
+describe("what is saved", () => {
+  it("Browser default is sent as null so the api clears the stored format; a format is sent as itself", async () => {
+    const { dateFormatPatch } = await import("./date-format-card");
+    expect(dateFormatPatch("__browser__")).toEqual({ dateFormat: null });
+    expect(dateFormatPatch("YYYY-MM-DD")).toEqual({ dateFormat: "YYYY-MM-DD" });
+  });
+});
