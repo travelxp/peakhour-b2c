@@ -45,6 +45,7 @@ import {
   OLD_NUMBER_REASON,
   threadGate,
   takeOverOffered,
+  handOverNoteText,
   withPersonBanner,
   sinceLabel,
   teachOfferFor,
@@ -958,5 +959,25 @@ describe("the composer's memory", () => {
     const id = "a".repeat(24);
     const sig = replySignature(templatePayload(id, [], ["Asha"]));
     expect(clearAfterSend({ ...EMPTY_MEMORY, templateId: id, body: ["Ravi"] }, sig)).toEqual({});
+  });
+});
+
+describe("handOverNoteText", () => {
+  const note = (text: string) => ({ text, at: "2026-12-15T10:00:00.000Z" });
+  it("is the note while the chat is with the team", () => {
+    expect(handOverNoteText({ status: "escalated", handOverNote: note("Wants a refund for order 1042.") })).toBe("Wants a refund for order 1042.");
+  });
+  it("is null when the assistant has the chat, when it is done, and when there is no note", () => {
+    expect(handOverNoteText({ status: "active", handOverNote: note("x") })).toBeNull();
+    expect(handOverNoteText({ status: "resolved", handOverNote: note("x") })).toBeNull();
+    expect(handOverNoteText({ status: "escalated", handOverNote: null })).toBeNull();
+    expect(handOverNoteText({ status: "escalated" })).toBeNull();
+    expect(handOverNoteText({ status: "escalated", handOverNote: note("  ") })).toBeNull();
+    expect(handOverNoteText(undefined)).toBeNull();
+  });
+  it("is cut at 300 characters", () => {
+    const t = handOverNoteText({ status: "escalated", handOverNote: note("a".repeat(400)) })!;
+    expect(t).toHaveLength(300);
+    expect(t.endsWith("…")).toBe(true);
   });
 });

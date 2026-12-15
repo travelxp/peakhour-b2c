@@ -24,7 +24,7 @@ import {
 import { useOrgMembers } from "@/hooks/use-control-plane";
 import { useAuth } from "@/providers/auth-provider";
 import { WaComposer, useComposerMemory, useReplyWindow } from "@/components/inbox/wa-composer";
-import { TakeOverBar, TeachAssistantCard, ThreadUnavailable, WithPersonBanner } from "@/components/inbox/reply-clarity";
+import { HandOverNoteLine, TakeOverBar, TeachAssistantCard, ThreadUnavailable, WithPersonBanner } from "@/components/inbox/reply-clarity";
 import { HeldBadge, useThreadHoldFlow } from "@/components/inbox/legal-hold";
 import { canSeeManagePanel } from "@/lib/legal-hold";
 import { Bubble, DaySeparator } from "@/components/inbox/message-bubble";
@@ -65,6 +65,7 @@ import {
   replyingAsLine,
   threadNumberState,
   threadGate,
+  handOverNoteText,
   withPersonBanner,
   takeOverOffered,
   dmChannelOfThread,
@@ -449,6 +450,7 @@ export function ConversationsPane({
   // ── INBOX: who answers, from which number, and why a box may be missing ──
   const gate = threadGate({ selected: selected ?? "", thread: waThread, isError: waThreadQuery.isError, paused: waThreadQuery.fetchStatus === "paused", fetching: waThreadQuery.isFetching });
   const numberState = selectedChannel === "whatsapp" && !isDmThread && selected ? threadNumberState(selected, connection.data) : "unknown";
+  const handOverNote = openThread && openThread.threadId === selected ? handOverNoteText(openThread) : null;
   const personBanner = waThread && openChannel === "whatsapp" && numberState !== "old" ? withPersonBanner(waThread, { currentUserId: user?._id ?? null, memberName, now: Date.now() }) : null;
   // a visible Take over on a WhatsApp chat the assistant still answers: an editor, a number that can send, and only once the settings say the assistant replies on WhatsApp
   const showTakeOver = Boolean(waThread) && takeOverOffered({ status: waThread?.status ?? "", channel: openChannel, role, numberState, assistantReplies });
@@ -764,6 +766,8 @@ export function ConversationsPane({
                     ))}
                     {threadState === "empty" && notes.length === 0 && <p className="p-4 text-center text-sm text-muted-foreground">No messages.</p>}
                   </div>
+                  {/* What the shopper needs, in English, whichever channel and language the chat is in. */}
+                  {handOverNote && <HandOverNoteLine text={handOverNote} />}
                   {/* SA-9: a storefront chat is read-only while the assistant has it; Take over (or the assistant's own hand-over) gives the team the reply box. */}
                   {selectedChannel === "storefront" && sfThread && sfThread.threadId === selected && <StorefrontFooter key={selected} thread={sfThread} role={role} store={composerStore} />}
                   {/* ✅WA T4: the composer. ★KEYED BY THREAD, so a draft written to one shopper can never be sent to the next one opened.

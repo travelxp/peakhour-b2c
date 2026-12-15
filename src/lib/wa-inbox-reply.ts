@@ -1166,6 +1166,20 @@ export function withPersonBanner(
   return `${head} ${who} took over, ${silent}`;
 }
 
+/** The longest hand-over note drawn above the reply box (the Shopify app's own limit). */
+const HANDOVER_NOTE_MAX = 300;
+
+/**
+ * What the shopper needs, as the assistant noted it when it handed the chat over; null when there is no note or the chat is not with the
+ * team. ★The api already leaves out a note from an earlier hand-over, so this does not compare times again.
+ */
+export function handOverNoteText(t: { status: string; handOverNote?: { text: string; at: string | null } | null } | null | undefined): string | null {
+  if (t?.status !== "escalated") return null;
+  const text = (t.handOverNote?.text ?? "").replace(/\s+/g, " ").trim();
+  if (!text) return null;
+  return text.length > HANDOVER_NOTE_MAX ? `${text.slice(0, HANDOVER_NOTE_MAX - 1).trimEnd()}…` : text;
+}
+
 // ── INBOX: "Teach the assistant this answer?" ────────────────────────────────────────────────────────────────────────
 
 /** The knowledge route's own bounds (`zCreateEntry`: title 256, content 8192). */
