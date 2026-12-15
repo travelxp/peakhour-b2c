@@ -10,7 +10,9 @@ import { Cimg } from "./img";
  * poster shows first and the player mounts only on click (no autoplay on page load; `autoplay=true` then plays at once).
  * The site CSP already allows `frame-src https:` (middleware.ts), so play.gumlet.io needs no change.
  */
-const ASSET_ID = process.env.NEXT_PUBLIC_GUMLET_FILM_ID?.trim() || "";
+/** The launch film on Gumlet (public id, not a secret). The env var overrides it, e.g. to swap the cut without a code change. */
+const DEFAULT_FILM_ID = "6b20ee5c88a003d73a6ed571";
+const ASSET_ID = process.env.NEXT_PUBLIC_GUMLET_FILM_ID?.trim() || DEFAULT_FILM_ID;
 const ASSET_ID_PATTERN = /^[A-Za-z0-9_-]{6,64}$/;
 
 export function filmSrc(id: string): string | null {
