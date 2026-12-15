@@ -1,237 +1,148 @@
 "use client";
 
+import { Suspense, useCallback } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { PageShell, PageHeader } from "@/components/dashboard/page-shell";
-import { useState } from "react";
-import { useMyTickets, useTicketDetail } from "@/hooks/use-feedback";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
-import { ArrowLeft, MessageSquare } from "lucide-react";
-import Link from "next/link";
-import { QueryError } from "@/components/dashboard/query-error";
-import { queryViewState } from "@/lib/query-view-state";
-import { EmptyState } from "@/components/molecules/empty-state";
+import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
+import { QueueSplit } from "@/components/console/queue-split";
+import { StatusPill } from "@/components/console/status-pill";
+import { Toolbar } from "@/components/console/toolbar";
+import { useMyTickets, type FeedbackTicket } from "@/hooks/use-feedback";
+import { useLocale } from "@/hooks/use-locale";
 import { openFeedback } from "@/lib/dashboard-events";
+import { queryViewState } from "@/lib/query-view-state";
+import { TicketDetail } from "./_components/ticket-detail";
+import { CATEGORY_KEYS, STATUS_FILTERS, categoryWords, filterTickets, parseCategory, parseStatusFilter, statusCounts, statusWords } from "./_lib/tickets-view";
 
-const STATUS_STYLES: Record<string, string> = {
-  pending: "bg-warning/15 text-warning-on-tint",
-  acknowledged: "bg-state-info/15 text-state-info-on-tint",
-  in_progress: "bg-state-progress/15 text-state-progress-on-tint",
-  resolved: "bg-success/15 text-success-on-tint",
-  closed: "bg-muted text-foreground",
-};
-
-const CATEGORY_STYLES: Record<string, string> = {
-  bug: "bg-destructive/15 text-destructive-on-tint",
-  feature: "bg-state-info/15 text-state-info-on-tint",
-  improvement: "bg-warning/15 text-warning-on-tint",
-  question: "bg-state-info/15 text-state-info-on-tint",
-};
-
-function StatusBadge({ status }: { status: string }) {
-  return (
-    <Badge className={STATUS_STYLES[status] ?? ""} variant="secondary">
-      {status.replace("_", " ")}
-    </Badge>
-  );
-}
-
-function CategoryBadge({ category }: { category: string }) {
-  return (
-    <Badge className={CATEGORY_STYLES[category] ?? ""} variant="secondary">
-      {category}
-    </Badge>
-  );
-}
-
-function formatDate(date: string) {
-  return new Date(date).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
+/**
+ * Settings > Support tickets (T2): the tickets this person sent from this business, with the team's updates.
+ * The status filter, the kind filter and the open ticket live in the address (?status=, ?category=, ?item=), so a link opens the same view.
+ */
 export default function MyTicketsPage() {
-  const ticketsQuery = useMyTickets();
-  const { data: tickets } = ticketsQuery;
-  const view = queryViewState(ticketsQuery);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-
   return (
-    <PageShell width="narrow">
+    <PageShell width="standard">
       <PageHeader
-        icon={
-          <Button variant="ghost" size="icon" asChild>
-            <Link aria-label="Back to settings" href="/dashboard/settings">
-              <ArrowLeft className="size-4" />
-            </Link>
-          </Button>
-        }
         title="Support tickets"
-        description="Track your feedback submissions and their status."
+        description="Bug reports and ideas you sent from this business, with where each one stands and what our team said."
+        actions={<Button onClick={openFeedback}>Send feedback</Button>}
       />
-
-      {view === "loading" ? (
-        <div className="space-y-3">
-          {[...Array(3)].map((_, i) => (
-            <Skeleton key={i} className="h-20 w-full" />
-          ))}
-        </div>
-      ) : view === "offline" ? (
-        <QueryError what="your tickets" kind="offline" />
-      ) : view === "error" ? (
-        <QueryError what="your tickets" onRetry={() => void ticketsQuery.refetch()} />
-      ) : !tickets || tickets.length === 0 ? (
-        <EmptyState
-          icon={MessageSquare}
-          title="No tickets yet"
-          description="This is where your bug reports and ideas show up, with their status. Nothing is open right now."
-          action={{ label: "Send feedback", onClick: openFeedback }}
-          className="min-h-0 py-12"
-        />
-      ) : (
-        <div className="space-y-2">
-          {tickets.map((ticket) => (
-            <Card
-              key={ticket._id}
-              className="cursor-pointer transition-colors hover:bg-muted/50"
-              onClick={() => setSelectedId(ticket._id)}
-            >
-              <CardContent className="flex items-center gap-4 py-4">
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-mono text-muted-foreground">
-                      {ticket.ticketNumber}
-                    </span>
-                    <CategoryBadge category={ticket.category} />
-                    <StatusBadge status={ticket.status} />
-                  </div>
-                  <p className="truncate text-sm">{ticket.description}</p>
-                </div>
-                <span className="shrink-0 text-xs text-muted-foreground">
-                  {formatDate(ticket.createdAt)}
-                </span>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      )}
-
-      {/* Ticket Detail Sheet */}
-      <TicketDetailSheet
-        ticketId={selectedId}
-        onClose={() => setSelectedId(null)}
-      />
+      <Suspense fallback={<LoadingState shape="split" label="Loading your tickets" />}>
+        <TicketsBody />
+      </Suspense>
     </PageShell>
   );
 }
 
-function TicketDetailSheet({
-  ticketId,
-  onClose,
-}: {
-  ticketId: string | null;
-  onClose: () => void;
-}) {
-  const { data: ticket } = useTicketDetail(ticketId ?? "");
+function TicketsBody() {
+  const query = useMyTickets();
+  const view = queryViewState(query);
+  const tickets = query.data;
+  const params = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname() ?? "";
+  const { formatDate } = useLocale();
+
+  const status = parseStatusFilter(params?.get("status"));
+  const category = parseCategory(params?.get("category"));
+  const item = params?.get("item") ?? null;
+
+  const setParams = useCallback(
+    (patch: Record<string, string | null>) => {
+      const p = new URLSearchParams(params?.toString() ?? "");
+      for (const [k, v] of Object.entries(patch)) {
+        if (v === null || v === "all") p.delete(k);
+        else p.set(k, v);
+      }
+      const qs = p.toString();
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    },
+    [params, pathname, router],
+  );
+
+  if (view === "loading") return <LoadingState shape="split" label="Loading your tickets" />;
+  if (view === "offline") return <ErrorState what="your tickets" reason="You look to be offline. They will load when the connection is back." />;
+  if (view === "error") return <ErrorState what="your tickets" onRetry={() => void query.refetch()} />;
+  if (!tickets || tickets.length === 0) {
+    return (
+      <EmptyState
+        title="No tickets yet"
+        text="This is where your bug reports and ideas show up, with their status. Nothing is open right now."
+        action={<Button variant="outline" size="sm" onClick={openFeedback}>Send feedback</Button>}
+      />
+    );
+  }
+
+  const counts = statusCounts(tickets, category);
+  const shown = filterTickets(tickets, status, category);
+  const clearItem = () => setParams({ item: null });
 
   return (
-    <Sheet open={!!ticketId} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent className="sm:max-w-lg overflow-y-auto">
-        {ticket ? (
-          <>
-            <SheetHeader>
-              <SheetTitle className="flex items-center gap-2">
-                <span className="font-mono">{ticket.ticketNumber}</span>
-                <StatusBadge status={ticket.status} />
-              </SheetTitle>
-            </SheetHeader>
-
-            <div className="mt-6 space-y-6">
-              {/* Meta */}
-              <div className="flex flex-wrap gap-2">
-                <CategoryBadge category={ticket.category} />
-                {ticket.context?.module && (
-                  <Badge variant="outline">{ticket.context.module}</Badge>
-                )}
-              </div>
-
-              {/* Description */}
-              <div className="space-y-1">
-                <h3 className="text-sm font-medium">Description</h3>
-                <p className="text-sm whitespace-pre-wrap text-muted-foreground">
-                  {ticket.description}
-                </p>
-              </div>
-
-              {/* Resolution */}
-              {ticket.resolution?.notes && (
-                <Card>
-                  <CardHeader className="pb-2">
-                    <CardTitle className="text-sm">Resolution</CardTitle>
-                    <CardDescription>
-                      {ticket.resolution.resolvedByName} &mdash;{" "}
-                      {formatDate(ticket.resolution.resolvedAt)}
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent>
-                    <p className="text-sm">{ticket.resolution.notes}</p>
-                  </CardContent>
-                </Card>
-              )}
-
-              {/* Comments (public only for users) */}
-              {ticket.comments && ticket.comments.length > 0 && (
-                <div className="space-y-3">
-                  <h3 className="text-sm font-medium">Updates</h3>
-                  {ticket.comments.map((comment) => (
-                    <div
-                      key={comment._id}
-                      className="rounded-lg border p-3 space-y-1"
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium">
-                          {comment.createdByName || "Team"}
-                        </span>
-                        <span className="text-xs text-muted-foreground">
-                          {formatDate(comment.createdAt)}
-                        </span>
-                      </div>
-                      <p className="text-sm text-muted-foreground">
-                        {comment.body}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              <p className="text-xs text-muted-foreground">
-                Submitted {formatDate(ticket.createdAt)}
-              </p>
+    <div className="space-y-3.5">
+      <Toolbar
+        chips={STATUS_FILTERS.map((f) => ({ key: f.key, label: f.label, count: counts[f.key] }))}
+        value={status}
+        onChange={(k) => setParams({ status: k, item: null })}
+        moreFilters={
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-semibold">Kind</legend>
+            <div className="flex flex-wrap gap-1.5">
+              {[null, ...CATEGORY_KEYS].map((c) => (
+                <button
+                  key={c ?? "any"}
+                  type="button"
+                  aria-pressed={category === c}
+                  onClick={() => setParams({ category: c, item: null })}
+                  className={`rounded-full border px-2.5 py-0.5 text-sm ${category === c ? "border-primary bg-primary text-primary-foreground" : "bg-card"}`}
+                >
+                  {c === null ? "Any kind" : categoryWords(c).label}
+                </button>
+              ))}
             </div>
-          </>
-        ) : (
-          <div className="flex items-center justify-center py-12">
-            <Skeleton className="h-6 w-32" />
-          </div>
-        )}
-      </SheetContent>
-    </Sheet>
+          </fieldset>
+        }
+      />
+      {category !== null && (
+        <p className="text-sm text-muted-foreground">
+          Showing {categoryWords(category).label.toLowerCase()} tickets only.{" "}
+          <button type="button" className="underline underline-offset-2" onClick={() => setParams({ category: null })}>Show every kind</button>
+        </p>
+      )}
+      {shown.length === 0 && !item ? (
+        <EmptyState
+          title={status === "open" ? "No open tickets" : status === "done" ? "No finished tickets yet" : "No tickets of this kind"}
+          text={status === "open" ? "Everything you sent is done. Choose All to see them." : "Choose All to see every ticket you sent."}
+          action={<Button variant="outline" size="sm" onClick={() => setParams({ status: "all", category: null })}>Show all tickets</Button>}
+        />
+      ) : (
+        <QueueSplit<FeedbackTicket>
+          listLabel="Your tickets"
+          items={shown}
+          itemKey={(t) => t._id}
+          selectFirst={!item}
+          selectedKey={item}
+          // phones: the list and the ticket take turns, so the list hides once one is open
+          listClassName={item ? "max-lg:hidden" : undefined}
+          detailClassName={item ? undefined : "max-lg:hidden"}
+          renderItem={(t) => {
+            const s = statusWords(t.status);
+            const c = categoryWords(t.category);
+            return (
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-2">
+                  <b className="font-mono text-xs font-semibold">{t.ticketNumber}</b>
+                  <StatusPill tone={s.tone}>{s.label}</StatusPill>
+                  <span className="ml-auto text-micro text-muted-foreground">{formatDate(t.createdAt)}</span>
+                </span>
+                <span className="block truncate">{t.description}</span>
+                <span className="mt-1 block"><StatusPill tone={c.tone}>{c.label}</StatusPill></span>
+              </span>
+            );
+          }}
+          renderDetail={(t) => <TicketDetail key={t._id} id={t._id} onBack={clearItem} onShowAll={() => setParams({ status: "all", category: null, item: null })} />}
+          renderUnlisted={(id) => <TicketDetail key={id} id={id} onBack={clearItem} onShowAll={() => setParams({ status: "all", category: null, item: null })} />}
+        />
+      )}
+    </div>
   );
 }
