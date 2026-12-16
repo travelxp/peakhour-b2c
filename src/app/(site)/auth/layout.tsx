@@ -1,3 +1,5 @@
+import { preload } from "react-dom";
+import "@/components/concept/concept.css";
 import { Header } from "@/components/shared/header";
 import { FlowLegalStrip, flowScreen } from "@/components/marketing/flow/flow-kit";
 
@@ -29,12 +31,16 @@ export default function AuthLayout({
 }: {
   children: React.ReactNode;
 }) {
+  // The concept face the page body is set in (the same preload the ConceptRoot does).
+  preload("/concept/fonts/instrument.woff2", { as: "font", type: "font/woff2", crossOrigin: "anonymous" });
   return (
     // `flowScreen` is the min-h-dvh column (see flow-kit.tsx for why dvh, and why guarded).
     // .theme-daylight makes the whole auth flow the marketing palette whether or not the site-wide default has landed.
-    <div className={`theme-daylight ${flowScreen}`}>
+    <div className={`theme-daylight kit-auth-ground ${flowScreen}`}>
       <Header />
-      <main className="flex flex-1 flex-col">{children}</main>
+      {/* The page body is the concept design (`.cx`); the header above and the legal strip below keep their own chrome.
+          No Tailwind utility on this element: `.cx` class rules are unlayered and would beat it. */}
+      <main className="cx kit-auth">{children}</main>
       <FlowLegalStrip />
     </div>
   );

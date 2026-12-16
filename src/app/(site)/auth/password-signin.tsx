@@ -2,8 +2,6 @@
 
 import { useRef, useState } from "react";
 import { KeyRound } from "lucide-react";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { signInWithPassword } from "@/lib/auth";
 import { ApiError } from "@/lib/api";
 import { landingRoute } from "@/lib/nav-home";
@@ -122,57 +120,48 @@ export function PasswordSignIn({
   if (!available) return null;
 
   return (
-    <details className="mt-6 rounded-2xl border bg-muted">
-      {/* ★`[&::-webkit-details-marker]:hidden` alongside `list-none`: Safari
-          draws its own marker and ignores list-style, as
-          feature-comparison.tsx notes one component over. */}
-      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-2xl px-3.5 py-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring text-xs font-medium text-muted-foreground sm:text-sm marker:content-none [&::-webkit-details-marker]:hidden">
-        <KeyRound className="size-3.5 shrink-0" aria-hidden />
+    <details className="kit-pw">
+      {/* The marker is hidden in the kit's CSS (list-style and the WebKit marker), as feature-comparison.tsx notes. */}
+      <summary>
+        <KeyRound aria-hidden width={14} height={14} />
         Sign in with password
-        <span className="ml-auto text-micro font-normal">reviewers only</span>
+        <span>reviewers only</span>
       </summary>
 
-      <form onSubmit={onSubmit} className="flex flex-col gap-3 border-t p-3.5">
-        <p className="text-xs text-muted-foreground">
+      <form onSubmit={onSubmit} className="kit-form">
+        <p className="kit-small">
           For platform review accounts. Everyone else should use the magic link above.
         </p>
 
         {error && (
-          <div
-            role="alert"
-            className="rounded-xl border border-[var(--daylight-bad)]/30 bg-[var(--daylight-bad-soft)] p-2.5 text-xs text-[var(--daylight-bad-ink)]"
-          >
-            {error}
+          <div role="alert" className="kit-note kit-note-bad">
+            <div className="kit-note-b">{error}</div>
           </div>
         )}
 
-        <div className="space-y-1.5">
-          <Label htmlFor="reviewer-email" className="text-xs font-bold">
-            Email
-          </Label>
-          <Input
+        <div className="kit-field">
+          <label htmlFor="reviewer-email">Email</label>
+          <input
             id="reviewer-email"
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
             autoComplete="username"
-            className="h-11 rounded-xl bg-card"
+            className="kit-in"
           />
         </div>
 
-        <div className="space-y-1.5">
-          <Label htmlFor="reviewer-password" className="text-xs font-bold">
-            Password
-          </Label>
-          <Input
+        <div className="kit-field">
+          <label htmlFor="reviewer-password">Password</label>
+          <input
             id="reviewer-password"
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
             autoComplete="current-password"
-            className="h-11 rounded-xl bg-card"
+            className="kit-in"
           />
         </div>
 
@@ -182,11 +171,9 @@ export function PasswordSignIn({
           // above: a real `disabled` is blurred by the browser, throwing focus to
           // <body> for the whole round trip. The `submitting` guard in onSubmit
           // already refuses a double submit synchronously (via inFlightRef).
+          // The kit styles `[aria-disabled=true]` as the busy state.
           aria-disabled={submitting}
-          // ★`aria-disabled:` and not `disabled:` — the element is never natively
-          //  disabled, so the `disabled:` variant matched nothing and the busy
-          //  state was invisible. GOLD_BUTTON in auth-flow.tsx does the same.
-          className="min-h-11 rounded-full bg-card text-sm font-bold shadow-[inset_0_0_0_2px_var(--foreground)] transition-colors hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+          className="btn ln"
         >
           {submitting ? "Signing in…" : "Sign in"}
         </button>

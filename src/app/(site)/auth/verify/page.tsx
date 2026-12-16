@@ -9,7 +9,7 @@ import { useAuth } from "@/providers/auth-provider";
 import { XCircle } from "lucide-react";
 import { ApiError } from "@/lib/api";
 import { LoadingScreen } from "@/components/molecules/loading-screen";
-import { FlowButton, FlowCard, FlowHead, FlowNotice, flowStage } from "@/components/marketing/flow/flow-kit";
+import { KitAuthCard, KitAuthHead, KitNotice } from "@/components/concept/kit/kit-auth";
 
 function VerifyContent() {
   const searchParams = useSearchParams();
@@ -56,38 +56,40 @@ function VerifyContent() {
   // card, never a blank page.
   if (verifying) {
     return (
-      <FlowCard className="max-w-md">
+      <KitAuthCard>
         <h1 className="sr-only">Signing you in</h1>
         <LoadingScreen
           message="Signing you in…"
           steps={["Verifying your link", "Setting up your session"]}
           className="min-h-48"
         />
-      </FlowCard>
+      </KitAuthCard>
     );
   }
 
   return (
-    <FlowCard className="max-w-md">
-      <FlowHead icon={XCircle} tone="bad" title="This link didn’t work" />
-      <FlowNotice tone="bad" role="alert" className="mt-5">
+    <KitAuthCard>
+      <KitAuthHead icon={XCircle} tone="bad" title="This link didn’t work" />
+      <KitNotice tone="bad" role="alert">
         {error}
-      </FlowNotice>
-      <FlowButton className="mt-4" onClick={() => router.push("/auth")}>
-        Request a new link
-      </FlowButton>
-    </FlowCard>
+      </KitNotice>
+      <div className="kit-auth-actions">
+        <button type="button" className="btn dk" onClick={() => router.push("/auth")}>
+          Request a new link
+        </button>
+      </div>
+    </KitAuthCard>
   );
 }
 
 export default function VerifyPage() {
   return (
-    <div className={flowStage}>
+    <div className="kit-auth-main">
       <Suspense
         fallback={
-          <FlowCard className="max-w-md">
+          <KitAuthCard>
             <LoadingScreen message="Loading…" className="min-h-48" />
-          </FlowCard>
+          </KitAuthCard>
         }
       >
         <VerifyContent />
