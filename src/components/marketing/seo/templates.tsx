@@ -24,6 +24,7 @@ import type {
 import { ContextualLinks } from "./contextual-links";
 import { DetailSection } from "./detail-section";
 import { DirectoryGrid } from "./directory-grid";
+import { KitCards } from "@/components/concept/kit";
 import { Bullets, FactsCard, Frame, ListCard } from "./frame";
 import { JsonLd } from "./json-ld";
 import { PlatformChooser } from "./platform-chooser";
@@ -541,9 +542,9 @@ export function HubPage({ page, content }: { page: PageRecord; content: HubConte
       // A single child would sit alone in its own grid, so it joins the related links instead.
       content={children.length === 1 ? { ...content, related: [...children, ...content.related] } : content}
       art={
-        <aside aria-label={content.controlTitle ?? "You stay in charge"} className={`${cardCls} p-5 shadow-[var(--daylight-shadow)] sm:p-6`}>
-          <p className="text-sm font-extrabold uppercase tracking-[0.12em] text-muted-foreground">{content.controlTitle ?? "You stay in charge"}</p>
-          <Bullets items={content.control} className="mt-3 text-base" />
+        <aside aria-label={content.controlTitle ?? "You stay in charge"} className="kit-box">
+          <p className="kick">{content.controlTitle ?? "You stay in charge"}</p>
+          <Bullets items={content.control} className="kit-after" />
         </aside>
       }
     >
@@ -564,12 +565,11 @@ export function HubPage({ page, content }: { page: PageRecord; content: HubConte
       )}
       {limits.length > 0 && (
         <Section id="limits" eyebrow="Limits" title="What it does not do" tone={content.platforms.length > 0 ? "muted" : "plain"}>
-          <ul role="list" className="grid max-w-4xl gap-2.5 text-[15px] md:grid-cols-2 md:gap-x-10">
+          <ul role="list" className="kit-bul kit-lims">
             {limits.map((l) => (
-              <li key={l.text} className="flex gap-2.5">
-                <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-foreground/60" />
+              <li key={l.text}>
                 <span>
-                  <b className="font-bold">{l.title}: </b>
+                  <b>{l.title}: </b>
                   {l.text}
                 </span>
               </li>
@@ -610,31 +610,11 @@ export function hubLimits(content: HubContent): { title: string; text: string }[
   return out;
 }
 
-/**
- * Column classes by card count, so a row is never left with one orphaned card: 1 is one wide card, 3 and 9 split in
- * threes, 2, 4 and 8 in pairs, 6 and 12 either way. 5, 7 and 11 would leave one alone, so a hub keeps each group clear
- * of them (existing-pages.test.tsx holds that).
- */
-function hubCols(n: number): string {
-  if (n === 1) return "max-w-2xl";
-  if (n % 3 === 0 && n % 2 === 1) return "md:grid-cols-3";
-  if (n % 3 === 0) return "sm:grid-cols-2 lg:grid-cols-3";
-  if (n % 2 === 0) return "sm:grid-cols-2";
-  return "sm:grid-cols-2 lg:grid-cols-3";
-}
-
 function HubCards({ items }: { items: HubContent["items"] }) {
   return (
-    <ul role="list" className={`grid gap-3 sm:gap-4 ${hubCols(items.length)}`}>
-      {items.map((i) => (
-        <li key={i.title} className={`${cardCls} flex flex-col gap-2 p-5`}>
-          <span className="flex items-start justify-between gap-3">
-            <h3 className="text-lg font-semibold tracking-tight">{i.title}</h3>
-            <StatusChip status={i.status} className="shrink-0" />
-          </span>
-          <p className="text-[15px] text-muted-foreground">{i.body}</p>
-        </li>
-      ))}
-    </ul>
+    <KitCards
+      cols={items.length % 3 === 0 ? 3 : 2}
+      items={items.map((i) => ({ title: i.title, body: i.body, chip: <StatusChip status={i.status} /> }))}
+    />
   );
 }

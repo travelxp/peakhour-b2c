@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
-import { preload } from "react-dom";
+import { KitBullets, KitFacts, KitListCard } from "@/components/concept/kit";
+import { ConceptRoot } from "@/components/concept/root";
 import type { PageRecord } from "@/lib/seo/types";
-import { cn } from "@/lib/utils";
 import { ContextualLinks } from "./contextual-links";
 import type { BaseContent } from "./content-types";
 import { CtaBand } from "./cta-band";
@@ -10,7 +10,6 @@ import { FaqSection } from "./faq-section";
 import { PageHero } from "./page-hero";
 import { ProofStrip } from "./proof-strip";
 import { Section } from "./section";
-import { cardCls } from "./kx-styles";
 
 /**
  * What every template shares: the draft ribbon, the hero (H1 from the PageRecord, the direct answer from the
@@ -31,11 +30,10 @@ export function Frame({
   heroProof?: boolean;
   children: ReactNode;
 }) {
-  preload("/concept/fonts/instrument.woff2", { as: "font", type: "font/woff2", crossOrigin: "anonymous" });
   const heroArt = art ?? (heroProof && content.proof ? <ProofStrip proof={content.proof} /> : undefined);
   return (
-    // pb-16 on a draft keeps the fixed ribbon off the last lines of the page.
-    <main className={cn("kx", isDraftPage(page) && "pb-16")}>
+    // `kx` keeps the tokens the Tailwind bodies of templates not yet on the kit read; kit-draft keeps the fixed ribbon off the last lines.
+    <ConceptRoot className={isDraftPage(page) ? "kx kit-draft" : "kx"}>
       <DraftRibbon page={page} />
       <PageHero
         crumbs={content.crumbs}
@@ -60,47 +58,15 @@ export function Frame({
         </Section>
       )}
       <CtaBand headline={content.closing.headline} body={content.closing.body} primary={page.primaryCta} secondary={content.secondaryCta} />
-    </main>
+    </ConceptRoot>
   );
 }
 
 /** A short list of facts, for the hero art of a page with no picture (a comparison, a guide, a hub). */
-export function FactsCard({ title, facts, className }: { title: string; facts: { label: string; value: ReactNode }[]; className?: string }) {
-  return (
-    <aside aria-label={title} className={cn(cardCls, "p-5 shadow-[var(--daylight-shadow)] sm:p-6", className)}>
-      <p className="kx-kick">{title}</p>
-      <dl className="mt-3 grid gap-3">
-        {facts.map((f) => (
-          <div key={f.label} className="flex items-baseline justify-between gap-4 border-b pb-3 last:border-b-0 last:pb-0">
-            <dt className="text-[15px] text-muted-foreground">{f.label}</dt>
-            <dd className="text-right font-bold">{f.value}</dd>
-          </div>
-        ))}
-      </dl>
-    </aside>
-  );
-}
+export const FactsCard = KitFacts;
 
 /** A plain bulleted list in the kit's type. */
-export function Bullets({ items, className }: { items: string[]; className?: string }) {
-  return (
-    <ul role="list" className={cn("grid gap-2 text-[15px]", className)}>
-      {items.map((t) => (
-        <li key={t} className="flex gap-2.5">
-          <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-brand" />
-          {t}
-        </li>
-      ))}
-    </ul>
-  );
-}
+export const Bullets = KitBullets;
 
-/** Two short lists side by side from sm (prerequisites and approval boundaries, risks and use cases). */
-export function ListCard({ title, items }: { title: string; items: string[] }) {
-  return (
-    <div className={cn(cardCls, "p-5 sm:p-6")}>
-      <h3 className="text-xl tracking-[-0.03em]">{title}</h3>
-      <Bullets items={items} className="mt-3" />
-    </div>
-  );
-}
+/** A titled card holding a short list (prerequisites and approval boundaries, risks and use cases). */
+export const ListCard = KitListCard;

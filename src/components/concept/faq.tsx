@@ -15,7 +15,7 @@ export function ConceptFaq({
   faqs: { q: string; a: string; link?: { href: string; label: string } }[];
 }) {
   return (
-    <section className="band" id={id} aria-labelledby={`${id}-h`}>
+    <section id={id} className="band" aria-labelledby={`${id}-h`}>
       <div className="wrap faq">
         <div>
           <p className="kick">{kicker}</p>

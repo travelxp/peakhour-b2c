@@ -97,3 +97,31 @@ artifact does not (for example Ghost or Mailchimp) with the status the catalog g
   backed). "Talk to a person" uses the general contact address and /contact: the artifact's WhatsApp number and hours were
   "[To be provided]".
 
+
+## Kit (lane F)
+
+Every public page now renders in the concept, not only the 14 artifact pages. `src/components/concept/kit` holds the pieces; all CSS is
+`.cx .kit-*` at the end of `concept.css` (no Tailwind utilities inside a kit component, because unlayered `.cx` rules beat Tailwind layers).
+
+| Component | Props | What it is |
+| --- | --- | --- |
+| `KitHero` / `KitCrumbs` | `crumbs` (slot), `kicker`, `status`, `h1`, `lede`, `primary`, `secondary`, `note`, `art` | first screen, the page's one h1 and direct answer; two columns from 900px with `art` |
+| `KitBand` | `id`, `eyebrow`, `title`, `lede`, `tone` (`day` / `tint` / `ink`) | a `.band` section with eyebrow and h2; the id is the first attribute |
+| `KitCards` | `items` (`title`, `body`, `meta`, `chip`, `foot`, `href`, `heading`), `cols`, `compact` | the one card grid; an odd last card spans the row |
+| `KitSteps` | `steps` | numbered steps, a row from 900px for three or four |
+| `KitFacts`, `KitBullets`, `KitListCard` | `title`/`facts`, `items` | key/value card and short lists |
+| `KitCompare` | `caption`, `corner`, `columns`, `rows` | accessible table in a labelled, focusable scroll region |
+| `KitFaq` | `faqs`, `id`, `kicker`, `title` | the concept FAQ (`faq.tsx`) |
+| `KitFinal` | `headline`, `body`, `primary`, `secondary` | the yellow closing band with the catalog CTA |
+| `KitRelated` | `links` | related links as cards, cut at six |
+
+`Frame` renders inside `ConceptRoot` (with `kx` beside `cx`, so the Tailwind bodies of templates not yet on the kit keep their tokens)
+and its seo wrappers (`PageHero`, `Section`, `FaqSection`, `CtaBand`, `Breadcrumbs`, `ContextualLinks`, `CapabilityStatus`/`StatusChip`,
+`ProofStrip`, `WorkflowSteps`, `DetailSection`, `DirectoryGrid`, `PlatformChooser`, `ComparisonTable`, `FactsCard`/`Bullets`/`ListCard`)
+keep their props and draw kit markup. JSON-LD (BreadcrumbList, FAQPage), the draft ribbon, `safeHref` and the catalog CTA are unchanged.
+
+- Fully on the kit: `HubPage`, `DirectoryPage`, and everything the shared sections draw (hero, bands, FAQ, related, closing, status chips,
+  steps, detail cards, platform cards, comparison matrix).
+- Still partly Tailwind (lanes G, H, I convert the bodies): Feature, ShopifyFeature, Solution, Industry, Platform, Integration, Comparison
+  (its pricing table), Guide, plus `/how-it-works` and about. Their bare `p` and `h3` get small defaults from `.cx .kit-bd` so they stay readable.
+- Not in the kit: contact, coming-soon, launch-partner, the 404 (`kx` only); `/pricing/teams` wraps its trail and links in a local `.cx`.
