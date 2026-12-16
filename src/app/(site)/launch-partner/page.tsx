@@ -1,7 +1,6 @@
 import { headers } from "next/headers";
 import "@/components/concept/concept.css";
-import { cn } from "@/lib/utils";
-import { LaunchFooter, LaunchPerks, LaunchSteps, LaunchTopBar, launchEyebrow, launchWrap } from "@/components/marketing/launch/launch-chrome";
+import { LaunchFooter, LaunchPerks, LaunchSteps, LaunchTopBar } from "@/components/marketing/launch/launch-chrome";
 import { LaunchPartnerForm } from "./launch-partner-form";
 import { pageMeta } from "@/lib/seo/metadata";
 
@@ -50,37 +49,38 @@ export default async function LaunchPartnerPage({
   const signupSource = normalizeSource(source);
   const country = geoCountry(h.get("x-vercel-ip-country"));
   return (
-    <div className="theme-daylight flex min-h-screen supports-[min-height:100dvh]:min-h-dvh flex-col overflow-x-clip">
-      <div className="flex-1 bg-[linear-gradient(180deg,var(--daylight-hero)_0%,var(--background)_80%)]">
-        <LaunchTopBar back />
-        {/* DOM order is the phone order: heading, form, perks, steps. On lg the grid puts the form in its own
-            right-hand column, spanning the three left-hand rows. */}
-        <main className={cn("kx", launchWrap, "grid grid-cols-1 gap-8 pb-14 pt-4 sm:pt-8 lg:grid-cols-[1fr_0.95fr] lg:gap-x-14 lg:gap-y-10 lg:pb-20")}>
-          <div className="min-w-0 lg:col-start-1 lg:row-start-1 lg:pt-4">
-            <p className={launchEyebrow}>Launch Partner programme</p>
-            <h1 className="mt-3 text-[2.4rem] font-black leading-[1.03] tracking-[-0.04em] text-balance sm:text-6xl">
-              Become a <span className="daylight-mark">Launch Partner.</span>
-            </h1>
-            <p className="mt-5 max-w-xl text-lg text-muted-foreground">
-              We are taking a small group of Launch Partners before public launch. Work directly with our team, shape the roadmap,
-              and get early access with hands-on setup.
+    <div className="cx kit-page">
+      <a href="#main" className="skip">
+        Skip to content
+      </a>
+      <LaunchTopBar back />
+      {/* DOM order is the phone order: heading, form, perks, steps. On desktop the grid puts the form in its own
+          right-hand column, spanning the three left-hand rows. */}
+      <main id="main" className="band kit-band">
+        <div className="wrap kit-lp">
+          <div>
+            <p className="kick">Launch Partner programme</p>
+            <h1>Become a Launch Partner.</h1>
+            <p className="kit-lede-p">
+              We are taking a small group of Launch Partners before public launch. Work directly with our team, shape the roadmap, and get early
+              access with hands-on setup.
             </p>
           </div>
 
-          <div className="min-w-0 lg:sticky lg:top-6 lg:col-start-2 lg:row-span-3 lg:row-start-1 lg:self-start">
-            <div className="rounded-[28px] border bg-card p-5 shadow-[var(--daylight-shadow)] sm:p-8">
+          <div className="kit-lp-form">
+            <div className="kit-lp-card">
               <LaunchPartnerForm source={signupSource} country={country} />
             </div>
           </div>
 
-          <LaunchPerks className="lg:col-start-1 lg:row-start-2" />
+          <LaunchPerks />
 
-          <div className="min-w-0 lg:col-start-1 lg:row-start-3">
-            <p className={cn(launchEyebrow, "mb-4")}>How it works</p>
+          <div>
+            <p className="kick kit-lp-step-h">How it works</p>
             <LaunchSteps />
           </div>
-        </main>
-      </div>
+        </div>
+      </main>
       <LaunchFooter />
     </div>
   );

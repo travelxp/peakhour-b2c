@@ -14,6 +14,8 @@ export type KitCard = {
   href?: string;
   /** What the title is: a heading (h3, the default), or a plain bold line for a card that is a link. */
   heading?: boolean;
+  /** The heading level when the title is a heading: 3 (default) under a band's h2, 2 for a grid that is a page's first headings. */
+  level?: 2 | 3;
 };
 
 /**
@@ -28,7 +30,7 @@ export function kitCols(count: number, cols?: 2 | 3 | 4): "c2" | "c3" | "c4" {
 }
 
 function Body({ c, linked }: { c: KitCard; linked: boolean }) {
-  const T = c.heading === false ? "span" : "h3";
+  const T = c.heading === false ? "span" : c.level === 2 ? "h2" : "h3";
   return (
     <>
       <span className="kit-card-t">

@@ -32,8 +32,8 @@ export function Frame({
 }) {
   const heroArt = art ?? (heroProof && content.proof ? <ProofStrip proof={content.proof} /> : undefined);
   return (
-    // `kx` keeps the tokens the Tailwind bodies of templates not yet on the kit read; kit-draft keeps the fixed ribbon off the last lines.
-    <ConceptRoot className={isDraftPage(page) ? "kx kit-draft" : "kx"}>
+    // kit-draft keeps the fixed ribbon off the last lines.
+    <ConceptRoot className={isDraftPage(page) ? "kit-draft" : undefined}>
       <DraftRibbon page={page} />
       <PageHero
         crumbs={content.crumbs}

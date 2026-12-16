@@ -24,13 +24,12 @@ import type {
 import { ContextualLinks } from "./contextual-links";
 import { DetailSection } from "./detail-section";
 import { DirectoryGrid } from "./directory-grid";
-import { KitCards, KitDefs } from "@/components/concept/kit";
+import { KitCards, KitCompare, KitDefs, KitGuide } from "@/components/concept/kit";
 import { Bullets, FactsCard, Frame, ListCard } from "./frame";
 import { JsonLd } from "./json-ld";
 import { PlatformChooser } from "./platform-chooser";
 import { ProofStrip } from "./proof-strip";
 import { Section } from "./section";
-import { cardCls, linkCls } from "./kx-styles";
 import { WorkflowSteps } from "./workflow-steps";
 import { linkAttrs, safeHref } from "./safe-href";
 
@@ -299,67 +298,43 @@ export function ComparisonPage({ page, content }: { page: PageRecord; content: C
       }
     >
       <Section id="use-cases" eyebrow="Who is choosing" title="The buyer use cases we compared.">
-        <div className="grid gap-3 md:grid-cols-2 md:gap-4">
-          {content.buyerUseCases.map((u) => (
-            <div key={u.title} className={`${cardCls} p-5`}>
-              <h3 className="text-lg font-semibold tracking-tight">{u.title}</h3>
-              <p className="mt-1.5 text-[15px] text-muted-foreground">{u.body}</p>
-            </div>
-          ))}
-        </div>
+        <KitCards items={content.buyerUseCases.map((u) => ({ title: u.title, body: u.body }))} cols={2} />
       </Section>
       <Section id="compare" eyebrow="Side by side" title="Feature by feature." tone="muted">
         <ComparisonTable comparison={comparison} />
       </Section>
       <Section id="pricing" eyebrow="Pricing" title={`Pricing as listed on each vendor's page, seen ${pricing.asOf}.`}>
-        <div className="overflow-x-auto rounded-[20px] border">
-          <table className="w-full min-w-0 border-collapse text-left text-sm sm:text-[15px]">
-            <caption className="sr-only">
-              Pricing as listed on each vendor&apos;s page, seen {pricing.asOf}; each row states its currency and region
-            </caption>
-            <thead className="bg-muted">
-              <tr>
-                <th scope="col" className="px-2.5 py-3 font-extrabold sm:px-4">Vendor</th>
-                <th scope="col" className="px-2.5 py-3 font-extrabold sm:px-4">Plan</th>
-                <th scope="col" className="px-2.5 py-3 font-extrabold sm:px-4">Price</th>
-                <th scope="col" className="px-2.5 py-3 font-extrabold sm:px-4">Source</th>
-              </tr>
-            </thead>
-            <tbody>
-              {pricing.rows.map((r) => (
-                <tr key={`${r.vendor}-${r.plan}`} className="border-t">
-                  <th scope="row" className="px-2.5 py-3 font-bold sm:px-4">{r.vendor}</th>
-                  <td className="px-2.5 py-3 sm:px-4">{r.plan}</td>
-                  <td className="px-2.5 py-3 sm:px-4">{r.price}</td>
-                  <td className="px-2.5 py-3 sm:px-4">
-                    {r.source ? (
-                      <a href={safeHref(r.source.href)} {...linkAttrs(r.source.href)} className={linkCls}>
-                        {r.source.label}
-                      </a>
-                    ) : (
-                      <span className="text-muted-foreground">No source yet</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <KitCompare
+          caption={`Pricing as listed on each vendor's page, seen ${pricing.asOf}; each row states its currency and region`}
+          corner="Vendor"
+          columns={[
+            { key: "plan", label: "Plan" },
+            { key: "price", label: "Price" },
+            { key: "source", label: "Source" },
+          ]}
+          rows={pricing.rows.map((r) => ({
+            header: r.vendor,
+            cells: {
+              plan: r.plan,
+              price: r.price,
+              source: r.source ? (
+                <a href={safeHref(r.source.href)} {...linkAttrs(r.source.href)} className="kit-inl">
+                  {r.source.label}
+                </a>
+              ) : (
+                <span className="kit-src-n">No source yet</span>
+              ),
+            },
+          }))}
+        />
       </Section>
       <Section id="suitability" eyebrow="Which fits" title="Best for, by provider." tone="muted">
-        <dl className="grid gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
-          {content.suitability.map((s) => (
-            <div key={s.vendor} className={`${cardCls} p-5`}>
-              <dt className="text-lg font-extrabold tracking-tight">{s.vendor}</dt>
-              <dd className="mt-1.5 text-[15px] text-muted-foreground">{s.bestFor}</dd>
-            </div>
-          ))}
-        </dl>
+        <KitCards items={content.suitability.map((s) => ({ title: s.vendor, body: s.bestFor }))} />
       </Section>
       <Section id="limits" eyebrow="Limits of this page" title="What this comparison cannot tell you.">
-        <div className="max-w-3xl">
+        <div className="kit-narrow">
           <Bullets items={content.limitations} />
-          <p className="mt-5 text-sm text-muted-foreground">
+          <p className="kit-foot">
             Last checked <time dateTime={comparison.lastChecked}>{comparison.lastChecked}</time>.
             {` Written by ${bylineAuthor(content)}${isReviewed(content.reviewer) ? `, reviewed by ${content.reviewer.trim()}` : ""}.`}
           </p>
@@ -369,9 +344,9 @@ export function ComparisonPage({ page, content }: { page: PageRecord; content: C
         <Section id="more" eyebrow="Peakhour Suite gives more" title={content.more.heading} intro={content.more.intro} tone="muted">
           <DirectoryGrid items={content.more.items} compact />
           {content.more.links.length > 0 && (
-            <p className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-[15px] font-semibold">
+            <p className="kit-links">
               {content.more.links.map((l) => (
-                <Link key={l.href} href={safeHref(l.href)} className={linkCls}>
+                <Link key={l.href} href={safeHref(l.href)} className="kit-inl">
                   {l.label}
                 </Link>
               ))}
@@ -397,47 +372,17 @@ export function GuidePage({ page, content }: { page: PageRecord; content: GuideC
       }
     >
       <JsonLd data={articleLd({ headline: page.h1, path: page.path, author: bylineAuthor(content), dateModified: content.updatedAt })} />
-      <section aria-labelledby="guide-h" className="py-12 sm:py-16">
-        <div className="mx-auto grid max-w-6xl grid-cols-1 gap-8 px-4 sm:px-6 lg:grid-cols-[14rem_1fr] lg:gap-14">
-          <nav aria-label="In this guide" className="lg:sticky lg:top-28 lg:self-start">
-            <h2 id="guide-h" className="text-sm font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-              In this guide
-            </h2>
-            <ol role="list" className="mt-3 grid gap-1.5 text-[15px] font-semibold">
-              {content.sections.map((s) => (
-                <li key={s.id}>
-                  <a href={safeHref(`#guide-${s.id}`)} className="rounded-sm underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                    {s.heading}
-                  </a>
-                </li>
-              ))}
-            </ol>
-          </nav>
-          <div className="min-w-0 max-w-[68ch]">
-            {content.sections.map((s) => (
-              <section key={s.id} id={`guide-${s.id}`} aria-labelledby={`guide-${s.id}-h`} className="scroll-mt-24 border-t-2 border-foreground pt-5 first:border-t-0 first:pt-0 [&:not(:first-child)]:mt-9">
-                <h2 id={`guide-${s.id}-h`} className="text-2xl font-semibold leading-tight tracking-tight">
-                  {s.heading}
-                </h2>
-                {s.paragraphs.map((p) => (
-                  <p key={p} className="mt-3 text-[17px] leading-relaxed text-foreground/85">
-                    {p}
-                  </p>
-                ))}
-                {s.list && <Bullets items={s.list} className="mt-3 text-base" />}
-              </section>
-            ))}
-          </div>
-        </div>
-      </section>
+      <KitGuide sections={content.sections} />
       <Section id="sources" eyebrow="Sources" title="Where this comes from." tone="muted">
-        <ul role="list" className="grid gap-2 text-[15px]">
+        <ul role="list" className="kit-bul kit-narrow">
           {content.sources.map((s) => (
             <li key={s.href}>
-              <a href={safeHref(s.href)} target="_blank" rel="noopener noreferrer" className={linkCls}>
-                {s.label}
-              </a>
-              {s.note && <span className="text-muted-foreground"> · {s.note}</span>}
+              <span>
+                <a href={safeHref(s.href)} target="_blank" rel="noopener noreferrer" className="kit-inl">
+                  {s.label}
+                </a>
+                {s.note && <span className="kit-src-n"> · {s.note}</span>}
+              </span>
             </li>
           ))}
         </ul>

@@ -4,10 +4,6 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Loader2, Check, Sparkles, Share2, ArrowRight } from "lucide-react";
 import { api } from "@/lib/api";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 
 /**
  * Launch-partner apply form. Applying lands a waitlist_signups row
@@ -131,53 +127,37 @@ export function LaunchPartnerForm({
 
   if (success) {
     return (
-      <div className="w-full space-y-4 text-left">
-        <div className="flex items-start gap-3 rounded-lg border bg-card p-4">
-          <div className="mt-0.5 rounded-full bg-success/15 p-2">
-            <Check className="size-4 text-success-on-tint" />
-          </div>
-          <div className="flex-1">
-            <p className="text-sm font-medium">You&apos;re on the launch list</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              {success.position
-                ? `Position #${success.position.toLocaleString()}`
-                : "Position will update on your next visit"}
+      <div className="kit-ok">
+        <div className="kit-box">
+          <p className="kit-strong">
+            <Check aria-hidden width={16} height={16} /> You&apos;re on the launch list
+          </p>
+          <p className="kit-small">
+            {success.position ? `Position #${success.position.toLocaleString()}` : "Position will update on your next visit"}
+          </p>
+          {success.foundingMember ? (
+            <p className="kit-small kit-strong">
+              <Sparkles aria-hidden width={14} height={14} /> Founding Member — early-access perks locked in
             </p>
-            {success.foundingMember ? (
-              <p className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-warning-on-tint">
-                <Sparkles className="size-3" />
-                Founding Member — early-access perks locked in
-              </p>
-            ) : null}
-          </div>
+          ) : null}
         </div>
 
-        <div className="rounded-lg border bg-muted/30 p-4">
-          <p className="text-sm">
-            We&apos;ve emailed a confirmation to <strong>{email}</strong>. When we
-            approve your spot, we&apos;ll email your sign-in link — no password
-            needed.
+        <div className="kit-box">
+          <p>
+            We&apos;ve emailed a confirmation to <strong>{email}</strong>. When we approve your spot, we&apos;ll email your sign-in link — no
+            password needed.
           </p>
         </div>
 
-        <div className="space-y-2 rounded-lg border p-4">
-          <p className="text-sm font-medium">Skip 5 spots</p>
-          <p className="text-xs text-muted-foreground">
-            Invite a friend with your code; both of you move up the line.
-          </p>
-          <div className="flex items-center gap-2">
-            <code className="flex-1 rounded bg-muted px-3 py-1.5 font-mono text-xs">
-              {success.referralCode}
-            </code>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={shareReferral}
-              aria-label="Share referral link"
-            >
-              <Share2 className="mr-1.5 size-3.5" />
+        <div className="kit-box">
+          <p className="kit-strong">Skip 5 spots</p>
+          <p className="kit-small">Invite a friend with your code; both of you move up the line.</p>
+          <div className="kit-row">
+            <code>{success.referralCode}</code>
+            <button type="button" className="btn ln sm" onClick={shareReferral} aria-label="Share referral link">
+              <Share2 aria-hidden width={14} height={14} />
               Share
-            </Button>
+            </button>
           </div>
         </div>
       </div>
@@ -192,23 +172,22 @@ export function LaunchPartnerForm({
         e.preventDefault();
         if (!submitting) submit();
       }}
-      className="w-full space-y-5 text-left"
+      className="kit-form"
     >
       {/* The card's heading lives here, so it goes away with the form once the application is in. */}
       <div>
-        <p className="text-xl font-extrabold tracking-tight">Become a Launch Partner</p>
-        <p className="mt-1 text-[15px] text-muted-foreground">Takes a minute. No card, no commitment.</p>
+        <p className="kit-form-t">Become a Launch Partner</p>
+        <p className="kit-small">Takes a minute. No card, no commitment.</p>
       </div>
       {productName ? (
-        <p className="text-sm text-muted-foreground">
-          You&apos;re applying for{" "}
-          <span className="font-medium text-foreground">{productName}</span>.
+        <p className="kit-small">
+          You&apos;re applying for <strong className="kit-strong">{productName}</strong>.
         </p>
       ) : null}
 
-      <div className="space-y-2">
-        <Label htmlFor="lp-email">Work email</Label>
-        <Input
+      <div className="kit-field">
+        <label htmlFor="lp-email">Work email</label>
+        <input
           id="lp-email"
           type="email"
           inputMode="email"
@@ -217,7 +196,7 @@ export function LaunchPartnerForm({
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           required
-          className="h-11"
+          className="kit-in"
         />
       </div>
 
@@ -225,38 +204,37 @@ export function LaunchPartnerForm({
           only in a placeholder, which vanishes on focus and is invisible to a
           screen reader), and the submit button never depends on it — a blank
           answer costs the applicant nothing. */}
-      <div className="space-y-2">
-        <Label htmlFor="lp-context" className="flex flex-wrap items-baseline gap-x-2">
+      <div className="kit-field">
+        <label htmlFor="lp-context">
           What would you love Peakhour to take off your plate?
-          <span className="text-xs font-normal text-muted-foreground">Optional</span>
-        </Label>
-        <Textarea
+          <span className="kit-opt">Optional</span>
+        </label>
+        <textarea
           id="lp-context"
           rows={3}
           maxLength={CONTEXT_MAX}
           placeholder="One line is plenty — e.g. answering the same WhatsApp questions all day."
           value={context}
           onChange={(e) => setContext(e.target.value)}
-          className="resize-none"
+          className="kit-in"
         />
       </div>
 
-      <Button type="submit" className="h-12 w-full rounded-full bg-brand-gradient text-base font-bold text-brand-contrast hover:opacity-95" disabled={submitting}>
+      <button type="submit" className="btn pk" disabled={submitting}>
         {submitting ? (
           <>
-            <Loader2 className="mr-2 size-4 animate-spin" />
+            <Loader2 aria-hidden width={16} height={16} className="kit-spin" />
             Applying…
           </>
         ) : (
           <>
             Become a Launch Partner
-            <ArrowRight className="ml-1 size-4" aria-hidden />
+            <ArrowRight aria-hidden width={16} height={16} />
           </>
         )}
-      </Button>
-      <p className="text-center text-xs text-muted-foreground">
-        We&apos;ll email a confirmation now, and your sign-in link when you&apos;re
-        approved.
+      </button>
+      <p className="kit-small">
+        We&apos;ll email a confirmation now, and your sign-in link when you&apos;re approved.
       </p>
     </form>
   );
