@@ -61,7 +61,8 @@ describe("the feature templates on the concept kit", () => {
       it(`${id}: prints every permission, the global page link and the compared block`, () => {
         const c = m.CONTENT;
         const html = renderToStaticMarkup(<ShopifyFeaturePage page={getPage(id)} content={c} />);
-        if (c.permissions.length === 0) expect(html).toContain(esc(c.permissionsNote));
+        if (c.permissions.length === 0) expect(c.permissionsNote).toBeTruthy();
+        if (c.permissions.length === 0) expect(html).toContain(esc(c.permissionsNote ?? ""));
         for (const p of c.permissions) {
           expect(html, p.name).toContain(esc(p.name));
           expect(html, p.name).toContain(esc(p.why));
