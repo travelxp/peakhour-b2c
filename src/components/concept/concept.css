@@ -1079,17 +1079,17 @@
 .cx .kit-auth-lede{margin-top:12px;font-size:16.5px;color:var(--ash)}
 .cx .kit-auth-card .kit-form{margin-top:24px}
 .cx .kit-auth-card .kit-form-t+.kit-form{margin-top:0}
-.cx .kit-tile{display:flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:14px;flex:none}
-.cx .kit-tile-brand{background:#FFF1CC;color:var(--deep)}
-.cx .kit-tile-ok{background:#E3F5EC;color:#0B5636}
-.cx .kit-tile-bad{background:#FDE6E1;color:#8F2A16}
-.cx .kit-note{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border-radius:14px;border:1px solid;font-size:15px;line-height:1.4}
-.cx .kit-note svg{flex:none;margin-top:1px}
-.cx .kit-note-b{flex:1}
-.cx .kit-note-bad{background:#FDE6E1;border-color:#F0B8AC;color:#8F2A16}
-.cx .kit-note-ok{background:#E3F5EC;border-color:#A9DCC0;color:#0B5636}
-.cx .kit-auth-card .kit-note{margin-top:20px}
-.cx .kit-auth-card .kit-form .kit-note{margin-top:0}
+.cx .kit-auth-tile{display:flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:14px;flex:none}
+.cx .kit-auth-tile-brand{background:#FFF1CC;color:var(--deep)}
+.cx .kit-auth-tile-ok{background:#E3F5EC;color:#0B5636}
+.cx .kit-auth-tile-bad{background:#FDE6E1;color:#8F2A16}
+.cx .kit-notice{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border-radius:14px;border:1px solid;font-size:15px;line-height:1.4}
+.cx .kit-notice svg{flex:none;margin-top:1px}
+.cx .kit-notice-b{flex:1}
+.cx .kit-notice-bad{background:#FDE6E1;border-color:#F0B8AC;color:#8F2A16}
+.cx .kit-notice-ok{background:#E3F5EC;border-color:#A9DCC0;color:#0B5636}
+.cx .kit-auth-card .kit-notice{margin-top:20px}
+.cx .kit-auth-card .kit-form .kit-notice{margin-top:0}
 .cx.kit-auth .btn{width:100%;min-height:52px}
 .cx.kit-auth .btn:focus-visible{outline-color:var(--ink)}
 .cx.kit-auth .btn.dk:hover{box-shadow:0 10px 30px rgba(22,20,15,.25)}
@@ -1097,7 +1097,6 @@
 .cx.kit-auth .btn.q:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
 .cx.kit-auth .btn.kit-inline{width:auto;padding:0 16px}
 .cx.kit-auth .btn:disabled,.cx.kit-auth .btn[aria-disabled=true]{background:var(--stone);color:var(--ash);border-color:transparent;cursor:not-allowed;box-shadow:none}
-.cx.kit-auth .btn[aria-disabled=true]{pointer-events:none}
 .cx.kit-auth .btn:disabled:hover,.cx.kit-auth .btn[aria-disabled=true]:hover{transform:none}
 .cx .kit-auth-actions{display:grid;gap:10px;margin-top:20px}
 .cx .kit-auth-or{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px;font-size:15px;color:var(--ash)}
@@ -1129,3 +1128,4 @@
 .cx .kit-pw summary:focus-visible{outline-color:var(--ink)}
 .cx .kit-pw .kit-form{margin:0;padding:14px;border-top:1px solid var(--stone);gap:14px}
 .cx .kit-pw .kit-form label{font-size:14.5px}
+.cx .kit-auth-legal a:focus-visible{outline-color:var(--ink)}

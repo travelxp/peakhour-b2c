@@ -40,7 +40,7 @@ export function KitAuthHead({
   return (
     <div className="kit-auth-head">
       {Icon ? (
-        <span className={`kit-tile kit-tile-${tone}`}>
+        <span className={`kit-auth-tile kit-auth-tile-${tone}`}>
           <Icon aria-hidden width={22} height={22} strokeWidth={2.25} />
         </span>
       ) : null}
@@ -58,9 +58,9 @@ export function KitAuthHead({
 export function KitNotice({ tone, children, className, ...rest }: { tone: "bad" | "ok" } & ComponentProps<"div">) {
   const Icon = tone === "bad" ? AlertCircle : CheckCircle2;
   return (
-    <div className={`kit-note kit-note-${tone}${className ? ` ${className}` : ""}`} {...rest}>
+    <div className={`kit-notice kit-notice-${tone}${className ? ` ${className}` : ""}`} {...rest}>
       <Icon aria-hidden width={18} height={18} />
-      <div className="kit-note-b">{children}</div>
+      <div className="kit-notice-b">{children}</div>
     </div>
   );
 }

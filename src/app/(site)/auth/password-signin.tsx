@@ -134,8 +134,8 @@ export function PasswordSignIn({
         </p>
 
         {error && (
-          <div role="alert" className="kit-note kit-note-bad">
-            <div className="kit-note-b">{error}</div>
+          <div role="alert" className="kit-notice kit-notice-bad">
+            <div className="kit-notice-b">{error}</div>
           </div>
         )}
 
