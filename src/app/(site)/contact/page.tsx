@@ -31,14 +31,14 @@ export default function ContactPage() {
     <div className="flex min-h-screen supports-[min-height:100dvh]:min-h-dvh flex-col">
       <Header />
 
-      <ConceptRoot>
+      <ConceptRoot className="kit-flex">
         <KitHero
           kicker="Contact"
           h1="Write to the right inbox"
           lede="Questions about Peakhour, your account or your data? Pick the address that fits and write to it."
         />
 
-        <section aria-label="Ways to reach us" className="band kit-band kit-ways">
+        <section aria-label="Ways to reach us" className="band kit-band">
           <div className="wrap">
             <KitCards
               cols={3}

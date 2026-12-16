@@ -428,7 +428,7 @@ export function GuidePage({ page, content }: { page: PageRecord; content: GuideC
                 <a href={safeHref(s.href)} target="_blank" rel="noopener noreferrer" className="kit-inl">
                   {s.label}
                 </a>
-                {s.note && <span className="kit-src-n"> · {s.note}</span>}
+                {s.note && <span className="kit-src-n"> Â· {s.note}</span>}
               </span>
             </li>
           ))}

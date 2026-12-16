@@ -1042,6 +1042,9 @@
 .cx .kit-form .btn:disabled{opacity:1;cursor:progress}
 .cx .kit-form-t{font:600 22px/1.2 var(--hf);letter-spacing:-.02em}
 .cx .kit-small{font-size:14px;color:var(--ash)}
+.cx .kit-small.kit-strong{color:var(--ink)}
+.cx .kit-foot a,.cx .kit-prose a{text-decoration:underline;text-underline-offset:3px}
+.cx.kit-flex{flex:1}
 .cx .kit-ok{display:grid;gap:14px}
 .cx .kit-ok code{flex:1;background:#F1EEE7;border-radius:8px;padding:6px 12px;font:500 14px var(--mf)}
 .cx .kit-ok .kit-row{display:flex;gap:10px;align-items:center}

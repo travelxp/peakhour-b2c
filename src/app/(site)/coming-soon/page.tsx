@@ -17,12 +17,12 @@ export const metadata: Metadata = {
 /**
  * The pre-launch teaser, served for EVERY gated route in production while the
  * coming-soon gate is on (middleware.ts). Preview at /coming-soon, or set
- * COMING_SOON=true locally. Daylight palette (.theme-daylight), like /shopify.
+ * COMING_SOON=true locally. Concept kit (.cx), like /shopify.
  *
  * Positioning (owner 2026-10-29: "Peakhour is an engine concept"): what
  * Peakhour does for a business, behind the channels it already uses, not a
  * count of modules. Every job named here is built; the channel list names
- * integrations that exist today. The hero shows the product (the /shopify
+ * integrations that exist today. A "Try it" band shows the product (the /shopify
  * sample-store demo), because a teaser with no product is the page's old flaw.
  */
 const JOBS: { dot: "commerce" | "support" | "content" | "growth" | "presence"; job: string; body: string }[] = [
@@ -64,7 +64,7 @@ export default function ComingSoonPage() {
       </a>
       <LaunchTopBar />
       <main id="main">
-        {/* Hero: what Peakhour does. The prefetch is off on every link: each gated URL renders this page. */}
+        {/* Hero: what Peakhour does. Every link here has prefetch off: each gated URL renders this page. */}
         <section className="kit-hero" aria-labelledby="hero-h">
           <div className="wrap kit-hero-in">
             <div className="kit-hero-t">

@@ -5,6 +5,7 @@ import { ComparisonPage, GuidePage } from "@/components/marketing/seo/templates"
 import { buildComparisonContent } from "@/content/seo/competitors/build";
 import { COMPETITOR_BRIEFS } from "@/content/seo/competitors";
 import { COD_GUIDE } from "@/content/pages/guide-whatsapp-cod-confirmation";
+import { LaunchPartnerForm } from "@/app/(site)/launch-partner/launch-partner-form";
 import { AboutView } from "@/content/pages/about-view";
 import { getPage } from "@/lib/seo/pages";
 import { PublicNotFoundBody } from "@/components/marketing/public-not-found";
@@ -63,6 +64,12 @@ describe("GuidePage", () => {
     for (const s of COD_GUIDE.sources) expect(html).toContain(`href="${s.href}"`);
     expect(html).toContain("application/ld+json");
   });
+  it("prints no replacement character and renders a source note", () => {
+    expect(html).not.toContain("\uFFFD");
+    const withNote = COD_GUIDE.sources.find((x) => x.note)!;
+    expect(withNote).toBeTruthy();
+    expect(html).toContain("\u00B7 " + withNote.note!.replace(/'/g, "&#x27;"));
+  });
   it("uses no Tailwind utilities", () => {
     expect(body(html)).not.toMatch(/class="[^"]*\b(grid|mx-auto|max-w-6xl|py-12|text-foreground)\b/);
   });
@@ -96,5 +103,34 @@ describe("the small pages", () => {
     for (const h of ["/auth", "/privacy-policy", "/terms", "/cookie-policy", "/data-deletion"]) expect(html).toContain(`href="${h}"`);
     expect(html).not.toMatch(/class="[^"]*\b(flex|grid|gap-\d|py-\d|text-muted-foreground)\b/);
     expect(html).toContain("kit-lsteps");
+  });
+});
+
+describe("the comparison table and the forms", () => {
+  it("prints each pricing source label, and 'No source yet' for a row without one", () => {
+    const brief = COMPETITOR_BRIEFS[0];
+    const content = buildComparisonContent(brief);
+    const withSource = content.pricing.rows.find((r) => r.source);
+    const html = renderToStaticMarkup(<ComparisonPage page={getPage(brief.pageId)} content={content} />);
+    if (withSource) expect(html).toContain(withSource.source!.label.replace(/&/g, "&amp;"));
+    const none = { ...content, pricing: { ...content.pricing, rows: [{ vendor: "V", plan: "P", price: "1" }] } };
+    expect(renderToStaticMarkup(<ComparisonPage page={getPage(brief.pageId)} content={none} />)).toContain("No source yet");
+  });
+  it("the launch-partner form has labelled fields, a required email and one submit", () => {
+    const html = renderToStaticMarkup(<LaunchPartnerForm />);
+    expect(html).toMatch(/<label for="lp-email">Work email<\/label>/);
+    expect(html).toMatch(/<input id="lp-email"[^>]*required/);
+    expect(html).toContain('<label for="lp-context">');
+    expect(html).toContain('<textarea id="lp-context"');
+    expect(html.match(/type="submit"/g)).toHaveLength(1);
+  });
+  it("the contact page lists the three inboxes as mailto links", async () => {
+    vi.doMock("@/components/shared/header", () => ({ Header: () => null }));
+    vi.doMock("@/components/shared/footer", () => ({ Footer: () => null }));
+    const { default: Contact } = await import("@/app/(site)/contact/page");
+    const html = renderToStaticMarkup(<Contact />);
+    for (const e of ["hello@peakhour.ai", "support@peakhour.ai", "privacy@peakhour.ai"]) expect(html).toContain(`href="mailto:${e}"`);
+    expect(html).toContain("kit-flex");
+    expectKitPage(html, "contact");
   });
 });
