@@ -16,7 +16,7 @@ import { canPauseAssistant, createFlightGuard, type WhatsappOrderOnly, type What
  */
 /** OR: beside "Order messages only"; drawn only when the api sends the field. */
 export const AUTO_ADDRESS_TITLE = "Change addresses without asking me";
-export const AUTO_ADDRESS_HELP = "Only for orders that have not shipped. The customer is told once Shopify has the new address.";
+export const AUTO_ADDRESS_HELP = "Only for orders that have not shipped. The customer is told once Shopify has the new address. A request from the chat on your website always waits for you.";
 
 export function WhatsappRepliesView({
   copy,

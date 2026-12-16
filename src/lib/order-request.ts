@@ -1,12 +1,13 @@
 /**
  * OR: a shopper's order request (change address, cancel, refund) waiting for the merchant, as the api sends it on a WhatsApp thread
- * (`WaThread.orderRequest`). ★EVERY FIELD MAY BE ABSENT ON AN OLDER API: `readOrderRequest` answers null for anything it cannot
+ * (`WaThread.orderRequest`) and on a website chat (`StorefrontThread.orderRequest`, OR-X step 3). ★EVERY FIELD MAY BE ABSENT ON AN OLDER API: `readOrderRequest` answers null for anything it cannot
  * draw whole, and then nothing new is drawn. The words (title, detail, button label, confirm sentence) are the api's, shown as sent.
  */
 
 export type OrderRequestKind = "address" | "cancel" | "refund";
 export type OrderRequestState = "waiting" | "failed" | "unknown";
 export type OrderRequestDecision = "once" | "always" | "decline";
+export type OrderRequestChannel = "whatsapp" | "storefront";
 
 export interface OrderRequestView {
   id: string;
@@ -21,6 +22,10 @@ export interface OrderRequestView {
   approveLabel: string;
   confirm: string;
   can: { approve: boolean; always: boolean; decline: boolean };
+  /** Where the shopper asked. Absent from an older api = WhatsApp. */
+  channel: OrderRequestChannel;
+  /** false only when the api says "Always allow" must not be offered (a website request always waits). Absent = offered as before. */
+  canAlways: boolean;
 }
 
 const KINDS: readonly string[] = ["address", "cancel", "refund"];
@@ -50,6 +55,9 @@ export function readOrderRequest(v: unknown): OrderRequestView | null {
     confirm: r.confirm,
     // anything but an explicit true is "no": a button is never offered on a guess
     can: { approve: can?.approve === true, always: can?.always === true, decline: can?.decline === true },
+    channel: r.channel === "storefront" ? "storefront" : "whatsapp",
+    // only an explicit false hides the button; the api still refuses "always" on a website request
+    canAlways: r.canAlways !== false,
   };
 }
 
@@ -71,6 +79,11 @@ export function confirmWords(r: OrderRequestView, d: OrderRequestDecision): { ti
   return { title: `${r.approveLabel} for order ${r.orderLabel}?`, what: r.confirm, confirmLabel: r.approveLabel, destructive: r.kind !== "address" };
 }
 
+/** Where the request came from, said only for a website chat (a WhatsApp request is the usual one and says nothing extra). */
+export function channelLine(r: Pick<OrderRequestView, "channel">): string | null {
+  return r.channel === "storefront" ? "Asked in the chat on your website." : null;
+}
+
 /** The line a person reads for a request that did not go through. */
 export function stateLine(r: OrderRequestView): string | null {
   if (r.state === "waiting") return null;
@@ -81,7 +94,7 @@ export function stateLine(r: OrderRequestView): string | null {
 export function visibleButtons(r: OrderRequestView): Array<{ decision: OrderRequestDecision; label: string }> {
   const out: Array<{ decision: OrderRequestDecision; label: string }> = [];
   if (r.can.approve && r.state !== "unknown") out.push({ decision: "once", label: r.approveLabel });
-  if (r.can.always && r.kind === "address" && r.state !== "unknown") out.push({ decision: "always", label: ALWAYS_LABEL });
+  if (r.can.always && r.canAlways && r.kind === "address" && r.state !== "unknown") out.push({ decision: "always", label: ALWAYS_LABEL });
   if (r.can.decline) out.push({ decision: "decline", label: DECLINE_LABEL });
   return out;
 }

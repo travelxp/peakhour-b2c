@@ -770,8 +770,9 @@ export function ConversationsPane({
                   </div>
                   {/* What the shopper needs, as the api noted it, on every channel. */}
                   {handOverNote && <HandOverNoteLine text={handOverNote} />}
-                  {/* OR: a shopper's order request waiting for a decision, WhatsApp only, under the note. Drawn only when the api sent a whole one. */}
+                  {/* OR: a shopper's order request waiting for a decision (WhatsApp, or the website chat), under the note. Drawn only when the api sent a whole one. */}
                   {openChannel === "whatsapp" && selected && waThread && waThread.threadId === selected && <OrderRequestCard key={`or-${selected}`} threadId={selected} request={waThread.orderRequest} />}
+                  {selectedChannel === "storefront" && selected && sfThread && sfThread.threadId === selected && <OrderRequestCard key={`or-${selected}`} threadId={selected} request={sfThread.orderRequest} />}
                   {/* SA-9: a storefront chat is read-only while the assistant has it; Take over (or the assistant's own hand-over) gives the team the reply box. */}
                   {selectedChannel === "storefront" && sfThread && sfThread.threadId === selected && <StorefrontFooter key={selected} thread={sfThread} role={role} store={composerStore} />}
                   {/* ✅WA T4: the composer. ★KEYED BY THREAD, so a draft written to one shopper can never be sent to the next one opened.
