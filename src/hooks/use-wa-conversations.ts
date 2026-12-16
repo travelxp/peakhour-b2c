@@ -104,6 +104,10 @@ export interface StorefrontThread {
   /** What the shopper needs from the team, when the assistant handed the chat over. `at` is when. Cleared by a hand-back. */
   handOverNote?: { text: string; at: string | null } | null;
   summary?: { text: string; at: string | null } | null;
+  /** OR-X step 3: the shopper's order request waiting for the team, same shape as on a WhatsApp thread. Read with `readOrderRequest`; absent = an older api. */
+  orderRequest?: unknown;
+  /** OR-X step 3: true when the chat is escalated ONLY because an order request waits for the merchant, and the assistant still answers. Absent = escalated means the team has it. */
+  waitsForDecision?: boolean;
   messages: Array<{ role: string; content: string; timestamp: string | null; source?: "phone" | "inbox"; authorUserId?: string | null }>;
 }
 

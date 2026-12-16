@@ -61,6 +61,7 @@ export function ThreadHeader({
   needsYou,
   state,
   test,
+  waitsForDecision,
   held,
   windowBadge,
   timer,
@@ -83,6 +84,8 @@ export function ThreadHeader({
   state?: InboxState;
   /** The merchant's own "Test on your store" chat. */
   test?: boolean;
+  /** OR-X step 3: escalated only for an order request; the assistant still answers. */
+  waitsForDecision?: boolean;
   held: HeldBy;
   windowBadge?: ReactNode;
   /** Team desk (I3a): the first-reply timer chip, beside the status. */
@@ -115,7 +118,7 @@ export function ThreadHeader({
         <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
           <ChannelChip channel={channel} />
           {test && <TestChip />}
-          <StatusPill status={status} needsYou={needsYou} {...(state ? { state } : {})} />
+          <StatusPill status={status} needsYou={needsYou} waitsForDecision={waitsForDecision === true} {...(state ? { state } : {})} />
           <HeldBadge held={held} />
           {windowBadge}
           {timer}

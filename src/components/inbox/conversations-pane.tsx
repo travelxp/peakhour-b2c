@@ -25,6 +25,7 @@ import { useOrgMembers } from "@/hooks/use-control-plane";
 import { useAuth } from "@/providers/auth-provider";
 import { WaComposer, useComposerMemory, useReplyWindow } from "@/components/inbox/wa-composer";
 import { OrderRequestCard } from "@/components/inbox/order-request-card";
+import { waitsForDecision } from "@/lib/storefront-handover";
 import { HandOverNoteLine, TakeOverBar, TeachAssistantCard, ThreadUnavailable, WithPersonBanner } from "@/components/inbox/reply-clarity";
 import { HeldBadge, useThreadHoldFlow } from "@/components/inbox/legal-hold";
 import { canSeeManagePanel } from "@/lib/legal-hold";
@@ -620,6 +621,7 @@ export function ConversationsPane({
                 needsYou={selectedChannel === "whatsapp" && waThread?.needsYou === true}
                 state={openThread?.state}
                 test={selectedChannel === "storefront" && sfThread?.test === true}
+                waitsForDecision={selectedChannel === "storefront" && sfThread ? waitsForDecision(sfThread) : false}
                 held={(selectedChannel === "storefront" ? sfThread?.held : waThread?.held) ?? null}
                 windowBadge={
                   showsWindowBadge(openChannel) && waThread ? <WindowBadge store={composerStore} threadId={waThread.threadId} endsAt={waThread.replyWindowEndsAt} /> : null
@@ -770,8 +772,9 @@ export function ConversationsPane({
                   </div>
                   {/* What the shopper needs, as the api noted it, on every channel. */}
                   {handOverNote && <HandOverNoteLine text={handOverNote} />}
-                  {/* OR: a shopper's order request waiting for a decision, WhatsApp only, under the note. Drawn only when the api sent a whole one. */}
+                  {/* OR: a shopper's order request waiting for a decision (WhatsApp, or the website chat), under the note. Drawn only when the api sent a whole one. */}
                   {openChannel === "whatsapp" && selected && waThread && waThread.threadId === selected && <OrderRequestCard key={`or-${selected}`} threadId={selected} request={waThread.orderRequest} />}
+                  {selectedChannel === "storefront" && selected && sfThread && sfThread.threadId === selected && <OrderRequestCard key={`or-${selected}`} threadId={selected} request={sfThread.orderRequest} />}
                   {/* SA-9: a storefront chat is read-only while the assistant has it; Take over (or the assistant's own hand-over) gives the team the reply box. */}
                   {selectedChannel === "storefront" && sfThread && sfThread.threadId === selected && <StorefrontFooter key={selected} thread={sfThread} role={role} store={composerStore} />}
                   {/* ✅WA T4: the composer. ★KEYED BY THREAD, so a draft written to one shopper can never be sent to the next one opened.

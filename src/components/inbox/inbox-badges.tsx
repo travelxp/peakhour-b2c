@@ -12,10 +12,13 @@ const STATUS_LABEL: Record<string, { label: string; className: string }> = {
  * "Done" (a person marked it, Inbox phase 2) outranks "Needs you" (the assistant handed the conversation to the team and nobody has
  * picked it up), which outranks "With a human". `state` is the api's one word for it; `needsYou` alone is an older api's.
  */
-export function StatusPill({ status, needsYou = false, state }: { status: string; needsYou?: boolean; state?: InboxState }) {
+export function StatusPill({ status, needsYou = false, state, waitsForDecision = false }: { status: string; needsYou?: boolean; state?: InboxState; waitsForDecision?: boolean }) {
   const v =
     state === "done"
       ? { label: "Done", className: "bg-muted text-muted-foreground" }
+      : waitsForDecision
+        ? // escalated only for an order request: the assistant still answers, the merchant owes a decision
+          { label: "Needs you", className: "bg-destructive/15 text-destructive-on-tint" }
       : needsYou || state === "needs_you"
         ? { label: "Needs you", className: "bg-destructive/15 text-destructive-on-tint" }
         : state === "waiting"
