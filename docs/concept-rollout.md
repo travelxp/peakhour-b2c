@@ -122,6 +122,8 @@ keep their props and draw kit markup. JSON-LD (BreadcrumbList, FAQPage), the dra
 
 - Fully on the kit: `HubPage`, `DirectoryPage`, and everything the shared sections draw (hero, bands, FAQ, related, closing, status chips,
   steps, detail cards, platform cards, comparison matrix).
-- Still partly Tailwind (lanes G, H, I convert the bodies): Feature, ShopifyFeature, Solution, Industry, Platform, Integration, Comparison
+- Lane H: `SolutionPage`, `IndustryPage` (also `/industries/fashion-apparel`), `PlatformPage` and `IntegrationPage` bodies are on the kit
+  (`KitCards`, `.kit-prose`, `.kit-narrow`); `ProofStrip` uses `.kit-demo` and `.kit-proof-tile`. Render tests: `solution-industry-platform-integration.test.tsx`.
+- Still partly Tailwind (lanes G, I convert the bodies): Feature, ShopifyFeature, Comparison
   (its pricing table), Guide, plus `/how-it-works` and about. Their bare `p` and `h3` get small defaults from `.cx .kit-bd` so they stay readable.
 - Not in the kit: contact, coming-soon, launch-partner, the 404 (`kx` only); `/pricing/teams` wraps its trail and links in a local `.cx`.

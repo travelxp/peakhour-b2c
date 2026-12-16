@@ -1,5 +1,5 @@
 import Image from "next/image";
-import { ProductTile, SampleTag } from "@/components/marketing/shopify/shopify-art";
+import { ProductTile } from "@/components/marketing/shopify/shopify-art";
 import type { ProofContent } from "./content-types";
 
 /**
@@ -13,7 +13,7 @@ export function ProofStrip({ proof, className }: { proof: ProofContent; classNam
       {proof.kind !== "screenshot" && (
         <div className="kit-proof-h">
           {proof.title ? <p>{proof.title}</p> : <span />}
-          {proof.kind === "sample" ? <SampleTag /> : <span className="kit-demo">DEMO</span>}
+          {proof.kind === "sample" ? <span className="kit-demo">SAMPLE STORE</span> : <span className="kit-demo">DEMO</span>}
         </div>
       )}
       {proof.image ? (
@@ -29,7 +29,7 @@ export function ProofStrip({ proof, className }: { proof: ProofContent; classNam
           <ul role="list">
             {proof.tiles.map((t) => (
               <li key={t.label}>
-                <ProductTile art={t.art} tint={t.tint} className="aspect-square w-full rounded-xl" />
+                <ProductTile art={t.art} tint={t.tint} className="kit-proof-tile" />
                 <span className="kit-proof-l">{t.label}</span>
               </li>
             ))}

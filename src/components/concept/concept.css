@@ -937,6 +937,7 @@
 .cx .kit-proof-h p{font-weight:700;font-size:14.5px}
 .cx .kit-proof img.kit-proof-img{width:100%;height:auto;border-radius:12px;border:1px solid var(--stone)}
 .cx .kit-proof ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.cx .kit-proof .kit-proof-tile{aspect-ratio:1;width:100%;border-radius:12px}
 .cx .kit-proof .kit-proof-l{display:block;margin-top:6px;font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cx .kit-proof figcaption{margin-top:12px;font-size:14px;color:var(--ash)}
 .cx .kit-demo{font:600 11px var(--mf);letter-spacing:.08em;border:1px solid var(--stone);border-radius:999px;padding:3px 10px;color:var(--ash)}
