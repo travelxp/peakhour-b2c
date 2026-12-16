@@ -851,12 +851,10 @@
 
   /* Daylight-only roles. */
   --daylight-amber: #ffb21e;
-  --daylight-mist: #f4f5f9;
   --daylight-hero: #fff4ee;
   --daylight-dot-commerce: #ff5a2c;
   --daylight-dot-content: #e2407c;
   --daylight-dot-growth: #2f6feb;
-  --daylight-dot-support: #0ea578;
   --daylight-dot-presence: #ffb21e;
   /* Status inside the /shopify app pictures (sample UI), and the WhatsApp
      green of the COD card. Each -ink step is AA on its own -soft step. */
@@ -866,11 +864,9 @@
   --daylight-warn-soft: #fff3d6;
   --daylight-warn-ink: #7a5200;
   --daylight-bad: #c42a47;
-  --daylight-bad-hover: #ab2340;
   --daylight-bad-soft: #fde6ea;
   --daylight-bad-ink: #a0213a;
   --daylight-wa: #0b7a3e; /* white text 5.4:1, and as text on white */
-  --daylight-wa-soft: #e8f7ee;
   --daylight-phone: #0b0d24;
   /* The one raised-card elevation the /shopify pictures share. */
   --daylight-shadow: 0 2px 4px rgb(15 17 48 / 6%), 0 28px 56px -20px rgb(15 17 48 / 30%);
