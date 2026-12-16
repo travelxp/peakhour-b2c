@@ -21,7 +21,7 @@ const { useChatAssistant } = await import("@/hooks/use-inbox-desk");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const copy = { title: "TITLE-API", on: "ON-API", off: "OFF-API", keepOutTitle: "KEEP-TITLE-API", keepOut: "KEEP-API", note: "NOTE-API" };
-let server: { on: boolean; keepOtherChatsOut: boolean };
+let server: { on: boolean; keepOtherChatsOut: boolean; autoAddressChanges?: boolean };
 const answer = () => ({ settings: { aiPaused: false }, whatsappOrderOnly: { ...server }, whatsappOrderOnlyCopy: copy });
 
 let root: Root | null = null;
@@ -124,6 +124,32 @@ describe("WhatsApp replies", () => {
   });
 });
 
+describe("OR: Change addresses without asking me", () => {
+  it("is drawn only when the api sends the field, with its help line", async () => {
+    await mount(<WhatsappRepliesControl role="owner" />);
+    expect(text()).not.toContain("Change addresses without asking me");
+    document.body.innerHTML = "";
+    server = { on: true, keepOtherChatsOut: false, autoAddressChanges: false };
+    await mount(<WhatsappRepliesControl role="owner" />);
+    expect(text()).toContain("Change addresses without asking me");
+    expect(text()).toContain("Only for orders that have not shipped. The customer is told once Shopify has the new address.");
+  });
+  it("saves on its own and shows the saved value", async () => {
+    server = { on: true, keepOtherChatsOut: false, autoAddressChanges: false };
+    await mount(<WhatsappRepliesControl role="owner" />);
+    const i = switches().findIndex((s) => s.getAttribute("aria-label") === "Change addresses without asking me");
+    await press(i);
+    expect(h.post).toHaveBeenCalledWith(expect.any(String), { autoAddressChanges: true });
+    expect(switches()[i]!.getAttribute("aria-checked")).toBe("true");
+  });
+  it("is read-only text for an editor", async () => {
+    server = { on: false, keepOtherChatsOut: false, autoAddressChanges: true };
+    await mount(<WhatsappRepliesControl role="editor" />);
+    expect(switches()).toHaveLength(0);
+    expect(text()).toContain("On");
+  });
+});
+
 describe("while Order messages only is on, nothing says the assistant replies on WhatsApp", () => {
   it("the Shopper assistant page names WhatsApp only when the mode is off", async () => {
     server.on = true;
@@ -156,7 +182,7 @@ describe("while Order messages only is on, nothing says the assistant replies on
     const back = "Marked done. If the customer writes back, it will return to your Open list.";
     expect(doneToast(true, true, "quiet")).toBe(back);
     expect(doneToast(true, false, "quiet")).toBe(back);
-    for (const resumed of [true, false]) expect(doneToast(true, resumed, "quiet_kept_out")).toContain("only if it is about an order Peakhour asked about");
+    for (const resumed of [true, false]) expect(doneToast(true, resumed, "quiet_kept_out")).toContain("a change of address, a cancellation, a refund or an order question");
     expect(doneToast(true, true, "unknown")).toBe("Marked done.");
     expect(doneToast(true, true, "replies")).toContain("The assistant will answer again");
     expect(doneToast(false, false, "quiet_kept_out")).toBe("Reopened.");

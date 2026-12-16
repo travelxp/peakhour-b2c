@@ -283,7 +283,7 @@ export function useSetAiPause() {
 }
 
 /**
- * Whether "Order messages only" is on, so the assistant does not reply on WhatsApp. null = the settings have not answered: say neither.
+ * Whether "Order messages only" is on, so the assistant answers order requests (change address, cancel, refund, order questions) on WhatsApp but not other chats. null = the settings have not answered: say neither.
  * An older api without the field reads as off.
  */
 export function useWaOrderOnlyOn(): boolean | null {

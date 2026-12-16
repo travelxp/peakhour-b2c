@@ -90,6 +90,8 @@ export interface AiPauseCopy {
 export interface WhatsappOrderOnly {
   on: boolean;
   keepOtherChatsOut: boolean;
+  /** OR: change a shopper's delivery address without asking, on orders that have not shipped. Absent = an older api: no switch is drawn. */
+  autoAddressChanges?: boolean;
 }
 
 export interface WhatsappOrderOnlyCopy {
