@@ -21,7 +21,7 @@ describe("kit regressions", () => {
 
   it("concept.css keeps the .cx element defaults in @layer base so Tailwind utilities win on bare elements", () => {
     const css = readFileSync(new URL("../concept.css", import.meta.url), "utf8");
-    const block = css.match(/@layer base\{[\s\S]*?\n\}/)?.[0] ?? "";
+    const block = css.match(/@layer base\{[\s\S]*?\r?\n\}/)?.[0] ?? "";
     for (const rule of [".cx a{color:inherit}", ".cx h3{", ".cx p{margin:0}"]) {
       expect(block, rule).toContain(rule);
       expect(css.replace(block, ""), rule).not.toContain(rule);

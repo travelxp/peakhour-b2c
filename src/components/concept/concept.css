@@ -844,7 +844,7 @@
  * Concept kit (lane F): the pieces every SEO template page is built from (src/components/concept/kit). Every class starts with
  * `kit-`, so none can meet a pillar-page selector. Pages sit in `.cx` (ConceptRoot) with `.kx` beside it for the Tailwind
  * bodies of templates not yet on the kit; those bodies keep their tokens, and the few element defaults below keep a bare p or h3
- * in a body readable (an unlayered `.cx p{margin:0}` beats a Tailwind utility).
+ * in a body readable (a class rule beats a Tailwind utility only when unlayered; the element defaults are in @layer base now).
  */
 .cx.kx{background:var(--day)}
 .cx.kit-draft{padding-bottom:64px}
