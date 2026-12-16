@@ -47,7 +47,7 @@ export function Frame({
       {/* A page whose hero art is not its proof (a facts card) still shows its proof, as a band. */}
       {art && heroProof && content.proof && (
         <Section id="proof" eyebrow="See it" title="What it looks like.">
-          <ProofStrip proof={content.proof} className="max-w-3xl" />
+          <ProofStrip proof={content.proof} className="kit-narrow" />
         </Section>
       )}
       {children}

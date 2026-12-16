@@ -153,41 +153,22 @@ export function SolutionPage({ page, content }: { page: PageRecord; content: Sol
       }
     >
       <Section id="problem" eyebrow="The problem" title={content.problem.heading}>
-        <p className="max-w-3xl text-lg text-foreground/80">{content.problem.body}</p>
+        <div className="kit-prose">
+          <p>{content.problem.body}</p>
+        </div>
       </Section>
       <Section id="alternatives" eyebrow="Other ways to do it" title="The alternatives, honestly." tone="muted">
-        <dl className="grid gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
-          {content.alternatives.map((a) => (
-            <div key={a.name} className={`${cardCls} p-5`}>
-              <dt className="text-lg font-extrabold tracking-tight">{a.name}</dt>
-              <dd className="mt-1.5 text-[15px] text-muted-foreground">{a.body}</dd>
-            </div>
-          ))}
-        </dl>
+        <KitCards items={content.alternatives.map((a) => ({ title: a.name, body: a.body }))} cols={3} />
       </Section>
       <Section id="workflow" eyebrow="The Peakhour way" title="Step by step.">
         <WorkflowSteps steps={content.steps} />
       </Section>
       <Section id="examples" eyebrow="Examples" title="What it looks like in practice." tone="muted">
-        <div className="grid gap-3 md:grid-cols-2 md:gap-4">
-          {content.examples.map((e) => (
-            <div key={e.title} className={`${cardCls} p-5`}>
-              <h3 className="text-lg font-semibold tracking-tight">{e.title}</h3>
-              <p className="mt-1.5 text-[15px] text-muted-foreground">{e.body}</p>
-            </div>
-          ))}
-        </div>
+        <KitCards items={content.examples.map((e) => ({ title: e.title, body: e.body }))} cols={2} />
       </Section>
       <Section id="kpis" eyebrow="How to measure it" title="The numbers, defined.">
-        <dl className="grid gap-4 md:grid-cols-2 md:gap-x-10">
-          {content.kpis.map((k) => (
-            <div key={k.name} className="border-t-[3px] border-foreground pt-3">
-              <dt className="font-extrabold">{k.name}</dt>
-              <dd className="mt-1 text-[15px] text-muted-foreground">{k.definition}</dd>
-            </div>
-          ))}
-        </dl>
-        <div className="mt-8 max-w-xl">
+        <KitCards items={content.kpis.map((k) => ({ title: k.name, body: k.definition }))} cols={2} />
+        <div className="kit-after kit-narrow">
           <ListCard title="Before you start" items={content.prerequisites} />
         </div>
       </Section>
@@ -214,29 +195,23 @@ export function IndustryPage({ page, content }: { page: PageRecord; content: Ind
       }
     >
       <Section id="problem" eyebrow="The problem" title="What makes this industry different.">
-        <p className="max-w-3xl text-lg text-foreground/80">{content.problem}</p>
+        <div className="kit-prose">
+          <p>{content.problem}</p>
+        </div>
       </Section>
       <Section id="use-cases" eyebrow="Use cases" title="Where Peakhour helps." tone="muted">
-        <ol role="list" className="grid gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
-          {content.useCases.map((u) => (
-            <li key={u.title} className={`${cardCls} flex flex-col gap-1.5 p-5`}>
-              <span className="text-xs font-bold uppercase tracking-[0.14em] text-muted-foreground">{u.pillar}</span>
-              <h3 className="text-lg font-semibold tracking-tight">{u.title}</h3>
-              <p className="text-[15px] text-muted-foreground">{u.body}</p>
-            </li>
-          ))}
-        </ol>
+        <KitCards items={content.useCases.map((u) => ({ title: u.title, body: u.body, foot: u.pillar }))} cols={3} />
       </Section>
       {content.proof && (
         <Section id="demo" eyebrow="See it" title="A worked example.">
-          <ProofStrip proof={content.proof} className="max-w-3xl" />
+          <ProofStrip proof={content.proof} className="kit-narrow" />
         </Section>
       )}
       <Section id="integrations" eyebrow="Connections" title="What it connects to." tone={content.proof ? "muted" : "plain"}>
         <ContextualLinks links={content.integrations} />
       </Section>
       <Section id="risks" eyebrow="Know the limits" title="Risks and restrictions." tone={content.proof ? "plain" : "muted"}>
-        <div className="max-w-3xl">
+        <div className="kit-narrow">
           <Bullets items={content.risks} />
         </div>
       </Section>
@@ -255,17 +230,10 @@ export function PlatformPage({ page, content }: { page: PageRecord; content: Pla
         <PlatformChooser platforms={content.platforms} />
       </Section>
       <Section id="included" eyebrow="What you get" title="What is included, and its status." tone="muted">
-        <ul role="list" className="grid gap-3 sm:grid-cols-2 sm:gap-4">
-          {content.included.map((i) => (
-            <li key={i.label} className={`${cardCls} p-5`}>
-              <div className="flex items-start justify-between gap-3">
-                <h3 className="text-lg font-semibold tracking-tight">{i.label}</h3>
-                <StatusChip status={i.status} className="shrink-0" />
-              </div>
-              <p className="mt-1.5 text-[15px] text-muted-foreground">{i.body}</p>
-            </li>
-          ))}
-        </ul>
+        <KitCards
+          items={content.included.map((i) => ({ title: i.label, body: i.body, chip: <StatusChip status={i.status} /> }))}
+          cols={2}
+        />
       </Section>
       <Section id="start" eyebrow="Get started" title="Three steps to your first result.">
         <WorkflowSteps steps={content.steps} />
@@ -282,17 +250,12 @@ export function IntegrationPage({ page, content }: { page: PageRecord; content: 
         <CapabilityStatus status={content.status} limitations={content.limitations} verifiedAt={content.verifiedAt} />
       </Section>
       <Section id="does" eyebrow="What it does" title="With this connected." tone="muted">
-        <Bullets items={content.does} className="max-w-3xl text-base" />
+        <div className="kit-narrow">
+          <Bullets items={content.does} className="kit-lg" />
+        </div>
       </Section>
       <Section id="data" eyebrow="Your data" title="What Peakhour reads, and why.">
-        <dl className="grid gap-3 sm:grid-cols-2 sm:gap-4">
-          {content.data.map((d) => (
-            <div key={d.name} className={`${cardCls} p-5`}>
-              <dt className="font-bold">{d.name}</dt>
-              <dd className="mt-1.5 text-[15px] text-muted-foreground">{d.why}</dd>
-            </div>
-          ))}
-        </dl>
+        <KitCards items={content.data.map((d) => ({ title: d.name, body: d.why }))} cols={2} />
       </Section>
       <Section id="connect" eyebrow="Connect" title="How to connect it." tone="muted">
         <WorkflowSteps steps={content.steps} />
