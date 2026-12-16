@@ -7,11 +7,14 @@ export function ConceptFaq({
   title,
   lede,
   faqs,
+  questionHeading = false,
 }: {
   id?: string;
   kicker: string;
   title: string;
   lede?: ReactNode;
+  /** Wrap each question in an h3 inside its summary (keeps the page outline of the SEO templates). */
+  questionHeading?: boolean;
   faqs: { q: string; a: string; link?: { href: string; label: string } }[];
 }) {
   return (
@@ -27,7 +30,7 @@ export function ConceptFaq({
         <div>
           {faqs.map((f, i) => (
             <details key={f.q} open={i === 0}>
-              <summary>{f.q}</summary>
+              <summary>{questionHeading ? <h3>{f.q}</h3> : f.q}</summary>
               <p>
                 {f.a}
                 {f.link && (

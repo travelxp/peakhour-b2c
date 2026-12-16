@@ -13,7 +13,7 @@ export function FaqSection({ faqs, id = "faq" }: { faqs: FaqItem[]; id?: string 
   return (
     <>
       <JsonLd data={faqPageLd(faqs)} />
-      <KitFaq faqs={faqs} id={id} />
+      <KitFaq faqs={faqs} id={id} questionHeading />
     </>
   );
 }

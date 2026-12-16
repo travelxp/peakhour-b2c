@@ -81,7 +81,7 @@ function CellBody({ cell }: { cell: ComparisonCell }) {
           {cell.observedAt && (
             <>
               {" "}
-              · seen <time dateTime={cell.observedAt}>{cell.observedAt}</time>
+              Â· seen <time dateTime={cell.observedAt}>{cell.observedAt}</time>
             </>
           )}
         </span>

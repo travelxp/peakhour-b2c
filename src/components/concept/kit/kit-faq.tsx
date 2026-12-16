@@ -6,12 +6,14 @@ export function KitFaq({
   id = "faq",
   kicker = "FAQ",
   title = "Common questions",
+  questionHeading = false,
 }: {
   faqs: { q: string; a: string }[];
   id?: string;
   kicker?: string;
   title?: string;
+  questionHeading?: boolean;
 }) {
   if (faqs.length === 0) return null;
-  return <ConceptFaq id={id} kicker={kicker} title={title} faqs={faqs} />;
+  return <ConceptFaq id={id} kicker={kicker} title={title} faqs={faqs} questionHeading={questionHeading} />;
 }

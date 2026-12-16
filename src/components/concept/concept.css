@@ -8,12 +8,15 @@
 .cx, .cx *{box-sizing:border-box;min-width:0}
 .cx{margin:0;background:var(--day);color:var(--ink);font:400 17px/1.55 var(--bf);overflow-x:clip;-webkit-font-smoothing:antialiased}
 .cx img,.cx video{max-width:100%;display:block}
+/* Element defaults live in @layer base, so a Tailwind utility on a bare element (a template body in .cx) still wins; every class-based .cx rule below is unlayered and wins over them. */
+@layer base{
 .cx a{color:inherit}
 .cx h1,.cx h2,.cx h3,.cx h4{font-family:var(--hf);font-weight:600;letter-spacing:-.04em;margin:0;text-wrap:balance}
 .cx h1{font-size:clamp(44px,6.8vw,100px);line-height:.95;letter-spacing:-.055em}
 .cx h2{font-size:clamp(34px,4.6vw,66px);line-height:1.02;letter-spacing:-.045em}
 .cx h3{font-size:clamp(24px,2.4vw,34px);line-height:1.05}
 .cx p{margin:0}
+}
 .cx .mono,.cx .t{font-family:var(--mf);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
 .cx .wrap{max-width:var(--wrap);margin:0 auto;padding:0 max(5vw,20px)}
 .cx .band{padding:clamp(56px,8vw,112px) 0;position:relative}
@@ -917,6 +920,7 @@
 .cx .kit-table tbody th,.cx .kit-table tbody td{padding:16px;border-top:1px solid var(--stone);vertical-align:top}
 .cx .kit-table tbody tr:first-child th,.cx .kit-table tbody tr:first-child td{border-top:0}
 .cx .kit-table tbody th{font-weight:700;width:20%}
+@media(max-width:759px){.cx .kit-table tbody th,.cx .kit-table thead th:first-child{position:sticky;left:0;background:#fff;z-index:1}.cx .kit-table thead th:first-child{background:var(--paper)}}
 .cx .kit-table .kit-cell{display:grid;gap:6px;justify-items:start}
 .cx .kit-table .kit-cell>span:not(.chip){font-size:14px;color:var(--ash)}
 .cx .kit-table a,.cx .kit-bd .kit-cell a{text-decoration:underline;text-underline-offset:3px}
@@ -933,7 +937,7 @@
 .cx .kit-proof-h p{font-weight:700;font-size:14.5px}
 .cx .kit-proof img.kit-proof-img{width:100%;height:auto;border-radius:12px;border:1px solid var(--stone)}
 .cx .kit-proof ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-.cx .kit-proof ul span{display:block;margin-top:6px;font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cx .kit-proof .kit-proof-l{display:block;margin-top:6px;font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cx .kit-proof figcaption{margin-top:12px;font-size:14px;color:var(--ash)}
 .cx .kit-demo{font:600 11px var(--mf);letter-spacing:.08em;border:1px solid var(--stone);border-radius:999px;padding:3px 10px;color:var(--ash)}
 .cx .kit-fin .kit-fin-p{font:600 20px var(--hf);color:var(--day)}
@@ -951,3 +955,4 @@
 .cx .kit-box .kick+.kit-after{margin-top:14px}
 .cx .kit-lims{max-width:960px;gap:10px 40px}
 @media(min-width:768px){.cx .kit-lims{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.cx .faq summary h3{font:inherit;letter-spacing:inherit}
