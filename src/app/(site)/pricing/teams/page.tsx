@@ -76,13 +76,16 @@ export default async function TeamsPricingPage() {
         <section className="bg-[linear-gradient(180deg,var(--daylight-hero)_0%,var(--background)_92%)]">
           <div className={`${wrap} py-8 sm:py-12 lg:pb-6 lg:pt-16`}>
             <div className="max-w-3xl">
-              <Breadcrumbs
-                crumbs={[
-                  { label: "Home", href: pathFor("home") },
-                  { label: "Pricing", href: pathFor("pricing") },
-                  { label: "Agency & Enterprise", href: pathFor("pricing.teams") },
-                ]}
-              />
+              {/* `cx` scopes the kit's own styles to the trail: this page is Tailwind, so it is not a ConceptRoot. */}
+              <div className="cx" style={{ background: "none" }}>
+                <Breadcrumbs
+                  crumbs={[
+                    { label: "Home", href: pathFor("home") },
+                    { label: "Pricing", href: pathFor("pricing") },
+                    { label: "Agency & Enterprise", href: pathFor("pricing.teams") },
+                  ]}
+                />
+              </div>
             </div>
             <p className={`${eyebrowCls} mt-5`}>For teams &amp; partners</p>
             <h1 className="mt-3 text-[2.2rem] font-black leading-[1.04] tracking-[-0.04em] text-balance sm:text-5xl lg:text-[3.5rem]">
@@ -236,14 +239,15 @@ export default async function TeamsPricingPage() {
             <h2 id="related-h" className="text-2xl font-extrabold tracking-tight">
               Keep reading
             </h2>
+            <div className="cx" style={{ background: "none", marginTop: 20 }}>
             <ContextualLinks
-              className="mt-5 grid gap-3 sm:grid-cols-3"
               links={[
                 { label: "Peakhour pricing", href: pathFor("pricing"), note: "Peakhour Suite for a single business." },
                 { label: "Peaks, what pays for the AI work", href: pathFor("peaks"), note: "Volume Peaks and top-ups explained." },
                 { label: "How Peakhour works", href: pathFor("how.it.works"), note: "What every module does for each client." },
               ]}
             />
+            </div>
           </div>
         </section>
       </main>
