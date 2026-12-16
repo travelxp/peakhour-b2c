@@ -122,6 +122,16 @@ keep their props and draw kit markup. JSON-LD (BreadcrumbList, FAQPage), the dra
 
 - Fully on the kit: `HubPage`, `DirectoryPage`, and everything the shared sections draw (hero, bands, FAQ, related, closing, status chips,
   steps, detail cards, platform cards, comparison matrix).
-- Still partly Tailwind (lanes G, H, I convert the bodies): Feature, ShopifyFeature, Solution, Industry, Platform, Integration, Comparison
+- Still partly Tailwind (lanes H, I convert the bodies; Feature and ShopifyFeature are done by lane G): Solution, Industry, Platform, Integration, Comparison
   (its pricing table), Guide, plus `/how-it-works` and about. Their bare `p` and `h3` get small defaults from `.cx .kit-bd` so they stay readable.
 - Not in the kit: contact, coming-soon, launch-partner, the 404 (`kx` only); `/pricing/teams` wraps its trail and links in a local `.cx`.
+
+## Feature templates (lane G)
+
+`FeaturePage` (`/features/*`, `/peakhour-summit`) and `ShopifyFeaturePage` (`/shopify/features/*`) bodies are on the kit, with no
+Tailwind utility left in them. The two list pages (`/features`, `/shopify/features`) are `DirectoryPage`, already on the kit. There is
+no bespoke page body under those routes: every one calls one of the two templates. New kit piece: `KitDefs` (a grid of term/definition
+cards, `mono` for permission names), with `.kit-pair` (two boxes side by side), `.kit-defs`, `.kit-sub` (a sub-block under a rule) and
+`.kit-tile` in `concept.css`. `ProofStrip` now draws its "SAMPLE STORE" label as the kit's `.kit-demo` pill (same words, still visible).
+Tests: `feature-templates.test.tsx` renders every feature page (one h1, no heading skip, kit markup, safe hrefs).
+No copy, status, link, JSON-LD or hash changed.

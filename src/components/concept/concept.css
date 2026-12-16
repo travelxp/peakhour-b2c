@@ -956,3 +956,16 @@
 .cx .kit-lims{max-width:960px;gap:10px 40px}
 @media(min-width:768px){.cx .kit-lims{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .cx .faq summary h3{font:inherit;letter-spacing:inherit}
+.cx .kit-pair{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:768px){.cx .kit-pair{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.cx .kit-after-b{margin-bottom:24px}
+.cx .kit-defs{margin:0;display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:640px){.cx .kit-defs{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.cx .kit-defs>.kit-def:last-child:nth-child(odd){grid-column:1/-1}}
+.cx .kit-def{background:#fff;border:1px solid var(--stone);border-radius:var(--r);padding:22px}
+.cx .kit-def dt{font:600 clamp(17px,1.4vw,19px)/1.25 var(--hf);letter-spacing:-.02em;overflow-wrap:anywhere}
+.cx .kit-def dd{margin:8px 0 0;font-size:15.5px;color:var(--ash)}
+.cx .kit-mono .kit-def dt{font:600 15px/1.35 var(--mf);letter-spacing:0}
+.cx .kit-sub{margin-top:clamp(40px,5vw,64px);padding-top:32px;border-top:1px solid var(--stone);scroll-margin-top:80px}
+.cx .kit-sub-h{font:600 clamp(22px,2vw,28px)/1.15 var(--hf);letter-spacing:-.03em;margin-bottom:8px}
+.cx .kit-tile{aspect-ratio:1;width:100%;border-radius:12px}
