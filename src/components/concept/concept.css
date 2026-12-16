@@ -906,6 +906,7 @@
 .cx .kit-facts dt{font-size:15px;color:var(--ash)}
 .cx .kit-facts dd{margin:0;font-weight:700;text-align:right}
 .cx .kit-bul{list-style:none;padding:0;display:grid;gap:8px;font-size:15.5px}
+.cx .kit-bul.kit-lg{font-size:17px}
 .cx .kit-bul li{display:flex;gap:10px}
 .cx .kit-bul li::before{content:"";flex:none;width:6px;height:6px;margin-top:.62em;border-radius:50%;background:var(--ink)}
 .cx .kit-lim-h{font:500 13px var(--mf);letter-spacing:.08em;text-transform:uppercase;color:var(--ash);margin:18px 0 8px}

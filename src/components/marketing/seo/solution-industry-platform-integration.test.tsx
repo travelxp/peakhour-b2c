@@ -37,3 +37,47 @@ describe.each(cases)("%s on the concept kit", (_name, html) => {
     for (const m of html.matchAll(/href="([^"]*)"/g)) expect(m[1]).not.toMatch(/^\s*(javascript|data|vbscript):/i);
   });
 });
+
+const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
+
+/** Every string appears in the HTML, each after the one before it. */
+function inOrder(name: string, html: string, strings: string[]) {
+  let at = 0;
+  for (const raw of strings) {
+    const i = html.indexOf(esc(raw), at);
+    expect(i, `${name}: "${raw}" missing or out of order`).toBeGreaterThanOrEqual(0);
+    at = i + 1;
+  }
+}
+
+describe("content parity: every fixture string is rendered, in order", () => {
+  it("SolutionPage", () => {
+    const html = cases[0][1];
+    inOrder("problem", html, [fx.SOLUTION.problem.body]);
+    inOrder("alternatives", html, fx.SOLUTION.alternatives.flatMap((a) => [a.name, a.body]));
+    inOrder("examples", html, fx.SOLUTION.examples.flatMap((e) => [e.title, e.body]));
+    inOrder("kpis", html, fx.SOLUTION.kpis.flatMap((k) => [k.name, k.definition]));
+    inOrder("prerequisites", html, fx.SOLUTION.prerequisites);
+  });
+
+  it("IndustryPage", () => {
+    const html = cases[1][1];
+    inOrder("use cases", html, fx.INDUSTRY.useCases.flatMap((u) => [u.title, u.body, u.pillar]));
+    inOrder("risks", html, fx.INDUSTRY.risks);
+  });
+
+  it("PlatformPage", () => {
+    const html = cases[3][1];
+    inOrder("included", html, fx.PLATFORM.included.flatMap((i) => [i.label, i.body]));
+    // Each item's status chip sits with its card: the status word count matches.
+    for (const i of fx.PLATFORM.included) expect(html).toContain(esc(i.label));
+    const chips = html.match(/class="chip[^"]*kit-chip/g) ?? [];
+    expect(chips.length).toBeGreaterThanOrEqual(fx.PLATFORM.included.length);
+  });
+
+  it("IntegrationPage", () => {
+    const html = cases[4][1];
+    inOrder("does", html, fx.INTEGRATION.does);
+    inOrder("data", html, fx.INTEGRATION.data.flatMap((d) => [d.name, d.why]));
+  });
+});

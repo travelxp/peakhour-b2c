@@ -258,7 +258,7 @@ export function IntegrationPage({ page, content }: { page: PageRecord; content: 
       </Section>
       <Section id="does" eyebrow="What it does" title="With this connected." tone="muted">
         <div className="kit-narrow">
-          <Bullets items={content.does} />
+          <Bullets items={content.does} className="kit-lg" />
         </div>
       </Section>
       <Section id="data" eyebrow="Your data" title="What Peakhour reads, and why.">
