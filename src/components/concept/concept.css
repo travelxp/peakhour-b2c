@@ -74,7 +74,7 @@
 .cx .pg2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(32px,5vw,80px);align-items:center}
 @media(max-width:900px){.cx .pg2{grid-template-columns:1fr}
 }
-.cx .hero{padding:clamp(56px,7vw,96px) 0 0;text-align:center;overflow:hidden;background:radial-gradient(90% 60% at 50% 0%,#FFF8E4 0%,var(--day) 60%)}
+.cx .hero{padding:clamp(28px,3.5vw,48px) 0 0;text-align:center;overflow:hidden;background:radial-gradient(90% 60% at 50% 0%,#FFF8E4 0%,var(--day) 60%)}
 .cx .hero .kick{justify-content:center}
 .cx .hero h1{margin:22px auto 0;max-width:1040px}
 .cx .hero .lede{margin:24px auto 0;max-width:640px}
