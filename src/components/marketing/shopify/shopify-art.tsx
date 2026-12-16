@@ -83,17 +83,3 @@ export function ProductTile({
   );
 }
 
-/** The pill every demo carries, so sample numbers never pass for a merchant's own. */
-export function SampleTag({ className }: { className?: string }) {
-  return (
-    <span
-      className={cn(
-        "rounded-full border bg-background px-2.5 py-0.5 font-mono text-micro font-semibold tracking-wider text-muted-foreground shadow-sm",
-        className,
-      )}
-    >
-      SAMPLE STORE
-    </span>
-  );
-}
-

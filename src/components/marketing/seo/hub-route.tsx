@@ -1,12 +1,6 @@
-import { notFound } from "next/navigation";
 import { getPublicCatalog, signupCta } from "@/lib/catalog";
 import { marketingTrialDays } from "@/lib/pricing";
-import { getPage } from "@/lib/seo/pages";
-import { canOpen } from "@/lib/seo/publish";
 import type { PageRecord } from "@/lib/seo/types";
-import type { HubContent } from "./content-types";
-import { DaylightShell } from "./shell";
-import { HubPage } from "./templates";
 
 /**
  * The page's own primary CTA, unless the live catalog says another door is open: the record names the pre-launch
@@ -19,15 +13,4 @@ export async function withCatalogCta(page: PageRecord): Promise<PageRecord> {
   if (cta.disabled) return page;
   const kind = (catalog?.platform?.signupMode ?? "open") === "open" ? "trial" : "waitlist";
   return { ...page, primaryCta: { label: cta.label, href: cta.href, kind } };
-}
-
-/** One module hub route: 404 unless publishable (or a draft previewed off Production), then the Daylight hub. */
-export async function HubRoute({ pageId, content }: { pageId: string; content: HubContent }) {
-  const page = getPage(pageId);
-  if (!canOpen(page)) notFound();
-  return (
-    <DaylightShell>
-      <HubPage page={await withCatalogCta(page)} content={content} />
-    </DaylightShell>
-  );
 }
