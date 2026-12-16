@@ -29,7 +29,7 @@ export function ProofStrip({ proof, className }: { proof: ProofContent; classNam
           <ul role="list">
             {proof.tiles.map((t) => (
               <li key={t.label}>
-                <ProductTile art={t.art} tint={t.tint} className="kit-proof-tile" />
+                <ProductTile art={t.art} tint={t.tint} className="kit-tile" />
                 <span className="kit-proof-l">{t.label}</span>
               </li>
             ))}

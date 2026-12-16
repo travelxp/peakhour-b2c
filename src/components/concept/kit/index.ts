@@ -1,6 +1,7 @@
 export { KitBand } from "./kit-band";
 export { KitCards, kitCols, type KitCard } from "./kit-cards";
 export { KitCompare, type KitCompareColumn, type KitCompareRow } from "./kit-compare";
+export { KitDefs } from "./kit-defs";
 export { KitFacts, KitBullets, KitListCard } from "./kit-facts";
 export { KitFaq } from "./kit-faq";
 export { KitFinal } from "./kit-final";

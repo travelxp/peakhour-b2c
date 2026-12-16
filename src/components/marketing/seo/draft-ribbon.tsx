@@ -46,6 +46,7 @@ export function DraftRibbon({ page }: { page: RibbonPage }) {
   return (
     <div
       role="note"
+      data-draft-ribbon
       aria-label={LABEL[kind]}
       className="pointer-events-none fixed inset-x-0 bottom-0 z-50 flex justify-center px-3 pb-3"
     >

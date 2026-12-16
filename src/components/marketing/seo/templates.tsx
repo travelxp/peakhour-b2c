@@ -24,7 +24,7 @@ import type {
 import { ContextualLinks } from "./contextual-links";
 import { DetailSection } from "./detail-section";
 import { DirectoryGrid } from "./directory-grid";
-import { KitCards } from "@/components/concept/kit";
+import { KitCards, KitDefs } from "@/components/concept/kit";
 import { Bullets, FactsCard, Frame, ListCard } from "./frame";
 import { JsonLd } from "./json-ld";
 import { PlatformChooser } from "./platform-chooser";
@@ -53,14 +53,14 @@ export function FeaturePage({ page, content }: { page: PageRecord; content: Feat
         <WorkflowSteps steps={content.steps} />
       </Section>
       <Section id="boundaries" eyebrow="Before you start" title="What you need, and where you stay in charge." tone="muted">
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="kit-pair">
           <ListCard title="Prerequisites" items={content.prerequisites} />
           <ListCard title="Approval boundaries" items={content.approvalBoundaries} />
         </div>
       </Section>
       <Section id="integrations" eyebrow="Works with" title="Connects to what you already use.">
         <ContextualLinks links={content.integrations} />
-        <p className="mt-6 max-w-2xl text-[15px] text-muted-foreground">{content.pricingNote}</p>
+        <p className="kit-foot kit-narrow">{content.pricingNote}</p>
       </Section>
     </Frame>
   );
@@ -92,36 +92,29 @@ export function ShopifyFeaturePage({ page, content }: { page: PageRecord; conten
       </Section>
       <Section id="permissions" eyebrow="Permissions" title="What the app asks for, and why." tone={tone((content.sections?.length ?? 0) + 2)}>
         {content.permissions.length === 0 ? (
-          <p className={`${cardCls} max-w-2xl p-5 text-[15px] text-muted-foreground`}>{content.permissionsNote}</p>
+          <p className="kit-box kit-narrow">{content.permissionsNote}</p>
         ) : (
-        <>
-        <p className="mb-5 max-w-2xl text-lg text-muted-foreground">
-          The access the app asks Shopify for, in plain words. Each line names the permission and what it is used for.
-        </p>
-        <dl className="grid gap-3 sm:grid-cols-2 sm:gap-4">
-          {content.permissions.map((p) => (
-            <div key={p.name} className={`${cardCls} p-5 sm:[&:last-child:nth-child(odd)]:col-span-2`}>
-              <dt className="font-mono text-sm font-bold [overflow-wrap:anywhere]">{p.name}</dt>
-              <dd className="mt-1.5 text-[15px] text-muted-foreground">{p.why}</dd>
-            </div>
-          ))}
-        </dl>
-        </>
+          <>
+            <p className="kit-prose kit-after-b">
+              The access the app asks Shopify for, in plain words. Each line names the permission and what it is used for.
+            </p>
+            <KitDefs mono items={content.permissions.map((p) => ({ term: p.name, desc: p.why }))} />
+          </>
         )}
-        <p className="mt-6 text-[15px] text-muted-foreground">
+        <p className="kit-foot">
           This page covers Shopify only. For every platform and the full picture, read{" "}
-          <Link href={safeHref(content.globalPage.href)} className={linkCls}>
+          <Link href={safeHref(content.globalPage.href)} className="kit-inl">
             {content.globalPage.label}
           </Link>
           .
         </p>
         {comparedInside && (
-          <div id="compared" className="mt-10 border-t pt-8 scroll-mt-20">
-            <h3 className="text-2xl font-semibold tracking-tight">Compared with other apps.</h3>
-            <p className="mt-2 max-w-2xl text-[15px] text-muted-foreground">
+          <div id="compared" className="kit-sub">
+            <h3 className="kit-sub-h">Compared with other apps.</h3>
+            <p className="kit-foot">
               Side-by-side comparisons whose table covers this feature, each with its sources and the date it was checked.
             </p>
-            <div className="mt-5">
+            <div className="kit-after">
               <DirectoryGrid items={compared} compact />
             </div>
           </div>
