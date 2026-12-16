@@ -25,6 +25,7 @@ import { useOrgMembers } from "@/hooks/use-control-plane";
 import { useAuth } from "@/providers/auth-provider";
 import { WaComposer, useComposerMemory, useReplyWindow } from "@/components/inbox/wa-composer";
 import { OrderRequestCard } from "@/components/inbox/order-request-card";
+import { waitsForDecision } from "@/lib/storefront-handover";
 import { HandOverNoteLine, TakeOverBar, TeachAssistantCard, ThreadUnavailable, WithPersonBanner } from "@/components/inbox/reply-clarity";
 import { HeldBadge, useThreadHoldFlow } from "@/components/inbox/legal-hold";
 import { canSeeManagePanel } from "@/lib/legal-hold";
@@ -620,6 +621,7 @@ export function ConversationsPane({
                 needsYou={selectedChannel === "whatsapp" && waThread?.needsYou === true}
                 state={openThread?.state}
                 test={selectedChannel === "storefront" && sfThread?.test === true}
+                waitsForDecision={selectedChannel === "storefront" && sfThread ? waitsForDecision(sfThread) : false}
                 held={(selectedChannel === "storefront" ? sfThread?.held : waThread?.held) ?? null}
                 windowBadge={
                   showsWindowBadge(openChannel) && waThread ? <WindowBadge store={composerStore} threadId={waThread.threadId} endsAt={waThread.replyWindowEndsAt} /> : null
