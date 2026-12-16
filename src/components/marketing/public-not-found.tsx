@@ -23,11 +23,6 @@ export async function generateNotFoundMetadata(): Promise<Metadata> {
   return { title: t("metaTitle"), robots: { index: false, follow: true } };
 }
 
-const link =
-  "group inline-flex items-center gap-2 rounded-full bg-brand-gradient px-6 py-3.5 text-[15px] font-bold text-brand-contrast shadow-[0_8px_20px_-8px_var(--brand)] transition-transform hover:-translate-y-0.5 focus-visible:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2";
-const quiet =
-  "inline-flex items-center rounded-full px-6 py-3.5 text-[15px] font-bold shadow-[inset_0_0_0_2px_var(--foreground)] transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2";
-
 /**
  * The 404's content. It must NOT import the shared Header or Footer: the root `not-found`
  * sits above EVERY route, the dashboard included, and Header carries a client component,
@@ -42,27 +37,22 @@ export async function PublicNotFoundMain() {
 
 /** Sync and prop-driven so the English-text test renders it without a request. */
 export function PublicNotFoundBody({ t }: { t: Translate }) {
+  // A plain `.cx` main, not ConceptRoot: ConceptRoot carries a client component, which must stay off the root's import path.
   return (
-    <main className="kx flex flex-1 bg-[linear-gradient(180deg,var(--daylight-hero)_0%,var(--background)_88%)]">
-      <div className="mx-auto flex w-full max-w-3xl flex-col justify-center px-4 py-20 sm:px-6 sm:py-28">
-        <p className="text-xs font-bold uppercase tracking-[0.16em] text-muted-foreground">
-          {t("eyebrow")}
-        </p>
-        <h1 className="mt-3 text-4xl font-black leading-[1.05] tracking-[-0.04em] text-balance sm:text-6xl">
-          {t("heading")}
-        </h1>
-        <p className="mt-5 max-w-xl text-lg text-muted-foreground">
-          {t("body")}
-        </p>
-        <div className="mt-8 flex flex-wrap items-center gap-3">
-          <Link href="/" className={link}>
+    <main id="main" className="cx kit-nf">
+      <div className="wrap kit-mini">
+        <p className="kick">{t("eyebrow")}</p>
+        <h1>{t("heading")}</h1>
+        <p>{t("body")}</p>
+        <div className="cta kit-cta">
+          <Link href="/" className="btn pk">
             {t("home")}
-            <ArrowRight aria-hidden className="size-4 transition-transform group-hover:translate-x-0.5" />
+            <ArrowRight aria-hidden width={16} height={16} />
           </Link>
-          <Link href="/shopify" className={quiet}>
+          <Link href="/shopify" className="btn ln">
             {t("shopify")}
           </Link>
-          <Link href="/pricing" className={quiet}>
+          <Link href="/pricing" className="btn ln">
             {t("pricing")}
           </Link>
         </div>

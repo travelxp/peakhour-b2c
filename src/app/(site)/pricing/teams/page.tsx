@@ -1,5 +1,6 @@
 import { headers } from "next/headers";
-import "@/components/concept/concept.css";
+import { KitBand, KitHero, KitRelated } from "@/components/concept/kit";
+import { ConceptRoot } from "@/components/concept/root";
 import Link from "next/link";
 import { Check } from "lucide-react";
 import { Header } from "@/components/shared/header";
@@ -9,8 +10,6 @@ import { getPublicCatalog, signupCta } from "@/lib/catalog";
 import { pageMeta } from "@/lib/seo/metadata";
 import { pathFor } from "@/lib/seo/resolve";
 import { Breadcrumbs } from "@/components/marketing/seo/breadcrumbs";
-import { ContextualLinks } from "@/components/marketing/seo/contextual-links";
-import { cardCls, eyebrowCls, ghostBtn, primaryBtn, wrap } from "@/components/marketing/seo/styles";
 
 export const metadata = pageMeta("pricing.teams");
 
@@ -71,186 +70,116 @@ export default async function TeamsPricingPage() {
     <div className="flex min-h-screen supports-[min-height:100dvh]:min-h-dvh flex-col">
       <Header />
 
-      <main className="kx">
-        {/* ── Hero ─────────────────────────────────────────────────────── */}
-        <section className="bg-[linear-gradient(180deg,var(--daylight-hero)_0%,var(--background)_92%)]">
-          <div className={`${wrap} py-8 sm:py-12 lg:pb-6 lg:pt-16`}>
-            <div className="max-w-3xl">
-              {/* `cx` scopes the kit's own styles to the trail: this page is Tailwind, so it is not a ConceptRoot. */}
-              <div className="cx" style={{ background: "none" }}>
-                <Breadcrumbs
-                  crumbs={[
-                    { label: "Home", href: pathFor("home") },
-                    { label: "Pricing", href: pathFor("pricing") },
-                    { label: "Agency & Enterprise", href: pathFor("pricing.teams") },
-                  ]}
-                />
-              </div>
-            </div>
-            <p className={`${eyebrowCls} mt-5`}>For teams &amp; partners</p>
-            <h1 className="mt-3 text-[2.2rem] font-black leading-[1.04] tracking-[-0.04em] text-balance sm:text-5xl lg:text-[3.5rem]">
-              One account for{" "}
-              <span className="daylight-mark">many client businesses.</span>
-            </h1>
-            <p className="mt-4 max-w-xl text-lg text-foreground/80 sm:text-xl">
-              Agency and Enterprise give each client business every module,
-              with volume Peaks and central billing.
-            </p>
-            {/* ★THIS PAGE SOLD THE TOP OF A LADDER WHOSE MIDDLE RUNG IT NEVER
-                MENTIONED. Peakhour Suite now sits directly below Agency, so a
-                visitor who lands here from a search and does not need many
-                businesses was being shown ₹24,999 as the entry point. Naming
-                the rung below is the difference between a price list and a
-                ladder. */}
-            {/* ★AND ONLY WHEN THE CATALOG SELLS IT. This file already degrades
-                through `findBundleTier` everywhere else; an unconditional
-                paragraph names a plan that does not exist on an environment
-                that has not run migration 258, and links to an `#suite` anchor
-                the hub does not render there. */}
-            {suite && (
-              <p className="mt-4 max-w-xl text-sm text-muted-foreground">
-                Running one business?{" "}
-                <Link
-                  href="/pricing#suite"
-                  className="font-bold text-brand-strong underline decoration-2 underline-offset-4"
-                >
-                  Peakhour Suite
-                </Link>{" "}
-                covers everything Peakhour does for one business, at a fraction of
-                this price. These two are for running many.
-              </p>
-            )}
-          </div>
-        </section>
-
-        {/* ── Cards ────────────────────────────────────────────────────── */}
-        <section className="pb-8 pt-4 sm:pb-12">
-          <div className={`${wrap} grid gap-5 md:grid-cols-2 md:gap-6`}>
-            {/* Agency */}
-            <div className={`${cardCls} flex flex-col rounded-3xl border-2 border-brand p-6 shadow-[var(--daylight-shadow)] sm:p-8`}>
-              <span className="inline-flex self-start items-center rounded-full bg-brand-gradient px-3 py-1 text-micro font-bold uppercase tracking-wide text-brand-contrast">
-                For agencies
-              </span>
-              <h2 className="mt-4 text-2xl font-extrabold tracking-tight">Agency</h2>
-              <div className="mt-3 flex items-baseline gap-1.5">
-                <span
-                  className="text-4xl font-extrabold tracking-tight"
-                  style={{ fontFamily: "var(--font-space-grotesk)" }}
-                >
-                  {agencyPrice ? agencyPrice.price : "Priced at checkout"}
-                </span>
-                {agencyPrice?.list && (
-                  <span className="text-base font-bold text-muted-foreground line-through decoration-2">
-                    {agencyPrice.list}
-                  </span>
-                )}
-              </div>
-              {agencyPrice && (
-                <p className="mt-1 text-sm text-muted-foreground">{agencyPrice.per}</p>
-              )}
-              {/* The campaign behind the struck-through price: its own name
-                  beside its percent, as the Suite badge says it. */}
-              {agencyPrice?.offer && (
-                <p className="mt-1 text-xs font-bold text-brand-ink">{agencyPrice.offer}</p>
-              )}
-              <p className="mt-3 text-sm text-muted-foreground">
-                Every product, for one business — one unit per client. Add units
-                as your roster grows.
-              </p>
-              <ul className="mt-6 flex flex-1 flex-col gap-3">
-                <li className="flex items-start gap-2.5 text-sm">
-                  <Check className="mt-0.5 size-4 shrink-0 text-brand-strong" strokeWidth={2.5} aria-hidden />
-                  <span>
-                    <strong className="font-semibold tabular-nums">{agencyPeaks}</strong>{" "}
-                    Peaks / month per unit
-                  </span>
-                </li>
-                {AGENCY_FEATURES.map((f) => (
-                  <li key={f} className="flex items-start gap-2.5 text-sm">
-                    <Check className="mt-0.5 size-4 shrink-0 text-brand-strong" strokeWidth={2.5} aria-hidden />
-                    {f}
-                  </li>
-                ))}
-              </ul>
-              {!cta.disabled && (
-                <Link
-                  href={cta.href}
-                  className={`${primaryBtn} mt-7 justify-center`}
-                >
-                  {openSignup ? "Start an Agency plan" : cta.label}
-                </Link>
-              )}
-            </div>
-
-            {/* Enterprise */}
-            <div className={`${cardCls} flex flex-col rounded-3xl p-6 sm:p-8`}>
-              <span className="inline-flex self-start items-center rounded-full bg-muted px-3 py-1 text-micro font-bold uppercase tracking-wide">
-                Custom
-              </span>
-              <h2 className="mt-4 text-2xl font-extrabold tracking-tight">Enterprise</h2>
-              <div className="mt-3 flex items-baseline gap-1.5">
-                <span
-                  className="text-4xl font-extrabold tracking-tight"
-                  style={{ fontFamily: "var(--font-space-grotesk)" }}
-                >
-                  Let&rsquo;s talk
-                </span>
-                <span className="text-sm text-muted-foreground">custom terms</span>
-              </div>
-              <p className="mt-3 text-sm text-muted-foreground">
-                Everything in Agency, plus the security, scale and support a large
-                organization needs.
-              </p>
-              <ul className="mt-6 flex flex-1 flex-col gap-3">
-                <li className="flex items-start gap-2.5 text-sm">
-                  <Check className="mt-0.5 size-4 shrink-0 text-brand-strong" strokeWidth={2.5} aria-hidden />
-                  <span>
-                    <strong className="font-semibold tabular-nums">{enterprisePeaks}+</strong>{" "}
-                    Peaks / month, custom
-                  </span>
-                </li>
-                {ENTERPRISE_FEATURES.map((f) => (
-                  <li key={f} className="flex items-start gap-2.5 text-sm">
-                    <Check className="mt-0.5 size-4 shrink-0 text-brand-strong" strokeWidth={2.5} aria-hidden />
-                    {f}
-                  </li>
-                ))}
-              </ul>
-              <Link
-                href="/contact"
-                className={`${ghostBtn} mt-7 justify-center`}
-              >
-                Talk to sales
-              </Link>
-            </div>
-          </div>
-
-          <p className={`${wrap} mt-6 text-sm text-muted-foreground`}>
-            Not sure which plan fits?{" "}
-            <Link href="/contact" className="font-semibold text-foreground underline decoration-brand decoration-2 underline-offset-4">
-              Write to us
-            </Link>{" "}
-            and we&rsquo;ll size it to your client roster.
-          </p>
-        </section>
-
-        <section aria-labelledby="related-h" className="pb-12 sm:pb-16">
-          <div className={wrap}>
-            <h2 id="related-h" className="text-2xl font-extrabold tracking-tight">
-              Keep reading
-            </h2>
-            <div className="cx" style={{ background: "none", marginTop: 20 }}>
-            <ContextualLinks
-              links={[
-                { label: "Peakhour pricing", href: pathFor("pricing"), note: "Peakhour Suite for a single business." },
-                { label: "Peaks, what pays for the AI work", href: pathFor("peaks"), note: "Volume Peaks and top-ups explained." },
-                { label: "How Peakhour works", href: pathFor("how.it.works"), note: "What every module does for each client." },
+      <ConceptRoot>
+        <KitHero
+          crumbs={
+            <Breadcrumbs
+              crumbs={[
+                { label: "Home", href: pathFor("home") },
+                { label: "Pricing", href: pathFor("pricing") },
+                { label: "Agency & Enterprise", href: pathFor("pricing.teams") },
               ]}
             />
+          }
+          kicker="For teams & partners"
+          h1="One account for many client businesses."
+          lede="Agency and Enterprise give each client business every module, with volume Peaks and central billing."
+          /* This page sold the top of a ladder whose middle rung it never mentioned. Peakhour Suite sits directly below
+             Agency, so a visitor who does not need many businesses was shown the Agency price as the entry point. Naming
+             the rung below turns a price list into a ladder. Only when the catalog sells it: this file degrades through
+             `findBundleTier` everywhere else, and an unconditional paragraph names a plan that does not exist on an
+             environment that has not run migration 258, and links to an `#suite` anchor the hub does not render there. */
+          note={
+            suite ? (
+              <p>
+                Running one business? <Link href="/pricing#suite">Peakhour Suite</Link> covers everything Peakhour does for one business, at a
+                fraction of this price. These two are for running many.
+              </p>
+            ) : undefined
+          }
+        />
+
+        <section aria-label="Plans" className="band kit-band">
+          <div className="wrap">
+            <div className="kit-two">
+              {/* Agency */}
+              <div className="kit-plan kit-plan-hi">
+                <span className="chip pk">For agencies</span>
+                <h2 className="kit-box-h">Agency</h2>
+                <div className="kit-price">
+                  <span>{agencyPrice ? agencyPrice.price : "Priced at checkout"}</span>
+                  {agencyPrice?.list && <s>{agencyPrice.list}</s>}
+                </div>
+                {agencyPrice && <p className="kit-plan-d">{agencyPrice.per}</p>}
+                {/* The campaign behind the struck-through price: its own name beside its percent, as the Suite badge says it. */}
+                {agencyPrice?.offer && <p className="kit-plan-off">{agencyPrice.offer}</p>}
+                <p className="kit-plan-d">Every product, for one business — one unit per client. Add units as your roster grows.</p>
+                <ul role="list" className="kit-bul">
+                  <li>
+                    <Check aria-hidden strokeWidth={2.5} />
+                    <span>
+                      <strong className="kit-strong">{agencyPeaks}</strong> Peaks / month per unit
+                    </span>
+                  </li>
+                  {AGENCY_FEATURES.map((f) => (
+                    <li key={f}>
+                      <Check aria-hidden strokeWidth={2.5} />
+                      <span>{f}</span>
+                    </li>
+                  ))}
+                </ul>
+                {!cta.disabled && (
+                  <Link href={cta.href} className="btn pk">
+                    {openSignup ? "Start an Agency plan" : cta.label}
+                  </Link>
+                )}
+              </div>
+
+              {/* Enterprise */}
+              <div className="kit-plan">
+                <span className="chip">Custom</span>
+                <h2 className="kit-box-h">Enterprise</h2>
+                <div className="kit-price">
+                  <span>Let&rsquo;s talk</span>
+                  <small>custom terms</small>
+                </div>
+                <p className="kit-plan-d">Everything in Agency, plus the security, scale and support a large organization needs.</p>
+                <ul role="list" className="kit-bul">
+                  <li>
+                    <Check aria-hidden strokeWidth={2.5} />
+                    <span>
+                      <strong className="kit-strong">{enterprisePeaks}+</strong> Peaks / month, custom
+                    </span>
+                  </li>
+                  {ENTERPRISE_FEATURES.map((f) => (
+                    <li key={f}>
+                      <Check aria-hidden strokeWidth={2.5} />
+                      <span>{f}</span>
+                    </li>
+                  ))}
+                </ul>
+                <Link href="/contact" className="btn ln">
+                  Talk to sales
+                </Link>
+              </div>
             </div>
+
+            <p className="kit-foot kit-after">
+              Not sure which plan fits? <Link href="/contact">Write to us</Link> and we&rsquo;ll size it to your client roster.
+            </p>
           </div>
         </section>
-      </main>
+
+        <KitBand id="related" title="Keep reading" tone="tint">
+          <KitRelated
+            links={[
+              { label: "Peakhour pricing", href: pathFor("pricing"), note: "Peakhour Suite for a single business." },
+              { label: "Peaks, what pays for the AI work", href: pathFor("peaks"), note: "Volume Peaks and top-ups explained." },
+              { label: "How Peakhour works", href: pathFor("how.it.works"), note: "What every module does for each client." },
+            ]}
+          />
+        </KitBand>
+      </ConceptRoot>
 
       <Footer />
     </div>

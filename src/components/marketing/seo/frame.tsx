@@ -21,6 +21,7 @@ export function Frame({
   content,
   art,
   heroProof = true,
+  kit = false,
   children,
 }: {
   page: PageRecord;
@@ -28,12 +29,14 @@ export function Frame({
   /** Hero art. Defaults to the content's proof, when it has one. */
   art?: ReactNode;
   heroProof?: boolean;
+  /** The body is on the kit (no Tailwind), so the page needs no `kx` token bridge. */
+  kit?: boolean;
   children: ReactNode;
 }) {
   const heroArt = art ?? (heroProof && content.proof ? <ProofStrip proof={content.proof} /> : undefined);
   return (
     // `kx` keeps the tokens the Tailwind bodies of templates not yet on the kit read; kit-draft keeps the fixed ribbon off the last lines.
-    <ConceptRoot className={isDraftPage(page) ? "kx kit-draft" : "kx"}>
+    <ConceptRoot className={[kit ? "" : "kx", isDraftPage(page) ? "kit-draft" : ""].filter(Boolean).join(" ") || undefined}>
       <DraftRibbon page={page} />
       <PageHero
         crumbs={content.crumbs}

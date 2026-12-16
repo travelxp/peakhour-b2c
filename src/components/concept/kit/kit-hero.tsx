@@ -46,7 +46,7 @@ export function KitHero({
   status?: ReactNode;
   h1: string;
   lede: string;
-  primary: KitLink;
+  primary?: KitLink;
   secondary?: KitLink;
   note?: ReactNode;
   art?: ReactNode;
@@ -63,16 +63,20 @@ export function KitHero({
           <h1 id="hero-h">{h1}</h1>
           <p className="lede">{lede}</p>
           {note && <div className="kit-note">{note}</div>}
-          <div className="cta kit-cta">
-            <Link className="btn pk" href={safeHref(primary.href)}>
-              {primary.label}
-            </Link>
-            {secondary && (
-              <Link className="btn ln" href={safeHref(secondary.href)}>
-                {secondary.label}
-              </Link>
-            )}
-          </div>
+          {(primary || secondary) && (
+            <div className="cta kit-cta">
+              {primary && (
+                <Link className="btn pk" href={safeHref(primary.href)}>
+                  {primary.label}
+                </Link>
+              )}
+              {secondary && (
+                <Link className="btn ln" href={safeHref(secondary.href)}>
+                  {secondary.label}
+                </Link>
+              )}
+            </div>
+          )}
         </div>
         {art && <div className="kit-hero-a">{art}</div>}
       </div>

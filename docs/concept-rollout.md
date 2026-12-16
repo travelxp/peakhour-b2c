@@ -125,3 +125,28 @@ keep their props and draw kit markup. JSON-LD (BreadcrumbList, FAQPage), the dra
 - Still partly Tailwind (lanes G, H, I convert the bodies): Feature, ShopifyFeature, Solution, Industry, Platform, Integration, Comparison
   (its pricing table), Guide, plus `/how-it-works` and about. Their bare `p` and `h3` get small defaults from `.cx .kit-bd` so they stay readable.
 - Not in the kit: contact, coming-soon, launch-partner, the 404 (`kx` only); `/pricing/teams` wraps its trail and links in a local `.cx`.
+
+## Lane I: compare, guides, about, how-it-works, small pages (2026-12-16)
+
+Converted from Tailwind to the kit, so none of these carries `.kx` any more (`Frame` takes `kit` to drop the token bridge; lanes G and H keep
+it for their bodies until they convert).
+
+| Page | Route | Done |
+| --- | --- | --- |
+| ComparisonPage (use cases, matrix, pricing table, suitability, limits, more) | `/compare/*`, `/shopify/compare/*` (every brief) | yes |
+| GuidePage (new `KitGuide`: contents list + sections) | `/shopify/guides/*`, `/guides/*` | yes |
+| About | `/about` | yes |
+| How it works | `/how-it-works` | yes |
+| Contact | `/contact` | yes |
+| Coming soon teaser | `/coming-soon` (and every gated URL in production) | yes |
+| Launch partner (form rewritten without shadcn inputs) | `/launch-partner` | yes |
+| Agency and Enterprise | `/pricing/teams` | yes |
+| Public 404 | `PublicNotFoundBody` | yes |
+
+Kit additions (all generic, `.cx` rules at the end of `concept.css`): `KitGuide`, `KitCard.level` (h2 for a grid that holds a page's first
+headings), `KitHero` with no primary action, `.kit-two`, `.kit-plan`, `.kit-perks`, `.kit-lsteps`, `.kit-in` form fields.
+
+Notes: the coming-soon hero no longer carries `ShopifyHeroDemo` (a Tailwind client component cannot sit inside `.cx`, whose element rules beat
+utilities); a "Try it on a sample store" band reuses the /shopify wording and `ShopifyTry`. `shopify-hero-demo.tsx` is now unused. The 404
+renders a plain `.cx` main, not `ConceptRoot`, because a client component must stay off the root not-found import path (bundle budget).
+Contact cards lost their drawn icons (the kit card has no icon slot). No words, links, statuses, JSON-LD or content hashes changed.
