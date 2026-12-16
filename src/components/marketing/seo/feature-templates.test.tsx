@@ -2,9 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PEAKHOUR_SUMMIT } from "@/content/pages/feature-peakhour-summit";
 import { FEATURE_CONTENT } from "@/content/pages/features";
+import { comparedWith } from "@/content/seo/competitors/hub";
 import { getPage } from "@/lib/seo/pages";
 import type { FeatureContent, ShopifyFeatureContent } from "./content-types";
 import { FeaturePage, ShopifyFeaturePage } from "./templates";
+
+/** What renderToStaticMarkup does to text. */
+const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#x27;");
 
 vi.mock("@/lib/marketing-pages", () => ({ getMarketingSitemapEntries: async () => [] }));
 
@@ -38,7 +42,7 @@ describe("the feature templates on the concept kit", () => {
       it("uses the kit and no Tailwind utility inside the body", () => {
         expect(c.html).toContain("kit-band");
         // The fixed draft ribbon (dev only) and the sample-store product tile (shared art) are shared chrome, not part of the body.
-        const body = c.html.replace(/<div[^>]*pointer-events-none[\s\S]*?<\/p><\/div>/, "").replace(/ class="grid place-items-center[^"]*"/g, "");
+        const body = c.html.replace(/<div[^>]*data-draft-ribbon[\s\S]*?<\/p><\/div>/, "").replace(/ class="grid place-items-center[^"]*"/g, "");
         const classes = [...body.matchAll(/class="([^"]*)"/g)].flatMap((m) => m[1].split(/\s+/));
         const tw = classes.filter((k) => /^(grid|flex|gap-|p[xytblr]?-\d|m[xytblr]?-\d|text-(sm|lg|xl|\[|muted|foreground)|rounded-|border-t|md:|sm:|lg:|bg-card|bg-muted)/.test(k));
         // The hero and chrome of the other templates are not in scope; the two bodies here must be clean.
@@ -50,4 +54,38 @@ describe("the feature templates on the concept kit", () => {
       });
     });
   }
+
+  describe("content parity", () => {
+    for (const [file, m] of shopifyEntries) {
+      const id = file.split("/").pop()!.replace(/\.ts$/, "");
+      it(`${id}: prints every permission, the global page link and the compared block`, () => {
+        const c = m.CONTENT;
+        const html = renderToStaticMarkup(<ShopifyFeaturePage page={getPage(id)} content={c} />);
+        if (c.permissions.length === 0) expect(html).toContain(esc(c.permissionsNote));
+        for (const p of c.permissions) {
+          expect(html, p.name).toContain(esc(p.name));
+          expect(html, p.name).toContain(esc(p.why));
+        }
+        expect(html).toContain(esc(c.globalPage.label));
+        expect(html).toMatch(new RegExp(`href="${c.globalPage.href.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}"`));
+        const compared = comparedWith(getPage(id));
+        if (compared.length > 0) {
+          expect(html).toContain('id="compared"');
+          for (const item of compared) expect(html).toContain(esc(item.title));
+        }
+      });
+    }
+
+    it("at least one Shopify feature page renders a compared block", () => {
+      expect(shopifyEntries.some(([file]) => comparedWith(getPage(file.split("/").pop()!.replace(/\.ts$/, ""))).length > 0)).toBe(true);
+    });
+
+    for (const [id, v] of Object.entries(FEATURE_CONTENT)) {
+      it(`${id}: prints the pricing note`, () => {
+        const content = v.content as FeatureContent;
+        const html = renderToStaticMarkup(<FeaturePage page={getPage(id)} content={content} />);
+        expect(html).toContain(esc(content.pricingNote));
+      });
+    }
+  });
 });

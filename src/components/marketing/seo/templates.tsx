@@ -60,7 +60,7 @@ export function FeaturePage({ page, content }: { page: PageRecord; content: Feat
       </Section>
       <Section id="integrations" eyebrow="Works with" title="Connects to what you already use.">
         <ContextualLinks links={content.integrations} />
-        <p className="kit-after kit-foot kit-narrow">{content.pricingNote}</p>
+        <p className="kit-foot kit-narrow">{content.pricingNote}</p>
       </Section>
     </Frame>
   );
@@ -101,7 +101,7 @@ export function ShopifyFeaturePage({ page, content }: { page: PageRecord; conten
             <KitDefs mono items={content.permissions.map((p) => ({ term: p.name, desc: p.why }))} />
           </>
         )}
-        <p className="kit-after kit-foot">
+        <p className="kit-foot">
           This page covers Shopify only. For every platform and the full picture, read{" "}
           <Link href={safeHref(content.globalPage.href)} className="kit-inl">
             {content.globalPage.label}
