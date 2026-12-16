@@ -24,13 +24,12 @@ import type {
 import { ContextualLinks } from "./contextual-links";
 import { DetailSection } from "./detail-section";
 import { DirectoryGrid } from "./directory-grid";
-import { KitCards, KitCompare, KitGuide } from "@/components/concept/kit";
+import { KitCards, KitCompare, KitDefs, KitGuide } from "@/components/concept/kit";
 import { Bullets, FactsCard, Frame, ListCard } from "./frame";
 import { JsonLd } from "./json-ld";
 import { PlatformChooser } from "./platform-chooser";
 import { ProofStrip } from "./proof-strip";
 import { Section } from "./section";
-import { cardCls, linkCls } from "./kx-styles";
 import { WorkflowSteps } from "./workflow-steps";
 import { linkAttrs, safeHref } from "./safe-href";
 
@@ -53,14 +52,14 @@ export function FeaturePage({ page, content }: { page: PageRecord; content: Feat
         <WorkflowSteps steps={content.steps} />
       </Section>
       <Section id="boundaries" eyebrow="Before you start" title="What you need, and where you stay in charge." tone="muted">
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="kit-pair">
           <ListCard title="Prerequisites" items={content.prerequisites} />
           <ListCard title="Approval boundaries" items={content.approvalBoundaries} />
         </div>
       </Section>
       <Section id="integrations" eyebrow="Works with" title="Connects to what you already use.">
         <ContextualLinks links={content.integrations} />
-        <p className="mt-6 max-w-2xl text-[15px] text-muted-foreground">{content.pricingNote}</p>
+        <p className="kit-foot kit-narrow">{content.pricingNote}</p>
       </Section>
     </Frame>
   );
@@ -92,36 +91,29 @@ export function ShopifyFeaturePage({ page, content }: { page: PageRecord; conten
       </Section>
       <Section id="permissions" eyebrow="Permissions" title="What the app asks for, and why." tone={tone((content.sections?.length ?? 0) + 2)}>
         {content.permissions.length === 0 ? (
-          <p className={`${cardCls} max-w-2xl p-5 text-[15px] text-muted-foreground`}>{content.permissionsNote}</p>
+          <p className="kit-box kit-narrow">{content.permissionsNote}</p>
         ) : (
-        <>
-        <p className="mb-5 max-w-2xl text-lg text-muted-foreground">
-          The access the app asks Shopify for, in plain words. Each line names the permission and what it is used for.
-        </p>
-        <dl className="grid gap-3 sm:grid-cols-2 sm:gap-4">
-          {content.permissions.map((p) => (
-            <div key={p.name} className={`${cardCls} p-5 sm:[&:last-child:nth-child(odd)]:col-span-2`}>
-              <dt className="font-mono text-sm font-bold [overflow-wrap:anywhere]">{p.name}</dt>
-              <dd className="mt-1.5 text-[15px] text-muted-foreground">{p.why}</dd>
-            </div>
-          ))}
-        </dl>
-        </>
+          <>
+            <p className="kit-prose kit-after-b">
+              The access the app asks Shopify for, in plain words. Each line names the permission and what it is used for.
+            </p>
+            <KitDefs mono items={content.permissions.map((p) => ({ term: p.name, desc: p.why }))} />
+          </>
         )}
-        <p className="mt-6 text-[15px] text-muted-foreground">
+        <p className="kit-foot">
           This page covers Shopify only. For every platform and the full picture, read{" "}
-          <Link href={safeHref(content.globalPage.href)} className={linkCls}>
+          <Link href={safeHref(content.globalPage.href)} className="kit-inl">
             {content.globalPage.label}
           </Link>
           .
         </p>
         {comparedInside && (
-          <div id="compared" className="mt-10 border-t pt-8 scroll-mt-20">
-            <h3 className="text-2xl font-semibold tracking-tight">Compared with other apps.</h3>
-            <p className="mt-2 max-w-2xl text-[15px] text-muted-foreground">
+          <div id="compared" className="kit-sub">
+            <h3 className="kit-sub-h">Compared with other apps.</h3>
+            <p className="kit-foot">
               Side-by-side comparisons whose table covers this feature, each with its sources and the date it was checked.
             </p>
-            <div className="mt-5">
+            <div className="kit-after">
               <DirectoryGrid items={compared} compact />
             </div>
           </div>
@@ -160,41 +152,22 @@ export function SolutionPage({ page, content }: { page: PageRecord; content: Sol
       }
     >
       <Section id="problem" eyebrow="The problem" title={content.problem.heading}>
-        <p className="max-w-3xl text-lg text-foreground/80">{content.problem.body}</p>
+        <div className="kit-prose">
+          <p>{content.problem.body}</p>
+        </div>
       </Section>
       <Section id="alternatives" eyebrow="Other ways to do it" title="The alternatives, honestly." tone="muted">
-        <dl className="grid gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
-          {content.alternatives.map((a) => (
-            <div key={a.name} className={`${cardCls} p-5`}>
-              <dt className="text-lg font-extrabold tracking-tight">{a.name}</dt>
-              <dd className="mt-1.5 text-[15px] text-muted-foreground">{a.body}</dd>
-            </div>
-          ))}
-        </dl>
+        <KitCards items={content.alternatives.map((a) => ({ title: a.name, body: a.body }))} cols={3} />
       </Section>
       <Section id="workflow" eyebrow="The Peakhour way" title="Step by step.">
         <WorkflowSteps steps={content.steps} />
       </Section>
       <Section id="examples" eyebrow="Examples" title="What it looks like in practice." tone="muted">
-        <div className="grid gap-3 md:grid-cols-2 md:gap-4">
-          {content.examples.map((e) => (
-            <div key={e.title} className={`${cardCls} p-5`}>
-              <h3 className="text-lg font-semibold tracking-tight">{e.title}</h3>
-              <p className="mt-1.5 text-[15px] text-muted-foreground">{e.body}</p>
-            </div>
-          ))}
-        </div>
+        <KitCards items={content.examples.map((e) => ({ title: e.title, body: e.body }))} cols={2} />
       </Section>
       <Section id="kpis" eyebrow="How to measure it" title="The numbers, defined.">
-        <dl className="grid gap-4 md:grid-cols-2 md:gap-x-10">
-          {content.kpis.map((k) => (
-            <div key={k.name} className="border-t-[3px] border-foreground pt-3">
-              <dt className="font-extrabold">{k.name}</dt>
-              <dd className="mt-1 text-[15px] text-muted-foreground">{k.definition}</dd>
-            </div>
-          ))}
-        </dl>
-        <div className="mt-8 max-w-xl">
+        <KitCards items={content.kpis.map((k) => ({ title: k.name, body: k.definition }))} cols={2} />
+        <div className="kit-after kit-narrow">
           <ListCard title="Before you start" items={content.prerequisites} />
         </div>
       </Section>
@@ -221,29 +194,23 @@ export function IndustryPage({ page, content }: { page: PageRecord; content: Ind
       }
     >
       <Section id="problem" eyebrow="The problem" title="What makes this industry different.">
-        <p className="max-w-3xl text-lg text-foreground/80">{content.problem}</p>
+        <div className="kit-prose">
+          <p>{content.problem}</p>
+        </div>
       </Section>
       <Section id="use-cases" eyebrow="Use cases" title="Where Peakhour helps." tone="muted">
-        <ol role="list" className="grid gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
-          {content.useCases.map((u) => (
-            <li key={u.title} className={`${cardCls} flex flex-col gap-1.5 p-5`}>
-              <span className="text-xs font-bold uppercase tracking-[0.14em] text-muted-foreground">{u.pillar}</span>
-              <h3 className="text-lg font-semibold tracking-tight">{u.title}</h3>
-              <p className="text-[15px] text-muted-foreground">{u.body}</p>
-            </li>
-          ))}
-        </ol>
+        <KitCards items={content.useCases.map((u) => ({ title: u.title, body: u.body, foot: u.pillar }))} cols={3} />
       </Section>
       {content.proof && (
         <Section id="demo" eyebrow="See it" title="A worked example.">
-          <ProofStrip proof={content.proof} className="max-w-3xl" />
+          <ProofStrip proof={content.proof} className="kit-narrow" />
         </Section>
       )}
       <Section id="integrations" eyebrow="Connections" title="What it connects to." tone={content.proof ? "muted" : "plain"}>
         <ContextualLinks links={content.integrations} />
       </Section>
       <Section id="risks" eyebrow="Know the limits" title="Risks and restrictions." tone={content.proof ? "plain" : "muted"}>
-        <div className="max-w-3xl">
+        <div className="kit-narrow">
           <Bullets items={content.risks} />
         </div>
       </Section>
@@ -262,17 +229,10 @@ export function PlatformPage({ page, content }: { page: PageRecord; content: Pla
         <PlatformChooser platforms={content.platforms} />
       </Section>
       <Section id="included" eyebrow="What you get" title="What is included, and its status." tone="muted">
-        <ul role="list" className="grid gap-3 sm:grid-cols-2 sm:gap-4">
-          {content.included.map((i) => (
-            <li key={i.label} className={`${cardCls} p-5`}>
-              <div className="flex items-start justify-between gap-3">
-                <h3 className="text-lg font-semibold tracking-tight">{i.label}</h3>
-                <StatusChip status={i.status} className="shrink-0" />
-              </div>
-              <p className="mt-1.5 text-[15px] text-muted-foreground">{i.body}</p>
-            </li>
-          ))}
-        </ul>
+        <KitCards
+          items={content.included.map((i) => ({ title: i.label, body: i.body, chip: <StatusChip status={i.status} /> }))}
+          cols={2}
+        />
       </Section>
       <Section id="start" eyebrow="Get started" title="Three steps to your first result.">
         <WorkflowSteps steps={content.steps} />
@@ -289,17 +249,12 @@ export function IntegrationPage({ page, content }: { page: PageRecord; content: 
         <CapabilityStatus status={content.status} limitations={content.limitations} verifiedAt={content.verifiedAt} />
       </Section>
       <Section id="does" eyebrow="What it does" title="With this connected." tone="muted">
-        <Bullets items={content.does} className="max-w-3xl text-base" />
+        <div className="kit-narrow">
+          <Bullets items={content.does} className="kit-lg" />
+        </div>
       </Section>
       <Section id="data" eyebrow="Your data" title="What Peakhour reads, and why.">
-        <dl className="grid gap-3 sm:grid-cols-2 sm:gap-4">
-          {content.data.map((d) => (
-            <div key={d.name} className={`${cardCls} p-5`}>
-              <dt className="font-bold">{d.name}</dt>
-              <dd className="mt-1.5 text-[15px] text-muted-foreground">{d.why}</dd>
-            </div>
-          ))}
-        </dl>
+        <KitCards items={content.data.map((d) => ({ title: d.name, body: d.why }))} cols={2} />
       </Section>
       <Section id="connect" eyebrow="Connect" title="How to connect it." tone="muted">
         <WorkflowSteps steps={content.steps} />
@@ -330,7 +285,6 @@ export function ComparisonPage({ page, content }: { page: PageRecord; content: C
   const { comparison, pricing } = content;
   return (
     <Frame
-      kit
       page={page}
       content={content}
       art={
@@ -408,7 +362,6 @@ export function ComparisonPage({ page, content }: { page: PageRecord; content: C
 export function GuidePage({ page, content }: { page: PageRecord; content: GuideContent }) {
   return (
     <Frame
-      kit
       page={page}
       content={content}
       art={

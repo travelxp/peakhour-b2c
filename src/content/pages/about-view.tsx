@@ -9,7 +9,7 @@ import { pathFor } from "@/lib/seo/resolve";
 /** The organization entity page (Bible 11.2). Built from the concept kit; company facts come from SITE; the market list is the owner's. */
 export function AboutView({ page }: { page: PageRecord }) {
   return (
-    <Frame kit page={page} content={ABOUT}>
+    <Frame page={page} content={ABOUT}>
       <Section id="what" eyebrow="What Peakhour is" title="What Peakhour does">
         <KitCards items={ABOUT_PILLARS.map((p) => ({ title: p.name, body: p.body, href: p.href }))} />
         <p className="kit-prose kit-after">

@@ -21,8 +21,7 @@ export default async function HowItWorksPage() {
   return (
     <DaylightShell>
       <Frame
-        kit
-        page={page}
+          page={page}
         content={HOW_IT_WORKS}
         art={
           <FactsCard

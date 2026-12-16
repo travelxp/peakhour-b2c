@@ -44,6 +44,8 @@ Each lane ticks its own row in its PR.
 
 ## Shared templates (lane D)
 
+> Historical: the `.kx` bridge described below was removed in lane I once every template was on the kit.
+
 The ~95 pages that are not in the artifact render through the SEO kit (`src/components/marketing/seo/*`): features, compare,
 /shopify/features, /shopify/compare, integration details, guides, industries, how-it-works, about, plus contact, coming-soon,
 launch-partner, the 404 and /pricing/teams. They are Tailwind, not `.cx`, so they do not use the `.cx` element rules (an
@@ -122,14 +124,16 @@ keep their props and draw kit markup. JSON-LD (BreadcrumbList, FAQPage), the dra
 
 - Fully on the kit: `HubPage`, `DirectoryPage`, and everything the shared sections draw (hero, bands, FAQ, related, closing, status chips,
   steps, detail cards, platform cards, comparison matrix).
-- Still partly Tailwind (lanes G, H, I convert the bodies): Feature, ShopifyFeature, Solution, Industry, Platform, Integration, Comparison
+- Lane H: `SolutionPage`, `IndustryPage` (also `/industries/fashion-apparel`), `PlatformPage` and `IntegrationPage` bodies are on the kit
+  (`KitCards`, `.kit-prose`, `.kit-narrow`); `ProofStrip` uses `.kit-demo` and `.kit-tile`. Industry use-case cards show the pillar as the card foot (it was an eyebrow above the title); `.kit-bul.kit-lg` is the larger bullet size. Render and content-parity tests: `solution-industry-platform-integration.test.tsx`.
+- Still partly Tailwind (lane I converts the bodies; Feature and ShopifyFeature are lane G): Comparison
   (its pricing table), Guide, plus `/how-it-works` and about. Their bare `p` and `h3` get small defaults from `.cx .kit-bd` so they stay readable.
 - Not in the kit: contact, coming-soon, launch-partner, the 404 (`kx` only); `/pricing/teams` wraps its trail and links in a local `.cx`.
 
 ## Lane I: compare, guides, about, how-it-works, small pages (2026-12-16)
 
-Converted from Tailwind to the kit, so none of these carries `.kx` any more (`Frame` takes `kit` to drop the token bridge; lanes G and H keep
-it for their bodies until they convert).
+Converted from Tailwind to the kit. With every template lane merged, `.kx` (the Tailwind token bridge), `kx-styles.ts` and `Frame`'s `kit` prop are
+removed: no page uses `.kx` any more.
 
 | Page | Route | Done |
 | --- | --- | --- |
@@ -150,3 +154,13 @@ Notes: the coming-soon hero no longer carries `ShopifyHeroDemo` (a Tailwind clie
 utilities); a "Try it on a sample store" band reuses the /shopify wording and `ShopifyTry`. `shopify-hero-demo.tsx` is now unused. The 404
 renders a plain `.cx` main, not `ConceptRoot`, because a client component must stay off the root not-found import path (bundle budget).
 Contact cards lost their drawn icons (the kit card has no icon slot). No words, links, statuses, JSON-LD or content hashes changed.
+
+## Feature templates (lane G)
+
+`FeaturePage` (`/features/*`, `/peakhour-summit`) and `ShopifyFeaturePage` (`/shopify/features/*`) bodies are on the kit, with no
+Tailwind utility left in them. The two list pages (`/features`, `/shopify/features`) are `DirectoryPage`, already on the kit. There is
+no bespoke page body under those routes: every one calls one of the two templates. New kit piece: `KitDefs` (a grid of term/definition
+cards, `mono` for permission names), with `.kit-pair` (two boxes side by side), `.kit-defs`, `.kit-sub` (a sub-block under a rule) and
+`.kit-tile` in `concept.css`. `ProofStrip` now draws its "SAMPLE STORE" label as the kit's `.kit-demo` pill (same words, still visible).
+Tests: `feature-templates.test.tsx` renders every feature page (one h1, no heading skip, kit markup, safe hrefs).
+No copy, status, link, JSON-LD or hash changed.
