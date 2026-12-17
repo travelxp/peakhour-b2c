@@ -400,6 +400,7 @@ function NotSuggested() {
     enabled: showAside,
     retry: false,
   });
+  const bringNote = useRoleNote("edit", "bring an idea back");
   const bringBack = useMutation({
     mutationFn: (idea: PlanIdeaRow) => api.patch(`/v1/content/ideas/${idea._id}/status`, { status: "brainstorm" }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: planKeys.all }),
@@ -444,7 +445,7 @@ function NotSuggested() {
                 {(aside.data ?? []).map((i) => (
                   <li key={i._id} className="flex items-center gap-2 py-2 text-sm">
                     <span className="min-w-0 flex-1 truncate">{i.title}</span>
-                    <Button size="sm" variant="outline" disabled={bringBack.isPending} onClick={() => bringBack.mutate(i)}>Bring back</Button>
+                    <Button size="sm" variant="outline" disabled={bringBack.isPending || !!bringNote} title={bringNote ?? undefined} onClick={() => bringBack.mutate(i)}>Bring back</Button>
                   </li>
                 ))}
               </ul>
