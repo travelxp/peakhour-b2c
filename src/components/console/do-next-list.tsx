@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import type { DoNextJobWire, DoNextSourceId } from "@/lib/api/do-next";
-import { DO_NEXT_SHOWN, LATER_WORD, canIgnore, lateWords } from "@/lib/home-v2";
+import { LATER_WORD, canIgnore } from "@/lib/do-next-words";
+import { DO_NEXT_SHOWN, lateWords } from "@/lib/home-v2";
 import { ChannelLogo } from "./channel-logo";
 import { ErrorState, LoadingState } from "./page-states";
 

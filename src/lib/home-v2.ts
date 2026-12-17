@@ -3,7 +3,7 @@
  * performance tiles a business gets, and where the Setup card goes. No React, so each is unit tested.
  */
 import { deltaOf, type TileDelta } from "@/components/console/tile";
-import type { DoNextClass, DoNextJobWire, HomeSetupWire } from "@/lib/api/do-next";
+import type { DoNextJobWire, HomeSetupWire } from "@/lib/api/do-next";
 import type { HomeTilesWire } from "@/lib/api/console-home";
 import { formatStoreMoney } from "@/lib/home-overview";
 
@@ -54,11 +54,7 @@ export function lateWords(job: Pick<DoNextJobWire, "since" | "due" | "dueLabel" 
   return null;
 }
 
-/** What the "More" menu offers and says, by class. Class c is never ignored. */
-export const LATER_WORD: Record<DoNextClass, string> = { c: "in 2 hours", a: "tomorrow", s: "in 7 days" };
-export const LATER_TOAST: Record<DoNextClass, string> = { c: "Back in 2 hours.", a: "Back tomorrow.", s: "Back in 7 days." };
-export const IGNORE_TOAST: Record<DoNextClass, string | null> = { c: null, a: "Hidden here. It stays on its own page.", s: "Ignored." };
-export const canIgnore = (cls: DoNextClass): boolean => cls !== "c";
+export { LATER_WORD, LATER_TOAST, IGNORE_TOAST, canIgnore } from "@/lib/do-next-words";
 
 /** Do next shows five rows, then "Show N more". */
 export const DO_NEXT_SHOWN = 5;

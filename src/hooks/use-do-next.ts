@@ -4,7 +4,7 @@ import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { getDoNext, getHomeIdeas, getHomeSetup, postIdeasShown, setIdeaState, setJobState, type DoNextJobWire, type DoNextView, type DoNextWire, type HomeIdeaWire, type IdeaReason, type JobAction } from "@/lib/api/do-next";
-import { IGNORE_TOAST, LATER_TOAST } from "@/lib/home-v2";
+import { IGNORE_TOAST, LATER_TOAST } from "@/lib/do-next-words";
 import { useAuth } from "@/providers/auth-provider";
 
 export const doNextKey = (businessId: string | undefined, view?: DoNextView) => (view ? (["do-next", businessId ?? "none", view] as const) : (["do-next", businessId ?? "none"] as const));
