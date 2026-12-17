@@ -22,7 +22,7 @@ export const TIKTOK_CAPTION_LIMIT = 2200;
 /** The post is saved for a week ahead: TikTok publishing is not open, and nothing should try to send it before the merchant chooses to post. */
 const SAVE_AHEAD_MS = 7 * 24 * 60 * 60 * 1000;
 
-export function TikTokNewPostSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+export function TikTokNewPostSheet({ open, onOpenChange, onSaved }: { open: boolean; onOpenChange: (open: boolean) => void; onSaved?: (itemId: string | undefined) => void }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="flex w-full flex-col gap-0 overflow-y-auto p-0 sm:max-w-xl">
@@ -30,13 +30,13 @@ export function TikTokNewPostSheet({ open, onOpenChange }: { open: boolean; onOp
           <SheetTitle className="text-base">New TikTok post</SheetTitle>
           <SheetDescription className="text-xs">Write the caption and add a video or photos. You approve it here, then choose how it posts.</SheetDescription>
         </SheetHeader>
-        {open ? <Composer onDone={() => onOpenChange(false)} /> : null}
+        {open ? <Composer onDone={() => onOpenChange(false)} onSaved={onSaved} /> : null}
       </SheetContent>
     </Sheet>
   );
 }
 
-function Composer({ onDone }: { onDone: () => void }) {
+function Composer({ onDone, onSaved }: { onDone: () => void; onSaved?: ((itemId: string | undefined) => void) | undefined }) {
   const queryClient = useQueryClient();
   const [text, setText] = useState("");
   // The shared post media: the picker's own rules, dedupe by file, a message for each file turned away, and drop or paste.
@@ -63,12 +63,13 @@ function Composer({ onDone }: { onDone: () => void }) {
         canonicalScheduledAtUtc: new Date(Date.now() + SAVE_AHEAD_MS).toISOString(),
         timezone: detectTimezone(),
       }),
-    onSuccess: () => {
+    onSuccess: (res) => {
       // ["scheduler:items"] covers the TikTok list under it and the calendar; "Needs your OK" lists the new post too
       void queryClient.invalidateQueries({ queryKey: ["scheduler:items"] });
       void queryClient.invalidateQueries({ queryKey: needsOkKeys.all });
-      toast.success("Approved. Open it on this page when you are ready to post.");
+      toast.success("Approved. Choose how it posts next.");
       onDone();
+      onSaved?.(res.scheduledItemIds[0]);
     },
     onError: (err: unknown) => {
       const raw = err instanceof ApiError || err instanceof Error ? err.message : "";

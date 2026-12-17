@@ -51,8 +51,17 @@ export interface DetailProps {
   onNotice: (message: string) => void;
 }
 
+/** X's post limit: a reply longer than this is refused by X, so Send waits until it fits. */
+// the api refuses an X reply over 280 characters counted as the api counts them (string length), so the box counts the same way: a count that differed would pass what the api then refuses
+const X_REPLY_MAX = 280;
 const HANDOFF_WORD: Record<HandoffKind, string> = { lead: "Lead", support: "Support" };
 const STATUS_WORD: Record<string, string> = { queued: "New", in_review: "Being handled", waiting_on_customer: "Waiting for them", resolved: "Done", closed: "Closed" };
+
+/** A reply on X is a priced post: the price is on the Send button. Only an X comment reads the price. */
+function XSendButton({ disabled, onClick }: { disabled: boolean; onClick: () => void }) {
+  const price = consolePriceOf(useActionCost("xReply"));
+  return <PriceButton size="sm" price={price} disabled={disabled} onClick={onClick}>Send</PriceButton>;
+}
 
 export function CommentDetail(p: DetailProps) {
   const { row } = p;
@@ -100,10 +109,10 @@ export function CommentDetail(p: DetailProps) {
   });
 
   // Facebook and Instagram let only an owner or admin reply, as the api does; a reply to a reply is read here, answered under the comment it belongs to
-  const canReplyHere = p.canAct && row.channel !== "x" && (!meta || (p.canModerate && !row.parentId));
+  const canReplyHere = p.canAct && (row.channel !== "x" || !!row.target.tweetId) && (!meta || (p.canModerate && !row.parentId));
   const asPage = row.channel === "linkedin" ? options.find((o) => o.value === chosen) : undefined;
-  const as = row.channel === "linkedin" ? (asPage ? asPage.label : "your LinkedIn account") : row.channel === "instagram" ? (row.ownerLabel?.startsWith("@") ? row.ownerLabel : "your Instagram account") : (row.ownerLabel ?? "your Facebook Page");
-  const blocker = meta && text.trim() ? replyBlocker(text, meta) : null;
+  const as = row.channel === "linkedin" ? (asPage ? asPage.label : "your LinkedIn account") : row.channel === "instagram" ? (row.ownerLabel?.startsWith("@") ? row.ownerLabel : "your Instagram account") : row.channel === "x" ? "your X account" : (row.ownerLabel ?? "your Facebook Page");
+  const blocker = meta && text.trim() ? replyBlocker(text, meta) : row.channel === "x" && text.trim().length > X_REPLY_MAX ? `An X reply takes up to ${X_REPLY_MAX} characters. This one is ${text.trim().length}.` : null;
   // answered or done comes from this screen's own action OR the api's status OR the app itself (a reply is already under it): either way there is no reply box
   const answered = !!p.local?.sent || !!p.local?.answered || p.state?.state === "answered" || (!row.open && !p.local?.done && p.state?.state !== "done");
   const doneNoReply = (!!p.local?.done || p.state?.state === "done") && !p.local?.sent;
@@ -195,7 +204,11 @@ export function CommentDetail(p: DetailProps) {
             <PriceButton size="sm" variant="outline" price={draftCost} disabled={draft.isPending} onClick={() => draft.mutate()}>{drafted ? "Draft again" : "Draft with Peakhour"}</PriceButton>
             <span className="flex-1" />
             <Button size="sm" variant="ghost" onClick={() => p.onDone(row)}>Done</Button>
-            <Button size="sm" disabled={!text.trim() || !!blocker} onClick={() => p.onSend(row, text.trim(), from?.id, chosen)}>Send</Button>
+            {row.channel === "x" ? (
+              <XSendButton disabled={!text.trim() || !!blocker} onClick={() => p.onSend(row, text.trim(), from?.id, chosen)} />
+            ) : (
+              <Button size="sm" disabled={!text.trim() || !!blocker} onClick={() => p.onSend(row, text.trim(), from?.id, chosen)}>Send</Button>
+            )}
           </div>
           {drafted ? <span className="text-xs text-muted-foreground">Drafted by Peakhour. Edit it before you send.</span> : null}
           {from ? <span className="text-xs text-muted-foreground">From “{from.title}”, filled in for {row.author.split(" ")[0]} · free{from.missing.length ? `. Check ${from.missing.join(" and ")}: the comment did not say.` : ""}</span> : null}
@@ -210,7 +223,7 @@ export function CommentDetail(p: DetailProps) {
           ) : null}
         </div>
       ) : (
-        <p className="border-t pt-3 text-sm text-muted-foreground">{!p.canAct ? "You can read comments here. An owner, admin or editor can answer them." : row.channel === "x" ? <>Replies to X mentions are sent from the X page, where the price of the post is shown first. <Link className="underline" href="/dashboard/content/x">Open X</Link></> : meta && row.parentId ? "A reply to a reply is read here. Answer under the comment it belongs to." : "Only an owner or admin can reply to Facebook and Instagram comments."}</p>
+        <p className="border-t pt-3 text-sm text-muted-foreground">{!p.canAct ? "You can read comments here. An owner, admin or editor can answer them." : row.channel === "x" ? "This mention has no post id to reply to. Open it on X to answer." : meta && row.parentId ? "A reply to a reply is read here. Answer under the comment it belongs to." : "Only an owner or admin can reply to Facebook and Instagram comments."}</p>
       )}
 
       {p.repeat ? (

@@ -150,7 +150,7 @@ function originalOf(text: string, channel: ComposeChannel | null, now: Date): Pa
   };
 }
 
-export function useCreateSession({ seedText, batchParam, onBatch }: { seedText: string; batchParam: string | null; onBatch: (id: string | null) => void }): Session {
+export function useCreateSession({ seedText, batchParam, onBatch, channel }: { seedText: string; batchParam: string | null; onBatch: (id: string | null) => void; channel?: string | null }): Session {
   const qc = useQueryClient();
   const viewerNote = useRoleNote("edit", "write, schedule or publish");
   const nowRef = useRef(new Date());
@@ -254,7 +254,7 @@ export function useCreateSession({ seedText, batchParam, onBatch }: { seedText: 
 
   // the original on screen, for the channel it goes out on
   const batchOrigChannel = orig && batchId ? orig.platform : null;
-  const origChannel: ComposeChannel | null = (batchOrigChannel ? asComposeChannel(batchOrigChannel) : null) ?? originalChannel(connected);
+  const origChannel: ComposeChannel | null = (batchOrigChannel ? asComposeChannel(batchOrigChannel) : null) ?? originalChannel(connected, channel);
   useEffect(() => {
     if (orig || batchParam || !origChannel) return;
     setOrig(originalOf(text, origChannel, nowRef.current));

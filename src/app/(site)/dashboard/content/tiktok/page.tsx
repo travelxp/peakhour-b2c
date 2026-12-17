@@ -1,7 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
-import dynamic from "next/dynamic";
+import { Suspense, useEffect } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
@@ -13,16 +12,13 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-
 import { Button } from "@/components/ui/button";
 import { OAuthConnectResult } from "@/components/integrations/oauth-connect-result";
 import { useTikTokAvailable, useTikTokItems } from "@/hooks/use-tiktok-content";
-import { GAP_NOTE, newPostHref } from "@/lib/channel-page-view";
+import { GAP_NOTE, newPostHref, tiktokFinishHref } from "@/lib/channel-page-view";
 import { channelHealth } from "@/lib/channels-nav";
 import { CONNECT_A_CHANNEL, CONTENT_HOME } from "@/lib/content-nav";
 import { reconnectHref } from "@/lib/integrations-connect";
 import { contentHubIntegrationsQuery } from "@/lib/nav-queries";
 import type { ScheduledItemDto } from "@/lib/scheduler/types";
 import { TIKTOK_PATH, TIKTOK_PROVIDER, isSupersededCopy, isVideoItem, tiktokStatusView, type TikTokStatusView } from "@/lib/tiktok-content-view";
-
-// The sheet stays here until Create reads `?channel=tiktok&item=<id>` (follow-up): links to `?post=<id>` (Needs your OK) and the waiting line open it.
-const TikTokPostSheet = dynamic(() => import("@/components/tiktok/tiktok-post-sheet").then((m) => m.TikTokPostSheet), { ssr: false });
 
 const TONE: Record<TikTokStatusView["tone"], StatusTone> = { neutral: "med", info: "info", success: "ok", warning: "gold", destructive: "crit" };
 
@@ -31,9 +27,8 @@ const TONE: Record<TikTokStatusView["tone"], StatusTone> = { neutral: "med", inf
  * yet (video.list is not asked for and no reader is built), so there are no tiles and no chart, and the page says why in one line. It lists the posts
  * Peakhour holds, with their real state.
  *
- * ★WRITING MOVED TO CREATE; FINISHING A SAVED POST STAYS HERE FOR NOW. "New post" opens Create. TikTok's required choices (who can see it,
- * comments, Duet, Stitch, the promo label) are still made in the post sheet, opened by `?post=<id>` (the links in Needs your OK) and by "Finish" on a row, until
- * Create reads `?channel=tiktok&item=<id>` (follow-up) and the sheet moves into its TikTok step.
+ * ★WRITING AND FINISHING A POST ARE IN CREATE. "New post" opens Create on TikTok; "Finish" on a row and the waiting line open Create at the post's choices (who can see it,
+ * comments, Duet, Stitch, the promo label), which TikTok requires each time. An old `?post=<id>` link to a post that has choices to make is sent on to Create.
  */
 export default function TikTokPage() {
   return (
@@ -109,20 +104,15 @@ function Ready({ broken }: { broken: boolean }) {
   const wanted = params?.get("post") ?? null;
   const router = useRouter();
   const items = useTikTokItems(true);
-  const [posting, setPosting] = useState<ScheduledItemDto | null>(null);
-  const [handled, setHandled] = useState<string | null>(null);
   // A row a reschedule replaced is a copy, not a post: only the live row shows.
   const list = (items.data?.items ?? []).filter((i) => !isSupersededCopy(i));
   const waiting = list.filter((i) => tiktokStatusView(i).action !== null);
-  // `?post=<id>` is followed each time it changes: an item with something to do opens its sheet, one that is only waiting is scrolled to and outlined.
-  if (wanted !== handled) {
-    if (wanted === null) setHandled(null);
-    else if (items.data) {
-      setHandled(wanted);
-      const target = items.data.items.find((i) => i._id === wanted);
-      if (target && tiktokStatusView(target).action !== null) setPosting(target);
-    }
-  }
+  // An old `?post=<id>` link (Needs your OK, a bookmark) to a post that has choices to make goes on to Create, where they are made; a post that is only waiting is scrolled to and outlined here.
+  const target = wanted && items.data ? items.data.items.find((i) => i._id === wanted) : undefined;
+  const toCreate = target && tiktokStatusView(target).action !== null ? tiktokFinishHref(target._id) : null;
+  useEffect(() => {
+    if (toCreate) router.replace(toCreate);
+  }, [toCreate, router]);
   useEffect(() => {
     if (wanted) document.getElementById(`tiktok-item-${wanted}`)?.scrollIntoView?.({ block: "center", behavior: "smooth" });
   }, [wanted, items.data]);
@@ -136,11 +126,10 @@ function Ready({ broken }: { broken: boolean }) {
       ) : null}
       {waiting.length > 0 ? (
         <nav aria-label="TikTok: what is next" className="flex flex-wrap items-center gap-x-5 gap-y-1.5 rounded-lg border bg-card px-3 py-2 text-sm">
-          <button type="button" onClick={() => setPosting(waiting[0]!)} className="inline-flex items-center gap-2 text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring">
+          <Link href={tiktokFinishHref(waiting[0]!._id)} className="inline-flex items-center gap-2 text-foreground no-underline hover:underline">
             <span aria-hidden className="size-1.5 rounded-full bg-brand" />
-            {waiting.length === 1 ? "1 post is waiting for your choices" : `${waiting.length} posts are waiting for your choices`}
-            <span aria-hidden> ›</span>
-          </button>
+            {waiting.length === 1 ? "1 post is waiting for your choices" : `${waiting.length} posts are waiting for your choices`} ›
+          </Link>
         </nav>
       ) : null}
       <div role="status" className="rounded-lg border bg-muted/40 px-3.5 py-2.5 text-sm">{GAP_NOTE.tiktok}</div>
@@ -158,7 +147,7 @@ function Ready({ broken }: { broken: boolean }) {
             <p className="px-4 pb-4 text-sm text-muted-foreground">No TikTok posts yet. Write a caption in Create, add a video or photos and approve it. It will show here.</p>
           ) : (
             <ul className="divide-y border-t" aria-label="TikTok posts">
-              {list.map((item) => <Row key={item._id} item={item} highlighted={item._id === wanted} onFinish={() => setPosting(item)} />)}
+              {list.map((item) => <Row key={item._id} item={item} highlighted={item._id === wanted} />)}
             </ul>
           )}
         </section>
@@ -167,19 +156,11 @@ function Ready({ broken }: { broken: boolean }) {
           <p className="text-sm text-muted-foreground">Peakhour learns what works here once TikTok shares numbers.</p>
         </section>
       </div>
-      <TikTokPostSheet
-        item={posting}
-        onOpenChange={(o) => !o && setPosting(null)}
-        onNewPost={() => {
-          setPosting(null);
-          router.push(newPostHref("tiktok"));
-        }}
-      />
     </>
   );
 }
 
-function Row({ item, highlighted, onFinish }: { item: ScheduledItemDto; highlighted: boolean; onFinish: () => void }) {
+function Row({ item, highlighted }: { item: ScheduledItemDto; highlighted: boolean }) {
   const view = tiktokStatusView(item);
   const made = new Date(item.createdAt);
   const day = Number.isNaN(made.getTime()) ? "" : new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" }).format(made);
@@ -194,7 +175,9 @@ function Row({ item, highlighted, onFinish }: { item: ScheduledItemDto; highligh
         <span className="block text-xs text-muted-foreground">{view.detail}</span>
       </span>
       {view.action !== null ? (
-        <Button size="sm" onClick={onFinish}>Finish</Button>
+        <Button asChild size="sm">
+          <Link href={tiktokFinishHref(item._id)}>Finish</Link>
+        </Button>
       ) : null}
     </li>
   );

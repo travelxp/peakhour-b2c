@@ -21,8 +21,8 @@ import { useCreateSession } from "./use-create-session";
 type Pop = "sch" | "pub" | null;
 const NOTICE_TONE = { good: "border-success bg-success/10", info: "border-state-info bg-state-info/10", warn: "border-warning bg-warning/10" } as const;
 
-export function CreateWorkspace({ seedText, seedLabel, batchParam, onBatch }: { seedText: string; seedLabel?: string | undefined; batchParam: string | null; onBatch: (id: string | null) => void }) {
-  const s = useCreateSession({ seedText, batchParam, onBatch });
+export function CreateWorkspace({ seedText, seedLabel, batchParam, onBatch, channel }: { seedText: string; seedLabel?: string | undefined; batchParam: string | null; onBatch: (id: string | null) => void; channel?: string | null }) {
+  const s = useCreateSession({ seedText, batchParam, onBatch, channel });
   const [active, setActive] = useState<string>("original");
   const [pop, setPop] = useState<Pop>(null);
   const [preset, setPreset] = useState<string[]>([]);

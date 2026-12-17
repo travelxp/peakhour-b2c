@@ -113,16 +113,16 @@ const batch = (versions: Array<Record<string, unknown>> = [version("x")]) => ({
 });
 
 let qcCurrent: QueryClient;
-function render(batchParam: string | null) {
+function render(batchParam: string | null, channel: string | null = null) {
   root.render(
     <QueryClientProvider client={qcCurrent}>
-      <CreateWorkspace seedText={batchParam ? "" : TEXT} batchParam={batchParam} onBatch={onBatch} />
+      <CreateWorkspace seedText={batchParam ? "" : TEXT} batchParam={batchParam} onBatch={onBatch} channel={channel} />
     </QueryClientProvider>,
   );
 }
-async function mount(batchParam: string | null = null) {
+async function mount(batchParam: string | null = null, channel: string | null = null) {
   qcCurrent = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  await act(async () => render(batchParam));
+  await act(async () => render(batchParam, channel));
   await settle();
 }
 
@@ -752,5 +752,20 @@ describe("round 3 review", () => {
     await click(button(/^Remove$/));
     expect((button(/^Save draft$/) as HTMLButtonElement).disabled).toBe(true);
     await act(async () => { done({ id: "b1", removed: "x", updatedAt: T1 }); });
+  });
+});
+
+describe("?channel= from a channel page", () => {
+  it("starts the original on the channel asked for when it is connected, else on the first connected one", async () => {
+    await mount(null, "x");
+    expect(tab(/\(original\)/)?.textContent).toContain("X (original)");
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await mount(null, "threads");
+    expect(tab(/\(original\)/)?.textContent).toContain("Facebook (original)");
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await mount(null, "tiktok");
+    expect(tab(/\(original\)/)?.textContent).toContain("Facebook (original)");
   });
 });

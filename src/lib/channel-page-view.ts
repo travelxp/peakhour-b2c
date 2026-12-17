@@ -279,6 +279,11 @@ export function newPostHref(channel: string): string {
   return `${CONTENT_CREATE}?${new URLSearchParams({ channel }).toString()}`;
 }
 
+/** Create at the TikTok choices step for one saved post (who can see it, comments, Duet, Stitch, promo label). */
+export function tiktokFinishHref(itemId: string): string {
+  return `${CONTENT_CREATE}?${new URLSearchParams({ item: itemId }).toString()}`;
+}
+
 /** "Reuse": Create with the post's own words in the box. */
 export function reuseHref(channel: string, post: Pick<ChannelPost, "text" | "title">, channelName: string): string {
   const q = new URLSearchParams({ channel, text: post.text || post.title, label: `A ${channelName} post you can reuse` });
