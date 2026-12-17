@@ -1,3 +1,4 @@
+import { teamTimeZone } from "@/lib/team-time-zone";
 import { ApiError } from "@/lib/api";
 import { maskIdentifier } from "@/lib/mask-identifier";
 import { canReply } from "@/lib/wa-inbox-reply";
@@ -78,7 +79,7 @@ export function priced(label: string, price: number | null | undefined): { text:
 
 const LOCALE = "en-GB";
 
-export function orderDate(iso: string | null | undefined, timeZone: string = "Asia/Kolkata"): string {
+export function orderDate(iso: string | null | undefined, timeZone: string = teamTimeZone()): string {
   const t = iso ? Date.parse(iso) : NaN;
   if (Number.isNaN(t)) return "";
   return new Date(t).toLocaleDateString(LOCALE, { day: "numeric", month: "short", year: "numeric", timeZone });

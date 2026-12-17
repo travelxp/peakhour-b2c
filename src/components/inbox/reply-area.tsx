@@ -15,6 +15,63 @@ import { readOrderRequest } from "@/lib/order-request";
 import { browserStorage, handoverAction } from "@/lib/inbox-view";
 import { canReply, handOverNoteText, statusErrorMessage, takeOverOffered, type ComposerStore } from "@/lib/wa-inbox-reply";
 
+export interface WhoAction {
+  label: string;
+  pending: boolean;
+  disabled: boolean;
+  confirm: string;
+  onClick: () => void;
+}
+
+/**
+ * The one action that fits who holds the chat: Take over (the assistant has it) or Hand back (a person has it), or none. ★ONE DEFINITION for the
+ * line above the box AND the header's ⋯ menu, so the action is reachable whatever line holds the slot (a request, an offer, the countdown).
+ */
+export function useWhoAction({
+  threadId,
+  thread,
+  role,
+  channel,
+  numberState,
+  assistantReplies,
+  replyInFlight,
+  onHandBack,
+  handBackPending,
+}: {
+  threadId: string;
+  thread: Pick<WaThread, "status"> | null | undefined;
+  role: string | null;
+  channel: string;
+  numberState: "current" | "old" | "unknown";
+  assistantReplies: boolean;
+  replyInFlight: boolean;
+  onHandBack: () => void;
+  handBackPending: boolean;
+}): WhoAction | null {
+  const handoff = useWaHandoff();
+  if (!thread) return null;
+  const mayReply = canReply(role) && numberState !== "old";
+  const showTakeOver = takeOverOffered({ status: thread.status, channel, role, numberState, assistantReplies });
+  if (thread.status !== "escalated") {
+    return showTakeOver
+      ? {
+          label: "Take over",
+          pending: handoff.isPending,
+          disabled: replyInFlight,
+          confirm: "Takes this conversation over, so the assistant stays silent on it until someone hands it back.",
+          onClick: () =>
+            handoff.mutate(threadId, {
+              onSuccess: () => toast.success("You took over."),
+              onError: (e) => toast.error(statusErrorMessage(e, "take over")),
+            }),
+        }
+      : null;
+  }
+  return handoverAction(thread.status) && mayReply
+    ? { label: "Hand back", pending: handBackPending, disabled: handBackPending || replyInFlight, confirm: "Hands this conversation back to the assistant.", onClick: onHandBack }
+    : null;
+}
+
 /**
  * INBOX: the fixed bottom of a WhatsApp, Messenger or Instagram conversation: ONE line, then the reply box.
  *
@@ -57,33 +114,13 @@ export function ReplyArea({
   const windowLeft = useWindowLine(store, threadId, thread.replyWindowEndsAt);
   const settings = useDeskSettings();
   const setOrderOnly = useSetWhatsappOrderOnly();
-  const handoff = useWaHandoff();
   const [autoOffer, setAutoOffer] = useState(false);
   const request = readOrderRequest(thread.orderRequest);
   const holds = whoHolds(thread, currentUserId);
   const mayReply = canReply(role) && numberState !== "old";
   const showTakeOver = takeOverOffered({ status: thread.status, channel, role, numberState, assistantReplies });
-  const returnToAi = handoverAction(thread.status);
   const note = handOverNoteText(thread);
-
-  const whoAction =
-    holds.who === "ai"
-      ? showTakeOver
-        ? {
-            label: "Take over",
-            pending: handoff.isPending,
-            disabled: replyInFlight,
-            confirm: "Takes this conversation over, so the assistant stays silent on it until someone hands it back.",
-            onClick: () =>
-              handoff.mutate(threadId, {
-                onSuccess: () => toast.success("You took over."),
-                onError: (e) => toast.error(statusErrorMessage(e, "take over")),
-              }),
-          }
-        : null
-      : returnToAi && mayReply
-        ? { label: "Hand back", pending: handBackPending, disabled: handBackPending || replyInFlight, confirm: "Hands this conversation back to the assistant.", onClick: onHandBack }
-        : null;
+  const whoAction = useWhoAction({ threadId, thread, role, channel, numberState, assistantReplies, replyInFlight, onHandBack, handBackPending });
 
   // the assistant is only said to be replying when the settings say it does; before that the line is silent about it
   const sayWho = holds.who !== "ai" || showTakeOver;
@@ -158,11 +195,12 @@ export function ReplyArea({
         }
       />
     );
-  } else if (mayReply && sayWho) {
+  } else if (sayWho) {
+    // ★SHOWN TO EVERY ROLE and on a chat whose number is old: who holds it and what the shopper needs; only the BUTTON needs the right to reply (`whoAction` is null without it)
     line = <WhoLine who={holds.who} needs={needsWords(note)} person={holds.who === "me" && !holds.mine ? (memberName(holds.by ?? "") ?? "A teammate") : null} action={whoAction} note={note} />;
   }
   // ★WHAT THE SHOPPER NEEDS STAYS IN VIEW while a person holds the chat and another line (a request, the countdown, an offer) has the slot
-  const needsAlone = Boolean(note) && holds.who !== "ai" && mayReply && !(kind === "team" || kind === "me");
+  const needsAlone = Boolean(note) && holds.who !== "ai" && !(kind === "team" || kind === "me" || kind === "person");
 
   return (
     <div className="sticky bottom-0 bg-background" data-testid="reply-area">

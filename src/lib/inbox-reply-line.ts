@@ -7,25 +7,26 @@
  * note and the window badge.
  */
 
+import { DEFAULT_TEAM_TIME_ZONE, teamTimeZone } from "@/lib/team-time-zone";
 import type { MarkStorage } from "@/lib/inbox-view";
 
-/** Every time shown to the team is India time: nobody is asked to convert. */
-export const TEAM_TIME_ZONE = "Asia/Kolkata";
+/** Every time shown to the team is in ONE zone (the business's, else India time): see `lib/team-time-zone.ts`. */
+export const TEAM_TIME_ZONE = DEFAULT_TEAM_TIME_ZONE;
 
 /** "11:04 am" in India time, for a moment given as an ISO string or a number. Empty for something that is not a time. */
 export function istClock(at: string | number | null | undefined): string {
   const t = typeof at === "number" ? at : at ? Date.parse(at) : NaN;
   if (!Number.isFinite(t)) return "";
-  return new Date(t).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: TEAM_TIME_ZONE }).toLowerCase();
+  return new Date(t).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: teamTimeZone() }).toLowerCase();
 }
 
 /** "17 Dec, 11:04 am" for another day than today, else the clock alone; in India time. */
 export function istSince(at: string | number | null | undefined, now: number): string {
   const t = typeof at === "number" ? at : at ? Date.parse(at) : NaN;
   if (!Number.isFinite(t)) return "";
-  const day = (ms: number) => new Date(ms).toLocaleDateString("en-CA", { timeZone: TEAM_TIME_ZONE });
+  const day = (ms: number) => new Date(ms).toLocaleDateString("en-CA", { timeZone: teamTimeZone() });
   if (day(t) === day(now)) return istClock(t);
-  return `${new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: TEAM_TIME_ZONE })}, ${istClock(t)}`;
+  return `${new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: teamTimeZone() })}, ${istClock(t)}`;
 }
 
 const MINUTE = 60_000;
@@ -68,7 +69,7 @@ export function windowLeftShort(endsAt: string | null | undefined, now: number):
   return left < MINUTE ? "<1m left" : `${waitedLabel(left)} left`;
 }
 
-export type ReplyLineKind = "request" | "request_failed" | "request_unknown" | "auto_offer" | "teach" | "window" | "ai" | "team" | "me";
+export type ReplyLineKind = "request" | "request_failed" | "request_unknown" | "auto_offer" | "teach" | "window" | "ai" | "team" | "me" | "person";
 
 export interface ReplyLineInput {
   request: "waiting" | "failed" | "unknown" | null;
@@ -76,7 +77,7 @@ export interface ReplyLineInput {
   teach: boolean;
   windowRunningOut: boolean;
   /** Who holds the conversation. */
-  who: "ai" | "team" | "me";
+  who: "ai" | "team" | "me" | "person";
 }
 
 /** The most urgent thing first. */
@@ -95,9 +96,11 @@ export function chooseReplyLine(i: ReplyLineInput): ReplyLineKind {
  * Who holds a WhatsApp-mount thread: the assistant (`active`), a person (`escalated` by a named teammate), or the team once the assistant handed it
  * over and nobody picked it up (`escalated`, no one named). An api that does not name who (an older deploy) is read as the team, never as "you".
  */
-export function whoHolds(t: { status: string; escalatedBy?: string | null }, currentUserId: string | null): { who: "ai" | "team" | "me"; by: string | null; mine: boolean } {
+export function whoHolds(t: { status: string; escalatedBy?: string | null }, currentUserId: string | null): { who: "ai" | "team" | "me" | "person"; by: string | null; mine: boolean } {
   if (t.status !== "escalated") return { who: "ai", by: null, mine: false };
   if (typeof t.escalatedBy === "string" && t.escalatedBy) return { who: "me", by: t.escalatedBy, mine: Boolean(currentUserId && t.escalatedBy === currentUserId) };
+  // ★an api that does not say who (`escalatedBy` absent, not null) is "a person", never the team-handover wording: that would claim what we do not know
+  if (t.escalatedBy === undefined) return { who: "person", by: null, mine: false };
   return { who: "team", by: null, mine: false };
 }
 

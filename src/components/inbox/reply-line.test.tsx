@@ -26,11 +26,13 @@ const MIN = 60_000;
 let root: Root | null = null;
 let host: HTMLElement;
 let store: ReturnType<typeof createComposerStore>;
+let deskHours: unknown = null;
 let settings: { whatsappOrderOnly: { on: boolean; keepOtherChatsOut: boolean; autoAddressChanges: boolean } };
 
 const kept = new Map<string, string>();
 beforeEach(() => {
   kept.clear();
+  deskHours = null;
   Object.defineProperty(window, "localStorage", { configurable: true, value: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) } });
   settings = { whatsappOrderOnly: { on: false, keepOtherChatsOut: false, autoAddressChanges: false } };
   window.matchMedia ??= ((q: string) => ({ matches: false, media: q, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia;
@@ -56,7 +58,7 @@ async function open(thread: Thread, role = "owner") {
   h.get.mockImplementation((path: string) => {
     const p = String(path);
     if (p.endsWith(encodeURIComponent(String(current.threadId)))) return Promise.resolve({ conversation: current, thread: current, ...current });
-    if (p.includes("/v1/inbox-desk/settings")) return Promise.resolve({ settings: { aiPaused: false }, ...settings, whatsappOrderOnlyCopy: { title: "T", on: "on", off: "off", keepOutTitle: "k", keepOut: "k", note: "n" } });
+    if (p.includes("/v1/inbox-desk/settings")) return Promise.resolve({ settings: { aiPaused: false, hours: deskHours }, ...settings, whatsappOrderOnlyCopy: { title: "T", on: "on", off: "off", keepOutTitle: "k", keepOut: "k", note: "n" } });
     if (p.includes("members")) return Promise.resolve({ members: [{ userId: "u2", name: "Joseph", email: "j@x.com" }] });
     // the lists answer (empty) so a re-read after a write settles; anything else never does
     if (p.includes("storefront-chats") || /conversations(\?|$)/.test(p)) return Promise.resolve({ conversations: [], chats: [], items: [] });
@@ -110,6 +112,22 @@ describe("who is replying", () => {
     expect(lineText()).toMatch(/(Joseph|A teammate) is replying\. The assistant is paused\./);
     expect(lineText()).not.toContain("You’re replying");
   });
+  it("an api that does not say who holds it reads 'With a person', not the team hand-over wording", async () => {
+    await open(wa({ status: "escalated" }));
+    expect(lineText()).toContain("With a person.");
+    expect(lineText()).not.toContain("Needs:");
+  });
+  it("Hand back stays reachable from the header menu while a request holds the line", async () => {
+    await open(wa({ status: "escalated", escalatedBy: "u1", orderRequest: req() }));
+    expect(btn("Hand back", area())).toBeUndefined();
+    const trigger = host.querySelector('[data-testid="header-more"]') as HTMLElement;
+    await act(async () => {
+      trigger.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerType: "mouse" }));
+      trigger.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    await flush();
+    expect([...document.querySelectorAll('[role="menuitem"]')].some((i) => i.textContent === "Hand back to the assistant")).toBe(true);
+  });
   it("the team: 'Needs:' and what the assistant noted", async () => {
     await open(wa({ status: "escalated", escalatedBy: null, handOverNote: { text: "bulk price for 12 hampers", at: null } }));
     expect(lineText()).toContain("Needs: bulk price for 12 hampers");
@@ -126,9 +144,10 @@ describe("who is replying", () => {
     expect(area().querySelector('[data-testid="reply-line-needs"]')!.textContent).toContain("Needs: bulk price for 12 hampers");
     expect(btn("Hand back", area().querySelector('[data-testid="reply-line-window"]')!)!.getAttribute("data-agent-confirm")).toMatch(/Hands this conversation back/);
   });
-  it("a viewer gets no who line and no box", async () => {
-    await open(wa({ status: "escalated", escalatedBy: null }), "viewer");
-    expect(area().querySelector('[data-testid="reply-line-who"]')).toBeNull();
+  it("a viewer still sees who holds it and what the shopper needs, with no button and no box", async () => {
+    await open(wa({ status: "escalated", escalatedBy: null, handOverNote: { text: "bulk price", at: null } }), "viewer");
+    expect(area().querySelector('[data-testid="reply-line-who"]')!.textContent).toContain("Needs: bulk price");
+    expect(btn("Hand back", area())).toBeUndefined();
     expect(area().textContent).toContain("Editor access");
   });
 });
@@ -148,6 +167,16 @@ describe("the reply time shows only in the last 2 hours", () => {
     expect(w.textContent).toMatch(/Reply by \d{1,2}:\d{2} (am|pm)\. 38 minutes left\./);
     expect(area().querySelector('[data-testid="reply-line-who"]')).toBeNull();
     expect(btn("Take over", w)).toBeDefined();
+  });
+  it("shows the clock in the BUSINESS's zone: a UK business reads UK time, not India time", async () => {
+    deskHours = { enabled: true, timezone: "Europe/London", days: [] };
+    const end = Date.now() + 38 * MIN + 20_000;
+    await open(wa({ replyWindowEndsAt: new Date(end).toISOString() }));
+    await flush();
+    const want = new Date(end).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Europe/London" }).toLowerCase();
+    expect(area().querySelector('[data-testid="reply-line-window"]')!.textContent).toContain(`Reply by ${want}.`);
+    const { setTeamTimeZone } = await import("@/lib/team-time-zone");
+    setTeamTimeZone(undefined);
   });
   it("the header no longer carries a window badge", async () => {
     await open(wa({ replyWindowEndsAt: new Date(Date.now() + 38 * MIN).toISOString() }));
@@ -260,10 +289,14 @@ describe("Done is one button", () => {
     await click(btn("Mark done anyway", dlg));
     expect(h.post.mock.calls[0][0]).toBe(`/v1/meta/whatsapp/conversations/${encodeURIComponent(TID)}/done`);
   });
-  it("with nothing unsent it is still one press, and a Done that handed the chat back offers no Undo (Reopen cannot take it back)", async () => {
+  it("with nothing unsent it STILL asks (an accidental E must not hand the chat over); a Done that handed it back offers no Undo (Reopen cannot take it back)", async () => {
     h.post.mockResolvedValue({ done: true, resumed: true });
     await open(held());
     await click(host.querySelector('[data-shortcut="done"]'));
+    expect(h.post).not.toHaveBeenCalled();
+    const dlg = document.querySelector('[data-slot="confirm-action"]')!;
+    expect(dlg.textContent).not.toContain("not been sent");
+    await click(btn("Mark done", dlg));
     expect(h.post).toHaveBeenCalledTimes(1);
     expect(h.toast.success.mock.calls.at(-1)![1]).toBeUndefined();
   });

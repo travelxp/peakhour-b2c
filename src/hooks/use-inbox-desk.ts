@@ -1,5 +1,6 @@
 "use client";
 
+import { setTeamTimeZone } from "@/lib/team-time-zone";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
@@ -31,6 +32,15 @@ export function useDeskSettings() {
     enabled: Boolean(business?._id),
     staleTime: 30_000,
   });
+}
+
+/**
+ * The zone every Inbox time is shown in: the business's own (its team-hours zone), else India time. ★SET DURING RENDER on purpose: it is a derived
+ * constant the formatters below read, and children of the pane must see the new zone in the same pass that learns it.
+ */
+export function useTeamTimeZone(): string {
+  const zone = useDeskSettings().data?.settings?.hours?.timezone;
+  return setTeamTimeZone(zone);
 }
 
 /** Teammates a conversation can be assigned to (editors and above), and who "me" is. */

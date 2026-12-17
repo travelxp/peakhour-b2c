@@ -16,6 +16,7 @@ import {
   useStorefrontChats,
   useStorefrontThread,
   useWaConnection,
+  useDmStatus,
   useWaConversations,
   useWaResume,
   useWaThread,
@@ -23,8 +24,8 @@ import {
 import { useOrgMembers } from "@/hooks/use-control-plane";
 import { useAuth } from "@/providers/auth-provider";
 import { useComposerMemory } from "@/components/inbox/wa-composer";
-import { ReplyArea } from "@/components/inbox/reply-area";
-import { RequestLine, WhoLine } from "@/components/inbox/reply-line";
+import { ReplyArea, useWhoAction } from "@/components/inbox/reply-area";
+import { NeedsLine, RequestLine, WhoLine } from "@/components/inbox/reply-line";
 import { ChannelAvatar } from "@/components/inbox/channel-avatar";
 import { readOrderRequest } from "@/lib/order-request";
 import { needsWords, waitedLabel, windowLeftShort } from "@/lib/inbox-reply-line";
@@ -35,7 +36,7 @@ import { Bubble, DaySeparator } from "@/components/inbox/message-bubble";
 import type { MessageMedia } from "@/lib/inbox-media";
 import { TestChip, UnreadDot } from "@/components/inbox/inbox-badges";
 import { ThreadHeader } from "@/components/inbox/thread-header";
-import { CsatBadge, TagChips } from "@/components/inbox/desk-badges";
+import { CsatBadge, TagChips, TimerChip } from "@/components/inbox/desk-badges";
 import { SavedViews } from "@/components/inbox/saved-views";
 import { TagsDialog, ThreadDeskControls } from "@/components/inbox/desk-controls";
 import { NoteCard } from "@/components/inbox/note-card";
@@ -47,7 +48,7 @@ import { ConfirmAction } from "@/components/console/confirm-action";
 import { ErrorState } from "@/components/console/page-states";
 import { ConversationList, ListShortcutHint, useListShortcuts } from "@/components/inbox/conversation-list";
 import { useNeedsYou } from "@/hooks/use-needs-you";
-import { useDeleteNote, useDeskTags, useDeskTeam, usePresence, useSetPriority, useThreadNotes, useChatAssistant } from "@/hooks/use-inbox-desk";
+import { useDeleteNote, useDeskTags, useDeskTeam, usePresence, useSetPriority, useThreadNotes, useChatAssistant, useTeamTimeZone } from "@/hooks/use-inbox-desk";
 import {
   ASSIGNEE_FILTERS,
   NOTE_LABEL,
@@ -78,6 +79,7 @@ import {
   RESUME_DRAFT_BODY_NO_ASSISTANT,
   RESUME_DRAFT_BODY,
   RESUME_DRAFT_KEEP,
+  replyViaName,
   replyWindow,
 } from "@/lib/wa-inbox-reply";
 import { appendToDraft, CODE_ADDED_ELSEWHERE, codeAddedToast } from "@/lib/inbox-order-actions";
@@ -349,6 +351,7 @@ export function ConversationsPane({
   // ★A MESSENGER OR INSTAGRAM THREAD IS READ THROUGH WHATSAPP'S MOUNT BUT HAS NO WHATSAPP NUMBER: its line comes from the connected Pages.
   const isDmThread = dmChannelOfThread(selected) !== null;
   const connection = useWaConnection(selectedChannel === "whatsapp" && !isDmThread);
+  const dmStatus = useDmStatus(isDmThread);
   const memberName = memberNameLookup(members.data);
   // the team's notes, laid into the timeline by time (the side panel reads the same query)
   const notesQuery = useThreadNotes(selected);
@@ -418,7 +421,8 @@ export function ConversationsPane({
   }, [selected]);
 
   const timeline = useMemo(() => timelineOf(messages ?? [], notes), [messages, notes]);
-  const days = useMemo(() => groupByDay(timeline, new Date()), [timeline]);
+  const teamZone = useTeamTimeZone(); // ★every time here is in the business's zone (else India time); also re-groups the days when it changes
+  const days = useMemo(() => groupByDay(timeline, new Date(), teamZone), [timeline, teamZone]);
   // a bubble's key is its place in the whole conversation, not in its day, so a message arriving never re-keys the ones before it
   const lineKeys = useMemo(() => new Map((messages ?? []).map((m, i) => [m, i] as const)), [messages]);
   const contactName = selectedChannel === "storefront" ? sfThread?.contactName : waThread?.contactName;
@@ -454,10 +458,10 @@ export function ConversationsPane({
     );
   }
 
-  // ★DONE ON A CHAT A PERSON HOLDS HANDS IT BACK TO THE ASSISTANT: that is where an unsent draft is lost, so it is the one Done that can ask
+  // ★DONE ON A CHAT A PERSON HOLDS HANDS IT BACK TO THE ASSISTANT: it is the one Done that always asks (and names an unsent draft)
   const doneResumes = assistantReplies && selectedChannel !== "storefront" && waThread?.status === "escalated";
   function pressDone(threadId: string, kind: "done" | "reopen") {
-    if (kind === "done" && doneResumes && draftAtRisk(composerMemory)) setConfirmDone(true);
+    if (kind === "done" && doneResumes) setConfirmDone(true); // ★ALWAYS ASKS, draft or not: an accidental E must not hand a chat over
     else runDone(threadId, kind === "done");
   }
 
@@ -620,10 +624,25 @@ export function ConversationsPane({
   }, [full]);
   const waitedMs = waThread?.lastInboundAt ? minute - Date.parse(waThread.lastInboundAt) : NaN;
   const viewing = viewersLine(pinged ?? openThread?.viewers ?? [], user?._id);
+  const whoAction = useWhoAction({
+    threadId: selected ?? "",
+    thread: selectedChannel === "whatsapp" && gate.kind === "ready" ? waThread : null,
+    role,
+    channel: openChannel,
+    numberState,
+    assistantReplies,
+    replyInFlight,
+    onHandBack: () => setConfirmHandBack(true),
+    handBackPending: resume.isPending,
+  });
+  const via = selected ? replyViaName(selected, dmStatus.data?.pages) : null; // ★which Page it goes from, only when there is more than one
   const subLine = (
     <>
       <span>{CHANNEL_LABEL[openChannel]}</span>
-      {threadStateOf === "needs_you" && Number.isFinite(waitedMs) && (
+      {via && <span>· from {via}</span>}
+      {/* ★THE FIRST-REPLY TIMER FOR EVERY CHANNEL (the api computes it); "waiting" is the fallback where there is none */}
+      {openThread?.timer && <TimerChip timer={openThread.timer} />}
+      {!openThread?.timer && threadStateOf === "needs_you" && Number.isFinite(waitedMs) && (
         <span className={openThread?.timer && openThread.timer.state !== "ok" ? "font-semibold text-warning-on-tint" : undefined}>· waiting {waitedLabel(waitedMs)}</span>
       )}
       {selectedChannel === "storefront" && sfThread?.test === true && <TestChip />}
@@ -651,6 +670,7 @@ export function ConversationsPane({
             onBack={() => onSelect(null)}
             done={done && openThread ? { kind: done.kind, pending: markDone.isPending, disabled: markDone.isPending || replyInFlight, onClick: () => pressDone(selected, done.kind), ...(done.kind === "done" && doneResumes ? { confirm: "Marks this chat done and hands it back to the assistant, which answers the customer's next message" } : {}) } : null}
             menu={{
+              who: whoAction ? { label: whoAction.label === "Hand back" ? "Hand back to the assistant" : whoAction.label, disabled: whoAction.disabled || whoAction.pending, onSelect: whoAction.onClick } : null,
               customer: openThread
                 ? {
                     shown: showCustomer,
@@ -698,9 +718,9 @@ export function ConversationsPane({
             title="Mark done and hand back?"
             what={`It goes back to the assistant, which will answer ${contactName ? `${contactName.split(/\s+/)[0]}’s` : "their"} next message.`}
             where={CHANNEL_LABEL[openChannel]}
-            stops={RESUME_DRAFT_BODY}
-            confirmLabel="Mark done anyway"
-            cancelLabel={RESUME_DRAFT_KEEP}
+            stops={draftAtRisk(composerMemory) ? RESUME_DRAFT_BODY : undefined}
+            confirmLabel={draftAtRisk(composerMemory) ? "Mark done anyway" : "Mark done"}
+            cancelLabel={draftAtRisk(composerMemory) ? RESUME_DRAFT_KEEP : "Keep it with the team"}
             pending={markDone.isPending}
             onConfirm={() => {
               setConfirmDone(false);
@@ -800,6 +820,8 @@ export function ConversationsPane({
               {selectedChannel === "storefront" && selected && sfThread && sfThread.threadId === selected && storefrontRequest && (
                 <RequestLine key={`or-${selected}-${storefrontRequest.id}-${storefrontRequest.state}`} threadId={selected} request={storefrontRequest} onDecided={() => {}} />
               )}
+              {/* ★WHAT THE SHOPPER NEEDS STAYS IN VIEW under the request, as it does on WhatsApp */}
+              {selectedChannel === "storefront" && sfThread && sfThread.threadId === selected && handOverNote && storefrontRequest && <NeedsLine needs={needsWords(handOverNote)} />}
               {/* SA-9: a storefront chat is read-only while the assistant has it; Take over (or the assistant's own hand-over) gives the team the reply box. */}
               {selectedChannel === "storefront" && sfThread && sfThread.threadId === selected && <StorefrontFooter key={selected} thread={sfThread} role={role} store={composerStore} />}
               {/* ONE line (who is replying, or what is more urgent), then the box. ★KEYED BY THREAD, so a draft written to one customer can never be sent to the next one opened.
@@ -973,7 +995,7 @@ export function ConversationsPane({
             <Button
               variant="outline"
               size="icon-sm"
-              className="max-lg:hidden"
+              className={full ? "" : "max-lg:hidden"} /* ★never hidden while on: the exit button must stay reachable */
               aria-pressed={full}
               aria-label={full ? "Exit full screen" : "Full screen"}
               title={full ? "Exit full screen (Esc)" : "Full screen"}

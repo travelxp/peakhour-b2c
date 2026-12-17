@@ -226,7 +226,7 @@ describe("the composer and the pane pass the thread through", () => {
   it("the pane asks for the WhatsApp connection only on a WhatsApp thread, and the Pages on a DM thread", () => {
     const src = read("../components/inbox/conversations-pane.tsx");
     expect(src).toMatch(/useWaConnection\(selectedChannel === "whatsapp" && !isDmThread\)/);
-    // the line above the box no longer names the sending number (the design has one line, who is replying), so the Pages are not read here
-    expect(src).not.toMatch(/useDmStatus/);
+    // the Pages are read on a DM thread only, to name which one a reply goes from when there is more than one
+    expect(src).toMatch(/useDmStatus\(isDmThread\)/);
   });
 });

@@ -111,7 +111,7 @@ describe("who holds the conversation", () => {
   });
   it("the team when the assistant handed it over and nobody picked it up, and never 'you' on an api that does not say who", () => {
     expect(whoHolds({ status: "escalated", escalatedBy: null }, "u1").who).toBe("team");
-    expect(whoHolds({ status: "escalated" }, "u1").who).toBe("team");
+    expect(whoHolds({ status: "escalated" }, "u1")).toEqual({ who: "person", by: null, mine: false }); // an api that does not say who
   });
   it("the needs line says what the assistant noted, else 'a reply'", () => {
     expect(needsWords("  bulk price\nfor 12 ")).toBe("bulk price for 12");

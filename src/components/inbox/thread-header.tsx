@@ -48,10 +48,12 @@ export function ThreadHeader({
     onExport: () => void;
     /** "Delete this customer's data" (owner and admin, WhatsApp); the caller renders the confirmation. */
     onDeleteContact?: (() => void) | null;
+    /** Take over / Hand back: ALWAYS reachable here, whatever line holds the slot above the reply box. */
+    who?: { label: string; disabled: boolean; onSelect: () => void } | null;
   };
 }) {
   const m = menu;
-  const hasMore = Boolean(m.customer) || Boolean(m.priority) || Boolean(m.onTags) || m.hold.available || m.canExport || Boolean(m.onDeleteContact);
+  const hasMore = Boolean(m.who) || Boolean(m.customer) || Boolean(m.priority) || Boolean(m.onTags) || m.hold.available || m.canExport || Boolean(m.onDeleteContact);
   return (
     <div className="flex items-center gap-2 border-b p-3" data-testid="thread-header">
       <PlainButton variant="ghost" size="icon-sm" className="-ml-1 shrink-0 lg:hidden" aria-label="Back to conversations" onClick={onBack}>
@@ -79,6 +81,7 @@ export function ThreadHeader({
               </PlainButton>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
+              {m.who && <DropdownMenuItem disabled={m.who.disabled} onSelect={m.who.onSelect}>{m.who.label}</DropdownMenuItem>}
               {m.customer && (
                 <>
                   <DropdownMenuItem className="xl:hidden" onSelect={m.customer.onToggle}>

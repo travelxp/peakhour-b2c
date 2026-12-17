@@ -34,7 +34,7 @@ export function WhoLine({
   action,
   note,
 }: {
-  who: "ai" | "team" | "me";
+  who: "ai" | "team" | "me" | "person";
   needs: string;
   /** What the assistant noted the shopper needs: kept in view while a person holds the chat (`me`), where the line would otherwise drop it. */
   note?: string | null;
@@ -51,7 +51,7 @@ export function WhoLine({
       </>
     ) : (
       <>
-        {person ? `${person} is replying. The assistant is paused.` : "You’re replying. The assistant is paused."}
+        {who === "person" ? "With a person. The assistant is paused." : person ? `${person} is replying. The assistant is paused.` : "You’re replying. The assistant is paused."}
         {note && (
           <>
             {" "}

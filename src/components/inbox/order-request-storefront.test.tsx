@@ -81,6 +81,11 @@ describe("the card on a website chat", () => {
     expect(labels()).toEqual(["Allow", "Decline"]);
     expect(card()!.textContent).toContain("Asked in the chat on your website.");
   });
+  it("keeps what the shopper needs in view under the request", async () => {
+    await open(sf({ handOverNote: { text: "bulk price for 12 hampers", at } }));
+    expect(card()).not.toBeNull();
+    expect(host.querySelector('[data-testid="reply-line-needs"]')!.textContent).toContain("Needs: bulk price for 12 hampers");
+  });
   it("draws nothing for an older api or a malformed request", async () => {
     await open(sf({ orderRequest: undefined }));
     expect(card()).toBeNull();

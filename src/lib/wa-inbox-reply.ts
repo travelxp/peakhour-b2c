@@ -190,6 +190,16 @@ function dmReplyingAsLine(threadId: string, channel: DmThreadChannel, pages: Rea
   return linked.length === 1 ? `Replying as @${linked[0]} on Instagram` : "Replying on Instagram";
 }
 
+/**
+ * Which Page or Instagram account a Messenger or Instagram reply goes from, short ("Acme Coffee", "@brand"), ONLY when the business has more than one
+ * connected Page (one is obvious). Null when the name is not certain (see {@link dmReplyingAsLine}) or the thread is not a Messenger or Instagram one.
+ */
+export function replyViaName(threadId: string, pages: ReadonlyArray<DmPageLike> | null | undefined): string | null {
+  const dm = dmChannelOfThread(threadId);
+  if (!dm || !pages || pages.length < 2) return null;
+  return /^Replying as (.+) on (Messenger|Instagram)$/.exec(dmReplyingAsLine(threadId, dm, pages))?.[1] ?? null;
+}
+
 /** The channel a saved reply is scoped to for this thread: the picker shows the replies for it and the ones with no scope. */
 export function savedReplyChannelFor(threadId: string): "whatsapp" | "facebook" | "instagram" {
   const dm = dmChannelOfThread(threadId);

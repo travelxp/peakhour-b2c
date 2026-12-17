@@ -479,3 +479,20 @@ describe("the Console's conversation chips", () => {
     expect(filtersOfChip("waiting")).toEqual({ status: "waiting", assignee: "all" });
   });
 });
+
+describe("the team's time zone is the business's own (India time when it has none)", () => {
+  it("a UK business reads UK time, in winter and in summer; none set reads India time", async () => {
+    const { setTeamTimeZone } = await import("@/lib/team-time-zone");
+    try {
+      setTeamTimeZone("Europe/London");
+      expect(clockLabel("2026-12-17T12:14:00.000Z")).toBe("12:14 pm");
+      expect(clockLabel("2026-06-17T12:14:00.000Z")).toBe("1:14 pm");
+      setTeamTimeZone(undefined);
+      expect(clockLabel("2026-12-17T12:14:00.000Z")).toBe("5:44 pm");
+      setTeamTimeZone("Not/AZone");
+      expect(clockLabel("2026-12-17T12:14:00.000Z")).toBe("5:44 pm");
+    } finally {
+      setTeamTimeZone(undefined);
+    }
+  });
+});
