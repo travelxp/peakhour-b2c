@@ -12,7 +12,8 @@ const BUYING: readonly RegExp[] = [
   /\bprice(s|d)?\b/i,
   /\bpricing\b/i,
   /\bcost(s)?\b.*\?/i,
-  /\bdo you (do|have|offer|sell|ship|deliver|make)\b/i,
+  // "do you deliver to Pune?" is a question a saved reply answers, not a sale: only what asks to buy or for a made-to-order job counts
+  /\bdo you (do|have|offer|sell|make)\b/i,
   /\bcan (i|we) (buy|order|get|book)\b/i,
   /\bwhere (can|do) (i|we) (buy|order|get)\b/i,
   /\b(bulk|wholesale|corporate) (order|orders|gift|gifts|pricing|rates?)\b/i,

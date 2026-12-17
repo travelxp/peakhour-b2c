@@ -75,6 +75,20 @@ export function newActionKey(): Record<string, string> {
   return { "Idempotency-Key": `click-${typeof globalThis.crypto?.randomUUID === "function" ? globalThis.crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`}` };
 }
 
+/**
+ * Sends made inside `whileKeepalive` ask the browser to finish them even when the page is going away (`fetch` keepalive). Used by a reply that was waiting out its Undo window when the tab closes.
+ * A counter, not a flag, so two sends in flight never switch each other off.
+ */
+let keepaliveDepth = 0;
+export async function whileKeepalive<T>(fn: () => Promise<T>): Promise<T> {
+  keepaliveDepth++;
+  try {
+    return await fn();
+  } finally {
+    keepaliveDepth--;
+  }
+}
+
 /** Clear the cached CSRF token (e.g. after a CSRF rejection). */
 export function clearCsrfToken(): void {
   csrfToken = null;
@@ -160,6 +174,7 @@ class ApiClient {
     const res = await fetch(url, {
       credentials: "include",
       ...fetchOptions,
+      ...(keepaliveDepth > 0 ? { keepalive: true } : {}),
       headers,
     });
 
