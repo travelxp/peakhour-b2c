@@ -4,7 +4,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const h = vi.hoisted(() => ({ routes: {} as Record<string, () => unknown>, studio: false, calls: [] as string[] }));
+const h = vi.hoisted(() => ({ routes: {} as Record<string, () => unknown>, studio: false, studioError: false, calls: [] as string[], bodies: [] as Array<[string, unknown]>, toasts: [] as string[] }));
+vi.mock("sonner", () => ({ toast: { error: (m: string) => h.toasts.push(m), success: (m: string) => h.toasts.push(m) } }));
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard/content/plan", useRouter: () => ({ replace: () => undefined }), useSearchParams: () => new URLSearchParams() }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...r }: { href: string; children: React.ReactNode }) => <a href={href} {...r}>{children}</a> }));
@@ -14,7 +15,7 @@ vi.mock("@/hooks/use-url-param", async () => {
 });
 vi.mock("@/hooks/use-feature", () => ({ useFeature: () => ({ allowed: h.studio }) }));
 vi.mock("@/hooks/use-role-abilities", () => ({ useRoleNote: () => null }));
-vi.mock("@/hooks/use-studio", () => ({ usePostIdeas: () => ({ data: h.studio ? { ideas: [{ id: "s1", kind: "carousel", reason: "2 pictures are in your shortlist.", products: [{ title: "Hamper" }], facts: {} }] } : undefined, refetch: () => undefined, isError: false }) }));
+vi.mock("@/hooks/use-studio", () => ({ usePostIdeas: () => ({ data: h.studio ? { ideas: [{ id: "s1", kind: "carousel", reason: "2 pictures are in your shortlist.", products: [{ title: "Hamper" }], facts: {} }] } : undefined, refetch: () => undefined, isError: h.studioError }) }));
 vi.mock("@/lib/api/creative", () => ({ creativeApi: { dismissPostIdea: async () => ({}) } }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "o" }, business: { _id: "b" } }) }));
 vi.mock("@/components/dashboard/action-cost", () => ({ ActionCostShort: ({ prefix = "" }: { prefix?: string }) => <>{prefix}40 Peaks</>, ActionCost: () => null }));
@@ -27,7 +28,7 @@ vi.mock("@/lib/api", async (orig) => {
     if (!key) throw new Error(`no route ${path}`);
     return h.routes[key]();
   };
-  return { ...real, newActionKey: () => ({}), api: { get: call, post: call, put: call, patch: call, delete: call } };
+  return { ...real, newActionKey: () => ({}), api: { get: call, post: async (path: string, body?: unknown) => { h.bodies.push([path, body]); return call(path); }, put: call, patch: call, delete: call } };
 });
 
 const Page = (await import("./page")).default;
@@ -40,6 +41,9 @@ beforeEach(() => {
   document.body.appendChild(container);
   root = createRoot(container);
   h.studio = false;
+  h.studioError = false;
+  h.bodies = [];
+  h.toasts = [];
   h.calls = [];
   h.routes = {
     "/v1/content/ideas?stage=idea": () => [{ _id: "i1", title: "Christmas hamper guide", origin: "holiday", reasonLine: "Orders must ship by 18 Dec.", goalFit: ["sales"] }],
@@ -111,6 +115,35 @@ describe("Content > Plan > Ideas", () => {
     const run = [...container.querySelectorAll('[data-slot="press-box"] button')].find((b) => b.textContent?.startsWith("Plan my week")) as HTMLButtonElement;
     expect(run.disabled).toBe(true);
     expect(container.querySelector('[data-slot="press-box"] [role="alert"]')).not.toBeNull();
+  });
+
+  it("Plan my week sends the quoted price, and a 409 PRICE_CHANGED shows the new price and asks again", async () => {
+    const { ApiError } = await import("@/lib/api");
+    h.routes["/v1/content/plan/week"] = () => ({ weekStart: "2026-12-14", goal: "sales", postCount: 5, weeklyPlanOn: false, nextIdeasAt: null, weeklyPrice: { action: "x", peaks: 40 }, days: [{ date: "2026-12-14", items: [] }], newIdeaIds: [] });
+    await mount();
+    await press(button("Plan my week"));
+    const run = () => [...container.querySelectorAll('[data-slot="press-box"] button')].find((b) => b.textContent?.startsWith("Plan my week")) as HTMLButtonElement;
+    await press(run());
+    expect(h.bodies.find(([p]) => p === "/v1/content/plan/week")?.[1]).toMatchObject({ goal: "sales", postCount: 5, acceptedPricePeaks: 40 });
+    h.routes["/v1/content/plan/week"] = () => { throw new ApiError("PRICE_CHANGED", "changed", 409, undefined, { pricePeaks: 55 }); };
+    await press(button("Plan my week"));
+    await press(run());
+    expect(h.toasts.at(-1)).toContain("The price changed to 55 Peaks");
+  });
+
+  it("a Studio load error is its own block, whether or not the list has rows", async () => {
+    h.studio = true;
+    h.studioError = true;
+    await mount();
+    expect(container.textContent).toContain("your Studio ideas");
+    expect(container.textContent).toContain("Christmas hamper guide");
+  });
+
+  it("never promises Monday: the day is the weekly plan's own, and with it off the promise is when you ask", async () => {
+    h.routes["/v1/content/ideas?stage=idea"] = () => [];
+    await mount();
+    expect(container.textContent).toContain("New ideas when you ask");
+    expect(container.textContent).not.toContain("every Monday");
   });
 
   it("a b2c deployed before the api cannot show a started or archived idea as an idea", async () => {

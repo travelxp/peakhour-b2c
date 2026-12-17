@@ -72,11 +72,16 @@ function GetIdeasForm({
   const [progress, setProgress] = useState<{ step: number; label: string; hint?: string } | null>(null);
   const [result, setResult] = useState<{ count: number; ideas: { topic: string }[] } | null>(null);
 
+  // held in a ref so a parent that passes a new function each render cannot fire the cleanup (and release a running form's hold) between runs
+  const onBusyRef = useRef(onBusy);
   useEffect(() => {
-    onBusy?.(running);
-    // the form leaving (box closed, row gone) must never leave its row's button held
-    return () => onBusy?.(false);
-  }, [running, onBusy]);
+    onBusyRef.current = onBusy;
+  });
+  useEffect(() => {
+    onBusyRef.current?.(running);
+  }, [running]);
+  // the form leaving (box closed, row gone) must never leave its row's button held
+  useEffect(() => () => onBusyRef.current?.(false), []);
   const run = useCallback(async () => {
     if (running) return;
     setRunning(true);

@@ -59,3 +59,13 @@ describe("prefetch", () => {
     expect(planIdeasQuery.queryKey).toEqual([...planKeys.ideas]);
   });
 });
+
+describe("ideasCadence", () => {
+  it("names the plan's own weekday, never a fixed one, and promises nothing when the plan is off", async () => {
+    const { ideasCadence } = await import("./plan-view");
+    expect(ideasCadence(true, 2)).toBe("New ideas every Tuesday");
+    expect(ideasCadence(true, undefined)).toBe("New ideas every week");
+    expect(ideasCadence(false, 1)).toBe("New ideas when you ask");
+    expect(ideasCadence(undefined, 1)).toBe("New ideas when you ask");
+  });
+});

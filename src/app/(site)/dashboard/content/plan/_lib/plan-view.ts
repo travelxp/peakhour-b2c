@@ -44,3 +44,11 @@ const SKIP_WHY: Record<string, string> = {
   already_planned: "already in this week's plan",
 };
 export const skipReason = (r: string): string => SKIP_WHY[r] ?? "skipped";
+
+/** When new ideas come, from the plan's own weekday: never a fixed day. With the weekly plan off there is no weekly promise. */
+export function ideasCadence(weeklyPlanOn: boolean | undefined, weekday: number | undefined): string {
+  if (!weeklyPlanOn) return "New ideas when you ask";
+  const day = WEEKDAY_NAME[(weekday ?? 0) - 1];
+  return day ? `New ideas every ${day}` : "New ideas every week";
+}
+const WEEKDAY_NAME = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];

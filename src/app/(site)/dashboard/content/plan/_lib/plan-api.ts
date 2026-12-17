@@ -138,6 +138,6 @@ export const planApi = {
     return api.get<PlanBoard>(`/v1/content/plan/board${qs ? `?${qs}` : ""}`);
   },
   setGoal: (goal: WeekGoal) => api.put<{ goal: WeekGoal }>("/v1/content/plan/goal", { goal }),
-  planWeek: (body: { goal: WeekGoal; postCount: 3 | 5 | 7 }, headers: Record<string, string>) => api.post<{ week: PlanWeek; newIdeaIds: string[] }>("/v1/content/plan/week", body, headers),
+  planWeek: (body: { goal: WeekGoal; postCount: 3 | 5 | 7; acceptedPricePeaks?: number }, headers: Record<string, string>) => api.post<{ week: PlanWeek; newIdeaIds: string[] }>("/v1/content/plan/week", body, headers),
   backToIdeas: (kind: string, id: string) => api.post<{ record: PlanRecord }>(`/v1/content/plan/records/${kind}/${id}/back-to-ideas`),
 };

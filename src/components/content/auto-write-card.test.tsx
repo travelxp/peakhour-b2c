@@ -446,3 +446,33 @@ describe("the weekly plan's new-ideas price", () => {
     expect(h.put.mock.calls[0]![1].jobs.weekly_plan).toEqual({ enabled: true, acceptedPricePeaks: 225 });
   });
 });
+
+describe("the monthly limit also covers the weekly ideas", () => {
+  const ideas40 = (s: AutoWriteStatus): AutoWriteStatus => ({ ...s, weeklyIdeas: { acceptedPricePeaks: null, pricePeaks: 40, needsReaccept: false } });
+
+  it("a limit that covers a draft but not a month of new ideas cannot be accepted, and says why", async () => {
+    await mount(ideas40(status()));
+    await click(sw("weekly_plan"));
+    // 40 a week is 174 a month (4.35 weeks): 225 + 174 = 399 is the least
+    await type(dialog()!.querySelector<HTMLInputElement>("#auto-write-confirm-limit")!, "300");
+    expect(dialog()!.textContent).toContain("The limit must cover one draft and a month of new ideas (about 174 Peaks).");
+    expect(button("Yes, turn on")!.disabled).toBe(true);
+    await type(dialog()!.querySelector<HTMLInputElement>("#auto-write-confirm-limit")!, "399");
+    expect(button("Yes, turn on")!.disabled).toBe(false);
+  });
+
+  it("the drafts count is what is left after the ideas", async () => {
+    await mount(ideas40(status()));
+    await click(sw("weekly_plan"));
+    await type(dialog()!.querySelector<HTMLInputElement>("#auto-write-confirm-limit")!, "1,000");
+    // 1000 - 174 = 826, so 3 drafts of 225
+    expect(dialog()!.textContent).toContain("after about 174 Peaks a month for new ideas, 3 drafts");
+  });
+
+  it("another job's limit does not include the ideas while the weekly plan is off", async () => {
+    await mount(ideas40(status()));
+    await click(sw("new_blog_post"));
+    await type(dialog()!.querySelector<HTMLInputElement>("#auto-write-confirm-limit")!, "225");
+    expect(button("Yes, turn on")!.disabled).toBe(false);
+  });
+});

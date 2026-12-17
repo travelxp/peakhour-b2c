@@ -26,7 +26,9 @@ import { CONTENT_CALENDAR, CONTENT_CREATE } from "@/lib/content-nav";
 import { formatRelative } from "@/lib/scheduler/format";
 import { comingUp, fromStudio, type SeasonalEventRow } from "@/lib/plan-ideas";
 import { GOAL_LABEL, GOAL_SHORT, STAGE_WORD, planApi, planKeys, type PlanIdeaRow, type PlanWeek, type WeekGoal } from "./_lib/plan-api";
-import { dayName, filterCounts, filterPlanIdeas, originLabel, skipReason, type IdeaFilter } from "./_lib/plan-view";
+import { useAutoWrite } from "@/components/content/auto-write-card";
+import { usePlanCadence } from "./_lib/use-plan-cadence";
+import { ideasCadence, dayName, filterCounts, filterPlanIdeas, originLabel, skipReason, type IdeaFilter } from "./_lib/plan-view";
 import { PlanTabs } from "./_components/plan-tabs";
 import { PressBox } from "./_components/press-box";
 
@@ -101,6 +103,7 @@ function Plan() {
   });
 
   const loading = ideas.isPending && !ideas.data;
+  const cadence = usePlanCadence();
   // One price, from the api's rate card, shown on the button and again in the box (the same query, so they can never differ).
   const quote = useQuery({ queryKey: planKeys.quote, queryFn: planApi.quote, staleTime: 60_000, retry: false });
   const weekPriceLabel = quote.data ? ` · ${quote.data.peaks} Peaks` : "";
@@ -109,7 +112,7 @@ function Plan() {
     <PageShell width="wide">
       <PageHeader
         title="Plan"
-        description="Post ideas for this week's goal. New ideas come every Monday, and on the same day when something big happens."
+        description={`Post ideas for this week's goal. ${cadence}, and on the same day when something big happens.`}
         actions={
           <>
             <Button ref={addRef} type="button" variant="outline" aria-expanded={adding} onClick={() => setAdding((v) => !v)}>
@@ -154,16 +157,15 @@ function Plan() {
 
       <div className="grid items-start gap-3.5 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-2.5">
+          {studio.allowed && studioIdeas.isError ? <ErrorState what="your Studio ideas" onRetry={() => void studioIdeas.refetch()} /> : null}
           {loading ? (
             <LoadingState shape="list" label="Loading your ideas" />
           ) : ideas.isError ? (
             <ErrorState what="your ideas" onRetry={() => void ideas.refetch()} />
-          ) : studio.allowed && studioIdeas.isError && shown.length === 0 ? (
-            <ErrorState what="your Studio ideas" onRetry={() => void studioIdeas.refetch()} />
           ) : shown.length === 0 ? (
             <EmptyState
               title={rows.length === 0 ? "No ideas yet" : "Nothing matches"}
-              text={rows.length === 0 ? "New ideas come every Monday. Add one of your own, or plan your week to get some now." : "Try another filter or clear the search."}
+              text={rows.length === 0 ? `${cadence}. Add one of your own, or plan your week to get some now.` : "Try another filter or clear the search."}
             />
           ) : (
             shown.map((idea) => <IdeaRow key={idea._id} idea={idea} busy={setAside.isPending && setAside.variables?._id === idea._id} onSetAside={() => setAside.mutate(idea)} />)
@@ -229,13 +231,23 @@ function PlanMyWeekBox({ open, onClose, weekNote, week, quote, returnFocusTo }: 
   const chosenGoal = goal || week?.goal || "";
   const chosenCount = count || week?.postCount || 0;
   const run = useMutation({
-    mutationFn: () => planApi.planWeek({ goal: chosenGoal as WeekGoal, postCount: chosenCount as 3 | 5 | 7 }, newActionKey()),
+    // the price on screen is the price accepted: the api refuses it (409 PRICE_CHANGED) if the rate card moved
+    mutationFn: () => planApi.planWeek({ goal: chosenGoal as WeekGoal, postCount: chosenCount as 3 | 5 | 7, ...(quote.data ? { acceptedPricePeaks: quote.data.peaks } : {}) }, newActionKey()),
     onSuccess: (res) => {
       void qc.invalidateQueries({ queryKey: planKeys.all });
       toast.success(res.newIdeaIds.length ? `Week planned. ${res.newIdeaIds.length} new ${res.newIdeaIds.length === 1 ? "idea" : "ideas"} for empty days.` : "Week planned from your ideas.");
       onClose();
     },
-    onError: (e) => toast.error(e instanceof ApiError && e.message ? e.message : "Couldn't plan your week. No Peaks were used."),
+    onError: (e) => {
+      if (e instanceof ApiError && e.code === "PRICE_CHANGED") {
+        void qc.invalidateQueries({ queryKey: planKeys.quote });
+        const d = e.details as { pricePeaks?: unknown; peaks?: unknown } | undefined;
+        const now = typeof d?.pricePeaks === "number" ? d.pricePeaks : typeof d?.peaks === "number" ? d.peaks : null;
+        toast.error(now !== null ? `The price changed to ${now} Peaks. Check it and plan again. No Peaks were used.` : "The price changed. Check the new price and plan again. No Peaks were used.");
+        return;
+      }
+      toast.error(e instanceof ApiError && e.message ? e.message : "Couldn't plan your week. No Peaks were used.");
+    },
   });
   return (
     <PressBox open={open} onClose={onClose} label="Plan my week" returnFocusTo={returnFocusTo}>
@@ -262,7 +274,7 @@ function PlanMyWeekBox({ open, onClose, weekNote, week, quote, returnFocusTo }: 
       </div>
       {week && !week.weeklyPlanOn ? (
         <p className="text-sm text-muted-foreground">
-          Want this every Monday? <Link className="underline" href="/dashboard/settings/autonomy">Turn on the weekly plan</Link>{week.weeklyPrice.peaks != null ? ` · ${week.weeklyPrice.peaks} Peaks a week` : ""}
+          Want this every week? <Link className="underline" href="/dashboard/settings/autonomy">Turn on the weekly plan</Link>{week.weeklyPrice.peaks != null ? ` · ${week.weeklyPrice.peaks} Peaks a week` : ""}
         </p>
       ) : null}
     </PressBox>
@@ -351,6 +363,8 @@ const INPUT_NAME = { customer_questions: "Customer questions", goal_and_growth: 
 function WhereIdeasComeFrom() {
   const inputs = useQuery({ queryKey: planKeys.inputs, queryFn: planApi.inputs, staleTime: 60_000, retry: false });
   const d = inputs.data;
+  const write = useAutoWrite();
+  const cadenceText = ideasCadence(d?.cadence.weeklyPlanOn, write.data?.weeklyPlan?.weekday);
   return (
     <Card id="plan-inputs" title="Where ideas come from">
       {inputs.isError ? (
@@ -361,7 +375,7 @@ function WhereIdeasComeFrom() {
         <>
           <p className="text-sm text-muted-foreground">
             {/* new ideas come on a Monday in the business's own time, so the day is stated, never worked out in the viewer's zone */}
-            {d.cadence.weeklyPlanOn && d.cadence.nextIdeasAt ? "New ideas next Monday. " : "New ideas only when you ask. "}
+            {cadenceText}. 
             {d.cadence.signalIdeasThisWeek} of {d.cadence.signalIdeasMax} same-day ideas used this week.
           </p>
           <ul className="divide-y">

@@ -30,7 +30,10 @@ import {
   acceptanceFor,
   autoWriteErrorMessage,
   confirmSentence,
+  ideasMonthPeaks,
   ideasPriceLine,
+  limitBelowText,
+  limitFloor,
   needsReacceptFor,
   parseCap,
   pauseLine,
@@ -88,10 +91,14 @@ export function AutoWriteCardView(p: ViewProps) {
   const confirmCap = parseCap(p.confirmLimitText);
   const askingPrice = asking?.pricePerDraftPeaks ?? null;
   // The limit must cover a draft of every job that is on, and of the one being asked about (the api checks the same).
-  const dearest = Math.max(0, ...status.jobs.filter((j) => j.enabled || j.job === p.confirming).map((j) => j.pricePerDraftPeaks ?? 0));
+  const ddraft = Math.max(0, ...status.jobs.filter((j) => j.enabled || j.job === p.confirming).map((j) => j.pricePerDraftPeaks ?? 0));
+  // The weekly plan's Monday ideas are reserved under the same monthly limit, so when it is on (or being turned on) the limit must also cover a month of them.
+  const planInPlay = status.jobs.some((j) => j.job === "weekly_plan" && (j.enabled || p.confirming === "weekly_plan"));
+  const ideasMonth = planInPlay ? ideasMonthPeaks(status.weeklyIdeas?.pricePeaks) : 0;
+  const dearest = limitFloor(ddraft, ideasMonth);
   // What the dialog says: the sentence when the limit is good, otherwise WHY Yes is greyed out (a bad number, or one below a draft). Nothing while it is closed.
   const askingIdeas = asking?.job === "weekly_plan" ? ideasPriceLine(status.weeklyPlan.weekday, status.weeklyIdeas?.pricePeaks) : null;
-  const confirmText = !asking ? "" : confirmCap === null ? AUTO_WRITE_COPY.limitInvalid : askingPrice === null ? AUTO_WRITE_COPY.noPrice : confirmCap < dearest ? AUTO_WRITE_COPY.limitBelowPrice : confirmSentence(asking.label, askingPrice, confirmCap, askingIdeas);
+  const confirmText = !asking ? "" : confirmCap === null ? AUTO_WRITE_COPY.limitInvalid : askingPrice === null ? AUTO_WRITE_COPY.noPrice : confirmCap < dearest ? limitBelowText(ideasMonth) : confirmSentence(asking.label, askingPrice, confirmCap, askingIdeas, asking.job === "weekly_plan" ? ideasMonth : 0);
   const limitBelow = limitCap !== null && limitCap < dearest;
   const showLimit = p.canChange && (status.monthlyCapPeaks !== null || status.jobs.some((j) => j.enabled));
   return (
@@ -228,7 +235,7 @@ export function AutoWriteCardView(p: ViewProps) {
             </Button>
             {limitBelow ? (
               <p role="status" className="basis-full text-xs text-muted-foreground" data-testid="auto-write-limit-hint">
-                {AUTO_WRITE_COPY.limitBelowPrice}
+                {limitBelowText(ideasMonth)}
               </p>
             ) : null}
           </div>

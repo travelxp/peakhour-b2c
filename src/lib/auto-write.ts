@@ -120,6 +120,24 @@ export function priceChangedMessage(err: unknown): string | null {
   return `The price changed${parts.length ? `: ${parts.join(", and ")}` : ""}. Check it and turn it on again to accept.`;
 }
 
+/** Weeks in a month, as Peakhour reserves them: the Monday ideas are charged under the same monthly limit, about 4.35 times a month. */
+export const WEEKS_PER_MONTH = 4.35;
+
+/** What a month of the weekly plan's new ideas reserves from the limit, whole Peaks, rounded up; 0 when there is no ideas price. */
+export function ideasMonthPeaks(weeklyPricePeaks: number | null | undefined): number {
+  return weeklyPricePeaks != null && weeklyPricePeaks > 0 ? Math.ceil(weeklyPricePeaks * WEEKS_PER_MONTH) : 0;
+}
+
+/** The least a limit can be: the dearest draft plus one month of new ideas. */
+export function limitFloor(dearestDraft: number, ideasMonth: number): number {
+  return dearestDraft + ideasMonth;
+}
+
+/** Why a limit is too low: one draft, and (when the weekly plan is in play) a month of new ideas as well. */
+export function limitBelowText(ideasMonth: number): string {
+  return ideasMonth > 0 ? `The limit must cover one draft and a month of new ideas (about ${peaksWord(ideasMonth)}).` : AUTO_WRITE_COPY.limitBelowPrice;
+}
+
 /** How many drafts a limit covers at a price, whole drafts only. */
 export function draftsCovered(capPeaks: number, pricePeaks: number): number {
   return pricePeaks > 0 ? Math.floor(capPeaks / pricePeaks) : 0;
@@ -178,9 +196,10 @@ export function usageLine(s: Pick<AutoWriteStatus, "usedPeaks" | "monthlyCapPeak
 }
 
 /** The one plain sentence in the confirmation: the job, the price, the limit, and that nothing posts without an OK. */
-export function confirmSentence(label: string, price: number, cap: number, ideasLine?: string | null): string {
-  const n = draftsCovered(cap, price);
-  return `${label}: each draft costs ${peaksWord(price)}, charged only when the draft is written.${ideasLine ? ` ${ideasLine}.` : ""} Peakhour will stop at ${peaksWord(cap)} a month, which is ${n} ${n === 1 ? "draft" : "drafts"}. Nothing is posted until you say OK.`;
+export function confirmSentence(label: string, price: number, cap: number, ideasLine?: string | null, ideasMonth = 0): string {
+  const n = draftsCovered(Math.max(0, cap - ideasMonth), price);
+  const after = ideasMonth > 0 ? `, after about ${peaksWord(ideasMonth)} a month for new ideas,` : "";
+  return `${label}: each draft costs ${peaksWord(price)}, charged only when the draft is written.${ideasLine ? ` ${ideasLine}.` : ""} Peakhour will stop at ${peaksWord(cap)} a month, which is${after} ${n} ${n === 1 ? "draft" : "drafts"}. Nothing is posted until you say OK.`;
 }
 
 /** The api's own sentence when it sent one, else a next step: never a bare code. */

@@ -342,7 +342,7 @@ export default function SeasonalEventsPage() {
   // the index of the event being edited.
   const [editorOpen, setEditorOpen] = useState(false);
   // The "Get ideas" box of ONE row, opened by that row's button only.
-  const [ideasFor, setIdeasFor] = useState<number | null>(null);
+  const [ideasFor, setIdeasFor] = useState<string | null>(null);
   const ideasBtn = useRef<HTMLElement | null>(null);
   // A paid run is going: no row can open another box (it would unmount the running form and lose its result)
   const [ideasBusy, setIdeasBusy] = useState(false);
@@ -547,13 +547,13 @@ export default function SeasonalEventsPage() {
           ) : (
             visibleEvents.map(({ event: e, originalIndex, dateInfo }) => (
               <EventRow
-                key={`${e.name}-${originalIndex}`}
+                key={eventKey(e)}
                 event={e}
                 dateInfo={dateInfo}
                 onEdit={() => openEditor(originalIndex)}
                 onDelete={() => setDeleteIndex(originalIndex)}
-                onGetIdeas={(btn) => { ideasBtn.current = btn; setIdeasFor(originalIndex); }}
-                ideasOpen={ideasFor === originalIndex}
+                onGetIdeas={(btn) => { ideasBtn.current = btn; setIdeasFor(eventKey(e)); }}
+                ideasOpen={ideasFor === eventKey(e)}
                 ideasBusy={ideasBusy}
                 onIdeasBusy={setIdeasBusy}
                 onCloseIdeas={() => setIdeasFor(null)}
@@ -729,12 +729,13 @@ function EventRow({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={onEdit}>
+            <DropdownMenuItem disabled={ideasBusy && ideasOpen} onClick={onEdit}>
               <Pencil className="mr-2 size-4" />
               Edit
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem
+              disabled={ideasBusy && ideasOpen}
               onClick={onDelete}
               className="text-destructive focus:text-destructive"
             >
@@ -758,7 +759,10 @@ function EventRow({
   );
 }
 
-/** Ideas are made only for a date that is going ahead: a postponed or cancelled one makes none. */
+/** A row's stable id: its name and month (the list has no id, and its index moves when a row is added or removed). */
+const eventKey = (e: Pick<SeasonalEvent, "name" | "month">): string => `${e.name}|${e.month}`;
+
+/** Ideas are made only for a date that is going ahead. A postponed or cancelled one makes none, and neither does a tentative one: "No ideas until you say the date is sure" (the approved design). */
 function canGetIdeas(e: SeasonalEvent): boolean {
   return e.status !== "postponed" && e.status !== "cancelled" && e.status !== "tentative";
 }

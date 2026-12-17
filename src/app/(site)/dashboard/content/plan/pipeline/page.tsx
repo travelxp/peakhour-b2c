@@ -17,6 +17,7 @@ import { formatRelative } from "@/lib/scheduler/format";
 import { useRoleNote } from "@/hooks/use-role-abilities";
 import { useUrlParam } from "@/hooks/use-url-param";
 import { STAGE_LABEL, planApi, planKeys, type PlanRecord, type PlanStage } from "../_lib/plan-api";
+import { usePlanCadence } from "../_lib/use-plan-cadence";
 import { backBanner, type BoardFilter } from "../_lib/board-view";
 import { GetIdeasBox } from "../_components/get-ideas-box";
 import { PlanTabs } from "../_components/plan-tabs";
@@ -39,6 +40,7 @@ export default function PlanByStagePage() {
   const [deleting, setDeleting] = useState<PlanRecord | null>(null);
   const ideasRef = useRef<HTMLButtonElement>(null);
   const ideasNote = useRoleNote("edit", "get ideas");
+  const cadence = usePlanCadence();
   const filter: BoardFilter = (FILTERS as string[]).includes(filterParam) ? (filterParam as BoardFilter) : "all";
 
   // Kept, Stuck over 5 days and the search run on the api over every record, so a match past the first 20 in a column is never hidden.
@@ -117,7 +119,7 @@ export default function PlanByStagePage() {
       ) : total === 0 && (filter !== "all" || q.trim()) ? (
         <EmptyState title="Nothing matches" text="Try another filter or clear the search." />
       ) : total === 0 ? (
-        <EmptyState title="No ideas yet" text="New ideas come every Monday. Ask Peakhour for the first batch, or add one of your own." action={<Button disabled={!!ideasNote} title={ideasNote ?? undefined} onClick={() => setIdeasBox(true)}>Get ideas</Button>} />
+        <EmptyState title="No ideas yet" text={`${cadence}. Ask Peakhour for the first batch, or add one of your own.`} action={<Button disabled={!!ideasNote} title={ideasNote ?? undefined} onClick={() => setIdeasBox(true)}>Get ideas</Button>} />
       ) : (
         <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-5">
           {columns.map((col) => (
