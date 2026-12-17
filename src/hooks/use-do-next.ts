@@ -48,7 +48,7 @@ export function withoutJob(data: DoNextWire, key: string): DoNextWire {
 export function useJobActions() {
   const qc = useQueryClient();
   const { business } = useAuth();
-  const base = doNextKey(business?._id);
+  const base = React.useMemo(() => doNextKey(business?._id), [business?._id]);
   return React.useCallback(
     async (job: DoNextJobWire, action: Exclude<JobAction, "clear">) => {
       await qc.cancelQueries({ queryKey: base });

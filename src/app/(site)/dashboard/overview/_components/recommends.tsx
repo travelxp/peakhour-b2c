@@ -43,7 +43,7 @@ export function Recommends({ ideas, status, onRetry, drop, restore, send }: Prop
     drop(idea.key);
     try {
       await send({ key: idea.key, action: "ignore", reason });
-      toast("Thanks. Your next ideas will use this.", { duration: 5000, action: { label: "Undo", onClick: () => void send({ key: idea.key, action: "clear" }).finally(restore) } });
+      toast("Thanks. Your next ideas will use this.", { duration: 5000, action: { label: "Undo", onClick: () => void send({ key: idea.key, action: "clear" }).catch(() => toast.error("Couldn't undo that.")).finally(restore) } });
     } catch {
       restore();
       toast.error("Couldn't save that. The idea is still here.");
@@ -53,7 +53,7 @@ export function Recommends({ ideas, status, onRetry, drop, restore, send }: Prop
     drop(idea.key);
     try {
       await send({ key: idea.key, action: "later" });
-      toast("Back in 7 days.", { duration: 5000, action: { label: "Undo", onClick: () => void send({ key: idea.key, action: "clear" }).finally(restore) } });
+      toast("Back in 7 days.", { duration: 5000, action: { label: "Undo", onClick: () => void send({ key: idea.key, action: "clear" }).catch(() => toast.error("Couldn't undo that.")).finally(restore) } });
     } catch {
       restore();
       toast.error("Couldn't save that. The idea is still here.");

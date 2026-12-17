@@ -68,7 +68,7 @@ export function Performance({ tiles, days, compare, updated, loading, empty }: {
       <div className="flex flex-wrap items-center gap-2.5">
         <h2 className="font-display text-[0.9375rem] font-semibold">Business performance</h2>
         <span className="min-w-28 flex-1 text-sm text-muted-foreground">{[compare ? `compared with the ${days} days before` : null, updated].filter(Boolean).join(" · ")}</span>
-        <WindowPicker compare={false} />
+        <WindowPicker compare={false} custom={false} />
       </div>
       {loading ? (
         <div role="status" aria-label="Loading business performance" className="grid gap-2.5 [grid-template-columns:repeat(auto-fit,minmax(172px,1fr))]">

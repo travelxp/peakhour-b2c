@@ -23,15 +23,23 @@ export function DidCard({ rows, status, onRetry, windowWord, note, className }: 
       ) : status === "error" ? (
         <ErrorState what="what Peakhour did" onRetry={onRetry} />
       ) : rows.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Peakhour has not finished anything on its own in this window yet.</p>
+        // when a source could not be read, an empty list is not "nothing happened"
+        <p className="text-sm text-muted-foreground">{note ? "We could not read everything just now, so nothing is shown yet." : "Peakhour has not finished anything on its own in this window yet."}</p>
       ) : (
         <div className="grid gap-x-[18px] gap-y-1 [grid-template-columns:repeat(auto-fit,minmax(215px,1fr))]">
           {rows.map((r) => (
             <div key={r.id} className="flex min-w-0 flex-col gap-px py-1 text-sm">
               <b className="font-semibold">{r.title}</b>
-              {r.latest ? <span className="truncate text-micro text-muted-foreground">Latest: {r.latest.title}</span> : null}
-              {r.href || r.latest ? (
-                <Link href={r.latest?.href ?? r.href!} className="self-start text-micro text-state-info-on-tint hover:underline">
+              {r.latest ? (
+                <span className="truncate text-micro text-muted-foreground">
+                  Latest:{" "}
+                  <Link href={r.latest.href} className="text-state-info-on-tint hover:underline" aria-label={`Open the latest: ${r.latest.title}`}>
+                    {r.latest.title}
+                  </Link>
+                </span>
+              ) : null}
+              {r.href ? (
+                <Link href={r.href} className="self-start text-micro text-state-info-on-tint hover:underline">
                   {r.linkLabel ?? "Open"}
                   <span className="sr-only">: {r.title}</span>
                 </Link>

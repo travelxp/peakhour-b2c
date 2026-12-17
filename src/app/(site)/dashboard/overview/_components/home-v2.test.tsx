@@ -70,8 +70,13 @@ describe("What Peakhour did and Ask", () => {
     const row = { id: "r", pillar: "content" as const, title: "Published 12 posts on 2 channels", count: 12, href: "/dashboard/content/results", linkLabel: "Results", outcome: "done" as const, latest: { title: "Meet our pepper growers", href: "/dashboard/content/repurposed/1", at: "" } };
     const html = renderToStaticMarkup(<DidCard rows={[row]} status="ok" onRetry={() => {}} windowWord="last 28 days" />);
     expect(html).toContain('href="/dashboard/content/repurposed/1"');
-    expect(html).toContain("Latest: Meet our pepper growers");
+    expect(html).toContain('aria-label="Open the latest: Meet our pepper growers"');
+    expect(html).toContain('href="/dashboard/content/results"');
     expect(renderToStaticMarkup(<DidCard rows={[]} status="ok" onRetry={() => {}} windowWord="last 28 days" />)).toContain("has not finished anything");
+    // a source that could not be read is never "nothing happened"
+    const partial = renderToStaticMarkup(<DidCard rows={[]} status="ok" onRetry={() => {}} windowWord="last 28 days" note="Some of this could not be read: posts." />);
+    expect(partial).not.toContain("has not finished anything");
+    expect(partial).toContain("could not read everything");
   });
   it("names the Ask box", () => {
     expect(renderToStaticMarkup(<AskBox />)).toContain('aria-label="Ask Peakhour"');

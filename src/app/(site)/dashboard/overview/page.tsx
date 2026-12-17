@@ -14,7 +14,7 @@ import { useDoNext, useHomeIdeas, useHomeSetup, useJobActions } from "@/hooks/us
 import { useHomeTiles } from "@/hooks/use-home-tiles";
 import { useWorkLogSummary } from "@/hooks/use-work-log";
 import { displayBusinessName } from "@/lib/business-name";
-import { greeting, quickActions, selectTiles, setupPlacement, tilesWithData, updatedWord, type GaInput } from "@/lib/home-v2";
+import { greeting, quickActions, selectTiles, setupPlace, summaryStatus, tilesWithData, updatedWord, type GaInput } from "@/lib/home-v2";
 import type { BusinessApp } from "@/lib/api/business-apps";
 import { AskBox } from "./_components/ask-box";
 import { DidCard } from "./_components/did-card";
@@ -44,7 +44,9 @@ function HomePage() {
   const doNext = useDoNext("home");
   const act = useJobActions();
   const tiles = useHomeTiles(days);
-  const ga = useAnalyticsInsights();
+  // Google Analytics reads its own windows (7, 28, 30, 90): ask for the page's when it is one of them, so the tile and its change cover the same days
+  const gaDays = [7, 28, 90].includes(days) ? days : undefined;
+  const ga = useAnalyticsInsights(undefined, true, { windowDays: gaDays, compare: w.compare && gaDays !== undefined });
   const setup = useHomeSetup();
   const ideas = useHomeIdeas();
   const did = useWorkLogSummary({ window: w, author: "peakhour" });
@@ -56,16 +58,17 @@ function HomePage() {
 
   const locale = user?.preferences?.numberFormat || undefined;
   const g = ga.data;
-  const gaInput: GaInput | null = g ? { connected: g.connected, pending: g.pending, sessions: g.funnel ? g.funnel.sessions : null, prevSessions: g.digest?.hasComparison ? (g.digest.trend.sessions.prev ?? null) : null, period: g.period ?? null } : null;
-  const models = selectTiles({ tiles: tiles.data, tilesFailed: tiles.isError && !tiles.data, ga: gaInput, gaFailed: ga.isError && !ga.data, locale, compare: w.compare });
-  const place = setupPlacement(setup.data, tilesWithData(models));
+  const gaInput: GaInput | null = g ? { connected: g.connected, pending: g.pending, sessions: g.funnel ? g.funnel.sessions : null, prevSessions: g.compare?.available ? (g.compare.funnel?.sessions ?? null) : null, period: g.period ?? null, windowDays: g.windowDays ?? null } : null;
+  const models = selectTiles({ tiles: tiles.data, tilesFailed: tiles.isError && !tiles.data, ga: gaInput, gaFailed: ga.isError && !ga.data, locale, compare: w.compare, days });
+  // Setup waits for the numbers to settle, so it does not jump from the top to the bottom when they arrive
+  const settled = !tiles.isPending && !ga.isPending;
+  const place = setupPlace(settled, setup.data, tilesWithData(models));
   const fresh = setup.data?.accountsConnected === false && place === "top";
   const name = displayBusinessName(business?.name ?? org?.name) || "your business";
   const first = user?.name?.trim().split(/\s+/)[0] ?? null;
   const storeConnected = tiles.data ? tiles.data.currency !== null : null;
   const pending = discovery.data;
-  // an idea never repeats a job Do next already carries (the questions idea and the "Teach the assistant" job)
-  const shownIdeas = ideas.ideas.filter((i) => !(i.source === "questions" && doNext.jobs.some((j) => j.key === "s:faq:answers")));
+
   const setupCard = place !== "hidden" && setup.data ? <SetupCard setup={setup.data} /> : null;
 
   return (
@@ -95,10 +98,10 @@ function HomePage() {
 
       <div className="grid items-start gap-3.5 [grid-template-columns:minmax(0,1.65fr)_minmax(0,1fr)] max-[1100px]:grid-cols-1">
         <DoNextList title="Do next" jobs={doNext.jobs} status={doNext.status} failed={doNext.failed} onRetry={doNext.refetch} onAction={act} locale={locale} />
-        <Recommends ideas={shownIdeas} status={ideas.status} onRetry={ideas.refetch} drop={ideas.drop} restore={ideas.restore} send={ideas.send} />
+        <Recommends ideas={ideas.ideas} status={ideas.status} onRetry={ideas.refetch} drop={ideas.drop} restore={ideas.restore} send={ideas.send} />
       </div>
 
-      <DidCard rows={did.raw?.rows ?? []} status={did.status} onRetry={did.refetch} windowWord={w.window === "custom" ? `last ${days} days` : `last ${w.days} days`} note={did.note} />
+      <DidCard rows={did.raw?.rows ?? []} status={summaryStatus(did.status, !!did.raw)} onRetry={did.refetch} windowWord={w.window === "custom" ? `last ${days} days` : `last ${w.days} days`} note={did.note} />
 
       {place === "bottom" ? setupCard : null}
 

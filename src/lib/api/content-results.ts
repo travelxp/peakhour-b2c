@@ -46,7 +46,8 @@ export interface ContentResults {
   salesByWeek: SalesWeek[];
   /** Credited sales per channel the tagged post was published to. A channel with none is absent. */
   salesByChannel: Record<string, SalesCredit>;
-  leads: null;
+  /** Leads from content (a lead form on a social app, a buying question in a comment). Null with `leadsReason` when no social account is connected or the read failed. */
+  leads: { now: number; prev: number | null } | null;
   leadsReason: string;
   visits: null;
   visitsReason: string;

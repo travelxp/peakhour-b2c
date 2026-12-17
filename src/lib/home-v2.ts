@@ -42,7 +42,7 @@ export function lateWords(job: Pick<DoNextJobWire, "since" | "due" | "dueLabel" 
     if (!Number.isNaN(due.getTime())) {
       const left = due.getTime() - now.getTime();
       const label = job.dueLabel ?? "Due";
-      if (left <= 0) return label === "Reply by" ? "Reply is overdue" : label === "Expires" ? "Expired" : "Access has ended";
+      if (left <= 0) return label === "Reply by" ? "Reply is overdue" : label === "Expires" ? "Expired" : label === "Access ends" ? "Access has ended" : "Overdue";
       if (left < DAY) return label === "Reply by" ? `Reply in ${spanWords(left)}` : `${label} in ${spanWords(left)}`;
       return `${label} ${dayWord(due, now, locale)}`;
     }
@@ -58,11 +58,6 @@ export { LATER_WORD, LATER_TOAST, IGNORE_TOAST, canIgnore } from "@/lib/do-next-
 
 /** Do next shows five rows, then "Show N more". */
 export const DO_NEXT_SHOWN = 5;
-
-/** Header and Home read the same list: the number is the api's `total`. Pure so the test pins that Home hides nothing the header counts. */
-export function visibleJobs(jobs: readonly DoNextJobWire[], removed: ReadonlySet<string>): DoNextJobWire[] {
-  return jobs.filter((j) => !removed.has(j.key));
-}
 
 // ── Performance tiles ──────────────────────────────────────
 
@@ -85,8 +80,11 @@ export interface GaInput {
   connected: boolean;
   pending?: boolean;
   sessions: number | null;
+  /** Sessions of the window before GA's own window; only meaningful when `windowDays` equals the page window. */
   prevSessions: number | null;
   period?: string | null;
+  /** The days Google Analytics' figure covers (its own choice among 7, 28, 30, 90). */
+  windowDays?: number | null;
 }
 
 export interface TileInput {
@@ -96,6 +94,8 @@ export interface TileInput {
   gaFailed: boolean;
   locale?: string;
   compare: boolean;
+  /** The page window, in days: Google Analytics' change is shown only when it covers the same days. */
+  days?: number;
 }
 
 const nf = (n: number, locale?: string) => n.toLocaleString(locale);
@@ -139,10 +139,15 @@ export function selectTiles(i: TileInput): TileModel[] {
   const g = i.ga;
   if (i.gaFailed) out.push({ key: "visits", label: "Site visits", href: "/dashboard/website/traffic", value: null, na: "Couldn't load", note: "Trying again" });
   else if (g && g.connected && g.sessions !== null) {
-    const d = cmp ? deltaOf(g.sessions, g.prevSessions, {}) : undefined;
-    out.push({ key: "visits", label: "Site visits", href: "/dashboard/website/traffic", value: nf(g.sessions, i.locale), ...arrowless(d, cmp && g.prevSessions != null ? `from ${nf(g.prevSessions, i.locale)}` : g.period ? `Google Analytics · ${g.period}` : undefined) });
+    // GA reads its own window. Its change is shown only when that window is the page's; otherwise the tile says GA's own period and no change.
+    const sameWindow = i.days !== undefined && g.windowDays === i.days;
+    const d = cmp && sameWindow ? deltaOf(g.sessions, g.prevSessions, {}) : undefined;
+    const from = d && g.prevSessions != null ? `from ${nf(g.prevSessions, i.locale)}` : g.period ? `Google Analytics · ${g.period}` : undefined;
+    out.push({ key: "visits", label: "Site visits", href: "/dashboard/website/traffic", value: nf(g.sessions, i.locale), ...arrowless(d, from) });
   } else if (g && g.connected && g.pending) {
     out.push({ key: "visits", label: "Site visits", href: "/dashboard/website/traffic", value: null, na: "Google Analytics is still reading your site" });
+  } else if (g && g.connected && !g.pending) {
+    out.push({ key: "visits", label: "Site visits", href: "/dashboard/website/traffic", value: null, na: "No visits reported yet" });
   } else if (g && !g.connected && storeConnected) {
     out.push({ key: "visits", label: "Site visits", href: "/dashboard/integrations", value: null, na: "Connect Google Analytics" });
   }
@@ -178,6 +183,20 @@ export function setupPlacement(setup: HomeSetupWire | undefined, numbersWithData
   if (!setup || setup.relevantCount === 0) return "hidden";
   if (setup.steps.filter((s) => s.relevant).every((s) => s.done === true)) return "hidden";
   return setup.accountsConnected === true && numbersWithData >= 2 ? "bottom" : "top";
+}
+
+/** Setup waits for the numbers to settle, so it does not jump from the top to the bottom when they arrive. */
+export const setupPlace = (settled: boolean, setup: HomeSetupWire | undefined, numbersWithData: number): SetupPlace => (settled ? setupPlacement(setup, numbersWithData) : "hidden");
+
+/** A work-log read whose answer is not the summary shape is an error, never "nothing happened". */
+export const summaryStatus = (status: "ok" | "error" | "loading", hasShape: boolean): "ok" | "error" | "loading" => (status === "ok" && !hasShape ? "error" : status);
+
+/** Visits that came from posts: Google Analytics' Organic Social sessions. A reason only when Google Analytics is not connected, still reading, or could not be read. */
+export function postVisits(ga: { connected: boolean; pending?: boolean; channels?: Array<{ channel: string; sessions: number }> } | undefined, failed: boolean): { value: number } | { na: string } {
+  if (failed || !ga) return { na: "Couldn't read site visits" };
+  if (!ga.connected) return { na: "Connect Google Analytics to count visits from your posts" };
+  if (ga.pending || !ga.channels) return { na: "Google Analytics is still reading your site" };
+  return { value: ga.channels.filter((c) => /organic social/i.test(c.channel)).reduce((t, c) => t + c.sessions, 0) };
 }
 
 export const SETUP_COPY: Record<HomeSetupWire["steps"][number]["key"], { title: string; text: string; button: string; href: string }> = {
