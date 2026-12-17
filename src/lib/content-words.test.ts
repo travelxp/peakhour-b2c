@@ -19,8 +19,12 @@ describe("Content page words", () => {
     for (const jargon of ["Content Intelligence", "AI Tagged", "Content Readiness", "Ad-Ready", "Score 7+"]) {
       expect(beehiiv, jargon).not.toContain(jargon);
     }
-    expect(beehiiv).toContain("Good for ads");
-    expect(beehiiv).toContain("Rated 7 or more out of 10");
+    // NL: the counts live in the "Your old issues" card; the ad rating is named as Peakhour's guess
+    const card = read("beehiiv/_components/old-issues.tsx");
+    for (const jargon of ["Content Readiness", "Ready to reuse"]) expect(card, jargon).not.toContain(jargon);
+    expect(card).toContain("Your old issues");
+    expect(card).toContain("Good for an ad, Peakhour's guess");
+    expect(card).toContain("It is not a result from real ads.");
   });
 
   it("Sources shows no score that does not exist", () => {

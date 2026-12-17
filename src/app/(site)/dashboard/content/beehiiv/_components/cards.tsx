@@ -4,55 +4,11 @@ import { SENTIMENT_CONFIG, label } from "@/lib/content-labels";
 import { Badge } from "@/components/ui/badge";
 import { formatDate } from "@/lib/locale";
 import { type Draft } from "../columns";
+import { adRatingText } from "./old-issues";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Progress } from "@/components/ui/progress";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Share2, Info } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-
-export function KpiCard({
-  title,
-  value,
-  subtitle,
-  loading,
-  progress: progressValue,
-}: {
-  title: string;
-  value?: string | number;
-  subtitle?: string;
-  loading?: boolean;
-  progress?: number;
-}) {
-  return (
-    <Card>
-      <CardContent className="p-5">
-        {loading ? (
-          <div className="space-y-2">
-            <Skeleton className="h-3 w-24" />
-            <Skeleton className="h-8 w-16" />
-            <Skeleton className="h-3 w-32" />
-          </div>
-        ) : (
-          <>
-            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-              {title}
-            </p>
-            <p className="text-2xl font-bold mt-1">{value ?? "—"}</p>
-            {progressValue !== undefined && (
-              <Progress value={progressValue} aria-label={title} className="h-1.5 mt-2" />
-            )}
-            {subtitle && (
-              <p className="text-xs text-muted-foreground mt-1">
-                {subtitle}
-              </p>
-            )}
-          </>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
 
 export function ArticleCard({
   draft,
@@ -107,7 +63,7 @@ export function ArticleCard({
 
         {/* Ad score bar */}
         <div className="flex items-center justify-between">
-          <AdScoreBar score={t?.adPotentialScore} unprocessable={draft.unprocessable} />
+          <AdScoreBar score={t?.adPotentialScore} why={t?.adPotentialWhy} unprocessable={draft.unprocessable} />
           <span className="text-xs text-muted-foreground">
             {formatDate(draft.publishedAt, null)}
           </span>
@@ -153,9 +109,12 @@ export function ArticleCard({
 
 export function AdScoreBar({
   score,
+  why,
   unprocessable,
 }: {
   score?: number;
+  /** The reason behind the guess (whyGoodAd), shown in the tooltip. */
+  why?: string;
   unprocessable?: { message: string };
 }) {
   if (score == null) {
@@ -192,7 +151,7 @@ export function AdScoreBar({
       );
     }
     return (
-      <span className="text-xs text-muted-foreground">Not scored</span>
+      <span className="text-xs text-muted-foreground">Not rated</span>
     );
   }
 
@@ -218,8 +177,9 @@ export function AdScoreBar({
           <span className="text-xs font-medium">{score}</span>
         </div>
       </TooltipTrigger>
-      <TooltipContent>
-        <p>Ad Potential Score: {score}/10</p>
+      <TooltipContent className="max-w-xs">
+        <p>{adRatingText(score)}</p>
+        {why ? <p className="mt-1">{why}</p> : null}
       </TooltipContent>
     </Tooltip>
   );
