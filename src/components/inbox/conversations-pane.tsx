@@ -5,7 +5,7 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { Flag } from "lucide-react";
+import { Flag, ListFilter, Maximize2, Minimize2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -23,29 +23,32 @@ import {
 } from "@/hooks/use-wa-conversations";
 import { useOrgMembers } from "@/hooks/use-control-plane";
 import { useAuth } from "@/providers/auth-provider";
-import { WaComposer, useComposerMemory, useReplyWindow } from "@/components/inbox/wa-composer";
-import { OrderRequestCard } from "@/components/inbox/order-request-card";
-import { waitsForDecision } from "@/lib/storefront-handover";
-import { HandOverNoteLine, TakeOverBar, TeachAssistantCard, ThreadUnavailable, WithPersonBanner } from "@/components/inbox/reply-clarity";
+import { useComposerMemory } from "@/components/inbox/wa-composer";
+import { ReplyArea, useWhoAction } from "@/components/inbox/reply-area";
+import { NeedsLine, RequestLine, WhoLine } from "@/components/inbox/reply-line";
+import { ChannelAvatar } from "@/components/inbox/channel-avatar";
+import { readOrderRequest } from "@/lib/order-request";
+import { needsWords, waitedLabel, windowLeftShort } from "@/lib/inbox-reply-line";
+import { ThreadUnavailable } from "@/components/inbox/reply-clarity";
 import { HeldBadge, useThreadHoldFlow } from "@/components/inbox/legal-hold";
 import { canSeeManagePanel } from "@/lib/legal-hold";
 import { Bubble, DaySeparator } from "@/components/inbox/message-bubble";
 import type { MessageMedia } from "@/lib/inbox-media";
-import { StatusPill, TestChip, UnreadDot } from "@/components/inbox/inbox-badges";
+import { TestChip, UnreadDot } from "@/components/inbox/inbox-badges";
 import { ThreadHeader } from "@/components/inbox/thread-header";
-import { AssigneeBadge, CsatBadge, TagChips, TimerChip, ViewersText } from "@/components/inbox/desk-badges";
+import { CsatBadge, TagChips, TimerChip } from "@/components/inbox/desk-badges";
 import { SavedViews } from "@/components/inbox/saved-views";
-import { ThreadDeskControls } from "@/components/inbox/desk-controls";
+import { TagsDialog, ThreadDeskControls } from "@/components/inbox/desk-controls";
 import { NoteCard } from "@/components/inbox/note-card";
 import { NotesPanel } from "@/components/inbox/notes-panel";
 import { AiPausedBanner } from "@/components/inbox/ai-pause";
 import { ChannelLogo } from "@/components/console/channel-logo";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ConfirmAction } from "@/components/console/confirm-action";
 import { ErrorState } from "@/components/console/page-states";
 import { ConversationList, ListShortcutHint, useListShortcuts } from "@/components/inbox/conversation-list";
-import { Toolbar } from "@/components/console/toolbar";
 import { useNeedsYou } from "@/hooks/use-needs-you";
-import { useDeleteNote, useDeskTags, useDeskTeam, usePresence, useThreadNotes, useChatAssistant } from "@/hooks/use-inbox-desk";
+import { useDeleteNote, useDeskTags, useDeskTeam, usePresence, useSetPriority, useThreadNotes, useChatAssistant, useTeamTimeZone } from "@/hooks/use-inbox-desk";
 import {
   ASSIGNEE_FILTERS,
   NOTE_LABEL,
@@ -64,21 +67,19 @@ import { CustomerPanel } from "@/components/inbox/customer-panel";
 import { HandoverCard, StorefrontFooter } from "@/components/inbox/storefront-live";
 import {
   memberNameLookup,
-  replyingAsLine,
   threadNumberState,
   threadGate,
   handOverNoteText,
-  withPersonBanner,
-  takeOverOffered,
   dmChannelOfThread,
   senderLabel,
   draftAtRisk,
   statusErrorMessage,
   type ComposerStore,
-  type ReplyWindow,
   handBackToast,
   RESUME_DRAFT_BODY_NO_ASSISTANT,
   RESUME_DRAFT_BODY,
+  RESUME_DRAFT_KEEP,
+  replyViaName,
   replyWindow,
 } from "@/lib/wa-inbox-reply";
 import { appendToDraft, CODE_ADDED_ELSEWHERE, codeAddedToast } from "@/lib/inbox-order-actions";
@@ -89,7 +90,6 @@ import {
   maskedCustomerLabel,
   canChangeConversation,
   offersDeleteContact,
-  showsWindowBadge,
   deleteContactToast,
   deleteCopy,
 } from "@/lib/inbox-customer";
@@ -107,7 +107,6 @@ import {
   doneToast,
   emptyListText,
   groupByDay,
-  handoverAction,
   isUnread,
   browserStorage,
   loadReadMarks,
@@ -127,7 +126,7 @@ import {
   type ReadMarks,
   type StatusFilter,
   CHANNEL_LABEL,
-  CONVERSATION_CHIPS,
+  CONVERSATION_TABS,
   chipOfFilters,
   emptyListSwitch,
   filtersOfChip,
@@ -161,19 +160,6 @@ interface Line {
   timestamp: string | null;
   source?: "phone" | "inbox";
   authorUserId?: string | null;
-}
-
-/** ✅WA T4: the 24h customer-service window, from a ticking clock. */
-const WINDOW_TONE: Record<ReplyWindow["tone"], string> = {
-  ok: "bg-success/15 text-success-on-tint",
-  warning: "bg-warning/15 text-warning-on-tint",
-  closed: "bg-muted text-muted-foreground",
-};
-
-function WindowBadge({ store, threadId, endsAt }: { store: ComposerStore; threadId: string; endsAt: string | null | undefined }) {
-  // ★THE COMPOSER'S OWN READING (`useReplyWindow`), so the two cannot disagree.
-  const win = useReplyWindow(store, threadId, endsAt);
-  return <span className={`rounded-full px-2 py-0.5 text-micro font-medium ${WINDOW_TONE[win.tone]}`}>{win.label}</span>;
 }
 
 /**
@@ -379,6 +365,7 @@ export function ConversationsPane({
   const pinged = usePresence(selected, composerMemory.pending || composerMemory.text.trim().length > 0);
   const [confirmErase, setConfirmErase] = useState(false);
   const [confirmHandBack, setConfirmHandBack] = useState(false);
+  const [confirmDone, setConfirmDone] = useState(false);
   // below `xl` the customer panel and the conversation are two views of the same card
   const [showCustomer, setShowCustomer] = useState(false);
   const [shownFor, setShownFor] = useState<string | null>(null);
@@ -434,7 +421,8 @@ export function ConversationsPane({
   }, [selected]);
 
   const timeline = useMemo(() => timelineOf(messages ?? [], notes), [messages, notes]);
-  const days = useMemo(() => groupByDay(timeline, new Date()), [timeline]);
+  const teamZone = useTeamTimeZone(); // ★every time here is in the business's zone (else India time); also re-groups the days when it changes
+  const days = useMemo(() => groupByDay(timeline, new Date(), teamZone), [timeline, teamZone]);
   // a bubble's key is its place in the whole conversation, not in its day, so a message arriving never re-keys the ones before it
   const lineKeys = useMemo(() => new Map((messages ?? []).map((m, i) => [m, i] as const)), [messages]);
   const contactName = selectedChannel === "storefront" ? sfThread?.contactName : waThread?.contactName;
@@ -444,7 +432,6 @@ export function ConversationsPane({
   // a WhatsApp chat promises an assistant reply only once the settings have answered that "Order messages only" is off
   const assistant = useChatAssistant(openChannel);
   const assistantReplies = assistant === "replies";
-  const returnToAi = waThread ? handoverAction(waThread.status) : null;
   // ── INBOX: who answers, from which number, and why a box may be missing ──
   const gate = threadGate({ selected: selected ?? "", thread: waThread, isError: waThreadQuery.isError, paused: waThreadQuery.fetchStatus === "paused", fetching: waThreadQuery.isFetching });
   const numberState = selectedChannel === "whatsapp" && !isDmThread && selected ? threadNumberState(selected, connection.data) : "unknown";
@@ -454,15 +441,11 @@ export function ConversationsPane({
     const el = scroller.current;
     if (el && atBottom.current) el.scrollTop = el.scrollHeight;
   }, [selected, lastShown, handOverNote]);
-  const personBanner = waThread && openChannel === "whatsapp" && numberState !== "old" ? withPersonBanner(waThread, { currentUserId: user?._id ?? null, memberName, now: Date.now() }) : null;
-  // a visible Take over on a WhatsApp chat the assistant still answers: an editor, a number that can send, and only once the settings say the assistant replies on WhatsApp
-  const showTakeOver = Boolean(waThread) && takeOverOffered({ status: waThread?.status ?? "", channel: openChannel, role, numberState, assistantReplies });
   // ★THE DIALOG SPEAKS OF THE CHAT THAT IS OPEN (SA-12): a Messenger or Instagram chat is read through the WhatsApp mount, so the mount is not the channel
   const eraseWords = deleteCopy(channelOfThreadKey(selected));
   const threadStateOf: InboxState = openThread?.state ?? (waThread?.needsYou ? "needs_you" : "open");
+  const storefrontRequest = readOrderRequest(sfThread?.orderRequest);
   const done = openThread ? doneAction(threadStateOf, canChange) : null;
-  // Done can hand the chat back to the assistant (a person holds it and the assistant answers), and a hand-back is always confirmed
-  const doneConfirm = assistantReplies && selectedChannel === "whatsapp" && waThread?.status === "escalated" ? "Marks this chat done and hands it back to the assistant" : "Marks this chat done";
   const updatedAtMs = waThread?.updatedAt ? Date.parse(waThread.updatedAt) : undefined;
 
   function handBack(threadId: string, thread: NonNullable<typeof waThread>) {
@@ -475,19 +458,27 @@ export function ConversationsPane({
     );
   }
 
+  // ★DONE ON A CHAT A PERSON HOLDS HANDS IT BACK TO THE ASSISTANT: it is the one Done that always asks (and names an unsent draft)
+  const doneResumes = assistantReplies && selectedChannel !== "storefront" && waThread?.status === "escalated";
+  function pressDone(threadId: string, kind: "done" | "reopen") {
+    if (kind === "done" && doneResumes) setConfirmDone(true); // ★ALWAYS ASKS, draft or not: an accidental E must not hand a chat over
+    else runDone(threadId, kind === "done");
+  }
+
   function runDone(threadId: string, makeDone: boolean) {
     if (markDone.isPending) return; // a double click is one request
     markDone.mutate(
       { threadId, done: makeDone, ...(makeDone && updatedAtMs !== undefined && !Number.isNaN(updatedAtMs) ? { seenUpdatedAt: updatedAtMs } : {}) },
       {
-        onSuccess: (r) => toast.success(doneToast(r.done, r.resumed, assistant)),
+        onSuccess: (r) =>
+          // ★DONE IS ONE PRESS WITH AN UNDO: Reopen puts it back as it was. ★NOT WHEN IT HANDED THE CHAT BACK TO THE ASSISTANT (`r.resumed`): Reopen
+          //  does not take the chat back from the assistant, so an Undo would promise what it cannot do. That case asks first (see `doneResumes`).
+          toast.success(doneToast(r.done, r.resumed, assistant), r.done && !r.resumed ? { action: { label: "Undo", onClick: () => runDone(threadId, false) } } : undefined),
         onError: (e) => toast.error(actionError(e, makeDone ? "Marking this done" : "Reopening this")),
       },
     );
   }
 
-
-  const initialsOf = (t: string) => t.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("") || "?";
   // ★STABLE, so a poll that changes no row does not redraw the list: the unread look comes from the row's `data-unread`, and the clock ticks a minute at a time
   const [minute, setMinute] = useState(() => Date.now());
   useEffect(() => {
@@ -496,39 +487,46 @@ export function ConversationsPane({
   }, []);
   const viewerId = user?._id;
   const renderRow = useCallback(
-    (row: InboxRow) => (
-      <>
-        <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full bg-muted text-xs font-semibold">
-          {initialsOf(row.title)}
-        </span>
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="flex items-center justify-between gap-2">
-            <span className="flex min-w-0 items-center gap-1.5">
-              <span className="hidden group-data-[unread]:contents">
-                <UnreadDot />
+    (row: InboxRow) => {
+      const now = minute;
+      // the right-hand time: how long a customer who needs you has waited, in the warning colour when the first-reply target is passed; "38m left" while the
+      // 24 hours run out; else when it last moved. Times are India time.
+      const activity = row.activityAt ? Date.parse(row.activityAt) : NaN;
+      const hasWindow = row.channel === "whatsapp" || row.channel === "messenger" || row.channel === "instagram";
+      const left = hasWindow && row.state !== "done" && row.activityAt ? windowLeftShort(new Date(activity + 24 * 3_600_000).toISOString(), now) : null;
+      const waiting = row.state === "needs_you" && Number.isFinite(activity) ? waitedLabel(now - activity) : null;
+      const late = left !== null || (waiting !== null && row.timer !== null && row.timer.state !== "ok");
+      return (
+        <>
+          <ChannelAvatar name={row.title} channel={row.channel} />
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="flex items-center justify-between gap-2">
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span className="hidden group-data-[unread]:contents">
+                  <UnreadDot />
+                </span>
+                <span className="truncate text-sm font-medium group-data-[unread]:font-semibold">{row.title}</span>
               </span>
-              <span className="truncate text-sm font-medium group-data-[unread]:font-semibold">{row.title}</span>
+              <span className="flex shrink-0 items-center gap-1.5">
+                {row.priority === "high" && <Flag className="size-3.5 text-warning-on-tint" role="img" aria-label="High priority" />}
+                <span className={`text-micro ${late ? "font-semibold text-warning-on-tint" : "text-muted-foreground"}`}>{left ?? waiting ?? previewTime(row.updatedAt, new Date(now))}</span>
+              </span>
             </span>
-            <span className="flex shrink-0 items-center gap-1.5">
-              {row.priority === "high" && <Flag className="size-3.5 text-warning-on-tint" role="img" aria-label="High priority" />}
-              <span className="text-micro text-muted-foreground">{previewTime(row.updatedAt, new Date(minute))}</span>
+            <span className="flex items-center gap-2 text-xs text-muted-foreground">
+              <span className="min-w-0 flex-1 truncate">{row.preview || "…"}</span>
+              {row.assignee && <span className="shrink-0">{row.assignee.userId === viewerId ? "You" : row.assignee.name.split(/\s+/)[0]}</span>}
             </span>
+            {(row.test || row.held) && (
+              <span className="flex flex-wrap items-center gap-1 text-micro text-muted-foreground">
+                {row.test && <TestChip />}
+                <HeldBadge held={row.held} />
+              </span>
+            )}
           </span>
-          <span className="truncate text-xs text-muted-foreground">{row.preview || "…"}</span>
-          <span className="flex flex-wrap items-center gap-1 text-micro text-muted-foreground">
-            {row.channel === "storefront" ? <span>{CHANNEL_LABEL.storefront}</span> : <ChannelLogo channel={row.channel} showName size={12} className="text-micro" />}
-            <AssigneeBadge assignee={row.assignee} />
-            {row.test && <TestChip />}
-            <HeldBadge held={row.held} />
-            <StatusPill status={row.status} needsYou={row.needsYou} state={row.state} />
-            <TimerChip timer={row.timer} />
-            <TagChips tagIds={row.tagIds} tags={deskTags} max={3} />
-          </span>
-          <ViewersText line={viewersLine(row.viewers, viewerId)} />
-        </span>
-      </>
-    ),
-    [deskTags, viewerId, minute],
+        </>
+      );
+    },
+    [viewerId, minute],
   );
   const rowUnread = useCallback((r: InboxRow) => (marks ? isUnread(r, marks) : false), [marks]);
   const rowKeys = useMemo(() => rows.map((r) => r.threadId), [rows]);
@@ -608,236 +606,287 @@ export function ConversationsPane({
     else if (assignee === "mine") setDeskFilters({ assignee: "all", tag });
   }
 
-  const threadCard = (
-
-        <Card className="flex h-[calc(100dvh-13rem)] min-h-0 flex-col overflow-hidden p-0 lg:h-auto lg:max-h-[70vh]">
-          {!selected && <div className="flex flex-1 items-center justify-center p-8 text-sm text-muted-foreground">Select a conversation to view it.</div>}
-          {selected && (
-            <>
-              <ThreadHeader
-                title={contactName || (selectedChannel === "storefront" ? "Storefront visitor" : maskedCustomerLabel(null, selected))}
-                channel={selected ? openChannel : "whatsapp"}
-                status={(selectedChannel === "storefront" ? sfThread?.status : waThread?.status) ?? "active"}
-                needsYou={selectedChannel === "whatsapp" && waThread?.needsYou === true}
-                state={openThread?.state}
-                test={selectedChannel === "storefront" && sfThread?.test === true}
-                waitsForDecision={selectedChannel === "storefront" && sfThread ? waitsForDecision(sfThread) : false}
-                held={(selectedChannel === "storefront" ? sfThread?.held : waThread?.held) ?? null}
-                windowBadge={
-                  showsWindowBadge(openChannel) && waThread ? <WindowBadge store={composerStore} threadId={waThread.threadId} endsAt={waThread.replyWindowEndsAt} /> : null
-                }
-                timer={
-                  <>
-                    <TimerChip timer={openThread?.timer} />
-                    <CsatBadge csat={waThread?.csat} />
-                  </>
-                }
-                desk={
-                  openThread && openThread.threadId === selected ? (
-                    <ThreadDeskControls
-                      key={selected}
-                      threadId={selected}
-                      role={role}
-                      assignee={openThread.assignee ?? null}
-                      tagIds={openThread.tagIds ?? []}
-                      priority={openThread.priority ?? "normal"}
-                      viewers={pinged ?? openThread.viewers ?? []}
-                    />
-                  ) : null
-                }
-                onBack={() => onSelect(null)}
-                hold={{ available: hold.available && (selectedChannel === "storefront" ? Boolean(sfThread) : Boolean(waThread)), label: hold.label, start: () => void hold.start() }}
-                canExport={canExport}
-                exporting={exporting}
-                onExport={() => runExport(threadExportPath(selected))}
-                handover={
-                  selectedChannel === "whatsapp" && waThread && waThread.threadId === selected && returnToAi
-                    ? {
-                        label: returnToAi.label,
-                        variant: returnToAi.variant,
-                        pending: resume.isPending,
-                        disabled: resume.isPending || replyInFlight,
-                        // ★ALWAYS CONFIRMED (E4): handing back changes who answers the customer; a reply written and not sent is named in the confirm (SA-12)
-                        onClick: () => setConfirmHandBack(true),
-                      }
-                    : null
-                }
-                done={
-                  done && openThread
-                    ? { label: done.label, kind: done.kind, confirm: doneConfirm, pending: markDone.isPending, disabled: markDone.isPending || replyInFlight, onClick: () => runDone(selected, done.kind === "done") }
-                    : null
-                }
-                customer={openThread ? { shown: showCustomer, onToggle: () => setShowCustomer((v) => !v) } : null}
-                onDeleteContact={offersDeleteContact({ channel: selectedChannel === "storefront" ? "storefront" : openChannel, loaded: selectedChannel === "storefront" ? Boolean(sfThread) : Boolean(waThread), storefrontTest: sfThread?.test === true, role }) ? () => setConfirmErase(true) : null}
-              />
-              {hold.dialog}
-              <ConfirmAction
-                open={confirmHandBack && Boolean(waThread)}
-                onOpenChange={setConfirmHandBack}
-                title={`Hand ${contactName || "this customer"} back to the assistant?`}
-                what={
-                  assistantReplies
-                    ? "The Shopper assistant will answer their next messages without asking you. If it cannot answer something, it hands the conversation back to your team."
-                    : "The conversation goes back to the assistant's queue, and nobody on your team is asked about it until it hands back again."
-                }
-                where={CHANNEL_LABEL[openChannel]}
-                stops={draftAtRisk(composerMemory) ? (assistantReplies ? RESUME_DRAFT_BODY : RESUME_DRAFT_BODY_NO_ASSISTANT) : undefined}
-                confirmLabel="Hand back"
-                cancelLabel="Keep it with the team"
-                pending={resume.isPending}
-                onConfirm={() => {
-                  setConfirmHandBack(false);
-                  if (waThread && selected) handBack(selected, waThread);
-                }}
-              />
-              <Dialog open={confirmErase} onOpenChange={(o) => (eraseContact.isPending ? undefined : setConfirmErase(o))}>
-                <DialogContent>
-                  <DialogHeader>
-                    <DialogTitle>{eraseWords.title}</DialogTitle>
-                    <DialogDescription>{eraseWords.body}</DialogDescription>
-                  </DialogHeader>
-                  <DialogFooter>
-                    <Button variant="outline" disabled={eraseContact.isPending} onClick={() => setConfirmErase(false)}>
-                      Keep their data
-                    </Button>
-                    <Button
-                      variant="destructive"
-                      disabled={eraseContact.isPending}
-                      onClick={() =>
-                        eraseContact.mutate(selected, {
-                          onSuccess: (r) => {
-                            toast.success(deleteContactToast(r, eraseWords.done));
-                            setConfirmErase(false);
-                            onSelect(null);
-                          },
-                          onError: (e) => toast.error(actionError(e, "Deleting this customer’s data")),
-                        })
-                      }
-                    >
-                      {eraseContact.isPending ? "Deleting…" : eraseWords.confirm}
-                    </Button>
-                  </DialogFooter>
-                </DialogContent>
-              </Dialog>
-              <div className="flex min-h-0 flex-1">
-                <div className={`min-h-0 min-w-0 flex-1 flex-col ${showCustomer ? "hidden xl:flex" : "flex"}`}>
-                  <div
-                    ref={scroller}
-                    onScroll={(e) => {
-                      const el = e.currentTarget;
-                      atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM_PX;
-                    }}
-                    className="min-h-0 flex-1 space-y-2 overflow-y-auto bg-muted/40 p-3"
-                  >
-                    {selectedChannel === "storefront" && sfThread && sfThread.threadId === selected && <HandoverCard thread={sfThread} store={composerStore} role={role} />}
-                    {threadState === "loading" && <Skeleton className="h-20 w-full" />}
-                    {threadState === "paused" && <WaitingForConnection what="messages" />}
-                    {threadState === "error" && <p className="p-4 text-center text-sm text-muted-foreground">Couldn&apos;t load this conversation. Try again in a moment.</p>}
-                    {days.map((g, gi) => (
-                      <div key={g.key + gi} className="space-y-2">
-                        <DaySeparator label={g.label} />
-                        {g.items.map((item) =>
-                          item.kind === "note" ? (
-                            <NoteCard
-                              key={`note-${item.note.id}`}
-                              body={item.note.body}
-                              author={item.note.authorName}
-                              time={clockLabel(item.note.createdAt)}
-                              label={notesQuery.data?.label ?? NOTE_LABEL}
-                              deleting={deleteNote.isPending && deleteNote.variables === item.note.id}
-                              mentions={mentionNames(item.note, team.data?.team ?? [])}
-                              onDelete={
-                                canDeleteNote(item.note, notesQuery.data?.me, role)
-                                  ? () => {
-                                      if (!deleteNote.isPending) deleteNote.mutate(item.note.id, { onError: (e) => toast.error(actionError(e, "Deleting the note")) });
-                                    }
-                                  : null
-                              }
-                            />
-                          ) : (
-                            <Bubble
-                              key={lineKeys.get(item.line) ?? 0}
-                              role={item.line.role}
-                              content={item.line.content}
-                              media={(item.line as { media?: MessageMedia | null }).media ?? null}
-                              threadId={selected ?? undefined}
-                              time={clockLabel(item.line.timestamp)}
-                              sender={senderLabel(item.line, { contactName: contactName ?? null, currentUserId: user?._id ?? null, memberName })}
-                            />
-                          ),
-                        )}
-                      </div>
-                    ))}
-                    {threadState === "empty" && notes.length === 0 && <p className="p-4 text-center text-sm text-muted-foreground">No messages.</p>}
-                  </div>
-                  {/* What the shopper needs, as the api noted it, on every channel. */}
-                  {handOverNote && <HandOverNoteLine text={handOverNote} />}
-                  {/* OR: a shopper's order request waiting for a decision (WhatsApp, or the website chat), under the note. Drawn only when the api sent a whole one. */}
-                  {openChannel === "whatsapp" && selected && waThread && waThread.threadId === selected && <OrderRequestCard key={`or-${selected}`} threadId={selected} request={waThread.orderRequest} />}
-                  {selectedChannel === "storefront" && selected && sfThread && sfThread.threadId === selected && <OrderRequestCard key={`or-${selected}`} threadId={selected} request={sfThread.orderRequest} />}
-                  {/* SA-9: a storefront chat is read-only while the assistant has it; Take over (or the assistant's own hand-over) gives the team the reply box. */}
-                  {selectedChannel === "storefront" && sfThread && sfThread.threadId === selected && <StorefrontFooter key={selected} thread={sfThread} role={role} store={composerStore} />}
-                  {/* ✅WA T4: the composer. ★KEYED BY THREAD, so a draft written to one shopper can never be sent to the next one opened.
-                      It sits outside the scrolling pane, so on a phone it stays at the bottom while the messages scroll. */}
-                  {selectedChannel === "whatsapp" && gate.kind === "ready" && waThread && (
-                    <div className="sticky bottom-0 border-t bg-background">
-                      {/* INBOX: who holds the chat. With a person: since when and who, and why the assistant is silent. Held by the assistant: a visible Take over. */}
-                      {personBanner && <WithPersonBanner text={personBanner} />}
-                      {showTakeOver && <TakeOverBar threadId={selected} disabled={replyInFlight} />}
-                      {composerMemory.teach && <TeachAssistantCard key={composerMemory.teach.key} threadId={selected} store={composerStore} offer={composerMemory.teach} />}
-                      <WaComposer
-                        key={selected}
-                        threadId={selected}
-                        status={waThread.status}
-                        role={role}
-                        endsAt={waThread.replyWindowEndsAt}
-                        replyingAs={replyingAsLine(selected, connection.data, dmStatus.data?.pages, business?.name)}
-                        store={composerStore}
-                        customerName={contactName}
-                        numberState={numberState}
-                        {...(openChannel === "whatsapp" ? { teachFrom: waThread } : {})}
-                      />
-                    </div>
-                  )}
-                  {/* INBOX: never an empty space where the box should be: a skeleton while the chat loads, a reason and Try again when it cannot. */}
-                  {selectedChannel === "whatsapp" && gate.kind !== "ready" && (
-                    <div className="sticky bottom-0 bg-background">
-                      <ThreadUnavailable gate={gate} onRetry={() => void waThreadQuery.refetch()} retrying={waThreadQuery.isFetching} />
-                    </div>
-                  )}
-                </div>
-                {/* The customer panel: beside the conversation from `xl`; below it, the header's Customer button swaps it in. */}
-                {openThread && openThread.threadId === selected && (isXl || showCustomer) && (
-                  <aside
-                    aria-label="Customer"
-                    className={`min-h-0 overflow-y-auto border-l bg-background xl:block xl:w-[300px] xl:shrink-0 ${showCustomer ? "block flex-1" : "hidden xl:block"}`}
-                  >
-                    <CustomerPanel
-                      key={selected}
-                      threadId={selected}
-                      role={role}
-                      onInsertReply={(forThread, text) => {
-                        // G1: a discount code goes into the reply box OF THE CONVERSATION IT WAS MADE FOR, for the person to edit and send. ★NEVER sent from here.
-                        // It can arrive after the person opened another conversation (the answer is kept by the request, not by this panel), so the thread is explicit.
-                        composerStore.update(forThread, (cur) => ({ text: appendToDraft(cur.text, text) }));
-                        const here = selectedRef.current === forThread;
-                        toast.success(
-                          here
-                            ? // a website chat has no 24-hour window: only a WhatsApp thread is judged by one
-                              codeAddedToast(forThread.startsWith("storefront:") || replyWindow(waThreadRef.current?.replyWindowEndsAt, Date.now(), composerStore.get(forThread).closedFor).open)
-                            : CODE_ADDED_ELSEWHERE,
-                        );
-                      }}
-                    />
-                    {/* Team desk (I3a): the team's notes, beside the customer's details. */}
-                    <NotesPanel key={`notes-${selected}`} threadId={selected} role={role} />
-                  </aside>
-                )}
-              </div>
-            </>
-          )}
-        </Card>
+  // ── the header's line, the ⋯ menu's extras, full screen ──────────────────────────────────────────────────────────────
+  const [tagsOpen, setTagsOpen] = useState(false);
+  const [full, setFull] = useState(false);
+  const flagPriority = useSetPriority(selected ?? "");
+  if (tagsOpen && !selected) setTagsOpen(false);
+  // Esc leaves full screen, but only when no menu or dialog is open (Esc closes that first)
+  useEffect(() => {
+    if (!full) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (document.querySelector("[role=dialog],[role=alertdialog],[role=menu],[role=listbox][data-state=open]")) return;
+      setFull(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [full]);
+  const waitedMs = waThread?.lastInboundAt ? minute - Date.parse(waThread.lastInboundAt) : NaN;
+  const viewing = viewersLine(pinged ?? openThread?.viewers ?? [], user?._id);
+  const whoAction = useWhoAction({
+    threadId: selected ?? "",
+    thread: selectedChannel === "whatsapp" && gate.kind === "ready" ? waThread : null,
+    role,
+    channel: openChannel,
+    numberState,
+    assistantReplies,
+    replyInFlight,
+    onHandBack: () => setConfirmHandBack(true),
+    handBackPending: resume.isPending,
+  });
+  const via = selected ? replyViaName(selected, dmStatus.data?.pages) : null; // ★which Page it goes from, only when there is more than one
+  const subLine = (
+    <>
+      <span>{CHANNEL_LABEL[openChannel]}</span>
+      {via && <span>· from {via}</span>}
+      {/* ★THE FIRST-REPLY TIMER FOR EVERY CHANNEL (the api computes it); "waiting" is the fallback where there is none */}
+      {openThread?.timer && <TimerChip timer={openThread.timer} />}
+      {!openThread?.timer && threadStateOf === "needs_you" && Number.isFinite(waitedMs) && (
+        <span className={openThread?.timer && openThread.timer.state !== "ok" ? "font-semibold text-warning-on-tint" : undefined}>· waiting {waitedLabel(waitedMs)}</span>
+      )}
+      {selectedChannel === "storefront" && sfThread?.test === true && <TestChip />}
+      {openThread && <HeldBadge held={openThread.held ?? null} />}
+      {viewing && <span>· {viewing}</span>}
+      <CsatBadge csat={waThread?.csat} />
+      {openThread && openThread.tagIds && openThread.tagIds.length > 0 && <TagChips tagIds={openThread.tagIds} tags={deskTags} max={2} />}
+    </>
   );
+
+  const threadCard = (
+    <Card className={`flex min-h-0 flex-col overflow-hidden rounded-none border-0 p-0 shadow-none max-lg:h-[calc(100dvh-10rem)] lg:h-full`}>
+      {!selected && <div className="flex flex-1 items-center justify-center p-8 text-sm text-muted-foreground">Select a conversation to view it.</div>}
+      {selected && (
+        <>
+          <ThreadHeader
+            title={contactName || (selectedChannel === "storefront" ? "Storefront visitor" : maskedCustomerLabel(null, selected))}
+            channel={selected ? openChannel : "whatsapp"}
+            sub={subLine}
+            assign={
+              openThread && openThread.threadId === selected ? (
+                <ThreadDeskControls key={selected} threadId={selected} role={role} assignee={openThread.assignee ?? null} tagIds={openThread.tagIds ?? []} priority={openThread.priority ?? "normal"} compact />
+              ) : null
+            }
+            onBack={() => onSelect(null)}
+            done={done && openThread ? { kind: done.kind, pending: markDone.isPending, disabled: markDone.isPending || replyInFlight, onClick: () => pressDone(selected, done.kind), ...(done.kind === "done" && doneResumes ? { confirm: "Marks this chat done and hands it back to the assistant, which answers the customer's next message" } : {}) } : null}
+            menu={{
+              who: whoAction ? { label: whoAction.label === "Hand back" ? "Hand back to the assistant" : whoAction.label, disabled: whoAction.disabled || whoAction.pending, onSelect: whoAction.onClick } : null,
+              customer: openThread
+                ? {
+                    shown: showCustomer,
+                    onToggle: () => setShowCustomer((v) => !v),
+                    // ★OPENS the panel and puts the cursor in the note box: it never closes a panel that is already open
+                    onNote: () => {
+                      setShowCustomer(true);
+                      setTimeout(() => document.querySelector<HTMLElement>("textarea[aria-label='Add a note']")?.focus(), 50);
+                    },
+                  }
+                : null,
+              priority: openThread && canChange ? { high: openThread.priority === "high", disabled: flagPriority.isPending, onToggle: () => flagPriority.mutate(openThread.priority === "high" ? "normal" : "high", { onError: (e) => toast.error(actionError(e, "Changing the priority")) }) } : null,
+              onTags: openThread && canChange ? () => setTagsOpen(true) : null,
+              hold: { available: hold.available && (selectedChannel === "storefront" ? Boolean(sfThread) : Boolean(waThread)), label: hold.label, start: () => void hold.start() },
+              canExport,
+              exporting,
+              onExport: () => runExport(threadExportPath(selected)),
+              onDeleteContact: offersDeleteContact({ channel: selectedChannel === "storefront" ? "storefront" : openChannel, loaded: selectedChannel === "storefront" ? Boolean(sfThread) : Boolean(waThread), storefrontTest: sfThread?.test === true, role }) ? () => setConfirmErase(true) : null,
+            }}
+          />
+          {hold.dialog}
+          {tagsOpen && openThread && openThread.threadId === selected && <TagsDialog threadId={selected} role={role} tagIds={openThread.tagIds ?? []} onClose={() => setTagsOpen(false)} />}
+          <ConfirmAction
+            open={confirmHandBack && Boolean(waThread)}
+            onOpenChange={setConfirmHandBack}
+            title={`Hand back to the assistant?`}
+            what={
+              assistantReplies
+                ? `It will answer ${contactName ? `${contactName.split(/\s+/)[0]}’s` : "their"} next message.`
+                : "The conversation goes back to the assistant's queue, and nobody on your team is asked about it until it hands back again."
+            }
+            where={CHANNEL_LABEL[openChannel]}
+            stops={draftAtRisk(composerMemory) ? (assistantReplies ? RESUME_DRAFT_BODY : RESUME_DRAFT_BODY_NO_ASSISTANT) : undefined}
+            confirmLabel="Hand back"
+            cancelLabel="Keep it with the team"
+            pending={resume.isPending}
+            onConfirm={() => {
+              setConfirmHandBack(false);
+              if (waThread && selected) handBack(selected, waThread);
+            }}
+          />
+          <ConfirmAction
+            open={confirmDone && Boolean(waThread)}
+            onOpenChange={setConfirmDone}
+            title="Mark done and hand back?"
+            what={`It goes back to the assistant, which will answer ${contactName ? `${contactName.split(/\s+/)[0]}’s` : "their"} next message.`}
+            where={CHANNEL_LABEL[openChannel]}
+            stops={draftAtRisk(composerMemory) ? RESUME_DRAFT_BODY : undefined}
+            confirmLabel={draftAtRisk(composerMemory) ? "Mark done anyway" : "Mark done"}
+            cancelLabel={draftAtRisk(composerMemory) ? RESUME_DRAFT_KEEP : "Keep it with the team"}
+            pending={markDone.isPending}
+            onConfirm={() => {
+              setConfirmDone(false);
+              if (selected) runDone(selected, true);
+            }}
+          />
+          <Dialog open={confirmErase} onOpenChange={(o) => (eraseContact.isPending ? undefined : setConfirmErase(o))}>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>{eraseWords.title}</DialogTitle>
+                <DialogDescription>{eraseWords.body}</DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <Button variant="outline" disabled={eraseContact.isPending} onClick={() => setConfirmErase(false)}>
+                  Keep their data
+                </Button>
+                <Button
+                  variant="destructive"
+                  disabled={eraseContact.isPending}
+                  onClick={() =>
+                    eraseContact.mutate(selected, {
+                      onSuccess: (r) => {
+                        toast.success(deleteContactToast(r, eraseWords.done));
+                        setConfirmErase(false);
+                        onSelect(null);
+                      },
+                      onError: (e) => toast.error(actionError(e, "Deleting this customer’s data")),
+                    })
+                  }
+                >
+                  {eraseContact.isPending ? "Deleting…" : eraseWords.confirm}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+          <div className="flex min-h-0 flex-1">
+            <div className={`min-h-0 min-w-0 flex-1 flex-col ${showCustomer ? "hidden xl:flex" : "flex"}`}>
+              <div
+                ref={scroller}
+                role="region"
+                aria-label="Messages"
+                tabIndex={0}
+                onScroll={(e) => {
+                  const el = e.currentTarget;
+                  atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM_PX;
+                }}
+                className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain bg-muted/40 p-3"
+              >
+                {selectedChannel === "storefront" && sfThread && sfThread.threadId === selected && <HandoverCard thread={sfThread} store={composerStore} role={role} />}
+                {threadState === "loading" && <Skeleton className="h-20 w-full" />}
+                {threadState === "paused" && <WaitingForConnection what="messages" />}
+                {threadState === "error" && (
+                  <ErrorState what="this conversation" reason="It did not load, so what you see is not the whole chat." onRetry={() => void threadQuery.refetch()} />
+                )}
+                {days.map((g, gi) => (
+                  <div key={g.key + gi} className="space-y-2">
+                    <DaySeparator label={g.label} />
+                    {g.items.map((item) =>
+                      item.kind === "note" ? (
+                        <NoteCard
+                          key={`note-${item.note.id}`}
+                          body={item.note.body}
+                          author={item.note.authorName}
+                          time={clockLabel(item.note.createdAt)}
+                          label={notesQuery.data?.label ?? NOTE_LABEL}
+                          deleting={deleteNote.isPending && deleteNote.variables === item.note.id}
+                          mentions={mentionNames(item.note, team.data?.team ?? [])}
+                          onDelete={
+                            canDeleteNote(item.note, notesQuery.data?.me, role)
+                              ? () => {
+                                  if (!deleteNote.isPending) deleteNote.mutate(item.note.id, { onError: (e) => toast.error(actionError(e, "Deleting the note")) });
+                                }
+                              : null
+                          }
+                        />
+                      ) : (
+                        <Bubble
+                          key={lineKeys.get(item.line) ?? 0}
+                          role={item.line.role}
+                          content={item.line.content}
+                          media={(item.line as { media?: MessageMedia | null }).media ?? null}
+                          threadId={selected ?? undefined}
+                          time={clockLabel(item.line.timestamp)}
+                          sender={senderLabel(item.line, { contactName: contactName ?? null, currentUserId: user?._id ?? null, memberName })}
+                        />
+                      ),
+                    )}
+                  </div>
+                ))}
+                {threadState === "empty" && notes.length === 0 && <p className="p-4 text-center text-sm text-muted-foreground">No messages.</p>}
+              </div>
+              {/* What the shopper needs, for a website chat the assistant handed over (a WhatsApp, Messenger or Instagram chat says it in its own line, below) */}
+              {selectedChannel === "storefront" && sfThread && sfThread.threadId === selected && handOverNote && !storefrontRequest && (
+                <WhoLine who="team" needs={needsWords(handOverNote)} person={null} action={null} />
+              )}
+              {/* The website chat's order request is the same one line above its box (a website request always waits, so there is no automatic offer). */}
+              {selectedChannel === "storefront" && selected && sfThread && sfThread.threadId === selected && storefrontRequest && (
+                <RequestLine key={`or-${selected}-${storefrontRequest.id}-${storefrontRequest.state}`} threadId={selected} request={storefrontRequest} onDecided={() => {}} />
+              )}
+              {/* ★WHAT THE SHOPPER NEEDS STAYS IN VIEW under the request, as it does on WhatsApp */}
+              {selectedChannel === "storefront" && sfThread && sfThread.threadId === selected && handOverNote && storefrontRequest && <NeedsLine needs={needsWords(handOverNote)} />}
+              {/* SA-9: a storefront chat is read-only while the assistant has it; Take over (or the assistant's own hand-over) gives the team the reply box. */}
+              {selectedChannel === "storefront" && sfThread && sfThread.threadId === selected && <StorefrontFooter key={selected} thread={sfThread} role={role} store={composerStore} />}
+              {/* ONE line (who is replying, or what is more urgent), then the box. ★KEYED BY THREAD, so a draft written to one customer can never be sent to the next one opened.
+                  It sits outside the scrolling pane, so on a phone it stays at the bottom while the messages scroll. */}
+              {selectedChannel === "whatsapp" && gate.kind === "ready" && waThread && (
+                <ReplyArea
+                  key={selected}
+                  threadId={selected}
+                  thread={waThread}
+                  role={role}
+                  store={composerStore}
+                  channel={openChannel}
+                  businessId={business?._id ?? null}
+                  currentUserId={user?._id ?? null}
+                  memberName={memberName}
+                  numberState={numberState}
+                  assistantReplies={assistantReplies}
+                  customerName={contactName}
+                  replyInFlight={replyInFlight}
+                  onHandBack={() => setConfirmHandBack(true)}
+                  handBackPending={resume.isPending}
+                />
+              )}
+              {/* INBOX: never an empty space where the box should be: a skeleton while the chat loads, a reason and Try again when it cannot. */}
+              {selectedChannel === "whatsapp" && gate.kind !== "ready" && (
+                <div className="sticky bottom-0 bg-background">
+                  <ThreadUnavailable gate={gate} onRetry={() => void waThreadQuery.refetch()} retrying={waThreadQuery.isFetching} />
+                </div>
+              )}
+            </div>
+            {/* The customer panel: beside the conversation from `xl`; below it, the header's ⋯ menu swaps it in. */}
+            {openThread && openThread.threadId === selected && (isXl || showCustomer) && (
+              <aside
+                aria-label="Customer"
+                className={`min-h-0 overflow-y-auto border-l bg-background xl:block xl:w-[260px] xl:shrink-0 ${showCustomer ? "block flex-1" : "hidden xl:block"}`}
+              >
+                <CustomerPanel
+                  key={selected}
+                  threadId={selected}
+                  role={role}
+                  onInsertReply={(forThread, text) => {
+                    // G1: a discount code goes into the reply box OF THE CONVERSATION IT WAS MADE FOR, for the person to edit and send. ★NEVER sent from here.
+                    // It can arrive after the person opened another conversation (the answer is kept by the request, not by this panel), so the thread is explicit.
+                    composerStore.update(forThread, (cur) => ({ text: appendToDraft(cur.text, text) }));
+                    const here = selectedRef.current === forThread;
+                    toast.success(
+                      here
+                        ? // a website chat has no 24-hour window: only a WhatsApp thread is judged by one
+                          codeAddedToast(forThread.startsWith("storefront:") || replyWindow(waThreadRef.current?.replyWindowEndsAt, Date.now(), composerStore.get(forThread).closedFor).open)
+                        : CODE_ADDED_ELSEWHERE,
+                    );
+                  }}
+                />
+                {/* Team desk (I3a): the team's notes, beside the customer's details. */}
+                <NotesPanel key={`notes-${selected}`} threadId={selected} role={role} />
+              </aside>
+            )}
+          </div>
+        </>
+      )}
+    </Card>
+  );
+
+  const filterCount = (channel !== "all" ? 1 : 0) + (assignee !== "all" ? 1 : 0) + (tag !== null ? 1 : 0) + (priority !== "all" ? 1 : 0);
+  const channelOptions = visibleChannelFilters(seenChannels, channel);
 
   return (
     <>
@@ -862,22 +911,45 @@ export function ConversationsPane({
       )}
 
       <AiPausedBanner />
+      {topic && !full && <TopicFilterBanner topic={topic} />}
 
-      <div className={`mb-3 space-y-2 ${selected ? "max-lg:hidden" : ""}`}>
-        {topic && <TopicFilterBanner topic={topic} />}
-        <div className="flex flex-wrap items-center gap-2">
-          <Toolbar
-            className="min-w-0 flex-1"
-            chips={CONVERSATION_CHIPS.map((c) => ({ ...c, ...(c.key === chipCountKey && chipCount !== null ? { count: chipCount } : {}) }))}
-            value={chipOfFilters(status, assignee)}
-            onChange={(k) => pickChip(k as ConversationChip)}
-            search={{ value: searchRaw, onChange: setSearchRaw, placeholder: "Search name, order number or words…" }}
-            moreFilters={
-              <div className="space-y-3 text-sm">
+      {/* ★FULL SCREEN keeps this element and its children mounted (only the classes change), so an unsent reply stays in the box. */}
+      <div
+        data-slot="queue-split"
+        data-full={full ? "true" : undefined}
+        className={`grid overflow-hidden bg-card lg:grid-cols-[300px_minmax(0,1fr)] ${
+          full ? "fixed inset-0 z-50 h-dvh lg:grid-cols-[320px_minmax(0,1fr)]" : "rounded-lg border lg:h-[calc(100dvh-13rem)] lg:min-h-[26rem]"
+        }`}
+      >
+        <div data-slot="queue-list" className={`flex min-h-0 min-w-0 flex-col border-r ${selected ? "max-lg:hidden" : ""}`}>
+          <div className="flex items-center gap-1.5 p-2.5 pb-1.5">
+            <input
+              type="search"
+              aria-label="Search conversations"
+              placeholder="Search chats"
+              value={searchRaw}
+              onChange={(e) => setSearchRaw(e.target.value)}
+              className="min-w-0 flex-1 rounded-lg border bg-background px-2.5 py-1.5 text-sm"
+            />
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button variant="outline" size="icon-sm" aria-label={filterCount ? `Filters, ${filterCount} on` : "Filters"} className="relative">
+                  <ListFilter className="size-4" />
+                  {filterCount > 0 && <span aria-hidden="true" className="absolute -top-1 -right-1 size-2 rounded-full bg-primary" />}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="start" className="w-72 space-y-3 text-sm">
+                <div role="group" aria-label="Channel" className="flex flex-wrap items-center gap-1.5">
+                  {channelOptions.map((f) => (
+                    <Button key={f.value} size="xs" variant={channel === f.value ? "secondary" : "ghost"} aria-pressed={channel === f.value} onClick={() => setChannel(f.value)}>
+                      {f.value === "all" ? "All channels" : f.value === "storefront" ? CHANNEL_LABEL.storefront : <ChannelLogo channel={f.value} showName />}
+                    </Button>
+                  ))}
+                </div>
                 <div role="group" aria-label="Assignee" className="flex flex-wrap items-center gap-1.5">
-                  {ASSIGNEE_FILTERS.filter((f) => f.value !== "mine").map((f) => (
-                    <Button key={f.value} size="xs" variant={assignee === f.value ? "secondary" : "ghost"} aria-pressed={assignee === f.value} onClick={() => setDeskFilters({ assignee: f.value, tag })}>
-                      {f.label}
+                  {ASSIGNEE_FILTERS.map((f) => (
+                    <Button key={f.value} size="xs" variant={assignee === f.value ? "secondary" : "ghost"} aria-pressed={assignee === f.value} onClick={() => setDeskFilters({ assignee: assignee === f.value && f.value === "mine" ? "all" : f.value, tag })}>
+                      {f.value === "mine" ? "Assigned to me" : f.label}
                     </Button>
                   ))}
                 </div>
@@ -901,48 +973,64 @@ export function ConversationsPane({
                   <Flag aria-hidden="true" />
                   High priority
                 </Button>
-                {deskFiltered && (
-                  <Button size="xs" variant="ghost" onClick={() => setDeskFilters({ assignee: "all", tag: null, priority: "all" })}>
+                {(deskFiltered || channel !== "all") && (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => {
+                      setChannel("all");
+                      setDeskFilters({ assignee: "all", tag: null, priority: "all" });
+                    }}
+                  >
                     Clear filters
                   </Button>
                 )}
                 <SavedViews role={role} page={pageFilters} onApply={applyPage} />
-              </div>
-            }
-          />
-          <div className="flex shrink-0 items-center gap-1.5">
-            <TeamDeskSheet role={role} />
-            {canSeeManagePanel(role, canExport) && <ManagePanel role={role} canExport={canExport} exporting={exporting} onRunExport={runExport} onOpenThread={(id) => onSelect(id)} />}
+                <div className="flex flex-wrap items-center gap-1.5 border-t pt-2">
+                  <TeamDeskSheet role={role} />
+                  {canSeeManagePanel(role, canExport) && <ManagePanel role={role} canExport={canExport} exporting={exporting} onRunExport={runExport} onOpenThread={(id) => onSelect(id)} />}
+                </div>
+              </PopoverContent>
+            </Popover>
+            <Button
+              variant="outline"
+              size="icon-sm"
+              className={full ? "" : "max-lg:hidden"} /* ★never hidden while on: the exit button must stay reachable */
+              aria-pressed={full}
+              aria-label={full ? "Exit full screen" : "Full screen"}
+              title={full ? "Exit full screen (Esc)" : "Full screen"}
+              onClick={() => setFull((v) => !v)}
+            >
+              {full ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+            </Button>
+          </div>
+          <div role="group" aria-label="Which conversations" className="flex gap-0.5 border-b px-1.5">
+            {CONVERSATION_TABS.map((t) => {
+              // ★THE TEAM'S COUNT ONLY WHEN THE LIST IS THE TEAM'S: with a channel, assignee, tag or priority filter on, it would name rows the list does not show
+              const count = t.key === "needs_you" && channel === "all" && !deskFiltered && topic === null ? (chipCountKey === "needs_you" && chipCount !== null ? chipCount : needs.alsoWaiting.inbox) : null;
+              return (
+                <button
+                  key={t.key}
+                  type="button"
+                  aria-pressed={status === t.key}
+                  onClick={() => setStatus(t.key)}
+                  className={`whitespace-nowrap border-b-2 px-2 pt-1.5 pb-2 text-sm ${status === t.key ? "border-foreground font-semibold" : "border-transparent text-muted-foreground"}`}
+                >
+                  {t.label}
+                  {typeof count === "number" && count > 0 ? ` ${count}` : ""}
+                </button>
+              );
+            })}
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {listHeader}
+            {showsRows(listState) && <ConversationList rows={rows} selected={selected} onSelect={onSelect} renderRow={renderRow} isUnread={rowUnread} className="border-0" />}
+            {showsRows(listState) && rows.length > 0 && <ListShortcutHint />}
+            {listFooter}
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Channel">
-          {visibleChannelFilters(seenChannels, channel).map((f) => (
-            <button
-              key={f.value}
-              type="button"
-              aria-pressed={channel === f.value}
-              onClick={() => setChannel(f.value)}
-              className={`whitespace-nowrap rounded-full border px-2.5 py-0.5 text-sm ${channel === f.value ? "border-primary bg-primary text-primary-foreground" : "bg-card"}`}
-            >
-              {f.value === "all" ? "All channels" : f.value === "storefront" ? CHANNEL_LABEL.storefront : <ChannelLogo channel={f.value} showName />}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div data-slot="queue-split" className="grid items-start gap-3.5 lg:grid-cols-[340px_minmax(0,1fr)]">
-        <div data-slot="queue-list" className={`min-w-0 ${selected ? "max-lg:hidden" : ""}`}>
-          {listHeader}
-          {showsRows(listState) && <ConversationList rows={rows} selected={selected} onSelect={onSelect} renderRow={renderRow} isUnread={rowUnread} />}
-          {showsRows(listState) && rows.length > 0 && <ListShortcutHint />}
-          {listFooter}
-        </div>
-        <div data-slot="queue-detail" className={`flex min-w-0 flex-col gap-3 ${selected ? "" : "max-lg:hidden"}`}>
-          {selected ? (
-            threadCard
-          ) : (
-            <div className="rounded-lg border bg-card p-8 text-center text-sm text-muted-foreground">Select a conversation to view it.</div>
-          )}
+        <div data-slot="queue-detail" className={`flex min-h-0 min-w-0 flex-col ${selected ? "" : "max-lg:hidden"}`}>
+          {selected ? threadCard : <div className="flex flex-1 items-center justify-center p-8 text-center text-sm text-muted-foreground">Select a conversation to view it.</div>}
         </div>
       </div>
     </>

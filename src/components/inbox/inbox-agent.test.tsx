@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
-import { act, useEffect, useState } from "react";
+import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createAgent } from "@ui-sdk/react/agent";
 import { planAgentAllow } from "@/lib/agent-allow";
@@ -43,7 +43,6 @@ vi.mock("@/lib/api/saved-replies", () => ({
 const { WaComposer } = await import("./wa-composer");
 const { ConversationList, ListShortcutHint, useListShortcuts } = await import("./conversation-list");
 const { DeskControlsView } = await import("./desk-controls");
-const { ThreadStatusSelect } = await import("./thread-status-select");
 const { ThreadHeader } = await import("./thread-header");
 const { createComposerStore } = await import("@/lib/wa-inbox-reply");
 
@@ -101,7 +100,7 @@ async function loaded() {
 const THREAD = "whatsapp:pn1:919812345678";
 const OPEN_UNTIL = () => new Date(Date.now() + 5 * 3600_000).toISOString();
 const composer = (over: Partial<React.ComponentProps<typeof WaComposer>> = {}) => (
-  <WaComposer threadId={THREAD} status="active" role="editor" endsAt={OPEN_UNTIL()} replyingAs="Replying as +91 11111" store={over.store ?? createComposerStore()} customerName="Lakshmi R." {...over} />
+  <WaComposer threadId={THREAD} status="active" role="editor" endsAt={OPEN_UNTIL()} store={over.store ?? createComposerStore()} customerName="Lakshmi R." {...over} />
 );
 const names = (agent: ReturnType<typeof createAgent>) => agent.snapshot().filter((e) => !e.offPage && e.component !== "more").map((e) => e.label);
 function ShortcutProbe() {
@@ -134,7 +133,7 @@ describe("parts that load on demand", () => {
     expect(document.activeElement).toBe(real);
     expect(real.selectionStart).toBe(3);
   });
-  it("E and A pressed before the Select and the Menu load open them once they arrive, and change nothing", async () => {
+  it("A pressed before the Menu loads opens it once it arrives, and E presses Done once", async () => {
     const onChange = vi.fn();
     const onAssign = vi.fn();
     await mount(
@@ -143,38 +142,27 @@ describe("parts that load on demand", () => {
         <ThreadHeader
           title="Asha"
           channel="whatsapp"
-          status="active"
-          needsYou={false}
-          held={null}
+          sub={<span>WhatsApp</span>}
           onBack={() => {}}
-          hold={{ available: false, label: "", start: () => {} }}
-          canExport={false}
-          exporting={false}
-          onExport={() => {}}
-          handover={null}
-          done={{ label: "Done", kind: "done", pending: false, disabled: false, onClick: onChange }}
+          menu={{ hold: { available: false, label: "", start: () => {} }, canExport: false, exporting: false, onExport: () => {} }}
+          done={{ kind: "done", pending: false, disabled: false, onClick: onChange }}
         />
         <DeskControlsView canWork canCreateTag={false} assignee={null} me="u1" team={[{ userId: "u2", name: "Asha", role: "editor" }]} tags={[]} tagIds={[]} busy={false} onAssign={onAssign} onToggleTag={() => {}} onCreateTag={async () => null} />
       </>,
       { settled: false, sync: true },
     );
-    const status = document.querySelector<HTMLElement>("[aria-label='Conversation status']")!;
     const assign = document.querySelector<HTMLElement>("[aria-label='Assign this conversation']")!;
-    expect(status.getAttribute("role")).toBe("combobox");
-    expect(status.getAttribute("aria-haspopup")).toBe("listbox");
-    expect(status.getAttribute("aria-expanded")).toBe("false");
     expect(assign.getAttribute("aria-haspopup")).toBe("menu");
     act(() => {
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "e", bubbles: true }));
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
     });
-    expect(status.getAttribute("aria-busy")).toBe("true");
     expect(assign.getAttribute("aria-busy")).toBe("true");
+    // ★E is the Done button itself: one press, one call (no menu, no confirm; the page gives an Undo instead)
+    expect(onChange).toHaveBeenCalledTimes(1);
     await loaded();
     await settle();
-    expect(document.querySelector("[aria-label='Conversation status']")!.getAttribute("aria-expanded")).toBe("true");
     expect(document.querySelector("[aria-label='Assign this conversation']")!.getAttribute("aria-expanded")).toBe("true");
-    expect(onChange).not.toHaveBeenCalled();
     expect(onAssign).not.toHaveBeenCalled();
   });
 });
@@ -327,17 +315,46 @@ describe("composer inside the 24-hour window", () => {
     expect(store.get(THREAD).text).not.toContain("bulk tier");
   });
 
-  it("Draft a reply shows an editable draft, Use in reply puts it in the box, and nothing is sent", async () => {
+  it("Suggest puts the text straight in an EMPTY box, and nothing is sent", async () => {
     h.suggest.mockImplementation((_v: unknown, o: { onSuccess: (r: unknown) => void }) => o.onSuccess({ reply: "Yes, it is eggless.", rationale: "From the product page." }));
     const store = createComposerStore();
     const agent = createAgent({ allow: () => true });
     await mount(composer({ store }));
-    expect(names(agent)).toContain("Suggest a reply · 12 Peaks");
-    await agent.act({ steps: [{ ref: "Suggest a reply · 12 Peaks", action: "press" }] });
+    expect(names(agent)).toContain("Suggest · 12 Peaks");
+    await agent.act({ steps: [{ ref: "Suggest · 12 Peaks", action: "press" }] });
+    await settle();
+    expect(store.get(THREAD).text).toBe("Yes, it is eggless.");
+    expect(names(agent)).not.toContain("Draft reply text");
+    expect(h.mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it("words typed WHILE it is drafting are not replaced: the answer arrives as the card", async () => {
+    let arrive: (r: unknown) => void = () => {};
+    h.suggest.mockImplementation((_v: unknown, o: { onSuccess: (r: unknown) => void }) => { arrive = o.onSuccess; });
+    const store = createComposerStore();
+    const agent = createAgent({ allow: () => true });
+    await mount(composer({ store }));
+    await agent.act({ steps: [{ ref: "Suggest · 12 Peaks", action: "press" }] });
+    store.update(THREAD, { text: "Hi, one moment" });
+    await settle();
+    await act(async () => arrive({ reply: "Yes, it is eggless.", rationale: "From the product page." }));
+    await settle();
+    expect(store.get(THREAD).text).toBe("Hi, one moment");
+    expect(names(agent)).toContain("Draft reply text");
+  });
+
+  it("over words already written, Suggest shows an editable draft first; Replace my text with this puts it in the box, and nothing is sent", async () => {
+    h.suggest.mockImplementation((_v: unknown, o: { onSuccess: (r: unknown) => void }) => o.onSuccess({ reply: "Yes, it is eggless.", rationale: "From the product page." }));
+    const store = createComposerStore();
+    store.update(THREAD, { text: "Hi, " });
+    const agent = createAgent({ allow: () => true });
+    await mount(composer({ store }));
+    expect(names(agent)).toContain("Suggest · 12 Peaks");
+    await agent.act({ steps: [{ ref: "Suggest · 12 Peaks", action: "press" }] });
     await settle();
     expect(names(agent)).toContain("Draft reply text");
     await agent.act({ steps: [{ ref: "Draft reply text", action: "setValue", args: ["Yes, it is eggless. Happy to help."] }] });
-    const use = await agent.act({ steps: [{ ref: "Use in reply", action: "press" }] });
+    const use = await agent.act({ steps: [{ ref: "Replace my text with this", action: "press" }] });
     expect(use.ok, use.error?.message).toBe(true);
     expect(store.get(THREAD).text).toBe("Yes, it is eggless. Happy to help.");
     expect(h.mutateAsync).not.toHaveBeenCalled();
@@ -347,7 +364,7 @@ describe("composer inside the 24-hour window", () => {
     const agent = createAgent({ allow: planAgentAllow() });
     await mount(composer());
     expect(document.querySelector("[data-agent-confirm^='Drafts a reply']")).toBeTruthy();
-    const r = await agent.act({ steps: [{ ref: "Suggest a reply · 12 Peaks", action: "press" }] });
+    const r = await agent.act({ steps: [{ ref: "Suggest · 12 Peaks", action: "press" }] });
     expect(r.ok).toBe(false);
     expect(h.suggest).not.toHaveBeenCalled();
   });
@@ -356,12 +373,14 @@ describe("composer inside the 24-hour window", () => {
     h.suggest.mockImplementation((_v: unknown, o: { onSuccess: (r: unknown) => void }) => o.onSuccess({ reply: "Draft", rationale: "r" }));
     const agent = createAgent({ allow: () => true });
     const store = createComposerStore();
+    store.update(THREAD, { text: "Hi, " });
     await mount(composer({ store }));
-    await agent.act({ steps: [{ ref: "Suggest a reply · 12 Peaks", action: "press" }] });
+    await agent.act({ steps: [{ ref: "Suggest · 12 Peaks", action: "press" }] });
     await settle();
     await agent.act({ steps: [{ ref: "Discard draft", action: "press" }] });
     expect(names(agent)).not.toContain("Draft reply text");
-    expect(store.get(THREAD).text).toBe("");
+    // the person's own words are untouched
+    expect(store.get(THREAD).text).toBe("Hi, ");
   });
 });
 
@@ -440,105 +459,23 @@ describe("assign and status", () => {
     await mount(view({ canWork: false, assignee: { userId: "u2", name: "Bo Diddley" } }));
     expect(names(agent)).not.toContain("Assign this conversation");
   });
-  it("the status Select needs a person for Done, then reports the change", async () => {
+  it("Done is a plain button an agent can press: named, one press, no menu", async () => {
     const onChange = vi.fn();
-    let approve = false;
-    let asked = "";
-    const agent = createAgent({ allow: (st) => { if (st.confirm) asked = st.confirm; return !st.confirm || approve; } });
-    await mount(<ThreadStatusSelect isDone={false} pending={false} disabled={false} confirm="Marks this chat done and hands it back to the assistant" onChange={onChange} />);
-    expect(names(agent)).toContain("Conversation status");
-    const done = { steps: [{ ref: "Conversation status", action: "setValue", args: ["Done"] }] };
-    const refused = await agent.act(done);
-    expect(refused.ok).toBe(false);
-    expect(refused.error?.message ?? "").toMatch(/person|confirm/i);
-    expect(onChange).not.toHaveBeenCalled();
-    approve = true;
-    const res = await agent.act(done);
+    const agent = createAgent();
+    await mount(
+      <ThreadHeader
+        title="Asha"
+        channel="whatsapp"
+        sub={<span>WhatsApp</span>}
+        onBack={() => {}}
+        menu={{ hold: { available: false, label: "", start: () => {} }, canExport: false, exporting: false, onExport: () => {} }}
+        done={{ kind: "done", pending: false, disabled: false, onClick: onChange }}
+      />,
+    );
+    expect(names(agent)).toContain("Done");
+    const res = await agent.act({ steps: [{ ref: "Done", action: "press" }] });
     expect(res.ok, res.error?.message).toBe(true);
-    expect(onChange).toHaveBeenCalledWith("done");
-    expect(asked).toContain("Marks this chat done and hands it back to the assistant");
-  });
-
-  it("choosing Done never shows Open on the way: the value holds through the write and its re-reads", async () => {
-    const seen: string[] = [];
-    function Harness() {
-      const [server, setServer] = useState(false);
-      const [pending, setPending] = useState(false);
-      return (
-        <ThreadStatusSelect
-          isDone={server}
-          pending={pending}
-          disabled={false}
-          onChange={() => {
-            setPending(true);
-            setTimeout(() => {
-              setServer(true);
-              setPending(false);
-            }, 30);
-          }}
-        />
-      );
-    }
-    await mount(<Harness />);
-    const value = () => document.querySelector("[data-slot=select-value]")!.textContent!;
-    const sampler = setInterval(() => seen.push(value()), 2);
-    seen.push(value());
-    await createAgent({ allow: () => true }).act({ steps: [{ ref: "Conversation status", action: "setValue", args: ["Done"] }] });
-    expect(value(), "Done shows at once, while the write and its re-reads are pending").toBe("Done");
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 120));
-    });
-    clearInterval(sampler);
-    expect(value()).toBe("Done");
-    expect(seen.indexOf("Done")).toBeGreaterThan(-1);
-    expect(seen.slice(seen.indexOf("Done"))).not.toContain("Open");
-  });
-
-  it("the chosen status holds while the write starts, runs and its re-reads land", async () => {
-    const value = () => document.querySelector("[data-slot=select-value]")!.textContent!;
-    const box: { set?: (p: { isDone: boolean; pending: boolean }) => void } = {};
-    function Harness() {
-      const [p, set] = useState({ isDone: false, pending: false });
-      useEffect(() => {
-        box.set = set;
-      }, [set]);
-      return <ThreadStatusSelect isDone={p.isDone} pending={p.pending} disabled={false} onChange={() => {}} />;
-    }
-    const render = (isDone: boolean, pending: boolean) => act(async () => box.set!({ isDone, pending }));
-    await mount(<Harness />);
-    await createAgent({ allow: () => true }).act({ steps: [{ ref: "Conversation status", action: "setValue", args: ["Done"] }] });
-    expect(value()).toBe("Done");
-    const sampled: string[] = [];
-    await render(false, true);
-    sampled.push(value());
-    await render(true, true);
-    sampled.push(value());
-    await render(true, false);
-    sampled.push(value());
-    expect(sampled).toEqual(["Done", "Done", "Done"]);
-  });
-
-  it("a write that ends without the server changing puts the old status back", async () => {
-    function Harness() {
-      const [pending, setPending] = useState(false);
-      return (
-        <ThreadStatusSelect
-          isDone={false}
-          pending={pending}
-          disabled={false}
-          onChange={() => {
-            setPending(true);
-            setTimeout(() => setPending(false), 30);
-          }}
-        />
-      );
-    }
-    await mount(<Harness />);
-    await createAgent({ allow: () => true }).act({ steps: [{ ref: "Conversation status", action: "setValue", args: ["Done"] }] });
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 120));
-    });
-    expect(document.querySelector("[data-slot=select-value]")!.textContent).toBe("Open");
+    expect(onChange).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -568,7 +505,7 @@ describe("list shortcuts", () => {
     return (
       <div>
         <input aria-label="Search" />
-        <button aria-label="Conversation status" onClick={() => (w.__status = 1)}>s</button>
+        <button data-shortcut="done" onClick={() => (w.__status = 1)}>s</button>
         <button aria-label="Assign this conversation" onClick={() => (w.__assign = 1)}>a</button>
       </div>
     );
@@ -577,7 +514,7 @@ describe("list shortcuts", () => {
     act(() => {
       target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, ...init }));
     });
-  it("J and K step through the list, and E and A open the status and assign menus", async () => {
+  it("J and K step through the list, and E presses Done and A opens the assign menu", async () => {
     const onSelect = vi.fn();
     w.__status = 0;
     w.__assign = 0;
@@ -604,7 +541,7 @@ describe("list shortcuts", () => {
   it("the keys are listed in a visible hint", async () => {
     await mount(<ListShortcutHint />);
     expect(document.body.textContent).toContain("J K move");
-    expect(document.body.textContent).toContain("E status");
+    expect(document.body.textContent).toContain("E done");
     expect(document.body.textContent).toContain("A assign");
   });
 });

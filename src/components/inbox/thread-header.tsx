@@ -2,182 +2,108 @@
 
 import type { ReactNode } from "react";
 import { ChevronLeft, MoreHorizontal } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Suspense, lazy, useState } from "react";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { HeldBadge } from "@/components/inbox/legal-hold";
-import { ChannelChip, StatusPill, TestChip } from "@/components/inbox/inbox-badges";
-import type { Channel, InboxState } from "@/lib/inbox-view";
-
-type HeldBy = Parameters<typeof HeldBadge>[0]["held"];
-
-// ★LOADED ON DEMAND (bundle budget): ui-sdk's Select. Until it arrives, a button of the same look shows the same status; the fallback is
-// built from the props, so the header reads the same either way.
-const LazyStatusSelect = lazy(() => import("@/components/inbox/thread-status-select").then((m) => ({ default: m.ThreadStatusSelect })));
-function ThreadStatusSelect(props: React.ComponentProps<typeof LazyStatusSelect>) {
-  // ★A PRESS BEFORE THE SELECT LOADS (a click, or the E shortcut, which clicks) is kept: the real Select opens as it arrives. It only
-  //  opens: choosing Done still goes through the real control and its confirm.
-  const [pressed, setPressed] = useState(false);
-  return (
-    <Suspense
-      fallback={
-        <Button
-          variant="outline"
-          size="sm"
-          role="combobox"
-          aria-haspopup="listbox"
-          aria-expanded="false"
-          aria-busy={pressed || undefined}
-          data-loading="true"
-          disabled={props.disabled}
-          aria-label="Conversation status"
-          onClick={() => setPressed(true)}
-        >
-          {props.isDone ? "Done" : "Open"}
-        </Button>
-      }
-    >
-      <LazyStatusSelect {...props} defaultOpen={pressed} />
-    </Suspense>
-  );
-}
+import { Button } from "@/components/inbox/sdk-button";
+import { Button as PlainButton } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { ChannelAvatar } from "@/components/inbox/channel-avatar";
+import type { Channel } from "@/lib/inbox-view";
 
 /**
- * The open conversation's header (Inbox phase 1; Mark done, Return to AI and the customer toggle, phase 2).
+ * The open conversation's header (Console redesign): who it is with, one line under the name (the app, how long they have waited, who else is
+ * here), Assign, ONE Done button (the status menu is gone: "Needs you" and "Waiting" come from the conversation itself), and a ⋯ menu.
  *
- * ★MADE TO FIT 375px. The title is the one thing that shrinks (`min-w-0 flex-1 truncate`); the actions are `shrink-0` and there
- * are at most TWO of them on a phone: the main action (Mark done / Reopen, or Return to AI when a person holds the conversation)
- * and a "More" menu holding Customer, Keep (legal hold), Export and Delete this customer's data. From `lg` the rest return as
- * buttons beside the main action. A back button shows only below `lg`, where the list and the
- * conversation are separate views.
+ * ★MADE TO FIT 375px. The title is the one thing that shrinks (`min-w-0 flex-1 truncate`); the actions are `shrink-0`. Everything else lives in ⋯:
+ * the customer's details and the notes below `xl` (beside the conversation from there), priority, tags, the legal hold, export and delete.
+ * A back button shows only below `lg`, where the list and the conversation are separate views.
  *
- * The hold dialog is rendered by the caller, OUTSIDE the menu: a menu unmounts its content when an item is chosen and would take
- * the open dialog with it.
+ * The dialogs these open are rendered by the caller, OUTSIDE the menu: a menu unmounts its content when an item is chosen and would take the
+ * open dialog with it.
  */
 export function ThreadHeader({
   title,
   channel,
-  status,
-  needsYou,
-  state,
-  test,
-  waitsForDecision,
-  held,
-  windowBadge,
-  timer,
-  desk,
+  sub,
+  assign,
   onBack,
-  hold,
-  canExport,
-  exporting,
-  onExport,
-  handover,
   done,
-  customer,
-  onDeleteContact,
+  menu,
 }: {
   title: string;
   channel: Channel;
-  status: string;
-  needsYou: boolean;
-  /** Open / Needs you / Done (Inbox phase 2). */
-  state?: InboxState;
-  /** The merchant's own "Test on your store" chat. */
-  test?: boolean;
-  /** OR-X step 3: escalated only for an order request; the assistant still answers. */
-  waitsForDecision?: boolean;
-  held: HeldBy;
-  windowBadge?: ReactNode;
-  /** Team desk (I3a): the first-reply timer chip, beside the status. */
-  timer?: ReactNode;
-  /** Team desk (I3a): the assign control and tag editor (or, for a viewer, who has it and its tags), under the chips. */
-  desk?: ReactNode;
+  /** The line under the name: "WhatsApp · waiting 42m · Joseph is here too". */
+  sub: ReactNode;
+  /** The assign control (or, for a viewer, who has it). */
+  assign?: ReactNode;
   onBack: () => void;
-  /** From `useThreadHoldFlow`; the caller renders `hold.dialog`. */
-  hold: { available: boolean; label: string; start: () => void };
-  canExport: boolean;
-  exporting: boolean;
-  onExport: () => void;
-  /** "Return to AI" on a conversation a person holds. Absent otherwise, and for a storefront chat (nobody can be handed a conversation they cannot reply to). */
-  handover?: { label: string; variant: "default" | "outline"; pending: boolean; disabled: boolean; onClick: () => void } | null;
-  /** "Mark done" / "Reopen"; absent for a viewer. */
-  done?: { label: string; kind: "done" | "reopen"; confirm?: string; pending: boolean; disabled: boolean; onClick: () => void } | null;
-  /** Shows the customer panel below `xl`, where it is not beside the conversation. */
-  customer?: { shown: boolean; onToggle: () => void } | null;
-  /** "Delete this customer's data" (owner and admin, WhatsApp); the caller renders the confirmation. */
-  onDeleteContact?: (() => void) | null;
+  /** "Done" / "Reopen"; absent for a viewer. */
+  done?: { kind: "done" | "reopen"; pending: boolean; disabled: boolean; onClick: () => void; /** What Done does when it is more than marking done (it hands the chat back), for the page agent. */ confirm?: string } | null;
+  menu: {
+    /** Shows the customer details and notes below `xl`, where they are not beside the conversation. */
+    customer?: { shown: boolean; onToggle: () => void; onNote: () => void } | null;
+    priority?: { high: boolean; disabled: boolean; onToggle: () => void } | null;
+    onTags?: (() => void) | null;
+    hold: { available: boolean; label: string; start: () => void };
+    canExport: boolean;
+    exporting: boolean;
+    onExport: () => void;
+    /** "Delete this customer's data" (owner and admin, WhatsApp); the caller renders the confirmation. */
+    onDeleteContact?: (() => void) | null;
+    /** Take over / Hand back: ALWAYS reachable here, whatever line holds the slot above the reply box. */
+    who?: { label: string; disabled: boolean; onSelect: () => void } | null;
+  };
 }) {
-  const hasMore = hold.available || canExport || Boolean(onDeleteContact) || Boolean(customer);
+  const m = menu;
+  const hasMore = Boolean(m.who) || Boolean(m.customer) || Boolean(m.priority) || Boolean(m.onTags) || m.hold.available || m.canExport || Boolean(m.onDeleteContact);
   return (
     <div className="flex items-center gap-2 border-b p-3" data-testid="thread-header">
-      <Button variant="ghost" size="icon-sm" className="-ml-1 shrink-0 lg:hidden" aria-label="Back to conversations" onClick={onBack}>
+      <PlainButton variant="ghost" size="icon-sm" className="-ml-1 shrink-0 lg:hidden" aria-label="Back to conversations" onClick={onBack}>
         <ChevronLeft className="size-5" />
-      </Button>
+      </PlainButton>
+      <ChannelAvatar name={title} channel={channel} className="max-sm:hidden" />
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium">{title}</p>
-        <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
-          <ChannelChip channel={channel} />
-          {test && <TestChip />}
-          <StatusPill status={status} needsYou={needsYou} waitsForDecision={waitsForDecision === true} {...(state ? { state } : {})} />
-          <HeldBadge held={held} />
-          {windowBadge}
-          {timer}
-        </div>
-        {desk}
+        <h2 className="truncate text-sm font-semibold">{title}</h2>
+        <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 truncate text-xs text-muted-foreground" data-testid="thread-sub">
+          {sub}
+        </p>
       </div>
       <div className="flex shrink-0 items-center gap-2">
-        {handover && (
-          <Button size="sm" variant={handover.variant} disabled={handover.disabled} onClick={handover.onClick}>
-            {handover.pending ? "…" : handover.label}
+        {assign}
+        {done && (
+          <Button size="sm" variant={done.kind === "done" ? "default" : "outline"} data-shortcut="done" data-agent-confirm={done.confirm} disabled={done.disabled || done.pending} onClick={done.onClick}>
+            {done.pending ? "…" : done.kind === "done" ? "Done" : "Reopen"}
           </Button>
-        )}
-        {done && <ThreadStatusSelect isDone={done.kind === "reopen"} confirm={done.confirm} pending={done.pending} disabled={done.disabled} onChange={done.onClick} />}
-        {hasMore && (
-          <div className="hidden items-center gap-2 lg:flex" data-testid="header-actions-wide">
-            {customer && (
-              <Button size="sm" variant="ghost" className="xl:hidden" onClick={customer.onToggle}>
-                {customer.shown ? "Conversation" : "Customer"}
-              </Button>
-            )}
-            {hold.available && (
-              <Button size="sm" variant="outline" onClick={hold.start}>
-                {hold.label}
-              </Button>
-            )}
-            {canExport && (
-              <Button size="sm" variant="ghost" disabled={exporting} onClick={onExport}>
-                Export
-              </Button>
-            )}
-            {onDeleteContact && (
-              <Button size="sm" variant="ghost" className="text-destructive" onClick={onDeleteContact}>
-                Delete customer data
-              </Button>
-            )}
-          </div>
         )}
         {hasMore && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="icon-sm" className="lg:hidden" aria-label="More actions" data-testid="header-more">
+              <PlainButton variant="outline" size="icon-sm" aria-label="More actions" data-testid="header-more">
                 <MoreHorizontal className="size-4" />
-              </Button>
+              </PlainButton>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              {customer && (
-                <DropdownMenuItem className="xl:hidden" onSelect={customer.onToggle}>
-                  {customer.shown ? "Back to the conversation" : "Customer details"}
+              {m.who && <DropdownMenuItem disabled={m.who.disabled} onSelect={m.who.onSelect}>{m.who.label}</DropdownMenuItem>}
+              {m.customer && (
+                <>
+                  <DropdownMenuItem className="xl:hidden" onSelect={m.customer.onToggle}>
+                    {m.customer.shown ? "Back to the conversation" : "Customer details"}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem className="xl:hidden" onSelect={m.customer.onNote}>
+                    Add a private note
+                  </DropdownMenuItem>
+                </>
+              )}
+              {m.priority && <DropdownMenuItem disabled={m.priority.disabled} onSelect={m.priority.onToggle}>{m.priority.high ? "Remove high priority" : "Mark high priority"}</DropdownMenuItem>}
+              {m.onTags && <DropdownMenuItem onSelect={m.onTags}>Tags…</DropdownMenuItem>}
+              {(m.hold.available || m.canExport || m.onDeleteContact) && <DropdownMenuSeparator />}
+              {m.hold.available && <DropdownMenuItem onSelect={() => m.hold.start()}>{m.hold.label}</DropdownMenuItem>}
+              {m.canExport && (
+                <DropdownMenuItem disabled={m.exporting} onSelect={m.onExport}>
+                  Export chat
                 </DropdownMenuItem>
               )}
-              {hold.available && <DropdownMenuItem onSelect={() => hold.start()}>{hold.label}</DropdownMenuItem>}
-              {canExport && (
-                <DropdownMenuItem disabled={exporting} onSelect={onExport}>
-                  Export this conversation
-                </DropdownMenuItem>
-              )}
-              {onDeleteContact && (
-                <DropdownMenuItem className="text-destructive" onSelect={onDeleteContact}>
-                  Delete this customer&apos;s data
+              {m.onDeleteContact && (
+                <DropdownMenuItem className="text-destructive" onSelect={m.onDeleteContact}>
+                  Delete customer data
                 </DropdownMenuItem>
               )}
             </DropdownMenuContent>

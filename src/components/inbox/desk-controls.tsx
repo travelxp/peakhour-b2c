@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 
 import { buttonVariants } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AssigneeBadge, PriorityBadge, TagChips, ViewersText } from "@/components/inbox/desk-badges";
 import { useAuth } from "@/providers/auth-provider";
 import { useAssignThread, useDeskTags, useDeskTeam, useSetPriority, useSetThreadTags, useTagAdmin } from "@/hooks/use-inbox-desk";
@@ -50,12 +51,77 @@ function AssignMenu(props: React.ComponentProps<typeof LazyAssignMenu>) {
           onClick={() => setPressed(true)}
         >
           <UserRound aria-hidden="true" />
-          {props.assignee ? props.assignee.name : "Assign"}
+          {props.assignee ? <span className="max-w-28 truncate max-sm:hidden">{props.assignee.name}</span> : "Assign"}
         </button>
       }
     >
       <LazyAssignMenu {...props} defaultOpen={pressed} />
     </Suspense>
+  );
+}
+
+/** The tag list and the "new tag" row: the popover's content, and the dialog's (a conversation's ⋯ menu opens it). */
+export function TagPickerBody({
+  canCreateTag,
+  tags,
+  tagIds,
+  busy,
+  onToggleTag,
+  onCreate,
+  newTag,
+  setNewTag,
+  tagError,
+}: {
+  canCreateTag: boolean;
+  tags: readonly DeskTag[];
+  tagIds: readonly string[];
+  busy: boolean;
+  onToggleTag: (tagId: string) => void;
+  onCreate: () => void;
+  newTag: string;
+  setNewTag: (v: string) => void;
+  tagError: string | null;
+}) {
+  return (
+    <>
+          {tags.length === 0 && <p className="text-xs text-muted-foreground">{canCreateTag ? "No tags yet. Create the first one below." : "No tags yet. An owner or admin can create them."}</p>}
+          <div className="max-h-48 space-y-1 overflow-y-auto">
+            {tags.map((t) => {
+              const on = tagIds.includes(t.id);
+              const atLimit = !on && tagIds.length >= TAGS_PER_THREAD_MAX;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  aria-pressed={on}
+                  disabled={busy || atLimit}
+                  onClick={() => onToggleTag(t.id)}
+                  className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-muted disabled:opacity-50"
+                >
+                  <span className="truncate">{t.name}</span>
+                  {on && <Check className="size-3.5 shrink-0" />}
+                </button>
+              );
+            })}
+          </div>
+          {tagIds.length >= TAGS_PER_THREAD_MAX && <p className="text-xs text-muted-foreground">A conversation can carry up to {TAGS_PER_THREAD_MAX} tags.</p>}
+          {canCreateTag && (
+            <div className="space-y-1 border-t pt-2">
+              <div className="flex gap-1.5">
+                <Input value={newTag} onChange={(e) => setNewTag(e.target.value)} placeholder="New tag" aria-label="New tag name" className="h-8 text-xs" maxLength={30} />
+                <Button size="sm" variant="outline" disabled={!newTag.trim() || tags.length >= TAG_LIMIT} onClick={() => onCreate()}>
+                  Add
+                </Button>
+              </div>
+              {tags.length >= TAG_LIMIT && <p className="text-xs text-muted-foreground">You have {TAG_LIMIT} tags, the most a business can have. Delete one in Team desk settings to add another.</p>}
+              {tagError && (
+                <p role="alert" className="text-xs text-destructive">
+                  {tagError}
+                </p>
+              )}
+            </div>
+          )}
+    </>
   );
 }
 
@@ -80,7 +146,10 @@ export function DeskControlsView({
   priority = "normal",
   onPriority,
   viewers,
+  compact = false,
 }: {
+  /** Console redesign: only the assign control (flag, tags and who else is here moved into the conversation's ⋯ menu and the header's line). */
+  compact?: boolean;
   /** SA-10: flagged by a person, the control that flips it, and who else has the conversation open. All optional so an older caller still renders. */
   priority?: Priority;
   onPriority?: (next: Priority) => void;
@@ -105,7 +174,11 @@ export function DeskControlsView({
   const viewing = viewersLine(viewers, me);
 
   if (!canWork) {
-    return (
+    return compact ? (
+      <span className="text-xs text-muted-foreground" data-testid="desk-readonly">
+        {assignee ? `Assigned to ${assignee.name}` : "Not assigned"}
+      </span>
+    ) : (
       <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground" data-testid="desk-readonly">
         <AssigneeBadge assignee={assignee} />
         <span>{assignee ? `Assigned to ${assignee.name}` : "Not assigned"}</span>
@@ -131,6 +204,7 @@ export function DeskControlsView({
     }
   }
 
+  if (compact) return <AssignMenu assignee={assignee} me={me} others={others} busy={busy} onAssign={onAssign} />;
   return (
     <div className="mt-1 flex flex-wrap items-center gap-1.5" data-testid="desk-controls">
       <AssignMenu assignee={assignee} me={me} others={others} busy={busy} onAssign={onAssign} />
@@ -157,43 +231,7 @@ export function DeskControlsView({
           </Button>
         </PopoverTrigger>
         <PopoverContent align="start" className="w-64 space-y-2 p-3">
-          {tags.length === 0 && <p className="text-xs text-muted-foreground">{canCreateTag ? "No tags yet. Create the first one below." : "No tags yet. An owner or admin can create them."}</p>}
-          <div className="max-h-48 space-y-1 overflow-y-auto">
-            {tags.map((t) => {
-              const on = tagIds.includes(t.id);
-              const atLimit = !on && tagIds.length >= TAGS_PER_THREAD_MAX;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  aria-pressed={on}
-                  disabled={busy || atLimit}
-                  onClick={() => onToggleTag(t.id)}
-                  className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-muted disabled:opacity-50"
-                >
-                  <span className="truncate">{t.name}</span>
-                  {on && <Check className="size-3.5 shrink-0" />}
-                </button>
-              );
-            })}
-          </div>
-          {tagIds.length >= TAGS_PER_THREAD_MAX && <p className="text-xs text-muted-foreground">A conversation can carry up to {TAGS_PER_THREAD_MAX} tags.</p>}
-          {canCreateTag && (
-            <div className="space-y-1 border-t pt-2">
-              <div className="flex gap-1.5">
-                <Input value={newTag} onChange={(e) => setNewTag(e.target.value)} placeholder="New tag" aria-label="New tag name" className="h-8 text-xs" maxLength={30} />
-                <Button size="sm" variant="outline" disabled={!newTag.trim() || tags.length >= TAG_LIMIT} onClick={() => void create()}>
-                  Add
-                </Button>
-              </div>
-              {tags.length >= TAG_LIMIT && <p className="text-xs text-muted-foreground">You have {TAG_LIMIT} tags, the most a business can have. Delete one in Team desk settings to add another.</p>}
-              {tagError && (
-                <p role="alert" className="text-xs text-destructive">
-                  {tagError}
-                </p>
-              )}
-            </div>
-          )}
+          <TagPickerBody canCreateTag={canCreateTag} tags={tags} tagIds={tagIds} busy={busy} onToggleTag={onToggleTag} onCreate={() => void create()} newTag={newTag} setNewTag={setNewTag} tagError={tagError} />
         </PopoverContent>
       </Popover>
       <ViewersText line={viewing} />
@@ -209,6 +247,7 @@ export function ThreadDeskControls({
   tagIds,
   priority,
   viewers,
+  compact,
 }: {
   threadId: string;
   role: string | null;
@@ -216,6 +255,7 @@ export function ThreadDeskControls({
   tagIds: string[];
   priority?: Priority;
   viewers?: readonly Viewer[];
+  compact?: boolean;
 }) {
   const canWork = canWorkConversation(role);
   const team = useDeskTeam(canWork);
@@ -251,6 +291,7 @@ export function ThreadDeskControls({
       busy={assign.isPending || setTags.isPending}
       priority={priority ?? "normal"}
       viewers={viewers}
+      {...(compact ? { compact: true } : {})}
       onPriority={(next) =>
         void priorityGuard.run(() =>
           setPriority.mutateAsync(next).catch((e: unknown) => {
@@ -296,5 +337,65 @@ export function ThreadDeskControls({
         return failed;
       }}
     />
+  );
+}
+
+/**
+ * "Tags…" from a conversation's ⋯ menu: the same tag list and "new tag" row as the old popover, in a dialog, written through the same hooks.
+ * ★MOUNTED ONLY WHILE OPEN (the caller renders it when asked), so a closed dialog costs no request.
+ */
+export function TagsDialog({ threadId, role, tagIds, onClose }: { threadId: string; role: string | null; tagIds: string[]; onClose: () => void }) {
+  const tags = useDeskTags();
+  const setTags = useSetThreadTags(threadId);
+  const admin = useTagAdmin();
+  const guard = useState(createFlightGuard)[0];
+  const [newTag, setNewTag] = useState("");
+  const [tagError, setTagError] = useState<string | null>(null);
+  const list = tags.data?.tags ?? [];
+  const latest = useRef(tagIds);
+  useEffect(() => {
+    latest.current = tagIds;
+  });
+  async function create() {
+    const err = tagNameError(newTag, list);
+    if (err) return void setTagError(err);
+    try {
+      const created = await admin.create.mutateAsync(newTag);
+      setNewTag("");
+      setTagError(null);
+      if (latest.current.length >= TAGS_PER_THREAD_MAX) return void setTagError(`Tag created, but this conversation already has ${TAGS_PER_THREAD_MAX} tags. Remove one, then tick the new tag.`);
+      await setTags.mutateAsync([...latest.current, created.id]);
+    } catch (e) {
+      setTagError(actionError(e, "Creating the tag"));
+    }
+  }
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-sm">
+        <DialogHeader>
+          <DialogTitle>Tags</DialogTitle>
+          <DialogDescription>Tags help you find this conversation later.</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-2">
+          <TagPickerBody
+            canCreateTag={canManageDesk(role)}
+            tags={list}
+            tagIds={tagIds}
+            busy={setTags.isPending}
+            onToggleTag={(id) =>
+              void guard.run(() =>
+                setTags.mutateAsync(toggleTag(tagIds, id)).catch((e: unknown) => {
+                  toast.error(actionError(e, "Changing the tags"));
+                }),
+              )
+            }
+            onCreate={() => void create()}
+            newTag={newTag}
+            setNewTag={setNewTag}
+            tagError={tagError}
+          />
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -182,9 +182,10 @@ describe("honest states", () => {
 
 describe("times", () => {
   const NOW = new Date("2026-11-03T12:00:00Z");
-  it("a bubble's clock is 24-hour and in the zone asked", () => {
-    expect(clockLabel("2026-11-03T08:05:00Z", "UTC")).toBe("08:05");
-    expect(clockLabel("2026-11-03T08:05:00Z", "Asia/Kolkata")).toBe("13:35");
+  it("a bubble's clock is 12-hour, in India time unless a zone is asked", () => {
+    expect(clockLabel("2026-11-03T08:05:00Z", "UTC")).toBe("8:05 am");
+    expect(clockLabel("2026-11-03T08:05:00Z", "Asia/Kolkata")).toBe("1:35 pm");
+    expect(clockLabel("2026-11-03T08:05:00Z")).toBe("1:35 pm");
     expect(clockLabel(null)).toBe("");
     expect(clockLabel("not a date")).toBe("");
   });
@@ -204,7 +205,7 @@ describe("times", () => {
     expect(dayLabel("2026-11-02T22:00:00Z", NOW, "Asia/Kolkata")).toBe("Today");
   });
   it("a list row shows the clock today, 'Yesterday', then day and month", () => {
-    expect(previewTime("2026-11-03T08:05:00Z", NOW, "UTC")).toBe("08:05");
+    expect(previewTime("2026-11-03T08:05:00Z", NOW, "UTC")).toBe("8:05 am");
     expect(previewTime("2026-11-02T08:05:00Z", NOW, "UTC")).toBe("Yesterday");
     expect(previewTime("2026-10-20T08:05:00Z", NOW, "UTC")).toBe("20 Oct");
     expect(previewTime(null, NOW)).toBe("");
@@ -476,5 +477,22 @@ describe("the Console's conversation chips", () => {
     const { filtersOfChip } = await import("./inbox-view");
     expect(filtersOfChip("mine")).toEqual({ status: "open", assignee: "mine" });
     expect(filtersOfChip("waiting")).toEqual({ status: "waiting", assignee: "all" });
+  });
+});
+
+describe("the team's time zone is the business's own (India time when it has none)", () => {
+  it("a UK business reads UK time, in winter and in summer; none set reads India time", async () => {
+    const { setTeamTimeZone } = await import("@/lib/team-time-zone");
+    try {
+      setTeamTimeZone("Europe/London");
+      expect(clockLabel("2026-12-17T12:14:00.000Z")).toBe("12:14 pm");
+      expect(clockLabel("2026-06-17T12:14:00.000Z")).toBe("1:14 pm");
+      setTeamTimeZone(undefined);
+      expect(clockLabel("2026-12-17T12:14:00.000Z")).toBe("5:44 pm");
+      setTeamTimeZone("Not/AZone");
+      expect(clockLabel("2026-12-17T12:14:00.000Z")).toBe("5:44 pm");
+    } finally {
+      setTeamTimeZone(undefined);
+    }
   });
 });

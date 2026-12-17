@@ -130,14 +130,13 @@ export function ConversationList<T extends { threadId: string; title: string }>(
 export function ListShortcutHint() {
   return (
     <p className="px-1 pt-1.5 text-micro text-muted-foreground" data-testid="list-shortcut-hint">
-      <kbd>J</kbd> <kbd>K</kbd> move · <kbd>E</kbd> status · <kbd>A</kbd> assign
+      <kbd>J</kbd> <kbd>K</kbd> move · <kbd>E</kbd> done · <kbd>A</kbd> assign
     </p>
   );
 }
 
 /**
- * J and K step through the list, E opens the status menu and A the assign menu of the open conversation (the same controls a pointer uses,
- * so Done keeps its confirmation). ★NEVER WHILE TYPING: not in an input, a textarea, a select, an editable area or a dialog, and not with a
+ * J and K step through the list, E presses Done (or Reopen) and A opens the assign menu of the open conversation (the same controls a pointer uses). ★NEVER WHILE TYPING: not in an input, a textarea, a select, an editable area or a dialog, and not with a
  * modifier held.
  */
 export function useListShortcuts({ keys, selected, onSelect, enabled }: { keys: readonly string[]; selected: string | null; onSelect: (key: string) => void; enabled: boolean }) {
@@ -158,7 +157,7 @@ export function useListShortcuts({ keys, selected, onSelect, enabled }: { keys: 
           onSelect(target);
         }
       } else if (k === "e" || k === "a") {
-        const trigger = document.querySelector<HTMLElement>(k === "e" ? "[aria-label='Conversation status']" : "[aria-label='Assign this conversation']");
+        const trigger = document.querySelector<HTMLElement>(k === "e" ? "[data-shortcut='done']" : "[aria-label='Assign this conversation']");
         if (trigger && !(trigger as HTMLButtonElement).disabled) {
           e.preventDefault();
           trigger.click();

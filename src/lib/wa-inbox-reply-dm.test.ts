@@ -83,10 +83,10 @@ describe("the composer on a Messenger or Instagram thread", () => {
 
   it("the sentence is the api's, word for word (peakhour-api OUTSIDE_WINDOW_DM_MESSAGE)", () => {
     expect(dmOutsideWindowMessage("messenger")).toBe(
-      "It has been more than 24 hours since this customer last messaged, and Messenger only allows replies within 24 hours. You can reply once they message you again.",
+      "The 24-hour reply time is over. You can reply when they write again.",
     );
     expect(dmOutsideWindowMessage("instagram")).toBe(
-      "It has been more than 24 hours since this customer last messaged, and Instagram only allows replies within 24 hours. You can reply once they message you again.",
+      "The 24-hour reply time is over. You can reply when they write again.",
     );
   });
 });
@@ -226,7 +226,7 @@ describe("the composer and the pane pass the thread through", () => {
   it("the pane asks for the WhatsApp connection only on a WhatsApp thread, and the Pages on a DM thread", () => {
     const src = read("../components/inbox/conversations-pane.tsx");
     expect(src).toMatch(/useWaConnection\(selectedChannel === "whatsapp" && !isDmThread\)/);
+    // the Pages are read on a DM thread only, to name which one a reply goes from when there is more than one
     expect(src).toMatch(/useDmStatus\(isDmThread\)/);
-    expect(src).toMatch(/replyingAsLine\(selected, connection\.data, dmStatus\.data\?\.pages, business\?\.name\)/);
   });
 });

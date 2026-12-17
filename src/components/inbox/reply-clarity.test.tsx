@@ -12,7 +12,7 @@ vi.mock("sonner", () => ({ toast: { success: h.success, error: h.error } }));
 vi.mock("@/lib/api", async (orig) => ({ ...(await orig<typeof import("@/lib/api")>()), api: { get: h.get, post: h.post } }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "o1" }, orgs: [], business: { _id: "b1" } }) }));
 
-const { TakeOverBar, TeachAssistantCard, ThreadUnavailable, WithPersonBanner } = await import("./reply-clarity");
+const { TeachAssistantCard, ThreadUnavailable } = await import("./reply-clarity");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const T = "whatsapp:111:919800000000";
@@ -47,34 +47,6 @@ async function type(el: HTMLTextAreaElement, value: string) {
   });
 }
 
-describe("the banner", () => {
-  it("shows its words as a status line", async () => {
-    await mount(<WithPersonBanner text="With a person since 10:32. Joseph took over, so the assistant stays silent until someone hands it back." />);
-    expect(host.querySelector('[role="status"]')?.textContent).toContain("Joseph took over");
-  });
-});
-
-describe("Take over", () => {
-  it("posts the existing handoff route for the thread", async () => {
-    await mount(<TakeOverBar threadId={T} disabled={false} />);
-    act(() => button("Take over")!.click());
-    await settle();
-    expect(h.post).toHaveBeenCalledWith(`/v1/meta/whatsapp/conversations/${encodeURIComponent(T)}/handoff`);
-    expect(h.success).toHaveBeenCalled();
-  });
-  it("says why when it is refused", async () => {
-    h.post.mockRejectedValueOnce(new Error("boom"));
-    await mount(<TakeOverBar threadId={T} disabled={false} />);
-    act(() => button("Take over")!.click());
-    await settle();
-    expect(h.error).toHaveBeenCalledOnce();
-  });
-  it("is off while a reply is being sent", async () => {
-    await mount(<TakeOverBar threadId={T} disabled />);
-    expect(button("Take over")!.disabled).toBe(true);
-  });
-});
-
 describe("when the chat has not loaded", () => {
   it("shows a skeleton while loading", async () => {
     await mount(<ThreadUnavailable gate={{ kind: "loading" }} onRetry={() => {}} retrying={false} />);
@@ -103,6 +75,10 @@ describe("Teach the assistant this answer?", () => {
   }
   it("is prefilled with the question and the reply, and saves nothing by itself", async () => {
     await mount(<TeachAssistantCard threadId={T} store={setup()} offer={offer} />);
+    // the offer is ONE line first; the two fields open on Review and save
+    expect(host.querySelector('textarea[aria-label="Customer question"]')).toBeNull();
+    expect(host.textContent).toContain("Save this answer for next time?");
+    act(() => button("Review and save")!.click());
     expect((host.querySelector('textarea[aria-label="Customer question"]') as HTMLTextAreaElement).value).toBe("Do you ship to Pune?");
     expect((host.querySelector('textarea[aria-label="Your reply"]') as HTMLTextAreaElement).value).toBe("Yes, in 2 days.");
     expect(h.post).not.toHaveBeenCalled();
@@ -110,8 +86,9 @@ describe("Teach the assistant this answer?", () => {
   it("saves the edited words to the knowledge route and closes", async () => {
     const store = setup();
     await mount(<TeachAssistantCard threadId={T} store={store} offer={offer} />);
+    act(() => button("Review and save")!.click());
     await type(host.querySelector('textarea[aria-label="Customer question"]') as HTMLTextAreaElement, "Do you deliver to Pune?");
-    act(() => button("Save to Knowledge")!.click());
+    act(() => button("Save")!.click());
     await settle();
     expect(h.post).toHaveBeenCalledWith("/v1/kb/entries", { title: "Do you deliver to Pune?", content: "Yes, in 2 days.", tags: [], channels: [] });
     expect(store.get(T).teach).toBeNull();
@@ -127,11 +104,12 @@ describe("Teach the assistant this answer?", () => {
   it("cannot save an empty answer, and keeps the card open with the api's reason when the save fails", async () => {
     const store = setup();
     await mount(<TeachAssistantCard threadId={T} store={store} offer={offer} />);
+    act(() => button("Review and save")!.click());
     await type(host.querySelector('textarea[aria-label="Your reply"]') as HTMLTextAreaElement, "  ");
-    expect(button("Save to Knowledge")!.disabled).toBe(true);
+    expect(button("Save")!.disabled).toBe(true);
     await type(host.querySelector('textarea[aria-label="Your reply"]') as HTMLTextAreaElement, "Yes.");
     h.post.mockRejectedValueOnce(new Error("Your knowledge base is full"));
-    act(() => button("Save to Knowledge")!.click());
+    act(() => button("Save")!.click());
     await settle();
     expect(host.querySelector('[role="alert"]')).not.toBeNull();
     expect(store.get(T).teach).toEqual(offer);

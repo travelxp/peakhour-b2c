@@ -159,7 +159,8 @@ export function replyTextMax(threadId: string | null | undefined): number {
  * not one module, so a test pins this text; change both together.
  */
 export function dmOutsideWindowMessage(channel: DmThreadChannel): string {
-  return `It has been more than 24 hours since this customer last messaged, and ${channel === "messenger" ? "Messenger" : "Instagram"} only allows replies within 24 hours. You can reply once they message you again.`;
+  void channel; // the same words for Messenger and Instagram: neither allows a reply after 24 hours
+  return "The 24-hour reply time is over. You can reply when they write again.";
 }
 
 /** The slice of `GET /v1/meta/dm/status`'s `pages` the line above the composer needs. */
@@ -187,6 +188,16 @@ function dmReplyingAsLine(threadId: string, channel: DmThreadChannel, pages: Rea
     .map((p) => p.instagramUsername?.trim().replace(/^@/, ""))
     .filter((u): u is string => Boolean(u));
   return linked.length === 1 ? `Replying as @${linked[0]} on Instagram` : "Replying on Instagram";
+}
+
+/**
+ * Which Page or Instagram account a Messenger or Instagram reply goes from, short ("Acme Coffee", "@brand"), ONLY when the business has more than one
+ * connected Page (one is obvious). Null when the name is not certain (see {@link dmReplyingAsLine}) or the thread is not a Messenger or Instagram one.
+ */
+export function replyViaName(threadId: string, pages: ReadonlyArray<DmPageLike> | null | undefined): string | null {
+  const dm = dmChannelOfThread(threadId);
+  if (!dm || !pages || pages.length < 2) return null;
+  return /^Replying as (.+) on (Messenger|Instagram)$/.exec(dmReplyingAsLine(threadId, dm, pages))?.[1] ?? null;
 }
 
 /** The channel a saved reply is scoped to for this thread: the picker shows the replies for it and the ones with no scope. */
@@ -323,7 +334,7 @@ export function composerMode(args: {
     kind: "template",
     takesOver,
     reason:
-      "It has been more than 24 hours since this shopper last messaged, so WhatsApp only allows an approved template.",
+      "The 24-hour reply time is over. You can still send a template.",
   };
 }
 
@@ -1131,39 +1142,6 @@ export function takeOverOffered(args: {
   assistantReplies: boolean;
 }): boolean {
   return args.channel === "whatsapp" && args.status === "active" && canReply(args.role) && args.numberState !== "old" && args.assistantReplies;
-}
-
-// ── INBOX: "With a person since ..." ─────────────────────────────────────────────────────────────────────────────────
-
-/** "10:32" for today, "14 Dec, 10:32" for another day, in the viewer's own zone. */
-export function sinceLabel(iso: string | null | undefined, now: number): string | null {
-  const t = iso ? Date.parse(iso) : NaN;
-  if (!Number.isFinite(t)) return null;
-  const d = new Date(t);
-  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-  if (d.toDateString() === new Date(now).toDateString()) return time;
-  return `${d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}, ${time}`;
-}
-
-/**
- * The banner above the reply box while a WhatsApp thread is with a person; null otherwise.
- *
- * ★NAMES WHO ONLY WHEN THE API DID. `escalatedBy` is the team member who took the thread over; it is null when the assistant handed
- * it over (nobody has picked it up), and the sentence says so instead of inventing a name. The signed-in person is "You".
- */
-export function withPersonBanner(
-  t: { status: string; escalatedAt?: string | null; escalatedBy?: string | null },
-  ctx: { currentUserId: string | null; memberName: (userId: string) => string | null; now: number },
-): string | null {
-  if (t.status !== "escalated") return null;
-  const since = sinceLabel(t.escalatedAt, ctx.now);
-  const head = since ? `With a person since ${since}.` : "With a person.";
-  const silent = "so the assistant stays silent until someone hands it back.";
-  // ★ONLY AN EXPLICIT null IS THE ASSISTANT: a field the api did not send (an older deploy) must not blame it for a person's take-over
-  if (t.escalatedBy === undefined) return `${head} The assistant stays silent until someone hands it back.`;
-  if (t.escalatedBy === null) return `${head} The assistant handed this chat to your team, ${silent}`;
-  const who = ctx.currentUserId && t.escalatedBy === ctx.currentUserId ? "You" : (ctx.memberName(t.escalatedBy) ?? "A team member");
-  return `${head} ${who} took over, ${silent}`;
 }
 
 /**

@@ -23,9 +23,10 @@ describe("DM threads: delete and window badge", () => {
   it("the dialog names the conversation for a DM thread", () => {
     expect(deleteCopy("messenger").confirm).toBe("Delete the conversation");
   });
-  it("the pane uses both helpers", () => {
+  it("the pane uses the delete helper; the window is now a line above the box, only in its last 2 hours, so no badge is drawn", () => {
     const src = readFileSync("src/components/inbox/conversations-pane.tsx", "utf8");
     expect(src).toContain("offersDeleteContact(");
-    expect(src).toContain("showsWindowBadge(openChannel)");
+    expect(src).not.toContain("showsWindowBadge");
+    expect(readFileSync("src/components/inbox/reply-area.tsx", "utf8")).toContain("useWindowLine(");
   });
 });
