@@ -11,6 +11,8 @@ const state = vi.hoisted(() => ({ role: "owner", channels: ["facebook"] as strin
 vi.mock("@/lib/api/meta-engagement", () => ({ engagementFor: (c: "facebook" | "instagram") => engs[c] }));
 vi.mock("@/lib/api/linkedin-content", () => ({ linkedInContentApi: {} }));
 vi.mock("@/lib/api/x", () => ({ xApi: {} }));
+vi.mock("@/lib/api/comments", () => ({ commentsApi: { states: vi.fn().mockResolvedValue({ states: [] }), setState: vi.fn().mockResolvedValue({}), handoff: vi.fn(), draft: vi.fn(), check: vi.fn().mockResolvedValue({ outcomes: [], peaks: 0, checked: 0 }), ready: vi.fn().mockResolvedValue({ replies: [] }), resolveReady: vi.fn() } }));
+vi.mock("@/lib/api/saved-replies", () => ({ savedRepliesApi: { list: vi.fn().mockResolvedValue({ replies: [], truncated: false }), create: vi.fn(), update: vi.fn() } }));
 vi.mock("@/hooks/use-home-summary", () => ({ useHomeSummary: () => ({ data: { channels: state.channels.map((key) => ({ key, health: "ok" })) }, isError: false }) }));
 vi.mock("@/lib/content-console", () => ({ contentChannelKey: (k: string) => k, consolePriceOf: () => 0 }));
 vi.mock("@/components/dashboard/action-cost", () => ({ useActionCost: () => null }));
@@ -27,8 +29,9 @@ vi.mock("next/navigation", () => ({
 
 import { ApiError } from "@/lib/api";
 import ContentCommentsPage from "./page";
+import { undoWindow } from "@/lib/comment-view";
 
-const comment = (id: string, over: Record<string, unknown> = {}) => ({ id, text: `Text ${id}`, createdTime: "2026-12-01T10:00:00Z", authorName: `Author ${id}`, isHidden: false, likeCount: 0, canHide: true, canRemove: true, replies: [], repliesCursor: null, ...over });
+const comment = (id: string, over: Record<string, unknown> = {}) => ({ id, text: `Text ${id}?`, createdTime: "2026-12-01T10:00:00Z", authorName: `Author ${id}`, isHidden: false, likeCount: 0, canHide: true, canRemove: true, replies: [], repliesCursor: null, ...over });
 const deferred = () => { let resolve!: (v?: unknown) => void; let reject!: (e: unknown) => void; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
 
 let host: HTMLDivElement;
@@ -43,6 +46,7 @@ function load(e: ReturnType<typeof mk>, comments: unknown[], owners = [{ id: "pg
 }
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  undoWindow.ms = 0;
   state.role = "owner"; state.channels = ["facebook"]; state.params = new URLSearchParams();
   engs.facebook = mk(); engs.instagram = mk();
   load(fb(), [comment("c1")]);
@@ -61,6 +65,11 @@ async function mount() { await act(async () => { render(); }); await settle(); }
 async function go(item: string | null) { state.params = new URLSearchParams(item ? `item=${item}` : ""); await act(async () => { render(); }); await settle(); }
 const btn = (label: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === label) as HTMLButtonElement | undefined;
 const click = async (b: HTMLElement) => { await act(async () => { b.click(); }); await settle(); };
+const type = async (value: string) => {
+  const textarea = document.querySelector("textarea")!;
+  await act(async () => { const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!; set.call(textarea, value); textarea.dispatchEvent(new Event("input", { bubbles: true })); });
+};
+const chipText = (label: string) => [...document.querySelectorAll("[role=toolbar] button")].find((b) => b.textContent?.startsWith(label))?.textContent ?? "";
 const detail = () => document.querySelector("section[aria-label^='Comment from']")?.getAttribute("aria-label");
 
 describe("moderating a Facebook comment from the Comments queue", () => {
@@ -83,6 +92,7 @@ describe("moderating a Facebook comment from the Comments queue", () => {
   it("Unhide asks the api to show the comment again", async () => {
     load(fb(), [comment("c1", { isHidden: true })]);
     fb().hide.mockResolvedValue({ hidden: false });
+    state.params = new URLSearchParams("tab=hid");
     await mount();
     await click(btn("Unhide comment")!);
     expect(fb().hide).toHaveBeenCalledWith("pg1", "p1", "c1", false);
@@ -97,7 +107,7 @@ describe("moderating a Facebook comment from the Comments queue", () => {
     expect(fb().remove).not.toHaveBeenCalled();
     await click([...document.querySelectorAll("[data-slot=confirm-action] button")].find((b) => b.textContent === "Delete comment") as HTMLElement);
     expect(fb().remove).toHaveBeenCalledWith("pg1", "p1", "c1");
-    expect(host.textContent).toContain("No comments waiting");
+    expect(host.textContent).toContain("Nothing waiting");
   });
 
   it("gives a member who is not an owner or admin no Reply, Hide or Delete", async () => {
@@ -111,7 +121,7 @@ describe("moderating a Facebook comment from the Comments queue", () => {
 });
 
 describe("with two comments", () => {
-  beforeEach(() => { load(fb(), [comment("a", { createdTime: "2026-12-02T10:00:00Z" }), comment("b", { createdTime: "2026-12-01T10:00:00Z" })]); });
+  beforeEach(() => { load(fb(), [comment("a", { createdTime: "2026-12-01T10:00:00Z" }), comment("b", { createdTime: "2026-12-02T10:00:00Z" })]); });
 
   it("keeps showing the comment you hid, not the one that moves up", async () => {
     fb().hide.mockResolvedValue({ hidden: true });
@@ -160,34 +170,23 @@ describe("Instagram", () => {
 });
 
 describe("Instagram reply wording", () => {
-  const type = async () => {
-    const textarea = document.querySelector("textarea")!;
-    await act(async () => { const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!; set.call(textarea, "Thanks"); textarea.dispatchEvent(new Event("input", { bubbles: true })); });
-  };
   beforeEach(() => { state.channels = ["instagram"]; });
 
-  it("says Reply as @username, never Page, when the username is known", async () => {
+  it("says which account the public reply goes out as, never Page, when the username is known", async () => {
     load(ig(), [comment("i1")], [{ id: "pg1", label: "@tablestory" }]);
     ig().reply.mockResolvedValue({ id: "r" });
     await mount();
-    expect(btn("Reply as Page")).toBeUndefined();
-    await type();
-    await click(btn("Reply as @tablestory")!);
-    expect(document.body.textContent).toContain("On Instagram, as @tablestory");
-    expect(document.body.textContent).not.toContain("Page");
-    await click(btn("Send reply")!);
-    expect(host.textContent).toContain("Reply sent as @tablestory.");
+    expect(host.textContent).toContain("Public reply as @tablestory");
+    expect(host.textContent).not.toContain("Reply as Page");
+    await type("Thanks");
+    await click(btn("Send")!);
+    expect(ig().reply).toHaveBeenCalledWith("pg1", "p1", "i1", "Thanks");
   });
 
-  it("says Reply on Instagram when no username is known", async () => {
+  it("says your Instagram account when no username is known", async () => {
     load(ig(), [comment("i1")], [{ id: "pg1", label: "Table Story" }]);
-    ig().reply.mockResolvedValue({ id: "r" });
     await mount();
-    expect(btn("Reply as Page")).toBeUndefined();
-    await type();
-    await click(btn("Reply on Instagram")!);
-    await click(btn("Send reply")!);
-    expect(host.textContent).toContain("Reply sent on Instagram.");
+    expect(host.textContent).toContain("Public reply as your Instagram account");
     expect(host.textContent).not.toContain("Instagram Page");
   });
 });
@@ -218,35 +217,39 @@ describe("everything the business has", () => {
     expect(host.textContent).not.toContain("not counted");
   });
 
-  it("a reply updates the row in place and does not reload the channel", async () => {
+  it("a reply is posted after the Undo window, moves the comment to Answered and does not reload the channel", async () => {
     fb().reply.mockResolvedValue({ id: "r" });
     await mount();
-    const textarea = document.querySelector("textarea")!;
-    await act(async () => { const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!; set.call(textarea, "Thanks"); textarea.dispatchEvent(new Event("input", { bubbles: true })); });
-    await click(btn("Reply as Page")!);
-    await click(btn("Send reply")!);
-    expect(fb().reply).toHaveBeenCalled();
-    expect(host.textContent).toContain("Reply sent");
+    await type("Thanks");
+    await click(btn("Send")!);
+    expect(fb().reply).toHaveBeenCalledWith("pg1", "p1", "c1", "Thanks");
     expect(fb().comments).toHaveBeenCalledTimes(1);
-    expect(host.textContent).toContain("Answered");
+    expect(host.textContent).toContain("Sent by you");
+    expect(chipText("Answered")).toContain("1");
   });
 
-  it("shows replies as rows with Hide and Delete, and loads more replies", async () => {
+  it("Undo takes a reply back before anything is posted", async () => {
+    undoWindow.ms = 600;
+    fb().reply.mockResolvedValue({ id: "r" });
+    await mount();
+    await type("Thanks");
+    await act(async () => { btn("Send")!.click(); });
+    await click(btn("Undo")!);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(fb().reply).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("Nothing was posted");
+  });
+
+  it("keeps replies under their comment, not in the list, and loads more replies", async () => {
     load(fb(), [comment("top", { replies: [comment("rep", { authorName: "Replier" })], repliesCursor: "more" })]);
     fb().replies.mockResolvedValue({ comments: [comment("rep2", { authorName: "Second" })], nextCursor: null });
-    fb().hide.mockResolvedValue({ hidden: true });
+    state.params = new URLSearchParams("tab=ans");
     await mount();
-    const list = () => document.querySelector("ul[aria-label='Comments']")!.textContent;
-    expect(list()).toContain("Replier");
+    expect(document.querySelector("ul[aria-label='Comments']")!.textContent).not.toContain("Replier");
     expect(btn("Show more replies")).toBeTruthy();
     await click(btn("Show more replies")!);
     expect(fb().replies).toHaveBeenCalledWith("pg1", "p1", "top", "more");
-    expect(list()).toContain("Second");
     expect(btn("Show more replies")).toBeUndefined();
-    await go("facebook:rep");
-    expect(btn("Reply as Page")).toBeUndefined();
-    await click(btn("Hide comment")!);
-    expect(fb().hide).toHaveBeenCalledWith("pg1", "p1", "rep", true);
   });
 
   it("offers older posts when the Page has more, and reads a larger window", async () => {
@@ -255,6 +258,50 @@ describe("everything the business has", () => {
     await mount();
     await click(btn("Load older posts")!);
     expect(fb().posts).toHaveBeenLastCalledWith("pg1", 24);
+  });
+});
+
+describe("the redesigned queue", () => {
+  it("folds thank-yous into one row with Show and Mark all done", async () => {
+    load(fb(), [comment("q"), comment("t1", { text: "Thanks!" }), comment("t2", { text: "Love it" })]);
+    await mount();
+    const list = () => document.querySelector("ul[aria-label='Comments']")!.textContent;
+    expect(list()).not.toContain("Thanks!");
+    expect(host.textContent).toContain("2 thank-yous and casual comments");
+    await click(btn("Show")!);
+    expect(list()).toContain("Thanks!");
+  });
+
+  it("Mark all done moves the folded comments to Answered through the api, and Undo puts them back", async () => {
+    const { commentsApi } = await import("@/lib/api/comments");
+    load(fb(), [comment("q"), comment("t1", { text: "Thanks!" })]);
+    await mount();
+    await click(btn("Mark all done")!);
+    expect(commentsApi.setState).toHaveBeenCalledWith({ channel: "facebook", commentKey: "t1" }, "done");
+    expect(chipText("Answered")).toContain("1");
+    await click(btn("Undo")!);
+    expect(commentsApi.setState).toHaveBeenCalledWith({ channel: "facebook", commentKey: "t1" }, "open");
+  });
+
+  it("offers Open a lead only on a buying question and Send to Support only on a complaint", async () => {
+    load(fb(), [comment("b", { text: "Do you have this in blue?" }), comment("c", { text: "My order is late and I am unhappy?" })]);
+    await mount();
+    await go("facebook:b");
+    expect(btn("Open a lead")).toBeTruthy();
+    expect(btn("Send to Support")).toBeUndefined();
+    await go("facebook:c");
+    expect(btn("Send to Support")).toBeTruthy();
+    expect(btn("Open a lead")).toBeUndefined();
+  });
+
+  it("searches the list", async () => {
+    load(fb(), [comment("a", { text: "Is it vegan?" }), comment("b", { text: "Where is the shop?" })]);
+    await mount();
+    const box = document.querySelector("input[type=search]") as HTMLInputElement;
+    await act(async () => { const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!; set.call(box, "vegan"); box.dispatchEvent(new Event("input", { bubbles: true })); });
+    const list = document.querySelector("ul[aria-label='Comments']")!.textContent;
+    expect(list).toContain("vegan");
+    expect(list).not.toContain("Where is the shop");
   });
 });
 

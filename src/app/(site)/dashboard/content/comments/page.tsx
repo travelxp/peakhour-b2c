@@ -1,60 +1,44 @@
 "use client";
 
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
 import { ChannelLogo } from "@/components/console/channel-logo";
-import { ConfirmAction } from "@/components/console/confirm-action";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
-import { PriceButton } from "@/components/console/price-button";
 import { QueueSplit } from "@/components/console/queue-split";
 import { StatusPill } from "@/components/console/status-pill";
 import { Toolbar } from "@/components/console/toolbar";
 import { channelName } from "@/lib/channel-catalogue";
-import { useActionCost } from "@/components/dashboard/action-cost";
 import { useHomeSummary } from "@/hooks/use-home-summary";
 import { useUrlParam } from "@/hooks/use-url-param";
 import { engagementFor } from "@/lib/api/meta-engagement";
-import { commentsErrorMessage, replyBlocker } from "@/lib/meta-comments-view";
 import { linkedInContentApi, type LinkedInAuthor } from "@/lib/api/linkedin-content";
 import { xApi } from "@/lib/api/x";
-import { authorFromKey, buildAuthorOptions } from "@/lib/linkedin-composer";
-import { consolePriceOf, contentChannelKey } from "@/lib/content-console";
+import { commentsApi, type CommentRef, type CommentState, type ReadyReply, type RepeatOffer } from "@/lib/api/comments";
+import { savedRepliesApi } from "@/lib/api/saved-replies";
+import { authorFromKey } from "@/lib/linkedin-composer";
+import { contentChannelKey } from "@/lib/content-console";
 import { formatRelative } from "@/lib/scheduler/format";
-import { CATEGORY_LABEL, CATEGORY_WORD } from "@/lib/comment-category";
+import { CATEGORY_WORD } from "@/lib/comment-category";
 import { canManageDesk } from "@/lib/inbox-desk";
 import { useAuth } from "@/providers/auth-provider";
-import { useLinkedInIdentity } from "../linkedin/_components/composer-identity";
-import {
-  COMMENT_CHANNELS,
-  chipCount,
-  filterOf,
-  fromLinkedIn,
-  fromMeta,
-  fromX,
-  MODERATION_PERMISSION,
-  addReplies,
-  needsReauth,
-  reauthNotice,
-  dropRow,
-  setRowAnswered,
-  setRowHidden,
-  visibleComments,
-  type CommentChannel,
-  type CommentFilter,
-  type CommentRow,
-  type SourceState,
-} from "@/lib/content-comments";
+import { COMMENT_CHANNELS, fromLinkedIn, fromX, needsReauth, reauthNotice, setRowAnswered, type CommentChannel, type CommentRow } from "@/lib/content-comments";
 import { loadMetaFeed, loadMoreComments, loadOlderPosts, mergeLoaded, mergeReload, type MetaFeed } from "@/lib/content-comments-meta";
+import { refKey, refOf, sortComments, splitFold, tabOf, undoWindow, type CommentTab, type LocalMark } from "@/lib/comment-view";
+import { patchRows, rowsOf, type Data } from "./_components/cache";
+import { CommentDetail } from "./_components/comment-detail";
+import { ReadyPanel } from "./_components/ready-panel";
+import { SavedRepliesSheet } from "./_components/saved-replies-sheet";
 
 /**
- * Content > Comments (template T2): one queue of public comments across LinkedIn, Instagram, Facebook and X.
- * A channel that fails to load shows an error row and a "?" count, never an empty list. Replies are public, so they sit behind a confirm.
- * Buying questions and complaints belong to Leads and Inbox: the detail links there.
+ * Content > Comments: one queue of public comments across Instagram, Facebook, LinkedIn and X, most urgent first.
+ *  - Tabs: Needs a reply, Answered, Hidden. A source that fails to load shows an error and a "?" count, never an empty list.
+ *  - Thank-yous and casual lines fold into one row at the bottom (Show, Mark all done).
+ *  - Send waits a few seconds so Undo works; Done has Undo too. Nothing is drafted until the merchant presses "Draft with Peakhour" (its Peaks are on the button).
+ *  - The status of a comment (answered, linked lead or Support item) comes from the api (/v1/comments/states), read at lookup, never copied.
  */
 export default function ContentCommentsPage() {
   return (
@@ -64,27 +48,43 @@ export default function ContentCommentsPage() {
   );
 }
 
-type Data = CommentRow[] | MetaFeed;
-const rowsOf = (d: Data | undefined): CommentRow[] | undefined => (d === undefined ? undefined : Array.isArray(d) ? d : d.rows);
+const TAB_WORD: Record<CommentTab, string> = { need: "Needs a reply", ans: "Answered", hid: "Hidden" };
+const tabOfParam = (raw: string): CommentTab => (raw === "ans" || raw === "hid" ? raw : "need");
+const appOfParam = (raw: string): CommentChannel | "all" => ((COMMENT_CHANNELS as readonly string[]).includes(raw) ? (raw as CommentChannel) : "all");
 
-/** Change one channel's rows in the cache, whichever shape that channel keeps them in. */
-function patchRows(qc: QueryClient, channel: CommentChannel, fn: (rows: CommentRow[]) => CommentRow[]) {
-  qc.setQueryData<Data>(["content-comments", channel], (d) => (d === undefined ? d : Array.isArray(d) ? fn(d) : { ...d, rows: fn(d.rows) }));
-}
-
-/** Change a Facebook or Instagram feed's own bookkeeping (what is in flight, what was deleted). Other channels keep none. */
-function patchFeed(qc: QueryClient, channel: CommentChannel, fn: (feed: MetaFeed) => MetaFeed) {
-  qc.setQueryData<Data>(["content-comments", channel], (d) => (d === undefined || Array.isArray(d) ? d : fn(d)));
+interface Notice {
+  id: number;
+  text: string;
+  undo?: () => void;
 }
 
 function Comments() {
   const summary = useHomeSummary();
-  const [filterRaw, setFilter] = useUrlParam("channel", "all");
-  const filter = filterOf(filterRaw);
   const qc = useQueryClient();
-  // The row the detail shows is pinned by its key when a change would re-sort it, so hiding a comment never jumps to another one.
+  const { org, orgs } = useAuth();
+  const role = orgs.find((o) => o._id === org?._id)?.role ?? null;
+  const canModerate = canManageDesk(role);
+  const canAct = role !== null && role !== "viewer";
+  const [tabRaw, setTab] = useUrlParam("tab", "need");
+  const [appRaw, setApp] = useUrlParam("channel", "all");
+  const [orderRaw, setOrder] = useUrlParam("order", "urgent");
+  const tab = tabOfParam(tabRaw);
+  const app = appOfParam(appRaw);
+  const order = orderRaw === "oldest" ? "oldest" : "urgent";
+  const [search, setSearch] = useState("");
+  const [showFold, setShowFold] = useState(false);
+  const [sheet, setSheet] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [local, setLocal] = useState<Record<string, LocalMark>>({});
+  const [repeat, setRepeat] = useState<Record<string, RepeatOffer>>({});
+  const [readyHidden, setReadyHidden] = useState(false);
   const urlItem = useSearchParams()?.get("item") ?? null;
   const [pinned, setPinned] = useState<string | null>(null);
+  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const noticeId = useRef(0);
+  useEffect(() => { const t = timers.current; return () => t.forEach((h) => clearTimeout(h)); }, []);
+  const say = useCallback((text: string, undo?: () => void) => setNotice({ id: ++noticeId.current, text, undo }), []);
+
   const more = useMutation({
     mutationFn: async ({ kind, feeds }: { kind: "comments" | "posts"; feeds: Array<{ channel: "facebook" | "instagram"; feed: MetaFeed }> }) => {
       await Promise.all(feeds.map(async ({ channel, feed }) => {
@@ -94,7 +94,6 @@ function Comments() {
       }));
     },
   });
-  const refetch = (c: CommentChannel) => void qs[c].refetch();
   const connected = useMemo(() => {
     if (!summary.data) return null;
     return new Set(summary.data.channels.filter((c) => c.health !== "disconnected").flatMap((c) => { const k = contentChannelKey(c.key); return k ? [k as string] : []; }));
@@ -112,269 +111,277 @@ function Comments() {
   const fb = useQuery({ queryKey: ["content-comments", "facebook"], enabled: on("facebook"), staleTime: 5 * 60_000, refetchOnWindowFocus: false, retry: false, queryFn: () => reload("facebook") });
   const ig = useQuery({ queryKey: ["content-comments", "instagram"], enabled: on("instagram"), staleTime: 5 * 60_000, refetchOnWindowFocus: false, retry: false, queryFn: () => reload("instagram") });
   const qs = { linkedin: li, x, facebook: fb, instagram: ig };
+  const refetch = (c: CommentChannel) => void qs[c].refetch();
 
-  const sources: SourceState[] = COMMENT_CHANNELS.filter(on).map((channel) => {
+  const sources = COMMENT_CHANNELS.filter(on).map((channel) => {
     const q = qs[channel];
-    return { channel, status: q.isError ? "error" : q.data ? "ok" : "loading", rows: rowsOf(q.data as Data | undefined) ?? [], ...(q.isError && needsReauth(q.error) ? { reauth: true } : {}) };
+    return { channel, status: (q.isError ? "error" : q.data ? "ok" : "loading") as "error" | "ok" | "loading", rows: rowsOf(q.data as Data | undefined) ?? [], reauth: q.isError && needsReauth(q.error) };
+  });
+  const allRows = sources.flatMap((s) => s.rows);
+
+  // the api's status for the comments on screen: one read, in blocks of 200
+  const refs = allRows.filter((r) => !r.parentId).map(refOf);
+  const refsKey = refs.map(refKey).join(",");
+  const states = useQuery({
+    queryKey: ["comment-states", refsKey],
+    enabled: refs.length > 0,
+    staleTime: 30_000,
+    retry: false,
+    queryFn: async () => {
+      const blocks: CommentRef[][] = [];
+      for (let i = 0; i < refs.length; i += 200) blocks.push(refs.slice(i, i + 200));
+      return (await Promise.all(blocks.map((b) => commentsApi.states(b)))).flatMap((r) => r.states);
+    },
+  });
+  const stateMap = useMemo(() => new Map((states.data ?? []).map((s) => [refKey(s), s] as const)), [states.data]);
+  const stateOf = (r: CommentRow): CommentState | undefined => stateMap.get(refKey(refOf(r)));
+
+  const savedQ = useQuery({ queryKey: ["saved-replies", "comments"], staleTime: 60_000, retry: false, queryFn: () => savedRepliesApi.list() });
+  const saved = useMemo(() => (savedQ.data?.replies ?? []).filter((s) => !s.channels?.length || s.channels.some((c) => (COMMENT_CHANNELS as readonly string[]).includes(c))), [savedQ.data]);
+  const roster = saved.some((s) => s.similarMode !== "off");
+
+  const readyQ = useQuery({ queryKey: ["comment-ready"], enabled: roster && canAct, staleTime: 30_000, retry: false, queryFn: () => commentsApi.ready() });
+
+  // similar comments: the loaded open comments go to the api once per set, only when a saved reply asks for it
+  const checked = useRef(new Set<string>());
+  useEffect(() => {
+    if (!roster || !canAct) return;
+    const items = allRows.filter((r) => r.open && !r.hidden && !r.parentId && r.channel !== "x").map((r) => ({ r, ref: refOf(r) })).filter((i) => !checked.current.has(refKey(i.ref)) && !stateMap.has(refKey(i.ref))).slice(0, 25);
+    if (items.length === 0 || !states.isSuccess) return;
+    items.forEach((i) => checked.current.add(refKey(i.ref)));
+    void commentsApi.check(items.map(({ r, ref }) => ({ ...ref, ...(r.target.postId ? { postKey: r.target.postId } : {}), ...(r.target.owner ? { owner: r.target.owner } : {}), author: r.author, text: r.text }))).then((run) => {
+      const sent = new Set(run.outcomes.filter((o) => o.result === "sent").map(refKey));
+      if (sent.size) {
+        for (const ch of COMMENT_CHANNELS) patchRows(qc, ch, (d) => d.map((r) => (sent.has(refKey(refOf(r))) ? { ...r, open: false } : r)));
+      }
+      if (run.outcomes.some((o) => o.result === "ready" || o.result === "sent")) void qc.invalidateQueries({ queryKey: ["comment-ready"] });
+      void qc.invalidateQueries({ queryKey: ["comment-states"] });
+    }).catch(() => undefined);
+  }, [roster, canAct, allRows, stateMap, states.isSuccess, qc]);
+
+  /** Post one reply, as the app allows. Throws when it did not go. */
+  const post = useCallback(async (row: CommentRow, text: string, authorKey?: string | null) => {
+    const t = row.target;
+    if (row.channel === "linkedin") {
+      const author: LinkedInAuthor = authorKey ? authorFromKey(authorKey) : { type: "person" };
+      await linkedInContentApi.createComment(t.postUrn!, { author, text, parentCommentUrn: t.commentUrn });
+    } else if (row.channel === "facebook" || row.channel === "instagram") {
+      await engagementFor(row.channel).reply(t.owner!, t.postId!, t.commentId!, text);
+    }
+  }, []);
+
+  const setMark = (key: string, mark: LocalMark | null) => setLocal((cur) => { const n = { ...cur }; if (mark) n[key] = mark; else delete n[key]; return n; });
+
+  const send = (row: CommentRow, text: string, _savedId?: string, authorKey?: string | null) => {
+    setPinned(row.key);
+    setMark(row.key, { answered: true, sent: text });
+    const timer = setTimeout(() => {
+      timers.current.delete(row.key);
+      post(row, text, authorKey).then(async () => {
+        patchRows(qc, row.channel, (d) => setRowAnswered(d, row.id));
+        const res = await commentsApi.setState(refOf(row), "answered", text).catch(() => ({}) as { repeat?: RepeatOffer });
+        if (res.repeat) setRepeat((cur) => ({ ...cur, [row.key]: res.repeat! }));
+        void qc.invalidateQueries({ queryKey: ["comment-states"] });
+      }).catch(() => {
+        setMark(row.key, null);
+        say(`The reply to ${row.author} was not sent. Try again.`);
+      });
+    }, undoWindow.ms);
+    timers.current.set(row.key, timer);
+    say(`Reply to ${row.author} is sending.`, () => {
+      const h = timers.current.get(row.key);
+      if (h) { clearTimeout(h); timers.current.delete(row.key); }
+      setMark(row.key, null);
+      say("Reply not sent. Nothing was posted.");
+    });
+  };
+
+  const markDone = (rows: CommentRow[]) => {
+    rows.forEach((r) => setMark(r.key, { done: true }));
+    Promise.all(rows.map((r) => commentsApi.setState(refOf(r), "done"))).then(() => void qc.invalidateQueries({ queryKey: ["comment-states"] })).catch(() => {
+      rows.forEach((r) => setMark(r.key, null));
+      say("That was not saved. Try again.");
+    });
+    say(rows.length === 1 ? "Marked done." : `${rows.length} comments marked done.`, () => {
+      rows.forEach((r) => setMark(r.key, null));
+      Promise.all(rows.map((r) => commentsApi.setState(refOf(r), "open"))).then(() => void qc.invalidateQueries({ queryKey: ["comment-states"] })).catch(() => say("Undo was not saved. Try again."));
+    });
+  };
+
+  const saveRepeat = useMutation({
+    mutationFn: (text: string) => savedRepliesApi.create({ title: text.slice(0, 40), body: text }),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: ["saved-replies"] }); say("Saved. Find it under Saved replies."); },
+    onError: () => say("That was not saved. Try again."),
   });
 
-  if (summary.isError) return <Shell><ErrorState what="your connected channels" onRetry={() => void summary.refetch()} /></Shell>;
+  const sendReady = async (picked: Array<{ reply: ReadyReply; row: CommentRow; text: string }>, left: ReadyReply[]) => {
+    const ok: string[] = [];
+    for (const p of picked) {
+      try {
+        await post(p.row, p.text);
+        ok.push(p.reply.id);
+        patchRows(qc, p.row.channel, (d) => setRowAnswered(d, p.row.id));
+        await commentsApi.setState(refOf(p.row), "answered", p.text).catch(() => undefined);
+      } catch { /* the reply stays ready and is counted below */ }
+    }
+    if (ok.length) await commentsApi.resolveReady(ok, "sent").catch(() => undefined);
+    void qc.invalidateQueries({ queryKey: ["comment-ready"] });
+    void qc.invalidateQueries({ queryKey: ["comment-states"] });
+    void left;
+    say(ok.length === picked.length ? `${ok.length} ${ok.length === 1 ? "reply" : "replies"} sent.` : `${ok.length} of ${picked.length} sent. The rest are still ready.`);
+  };
+  const sending = useMutation({ mutationFn: (a: Parameters<typeof sendReady>) => sendReady(...a) });
+
+  if (summary.isError) return <Shell onSaved={() => setSheet(true)}><ErrorState what="your connected channels" onRetry={() => void summary.refetch()} /></Shell>;
   if (connected === null) return <Shell><LoadingState shape="split" label="Loading comments" /></Shell>;
   if (sources.length === 0) {
     return (
       <Shell>
-        <EmptyState title="No channel is connected for comments" text="Connect LinkedIn, Instagram, Facebook or X to read and answer comments here." action={<Button asChild size="sm"><Link href="/dashboard/integrations">Connect a channel</Link></Button>} />
+        <EmptyState title="No channel is connected for comments" text="Connect Instagram, Facebook, LinkedIn or X to read and answer comments here." action={<Button asChild size="sm"><Link href="/dashboard/integrations">Connect a channel</Link></Button>} />
       </Shell>
     );
   }
 
   const failed = sources.filter((s) => s.status === "error");
-  const rows = visibleComments(sources, filter);
-  // a business that has not saved a Page or an Instagram account is asked to choose one, not shown an error
-  const needAccount = (["facebook", "instagram"] as const).filter((c) => { const d = qs[c].data; return !!d && !Array.isArray(d) && d.owner === null && (filter === "all" || filter === c); });
-  const lacking = (["facebook", "instagram"] as const).flatMap((c) => { const d = qs[c].data; return d && !Array.isArray(d) && d.failed > 0 ? [d.failed] : []; });
-  const feeds = (["facebook", "instagram"] as const).flatMap((c) => { const d = qs[c].data; return d && !Array.isArray(d) && (filter === "all" || filter === c || filter === "buying" || filter === "complaint") ? [{ channel: c, feed: d as MetaFeed }] : []; });
+  const loading = sources.some((s) => s.status === "loading");
+  const q = search.trim().toLowerCase();
+  const inApp = (r: CommentRow) => app === "all" || r.channel === app;
+  const tabOfRow = (r: CommentRow) => tabOf(r, stateOf(r), local[r.key]);
+  const appRows = allRows.filter((r) => inApp(r) && !r.parentId);
+  const count = (t: CommentTab) => (failed.length ? "?" : loading ? "…" : String(appRows.filter((r) => tabOfRow(r) === t).length));
+  const chips = (["need", "ans", "hid"] as const).map((k) => ({ key: k, label: TAB_WORD[k], count: count(k) }));
+  // the comment you just acted on stays where it is until you leave the tab, so the list never jumps under you
+  const inTab = appRows.filter((r) => tabOfRow(r) === tab || r.key === pinned).filter((r) => !q || `${r.author} ${r.text} ${r.on}`.toLowerCase().includes(q));
+  const sorted = sortComments(inTab, order);
+  const folding = tab === "need" && order === "urgent" && !q;
+  const { main, fold } = folding ? splitFold(sorted) : { main: sorted, fold: [] as CommentRow[] };
+  const items = showFold ? [...main, ...fold] : main;
+  const appChoices = [{ key: "all", label: "All apps" }, ...sources.map((s) => ({ key: s.channel as string, label: `${channelName(s.channel)} ${s.status === "error" ? "?" : s.rows.filter((r) => !r.parentId && tabOfRow(r) === "need").length}` }))];
+
+  const needAccount = (["facebook", "instagram"] as const).filter((c) => { const d = qs[c].data; return !!d && !Array.isArray(d) && d.owner === null && (app === "all" || app === c); });
+  const lacking = (["facebook", "instagram"] as const).some((c) => { const d = qs[c].data; return !!d && !Array.isArray(d) && d.failed > 0; });
+  const feeds = (["facebook", "instagram"] as const).flatMap((c) => { const d = qs[c].data; return d && !Array.isArray(d) && (app === "all" || app === c) ? [{ channel: c, feed: d as MetaFeed }] : []; });
   const hasMoreComments = feeds.some((f) => f.feed.cursors.length > 0);
   const hasOlderPosts = feeds.some((f) => !f.feed.exhausted);
-  const chips = [{ key: "all", label: "All" }, ...sources.map((s) => ({ key: s.channel, label: channelName(s.channel) }))].concat((["buying", "complaint"] as const).map((k) => ({ key: k, label: CATEGORY_LABEL[k] }))).map((c) => ({ ...c, count: chipCount(sources, c.key as CommentFilter) }));
+
+  const rowByRef = new Map(allRows.map((r) => [refKey(refOf(r)), r] as const));
+  const ready = (readyQ.data?.replies ?? []).filter((r) => rowByRef.has(refKey(r)) && tabOfRow(rowByRef.get(refKey(r))!) === "need");
+  const showReady = tab === "need" && !readyHidden && ready.length > 0;
+  const footer = fold.length > 0 && !showFold ? (
+    <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm" data-slot="fold-row">
+      <span className="min-w-0 flex-1">{fold.length} thank-yous and casual comments</span>
+      <Button size="sm" variant="outline" onClick={() => setShowFold(true)}>Show</Button>
+      <Button size="sm" variant="ghost" onClick={() => markDone(fold)}>Mark all done</Button>
+    </div>
+  ) : hasMoreComments || hasOlderPosts || more.isError || lacking ? (
+    <div className="flex flex-wrap items-center gap-2 pt-2">
+      {hasMoreComments ? <Button variant="outline" size="sm" disabled={more.isPending} onClick={() => more.mutate({ kind: "comments", feeds })}>Load more comments</Button> : null}
+      {hasOlderPosts ? <Button variant="outline" size="sm" disabled={more.isPending} onClick={() => more.mutate({ kind: "posts", feeds })}>Load older posts</Button> : null}
+      {lacking ? <span className="text-sm text-muted-foreground">Some comments could not be loaded just now.</span> : null}
+      {more.isError ? <span role="alert" className="text-sm text-destructive-on-tint">That did not load. Try again.</span> : null}
+    </div>
+  ) : undefined;
 
   return (
-    <Shell>
+    <Shell onSaved={() => setSheet(true)}>
       {failed.map((s) => {
         if (!s.reauth) return <ErrorState key={s.channel} what={`${channelName(s.channel)} comments`} reason="They are not counted here." onRetry={() => refetch(s.channel)} />;
-        // ★AN EXPIRED LOGIN HAS NO RETRY: the one way out is to reconnect, so that is the one button
+        // an expired login has no retry: the one way out is to reconnect
         const n = reauthNotice(s.channel, channelName(s.channel));
         return (
           <div key={s.channel} role="alert" data-slot="reauth-state" className="flex flex-wrap items-center gap-3 rounded-lg border border-destructive bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive-on-tint">
-            <span className="min-w-0 flex-1">
-              <strong className="font-semibold">{n.title}.</strong> {n.text}
-            </span>
+            <span className="min-w-0 flex-1"><strong className="font-semibold">{n.title}.</strong> {n.text}</span>
             <Button asChild size="sm" variant="outline"><Link href={n.href}>{n.label}</Link></Button>
           </div>
         );
       })}
-      <Toolbar chips={chips} value={filter} onChange={setFilter} />
+      <Toolbar chips={chips} value={tab} onChange={(k) => { setShowFold(false); setPinned(null); setTab(k); }} search={{ value: search, onChange: setSearch, placeholder: "Search comments" }} />
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <label className="flex items-center gap-1.5"><span className="text-muted-foreground">App</span>
+          <select aria-label="App" className="h-8 rounded-md border bg-background px-2" value={app} onChange={(e) => setApp(e.target.value)}>{appChoices.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</select>
+        </label>
+        <label className="flex items-center gap-1.5"><span className="text-muted-foreground">Order</span>
+          <select aria-label="Order" className="h-8 rounded-md border bg-background px-2" value={order} onChange={(e) => setOrder(e.target.value)}><option value="urgent">Most urgent</option><option value="oldest">Oldest first</option></select>
+        </label>
+      </div>
       {needAccount.map((c) => (
         <EmptyState key={c} title={`Choose your ${channelName(c)} ${c === "facebook" ? "Page" : "account"}`} text={`Peakhour reads and moderates comments for the ${c === "facebook" ? "Page" : "account"} you saved. Save one to see its comments here.`} action={<Button asChild size="sm"><Link href="/dashboard/integrations">Choose in Connected accounts</Link></Button>} />
       ))}
-      {rows.length === 0 ? (
-        sources.some((s) => s.status === "loading") ? (
+      {showReady ? <ReadyPanel replies={ready} rowOf={(r) => rowByRef.get(refKey(r))} pending={sending.isPending} onNotNow={() => setReadyHidden(true)} onSend={(picked, left) => sending.mutate([picked, left])} /> : null}
+      {items.length === 0 ? (
+        loading ? (
           <LoadingState shape="split" label="Loading comments" />
-        ) : needAccount.length > 0 ? null : (
-          <EmptyState title="No comments waiting" text="New comments on your posts show up here." />
+        ) : needAccount.length > 0 ? null : tab === "need" && q === "" && fold.length === 0 ? (
+          <EmptyState title="Nothing waiting" text="Every comment has an answer. New comments on your posts show up here." />
+        ) : fold.length > 0 && !showFold ? (
+          <>{footer}</>
+        ) : (
+          <EmptyState title={q ? "No comment matches" : tab === "ans" ? "Nothing answered yet" : tab === "hid" ? "No hidden comments" : "Nothing waiting"} text={q ? "Try other words, or clear the search." : "Comments show up here as they come in."} />
         )
       ) : (
         <QueueSplit
-          items={rows}
+          items={items}
           itemKey={(r) => r.key}
           selectedKey={urlItem ?? pinned}
           listLabel="Comments"
-          listFooter={hasMoreComments || hasOlderPosts || more.isError || lacking.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-2 pt-2">
-              {hasMoreComments ? <Button variant="outline" size="sm" disabled={more.isPending} onClick={() => more.mutate({ kind: "comments", feeds })}>Load more comments</Button> : null}
-              {hasOlderPosts ? <Button variant="outline" size="sm" disabled={more.isPending} onClick={() => more.mutate({ kind: "posts", feeds })}>Load older posts</Button> : null}
-              {lacking.length > 0 ? <span className="text-sm text-muted-foreground">Some comments could not be loaded just now.</span> : null}
-              {more.isError ? <span role="alert" className="text-sm text-destructive-on-tint">That did not load. Try again.</span> : null}
-            </div>
-          ) : undefined}
-          renderItem={(r) => (
-            <>
-              <ChannelLogo channel={r.channel} />
-              <span className={`flex min-w-0 flex-col gap-0.5${r.hidden ? " opacity-60" : ""}`}>
-                <span className="flex items-baseline gap-2">
-                  <span className="truncate font-medium">{r.author}</span>
-                  {r.hidden ? <StatusPill tone="lock">Hidden</StatusPill> : null}
-                  <span className="ml-auto shrink-0 text-micro text-muted-foreground">{formatRelative(r.at)}</span>
-                </span>
-                <span className="line-clamp-2 text-sm text-muted-foreground">{r.text}</span>
-                {r.category ? <span><StatusPill tone={r.category === "complaint" ? "crit" : "gold"}>{CATEGORY_WORD[r.category]}</StatusPill></span> : null}
-              </span>
-            </>
+          listFooter={footer}
+          renderItem={(r) => <Item row={r} state={stateOf(r)} />}
+          renderDetail={(r) => (
+            <CommentDetail
+              key={r.key}
+              row={r}
+              state={stateOf(r)}
+              local={local[r.key]}
+              saved={saved}
+              canModerate={canModerate}
+              repeat={repeat[r.key] ?? null}
+              onSend={send}
+              onDone={(row) => markDone([row])}
+              onPin={() => setPinned(r.key)}
+              onRepeatSave={(text) => saveRepeat.mutate(text)}
+              onRepeatDismiss={() => setRepeat((cur) => { const n = { ...cur }; delete n[r.key]; return n; })}
+              onNotice={(m) => say(m)}
+            />
           )}
-          renderDetail={(r) => <Detail key={r.key} row={r} onPin={() => setPinned(r.key)} />}
         />
       )}
+      {notice ? (
+        <div role="status" aria-live="polite" data-slot="comments-notice" className="fixed bottom-4 left-1/2 z-50 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-lg border bg-card px-4 py-2.5 text-sm shadow-lg">
+          <span>{notice.text}</span>
+          {notice.undo ? <Button size="sm" variant="outline" onClick={() => { notice.undo?.(); }}>Undo</Button> : null}
+          <Button size="sm" variant="ghost" aria-label="Dismiss" onClick={() => setNotice(null)}>Close</Button>
+        </div>
+      ) : null}
+      <SavedRepliesSheet open={sheet} onOpenChange={setSheet} replies={saved} loading={savedQ.isLoading} failed={savedQ.isError} canChooseSelf={canModerate} onRetry={() => void savedQ.refetch()} />
     </Shell>
   );
 }
 
-function Shell({ children }: { children: React.ReactNode }) {
+function Shell({ children, onSaved }: { children: React.ReactNode; onSaved?: () => void }) {
   return (
     <PageShell width="wide">
-      <PageHeader title="Comments" description="Public comments on your posts, from every channel, in one list." />
+      <PageHeader title="Comments" description="Public comments on your posts, from every app, most urgent first." actions={onSaved ? <Button size="sm" variant="outline" onClick={onSaved}>Saved replies</Button> : undefined} />
       {children}
     </PageShell>
   );
 }
 
-function Detail({ row, onPin }: { row: CommentRow; onPin: () => void }) {
-  const qc = useQueryClient();
-  const [text, setText] = useState("");
-  const [asking, setAsking] = useState(false);
-  const [done, setDone] = useState(false);
-  const identity = useLinkedInIdentity();
-  const options = useMemo(() => (identity.data ? buildAuthorOptions(identity.data) : []), [identity.data]);
-  const [authorKey, setAuthorKey] = useState<string | null>(null);
-  const chosen = authorKey ?? options[0]?.value ?? null;
-  const draftCost = consolePriceOf(useActionCost("linkedinReply"));
-
-  const draft = useMutation({ mutationFn: () => linkedInContentApi.suggestReply({ commentText: row.text }), onSuccess: (r) => setText(r.reply) });
-  const send = useMutation({
-    mutationFn: async () => {
-      const t = row.target;
-      if (row.channel === "linkedin") {
-        const author: LinkedInAuthor = chosen ? authorFromKey(chosen) : { type: "person" };
-        await linkedInContentApi.createComment(t.postUrn!, { author, text: text.trim(), parentCommentUrn: t.commentUrn });
-      } else if (row.channel === "facebook" || row.channel === "instagram") {
-        await engagementFor(row.channel).reply(t.owner!, t.postId!, t.commentId!, text.trim());
-      }
-    },
-    onSuccess: () => {
-      setAsking(false);
-      setDone(true);
-      // the row is answered on screen; the channel is not reloaded
-      patchRows(qc, row.channel, (d) => setRowAnswered(d, row.id));
-    },
-  });
-
-  const { org, orgs } = useAuth();
-  const canModerate = canManageDesk(orgs.find((o) => o._id === org?._id)?.role ?? null);
-  const [deleting, setDeleting] = useState(false);
-  const meta = row.channel === "facebook" || row.channel === "instagram" ? row.channel : null;
-  const listKey = ["content-comments", row.channel];
-  const hide = useMutation({
-    mutationFn: (hidden: boolean) => engagementFor(meta!).hide(row.target.owner!, row.target.postId!, row.target.commentId!, hidden),
-    // the row changes at once; a refused change undoes just this one row, so another comment's change made meanwhile stays
-    onMutate: async (hidden) => {
-      onPin();
-      // a reload in flight is dropped, and one that starts meanwhile leaves this comment alone (feed.pending)
-      await qc.cancelQueries({ queryKey: listKey });
-      patchFeed(qc, row.channel, (f) => ({ ...f, pending: [...f.pending, row.id] }));
-      patchRows(qc, row.channel, (d) => setRowHidden(d, row.id, hidden));
-    },
-    onError: (_e, hidden) => patchRows(qc, row.channel, (d) => setRowHidden(d, row.id, !hidden)),
-    onSettled: () => patchFeed(qc, row.channel, (f) => ({ ...f, pending: f.pending.filter((id) => id !== row.id) })),
-  });
-  const remove = useMutation({
-    mutationFn: () => engagementFor(meta!).remove(row.target.owner!, row.target.postId!, row.target.commentId!),
-    onMutate: async () => {
-      await qc.cancelQueries({ queryKey: listKey });
-      patchFeed(qc, row.channel, (f) => ({ ...f, pending: [...f.pending, row.id] }));
-    },
-    onSuccess: () => {
-      setDeleting(false);
-      patchRows(qc, row.channel, (d) => dropRow(d, row.id));
-      patchFeed(qc, row.channel, (f) => ({ ...f, removed: [...f.removed, row.id] }));
-    },
-    onSettled: () => patchFeed(qc, row.channel, (f) => ({ ...f, pending: f.pending.filter((id) => id !== row.id) })),
-  });
-  const moreReplies = useMutation({
-    mutationFn: () => engagementFor(meta!).replies(row.target.owner!, row.target.postId!, row.id, row.repliesCursor!),
-    onSuccess: (page) => {
-      const more = page.comments.map((c) => ({ ...fromMeta(meta!, row.target.owner!, row.target.postId!, undefined, c, row.ownerLabel)[0]!, on: `a reply to ${row.author} on ${row.on}`, parentId: row.id, open: false, replyCount: 0 }));
-      patchRows(qc, row.channel, (d) => addReplies(d, row.id, more, page.nextCursor));
-    },
-  });
-  const failure = (err: unknown, fallback: string) => commentsErrorMessage(err, fallback);
-
-  // Facebook and Instagram let only an owner or admin reply, as the api does; a reply to a reply is read here, answered under the comment it belongs to
-  const canReplyHere = row.channel !== "x" && (!meta || (canModerate && !row.parentId));
-  const asPage = row.channel === "linkedin" ? options.find((o) => o.value === chosen) : undefined;
-  const as = row.channel === "linkedin" ? (asPage ? asPage.label : "your LinkedIn account") : `your ${channelName(row.channel)} Page`;
-  // Instagram has accounts, not Pages: name the @username when the owner label is one, else say only where the reply goes
-  const igHandle = row.channel === "instagram" && row.ownerLabel?.startsWith("@") ? row.ownerLabel : null;
-  const replyLabel = row.channel === "instagram" ? (igHandle ? `Reply as ${igHandle}` : "Reply on Instagram") : "Reply as Page";
-  const sentLine = row.channel === "instagram" ? (igHandle ? `Reply sent as ${igHandle}.` : "Reply sent on Instagram.") : `Reply sent as ${as}.`;
-  const whereLine = row.channel === "instagram" ? (igHandle ? `On Instagram, as ${igHandle}` : "On Instagram") : `On ${channelName(row.channel)}, as ${as}`;
-
+function Item({ row, state }: { row: CommentRow; state: CommentState | undefined }) {
+  const h = state?.handoff;
   return (
-    <section className="flex flex-col gap-3 rounded-lg border bg-card px-4 py-3.5" aria-label={`Comment from ${row.author}`}>
-      <div className="flex flex-wrap items-center gap-2">
-        <ChannelLogo channel={row.channel} showName />
-        <span className="font-medium">{row.author}</span>
-        <span className="text-micro text-muted-foreground">on {row.on} · {formatRelative(row.at)}</span>
-        {row.permalink ? <a className="ml-auto text-sm underline" href={row.permalink} target="_blank" rel="noreferrer">Open on {channelName(row.channel)}</a> : null}
-        {row.hidden ? <StatusPill tone="lock">Hidden</StatusPill> : row.open ? <span className="ml-auto"><StatusPill tone="high">Needs a reply</StatusPill></span> : <span className="ml-auto"><StatusPill tone="ok">Answered</StatusPill></span>}
-      </div>
-      <p className="whitespace-pre-wrap rounded-md bg-muted px-3 py-2 text-sm">{row.text}</p>
-
-      {canReplyHere ? (
-        done ? (
-          <p className="text-sm" role="status">{sentLine}</p>
-        ) : (
-          <div className="flex flex-col gap-2">
-            {row.channel === "linkedin" && options.length > 1 ? (
-              <label className="flex flex-wrap items-center gap-2 text-sm">
-                <span className="font-medium">Reply as Page</span>
-                <select className="h-9 rounded-md border bg-background px-2 text-sm" value={chosen ?? ""} onChange={(e) => setAuthorKey(e.target.value)}>
-                  {options.map((o) => <option key={o.value} value={o.value}>{o.label} ({o.sublabel})</option>)}
-                </select>
-              </label>
-            ) : null}
-            <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} aria-label="Your reply" placeholder="Write a reply" />
-            {meta && text.trim() && replyBlocker(text, meta) ? <p className="text-sm text-muted-foreground">{replyBlocker(text, meta)}</p> : null}
-            <div className="flex flex-wrap items-center gap-2">
-              <Button onClick={() => setAsking(true)} disabled={!text.trim() || send.isPending || !!(meta && replyBlocker(text, meta))}>{replyLabel}</Button>
-              {row.channel === "linkedin" ? <PriceButton variant="outline" price={draftCost} onClick={() => draft.mutate()} disabled={draft.isPending}>Draft a reply</PriceButton> : null}
-            </div>
-            {send.isError ? <p role="alert" className="text-sm text-destructive-on-tint">The reply was not sent. Try again.</p> : null}
-            {draft.isError ? <p role="alert" className="text-sm text-destructive-on-tint">Couldn&apos;t draft a reply. Write your own.</p> : null}
-          </div>
-        )
-      ) : (
-        <p className="text-sm text-muted-foreground">Replies to X mentions are sent from the X page, where the price of the post is shown first. <Link className="underline" href="/dashboard/content/x">Open X</Link></p>
-      )}
-
-      {meta ? (
-        <div className="flex flex-col gap-2">
-          {canModerate ? (
-            <div className="flex flex-wrap items-center gap-2">
-              {row.canHide ? (
-                <Button variant="outline" onClick={() => hide.mutate(!row.hidden)} disabled={hide.isPending}>{row.hidden ? "Unhide comment" : "Hide comment"}</Button>
-              ) : null}
-              {row.canRemove ? <Button variant="outline" onClick={() => setDeleting(true)} disabled={remove.isPending}>Delete comment</Button> : null}
-            </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">Only an owner or admin can hide or delete comments.</p>
-          )}
-          {row.hidden ? <p className="text-sm text-muted-foreground" role="status">Hidden from the public. You can unhide it any time.</p> : null}
-          {hide.isError ? <p role="alert" className="text-sm text-destructive-on-tint">{failure(hide.error, "That change was not saved. Try again.")}</p> : null}
-          {remove.isError ? <p role="alert" className="text-sm text-destructive-on-tint">{failure(remove.error, "The comment was not deleted. Try again.")}</p> : null}
-          {row.repliesCursor ? <div><Button variant="outline" size="sm" onClick={() => moreReplies.mutate()} disabled={moreReplies.isPending}>{moreReplies.isPending ? "Loading" : "Show more replies"}</Button></div> : null}
-          {moreReplies.isError ? <p role="alert" className="text-sm text-destructive-on-tint">{failure(moreReplies.error, "Could not load more replies. Try again.")}</p> : null}
-          <p className="text-micro text-muted-foreground">Reply, hide, unhide and delete use the {MODERATION_PERMISSION[meta]} permission you gave Peakhour for {channelName(meta)}.</p>
-        </div>
-      ) : null}
-
-      <p className="text-sm text-muted-foreground">
-        A buying question? <Link className="underline" href="/dashboard/leads">Take it to Leads</Link>. A complaint or a service issue? <Link className="underline" href="/dashboard/inbox">Take it to Inbox</Link>.
-      </p>
-
-      <ConfirmAction
-        open={asking}
-        onOpenChange={setAsking}
-        title="Send this reply?"
-        what="Your reply is posted under the comment, in public."
-        where={whereLine}
-        cost={0}
-        confirmLabel="Send reply"
-        onConfirm={() => send.mutate()}
-        pending={send.isPending}
-      />
-      {meta ? (
-        <ConfirmAction
-          open={deleting}
-          onOpenChange={setDeleting}
-          title="Delete this comment?"
-          what="The comment is removed from your post for everyone, and it cannot be undone. Hide it instead if you only want it off the post."
-          where={`On ${channelName(row.channel)}`}
-          confirmLabel="Delete comment"
-          cancelLabel="Keep it"
-          destructive
-          onConfirm={() => remove.mutate()}
-          pending={remove.isPending}
-        />
-      ) : null}
-    </section>
+    <>
+      <ChannelLogo channel={row.channel} />
+      <span className={`flex min-w-0 flex-col gap-0.5${row.hidden ? " opacity-60" : ""}`}>
+        <span className="flex items-baseline gap-2">
+          <span className="truncate font-medium">{row.author}</span>
+          <span className="ml-auto shrink-0 text-micro text-muted-foreground">{formatRelative(row.at)}</span>
+        </span>
+        <span className="line-clamp-2 text-sm text-muted-foreground">{row.text}</span>
+        <span className="flex flex-wrap gap-1">
+          {row.hidden ? <StatusPill tone="lock">Hidden</StatusPill> : null}
+          {h ? <StatusPill tone={h.open ? "gold" : "ok"}>{h.kind === "lead" ? "Lead" : "Support"} · {h.open ? "open" : "done"}</StatusPill> : row.category ? <StatusPill tone={row.category === "complaint" ? "crit" : "gold"}>{CATEGORY_WORD[row.category]}</StatusPill> : null}
+        </span>
+      </span>
+    </>
   );
 }
