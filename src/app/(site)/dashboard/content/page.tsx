@@ -21,7 +21,7 @@ import { postVisits, summaryStatus } from "@/lib/home-v2";
 import { CHANNEL_PAGE, CONTENT_CHANNEL_KEYS, contentChannelKey, figure, type ContentChannelKey } from "@/lib/content-console";
 import { CONTENT_CREATE, CONTENT_RESULTS } from "@/lib/content-nav";
 import { channelName } from "@/lib/channel-catalogue";
-import { moneyLabel, ordersLabel, salesTile } from "@/lib/content-results-view";
+import { moneyLabel, naFromApi, ordersLabel, salesTile } from "@/lib/content-results-view";
 
 /**
  * Content home (template T1): what needs you, four totals, what Peakhour did, and the channels at full width.
@@ -105,7 +105,7 @@ function ContentHome() {
         {results.data?.leads ? (
           <Tile label="Leads" value={figure(results.data.leads.now)} delta={w.compare ? deltaOf(results.data.leads.now, results.data.leads.prev, { vs: w.compareLabel, asPoints: true }) : undefined} source="LinkedIn forms and buying comments" />
         ) : (
-          <Tile label="Leads" na={results.data ? results.data.leadsReason : results.isError ? "Couldn't read leads from posts" : "…"} source="LinkedIn forms and buying comments" />
+          <Tile label="Leads" na={results.data ? naFromApi(results.data.leadsReason) : results.isError ? "Couldn't read leads from posts" : "…"} source="LinkedIn forms and buying comments" />
         )}
         <VisitsTile ga={ga.data} loading={ga.isPending} failed={ga.isError} locale={locale} />
         {stillLoading ? (

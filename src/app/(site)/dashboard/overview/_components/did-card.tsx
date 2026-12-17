@@ -27,8 +27,8 @@ export function DidCard({ rows, status, onRetry, windowWord, note, className }: 
         <p className="text-sm text-muted-foreground">{note ? "We could not read everything just now, so nothing is shown yet." : "Peakhour has not finished anything on its own in this window yet."}</p>
       ) : (
         <div className="grid gap-x-[18px] gap-y-1 [grid-template-columns:repeat(auto-fit,minmax(215px,1fr))]">
-          {rows.map((r) => (
-            <div key={r.id} className="flex min-w-0 flex-col gap-px py-1 text-sm">
+          {rows.map((r, i) => (
+            <div key={`${i}-${r.id}`} className="flex min-w-0 flex-col gap-px py-1 text-sm">
               <b className="font-semibold">{r.title}</b>
               {r.latest ? (
                 <span className="truncate text-micro text-muted-foreground">

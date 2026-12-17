@@ -181,7 +181,8 @@ export type SetupPlace = "hidden" | "top" | "bottom";
  */
 export function setupPlacement(setup: HomeSetupWire | undefined, numbersWithData: number): SetupPlace {
   if (!setup || setup.relevantCount === 0) return "hidden";
-  if (setup.steps.filter((s) => s.relevant).every((s) => s.done === true)) return "hidden";
+  // a step whose read failed (done: null) is not a to-do: with nothing left that is known to be undone, the card is gone
+  if (outstandingSteps(setup).length === 0) return "hidden";
   return setup.accountsConnected === true && numbersWithData >= 2 ? "bottom" : "top";
 }
 
@@ -211,7 +212,7 @@ export const SETUP_SHOWN = 3;
 
 /** The steps still to do, in order (done and irrelevant ones are not listed). */
 export function outstandingSteps(setup: HomeSetupWire): HomeSetupWire["steps"] {
-  return setup.steps.filter((s) => s.relevant && s.done !== true);
+  return setup.steps.filter((s) => s.relevant && s.done === false);
 }
 
 // ── Quick actions ──────────────────────────────────────────

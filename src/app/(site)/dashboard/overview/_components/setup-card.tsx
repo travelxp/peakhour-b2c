@@ -7,6 +7,9 @@ import { Progress } from "@/components/ui/progress";
 import type { HomeSetupWire } from "@/lib/api/do-next";
 import { SETUP_COPY, SETUP_SHOWN, outstandingSteps } from "@/lib/home-v2";
 
+/** The step's number: its place among the steps that fit this business. */
+const position = (setup: HomeSetupWire, key: HomeSetupWire["steps"][number]["key"]): number => setup.steps.filter((s) => s.relevant).findIndex((s) => s.key === key) + 1;
+
 /**
  * Setup: "N of M done", a bar, and the steps still to do (three, then Show more). It moves by itself (the page decides top or bottom) and is gone
  * when the steps that fit this business are done. A business without a store never sees the store step.
@@ -33,7 +36,7 @@ export function SetupCard({ setup }: { setup: HomeSetupWire }) {
           return (
             <li key={s.key} className="flex flex-wrap items-center gap-2.5 border-t py-2.5 text-sm first:border-t-0">
               <span aria-hidden className="grid size-[30px] flex-none place-items-center rounded-lg bg-muted text-micro font-semibold">
-                {done + i + 1}
+                {position(setup, s.key)}
               </span>
               <span className="flex min-w-44 flex-1 flex-col gap-px">
                 <span className="font-semibold">{c.title}</span>

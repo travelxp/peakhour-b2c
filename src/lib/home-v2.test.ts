@@ -136,9 +136,11 @@ describe("setupPlacement", () => {
   it("stays on top until two numbers have data, even with an account connected", () => expect(setupPlacement(setup(open, true), 1)).toBe("top"));
   it("moves to the bottom once an account is connected and two numbers have data", () => expect(setupPlacement(setup(open, true), 2)).toBe("bottom"));
   it("is gone when every step that fits is done", () => expect(setupPlacement(setup(open.map((s) => ({ ...s, done: true })), true), 5)).toBe("hidden"));
-  it("is hidden while unread, and a failed step still counts as to do", () => {
+  it("is hidden while unread; a step whose read failed is not a to-do, so with only those left the card is gone", () => {
     expect(setupPlacement(undefined, 5)).toBe("hidden");
-    expect(setupPlacement(setup([step("store", null)], true), 5)).toBe("bottom");
+    expect(setupPlacement(setup([step("store", null)], true), 5)).toBe("hidden");
+    expect(setupPlacement(setup([step("store", null), step("accounts", false)], true), 5)).toBe("bottom");
+    expect(outstandingSteps(setup([step("store", null), step("accounts", false)], true)).map((x) => x.key)).toEqual(["accounts"]);
   });
   it("never lists the store step for a business without a store", () => {
     const s = setup([step("store", false, false), step("accounts", false), step("team", true)], false);

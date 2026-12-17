@@ -1,5 +1,6 @@
 "use client";
 
+import * as React from "react";
 import { Suspense } from "react";
 import dynamic from "next/dynamic";
 import { useQuery } from "@tanstack/react-query";
@@ -46,7 +47,7 @@ function HomePage() {
   const tiles = useHomeTiles(days);
   // Google Analytics reads its own windows (7, 28, 30, 90): ask for the page's when it is one of them, so the tile and its change cover the same days
   const gaDays = [7, 28, 90].includes(days) ? days : undefined;
-  const ga = useAnalyticsInsights(undefined, true, { windowDays: gaDays, compare: w.compare && gaDays !== undefined });
+  const ga = useAnalyticsInsights(undefined, true, { windowDays: gaDays, compare: gaDays !== undefined });
   const setup = useHomeSetup();
   const ideas = useHomeIdeas();
   const did = useWorkLogSummary({ window: w, author: "peakhour" });
@@ -59,11 +60,15 @@ function HomePage() {
   const locale = user?.preferences?.numberFormat || undefined;
   const g = ga.data;
   const gaInput: GaInput | null = g ? { connected: g.connected, pending: g.pending, sessions: g.funnel ? g.funnel.sessions : null, prevSessions: g.compare?.available ? (g.compare.funnel?.sessions ?? null) : null, period: g.period ?? null, windowDays: g.windowDays ?? null } : null;
-  const models = selectTiles({ tiles: tiles.data, tilesFailed: tiles.isError && !tiles.data, ga: gaInput, gaFailed: ga.isError && !ga.data, locale, compare: w.compare, days });
+  const models = selectTiles({ tiles: tiles.data, tilesFailed: tiles.isError && !tiles.data, ga: gaInput, gaFailed: ga.isError && !ga.data, locale, compare: true, days });
   // Setup waits for the numbers to settle, so it does not jump from the top to the bottom when they arrive
   const settled = !tiles.isPending && !ga.isPending;
   const place = setupPlace(settled, setup.data, tilesWithData(models));
   const fresh = setup.data?.accountsConnected === false && place === "top";
+  // The hour is read on the client after mount (the server's hour is not the visitor's), and the title waits for the setup read, so it never changes after it shows
+  const [hour, setHour] = React.useState<number | null>(null);
+  React.useEffect(() => setHour(new Date().getHours()), []);
+  const greetingReady = hour !== null && !setup.isPending && settled;
   const name = displayBusinessName(business?.name ?? org?.name) || "your business";
   const first = user?.name?.trim().split(/\s+/)[0] ?? null;
   const storeConnected = tiles.data ? tiles.data.currency !== null : null;
@@ -74,8 +79,8 @@ function HomePage() {
   return (
     <PageShell width="wide">
       <PageHeader
-        title={greeting({ firstName: first, hour: new Date().getHours(), fresh })}
-        description={fresh ? `Connect your store and Peakhour can start working for ${name}.` : `Here is ${name}.`}
+        title={greetingReady ? greeting({ firstName: first, hour: hour ?? 12, fresh }) : "\u00a0"}
+        description={!greetingReady ? undefined : fresh ? `Connect your store and Peakhour can start working for ${name}.` : `Here is ${name}.`}
       />
 
       {pending?.activeJob && <DiscoveryProgressStrip jobId={pending.activeJob.jobId} />}
@@ -90,10 +95,10 @@ function HomePage() {
       <Performance
         tiles={models}
         days={days}
-        compare={w.compare}
+        compare
         updated={tiles.dataUpdatedAt ? updatedWord(tiles.dataUpdatedAt, new Date().getTime()) : null}
-        loading={tiles.isPending && ga.isPending}
-        empty={!tiles.isPending && models.length === 0}
+        loading={tiles.isPending || ga.isPending}
+        empty={!tiles.isPending && !ga.isPending && models.length === 0}
       />
 
       <div className="grid items-start gap-3.5 [grid-template-columns:minmax(0,1.65fr)_minmax(0,1fr)] max-[1100px]:grid-cols-1">

@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { getDoNext, getHomeIdeas, getHomeSetup, postIdeasShown, setIdeaState, setJobState, type DoNextJobWire, type DoNextView, type DoNextWire, type HomeIdeaWire, type IdeaReason, type JobAction } from "@/lib/api/do-next";
 import { IGNORE_TOAST, LATER_TOAST } from "@/lib/do-next-words";
+import { needsYouKey } from "@/hooks/use-needs-you";
 import { useAuth } from "@/providers/auth-provider";
 
 export const doNextKey = (businessId: string | undefined, view?: DoNextView) => (view ? (["do-next", businessId ?? "none", view] as const) : (["do-next", businessId ?? "none"] as const));
@@ -69,13 +70,18 @@ export function useJobActions() {
           onClick: () => {
             void setJobState(job.key, "clear")
               .catch(() => toast.error("Couldn't undo that."))
-              .finally(() => void qc.invalidateQueries({ queryKey: base }));
+              .finally(() => {
+                void qc.invalidateQueries({ queryKey: base });
+                void qc.invalidateQueries({ queryKey: needsYouKey(business?._id) });
+              });
           },
         },
       });
       void qc.invalidateQueries({ queryKey: base });
+      // the sidebar badges still read the per-pillar counts: refresh them so they agree with the header
+      void qc.invalidateQueries({ queryKey: needsYouKey(business?._id) });
     },
-    [qc, base],
+    [qc, base, business?._id],
   );
 }
 

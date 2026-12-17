@@ -63,6 +63,8 @@ export function Recommends({ ideas, status, onRetry, drop, restore, send }: Prop
     setAsking(null);
     try {
       await send({ key: idea.key, action: "clear" });
+    } catch {
+      toast.error("Couldn't undo that.");
     } finally {
       restore();
     }
