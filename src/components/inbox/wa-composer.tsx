@@ -175,6 +175,11 @@ export function SuggestedReply({ threadId, onUse, hasDraft, disabled }: { thread
   const [draft, setDraft] = useState<{ reply: string; rationale: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const price = priced("Suggest", prices.data?.suggestReply);
+  // ★READ WHEN THE ANSWER ARRIVES, not when the button was pressed: words typed while it was drafting must not be replaced
+  const hasDraftRef = useRef(hasDraft);
+  useEffect(() => {
+    hasDraftRef.current = hasDraft;
+  }, [hasDraft]);
   return (
     <div className="space-y-1.5">
       <div className="flex flex-wrap items-center gap-2">
@@ -188,7 +193,7 @@ export function SuggestedReply({ threadId, onUse, hasDraft, disabled }: { thread
             suggest.mutate(undefined, {
               // ★THE TEXT LANDS IN AN EMPTY BOX and is never sent for the person. Over words already written it asks first (the card), so a draft is never lost.
               onSuccess: (r) => {
-                if (hasDraft) return setDraft({ reply: r.reply, rationale: r.rationale });
+                if (hasDraftRef.current) return setDraft({ reply: r.reply, rationale: r.rationale });
                 onUse(r.reply);
                 toast.success("Suggestion added. Read it and change anything before you send.");
               },

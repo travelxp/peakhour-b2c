@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/inbox/sdk-button";
-import { AutoOfferLine, RequestLine, WhoLine, WindowLine } from "@/components/inbox/reply-line";
+import { AutoOfferLine, NeedsLine, RequestLine, WhoLine, WindowLine } from "@/components/inbox/reply-line";
 import { TeachAssistantCard } from "@/components/inbox/reply-clarity";
 import { WaComposer, useComposerMemory, useWindowLine } from "@/components/inbox/wa-composer";
 import { useWaHandoff, type WaThread } from "@/hooks/use-wa-conversations";
@@ -151,7 +151,7 @@ export function ReplyArea({
         left={windowLeft.left}
         action={
           whoAction && (
-            <Button size="xs" variant="outline" disabled={whoAction.disabled || whoAction.pending} onClick={whoAction.onClick}>
+            <Button size="xs" variant="outline" disabled={whoAction.disabled || whoAction.pending} data-agent-confirm={whoAction.confirm} onClick={whoAction.onClick}>
               {whoAction.pending ? "…" : whoAction.label}
             </Button>
           )
@@ -159,12 +159,15 @@ export function ReplyArea({
       />
     );
   } else if (mayReply && sayWho) {
-    line = <WhoLine who={holds.who} needs={needsWords(note)} person={holds.who === "me" && !holds.mine ? (memberName(holds.by ?? "") ?? "A teammate") : null} action={whoAction} />;
+    line = <WhoLine who={holds.who} needs={needsWords(note)} person={holds.who === "me" && !holds.mine ? (memberName(holds.by ?? "") ?? "A teammate") : null} action={whoAction} note={note} />;
   }
+  // ★WHAT THE SHOPPER NEEDS STAYS IN VIEW while a person holds the chat and another line (a request, the countdown, an offer) has the slot
+  const needsAlone = Boolean(note) && holds.who !== "ai" && mayReply && !(kind === "team" || kind === "me");
 
   return (
     <div className="sticky bottom-0 bg-background" data-testid="reply-area">
       {line}
+      {needsAlone && <NeedsLine needs={needsWords(note)} />}
       <WaComposer
         key={threadId}
         threadId={threadId}

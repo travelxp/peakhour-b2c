@@ -61,6 +61,8 @@ describe("the reply time line shows only in the last 2 hours", () => {
   });
   it("the list row's short form follows the same rule", () => {
     expect(windowLeftShort(ends(38 * MIN), NOW)).toBe("38m left");
+    expect(windowLeftShort(ends(30_000), NOW)).toBe("<1m left");
+    expect(windowRunningOut(ends(61 * MIN), NOW)!.left).toBe("1 hour 1 minute left.");
     expect(windowLeftShort(ends(3 * 60 * MIN), NOW)).toBeNull();
   });
 });
@@ -88,8 +90,10 @@ describe("which line shows: the most urgent first", () => {
     expect(chooseReplyLine({ ...none, request: "unknown", teach: true })).toBe("request_unknown");
   });
   it("then the automatic-address offer, the save offer, the reply time, and only then who is replying", () => {
-    expect(chooseReplyLine({ ...none, autoOffer: true, teach: true, windowRunningOut: true })).toBe("auto_offer");
-    expect(chooseReplyLine({ ...none, teach: true, windowRunningOut: true })).toBe("teach");
+    expect(chooseReplyLine({ ...none, autoOffer: true, teach: true, windowRunningOut: true })).toBe("window");
+    expect(chooseReplyLine({ ...none, autoOffer: true, teach: true })).toBe("auto_offer");
+    expect(chooseReplyLine({ ...none, teach: true, windowRunningOut: true })).toBe("window");
+    expect(chooseReplyLine({ ...none, teach: true })).toBe("teach");
     expect(chooseReplyLine({ ...none, windowRunningOut: true, who: "team" })).toBe("window");
     expect(chooseReplyLine({ ...none, who: "team" })).toBe("team");
     expect(chooseReplyLine({ ...none, who: "me" })).toBe("me");

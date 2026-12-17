@@ -36,10 +36,10 @@ export function ThreadHeader({
   assign?: ReactNode;
   onBack: () => void;
   /** "Done" / "Reopen"; absent for a viewer. */
-  done?: { kind: "done" | "reopen"; pending: boolean; disabled: boolean; onClick: () => void } | null;
+  done?: { kind: "done" | "reopen"; pending: boolean; disabled: boolean; onClick: () => void; /** What Done does when it is more than marking done (it hands the chat back), for the page agent. */ confirm?: string } | null;
   menu: {
     /** Shows the customer details and notes below `xl`, where they are not beside the conversation. */
-    customer?: { shown: boolean; onToggle: () => void } | null;
+    customer?: { shown: boolean; onToggle: () => void; onNote: () => void } | null;
     priority?: { high: boolean; disabled: boolean; onToggle: () => void } | null;
     onTags?: (() => void) | null;
     hold: { available: boolean; label: string; start: () => void };
@@ -67,7 +67,7 @@ export function ThreadHeader({
       <div className="flex shrink-0 items-center gap-2">
         {assign}
         {done && (
-          <Button size="sm" variant={done.kind === "done" ? "default" : "outline"} data-shortcut="done" disabled={done.disabled || done.pending} onClick={done.onClick}>
+          <Button size="sm" variant={done.kind === "done" ? "default" : "outline"} data-shortcut="done" data-agent-confirm={done.confirm} disabled={done.disabled || done.pending} onClick={done.onClick}>
             {done.pending ? "…" : done.kind === "done" ? "Done" : "Reopen"}
           </Button>
         )}
@@ -84,7 +84,7 @@ export function ThreadHeader({
                   <DropdownMenuItem className="xl:hidden" onSelect={m.customer.onToggle}>
                     {m.customer.shown ? "Back to the conversation" : "Customer details"}
                   </DropdownMenuItem>
-                  <DropdownMenuItem className="xl:hidden" onSelect={m.customer.onToggle}>
+                  <DropdownMenuItem className="xl:hidden" onSelect={m.customer.onNote}>
                     Add a private note
                   </DropdownMenuItem>
                 </>

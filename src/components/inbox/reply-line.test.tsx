@@ -115,6 +115,17 @@ describe("who is replying", () => {
     expect(lineText()).toContain("Needs: bulk price for 12 hampers");
     expect(btn("Hand back", area())).toBeDefined();
   });
+  it("after Take over the note of what the shopper needs stays in the line", async () => {
+    await open(wa({ status: "escalated", escalatedBy: "u1", handOverNote: { text: "bulk price for 12 hampers", at: null } }));
+    expect(lineText()).toContain("You’re replying. The assistant is paused.");
+    expect(lineText()).toContain("Needs: bulk price for 12 hampers");
+  });
+  it("and it stays in view beside any other line that holds the slot (the countdown here)", async () => {
+    await open(wa({ status: "escalated", escalatedBy: "u1", handOverNote: { text: "bulk price for 12 hampers", at: null }, replyWindowEndsAt: new Date(Date.now() + 38 * MIN).toISOString() }));
+    expect(area().querySelector('[data-testid="reply-line-window"]')).not.toBeNull();
+    expect(area().querySelector('[data-testid="reply-line-needs"]')!.textContent).toContain("Needs: bulk price for 12 hampers");
+    expect(btn("Hand back", area().querySelector('[data-testid="reply-line-window"]')!)!.getAttribute("data-agent-confirm")).toMatch(/Hands this conversation back/);
+  });
   it("a viewer gets no who line and no box", async () => {
     await open(wa({ status: "escalated", escalatedBy: null }), "viewer");
     expect(area().querySelector('[data-testid="reply-line-who"]')).toBeNull();
@@ -234,6 +245,31 @@ describe("Done is one button", () => {
     await act(async () => opts.action.onClick());
     await flush();
     expect(h.post.mock.calls.at(-1)![0]).toBe(`/v1/meta/whatsapp/conversations/${encodeURIComponent(TID)}/reopen`);
+  });
+  const held = (over: object = {}) => wa({ status: "escalated", escalatedBy: "u1", escalatedAt: "2026-12-17T04:00:00.000Z", updatedAt: "2026-12-17T10:00:00.000Z", ...over });
+  it("Done that would hand the chat back to the assistant asks first when a reply is unsent, naming the draft", async () => {
+    h.post.mockResolvedValue({ done: true, resumed: true });
+    await open(held());
+    store.update(TID, { text: "Hi Lakshmi, yes to both." });
+    await flush();
+    expect(host.querySelector('[data-shortcut="done"]')!.getAttribute("data-agent-confirm")).toMatch(/hands it back to the assistant/);
+    await click(host.querySelector('[data-shortcut="done"]'));
+    expect(h.post).not.toHaveBeenCalled();
+    const dlg = document.querySelector('[data-slot="confirm-action"]')!;
+    expect(dlg.textContent).toContain("You have a reply written that has not been sent");
+    await click(btn("Mark done anyway", dlg));
+    expect(h.post.mock.calls[0][0]).toBe(`/v1/meta/whatsapp/conversations/${encodeURIComponent(TID)}/done`);
+  });
+  it("with nothing unsent it is still one press, and a Done that handed the chat back offers no Undo (Reopen cannot take it back)", async () => {
+    h.post.mockResolvedValue({ done: true, resumed: true });
+    await open(held());
+    await click(host.querySelector('[data-shortcut="done"]'));
+    expect(h.post).toHaveBeenCalledTimes(1);
+    expect(h.toast.success.mock.calls.at(-1)![1]).toBeUndefined();
+  });
+  it("a plain Done (the assistant holds nothing to hand back) carries no confirm note", async () => {
+    await open(wa({ updatedAt: "2026-12-17T10:00:00.000Z" }));
+    expect(host.querySelector('[data-shortcut="done"]')!.hasAttribute("data-agent-confirm")).toBe(false);
   });
   it("a Done conversation offers Reopen", async () => {
     await open(wa({ state: "done" }));

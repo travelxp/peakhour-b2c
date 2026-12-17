@@ -32,9 +32,12 @@ export function WhoLine({
   needs,
   person,
   action,
+  note,
 }: {
   who: "ai" | "team" | "me";
   needs: string;
+  /** What the assistant noted the shopper needs: kept in view while a person holds the chat (`me`), where the line would otherwise drop it. */
+  note?: string | null;
   /** Who holds it when it is not the signed-in person ("Joseph"); null = you. */
   person: string | null;
   action: { label: string; pending: boolean; disabled: boolean; confirm?: string; onClick: () => void } | null;
@@ -46,14 +49,29 @@ export function WhoLine({
       <>
         <b className="font-semibold">Needs:</b> {needs}
       </>
-    ) : person ? (
-      `${person} is replying. The assistant is paused.`
     ) : (
-      "You’re replying. The assistant is paused."
+      <>
+        {person ? `${person} is replying. The assistant is paused.` : "You’re replying. The assistant is paused."}
+        {note && (
+          <>
+            {" "}
+            <b className="font-semibold">Needs:</b> {note}
+          </>
+        )}
+      </>
     );
   return (
     <LineShell label="Who is replying" testId="reply-line-who" actions={action && <Button size="xs" variant="outline" disabled={action.disabled || action.pending} data-agent-confirm={action.confirm} onClick={action.onClick}>{action.pending ? "…" : action.label}</Button>}>
       {text}
+    </LineShell>
+  );
+}
+
+/** "Needs: bulk price for 12 hampers" on its own, for when another line holds the slot above the box (the shopper's need must never be hidden). */
+export function NeedsLine({ needs }: { needs: string }) {
+  return (
+    <LineShell label="What the shopper needs" testId="reply-line-needs">
+      <b className="font-semibold">Needs:</b> {needs}
     </LineShell>
   );
 }

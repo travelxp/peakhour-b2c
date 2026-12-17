@@ -148,7 +148,7 @@ describe("the thread header on a phone", () => {
   });
   it("a conversation with a menu action shows the menu (delete, tags, priority, customer)", () => {
     const only = { hold: { available: false, label: "", start: () => {} }, canExport: false, exporting: false, onExport: () => {} };
-    for (const extra of [{ onDeleteContact: () => {} }, { onTags: () => {} }, { priority: { high: false, disabled: false, onToggle: () => {} } }, { customer: { shown: false, onToggle: () => {} } }])
+    for (const extra of [{ onDeleteContact: () => {} }, { onTags: () => {} }, { priority: { high: false, disabled: false, onToggle: () => {} } }, { customer: { shown: false, onToggle: () => {}, onNote: () => {} } }])
       expect(html({ menu: { ...only, ...extra } })).toContain("header-more");
   });
 });

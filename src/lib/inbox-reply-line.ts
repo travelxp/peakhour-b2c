@@ -44,7 +44,7 @@ export function windowRunningOut(endsAt: string | null | undefined, now: number)
   const left = end - now;
   if (left <= 0 || left > WINDOW_WARNING_MS) return null;
   const minutes = Math.floor(left / MINUTE);
-  const words = left >= HOUR ? `${Math.floor(left / HOUR)} hour${Math.floor(left / HOUR) === 1 ? "" : "s"}${minutes % 60 ? ` ${minutes % 60} minutes` : ""}` : minutes >= 1 ? `${minutes} minute${minutes === 1 ? "" : "s"}` : "under a minute";
+  const words = left >= HOUR ? `${Math.floor(left / HOUR)} hour${Math.floor(left / HOUR) === 1 ? "" : "s"}${minutes % 60 ? ` ${minutes % 60} minute${minutes % 60 === 1 ? "" : "s"}` : ""}` : minutes >= 1 ? `${minutes} minute${minutes === 1 ? "" : "s"}` : "under a minute";
   return { by: istClock(end), left: `${words} left.` };
 }
 
@@ -65,7 +65,7 @@ export function windowLeftShort(endsAt: string | null | undefined, now: number):
   if (!Number.isFinite(end)) return null;
   const left = end - now;
   if (left <= 0 || left > WINDOW_WARNING_MS) return null;
-  return `${waitedLabel(left)} left`;
+  return left < MINUTE ? "<1m left" : `${waitedLabel(left)} left`;
 }
 
 export type ReplyLineKind = "request" | "request_failed" | "request_unknown" | "auto_offer" | "teach" | "window" | "ai" | "team" | "me";
@@ -84,9 +84,10 @@ export function chooseReplyLine(i: ReplyLineInput): ReplyLineKind {
   if (i.request === "waiting") return "request";
   if (i.request === "failed") return "request_failed";
   if (i.request === "unknown") return "request_unknown";
+  // ★THE COUNTDOWN OUTRANKS THE OFFERS: a question can wait, the last two hours of the window cannot, and Hand back lives on this line too
+  if (i.windowRunningOut) return "window";
   if (i.autoOffer) return "auto_offer";
   if (i.teach) return "teach";
-  if (i.windowRunningOut) return "window";
   return i.who;
 }
 

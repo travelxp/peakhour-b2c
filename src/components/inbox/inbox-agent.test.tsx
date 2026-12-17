@@ -328,6 +328,21 @@ describe("composer inside the 24-hour window", () => {
     expect(h.mutateAsync).not.toHaveBeenCalled();
   });
 
+  it("words typed WHILE it is drafting are not replaced: the answer arrives as the card", async () => {
+    let arrive: (r: unknown) => void = () => {};
+    h.suggest.mockImplementation((_v: unknown, o: { onSuccess: (r: unknown) => void }) => { arrive = o.onSuccess; });
+    const store = createComposerStore();
+    const agent = createAgent({ allow: () => true });
+    await mount(composer({ store }));
+    await agent.act({ steps: [{ ref: "Suggest · 12 Peaks", action: "press" }] });
+    store.update(THREAD, { text: "Hi, one moment" });
+    await settle();
+    await act(async () => arrive({ reply: "Yes, it is eggless.", rationale: "From the product page." }));
+    await settle();
+    expect(store.get(THREAD).text).toBe("Hi, one moment");
+    expect(names(agent)).toContain("Draft reply text");
+  });
+
   it("over words already written, Suggest shows an editable draft first; Replace my text with this puts it in the box, and nothing is sent", async () => {
     h.suggest.mockImplementation((_v: unknown, o: { onSuccess: (r: unknown) => void }) => o.onSuccess({ reply: "Yes, it is eggless.", rationale: "From the product page." }));
     const store = createComposerStore();

@@ -160,6 +160,6 @@ describe("the composer's rich buttons", () => {
     const pane = here("conversations-pane.tsx");
     expect(pane).toMatch(/selectedChannel === "whatsapp" && gate\.kind === "ready" && waThread && \(\s*<ReplyArea/);
     // and the reply area is what mounts the composer, under the one line
-    expect(here("reply-area.tsx")).toMatch(/\{line\}\s*<WaComposer/);
+    expect(here("reply-area.tsx")).toMatch(/\{line\}[\s\S]*<WaComposer/);
   });
 });

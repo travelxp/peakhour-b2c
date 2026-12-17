@@ -77,6 +77,7 @@ import {
   handBackToast,
   RESUME_DRAFT_BODY_NO_ASSISTANT,
   RESUME_DRAFT_BODY,
+  RESUME_DRAFT_KEEP,
   replyWindow,
 } from "@/lib/wa-inbox-reply";
 import { appendToDraft, CODE_ADDED_ELSEWHERE, codeAddedToast } from "@/lib/inbox-order-actions";
@@ -361,6 +362,7 @@ export function ConversationsPane({
   const pinged = usePresence(selected, composerMemory.pending || composerMemory.text.trim().length > 0);
   const [confirmErase, setConfirmErase] = useState(false);
   const [confirmHandBack, setConfirmHandBack] = useState(false);
+  const [confirmDone, setConfirmDone] = useState(false);
   // below `xl` the customer panel and the conversation are two views of the same card
   const [showCustomer, setShowCustomer] = useState(false);
   const [shownFor, setShownFor] = useState<string | null>(null);
@@ -452,14 +454,22 @@ export function ConversationsPane({
     );
   }
 
+  // ★DONE ON A CHAT A PERSON HOLDS HANDS IT BACK TO THE ASSISTANT: that is where an unsent draft is lost, so it is the one Done that can ask
+  const doneResumes = assistantReplies && selectedChannel !== "storefront" && waThread?.status === "escalated";
+  function pressDone(threadId: string, kind: "done" | "reopen") {
+    if (kind === "done" && doneResumes && draftAtRisk(composerMemory)) setConfirmDone(true);
+    else runDone(threadId, kind === "done");
+  }
+
   function runDone(threadId: string, makeDone: boolean) {
     if (markDone.isPending) return; // a double click is one request
     markDone.mutate(
       { threadId, done: makeDone, ...(makeDone && updatedAtMs !== undefined && !Number.isNaN(updatedAtMs) ? { seenUpdatedAt: updatedAtMs } : {}) },
       {
         onSuccess: (r) =>
-          // ★DONE IS ONE PRESS WITH AN UNDO, not a menu and a confirm: Reopen puts it back exactly as it was
-          toast.success(doneToast(r.done, r.resumed, assistant), r.done ? { action: { label: "Undo", onClick: () => runDone(threadId, false) } } : undefined),
+          // ★DONE IS ONE PRESS WITH AN UNDO: Reopen puts it back as it was. ★NOT WHEN IT HANDED THE CHAT BACK TO THE ASSISTANT (`r.resumed`): Reopen
+          //  does not take the chat back from the assistant, so an Undo would promise what it cannot do. That case asks first (see `doneResumes`).
+          toast.success(doneToast(r.done, r.resumed, assistant), r.done && !r.resumed ? { action: { label: "Undo", onClick: () => runDone(threadId, false) } } : undefined),
         onError: (e) => toast.error(actionError(e, makeDone ? "Marking this done" : "Reopening this")),
       },
     );
@@ -639,9 +649,19 @@ export function ConversationsPane({
               ) : null
             }
             onBack={() => onSelect(null)}
-            done={done && openThread ? { kind: done.kind, pending: markDone.isPending, disabled: markDone.isPending || replyInFlight, onClick: () => runDone(selected, done.kind === "done") } : null}
+            done={done && openThread ? { kind: done.kind, pending: markDone.isPending, disabled: markDone.isPending || replyInFlight, onClick: () => pressDone(selected, done.kind), ...(done.kind === "done" && doneResumes ? { confirm: "Marks this chat done and hands it back to the assistant, which answers the customer's next message" } : {}) } : null}
             menu={{
-              customer: openThread ? { shown: showCustomer, onToggle: () => setShowCustomer((v) => !v) } : null,
+              customer: openThread
+                ? {
+                    shown: showCustomer,
+                    onToggle: () => setShowCustomer((v) => !v),
+                    // ★OPENS the panel and puts the cursor in the note box: it never closes a panel that is already open
+                    onNote: () => {
+                      setShowCustomer(true);
+                      setTimeout(() => document.querySelector<HTMLElement>("textarea[aria-label='Add a note']")?.focus(), 50);
+                    },
+                  }
+                : null,
               priority: openThread && canChange ? { high: openThread.priority === "high", disabled: flagPriority.isPending, onToggle: () => flagPriority.mutate(openThread.priority === "high" ? "normal" : "high", { onError: (e) => toast.error(actionError(e, "Changing the priority")) }) } : null,
               onTags: openThread && canChange ? () => setTagsOpen(true) : null,
               hold: { available: hold.available && (selectedChannel === "storefront" ? Boolean(sfThread) : Boolean(waThread)), label: hold.label, start: () => void hold.start() },
@@ -670,6 +690,21 @@ export function ConversationsPane({
             onConfirm={() => {
               setConfirmHandBack(false);
               if (waThread && selected) handBack(selected, waThread);
+            }}
+          />
+          <ConfirmAction
+            open={confirmDone && Boolean(waThread)}
+            onOpenChange={setConfirmDone}
+            title="Mark done and hand back?"
+            what={`It goes back to the assistant, which will answer ${contactName ? `${contactName.split(/\s+/)[0]}’s` : "their"} next message.`}
+            where={CHANNEL_LABEL[openChannel]}
+            stops={RESUME_DRAFT_BODY}
+            confirmLabel="Mark done anyway"
+            cancelLabel={RESUME_DRAFT_KEEP}
+            pending={markDone.isPending}
+            onConfirm={() => {
+              setConfirmDone(false);
+              if (selected) runDone(selected, true);
             }}
           />
           <Dialog open={confirmErase} onOpenChange={(o) => (eraseContact.isPending ? undefined : setConfirmErase(o))}>
@@ -949,7 +984,8 @@ export function ConversationsPane({
           </div>
           <div role="group" aria-label="Which conversations" className="flex gap-0.5 border-b px-1.5">
             {CONVERSATION_TABS.map((t) => {
-              const count = t.key === "needs_you" ? (chipCountKey === "needs_you" && chipCount !== null ? chipCount : needs.alsoWaiting.inbox) : null;
+              // ★THE TEAM'S COUNT ONLY WHEN THE LIST IS THE TEAM'S: with a channel, assignee, tag or priority filter on, it would name rows the list does not show
+              const count = t.key === "needs_you" && channel === "all" && !deskFiltered && topic === null ? (chipCountKey === "needs_you" && chipCount !== null ? chipCount : needs.alsoWaiting.inbox) : null;
               return (
                 <button
                   key={t.key}
