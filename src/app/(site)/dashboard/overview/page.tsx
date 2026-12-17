@@ -79,7 +79,7 @@ function HomePage() {
   return (
     <PageShell width="wide">
       <PageHeader
-        title={greetingReady ? greeting({ firstName: first, hour: hour ?? 12, fresh }) : "\u00a0"}
+        title={greetingReady ? greeting({ firstName: first, hour: hour ?? 12, fresh }) : "Home"}
         description={!greetingReady ? undefined : fresh ? `Connect your store and Peakhour can start working for ${name}.` : `Here is ${name}.`}
       />
 
