@@ -43,12 +43,6 @@ import { useAuth } from "@/providers/auth-provider";
 /** Posts shown before "Show all". */
 const FIRST_PAGE = 10;
 
-/** Where the waiting line's comments entry goes when a channel's replies are not in Comments yet (X: its own Mentions block, on the page). */
-export interface CommentsLink {
-  label: string;
-  href: string;
-}
-
 /**
  * A channel page (Content > Channels): ONE layout for LinkedIn, Instagram, Facebook, Threads and X, in this order: back link, header (logo, time window,
  * New post), one waiting line, a gap note where the platform gives no numbers, the tiles, views by week, the Posts table, "What works here", then the
@@ -58,17 +52,17 @@ export interface CommentsLink {
  * sidebar's, already cached) says whether the connection is broken. What differs per channel is data in `channel-page-view.ts`, not code here.
  * `extra` is a block under the rail (Facebook's "Ads from this Page"); `settings` fills the closed block (the connection row is always there).
  */
-export function ChannelOverviewPage({ channel, extra, settings, commentsLink }: { channel: ChannelPageKey; extra?: React.ReactNode; settings?: React.ReactNode; commentsLink?: CommentsLink }) {
+export function ChannelOverviewPage({ channel, extra, settings }: { channel: ChannelPageKey; extra?: React.ReactNode; settings?: React.ReactNode }) {
   return (
     <PageShell width="wide">
       <Suspense fallback={<LoadingState shape="tiles" label={`Loading ${CHANNEL_VIEWS[channel].name}`} />}>
-        <Body channel={channel} extra={extra} settings={settings} commentsLink={commentsLink} />
+        <Body channel={channel} extra={extra} settings={settings} />
       </Suspense>
     </PageShell>
   );
 }
 
-function Body({ channel, extra, settings, commentsLink }: { channel: ChannelPageKey; extra?: React.ReactNode; settings?: React.ReactNode; commentsLink?: CommentsLink }) {
+function Body({ channel, extra, settings }: { channel: ChannelPageKey; extra?: React.ReactNode; settings?: React.ReactNode }) {
   const view = CHANNEL_VIEWS[channel];
   const w = useWindow();
   const { business } = useAuth();
@@ -123,7 +117,7 @@ function Body({ channel, extra, settings, commentsLink }: { channel: ChannelPage
           ) : !data ? (
             <LoadingState shape="tiles" label={`Loading ${view.name}`} />
           ) : (
-            <Loaded channel={channel} data={data} commentsLink={commentsLink} />
+            <Loaded channel={channel} data={data} />
           )}
         </>
       )}
@@ -148,14 +142,14 @@ function ReconnectBanner({ name, href }: { name: string; href: string }) {
   );
 }
 
-function Loaded({ channel, data, commentsLink }: { channel: ChannelPageKey; data: ChannelPageData; commentsLink?: CommentsLink }) {
+function Loaded({ channel, data }: { channel: ChannelPageKey; data: ChannelPageData }) {
   const view = CHANNEL_VIEWS[channel];
   const w = useWindow();
   const tiles = data.numbers ? buildTiles(view, data, w) : [];
   const points = weeklyPoints(data);
   return (
     <>
-      <WaitingLine view={view} data={data} commentsLink={commentsLink} />
+      <WaitingLine view={view} data={data} />
       {!data.numbers && GAP_NOTE[channel] ? (
         <div role="status" className="rounded-lg border bg-muted/40 px-3.5 py-2.5 text-sm">
           {GAP_NOTE[channel]}
@@ -192,17 +186,12 @@ function Loaded({ channel, data, commentsLink }: { channel: ChannelPageKey; data
 }
 
 /** The one waiting line: comments on this channel (a link to its filter in Comments, no count the api cannot give) and the next post that goes out. */
-function WaitingLine({ view, data, commentsLink }: { view: (typeof CHANNEL_VIEWS)[ChannelPageKey]; data: ChannelPageData; commentsLink?: CommentsLink }) {
-  if (!view.commentsFilter && !commentsLink && !data.nextScheduled) return null;
+function WaitingLine({ view, data }: { view: (typeof CHANNEL_VIEWS)[ChannelPageKey]; data: ChannelPageData }) {
+  if (!view.commentsFilter && !data.nextScheduled) return null;
   const link = "inline-flex items-center gap-2 text-foreground no-underline hover:underline";
   return (
     <nav aria-label={`${view.name}: what is next`} className="flex flex-wrap items-center gap-x-5 gap-y-1.5 rounded-lg border bg-card px-3 py-2 text-sm">
-      {commentsLink ? (
-        <a href={commentsLink.href} className={link}>
-          <span aria-hidden className="size-1.5 rounded-full bg-state-info" />
-          {commentsLink.label} ›
-        </a>
-      ) : view.commentsFilter ? (
+      {view.commentsFilter ? (
         <Link href={commentsHref(view.commentsFilter)} className={link}>
           <span aria-hidden className="size-1.5 rounded-full bg-state-info" />
           Comments on {view.name} ›

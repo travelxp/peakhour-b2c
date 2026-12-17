@@ -39,6 +39,18 @@ export const TIKTOK_ITEMS_KEY = ["scheduler:items", "tiktok"] as const;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** One TikTok item by id, read when a link names an item the list above does not hold. `enabled` only once the list has loaded without it. */
+export function useTikTokItem(itemId: string | null, enabled: boolean) {
+  return useQuery({
+    queryKey: ["scheduler:item", "tiktok", itemId],
+    enabled: enabled && !!itemId,
+    queryFn: () => scheduler.getItem(itemId!, TIKTOK_CHANNEL),
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+}
+
 /** Every TikTok item the scheduler holds for this business, from the last 90 days to a year ahead. */
 export function useTikTokItems(enabled: boolean) {
   return useQuery({
