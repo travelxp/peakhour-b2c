@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createRoot } from "react-dom/client";
+import { createRoot, type Root } from "react-dom/client";
 import React, { act } from "react";
 import { adRatingText, oldIssueCounts, OldIssuesCard } from "./old-issues";
 import { AdScoreBar } from "./cards";
@@ -14,17 +14,20 @@ const stats = (over: Partial<ContentStats> = {}): ContentStats => ({
   shelfLifeDistribution: {}, sentimentDistribution: {}, ...over,
 });
 
-let host: HTMLDivElement | null = null;
+const mounted: Array<{ host: HTMLDivElement; root: Root }> = [];
 function mount(node: React.ReactElement) {
-  host = document.createElement("div");
+  const host = document.createElement("div");
   document.body.appendChild(host);
   const root = createRoot(host);
+  mounted.push({ host, root });
   act(() => root.render(<TooltipProvider>{node}</TooltipProvider>));
   return host;
 }
 afterEach(() => {
-  host?.remove();
-  host = null;
+  for (const m of mounted.splice(0)) {
+    act(() => m.root.unmount());
+    m.host.remove();
+  }
 });
 
 describe("Your old issues", () => {
@@ -40,6 +43,36 @@ describe("Your old issues", () => {
     expect(text).toContain("The ad rating is Peakhour's guess");
     // the weighted score is gone from the page
     expect(text).not.toMatch(/out of 100|Ready to reuse|readiness/i);
+  });
+
+  it("good to reuse is never an invented 0: the api's share stands in, and with neither it is a dash", () => {
+    const { evergreen: _drop, ...noCount } = stats();
+    void _drop;
+    expect(oldIssueCounts({ ...noCount, evergreenPercent: 41 }).reuse).toBe(9);
+    const el = mount(<OldIssuesCard stats={noCount as ContentStats} loading={false} error={false} onRetry={() => {}} />);
+    expect(el.textContent).toContain("Good to reuse9");
+    expect(oldIssueCounts({ total: 3, tagged: 2, highPotential: 1 }).reuse).toBeNull();
+    const none = mount(<OldIssuesCard stats={{ ...stats(), evergreen: undefined, evergreenPercent: undefined as never }} loading={false} error={false} onRetry={() => {}} />);
+    expect(none.textContent).toContain("Good to reuse—");
+  });
+
+  it("a failed refresh keeps the last numbers; the error shows only when there is nothing to show", () => {
+    const withData = mount(<OldIssuesCard stats={stats()} loading={false} error onRetry={() => {}} />);
+    expect(withData.textContent).toContain("22 of 26");
+    expect(withData.textContent).not.toContain("Couldn't load");
+  });
+
+  it("Try again is disabled and says so while the read runs", () => {
+    const el = mount(<OldIssuesCard stats={undefined} loading={false} error fetching onRetry={() => {}} />);
+    const b = el.querySelector("button")!;
+    expect(b.disabled).toBe(true);
+    expect(el.textContent).toContain("Getting your issues");
+  });
+
+  it("is a named region, and the guess line is outside the list", () => {
+    const el = mount(<OldIssuesCard stats={stats()} loading={false} error={false} onRetry={() => {}} />);
+    expect(el.querySelector("[role='region'][aria-labelledby='old-issues-title']")).not.toBeNull();
+    expect(el.querySelector("dl p")).toBeNull();
   });
 
   it("an error is shown as an error with a way to retry, not as zero counts", () => {

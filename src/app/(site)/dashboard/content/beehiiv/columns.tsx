@@ -197,7 +197,7 @@ export interface Draft {
     shelfLifeRationale?: string;
     urgency?: number;
     urgencyRationale?: string;
-    /** Peakhour's guess, 1 to 10. Absent = "not rated": the model gave no score (never a made-up 5). */
+    /** Peakhour's guess, 1 to 10 (the stored range). Absent = "not rated": the model gave no score (never a made-up 5). */
     adPotentialScore?: number;
     adPotentialAngle?: string;
     /** Why the issue would make a good ad (the reason behind the guess). */

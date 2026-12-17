@@ -102,7 +102,7 @@ export default function ContentPage() {
     // On success we navigate away, so no need to clear creatingDraft.
   }
 
-  const { data: stats, isLoading: statsLoading, isError: statsError, refetch: refetchStats } = useQuery({
+  const { data: stats, isLoading: statsLoading, isError: statsError, isFetching: statsFetching, refetch: refetchStats } = useQuery({
     queryKey: ["content-stats"],
     queryFn: () => api.get<ContentStats>("/v1/content/stats"),
   });
@@ -360,7 +360,7 @@ export default function ContentPage() {
         {(section) => (
         <>
         {/* Your old issues: three plain counts (no weighted score), then the one line that the ad rating is a guess */}
-        <OldIssuesCard stats={stats} loading={statsLoading} error={statsError} onRetry={() => void refetchStats()} />
+        <OldIssuesCard stats={stats} loading={statsLoading} error={statsError} fetching={statsFetching} onRetry={() => void refetchStats()} />
 
         {/* Tabs */}
           {/* ── Issues Tab ─────────────────────────────────── */}
