@@ -51,8 +51,7 @@ describe("Presence says what it does", () => {
 
 describe("the X page says what the composer does", () => {
   const x = flat("app/(site)/dashboard/content/x/page.tsx");
-  it("threads and scheduling work; images are not in yet", () => {
-    expect(x).toContain("Threads and scheduling work here. Images aren’t in the composer yet.");
+  it("no stale coming-soon line (the composer copy lives in Create now)", () => {
     expect(x).not.toContain("Text-only for now");
     expect(x).not.toMatch(/threads, and scheduling are coming/);
   });

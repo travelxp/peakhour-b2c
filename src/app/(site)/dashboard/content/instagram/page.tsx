@@ -1,13 +1,18 @@
 "use client";
 
-import { ChannelPage } from "@/components/content/channel-page";
-import { MetaHub } from "../_meta-hub/meta-hub";
+import { Suspense } from "react";
+import { ChannelOverviewPage } from "@/components/content/channel-overview-page";
+import { OAuthConnectResult } from "@/components/integrations/oauth-connect-result";
 
-/** Replies, hide, unhide and delete all live in Content, Comments (filtered to this channel). */
-export default function InstagramHubPage() {
+/** Instagram (Content > Channels): the shared channel page. Replies, hide and delete are in Content, Comments (filtered to this channel). */
+export default function InstagramPage() {
   return (
-    <ChannelPage channel="instagram" description="See how your Instagram account is doing and everything posted on it.">
-      <MetaHub channel="instagram" />
-    </ChannelPage>
+    <>
+      {/* Connect and Reconnect return here: say "Instagram connected." and refresh the connection state. */}
+      <Suspense fallback={null}>
+        <OAuthConnectResult />
+      </Suspense>
+      <ChannelOverviewPage channel="instagram" />
+    </>
   );
 }

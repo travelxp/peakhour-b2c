@@ -151,7 +151,6 @@ describe("the places that said 'Uses Peaks.'", () => {
     expect(read("app/(site)/dashboard/strategist/[id]/_components/brief-tab.tsx")).toContain('<ActionCost action="contentBrief"');
     expect(read("app/(site)/dashboard/strategist/[id]/_components/write-tab.tsx")).toContain('<ActionCost action="contentDraft"');
     expect(read("app/(site)/dashboard/content/linkedin/_components/composer-hook-score.tsx")).toContain('<ActionCost action="linkedinRewrite"');
-    expect(read("app/(site)/dashboard/content/linkedin/_components/engage-shared.tsx")).toContain('<ActionCost action="linkedinReply"');
     expect(read("components/composer/ai-compose-toolbar.tsx")).toContain("actionCostSentence(cost)");
     expect(read("app/(site)/dashboard/content/plan/pipeline/page.tsx")).toContain('<ActionCost action="contentIdeas"');
     expect(read("app/(site)/dashboard/content/linkedin/_components/composer-actions.tsx")).toContain('<ActionCost action="linkedinCarousel"');
@@ -159,7 +158,6 @@ describe("the places that said 'Uses Peaks.'", () => {
     expect(read("components/repurpose/repurpose-sheet.tsx")).toContain("useRepurposeQuote(");
     const studio = read("app/(site)/dashboard/content/whatsapp/templates/page.tsx");
     expect(studio.match(/<ActionCost action="waTemplateStudio"/g)).toHaveLength(3);
-    expect(read("app/(site)/dashboard/content/x/_components/mentions-list.tsx")).toContain('<ActionCost action="xReply"');
   });
 });
 

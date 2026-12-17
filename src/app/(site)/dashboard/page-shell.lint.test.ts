@@ -46,15 +46,15 @@ export const DELEGATES: Record<string, string> = {
   "growth/decisions/page.tsx": "components/growth-v2/decisions-screen.tsx",
   "growth/goals/page.tsx": "components/growth-v2/goals-screen.tsx",
   "growth/start/page.tsx": "components/growth-v2/first-run-screen.tsx",
-  // Content channel pages (T4): ChannelPage owns the shell, the header and the Overview tab.
+  // Content channel pages (T4): ChannelPage owns the shell, the header and the Overview tab (Newsletter and WhatsApp still).
   "content/beehiiv/page.tsx": "components/content/channel-page.tsx",
-  "content/facebook/page.tsx": "components/content/channel-page.tsx",
-  "content/instagram/page.tsx": "components/content/channel-page.tsx",
-  "content/linkedin/page.tsx": "components/content/channel-page.tsx",
-  "content/threads/page.tsx": "components/content/channel-page.tsx",
-  "content/tiktok/page.tsx": "components/content/channel-page.tsx",
   "content/whatsapp/page.tsx": "components/content/channel-page.tsx",
-  "content/x/page.tsx": "components/content/channel-page.tsx",
+  // Content > Channels: one shared page for LinkedIn, Instagram, Facebook, Threads and X (TikTok opens its own shell).
+  "content/facebook/page.tsx": "components/content/channel-overview-page.tsx",
+  "content/instagram/page.tsx": "components/content/channel-overview-page.tsx",
+  "content/linkedin/page.tsx": "components/content/channel-overview-page.tsx",
+  "content/threads/page.tsx": "components/content/channel-overview-page.tsx",
+  "content/x/page.tsx": "components/content/channel-overview-page.tsx",
   // Growth campaign builder (L6): the title is the plan or campaign name, so the screen opens the shell and header.
   "growth/campaigns/new/plan/page.tsx": "components/growth-campaign/plan-screen.tsx",
   "growth/campaigns/[id]/page.tsx": "components/growth-campaign/campaign-edit-screen.tsx",

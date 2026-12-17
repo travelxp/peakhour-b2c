@@ -3,6 +3,7 @@ import {
   PILLAR_NAV,
   STUDIO_FEATURE,
   activePillar,
+  contentSubs,
   crumbFor,
   growthSubs,
   isPillarActive,
@@ -12,7 +13,7 @@ import {
   type NavGroup,
 } from "./dashboard-nav";
 import { PILLAR_COPY, SUB_COPY, MAX_DESCRIPTION } from "./nav-copy";
-import { OTHER_CHANNEL_HREFS, OLD_COMMENT_HREFS, PLAN_HREFS } from "./content-nav";
+import { CHANNEL_HREFS, CHANNEL_PAGES, CONNECT_A_CHANNEL, OLD_COMMENT_HREFS, PLAN_HREFS } from "./content-nav";
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { activeTab, nextTabIndex } from "./pillar-tabs";
@@ -40,7 +41,11 @@ const MAP_A2: Array<{ group: string; item: [string, string]; subs?: Array<[strin
     subs: [
       ["Home", "/dashboard/content"], ["Plan", "/dashboard/content/plan"], ["Create", "/dashboard/content/create"],
       ["Needs your OK", "/dashboard/content/needs-ok"], ["Comments", "/dashboard/content/comments"], ["Calendar", "/dashboard/calendar"],
-      ["Results", "/dashboard/content/results"], ["LinkedIn", "/dashboard/content/linkedin"],
+      ["Results", "/dashboard/content/results"],
+      // the Channels group (a collapsible group in the sidebar; only connected channels are drawn)
+      ["LinkedIn", "/dashboard/content/linkedin"], ["Instagram", "/dashboard/content/instagram"], ["Facebook", "/dashboard/content/facebook"],
+      ["Threads", "/dashboard/content/threads"], ["X", "/dashboard/content/x"], ["TikTok", "/dashboard/content/tiktok"],
+      ["WhatsApp", "/dashboard/content/whatsapp"], ["Newsletter", "/dashboard/content/beehiiv"], ["Connect a channel", "/dashboard/integrations"],
     ],
   },
   { group: "Grow", item: ["Studio", "/dashboard/studio"], subs: [["Make", "/dashboard/studio"], ["Shortlist", "/dashboard/studio/shortlist"], ["What we've learned", "/dashboard/studio/learned"]] },
@@ -132,7 +137,7 @@ describe("the sidebar is the Console map (MAP A2)", () => {
       "/dashboard/commerce/catalog", "/dashboard/commerce/inventory", "/dashboard/commerce/win-back", "/dashboard/commerce/broadcasts", "/dashboard/commerce/knowledge",
       "/dashboard/commerce/channels", "/dashboard/commerce/autopilot", "/dashboard/insights/analytics", "/dashboard/insights/search-console", "/dashboard/pages", "/dashboard/pages/abc",
       "/dashboard/studio/library", "/dashboard/studio/new", "/dashboard/tasks", "/dashboard/presence/review-poster", "/dashboard/presence/edit",
-      ...OTHER_CHANNEL_HREFS, ...OLD_COMMENT_HREFS,
+      ...CHANNEL_HREFS, ...OLD_COMMENT_HREFS,
     ];
     for (const href of OLD) expect(activePillar(href, groups), href).toBeDefined();
   });
@@ -148,7 +153,8 @@ describe("nav copy is complete", () => {
   });
 
   it("every sub-link has a label and a description", () => {
-    for (const s of items(PILLAR_NAV).flatMap((i) => i.subItems ?? [])) {
+    // the "+ Connect a channel" entry points at Connected accounts, which has its own copy as a pillar
+    for (const s of items(PILLAR_NAV).flatMap((i) => i.subItems ?? []).filter((x) => !x.add)) {
       expect(SUB_COPY[s.href], s.href).toBeDefined();
       expect(s.label).toBe(SUB_COPY[s.href].label);
       expect(s.description, s.href).toBeTruthy();
@@ -208,9 +214,35 @@ describe("the Content nav", () => {
     for (const href of OLD_COMMENT_HREFS) expect(activeTab(href, content())?.label, href).toBe("Comments");
   });
 
-  it("lights Home for the other channel pages, and LinkedIn for its own", () => {
-    for (const href of OTHER_CHANNEL_HREFS) expect(activeTab(href, content())?.label, href).toBe("Home");
-    expect(activeTab("/dashboard/content/linkedin", content())?.label).toBe("LinkedIn");
+  it("lights each channel's own entry for its page and for a page below it", () => {
+    for (const c of CHANNEL_PAGES) {
+      expect(activeTab(c.href, content())?.label, c.href).toBe(c.name);
+      expect(activeTab(`${c.href}/anything`, content())?.label, c.href).toBe(c.name);
+    }
+  });
+
+  it("the Channels group sits last in Content's list, ends with '+ Connect a channel', and that entry never decides the active page", () => {
+    const subs = contentSubs();
+    const grouped = subs.filter((s) => s.group === "Channels");
+    expect(grouped.map((s) => s.label)).toEqual([...CHANNEL_PAGES.map((c) => c.name), "Connect a channel"]);
+    expect(subs.slice(-grouped.length)).toEqual(grouped);
+    expect(grouped.at(-1)).toMatchObject({ add: true, href: CONNECT_A_CHANNEL });
+    // Connected accounts stays its own pillar, not a Content page
+    expect(activePillar(CONNECT_A_CHANNEL, navGroupsFor("present"))?.label).toBe("Connected accounts");
+    expect(crumbFor(CONNECT_A_CHANNEL, navGroupsFor("present"))).toEqual(["Connected accounts"]);
+  });
+
+  it("names the group in the header crumb: Content, Channels, then the channel", () => {
+    const groups = navGroupsFor("present");
+    expect(crumbFor("/dashboard/content/linkedin", groups)).toEqual(["Content", "Channels", "LinkedIn"]);
+    expect(crumbFor("/dashboard/content/beehiiv", groups)).toEqual(["Content", "Channels", "Newsletter"]);
+    expect(crumbFor("/dashboard/content/results", groups)).toEqual(["Content", "Results"]);
+  });
+
+  it("lists a channel only while its provider is connected", () => {
+    const offered = (connected: string[]) => contentSubs().filter((s) => s.group === "Channels" && (s.add || !s.provider || connected.includes(s.provider))).map((s) => s.label);
+    expect(offered([])).toEqual(["Connect a channel"]);
+    expect(offered(["linkedin_content", "x"])).toEqual(["LinkedIn", "X", "Connect a channel"]);
   });
 
   it("Results lights for the old ledger, Needs your OK for a reuse set, Calendar for its sub-pages", () => {
