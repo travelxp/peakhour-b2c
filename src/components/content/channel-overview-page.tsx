@@ -98,7 +98,7 @@ function Body({ channel, extra, settings, commentsLink }: { channel: ChannelPage
             {/* Always: the posts are windowed on every channel, including those with no numbers, and the header must not shift when the read lands. */}
             <WindowPicker />
             <Button asChild size="sm" className="gap-1.5">
-              <Link href={newPostHref(channel)} title={`Opens Create with ${view.name} ticked`}>
+              <Link href={newPostHref(channel)} title="Opens Create">
                 <Plus className="size-3.5" aria-hidden /> New post
               </Link>
             </Button>

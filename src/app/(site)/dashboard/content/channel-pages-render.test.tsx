@@ -98,7 +98,7 @@ describe("a channel page with numbers", () => {
     expect(text()).not.toMatch(/\bConnected\b(?! accounts)/);
   });
 
-  it("New post opens Create with this channel ticked, and Reuse opens it with that post's words", async () => {
+  it("New post opens Create with the channel in its address, and Reuse opens it with that post's words", async () => {
     h.read.mockResolvedValue(data("linkedin"));
     await mount("linkedin");
     expect(link(/New post/)?.getAttribute("href")).toBe("/dashboard/content/create?channel=linkedin");

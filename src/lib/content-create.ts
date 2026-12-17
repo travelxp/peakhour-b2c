@@ -2,7 +2,7 @@ import { metaPostProblems, buildMetaChannel, metaPostTitle, isMetaComposeChannel
 import { PLATFORM_LIMITS } from "@/components/composer/types";
 import { buildScheduleChannels } from "@/lib/linkedin-composer";
 import type { PlatformRecommendation } from "@/lib/api/repurpose";
-import { isComposeChannel, type ComposeChannel } from "@/lib/compose-channel";
+import type { ComposeChannel } from "@/lib/compose-channel";
 import type { CommitPlanRequest } from "@/lib/scheduler/types";
 
 /**
@@ -45,11 +45,6 @@ export function fitRows(connected: readonly ComposeChannel[], recs: readonly Pla
       recommended: band !== "grey",
     };
   });
-}
-
-/** The choices a link starts with: `?channel=<key>` (a channel page's New post or Reuse) ticks that channel. A key that is not a channel we post to ticks nothing. */
-export function seedChoices(channel: string | null | undefined): Record<string, boolean> {
-  return typeof channel === "string" && isComposeChannel(channel) ? { [channel]: true } : {};
 }
 
 /** The ticked channels: the merchant's choice where they made one, else the fit's pre-tick. */

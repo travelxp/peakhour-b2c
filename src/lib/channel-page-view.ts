@@ -274,12 +274,12 @@ export function postMeta(p: ChannelPost): string {
   return [day, p.hasMedia ? "photo or video" : "text"].filter(Boolean).join(" · ");
 }
 
-/** The link that opens Create with this channel ticked. Create reads `?channel` and ticks it (a key it cannot post to, such as TikTok, ticks nothing). */
+/** The link to Create for this channel (`?channel=`). Create (write once, then repurpose) does not read it yet; the link is harmless there and ticking the channel is a follow-up. */
 export function newPostHref(channel: string): string {
   return `${CONTENT_CREATE}?${new URLSearchParams({ channel }).toString()}`;
 }
 
-/** "Reuse": Create with this channel ticked and the post's own words in the box. */
+/** "Reuse": Create with the post's own words in the box. */
 export function reuseHref(channel: string, post: Pick<ChannelPost, "text" | "title">, channelName: string): string {
   const q = new URLSearchParams({ channel, text: post.text || post.title, label: `A ${channelName} post you can reuse` });
   return `${CONTENT_CREATE}?${q.toString()}`;

@@ -31,7 +31,7 @@ const TONE: Record<TikTokStatusView["tone"], StatusTone> = { neutral: "med", inf
  * yet (video.list is not asked for and no reader is built), so there are no tiles and no chart, and the page says why in one line. It lists the posts
  * Peakhour holds, with their real state.
  *
- * ★WRITING MOVED TO CREATE; FINISHING A SAVED POST STAYS HERE FOR NOW. "New post" opens Create with TikTok ticked. TikTok's required choices (who can see it,
+ * ★WRITING MOVED TO CREATE; FINISHING A SAVED POST STAYS HERE FOR NOW. "New post" opens Create. TikTok's required choices (who can see it,
  * comments, Duet, Stitch, the promo label) are still made in the post sheet, opened by `?post=<id>` (the links in Needs your OK) and by "Finish" on a row, until
  * Create reads `?channel=tiktok&item=<id>` (follow-up) and the sheet moves into its TikTok step.
  */
@@ -64,7 +64,7 @@ function Body() {
         actions={
           avail.available ? (
             <Button asChild size="sm" className="gap-1.5">
-              <Link href={newPostHref("tiktok")} title="Opens Create with TikTok ticked">
+              <Link href={newPostHref("tiktok")} title="Opens Create">
                 <Plus className="size-3.5" aria-hidden /> New post
               </Link>
             </Button>
