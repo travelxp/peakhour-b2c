@@ -27,8 +27,9 @@ export function PressBox({
   const wasOpen = React.useRef(false);
   React.useEffect(() => {
     if (open) {
-      const first = ref.current?.querySelector<HTMLElement>("input, textarea, select, button, [href]");
-      first?.focus();
+      // never a paid button: focus the box's heading (tabIndex -1) when it has one, else the first field, else the box itself
+      const target = ref.current?.querySelector<HTMLElement>("[data-press-focus], input, textarea, select") ?? ref.current;
+      target?.focus();
     } else if (wasOpen.current) {
       returnFocusTo?.current?.focus();
     }
@@ -38,6 +39,7 @@ export function PressBox({
   return (
     <section
       ref={ref}
+      tabIndex={-1}
       aria-label={label}
       data-slot="press-box"
       onKeyDown={(e) => {

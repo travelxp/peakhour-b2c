@@ -74,6 +74,8 @@ function GetIdeasForm({
 
   useEffect(() => {
     onBusy?.(running);
+    // the form leaving (box closed, row gone) must never leave its row's button held
+    return () => onBusy?.(false);
   }, [running, onBusy]);
   const run = useCallback(async () => {
     if (running) return;

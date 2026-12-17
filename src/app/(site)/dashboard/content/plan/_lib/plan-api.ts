@@ -134,7 +134,8 @@ export const planApi = {
     if (f.kept) p.set("kept", "1");
     if (f.stuck) p.set("stuck", "1");
     if (f.q.trim()) p.set("q", f.q.trim());
-    return api.get<PlanBoard>(`/v1/content/plan/board${p.size ? `?${p}` : ""}`);
+    const qs = p.toString();
+    return api.get<PlanBoard>(`/v1/content/plan/board${qs ? `?${qs}` : ""}`);
   },
   setGoal: (goal: WeekGoal) => api.put<{ goal: WeekGoal }>("/v1/content/plan/goal", { goal }),
   planWeek: (body: { goal: WeekGoal; postCount: 3 | 5 | 7 }, headers: Record<string, string>) => api.post<{ week: PlanWeek; newIdeaIds: string[] }>("/v1/content/plan/week", body, headers),

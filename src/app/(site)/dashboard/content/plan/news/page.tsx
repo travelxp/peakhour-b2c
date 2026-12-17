@@ -108,7 +108,7 @@ function NewsCard({ idea, onApprove }: { idea: NewsIdea; onApprove: () => void }
           <SourcesPanel provenance={idea.sourceProvenance} />
         </div>
         <p className="text-sm text-muted-foreground">
-          Waiting for your OK. This is the same post as in <Link className="underline" href={`${CONTENT_NEEDS_OK}?source=news`}>Needs your OK</Link>.
+          Waiting for your OK. This is the same post as in <Link className="underline" href={`${CONTENT_NEEDS_OK}?filter=news`}>Needs your OK</Link>.
         </p>
         <div className="flex justify-end">
           <RoleFence needs="edit" what="approve or schedule content">

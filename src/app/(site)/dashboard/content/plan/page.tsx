@@ -12,7 +12,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
 import { StatusPill } from "@/components/console/status-pill";
 import { Toolbar } from "@/components/console/toolbar";
-import { api, newActionKey } from "@/lib/api";
+import { ApiError, api, newActionKey } from "@/lib/api";
 import { creativeApi } from "@/lib/api/creative";
 import { usePostIdeas } from "@/hooks/use-studio";
 import { useFeature } from "@/hooks/use-feature";
@@ -73,7 +73,7 @@ function Plan() {
   const goal = week.data?.goal ?? null;
 
   const studioRows = useMemo<ListIdea[]>(
-    () => (studio.allowed ? fromStudio(studioIdeas.data?.ideas) : []).map((s) => ({ _id: s.key, title: s.title, origin: "studio" as const, reasonLine: s.why, studio: { id: s.studioId ?? "", seed: s.seed } })),
+    () => (studio.allowed ? fromStudio(studioIdeas.data?.ideas) : []).map((s) => ({ _id: s.key, title: s.title, origin: s.kind === "holiday" ? ("holiday" as const) : ("studio" as const), reasonLine: s.why, studio: { id: s.studioId ?? "", seed: s.seed } })),
     [studio.allowed, studioIdeas.data],
   );
   const rows = useMemo<ListIdea[]>(() => [...(ideas.data ?? []), ...studioRows], [ideas.data, studioRows]);
@@ -138,7 +138,7 @@ function Plan() {
         </form>
       </PressBox>
 
-      <PlanMyWeekBox open={weekBox} onClose={() => setWeekBox(false)} week={week.data} quote={quote} returnFocusTo={weekRef} />
+      <PlanMyWeekBox open={weekBox} onClose={() => setWeekBox(false)} weekNote={weekNote} week={week.data} quote={quote} returnFocusTo={weekRef} />
 
       <Toolbar
         chips={[
@@ -158,6 +158,8 @@ function Plan() {
             <LoadingState shape="list" label="Loading your ideas" />
           ) : ideas.isError ? (
             <ErrorState what="your ideas" onRetry={() => void ideas.refetch()} />
+          ) : studio.allowed && studioIdeas.isError && shown.length === 0 ? (
+            <ErrorState what="your Studio ideas" onRetry={() => void studioIdeas.refetch()} />
           ) : shown.length === 0 ? (
             <EmptyState
               title={rows.length === 0 ? "No ideas yet" : "Nothing matches"}
@@ -169,7 +171,7 @@ function Plan() {
         </div>
 
         <div className="flex min-w-0 flex-col gap-3.5">
-          <ThisWeek week={week} onOpenBox={() => setWeekBox(true)} />
+          <ThisWeek week={week} weekNote={weekNote} onOpenBox={() => setWeekBox(true)} />
           <ComingUp orgId={org?._id} businessId={business?._id} />
           <WhereIdeasComeFrom />
           <NotSuggested />
@@ -200,7 +202,7 @@ function IdeaRow({ idea, busy, onSetAside }: { idea: ListIdea; busy: boolean; on
         {idea.createdAt ? <span className="ml-auto text-micro text-muted-foreground">added {formatRelative(idea.createdAt)}</span> : null}
       </div>
       <b className="font-medium">{idea.title}</b>
-      {idea.reasonLine ? <p className="text-sm text-muted-foreground">{idea.reasonLine}</p> : null}
+      {idea.reasonLine ?? idea.description ? <p className="text-sm text-muted-foreground">{idea.reasonLine ?? idea.description}</p> : null}
       <div className="flex flex-wrap gap-2 pt-1">
         {idea.studio ? (
           <>
@@ -220,7 +222,7 @@ function IdeaRow({ idea, busy, onSetAside }: { idea: ListIdea; busy: boolean; on
 
 const COUNTS = [3, 5, 7] as const;
 
-function PlanMyWeekBox({ open, onClose, week, quote, returnFocusTo }: { open: boolean; onClose: () => void; week: PlanWeek | undefined; quote: { data?: { peaks: number }; isError: boolean }; returnFocusTo: React.RefObject<HTMLElement | null> }) {
+function PlanMyWeekBox({ open, onClose, weekNote, week, quote, returnFocusTo }: { open: boolean; onClose: () => void; weekNote: string | null; week: PlanWeek | undefined; quote: { data?: { peaks: number }; isError: boolean }; returnFocusTo: React.RefObject<HTMLElement | null> }) {
   const qc = useQueryClient();
   const [goal, setGoal] = useState<WeekGoal | "">("");
   const [count, setCount] = useState<3 | 5 | 7 | 0>(0);
@@ -233,7 +235,7 @@ function PlanMyWeekBox({ open, onClose, week, quote, returnFocusTo }: { open: bo
       toast.success(res.newIdeaIds.length ? `Week planned. ${res.newIdeaIds.length} new ${res.newIdeaIds.length === 1 ? "idea" : "ideas"} for empty days.` : "Week planned from your ideas.");
       onClose();
     },
-    onError: () => toast.error("Couldn't plan your week. No Peaks were used."),
+    onError: (e) => toast.error(e instanceof ApiError && e.message ? e.message : "Couldn't plan your week. No Peaks were used."),
   });
   return (
     <PressBox open={open} onClose={onClose} label="Plan my week" returnFocusTo={returnFocusTo}>
@@ -253,7 +255,7 @@ function PlanMyWeekBox({ open, onClose, week, quote, returnFocusTo }: { open: bo
       <p className="text-sm text-muted-foreground">Peakhour uses your ideas first and makes new ones only for empty days. Each post gets a day and a channel in Calendar. Nothing is written or posted.</p>
       {quote.isError ? <p role="alert" className="text-sm text-destructive">Couldn&apos;t get the price, so the week can&apos;t be planned yet. Try again in a moment.</p> : null}
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" disabled={!chosenGoal || !chosenCount || !quote.data || run.isPending} onClick={() => run.mutate()}>
+        <Button type="button" disabled={!!weekNote || !chosenGoal || !chosenCount || !quote.data || run.isPending} title={weekNote ?? undefined} onClick={() => run.mutate()}>
           {run.isPending ? "Planning…" : <>Plan my week{quote.data ? ` · ${quote.data.peaks} Peaks` : ""}</>}
         </Button>
         <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
@@ -267,7 +269,7 @@ function PlanMyWeekBox({ open, onClose, week, quote, returnFocusTo }: { open: bo
   );
 }
 
-function ThisWeek({ week, onOpenBox }: { week: ReturnType<typeof useQuery<PlanWeek>>; onOpenBox: () => void }) {
+function ThisWeek({ week, weekNote, onOpenBox }: { week: ReturnType<typeof useQuery<PlanWeek>>; weekNote: string | null; onOpenBox: () => void }) {
   const w = week.data;
   return (
     <Card
@@ -277,7 +279,7 @@ function ThisWeek({ week, onOpenBox }: { week: ReturnType<typeof useQuery<PlanWe
         w ? (
           <>
             {w.goal ? <>Goal: {GOAL_SHORT[w.goal]} · </> : <>No goal yet · </>}
-            <button type="button" className="underline" onClick={onOpenBox}>Change</button>
+            <button type="button" className="underline disabled:no-underline disabled:opacity-50" disabled={!!weekNote} title={weekNote ?? undefined} onClick={onOpenBox}>Change</button>
           </>
         ) : undefined
       }
@@ -294,7 +296,7 @@ function ThisWeek({ week, onOpenBox }: { week: ReturnType<typeof useQuery<PlanWe
                 <li key={d.date} className="flex items-center gap-2 py-2 text-sm">
                   <b className="w-9 font-medium">{dayName(d.date)}</b>
                   <span className="min-w-0 flex-1 text-muted-foreground">Nothing yet</span>
-                  <Button size="sm" variant="outline" onClick={onOpenBox}>Fill it</Button>
+                  <Button size="sm" variant="outline" disabled={!!weekNote} title={weekNote ?? undefined} onClick={onOpenBox}>Fill it</Button>
                 </li>
               ) : (
                 d.items.map((it) => (

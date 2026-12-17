@@ -344,6 +344,8 @@ export default function SeasonalEventsPage() {
   // The "Get ideas" box of ONE row, opened by that row's button only.
   const [ideasFor, setIdeasFor] = useState<number | null>(null);
   const ideasBtn = useRef<HTMLElement | null>(null);
+  // A paid run is going: no row can open another box (it would unmount the running form and lose its result)
+  const [ideasBusy, setIdeasBusy] = useState(false);
   const [editorIndex, setEditorIndex] = useState<number | null>(null);
 
   // Delete-confirm state
@@ -552,6 +554,8 @@ export default function SeasonalEventsPage() {
                 onDelete={() => setDeleteIndex(originalIndex)}
                 onGetIdeas={(btn) => { ideasBtn.current = btn; setIdeasFor(originalIndex); }}
                 ideasOpen={ideasFor === originalIndex}
+                ideasBusy={ideasBusy}
+                onIdeasBusy={setIdeasBusy}
                 onCloseIdeas={() => setIdeasFor(null)}
                 ideasReturn={ideasBtn}
               />
@@ -609,6 +613,8 @@ function EventRow({
   onDelete,
   onGetIdeas,
   ideasOpen,
+  ideasBusy,
+  onIdeasBusy,
   onCloseIdeas,
   ideasReturn,
 }: {
@@ -618,6 +624,8 @@ function EventRow({
   onDelete: () => void;
   onGetIdeas: (button: HTMLElement) => void;
   ideasOpen: boolean;
+  ideasBusy: boolean;
+  onIdeasBusy: (busy: boolean) => void;
   onCloseIdeas: () => void;
   ideasReturn: React.RefObject<HTMLElement | null>;
 }) {
@@ -706,7 +714,7 @@ function EventRow({
 
       <div className="flex shrink-0 items-center gap-1">
         {canGetIdeas(event) ? (
-          <Button size="sm" variant="outline" disabled={!!ideasNote} title={ideasNote ?? undefined} aria-expanded={ideasOpen} aria-label={`Get ideas for ${event.name}`} onClick={(e) => onGetIdeas(e.currentTarget)}>
+          <Button size="sm" variant="outline" disabled={!!ideasNote || ideasBusy} title={ideasNote ?? undefined} aria-expanded={ideasOpen} aria-label={`Get ideas for ${event.name}`} onClick={(e) => onGetIdeas(e.currentTarget)}>
             Get ideas<ActionCostShort action="contentIdeas" prefix=" · " />
           </Button>
         ) : null}
@@ -740,6 +748,7 @@ function EventRow({
     <GetIdeasBox
       open={ideasOpen}
       onClose={onCloseIdeas}
+      onBusy={onIdeasBusy}
       label={`Get ideas for ${event.name}`}
       fixedTopic={`${event.name}${dateInfo.primary ? `, ${dateInfo.primary}` : ""}`}
       intro="Peakhour looks at this date, your goal, your products and customer questions, then adds up to 7 ideas to Ideas. Nothing is written or posted."

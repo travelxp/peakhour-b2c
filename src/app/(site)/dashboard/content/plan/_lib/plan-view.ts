@@ -18,7 +18,7 @@ export function filterPlanIdeas(ideas: readonly PlanIdeaRow[], filter: IdeaFilte
     if (filter === "goal" && !(goal && i.goalFit?.includes(goal))) return false;
     if (filter === "questions" && originOf(i) !== "customer_question") return false;
     if (filter === "yours" && originOf(i) !== "your_idea") return false;
-    return !needle || i.title.toLowerCase().includes(needle) || (i.reasonLine ?? "").toLowerCase().includes(needle);
+    return !needle || i.title.toLowerCase().includes(needle) || (i.reasonLine ?? i.description ?? "").toLowerCase().includes(needle);
   });
 }
 

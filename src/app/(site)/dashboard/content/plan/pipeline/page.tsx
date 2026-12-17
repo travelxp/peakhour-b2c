@@ -186,7 +186,7 @@ function Card({ record: r, busy, onBack, onKeep, onNotNow, onDelete }: { record:
             <DropdownMenuContent align="end">
               {canBack ? <DropdownMenuItem disabled={busy} onSelect={onBack}>Back to Ideas <span className="ml-2 text-micro text-muted-foreground">the draft is kept</span></DropdownMenuItem> : null}
               <DropdownMenuItem disabled={busy} onSelect={onKeep}>{r.starred ? "Stop keeping" : "★ Keep"}</DropdownMenuItem>
-              {notStarted ? <DropdownMenuItem disabled={busy} onSelect={onNotNow}>Not now</DropdownMenuItem> : null}
+              {notStarted && r.stage === "idea" ? <DropdownMenuItem disabled={busy} onSelect={onNotNow}>Not now</DropdownMenuItem> : null}
               {notStarted ? <DropdownMenuSeparator /> : null}
               {notStarted ? <DropdownMenuItem disabled={busy || !!r.starred} className="text-destructive focus:text-destructive" onSelect={onDelete}>Delete…</DropdownMenuItem> : null}
             </DropdownMenuContent>
