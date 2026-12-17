@@ -1,0 +1,169 @@
+import { describe, expect, it } from "vitest";
+import {
+  defaultTime,
+  hasOwnEdits,
+  isLocked,
+  isStale,
+  originalChannel,
+  originalHash,
+  popFootnote,
+  xPriceKnown,
+  articleHtml,
+  blogChannelEntry,
+  blogProblems,
+  popTitle,
+  resultLine,
+  scheduleCount,
+  schedulable,
+  timeProblem,
+  timeToUtc,
+  toPageVersions,
+  versionChannel,
+  versionKeyOfChannel,
+  versionProblems,
+} from "./content-create-versions";
+import type { CreateVersionDto } from "@/lib/api/content-create";
+
+const dto = (over: Partial<CreateVersionDto> = {}): CreateVersionDto => ({
+  platform: "x", original: false, text: "hi", thread: null, whatChanged: null, hashtags: [], firstComment: null, mediaUrls: [], state: "draft",
+  writtenFromHash: null, edited: false, scheduledItemId: null, scheduledAt: null, failReason: null, blog: null, ...over,
+});
+
+describe("which channel the original goes to", () => {
+  it("is the first connected one in page order, and none when nothing is connected", () => {
+    expect(originalChannel(["x", "facebook", "linkedin"])).toBe("linkedin");
+    expect(originalChannel(["x", "facebook"])).toBe("facebook");
+    expect(originalChannel([])).toBeNull();
+  });
+});
+
+describe("a version out of date", () => {
+  const h1 = originalHash("one");
+  const h2 = originalHash("two");
+  it("is marked when the original's words changed since it was written, and not when they are the same", () => {
+    expect(isStale({ state: "draft", writtenFromHash: h1 }, h2)).toBe(true);
+    expect(isStale({ state: "draft", writtenFromHash: h1 }, h1)).toBe(false);
+  });
+  it("ignores spaces around the original, which is the same words", () => {
+    expect(originalHash("  one \n")).toBe(h1);
+  });
+  it("is never marked for a version with no source, or one that is scheduled or published (those never change)", () => {
+    expect(isStale({ state: "draft", writtenFromHash: null }, h2)).toBe(false);
+    expect(isStale({ state: "scheduled", writtenFromHash: h1 }, h2)).toBe(false);
+    expect(isStale({ state: "published", writtenFromHash: h1 }, h2)).toBe(false);
+    expect(isStale({ state: "failed", writtenFromHash: h1 }, h2)).toBe(true);
+  });
+  it("warns about own edits when the merchant typed in it, saved or not", () => {
+    expect(hasOwnEdits({ edited: true, dirty: false })).toBe(true);
+    expect(hasOwnEdits({ edited: false, dirty: true })).toBe(true);
+    expect(hasOwnEdits({ edited: false, dirty: false })).toBe(false);
+  });
+});
+
+describe("locked and schedulable", () => {
+  it("scheduled and published are locked; a failed one may be sent again", () => {
+    expect(isLocked("scheduled")).toBe(true);
+    expect(isLocked("published")).toBe(true);
+    expect(isLocked("failed")).toBe(false);
+    expect(schedulable([{ state: "draft" }, { state: "scheduled" }, { state: "failed" }, { state: "published" }]).map((v) => v.state)).toEqual(["draft", "failed"]);
+  });
+});
+
+describe("what goes to the scheduler", () => {
+  it("sends the X thread as the post followed by its parts, in order, skipping blank lines", () => {
+    const [c] = versionChannel("x", { text: " Root ", thread: ["two", "", " three "], mediaUrls: [], firstComment: null }, null);
+    expect((c!.payload as { threadParts?: string[] }).threadParts).toEqual(["Root", "two", "three"]);
+  });
+  it("sends no thread parts for a version with none, and keeps the first comment off X", () => {
+    const [x] = versionChannel("x", { text: "a", thread: null, mediaUrls: [], firstComment: "c" }, null);
+    expect((x!.payload as { threadParts?: string[] }).threadParts).toBeUndefined();
+    expect((x!.payload as { firstComment?: string }).firstComment).toBeUndefined();
+  });
+  it("names an X thread part over 280, whatever the first post says, and passes a thread whose parts fit", () => {
+    const long = "y".repeat(281);
+    expect(versionProblems("x", { text: "ok", mediaUrls: [], thread: ["fine", long] }, true)).toEqual(["Thread part 2 is 281 characters. X allows 280."]);
+    expect(versionProblems("x", { text: "ok", mediaUrls: [], thread: ["fine", "also fine"] }, true)).toEqual([]);
+    expect(versionProblems("linkedin", { text: "ok", mediaUrls: [], thread: [long] }, true)).toEqual([]);
+  });
+  it("maps the scheduler's LinkedIn key back to the version's channel", () => {
+    expect(versionKeyOfChannel("linkedin_org")).toBe("linkedin");
+    expect(versionKeyOfChannel("instagram")).toBe("instagram");
+  });
+  it("stops a version that is empty, too long, or LinkedIn with no author chosen", () => {
+    expect(versionProblems("x", { text: "", mediaUrls: [] }, true).length).toBeGreaterThan(0);
+    expect(versionProblems("x", { text: "a".repeat(281), mediaUrls: [] }, true).length).toBeGreaterThan(0);
+    expect(versionProblems("linkedin", { text: "ok", mediaUrls: [] }, false)).toContain("Choose who LinkedIn posts as.");
+    expect(versionProblems("linkedin", { text: "ok", mediaUrls: [] }, true)).toEqual([]);
+  });
+});
+
+describe("times", () => {
+  const now = new Date(2026, 11, 17, 15, 20);
+  it("offers tomorrow 9:00 and half an hour more for each further version", () => {
+    expect(defaultTime(0, now)).toBe("2026-12-18T09:00");
+    expect(defaultTime(2, now)).toBe("2026-12-18T10:00");
+  });
+  it("refuses a time that has passed or is empty", () => {
+    expect(timeProblem("2026-12-17T10:00", now)).toMatch(/passed/);
+    expect(timeProblem("", now)).toMatch(/Pick/);
+    expect(timeProblem("2026-12-18T09:00", now)).toBeNull();
+    expect(timeToUtc("nonsense")).toBeNull();
+  });
+});
+
+describe("the words on the buttons", () => {
+  it("counts versions", () => {
+    expect(scheduleCount(1)).toBe("Schedule");
+    expect(scheduleCount(3)).toBe("Schedule 3");
+    expect(popTitle("sch", 1)).toBe("Schedule 1 version?");
+    expect(popTitle("pub", 2)).toBe("Publish 2 versions now?");
+  });
+  it("shows an X price only when there is an X version and the api gave one", () => {
+    expect(popFootnote("pub", 280, true)).toContain("280");
+    expect(popFootnote("pub", 0, true)).toMatch(/free/);
+    // ★never "free" for an X price that is unknown
+    expect(popFootnote("pub", null, true)).toMatch(/X price could not be read/);
+    expect(popFootnote("pub", null, true)).not.toMatch(/free/);
+    expect(popFootnote("sch", undefined, true)).not.toMatch(/free/);
+    expect(xPriceKnown(null, true)).toBe(false);
+    expect(xPriceKnown(undefined, true)).toBe(false);
+    expect(xPriceKnown(0, true)).toBe(true);
+    expect(xPriceKnown(null, false)).toBe(true);
+    expect(popFootnote("sch", 280, false)).not.toContain("280");
+  });
+  it("says who took it and who did not, and nothing when nothing happened", () => {
+    expect(resultLine([], [])).toBeNull();
+    expect(resultLine(["X"], [])).toMatchObject({ tone: "good" });
+    expect(resultLine(["X"], ["Instagram"])).toMatchObject({ tone: "info", rest: expect.stringContaining("Instagram did not take it") });
+    expect(resultLine([], ["X"])?.bold).toBe("Nothing was published.");
+  });
+});
+
+describe("reading the api's rows", () => {
+  const now = new Date(2026, 11, 17, 10, 0);
+  it("keeps the time the merchant chose for a channel across a re-read", () => {
+    const before = toPageVersions([dto()], now);
+    const edited = [{ ...before[0]!, time: "2026-12-30T08:00" }];
+    expect(toPageVersions([dto()], now, edited)[0]!.time).toBe("2026-12-30T08:00");
+  });
+  it("shows a scheduled version at the time it was scheduled for", () => {
+    const at = new Date(2026, 11, 25, 9, 30);
+    expect(toPageVersions([dto({ state: "scheduled", scheduledAt: at.toISOString() })], now)[0]!.time).toBe("2026-12-25T09:30");
+  });
+});
+
+describe("an article is a version", () => {
+  const article = { platform: "wordpress", text: "Para one.\n\nPara <two>", blog: { title: "Tea guide", html: "<h2>Steep</h2><p>writer markup</p>" }, dirty: false, edited: false };
+  it("goes to its site's publisher with its title and body markup; the writer's markup stays until the merchant edits the words", () => {
+    const [c] = blogChannelEntry(article);
+    expect(c).toMatchObject({ channel: "wordpress", payload: { text: "<h2>Steep</h2><p>writer markup</p>", channelOptions: { title: "Tea guide", contentHtml: "<h2>Steep</h2><p>writer markup</p>" } } });
+    const [edited] = blogChannelEntry({ ...article, dirty: true });
+    expect(edited!.payload.channelOptions).toMatchObject({ contentHtml: "<p>Para one.</p>\n<p>Para &lt;two&gt;</p>" });
+    expect(articleHtml("a\nb")).toBe("<p>a<br>b</p>");
+  });
+  it("needs a title and words", () => {
+    expect(blogProblems(article)).toEqual([]);
+    expect(blogProblems({ ...article, blog: { title: "  ", html: "" } })).toEqual(["Give the article a title."]);
+    expect(blogProblems({ ...article, text: " " })).toEqual(["The article has no words."]);
+  });
+});
