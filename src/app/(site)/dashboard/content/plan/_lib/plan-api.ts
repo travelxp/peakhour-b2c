@@ -1,0 +1,125 @@
+import { api } from "@/lib/api";
+
+/**
+ * Content > Plan: the api's one-record contract (peakhour-api build-plan CONTRACT.md items 1-10). Types only mirror the wire; a route that is not
+ * deployed yet answers 404 and the page shows it as an error with Try again, never as "nothing here".
+ */
+export type IdeaOrigin = "holiday" | "news" | "customer_question" | "growth_plan" | "worked_before" | "studio" | "your_idea" | "trend" | "store";
+export type WeekGoal = "sales" | "leads" | "awareness";
+export type PlanStage = "idea" | "outline_ready" | "being_written" | "waiting_ok" | "scheduled" | "posted";
+
+export const STAGE_LABEL: Record<PlanStage, string> = {
+  idea: "Ideas",
+  outline_ready: "Outline ready",
+  being_written: "Being written",
+  waiting_ok: "Waiting for your OK",
+  scheduled: "Going out",
+  posted: "Posted",
+};
+
+/** The short words the Ideas list and This week show for a stage. */
+export const STAGE_WORD: Record<PlanStage, string> = {
+  idea: "Idea",
+  outline_ready: "Outline ready",
+  being_written: "Being written",
+  waiting_ok: "Waiting for OK",
+  scheduled: "Scheduled",
+  posted: "Posted",
+};
+
+export const GOAL_LABEL: Record<WeekGoal, string> = { sales: "More sales", leads: "More leads", awareness: "More people know us" };
+export const GOAL_SHORT: Record<WeekGoal, string> = { sales: "more sales", leads: "more leads", awareness: "more people know us" };
+
+export const ORIGIN_LABEL: Record<IdeaOrigin, string> = {
+  holiday: "Holiday",
+  news: "News",
+  customer_question: "Customer question",
+  growth_plan: "Growth plan",
+  worked_before: "Worked before",
+  studio: "Studio",
+  your_idea: "Your idea",
+  trend: "Search trend",
+  store: "Your store",
+};
+
+export interface PlanIdeaRow {
+  _id: string;
+  title: string;
+  description?: string;
+  source?: string;
+  origin?: IdeaOrigin;
+  reasonLine?: string;
+  goalFit?: WeekGoal[];
+  plannedFor?: string;
+  plannedChannel?: string;
+  starred?: boolean;
+  createdAt?: string;
+}
+
+export interface PlanWeek {
+  weekStart: string;
+  goal: WeekGoal | null;
+  postCount: 3 | 5 | 7 | null;
+  weeklyPlanOn: boolean;
+  nextIdeasAt: string | null;
+  weeklyPrice: { action: string; peaks: number };
+  days: Array<{
+    date: string;
+    items: Array<{ kind: "idea" | "draft" | "repurposed" | "post"; id: string; title: string; channels: string[]; stage: PlanStage; href: string }>;
+  }>;
+}
+
+export interface PlanSkipped {
+  items: Array<{ title: string; reason: "close_to_post" | "set_aside" | "deleted" | "already_planned"; matchTitle: string | null; matchDate: string | null; at: string }>;
+  setAsideCount: number;
+}
+
+export interface PlanInputs {
+  cadence: { weeklyPlanOn: boolean; nextIdeasAt: string | null; signalIdeasThisWeek: number; signalIdeasMax: number };
+  inputs: Array<{ key: "customer_questions" | "goal_and_growth" | "news_and_trends" | "posts_and_store"; detail: string }>;
+}
+
+export interface PlanRecord {
+  key: string;
+  kind: "idea" | "draft" | "repurposed" | "post";
+  id: string;
+  ideaId?: string;
+  title: string;
+  channels: string[];
+  stage: PlanStage;
+  approved: boolean;
+  problem?: "failed";
+  starred?: true;
+  owner?: string;
+  movedAt: string | null;
+  movedBy: "auto" | string;
+  expiresAt?: string;
+  scheduledAt?: string;
+  href: string;
+}
+
+export interface PlanBoard {
+  columns: Array<{ stage: PlanStage; count: number; items: PlanRecord[] }>;
+}
+
+export const planKeys = {
+  ideas: ["plan", "ideas"] as const,
+  week: ["plan", "week"] as const,
+  skipped: ["plan", "skipped"] as const,
+  inputs: ["plan", "inputs"] as const,
+  quote: ["plan", "week-quote"] as const,
+  board: ["plan", "board"] as const,
+  all: ["plan"] as const,
+};
+
+export const planApi = {
+  ideas: () => api.get<PlanIdeaRow[]>("/v1/content/ideas?stage=idea"),
+  week: () => api.get<PlanWeek>("/v1/content/plan/week"),
+  quote: () => api.get<{ action: string; peaks: number }>("/v1/content/plan/week/quote"),
+  skipped: () => api.get<PlanSkipped>("/v1/content/plan/skipped?days=7"),
+  inputs: () => api.get<PlanInputs>("/v1/content/plan/inputs"),
+  board: () => api.get<PlanBoard>("/v1/content/plan/board"),
+  setGoal: (goal: WeekGoal) => api.put<{ goal: WeekGoal }>("/v1/content/plan/goal", { goal }),
+  planWeek: (body: { goal: WeekGoal; postCount: 3 | 5 | 7 }, headers: Record<string, string>) => api.post<{ week: PlanWeek; newIdeaIds: string[] }>("/v1/content/plan/week", body, headers),
+  backToIdeas: (kind: string, id: string) => api.post<{ record: PlanRecord }>(`/v1/content/plan/records/${kind}/${id}/back-to-ideas`),
+};

@@ -153,7 +153,7 @@ describe("the places that said 'Uses Peaks.'", () => {
     expect(read("app/(site)/dashboard/content/linkedin/_components/composer-hook-score.tsx")).toContain('<ActionCost action="linkedinRewrite"');
     expect(read("app/(site)/dashboard/content/linkedin/_components/engage-shared.tsx")).toContain('<ActionCost action="linkedinReply"');
     expect(read("components/composer/ai-compose-toolbar.tsx")).toContain("actionCostSentence(cost)");
-    expect(read("app/(site)/dashboard/content/plan/pipeline/page.tsx")).toContain('<ActionCost action="contentIdeas"');
+    expect(read("app/(site)/dashboard/content/plan/_components/get-ideas-box.tsx")).toContain('<ActionCostShort action="contentIdeas"');
     expect(read("app/(site)/dashboard/content/linkedin/_components/composer-actions.tsx")).toContain('<ActionCost action="linkedinCarousel"');
     // The Repurpose sheet shows the api's binding quote per channel, not a rate-card line (W2-F): see repurpose-sheet.test.tsx.
     expect(read("components/repurpose/repurpose-sheet.tsx")).toContain("useRepurposeQuote(");
