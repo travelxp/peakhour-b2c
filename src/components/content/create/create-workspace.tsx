@@ -100,7 +100,7 @@ export function CreateWorkspace({ seedText, seedLabel, batchParam, onBatch }: { 
               <Button variant="outline" disabled={busy || targets.length === 0}>{s.busy === "scheduling" ? "Scheduling" : scheduleCount(targets.length)}</Button>
             </PopoverTrigger>
             <PopoverContent align="end" className="w-80">
-              <ConfirmBox kind="sch" targets={targets} problem={schProblem} xPeaks={s.xPeaks} busy={busy} onConfirm={() => { setPop(null); void s.schedule(); }} />
+              <ConfirmBox kind="sch" targets={targets} problem={schProblem} xPeaks={s.xPeaks} busy={busy} onConfirm={() => { setPop(null); void s.schedule(targets.map((v) => v.platform)); }} />
             </PopoverContent>
           </Popover>
           <Popover open={pop === "pub"} onOpenChange={(o) => setPop(o ? "pub" : null)}>
@@ -108,7 +108,7 @@ export function CreateWorkspace({ seedText, seedLabel, batchParam, onBatch }: { 
               <Button disabled={busy || targets.length === 0}>{s.busy === "publishing" ? "Publishing" : "Publish now"}</Button>
             </PopoverTrigger>
             <PopoverContent align="end" className="w-80">
-              <ConfirmBox kind="pub" targets={targets} problem={pubProblem} xPeaks={s.xPeaks} busy={busy} onConfirm={() => { setPop(null); void s.publish(); }} />
+              <ConfirmBox kind="pub" targets={targets} problem={pubProblem} xPeaks={s.xPeaks} busy={busy} onConfirm={() => { setPop(null); void s.publish(targets.map((v) => v.platform)); }} />
             </PopoverContent>
           </Popover>
         </div>
@@ -175,7 +175,7 @@ export function CreateWorkspace({ seedText, seedLabel, batchParam, onBatch }: { 
           </div>
 
           {active === "repurpose" ? (
-            <RepurposePicker s={s} preset={preset} onDone={() => setActive(s.versions[s.versions.length - 1]?.platform ?? "original")} />
+            <RepurposePicker s={s} preset={preset} onDone={(first) => setActive(first ?? "original")} />
           ) : current ? (
             <VersionPanel key={current.platform} s={s} v={current} bestTime={bestTimeLine(best[current.platform], tz)} />
           ) : (

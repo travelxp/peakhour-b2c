@@ -47,6 +47,8 @@ export interface VersionEditDto {
 }
 
 export const contentCreate = {
+  /** A draft holding only the original (free), so scheduling or publishing it has a draft to point at. */
+  create: (body: { originalChannel: string; originalText: string; originalHash: string; originalMediaUrls?: string[] }) => api.post<{ id: string }>("/v1/content/repurposed/create", body),
   get: (id: string) => api.get<CreateBatchDto>(`/v1/content/repurposed/${encodeURIComponent(id)}`),
   latest: () => api.get<{ draft: { id: string; updatedAt: string | null; versions: number } | null }>("/v1/content/repurposed/create/latest"),
   save: (id: string, body: { originalText: string; originalHash: string; originalMediaUrls?: string[]; versions: VersionEditDto[] }) =>

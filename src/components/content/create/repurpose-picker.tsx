@@ -8,7 +8,6 @@ import { StatusPill } from "@/components/console/status-pill";
 import { PriceButton } from "@/components/console/price-button";
 import { channelName } from "@/lib/channel-catalogue";
 import { useRepurposeQuote } from "@/hooks/use-repurpose-quote";
-import { isBlogChannel } from "@/lib/content-create-versions";
 import type { Session } from "./use-create-session";
 
 interface Candidate {
@@ -17,26 +16,22 @@ interface Candidate {
   tone: "ok" | "gold" | "med";
   note?: string;
   recommended: boolean;
-  blog: boolean;
 }
 
 /**
  * "Choose channels to repurpose". Every channel shows its price before anything is written; the button shows the total of what is ticked, and only versions that were
  * written are charged. Channels that already have a version are not listed (Write again is on the version). A grey fit is listed, off, and can still be ticked.
  */
-export function RepurposePicker({ s, preset, onDone }: { s: Session; preset: string[]; onDone: () => void }) {
+/** `onDone` gets the first channel written (to open its tab), or nothing when the merchant left without writing. */
+export function RepurposePicker({ s, preset, onDone }: { s: Session; preset: string[]; onDone: (firstWritten?: string) => void }) {
   const taken = useMemo(() => new Set(s.all.map((v) => v.platform)), [s.all]);
   const candidates = useMemo<Candidate[]>(() => {
     const out: Candidate[] = s.fit.rows
       .filter((r) => !taken.has(r.channel))
-      .map((r) => ({ channel: r.channel, word: r.word, tone: r.band === "green" ? "ok" : r.band === "amber" ? "gold" : "med", ...(r.rationale ? { note: r.rationale } : {}), recommended: r.recommended, blog: false }));
-    for (const rec of s.fit.recommendations) {
-      if (!isBlogChannel(rec.channel) || out.some((c) => c.channel === rec.channel)) continue;
-      const grey = !!rec.hardBlocks?.length || rec.band === "grey";
-      out.push({ channel: rec.channel, word: grey ? "Skip" : rec.band === "green" ? "Strong fit" : "Good fit", tone: grey ? "med" : rec.band === "green" ? "ok" : "gold", ...(rec.rationale ? { note: rec.rationale } : {}), recommended: !grey, blog: true });
-    }
+      .map((r) => ({ channel: r.channel, word: r.word, tone: r.band === "green" ? "ok" : r.band === "amber" ? "gold" : "med", ...(r.rationale ? { note: r.rationale } : {}), recommended: r.recommended }));
+    // ★Blog articles are not written here: they are long pieces reviewed in Needs your OK, and Create refuses them whole.
     return out;
-  }, [s.fit.rows, s.fit.recommendations, taken]);
+  }, [s.fit.rows, taken]);
 
   const [choices, setChoices] = useState<Record<string, boolean>>({});
   const ticked = candidates.filter((c) => (c.channel in choices ? choices[c.channel] : preset.includes(c.channel) || (preset.length === 0 && c.recommended))).map((c) => c.channel);
@@ -66,7 +61,6 @@ export function RepurposePicker({ s, preset, onDone }: { s: Session; preset: str
               <label htmlFor={id} className="min-w-0 flex-1 cursor-pointer space-y-0.5">
                 <span className="flex flex-wrap items-center gap-2">
                   <ChannelLogo channel={c.channel} showName />
-                  {c.blog && <span className="text-xs text-muted-foreground">article, reviewed in Needs your OK</span>}
                   <StatusPill tone={c.tone}>{c.word}</StatusPill>
                 </span>
                 {c.note && <span className="block text-xs text-muted-foreground">{c.note}</span>}
@@ -79,10 +73,10 @@ export function RepurposePicker({ s, preset, onDone }: { s: Session; preset: str
         })}
       </ul>
       <div className="flex flex-wrap items-center gap-3">
-        <PriceButton price={total.quote ? (total.quote.free ? 0 : total.quote.totalPeaks) : undefined} disabled={!canWrite} onClick={async () => { if (await s.write(ticked, total.tokens, "add")) onDone(); }}>
+        <PriceButton price={total.quote ? (total.quote.free ? 0 : total.quote.totalPeaks) : undefined} disabled={!canWrite} onClick={async () => { const written = await s.write(ticked, total.tokens, "add"); if (written.length > 0) onDone(written[0]); }}>
           {s.busy === "writing" ? "Writing" : `Write ${ticked.length} version${ticked.length === 1 ? "" : "s"}`}
         </PriceButton>
-        <Button variant="ghost" onClick={onDone}>Not now</Button>
+        <Button variant="ghost" onClick={() => onDone()}>Not now</Button>
         <span className="text-xs text-muted-foreground">Charged only for versions written.</span>
       </div>
       {ticked.length > 0 && total.unavailable && <p role="alert" className="text-sm text-destructive-on-tint">The price could not be read, so nothing will be written. <button type="button" className="underline" onClick={total.retry}>Ask again</button></p>}

@@ -1,10 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { ChannelLogo } from "@/components/console/channel-logo";
 import { channelName } from "@/lib/channel-catalogue";
-import { CONTENT_NEEDS_OK } from "@/lib/content-nav";
 import { CREATE_ORDER } from "@/lib/content-create-versions";
 import type { Session } from "./use-create-session";
 
@@ -12,7 +10,7 @@ const WORD = { draft: "Not scheduled", scheduled: "Scheduled", published: "Publi
 
 /**
  * The short "Where and when" card: a line per version with its time (the time is changed on the version's own tab), the channels that have no version with Add (or Add anyway
- * when the fit says skip), and the articles written for blogs, which are reviewed in Needs your OK.
+ * when the fit says skip).
  */
 export function WhereCard({ s, onAdd, onOpen }: { s: Session; onAdd: (channel: string) => void; onOpen: (platform: string) => void }) {
   const has = new Set(s.all.map((v) => v.platform));
@@ -52,15 +50,6 @@ export function WhereCard({ s, onAdd, onOpen }: { s: Session; onAdd: (channel: s
               );
             })}
           </ul>
-        </div>
-      )}
-      {s.articles.length > 0 && (
-        <div className="space-y-1 border-t pt-3 text-sm">
-          {s.articles.map((a) => (
-            <p key={a.channel}>
-              {channelName(a.channel)} article written. <Link href={CONTENT_NEEDS_OK} className="font-medium underline underline-offset-4">Review it in Needs your OK</Link>
-            </p>
-          ))}
         </div>
       )}
     </aside>

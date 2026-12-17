@@ -1,4 +1,5 @@
 import { buildChannels, channelProblems, type LinkedInAuthorChoice, type MediaItem } from "@/lib/content-create";
+import { PLATFORM_LIMITS } from "@/components/composer/types";
 import { isComposeChannel, type ComposeChannel } from "@/lib/compose-channel";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
 import type { CreateVersionDto, CreateVersionState } from "@/lib/api/content-create";
@@ -51,10 +52,18 @@ export function isStale(v: Pick<PageVersion, "state" | "writtenFromHash">, curre
 export const hasOwnEdits = (v: Pick<PageVersion, "edited" | "dirty">): boolean => v.edited || v.dirty;
 
 /** What stops this version from going out, in plain words. Empty means it can go. */
-export function versionProblems(channel: ComposeChannel, v: Pick<PageVersion, "text" | "mediaUrls">, linkedinReady: boolean): string[] {
+export function versionProblems(channel: ComposeChannel, v: Pick<PageVersion, "text" | "mediaUrls"> & { thread?: string[] | null }, linkedinReady: boolean): string[] {
   const media: MediaItem[] = v.mediaUrls.map((url) => ({ url, mime: mimeOfUrl(url) }));
   const out = channelProblems(channel, v.text, media);
   if (channel === "linkedin" && !linkedinReady) out.push("Choose who LinkedIn posts as.");
+  // every part of an X thread is a post of its own: one too long is named, never hidden behind the first
+  if (channel === "x" && v.thread) {
+    const max = PLATFORM_LIMITS.x.maxChars;
+    v.thread.forEach((part, i) => {
+      const n = part.trim().length;
+      if (n > max) out.push(`Thread part ${i + 1} is ${n.toLocaleString("en-US")} characters. X allows ${max.toLocaleString("en-US")}.`);
+    });
+  }
   return out;
 }
 

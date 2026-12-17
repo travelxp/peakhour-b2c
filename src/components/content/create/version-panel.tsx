@@ -13,6 +13,7 @@ import { hasOwnEdits, isLocked, isStale, type PageVersion } from "@/lib/content-
 import { PhotosRow } from "./photos-row";
 import type { Session } from "./use-create-session";
 
+const X_LIMIT = PLATFORM_LIMITS.x.maxChars;
 const limitOf = (platform: string): number | null => (platform in PLATFORM_LIMITS ? PLATFORM_LIMITS[platform as keyof typeof PLATFORM_LIMITS].maxChars : null);
 
 /** The words the version will say, as the channel will show them: the preview. */
@@ -106,19 +107,33 @@ export function VersionPanel({ s, v, bestTime }: { s: Session; v: PageVersion; b
         <Textarea aria-label={`${name} post`} value={v.text} disabled={locked} onChange={(e) => s.setVersionText(v.platform, e.target.value)} className="min-h-40" />
       )}
 
-      {v.platform === "x" && !v.original && (mode === "edit" || locked) && (
-        <div className="space-y-1.5">
-          <label htmlFor="x-thread" className="text-sm font-medium">X thread</label>
-          <Textarea
-            id="x-thread"
-            value={(v.thread ?? []).join("\n")}
-            disabled={locked}
-            onChange={(e) => s.setVersionThread("x", e.target.value.split("\n"))}
-            placeholder="One post of the thread on each line"
-            className="min-h-24"
-          />
-          <p className="text-xs text-muted-foreground">One post on each line. They go out after the first, in order.</p>
-        </div>
+      {v.platform === "x" && !v.original && v.thread && (mode === "edit" || locked) && (
+        <fieldset className="space-y-2" aria-label="X thread">
+          <legend className="text-sm font-medium">X thread</legend>
+          {v.thread.map((part, i) => {
+            const n = part.trim().length;
+            const over = n > X_LIMIT;
+            return (
+              <div key={i} className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <label htmlFor={`x-thread-${i}`} className="text-xs text-muted-foreground">Part {i + 1}</label>
+                  <span className={`ml-auto text-xs ${over ? "font-semibold text-destructive" : "text-muted-foreground"}`}>{n.toLocaleString("en-US")} / {X_LIMIT}</span>
+                  {!locked && (
+                    <Button type="button" size="sm" variant="ghost" className="h-6 px-2 text-xs" disabled={(v.thread?.length ?? 0) <= 1} onClick={() => s.setVersionThread("x", (v.thread ?? []).filter((_, j) => j !== i))}>
+                      Remove part {i + 1}
+                    </Button>
+                  )}
+                </div>
+                <Textarea id={`x-thread-${i}`} value={part} disabled={locked} aria-invalid={over} onChange={(e) => s.setVersionThread("x", (v.thread ?? []).map((t, j) => (j === i ? e.target.value : t)))} className="min-h-16" />
+              </div>
+            );
+          })}
+          {!locked && (
+            <Button type="button" size="sm" variant="outline" onClick={() => s.setVersionThread("x", [...(v.thread ?? []), ""])}>
+              Add a part
+            </Button>
+          )}
+        </fieldset>
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-2">

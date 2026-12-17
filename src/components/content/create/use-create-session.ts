@@ -5,8 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api";
 import { contentCreate, type CreateBatchDto, type VersionEditDto } from "@/lib/api/content-create";
-import { createDraft } from "@/lib/api/content";
-import { recommendPlatforms, repurpose, type BlogDraftResult, type PlatformRecommendation, type RepurposeQuoteTokens } from "@/lib/api/repurpose";
+import { recommendPlatforms, repurpose, type PlatformRecommendation, type RepurposeQuoteTokens } from "@/lib/api/repurpose";
 import { xApi } from "@/lib/api/x";
 import { scheduler } from "@/lib/scheduler/client";
 import { detectTimezone } from "@/lib/scheduler/format";
@@ -63,7 +62,6 @@ export interface Session {
   curHash: string;
   stale: PageVersion[];
   fit: { rows: FitRow[]; recommendations: PlatformRecommendation[]; platformFitId: string | undefined; pending: boolean; failed: boolean };
-  articles: BlogDraftResult[];
   notice: Notice;
   busy: "idle" | "writing" | "saving" | "scheduling" | "publishing";
   continueDraft: { id: string; versions: number } | null;
@@ -76,11 +74,11 @@ export interface Session {
   setTime: (platform: string, local: string) => void;
   problems: (v: PageVersion) => string[];
   keep: (platform: string) => Promise<void>;
-  write: (platforms: string[], tokens: RepurposeQuoteTokens, how: "add" | "again" | "update") => Promise<boolean>;
+  write: (platforms: string[], tokens: RepurposeQuoteTokens, how: "add" | "again" | "update") => Promise<string[]>;
   remove: (platform: string) => Promise<void>;
   saveDraft: () => Promise<void>;
   schedule: (only?: string[]) => Promise<void>;
-  publish: (only?: string[]) => Promise<void>;
+  publish: (only?: string[]) => Promise<boolean>;
   retry: (platform: string) => Promise<void>;
   dismissNotice: () => void;
   startNew: () => void;
@@ -122,7 +120,8 @@ export function useCreateSession({ seedText, batchParam, onBatch }: { seedText: 
   const [versions, setVersions] = useState<PageVersion[]>([]);
   const [text, setTextState] = useState(seedText);
   const [batchId, setBatchId] = useState<string | null>(batchParam);
-  const [articles, setArticles] = useState<BlogDraftResult[]>([]);
+  /** The draft this page made itself (the address only caught up): its own state is newer than any read, so it is not read again. */
+  const [madeHere, setMadeHere] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
   const [busy, setBusy] = useState<Session["busy"]>("idle");
   const [authorKey, setAuthorKey] = useState<string | null>(null);
@@ -170,7 +169,7 @@ export function useCreateSession({ seedText, batchParam, onBatch }: { seedText: 
   // ── an existing draft ──
   const batchQuery = useQuery({
     queryKey: ["content-create-batch", batchParam],
-    enabled: !!batchParam,
+    enabled: !!batchParam && madeHere !== batchParam,
     staleTime: 0,
     gcTime: 0,
     retry: false,
@@ -191,7 +190,7 @@ export function useCreateSession({ seedText, batchParam, onBatch }: { seedText: 
     setOrig(o);
     setVersions(mapped.filter((v) => !v.original));
     setTextState(o?.text ?? dto.create.originalText);
-    setBatchId(dto.id);
+    setBatch(dto.id);
   }, [orig, versions]);
 
   useEffect(() => {
@@ -267,28 +266,56 @@ export function useCreateSession({ seedText, batchParam, onBatch }: { seedText: 
   };
 
   // ── saving ──
-  /** Save the original and every unlocked version. Returns false (and says why) when it did not save: nothing is sent after a failed save. */
+  /** Mirrors of the latest state, read by the async actions below (their closures are older than the keys pressed while they wait). */
+  const live = useRef({ orig, versions, text });
+  useEffect(() => {
+    live.current = { orig, versions, text };
+  });
+  const batchRef = useRef<string | null>(batchParam);
+  const setBatch = (id: string | null) => {
+    batchRef.current = id;
+    setBatchId(id);
+  };
+
+  /** Save the original and every unlocked version. Returns false (and says why) when it did not save: nothing is sent after a failed save. Only what was saved is marked saved: a key typed meanwhile stays unsaved. */
   async function persist(extra: { keep?: Record<string, string> } = {}): Promise<boolean> {
-    if (!batchId || !orig) return true;
+    const id = batchRef.current;
+    const o = live.current.orig;
+    if (!id || !o) return true;
+    const sentText = live.current.text;
+    // ★An empty original is never saved (and nothing is sent after it): the api would refuse it, and a draft with no post is not a draft.
+    if (!sentText.trim()) {
+      toast.error("Write the post first. Nothing was sent.");
+      return false;
+    }
+    const sentVersions = live.current.versions.filter((v) => !isLocked(v.state));
     const body = {
-      originalText: text.trim(),
-      originalHash: curHash,
-      originalMediaUrls: orig.mediaUrls,
-      versions: versions
-        .filter((v) => !isLocked(v.state))
-        .map<VersionEditDto>((v) => ({
-          platform: v.platform,
-          text: v.text,
-          ...(v.thread ? { thread: v.thread } : {}),
-          mediaUrls: v.mediaUrls,
-          ...(extra.keep?.[v.platform] ? { writtenFromHash: extra.keep[v.platform] } : {}),
-        })),
+      originalText: sentText.trim(),
+      originalHash: originalHash(sentText),
+      originalMediaUrls: o.mediaUrls,
+      versions: sentVersions.map<VersionEditDto>((v) => ({
+        platform: v.platform,
+        text: v.text,
+        ...(v.thread && v.thread.some((t) => t.trim()) ? { thread: v.thread } : {}),
+        mediaUrls: v.mediaUrls,
+        ...(extra.keep?.[v.platform] ? { writtenFromHash: extra.keep[v.platform] } : {}),
+      })),
     };
     try {
-      const r = await contentCreate.save(batchId, body);
-      setOrig((o) => (o ? { ...o, dirty: false, savedText: text } : o));
+      const r = await contentCreate.save(id, body);
+      const same = (a: string[] | null, b: string[] | null) => JSON.stringify(a) === JSON.stringify(b);
+      setOrig((cur) => (cur && cur.mediaUrls.join() === o.mediaUrls.join() && live.current.text === sentText ? { ...cur, dirty: false, savedText: sentText } : cur));
       setVersions((vs) =>
-        vs.map((v) => ({ ...v, dirty: false, savedText: v.text, edited: v.edited || r.edited.includes(v.platform), writtenFromHash: extra.keep?.[v.platform] ?? v.writtenFromHash })),
+        vs.map((v) => {
+          const sv = sentVersions.find((x) => x.platform === v.platform);
+          const unchanged = !!sv && sv.text === v.text && same(sv.thread, v.thread) && sv.mediaUrls.join() === v.mediaUrls.join();
+          return {
+            ...v,
+            ...(unchanged ? { dirty: false, savedText: v.text } : {}),
+            edited: v.edited || r.edited.includes(v.platform),
+            writtenFromHash: extra.keep?.[v.platform] ?? v.writtenFromHash,
+          };
+        }),
       );
       return true;
     } catch (e) {
@@ -298,32 +325,67 @@ export function useCreateSession({ seedText, batchParam, onBatch }: { seedText: 
   }
 
   const adoptBatch = (id: string) => {
-    setBatchId(id);
+    setMadeHere(id);
+    setBatch(id);
     onBatch(id);
   };
 
-  async function refetchBatch(id: string, keepTimes = true) {
+  /**
+   * The draft this press belongs to, made when there is none: scheduling or publishing the original (or saving a draft) needs a batch to point at, and a press writes INTO it. Free: nothing
+   * is written by a model. Null (and the reason shown) when it could not be made; nothing is sent after that.
+   */
+  async function ensureBatch(): Promise<string | null> {
+    if (batchRef.current) return batchRef.current;
+    const o = live.current.orig;
+    const t = live.current.text;
+    if (!o || !t.trim()) return null;
+    try {
+      const r = await contentCreate.create({ originalChannel: o.platform, originalText: t.trim(), originalHash: originalHash(t), ...(o.mediaUrls.length > 0 ? { originalMediaUrls: o.mediaUrls } : {}) });
+      adoptBatch(r.id);
+      void qc.invalidateQueries({ queryKey: ["content-create-latest"] });
+      return r.id;
+    } catch (e) {
+      toast.error(`${say(e, "Couldn't start the draft")}. Your text is still here.`);
+      return null;
+    }
+  }
+
+  /**
+   * Take the server's batch into the page. ★Only what the press changed is replaced: a version typed in since the save keeps the merchant's words (the write only replaced the channels it wrote),
+   * and so does the original. The read also seeds the batch query's cache, so the page's own address change does not read it again.
+   */
+  async function refetchBatch(id: string, replace: Set<string>) {
     const dto = await contentCreate.get(id);
-    hydrate(dto, keepTimes);
+    qc.setQueryData(["content-create-batch", id], dto);
+    if (!dto.create) return dto;
+    const mapped = toPageVersions(dto.create.versions, nowRef.current, [...(live.current.orig ? [live.current.orig] : []), ...live.current.versions]);
+    const serverOrig = mapped.find((v) => v.original) ?? null;
+    setVersions((cur) =>
+      mapped
+        .filter((v) => !v.original)
+        .map((sv) => {
+          const mine = cur.find((c) => c.platform === sv.platform);
+          if (!mine || replace.has(sv.platform) || !mine.dirty) return sv;
+          return { ...sv, text: mine.text, thread: mine.thread, mediaUrls: mine.mediaUrls, dirty: true };
+        }),
+    );
+    if (serverOrig) {
+      const originalDirty = !!live.current.orig?.dirty;
+      setOrig((cur) => (cur?.dirty ? { ...serverOrig, mediaUrls: cur.mediaUrls, dirty: true } : serverOrig));
+      if (!originalDirty) setTextState(serverOrig.text);
+    }
+    setBatch(dto.id);
     return dto;
   }
 
   async function saveDraft() {
-    if (busyRef.current) return;
-    if (!text.trim()) return;
+    if (busyRef.current || !text.trim()) return;
     busyRef.current = true;
     setBusy("saving");
     try {
-      if (batchId) {
-        if (await persist()) toast.success(`Draft saved with ${versions.length + 1} version${versions.length === 0 ? "" : "s"}.`);
-        return;
-      }
-      try {
-        await createDraft({ text: text.trim(), channel: origChannel ?? "linkedin", contentCategory: "social_post" });
-        toast.success("Draft saved. Find it in Needs your OK.");
-      } catch {
-        toast.error("Couldn't save the draft. Your text is still here.");
-      }
+      const id = await ensureBatch();
+      if (!id) return;
+      if (await persist()) toast.success(`Draft saved with ${live.current.versions.length + 1} version${live.current.versions.length === 0 ? "" : "s"}.`);
     } finally {
       busyRef.current = false;
       setBusy("idle");
@@ -331,60 +393,48 @@ export function useCreateSession({ seedText, batchParam, onBatch }: { seedText: 
   }
 
   async function keep(platform: string) {
-    const v = versions.find((x) => x.platform === platform);
+    const v = live.current.versions.find((x) => x.platform === platform);
     if (!v) return;
-    patchVersion(platform, { writtenFromHash: curHash });
-    if (batchId) await persist({ keep: { [platform]: curHash } });
+    patchVersion(platform, { writtenFromHash: originalHash(live.current.text) });
+    if (batchRef.current) await persist({ keep: { [platform]: originalHash(live.current.text) } });
   }
 
   // ── Repurpose ──
-  async function write(platforms: string[], tokens: RepurposeQuoteTokens, how: "add" | "again" | "update"): Promise<boolean> {
-    if (busyRef.current || !orig || !text.trim() || platforms.length === 0) return false;
+  /** Write for these channels. Returns the channels now written (empty when nothing was), so the page can open the first new tab. */
+  async function write(platforms: string[], tokens: RepurposeQuoteTokens, how: "add" | "again" | "update"): Promise<string[]> {
+    if (busyRef.current || !orig || !text.trim() || platforms.length === 0) return [];
     busyRef.current = true;
     setBusy("writing");
     setNotice(null);
     try {
-      // the words on the server are the words the writers see: save first, so an edit is not lost to the write
-      if (batchId && !(await persist())) return false;
+      // the words on the server are the words the writers see: the draft is made (or saved) first, so an edit is not lost to the write
+      const id = await ensureBatch();
+      if (!id || !(await persist())) return [];
+      const sentText = live.current.text.trim();
       const res = await repurpose(
         {
-          source: { type: "ad_hoc", title: postTitle(text) ?? "Post", text: text.trim(), hasMedia: orig.mediaUrls.length > 0, ...(orig.mediaUrls.length > 0 ? { mediaUrls: orig.mediaUrls } : {}) },
+          source: { type: "ad_hoc", title: postTitle(sentText) ?? "Post", text: sentText, hasMedia: orig.mediaUrls.length > 0, ...(orig.mediaUrls.length > 0 ? { mediaUrls: orig.mediaUrls } : {}) },
           platforms,
           // the fit row is for the first press only: it is one answer to one question, and a second press would be short-circuited by it
-          ...(!batchId && fitQuery.data?.platformFitId && how === "add" ? { platformFitId: fitQuery.data.platformFitId } : {}),
-          create: {
-            ...(batchId ? { batchId } : { originalChannel: orig.platform, ...(orig.mediaUrls.length > 0 ? { originalMediaUrls: orig.mediaUrls } : {}) }),
-            originalText: text.trim(),
-            originalHash: curHash,
-          },
+          ...(how === "add" && fitQuery.data?.platformFitId && live.current.versions.length === 0 ? { platformFitId: fitQuery.data.platformFitId } : {}),
+          create: { batchId: id, originalText: sentText, originalHash: originalHash(sentText) },
         },
         tokens,
       );
-      const written = new Set(res.adaptations.map((a) => a.platform));
-      if (res.blogDrafts.length > 0) setArticles((a) => [...a.filter((x) => !res.blogDrafts.some((b) => b.channel === x.channel)), ...res.blogDrafts]);
+      const written = [...new Set(res.adaptations.map((a) => a.platform))];
       for (const f of res.failedPlatforms) toast.error(`${channelName(f.platform)} could not be written. You were not charged for it.`);
-      if (!res.socialPostId || written.size === 0) {
-        if (res.blogDrafts.length > 0) toast.success(`${res.blogDrafts.map((b) => channelName(b.channel)).join(" and ")} article written. It is waiting in Needs your OK.`);
-        else if (res.failedPlatforms.length === 0) toast.info("Nothing was written. You were not charged.");
-        return res.blogDrafts.length > 0;
+      if (written.length === 0) {
+        if (res.failedPlatforms.length === 0) toast.info("Nothing was written. You were not charged.");
+        return [];
       }
-      const wasNew = !batchId;
-      const id = res.socialPostId;
-      // a post already scheduled or published before it had a batch: its state is told to the new batch (the scheduler item is the proof)
-      if (wasNew && orig.state !== "draft" && orig.scheduledItemId) {
-        await contentCreate.record(id, orig.platform, { state: orig.state === "published" ? "published" : "scheduled", itemId: orig.scheduledItemId }).catch(() => undefined);
-      }
-      adoptBatch(id);
-      await refetchBatch(id);
+      await refetchBatch(id, new Set(written));
       void qc.invalidateQueries({ queryKey: ["content-create-latest"] });
-      toast.success(
-        how === "add" ? `${written.size} version${written.size === 1 ? "" : "s"} written` : how === "again" ? `${channelName([...written][0]!)} written again` : `${channelName([...written][0]!)} updated from the original`,
-      );
-      return true;
+      toast.success(how === "add" ? `${written.length} version${written.length === 1 ? "" : "s"} written` : how === "again" ? `${channelName(written[0]!)} written again` : `${channelName(written[0]!)} updated from the original`);
+      return written;
     } catch (e) {
       toast.error(`${say(e, "Couldn't write the versions")}. ${e instanceof ApiError && e.code === "QUOTE_NOT_HONOURED" ? "The price changed: look at it again. " : ""}You were not charged.`);
       if (e instanceof ApiError && e.code === "QUOTE_NOT_HONOURED") void qc.resetQueries({ queryKey: ["repurpose-quote"] });
-      return false;
+      return [];
     } finally {
       busyRef.current = false;
       setBusy("idle");
@@ -392,9 +442,10 @@ export function useCreateSession({ seedText, batchParam, onBatch }: { seedText: 
   }
 
   async function remove(platform: string) {
-    if (!batchId) return;
+    const id = batchRef.current;
+    if (!id) return;
     try {
-      await contentCreate.remove(batchId, platform);
+      await contentCreate.remove(id, platform);
       setVersions((vs) => vs.filter((v) => v.platform !== platform));
       toast.success(`${channelName(platform)} version removed. The others are unchanged.`);
     } catch (e) {
@@ -408,27 +459,31 @@ export function useCreateSession({ seedText, batchParam, onBatch }: { seedText: 
     if (!v) map.current.set(k, (v = createKeyKeeper()));
     return v;
   };
-  const targetsOf = (only?: string[]) => schedulable(all).filter((v) => !only || only.includes(v.platform));
-  const sourceFor = (v: PageVersion): CommitPlanRequest["source"] => ({ sourceType: "ad_hoc", sourceTextHash: sourceTextHash(`${v.platform}|${v.text}|${(v.thread ?? []).join("|")}|${v.mediaUrls.join(",")}`) });
+  /** The versions a press acts on: the ones the merchant confirmed (`only`), still to go out, and for the original only when it has words. */
+  const targetsOf = (only?: string[]) => schedulable(live.current.orig ? [{ ...live.current.orig, text: live.current.text }, ...live.current.versions] : live.current.versions).filter((v) => (!only || only.includes(v.platform)) && (!v.original || v.text.trim() !== ""));
+  /** The scheduler's own record of where a post came from: this draft. Recording a version's state later needs the item's plan to name it. */
+  const sourceFor = (v: PageVersion, id: string): CommitPlanRequest["source"] => ({ sourceType: "social_post", sourceRef: id, sourceTextHash: sourceTextHash(`${v.platform}|${v.text}|${(v.thread ?? []).join("|")}|${v.mediaUrls.join(",")}`) });
 
-  /** Record what the scheduler item says about a version, on the batch (when there is one) and on the page. */
+  /** Record what the scheduler item says about a version, on the batch and on the page. */
   async function recordFor(v: PageVersion, state: "scheduled" | "published" | "failed", itemId: string, reason?: string, when?: string) {
     const patch: Partial<PageVersion> = { state, scheduledItemId: itemId, failReason: state === "failed" ? (reason ?? null) : null, ...(when ? { scheduledAt: when } : {}) };
     if (v.original) patchOrig(patch);
     else patchVersion(v.platform, patch);
-    if (!batchId) return;
-    await contentCreate.record(batchId, v.platform, { state, itemId, ...(reason ? { reason } : {}) }).catch(() => toast.error(`${channelName(v.platform)} went out, but its mark on this draft could not be saved. Reload the page to see it.`));
+    const id = batchRef.current;
+    if (!id) return;
+    await contentCreate.record(id, v.platform, { state, itemId, ...(reason ? { reason } : {}) }).catch(() => toast.error(`${channelName(v.platform)} went out, but its mark on this draft could not be saved. Reload the page to see it.`));
   }
 
   async function schedule(only?: string[]) {
     if (busyRef.current) return;
-    const targets = targetsOf(only);
-    if (targets.length === 0) return;
+    if (targetsOf(only).length === 0) return;
     busyRef.current = true;
     setBusy("scheduling");
     setNotice(null);
     try {
-      if (!(await persist())) return;
+      const id = await ensureBatch();
+      if (!id || !(await persist())) return;
+      const targets = targetsOf(only);
       const done: string[] = [];
       const failed: Array<{ name: string; why: string }> = [];
       await Promise.all(
@@ -439,7 +494,7 @@ export function useCreateSession({ seedText, batchParam, onBatch }: { seedText: 
           const wrong = ch ? (versionProblems(ch, v, linkedinReady)[0] ?? timeProblem(v.time, new Date())) : "That channel cannot be sent from here.";
           if (!ch || !when || wrong) return void failed.push({ name, why: wrong ?? "Pick a date and time." });
           const channels = versionChannel(ch, v, author);
-          const body: CommitPlanRequest = { title: postTitle(v.text), source: sourceFor(v), channels, staggerStrategy: "synchronized", canonicalScheduledAtUtc: when, timezone: detectTimezone() };
+          const body: CommitPlanRequest = { title: postTitle(v.text), source: sourceFor(v, id), channels, staggerStrategy: "synchronized", canonicalScheduledAtUtc: when, timezone: detectTimezone() };
           const keeper = keeperFor(scheduleKeys, v.platform);
           try {
             const plan = await scheduler.commitPlan(body, { idempotencyKey: keeper.keyFor(body) });
@@ -455,6 +510,7 @@ export function useCreateSession({ seedText, batchParam, onBatch }: { seedText: 
         }),
       );
       void qc.invalidateQueries({ queryKey: ["scheduler:items"] });
+      void qc.invalidateQueries({ queryKey: ["content-create-latest"] });
       if (failed.length === 0) {
         toast.success(`${done.length} version${done.length === 1 ? "" : "s"} scheduled. They are on your calendar.`);
       } else {
@@ -467,38 +523,49 @@ export function useCreateSession({ seedText, batchParam, onBatch }: { seedText: 
   }
 
   // ── Publish now ──
-  /** One plan for this press (this minute), each version sent on its own; what each said is recorded on the version. */
-  async function publish(only?: string[]) {
-    if (busyRef.current) return;
-    const targets = targetsOf(only);
-    if (targets.length === 0) return;
+  /** The channels the line above the tabs is about: this press's, plus any one sent again since. */
+  const pressKeys = useRef(new Set<string>());
+
+  /**
+   * One plan for this press (this minute), each version sent on its own; what each said is recorded on the version. `again` is a retry of one version: it joins the line already showing
+   * instead of replacing it. Returns whether a plan was committed (a refusal shows its own words and changes nothing: a failed version stays failed).
+   */
+  async function publish(only?: string[], again = false): Promise<boolean> {
+    if (busyRef.current) return false;
+    if (targetsOf(only).length === 0) return false;
     busyRef.current = true;
     setBusy("publishing");
-    setNotice(null);
+    if (!again) setNotice(null);
     pollTries.current = 0;
     try {
-      if (!(await persist())) return;
+      const id = await ensureBatch();
+      if (!id || !(await persist())) return false;
+      const targets = targetsOf(only);
       const channels: CommitPlanRequest["channels"] = [];
       for (const v of targets) {
         const ch = asComposeChannel(v.platform);
         if (!ch || versionProblems(ch, v, linkedinReady).length > 0) continue;
         channels.push(...versionChannel(ch, v, author));
       }
-      if (channels.length === 0) return;
+      if (channels.length === 0) return false;
       const key = targets.map((v) => v.platform).join("+");
       let plan;
       try {
-        plan = await commitNow({ fingerprint: JSON.stringify(channels), keeper: keeperFor(nowKeys, key), title: postTitle(targets[0]!.text), source: sourceFor(targets[0]!), channels });
+        plan = await commitNow({ fingerprint: JSON.stringify(channels), keeper: keeperFor(nowKeys, key), title: postTitle(targets[0]!.text), source: sourceFor(targets[0]!, id), channels });
       } catch (e) {
         setNotice({
           tone: "warn",
           bold: "Nothing was published.",
           rest: isRefusal(e) ? `${say(e, "The post was not accepted")}. Your text is still here.` : "We could not confirm whether it was made. Press Publish now again: it will not make a second post. Your text is still here.",
+          ...(again ? { retry: only } : {}),
         });
-        return;
+        return false;
       }
+      if (!again) pressKeys.current = new Set(targets.map((v) => v.platform));
+      else for (const v of targets) pressKeys.current.add(v.platform);
       const result = await sendAllNow(plan);
       await settleEntries(targets, result.planId, result.entries);
+      return true;
     } finally {
       busyRef.current = false;
       setBusy("idle");
@@ -517,11 +584,14 @@ export function useCreateSession({ seedText, batchParam, onBatch }: { seedText: 
       else await recordFor(v, "scheduled", e.itemId);
     }
     void qc.invalidateQueries({ queryKey: ["scheduler:items"] });
-    describeNow(entries);
+    void qc.invalidateQueries({ queryKey: ["content-create-latest"] });
+    describeNow();
     setPollTick((n) => n + 1);
   }
 
-  function describeNow(entries: NowEntry[]) {
+  /** The one line above the tabs, from what the channels of this press last said. */
+  function describeNow() {
+    const entries = [...sent.current.entries()].filter(([k]) => pressKeys.current.has(k)).map(([, v]) => v.entry);
     const nameOf = (e: NowEntry) => channelName(versionKeyOfChannel(e.channel));
     const published = entries.filter((e) => e.state === "published").map(nameOf);
     const bad = entries.filter((e) => e.state === "failed" || e.state === "unsent");
@@ -538,75 +608,81 @@ export function useCreateSession({ seedText, batchParam, onBatch }: { seedText: 
     });
   }
 
-  // an item still being sent, or waiting to retry, is read back a few times so the line follows it
+  // an item still being sent, or waiting to retry, is read back a few times so the line follows it: ONE read per plan, and a failed read never stops the next
   useEffect(() => {
-    const queued = [...sent.current.values()].filter((s) => s.entry.state === "queued");
+    const queued = [...sent.current.entries()].filter(([, s]) => s.entry.state === "queued");
     if (queued.length === 0 || busy !== "idle" || pollTries.current >= settlePolling.tries) return;
     const t = setTimeout(async () => {
       pollTries.current += 1;
-      const planId = queued[0]!.planId;
-      const next = await refreshQueued({ planId, entries: queued.map((q) => q.entry) });
-      let changed = false;
-      for (const e of next.entries) {
-        const key = versionKeyOfChannel(e.channel);
-        const before = sent.current.get(key);
-        if (before && before.entry.state !== e.state) {
-          sent.current.set(key, { planId, entry: e });
-          changed = true;
-          const v = all.find((x) => x.platform === key);
-          if (v) await recordFor(v, e.state === "published" ? "published" : e.state === "failed" ? "failed" : "scheduled", e.itemId, e.state === "failed" ? e.message : undefined);
+      try {
+        const byPlan = new Map<string, NowEntry[]>();
+        for (const [, q] of queued) byPlan.set(q.planId, [...(byPlan.get(q.planId) ?? []), q.entry]);
+        let changed = false;
+        for (const [planId, entries] of byPlan) {
+          const next = await refreshQueued({ planId, entries });
+          for (const e of next.entries) {
+            const key = versionKeyOfChannel(e.channel);
+            const before = sent.current.get(key);
+            if (!before || before.entry.state === e.state) continue;
+            sent.current.set(key, { planId, entry: e });
+            changed = true;
+            const v = [live.current.orig, ...live.current.versions].find((x) => x?.platform === key);
+            if (v) await recordFor(v, e.state === "published" ? "published" : e.state === "failed" ? "failed" : "scheduled", e.itemId, e.state === "failed" ? e.message : undefined);
+          }
         }
+        if (changed) describeNow();
+      } catch {
+        // the next read tries again; the line keeps what it last said
+      } finally {
+        setPollTick((n) => n + 1);
       }
-      if (changed) describeNow([...sent.current.values()].map((s) => s.entry));
-      setPollTick((n) => n + 1);
     }, settlePolling.delayMs);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the poll follows the tick; the helpers read refs and the latest state through closures re-made each render
   }, [pollTick, busy]);
 
-  /** Send only this version again: an item that never reached the api is sent again, one the provider refused is published as a new post for this channel only. */
+  /** Send only this version again: an item that never reached the api is sent again, one the provider refused is published as a new post for this channel only. A refusal says why and leaves the version as it was. */
   async function retry(platform: string) {
     const held = sent.current.get(platform);
-    const v = all.find((x) => x.platform === platform);
+    const v = [live.current.orig, ...live.current.versions].find((x) => x?.platform === platform);
     if (!v || busyRef.current) return;
     if (held && (held.entry.state === "unsent" || held.entry.state === "queued")) {
       busyRef.current = true;
       setBusy("publishing");
       try {
         const next = await sendNow(held.planId, held.entry);
+        pressKeys.current.add(platform);
         await settleEntries([v], held.planId, [next]);
-        // the other channels' lines stay: say all of them
-        describeNow([...sent.current.values()].map((s) => s.entry));
+      } catch (e) {
+        setNotice({ tone: "warn", bold: `${channelName(platform)} did not go out.`, rest: `${say(e, "The calendar did not accept it")}. Nothing was posted there.`, retry: [platform] });
       } finally {
         busyRef.current = false;
         setBusy("idle");
       }
       return;
     }
-    sent.current.delete(platform);
+    // a refused one is a new post: the old plan's key and entry are dropped only once the new plan is committed
     nowKeys.current.delete(platform);
-    patchVersionOrOrig(v, { state: "draft", failReason: null });
-    await publish([platform]);
-    describeNow([...sent.current.values()].map((s) => s.entry));
+    await publish([platform], true);
   }
-  const patchVersionOrOrig = (v: PageVersion, patch: Partial<PageVersion>) => (v.original ? patchOrig(patch) : patchVersion(v.platform, patch));
 
   function startNew() {
     sent.current.clear();
+    pressKeys.current.clear();
     scheduleKeys.current.clear();
     nowKeys.current.clear();
     hydrated.current = false;
-    setBatchId(null);
+    setMadeHere(null);
+    setBatch(null);
     onBatch(null);
     setOrig(null);
     setVersions([]);
-    setArticles([]);
     setNotice(null);
     setTextState("");
   }
 
   const continueDraft = !batchId && !batchParam && latest.data?.draft && text.trim() === "" ? { id: latest.data.draft.id, versions: latest.data.draft.versions } : null;
-  const loadError = batchParam && batchQuery.isError ? { message: say(batchQuery.error, "That draft could not be opened"), retry: () => void batchQuery.refetch() } : batchParam && batchQuery.data && !batchQuery.data.create ? { message: "That is not a Create draft", retry: () => onBatch(null) } : null;
+  const loadError = batchParam && madeHere !== batchParam && batchQuery.isError ? { message: say(batchQuery.error, "That draft could not be opened"), retry: () => void batchQuery.refetch() } : batchParam && batchQuery.data && !batchQuery.data.create ? { message: "That is not a Create draft", retry: () => onBatch(null) } : null;
 
   return {
     text,
@@ -618,11 +694,10 @@ export function useCreateSession({ seedText, batchParam, onBatch }: { seedText: 
     integrationsPending: integrations.isPending,
     batchId,
     loadError,
-    loading: !!batchParam && batchQuery.isPending,
+    loading: !!batchParam && madeHere !== batchParam && batchQuery.isPending,
     curHash,
     stale,
     fit: { rows, recommendations: fitQuery.data?.recommendations ?? [], platformFitId: fitQuery.data?.platformFitId, pending: fitQuery.isFetching, failed: fitQuery.isError },
-    articles,
     notice,
     busy,
     continueDraft,
@@ -639,7 +714,7 @@ export function useCreateSession({ seedText, batchParam, onBatch }: { seedText: 
     remove,
     saveDraft,
     schedule,
-    publish,
+    publish: (only) => publish(only),
     retry,
     dismissNotice: () => setNotice(null),
     startNew,

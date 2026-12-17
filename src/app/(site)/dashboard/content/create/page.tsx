@@ -28,7 +28,14 @@ function Create() {
   const label = params?.get("label") ?? undefined;
   const batch = params?.get("batch") ?? null;
   // the draft's id lives in the address so a reload or a shared link comes back to it; the page keeps its own state, so this replaces without a navigation
-  const onBatch = (id: string | null) => router.replace(id ? `${path}?batch=${encodeURIComponent(id)}` : path, { scroll: false });
+  // the other parameters (`text`, `label`, a campaign's own) stay as they were: only `batch` is added or taken off
+  const onBatch = (id: string | null) => {
+    const next = new URLSearchParams(params?.toString() ?? "");
+    if (id) next.set("batch", id);
+    else next.delete("batch");
+    const query = next.toString();
+    router.replace(query ? `${path}?${query}` : path, { scroll: false });
+  };
   return (
     <PageShell width="wide">
       <Link href={CONTENT_HOME} className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground">

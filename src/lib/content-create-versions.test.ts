@@ -75,6 +75,12 @@ describe("what goes to the scheduler", () => {
     expect((x!.payload as { threadParts?: string[] }).threadParts).toBeUndefined();
     expect((x!.payload as { firstComment?: string }).firstComment).toBeUndefined();
   });
+  it("names an X thread part over 280, whatever the first post says, and passes a thread whose parts fit", () => {
+    const long = "y".repeat(281);
+    expect(versionProblems("x", { text: "ok", mediaUrls: [], thread: ["fine", long] }, true)).toEqual(["Thread part 2 is 281 characters. X allows 280."]);
+    expect(versionProblems("x", { text: "ok", mediaUrls: [], thread: ["fine", "also fine"] }, true)).toEqual([]);
+    expect(versionProblems("linkedin", { text: "ok", mediaUrls: [], thread: [long] }, true)).toEqual([]);
+  });
   it("maps the scheduler's LinkedIn key back to the version's channel", () => {
     expect(versionKeyOfChannel("linkedin_org")).toBe("linkedin");
     expect(versionKeyOfChannel("instagram")).toBe("instagram");

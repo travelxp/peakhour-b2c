@@ -9,22 +9,23 @@ import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { originalHash } from "@/lib/content-create-versions";
+import { settlePolling } from "@/lib/scheduler/publish-now";
 
 const TEXT = "Fresh bread is out of the oven this morning.";
 const h = vi.hoisted(() => ({
-  get: vi.fn(), latest: vi.fn(), save: vi.fn(), remove: vi.fn(), record: vi.fn(),
+  get: vi.fn(), create: vi.fn(), refresh: vi.fn(), latest: vi.fn(), save: vi.fn(), remove: vi.fn(), record: vi.fn(),
   repurpose: vi.fn(), quote: vi.fn(), recommend: vi.fn(),
   commitPlan: vi.fn(), commitNow: vi.fn(), sendAllNow: vi.fn(), sendNow: vi.fn(),
   toastError: vi.fn(), toastSuccess: vi.fn(),
 }));
 
 vi.mock("sonner", () => ({ toast: { success: h.toastSuccess, info: vi.fn(), error: h.toastError, warning: vi.fn() } }));
-vi.mock("@/lib/api/content-create", () => ({ contentCreate: { get: h.get, latest: h.latest, save: h.save, remove: h.remove, record: h.record } }));
+vi.mock("@/lib/api/content-create", () => ({ contentCreate: { create: h.create, get: h.get, latest: h.latest, save: h.save, remove: h.remove, record: h.record } }));
 vi.mock("@/lib/api/repurpose", () => ({ repurpose: h.repurpose, repurposeQuote: h.quote, recommendPlatforms: h.recommend }));
 vi.mock("@/lib/api/x", () => ({ xApi: { quote: vi.fn(async () => ({ total: 12 })) } }));
 vi.mock("@/lib/api/content", () => ({ createDraft: vi.fn() }));
 vi.mock("@/lib/scheduler/client", () => ({ scheduler: { commitPlan: h.commitPlan } }));
-vi.mock("@/lib/scheduler/publish-now", async (orig) => ({ ...(await orig<typeof import("@/lib/scheduler/publish-now")>()), commitNow: h.commitNow, sendAllNow: h.sendAllNow, sendNow: h.sendNow, refreshQueued: vi.fn() }));
+vi.mock("@/lib/scheduler/publish-now", async (orig) => ({ ...(await orig<typeof import("@/lib/scheduler/publish-now")>()), commitNow: h.commitNow, sendAllNow: h.sendAllNow, sendNow: h.sendNow, refreshQueued: h.refresh }));
 vi.mock("@/components/scheduler/use-best-times", () => ({ useBestTimes: () => ({}) }));
 vi.mock("@/components/composer", () => ({ DrivePicker: () => null }));
 vi.mock("@/app/(site)/dashboard/content/linkedin/_components/composer-identity", () => ({ useLinkedInIdentity: () => ({ data: undefined }) }));
@@ -81,15 +82,17 @@ const batch = (versions: Array<Record<string, unknown>> = [version("x")]) => ({
   create: { originalText: TEXT, originalHash: originalHash(TEXT), versions: [version("facebook", { original: true, text: TEXT, whatChanged: null, writtenFromHash: null }), ...versions] },
 });
 
+let qcCurrent: QueryClient;
+function render(batchParam: string | null) {
+  root.render(
+    <QueryClientProvider client={qcCurrent}>
+      <CreateWorkspace seedText={batchParam ? "" : TEXT} batchParam={batchParam} onBatch={onBatch} />
+    </QueryClientProvider>,
+  );
+}
 async function mount(batchParam: string | null = null) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  await act(async () => {
-    root.render(
-      <QueryClientProvider client={qc}>
-        <CreateWorkspace seedText={batchParam ? "" : TEXT} batchParam={batchParam} onBatch={onBatch} />
-      </QueryClientProvider>,
-    );
-  });
+  qcCurrent = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  await act(async () => render(batchParam));
   await settle();
 }
 
@@ -98,10 +101,13 @@ beforeEach(() => {
   document.body.appendChild(host);
   root = createRoot(host);
   for (const m of Object.values(h)) m.mockReset();
+  settlePolling.delayMs = 0;
   h.recommend.mockResolvedValue({ recommendations: [] });
   h.quote.mockImplementation(async (channels: string[]) => quoteFor(channels));
   h.latest.mockResolvedValue({ draft: null });
   h.save.mockResolvedValue({ id: "b1", edited: [] });
+  h.create.mockResolvedValue({ id: "b1" });
+  onBatch.mockReset();
   h.record.mockResolvedValue({});
 });
 afterEach(() => {
@@ -127,13 +133,16 @@ describe("Repurpose", () => {
     await click(button(/^Repurpose$/));
     await click(all('[role="checkbox"]').find((c) => c.id === "rp-x"));
     await click(button(/Write 1 version/));
+    expect(h.create).toHaveBeenCalledWith({ originalChannel: "facebook", originalText: TEXT, originalHash: originalHash(TEXT) });
     expect(h.repurpose).toHaveBeenCalledTimes(1);
     const [req, tokens] = h.repurpose.mock.calls[0]!;
     expect(req.platforms).toEqual(["x"]);
-    expect(req.create).toMatchObject({ originalText: TEXT, originalHash: originalHash(TEXT), originalChannel: "facebook" });
+    expect(req.create).toEqual({ batchId: "b1", originalText: TEXT, originalHash: originalHash(TEXT) });
     expect(tokens).toEqual({ posts: "tok-posts" });
     expect(onBatch).toHaveBeenCalledWith("b1");
     expect(tab(/^X/)).toBeTruthy();
+    // the first newly written tab opens
+    expect(tab(/^X/)!.getAttribute("aria-selected")).toBe("true");
   });
 
   it("does not offer a price-less press when the quote could not be read", async () => {
@@ -285,5 +294,144 @@ describe("Publish now", () => {
     expect(h.sendAllNow).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain("Nothing was published");
     expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your post"]')!.value).toBe(TEXT);
+  });
+});
+
+describe("round 1 review: the first Repurpose, typing while it writes", () => {
+  it("★does not flash the loading page or read the draft twice when the address catches up with the draft the page just made", async () => {
+    h.repurpose.mockResolvedValue({ socialPostId: "b1", adaptations: [{ platform: "x" }], blogDrafts: [], failedPlatforms: [] });
+    h.get.mockResolvedValue(batch());
+    await mount();
+    await click(button(/^Repurpose$/));
+    await click(all('[role="checkbox"]').find((c) => c.id === "rp-x"));
+    await click(button(/Write 1 version/));
+    expect(onBatch).toHaveBeenCalledWith("b1");
+    // the page's address catches up with the draft it made
+    await act(async () => render("b1"));
+    await settle();
+    expect(h.get).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[aria-label="Loading Create"]')).toBeNull();
+    expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="X post"]')!.value).toBe("x words");
+  });
+
+  it("★keeps what the merchant types in the original while a write is running (only the written channel is replaced)", async () => {
+    let finish: (v: unknown) => void = () => undefined;
+    h.get.mockResolvedValue(batch());
+    h.repurpose.mockImplementation(() => new Promise((r) => { finish = r; }));
+    await mount("b1");
+    await click(tab(/^X/));
+    const write = button(/Write again/);
+    await act(async () => { write!.click(); });
+    await settle();
+    await click(tab(/Facebook/));
+    typeInto(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your post"]')!, `${TEXT} Come early.`);
+    await act(async () => finish({ socialPostId: "b1", adaptations: [{ platform: "x" }], blogDrafts: [], failedPlatforms: [] }));
+    await settle();
+    expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your post"]')!.value).toBe(`${TEXT} Come early.`);
+  });
+});
+
+describe("round 1 review: Schedule and Publish act on what was confirmed", () => {
+  it("never saves or sends an empty original: nothing is committed and the merchant is told", async () => {
+    h.get.mockResolvedValue(batch([version("x")]));
+    await mount("b1");
+    typeInto(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your post"]')!, "   ");
+    await click(button(/^Schedule$/));
+    await click(all("button").filter((b) => b.textContent === "Schedule").pop());
+    expect(h.save).not.toHaveBeenCalled();
+    expect(h.commitPlan).not.toHaveBeenCalled();
+    expect(h.toastError).toHaveBeenCalledWith(expect.stringContaining("Write the post first"));
+  });
+
+  it("makes the draft first when there is none, so the original can be scheduled, and points the calendar post at it", async () => {
+    h.commitPlan.mockResolvedValue({ planId: "p", scheduledItemIds: ["item-fb"], requestId: "r", resolvedTimes: [] });
+    await mount();
+    await click(button(/^Schedule$/));
+    await click(all("button").filter((b) => b.textContent === "Schedule").pop());
+    expect(h.create).toHaveBeenCalledTimes(1);
+    expect(h.commitPlan.mock.calls[0]![0].source).toMatchObject({ sourceType: "social_post", sourceRef: "b1" });
+    expect(h.record).toHaveBeenCalledWith("b1", "facebook", { state: "scheduled", itemId: "item-fb" });
+  });
+});
+
+describe("round 1 review: X threads", () => {
+  const thread = (parts: string[]) => batch([version("x", { thread: parts })]);
+
+  it("★names the thread part that is over 280 and stops Publish now, whatever the first post says", async () => {
+    h.get.mockResolvedValue(thread(["short", "y".repeat(300)]));
+    await mount("b1");
+    await click(tab(/^X/));
+    expect(host.textContent).toContain("Thread part 2 is 300 characters. X allows 280.");
+    await click(button(/^Publish now$/));
+    expect((all("button").filter((b) => b.textContent === "Publish now").pop() as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("★edits each part in its own box (a new line stays in the part), adds a part and removes one", async () => {
+    h.get.mockResolvedValue(thread(["one", "two"]));
+    await mount("b1");
+    await click(tab(/^X/));
+    const part = (i: number) => host.querySelector<HTMLTextAreaElement>(`#x-thread-${i}`)!;
+    expect([part(0).value, part(1).value]).toEqual(["one", "two"]);
+    typeInto(part(0), "one\nstill part one");
+    expect(part(0).value).toBe("one\nstill part one");
+    expect(host.querySelector("#x-thread-2")).toBeNull();
+    await click(button(/Add a part/));
+    expect(host.querySelector("#x-thread-2")).toBeTruthy();
+    await click(button(/Remove part 2/));
+    expect(host.querySelector("#x-thread-2")).toBeNull();
+    expect(part(1).value).toBe("");
+  });
+});
+
+describe("round 1 review: sending one version again", () => {
+  const failed = [
+    { channel: "facebook", itemId: "i-fb", state: "published", message: "" },
+    { channel: "x", itemId: "i-x", state: "failed", message: "X refused the post" },
+  ];
+  async function publishWithXFailed() {
+    h.get.mockResolvedValue(batch([version("x")]));
+    h.commitNow.mockResolvedValueOnce({ planId: "pl", scheduledItemIds: ["i-fb", "i-x"] });
+    h.sendAllNow.mockResolvedValueOnce({ planId: "pl", entries: failed });
+    await mount("b1");
+    await click(button(/^Publish now$/));
+    await click(all("button").filter((b) => b.textContent === "Publish now").pop());
+  }
+
+  it("★a refused retry shows its reason, the version stays failed (it is not set back to a draft first) and Try again is still there", async () => {
+    await publishWithXFailed();
+    const { ApiError } = await import("@/lib/api");
+    h.commitNow.mockRejectedValueOnce(new ApiError("X_LINKS_OFF", "Posts with links are off for X", 409));
+    await click(button(/Try X again/));
+    expect(h.commitNow).toHaveBeenCalledTimes(2);
+    expect(document.body.textContent).toContain("Posts with links are off for X");
+    expect(button(/Try X again/)).toBeTruthy();
+    await click(tab(/^X/));
+    expect(host.textContent).toContain("Did not go out");
+  });
+
+  it("a retry that goes through joins the line: Facebook stays published, X is published, and only the retried channel was sent", async () => {
+    await publishWithXFailed();
+    h.commitNow.mockResolvedValueOnce({ planId: "pl2", scheduledItemIds: ["i-x2"] });
+    h.sendAllNow.mockResolvedValueOnce({ planId: "pl2", entries: [{ channel: "x", itemId: "i-x2", state: "published", message: "" }] });
+    await click(button(/Try X again/));
+    expect(h.commitNow.mock.calls[1]![0].channels.map((c: { channel: string }) => c.channel)).toEqual(["x"]);
+    expect(document.body.textContent).toContain("Everything is published");
+    expect(button(/Try X again/)).toBeUndefined();
+  });
+});
+
+describe("round 1 review: following a queued send", () => {
+  it("reads each plan once (all its queued entries together) and keeps going after a failed read", async () => {
+    h.get.mockResolvedValue(batch([version("x")]));
+    h.commitNow.mockResolvedValue({ planId: "pl", scheduledItemIds: ["i-fb", "i-x"] });
+    h.sendAllNow.mockResolvedValue({ planId: "pl", entries: [{ channel: "facebook", itemId: "i-fb", state: "queued", message: "" }, { channel: "x", itemId: "i-x", state: "queued", message: "" }] });
+    h.refresh.mockRejectedValueOnce(new Error("blip")).mockResolvedValue({ planId: "pl", entries: [{ channel: "facebook", itemId: "i-fb", state: "published", message: "" }, { channel: "x", itemId: "i-x", state: "published", message: "" }] });
+    await mount("b1");
+    await click(button(/^Publish now$/));
+    await click(all("button").filter((b) => b.textContent === "Publish now").pop());
+    await settle(12);
+    expect(h.refresh.mock.calls.length).toBeGreaterThanOrEqual(2);
+    for (const [arg] of h.refresh.mock.calls) expect(arg.entries).toHaveLength(2);
+    expect(document.body.textContent).toContain("Everything is published");
   });
 });
