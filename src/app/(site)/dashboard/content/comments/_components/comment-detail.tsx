@@ -1,7 +1,7 @@
 "use client";
 
 import { newActionKey } from "@/lib/api";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -43,8 +43,6 @@ export interface DetailProps {
   canAct: boolean;
   /** "Peakhour spots a reply you repeat", for this person's last send. */
   repeat: RepeatOffer | null;
-  /** Called once when this comment is opened (an X mention is marked read). */
-  onOpen?: (row: CommentRow) => void;
   onSend: (row: CommentRow, text: string, savedId?: string, authorKey?: string | null) => void;
   onDone: (row: CommentRow) => void;
   onPin: () => void;
@@ -68,9 +66,6 @@ function XSendButton({ disabled, onClick }: { disabled: boolean; onClick: () => 
 export function CommentDetail(p: DetailProps) {
   const { row } = p;
   const qc = useQueryClient();
-  // the page keys this component by the comment, so this runs once as it is opened
-  const { onOpen } = p;
-  useEffect(() => { onOpen?.(row); }, [row, onOpen]);
   const [text, setText] = useState("");
   const [from, setFrom] = useState<{ id: string; title: string; missing: string[] } | null>(null);
   const [drafted, setDrafted] = useState(false);

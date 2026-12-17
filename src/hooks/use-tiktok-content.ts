@@ -44,7 +44,7 @@ export function useTikTokItem(itemId: string | null, enabled: boolean) {
   return useQuery({
     queryKey: ["scheduler:item", "tiktok", itemId],
     enabled: enabled && !!itemId,
-    queryFn: () => scheduler.getItem(itemId!),
+    queryFn: () => scheduler.getItem(itemId!, TIKTOK_CHANNEL),
     staleTime: 30_000,
     refetchOnWindowFocus: false,
     retry: false,

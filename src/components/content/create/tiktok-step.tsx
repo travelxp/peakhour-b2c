@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { useTikTokAvailable, useTikTokItem, useTikTokItems } from "@/hooks/use-tiktok-content";
-import { isSupersededCopy, tiktokStatusView } from "@/lib/tiktok-content-view";
+import { isSupersededCopy, TIKTOK_CHANNEL, tiktokStatusView } from "@/lib/tiktok-content-view";
 import { ApiError } from "@/lib/api";
 
 // The TikTok sheets are heavy and only wanted here when a link asks for TikTok, so they load on demand.
@@ -18,7 +18,8 @@ const TikTokNewPostSheet = dynamic(() => import("@/components/tiktok/tiktok-new-
  *   `?channel=tiktok`  the caption and media sheet; once the post is approved and saved it goes on to the choices.
  *   `?item=<id>`       the choices for a post already saved (Finish on the TikTok page, a Needs your OK link). The sheet opens only for a post that still waits
  *                      for a choice (or that was just saved here); one that is already on TikTok or cancelled gets a short note instead. A post the list does not hold
- *                      is read by its id; one that is not this business's says so ("This post could not be found"), it never shows nothing.
+ *                      is read by its id (asked for as a TikTok post); one that is not this business's, or not a TikTok post, says so ("This post could not be found").
+ * With TikTok not open for the account, a TikTok link says so in a note: a link never shows nothing.
  * `onItem` moves the address to a saved post (or clears it with null); `onNew` goes back to the caption and media step.
  */
 export function TikTokStep({ channel, item, onItem, onNew }: { channel: string | null; item: string | null; onItem: (id: string | null) => void; onNew: () => void }) {
@@ -31,8 +32,25 @@ export function TikTokStep({ channel, item, onItem, onNew }: { channel: string |
   const single = useTikTokItem(item, avail.available && wantsItem && !inList && (items.isSuccess || items.isError));
   // a post the choices sheet opened for stays open while its status moves on (Post turns it to "sending"), so the sheet is not pulled away mid-step
   const [opened, setOpened] = useState<string | null>(null);
-  if (!avail.available || (!wantsNew && !wantsItem)) return null;
-  const target = inList ?? (single.data?.item && !isSupersededCopy(single.data.item) ? single.data.item : null);
+  if (!wantsNew && !wantsItem) return null;
+  if (!avail.available) {
+    if (avail.loading) return null;
+    return (
+      <Dialog open onOpenChange={(o) => !o && onItem(null)}>
+        <DialogContent data-testid="tiktok-step-note">
+          <DialogHeader>
+            <DialogTitle>{avail.error ? "TikTok could not be opened" : "TikTok is not connected"}</DialogTitle>
+            <DialogDescription>{avail.error ? "Something went wrong checking TikTok. Close this and try the link again." : "TikTok is not open for this account yet, so this post cannot be opened here. Connect TikTok first, or ask whoever manages the account."}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button onClick={() => onItem(null)}>Close</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    );
+  }
+  const byId = single.data?.item && single.data.item.channel === TIKTOK_CHANNEL && !isSupersededCopy(single.data.item) ? single.data.item : null;
+  const target = inList ?? byId;
   if (target && tiktokStatusView(target).action !== null && opened !== target._id) setOpened(target._id);
   const choosing = target && (tiktokStatusView(target).action !== null || opened === target._id) ? target : null;
   // the post was read by its id and there is nothing to show: gone (404, or a copy a reschedule replaced), or the read itself failed

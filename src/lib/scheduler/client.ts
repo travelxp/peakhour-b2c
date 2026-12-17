@@ -207,9 +207,9 @@ export const scheduler = {
     );
   },
 
-  /** One item of this business by id (a link may name one the date window of the list does not reach). A 404 when it is not this business's. */
-  getItem(itemId: string) {
-    return api.get<{ item: ScheduledItemDto }>(`/v1/scheduler/items/${encodeURIComponent(itemId)}`);
+  /** One item of this business by id (a link may name one the date window of the list does not reach). A 404 when it is not this business's, or not on `channel` when one is named. */
+  getItem(itemId: string, channel?: string) {
+    return api.get<{ item: ScheduledItemDto }>(`/v1/scheduler/items/${encodeURIComponent(itemId)}`, channel ? { channel } : undefined);
   },
 
   getPlan(planId: string) {

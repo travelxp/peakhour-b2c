@@ -80,33 +80,53 @@ describe("replying to an X mention in Comments", () => {
     expect(x.publish).not.toHaveBeenCalled();
   });
 
-  it("marks the mention read when it is opened, once, and not again when it is answered", async () => {
+  it("opening a mention marks nothing read: it stays in Needs a reply after a refetch", async () => {
     await mount();
+    expect(x.markMentionRead).not.toHaveBeenCalled();
+    await act(async () => { await qc.refetchQueries({ queryKey: ["content-comments", "x"] }); });
+    await settle();
+    expect(x.markMentionRead).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("Do you ship to Pune?");
+    expect(document.body.textContent).toMatch(/Needs a reply\s*1/);
+  });
+
+  it("a sent reply marks the mention read, once", async () => {
+    await mount();
+    await type("Yes.");
+    await act(async () => { btn(/^Send/)!.click(); });
+    await settle();
     expect(x.markMentionRead).toHaveBeenCalledTimes(1);
     expect(x.markMentionRead).toHaveBeenCalledWith("m1");
-    await type("Yes.");
-    await act(async () => { btn(/^Send/)!.click(); });
-    await settle();
-    expect(x.markMentionRead).toHaveBeenCalledTimes(1);
   });
 
-  it("answering marks it read when marking it on open did not go through", async () => {
-    x.markMentionRead.mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ id: "m1", readAt: "x" });
+  it("Done marks it read only once its Undo window has passed; Undo before that keeps it unread", async () => {
+    undoWindow.ms = 60;
     await mount();
+    await act(async () => { btn(/^Done/)!.click(); });
+    await act(async () => { btn(/^Undo/)!.click(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 120)); });
+    expect(x.markMentionRead).not.toHaveBeenCalled();
+    await act(async () => { btn(/^Done/)!.click(); });
+    expect(x.markMentionRead).not.toHaveBeenCalled();
+    await act(async () => { await new Promise((r) => setTimeout(r, 120)); });
     expect(x.markMentionRead).toHaveBeenCalledTimes(1);
-    await type("Yes.");
-    await act(async () => { btn(/^Send/)!.click(); });
-    await settle();
-    expect(x.markMentionRead).toHaveBeenCalledTimes(2);
+    expect(x.markMentionRead).toHaveBeenCalledWith("m1");
   });
 
-  it("marks a mention read when it is marked done without being opened (Mark all done on the thank-yous)", async () => {
+  it("Mark all done on the thank-yous marks them read after the window, and not the one that was only opened", async () => {
+    undoWindow.ms = 30;
     x.listMentions.mockResolvedValue({ mentions: [mention(), mention({ id: "m2", externalId: "tw-2", text: "Thanks!" })] });
     await mount();
-    expect(x.markMentionRead.mock.calls.map((c) => c[0])).toEqual(["m1"]);
     await act(async () => { btn(/Mark all done/)!.click(); });
-    await settle();
-    expect(x.markMentionRead.mock.calls.map((c) => c[0])).toEqual(["m1", "m2"]);
+    await act(async () => { await new Promise((r) => setTimeout(r, 90)); });
+    expect(x.markMentionRead.mock.calls.map((c) => c[0])).toEqual(["m2"]);
+  });
+
+  it("a viewer never marks anything read", async () => {
+    state.role = "viewer";
+    await mount();
+    await act(async () => { await qc.refetchQueries({ queryKey: ["content-comments", "x"] }); });
+    expect(x.markMentionRead).not.toHaveBeenCalled();
   });
 
   it("an already read mention is not marked again", async () => {
@@ -131,6 +151,58 @@ describe("replying to an X mention in Comments", () => {
     expect(keys).toHaveLength(3);
     expect(keys[1]).toBe(keys[0]);
     expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it("the key is dropped when Done or Undo ends the reply: the same words later are a fresh action", async () => {
+    undoWindow.ms = 40;
+    x.publish.mockRejectedValueOnce(new Error("lost")).mockResolvedValue({ id: "t1", text: "ok" });
+    await mount();
+    await type("Yes, we ship.");
+    await act(async () => { btn(/^Send/)!.click(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 120)); });
+    expect(x.publish).toHaveBeenCalledTimes(1);
+    await act(async () => { btn(/^Done/)!.click(); });
+    await act(async () => { btn(/^Undo/)!.click(); });
+    await type("Yes, we ship.");
+    await act(async () => { btn(/^Send/)!.click(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 120)); });
+    const keys = x.publish.mock.calls.map((c) => c[1]["Idempotency-Key"]);
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).not.toBe(keys[0]);
+  });
+
+  const pagedMentions = () => x.listMentions.mockImplementation(async (q: { filter: string; cursor?: string }) => {
+    if (q.filter === "unread") return q.cursor === "u1" ? { mentions: [mention({ id: "u2", externalId: "tw-u2", text: "Second unread?" })], nextCursor: "u2" } : q.cursor === "u2" ? { mentions: [mention({ id: "u3", externalId: "tw-u3", text: "Third unread?" })], nextCursor: null } : { mentions: [mention()], nextCursor: "u1" };
+    return q.cursor ? { mentions: [], nextCursor: null } : { mentions: [mention()], nextCursor: null };
+  });
+
+  it("the cursors live in the query data: a remount inside the stale time keeps Load more", async () => {
+    pagedMentions();
+    await mount();
+    expect(btn(/Load more X mentions/)).toBeDefined();
+    await act(async () => { root.unmount(); });
+    root = createRoot(host);
+    x.listMentions.mockClear();
+    await mount();
+    expect(x.listMentions).not.toHaveBeenCalled();
+    expect(btn(/Load more X mentions/)).toBeDefined();
+  });
+
+  it("a refetch after two Load mores keeps the older rows and the further cursor", async () => {
+    pagedMentions();
+    await mount();
+    await act(async () => { btn(/Load more X mentions/)!.click(); });
+    await settle();
+    await act(async () => { btn(/Load more X mentions/)!.click(); });
+    await settle();
+    expect(document.body.textContent).toContain("Third unread?");
+    expect(btn(/Load more X mentions/)).toBeUndefined();
+    await act(async () => { await qc.refetchQueries({ queryKey: ["content-comments", "x"] }); });
+    await settle();
+    expect(document.body.textContent).toContain("Second unread?");
+    expect(document.body.textContent).toContain("Third unread?");
+    // the cursors paged in are further on than the fresh first page's, so no already loaded page is offered again
+    expect(btn(/Load more X mentions/)).toBeUndefined();
   });
 
   it("loads the unread mentions first and pages both lists, so no mention is out of reach", async () => {

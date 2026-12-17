@@ -30,7 +30,7 @@ import { useAuth } from "@/providers/auth-provider";
 import { COMMENT_CHANNELS, fromLinkedIn, fromX, needsReauth, reauthNotice, setRowAnswered, type CommentChannel, type CommentRow } from "@/lib/content-comments";
 import { loadMetaFeed, loadMoreComments, loadOlderPosts, mergeLoaded, mergeReload, type MetaFeed } from "@/lib/content-comments-meta";
 import { refKey, refOf, settledKeys, sortComments, splitFold, tabOf, undoWindow, type CommentTab, type LocalMark } from "@/lib/comment-view";
-import { patchRows, rowsOf, type Data } from "./_components/cache";
+import { patchRows, rowsOf, type Data, type XFeed } from "./_components/cache";
 import { CommentDetail } from "./_components/comment-detail";
 import { ReadyPanel } from "./_components/ready-panel";
 import { SavedRepliesSheet } from "./_components/saved-replies-sheet";
@@ -93,13 +93,19 @@ function Comments() {
   const writes = useRef(new Map<string, Promise<unknown>>());
   // the Idempotency-Key of an X reply, per comment and text; kept until that reply went, so a retry is the same action
   const xKeys = useRef(new Map<string, Record<string, string>>());
-  // the X mentions already marked read from here (each once)
+  // the X mentions already marked read from here (each once). Only a person who can act marks one, and only once it is answered (or done and past Undo): opening one never does,
+  // since the first comment is opened for you and would leave "Needs a reply" unanswered.
   const xRead = useRef(new Set<string>());
   const markRead = useCallback((row: CommentRow) => {
-    if (row.channel !== "x" || !row.open || xRead.current.has(row.id)) return;
+    if (!canAct || row.channel !== "x" || !row.open || xRead.current.has(row.id)) return;
     xRead.current.add(row.id);
     void xApi.markMentionRead(row.id).catch(() => xRead.current.delete(row.id));
-  }, []);
+  }, [canAct]);
+  // X comments marked Done wait out their Undo window before they are marked read (an Undo then has nothing to undo on X)
+  const doneTimers = useRef(new Map<string, { timer: ReturnType<typeof setTimeout>; row: CommentRow }>());
+  const markReadRef = useRef(markRead);
+  useEffect(() => { markReadRef.current = markRead; }, [markRead]);
+  const dropKeys = useCallback((rowKey: string) => xKeys.current.forEach((_v, k) => { if (k.startsWith(`${rowKey}\n`)) xKeys.current.delete(k); }), []);
   useEffect(() => {
     // sent with `keepalive`, so the browser finishes the post even as the tab goes away
     const flush = () => pending.current.forEach((w) => { clearTimeout(w.timer); void whileKeepalive(() => w.fire()); });
@@ -107,7 +113,10 @@ function Comments() {
     const warn = (e: BeforeUnloadEvent) => { if (pending.current.size > 0) { e.preventDefault(); e.returnValue = ""; } };
     window.addEventListener("pagehide", flush);
     window.addEventListener("beforeunload", warn);
-    return () => { window.removeEventListener("pagehide", flush); window.removeEventListener("beforeunload", warn); flush(); };
+    const timers = doneTimers.current;
+    // leaving the page ends every Undo, so a Done still waiting is final now
+    const settleDone = () => timers.forEach((d) => { clearTimeout(d.timer); markReadRef.current(d.row); });
+    return () => { window.removeEventListener("pagehide", flush); window.removeEventListener("beforeunload", warn); flush(); settleDone(); };
   }, []);
   const say = (text: string, undo?: () => void, key?: string) => setNotice((n) => ({ id: (n?.id ?? 0) + 1, text, undo, ...(key ? { key } : {}) }));
   const identity = useLinkedInIdentity();
@@ -119,7 +128,7 @@ function Comments() {
       await Promise.all(feeds.map(async ({ channel, feed }) => {
         const next = await (kind === "comments" ? loadMoreComments : loadOlderPosts)(engagementFor(channel), channel, feed);
         // merge into the cache as it is now, so a hide made while this loaded is kept
-        qc.setQueryData<Data>(["content-comments", channel], (cur) => (!cur || Array.isArray(cur) ? cur : mergeLoaded(cur, next, feed)));
+        qc.setQueryData<Data>(["content-comments", channel], (cur) => (!cur || Array.isArray(cur) || "xCursors" in cur ? cur : mergeLoaded(cur, next, feed)));
       }));
     },
   });
@@ -133,31 +142,34 @@ function Comments() {
   const reload = async (channel: "facebook" | "instagram") => {
     const fresh = await loadMetaFeed(engagementFor(channel), channel);
     const prev = qc.getQueryData<Data>(["content-comments", channel]);
-    return mergeReload(prev && !Array.isArray(prev) ? prev : undefined, fresh);
+    return mergeReload(prev && !Array.isArray(prev) && !("xCursors" in prev) ? prev : undefined, fresh);
   };
   const li = useQuery({ queryKey: ["content-comments", "linkedin"], enabled: on("linkedin"), staleTime: 60_000, retry: false, queryFn: async () => (await linkedInContentApi.interactions({ filter: "needs_reply", limit: 30 })).rows.map(fromLinkedIn).filter((r): r is CommentRow => !!r) });
-  // X: the unread mentions come first, then the rest; each list keeps its cursor, so "Load more" reaches every mention
-  const [xCursors, setXCursors] = useState<{ unread: string | null; all: string | null }>({ unread: null, all: null });
-  const loadX = async () => {
+  // X: the unread mentions come first, then the rest; each list keeps its cursor IN the query data, so a remount or a refetch keeps "Load more" and the rows paged in
+  const loadX = async (): Promise<XFeed> => {
     const [u, a] = await Promise.all([xApi.listMentions({ filter: "unread", sort: "recent", limit: 30 }), xApi.listMentions({ filter: "all", sort: "recent", limit: 30 })]);
-    setXCursors({ unread: u.nextCursor ?? null, all: a.nextCursor ?? null });
-    return mergeX([], [...u.mentions, ...a.mentions]);
+    const prev = qc.getQueryData<Data>(["content-comments", "x"]);
+    return mergeXReload(prev && !Array.isArray(prev) && "xCursors" in prev ? prev : undefined, mergeX([], [...u.mentions, ...a.mentions]), { unread: u.nextCursor ?? null, all: a.nextCursor ?? null });
   };
   const moreX = useMutation({
     mutationFn: async () => {
+      const cur = qc.getQueryData<Data>(["content-comments", "x"]);
+      if (!cur || Array.isArray(cur) || !("xCursors" in cur)) return;
+      const c = cur.xCursors;
       const [u, a] = await Promise.all([
-        xCursors.unread ? xApi.listMentions({ filter: "unread", sort: "recent", limit: 30, cursor: xCursors.unread }) : null,
-        xCursors.all ? xApi.listMentions({ filter: "all", sort: "recent", limit: 30, cursor: xCursors.all }) : null,
+        c.unread ? xApi.listMentions({ filter: "unread", sort: "recent", limit: 30, cursor: c.unread }) : null,
+        c.all ? xApi.listMentions({ filter: "all", sort: "recent", limit: 30, cursor: c.all }) : null,
       ]);
       const next = [...(u?.mentions ?? []), ...(a?.mentions ?? [])];
-      patchRows(qc, "x", (d) => mergeX(d, next));
-      setXCursors({ unread: u ? (u.nextCursor ?? null) : xCursors.unread, all: a ? (a.nextCursor ?? null) : xCursors.all });
+      // merged into the cache as it is now, so a send or a Done made while this loaded is kept
+      qc.setQueryData<Data>(["content-comments", "x"], (now) => (!now || Array.isArray(now) || !("xCursors" in now) ? now : { rows: mergeX(now.rows, next), xCursors: { unread: u ? (u.nextCursor ?? null) : now.xCursors.unread, all: a ? (a.nextCursor ?? null) : now.xCursors.all } }));
     },
   });
   const x = useQuery({ queryKey: ["content-comments", "x"], enabled: on("x"), staleTime: 60_000, retry: false, queryFn: loadX });
   const fb = useQuery({ queryKey: ["content-comments", "facebook"], enabled: on("facebook"), staleTime: 5 * 60_000, refetchOnWindowFocus: false, retry: false, queryFn: () => reload("facebook") });
   const ig = useQuery({ queryKey: ["content-comments", "instagram"], enabled: on("instagram"), staleTime: 5 * 60_000, refetchOnWindowFocus: false, retry: false, queryFn: () => reload("instagram") });
   const qs = { linkedin: li, x, facebook: fb, instagram: ig };
+  const xFeed = x.data && !Array.isArray(x.data) && "xCursors" in x.data ? x.data : undefined;
   const refetch = (c: CommentChannel) => void qs[c].refetch();
 
   const sources = COMMENT_CHANNELS.filter(on).map((channel) => {
@@ -230,9 +242,9 @@ function Comments() {
       const key = xKeys.current.get(id) ?? newActionKey();
       xKeys.current.set(id, key);
       await xApi.publish({ text, replyToTweetId: t.tweetId! }, key);
-      xKeys.current.delete(id);
+      dropKeys(row.key);
     }
-  }, []);
+  }, [dropKeys]);
 
   const setMark = (key: string, mark: LocalMark | null) => setLocal((cur) => { const n = { ...cur }; if (mark) n[key] = mark; else delete n[key]; return n; });
 
@@ -267,6 +279,7 @@ function Comments() {
       clearTimeout(w.timer);
       pending.current.delete(row.key);
       setMark(row.key, null);
+      dropKeys(row.key);
       say("Reply not sent. Nothing was posted.", undefined, row.key);
     }, row.key);
   };
@@ -274,14 +287,21 @@ function Comments() {
   const markDone = (rows: CommentRow[]) => {
     // the comment stays where it is until you leave the tab, as it does after a send or a hide
     if (rows.length === 1) setPinned(rows[0]!.key);
-    rows.forEach((r) => { setMark(r.key, { done: true }); markRead(r); });
+    rows.forEach((r) => {
+      setMark(r.key, { done: true });
+      dropKeys(r.key);
+      if (r.channel === "x") {
+        const timer = setTimeout(() => { doneTimers.current.delete(r.key); markRead(r); }, undoWindow.ms);
+        doneTimers.current.set(r.key, { timer, row: r });
+      }
+    });
     const writing = rows.map((r) => { const w = commentsApi.setState(refOf(r), "done"); writes.current.set(r.key, w); return w; });
     Promise.all(writing).then(() => void qc.invalidateQueries({ queryKey: ["comment-states"] })).catch(() => {
       rows.forEach((r) => setMark(r.key, null));
       say("That was not saved. Try again.");
     });
     say(rows.length === 1 ? "Marked done." : `${rows.length} comments marked done.`, () => {
-      rows.forEach((r) => setMark(r.key, null));
+      rows.forEach((r) => { setMark(r.key, null); const d = doneTimers.current.get(r.key); if (d) { clearTimeout(d.timer); doneTimers.current.delete(r.key); } });
       // Undo goes out after the write it undoes has finished, so the two never cross on the way
       const reopening = rows.map((r) => {
         const next = (writes.current.get(r.key) ?? Promise.resolve()).catch(() => undefined).then(() => commentsApi.setState(refOf(r), "open"));
@@ -356,7 +376,7 @@ function Comments() {
   const lacking = (["facebook", "instagram"] as const).some((c) => { const d = qs[c].data; return !!d && !Array.isArray(d) && d.failed > 0; });
   const feeds = (["facebook", "instagram"] as const).flatMap((c) => { const d = qs[c].data; return d && !Array.isArray(d) && (app === "all" || app === c) ? [{ channel: c, feed: d as MetaFeed }] : []; });
   const hasMoreComments = feeds.some((f) => f.feed.cursors.length > 0);
-  const hasMoreX = on("x") && (app === "all" || app === "x") && (xCursors.unread !== null || xCursors.all !== null);
+  const hasMoreX = on("x") && (app === "all" || app === "x") && (xFeed?.xCursors.unread != null || xFeed?.xCursors.all != null);
   const hasOlderPosts = feeds.some((f) => !f.feed.exhausted);
 
   const rowByRef = new Map(allRows.map((r) => [refKey(refOf(r)), r] as const));
@@ -439,7 +459,6 @@ function Comments() {
               canAct={canAct}
               repeat={repeat[r.key] ?? null}
               onSend={send}
-              onOpen={markRead}
               onDone={(row) => markDone([row])}
               onPin={() => setPinned(r.key)}
               onRepeatSave={(text) => saveRepeat.mutate(text)}
@@ -494,4 +513,15 @@ function Item({ row, state }: { row: CommentRow; state: CommentState | undefined
 function mergeX(have: readonly CommentRow[], mentions: Parameters<typeof fromX>[0][]): CommentRow[] {
   const seen = new Set(have.map((r) => r.id));
   return [...have, ...mentions.filter((m) => !seen.has(m.id) && seen.add(m.id)).map(fromX)];
+}
+
+/**
+ * A reload of X: the fresh first pages come first (unread first, with what X says now), then the older rows already paged in, which stay. The cursors stay too when
+ * more than the first pages were held (they are further on than the fresh ones); otherwise they are the fresh ones.
+ */
+function mergeXReload(prev: XFeed | undefined, fresh: CommentRow[], cursors: XFeed["xCursors"]): XFeed {
+  if (!prev) return { rows: fresh, xCursors: cursors };
+  const seen = new Set(fresh.map((r) => r.id));
+  const older = prev.rows.filter((r) => !seen.has(r.id));
+  return { rows: [...fresh, ...older], xCursors: older.length > 0 ? prev.xCursors : cursors };
 }
