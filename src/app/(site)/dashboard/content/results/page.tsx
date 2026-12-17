@@ -159,7 +159,11 @@ function ContentResults() {
           <Tile label="Engagements" value={figure(eng.now)} delta={deltaOf(eng.now, eng.prev, { vs: w.compareLabel })} source={rate === null ? undefined : `${rate}% of views`} />
         )}
         <Tile label="Site visits" na={res.data ? `${naFromApi(res.data.visitsReason)}. Web page visits are in Website, Web pages` : res.isError ? "Couldn't read visits from posts" : "…"} />
-        <Tile label="Leads" na={res.data ? naFromApi(res.data.leadsReason) : res.isError ? "Couldn't read leads from posts" : "…"} />
+        {res.data?.leads ? (
+          <Tile label="Leads" value={figure(res.data.leads.now)} delta={w.compare ? deltaOf(res.data.leads.now, res.data.leads.prev, { vs: w.compareLabel, asPoints: true }) : undefined} source="LinkedIn forms and buying comments" />
+        ) : (
+          <Tile label="Leads" na={res.data ? naFromApi(res.data.leadsReason) : res.isError ? "Couldn't read leads from posts" : "…"} />
+        )}
         {sales.kind === "value" ? (
           <Tile label="Sales" value={sales.value} delta={sales.compare ? deltaOf(sales.compare.now, sales.compare.prev, { vs: w.compareLabel }) : undefined} source={`${ordersLabel(sales.orders)} · organic post links only`} />
         ) : (

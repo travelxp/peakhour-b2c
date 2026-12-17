@@ -144,7 +144,11 @@ function Overview({ channel, extra }: { channel: string; extra?: React.ReactNode
         {channel === "beehiiv" && row?.status === "ok" && row.opens != null ? (
           <Tile label="Opens" value={figure(row.opens)} delta={deltaOf(row.opens, row.prevOpens, { vs: w.compareLabel })} source="unique opens on issues sent in the window" />
         ) : null}
-        <Tile label="Leads" na={results.data ? naFromApi(results.data.leadsReason) : results.isError ? "Couldn't read leads from posts" : key === null || notConnected ? "Not available yet: leads credited to posts" : "…"} />
+        {key !== null && !notConnected && results.data?.leads ? (
+          <Tile label="Leads" value={figure(results.data.leads.now)} delta={w.compare ? deltaOf(results.data.leads.now, results.data.leads.prev, { vs: w.compareLabel, asPoints: true }) : undefined} source="from forms and buying comments on your posts" />
+        ) : (
+          <Tile label="Leads" na={results.data ? naFromApi(results.data.leadsReason) : results.isError ? "Couldn't read leads from posts" : key === null || notConnected ? "Not available yet: leads credited to posts" : "…"} />
+        )}
         {key === null || notConnected || channel === "beehiiv" ? (
           <Tile label="Sales" na={channel === "beehiiv" ? "Not available yet: newsletter links are not tagged to a post yet" : "Not available yet: sales credited to post links"} />
         ) : results.isError ? (

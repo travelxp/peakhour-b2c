@@ -5,6 +5,7 @@ vi.mock("next/link", () => ({ default: ({ href, children, ...r }: { href: string
 vi.mock("next/dynamic", () => ({ default: () => () => null }));
 const needs = { total: 17 as number | null, status: "ok" as "ok" | "error" | "loading", byPillar: { content: [1, 2, 3], growth: [1, 2], studio: [] } as Record<string, unknown[]>, alsoWaiting: { inbox: 4, leads: 1, comments: 5, googleReviews: null }, refetch: () => {} };
 vi.mock("@/hooks/use-needs-you", () => ({ useNeedsYou: () => needs }));
+vi.mock("@/hooks/use-do-next", () => ({ useDoNext: () => ({ total: needs.total, status: needs.status, jobs: [], failed: [], refetch: () => {} }) }));
 vi.mock("@/hooks/use-feedback", () => ({ useMyTickets: () => ({ data: [] }) }));
 vi.mock("@/hooks/use-jobs", () => ({ useRunningJobCount: () => 0 }));
 vi.mock("@/components/dashboard/locked-nav-item", () => ({ LockedNavItem: ({ label }: { label: string }) => <li>locked:{label}</li> }));

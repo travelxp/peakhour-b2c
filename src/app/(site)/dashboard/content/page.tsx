@@ -5,16 +5,19 @@ import Link from "next/link";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { Button } from "@/components/ui/button";
 import { ChannelLogo } from "@/components/console/channel-logo";
-import { NeedsYouList } from "@/components/console/needs-you-list";
+import { DoNextList } from "@/components/console/do-next-list";
 import { StatusPill, type StatusTone } from "@/components/console/status-pill";
 import { Tile, TileGrid, deltaOf } from "@/components/console/tile";
 import { WindowPicker, useWindow } from "@/components/console/window-picker";
-import { WorkLog } from "@/components/console/work-log";
 import { useHomeSummary, type ChannelHealth } from "@/hooks/use-home-summary";
-import { useNeedsYou } from "@/hooks/use-needs-you";
+import { useDoNext, useJobActions } from "@/hooks/use-do-next";
+import { useAnalyticsInsights, type AnalyticsInsightsResponse } from "@/hooks/use-analytics-insights";
+import { useAuth } from "@/providers/auth-provider";
 import { useContentResults } from "@/hooks/use-content-results";
-import { useWorkLog } from "@/hooks/use-work-log";
+import { useWorkLogSummary } from "@/hooks/use-work-log";
+import { DidCard } from "../overview/_components/did-card";
 import { sumPair, useContentNumbers, type ChannelNumbers } from "@/hooks/use-content-numbers";
+import { postVisits, summaryStatus } from "@/lib/home-v2";
 import { CHANNEL_PAGE, CONTENT_CHANNEL_KEYS, contentChannelKey, figure, type ContentChannelKey } from "@/lib/content-console";
 import { CONTENT_CREATE, CONTENT_RESULTS } from "@/lib/content-nav";
 import { channelName } from "@/lib/channel-catalogue";
@@ -22,7 +25,7 @@ import { moneyLabel, naFromApi, ordersLabel, salesTile } from "@/lib/content-res
 
 /**
  * Content home (template T1): what needs you, four totals, what Peakhour did, and the channels at full width.
- * Needs you reads the one hook (`useNeedsYou`), the totals read each channel's own numbers, and a number no endpoint gives
+ * Needs you reads the one list (`useDoNext("content")`, the same jobs and the same Do later and Ignore as Home), the totals read each channel's own numbers, and a number no endpoint gives
  * says why it is missing instead of showing 0.
  */
 export default function ContentHomePage() {
@@ -41,9 +44,15 @@ const HEALTH: Record<ChannelHealth, { tone: StatusTone; word: string }> = {
 
 function ContentHome() {
   const w = useWindow();
-  const needs = useNeedsYou();
+  const needs = useDoNext("content");
+  const act = useJobActions();
   const summary = useHomeSummary();
-  const log = useWorkLog({ pillar: "content", window: w });
+  const log = useWorkLogSummary({ pillar: "content", author: "peakhour", window: w });
+  const { user } = useAuth();
+  const locale = user?.preferences?.numberFormat || undefined;
+  // visits from posts: Google Analytics' Organic Social channel, asked for the page's window when it is one GA offers
+  const gaDays = [7, 28, 90].includes(w.days) ? w.days : undefined;
+  const ga = useAnalyticsInsights(undefined, true, { windowDays: gaDays, compare: false });
 
   const widgets = useMemo(() => {
     const m = new Map<ContentChannelKey, { health: ChannelHealth; needsApproval: number }>();
@@ -66,15 +75,6 @@ function ContentHome() {
   const views = sumPair(numbers, (r) => r.views, (r) => r.prevViews);
   const stillLoading = connected === null || numbers.some((r) => r.status === "loading");
 
-  const items = needs.byPillar.content;
-  const comments = needs.alsoWaiting.comments;
-  const summaryText =
-    needs.status === "ok"
-      ? [items.length > 0 ? `${items.length} to review` : null, comments === null ? "comments ?" : comments > 0 ? `${comments} comments` : null]
-          .filter(Boolean)
-          .join(" · ") || undefined
-      : undefined;
-
   return (
     <PageShell width="wide">
       <PageHeader
@@ -90,17 +90,7 @@ function ContentHome() {
         }
       />
 
-      <NeedsYouList
-        items={items}
-        status={needs.status}
-        onRetry={needs.refetch}
-        summary={summaryText}
-        alsoWaiting={needs.alsoWaiting}
-        alsoReasons={needs.alsoWaitingReasons}
-        alsoAtLeast={needs.alsoWaitingAtLeast}
-        alsoOnly={["comments"]}
-        emptyText="Nothing is waiting on you in Content."
-      />
+      <DoNextList title="Needs you" jobs={needs.jobs} status={needs.status} failed={needs.failed} onRetry={needs.refetch} onAction={act} locale={locale} />
 
       <TileGrid>
         {results.isError ? (
@@ -112,8 +102,12 @@ function ContentHome() {
         ) : (
           <Tile label="Sales from content" na={sales.reason} source="organic post links only" />
         )}
-        <Tile label="Leads" na={results.data ? naFromApi(results.data.leadsReason) : results.isError ? "Couldn't read leads from posts" : "…"} source="LinkedIn forms and buying comments" />
-        <Tile label="Site visits" na={results.data ? naFromApi(results.data.visitsReason) : results.isError ? "Couldn't read visits from posts" : "…"} source="from tagged post links" />
+        {results.data?.leads ? (
+          <Tile label="Leads" value={figure(results.data.leads.now)} delta={w.compare ? deltaOf(results.data.leads.now, results.data.leads.prev, { vs: w.compareLabel, asPoints: true }) : undefined} source="LinkedIn forms and buying comments" />
+        ) : (
+          <Tile label="Leads" na={results.data ? naFromApi(results.data.leadsReason) : results.isError ? "Couldn't read leads from posts" : "…"} source="LinkedIn forms and buying comments" />
+        )}
+        <VisitsTile ga={ga.data} loading={ga.isPending} failed={ga.isError} locale={locale} />
         {stillLoading ? (
           <Tile label="Views" value="…" source="channels that report views" />
         ) : views.now === null ? (
@@ -123,7 +117,7 @@ function ContentHome() {
         )}
       </TileGrid>
 
-      <WorkLog rows={log.rows} status={log.status} onRetry={log.refetch} windowLabel={log.note ?? w.label.toLowerCase()} />
+      <DidCard rows={log.raw?.rows ?? []} status={summaryStatus(log.status, !!log.raw)} onRetry={log.refetch} windowWord={`last ${Math.min(w.days, 90)} days`} note={log.note} />
 
       <section className="flex flex-col gap-3 rounded-lg border bg-card px-4 py-3.5" aria-labelledby="content-channels">
         <div className="flex flex-wrap items-baseline gap-2">
@@ -138,6 +132,15 @@ function ContentHome() {
       </section>
     </PageShell>
   );
+}
+
+/** Site visits from posts: Google Analytics' Organic Social sessions. A reason only when Google Analytics is not connected or could not be read. */
+function VisitsTile({ ga, loading, failed, locale }: { ga: AnalyticsInsightsResponse | undefined; loading: boolean; failed: boolean; locale?: string }) {
+  const source = "Organic social visits in Google Analytics";
+  if (loading) return <Tile label="Site visits" value="…" source={source} />;
+  const v = postVisits(ga, failed);
+  if ("na" in v) return <Tile label="Site visits" na={v.na} source={source} />;
+  return <Tile label="Site visits" value={v.value.toLocaleString(locale)} source={`${source} · ${ga?.period ?? "its own period"}`} />;
 }
 
 function ChannelTile({ channelKey, row, sales, health }: { channelKey: ContentChannelKey; row?: ChannelNumbers; sales?: { money: readonly { amount: string; currency: string }[]; orders: number }; health: ChannelHealth }) {

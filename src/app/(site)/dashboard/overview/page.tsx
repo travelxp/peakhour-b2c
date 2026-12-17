@@ -1,134 +1,114 @@
 "use client";
 
+import * as React from "react";
 import { Suspense } from "react";
 import dynamic from "next/dynamic";
-import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
+import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
+import { DoNextList } from "@/components/console/do-next-list";
+import { useWindow } from "@/components/console/window-picker";
+import { DiscoveryProgressStrip } from "@/components/dashboard/discovery-progress-strip";
 import { useAuth } from "@/providers/auth-provider";
 import { api } from "@/lib/api";
-import { Button } from "@/components/ui/button";
-import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import { NeedsYouList } from "@/components/console/needs-you-list";
-import { WindowPicker, useWindow } from "@/components/console/window-picker";
-import { WorkLog } from "@/components/console/work-log";
-import { DiscoveryProgressStrip } from "@/components/dashboard/discovery-progress-strip";
-import { useNeedsYou } from "@/hooks/use-needs-you";
+import { useAnalyticsInsights } from "@/hooks/use-analytics-insights";
+import { useDoNext, useHomeIdeas, useHomeSetup, useJobActions } from "@/hooks/use-do-next";
+import { useHomeTiles } from "@/hooks/use-home-tiles";
 import { useWorkLogSummary } from "@/hooks/use-work-log";
-import { useHomeSummary } from "@/hooks/use-home-summary";
-import { useSetupChecks } from "@/hooks/use-home-tiles";
-import { useOrgMembers } from "@/hooks/use-control-plane";
 import { displayBusinessName } from "@/lib/business-name";
-import { connectedAccounts, setupCardMayShow, homeNeedsGroupRows, needsYouSummary, setupDoneCount, setupSteps, type HomeSetupStep } from "@/lib/home-overview";
+import { greeting, quickActions, selectTiles, setupPlace, summaryStatus, tilesWithData, updatedWord, type GaInput } from "@/lib/home-v2";
 import type { BusinessApp } from "@/lib/api/business-apps";
-import type { Integration } from "../integrations/_components/shared";
-import { HomeTiles } from "./_components/home-tiles";
+import { AskBox } from "./_components/ask-box";
+import { DidCard } from "./_components/did-card";
+import { Performance } from "./_components/performance";
+import { QuickActions } from "./_components/quick-actions";
+import { Recommends } from "./_components/recommends";
 import { SetupCard } from "./_components/setup-card";
 
 // Shown only when there is something to review (or reflect), so they load on demand.
 const FootprintReviewCard = dynamic(() => import("@/components/dashboard/footprint-review-card").then((m) => m.FootprintReviewCard));
 const BrandMirrorCard = dynamic(() => import("@/components/dashboard/brand-mirror-card").then((m) => m.BrandMirrorCard));
 
-interface DashboardStats {
-  hasBudget: boolean;
-  onboarding: { completed: boolean };
-}
-
 interface DashboardDiscovery {
   pendingFootprint: Array<{ url: string; source: string; handle?: string; confidence?: number; evidence?: string; confirmedByUser?: boolean | null }>;
-  /** Absent on an older api; treated as none. */
   pendingApps?: BusinessApp[];
   activeJob: { jobId: string; status: string } | null;
 }
 
 /**
- * Home (template T1, no pillar grid): Needs you across every pillar with the uncounted "Also waiting" line, four tiles, What Peakhour did,
- * then the Setup card while setup is unfinished. Discovery review (accounts found on the web) and the brand summary stay here, only
- * while there is something to review.
+ * Home (Console redesign V2): the Ask box, four shortcuts, Business performance, Do next beside Peakhour recommends, What Peakhour did, and Setup.
+ * Every read starts at once (tiles, Do next, ideas, setup, what Peakhour did, Google Analytics, discovery); nothing waits on another.
  */
 function HomePage() {
-  const { org, business } = useAuth();
+  const { org, business, user } = useAuth();
   const w = useWindow();
-  const needs = useNeedsYou();
-  const log = useWorkLogSummary({ window: w });
-  const stats = useQuery({
-    queryKey: ["dashboard-stats", org?._id],
-    queryFn: () => api.get<DashboardStats>("/v1/dashboard/stats"),
-    enabled: !!org,
-  });
-  // ★THE SETUP CARD IS THE ONLY READER OF THE FOUR QUERIES BELOW (the store, the connected accounts, the test lead, the team). Once the stats say onboarding is
-  // done the card never shows, so a finished business does not read them, and does not poll the full Home summary (the heaviest of the four) every minute.
-  const setupMayShow = setupCardMayShow(stats.data);
-  const home = useHomeSummary({ enabled: setupMayShow });
-  const setupChecks = useSetupChecks({ enabled: setupMayShow });
+  const days = Math.min(Math.max(w.days, 1), 90);
+  const doNext = useDoNext("home");
+  const act = useJobActions();
+  const tiles = useHomeTiles(days);
+  // Google Analytics reads its own windows (7, 28, 30, 90): ask for the page's when it is one of them, so the tile and its change cover the same days
+  const gaDays = [7, 28, 90].includes(days) ? days : undefined;
+  const ga = useAnalyticsInsights(undefined, true, { windowDays: gaDays, compare: gaDays !== undefined });
+  const setup = useHomeSetup();
+  const ideas = useHomeIdeas();
+  const did = useWorkLogSummary({ window: w, author: "peakhour" });
   const discovery = useQuery({
     queryKey: ["dashboard-discovery", org?._id, business?._id],
     queryFn: () => api.get<DashboardDiscovery>("/v1/onboarding/discovery"),
     enabled: !!org && !!business,
   });
-  // Same key and fetcher as the Connected accounts page, so the two share one cache entry.
-  const integrations = useQuery({
-    queryKey: ["content-hub-integrations"],
-    queryFn: () => api.get<{ integrations: Integration[] }>("/v1/integrations"),
-    enabled: !!org && setupMayShow,
-    staleTime: 30_000,
-  });
-  const members = useOrgMembers({ enabled: setupMayShow });
 
-  const accounts = integrations.data ? connectedAccounts(integrations.data.integrations) : null;
-  const hasStore = home.data?.commerce ? home.data.commerce.connected : home.isError ? null : home.data ? false : null;
-  const steps: HomeSetupStep[] = setupSteps({
-    hasStore,
-    hasAccounts: accounts ? accounts.length > 0 : null,
-    hasLeadTest: setupChecks.data ? setupChecks.data.testLeadDelivered : null,
-    hasLimits: stats.data ? stats.data.hasBudget : null,
-    hasTeam: members.data ? members.data.length > 1 : null,
-  });
-  // The card is for a setup that is not finished; the persisted onboarding flag also ends it, as before.
-  const showSetup = stats.data !== undefined && !stats.data.onboarding?.completed && setupDoneCount(steps) < steps.length;
-
-  const name = displayBusinessName(business?.name ?? org?.name) || "Your business";
-  const description = `${name} for the last ${w.days} days${w.compare ? `, compared with the ${w.days} before` : ""}.`;
+  const locale = user?.preferences?.numberFormat || undefined;
+  const g = ga.data;
+  const gaInput: GaInput | null = g ? { connected: g.connected, pending: g.pending, sessions: g.funnel ? g.funnel.sessions : null, prevSessions: g.compare?.available ? (g.compare.funnel?.sessions ?? null) : null, period: g.period ?? null, windowDays: g.windowDays ?? null } : null;
+  const models = selectTiles({ tiles: tiles.data, tilesFailed: tiles.isError && !tiles.data, ga: gaInput, gaFailed: ga.isError && !ga.data, locale, compare: true, days });
+  // Setup waits for the numbers to settle, so it does not jump from the top to the bottom when they arrive
+  const settled = !tiles.isPending && !ga.isPending;
+  const place = setupPlace(settled, setup.data, tilesWithData(models));
+  const fresh = setup.data?.accountsConnected === false && place === "top";
+  // The hour is read on the client after mount (the server's hour is not the visitor's), and the title waits for the setup read, so it never changes after it shows
+  const [hour, setHour] = React.useState<number | null>(null);
+  React.useEffect(() => setHour(new Date().getHours()), []);
+  const greetingReady = hour !== null && !setup.isPending && settled;
+  const name = displayBusinessName(business?.name ?? org?.name) || "your business";
+  const first = user?.name?.trim().split(/\s+/)[0] ?? null;
+  const storeConnected = tiles.data ? tiles.data.currency !== null : null;
   const pending = discovery.data;
+
+  const setupCard = place !== "hidden" && setup.data ? <SetupCard setup={setup.data} /> : null;
 
   return (
     <PageShell width="wide">
       <PageHeader
-        title="Home"
-        description={description}
-        actions={
-          <>
-            <WindowPicker />
-            <Button asChild variant="outline" size="sm">
-              <Link href="/dashboard/activity">Open Activity</Link>
-            </Button>
-          </>
-        }
+        title={greetingReady ? greeting({ firstName: first, hour: hour ?? 12, fresh }) : "Home"}
+        description={!greetingReady ? undefined : fresh ? `Connect your store and Peakhour can start working for ${name}.` : `Here is ${name}.`}
       />
 
       {pending?.activeJob && <DiscoveryProgressStrip jobId={pending.activeJob.jobId} />}
 
-      <NeedsYouList
-        items={homeNeedsGroupRows(needs.groups, needs.byPillar)}
-        status={needs.status}
-        onRetry={needs.refetch}
-        summary={needsYouSummary(needs.total, needs.byPillar)}
-        alsoWaiting={needs.alsoWaiting}
-        alsoReasons={needs.alsoWaitingReasons}
-        alsoAtLeast={needs.alsoWaitingAtLeast}
-        emptyText="Nothing is waiting on you."
+      {place === "top" ? setupCard : null}
+
+      <div className="flex flex-col gap-2.5">
+        <AskBox />
+        <QuickActions actions={quickActions({ accountsConnected: setup.data?.accountsConnected ?? null, storeConnected })} />
+      </div>
+
+      <Performance
+        tiles={models}
+        days={days}
+        compare
+        updated={tiles.dataUpdatedAt ? updatedWord(tiles.dataUpdatedAt, new Date().getTime()) : null}
+        loading={tiles.isPending || ga.isPending}
+        empty={!tiles.isPending && !ga.isPending && models.length === 0}
       />
 
-      <HomeTiles />
+      <div className="grid items-start gap-3.5 [grid-template-columns:minmax(0,1.65fr)_minmax(0,1fr)] max-[1100px]:grid-cols-1">
+        <DoNextList title="Do next" jobs={doNext.jobs} status={doNext.status} failed={doNext.failed} onRetry={doNext.refetch} onAction={act} locale={locale} />
+        <Recommends ideas={ideas.ideas} status={ideas.status} onRetry={ideas.refetch} drop={ideas.drop} restore={ideas.restore} send={ideas.send} />
+      </div>
 
-      <WorkLog
-        rows={log.rows}
-        status={log.status}
-        onRetry={log.refetch}
-        windowLabel={`${w.window === "custom" ? `Last ${Math.min(Math.max(w.days, 1), 90)} days` : w.label}${log.note ? ` · ${log.note}` : " · all pillars"}`}
-        emptyText="Peakhour has not done anything on its own in this window yet."
-      />
+      <DidCard rows={did.raw?.rows ?? []} status={summaryStatus(did.status, !!did.raw)} onRetry={did.refetch} windowWord={w.window === "custom" ? `last ${days} days` : `last ${w.days} days`} note={did.note} />
 
-      {showSetup && <SetupCard steps={steps} />}
+      {place === "bottom" ? setupCard : null}
 
       {((pending?.pendingFootprint?.length ?? 0) > 0 || (pending?.pendingApps?.length ?? 0) > 0) && (
         <FootprintReviewCard pending={pending?.pendingFootprint ?? []} pendingApps={pending?.pendingApps ?? []} />

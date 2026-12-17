@@ -1,0 +1,166 @@
+import { describe, expect, it } from "vitest";
+import { postVisits, setupPlace, summaryStatus, canIgnore, greeting, lateWords, outstandingSteps, quickActions, selectTiles, setupPlacement, sparkPoints, spanWords, tilesWithData, LATER_WORD } from "./home-v2";
+import type { HomeSetupWire } from "./api/do-next";
+import type { HomeTilesWire } from "./api/console-home";
+
+const NOW = new Date("2026-12-17T10:00:00Z");
+const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
+const ahead = (ms: number) => new Date(NOW.getTime() + ms).toISOString();
+const H = 3_600_000;
+
+describe("lateWords words past a deadline", () => {
+  it("only an access end reads as ended; an unlabelled deadline reads as overdue", () => {
+    const past = new Date(NOW.getTime() - H).toISOString();
+    expect(lateWords({ since: null, due: past, dueLabel: "Access ends", cls: "c" }, NOW)).toBe("Access has ended");
+    expect(lateWords({ since: null, due: past, cls: "c" }, NOW)).toBe("Overdue");
+    expect(lateWords({ since: null, due: past, dueLabel: "Expires", cls: "a" }, NOW)).toBe("Expired");
+  });
+});
+
+describe("lateWords", () => {
+  it("says how long a deadline is away, in hours and minutes inside a day", () => {
+    expect(lateWords({ since: null, due: ahead(2 * H + 10 * 60_000), dueLabel: "Reply by", cls: "c" }, NOW)).toBe("Reply in 2h 10m");
+    expect(lateWords({ since: null, due: ahead(38 * 60_000), dueLabel: "Reply by", cls: "c" }, NOW)).toBe("Reply in 38 min");
+  });
+  it("names the day for a deadline further away, and never guesses when there is no time", () => {
+    expect(lateWords({ since: null, due: ahead(50 * H), dueLabel: "Expires", cls: "a" }, NOW, "en-GB")).toMatch(/^Expires \w{3}, /);
+    expect(lateWords({ since: null, due: null, cls: "a" }, NOW)).toBeNull();
+  });
+  it("says a missed deadline plainly", () => {
+    expect(lateWords({ since: null, due: ago(H), dueLabel: "Expires", cls: "a" }, NOW)).toBe("Expired");
+  });
+  it("uses the wait when there is no deadline", () => {
+    expect(lateWords({ since: ago(4 * H), due: null, cls: "c" }, NOW)).toBe("Waiting 4 hours");
+    expect(lateWords({ since: ago(26 * H), due: null, cls: "c" }, NOW)).toBe("Waiting 1 day");
+  });
+  it("spans are short", () => expect(spanWords(30_000)).toBe("1 min"));
+});
+
+describe("Do later and Ignore by class", () => {
+  it("never offers Ignore for a person waiting or something broken", () => {
+    expect(canIgnore("c")).toBe(false);
+    expect(canIgnore("a")).toBe(true);
+    expect(canIgnore("s")).toBe(true);
+    expect(LATER_WORD).toEqual({ c: "in 2 hours", a: "tomorrow", s: "in 7 days" });
+  });
+});
+
+const part = (v: number | null) => ({ now: v === null ? null : { valueMinor: v, orders: 3 }, prev: v === null ? null : { valueMinor: v / 2, orders: 2 }, reason: v === null ? "No store" : null, prevReason: null });
+const tiles = (o: Partial<HomeTilesWire> = {}): HomeTilesWire => ({
+  windowDays: 28,
+  window: { from: "", to: "" },
+  prior: { from: "", to: "" },
+  currency: "INR",
+  sales: { store: part(642000), ads: { ...part(null), decidedThrough: "" }, posts: part(null) },
+  leads: { now: 17, prev: 10 },
+  orders: { now: 418, prev: 377 },
+  avgOrderMinor: { now: 153600, prev: 149300 },
+  series: { sales: [1, 2, 3], orders: [1, 2, 3], leads: [1, 0, 2] },
+  generatedAt: "",
+  ...o,
+});
+const base = { tilesFailed: false, gaFailed: false, compare: true, days: 28, ga: { connected: true, sessions: 9860, prevSessions: 8883, windowDays: 28 } };
+
+describe("site visits tile", () => {
+  const visits = (o: Parameters<typeof selectTiles>[0]) => selectTiles(o).find((t) => t.key === "visits");
+  it("shows Google Analytics' change only when it covers the page's days; otherwise its own period and no change", () => {
+    expect(visits(base as never)).toMatchObject({ value: "9,860", delta: expect.anything(), from: "from 8,883" });
+    const other = visits({ ...base, ga: { ...base.ga, windowDays: 30, period: "last 30 days" } } as never)!;
+    expect(other.delta).toBeUndefined();
+    expect(other.from).toBe("Google Analytics · last 30 days");
+  });
+  it("a connected Google Analytics with no visits figure says so instead of dropping the tile", () => {
+    expect(visits({ ...base, ga: { connected: true, sessions: null, prevSessions: null } } as never)).toMatchObject({ value: null, na: "No visits reported yet" });
+  });
+});
+
+describe("setup, summary and post visits", () => {
+  const setup = { steps: [{ key: "accounts", done: false, relevant: true }], doneCount: 0, relevantCount: 1, accountsConnected: false } as never;
+  it("Setup stays hidden until the numbers settle", () => {
+    expect(setupPlace(false, setup, 0)).toBe("hidden");
+    expect(setupPlace(true, setup, 0)).toBe("top");
+  });
+  it("a work-log answer that is not the summary shape is an error, not an empty list", () => {
+    expect(summaryStatus("ok", false)).toBe("error");
+    expect(summaryStatus("ok", true)).toBe("ok");
+    expect(summaryStatus("loading", false)).toBe("loading");
+  });
+  it("visits from posts are the Organic Social sessions; a reason only when not connected or unread", () => {
+    expect(postVisits({ connected: true, channels: [{ channel: "Organic Social", sessions: 120 }, { channel: "Direct", sessions: 900 }] }, false)).toEqual({ value: 120 });
+    expect(postVisits({ connected: true, channels: [{ channel: "Direct", sessions: 900 }] }, false)).toEqual({ value: 0 });
+    expect(postVisits({ connected: false }, false)).toHaveProperty("na");
+    expect(postVisits(undefined, true)).toHaveProperty("na");
+  });
+});
+
+describe("selectTiles", () => {
+  it("gives a store business sales, orders, average order, visits and leads", () => {
+    const m = selectTiles({ ...base, tiles: tiles() });
+    expect(m.map((t) => t.key)).toEqual(["sales", "orders", "avg", "visits", "leads"]);
+    expect(m[0]!.series).toEqual([1, 2, 3]);
+    expect(m[4]!.label).toBe("Leads");
+  });
+  it("calls leads Enquiries and offers post views when there is no store", () => {
+    const m = selectTiles({ ...base, tiles: tiles({ currency: null, orders: undefined, avgOrderMinor: undefined, postViews: { now: 4100, prev: 4460, series: [1, 2], measuredPosts: 3, reason: null } }) });
+    expect(m.map((t) => [t.key, t.label])).toEqual([["visits", "Site visits"], ["leads", "Enquiries"], ["views", "Post views"]]);
+  });
+  it("keeps a real zero as 0 and says it", () => {
+    const m = selectTiles({ ...base, tiles: tiles({ leads: { now: 0, prev: 5 } }) });
+    const l = m.find((t) => t.key === "leads")!;
+    expect(l.value).toBe("0");
+    expect(l.note).toContain("None in these 28 days");
+  });
+  it("says what to connect and never shows 0 for an unreadable number", () => {
+    const m = selectTiles({ ...base, ga: { connected: false, sessions: null, prevSessions: null }, tiles: tiles({ sales: { store: part(null), ads: { ...part(null), decidedThrough: "" }, posts: part(null) } }) });
+    expect(m.find((t) => t.key === "visits")).toMatchObject({ value: null, na: "Connect Google Analytics" });
+    expect(m.find((t) => t.key === "sales")).toMatchObject({ value: null, na: "No store" });
+  });
+  it("a failed read is a failed tile, not a zero", () => {
+    const m = selectTiles({ ...base, tiles: undefined, tilesFailed: true });
+    expect(m[0]).toMatchObject({ value: null, na: "Couldn't load", note: "Trying again" });
+  });
+  it("has no tiles for a business with nothing connected and nothing counted", () => {
+    expect(selectTiles({ ...base, ga: { connected: false, sessions: null, prevSessions: null }, tiles: tiles({ currency: null, leads: { now: 0, prev: 0 } }) })).toEqual([]);
+  });
+  it("counts only tiles with a real number", () => {
+    expect(tilesWithData([{ key: "a", label: "", href: "", value: "1" }, { key: "b", label: "", href: "", value: null, na: "x" }])).toBe(1);
+  });
+});
+
+const step = (key: HomeSetupWire["steps"][number]["key"], done: boolean | null, relevant = true) => ({ key, done, relevant });
+const setup = (steps: HomeSetupWire["steps"], accountsConnected: boolean | null): HomeSetupWire => ({ steps, doneCount: steps.filter((s) => s.relevant && s.done).length, relevantCount: steps.filter((s) => s.relevant).length, accountsConnected, generatedAt: "" });
+
+describe("setupPlacement", () => {
+  const open = [step("store", false), step("accounts", false), step("leadform", false), step("limits", false), step("team", false)];
+  it("sits under the greeting for a new business", () => expect(setupPlacement(setup(open, false), 0)).toBe("top"));
+  it("stays on top until two numbers have data, even with an account connected", () => expect(setupPlacement(setup(open, true), 1)).toBe("top"));
+  it("moves to the bottom once an account is connected and two numbers have data", () => expect(setupPlacement(setup(open, true), 2)).toBe("bottom"));
+  it("is gone when every step that fits is done", () => expect(setupPlacement(setup(open.map((s) => ({ ...s, done: true })), true), 5)).toBe("hidden"));
+  it("is hidden while unread; a step whose read failed is not a to-do, so with only those left the card is gone", () => {
+    expect(setupPlacement(undefined, 5)).toBe("hidden");
+    expect(setupPlacement(setup([step("store", null)], true), 5)).toBe("hidden");
+    expect(setupPlacement(setup([step("store", null), step("accounts", false)], true), 5)).toBe("bottom");
+    expect(outstandingSteps(setup([step("store", null), step("accounts", false)], true)).map((x) => x.key)).toEqual(["accounts"]);
+  });
+  it("never lists the store step for a business without a store", () => {
+    const s = setup([step("store", false, false), step("accounts", false), step("team", true)], false);
+    expect(outstandingSteps(s).map((x) => x.key)).toEqual(["accounts"]);
+  });
+});
+
+describe("quick actions, greeting, trend", () => {
+  it("starts as first steps, then follows the business", () => {
+    expect(quickActions({ accountsConnected: false, storeConnected: false })[0]!.title).toBe("Write your first post");
+    expect(quickActions({ accountsConnected: true, storeConnected: true })[2]!.title).toBe("Create an offer");
+    expect(quickActions({ accountsConnected: true, storeConnected: false })[3]!.title).toBe("Add a lead form");
+  });
+  it("greets by the hour, and welcomes a new business", () => {
+    expect(greeting({ firstName: "Tara", hour: 9, fresh: false })).toBe("Good morning, Tara");
+    expect(greeting({ firstName: "Tara", hour: 9, fresh: true })).toBe("Welcome, Tara");
+    expect(greeting({ firstName: null, hour: 20, fresh: false })).toBe("Good evening");
+  });
+  it("draws no line for fewer than two days", () => {
+    expect(sparkPoints([3])).toBeNull();
+    expect(sparkPoints([1, 3])!.split(" ")).toHaveLength(2);
+  });
+});
