@@ -16,7 +16,7 @@ import { SidebarTrigger } from "@/components/ui/sidebar";
 import { BalanceChip } from "@/components/dashboard/balance-chip";
 import { WorkspaceSwitcher } from "@/components/dashboard/workspace-switcher";
 import { UserAvatar } from "@/components/dashboard/user-avatar";
-import { useNeedsYou } from "@/hooks/use-needs-you";
+import { useDoNext } from "@/hooks/use-do-next";
 import { useDashboardOrg } from "@/hooks/use-dashboard-org";
 import { useAuth } from "@/providers/auth-provider";
 import { HOME_ROUTE } from "@/lib/nav-home";
@@ -101,7 +101,8 @@ export function AskBox({ compact = false, className }: { compact?: boolean; clas
  * "Needs you · ?" (a failed read is never a zero). `compact` is the phone bar's bell and number.
  */
 export function NeedsYouPill({ compact = false, className }: { compact?: boolean; className?: string }) {
-  const { total, status } = useNeedsYou();
+  // The same list Home's Do next shows (class c and a, visible), so the number and the list cannot disagree.
+  const { total, status } = useDoNext("home");
   const label = needsYouLabel(total, status);
   const count = needsYouCount(total, status);
   return (

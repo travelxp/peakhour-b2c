@@ -1,0 +1,260 @@
+/**
+ * The pure decisions behind Home V2 and Content home (lane HOME): the words on a Do next row, what Do later and Ignore say, which
+ * performance tiles a business gets, and where the Setup card goes. No React, so each is unit tested.
+ */
+import { deltaOf, type TileDelta } from "@/components/console/tile";
+import type { DoNextClass, DoNextJobWire, HomeSetupWire } from "@/lib/api/do-next";
+import type { HomeTilesWire } from "@/lib/api/console-home";
+import { formatStoreMoney } from "@/lib/home-overview";
+
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+
+/** "2h 10m", "38 min", "3 days": a span in the shortest honest words. */
+export function spanWords(ms: number): string {
+  const m = Math.max(Math.round(ms / MIN), 0);
+  if (m < 60) return `${Math.max(m, 1)} min`;
+  if (m < 24 * 60) {
+    const h = Math.floor(m / 60);
+    const r = m % 60;
+    return r && h < 10 ? `${h}h ${r}m` : `${h} ${h === 1 ? "hour" : "hours"}`;
+  }
+  const d = Math.floor(m / (24 * 60));
+  return `${d} ${d === 1 ? "day" : "days"}`;
+}
+
+/** The weekday, and the time when it is within a week ("Thu, 9:00 am"). */
+function dayWord(at: Date, now: Date, locale?: string): string {
+  const sameWeek = at.getTime() - now.getTime() < 7 * DAY;
+  const day = at.toLocaleDateString(locale, { weekday: "short" });
+  if (!sameWeek) return at.toLocaleDateString(locale, { day: "numeric", month: "short" });
+  return `${day}, ${at.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" })}`;
+}
+
+/**
+ * The bold time words on a Do next row: a deadline ("Reply by in 2h 10m" reads "Reply in 2h 10m"; "Expires Wed"), else how long it has waited
+ * ("Waiting 4 hours"). Null when the api gave neither: nothing is guessed.
+ */
+export function lateWords(job: Pick<DoNextJobWire, "since" | "due" | "dueLabel" | "cls">, now: Date, locale?: string): string | null {
+  if (job.due) {
+    const due = new Date(job.due);
+    if (!Number.isNaN(due.getTime())) {
+      const left = due.getTime() - now.getTime();
+      const label = job.dueLabel ?? "Due";
+      if (left <= 0) return label === "Reply by" ? "Reply is overdue" : label === "Expires" ? "Expired" : "Access has ended";
+      if (left < DAY) return label === "Reply by" ? `Reply in ${spanWords(left)}` : `${label} in ${spanWords(left)}`;
+      return `${label} ${dayWord(due, now, locale)}`;
+    }
+  }
+  if (job.since) {
+    const t = new Date(job.since).getTime();
+    if (!Number.isNaN(t)) return `Waiting ${spanWords(Math.max(now.getTime() - t, 0))}`;
+  }
+  return null;
+}
+
+/** What the "More" menu offers and says, by class. Class c is never ignored. */
+export const LATER_WORD: Record<DoNextClass, string> = { c: "in 2 hours", a: "tomorrow", s: "in 7 days" };
+export const LATER_TOAST: Record<DoNextClass, string> = { c: "Back in 2 hours.", a: "Back tomorrow.", s: "Back in 7 days." };
+export const IGNORE_TOAST: Record<DoNextClass, string | null> = { c: null, a: "Hidden here. It stays on its own page.", s: "Ignored." };
+export const canIgnore = (cls: DoNextClass): boolean => cls !== "c";
+
+/** Do next shows five rows, then "Show N more". */
+export const DO_NEXT_SHOWN = 5;
+
+/** Header and Home read the same list: the number is the api's `total`. Pure so the test pins that Home hides nothing the header counts. */
+export function visibleJobs(jobs: readonly DoNextJobWire[], removed: ReadonlySet<string>): DoNextJobWire[] {
+  return jobs.filter((j) => !removed.has(j.key));
+}
+
+// ── Performance tiles ──────────────────────────────────────
+
+export interface TileModel {
+  key: string;
+  label: string;
+  href: string;
+  /** The formatted number; null when `na` says why there is none. Never a 0 for an unreadable number. */
+  value: string | null;
+  na?: string;
+  /** "Trying again" under a failed tile. */
+  note?: string;
+  delta?: TileDelta;
+  /** Plain words after the delta: "from ₹1,57,000". */
+  from?: string;
+  series?: number[];
+}
+
+export interface GaInput {
+  connected: boolean;
+  pending?: boolean;
+  sessions: number | null;
+  prevSessions: number | null;
+  period?: string | null;
+}
+
+export interface TileInput {
+  tiles: HomeTilesWire | undefined;
+  tilesFailed: boolean;
+  ga: GaInput | null | undefined;
+  gaFailed: boolean;
+  locale?: string;
+  compare: boolean;
+}
+
+const nf = (n: number, locale?: string) => n.toLocaleString(locale);
+const arrowless = (d: TileDelta | undefined, from: string | undefined) => ({ ...(d ? { delta: d } : {}), ...(from ? { from } : {}) });
+const hasSeries = (s: number[] | null | undefined): s is number[] => !!s && s.length >= 2;
+
+/**
+ * Up to five tiles for this business: Sales, Orders and Average order when a store's orders are readable; Site visits when Google Analytics is
+ * connected (a store without it gets a tile that says what to connect); Leads, called Enquiries when there is no store; Post views for a business
+ * without a store when a platform shares them. A part that cannot be read says why. With nothing connected and nothing counted: an empty list,
+ * and the page says the numbers come after you connect.
+ */
+export function selectTiles(i: TileInput): TileModel[] {
+  const t = i.tiles;
+  const out: TileModel[] = [];
+  const store = t?.sales.store;
+  const hasStore = !!t && store?.now != null;
+  const storeConnected = !!t && t.currency !== null;
+  const money = (minor: number) => formatStoreMoney(minor, t!.currency!, i.locale);
+  const cmp = i.compare;
+
+  if (i.tilesFailed) {
+    out.push({ key: "sales", label: "Sales", href: "/dashboard/commerce", value: null, na: "Couldn't load", note: "Trying again" });
+  } else if (t && storeConnected) {
+    if (hasStore) {
+      const d = cmp ? deltaOf(store!.now!.valueMinor, store!.prev?.valueMinor, { vs: undefined }) : undefined;
+      out.push({ key: "sales", label: "Sales", href: "/dashboard/commerce", value: money(store!.now!.valueMinor), ...arrowless(d, cmp && store!.prev ? `from ${money(store!.prev.valueMinor)}` : undefined), ...(hasSeries(t.series?.sales) ? { series: t.series!.sales! } : {}) });
+      if (t.orders?.now != null) {
+        const od = cmp ? deltaOf(t.orders.now, t.orders.prev, {}) : undefined;
+        out.push({ key: "orders", label: "Orders", href: "/dashboard/commerce", value: nf(t.orders.now, i.locale), ...arrowless(od, cmp && t.orders.prev != null ? `from ${nf(t.orders.prev, i.locale)}` : undefined), ...(hasSeries(t.series?.orders) ? { series: t.series!.orders! } : {}) });
+      }
+      if (t.avgOrderMinor?.now != null) {
+        const ad = cmp ? deltaOf(t.avgOrderMinor.now, t.avgOrderMinor.prev, {}) : undefined;
+        out.push({ key: "avg", label: "Average order", href: "/dashboard/commerce", value: money(t.avgOrderMinor.now), ...arrowless(ad, cmp && t.avgOrderMinor.prev != null ? `from ${money(t.avgOrderMinor.prev)}` : undefined) });
+      }
+    } else {
+      out.push({ key: "sales", label: "Sales", href: "/dashboard/commerce", value: null, na: store?.reason ?? "Store sales are not readable yet" });
+    }
+  }
+
+  const g = i.ga;
+  if (i.gaFailed) out.push({ key: "visits", label: "Site visits", href: "/dashboard/website/traffic", value: null, na: "Couldn't load", note: "Trying again" });
+  else if (g && g.connected && g.sessions !== null) {
+    const d = cmp ? deltaOf(g.sessions, g.prevSessions, {}) : undefined;
+    out.push({ key: "visits", label: "Site visits", href: "/dashboard/website/traffic", value: nf(g.sessions, i.locale), ...arrowless(d, cmp && g.prevSessions != null ? `from ${nf(g.prevSessions, i.locale)}` : g.period ? `Google Analytics · ${g.period}` : undefined) });
+  } else if (g && g.connected && g.pending) {
+    out.push({ key: "visits", label: "Site visits", href: "/dashboard/website/traffic", value: null, na: "Google Analytics is still reading your site" });
+  } else if (g && !g.connected && storeConnected) {
+    out.push({ key: "visits", label: "Site visits", href: "/dashboard/integrations", value: null, na: "Connect Google Analytics" });
+  }
+
+  if (t && !i.tilesFailed) {
+    const ld = cmp ? deltaOf(t.leads.now, t.leads.prev, { asPoints: true }) : undefined;
+    const quiet = t.leads.now === 0 && t.leads.prev === 0;
+    // A business with nothing at all counted (no store, no analytics, no leads) has no numbers yet: the page says so instead of a row of zeros.
+    if (out.length > 0 || !quiet) {
+      out.push({ key: "leads", label: storeConnected ? "Leads" : "Enquiries", href: "/dashboard/leads", value: nf(t.leads.now, i.locale), ...(t.leads.now === 0 ? { note: "None in these " + t.windowDays + " days" } : {}), ...arrowless(ld, cmp ? `from ${nf(t.leads.prev, i.locale)}` : undefined), ...(hasSeries(t.series?.leads) ? { series: t.series!.leads } : {}) });
+    }
+    const pv = t.postViews;
+    if (!storeConnected && pv && pv.now !== null) {
+      const vd = cmp ? deltaOf(pv.now, pv.prev, {}) : undefined;
+      out.push({ key: "views", label: "Post views", href: "/dashboard/content/results", value: nf(pv.now, i.locale), ...arrowless(vd, cmp && pv.prev != null ? `from ${nf(pv.prev, i.locale)}` : undefined), ...(hasSeries(pv.series) ? { series: pv.series! } : {}) });
+    }
+  }
+  return out.slice(0, 5);
+}
+
+/** Tiles that carry a real number: Setup moves down once two have data. */
+export const tilesWithData = (tiles: readonly TileModel[]): number => tiles.filter((x) => x.value !== null).length;
+
+// ── Setup ──────────────────────────────────────────────────
+
+export type SetupPlace = "hidden" | "top" | "bottom";
+
+/**
+ * Where the Setup card goes. Under the greeting for a new business; at the bottom once one account is connected and at least two numbers have data;
+ * gone when the steps that fit this business are done. While the read is pending or failed it is hidden (it never claims a state it did not read).
+ */
+export function setupPlacement(setup: HomeSetupWire | undefined, numbersWithData: number): SetupPlace {
+  if (!setup || setup.relevantCount === 0) return "hidden";
+  if (setup.steps.filter((s) => s.relevant).every((s) => s.done === true)) return "hidden";
+  return setup.accountsConnected === true && numbersWithData >= 2 ? "bottom" : "top";
+}
+
+export const SETUP_COPY: Record<HomeSetupWire["steps"][number]["key"], { title: string; text: string; button: string; href: string }> = {
+  store: { title: "Connect your store", text: "Shopify, WooCommerce or your own site", button: "Connect", href: "/dashboard/integrations" },
+  accounts: { title: "Connect your social and ad accounts", text: "Instagram, Facebook, Google and more", button: "Connect", href: "/dashboard/integrations" },
+  leadform: { title: "Check that your lead form works", text: "Send yourself a test lead", button: "Send a test", href: "/dashboard/leads" },
+  limits: { title: "Set limits for Peakhour", text: "What it may do and spend by itself", button: "Set limits", href: "/dashboard/settings/autonomy" },
+  team: { title: "Invite your team", text: "Give each person their area", button: "Invite", href: "/dashboard/settings/team" },
+};
+
+export const SETUP_SHOWN = 3;
+
+/** The steps still to do, in order (done and irrelevant ones are not listed). */
+export function outstandingSteps(setup: HomeSetupWire): HomeSetupWire["steps"] {
+  return setup.steps.filter((s) => s.relevant && s.done !== true);
+}
+
+// ── Quick actions ──────────────────────────────────────────
+
+export interface QuickAction { icon: string; title: string; text: string; href: string }
+
+const ON: QuickAction[] = [
+  { icon: "post", title: "Create a post", text: "for any channel", href: "/dashboard/content/create" },
+  { icon: "img", title: "Make an image", text: "for a post or an ad", href: "/dashboard/studio/new" },
+  { icon: "offer", title: "Create an offer", text: "for your store", href: "/dashboard/commerce/offers" },
+  { icon: "star", title: "Get more reviews", text: "on Google", href: "/dashboard/presence/reviews" },
+];
+const FIRST: QuickAction[] = [
+  { icon: "post", title: "Write your first post", text: "Content", href: "/dashboard/content/create" },
+  { icon: "img", title: "Make a product image", text: "Studio", href: "/dashboard/studio/new" },
+  { icon: "book", title: "Get post ideas", text: "Plan", href: "/dashboard/content/plan" },
+  { icon: "chat", title: "Set up your assistant", text: "It answers shoppers", href: "/dashboard/commerce/assistant" },
+];
+const NO_STORE: QuickAction[] = [
+  ON[0]!,
+  ON[3]!,
+  ON[1]!,
+  { icon: "lead", title: "Add a lead form", text: "for trial classes", href: "/dashboard/leads" },
+];
+
+/** Shortcuts start as first steps and later follow what the business does: first steps while nothing is connected, no-store set without a store. */
+export function quickActions(i: { accountsConnected: boolean | null; storeConnected: boolean | null }): QuickAction[] {
+  if (i.accountsConnected === false && i.storeConnected !== true) return FIRST;
+  if (i.storeConnected === false) return NO_STORE;
+  return ON;
+}
+
+export const IDEA_ASK_PLACEHOLDER = "Ask a question or tell Peakhour what to do";
+
+/** "updated just now", "updated 12 min ago". */
+export function updatedWord(updatedAt: number, now: number): string {
+  const ms = now - updatedAt;
+  return ms < MIN ? "updated just now" : `updated ${spanWords(ms)} ago`;
+}
+
+/** The peaks suffix on an idea button: "Draft it · 45 Peaks" is `Draft it` plus a 45 Peaks tag. */
+export function ideaPrice(peaks: number | null): string | null {
+  return peaks === null ? null : `${peaks.toLocaleString("en-US")} Peaks`;
+}
+
+// ── Greeting and trend line ────────────────────────────────
+
+/** "Good morning, Tara", "Welcome, Tara" for a business with nothing connected yet. The name is dropped when the account has none. */
+export function greeting(opts: { firstName: string | null; hour: number; fresh: boolean }): string {
+  const word = opts.fresh ? "Welcome" : opts.hour < 12 ? "Good morning" : opts.hour < 17 ? "Good afternoon" : "Good evening";
+  return opts.firstName ? `${word}, ${opts.firstName}` : word;
+}
+
+/** The trend line's points in a `w` x `h` box, oldest first; null when there are fewer than two days to draw (a line of one point says nothing). */
+export function sparkPoints(series: readonly number[] | undefined, w = 60, h = 18, pad = 3): string | null {
+  if (!series || series.length < 2) return null;
+  const lo = Math.min(...series);
+  const hi = Math.max(...series);
+  const n = series.length;
+  return series.map((v, i) => `${(2 + (i / (n - 1)) * w).toFixed(1)},${(pad + h - (hi === lo ? 0 : ((v - lo) / (hi - lo)) * h)).toFixed(1)}`).join(" ");
+}

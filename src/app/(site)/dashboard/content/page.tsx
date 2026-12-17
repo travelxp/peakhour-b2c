@@ -5,15 +5,15 @@ import Link from "next/link";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { Button } from "@/components/ui/button";
 import { ChannelLogo } from "@/components/console/channel-logo";
-import { NeedsYouList } from "@/components/console/needs-you-list";
+import { DoNextList } from "@/components/console/do-next-list";
 import { StatusPill, type StatusTone } from "@/components/console/status-pill";
 import { Tile, TileGrid, deltaOf } from "@/components/console/tile";
 import { WindowPicker, useWindow } from "@/components/console/window-picker";
-import { WorkLog } from "@/components/console/work-log";
 import { useHomeSummary, type ChannelHealth } from "@/hooks/use-home-summary";
-import { useNeedsYou } from "@/hooks/use-needs-you";
+import { useDoNext, useJobActions } from "@/hooks/use-do-next";
 import { useContentResults } from "@/hooks/use-content-results";
-import { useWorkLog } from "@/hooks/use-work-log";
+import { useWorkLogSummary } from "@/hooks/use-work-log";
+import { DidCard } from "../overview/_components/did-card";
 import { sumPair, useContentNumbers, type ChannelNumbers } from "@/hooks/use-content-numbers";
 import { CHANNEL_PAGE, CONTENT_CHANNEL_KEYS, contentChannelKey, figure, type ContentChannelKey } from "@/lib/content-console";
 import { CONTENT_CREATE, CONTENT_RESULTS } from "@/lib/content-nav";
@@ -22,7 +22,7 @@ import { moneyLabel, naFromApi, ordersLabel, salesTile } from "@/lib/content-res
 
 /**
  * Content home (template T1): what needs you, four totals, what Peakhour did, and the channels at full width.
- * Needs you reads the one hook (`useNeedsYou`), the totals read each channel's own numbers, and a number no endpoint gives
+ * Needs you reads the one list (`useDoNext("content")`, the same jobs and the same Do later and Ignore as Home), the totals read each channel's own numbers, and a number no endpoint gives
  * says why it is missing instead of showing 0.
  */
 export default function ContentHomePage() {
@@ -41,9 +41,10 @@ const HEALTH: Record<ChannelHealth, { tone: StatusTone; word: string }> = {
 
 function ContentHome() {
   const w = useWindow();
-  const needs = useNeedsYou();
+  const needs = useDoNext("content");
+  const act = useJobActions();
   const summary = useHomeSummary();
-  const log = useWorkLog({ pillar: "content", window: w });
+  const log = useWorkLogSummary({ pillar: "content", author: "peakhour", window: w });
 
   const widgets = useMemo(() => {
     const m = new Map<ContentChannelKey, { health: ChannelHealth; needsApproval: number }>();
@@ -66,15 +67,6 @@ function ContentHome() {
   const views = sumPair(numbers, (r) => r.views, (r) => r.prevViews);
   const stillLoading = connected === null || numbers.some((r) => r.status === "loading");
 
-  const items = needs.byPillar.content;
-  const comments = needs.alsoWaiting.comments;
-  const summaryText =
-    needs.status === "ok"
-      ? [items.length > 0 ? `${items.length} to review` : null, comments === null ? "comments ?" : comments > 0 ? `${comments} comments` : null]
-          .filter(Boolean)
-          .join(" · ") || undefined
-      : undefined;
-
   return (
     <PageShell width="wide">
       <PageHeader
@@ -90,17 +82,7 @@ function ContentHome() {
         }
       />
 
-      <NeedsYouList
-        items={items}
-        status={needs.status}
-        onRetry={needs.refetch}
-        summary={summaryText}
-        alsoWaiting={needs.alsoWaiting}
-        alsoReasons={needs.alsoWaitingReasons}
-        alsoAtLeast={needs.alsoWaitingAtLeast}
-        alsoOnly={["comments"]}
-        emptyText="Nothing is waiting on you in Content."
-      />
+      <DoNextList title="Needs you" jobs={needs.jobs} status={needs.status} failed={needs.failed} onRetry={needs.refetch} onAction={act} />
 
       <TileGrid>
         {results.isError ? (
@@ -123,7 +105,7 @@ function ContentHome() {
         )}
       </TileGrid>
 
-      <WorkLog rows={log.rows} status={log.status} onRetry={log.refetch} windowLabel={log.note ?? w.label.toLowerCase()} />
+      <DidCard rows={log.raw?.rows ?? []} status={log.status} onRetry={log.refetch} windowWord={`last ${Math.min(w.days, 90)} days`} note={log.note} />
 
       <section className="flex flex-col gap-3 rounded-lg border bg-card px-4 py-3.5" aria-labelledby="content-channels">
         <div className="flex flex-wrap items-baseline gap-2">

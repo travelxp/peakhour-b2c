@@ -78,6 +78,8 @@ export interface WorkLogEntryWire {
 
 export interface WorkLogSummaryRowWire {
   id: string;
+  /** The newest item behind the row, with its own link (published posts). */
+  latest?: { title: string; href: string; at: string };
   pillar: WirePillar;
   title: string;
   meta?: string;
@@ -95,7 +97,8 @@ export interface WorkLogSummaryWire {
 }
 
 /** Home's "What Peakhour did": one row per verb and pillar over the window (the api groups; nothing is merged here). */
-export const getWorkLogSummary = (days: number) => api.get<WorkLogSummaryWire>("/v1/work-log", { mode: "summary", days: String(days) });
+export const getWorkLogSummary = (days: number, opts: { pillar?: WirePillar; author?: "peakhour" | "all" } = {}) =>
+  api.get<WorkLogSummaryWire>("/v1/work-log", { mode: "summary", days: String(days), ...(opts.pillar ? { pillar: opts.pillar } : {}), ...(opts.author ? { author: opts.author } : {}) });
 
 export interface WorkLogPageWire {
   entries: WorkLogEntryWire[];
@@ -144,6 +147,12 @@ export interface HomeTilesWire {
     posts: SalesPartWire;
   };
   leads: { now: number; prev: number };
+  /** Home V2 additions (absent on an older api). */
+  orders?: { now: number | null; prev: number | null };
+  avgOrderMinor?: { now: number | null; prev: number | null };
+  /** Daily, oldest first, `windowDays` entries ending today; `sales` and `orders` are null when there is no readable store. */
+  series?: { sales: number[] | null; orders: number[] | null; leads: number[] };
+  postViews?: { now: number | null; prev: number | null; series: number[] | null; measuredPosts: number; reason: string | null };
   generatedAt: string;
 }
 
