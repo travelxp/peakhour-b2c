@@ -45,15 +45,20 @@ describe("Your old issues", () => {
     expect(text).not.toMatch(/out of 100|Ready to reuse|readiness/i);
   });
 
-  it("good to reuse is never an invented 0: the api's share stands in, and with neither it is a dash", () => {
+  it("good to reuse is never an invented 0 or a guess from the share: no evergreen count is a dash", () => {
+    expect(oldIssueCounts({ total: 3, tagged: 2, highPotential: 1 }).reuse).toBeNull();
     const { evergreen: _drop, ...noCount } = stats();
     void _drop;
-    expect(oldIssueCounts({ ...noCount, evergreenPercent: 41 }).reuse).toBe(9);
     const el = mount(<OldIssuesCard stats={noCount as ContentStats} loading={false} error={false} onRetry={() => {}} />);
-    expect(el.textContent).toContain("Good to reuse9");
-    expect(oldIssueCounts({ total: 3, tagged: 2, highPotential: 1 }).reuse).toBeNull();
-    const none = mount(<OldIssuesCard stats={{ ...stats(), evergreen: undefined, evergreenPercent: undefined as never }} loading={false} error={false} onRetry={() => {}} />);
-    expect(none.textContent).toContain("Good to reuse—");
+    expect(el.textContent).toContain("Good to reuse—");
+    expect(el.textContent).not.toContain("Good to reuse0");
+  });
+
+  it("the card is busy only while there are no numbers to show", () => {
+    const withData = mount(<OldIssuesCard stats={stats()} loading={false} error={false} fetching onRetry={() => {}} />);
+    expect(withData.querySelector("[role='region']")!.getAttribute("aria-busy")).toBe("false");
+    const without = mount(<OldIssuesCard stats={undefined} loading error={false} onRetry={() => {}} />);
+    expect(without.querySelector("[role='region']")!.getAttribute("aria-busy")).toBe("true");
   });
 
   it("a failed refresh keeps the last numbers; the error shows only when there is nothing to show", () => {

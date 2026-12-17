@@ -102,7 +102,7 @@ export default function ContentPage() {
     // On success we navigate away, so no need to clear creatingDraft.
   }
 
-  const { data: stats, isLoading: statsLoading, isError: statsError, isFetching: statsFetching, refetch: refetchStats } = useQuery({
+  const { data: stats, isPending: statsLoading, isError: statsError, isFetching: statsFetching, refetch: refetchStats } = useQuery({
     queryKey: ["content-stats"],
     queryFn: () => api.get<ContentStats>("/v1/content/stats"),
   });
@@ -706,6 +706,7 @@ export default function ContentPage() {
                           <div className="flex items-center gap-2 shrink-0">
                             <AdScoreBar
                               score={item.adPotential.score}
+                              why={item.adPotential.whyGoodAd}
                             />
                           </div>
                         </div>

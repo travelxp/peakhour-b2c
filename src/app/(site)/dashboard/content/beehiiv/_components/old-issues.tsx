@@ -9,11 +9,11 @@ export function adRatingText(score: number): string {
 
 /**
  * The three plain counts under "Your old issues", from GET /v1/content/stats (no weighted score):
- * read = tagged of total; good to reuse = issues that stay useful all year (evergreen), or null when the api sent neither the count
- * nor the share (never an invented 0); good for an ad = rated 7 or more. A "not rated" issue counts in none of the ad numbers.
+ * read = tagged of total; good to reuse = issues that stay useful all year (evergreen), or null when the api did not send the count
+ * (never an invented 0, and no guess from the share: b2c ships after the api); good for an ad = rated 7 or more. A "not rated" issue counts in none of the ad numbers.
  */
-export function oldIssueCounts(s: Pick<ContentStats, "total" | "tagged" | "highPotential"> & { evergreen?: number; evergreenPercent?: number }) {
-  const reuse = typeof s.evergreen === "number" ? s.evergreen : typeof s.evergreenPercent === "number" ? Math.round((s.evergreenPercent * s.tagged) / 100) : null;
+export function oldIssueCounts(s: Pick<ContentStats, "total" | "tagged" | "highPotential"> & { evergreen?: number }) {
+  const reuse = typeof s.evergreen === "number" ? s.evergreen : null;
   return { total: s.total, read: s.tagged, reuse, ad: s.highPotential };
 }
 
@@ -27,7 +27,7 @@ export function OldIssuesCard({ stats, loading, error, fetching = false, onRetry
   onRetry: () => void;
 }) {
   return (
-    <Card role="region" aria-labelledby="old-issues-title" aria-busy={loading || fetching}>
+    <Card role="region" aria-labelledby="old-issues-title" aria-busy={!stats && (loading || fetching)}>
       <CardHeader className="flex-row items-baseline justify-between gap-2 pb-2">
         <CardTitle id="old-issues-title" className="text-lg">Your old issues</CardTitle>
         {stats ? <span className="text-sm text-muted-foreground">{stats.total} in all</span> : null}

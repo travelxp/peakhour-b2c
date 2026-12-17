@@ -37,7 +37,7 @@ export interface GapAnalysis {
   highPotentialUnused: {
     contentId: string;
     contentTitle: string;
-    adPotential: { score?: number; bestAngle?: string; bestHook?: string };
+    adPotential: { score?: number; bestAngle?: string; bestHook?: string; whyGoodAd?: string };
     sectors: { name: string; weight: number }[];
   }[];
   keywordFrequency: { _id: string; count: number }[];
