@@ -18,13 +18,18 @@ import {
   SidebarMenuSubItem,
 } from "@/components/ui/sidebar";
 import { LockedNavItem } from "@/components/dashboard/locked-nav-item";
-import { ChannelLogo } from "@/components/console/channel-logo";
 import { activeSubHref } from "@/lib/growth-v2-nav";
 import { isPillarActive, navBadgeCount, pageSubs, type NavBadgeKey, type NavGroup, type NavSub } from "@/lib/dashboard-nav";
 import { useNeedsYou } from "@/hooks/use-needs-you";
 import { useMyTickets } from "@/hooks/use-feedback";
 import { useRunningJobCount } from "@/hooks/use-jobs";
 import type { NavIntentProps } from "@/hooks/use-nav-intent";
+
+// The channel logos pull the whole channel catalogue (brand marks and icons); they load after first paint so the dashboard floor does not carry them.
+const ChannelLogo = dynamic(() => import("@/components/console/channel-logo").then((m) => m.ChannelLogo), {
+  ssr: false,
+  loading: () => <span aria-hidden className="inline-block size-3.5 shrink-0" />,
+});
 
 // Studio's shortlist count: its hooks are only fetched after first paint.
 const StudioShortlistBadgeLazy = dynamic(

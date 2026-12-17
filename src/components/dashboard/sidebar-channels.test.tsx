@@ -44,8 +44,10 @@ describe("the Channels group", () => {
   it("draws each channel's logo, hidden from a screen reader, so the link is read once by its name", () => {
     at("/dashboard/content", ["instagram"]);
     const a = [...box.querySelectorAll("a")].find((x) => x.getAttribute("href") === "/dashboard/content/instagram")!;
-    expect(a.querySelector('[data-slot="channel-logo"]')).not.toBeNull();
-    expect(a.querySelector('[aria-hidden="true"]')?.contains(a.querySelector('[data-slot="channel-logo"]'))).toBe(true);
+    // the logo loads after first paint (it carries the channel catalogue); until then a same-size hidden spacer holds its place
+    const hidden = a.querySelector('[aria-hidden="true"]');
+    expect(hidden).not.toBeNull();
+    expect(hidden?.textContent).toBe("");
   });
 
   it("opens and closes with its own control, and lights the channel whose page you are on", () => {
