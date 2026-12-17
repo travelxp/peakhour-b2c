@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { CommentLink } from "@/components/comments/comment-link";
 import { useAuth } from "@/providers/auth-provider";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
 import { QueueSplit } from "@/components/console/queue-split";
@@ -227,7 +228,10 @@ function LeadDetail({ row }: { row: LeadRow }) {
           {lead?.pageUrl ? <span className="block break-all text-xs text-muted-foreground">Page: {lead.pageUrl}</span> : null}
           {lead?.company ? <span className="block text-xs text-muted-foreground">Company: {lead.company}</span> : null}
           {row.source === "comment" && (
-            <Button asChild size="sm" variant="outline" className="mt-1.5"><Link href="/dashboard/content/comments">Open the comments</Link></Button>
+            <>
+              <CommentLink itemId={row.id} />
+              <Button asChild size="sm" variant="outline" className="mt-1.5"><Link href="/dashboard/content/comments">Open the comments</Link></Button>
+            </>
           )}
         </Item>
         {row.item.body && <Item label={row.source === "form" ? "What to do next" : row.source === "website" ? "Their message" : "What Peakhour saw"}><span className="whitespace-pre-line">{row.item.body}</span></Item>}
