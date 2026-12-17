@@ -83,8 +83,9 @@ export const xApi = {
   /** What posting these texts would cost and whether it may go (MR-X1). Reads only. */
   quote: (texts: string[]) => api.post<XPostQuote>("/v1/x/content/posting/quote", { texts }),
 
-  publish: (body: PublishTweetInput) =>
-    api.post<{ id: string; text: string }>("/v1/x/content/publish", body),
+  /** `key` is the action's own Idempotency-Key (`newActionKey()`): a priced send carries one, so a double press is one charge. */
+  publish: (body: PublishTweetInput, key?: Record<string, string>) =>
+    api.post<{ id: string; text: string }>("/v1/x/content/publish", body, key),
 
   listTweets: (count = 20) =>
     api.get<XTweet[]>("/v1/x/content/tweets", { count: String(count) }),

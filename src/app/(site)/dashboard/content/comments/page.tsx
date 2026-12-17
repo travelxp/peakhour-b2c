@@ -14,7 +14,7 @@ import { Toolbar } from "@/components/console/toolbar";
 import { channelName } from "@/lib/channel-catalogue";
 import { useHomeSummary } from "@/hooks/use-home-summary";
 import { useUrlParam } from "@/hooks/use-url-param";
-import { whileKeepalive } from "@/lib/api";
+import { newActionKey, whileKeepalive } from "@/lib/api";
 import { engagementFor } from "@/lib/api/meta-engagement";
 import { linkedInContentApi, type LinkedInAuthor } from "@/lib/api/linkedin-content";
 import { xApi } from "@/lib/api/x";
@@ -197,6 +197,9 @@ function Comments() {
       await linkedInContentApi.createComment(t.postUrn!, { author, text, parentCommentUrn: t.commentUrn });
     } else if (row.channel === "facebook" || row.channel === "instagram") {
       await engagementFor(row.channel).reply(t.owner!, t.postId!, t.commentId!, text);
+    } else if (row.channel === "x") {
+      // a priced post on X (the price is on the Send button); one key per send, so a double press is one charge
+      await xApi.publish({ text, replyToTweetId: t.tweetId! }, newActionKey());
     }
   }, []);
 

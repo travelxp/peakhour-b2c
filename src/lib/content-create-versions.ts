@@ -49,8 +49,13 @@ export const isBlogChannel = (channel: string): boolean => (BLOG_CHANNELS as rea
 /** A channel as the merchant says it: an app's name, or the blog site's ("WordPress", "Shopify blog"). */
 export const versionName = (channel: string): string => (channel === "wordpress" ? "WordPress" : channel === "shopify" ? "Shopify blog" : channelName(channel));
 
-/** The channel the original is posted on: the first connected one in page order. Null when none is connected. */
-export function originalChannel(connected: readonly ComposeChannel[]): ComposeChannel | null {
+/**
+ * The channel the original is posted on: the one a link asked for (`?channel=`, from a channel page's New post or Reuse) when it is connected and Create can send to it,
+ * else the first connected one in page order. Null when none is connected.
+ */
+export function originalChannel(connected: readonly ComposeChannel[], preferred?: string | null): ComposeChannel | null {
+  const asked = preferred ? asComposeChannel(preferred) : null;
+  if (asked && connected.includes(asked)) return asked;
   return CREATE_ORDER.find((c) => connected.includes(c)) ?? null;
 }
 

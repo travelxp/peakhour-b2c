@@ -33,6 +33,10 @@ describe("which channel the original goes to", () => {
   it("is the first connected one in page order, and none when nothing is connected", () => {
     expect(originalChannel(["x", "facebook", "linkedin"])).toBe("linkedin");
     expect(originalChannel(["x", "facebook"])).toBe("facebook");
+    // a link's ?channel= wins when that channel is connected and Create can send to it; otherwise the page order stands
+    expect(originalChannel(["x", "facebook", "linkedin"], "x")).toBe("x");
+    expect(originalChannel(["facebook", "linkedin"], "x")).toBe("linkedin");
+    expect(originalChannel(["facebook", "linkedin"], "tiktok")).toBe("linkedin");
     expect(originalChannel([])).toBeNull();
   });
 });

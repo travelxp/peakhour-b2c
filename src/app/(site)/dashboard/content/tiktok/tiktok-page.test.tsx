@@ -4,12 +4,12 @@ import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 
 /**
- * The TikTok page keeps finishing a saved post: `?post=<id>` (the Needs your OK links) and "Finish" on a row open the post sheet, until Create reads the item.
- * "New post" goes to Create with TikTok ticked.
+ * The TikTok page no longer holds the posting sheet: "Finish" on a row, the waiting line and an old `?post=` link all go to Create at the post's choices.
+ * "New post" goes to Create on TikTok.
  */
 let query = "";
-const h = vi.hoisted(() => ({ sheetItem: vi.fn() }));
-vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(query), useRouter: () => ({ push: vi.fn() }) }));
+const h = vi.hoisted(() => ({ replace: vi.fn() }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(query), useRouter: () => ({ push: vi.fn(), replace: h.replace }) }));
 vi.mock("@tanstack/react-query", async (orig) => ({ ...(await orig<typeof import("@tanstack/react-query")>()), useQuery: () => ({ data: { integrations: [{ provider: "tiktok", connected: true, status: "active" }] } }) }));
 vi.mock("@/components/integrations/oauth-connect-result", () => ({ OAuthConnectResult: () => null }));
 vi.mock("@/hooks/use-tiktok-content", () => ({
@@ -21,19 +21,11 @@ vi.mock("@/hooks/use-tiktok-content", () => ({
     data: {
       items: [
         { _id: "a1", status: "needs_action", createdAt: "2026-11-20T10:00:00Z", payload: { text: "Waiting post" }, attempts: [{ errorCode: "tiktok_privacy_required" }] },
-        { _id: "b2", status: "published", createdAt: "2026-11-10T10:00:00Z", externalUrl: "https://t.example/1", payload: { text: "Done post" } },
+        { _id: "b2", status: "published", createdAt: "not a date", externalUrl: "https://t.example/1", payload: { text: "Done post" } },
       ],
     },
   }),
 }));
-vi.mock("next/dynamic", () => ({
-  default: () =>
-    function Sheet({ item }: { item: { _id: string } | null }) {
-      h.sheetItem(item?._id ?? null);
-      return item ? <div data-testid="sheet">{item._id}</div> : null;
-    },
-}));
-
 const { default: TikTokPage } = await import("./page");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -41,7 +33,7 @@ let host: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
   query = "";
-  h.sheetItem.mockReset();
+  h.replace.mockReset();
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -56,25 +48,30 @@ const mount = async () => {
 };
 
 describe("the TikTok page", () => {
-  it("?post=<id> of a post with something to do opens its sheet", async () => {
+  it("an old ?post=<id> link to a post with choices to make is sent on to Create at that post", async () => {
     query = "post=a1";
     await mount();
-    expect(host.querySelector('[data-testid="sheet"]')?.textContent).toBe("a1");
+    expect(h.replace).toHaveBeenCalledWith("/dashboard/content/create?item=a1");
   });
 
-  it("Finish on a row, and the waiting line, open the sheet; New post goes to Create with TikTok ticked", async () => {
+  it("an old ?post=<id> link to a post that is only waiting stays here and is outlined", async () => {
+    query = "post=b2";
     await mount();
-    expect(host.querySelector('[data-testid="sheet"]')).toBeNull();
-    const finish = [...host.querySelectorAll("button")].find((b) => b.textContent === "Finish")!;
-    await act(async () => finish.click());
-    expect(host.querySelector('[data-testid="sheet"]')?.textContent).toBe("a1");
-    expect([...host.querySelectorAll("a")].find((a) => /New post/.test(a.textContent ?? ""))?.getAttribute("href")).toBe("/dashboard/content/create?channel=tiktok");
+    expect(h.replace).not.toHaveBeenCalled();
+    expect(host.querySelector("#tiktok-item-b2")?.getAttribute("data-highlighted")).toBe("true");
   });
 
-  it("the waiting line opens the first waiting post", async () => {
+  it("Finish on a row and the waiting line link to Create at the post; New post links to Create on TikTok; no sheet is mounted", async () => {
     await mount();
-    const line = [...host.querySelectorAll("button")].find((b) => /waiting for your choices/.test(b.textContent ?? ""))!;
-    await act(async () => line.click());
-    expect(host.querySelector('[data-testid="sheet"]')?.textContent).toBe("a1");
+    const links = [...host.querySelectorAll("a")];
+    expect(links.find((a) => a.textContent === "Finish")?.getAttribute("href")).toBe("/dashboard/content/create?item=a1");
+    expect(links.find((a) => /waiting for your choices/.test(a.textContent ?? ""))?.getAttribute("href")).toBe("/dashboard/content/create?item=a1");
+    expect(links.find((a) => /New post/.test(a.textContent ?? ""))?.getAttribute("href")).toBe("/dashboard/content/create?channel=tiktok");
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("a post with a bad date still lists, without a date", async () => {
+    await mount();
+    expect(host.textContent).not.toContain("Invalid Date");
   });
 });
