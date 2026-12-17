@@ -1,5 +1,6 @@
 "use client";
 
+import { newActionKey } from "@/lib/api";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -38,6 +39,8 @@ export interface DetailProps {
   local: LocalMark | undefined;
   saved: SavedReply[];
   canModerate: boolean;
+  /** An owner, admin or editor: a viewer reads comments but changes nothing (no Done, Send, lead or Support). */
+  canAct: boolean;
   /** "Peakhour spots a reply you repeat", for this person's last send. */
   repeat: RepeatOffer | null;
   onSend: (row: CommentRow, text: string, savedId?: string, authorKey?: string | null) => void;
@@ -72,7 +75,7 @@ export function CommentDetail(p: DetailProps) {
   const draft = useMutation({
     mutationFn: async () => {
       if (row.channel === "linkedin") return (await linkedInContentApi.suggestReply({ commentText: row.text })).reply;
-      return (await commentsApi.draft({ app: row.channel as "instagram" | "facebook" | "x", commentText: row.text, ...(row.post?.text ? { postText: row.post.text } : {}) })).reply;
+      return (await commentsApi.draft({ app: row.channel as "instagram" | "facebook" | "x", commentText: row.text, ...(row.post?.text ? { postText: row.post.text } : {}) }, newActionKey())).reply;
     },
     onSuccess: (reply) => {
       setText(reply);
@@ -97,15 +100,17 @@ export function CommentDetail(p: DetailProps) {
   });
 
   // Facebook and Instagram let only an owner or admin reply, as the api does; a reply to a reply is read here, answered under the comment it belongs to
-  const canReplyHere = row.channel !== "x" && (!meta || (p.canModerate && !row.parentId));
+  const canReplyHere = p.canAct && row.channel !== "x" && (!meta || (p.canModerate && !row.parentId));
   const asPage = row.channel === "linkedin" ? options.find((o) => o.value === chosen) : undefined;
   const as = row.channel === "linkedin" ? (asPage ? asPage.label : "your LinkedIn account") : row.channel === "instagram" ? (row.ownerLabel?.startsWith("@") ? row.ownerLabel : "your Instagram account") : (row.ownerLabel ?? "your Facebook Page");
   const blocker = meta && text.trim() ? replyBlocker(text, meta) : null;
   // answered or done comes from this screen's own action OR the api's status OR the app itself (a reply is already under it): either way there is no reply box
   const answered = !!p.local?.sent || !!p.local?.answered || p.state?.state === "answered" || (!row.open && !p.local?.done && p.state?.state !== "done");
   const doneNoReply = (!!p.local?.done || p.state?.state === "done") && !p.local?.sent;
-  const inList = p.saved.length > 0;
-  const { fit, rest } = splitSaved(p.saved, row.text);
+  // only the saved replies that are for this comment's app
+  const forThis = p.saved.filter((s) => !s.channels?.length || s.channels.includes(row.channel));
+  const inList = forThis.length > 0;
+  const { fit, rest } = splitSaved(forThis, row.text);
   const useSaved = (s: SavedReply) => {
     const filled = fillSaved(pickWording(s, s.usageCount), { author: row.author, product: undefined });
     setText(filled.text);
@@ -122,7 +127,7 @@ export function CommentDetail(p: DetailProps) {
       </span>
       <Button asChild size="sm" variant="outline"><Link href={ho.kind === "lead" ? "/dashboard/leads" : "/dashboard/inbox"}>{ho.kind === "lead" ? "Open in Leads" : "Open in Inbox"}</Link></Button>
     </div>
-  ) : answered || row.hidden ? null : row.category === "buying" ? (
+  ) : answered || row.hidden || !p.canAct ? null : row.category === "buying" ? (
     <div className="flex flex-wrap items-center gap-2.5 rounded-lg border px-2.5 py-2 text-sm">
       <span className="min-w-0 flex-1"><b className="font-semibold">Buying question</b><span className="block text-xs text-muted-foreground">Your team follows up privately in Leads.</span></span>
       <Button size="sm" variant="outline" disabled={handoff.isPending} onClick={() => handoff.mutate("lead")}>Open a lead</Button>
@@ -205,7 +210,7 @@ export function CommentDetail(p: DetailProps) {
           ) : null}
         </div>
       ) : (
-        <p className="border-t pt-3 text-sm text-muted-foreground">{row.channel === "x" ? <>Replies to X mentions are sent from the X page, where the price of the post is shown first. <Link className="underline" href="/dashboard/content/x">Open X</Link></> : meta && row.parentId ? "A reply to a reply is read here. Answer under the comment it belongs to." : "Only an owner or admin can reply to Facebook and Instagram comments."}</p>
+        <p className="border-t pt-3 text-sm text-muted-foreground">{!p.canAct ? "You can read comments here. An owner, admin or editor can answer them." : row.channel === "x" ? <>Replies to X mentions are sent from the X page, where the price of the post is shown first. <Link className="underline" href="/dashboard/content/x">Open X</Link></> : meta && row.parentId ? "A reply to a reply is read here. Answer under the comment it belongs to." : "Only an owner or admin can reply to Facebook and Instagram comments."}</p>
       )}
 
       {p.repeat ? (

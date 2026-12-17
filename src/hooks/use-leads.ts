@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useAuth } from "@/providers/auth-provider";
 import { inboxApi, type InboxItem } from "@/lib/api/inbox";
@@ -15,14 +15,24 @@ import { mergeLeads, type LeadRow } from "@/lib/leads";
  */
 export const LEADS_KEY = "console-leads";
 
+/** The apps a comment can be handed to Leads from (Content > Comments). A question from anywhere else is not a comment lead. */
+export const COMMENT_LEAD_SOURCES = ["linkedin", "instagram", "facebook", "x"] as const;
+
+/** error when any read failed (rule E1), ok when every read is in, loading otherwise. */
+export function commentLeadStatus(forms: { isError: boolean; data?: unknown }, comments: ReadonlyArray<{ isError: boolean; data?: unknown }>): "loading" | "error" | "ok" {
+  if (forms.isError || comments.some((q) => q.isError)) return "error";
+  return forms.data && comments.every((q) => q.data) ? "ok" : "loading";
+}
+
 export function useLeads() {
   const { business } = useAuth();
   const enabled = Boolean(business?._id);
   const forms = useQuery({ queryKey: [LEADS_KEY, business?._id, "form"], queryFn: () => inboxApi.list({ kind: "lead", limit: 100 }), enabled, staleTime: 30_000, refetchOnWindowFocus: false });
-  const comments = useQuery({ queryKey: [LEADS_KEY, business?._id, "comment"], queryFn: () => inboxApi.list({ kind: "question", limit: 100 }), enabled, staleTime: 30_000, refetchOnWindowFocus: false });
-  const status: "loading" | "error" | "ok" = forms.isError || comments.isError ? "error" : forms.data && comments.data ? "ok" : "loading";
-  const rows: LeadRow[] = status === "ok" ? mergeLeads(forms.data?.items ?? ([] as InboxItem[]), comments.data?.items ?? ([] as InboxItem[]), new Date()) : [];
-  return { rows, status, refetch: () => void Promise.all([forms.refetch(), comments.refetch()]) };
+  // buying comments: only the apps a comment hand-off is made for (never a WhatsApp, website or email question), one read per app so one busy app cannot push another's leads out of the limit
+  const comments = useQueries({ queries: COMMENT_LEAD_SOURCES.map((source) => ({ queryKey: [LEADS_KEY, business?._id, "comment", source], queryFn: () => inboxApi.list({ kind: "question", source, limit: 100 }), enabled, staleTime: 30_000, refetchOnWindowFocus: false })) });
+  const status = commentLeadStatus(forms, comments);
+  const rows: LeadRow[] = status === "ok" ? mergeLeads(forms.data?.items ?? ([] as InboxItem[]), comments.flatMap((q) => q.data?.items ?? ([] as InboxItem[])), new Date()) : [];
+  return { rows, status, refetch: () => void Promise.all([forms.refetch(), ...comments.map((q) => q.refetch())]) };
 }
 
 /** I'm on it (in_review), Done (resolved) and Not a lead (closed with a note). */

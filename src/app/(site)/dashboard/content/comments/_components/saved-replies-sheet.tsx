@@ -1,5 +1,6 @@
 "use client";
 
+import { newActionKey } from "@/lib/api";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -90,7 +91,7 @@ function Editor({ reply, onClose, onSaved }: { reply?: SavedReply; onClose: () =
   const writeCost = consolePriceOf(useActionCost("commentsWordings"));
   // two more wordings of the first one, to read, edit and save: nothing is saved by this, and it is charged only when two came back
   const write = useMutation({
-    mutationFn: () => commentsApi.wordings(words[0]!.trim()),
+    mutationFn: () => commentsApi.wordings(words[0]!.trim(), newActionKey()),
     onSuccess: (r) => setWords((cur) => [...cur.filter((w) => w.trim()), ...r.wordings].slice(0, MAX_WORDINGS)),
   });
   const save = useMutation({

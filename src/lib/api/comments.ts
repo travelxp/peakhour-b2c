@@ -71,10 +71,10 @@ export const commentsApi = {
   states: (items: CommentRef[]) => api.post<{ states: CommentState[] }>(`${BASE}/states`, { items }),
   setState: (ref: CommentRef, state: "answered" | "done" | "open", replyText?: string) => api.post<{ repeat?: RepeatOffer }>(`${BASE}/state`, { ...ref, state, ...(replyText ? { replyText } : {}) }),
   handoff: (ref: CommentRef, kind: HandoffKind, postKey?: string) => api.post<{ inboxId: string; created: boolean }>(`${BASE}/handoff`, { ...ref, kind, ...(postKey ? { postKey } : {}) }),
-  draft: (body: { app: "instagram" | "facebook" | "x"; commentText: string; postText?: string }) => api.post<{ reply: string; rationale: string }>(`${BASE}/draft`, body),
+  draft: (body: { app: "instagram" | "facebook" | "x"; commentText: string; postText?: string }, key?: Record<string, string>) => api.post<{ reply: string; rationale: string }>(`${BASE}/draft`, body, key),
   check: (items: CheckItem[]) => api.post<CheckRun>(`${BASE}/check`, { items }),
   /** "Write 2 more wordings" of a saved reply (priced: comments.write_wordings). Saves nothing. */
-  wordings: (text: string) => api.post<{ wordings: string[] }>(`${BASE}/wordings`, { text }),
+  wordings: (text: string, key?: Record<string, string>) => api.post<{ wordings: string[] }>(`${BASE}/wordings`, { text }, key),
   /** For Leads and Inbox: the comment each of up to 50 items was made from, and where it stands. */
   byItem: (ids: string[]) => api.post<{ links: ItemLink[] }>(`${BASE}/by-item`, { ids }),
   ready: () => api.get<{ replies: ReadyReply[] }>(`${BASE}/ready`),

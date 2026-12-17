@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,7 @@ import { Toolbar } from "@/components/console/toolbar";
 import { channelName } from "@/lib/channel-catalogue";
 import { useHomeSummary } from "@/hooks/use-home-summary";
 import { useUrlParam } from "@/hooks/use-url-param";
+import { whileKeepalive } from "@/lib/api";
 import { engagementFor } from "@/lib/api/meta-engagement";
 import { linkedInContentApi, type LinkedInAuthor } from "@/lib/api/linkedin-content";
 import { xApi } from "@/lib/api/x";
@@ -61,6 +62,9 @@ interface Notice {
   undo?: () => void;
 }
 
+/** A comment with an answered or done status, or a hand-off, is never checked again; a row that only holds a link-less shell is. */
+const settledState = (s: CommentState | undefined): boolean => !!s && (!!s.state || !!s.handoff);
+
 function Comments() {
   const summary = useHomeSummary();
   const qc = useQueryClient();
@@ -88,9 +92,13 @@ function Comments() {
   // the api write each comment last made (Done), so an Undo is sent after it and never races it
   const writes = useRef(new Map<string, Promise<unknown>>());
   useEffect(() => {
-    const flush = () => pending.current.forEach((w) => { clearTimeout(w.timer); void w.fire(); });
+    // sent with `keepalive`, so the browser finishes the post even as the tab goes away
+    const flush = () => pending.current.forEach((w) => { clearTimeout(w.timer); void whileKeepalive(() => w.fire()); });
+    // a reply still waiting its Undo window: closing the tab asks first
+    const warn = (e: BeforeUnloadEvent) => { if (pending.current.size > 0) { e.preventDefault(); e.returnValue = ""; } };
     window.addEventListener("pagehide", flush);
-    return () => { window.removeEventListener("pagehide", flush); flush(); };
+    window.addEventListener("beforeunload", warn);
+    return () => { window.removeEventListener("pagehide", flush); window.removeEventListener("beforeunload", warn); flush(); };
   }, []);
   const say = (text: string, undo?: () => void, key?: string) => setNotice((n) => ({ id: (n?.id ?? 0) + 1, text, undo, ...(key ? { key } : {}) }));
   const identity = useLinkedInIdentity();
@@ -139,6 +147,8 @@ function Comments() {
     enabled: refs.length > 0,
     staleTime: 30_000,
     retry: false,
+    // the last answer stays on screen while the next loads, so an answered comment never falls back to "Needs a reply" for a moment
+    placeholderData: keepPreviousData,
     queryFn: async () => {
       const blocks: CommentRef[][] = [];
       for (let i = 0; i < refs.length; i += 200) blocks.push(refs.slice(i, i + 200));
@@ -161,7 +171,7 @@ function Comments() {
   const lastTry = useRef("");
   useEffect(() => {
     if (!roster || !canAct || !states.isSuccess) return;
-    const items = allRows.filter((r) => r.open && !r.hidden && !r.parentId && r.channel !== "x").map((r) => ({ r, ref: refOf(r) })).filter((i) => !done.current.has(refKey(i.ref)) && !inflight.current.has(refKey(i.ref)) && !stateMap.has(refKey(i.ref))).slice(0, 25);
+    const items = allRows.filter((r) => r.open && !r.hidden && !r.parentId && r.channel !== "x").map((r) => ({ r, ref: refOf(r) })).filter((i) => !done.current.has(refKey(i.ref)) && !inflight.current.has(refKey(i.ref)) && !settledState(stateMap.get(refKey(i.ref)))).slice(0, 25);
     if (items.length === 0) return;
     const sig = items.map((i) => refKey(i.ref)).join(",");
     if (lastTry.current === sig) return;
@@ -227,6 +237,8 @@ function Comments() {
   };
 
   const markDone = (rows: CommentRow[]) => {
+    // the comment stays where it is until you leave the tab, as it does after a send or a hide
+    if (rows.length === 1) setPinned(rows[0]!.key);
     rows.forEach((r) => setMark(r.key, { done: true }));
     const writing = rows.map((r) => { const w = commentsApi.setState(refOf(r), "done"); writes.current.set(r.key, w); return w; });
     Promise.all(writing).then(() => void qc.invalidateQueries({ queryKey: ["comment-states"] })).catch(() => {
@@ -279,10 +291,12 @@ function Comments() {
     );
   }
 
-  const failed = sources.filter((s) => s.status === "error");
-  const loading = sources.some((s) => s.status === "loading");
-  const q = search.trim().toLowerCase();
   const inApp = (r: CommentRow) => app === "all" || r.channel === app;
+  // a count is "?" only when a source the app filter includes failed to load
+  const shown = sources.filter((s) => app === "all" || s.channel === app);
+  const failed = shown.filter((s) => s.status === "error");
+  const loading = shown.some((s) => s.status === "loading");
+  const q = search.trim().toLowerCase();
   const tabOfRow = (r: CommentRow) => tabOf(r, stateOf(r), local[r.key]);
   const appRows = allRows.filter((r) => inApp(r) && !r.parentId);
   const count = (t: CommentTab) => (failed.length ? "?" : loading ? "…" : String(appRows.filter((r) => tabOfRow(r) === t).length));
@@ -311,13 +325,14 @@ function Comments() {
 
   const rowByRef = new Map(allRows.map((r) => [refKey(refOf(r)), r] as const));
   // a Facebook or Instagram reply is posted by an owner or admin only, as the api does: others are not offered those
-  const ready = (readyQ.data?.replies ?? []).filter((r) => rowByRef.has(refKey(r)) && tabOfRow(rowByRef.get(refKey(r))!) === "need" && (r.channel === "linkedin" || canModerate));
+  // a ready reply whose comment is not loaded here stays in the list (it says to open the comment's post); one whose comment is loaded shows only while that comment still needs a reply
+  const ready = (readyQ.data?.replies ?? []).filter((r) => (r.channel === "linkedin" || canModerate) && (!rowByRef.has(refKey(r)) || tabOfRow(rowByRef.get(refKey(r))!) === "need"));
   const showReady = tab === "need" && !readyHidden && ready.length > 0;
   const foldRow = fold.length > 0 && !showFold ? (
     <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm" data-slot="fold-row">
       <span className="min-w-0 flex-1">{fold.length} thank-yous and casual comments</span>
       <Button size="sm" variant="outline" onClick={() => setShowFold(true)}>Show</Button>
-      <Button size="sm" variant="ghost" onClick={() => markDone(fold)}>Mark all done</Button>
+      {canAct ? <Button size="sm" variant="ghost" onClick={() => markDone(fold)}>Mark all done</Button> : null}
     </div>
   ) : null;
   const moreRow = hasMoreComments || hasOlderPosts || more.isError || lacking ? (
@@ -384,6 +399,7 @@ function Comments() {
               local={local[r.key]}
               saved={saved}
               canModerate={canModerate}
+              canAct={canAct}
               repeat={repeat[r.key] ?? null}
               onSend={send}
               onDone={(row) => markDone([row])}

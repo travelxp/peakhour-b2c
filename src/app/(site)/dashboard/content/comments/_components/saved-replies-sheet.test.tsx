@@ -40,7 +40,7 @@ describe("Write 2 more wordings", () => {
     expect(b.getAttribute("data-price")).toBe("30");
     expect(api.wordings).not.toHaveBeenCalled();
     await click(b);
-    expect(api.wordings).toHaveBeenCalledWith("Yes {first name}, we deliver to {city}.");
+    expect(api.wordings).toHaveBeenCalledWith("Yes {first name}, we deliver to {city}.", expect.objectContaining({ "Idempotency-Key": expect.stringMatching(/^click-/) }));
     const boxes = [...document.querySelectorAll("textarea")].map((t) => t.value);
     expect(boxes).toEqual(["Yes {first name}, we deliver to {city}.", "Hi {first name}, {city} is fine.", "Sure {first name}: {city} works."]);
     expect(api.update).not.toHaveBeenCalled();

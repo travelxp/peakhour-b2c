@@ -484,3 +484,64 @@ describe("an expired login (409 NEEDS_REAUTH)", () => {
     expect(host.textContent).not.toContain("Instagram login has expired");
   });
 });
+
+describe("review round 2", () => {
+  it("closing the tab asks first while a reply waits its Undo window, and not otherwise", async () => {
+    undoWindow.ms = 60_000;
+    fb().reply.mockResolvedValue({ id: "r" });
+    await mount();
+    const idle = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(idle);
+    expect(idle.defaultPrevented).toBe(false);
+    await type("Thanks");
+    await act(async () => { btn("Send")!.click(); });
+    const waiting = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(waiting);
+    expect(waiting.defaultPrevented).toBe(true);
+    await act(async () => { root.unmount(); });
+    root = createRoot(host);
+  });
+
+  it("a viewer reads the comment but gets no Done, Send, Open a lead or Send to Support", async () => {
+    state.role = "viewer";
+    load(fb(), [comment("c1", { text: "How much is it?" })]);
+    await mount();
+    expect(detail()).toBe("Comment from Author c1");
+    for (const label of ["Done", "Send", "Open a lead", "Send to Support", "Draft with Peakhour"]) expect(btn(label)).toBeUndefined();
+    expect(document.querySelector("textarea")).toBeNull();
+  });
+
+  it("a single Done keeps the comment on screen where it was, like a send", async () => {
+    load(fb(), [comment("c1"), comment("c2")]);
+    await mount();
+    await click(btn("Done")!);
+    expect(detail()).toBe("Comment from Author c1");
+  });
+
+  it("an answered comment stays answered while the status is read again", async () => {
+    vi.mocked(commentsApi.states).mockResolvedValueOnce({ states: [{ channel: "facebook", commentKey: "c1", state: "answered" }] });
+    await mount();
+    expect(chipText("Needs a reply")).toContain("0");
+    const next = deferred();
+    vi.mocked(commentsApi.states).mockReturnValue(next.promise as never);
+    await act(async () => { void qc.invalidateQueries({ queryKey: ["comment-states"] }); });
+    await settle();
+    expect(chipText("Needs a reply")).toContain("0");
+    await act(async () => { next.resolve({ states: [{ channel: "facebook", commentKey: "c1", state: "answered" }] }); });
+  });
+
+  it("a ? count appears only when a source in the chosen app failed", async () => {
+    state.channels = ["facebook", "instagram"];
+    ig().owners.mockRejectedValue(new Error("down"));
+    state.params = new URLSearchParams("channel=facebook");
+    await mount();
+    expect(chipText("Needs a reply")).not.toContain("?");
+  });
+
+  it("a comment that has a status or a hand-off is not checked again; one with an empty status row is", async () => {
+    vi.mocked(savedRepliesApi.list).mockResolvedValue({ replies: [SAVED], truncated: false } as never);
+    vi.mocked(commentsApi.states).mockResolvedValue({ states: [{ channel: "facebook", commentKey: "c1" }] } as never);
+    await mount();
+    expect(commentsApi.check).toHaveBeenCalledTimes(1);
+  });
+});
