@@ -399,3 +399,50 @@ describe("the weekly plan's day and number of drafts", () => {
     expect(host.querySelector('[data-testid="auto-write-plan"]')!.textContent).not.toMatch(/[$₹£€]|Peaks/);
   });
 });
+
+describe("the weekly plan's new-ideas price", () => {
+  const withIdeas = (s: AutoWriteStatus, ideas: Partial<NonNullable<AutoWriteStatus["weeklyIdeas"]>> = {}): AutoWriteStatus => ({ ...s, weeklyIdeas: { acceptedPricePeaks: null, pricePeaks: 40, needsReaccept: false, ...ideas } });
+
+  it("shows 'New ideas every Monday' with its price next to the draft price, before the switch", async () => {
+    await mount(withIdeas(status()));
+    expect(host.querySelector('[data-testid="auto-write-ideas-price"]')!.textContent).toBe("New ideas every Monday · 40 Peaks a week");
+    await click(sw("weekly_plan"));
+    expect(dialog()!.textContent).toContain("New ideas every Monday · 40 Peaks a week");
+  });
+
+  it("turning the weekly plan on sends the ideas price from this read; another job sends none", async () => {
+    await mount(withIdeas(status()));
+    await click(sw("weekly_plan"));
+    await click(button("Yes, turn on"));
+    expect(h.put).toHaveBeenCalledWith("/v1/content/auto-write", { monthlyCapPeaks: 1125, jobs: { weekly_plan: { enabled: true, acceptedPricePeaks: 225, acceptedIdeasPricePeaks: 40 } } });
+    await click(sw("new_blog_post"));
+    await click(button("Yes, turn on"));
+    expect(h.put).toHaveBeenLastCalledWith("/v1/content/auto-write", expect.objectContaining({ jobs: { new_blog_post: { enabled: true, acceptedPricePeaks: 225 } } }));
+  });
+
+  it("an ideas price that rose pauses the plan with the accept-again state", async () => {
+    await mount(withIdeas(status({}, ["weekly_plan"]), { acceptedPricePeaks: 30, needsReaccept: true }));
+    expect(host.querySelector('[data-testid="auto-write-reaccept-weekly_plan"]')!.textContent).toContain("The price has changed");
+    await click(button("Accept the new price"));
+    expect(dialog()!.textContent).toContain("40 Peaks a week");
+  });
+
+  it("a 409 PRICE_CHANGED shows the new prices and asks to accept again", async () => {
+    await mount(withIdeas(status()));
+    await click(sw("weekly_plan"));
+    h.put.mockRejectedValueOnce(Object.assign(new Error("changed"), { code: "PRICE_CHANGED", details: { ideasPricePeaks: 55, pricePerDraftPeaks: 240 } }));
+    await click(button("Yes, turn on"));
+    const text = host.querySelector('[data-testid="auto-write-error"]')!.textContent!;
+    expect(text).toContain("new ideas are now 55 Peaks a week");
+    expect(text).toContain("each draft is now 240 Peaks");
+    expect(text).toContain("turn it on again to accept");
+  });
+
+  it("an older api with no weeklyIdeas sends no ideas price and shows no line", async () => {
+    await mount(status());
+    expect(host.querySelector('[data-testid="auto-write-ideas-price"]')).toBeNull();
+    await click(sw("weekly_plan"));
+    await click(button("Yes, turn on"));
+    expect(h.put.mock.calls[0]![1].jobs.weekly_plan).toEqual({ enabled: true, acceptedPricePeaks: 225 });
+  });
+});

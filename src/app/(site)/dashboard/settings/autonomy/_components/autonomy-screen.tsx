@@ -19,7 +19,7 @@ import { useCommerceAutonomy, useSetKillSwitch, type AutonomyEntry } from "@/hoo
 import { useDeskSettings, useSetAiPause } from "@/hooks/use-inbox-desk";
 import { useHaltAds, useOrgRole, useSaveAutoWrite, useSaveCommerceDial, type DialGuardrails } from "@/hooks/use-autonomy-page";
 import { usePatchRules, useGrowthV2Rules, type RulesResponse } from "@/lib/api/growth-v2";
-import { AUTO_WRITE_COPY, confirmSentence, peaksWord, type AutoWriteInput, type AutoWriteJobKey, type AutoWriteStatus } from "@/lib/auto-write";
+import { AUTO_WRITE_COPY, acceptanceFor, confirmSentence, ideasPriceLine, needsReacceptFor, priceChangedMessage, peaksWord, type AutoWriteInput, type AutoWriteJobKey, type AutoWriteStatus } from "@/lib/auto-write";
 import { canPauseAssistant } from "@/lib/inbox-desk";
 import { DEFAULT_QUIET_HOURS, ceilingPatchFor, guardrailPatchFor, patchErrorMessage } from "@/lib/growth-v2-rules";
 import { PLATFORM_LABEL, formatMoney } from "@/lib/growth-v2-figure";
@@ -231,7 +231,7 @@ export function AutonomyScreen() {
       try {
         await f();
       } catch (e) {
-        failures.push(`${name}: ${e instanceof Error && e.message ? e.message : "could not be saved"}`);
+        failures.push(`${name}: ${priceChangedMessage(e) ?? (e instanceof Error && e.message ? e.message : "could not be saved")}`);
       }
     };
     if (board) {
@@ -278,7 +278,7 @@ export function AutonomyScreen() {
         input.jobs = {};
         for (const [job, on] of Object.entries(edits.jobs)) {
           const j = write.jobs.find((x) => x.job === job);
-          input.jobs[job as AutoWriteJobKey] = on && j?.pricePerDraftPeaks != null ? { enabled: true, acceptedPricePeaks: j.pricePerDraftPeaks } : { enabled: !!on };
+          input.jobs[job as AutoWriteJobKey] = on && j?.pricePerDraftPeaks != null ? acceptanceFor(write, job as AutoWriteJobKey) : { enabled: !!on };
         }
       }
       await run("Content auto-write", () => saveWrite.mutateAsync(input));
@@ -439,8 +439,8 @@ export function AutonomyScreen() {
                 <SwitchRow
                   key={j.job}
                   label={j.label}
-                  hint={j.pricePerDraftPeaks !== null ? `${peaksWord(j.pricePerDraftPeaks)} a draft, charged when it is written.` : AUTO_WRITE_COPY.noPrice}
-                  on={edits.jobs[j.job] ?? (j.enabled && !j.needsReaccept)}
+                  hint={j.pricePerDraftPeaks !== null ? `${peaksWord(j.pricePerDraftPeaks)} a draft, charged when it is written.${j.job === "weekly_plan" ? (() => { const l = ideasPriceLine(write.weeklyPlan.weekday, write.weeklyIdeas?.pricePeaks); return l ? ` ${l}.` : ""; })() : ""}` : AUTO_WRITE_COPY.noPrice}
+                  on={edits.jobs[j.job] ?? (j.enabled && !needsReacceptFor(write, j))}
                   disabled={!canRaise && !j.enabled}
                   onChange={(v) => setEdits((e) => ({ ...e, jobs: { ...e.jobs, [j.job]: v } }))}
                 />

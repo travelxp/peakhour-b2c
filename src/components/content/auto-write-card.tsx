@@ -27,10 +27,14 @@ import {
   AUTO_WRITE_COPY,
   PLAN_COUNTS,
   WEEKDAYS,
+  acceptanceFor,
   autoWriteErrorMessage,
   confirmSentence,
+  ideasPriceLine,
+  needsReacceptFor,
   parseCap,
   pauseLine,
+  priceChangedMessage,
   priceLine,
   suggestedCap,
   usageLine,
@@ -86,7 +90,8 @@ export function AutoWriteCardView(p: ViewProps) {
   // The limit must cover a draft of every job that is on, and of the one being asked about (the api checks the same).
   const dearest = Math.max(0, ...status.jobs.filter((j) => j.enabled || j.job === p.confirming).map((j) => j.pricePerDraftPeaks ?? 0));
   // What the dialog says: the sentence when the limit is good, otherwise WHY Yes is greyed out (a bad number, or one below a draft). Nothing while it is closed.
-  const confirmText = !asking ? "" : confirmCap === null ? AUTO_WRITE_COPY.limitInvalid : askingPrice === null ? AUTO_WRITE_COPY.noPrice : confirmCap < dearest ? AUTO_WRITE_COPY.limitBelowPrice : confirmSentence(asking.label, askingPrice, confirmCap);
+  const askingIdeas = asking?.job === "weekly_plan" ? ideasPriceLine(status.weeklyPlan.weekday, status.weeklyIdeas?.pricePeaks) : null;
+  const confirmText = !asking ? "" : confirmCap === null ? AUTO_WRITE_COPY.limitInvalid : askingPrice === null ? AUTO_WRITE_COPY.noPrice : confirmCap < dearest ? AUTO_WRITE_COPY.limitBelowPrice : confirmSentence(asking.label, askingPrice, confirmCap, askingIdeas);
   const limitBelow = limitCap !== null && limitCap < dearest;
   const showLimit = p.canChange && (status.monthlyCapPeaks !== null || status.jobs.some((j) => j.enabled));
   return (
@@ -99,6 +104,8 @@ export function AutoWriteCardView(p: ViewProps) {
         <ul className="divide-y rounded-lg border" data-testid="auto-write-jobs">
           {status.jobs.map((j) => {
             const price = priceLine(j.pricePerDraftPeaks);
+            const ideasLine = j.job === "weekly_plan" ? ideasPriceLine(status.weeklyPlan.weekday, status.weeklyIdeas?.pricePeaks) : null;
+            const reaccept = needsReacceptFor(status, j);
             const id = `auto-write-${j.job}`;
             return (
               <li key={j.job} className="space-y-2 p-3" data-testid={`auto-write-job-${j.job}`}>
@@ -115,6 +122,11 @@ export function AutoWriteCardView(p: ViewProps) {
                     ) : (
                       <p className="text-xs text-muted-foreground">{AUTO_WRITE_COPY.noPrice}</p>
                     )}
+                    {ideasLine ? (
+                      <p className="text-xs" data-testid="auto-write-ideas-price">
+                        {ideasLine}
+                      </p>
+                    ) : null}
                   </div>
                   <div className="flex items-center gap-2">
                     <Badge variant={j.enabled ? "default" : "outline"}>{j.enabled ? AUTO_WRITE_COPY.on : AUTO_WRITE_COPY.off}</Badge>
@@ -124,7 +136,7 @@ export function AutoWriteCardView(p: ViewProps) {
                 {j.job === "weekly_plan" && j.enabled ? (
                   <div className="space-y-1" data-testid="auto-write-plan">
                     {/* a job paused for a new price writes nothing, so it does not say when it writes */}
-                    {j.needsReaccept ? null : (
+                    {reaccept ? null : (
                       <p className="text-xs" data-testid="auto-write-plan-line">
                         {weeklyPlanLine(status.weeklyPlan)}
                       </p>
@@ -158,7 +170,7 @@ export function AutoWriteCardView(p: ViewProps) {
                     <p className="text-xs text-muted-foreground">{AUTO_WRITE_COPY.planNote}</p>
                   </div>
                 ) : null}
-                {j.needsReaccept ? (
+                {reaccept ? (
                   <div className="flex flex-wrap items-center gap-2" data-testid={`auto-write-reaccept-${j.job}`}>
                     <p role="status" className="text-xs text-muted-foreground">
                       {AUTO_WRITE_COPY.needsReaccept}
@@ -289,7 +301,7 @@ export function AutoWriteCard() {
     try {
       await api.put("/v1/content/auto-write", input);
     } catch (err) {
-      setError(autoWriteErrorMessage(err));
+      setError(priceChangedMessage(err) ?? autoWriteErrorMessage(err));
     } finally {
       // After a limit save the box shows what the api has (a refused limit does not stay typed in as if it were saved). A job toggle leaves a typed, unsaved limit alone.
       if (input.monthlyCapPeaks !== undefined) setLimitDraft(null);
@@ -332,7 +344,7 @@ export function AutoWriteCard() {
         setConfirming(null);
         if (!job || cap === null || price === null) return;
         // What the merchant sees on screen is what is accepted: the price from this read travels back, and the api refuses it if it moved.
-        void save({ monthlyCapPeaks: cap, jobs: { [job]: { enabled: true, acceptedPricePeaks: price } } });
+        void save({ monthlyCapPeaks: cap, jobs: { [job]: acceptanceFor(status, job) } });
       }}
       onNo={() => setConfirming(null)}
     />

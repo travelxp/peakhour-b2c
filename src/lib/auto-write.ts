@@ -47,6 +47,16 @@ export function weeklyPlanLine(c: WeeklyPlanChoice): string {
   return `Written every ${day}, ${c.count} ${c.count === 1 ? "draft" : "drafts"} a week.`;
 }
 
+/** The weekly plan's new ideas have their own price, accepted with the job: a Monday run that makes ideas costs this a week. Absent from an older api. */
+export interface WeeklyIdeasPrice {
+  /** What they accepted; null before they ever did. */
+  acceptedPricePeaks: number | null;
+  /** Today's price a week; null when the api cannot price it. */
+  pricePeaks: number | null;
+  /** The ideas price went up after they accepted: the plan stays off until they accept again. */
+  needsReaccept: boolean;
+}
+
 export interface AutoWriteStatus {
   /** The one monthly limit for every job; null until they set one. */
   monthlyCapPeaks: number | null;
@@ -54,6 +64,7 @@ export interface AutoWriteStatus {
   remainingPeaks: number | null;
   month: string;
   weeklyPlan: WeeklyPlanChoice;
+  weeklyIdeas?: WeeklyIdeasPrice;
   jobs: AutoWriteJobStatus[];
   /** At least one job is on AND a limit is set. */
   runs: boolean;
@@ -76,8 +87,37 @@ export interface AutoWritePause {
 
 export interface AutoWriteInput {
   monthlyCapPeaks?: number | null;
-  jobs?: Partial<Record<AutoWriteJobKey, { enabled: boolean; acceptedPricePeaks?: number }>>;
+  jobs?: Partial<Record<AutoWriteJobKey, { enabled: boolean; acceptedPricePeaks?: number; acceptedIdeasPricePeaks?: number }>>;
   weeklyPlan?: Partial<WeeklyPlanChoice>;
+}
+
+/** What to send for ONE job being turned on: the draft price from this read, and for the weekly plan the new-ideas price from this read too (the api refuses either if it moved). */
+export function acceptanceFor(status: Pick<AutoWriteStatus, "jobs" | "weeklyIdeas">, job: AutoWriteJobKey): { enabled: true; acceptedPricePeaks?: number; acceptedIdeasPricePeaks?: number } {
+  const price = status.jobs.find((j) => j.job === job)?.pricePerDraftPeaks;
+  const ideas = job === "weekly_plan" ? status.weeklyIdeas?.pricePeaks : null;
+  return { enabled: true, ...(price != null ? { acceptedPricePeaks: price } : {}), ...(ideas != null ? { acceptedIdeasPricePeaks: ideas } : {}) };
+}
+
+/** A job is paused for a price: its draft price rose, or (the weekly plan) its new-ideas price did. */
+export function needsReacceptFor(status: Pick<AutoWriteStatus, "weeklyIdeas">, j: Pick<AutoWriteJobStatus, "job" | "needsReaccept">): boolean {
+  return j.needsReaccept || (j.job === "weekly_plan" && status.weeklyIdeas?.needsReaccept === true);
+}
+
+/** "New ideas every Monday · 40 Peaks a week": the weekly plan's second price, beside the draft price. Null when the api sent none. */
+export function ideasPriceLine(weekday: number, pricePeaks: number | null | undefined): string | null {
+  if (pricePeaks == null) return null;
+  const day = WEEKDAYS.find((d) => d.value === weekday)?.label ?? "Monday";
+  return `New ideas every ${day} · ${peaksWord(pricePeaks)} a week`;
+}
+
+/** The api refused because a price moved since the screen was read (409 PRICE_CHANGED): say the new price(s) and ask to accept again. Null for any other error. */
+export function priceChangedMessage(err: unknown): string | null {
+  const e = err as { code?: unknown; details?: { ideasPricePeaks?: unknown; pricePerDraftPeaks?: unknown } | null } | null;
+  if (e?.code !== "PRICE_CHANGED") return null;
+  const parts: string[] = [];
+  if (typeof e.details?.ideasPricePeaks === "number") parts.push(`new ideas are now ${peaksWord(e.details.ideasPricePeaks)} a week`);
+  if (typeof e.details?.pricePerDraftPeaks === "number") parts.push(`each draft is now ${peaksWord(e.details.pricePerDraftPeaks)}`);
+  return `The price changed${parts.length ? `: ${parts.join(", and ")}` : ""}. Check it and turn it on again to accept.`;
 }
 
 /** How many drafts a limit covers at a price, whole drafts only. */
@@ -138,9 +178,9 @@ export function usageLine(s: Pick<AutoWriteStatus, "usedPeaks" | "monthlyCapPeak
 }
 
 /** The one plain sentence in the confirmation: the job, the price, the limit, and that nothing posts without an OK. */
-export function confirmSentence(label: string, price: number, cap: number): string {
+export function confirmSentence(label: string, price: number, cap: number, ideasLine?: string | null): string {
   const n = draftsCovered(cap, price);
-  return `${label}: each draft costs ${peaksWord(price)}, charged only when the draft is written. Peakhour will stop at ${peaksWord(cap)} a month, which is ${n} ${n === 1 ? "draft" : "drafts"}. Nothing is posted until you say OK.`;
+  return `${label}: each draft costs ${peaksWord(price)}, charged only when the draft is written.${ideasLine ? ` ${ideasLine}.` : ""} Peakhour will stop at ${peaksWord(cap)} a month, which is ${n} ${n === 1 ? "draft" : "drafts"}. Nothing is posted until you say OK.`;
 }
 
 /** The api's own sentence when it sent one, else a next step: never a bare code. */
