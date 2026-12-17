@@ -1,3 +1,4 @@
+import { readNotStartedIdeas } from "@/lib/plan-not-started";
 import { api } from "@/lib/api";
 
 /**
@@ -119,10 +120,9 @@ export const planKeys = {
 };
 
 /** The statuses of an idea not started. The api filters with ?stage=idea; an api that does not yet must not make an archived or published idea look like one. */
-const NOT_STARTED = new Set(["brainstorm", "planned"]);
 
 export const planApi = {
-  ideas: async () => (await api.get<PlanIdeaRow[]>("/v1/content/ideas?stage=idea")).filter((i) => !i.status || NOT_STARTED.has(i.status)),
+  ideas: () => readNotStartedIdeas<PlanIdeaRow>(),
   setAsideIdeas: () => api.get<PlanIdeaRow[]>("/v1/content/ideas?setAside=1"),
   setAside: (id: string) => api.post<unknown>(`/v1/content/plan/ideas/${id}/set-aside`),
   week: () => api.get<PlanWeek>("/v1/content/plan/week"),

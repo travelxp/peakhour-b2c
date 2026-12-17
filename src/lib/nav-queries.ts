@@ -7,7 +7,7 @@ import type { DeskTag } from "@/lib/inbox-desk";
 import type { ResolvedCatalog } from "@/lib/catalog";
 import type { PipelineIdea } from "@/app/(site)/dashboard/strategist/components/kanban-card";
 import type { Integration } from "@/app/(site)/dashboard/integrations/_components/shared";
-import { planApi } from "@/app/(site)/dashboard/content/plan/_lib/plan-api";
+import { readNotStartedIdeas } from "@/lib/plan-not-started";
 
 /**
  * The first, above-the-fold query of a primary destination, as `queryOptions`.
@@ -59,7 +59,7 @@ export const pipelineIdeasQuery = queryOptions({
 export const planIdeasQuery = queryOptions({
   queryKey: ["pipeline-ideas", "plan", "ideas"],
   // the same read and the same not-started filter as the page's planApi.ideas, so what the prefetch warms is what the page shows
-  queryFn: planApi.ideas,
+  queryFn: () => readNotStartedIdeas<{ _id: string; title: string; status?: string }>(),
   staleTime: 30_000,
 });
 
