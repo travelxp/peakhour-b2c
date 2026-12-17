@@ -229,7 +229,7 @@ describe("a draft with versions", () => {
   });
 
   it("removes one version and leaves the others", async () => {
-    h.get.mockResolvedValueOnce(batch()).mockResolvedValue({ ...batch(), create: { ...batch().create, versions: batch().create.versions.filter((v: { platform: string }) => v.platform !== "x") } });
+    h.get.mockResolvedValueOnce(batch()).mockResolvedValue({ ...batch(), create: { ...batch().create, versions: (batch().create.versions as Array<{ platform: string }>).filter((v) => v.platform !== "x") } });
     h.remove.mockResolvedValue({ id: "b1", removed: "x", updatedAt: T1 });
     await mount("b1");
     await click(tab(/^X/));
