@@ -8,6 +8,7 @@ vi.mock("@/hooks/use-needs-you", () => ({ useNeedsYou: () => needs }));
 vi.mock("@/hooks/use-do-next", () => ({ useDoNext: () => ({ total: needs.total, status: needs.status, jobs: [], failed: [], refetch: () => {} }) }));
 vi.mock("@/hooks/use-feedback", () => ({ useMyTickets: () => ({ data: [] }) }));
 vi.mock("@/hooks/use-jobs", () => ({ useRunningJobCount: () => 0 }));
+vi.mock("@/hooks/use-connected-providers", () => ({ useConnectedProviders: () => ({ providers: undefined, isLoading: true, error: false }) }));
 vi.mock("@/components/dashboard/locked-nav-item", () => ({ LockedNavItem: ({ label }: { label: string }) => <li>locked:{label}</li> }));
 vi.mock("@/components/dashboard/balance-chip", () => ({ BalanceChip: () => <span data-href="/dashboard/peaks">balance</span> }));
 vi.mock("@/components/dashboard/workspace-switcher", () => ({ WorkspaceSwitcher: () => <span>switcher</span> }));

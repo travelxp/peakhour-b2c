@@ -192,7 +192,35 @@ export const SUB_COPY: Record<string, NavCopy> = {
   },
   "/dashboard/content/linkedin": {
     label: "LinkedIn",
-    description: "Your LinkedIn posts, results and comments.",
+    description: "Your LinkedIn posts and what they earned.",
+  },
+  "/dashboard/content/instagram": {
+    label: "Instagram",
+    description: "Your Instagram posts, reach and saves.",
+  },
+  "/dashboard/content/facebook": {
+    label: "Facebook",
+    description: "Your Facebook Page posts and what they earned.",
+  },
+  "/dashboard/content/threads": {
+    label: "Threads",
+    description: "Your Threads posts.",
+  },
+  "/dashboard/content/x": {
+    label: "X",
+    description: "Your X posts and what they earned.",
+  },
+  "/dashboard/content/tiktok": {
+    label: "TikTok",
+    description: "Your TikTok posts and their state.",
+  },
+  "/dashboard/content/whatsapp": {
+    label: "WhatsApp",
+    description: "Your WhatsApp channel.",
+  },
+  "/dashboard/content/beehiiv": {
+    label: "Newsletter",
+    description: "Your newsletter issues and how they did.",
   },
 
   // Studio. "Make" shares the pillar's href.

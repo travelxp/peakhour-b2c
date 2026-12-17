@@ -29,16 +29,28 @@ export const PLAN_HREFS = [
   "/dashboard/content/sources",
 ] as const;
 
-/** Channel pages other than LinkedIn (which has its own sidebar entry): reached from Content home, so they light Home. */
-export const OTHER_CHANNEL_HREFS = [
-  "/dashboard/content/facebook",
-  "/dashboard/content/instagram",
-  "/dashboard/content/x",
-  "/dashboard/content/threads",
-  "/dashboard/content/tiktok",
-  "/dashboard/content/whatsapp",
-  "/dashboard/content/beehiiv",
+/**
+ * The channel pages, in the order the sidebar's Channels group lists them (Content > Channels). Each is a page of its own under
+ * /dashboard/content/<key>; `provider` is the `int_connections.provider` whose connection makes the entry show (Facebook and Instagram
+ * arrive as capability rows of one Meta connection, flattened by `flattenMetaIntegration`).
+ */
+export const CHANNEL_PAGES = [
+  { key: "linkedin", name: "LinkedIn", href: "/dashboard/content/linkedin", provider: "linkedin_content" },
+  { key: "instagram", name: "Instagram", href: "/dashboard/content/instagram", provider: "instagram" },
+  { key: "facebook", name: "Facebook", href: "/dashboard/content/facebook", provider: "facebook_pages" },
+  { key: "threads", name: "Threads", href: "/dashboard/content/threads", provider: "threads" },
+  { key: "x", name: "X", href: "/dashboard/content/x", provider: "x" },
+  { key: "tiktok", name: "TikTok", href: "/dashboard/content/tiktok", provider: "tiktok" },
+  { key: "whatsapp", name: "WhatsApp", href: "/dashboard/content/whatsapp", provider: "whatsapp" },
+  { key: "beehiiv", name: "Newsletter", href: "/dashboard/content/beehiiv", provider: "beehiiv" },
 ] as const;
+export type ChannelPageKey = (typeof CHANNEL_PAGES)[number]["key"];
+
+/** "+ Connect a channel" in the sidebar's Channels group: Connected accounts is where every channel is connected. */
+export const CONNECT_A_CHANNEL = "/dashboard/integrations";
+
+/** Channel pages by href prefix, so a sub-page of a channel (a post, a comments page) still lights its entry. */
+export const CHANNEL_HREFS: readonly string[] = CHANNEL_PAGES.map((c) => c.href);
 
 /** The two comment pages that predate Content > Comments; they light Comments. */
 export const OLD_COMMENT_HREFS = ["/dashboard/content/facebook/comments", "/dashboard/content/instagram/comments"] as const;

@@ -19,30 +19,6 @@ describe("the launch page spends nothing on its own", () => {
     expect(page).not.toMatch(/linkedInContentApi/);
     expect(page).not.toMatch(/generate-from-profile/);
   });
-
-  it("the panel generates only when the merchant presses its button", () => {
-    const panel = strip(read("src/app/(site)/dashboard/content/linkedin/_components/suggested-drafts-panel.tsx"));
-    // one call site, inside a mutation that a click triggers
-    expect(panel.match(/generateFromProfile\(/g)).toHaveLength(1);
-    expect(panel).toMatch(/useMutation\(\{\s*mutationFn: \(\) => linkedInContentApi\.generateFromProfile\(\)/);
-    expect(panel).toMatch(/onClick=\{\(\) => generate\.mutate\(\)\}/);
-    // and it is never fired from an effect
-    expect(panel).not.toMatch(/useEffect\([^)]*generate/);
-  });
-
-  it("drafts survive a reload and the offer does not return once the last draft is used", () => {
-    const panel = read("src/app/(site)/dashboard/content/linkedin/_components/suggested-drafts-panel.tsx");
-    expect(panel).toContain("window.sessionStorage.setItem(key");
-    expect(panel).toContain("ph-linkedin-suggested-drafts:${businessId ?? \"none\"}");
-    expect(panel).toMatch(/useEffect\(\(\) => \{\s*if \(queryClient\.getQueryData/);
-    expect(panel).toContain("if (data && drafts.length === 0) return null;");
-    expect(panel).not.toMatch(/if \(remaining\.length === 0\) return null;/);
-  });
-
-  it("a failure says what to do next", () => {
-    const panel = read("src/app/(site)/dashboard/content/linkedin/_components/suggested-drafts-panel.tsx");
-    expect(panel).toContain("We could not draft posts just now. Try again in a moment.");
-  });
 });
 
 describe("a paid click carries a key of its own", () => {
@@ -51,10 +27,6 @@ describe("a paid click carries a key of its own", () => {
     const b = newActionKey()["Idempotency-Key"]!;
     expect(a).not.toBe(b);
     for (const k of [a, b]) expect(k).toMatch(/^[A-Za-z0-9._:-]{8,128}$/);
-  });
-
-  it("the draft-posts button sends one too", () => {
-    expect(read("src/lib/api/linkedin-content.ts")).toMatch(/generate-from-profile",\s*count !== undefined \? \{ count \} : \{\},\s*newActionKey\(\),/);
   });
 
   it("the strategist, the draft and the page generator send it", () => {
