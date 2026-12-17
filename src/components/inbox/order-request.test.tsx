@@ -71,7 +71,7 @@ describe("reading the request", () => {
   });
 });
 
-describe("the card above the reply box", () => {
+describe("the line above the reply box", () => {
   it("draws nothing on an older api, a malformed field, or a website chat", async () => {
     await open(wa({ orderRequest: undefined }));
     expect(card()).toBeNull();
@@ -79,21 +79,21 @@ describe("the card above the reply box", () => {
     await open(wa({ orderRequest: { id: "bad" } }));
     expect(card()).toBeNull();
   });
-  it("is a labelled region with the api's words and the three buttons", async () => {
+  it("is ONE labelled line: the question, the address, and Allow and Decline (Always allow is offered after an Allow, not here)", async () => {
     await open(wa());
     const c = card()!;
-    expect(c.tagName).toBe("SECTION");
+    expect(c.getAttribute("role")).toBe("group");
     expect(c.getAttribute("aria-label")).toBe("Order request for #1007");
-    expect(c.textContent).toContain("Waiting on you");
-    expect(c.textContent).toContain("Wants a new delivery address");
+    expect(c.textContent).toContain("Change address on order #1007?");
     expect(c.textContent).toContain("12 Hill Road, Pune 411001");
-    expect(labels()).toEqual(["Allow once", "Always allow", "Decline"]);
+    expect(labels()).toEqual(["Allow", "Decline"]);
+    expect(host.querySelectorAll('[data-testid="reply-line-who"]')).toHaveLength(0);
   });
   it.each([
     ["a cancel", { kind: "cancel", approveLabel: "Cancel order", title: "Wants to cancel", detail: null, can: { approve: true, always: false, decline: true } }, ["Cancel order", "Decline"]],
     ["a refund", { kind: "refund", approveLabel: "Refund ₹1,500.00", title: "Wants a refund", detail: "₹1,500.00", can: { approve: true, always: false, decline: true } }, ["Refund ₹1,500.00", "Decline"]],
     ["an editor on a cancel", { kind: "cancel", approveLabel: "Cancel order", can: { approve: false, always: false, decline: false } }, []],
-    ["a failed one, tried again", { state: "failed", why: "Shopify could not be reached.", can: { approve: true, always: false, decline: true } }, ["Allow once", "Decline"]],
+    ["a failed one, tried again", { state: "failed", why: "Shopify could not be reached.", can: { approve: true, always: false, decline: true } }, ["Try again", "Decline"]],
     ["an unknown outcome", { state: "unknown", why: "Check order #1007 in Shopify.", can: { approve: false, always: false, decline: true } }, ["Decline"]],
   ])("for %s", async (_n, over, expected) => {
     await open(wa({ orderRequest: req(over) }));
@@ -101,11 +101,11 @@ describe("the card above the reply box", () => {
     if ((over as { why?: string }).why) expect(card()!.textContent).toContain((over as { why: string }).why);
   });
 
-  it("Allow once on an address sends the decision at once, shows the api's message and re-reads", async () => {
+  it("Allow on an address sends the decision at once, shows the api's message and re-reads", async () => {
     h.post.mockResolvedValue({ ok: true, message: "Address change sent to Shopify.", orderRequest: null });
     await open(wa());
     const gets = h.get.mock.calls.length;
-    await click(btn("Allow once", card()!)!);
+    await click(btn("Allow", card()!)!);
     await flush();
     expect(h.post).toHaveBeenCalledWith(`/v1/meta/whatsapp/conversations/${encodeURIComponent("whatsapp:111:919800000000")}/order-request/${ID}`, { decision: "once" });
     expect(h.toast.success).toHaveBeenCalledWith("Address change sent to Shopify.");
@@ -118,18 +118,6 @@ describe("the card above the reply box", () => {
     await flush();
     expect(h.post.mock.calls[0][1]).toEqual({ decision: "decline" });
     expect(document.querySelector('[data-slot="confirm-action"]')).toBeNull();
-  });
-  it("Always allow asks first, with the standing sentence, and sends only on confirm", async () => {
-    h.post.mockResolvedValue({ ok: true, message: "Done.", orderRequest: null });
-    await open(wa());
-    await click(btn("Always allow", card()!)!);
-    const dlg = document.querySelector('[data-slot="confirm-action"]')!;
-    expect(dlg.textContent).toContain("without asking you");
-    expect(dlg.textContent).toContain("Changes the delivery address on order #1007.");
-    expect(h.post).not.toHaveBeenCalled();
-    await click(btn("Always allow", dlg)!);
-    await flush();
-    expect(h.post.mock.calls[0][1]).toEqual({ decision: "always" });
   });
   it("a cancel asks first with the api's sentence; Cancel in the dialog sends nothing", async () => {
     await open(wa({ orderRequest: req({ kind: "cancel", approveLabel: "Cancel order", confirm: "Cancels order #1007 in Shopify.", can: { approve: true, always: false, decline: true } }) }));
@@ -144,7 +132,7 @@ describe("the card above the reply box", () => {
     let fail!: (e: unknown) => void;
     h.post.mockImplementation(() => new Promise((_r, rej) => { fail = rej; }));
     await open(wa());
-    await click(btn("Allow once", card()!)!);
+    await click(btn("Allow", card()!)!);
     await flush();
     expect([...card()!.querySelectorAll("button")].every((b) => b.disabled)).toBe(true);
     await act(async () => fail(new ApiError("ALREADY_SHIPPED", "Order #1007 has already shipped.", 409)));

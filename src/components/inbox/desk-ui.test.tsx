@@ -203,24 +203,18 @@ describe("the timer and the list badges", () => {
     expect(h).toContain("+1");
     expect(renderToStaticMarkup(<TagChips tagIds={["gone"]} tags={tags} />)).toBe("");
   });
-  it("the thread header carries the timer and the desk controls when given", () => {
+  it("the thread header carries the assign control and the line under the name when given", () => {
     const h = renderToStaticMarkup(
       <ThreadHeader
         title="Asha"
         channel="whatsapp"
-        status="escalated"
-        needsYou
-        held={null}
+        sub={<span>WhatsApp · waiting 8m</span>}
         onBack={noop}
-        hold={{ available: false, label: "", start: noop }}
-        canExport={false}
-        exporting={false}
-        onExport={noop}
-        timer={<TimerChip timer={{ state: "amber", elapsedMinutes: 8, targetMinutes: 15, paused: false }} />}
-        desk={<span data-testid="desk-slot">desk</span>}
+        menu={{ hold: { available: false, label: "", start: noop }, canExport: false, exporting: false, onExport: noop }}
+        assign={<span data-testid="desk-slot">desk</span>}
       />,
     );
-    expect(h).toContain("Reply soon");
+    expect(h).toContain("WhatsApp · waiting 8m");
     expect(h).toContain("desk-slot");
   });
 });

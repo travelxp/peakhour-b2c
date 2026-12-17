@@ -9,11 +9,11 @@ import { Input } from "@ui-sdk/react/input";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useInboxPrices, useSuggestReply, useWaReply, useWaStudioTemplates } from "@/hooks/use-wa-conversations";
-import { useChatAssistant } from "@/hooks/use-inbox-desk";
 import { SavedReplyPicker } from "@/components/inbox/saved-reply-picker";
 import { actionError, maskedCustomerLabel, priced } from "@/lib/inbox-customer";
-import { channelOfThreadKey } from "@/lib/inbox-view";
+import { CHANNEL_LABEL, channelOfThreadKey } from "@/lib/inbox-view";
 import { listFetchState, showsSkeleton } from "@/lib/list-fetch-state";
+import { windowRunningOut } from "@/lib/inbox-reply-line";
 import { createSharedClock, deadlineDelay } from "@/lib/shared-clock";
 import {
   attemptAfterError,
@@ -39,7 +39,6 @@ import {
   templateValueProblem,
   textProblem,
   STUDIO_LIST_CAP,
-  TAKES_OVER_NOTE,
   WINDOW_TICK_MS,
   replyTextMax,
   savedReplyChannelFor,
@@ -154,7 +153,18 @@ export function useReplyWindow(store: ComposerStore, threadId: string, endsAt: s
 }
 
 /**
- * "Suggest a reply" (Inbox phase 2): an editable draft for the customer's last message, from the conversation, their orders and your
+ * The time left to reply, ONLY WHILE IT IS RUNNING OUT (the last 2 hours of the 24; null before that and once it is over, when the box says so).
+ * ★THE SAME HOOK AND CLOCK AS THE BOX (`useReplyWindow`), so the line cannot say "38 minutes left" above a box already switched to templates. X has
+ * no window, so it never shows one.
+ */
+export function useWindowLine(store: ComposerStore, threadId: string, endsAt: string | null | undefined): ReturnType<typeof windowRunningOut> {
+  const open = windowFor(threadId, useReplyWindow(store, threadId, endsAt)).open;
+  const now = useSyncExternalStore(WINDOW_CLOCK.subscribe, WINDOW_CLOCK.now, WINDOW_CLOCK.now);
+  return open && !threadId.startsWith("x:") ? windowRunningOut(endsAt, now) : null;
+}
+
+/**
+ * "Suggest" (Inbox phase 2): an editable draft for the customer's last message, from the conversation, their orders and your
  * own knowledge. ★A DRAFT, NEVER SENT: it appears in a card with a reason; "Use this reply" puts it in the box for the person to edit and
  * send themselves, and "Dismiss" throws it away. The price is on the button before it is pressed, and the button is off while a
  * request is running (one press, one charge).
@@ -164,19 +174,24 @@ export function SuggestedReply({ threadId, onUse, hasDraft, disabled }: { thread
   const suggest = useSuggestReply(threadId);
   const [draft, setDraft] = useState<{ reply: string; rationale: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const price = priced("Suggest a reply", prices.data?.suggestReply);
+  const price = priced("Suggest", prices.data?.suggestReply);
   return (
     <div className="space-y-1.5">
       <div className="flex flex-wrap items-center gap-2">
         <Button
           size="xs"
           variant="outline"
-          data-agent-confirm={`Drafts a reply with Peakhour. ${price.text.replace("Suggest a reply · ", "Costs ")}.`}
+          data-agent-confirm={`Drafts a reply with Peakhour. ${price.text.replace("Suggest · ", "Costs ")}.`}
           disabled={disabled || suggest.isPending || !price.available}
           onClick={() => {
             setError(null);
             suggest.mutate(undefined, {
-              onSuccess: (r) => setDraft({ reply: r.reply, rationale: r.rationale }),
+              // ★THE TEXT LANDS IN AN EMPTY BOX and is never sent for the person. Over words already written it asks first (the card), so a draft is never lost.
+              onSuccess: (r) => {
+                if (hasDraft) return setDraft({ reply: r.reply, rationale: r.rationale });
+                onUse(r.reply);
+                toast.success("Suggestion added. Read it and change anything before you send.");
+              },
               onError: (e) => setError(actionError(e, "Drafting a reply")),
             });
           }}
@@ -228,7 +243,6 @@ export function WaComposer({
   status,
   role,
   endsAt,
-  replyingAs,
   store,
   customerName,
   numberState,
@@ -238,7 +252,6 @@ export function WaComposer({
   status: string;
   role: string | null;
   endsAt: string | null | undefined;
-  replyingAs: string;
   store: ComposerStore;
   /** The customer's name, for the Send confirmation; the number is masked when there is none. */
   customerName?: string | null;
@@ -253,9 +266,6 @@ export function WaComposer({
   const mem = useComposerMemory(store, threadId);
   const win = windowFor(threadId, useReplyWindow(store, threadId, endsAt));
   const mode = composerMode({ status, role, window: win, threadId, numberState });
-  // on WhatsApp the note waits until the settings have answered that "Order messages only" is off: until then no assistant is claimed
-  const assistant = useChatAssistant(channelOfThreadKey(threadId));
-  const showTakesOver = mode.kind !== "readonly" && mode.takesOver && assistant === "replies";
   const reply = useWaReply(threadId);
   const templates = useWaStudioTemplates(mode.kind === "template");
   const update = (patch: Parameters<ComposerStore["update"]>[1]) => store.update(threadId, patch);
@@ -319,8 +329,6 @@ export function WaComposer({
     };
     return (
       <div className="space-y-2 border-t p-3">
-        <p className="text-micro text-muted-foreground">{replyingAs}</p>
-        {showTakesOver && <p className="text-micro text-muted-foreground">{TAKES_OVER_NOTE}</p>}
         {status_}
         <QuickReplyTextarea
           value={mem.text}
@@ -332,7 +340,7 @@ export function WaComposer({
             }
           }}
           channel={savedReplyChannelFor(threadId)}
-          placeholder="Write to the shopper… (type / for a saved reply)"
+          placeholder={`Reply to ${(customerName ?? "").trim().split(/\s+/)[0] || "them"} on ${CHANNEL_LABEL[channelOfThreadKey(threadId)]}`}
           label="Reply to the shopper"
           maxChars={textMax}
           className="w-full rounded-md border bg-background p-2 text-sm"
@@ -389,8 +397,6 @@ export function WaComposer({
   return (
     <div className="space-y-2 border-t p-3">
       <p className="text-xs text-muted-foreground">{mode.reason}</p>
-      <p className="text-micro text-muted-foreground">{replyingAs}</p>
-      {showTakesOver && <p className="text-micro text-muted-foreground">{TAKES_OVER_NOTE}</p>}
       {status_}
       {showsSkeleton(state) && <Skeleton className="h-9 w-full" />}
       {state === "paused" && (

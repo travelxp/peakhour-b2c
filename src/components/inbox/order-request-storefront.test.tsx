@@ -78,12 +78,8 @@ describe("the card on a website chat", () => {
   it("is drawn from the storefront thread, with no Always allow, and says where it came from", async () => {
     await open(sf());
     expect(card()).not.toBeNull();
-    expect(labels()).toEqual(["Allow once", "Decline"]);
+    expect(labels()).toEqual(["Allow", "Decline"]);
     expect(card()!.textContent).toContain("Asked in the chat on your website.");
-  });
-  it("offers Always allow on a website chat whose api sent no canAlways (older api)", async () => {
-    await open(sf({ orderRequest: req({ canAlways: undefined }) }));
-    expect(labels()).toEqual(["Allow once", "Always allow", "Decline"]);
   });
   it("draws nothing for an older api or a malformed request", async () => {
     await open(sf({ orderRequest: undefined }));

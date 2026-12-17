@@ -29,7 +29,7 @@ export function AssignMenu({
     <Menu defaultOpen={defaultOpen} onAction={(value) => onAssign(value === "unassign" ? null : value)}>
       <MenuTrigger disabled={busy} aria-label="Assign this conversation" className={buttonVariants({ variant: "outline", size: "xs" })}>
         <UserRound aria-hidden="true" />
-        {assignee ? assignee.name : "Assign"}
+        {assignee ? <span className="max-w-28 truncate max-sm:hidden">{assignee.name}</span> : "Assign"}
       </MenuTrigger>
       <MenuContent className="z-50 min-w-48 rounded-md border bg-popover p-1 text-sm shadow-md">
         {me && assignee?.userId !== me && (

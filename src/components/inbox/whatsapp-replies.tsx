@@ -16,6 +16,8 @@ import { canPauseAssistant, createFlightGuard, type WhatsappOrderOnly, type What
  */
 /** OR: beside "Order messages only"; drawn only when the api sends the field. */
 export const AUTO_ADDRESS_TITLE = "Change addresses without asking me";
+/** Cancels and refunds cannot be undone, so they are never automatic. */
+export const AUTO_ALWAYS_ASKS = "Cancels and refunds always ask you. They can never be made automatic.";
 export const AUTO_ADDRESS_HELP = "Only for orders that have not shipped. The customer is told once Shopify has the new address. A request from the chat on your website always waits for you.";
 
 export function WhatsappRepliesView({
@@ -50,8 +52,15 @@ export function WhatsappRepliesView({
       <p className="text-xs font-medium text-muted-foreground">WhatsApp replies</p>
       {row("on", copy.title, value.on ? copy.on : copy.off)}
       {value.on && row("keepOtherChatsOut", copy.keepOutTitle, copy.keepOut)}
-      {typeof value.autoAddressChanges === "boolean" && row("autoAddressChanges", AUTO_ADDRESS_TITLE, AUTO_ADDRESS_HELP)}
       <p className="mt-2 text-xs text-muted-foreground">{copy.note}</p>
+      {/* the Inbox's offer after an Allow turns this on; this is where it is changed (Settings › Autonomy › Order requests) */}
+      {typeof value.autoAddressChanges === "boolean" && (
+        <div role="group" aria-label="Order requests" data-testid="order-requests-settings" className="mt-3 border-t pt-3">
+          <p className="text-xs font-medium text-muted-foreground">Order requests</p>
+          {row("autoAddressChanges", AUTO_ADDRESS_TITLE, AUTO_ADDRESS_HELP)}
+          <p className="mt-2 text-xs text-muted-foreground">{AUTO_ALWAYS_ASKS}</p>
+        </div>
+      )}
     </div>
   );
 }

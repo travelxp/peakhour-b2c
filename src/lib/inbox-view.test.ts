@@ -182,9 +182,10 @@ describe("honest states", () => {
 
 describe("times", () => {
   const NOW = new Date("2026-11-03T12:00:00Z");
-  it("a bubble's clock is 24-hour and in the zone asked", () => {
-    expect(clockLabel("2026-11-03T08:05:00Z", "UTC")).toBe("08:05");
-    expect(clockLabel("2026-11-03T08:05:00Z", "Asia/Kolkata")).toBe("13:35");
+  it("a bubble's clock is 12-hour, in India time unless a zone is asked", () => {
+    expect(clockLabel("2026-11-03T08:05:00Z", "UTC")).toBe("8:05 am");
+    expect(clockLabel("2026-11-03T08:05:00Z", "Asia/Kolkata")).toBe("1:35 pm");
+    expect(clockLabel("2026-11-03T08:05:00Z")).toBe("1:35 pm");
     expect(clockLabel(null)).toBe("");
     expect(clockLabel("not a date")).toBe("");
   });
@@ -204,7 +205,7 @@ describe("times", () => {
     expect(dayLabel("2026-11-02T22:00:00Z", NOW, "Asia/Kolkata")).toBe("Today");
   });
   it("a list row shows the clock today, 'Yesterday', then day and month", () => {
-    expect(previewTime("2026-11-03T08:05:00Z", NOW, "UTC")).toBe("08:05");
+    expect(previewTime("2026-11-03T08:05:00Z", NOW, "UTC")).toBe("8:05 am");
     expect(previewTime("2026-11-02T08:05:00Z", NOW, "UTC")).toBe("Yesterday");
     expect(previewTime("2026-10-20T08:05:00Z", NOW, "UTC")).toBe("20 Oct");
     expect(previewTime(null, NOW)).toBe("");

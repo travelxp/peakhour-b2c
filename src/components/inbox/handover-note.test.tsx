@@ -42,7 +42,8 @@ async function open(thread: Record<string, unknown>) {
   // until the chat is drawn, however busy the machine is
   for (let i = 0; i < 400 && !host.textContent?.includes(WORDS); i++) await act(async () => void (await new Promise((r) => setTimeout(r, 10))));
 }
-const line = () => host.querySelector('[data-testid="handover-note"]')?.textContent ?? null;
+/** The one line above the reply box, when it says what the shopper needs. */
+const line = () => host.querySelector('[data-testid="reply-line-who"]')?.textContent?.match(/Needs: (.*?)(Hand back)?$/)?.[1] ?? null;
 
 const messages = [{ role: "user", content: WORDS, timestamp: at }];
 const wa = (over: object = {}) => ({ threadId: "whatsapp:111:919800000000", channel: "whatsapp", contactName: "Asha", status: "escalated", escalatedAt: at, escalatedBy: null, messages, handOverNote: { text: NOTE, at }, ...over });
@@ -56,11 +57,14 @@ describe("what the shopper needs, above the reply box", () => {
   ])("is shown on %s", async (_n, t) => {
     await open(t);
     expect(host.textContent).toContain(WORDS); // the chat itself is open
-    expect(line()).toBe(`What the shopper needs: ${NOTE}`);
+    expect(line()).toBe(NOTE);
+  });
+  it("says 'a reply' when the assistant left no note", async () => {
+    await open(wa({ handOverNote: null }));
+    expect(line()).toBe("a reply");
   });
   it.each([
     ["the assistant has the chat again", wa({ status: "active" })],
-    ["there is no note", wa({ handOverNote: null })],
     ["the website chat is back with the assistant", web({ status: "active", readOnly: true })],
   ])("is not shown when %s", async (_n, t) => {
     await open(t);

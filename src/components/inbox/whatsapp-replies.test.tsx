@@ -125,6 +125,14 @@ describe("WhatsApp replies", () => {
 });
 
 describe("OR: Change addresses without asking me", () => {
+  it("lives under 'Order requests', and says that cancels and refunds always ask", async () => {
+    server = { on: false, keepOtherChatsOut: false, autoAddressChanges: false };
+    await mount(<WhatsappRepliesControl role="owner" />);
+    const g = document.querySelector('[data-testid="order-requests-settings"]')!;
+    expect(g.getAttribute("aria-label")).toBe("Order requests");
+    expect(g.textContent).toContain("Change addresses without asking me");
+    expect(g.textContent).toContain("Cancels and refunds always ask you");
+  });
   it("is drawn only when the api sends the field, with its help line", async () => {
     await mount(<WhatsappRepliesControl role="owner" />);
     expect(text()).not.toContain("Change addresses without asking me");
@@ -211,6 +219,8 @@ describe("while Order messages only is on, nothing says the assistant replies on
   it("the pane and the composer both ask for the open chat", () => {
     const src = (f: string) => readFileSync(join(process.cwd(), "src/components/inbox", f), "utf8");
     expect(src("conversations-pane.tsx")).toContain("useChatAssistant(openChannel)");
-    expect(src("wa-composer.tsx")).toMatch(/useChatAssistant\(channelOfThreadKey\(threadId\)\);\s+const showTakesOver = mode\.kind !== "readonly" && mode\.takesOver && assistant === "replies";/);
+    // the pane reads it once and hands the answer to the reply area, whose line says "The assistant is replying." only when it is "replies"
+    expect(src("conversations-pane.tsx")).toContain("assistantReplies={assistantReplies}");
+    expect(src("reply-area.tsx")).toContain("takeOverOffered({ status: thread.status, channel, role, numberState, assistantReplies })");
   });
 });

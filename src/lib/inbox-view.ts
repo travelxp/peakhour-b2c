@@ -75,6 +75,17 @@ export const CONVERSATION_CHIPS: Array<{ key: ConversationChip; label: string }>
   { key: "mine", label: "Mine" },
 ];
 
+/**
+ * The four tabs above the list (Console redesign). "Mine" is no tab: it is "Assigned to me" in the filter menu and combines with any tab. "Needs
+ * you" and "Waiting" come from the conversation itself; the only status a person sets is Done.
+ */
+export const CONVERSATION_TABS: Array<{ key: StatusFilter; label: string }> = [
+  { key: "needs_you", label: "Needs you" },
+  { key: "waiting", label: "Waiting" },
+  { key: "open", label: "All open" },
+  { key: "done", label: "Done" },
+];
+
 /** The chip a filter state lights: Mine wins over the status, so "All open" and "Mine" never both light. */
 export function chipOfFilters(status: StatusFilter, assignee: string): ConversationChip {
   return assignee === "mine" ? "mine" : status;
@@ -365,38 +376,41 @@ export function emptyListText(filter: ChannelFilter, state: WaInboxState, view: 
 
 // ── time ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-// A fixed locale, so a label reads the same on every host (the zone is the viewer's unless a test names one).
+// A fixed locale, so a label reads the same on every host. ★EVERY TIME THE TEAM SEES IS INDIA TIME (the owner's rule, 2026-12-17): nobody is asked to
+// convert, and two teammates in two places read the same clock. A test may still name a zone.
 const LOCALE = "en-GB";
+const IST = "Asia/Kolkata";
 
-export function clockLabel(iso: string | null | undefined, timeZone?: string): string {
+/** "9:42 am" in India time. */
+export function clockLabel(iso: string | null | undefined, timeZone: string = IST): string {
   const t = time(iso ?? null);
   if (!t) return "";
-  return new Date(t).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit", hour12: false, ...(timeZone ? { timeZone } : {}) });
+  return new Date(t).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true, timeZone }).toLowerCase();
 }
 
-const dayKey = (t: number, timeZone?: string): string => new Date(t).toLocaleDateString("en-CA", { ...(timeZone ? { timeZone } : {}) });
+const dayKey = (t: number, timeZone: string = IST): string => new Date(t).toLocaleDateString("en-CA", { timeZone });
 
 /** The calendar day before a `YYYY-MM-DD` key. ★CALENDAR ARITHMETIC, NOT "24 hours ago": on a daylight-saving day that lands on the same date. */
 const dayBefore = (key: string): string => new Date(Date.parse(`${key}T00:00:00Z`) - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
 /** "Today", "Yesterday", or "3 Nov 2026". */
-export function dayLabel(iso: string | null | undefined, now: Date, timeZone?: string): string {
+export function dayLabel(iso: string | null | undefined, now: Date, timeZone: string = IST): string {
   const t = time(iso ?? null);
   if (!t) return "";
   const day = dayKey(t, timeZone);
   if (day === dayKey(now.getTime(), timeZone)) return "Today";
   if (day === dayBefore(dayKey(now.getTime(), timeZone))) return "Yesterday";
-  return new Date(t).toLocaleDateString(LOCALE, { day: "numeric", month: "short", year: "numeric", ...(timeZone ? { timeZone } : {}) });
+  return new Date(t).toLocaleDateString(LOCALE, { day: "numeric", month: "short", year: "numeric", timeZone });
 }
 
 /** The time on a list row: the clock today, "Yesterday", then the date. */
-export function previewTime(iso: string | null | undefined, now: Date, timeZone?: string): string {
+export function previewTime(iso: string | null | undefined, now: Date, timeZone: string = IST): string {
   const label = dayLabel(iso, now, timeZone);
   if (label === "") return "";
   if (label === "Today") return clockLabel(iso, timeZone);
   if (label === "Yesterday") return label;
   const t = time(iso ?? null);
-  return new Date(t).toLocaleDateString(LOCALE, { day: "numeric", month: "short", ...(timeZone ? { timeZone } : {}) });
+  return new Date(t).toLocaleDateString(LOCALE, { day: "numeric", month: "short", timeZone });
 }
 
 export interface DayGroup<T> {
@@ -409,7 +423,7 @@ export interface DayGroup<T> {
  * Messages in the order they came, cut into days. A message with no time joins the group before it (or opens one with no
  * label): it is shown, never dropped or sorted to the top.
  */
-export function groupByDay<T extends { timestamp: string | null }>(messages: readonly T[], now: Date, timeZone?: string): Array<DayGroup<T>> {
+export function groupByDay<T extends { timestamp: string | null }>(messages: readonly T[], now: Date, timeZone: string = IST): Array<DayGroup<T>> {
   const groups: Array<DayGroup<T>> = [];
   for (const m of messages) {
     const t = time(m.timestamp);

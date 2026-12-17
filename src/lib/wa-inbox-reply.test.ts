@@ -46,8 +46,6 @@ import {
   threadGate,
   takeOverOffered,
   handOverNoteText,
-  withPersonBanner,
-  sinceLabel,
   teachOfferFor,
   handedOverAwaitingReply,
   lastCustomerQuestion,
@@ -249,37 +247,6 @@ describe("INBOX: Take over is visible on assistant-held chats only", () => {
     expect(takeOverOffered({ ...base, numberState: "old" })).toBe(false);
     expect(takeOverOffered({ ...base, channel: "messenger" })).toBe(false);
     expect(takeOverOffered({ ...base, assistantReplies: false })).toBe(false);
-  });
-});
-
-describe("INBOX: the with-a-person banner", () => {
-  const now = Date.parse("2026-12-14T15:00:00");
-  const ctx = { currentUserId: "u1", memberName: (id: string) => (id === "u2" ? "Joseph" : null), now };
-  const at = new Date("2026-12-14T10:32:00").toISOString();
-  it("shows nothing unless the thread is with a person", () => {
-    expect(withPersonBanner({ status: "active", escalatedAt: at, escalatedBy: "u2" }, ctx)).toBeNull();
-    expect(withPersonBanner({ status: "resolved" }, ctx)).toBeNull();
-  });
-  it("says since when and who took over", () => {
-    expect(withPersonBanner({ status: "escalated", escalatedAt: at, escalatedBy: "u2" }, ctx)).toBe(
-      "With a person since 10:32. Joseph took over, so the assistant stays silent until someone hands it back.",
-    );
-  });
-  it("says You for the signed-in person, and A team member for one it cannot name", () => {
-    expect(withPersonBanner({ status: "escalated", escalatedAt: at, escalatedBy: "u1" }, ctx)).toContain("You took over");
-    expect(withPersonBanner({ status: "escalated", escalatedAt: at, escalatedBy: "u9" }, ctx)).toContain("A team member took over");
-  });
-  it("names nobody when the assistant handed it over, and drops the time when there is none", () => {
-    expect(withPersonBanner({ status: "escalated", escalatedAt: at, escalatedBy: null }, ctx)).toBe(
-      "With a person since 10:32. The assistant handed this chat to your team, so the assistant stays silent until someone hands it back.",
-    );
-    expect(withPersonBanner({ status: "escalated", escalatedBy: null }, ctx)).toMatch(/^With a person\. /);
-  });
-  it("blames nobody when the api did not say who (an older deploy): a field that is absent is not the assistant", () => {
-    expect(withPersonBanner({ status: "escalated", escalatedAt: at }, ctx)).toBe("With a person since 10:32. The assistant stays silent until someone hands it back.");
-  });
-  it("puts the day on a stamp from another day", () => {
-    expect(sinceLabel(new Date("2026-12-12T09:05:00").toISOString(), now)).toBe("12 Dec, 09:05");
   });
 });
 
