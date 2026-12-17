@@ -79,6 +79,7 @@ describe("prefetched queries keep their keys", () => {
           "pipeline-ideas",
         ],
         "planIdeas": [
+          "pipeline-ideas",
           "plan",
           "ideas",
         ],

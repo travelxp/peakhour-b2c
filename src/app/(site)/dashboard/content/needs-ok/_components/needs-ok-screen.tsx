@@ -216,6 +216,7 @@ function NewsApprove({ id, href }: { id: string; href: string }) {
         onApproved={() => {
           setOpen(false);
           void qc.invalidateQueries({ queryKey: ["needs-ok"] });
+          void qc.invalidateQueries({ queryKey: ["pipeline-ideas"] }); // the approved idea moves on in Plan too
         }}
       />
     </div>

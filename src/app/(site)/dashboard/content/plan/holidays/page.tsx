@@ -51,6 +51,7 @@ import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { ActionCostShort } from "@/components/dashboard/action-cost";
 import { GetIdeasBox } from "../_components/get-ideas-box";
 import { PlanTabs } from "../_components/plan-tabs";
+import { useRoleNote } from "@/hooks/use-role-abilities";
 import { withHolidayFields, type SeasonalEventType } from "./seasonal-event-wire";
 
 // ── Types ───────────────────────────────────────────────────────
@@ -620,6 +621,7 @@ function EventRow({
   onCloseIdeas: () => void;
   ideasReturn: React.RefObject<HTMLElement | null>;
 }) {
+  const ideasNote = useRoleNote("edit", "get ideas");
   const movingYears = event.dates ? Object.keys(event.dates).sort() : [];
 
   return (
@@ -704,7 +706,7 @@ function EventRow({
 
       <div className="flex shrink-0 items-center gap-1">
         {canGetIdeas(event) ? (
-          <Button size="sm" variant="outline" aria-expanded={ideasOpen} aria-label={`Get ideas for ${event.name}`} onClick={(e) => onGetIdeas(e.currentTarget)}>
+          <Button size="sm" variant="outline" disabled={!!ideasNote} title={ideasNote ?? undefined} aria-expanded={ideasOpen} aria-label={`Get ideas for ${event.name}`} onClick={(e) => onGetIdeas(e.currentTarget)}>
             Get ideas<ActionCostShort action="contentIdeas" prefix=" · " />
           </Button>
         ) : null}

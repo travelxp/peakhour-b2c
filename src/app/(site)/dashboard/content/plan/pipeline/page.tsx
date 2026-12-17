@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useDeferredValue, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
@@ -11,14 +11,13 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
 import { Toolbar } from "@/components/console/toolbar";
-import { api } from "@/lib/api";
 import { deleteIdea, setIdeaStarred } from "@/lib/api/content";
 import { CONTENT_CALENDAR } from "@/lib/content-nav";
 import { formatRelative } from "@/lib/scheduler/format";
 import { useRoleNote } from "@/hooks/use-role-abilities";
 import { useUrlParam } from "@/hooks/use-url-param";
 import { STAGE_LABEL, planApi, planKeys, type PlanRecord, type PlanStage } from "../_lib/plan-api";
-import { backBanner, filterBoard, type BoardFilter } from "../_lib/board-view";
+import { backBanner, type BoardFilter } from "../_lib/board-view";
 import { GetIdeasBox } from "../_components/get-ideas-box";
 import { PlanTabs } from "../_components/plan-tabs";
 
@@ -35,14 +34,17 @@ export default function PlanByStagePage() {
   const [filterParam, setFilter] = useUrlParam("filter", "all");
   const [q, setQ] = useState("");
   const [ideasBox, setIdeasBox] = useState(false);
+  const [ideasBusy, setIdeasBusy] = useState(false);
   const [banner, setBanner] = useState<{ text: string; calendar?: boolean } | null>(null);
   const [deleting, setDeleting] = useState<PlanRecord | null>(null);
   const ideasRef = useRef<HTMLButtonElement>(null);
   const ideasNote = useRoleNote("edit", "get ideas");
   const filter: BoardFilter = (FILTERS as string[]).includes(filterParam) ? (filterParam as BoardFilter) : "all";
 
-  const board = useQuery({ queryKey: planKeys.board, queryFn: planApi.board, staleTime: 15_000, retry: false });
-  const [now] = useState(() => Date.now());
+  // Kept, Stuck over 5 days and the search run on the api over every record, so a match past the first 20 in a column is never hidden.
+  const deferredQ = useDeferredValue(q);
+  const bf = { kept: filter === "kept", stuck: filter === "stuck", q: deferredQ };
+  const board = useQuery({ queryKey: planKeys.board(bf), queryFn: () => planApi.board(bf), staleTime: 15_000, retry: false, placeholderData: keepPreviousData });
   const refresh = () => void qc.invalidateQueries({ queryKey: planKeys.all });
 
   const back = useMutation({
@@ -60,7 +62,7 @@ export default function PlanByStagePage() {
     onError: () => toast.error("Couldn't update Keep."),
   });
   const notNow = useMutation({
-    mutationFn: (r: PlanRecord) => api.patch(`/v1/content/ideas/${r.id}/status`, { status: "archived" }),
+    mutationFn: (r: PlanRecord) => planApi.setAside(r.id),
     onSuccess: () => { refresh(); toast.success("Set aside. It will not come back on its own."); },
     onError: () => toast.error("Couldn't set that aside."),
   });
@@ -71,8 +73,8 @@ export default function PlanByStagePage() {
   });
 
   const columns = useMemo(
-    () => (board.data?.columns ?? []).filter((c) => SHOWN_COLUMNS.includes(c.stage)).map((c) => ({ ...c, shown: filterBoard(c.items, filter, q, now) })),
-    [board.data, filter, q, now],
+    () => (board.data?.columns ?? []).filter((c) => SHOWN_COLUMNS.includes(c.stage)).map((c) => ({ ...c, shown: c.items })),
+    [board.data],
   );
   const postedCount = board.data?.columns.find((c) => c.stage === "posted")?.count ?? 0;
   const total = board.data?.columns.reduce((n, c) => n + c.count, 0) ?? 0;
@@ -84,13 +86,13 @@ export default function PlanByStagePage() {
         title="Plan"
         description="Every idea and post by how far along it is."
         actions={
-          <Button ref={ideasRef} type="button" aria-expanded={ideasBox} disabled={!!ideasNote} title={ideasNote ?? undefined} onClick={() => setIdeasBox((v) => !v)}>
+          <Button ref={ideasRef} type="button" aria-expanded={ideasBox} disabled={!!ideasNote || ideasBusy} title={ideasNote ?? undefined} onClick={() => setIdeasBox((v) => !v)}>
             Get ideas
           </Button>
         }
       />
       <PlanTabs />
-      <GetIdeasBox open={ideasBox} onClose={() => setIdeasBox(false)} label="Get ideas" returnFocusTo={ideasRef} />
+      <GetIdeasBox open={ideasBox} onClose={() => setIdeasBox(false)} onBusy={setIdeasBusy} label="Get ideas" returnFocusTo={ideasRef} />
 
       {banner ? (
         <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3.5 py-2.5 text-sm">
@@ -112,8 +114,10 @@ export default function PlanByStagePage() {
         <LoadingState shape="split" label="Loading your ideas" />
       ) : board.isError ? (
         <ErrorState what="your ideas" reason="Nothing is lost." onRetry={() => void board.refetch()} />
+      ) : total === 0 && (filter !== "all" || q.trim()) ? (
+        <EmptyState title="Nothing matches" text="Try another filter or clear the search." />
       ) : total === 0 ? (
-        <EmptyState title="No ideas yet" text="New ideas come every Monday. Ask Peakhour for the first batch, or add one of your own." action={<Button onClick={() => setIdeasBox(true)}>Get ideas</Button>} />
+        <EmptyState title="No ideas yet" text="New ideas come every Monday. Ask Peakhour for the first batch, or add one of your own." action={<Button disabled={!!ideasNote} title={ideasNote ?? undefined} onClick={() => setIdeasBox(true)}>Get ideas</Button>} />
       ) : (
         <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-5">
           {columns.map((col) => (
@@ -167,6 +171,8 @@ export default function PlanByStagePage() {
 function Card({ record: r, busy, onBack, onKeep, onNotNow, onDelete }: { record: PlanRecord; busy: boolean; onBack: () => void; onKeep: () => void; onNotNow: () => void; onDelete: () => void }) {
   const isIdea = r.kind === "idea";
   const canBack = isIdea && r.stage !== "idea" && !r.approved && r.stage !== "posted";
+  // Not now and Delete are for an idea that has not been written or approved: never on a card that is waiting, going out or approved
+  const notStarted = isIdea && !r.approved && (r.stage === "idea" || r.stage === "outline_ready");
   const meta = [r.channels.join(", "), r.expiresAt ? `expires ${new Date(r.expiresAt).toLocaleDateString("en-GB", { weekday: "short" })}` : ""].filter(Boolean).join(" · ");
   return (
     <article aria-label={r.title} className="flex flex-col gap-1 rounded-lg border bg-card px-3 py-2.5">
@@ -180,9 +186,9 @@ function Card({ record: r, busy, onBack, onKeep, onNotNow, onDelete }: { record:
             <DropdownMenuContent align="end">
               {canBack ? <DropdownMenuItem disabled={busy} onSelect={onBack}>Back to Ideas <span className="ml-2 text-micro text-muted-foreground">the draft is kept</span></DropdownMenuItem> : null}
               <DropdownMenuItem disabled={busy} onSelect={onKeep}>{r.starred ? "Stop keeping" : "★ Keep"}</DropdownMenuItem>
-              <DropdownMenuItem disabled={busy} onSelect={onNotNow}>Not now</DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem disabled={busy || !!r.starred} className="text-destructive focus:text-destructive" onSelect={onDelete}>Delete…</DropdownMenuItem>
+              {notStarted ? <DropdownMenuItem disabled={busy} onSelect={onNotNow}>Not now</DropdownMenuItem> : null}
+              {notStarted ? <DropdownMenuSeparator /> : null}
+              {notStarted ? <DropdownMenuItem disabled={busy || !!r.starred} className="text-destructive focus:text-destructive" onSelect={onDelete}>Delete…</DropdownMenuItem> : null}
             </DropdownMenuContent>
           </DropdownMenu>
         ) : null}

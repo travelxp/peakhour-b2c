@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
@@ -26,13 +26,44 @@ export function GetIdeasBox({
   fixedTopic,
   intro,
   returnFocusTo,
+  onBusy,
 }: {
   open: boolean;
   onClose: () => void;
+  onBusy?: (busy: boolean) => void;
   label: string;
   fixedTopic?: string;
   intro?: string;
   returnFocusTo?: React.RefObject<HTMLElement | null>;
+}) {
+  // The form lives only while the box is open, so closing it clears the result, the topic and the format; a run in flight holds the box open.
+  const busy = useRef(false);
+  return (
+    <PressBox open={open} onClose={() => { if (!busy.current) onClose(); }} label={label} returnFocusTo={returnFocusTo}>
+      <GetIdeasForm
+        label={label}
+        fixedTopic={fixedTopic}
+        intro={intro}
+        onClose={onClose}
+        onBusy={(b) => { busy.current = b; onBusy?.(b); }}
+      />
+    </PressBox>
+  );
+}
+
+function GetIdeasForm({
+  onClose,
+  label,
+  fixedTopic,
+  intro,
+  onBusy,
+}: {
+  onClose: () => void;
+  /** Told when a run starts and ends, so the button that opens this box can be held still while it runs (no second press, no toggling it shut). */
+  onBusy?: (busy: boolean) => void;
+  label: string;
+  fixedTopic?: string;
+  intro?: string;
 }) {
   const qc = useQueryClient();
   const [topic, setTopic] = useState("");
@@ -41,7 +72,11 @@ export function GetIdeasBox({
   const [progress, setProgress] = useState<{ step: number; label: string; hint?: string } | null>(null);
   const [result, setResult] = useState<{ count: number; ideas: { topic: string }[] } | null>(null);
 
+  useEffect(() => {
+    onBusy?.(running);
+  }, [running, onBusy]);
   const run = useCallback(async () => {
+    if (running) return;
     setRunning(true);
     setResult(null);
     setProgress({ step: 0, label: "Starting…" });
@@ -59,10 +94,10 @@ export function GetIdeasBox({
     }
     setRunning(false);
     setProgress(null);
-  }, [fixedTopic, topic, format, qc]);
+  }, [running, fixedTopic, topic, format, qc]);
 
   return (
-    <PressBox open={open} onClose={() => { if (!running) onClose(); }} label={label} returnFocusTo={returnFocusTo}>
+    <>
       <h2 className="font-display text-[0.9375rem] font-semibold">{label}</h2>
       {result ? (
         <div className="flex flex-col gap-1.5" role="status">
@@ -101,6 +136,6 @@ export function GetIdeasBox({
           </div>
         </>
       )}
-    </PressBox>
+    </>
   );
 }

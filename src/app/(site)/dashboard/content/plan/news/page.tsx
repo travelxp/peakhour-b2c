@@ -40,7 +40,7 @@ export default function NewsDeskPage() {
   const ideas = data ?? [];
 
   const invalidateQueue = () =>
-    void queryClient.invalidateQueries({ queryKey: ["news-ideas"] });
+    void Promise.all([queryClient.invalidateQueries({ queryKey: ["news-ideas"] }), queryClient.invalidateQueries({ queryKey: ["pipeline-ideas"] })]); // the second one refreshes Plan
 
   return (
     <PageShell>

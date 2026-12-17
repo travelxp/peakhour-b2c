@@ -45,6 +45,7 @@ export const ORIGIN_LABEL: Record<IdeaOrigin, string> = {
 export interface PlanIdeaRow {
   _id: string;
   title: string;
+  status?: string;
   description?: string;
   source?: string;
   origin?: IdeaOrigin;
@@ -62,7 +63,7 @@ export interface PlanWeek {
   postCount: 3 | 5 | 7 | null;
   weeklyPlanOn: boolean;
   nextIdeasAt: string | null;
-  weeklyPrice: { action: string; peaks: number };
+  weeklyPrice: { action: string; peaks: number | null };
   days: Array<{
     date: string;
     items: Array<{ kind: "idea" | "draft" | "repurposed" | "post"; id: string; title: string; channels: string[]; stage: PlanStage; href: string }>;
@@ -102,23 +103,39 @@ export interface PlanBoard {
   columns: Array<{ stage: PlanStage; count: number; items: PlanRecord[] }>;
 }
 
+/**
+ * Every Plan query key starts with "pipeline-ideas", the key the rest of the app already invalidates after it changes an idea (the strategist page, the news
+ * approval, the pipeline), so any of those refreshes Plan too without knowing about it.
+ */
 export const planKeys = {
-  ideas: ["plan", "ideas"] as const,
-  week: ["plan", "week"] as const,
-  skipped: ["plan", "skipped"] as const,
-  inputs: ["plan", "inputs"] as const,
-  quote: ["plan", "week-quote"] as const,
-  board: ["plan", "board"] as const,
-  all: ["plan"] as const,
+  ideas: ["pipeline-ideas", "plan", "ideas"] as const,
+  week: ["pipeline-ideas", "plan", "week"] as const,
+  skipped: ["pipeline-ideas", "plan", "skipped"] as const,
+  inputs: ["pipeline-ideas", "plan", "inputs"] as const,
+  quote: ["pipeline-ideas", "plan", "week-quote"] as const,
+  board: (f: { kept: boolean; stuck: boolean; q: string }) => ["pipeline-ideas", "plan", "board", f] as const,
+  setAside: ["pipeline-ideas", "plan", "set-aside"] as const,
+  all: ["pipeline-ideas", "plan"] as const,
 };
 
+/** The statuses of an idea not started. The api filters with ?stage=idea; an api that does not yet must not make an archived or published idea look like one. */
+const NOT_STARTED = new Set(["brainstorm", "planned"]);
+
 export const planApi = {
-  ideas: () => api.get<PlanIdeaRow[]>("/v1/content/ideas?stage=idea"),
+  ideas: async () => (await api.get<PlanIdeaRow[]>("/v1/content/ideas?stage=idea")).filter((i) => !i.status || NOT_STARTED.has(i.status)),
+  setAsideIdeas: () => api.get<PlanIdeaRow[]>("/v1/content/ideas?setAside=1"),
+  setAside: (id: string) => api.post<unknown>(`/v1/content/plan/ideas/${id}/set-aside`),
   week: () => api.get<PlanWeek>("/v1/content/plan/week"),
   quote: () => api.get<{ action: string; peaks: number }>("/v1/content/plan/week/quote"),
   skipped: () => api.get<PlanSkipped>("/v1/content/plan/skipped?days=7"),
   inputs: () => api.get<PlanInputs>("/v1/content/plan/inputs"),
-  board: () => api.get<PlanBoard>("/v1/content/plan/board"),
+  board: (f: { kept: boolean; stuck: boolean; q: string }) => {
+    const p = new URLSearchParams();
+    if (f.kept) p.set("kept", "1");
+    if (f.stuck) p.set("stuck", "1");
+    if (f.q.trim()) p.set("q", f.q.trim());
+    return api.get<PlanBoard>(`/v1/content/plan/board${p.size ? `?${p}` : ""}`);
+  },
   setGoal: (goal: WeekGoal) => api.put<{ goal: WeekGoal }>("/v1/content/plan/goal", { goal }),
   planWeek: (body: { goal: WeekGoal; postCount: 3 | 5 | 7 }, headers: Record<string, string>) => api.post<{ week: PlanWeek; newIdeaIds: string[] }>("/v1/content/plan/week", body, headers),
   backToIdeas: (kind: string, id: string) => api.post<{ record: PlanRecord }>(`/v1/content/plan/records/${kind}/${id}/back-to-ideas`),

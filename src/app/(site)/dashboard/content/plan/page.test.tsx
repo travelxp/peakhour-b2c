@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const h = vi.hoisted(() => ({ routes: {} as Record<string, () => unknown> }));
+const h = vi.hoisted(() => ({ routes: {} as Record<string, () => unknown>, studio: false, calls: [] as string[] }));
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard/content/plan", useRouter: () => ({ replace: () => undefined }), useSearchParams: () => new URLSearchParams() }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...r }: { href: string; children: React.ReactNode }) => <a href={href} {...r}>{children}</a> }));
@@ -12,12 +12,17 @@ vi.mock("@/hooks/use-url-param", async () => {
   const { useState } = await import("react");
   return { useUrlParam: (_n: string, f: string) => useState(f) };
 });
+vi.mock("@/hooks/use-feature", () => ({ useFeature: () => ({ allowed: h.studio }) }));
+vi.mock("@/hooks/use-role-abilities", () => ({ useRoleNote: () => null }));
+vi.mock("@/hooks/use-studio", () => ({ usePostIdeas: () => ({ data: h.studio ? { ideas: [{ id: "s1", kind: "carousel", reason: "2 pictures are in your shortlist.", products: [{ title: "Hamper" }], facts: {} }] } : undefined, refetch: () => undefined, isError: false }) }));
+vi.mock("@/lib/api/creative", () => ({ creativeApi: { dismissPostIdea: async () => ({}) } }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "o" }, business: { _id: "b" } }) }));
 vi.mock("@/components/dashboard/action-cost", () => ({ ActionCostShort: ({ prefix = "" }: { prefix?: string }) => <>{prefix}40 Peaks</>, ActionCost: () => null }));
 vi.mock("@/components/console/tabs-strip", () => ({ TabsStrip: () => <nav aria-label="Plan sections" /> }));
 vi.mock("@/lib/api", async (orig) => {
   const real = (await orig()) as Record<string, unknown>;
   const call = async (path: string) => {
+    h.calls.push(path);
     const key = Object.keys(h.routes).find((k) => path.startsWith(k));
     if (!key) throw new Error(`no route ${path}`);
     return h.routes[key]();
@@ -34,6 +39,8 @@ beforeEach(() => {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
+  h.studio = false;
+  h.calls = [];
   h.routes = {
     "/v1/content/ideas?stage=idea": () => [{ _id: "i1", title: "Christmas hamper guide", origin: "holiday", reasonLine: "Orders must ship by 18 Dec.", goalFit: ["sales"] }],
     "/v1/content/plan/week/quote": () => ({ action: "plan_week", peaks: 40 }),
@@ -104,5 +111,41 @@ describe("Content > Plan > Ideas", () => {
     const run = [...container.querySelectorAll('[data-slot="press-box"] button')].find((b) => b.textContent?.startsWith("Plan my week")) as HTMLButtonElement;
     expect(run.disabled).toBe(true);
     expect(container.querySelector('[data-slot="press-box"] [role="alert"]')).not.toBeNull();
+  });
+
+  it("a b2c deployed before the api cannot show a started or archived idea as an idea", async () => {
+    h.routes["/v1/content/ideas?stage=idea"] = () => [
+      { _id: "a", title: "Real idea", status: "planned" },
+      { _id: "b", title: "Archived one", status: "archived" },
+      { _id: "c", title: "Published one", status: "published" },
+    ];
+    await mount();
+    expect(container.textContent).toContain("Real idea");
+    expect(container.textContent).not.toContain("Archived one");
+    expect(container.textContent).not.toContain("Published one");
+  });
+
+  it("Not now uses Plan's set-aside route", async () => {
+    await mount();
+    await press(button("Not now"));
+    expect(h.calls).toContain("/v1/content/plan/ideas/i1/set-aside");
+  });
+
+  it("the set-aside list reads only ideas set aside with Not now", async () => {
+    h.routes["/v1/content/plan/skipped"] = () => ({ items: [], setAsideCount: 2 });
+    h.routes["/v1/content/ideas?setAside=1"] = () => [{ _id: "z", title: "Set aside one" }];
+    await mount();
+    await press(button("Show set-aside ideas"));
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(h.calls).toContain("/v1/content/ideas?setAside=1");
+    expect(container.textContent).toContain("Set aside one");
+  });
+
+  it("Studio's post ideas stay in the list with their own actions", async () => {
+    h.studio = true;
+    await mount();
+    const studio = [...container.querySelectorAll("article")].find((a) => a.textContent?.includes("Studio"));
+    expect(studio?.textContent).toContain("Write it");
+    expect(studio?.textContent).toContain("Make previews");
   });
 });

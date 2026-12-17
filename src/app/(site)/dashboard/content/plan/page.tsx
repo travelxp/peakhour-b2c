@@ -13,12 +13,18 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-
 import { StatusPill } from "@/components/console/status-pill";
 import { Toolbar } from "@/components/console/toolbar";
 import { api, newActionKey } from "@/lib/api";
+import { creativeApi } from "@/lib/api/creative";
+import { usePostIdeas } from "@/hooks/use-studio";
+import { useFeature } from "@/hooks/use-feature";
+import { useRoleNote } from "@/hooks/use-role-abilities";
+import { STUDIO_FEATURE } from "@/lib/dashboard-nav";
+import { briefHref } from "@/lib/studio";
 import { dashboardOrgKey } from "@/hooks/use-dashboard-org";
 import { useUrlParam } from "@/hooks/use-url-param";
 import { useAuth } from "@/providers/auth-provider";
 import { CONTENT_CALENDAR, CONTENT_CREATE } from "@/lib/content-nav";
 import { formatRelative } from "@/lib/scheduler/format";
-import { comingUp, type SeasonalEventRow } from "@/lib/plan-ideas";
+import { comingUp, fromStudio, type SeasonalEventRow } from "@/lib/plan-ideas";
 import { GOAL_LABEL, GOAL_SHORT, STAGE_WORD, planApi, planKeys, type PlanIdeaRow, type PlanWeek, type WeekGoal } from "./_lib/plan-api";
 import { dayName, filterCounts, filterPlanIdeas, originLabel, skipReason, type IdeaFilter } from "./_lib/plan-view";
 import { PlanTabs } from "./_components/plan-tabs";
@@ -41,6 +47,9 @@ interface OrgWithTaxonomy {
   taxonomy?: { seasonalEvents?: SeasonalEventRow[] } | null;
 }
 
+/** A row of the list: an idea from the api, or one of Studio's post ideas. */
+type ListIdea = PlanIdeaRow & { studio?: { id: string; seed: string } };
+
 const FILTERS: IdeaFilter[] = ["all", "goal", "questions", "yours"];
 
 function Plan() {
@@ -53,13 +62,21 @@ function Plan() {
   const [weekBox, setWeekBox] = useState(false);
   const addRef = useRef<HTMLButtonElement>(null);
   const weekRef = useRef<HTMLButtonElement>(null);
+  const studio = useFeature(STUDIO_FEATURE);
+  const weekNote = useRoleNote("edit", "plan a week");
+  // Studio's post ideas stay in this list (origin Studio); they come from Studio, so they keep their own actions and their own Not now.
+  const studioIdeas = usePostIdeas({ enabled: studio.allowed });
 
   const ideas = useQuery({ queryKey: planKeys.ideas, queryFn: planApi.ideas, staleTime: 30_000, retry: false });
   const week = useQuery({ queryKey: planKeys.week, queryFn: planApi.week, staleTime: 30_000, retry: false });
   const filter: IdeaFilter = (FILTERS as string[]).includes(filterParam) ? (filterParam as IdeaFilter) : "all";
   const goal = week.data?.goal ?? null;
 
-  const rows = useMemo(() => ideas.data ?? [], [ideas.data]);
+  const studioRows = useMemo<ListIdea[]>(
+    () => (studio.allowed ? fromStudio(studioIdeas.data?.ideas) : []).map((s) => ({ _id: s.key, title: s.title, origin: "studio" as const, reasonLine: s.why, studio: { id: s.studioId ?? "", seed: s.seed } })),
+    [studio.allowed, studioIdeas.data],
+  );
+  const rows = useMemo<ListIdea[]>(() => [...(ideas.data ?? []), ...studioRows], [ideas.data, studioRows]);
   const counts = useMemo(() => filterCounts(rows, goal), [rows, goal]);
   const shown = useMemo(() => filterPlanIdeas(rows, filter, goal, q), [rows, filter, goal, q]);
 
@@ -73,9 +90,11 @@ function Plan() {
     onError: () => toast.error("Couldn't add the idea. Your text is still here."),
   });
   const setAside = useMutation({
-    mutationFn: (idea: PlanIdeaRow) => api.patch(`/v1/content/ideas/${idea._id}/status`, { status: "archived" }),
+    // Not now goes through Plan's own route, which stamps when it was set aside and clears its day in the week plan; a Studio idea is dismissed in Studio.
+    mutationFn: (idea: ListIdea) => (idea.studio ? creativeApi.dismissPostIdea(idea.studio.id) : planApi.setAside(idea._id)),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: planKeys.all });
+      void studioIdeas.refetch();
       toast.success("Set aside. It will not come back on its own.");
     },
     onError: () => toast.error("Couldn't set that idea aside. It is still in your list."),
@@ -97,7 +116,7 @@ function Plan() {
               Add an idea <span className="font-normal opacity-75">· free</span>
             </Button>
             <Button asChild variant="outline"><Link href={CONTENT_CREATE}>New post</Link></Button>
-            <Button ref={weekRef} type="button" aria-expanded={weekBox} onClick={() => setWeekBox((v) => !v)}>
+            <Button ref={weekRef} type="button" aria-expanded={weekBox} disabled={!!weekNote} title={weekNote ?? undefined} onClick={() => setWeekBox((v) => !v)}>
               Plan my week{weekPriceLabel}
             </Button>
           </>
@@ -172,7 +191,8 @@ function Card({ id, title, aside, children }: { id: string; title: string; aside
   );
 }
 
-function IdeaRow({ idea, busy, onSetAside }: { idea: PlanIdeaRow; busy: boolean; onSetAside: () => void }) {
+function IdeaRow({ idea, busy, onSetAside }: { idea: ListIdea; busy: boolean; onSetAside: () => void }) {
+  const createHref = idea.studio ? `${CONTENT_CREATE}?text=${encodeURIComponent(idea.studio.seed)}&label=${encodeURIComponent(idea.title)}` : "";
   return (
     <article className="flex flex-col gap-1.5 rounded-lg border bg-card px-4 py-3" aria-label={idea.title}>
       <div className="flex items-center gap-2">
@@ -182,9 +202,16 @@ function IdeaRow({ idea, busy, onSetAside }: { idea: PlanIdeaRow; busy: boolean;
       <b className="font-medium">{idea.title}</b>
       {idea.reasonLine ? <p className="text-sm text-muted-foreground">{idea.reasonLine}</p> : null}
       <div className="flex flex-wrap gap-2 pt-1">
-        <Button asChild size="sm">
-          <Link href={`/dashboard/strategist/${idea._id}`}>Draft it<ActionCostShort action="contentDraft" prefix=" · " /></Link>
-        </Button>
+        {idea.studio ? (
+          <>
+            <Button asChild size="sm"><Link href={createHref}>Write it <span className="font-normal opacity-75">· free</span></Link></Button>
+            {idea.studio.id ? <Button asChild size="sm" variant="outline"><Link href={briefHref(idea.studio.id)}>Make previews</Link></Button> : null}
+          </>
+        ) : (
+          <Button asChild size="sm">
+            <Link href={`/dashboard/strategist/${idea._id}`}>Draft it<ActionCostShort action="contentDraft" prefix=" · " /></Link>
+          </Button>
+        )}
         <Button size="sm" variant="ghost" disabled={busy} onClick={onSetAside}>Not now</Button>
       </div>
     </article>
@@ -233,7 +260,7 @@ function PlanMyWeekBox({ open, onClose, week, quote, returnFocusTo }: { open: bo
       </div>
       {week && !week.weeklyPlanOn ? (
         <p className="text-sm text-muted-foreground">
-          Want this every Monday? <Link className="underline" href="/dashboard/settings/autonomy">Turn on the weekly plan</Link> · {week.weeklyPrice.peaks} Peaks a week
+          Want this every Monday? <Link className="underline" href="/dashboard/settings/autonomy">Turn on the weekly plan</Link>{week.weeklyPrice.peaks != null ? ` · ${week.weeklyPrice.peaks} Peaks a week` : ""}
         </p>
       ) : null}
     </PressBox>
@@ -331,7 +358,8 @@ function WhereIdeasComeFrom() {
       ) : (
         <>
           <p className="text-sm text-muted-foreground">
-            {d.cadence.weeklyPlanOn && d.cadence.nextIdeasAt ? `New ideas next ${new Date(d.cadence.nextIdeasAt).toLocaleDateString("en-GB", { weekday: "long" })}. ` : "New ideas only when you ask. "}
+            {/* new ideas come on a Monday in the business's own time, so the day is stated, never worked out in the viewer's zone */}
+            {d.cadence.weeklyPlanOn && d.cadence.nextIdeasAt ? "New ideas next Monday. " : "New ideas only when you ask. "}
             {d.cadence.signalIdeasThisWeek} of {d.cadence.signalIdeasMax} same-day ideas used this week.
           </p>
           <ul className="divide-y">
@@ -351,8 +379,8 @@ function NotSuggested() {
   const [showAside, setShowAside] = useState(false);
   const skipped = useQuery({ queryKey: planKeys.skipped, queryFn: planApi.skipped, staleTime: 60_000, retry: false });
   const aside = useQuery({
-    queryKey: ["plan", "set-aside"],
-    queryFn: () => api.get<PlanIdeaRow[]>("/v1/content/ideas?status=archived"),
+    queryKey: planKeys.setAside,
+    queryFn: planApi.setAsideIdeas,
     enabled: showAside,
     retry: false,
   });

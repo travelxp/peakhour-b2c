@@ -56,8 +56,9 @@ export const pipelineIdeasQuery = queryOptions({
 
 /** Content > Plan > Ideas: the ideas not started (the same key the page reads, so the prefetch warms it). */
 export const planIdeasQuery = queryOptions({
-  queryKey: ["plan", "ideas"],
-  queryFn: () => api.get<Array<{ _id: string; title: string }>>("/v1/content/ideas?stage=idea"),
+  queryKey: ["pipeline-ideas", "plan", "ideas"],
+  // the same read and the same not-started filter as the page's planApi.ideas, so what the prefetch warms is what the page shows
+  queryFn: async () => (await api.get<Array<{ _id: string; title: string; status?: string }>>("/v1/content/ideas?stage=idea")).filter((i) => !i.status || i.status === "brainstorm" || i.status === "planned"),
   staleTime: 30_000,
 });
 

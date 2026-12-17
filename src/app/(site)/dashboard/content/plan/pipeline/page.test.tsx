@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const h = vi.hoisted(() => ({ board: (() => ({})) as () => unknown }));
+const h = vi.hoisted(() => ({ board: (() => ({})) as () => unknown, calls: [] as string[] }));
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard/content/plan/pipeline", useRouter: () => ({ replace: () => undefined }), useSearchParams: () => new URLSearchParams() }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...r }: { href: string; children: React.ReactNode }) => <a href={href} {...r}>{children}</a> }));
@@ -18,7 +18,7 @@ vi.mock("@/components/console/tabs-strip", () => ({ TabsStrip: () => <nav aria-l
 vi.mock("@/lib/api/content", () => ({ deleteIdea: async () => ({}), setIdeaStarred: async () => ({}) }));
 vi.mock("@/lib/api", async (orig) => {
   const real = (await orig()) as Record<string, unknown>;
-  return { ...real, newActionKey: () => ({}), api: { get: async () => h.board(), post: async () => h.board(), patch: async () => ({}) } };
+  return { ...real, newActionKey: () => ({}), api: { get: async (p: string) => { h.calls.push(`GET ${p}`); return h.board(); }, post: async (p: string) => { h.calls.push(`POST ${p}`); return {}; }, patch: async (p: string) => { h.calls.push(`PATCH ${p}`); return {}; } } };
 });
 
 const Page = (await import("./page")).default;
@@ -33,7 +33,7 @@ beforeEach(() => {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
-  h.board = () => ({ columns: [col("idea", []), col("outline_ready", []), col("being_written", [record({})]), col("waiting_ok", [record({ key: "idea:2", id: "2", title: "Cardamom story", stage: "waiting_ok" })]), col("scheduled", []), col("posted", [], 3)] });
+  h.board = () => ({ columns: [col("idea", [record({ key: "idea:9", id: "9", title: "Founder story", stage: "idea" })]), col("outline_ready", []), col("being_written", [record({})]), col("waiting_ok", [record({ key: "idea:2", id: "2", title: "Cardamom story", stage: "waiting_ok" })]), col("scheduled", []), col("posted", [], 3)] });
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -60,16 +60,38 @@ describe("Content > Plan > By stage", () => {
     expect(container.querySelector("[draggable='true'], [aria-roledescription='sortable']")).toBeNull();
   });
 
-  it("the ⋯ menu is closed until it is pressed and holds only the rare moves", async () => {
+  async function openMenu(title: string) {
+    const more = container.querySelector(`button[aria-label="More for ${title}"]`) as HTMLButtonElement;
+    await act(async () => { more.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0 })); more.click(); });
+    return document.body.textContent ?? "";
+  }
+
+  it("the ⋯ menu is closed until pressed; an idea not started has all four, and Not now goes through Plan's own route", async () => {
     await mount();
-    expect(container.ownerDocument.body.textContent).not.toContain("Back to Ideas");
-    const more = container.querySelector('button[aria-label="More for Plum cake spice mix"]') as HTMLButtonElement;
-    await act(async () => { more.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0, ctrlKey: false })); more.click(); });
-    const menu = document.body.textContent ?? "";
-    expect(menu).toContain("Back to Ideas");
+    expect(document.body.textContent).not.toContain("Back to Ideas");
+    const menu = await openMenu("Founder story");
     expect(menu).toContain("Keep");
     expect(menu).toContain("Not now");
     expect(menu).toContain("Delete…");
+    await act(async () => { ([...document.querySelectorAll('[role="menuitem"]')].find((e) => e.textContent?.startsWith("Not now")) as HTMLElement).click(); });
+    expect(h.calls).toContain("POST /v1/content/plan/ideas/9/set-aside");
+    expect(h.calls.some((c) => c.startsWith("PATCH"))).toBe(false);
+  });
+
+  it("a card being written or waiting has Back to Ideas and Keep, never Not now or Delete", async () => {
+    await mount();
+    const menu = await openMenu("Plum cake spice mix");
+    expect(menu).toContain("Back to Ideas");
+    expect(menu).toContain("Keep");
+    expect(menu).not.toContain("Not now");
+    expect(menu).not.toContain("Delete…");
+  });
+
+  it("Kept, Stuck and the search are asked of the api, not cut from the 20 cards", async () => {
+    await mount();
+    await act(async () => { ([...container.querySelectorAll("button")].find((b) => b.textContent?.includes("Kept")) as HTMLElement).click(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(h.calls).toContain("GET /v1/content/plan/board?kept=1");
   });
 
   it("a board that fails to load is an error with Try again, never 'No ideas yet'", async () => {
