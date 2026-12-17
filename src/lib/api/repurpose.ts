@@ -60,6 +60,8 @@ export type RepurposeSource =
       text: string;
       tags?: string[];
       hasMedia?: boolean;
+      /** Drive addresses of the pictures or video that go with the text (Instagram needs one to be written). */
+      mediaUrls?: string[];
     };
 
 // ── POST /v1/content/recommend-platforms ──────────────────
@@ -156,6 +158,11 @@ export interface RepurposeRequest {
    *  short-circuit (double-POST returns the prior post instead of
    *  re-generating). */
   platformFitId?: string;
+  /**
+   * Content > Create: write into a batch the Create page owns (a `draft`, one state per version). `originalHash` is the page's own fingerprint of the original text
+   * (`sourceTextHash`), stamped on every version written now so a changed original marks it. With `batchId` the versions go INTO that draft and replace the same channels.
+   */
+  create?: { batchId?: string; originalText: string; originalHash: string; originalChannel?: string; originalMediaUrls?: string[] };
 }
 
 /** The signed receipts for the prices the merchant was shown, one per kind of writing (see {@link RepurposeQuote}). */
