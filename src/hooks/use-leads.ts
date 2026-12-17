@@ -19,7 +19,7 @@ export function useLeads() {
   const { business } = useAuth();
   const enabled = Boolean(business?._id);
   const forms = useQuery({ queryKey: [LEADS_KEY, business?._id, "form"], queryFn: () => inboxApi.list({ kind: "lead", limit: 100 }), enabled, staleTime: 30_000, refetchOnWindowFocus: false });
-  const comments = useQuery({ queryKey: [LEADS_KEY, business?._id, "comment"], queryFn: () => inboxApi.list({ kind: "question", source: "linkedin", limit: 100 }), enabled, staleTime: 30_000, refetchOnWindowFocus: false });
+  const comments = useQuery({ queryKey: [LEADS_KEY, business?._id, "comment"], queryFn: () => inboxApi.list({ kind: "question", limit: 100 }), enabled, staleTime: 30_000, refetchOnWindowFocus: false });
   const status: "loading" | "error" | "ok" = forms.isError || comments.isError ? "error" : forms.data && comments.data ? "ok" : "loading";
   const rows: LeadRow[] = status === "ok" ? mergeLeads(forms.data?.items ?? ([] as InboxItem[]), comments.data?.items ?? ([] as InboxItem[]), new Date()) : [];
   return { rows, status, refetch: () => void Promise.all([forms.refetch(), comments.refetch()]) };

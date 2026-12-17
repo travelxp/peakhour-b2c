@@ -1,4 +1,4 @@
-import type { CommentRef, CommentState } from "@/lib/api/comments";
+import type { CheckRun, CommentRef, CommentState } from "@/lib/api/comments";
 import type { CommentRow } from "@/lib/content-comments";
 
 /**
@@ -94,4 +94,15 @@ export function ageOf(iso: string, now = Date.now()): string {
   if (m < 60) return `${Math.max(1, m)} min`;
   const h = Math.round(m / 60);
   return h < 48 ? `${h} h` : `${Math.round(h / 24)} d`;
+}
+
+/**
+ * Which of the comments sent to the api's similar-comment check need no second call. The api remembers every comment it checked, so a settled comment is simply not sent again.
+ * A run that ended early ("stopped": no Peaks, busy, model down) settles only the comments it got to; a comment it turned away as "not_checked" (another check was running) is never settled.
+ */
+export function settledKeys(run: Pick<CheckRun, "outcomes" | "stopped">, sent: readonly string[]): string[] {
+  const reached = run.outcomes.filter((o) => o.skipped !== "not_checked").map(refKey);
+  if (run.stopped) return reached;
+  const turnedAway = new Set(run.outcomes.filter((o) => o.skipped === "not_checked").map(refKey));
+  return sent.filter((k) => !turnedAway.has(k));
 }

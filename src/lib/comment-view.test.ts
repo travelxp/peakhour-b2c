@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ageOf, fillSaved, firstNameOf, pickWording, rankOf, refKey, refOf, sortComments, splitFold, splitSaved, tabOf, wordingsOf } from "./comment-view";
+import { ageOf, settledKeys, fillSaved, firstNameOf, pickWording, rankOf, refKey, refOf, sortComments, splitFold, splitSaved, tabOf, wordingsOf } from "./comment-view";
 import type { CommentRow } from "./content-comments";
 
 const row = (id: string, over: Partial<CommentRow> = {}): CommentRow => ({ key: `facebook:${id}`, channel: "facebook", id, author: "Asha Rao", text: "ok", on: "Post", at: "2026-12-01T10:00:00Z", open: true, category: null, target: {}, ...over });
@@ -59,5 +59,17 @@ describe("saved replies filled in for one person", () => {
 describe("age", () => {
   it("is short words", () => {
     expect(ageOf("2026-12-01T10:00:00Z", Date.parse("2026-12-01T10:30:00Z"))).toMatch(/30/);
+  });
+});
+
+describe("which comments need no second check call", () => {
+  const sent = ["facebook:a", "facebook:b", "facebook:c"];
+  it("settles all of them when the run finished, except one turned away because another check was running", () => {
+    const run = { outcomes: [{ channel: "facebook" as const, commentKey: "a", result: "ready" as const }, { channel: "facebook" as const, commentKey: "b", result: "skipped" as const, skipped: "not_checked" }] };
+    expect(settledKeys(run, sent)).toEqual(["facebook:a", "facebook:c"]);
+  });
+  it("settles only what a stopped run got to", () => {
+    const run = { stopped: "no_peaks" as const, outcomes: [{ channel: "facebook" as const, commentKey: "a", result: "none" as const }] };
+    expect(settledKeys(run, sent)).toEqual(["facebook:a"]);
   });
 });

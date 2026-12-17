@@ -28,6 +28,8 @@ export interface CheckItem extends CommentRef {
   author?: string;
   personId?: string;
   text: string;
+  /** When the comment was written (ISO): the api checks no comment older than its proof window. */
+  at?: string;
   city?: string;
   product?: string;
 }
@@ -42,9 +44,14 @@ export interface CheckOutcome extends CommentRef {
 
 export interface CheckRun {
   outcomes: CheckOutcome[];
-  stopped?: "no_peaks" | "not_priced" | "model_down";
+  stopped?: "no_peaks" | "not_priced" | "model_down" | "try_again";
   peaks: number;
   checked: number;
+}
+
+export interface ItemLink extends CommentRef {
+  inboxId: string;
+  state?: "answered" | "done";
 }
 
 export interface ReadyReply {
@@ -66,6 +73,10 @@ export const commentsApi = {
   handoff: (ref: CommentRef, kind: HandoffKind, postKey?: string) => api.post<{ inboxId: string; created: boolean }>(`${BASE}/handoff`, { ...ref, kind, ...(postKey ? { postKey } : {}) }),
   draft: (body: { app: "instagram" | "facebook" | "x"; commentText: string; postText?: string }) => api.post<{ reply: string; rationale: string }>(`${BASE}/draft`, body),
   check: (items: CheckItem[]) => api.post<CheckRun>(`${BASE}/check`, { items }),
+  /** "Write 2 more wordings" of a saved reply (priced: comments.write_wordings). Saves nothing. */
+  wordings: (text: string) => api.post<{ wordings: string[] }>(`${BASE}/wordings`, { text }),
+  /** For Leads and Inbox: the comment each of up to 50 items was made from, and where it stands. */
+  byItem: (ids: string[]) => api.post<{ links: ItemLink[] }>(`${BASE}/by-item`, { ids }),
   ready: () => api.get<{ replies: ReadyReply[] }>(`${BASE}/ready`),
   resolveReady: (ids: string[], state: "sent" | "dismissed") => api.post<{ changed: number }>(`${BASE}/ready/resolve`, { ids, state }),
 };

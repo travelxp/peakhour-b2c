@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError } from "@/lib/api";
+import { PriceButton } from "@/components/console/price-button";
+import { commentsApi } from "@/lib/api/comments";
 import { savedRepliesApi, type SavedReply, type SimilarMode } from "@/lib/api/saved-replies";
 import { useActionCost } from "@/components/dashboard/action-cost";
 import { consolePriceOf } from "@/lib/content-console";
@@ -85,6 +87,12 @@ export function SavedRepliesSheet({ open, onOpenChange, replies, loading, failed
 function Editor({ reply, onClose, onSaved }: { reply?: SavedReply; onClose: () => void; onSaved: () => void }) {
   const [title, setTitle] = useState(reply?.title ?? "");
   const [words, setWords] = useState<string[]>(reply ? wordingsOf(reply) : [""]);
+  const writeCost = consolePriceOf(useActionCost("commentsWordings"));
+  // two more wordings of the first one, to read, edit and save: nothing is saved by this, and it is charged only when two came back
+  const write = useMutation({
+    mutationFn: () => commentsApi.wordings(words[0]!.trim()),
+    onSuccess: (r) => setWords((cur) => [...cur.filter((w) => w.trim()), ...r.wordings].slice(0, MAX_WORDINGS)),
+  });
   const save = useMutation({
     mutationFn: async () => {
       const [body, ...more] = words.map((w) => w.trim()).filter(Boolean);
@@ -104,10 +112,12 @@ function Editor({ reply, onClose, onSaved }: { reply?: SavedReply; onClose: () =
       ))}
       <div className="flex flex-wrap items-center gap-2">
         {words.length < MAX_WORDINGS ? <Button size="sm" variant="ghost" onClick={() => setWords([...words, ""])}>Add another wording</Button> : null}
+        {words.filter((w) => w.trim()).length <= MAX_WORDINGS - 2 ? <PriceButton size="sm" variant="outline" price={writeCost} disabled={!words[0]?.trim() || write.isPending} onClick={() => write.mutate()}>Write 2 more wordings</PriceButton> : null}
         <span className="flex-1" />
         <Button size="sm" variant="ghost" onClick={onClose}>Cancel</Button>
         <Button size="sm" disabled={save.isPending} onClick={() => save.mutate()}>Save</Button>
       </div>
+      {write.isError ? <p role="alert" className="text-sm text-destructive-on-tint">Couldn&apos;t write more wordings just now. Write your own, or try again.</p> : null}
       {save.isError ? <p role="alert" className="text-sm text-destructive-on-tint">{save.error instanceof ApiError || save.error instanceof Error ? save.error.message : "That was not saved. Try again."}</p> : null}
     </div>
   );

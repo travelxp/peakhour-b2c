@@ -53,6 +53,7 @@ export const ACTION_USE_CASES = {
   commentsReply: ["comments.suggest_reply"],
   /** Content > Comments: one comment checked against the saved replies set to Similar comments. */
   commentsMatch: ["comments.match_saved_reply"],
+  commentsWordings: ["comments.write_wordings"],
   /** The Strategist: generate content ideas. A run reaches the writing agent and the plan skill; the dearest is charged. */
   contentIdeas: ["content_editor", "skill_execution"],
   /** The Strategist: write the brief for an idea. */

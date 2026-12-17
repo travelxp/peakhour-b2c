@@ -31,6 +31,9 @@ import { patchFeed, patchRows } from "./cache";
  */
 export interface DetailProps {
   row: CommentRow;
+  /** The replies loaded under this comment (Facebook and Instagram), oldest first; `focusId` marks the one a link pointed at. */
+  replies?: CommentRow[];
+  focusId?: string | null;
   state: CommentState | undefined;
   local: LocalMark | undefined;
   saved: SavedReply[];
@@ -84,31 +87,7 @@ export function CommentDetail(p: DetailProps) {
       p.onNotice(kind === "lead" ? "Lead opened, linked to this comment." : "Sent to Support, linked to this comment.");
     },
   });
-  const hide = useMutation({
-    mutationFn: (hidden: boolean) => engagementFor(meta!).hide(row.target.owner!, row.target.postId!, row.target.commentId!, hidden),
-    onMutate: async (hidden) => {
-      p.onPin();
-      await qc.cancelQueries({ queryKey: ["content-comments", row.channel] });
-      patchFeed(qc, row.channel, (f) => ({ ...f, pending: [...f.pending, row.id] }));
-      patchRows(qc, row.channel, (d) => setRowHidden(d, row.id, hidden));
-    },
-    onError: (_e, hidden) => patchRows(qc, row.channel, (d) => setRowHidden(d, row.id, !hidden)),
-    onSettled: () => patchFeed(qc, row.channel, (f) => ({ ...f, pending: f.pending.filter((id) => id !== row.id) })),
-  });
-  const remove = useMutation({
-    mutationFn: () => engagementFor(meta!).remove(row.target.owner!, row.target.postId!, row.target.commentId!),
-    onMutate: async () => {
-      await qc.cancelQueries({ queryKey: ["content-comments", row.channel] });
-      patchFeed(qc, row.channel, (f) => ({ ...f, pending: [...f.pending, row.id] }));
-    },
-    onSuccess: () => {
-      setDeleting(false);
-      patchRows(qc, row.channel, (d) => dropRow(d, row.id));
-      patchFeed(qc, row.channel, (f) => ({ ...f, removed: [...f.removed, row.id] }));
-      p.onNotice(`Comment deleted on ${channelName(row.channel)}.`);
-    },
-    onSettled: () => patchFeed(qc, row.channel, (f) => ({ ...f, pending: f.pending.filter((id) => id !== row.id) })),
-  });
+  const { hide, remove } = useModeration(row, meta, p.onPin, () => { setDeleting(false); p.onNotice(`Comment deleted on ${channelName(row.channel)}.`); });
   const moreReplies = useMutation({
     mutationFn: () => engagementFor(meta!).replies(row.target.owner!, row.target.postId!, row.id, row.repliesCursor!),
     onSuccess: (page) => {
@@ -122,8 +101,9 @@ export function CommentDetail(p: DetailProps) {
   const asPage = row.channel === "linkedin" ? options.find((o) => o.value === chosen) : undefined;
   const as = row.channel === "linkedin" ? (asPage ? asPage.label : "your LinkedIn account") : row.channel === "instagram" ? (row.ownerLabel?.startsWith("@") ? row.ownerLabel : "your Instagram account") : (row.ownerLabel ?? "your Facebook Page");
   const blocker = meta && text.trim() ? replyBlocker(text, meta) : null;
-  const answered = !!p.local?.sent || p.local?.answered;
-  const doneNoReply = p.local?.done && !p.local.sent;
+  // answered or done comes from this screen's own action OR the api's status OR the app itself (a reply is already under it): either way there is no reply box
+  const answered = !!p.local?.sent || !!p.local?.answered || p.state?.state === "answered" || (!row.open && !p.local?.done && p.state?.state !== "done");
+  const doneNoReply = (!!p.local?.done || p.state?.state === "done") && !p.local?.sent;
   const inList = p.saved.length > 0;
   const { fit, rest } = splitSaved(p.saved, row.text);
   const useSaved = (s: SavedReply) => {
@@ -176,6 +156,11 @@ export function CommentDetail(p: DetailProps) {
       {p.local?.sent ? <p className="ml-auto max-w-[85%] whitespace-pre-wrap rounded-md bg-primary/10 px-3 py-2 text-sm">{p.local.sent}<small className="block text-xs text-muted-foreground">Sent by you · public</small></p> : null}
       {doneNoReply ? <p className="text-sm text-muted-foreground" role="status">Marked done. No reply was posted.</p> : null}
       {link}
+      {p.replies && p.replies.length > 0 ? (
+        <div className="flex flex-col gap-1.5" role="group" aria-label="Replies">
+          {p.replies.map((r) => <ReplyLine key={r.key} reply={r} meta={meta} canModerate={p.canModerate} focus={p.focusId === r.id} onNotice={p.onNotice} />)}
+        </div>
+      ) : null}
 
       {row.hidden ? (
         <div className="flex flex-col gap-2">
@@ -185,7 +170,7 @@ export function CommentDetail(p: DetailProps) {
               {row.canHide ? <Button size="sm" variant="outline" onClick={() => hide.mutate(false)} disabled={hide.isPending}>Unhide comment</Button> : null}
               {row.canRemove ? <Button size="sm" variant="outline" onClick={() => setDeleting(true)} disabled={remove.isPending}>Delete comment</Button> : null}
             </div>
-          ) : <p className="text-sm text-muted-foreground">Only an owner or admin can hide or delete comments.</p>}
+          ) : null}
         </div>
       ) : answered || doneNoReply ? null : canReplyHere ? (
         <div className="flex flex-col gap-2 border-t pt-3">
@@ -260,6 +245,63 @@ export function CommentDetail(p: DetailProps) {
         />
       ) : null}
     </section>
+  );
+}
+
+/** Hide, unhide and delete one Facebook or Instagram comment, or one reply under it: the row changes at once, a refused change puts back just that row. */
+function useModeration(row: CommentRow, meta: "facebook" | "instagram" | null, onPin: (() => void) | undefined, onDeleted: () => void) {
+  const qc = useQueryClient();
+  const listKey = ["content-comments", row.channel];
+  const hide = useMutation({
+    mutationFn: (hidden: boolean) => engagementFor(meta!).hide(row.target.owner!, row.target.postId!, row.target.commentId!, hidden),
+    onMutate: async (hidden) => {
+      onPin?.();
+      await qc.cancelQueries({ queryKey: listKey });
+      patchFeed(qc, row.channel, (f) => ({ ...f, pending: [...f.pending, row.id] }));
+      patchRows(qc, row.channel, (d) => setRowHidden(d, row.id, hidden));
+    },
+    onError: (_e, hidden) => patchRows(qc, row.channel, (d) => setRowHidden(d, row.id, !hidden)),
+    onSettled: () => patchFeed(qc, row.channel, (f) => ({ ...f, pending: f.pending.filter((id) => id !== row.id) })),
+  });
+  const remove = useMutation({
+    mutationFn: () => engagementFor(meta!).remove(row.target.owner!, row.target.postId!, row.target.commentId!),
+    onMutate: async () => {
+      await qc.cancelQueries({ queryKey: listKey });
+      patchFeed(qc, row.channel, (f) => ({ ...f, pending: [...f.pending, row.id] }));
+    },
+    onSuccess: () => {
+      patchRows(qc, row.channel, (d) => dropRow(d, row.id));
+      patchFeed(qc, row.channel, (f) => ({ ...f, removed: [...f.removed, row.id] }));
+      onDeleted();
+    },
+    onSettled: () => patchFeed(qc, row.channel, (f) => ({ ...f, pending: f.pending.filter((id) => id !== row.id) })),
+  });
+  return { hide, remove };
+}
+
+/** One reply under a comment, read in the thread. A moderator can hide or delete it here; nobody answers a reply from here (answer under the comment it belongs to). */
+function ReplyLine({ reply, meta, canModerate, focus, onNotice }: { reply: CommentRow; meta: "facebook" | "instagram" | null; canModerate: boolean; focus: boolean; onNotice: (m: string) => void }) {
+  const [deleting, setDeleting] = useState(false);
+  const { hide, remove } = useModeration(reply, meta, undefined, () => { setDeleting(false); onNotice(`Reply deleted on ${channelName(reply.channel)}.`); });
+  return (
+    <div data-slot="comment-reply" aria-current={focus ? "true" : undefined} className={`flex flex-col gap-1 rounded-md border px-3 py-2 text-sm${focus ? " border-primary" : ""}${reply.hidden ? " opacity-60" : ""}`}>
+      <div className="flex flex-wrap items-baseline gap-2">
+        <b className="font-semibold">{reply.author}</b>
+        <span className="text-micro text-muted-foreground">{ageOf(reply.at)} ago</span>
+        {reply.hidden ? <StatusPill tone="lock" className="ml-auto">Hidden</StatusPill> : null}
+      </div>
+      <p className="whitespace-pre-wrap">{reply.text}</p>
+      {meta && canModerate ? (
+        <div className="flex flex-wrap gap-2">
+          {reply.canHide ? <Button size="sm" variant="ghost" onClick={() => hide.mutate(!reply.hidden)} disabled={hide.isPending}>{reply.hidden ? "Unhide reply" : "Hide reply"}</Button> : null}
+          {reply.canRemove ? <Button size="sm" variant="ghost" onClick={() => setDeleting(true)} disabled={remove.isPending}>Delete reply</Button> : null}
+        </div>
+      ) : null}
+      {hide.isError || remove.isError ? <p role="alert" className="text-sm text-destructive-on-tint">{commentsErrorMessage(hide.error ?? remove.error, "That change was not saved. Try again.")}</p> : null}
+      {meta ? (
+        <ConfirmAction open={deleting} onOpenChange={setDeleting} title="Delete this reply?" what="The reply is removed from your post for everyone, and it cannot be undone. Hide it instead if you only want it off the post." where={`On ${channelName(reply.channel)}`} confirmLabel="Delete reply" cancelLabel="Keep it" destructive onConfirm={() => remove.mutate()} pending={remove.isPending} />
+      ) : null}
+    </div>
   );
 }
 

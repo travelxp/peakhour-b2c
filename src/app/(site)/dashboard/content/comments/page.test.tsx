@@ -9,14 +9,15 @@ const mk = () => ({ owners: vi.fn(), posts: vi.fn(), comments: vi.fn(), replies:
 const engs = vi.hoisted(() => ({ facebook: undefined as unknown, instagram: undefined as unknown }));
 const state = vi.hoisted(() => ({ role: "owner", channels: ["facebook"] as string[], params: new URLSearchParams() }));
 vi.mock("@/lib/api/meta-engagement", () => ({ engagementFor: (c: "facebook" | "instagram") => engs[c] }));
-vi.mock("@/lib/api/linkedin-content", () => ({ linkedInContentApi: {} }));
+const li = vi.hoisted(() => ({ interactions: vi.fn(), createComment: vi.fn(), identity: null as unknown }));
+vi.mock("@/lib/api/linkedin-content", () => ({ linkedInContentApi: li }));
 vi.mock("@/lib/api/x", () => ({ xApi: {} }));
 vi.mock("@/lib/api/comments", () => ({ commentsApi: { states: vi.fn().mockResolvedValue({ states: [] }), setState: vi.fn().mockResolvedValue({}), handoff: vi.fn(), draft: vi.fn(), check: vi.fn().mockResolvedValue({ outcomes: [], peaks: 0, checked: 0 }), ready: vi.fn().mockResolvedValue({ replies: [] }), resolveReady: vi.fn() } }));
-vi.mock("@/lib/api/saved-replies", () => ({ savedRepliesApi: { list: vi.fn().mockResolvedValue({ replies: [], truncated: false }), create: vi.fn(), update: vi.fn() } }));
+vi.mock("@/lib/api/saved-replies", () => ({ savedRepliesApi: { list: vi.fn().mockResolvedValue({ replies: [], truncated: false }), create: vi.fn(), update: vi.fn(), markUsed: vi.fn().mockResolvedValue({ counted: true }) } }));
 vi.mock("@/hooks/use-home-summary", () => ({ useHomeSummary: () => ({ data: { channels: state.channels.map((key) => ({ key, health: "ok" })) }, isError: false }) }));
 vi.mock("@/lib/content-console", () => ({ contentChannelKey: (k: string) => k, consolePriceOf: () => 0 }));
 vi.mock("@/components/dashboard/action-cost", () => ({ useActionCost: () => null }));
-vi.mock("../linkedin/_components/composer-identity", () => ({ useLinkedInIdentity: () => ({ data: null }) }));
+vi.mock("../linkedin/_components/composer-identity", () => ({ useLinkedInIdentity: () => ({ data: li.identity }) }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "o1" }, orgs: [{ _id: "o1", role: state.role }] }) }));
 vi.mock("@/components/console/channel-logo", () => ({ ChannelLogo: () => null }));
 vi.mock("@/components/console/price-button", () => ({ PriceButton: () => null }));
@@ -30,6 +31,8 @@ vi.mock("next/navigation", () => ({
 import { ApiError } from "@/lib/api";
 import ContentCommentsPage from "./page";
 import { undoWindow } from "@/lib/comment-view";
+import { commentsApi } from "@/lib/api/comments";
+import { savedRepliesApi } from "@/lib/api/saved-replies";
 
 const comment = (id: string, over: Record<string, unknown> = {}) => ({ id, text: `Text ${id}?`, createdTime: "2026-12-01T10:00:00Z", authorName: `Author ${id}`, isHidden: false, likeCount: 0, canHide: true, canRemove: true, replies: [], repliesCursor: null, ...over });
 const deferred = () => { let resolve!: (v?: unknown) => void; let reject!: (e: unknown) => void; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
@@ -47,6 +50,14 @@ function load(e: ReturnType<typeof mk>, comments: unknown[], owners = [{ id: "pg
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   undoWindow.ms = 0;
+  li.identity = null; li.interactions.mockReset(); li.createComment.mockReset();
+  vi.mocked(savedRepliesApi.list).mockResolvedValue({ replies: [], truncated: false });
+  vi.mocked(savedRepliesApi.markUsed).mockClear();
+  vi.mocked(commentsApi.check).mockClear();
+  vi.mocked(commentsApi.ready).mockResolvedValue({ replies: [] });
+  vi.mocked(commentsApi.states).mockResolvedValue({ states: [] });
+  vi.mocked(commentsApi.setState).mockReset().mockResolvedValue({});
+  vi.mocked(commentsApi.resolveReady).mockClear();
   state.role = "owner"; state.channels = ["facebook"]; state.params = new URLSearchParams();
   engs.facebook = mk(); engs.instagram = mk();
   load(fb(), [comment("c1")]);
@@ -302,6 +313,144 @@ describe("the redesigned queue", () => {
     const list = document.querySelector("ul[aria-label='Comments']")!.textContent;
     expect(list).toContain("vegan");
     expect(list).not.toContain("Where is the shop");
+  });
+});
+
+const SAVED = { id: "s1", title: "Where we deliver", body: "Yes {first name}, we deliver.", usageCount: 0, similarMode: "ask", status: "active" };
+
+describe("review round 1: the page", () => {
+  it("Undo is offered only while the reply can still be taken back: once posted the notice says Reply sent and has no Undo", async () => {
+    fb().reply.mockResolvedValue({ id: "r" });
+    await mount();
+    await type("Thanks");
+    await click(btn("Send")!);
+    expect(host.textContent).toContain("Reply sent.");
+    expect(btn("Undo")).toBeUndefined();
+  });
+
+  it("leaving the page posts a reply that is still waiting, it never drops it", async () => {
+    undoWindow.ms = 60_000;
+    fb().reply.mockResolvedValue({ id: "r" });
+    await mount();
+    await type("Thanks");
+    await act(async () => { btn("Send")!.click(); });
+    expect(fb().reply).not.toHaveBeenCalled();
+    await act(async () => { root.unmount(); });
+    expect(fb().reply).toHaveBeenCalledWith("pg1", "p1", "c1", "Thanks");
+    root = createRoot(host);
+  });
+
+  it("shows the replies under a comment, with Hide for a moderator, and a link to a reply opens its comment with that reply marked", async () => {
+    load(fb(), [comment("top", { replies: [comment("rep", { authorName: "Replier" })] })]);
+    fb().hide.mockResolvedValue({ hidden: true });
+    state.params = new URLSearchParams("tab=ans&item=facebook:rep");
+    await mount();
+    expect(detail()).toBe("Comment from Author top");
+    expect(document.querySelector("[data-slot=comment-reply][aria-current]")!.textContent).toContain("Replier");
+    await click(btn("Hide reply")!);
+    expect(fb().hide).toHaveBeenCalledWith("pg1", "p1", "rep", true);
+  });
+
+  it("a member who cannot moderate sees the replies but no Hide or Delete on them, and the owner/admin line once", async () => {
+    state.role = "editor";
+    load(fb(), [comment("top", { replies: [comment("rep", { authorName: "Replier" })], isHidden: true })]);
+    state.params = new URLSearchParams("tab=hid");
+    await mount();
+    expect(btn("Hide reply")).toBeUndefined();
+    expect((host.textContent!.match(/Only an owner or admin can hide or delete comments/g) ?? []).length).toBe(1);
+  });
+
+  it("a comment that has an answer already (the api says answered) has no reply box", async () => {
+    vi.mocked(commentsApi.states).mockResolvedValueOnce({ states: [{ channel: "facebook", commentKey: "c1", state: "answered" }] });
+    state.params = new URLSearchParams("tab=ans");
+    await mount();
+    expect(detail()).toBe("Comment from Author c1");
+    expect(document.querySelector("textarea")).toBeNull();
+  });
+
+  it("the thank-you row and Load older posts are both there when both apply", async () => {
+    fb().posts.mockImplementation(async (_o: string, limit: number) => Array.from({ length: limit }, (_, i) => ({ id: `p${i}`, text: "x", createdTime: "2026-12-01" })));
+    fb().comments.mockImplementation(async (_o: string, post: string) => ({ comments: [comment(`q-${post}`), comment(`t-${post}`, { text: "Thanks!" })], nextCursor: null }));
+    await mount();
+    expect(host.textContent).toContain("thank-yous and casual comments");
+    expect(btn("Load older posts")).toBeTruthy();
+  });
+
+  it("counts a saved reply once: a person using it by hand is counted when the reply is posted, not before", async () => {
+    vi.mocked(savedRepliesApi.list).mockResolvedValue({ replies: [SAVED], truncated: false } as never);
+    fb().reply.mockResolvedValue({ id: "r" });
+    await mount();
+    await click(btn("Saved replies ▾")!);
+    expect(savedRepliesApi.markUsed).not.toHaveBeenCalled();
+    await click([...document.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Where we deliver"))!);
+    await click(btn("Send")!);
+    expect(fb().reply).toHaveBeenCalledWith("pg1", "p1", "c1", "Yes Author, we deliver.");
+    expect(savedRepliesApi.markUsed).toHaveBeenCalledTimes(1);
+    expect(savedRepliesApi.markUsed).toHaveBeenCalledWith("s1");
+  });
+
+  describe("replies ready to send", () => {
+    const READY = { id: "r1", channel: "facebook", commentKey: "c1", replyText: "Yes, we deliver.", checkedAt: "2026-12-17T10:00:00Z" };
+    beforeEach(() => {
+      vi.mocked(savedRepliesApi.list).mockResolvedValue({ replies: [SAVED], truncated: false } as never);
+      vi.mocked(commentsApi.ready).mockResolvedValue({ replies: [READY] } as never);
+    });
+    it("an owner is offered them, a member who cannot moderate Facebook and Instagram is not", async () => {
+      await mount();
+      expect(host.textContent).toContain("1 reply ready to send");
+      act(() => root.unmount()); root = createRoot(host); qc.clear();
+      state.role = "editor";
+      await mount();
+      expect(host.textContent).not.toContain("ready to send");
+    });
+    it("an edit the app would refuse is not sent", async () => {
+      await mount();
+      const box = document.querySelector("textarea[aria-label^='Reply to']") as HTMLTextAreaElement;
+      await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, ""); box.dispatchEvent(new Event("input", { bubbles: true })); });
+      expect(host.textContent).toContain("Write a reply first.");
+      expect(btn("Send")!.disabled).toBe(true);
+    });
+    it("sends the ticked reply as it was edited, then tells the api", async () => {
+      fb().reply.mockResolvedValue({ id: "r" });
+      vi.mocked(commentsApi.resolveReady).mockResolvedValue({ changed: 1 });
+      await mount();
+      await click(btn("Send 1 reply")!);
+      expect(fb().reply).toHaveBeenCalledWith("pg1", "p1", "c1", "Yes, we deliver.");
+      expect(commentsApi.resolveReady).toHaveBeenCalledWith(["r1"], "sent");
+    });
+    it("a LinkedIn reply goes out as the company page, the default author, not the person", async () => {
+      state.channels = ["linkedin"];
+      li.identity = { scopes: ["w_organization_social"], pages: [{ id: "p77", name: "Co" }], personalPostingAllowed: true, person: { name: "Me" } };
+      li.interactions.mockResolvedValue({ rows: [{ id: "i1", kind: "comment", status: "needs_reply", text: "Do you deliver?", occurredAt: "2026-12-01T10:00:00Z", parentPostUrn: "urn:post", interactionUrn: "urn:c1", actorProfile: { displayName: "Neha" } }] });
+      li.createComment.mockResolvedValue({});
+      vi.mocked(commentsApi.ready).mockResolvedValue({ replies: [{ ...READY, channel: "linkedin", commentKey: "urn:c1" }] } as never);
+      await mount();
+      await click(btn("Send 1 reply")!);
+      expect(li.createComment).toHaveBeenCalledWith("urn:post", { author: { type: "org", pageId: "p77" }, text: "Yes, we deliver.", parentCommentUrn: "urn:c1" });
+    });
+  });
+
+  it("Undo after Done is sent after the Done write has finished, never beside it", async () => {
+    let finish!: (v: unknown) => void;
+    vi.mocked(commentsApi.setState).mockReset();
+    vi.mocked(commentsApi.setState).mockImplementationOnce(() => new Promise((r) => { finish = r; }) as never).mockResolvedValue({} as never);
+    await mount();
+    await click(btn("Done")!);
+    await click(btn("Undo")!);
+    expect(vi.mocked(commentsApi.setState).mock.calls.map((c) => c[1])).toEqual(["done"]);
+    await act(async () => { finish({}); });
+    await settle();
+    expect(vi.mocked(commentsApi.setState).mock.calls.map((c) => c[1])).toEqual(["done", "open"]);
+  });
+
+  it("sends the loaded comments to the similar-comment check when a saved reply asks for it, and not otherwise", async () => {
+    await mount();
+    expect(commentsApi.check).not.toHaveBeenCalled();
+    act(() => root.unmount()); root = createRoot(host); qc.clear();
+    vi.mocked(savedRepliesApi.list).mockResolvedValue({ replies: [SAVED], truncated: false } as never);
+    await mount();
+    expect(commentsApi.check).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(commentsApi.check).mock.calls[0]![0]).toEqual([expect.objectContaining({ channel: "facebook", commentKey: "c1" })]);
   });
 });
 

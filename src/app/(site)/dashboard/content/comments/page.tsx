@@ -19,7 +19,8 @@ import { linkedInContentApi, type LinkedInAuthor } from "@/lib/api/linkedin-cont
 import { xApi } from "@/lib/api/x";
 import { commentsApi, type CommentRef, type CommentState, type ReadyReply, type RepeatOffer } from "@/lib/api/comments";
 import { savedRepliesApi } from "@/lib/api/saved-replies";
-import { authorFromKey } from "@/lib/linkedin-composer";
+import { authorFromKey, buildAuthorOptions } from "@/lib/linkedin-composer";
+import { useLinkedInIdentity } from "../linkedin/_components/composer-identity";
 import { contentChannelKey } from "@/lib/content-console";
 import { formatRelative } from "@/lib/scheduler/format";
 import { CATEGORY_WORD } from "@/lib/comment-category";
@@ -27,7 +28,7 @@ import { canManageDesk } from "@/lib/inbox-desk";
 import { useAuth } from "@/providers/auth-provider";
 import { COMMENT_CHANNELS, fromLinkedIn, fromX, needsReauth, reauthNotice, setRowAnswered, type CommentChannel, type CommentRow } from "@/lib/content-comments";
 import { loadMetaFeed, loadMoreComments, loadOlderPosts, mergeLoaded, mergeReload, type MetaFeed } from "@/lib/content-comments-meta";
-import { refKey, refOf, sortComments, splitFold, tabOf, undoWindow, type CommentTab, type LocalMark } from "@/lib/comment-view";
+import { refKey, refOf, settledKeys, sortComments, splitFold, tabOf, undoWindow, type CommentTab, type LocalMark } from "@/lib/comment-view";
 import { patchRows, rowsOf, type Data } from "./_components/cache";
 import { CommentDetail } from "./_components/comment-detail";
 import { ReadyPanel } from "./_components/ready-panel";
@@ -54,6 +55,8 @@ const appOfParam = (raw: string): CommentChannel | "all" => ((COMMENT_CHANNELS a
 
 interface Notice {
   id: number;
+  /** The comment this notice is about, so a later message about it replaces it. */
+  key?: string;
   text: string;
   undo?: () => void;
 }
@@ -80,10 +83,19 @@ function Comments() {
   const [readyHidden, setReadyHidden] = useState(false);
   const urlItem = useSearchParams()?.get("item") ?? null;
   const [pinned, setPinned] = useState<string | null>(null);
-  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
-  const noticeId = useRef(0);
-  useEffect(() => { const t = timers.current; return () => t.forEach((h) => clearTimeout(h)); }, []);
-  const say = useCallback((text: string, undo?: () => void) => setNotice({ id: ++noticeId.current, text, undo }), []);
+  // a Send waits its Undo window; leaving the page (or closing the tab) posts what is waiting, it never drops a reply silently
+  const pending = useRef(new Map<string, { timer: ReturnType<typeof setTimeout>; fire: () => Promise<void> }>());
+  // the api write each comment last made (Done), so an Undo is sent after it and never races it
+  const writes = useRef(new Map<string, Promise<unknown>>());
+  useEffect(() => {
+    const flush = () => pending.current.forEach((w) => { clearTimeout(w.timer); void w.fire(); });
+    window.addEventListener("pagehide", flush);
+    return () => { window.removeEventListener("pagehide", flush); flush(); };
+  }, []);
+  const say = (text: string, undo?: () => void, key?: string) => setNotice((n) => ({ id: (n?.id ?? 0) + 1, text, undo, ...(key ? { key } : {}) }));
+  const identity = useLinkedInIdentity();
+  const authorOptions = useMemo(() => (identity.data ? buildAuthorOptions(identity.data) : []), [identity.data]);
+  const defaultAuthor = authorOptions[0]?.value ?? null;
 
   const more = useMutation({
     mutationFn: async ({ kind, feeds }: { kind: "comments" | "posts"; feeds: Array<{ channel: "facebook" | "instagram"; feed: MetaFeed }> }) => {
@@ -142,21 +154,29 @@ function Comments() {
 
   const readyQ = useQuery({ queryKey: ["comment-ready"], enabled: roster && canAct, staleTime: 30_000, retry: false, queryFn: () => commentsApi.ready() });
 
-  // similar comments: the loaded open comments go to the api once per set, only when a saved reply asks for it
-  const checked = useRef(new Set<string>());
+  // similar comments: the loaded open comments go to the api, only when a saved reply asks for it. The api remembers every comment it checked (and what it cost), so asking again is free:
+  // a comment is marked here only once the api answered, and a failed call is tried again only when the set of comments changes (or on the next visit).
+  const inflight = useRef(new Set<string>());
+  const done = useRef(new Set<string>());
+  const lastTry = useRef("");
   useEffect(() => {
-    if (!roster || !canAct) return;
-    const items = allRows.filter((r) => r.open && !r.hidden && !r.parentId && r.channel !== "x").map((r) => ({ r, ref: refOf(r) })).filter((i) => !checked.current.has(refKey(i.ref)) && !stateMap.has(refKey(i.ref))).slice(0, 25);
-    if (items.length === 0 || !states.isSuccess) return;
-    items.forEach((i) => checked.current.add(refKey(i.ref)));
-    void commentsApi.check(items.map(({ r, ref }) => ({ ...ref, ...(r.target.postId ? { postKey: r.target.postId } : {}), ...(r.target.owner ? { owner: r.target.owner } : {}), author: r.author, text: r.text }))).then((run) => {
+    if (!roster || !canAct || !states.isSuccess) return;
+    const items = allRows.filter((r) => r.open && !r.hidden && !r.parentId && r.channel !== "x").map((r) => ({ r, ref: refOf(r) })).filter((i) => !done.current.has(refKey(i.ref)) && !inflight.current.has(refKey(i.ref)) && !stateMap.has(refKey(i.ref))).slice(0, 25);
+    if (items.length === 0) return;
+    const sig = items.map((i) => refKey(i.ref)).join(",");
+    if (lastTry.current === sig) return;
+    lastTry.current = sig;
+    items.forEach((i) => inflight.current.add(refKey(i.ref)));
+    void commentsApi.check(items.map(({ r, ref }) => ({ ...ref, ...(r.target.postId ? { postKey: r.target.postId } : {}), ...(r.target.owner ? { owner: r.target.owner } : {}), author: r.author, text: r.text, at: r.at }))).then((run) => {
+      // a comment the api answered for is not sent again; one it could not reach, or never got to, is tried again later
+      settledKeys(run, items.map((i) => refKey(i.ref))).forEach((k) => done.current.add(k));
       const sent = new Set(run.outcomes.filter((o) => o.result === "sent").map(refKey));
       if (sent.size) {
         for (const ch of COMMENT_CHANNELS) patchRows(qc, ch, (d) => d.map((r) => (sent.has(refKey(refOf(r))) ? { ...r, open: false } : r)));
       }
       if (run.outcomes.some((o) => o.result === "ready" || o.result === "sent")) void qc.invalidateQueries({ queryKey: ["comment-ready"] });
       void qc.invalidateQueries({ queryKey: ["comment-states"] });
-    }).catch(() => undefined);
+    }).catch(() => undefined).finally(() => items.forEach((i) => inflight.current.delete(refKey(i.ref))));
   }, [roster, canAct, allRows, stateMap, states.isSuccess, qc]);
 
   /** Post one reply, as the app allows. Throws when it did not go. */
@@ -172,39 +192,56 @@ function Comments() {
 
   const setMark = (key: string, mark: LocalMark | null) => setLocal((cur) => { const n = { ...cur }; if (mark) n[key] = mark; else delete n[key]; return n; });
 
-  const send = (row: CommentRow, text: string, _savedId?: string, authorKey?: string | null) => {
+  const send = (row: CommentRow, text: string, savedId?: string, authorKey?: string | null) => {
     setPinned(row.key);
     setMark(row.key, { answered: true, sent: text });
-    const timer = setTimeout(() => {
-      timers.current.delete(row.key);
-      post(row, text, authorKey).then(async () => {
-        patchRows(qc, row.channel, (d) => setRowAnswered(d, row.id));
-        const res = await commentsApi.setState(refOf(row), "answered", text).catch(() => ({}) as { repeat?: RepeatOffer });
-        if (res.repeat) setRepeat((cur) => ({ ...cur, [row.key]: res.repeat! }));
-        void qc.invalidateQueries({ queryKey: ["comment-states"] });
-      }).catch(() => {
+    const fire = async () => {
+      const w = pending.current.get(row.key);
+      if (w) clearTimeout(w.timer);
+      pending.current.delete(row.key);
+      try {
+        await post(row, text, authorKey);
+      } catch {
         setMark(row.key, null);
-        say(`The reply to ${row.author} was not sent. Try again.`);
-      });
-    }, undoWindow.ms);
-    timers.current.set(row.key, timer);
+        say(`The reply to ${row.author} was not sent. Try again.`, undefined, row.key);
+        return;
+      }
+      patchRows(qc, row.channel, (d) => setRowAnswered(d, row.id));
+      // from now on Undo is too late; the notice says so instead of offering it
+      setNotice((n) => (n && n.key === row.key ? { id: n.id + 1, key: row.key, text: "Reply sent." } : n));
+      // the saved reply is counted once, here, when a person used it by hand (the replies the api prepared were counted when it matched them)
+      if (savedId) void savedRepliesApi.markUsed(savedId).then(() => qc.invalidateQueries({ queryKey: ["saved-replies"] })).catch(() => undefined);
+      const res = await commentsApi.setState(refOf(row), "answered", text).catch(() => ({}) as { repeat?: RepeatOffer });
+      if (res.repeat) setRepeat((cur) => ({ ...cur, [row.key]: res.repeat! }));
+      void qc.invalidateQueries({ queryKey: ["comment-states"] });
+    };
+    pending.current.set(row.key, { timer: setTimeout(() => void fire(), undoWindow.ms), fire });
     say(`Reply to ${row.author} is sending.`, () => {
-      const h = timers.current.get(row.key);
-      if (h) { clearTimeout(h); timers.current.delete(row.key); }
+      const w = pending.current.get(row.key);
+      if (!w) { say("Too late to undo: the reply was already posted.", undefined, row.key); return; }
+      clearTimeout(w.timer);
+      pending.current.delete(row.key);
       setMark(row.key, null);
-      say("Reply not sent. Nothing was posted.");
-    });
+      say("Reply not sent. Nothing was posted.", undefined, row.key);
+    }, row.key);
   };
 
   const markDone = (rows: CommentRow[]) => {
     rows.forEach((r) => setMark(r.key, { done: true }));
-    Promise.all(rows.map((r) => commentsApi.setState(refOf(r), "done"))).then(() => void qc.invalidateQueries({ queryKey: ["comment-states"] })).catch(() => {
+    const writing = rows.map((r) => { const w = commentsApi.setState(refOf(r), "done"); writes.current.set(r.key, w); return w; });
+    Promise.all(writing).then(() => void qc.invalidateQueries({ queryKey: ["comment-states"] })).catch(() => {
       rows.forEach((r) => setMark(r.key, null));
       say("That was not saved. Try again.");
     });
     say(rows.length === 1 ? "Marked done." : `${rows.length} comments marked done.`, () => {
       rows.forEach((r) => setMark(r.key, null));
-      Promise.all(rows.map((r) => commentsApi.setState(refOf(r), "open"))).then(() => void qc.invalidateQueries({ queryKey: ["comment-states"] })).catch(() => say("Undo was not saved. Try again."));
+      // Undo goes out after the write it undoes has finished, so the two never cross on the way
+      const reopening = rows.map((r) => {
+        const next = (writes.current.get(r.key) ?? Promise.resolve()).catch(() => undefined).then(() => commentsApi.setState(refOf(r), "open"));
+        writes.current.set(r.key, next);
+        return next;
+      });
+      Promise.all(reopening).then(() => void qc.invalidateQueries({ queryKey: ["comment-states"] })).catch(() => say("Undo was not saved. Try again."));
     });
   };
 
@@ -218,7 +255,7 @@ function Comments() {
     const ok: string[] = [];
     for (const p of picked) {
       try {
-        await post(p.row, p.text);
+        await post(p.row, p.text, defaultAuthor);
         ok.push(p.reply.id);
         patchRows(qc, p.row.channel, (d) => setRowAnswered(d, p.row.id));
         await commentsApi.setState(refOf(p.row), "answered", p.text).catch(() => undefined);
@@ -251,7 +288,15 @@ function Comments() {
   const count = (t: CommentTab) => (failed.length ? "?" : loading ? "…" : String(appRows.filter((r) => tabOfRow(r) === t).length));
   const chips = (["need", "ans", "hid"] as const).map((k) => ({ key: k, label: TAB_WORD[k], count: count(k) }));
   // the comment you just acted on stays where it is until you leave the tab, so the list never jumps under you
-  const inTab = appRows.filter((r) => tabOfRow(r) === tab || r.key === pinned).filter((r) => !q || `${r.author} ${r.text} ${r.on}`.toLowerCase().includes(q));
+  // a link (or a pin) may point at a reply under a comment: the comment is shown, with that reply marked. A reply whose comment is not loaded is shown on its own.
+  const byRefKey = (k: string) => allRows.find((r) => r.key === k) ?? allRows.find((r) => refKey(refOf(r)) === k);
+  const wanted = urlItem ?? pinned;
+  const wantedRow = wanted ? byRefKey(wanted) : undefined;
+  const parentRow = wantedRow?.parentId ? allRows.find((r) => r.channel === wantedRow.channel && r.id === wantedRow.parentId) : undefined;
+  const selKey = parentRow?.key ?? wantedRow?.key ?? wanted ?? null;
+  const focusId = wantedRow?.parentId ? wantedRow.id : null;
+  const repliesOf = (r: CommentRow) => allRows.filter((x) => x.channel === r.channel && x.parentId === r.id).sort((a, b) => a.at.localeCompare(b.at));
+  const inTab = (wantedRow?.parentId && !parentRow ? [...appRows, wantedRow] : appRows).filter((r) => tabOfRow(r) === tab || r.key === selKey).filter((r) => !q || `${r.author} ${r.text} ${r.on}`.toLowerCase().includes(q));
   const sorted = sortComments(inTab, order);
   const folding = tab === "need" && order === "urgent" && !q;
   const { main, fold } = folding ? splitFold(sorted) : { main: sorted, fold: [] as CommentRow[] };
@@ -265,22 +310,25 @@ function Comments() {
   const hasOlderPosts = feeds.some((f) => !f.feed.exhausted);
 
   const rowByRef = new Map(allRows.map((r) => [refKey(refOf(r)), r] as const));
-  const ready = (readyQ.data?.replies ?? []).filter((r) => rowByRef.has(refKey(r)) && tabOfRow(rowByRef.get(refKey(r))!) === "need");
+  // a Facebook or Instagram reply is posted by an owner or admin only, as the api does: others are not offered those
+  const ready = (readyQ.data?.replies ?? []).filter((r) => rowByRef.has(refKey(r)) && tabOfRow(rowByRef.get(refKey(r))!) === "need" && (r.channel === "linkedin" || canModerate));
   const showReady = tab === "need" && !readyHidden && ready.length > 0;
-  const footer = fold.length > 0 && !showFold ? (
+  const foldRow = fold.length > 0 && !showFold ? (
     <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm" data-slot="fold-row">
       <span className="min-w-0 flex-1">{fold.length} thank-yous and casual comments</span>
       <Button size="sm" variant="outline" onClick={() => setShowFold(true)}>Show</Button>
       <Button size="sm" variant="ghost" onClick={() => markDone(fold)}>Mark all done</Button>
     </div>
-  ) : hasMoreComments || hasOlderPosts || more.isError || lacking ? (
+  ) : null;
+  const moreRow = hasMoreComments || hasOlderPosts || more.isError || lacking ? (
     <div className="flex flex-wrap items-center gap-2 pt-2">
       {hasMoreComments ? <Button variant="outline" size="sm" disabled={more.isPending} onClick={() => more.mutate({ kind: "comments", feeds })}>Load more comments</Button> : null}
       {hasOlderPosts ? <Button variant="outline" size="sm" disabled={more.isPending} onClick={() => more.mutate({ kind: "posts", feeds })}>Load older posts</Button> : null}
       {lacking ? <span className="text-sm text-muted-foreground">Some comments could not be loaded just now.</span> : null}
       {more.isError ? <span role="alert" className="text-sm text-destructive-on-tint">That did not load. Try again.</span> : null}
     </div>
-  ) : undefined;
+  ) : null;
+  const footer = foldRow || moreRow ? <div className="flex flex-col gap-2 pt-2">{foldRow}{moreRow}</div> : undefined;
 
   return (
     <Shell onSaved={() => setSheet(true)}>
@@ -314,7 +362,7 @@ function Comments() {
         ) : needAccount.length > 0 ? null : tab === "need" && q === "" && fold.length === 0 ? (
           <EmptyState title="Nothing waiting" text="Every comment has an answer. New comments on your posts show up here." />
         ) : fold.length > 0 && !showFold ? (
-          <>{footer}</>
+          <>{footer ?? null}</>
         ) : (
           <EmptyState title={q ? "No comment matches" : tab === "ans" ? "Nothing answered yet" : tab === "hid" ? "No hidden comments" : "Nothing waiting"} text={q ? "Try other words, or clear the search." : "Comments show up here as they come in."} />
         )
@@ -322,7 +370,7 @@ function Comments() {
         <QueueSplit
           items={items}
           itemKey={(r) => r.key}
-          selectedKey={urlItem ?? pinned}
+          selectedKey={selKey}
           listLabel="Comments"
           listFooter={footer}
           renderItem={(r) => <Item row={r} state={stateOf(r)} />}
@@ -330,6 +378,8 @@ function Comments() {
             <CommentDetail
               key={r.key}
               row={r}
+              replies={repliesOf(r)}
+              focusId={focusId}
               state={stateOf(r)}
               local={local[r.key]}
               saved={saved}
