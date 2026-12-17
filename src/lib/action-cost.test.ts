@@ -151,7 +151,6 @@ describe("the places that said 'Uses Peaks.'", () => {
     expect(read("app/(site)/dashboard/strategist/[id]/_components/brief-tab.tsx")).toContain('<ActionCost action="contentBrief"');
     expect(read("app/(site)/dashboard/strategist/[id]/_components/write-tab.tsx")).toContain('<ActionCost action="contentDraft"');
     expect(read("app/(site)/dashboard/content/linkedin/_components/composer-hook-score.tsx")).toContain('<ActionCost action="linkedinRewrite"');
-    expect(read("app/(site)/dashboard/content/linkedin/_components/engage-shared.tsx")).toContain('<ActionCost action="linkedinReply"');
     expect(read("components/composer/ai-compose-toolbar.tsx")).toContain("actionCostSentence(cost)");
     expect(read("app/(site)/dashboard/content/plan/_components/get-ideas-box.tsx")).toContain('<ActionCostShort action="contentIdeas"');
     expect(read("app/(site)/dashboard/content/linkedin/_components/composer-actions.tsx")).toContain('<ActionCost action="linkedinCarousel"');

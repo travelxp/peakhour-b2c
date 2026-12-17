@@ -3,42 +3,62 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ChannelPageData, ChannelPageKey, ChannelPost, PostFigures } from "@/lib/api/channel-page";
 
 /**
- * The real LinkedIn and X pages with the REAL ComposeSheetProvider: both put a New post button in the header, and both crashed on every
- * visit while the provider sat below the header. Only the data hooks and the heavy tools are stubbed.
+ * The shared channel page (Content > Channels), rendered for real: one layout for every channel, the number rules (a figure nobody read is a dash
+ * and never 0; Threads and TikTok say why there are no numbers), the tags, the links (New post and Reuse open Create with the channel, Boost goes
+ * to Growth), and the states (loading, error, not connected, broken login). Only the data reads are stubbed.
  */
-vi.mock("next/dynamic", () => ({
-  default: () =>
-    function SheetStub(props: { open: boolean; channel?: string | null }) {
-      return <div data-sheet data-open={String(props.open)} data-channel={props.channel ?? ""} />;
-    },
-}));
 let query = "";
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(query),
   usePathname: () => "/dashboard/content/linkedin",
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
 }));
-vi.mock("@/hooks/use-home-summary", () => ({ useHomeSummary: () => ({ data: undefined, isLoading: true, isError: false }) }));
-vi.mock("@/hooks/use-content-numbers", () => ({ useContentNumbers: () => [] }));
-vi.mock("@/hooks/use-content-results", () => ({
-  useContentResults: () => ({ data: undefined, isError: false }),
-  useFollowerSeries: () => ({ data: undefined, isError: false }),
-}));
-vi.mock("./linkedin/_components/linkedin-tools", () => ({ LinkedInTools: ({ section }: { section: string }) => <p>tools {section}</p> }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "biz-1" } }), useOptionalAuth: () => ({ business: { _id: "biz-1" } }) }));
+const h = vi.hoisted(() => ({ read: vi.fn(), integrations: vi.fn() }));
+vi.mock("@/lib/api/channel-page", () => ({ channelPageApi: { read: h.read } }));
+vi.mock("@/lib/nav-queries", async (orig) => {
+  const real = await orig<typeof import("@/lib/nav-queries")>();
+  return { ...real, contentHubIntegrationsQuery: { ...real.contentHubIntegrationsQuery, queryFn: h.integrations } };
+});
+vi.mock("@/components/console/trend-chart", () => ({ TrendChart: ({ ariaLabel }: { ariaLabel: string }) => <div role="img" aria-label={ariaLabel} /> }));
+vi.mock("@/components/integrations/oauth-connect-result", () => ({ OAuthConnectResult: () => null }));
+vi.mock("./linkedin/_components/learn-voice-button", () => ({ LearnVoiceButton: () => <button type="button">Learn again</button> }));
 vi.mock("./linkedin/_components/page-switcher", () => ({ PageSwitcher: () => null }));
 vi.mock("./linkedin/_components/composer-identity", () => ({ useLinkedInIdentity: () => ({ data: undefined }) }));
+vi.mock("@/components/integrations/x-posting-card", () => ({ XPostingCard: () => <div data-testid="x-posting" /> }));
 
-const { default: LinkedInPage } = await import("./linkedin/page");
-const { default: XPage } = await import("./x/page");
+const { ChannelOverviewPage } = await import("@/components/content/channel-overview-page");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const fig = (over: Partial<PostFigures> = {}): PostFigures => ({ views: null, reach: null, saves: null, clicks: null, likes: null, comments: null, shares: null, ...over });
+const post = (over: Partial<ChannelPost> = {}): ChannelPost => ({
+  id: "p1", title: "Hampers for your team", text: "Hampers for your team, order by 15 Dec", publishedAt: "2026-11-28T10:00:00.000Z", hasMedia: true, platformPostId: "urn:li:share:1",
+  measured: true, figures: fig({ views: 6900, likes: 100, comments: 20, shares: 8 }), tag: null, boostWhy: null, sales: null, ...over,
+});
+const data = (channel: ChannelPageKey, over: Partial<ChannelPageData> = {}): ChannelPageData => ({
+  channel, window: { from: "2026-11-01", to: "2026-11-28" }, numbers: true,
+  totals: { now: fig({ views: 58000, likes: 300, comments: 40, shares: 10 }), prev: fig({ views: 50000, likes: 250, comments: 30, shares: 10 }) },
+  postCount: 2, measuredCount: 2,
+  weekly: [{ weekStart: "2026-11-02", views: 11000, prior: 12000 }, { weekStart: "2026-11-09", views: null, prior: null }, { weekStart: "2026-11-16", views: 15000, prior: 13000 }],
+  posts: [post({ tag: "boost", boostWhy: "strong early velocity (6.0 engagement/hr)" }), post({ id: "p2", title: "How we source cardamom", platformPostId: "urn:li:share:2", tag: "best", figures: fig({ views: 21400, likes: 400 }) }), post({ id: "p3", title: "Not read yet post", measured: false, figures: fig(), tag: "low" })],
+  totalPosts: 3, mayBeCut: false,
+  sales: { now: { orders: 0, money: [] }, prev: null, everCredited: false },
+  followers: { latest: 4812, change: 132 },
+  whatWorks: [{ kind: "best", text: "Sourcing stories", detail: "Did best of your last 24 posts" }],
+  boostSupported: true, boostFailed: false, nextScheduled: { id: "s1", at: "2026-12-03T09:30:00.000Z" }, ...over,
+});
+const connected = (provider: string, over: Record<string, unknown> = {}) => ({ integrations: [{ provider, connected: true, status: "active", ...over }] });
 
 let host: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
   query = "";
-  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+  h.read.mockReset();
+  h.integrations.mockReset();
+  h.integrations.mockResolvedValue(connected("linkedin_content"));
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -46,28 +66,147 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
-  vi.unstubAllGlobals();
 });
 
-describe.each([
-  { name: "LinkedIn", Page: LinkedInPage, channel: "linkedin" },
-  { name: "X", Page: XPage, channel: "x" },
-])("$name channel page", ({ Page, channel }) => {
-  it.each(["", "tab=posts"])("opens (%s), and the header's New post opens one sheet on its own channel", async (q) => {
-    query = q;
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    await act(async () =>
-      root.render(
-        <QueryClientProvider client={client}>
-          <Page />
-        </QueryClientProvider>,
-      ),
+async function mount(channel: ChannelPageKey, props: Partial<React.ComponentProps<typeof ChannelOverviewPage>> = {}) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={client}>
+        <ChannelOverviewPage channel={channel} {...props} />
+      </QueryClientProvider>,
     );
-    expect(host.querySelector("h1")).not.toBeNull();
-    const button = [...host.querySelectorAll("button")].find((b) => /new post/i.test(b.textContent ?? ""))!;
-    await act(async () => button.click());
-    const sheets = host.querySelectorAll("[data-sheet][data-open=true]");
-    expect(sheets.length).toBe(1);
-    expect(sheets[0].getAttribute("data-channel")).toBe(channel);
+  });
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 0));
+  });
+}
+const text = () => host.textContent ?? "";
+const link = (re: RegExp) => [...host.querySelectorAll("a")].find((a) => re.test(a.textContent ?? ""));
+
+describe("a channel page with numbers", () => {
+  it("draws the layout in order: back link, header with New post, waiting line, tiles, chart, posts, what works, closed settings", async () => {
+    h.read.mockResolvedValue(data("linkedin"));
+    await mount("linkedin");
+    expect(host.querySelectorAll("h1")).toHaveLength(1);
+    expect(host.querySelector("h1")?.textContent).toContain("LinkedIn");
+    const order = ["← Content".replace("← ", ""), "Comments on LinkedIn", "Followers", "Views by week", "Posts", "What works here", "LinkedIn settings"].map((s) => text().indexOf(s));
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(host.querySelector("details")?.hasAttribute("open")).toBe(false);
+    expect(host.querySelector('[role="tab"], [role="tablist"]')).toBeNull();
+    expect(text()).not.toMatch(/\bConnected\b(?! accounts)/);
+  });
+
+  it("New post opens Create with the channel in its address, and Reuse opens it with that post's words", async () => {
+    h.read.mockResolvedValue(data("linkedin"));
+    await mount("linkedin");
+    expect(link(/New post/)?.getAttribute("href")).toBe("/dashboard/content/create?channel=linkedin");
+    const reuse = host.querySelector('a[href*="text="]')!.getAttribute("href")!;
+    expect(reuse).toContain("/dashboard/content/create?channel=linkedin");
+    expect(decodeURIComponent(reuse.replace(/\+/g, " "))).toContain("Hampers for your team, order by 15 Dec");
+  });
+
+  it("tags a post, gives the boost reason and a Boost link only on a boost post, and never 0 for a post whose results were not read", async () => {
+    h.read.mockResolvedValue(data("linkedin"));
+    await mount("linkedin");
+    expect(text()).toContain("Worth a boost");
+    expect(text()).toContain("strong early velocity (6.0 engagement/hr)");
+    expect(text()).toContain("Best this month");
+    expect(text()).toContain("Below usual");
+    expect([...host.querySelectorAll("a")].filter((a) => /^Boost/.test(a.textContent ?? ""))).toHaveLength(1);
+    const unread = [...host.querySelectorAll("tr")].find((r) => /Not read yet post/.test(r.textContent ?? ""))!;
+    expect(unread.textContent).not.toMatch(/\b0\b/);
+    expect(unread.textContent).toContain("Numbers not read yet");
+  });
+
+  it("a Facebook post opens Growth's boost flow with that post", async () => {
+    h.integrations.mockResolvedValue(connected("facebook_pages"));
+    h.read.mockResolvedValue(data("facebook", { posts: [post({ platformPostId: "123_456", tag: "boost", boostWhy: "steady velocity" })] }));
+    await mount("facebook");
+    expect(link(/^Boost/)?.getAttribute("href")).toContain("/dashboard/growth/campaigns/new?goal=boost_post&channel=meta&post=123_456");
+  });
+
+  it("says there is no Sales column, and no empty tile, where nothing was ever credited", async () => {
+    h.read.mockResolvedValue(data("linkedin"));
+    await mount("linkedin");
+    expect([...host.querySelectorAll("th")].map((t) => t.textContent)).not.toContain("Sales");
+    expect(text()).toContain("Not available yet: no order has come from a Peakhour post link yet");
+  });
+
+  it("a page can send its comments entry somewhere else (X's own Mentions block, until Comments can reply on X)", async () => {
+    h.integrations.mockResolvedValue(connected("x"));
+    h.read.mockResolvedValue(data("x", { followers: null }));
+    await mount("x", { commentsLink: { label: "Mentions on X", href: "#x-mentions" } });
+    expect(link(/Mentions on X/)?.getAttribute("href")).toBe("#x-mentions");
+    expect(link(/Comments on X/)).toBeUndefined();
+  });
+
+  it("X has no Followers tile, notes it, and points mentions to Comments filtered to X", async () => {
+    h.integrations.mockResolvedValue(connected("x"));
+    h.read.mockResolvedValue(data("x", { followers: null }));
+    await mount("x");
+    expect([...host.querySelectorAll('[data-slot="tile"]')].map((t) => t.textContent)).not.toEqual(expect.arrayContaining([expect.stringContaining("Followers")]));
+    expect(text()).toContain("Followers are not shown: Peakhour does not read them from X yet");
+    expect(link(/Comments on X/)?.getAttribute("href")).toBe("/dashboard/content/comments?channel=x");
+  });
+});
+
+describe("a channel that gives no numbers", () => {
+  it("Threads says why in one line, draws no tiles or chart, keeps the window (its posts are windowed), and lists its posts as not shared yet", async () => {
+    h.integrations.mockResolvedValue(connected("threads"));
+    h.read.mockResolvedValue(data("threads", { numbers: false, weekly: [], totals: { now: fig(), prev: null }, measuredCount: 0, posts: [post({ measured: false, figures: fig(), tag: null })], followers: null, whatWorks: [], nextScheduled: null }));
+    await mount("threads");
+    expect(text()).toContain("Threads is not sharing numbers with Peakhour yet");
+    expect(host.querySelector('[data-slot="tile"]')).toBeNull();
+    expect(host.querySelector('[role="img"]')).toBeNull();
+    expect(host.querySelector('[data-slot="window-picker"]')).not.toBeNull();
+    expect(text()).toContain("Not shared yet");
+    expect(text()).toContain("Peakhour learns what works here once this channel shares numbers");
+    expect(link(/Comments on/)).toBeUndefined();
+  });
+});
+
+describe("states", () => {
+  it("shows an error as an error with Try again, never as an empty page", async () => {
+    h.read.mockRejectedValue(new Error("down"));
+    await mount("linkedin");
+    // the page retries once before it says so
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 1500));
+    });
+    expect(host.querySelector('[role="alert"]')?.textContent).toMatch(/Couldn.t load LinkedIn numbers/);
+    expect(text()).not.toContain("No LinkedIn posts");
+    expect(link(/Try again/) ?? [...host.querySelectorAll("button")].find((b) => /Try again/.test(b.textContent ?? ""))).toBeTruthy();
+  });
+
+  it("a channel that is not connected says so and links to Connected accounts, drawing no numbers", async () => {
+    h.integrations.mockResolvedValue({ integrations: [] });
+    h.read.mockResolvedValue(data("linkedin"));
+    await mount("linkedin");
+    expect(text()).toContain("LinkedIn is not connected");
+    expect(link(/Connect LinkedIn/)?.getAttribute("href")).toBe("/dashboard/integrations");
+    expect(text()).not.toContain("Views by week");
+  });
+
+  it("a broken login says so with Reconnect, and keeps the page", async () => {
+    h.integrations.mockResolvedValue(connected("linkedin_content", { connected: false, status: "needs_reauth" }));
+    h.read.mockResolvedValue(data("linkedin"));
+    await mount("linkedin");
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("LinkedIn needs you to log in again");
+    expect(link(/Reconnect LinkedIn/)?.getAttribute("href")).toContain("returnFor=linkedin_content");
+    expect(text()).toContain("Posts");
+  });
+
+  it("says when boost suggestions could not be read, instead of showing none", async () => {
+    h.read.mockResolvedValue(data("linkedin", { boostFailed: true }));
+    await mount("linkedin");
+    expect(text()).toContain("Boost suggestions could not be read just now");
+  });
+
+  it("a business with no posts in the window is told so", async () => {
+    h.read.mockResolvedValue(data("linkedin", { posts: [], totalPosts: 0, postCount: 0, measuredCount: 0, nextScheduled: null }));
+    await mount("linkedin");
+    expect(text()).toContain("No LinkedIn posts were published in this window");
   });
 });

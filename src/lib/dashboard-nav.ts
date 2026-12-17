@@ -23,13 +23,13 @@ import {
   CONTENT_COMMENTS,
   CONTENT_CREATE,
   CONTENT_HOME,
-  CONTENT_LINKEDIN,
   CONTENT_NEEDS_OK,
   CONTENT_PLAN,
   CONTENT_RESULTS,
   CONTENT_LEDGER,
   OLD_COMMENT_HREFS,
-  OTHER_CHANNEL_HREFS,
+  CHANNEL_PAGES,
+  CONNECT_A_CHANNEL,
   PLAN_HREFS,
 } from "@/lib/content-nav";
 
@@ -67,6 +67,17 @@ export interface NavSub {
   description?: string;
   matches?: string[];
   badge?: NavBadgeKey;
+  /**
+   * Set on a page that sits in a collapsible group inside the pillar's list ("Channels"). The sidebar draws such pages together under the group's
+   * name and the header crumb names the group between the pillar and the page ("Content › Channels › LinkedIn").
+   */
+  group?: string;
+  /** The channel-catalogue key whose official logo is drawn before the label (Channels group). */
+  logo?: string;
+  /** The `int_connections.provider` that must hold a connection for the page to be listed (Channels group); the sidebar lists only connected channels. */
+  provider?: string;
+  /** The group's "+ Connect a channel" entry: always listed, last. */
+  add?: boolean;
 }
 
 export interface NavItem {
@@ -115,20 +126,31 @@ const pillar = (
 });
 
 /**
- * Content's sub-items (MAP A2): Home, Plan, Create, Needs your OK, Comments, Calendar, Results, LinkedIn. The pre-redesign
- * pages stay lit under the entry that replaces them (the four planning pages under Plan, the ledger under Results, the old
- * comment pages under Comments, the other channel pages and the reuse-set review under Home and Needs your OK).
+ * The sub-items that are PAGES of the pillar. The "+ Connect a channel" entry points at another pillar's page (Connected accounts), so it is
+ * a link in the list and never decides which pillar or page is active.
+ */
+export const pageSubs = (subs: readonly NavSub[]): NavSub[] => subs.filter((s) => !s.add);
+
+/** The sidebar group the channel pages sit in. */
+export const CHANNELS_GROUP = "Channels";
+
+/**
+ * Content's sub-items (MAP A2): Home, Plan, Create, Needs your OK, Comments, Calendar, Results, then one collapsible Channels group
+ * (a page for each channel, LinkedIn to Newsletter, listed only while the channel is connected, and "+ Connect a channel"). The
+ * pre-redesign pages stay lit under the entry that replaces them (the four planning pages under Plan, the ledger under Results, the
+ * old comment pages under Comments, the reuse-set review under Needs your OK).
  */
 export function contentSubs(): NavSub[] {
   return [
-    sub(CONTENT_HOME, "Home", { matches: [...OTHER_CHANNEL_HREFS] }),
+    sub(CONTENT_HOME, "Home"),
     sub(CONTENT_PLAN, "Plan", { matches: [...PLAN_HREFS] }),
     sub(CONTENT_CREATE, "Create"),
     sub(CONTENT_NEEDS_OK, "Needs your OK", { matches: ["/dashboard/content/repurposed"], badge: "content-needs-ok" }),
     sub(CONTENT_COMMENTS, "Comments", { matches: [...OLD_COMMENT_HREFS], badge: "content-comments" }),
     sub(CONTENT_CALENDAR, "Calendar"),
     sub(CONTENT_RESULTS, "Results", { matches: [CONTENT_LEDGER] }),
-    sub(CONTENT_LINKEDIN, "LinkedIn"),
+    ...CHANNEL_PAGES.map((c) => sub(c.href, c.name, { group: CHANNELS_GROUP, logo: c.key === "beehiiv" ? "email" : c.key, provider: c.provider })),
+    { href: CONNECT_A_CHANNEL, label: "Connect a channel", group: CHANNELS_GROUP, add: true },
   ];
 }
 
@@ -271,7 +293,7 @@ const under = (pathname: string, prefix: string) => pathname === prefix || pathn
 
 /** True when `pathname` is inside the pillar: its own href, an extra `matches` prefix, or any sub-item's href or matches. */
 export function isPillarActive(pathname: string, item: NavItem): boolean {
-  if (item.subItems && activeSubHref(pathname, item.subItems) !== undefined) return true;
+  if (item.subItems && activeSubHref(pathname, pageSubs(item.subItems)) !== undefined) return true;
   return [item.href, ...(item.matches ?? [])].some((p) => under(pathname, p));
 }
 
@@ -281,7 +303,7 @@ export function activePillar(pathname: string, groups: NavGroup[]): NavItem | un
   // The longest matching prefix wins, so /dashboard/growth/campaigns is Growth, not a pillar whose href is a shorter prefix.
   let best: { item: NavItem; len: number } | undefined;
   for (const item of all) {
-    const prefixes = [item.href, ...(item.matches ?? []), ...(item.subItems ?? []).flatMap((s) => [s.href, ...(s.matches ?? [])])];
+    const prefixes = [item.href, ...(item.matches ?? []), ...pageSubs(item.subItems ?? []).flatMap((s) => [s.href, ...(s.matches ?? [])])];
     for (const p of prefixes) {
       if (under(pathname, p) && (!best || p.length > best.len)) best = { item, len: p.length };
     }
@@ -293,7 +315,7 @@ export function activePillar(pathname: string, groups: NavGroup[]): NavItem | un
 export function pillarForPath(pathname: string, groups: NavGroup[]): NavItem | undefined {
   return groups
     .flatMap((g) => g.items)
-    .find((i) => i.subItems && i.subItems.length > 1 && activeSubHref(pathname, i.subItems) !== undefined);
+    .find((i) => i.subItems && i.subItems.length > 1 && activeSubHref(pathname, pageSubs(i.subItems)) !== undefined);
 }
 
 /**
@@ -303,11 +325,13 @@ export function pillarForPath(pathname: string, groups: NavGroup[]): NavItem | u
 export function crumbFor(pathname: string, groups: NavGroup[]): string[] {
   const item = activePillar(pathname, groups);
   if (!item) return [];
-  const subs = item.subItems ?? [];
+  const subs = pageSubs(item.subItems ?? []);
   const href = subs.length > 0 ? activeSubHref(pathname, subs) : undefined;
   const current = subs.find((s) => s.href === href);
   // A pillar's home page (sub-item "Home", "Get started", or one named like the pillar) reads as the pillar alone.
   if (!current || current.label === item.label || current.label === "Home" || current.label === "Get started") return [item.label];
+  // a page in a sub-group names the group between the pillar and itself: Content › Channels › LinkedIn
+  if (current.group) return [item.label, current.group, current.label];
   return [item.label, current.label];
 }
 

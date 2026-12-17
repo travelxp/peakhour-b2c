@@ -19,11 +19,18 @@ import {
 } from "@/components/ui/sidebar";
 import { LockedNavItem } from "@/components/dashboard/locked-nav-item";
 import { activeSubHref } from "@/lib/growth-v2-nav";
-import { isPillarActive, navBadgeCount, type NavBadgeKey, type NavGroup } from "@/lib/dashboard-nav";
+import { isPillarActive, navBadgeCount, pageSubs, type NavBadgeKey, type NavGroup, type NavSub } from "@/lib/dashboard-nav";
+import { useConnectedProviders } from "@/hooks/use-connected-providers";
 import { useNeedsYou } from "@/hooks/use-needs-you";
 import { useMyTickets } from "@/hooks/use-feedback";
 import { useRunningJobCount } from "@/hooks/use-jobs";
 import type { NavIntentProps } from "@/hooks/use-nav-intent";
+
+// The channel logos pull the whole channel catalogue (brand marks and icons); they load after first paint so the dashboard floor does not carry them.
+const ChannelLogo = dynamic(() => import("@/components/console/channel-logo").then((m) => m.ChannelLogo), {
+  ssr: false,
+  loading: () => <span aria-hidden className="inline-block size-3.5 shrink-0" />,
+});
 
 // Studio's shortlist count: its hooks are only fetched after first paint.
 const StudioShortlistBadgeLazy = dynamic(
@@ -123,17 +130,26 @@ export function SidebarNav({
   pathname,
   features,
   intentProps,
+  connectedProviders,
 }: {
   groups: NavGroup[];
   pathname: string;
   /** cfg_features keys the org holds. */
   features: string[] | undefined;
   intentProps: (href: string) => NavIntentProps;
+  /**
+   * The `int_connections.provider` values this business holds a connection for. A page in a sub-group that names a `provider` (the Channels
+   * group) is listed only when its provider is here; while this is unknown (still loading, or the read failed) such pages are not listed, and
+   * the group's "+ Connect a channel" entry still is. Left out, no channel page is listed.
+   */
+  connectedProviders?: ReadonlySet<string>;
 }) {
   const baseId = useId();
   const current = groups.flatMap((g) => g.items).find((i) => i.subItems && isPillarActive(pathname, i))?.href;
   // What the arrows were last set to, by pillar. Unset means "open while active".
   const [picked, setPicked] = useState<Record<string, boolean>>({});
+  // The sub-groups the merchant closed with their arrow (a group is open by default).
+  const [closedGroups, setClosedGroups] = useState<Record<string, boolean>>({});
   const [lastCurrent, setLastCurrent] = useState(current);
   const reopen = (href: string | undefined) => setPicked((p) => (href && p[href] === false ? Object.fromEntries(Object.entries(p).filter(([k]) => k !== href)) : p));
   // Entering or leaving a pillar forgets that it was closed, so the pillar you are in always shows its pages on arrival.
@@ -166,7 +182,7 @@ export function SidebarNav({
                 }
                 const Icon = item.icon;
                 const active = isPillarActive(pathname, item);
-                const activeSub = item.subItems ? activeSubHref(pathname, item.subItems) : undefined;
+                const activeSub = item.subItems ? activeSubHref(pathname, pageSubs(item.subItems)) : undefined;
                 const open = !!item.subItems && (picked[item.href] ?? active);
                 const subId = `${baseId}${item.href}`;
                 return (
@@ -206,22 +222,33 @@ export function SidebarNav({
                     )}
                     {open && item.subItems && (
                       <SidebarMenuSub id={subId}>
-                        {item.subItems.map((s) => (
-                          <SidebarMenuSubItem key={s.href}>
-                            <SidebarMenuSubButton asChild isActive={activeSub === s.href}>
-                              <Link
-                                href={s.href}
-                                prefetch={false}
-                                {...intentProps(s.href)}
-                                title={s.description}
-                                aria-current={activeSub === s.href ? "page" : undefined}
-                              >
-                                <span>{s.label}</span>
-                                {s.badge && renderBadge(s.badge)}
-                              </Link>
-                            </SidebarMenuSubButton>
-                          </SidebarMenuSubItem>
+                        {item.subItems.filter((s) => !s.group).map((s) => (
+                          <SubLink key={s.href} s={s} activeSub={activeSub} intentProps={intentProps} />
                         ))}
+                        {[...new Set(item.subItems.flatMap((s) => (s.group ? [s.group] : [])))].map((name) => {
+                          const groupId = `${subId}-${name}`;
+                          const members = item.subItems!.filter((s) => s.group === name);
+                          const groupOpen = !closedGroups[`${item.href}:${name}`];
+                          return (
+                            <SidebarMenuSubItem key={`group-${name}`}>
+                              <button
+                                type="button"
+                                aria-expanded={groupOpen}
+                                aria-controls={groupOpen ? groupId : undefined}
+                                className="flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-sm text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                                onClick={() => setClosedGroups((c) => ({ ...c, [`${item.href}:${name}`]: groupOpen }))}
+                              >
+                                <span>{name}</span>
+                                <ChevronRight aria-hidden className={`ml-auto size-3.5 transition-transform motion-reduce:transition-none ${groupOpen ? "rotate-90" : ""}`} />
+                              </button>
+                              {groupOpen && (
+                                <ul id={groupId} className="flex min-w-0 flex-col gap-0.5">
+                                  <GroupLinks members={members} override={connectedProviders} activeSub={activeSub} intentProps={intentProps} />
+                                </ul>
+                              )}
+                            </SidebarMenuSubItem>
+                          );
+                        })}
                       </SidebarMenuSub>
                     )}
                   </SidebarMenuItem>
@@ -232,5 +259,57 @@ export function SidebarNav({
         </SidebarGroup>
       ))}
     </SidebarContent>
+  );
+}
+
+/**
+ * A group's links: the channels this business is connected to, plus the page you are on (so a channel you have not connected still lights its row) and the
+ * "add" entry. The connected set is read here, so the read happens only while the group is on screen and no other dashboard page pays for it; `override` is
+ * for a caller that already holds the set.
+ */
+function GroupLinks({ members, override, activeSub, intentProps }: { members: NavSub[]; override: ReadonlySet<string> | undefined; activeSub: string | undefined; intentProps: (href: string) => NavIntentProps }) {
+  return override ? <Links members={members} providers={override} activeSub={activeSub} intentProps={intentProps} /> : <LiveLinks members={members} activeSub={activeSub} intentProps={intentProps} />;
+}
+
+function LiveLinks({ members, activeSub, intentProps }: { members: NavSub[]; activeSub: string | undefined; intentProps: (href: string) => NavIntentProps }) {
+  const { providers } = useConnectedProviders();
+  return <Links members={members} providers={providers} activeSub={activeSub} intentProps={intentProps} />;
+}
+
+function Links({ members, providers, activeSub, intentProps }: { members: NavSub[]; providers: ReadonlySet<string> | undefined; activeSub: string | undefined; intentProps: (href: string) => NavIntentProps }) {
+  return (
+    <>
+      {members
+        .filter((s) => s.add || !s.provider || providers?.has(s.provider) || s.href === activeSub)
+        .map((s) => (
+          <SubLink key={s.href} s={s} activeSub={activeSub} intentProps={intentProps} />
+        ))}
+    </>
+  );
+}
+
+/** One page link in a pillar's list; a page with a `logo` (a channel) draws its official logo first. The "+ Connect a channel" entry is a plain, quieter link. */
+function SubLink({ s, activeSub, intentProps }: { s: NavSub; activeSub: string | undefined; intentProps: (href: string) => NavIntentProps }) {
+  return (
+    <SidebarMenuSubItem>
+      <SidebarMenuSubButton asChild isActive={activeSub === s.href}>
+        <Link
+          href={s.href}
+          prefetch={false}
+          {...intentProps(s.href)}
+          title={s.description}
+          aria-current={activeSub === s.href ? "page" : undefined}
+          className={s.add ? "text-muted-foreground" : undefined}
+        >
+          {s.logo ? (
+            <span aria-hidden className="inline-flex shrink-0">
+              <ChannelLogo channel={s.logo} size={14} />
+            </span>
+          ) : null}
+          <span>{s.add ? `+ ${s.label}` : s.label}</span>
+          {s.badge && renderBadge(s.badge)}
+        </Link>
+      </SidebarMenuSubButton>
+    </SidebarMenuSubItem>
   );
 }

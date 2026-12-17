@@ -73,9 +73,13 @@ describe("PageAdsPosts", () => {
   });
 });
 
-describe("the Facebook hub mounts it", () => {
-  it("★on the Facebook channel page only, for the Page posts go to", () => {
-    const hub = readFileSync(join(__dirname, "meta-hub.tsx"), "utf8");
-    expect(hub).toMatch(/channel === "facebook" \? <PageAdsPosts pageId=\{subject\.id\} enabled=\{postTarget === null\} \/> : null/);
+describe("the Facebook page mounts it", () => {
+  it("★on the Facebook channel page only, for the Page the business uses", () => {
+    const page = readFileSync(join(__dirname, "../facebook/page.tsx"), "utf8");
+    expect(page).toMatch(/<PageAdsPosts pageId=\{pageId\} enabled \/>/);
+    // no other channel page mounts it
+    for (const other of ["instagram", "linkedin", "threads", "x", "tiktok"]) {
+      expect(readFileSync(join(__dirname, `../${other}/page.tsx`), "utf8")).not.toContain("PageAdsPosts");
+    }
   });
 });
