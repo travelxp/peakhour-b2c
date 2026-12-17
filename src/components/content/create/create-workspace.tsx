@@ -10,8 +10,9 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-
 import { bestTimeLine } from "@/lib/scheduler/best-times";
 import { detectTimezone } from "@/lib/scheduler/format";
 import { useBestTimes } from "@/components/scheduler/use-best-times";
-import { isStale, popFootnote, popTitle, scheduleCount, schedulable, timeProblem, xPriceKnown, type PageVersion, versionName } from "@/lib/content-create-versions";
+import { isStale, scheduleCount, schedulable, timeProblem, type PageVersion, versionName } from "@/lib/content-create-versions";
 import { cn } from "@/lib/utils";
+import { ConfirmBox, RetryButton } from "./confirm-box";
 import { RepurposePicker } from "./repurpose-picker";
 import { VersionPanel } from "./version-panel";
 import { WhereCard } from "./where-card";
@@ -20,32 +21,6 @@ import { useCreateSession } from "./use-create-session";
 type Pop = "sch" | "pub" | null;
 const NOTICE_TONE = { good: "border-success bg-success/10", info: "border-state-info bg-state-info/10", warn: "border-warning bg-warning/10" } as const;
 
-/** The small box under Schedule or Publish now: only when pressed, only the versions not yet scheduled, each with its time, and what it costs. */
-function ConfirmBox({ kind, targets, problem, xPeaks, busy, onConfirm }: { kind: "sch" | "pub"; targets: PageVersion[]; problem: (v: PageVersion) => string | null; xPeaks: number | null | undefined; busy: boolean; onConfirm: () => void }) {
-  const bad = targets.map((v) => ({ v, why: problem(v) })).filter((x) => x.why);
-  const hasX = targets.some((v) => v.platform === "x");
-  return (
-    <div className="space-y-3">
-      <h3 className="text-sm font-semibold">{popTitle(kind, targets.length)}</h3>
-      <ul className="space-y-1.5 text-sm">
-        {targets.map((v) => (
-          <li key={v.platform} className="flex items-center gap-2">
-            <ChannelLogo channel={v.platform} size={14} />
-            <span className="flex-1">{versionName(v.platform)}</span>
-            {kind === "sch" && <span className="text-xs text-muted-foreground">{v.time.replace("T", " ")}</span>}
-          </li>
-        ))}
-      </ul>
-      {bad.map(({ v, why }) => <p key={v.platform} role="alert" className="text-xs text-destructive-on-tint">{versionName(v.platform)}: {why}</p>)}
-      <p className="text-xs text-muted-foreground">{popFootnote(kind, xPeaks, hasX)}</p>
-      <Button size="sm" disabled={busy || bad.length > 0 || targets.length === 0 || !xPriceKnown(xPeaks, hasX)} onClick={onConfirm}>
-        {kind === "sch" ? scheduleCount(targets.length) : "Publish now"}
-      </Button>
-    </div>
-  );
-}
-
-/** Content > Create: write the post, repurpose it for other channels, and schedule or publish each version. See `use-create-session.ts` for what each press does. */
 export function CreateWorkspace({ seedText, seedLabel, batchParam, onBatch }: { seedText: string; seedLabel?: string | undefined; batchParam: string | null; onBatch: (id: string | null) => void }) {
   const s = useCreateSession({ seedText, batchParam, onBatch });
   const [active, setActive] = useState<string>("original");
@@ -74,7 +49,7 @@ export function CreateWorkspace({ seedText, seedLabel, batchParam, onBatch }: { 
   const now = new Date();
   const schProblem = (v: PageVersion) => s.problems(v)[0] ?? timeProblem(v.time, now);
   const pubProblem = (v: PageVersion) => s.problems(v)[0] ?? null;
-  const busy = s.busy !== "idle";
+  const busy = s.busy !== "idle" || s.viewerNote !== null;
   const hasLinkedIn = s.all.some((v) => v.platform === "linkedin");
 
   const openRepurpose = (channels: string[] = []) => {
@@ -85,6 +60,7 @@ export function CreateWorkspace({ seedText, seedLabel, batchParam, onBatch }: { 
   return (
     <div className="space-y-4">
       {seedLabel && <p className="text-sm text-muted-foreground">Started from {seedLabel}.</p>}
+      {s.viewerNote && <p role="status" className="text-sm text-muted-foreground">{s.viewerNote}</p>}
       {s.continueDraft && (
         <p role="status" className="rounded-lg border bg-card px-3.5 py-2.5 text-sm">
           You have a draft with {s.continueDraft.versions} version{s.continueDraft.versions === 1 ? "" : "s"}.{" "}
@@ -120,9 +96,10 @@ export function CreateWorkspace({ seedText, seedLabel, batchParam, onBatch }: { 
           <span className="min-w-0 flex-1"><strong className="font-semibold">{s.notice.bold}</strong> {s.notice.rest}</span>
           {s.notice.reload && <Button size="sm" variant="outline" disabled={busy} onClick={() => void s.reload()}>Load them again</Button>}
           {s.notice.reconnect && <Button size="sm" variant="outline" asChild><Link href="/dashboard/settings/integrations">Open Connected accounts</Link></Button>}
-          {s.notice.retry?.map((p) => (
-            <Button key={p} size="sm" variant="outline" disabled={busy} onClick={() => void s.retry(p)}>Try {versionName(p)} again</Button>
-          ))}
+          {s.notice.retry?.map((p) => {
+            const v = s.all.find((x) => x.platform === p);
+            return v ? <RetryButton key={p} s={s} v={v} /> : <Button key={p} size="sm" variant="outline" disabled={busy} onClick={() => void s.retry(p)}>Try {versionName(p)} again</Button>;
+          })}
           <Button size="icon" variant="ghost" className="size-7" aria-label="Dismiss" onClick={s.dismissNotice}><X className="size-4" aria-hidden /></Button>
         </div>
       )}

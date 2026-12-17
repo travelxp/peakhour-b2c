@@ -9,6 +9,7 @@ import { PriceButton } from "@/components/console/price-button";
 import { PLATFORM_LIMITS } from "@/components/composer/types";
 import { useRepurposeQuote } from "@/hooks/use-repurpose-quote";
 import { hasOwnEdits, isLocked, isStale, type PageVersion, versionName } from "@/lib/content-create-versions";
+import { OneVersionConfirm, RetryButton } from "./confirm-box";
 import { PhotosRow } from "./photos-row";
 import type { Session } from "./use-create-session";
 
@@ -49,7 +50,7 @@ function ArticlePanel({ s, v, bestTime }: { s: Session; v: PageVersion; bestTime
   const locked = isLocked(v.state);
   const quote = useRepurposeQuote([v.platform], !locked);
   const peaks = quote.quote?.channels.find((c) => c.channel === v.platform)?.peaks;
-  const busy = s.busy !== "idle";
+  const busy = s.busy !== "idle" || s.viewerNote !== null;
   const problems = s.problems(v);
   const connected = s.blogConnected.includes(v.platform);
   return (
@@ -74,7 +75,7 @@ function ArticlePanel({ s, v, bestTime }: { s: Session; v: PageVersion; bestTime
       {v.state === "failed" && (
         <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-destructive bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive-on-tint">
           <span className="min-w-0 flex-1">{name} did not take it. {v.failReason ?? "Nothing was posted there."}</span>
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => void s.retry(v.platform)}>Try {name} again</Button>
+          <RetryButton s={s} v={v} />
         </div>
       )}
       {mode === "preview" && !locked ? (
@@ -99,8 +100,9 @@ function ArticlePanel({ s, v, bestTime }: { s: Session; v: PageVersion; bestTime
       {!locked && !connected && <p role="status" className="text-sm text-muted-foreground">{name} is not connected, so this article cannot be published from here. Send it to Needs your OK to keep it, or connect the site first.</p>}
       {!locked && (
         <div className="flex flex-wrap gap-2 border-t pt-3">
+          {hasOwnEdits(v) && <p className="basis-full text-xs text-muted-foreground">You edited this version, so writing it again replaces your words.</p>}
           <PriceButton size="sm" variant="outline" price={peaks} disabled={busy || quote.unavailable || quote.loading} onClick={() => void s.write([v.platform], quote.tokens, "again")}>Write again</PriceButton>
-          {connected && <Button size="sm" variant="outline" disabled={busy || problems.length > 0} onClick={() => void s.schedule([v.platform])}>Schedule only this</Button>}
+          {connected && <OneVersionConfirm s={s} v={v} kind="sch" label="Schedule only this" disabled={problems.length > 0} />}
           {!connected && <Button size="sm" variant="outline" disabled={busy || problems.length > 0} onClick={() => void s.sendForApproval(v.platform)}>Send to Needs your OK</Button>}
           <Button size="sm" variant="outline" disabled={busy} onClick={() => void s.remove(v.platform)}>Remove</Button>
         </div>
@@ -127,7 +129,7 @@ function PostPanel({ s, v, bestTime }: { s: Session; v: PageVersion; bestTime: s
   const peaks = quote.quote?.channels.find((c) => c.channel === v.platform)?.peaks;
   const limit = limitOf(v.platform);
   const count = v.text.trim().length;
-  const busy = s.busy !== "idle";
+  const busy = s.busy !== "idle" || s.viewerNote !== null;
   const problems = s.problems(v);
 
   return (
@@ -173,7 +175,7 @@ function PostPanel({ s, v, bestTime }: { s: Session; v: PageVersion; bestTime: s
       {v.state === "failed" && (
         <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-destructive bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive-on-tint">
           <span className="min-w-0 flex-1">{name} did not take it. {v.failReason ?? "Nothing was posted there."}</span>
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => void s.retry(v.platform)}>Try {name} again</Button>
+          <RetryButton s={s} v={v} />
         </div>
       )}
 
@@ -244,16 +246,17 @@ function PostPanel({ s, v, bestTime }: { s: Session; v: PageVersion; bestTime: s
 
       {!v.original && !locked && (
         <div className="flex flex-wrap gap-2 border-t pt-3">
+          {hasOwnEdits(v) && <p className="basis-full text-xs text-muted-foreground">You edited this version, so writing it again replaces your words.</p>}
           <PriceButton size="sm" variant="outline" price={peaks} disabled={busy || quote.unavailable || quote.loading} onClick={() => void s.write([v.platform], quote.tokens, "again")}>
             Write again
           </PriceButton>
           <Button size="sm" variant="outline" disabled={busy} onClick={() => void s.remove(v.platform)}>Remove</Button>
-          <Button size="sm" variant="outline" disabled={busy || problems.length > 0} onClick={() => void s.schedule([v.platform])}>Schedule only this</Button>
+          <OneVersionConfirm s={s} v={v} kind="sch" label="Schedule only this" disabled={problems.length > 0} />
         </div>
       )}
       {v.original && !locked && (
         <div className="flex flex-wrap gap-2 border-t pt-3">
-          <Button size="sm" variant="outline" disabled={busy || problems.length > 0 || !s.text.trim()} onClick={() => void s.schedule([v.platform])}>Schedule only this</Button>
+          <OneVersionConfirm s={s} v={v} kind="sch" label="Schedule only this" disabled={problems.length > 0 || !s.text.trim()} />
         </div>
       )}
       {quote.unavailable && !v.original && !locked && <p className="text-xs text-muted-foreground">The price could not be read, so writing is off for now. <button type="button" className="underline" onClick={quote.retry}>Ask again</button></p>}

@@ -41,7 +41,7 @@ export function RepurposePicker({ s, preset, onDone }: { s: Session; preset: str
   const priceList = useRepurposeQuote(candidates.map((c) => c.channel), candidates.length > 0);
   const total = useRepurposeQuote(ticked, ticked.length > 0);
   const priceOf = (ch: string) => priceList.quote?.channels.find((c) => c.channel === ch)?.peaks;
-  const busy = s.busy !== "idle";
+  const busy = s.busy !== "idle" || s.viewerNote !== null;
   const canWrite = ticked.length > 0 && !!total.quote && !busy && s.text.trim().length > 0;
 
   return (

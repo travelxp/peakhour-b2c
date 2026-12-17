@@ -12,6 +12,7 @@ import { detectTimezone } from "@/lib/scheduler/format";
 import { commitNow, isRefusal, refreshQueued, sendAllNow, sendNow, settlePolling, type NowEntry } from "@/lib/scheduler/publish-now";
 import { createKeyKeeper } from "@/lib/scheduler/idempotency-key";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
+import { useRoleNote } from "@/hooks/use-role-abilities";
 import { buildAuthorOptions } from "@/lib/linkedin-composer";
 import { metaComposeTargets } from "@/lib/meta-compose";
 import { contentHubIntegrationsQuery } from "@/lib/nav-queries";
@@ -67,6 +68,8 @@ export interface Session {
   stale: PageVersion[];
   fit: { rows: FitRow[]; recommendations: PlatformRecommendation[]; platformFitId: string | undefined; pending: boolean; failed: boolean };
   notice: Notice;
+  /** Why a viewer cannot change anything here, or null. */
+  viewerNote: string | null;
   busy: "idle" | "writing" | "saving" | "scheduling" | "publishing";
   continueDraft: { id: string; versions: number } | null;
   linkedin: { options: ReturnType<typeof buildAuthorOptions>; active: string | null; set: (k: string) => void; ready: boolean; /** Who LinkedIn posts as could not be read. */ failed: boolean; retry: () => void };
@@ -149,6 +152,7 @@ function originalOf(text: string, channel: ComposeChannel | null, now: Date): Pa
 
 export function useCreateSession({ seedText, batchParam, onBatch }: { seedText: string; batchParam: string | null; onBatch: (id: string | null) => void }): Session {
   const qc = useQueryClient();
+  const viewerNote = useRoleNote("edit", "write, schedule or publish");
   const nowRef = useRef(new Date());
   const [orig, setOrig] = useState<PageVersion | null>(null);
   const [versions, setVersions] = useState<PageVersion[]>([]);
@@ -157,6 +161,8 @@ export function useCreateSession({ seedText, batchParam, onBatch }: { seedText: 
   const [batchId, setBatchId] = useState<string | null>(null);
   /** The draft this page made itself (the address only caught up): its own state is newer than any read, so it is not read again. */
   const [madeHere, setMadeHere] = useState<string | null>(null);
+  /** The draft the merchant just left ("Write another post"): its cached read must never fill the page again while the address catches up. */
+  const [left, setLeft] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
   const [busy, setBusy] = useState<Session["busy"]>("idle");
   const [authorKey, setAuthorKey] = useState<string | null>(null);
@@ -205,7 +211,7 @@ export function useCreateSession({ seedText, batchParam, onBatch }: { seedText: 
   // ── an existing draft ──
   const batchQuery = useQuery({
     queryKey: ["content-create-batch", batchParam],
-    enabled: !!batchParam && madeHere !== batchParam,
+    enabled: !!batchParam && madeHere !== batchParam && left !== batchParam,
     staleTime: 0,
     gcTime: 0,
     retry: false,
@@ -227,12 +233,18 @@ export function useCreateSession({ seedText, batchParam, onBatch }: { seedText: 
     setVersions(mapped.filter((v) => !v.original));
     setTextState(o?.text ?? dto.create.originalText);
     loadedAt.current = dto.create.updatedAt;
-    for (const [k, v] of readSent(dto.id)) sent.current.set(k, v);
+    // ★what was sent from this draft before a reload is shown again, with its retry: an unsent or failed version is not forgotten
+    const restored = readSent(dto.id);
+    for (const [k, v] of restored) {
+      sent.current.set(k, v);
+      pressKeys.current.add(k);
+    }
     setBatch(dto.id);
+    if (restored.size > 0) describeNow();
   }, [orig, versions]);
 
   useEffect(() => {
-    if (hydrated.current || !batchQuery.data) return;
+    if (hydrated.current || !batchQuery.data || batchQuery.data.id === left) return;
     hydrated.current = true;
     // this page wrote the batch itself (the address only caught up): what is on screen is newer than the read
     if (orig && batchId === batchQuery.data.id) return;
@@ -260,7 +272,7 @@ export function useCreateSession({ seedText, batchParam, onBatch }: { seedText: 
   }, [text]);
   const origMedia = orig?.mediaUrls ?? [];
   const fitQuery = useQuery({
-    queryKey: ["content-create-fit", fitText, origMedia.length > 0],
+    queryKey: ["content-create-fit", fitText, origMedia.join("|")],
     enabled: fitText.length >= 20 && connected.length > 0,
     staleTime: 5 * 60_000,
     retry: false,
@@ -384,9 +396,13 @@ export function useCreateSession({ seedText, batchParam, onBatch }: { seedText: 
     }
   }
 
-  /** The api's newest time wins (several records answer in any order). */
-  function bumpLoaded(at: string | null | undefined) {
-    if (at && (!loadedAt.current || at > loadedAt.current)) loadedAt.current = at;
+  /** A mark was written on the draft: the page reads it again once (below), so its time is the time of what it has read. */
+  const recorded = useRef(false);
+  async function syncRecorded() {
+    const id = batchRef.current;
+    if (!recorded.current || !id) return;
+    recorded.current = false;
+    await reloadQuietly(id);
   }
 
   /** Read the draft again after the api said it changed, keeping the words typed here. A failed read leaves the page as it was. */
@@ -399,6 +415,7 @@ export function useCreateSession({ seedText, batchParam, onBatch }: { seedText: 
   }
 
   const adoptBatch = (id: string) => {
+    setLeft(null);
     setMadeHere(id);
     setBatch(id);
     onBatch(id);
@@ -455,7 +472,7 @@ export function useCreateSession({ seedText, batchParam, onBatch }: { seedText: 
   }
 
   async function saveDraft() {
-    if (busyRef.current || !text.trim()) return;
+    if (viewerNote || busyRef.current || !text.trim()) return;
     busyRef.current = true;
     setBusy("saving");
     try {
@@ -478,7 +495,7 @@ export function useCreateSession({ seedText, batchParam, onBatch }: { seedText: 
   // ── Repurpose ──
   /** Write for these channels. Returns the channels now written (empty when nothing was), so the page can open the first new tab. */
   async function write(platforms: string[], tokens: RepurposeQuoteTokens, how: "add" | "again" | "update"): Promise<string[]> {
-    if (busyRef.current || loadingRef.current || !orig || !text.trim() || platforms.length === 0) return [];
+    if (viewerNote || busyRef.current || loadingRef.current || !orig || !text.trim() || platforms.length === 0) return [];
     busyRef.current = true;
     setBusy("writing");
     setNotice(null);
@@ -542,29 +559,40 @@ export function useCreateSession({ seedText, batchParam, onBatch }: { seedText: 
 
   async function remove(platform: string) {
     const id = batchRef.current;
-    if (!id) return;
+    if (!id || viewerNote || busyRef.current || loadingRef.current) return;
+    busyRef.current = true;
+    setBusy("saving");
     try {
-      const r = await contentCreate.remove(id, platform);
-      bumpLoaded(r.updatedAt);
+      await contentCreate.remove(id, platform);
       setVersions((vs) => vs.filter((v) => v.platform !== platform));
       toast.success(`${versionName(platform)} version removed. The others are unchanged.`);
+      // the draft is READ again (what is typed here is kept): the page's time is the time of what it has read, never a guess
+      await reloadQuietly(id);
     } catch (e) {
       toast.error(`${say(e, "Couldn't remove it")}.`);
+    } finally {
+      busyRef.current = false;
+      setBusy("idle");
     }
   }
 
   /** A blog article whose site is not connected: it leaves the draft and waits in Needs your OK, as an article always did. */
   async function sendForApproval(platform: string) {
     const id = batchRef.current;
-    if (!id || busyRef.current) return;
-    if (!(await persist())) return;
+    if (!id || viewerNote || busyRef.current || loadingRef.current) return;
+    busyRef.current = true;
+    setBusy("saving");
     try {
-      const r = await contentCreate.sendForApproval(id, platform);
-      bumpLoaded(r.updatedAt);
+      if (!(await persist())) return;
+      await contentCreate.sendForApproval(id, platform);
       setVersions((vs) => vs.filter((v) => v.platform !== platform));
       toast.success(`The ${versionName(platform)} article is waiting in Needs your OK.`);
+      await reloadQuietly(id);
     } catch (e) {
       toast.error(`${say(e, "Couldn't send it for approval")}.`);
+    } finally {
+      busyRef.current = false;
+      setBusy("idle");
     }
   }
 
@@ -588,15 +616,15 @@ export function useCreateSession({ seedText, batchParam, onBatch }: { seedText: 
     if (!id) return;
     const happened = state === "scheduled" ? "was scheduled" : state === "published" ? "went out" : "did not go out";
     try {
-      const r = await contentCreate.record(id, v.platform, { state, itemId, ...(reason ? { reason } : {}) });
-      bumpLoaded(r.updatedAt);
+      await contentCreate.record(id, v.platform, { state, itemId, ...(reason ? { reason } : {}) });
+      recorded.current = true;
     } catch {
       toast.error(`${versionName(v.platform)} ${happened}, but its mark on this draft could not be saved. Reload the page to see it.`);
     }
   }
 
   async function schedule(only?: string[]) {
-    if (busyRef.current || loadingRef.current) return;
+    if (viewerNote || busyRef.current || loadingRef.current) return;
     if (targetsOf(only).length === 0) return;
     busyRef.current = true;
     setBusy("scheduling");
@@ -633,6 +661,7 @@ export function useCreateSession({ seedText, batchParam, onBatch }: { seedText: 
       );
       void qc.invalidateQueries({ queryKey: ["scheduler:items"] });
       void qc.invalidateQueries({ queryKey: ["content-create-latest"] });
+      await syncRecorded();
       if (failed.length === 0) {
         toast.success(`${done.length} version${done.length === 1 ? "" : "s"} scheduled. They are on your calendar.`);
       } else {
@@ -653,7 +682,7 @@ export function useCreateSession({ seedText, batchParam, onBatch }: { seedText: 
    * instead of replacing it. Returns whether a plan was committed (a refusal shows its own words and changes nothing: a failed version stays failed).
    */
   async function publish(only?: string[], again = false): Promise<boolean> {
-    if (busyRef.current || loadingRef.current) return false;
+    if (viewerNote || busyRef.current || loadingRef.current) return false;
     if (targetsOf(only).length === 0) return false;
     busyRef.current = true;
     setBusy("publishing");
@@ -662,7 +691,21 @@ export function useCreateSession({ seedText, batchParam, onBatch }: { seedText: 
     try {
       const id = await ensureBatch();
       if (!id || !(await persist())) return false;
-      const targets = targetsOf(only);
+      const all = targetsOf(only);
+      // ★A VERSION WITH AN OPEN SENT ENTRY (never confirmed sent, or waiting) is sent again through ITS OWN plan, never committed as a new post beside it
+      const open = all.filter((v) => ["unsent", "waiting"].includes(sent.current.get(v.platform)?.entry.state ?? ""));
+      for (const v of open) {
+        const held = sent.current.get(v.platform)!;
+        try {
+          const next = await sendNow(held.planId, held.entry);
+          pressKeys.current.add(v.platform);
+          await settleEntries([v], held.planId, [next]);
+        } catch (e) {
+          setNotice({ tone: "warn", bold: `${versionName(v.platform)} did not go out.`, rest: `${say(e, "The calendar did not accept it")}. Nothing was posted there.`, retry: [v.platform] });
+        }
+      }
+      const targets = all.filter((v) => !open.includes(v));
+      if (targets.length === 0) return open.length > 0;
       const channels: CommitPlanRequest["channels"] = [];
       for (const v of targets) {
         const ch = asComposeChannel(v.platform);
@@ -717,6 +760,12 @@ export function useCreateSession({ seedText, batchParam, onBatch }: { seedText: 
       else if (e.state === "queued") await recordFor(v, "scheduled", e.itemId);
     }
     if (batchRef.current) writeSent(batchRef.current, sent.current);
+    await syncRecorded();
+    // a post that went out on Facebook or Instagram is on that channel's posts list now
+    for (const e of entries) {
+      const key = versionKeyOfChannel(e.channel);
+      if (e.state === "published" && (key === "facebook" || key === "instagram")) void qc.invalidateQueries({ queryKey: ["meta-content", key, "posts"] });
+    }
     void qc.invalidateQueries({ queryKey: ["scheduler:items"] });
     void qc.invalidateQueries({ queryKey: ["content-create-latest"] });
     describeNow();
@@ -767,6 +816,8 @@ export function useCreateSession({ seedText, batchParam, onBatch }: { seedText: 
           }
         }
         if (changed) {
+          await syncRecorded();
+          for (const [k, q] of sent.current) if (q.entry.state === "published" && (k === "facebook" || k === "instagram")) void qc.invalidateQueries({ queryKey: ["meta-content", k, "posts"] });
           if (batchRef.current) writeSent(batchRef.current, sent.current);
           describeNow();
         }
@@ -817,6 +868,11 @@ export function useCreateSession({ seedText, batchParam, onBatch }: { seedText: 
 
   /** Leave a draft that is not a Create draft (or any draft) for a clean page: nothing of it is kept, so no action can use its id. */
   function leaveBatch() {
+    const leaving = batchRef.current ?? batchParam;
+    if (leaving) {
+      setLeft(leaving);
+      qc.removeQueries({ queryKey: ["content-create-batch", leaving] });
+    }
     hydrated.current = false;
     loadedAt.current = null;
     setMadeHere(null);
@@ -839,11 +895,11 @@ export function useCreateSession({ seedText, batchParam, onBatch }: { seedText: 
     setTextState("");
   }
 
-  const loadingNow = !!batchParam && madeHere !== batchParam && batchQuery.isPending;
+  const loadingNow = !!batchParam && madeHere !== batchParam && left !== batchParam && batchQuery.isPending;
   // the actions read this ref (their closures are older than the render that finished loading)
   loadingRef.current = loadingNow;
   const continueDraft = !batchId && !batchParam && latest.data?.draft && text.trim() === "" ? { id: latest.data.draft.id, versions: latest.data.draft.versions } : null;
-  const loadError = batchParam && madeHere !== batchParam && batchQuery.isError ? { message: say(batchQuery.error, "That draft could not be opened"), retry: () => void batchQuery.refetch() } : batchParam && batchQuery.data && !batchQuery.data.create ? { message: "That is not a Create draft", retry: leaveBatch } : null;
+  const loadError = batchParam && madeHere !== batchParam && left !== batchParam && batchQuery.isError ? { message: say(batchQuery.error, "That draft could not be opened"), retry: () => void batchQuery.refetch() } : batchParam && left !== batchParam && batchQuery.data && !batchQuery.data.create ? { message: "That is not a Create draft", retry: leaveBatch } : null;
 
   return {
     text,
@@ -860,6 +916,7 @@ export function useCreateSession({ seedText, batchParam, onBatch }: { seedText: 
     stale,
     fit: { rows, recommendations: fitQuery.data?.recommendations ?? [], platformFitId: fitQuery.data?.platformFitId, pending: fitQuery.isFetching, failed: fitQuery.isError },
     notice,
+    viewerNote,
     busy,
     continueDraft,
     linkedin: { options: authorOptions, active: activeAuthor, set: setAuthorKey, ready: linkedinReady, failed: linkedinFailed && connected.includes("linkedin"), retry: () => void identity.refetch() },
@@ -886,6 +943,7 @@ export function useCreateSession({ seedText, batchParam, onBatch }: { seedText: 
     // ★The draft is taken AT ONCE (its id is the batch every action uses) and actions wait for it to load, so nothing can make a second draft while the first is read.
     adoptDraft: (id: string) => {
       batchRef.current = id;
+      setLeft(null);
       onBatch(id);
     },
   };
