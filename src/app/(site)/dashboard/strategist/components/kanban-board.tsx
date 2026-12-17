@@ -17,6 +17,7 @@ import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
 import { pipelineMove } from "@/lib/pipeline-move";
 import { useOptionalAuth } from "@/providers/auth-provider";
+import { useRoleNote } from "@/hooks/use-role-abilities";
 import { KanbanColumn } from "./kanban-column";
 import { PIPELINE_COLUMNS } from "./status-badge";
 import { KanbanCardPreview, type PipelineIdea } from "./kanban-card";
@@ -48,10 +49,14 @@ export function KanbanBoard({ data, onRefresh }: KanbanBoardProps) {
   // card dragged up or out of it simply disappeared mid-drag. The overlay is
   // portaled and positioned outside that clip.
   const [activeIdea, setActiveIdea] = useState<PipelineIdea | null>(null);
-  const sensors = useSensors(
+  // Moving an idea is an editor's job (the api refuses a viewer): no drag sensors for a viewer, and the board says why.
+  const moveNote = useRoleNote("edit", "move ideas");
+  const activeSensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
+  const noSensors = useSensors();
+  const sensors = moveNote ? noSensors : activeSensors;
 
   // Sync when parent data changes
   useEffect(() => {
@@ -147,6 +152,8 @@ export function KanbanBoard({ data, onRefresh }: KanbanBoardProps) {
   }
 
   return (
+    <>
+    {moveNote ? <p className="mb-2 text-sm text-muted-foreground" data-testid="kanban-role-note">{moveNote}</p> : null}
     <DndContext
       sensors={sensors}
       collisionDetection={closestCorners}
@@ -210,5 +217,6 @@ export function KanbanBoard({ data, onRefresh }: KanbanBoardProps) {
         ) : null}
       </DragOverlay>
     </DndContext>
+    </>
   );
 }

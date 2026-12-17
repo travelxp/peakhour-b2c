@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/providers/auth-provider";
 import { api, ApiError } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
@@ -48,9 +48,11 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import { PlanBack } from "@/components/content/plan-back";
+import { ActionCostShort } from "@/components/dashboard/action-cost";
+import { GetIdeasBox } from "../_components/get-ideas-box";
+import { PlanTabs } from "../_components/plan-tabs";
+import { useRoleNote } from "@/hooks/use-role-abilities";
 import { withHolidayFields, type SeasonalEventType } from "./seasonal-event-wire";
-import { PageIntro } from "@/components/dashboard/page-intro";
 
 // ── Types ───────────────────────────────────────────────────────
 
@@ -339,6 +341,11 @@ export default function SeasonalEventsPage() {
   // Editor state — `null` editorIndex means "new event"; a number is
   // the index of the event being edited.
   const [editorOpen, setEditorOpen] = useState(false);
+  // The "Get ideas" box of ONE row, opened by that row's button only.
+  const [ideasFor, setIdeasFor] = useState<string | null>(null);
+  const ideasBtn = useRef<HTMLElement | null>(null);
+  // A paid run is going: no row can open another box (it would unmount the running form and lose its result)
+  const [ideasBusy, setIdeasBusy] = useState(false);
   const [editorIndex, setEditorIndex] = useState<number | null>(null);
 
   // Delete-confirm state
@@ -458,18 +465,16 @@ export default function SeasonalEventsPage() {
 
   return (
     <PageShell>
-      <PlanBack />
       <PageHeader
-        icon={<CalendarDays className="h-6 w-6 text-muted-foreground" />}
-        title="Holidays and events"
-        description="Cultural, national, and commercial moments the AI uses to plan seasonal content. Onboarding seeds these from your country's calendar; add, edit, or remove events to fine-tune what the seasonal generator sees. Exact dates show for the current year when a moving holiday (Diwali, Eid, Easter, …) has been mapped."
+        title="Plan"
+        description="The days your customers care about, and whether you have a post ready for each one."
         actions={
-          <Button size="sm" onClick={() => openEditor(null)} className="gap-1.5">
-            <Plus className="h-3.5 w-3.5" /> Add event
+          <Button onClick={() => openEditor(null)} className="gap-1.5">
+            Add a date <span className="font-normal opacity-75">· free</span>
           </Button>
         }
       />
-      <PageIntro id="seasonal-events" />
+      <PlanTabs />
 
       {error ? (
         <div role="alert" className="rounded-lg bg-destructive/10 p-4 text-sm text-destructive">
@@ -542,11 +547,17 @@ export default function SeasonalEventsPage() {
           ) : (
             visibleEvents.map(({ event: e, originalIndex, dateInfo }) => (
               <EventRow
-                key={`${e.name}-${originalIndex}`}
+                key={eventKey(e)}
                 event={e}
                 dateInfo={dateInfo}
                 onEdit={() => openEditor(originalIndex)}
                 onDelete={() => setDeleteIndex(originalIndex)}
+                onGetIdeas={(btn) => { ideasBtn.current = btn; setIdeasFor(eventKey(e)); }}
+                ideasOpen={ideasFor === eventKey(e)}
+                ideasBusy={ideasBusy}
+                onIdeasBusy={setIdeasBusy}
+                onCloseIdeas={() => setIdeasFor(null)}
+                ideasReturn={ideasBtn}
               />
             ))
           )}
@@ -600,15 +611,29 @@ function EventRow({
   dateInfo,
   onEdit,
   onDelete,
+  onGetIdeas,
+  ideasOpen,
+  ideasBusy,
+  onIdeasBusy,
+  onCloseIdeas,
+  ideasReturn,
 }: {
   event: SeasonalEvent;
   dateInfo: EventDateInfo;
   onEdit: () => void;
   onDelete: () => void;
+  onGetIdeas: (button: HTMLElement) => void;
+  ideasOpen: boolean;
+  ideasBusy: boolean;
+  onIdeasBusy: (busy: boolean) => void;
+  onCloseIdeas: () => void;
+  ideasReturn: React.RefObject<HTMLElement | null>;
 }) {
+  const ideasNote = useRoleNote("edit", "get ideas");
   const movingYears = event.dates ? Object.keys(event.dates).sort() : [];
 
   return (
+    <div className="flex flex-col gap-2">
     <div className="flex items-center gap-4 rounded-lg border bg-card p-4">
       <div
         aria-hidden="true"
@@ -687,7 +712,12 @@ function EventRow({
         ) : null}
       </div>
 
-      <div className="shrink-0">
+      <div className="flex shrink-0 items-center gap-1">
+        {canGetIdeas(event) ? (
+          <Button size="sm" variant="outline" disabled={!!ideasNote || ideasBusy} title={ideasNote ?? undefined} aria-expanded={ideasOpen} aria-label={`Get ideas for ${event.name}`} onClick={(e) => onGetIdeas(e.currentTarget)}>
+            Get ideas<ActionCostShort action="contentIdeas" prefix=" · " />
+          </Button>
+        ) : null}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
@@ -699,12 +729,13 @@ function EventRow({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={onEdit}>
+            <DropdownMenuItem disabled={ideasBusy && ideasOpen} onClick={onEdit}>
               <Pencil className="mr-2 size-4" />
               Edit
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem
+              disabled={ideasBusy && ideasOpen}
               onClick={onDelete}
               className="text-destructive focus:text-destructive"
             >
@@ -715,7 +746,25 @@ function EventRow({
         </DropdownMenu>
       </div>
     </div>
+    <GetIdeasBox
+      open={ideasOpen}
+      onClose={onCloseIdeas}
+      onBusy={onIdeasBusy}
+      label={`Get ideas for ${event.name}`}
+      fixedTopic={`${event.name}${dateInfo.primary ? `, ${dateInfo.primary}` : ""}`}
+      intro="Peakhour looks at this date, your goal, your products and customer questions, then adds up to 7 ideas to Ideas. Nothing is written or posted."
+      returnFocusTo={ideasReturn}
+    />
+    </div>
   );
+}
+
+/** A row's stable id: its name and month (the list has no id, and its index moves when a row is added or removed). */
+const eventKey = (e: Pick<SeasonalEvent, "name" | "month">): string => `${e.name}|${e.month}`;
+
+/** Ideas are made only for a date that is going ahead. A postponed or cancelled one makes none, and neither does a tentative one: "No ideas until you say the date is sure" (the approved design). */
+function canGetIdeas(e: SeasonalEvent): boolean {
+  return e.status !== "postponed" && e.status !== "cancelled" && e.status !== "tentative";
 }
 
 // ── Editor dialog (add or edit) ──────────────────────────────────

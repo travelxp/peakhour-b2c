@@ -7,6 +7,7 @@ import {
   inboxReviewsQuery,
   integrationsListQuery,
   pipelineIdeasQuery,
+  planIdeasQuery,
 } from "./nav-queries";
 import { growthV2HomeQuery } from "./api/growth-v2";
 import { commerceStoresQuery } from "@/hooks/use-commerce-stores";
@@ -22,6 +23,7 @@ describe("prefetched queries keep their keys", () => {
       contentHubIntegrations: contentHubIntegrationsQuery.queryKey,
       contentHubCatalog: contentHubCatalogQuery.queryKey,
       pipelineIdeas: pipelineIdeasQuery.queryKey,
+      planIdeas: planIdeasQuery.queryKey,
       inboxReviews: inboxReviewsQuery.queryKey,
       growthHome: growthV2HomeQuery("biz1").queryKey,
       growthHome90d: growthV2HomeQuery("biz1", "90d", "holdout").queryKey,
@@ -76,6 +78,11 @@ describe("prefetched queries keep their keys", () => {
         "pipelineIdeas": [
           "pipeline-ideas",
         ],
+        "planIdeas": [
+          "pipeline-ideas",
+          "plan",
+          "ideas",
+        ],
       }
     `);
   });
@@ -84,7 +91,7 @@ describe("prefetched queries keep their keys", () => {
 describe("pages read the same objects the prefetch warms", () => {
   const cases: Array<[string, string]> = [
     ["components/content/create/use-create-session.ts", "useQuery(contentHubIntegrationsQuery)"],
-    [`${DASH}/content/plan/page.tsx`, "useQuery(pipelineIdeasQuery)"],
+    [`${DASH}/content/plan/page.tsx`, "queryKey: planKeys.ideas"],
     // the Conversations lane: its first-render state is INBOX_FIRST_VIEW (nav-prefetch.ts)
     ["components/inbox/conversations-pane.tsx", "useState<StatusFilter>(DEFAULT_STATUS_FILTER)"],
     ["components/inbox/conversations-pane.tsx", "useWaConversations({ expiringOnly, assignee, tag, priority, topic: q ? null : topic, ...(q ? { q } : { status }) })"],

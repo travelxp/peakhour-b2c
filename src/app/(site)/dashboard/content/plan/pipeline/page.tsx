@@ -1,387 +1,204 @@
 "use client";
 
-import { PageShell, PageHeader } from "@/components/dashboard/page-shell";
-import { PlanBack } from "@/components/content/plan-back";
-import { useState, useCallback } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useDeferredValue, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
-import { api, newActionKey } from "@/lib/api";
-import { pipelineIdeasQuery } from "@/lib/nav-queries";
+import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { ActionCost } from "@/components/dashboard/action-cost";
-import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
-import { KanbanBoard } from "@/app/(site)/dashboard/strategist/components/kanban-board";
-import { Sparkles, CalendarDays, Plus, Loader2, CheckCircle, Send, Mail, FileText, Megaphone, Newspaper } from "lucide-react";
-import { Textarea } from "@/components/ui/textarea";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { ElapsedTimer } from "@/components/molecules/elapsed-timer";
-import { QueryError } from "@/components/dashboard/query-error";
-import { queryViewState } from "@/lib/query-view-state";
-import { EmptyState } from "@/components/molecules/empty-state";
-import { PageIntro } from "@/components/dashboard/page-intro";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
+import { Toolbar } from "@/components/console/toolbar";
+import { deleteIdea, setIdeaStarred } from "@/lib/api/content";
+import { CONTENT_CALENDAR } from "@/lib/content-nav";
+import { formatRelative } from "@/lib/scheduler/format";
 import { useRoleNote } from "@/hooks/use-role-abilities";
-import { planJsonVerdict } from "@/lib/content-plan-response";
+import { useUrlParam } from "@/hooks/use-url-param";
+import { STAGE_LABEL, planApi, planKeys, type PlanRecord, type PlanStage } from "../_lib/plan-api";
+import { usePlanCadence } from "../_lib/use-plan-cadence";
+import { backBanner, type BoardFilter } from "../_lib/board-view";
+import { GetIdeasBox } from "../_components/get-ideas-box";
+import { PlanTabs } from "../_components/plan-tabs";
 
 /**
- * Content format the user wants the suggestion run to produce. Drives
- * `cnt_ideas.contentFormat` on every returned idea and (once the api
- * supervisor honors it, peakhour-api PR follow-up) biases the
- * generator streams toward producing only that format. "any" lets
- * the strategist pick per idea — today's default behavior.
- *
- * Per Amendment 3 of docs/idea/multi-format-writers-and-feedback-loop.md,
- * surfacing this selector even when only newsletter has a wired writer
- * end-to-end sets the mental model correctly for the multi-platform
- * origination phase that follows.
+ * Content > Plan > By stage: the same records as Ideas, by how far the work has got. Cards move by themselves as the work moves (the api derives the stage
+ * from the real draft, OK and Calendar slot); nobody drags a card forward. The ⋯ menu holds the rare moves and opens only when pressed.
  */
-type ContentFormatChoice = "any" | "newsletter" | "article" | "pr" | "advertorial";
+const FILTERS: BoardFilter[] = ["all", "kept", "stuck"];
+const SHOWN_COLUMNS: PlanStage[] = ["idea", "outline_ready", "being_written", "waiting_ok", "scheduled"];
+const ACTION: Record<PlanStage, string> = { idea: "Draft it", outline_ready: "Write it", being_written: "Continue", waiting_ok: "Review", scheduled: "See in Calendar", posted: "See how it did" };
 
-const CONTENT_FORMAT_OPTIONS: Array<{
-  value: ContentFormatChoice;
-  label: string;
-  hint: string;
-  Icon: typeof Mail;
-}> = [
-  { value: "any", label: "Let AI decide", hint: "Mix of formats based on each idea's fit", Icon: Sparkles },
-  { value: "newsletter", label: "Newsletter", hint: "Email-first; subject + preview text + HTML body", Icon: Mail },
-  { value: "article", label: "Article", hint: "Web-first long-form; SEO meta + byline", Icon: FileText },
-  { value: "pr", label: "Press release", hint: "Dateline + lead + quote blocks + boilerplate", Icon: Newspaper },
-  { value: "advertorial", label: "Advertorial", hint: "Sponsor attribution + FTC disclosure + CTA", Icon: Megaphone },
-];
-
-const SKILL_LABELS: Record<string, string> = {
-  analyse_library: "Analysing content library",
-  check_seasonality: "Checking seasonality",
-  check_news: "Checking latest news",
-  score_idea: "Scoring ideas",
-  extract_content: "Reading articles",
-  audience_insights: "Getting audience insights",
-};
-
-/** Shared SSE reader for both Get Ideas and Plan Week */
-async function readSSEStream(
-  res: Response,
-  onStep: (p: { step: number; label: string; hint?: string }) => void,
-  onComplete: (data: { count: number; ideas: { topic: string }[] }) => void,
-  onError: (msg: string) => void,
-) {
-  const ct = res.headers.get("content-type") || "";
-  if (!ct.includes("text/event-stream")) {
-    // Non-SSE response — try to parse as JSON
-    const v = planJsonVerdict(await res.json().catch(() => null), res.ok);
-    if (v.kind === "complete") onComplete({ count: v.count, ideas: v.ideas });
-    else if (v.kind === "error") onError(v.message);
-    return;
-  }
-
-  const reader = res.body?.getReader();
-  if (!reader) return;
-
-  const decoder = new TextDecoder();
-  let buffer = "";
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-
-    buffer += decoder.decode(value, { stream: true });
-    const events = buffer.split("\n\n");
-    buffer = events.pop() || "";
-
-    for (const raw of events) {
-      const lines = raw.split("\n");
-      let eventType = "";
-      let data = "";
-      for (const line of lines) {
-        if (line.startsWith("event:")) eventType = line.slice(6).trim();
-        else if (line.startsWith("data:")) data = line.slice(5).trim();
-      }
-      if (!data) continue;
-      try {
-        const parsed = JSON.parse(data);
-        if (eventType === "step") {
-          const toolName = parsed.tools?.[0] || "";
-          onStep({ step: parsed.step, label: parsed.label || SKILL_LABELS[toolName] || toolName || `Step ${parsed.step}`, hint: parsed.hint });
-        } else if (eventType === "complete") {
-          onComplete({ count: parsed.count ?? 0, ideas: parsed.ideas || [] });
-        } else if (eventType === "error") {
-          onError(parsed.message || "Failed");
-        }
-      } catch { /* skip malformed */ }
-    }
-  }
-}
-
-export default function StrategistPage() {
-  const queryClient = useQueryClient();
-  const planNote = useRoleNote("edit", "plan a week");
+export default function PlanByStagePage() {
+  const qc = useQueryClient();
+  const [filterParam, setFilter] = useUrlParam("filter", "all");
+  const [q, setQ] = useState("");
+  const [ideasBox, setIdeasBox] = useState(false);
+  const [ideasBusy, setIdeasBusy] = useState(false);
+  const [banner, setBanner] = useState<{ text: string; calendar?: boolean } | null>(null);
+  const [deleting, setDeleting] = useState<PlanRecord | null>(null);
+  const ideasRef = useRef<HTMLButtonElement>(null);
   const ideasNote = useRoleNote("edit", "get ideas");
-  const [generating, setGenerating] = useState(false);
-  const [genMode, setGenMode] = useState<"ideas" | "plan" | null>(null);
-  const [genProgress, setGenProgress] = useState<{ step: number; label: string; hint?: string } | null>(null);
-  const [genResult, setGenResult] = useState<{ count: number; ideas: { topic: string }[] } | null>(null);
-  const [showNewIdea, setShowNewIdea] = useState(false);
-  const [newIdeaTitle, setNewIdeaTitle] = useState("");
-  const [showTopicInput, setShowTopicInput] = useState(false);
-  const [ideaTopic, setIdeaTopic] = useState("");
-  const [contentFormatChoice, setContentFormatChoice] = useState<ContentFormatChoice>("any");
+  const cadence = usePlanCadence();
+  const filter: BoardFilter = (FILTERS as string[]).includes(filterParam) ? (filterParam as BoardFilter) : "all";
 
-  const pipelineQuery = useQuery(pipelineIdeasQuery);
-  const { data } = pipelineQuery;
-  const view = queryViewState(pipelineQuery);
+  // Kept, Stuck over 5 days and the search run on the api over every record, so a match past the first 20 in a column is never hidden.
+  const deferredQ = useDeferredValue(q);
+  const bf = { kept: filter === "kept", stuck: filter === "stuck", q: deferredQ };
+  const board = useQuery({ queryKey: planKeys.board(bf), queryFn: () => planApi.board(bf), staleTime: 15_000, retry: false, placeholderData: keepPreviousData });
+  const refresh = () => void qc.invalidateQueries({ queryKey: planKeys.all });
 
-  const handleGetIdeas = useCallback(async (topic?: string, format?: ContentFormatChoice) => {
-    setGenerating(true);
-    setGenMode("ideas");
-    setGenProgress({ step: 0, label: "Starting..." });
-    setGenResult(null);
-    setShowTopicInput(false);
+  const back = useMutation({
+    mutationFn: (r: PlanRecord) => planApi.backToIdeas(r.kind, r.id),
+    onSuccess: () => { setBanner(null); refresh(); toast.success("Moved back to Ideas. The draft is kept."); },
+    onError: (err) => {
+      const b = backBanner(err);
+      if (b) setBanner(b);
+      else toast.error("Couldn't move that back. Nothing changed.");
+    },
+  });
+  const keep = useMutation({
+    mutationFn: (r: PlanRecord) => setIdeaStarred(r.id, !r.starred),
+    onSuccess: refresh,
+    onError: () => toast.error("Couldn't update Keep."),
+  });
+  const notNow = useMutation({
+    mutationFn: (r: PlanRecord) => planApi.setAside(r.id),
+    onSuccess: () => { refresh(); toast.success("Set aside. It will not come back on its own."); },
+    onError: () => toast.error("Couldn't set that aside."),
+  });
+  const del = useMutation({
+    mutationFn: (r: PlanRecord) => deleteIdea(r.id),
+    onSuccess: () => { setDeleting(null); refresh(); toast.success("Deleted."); },
+    onError: () => { setDeleting(null); toast.error("Couldn't delete that. It is still on the board."); },
+  });
 
-    try {
-      // Build body conditionally — only include keys with values, so
-      // a default "any" format choice doesn't pollute the request and
-      // older api builds (that ignore contentFormat) keep working
-      // unchanged.
-      const body: { topic?: string; contentFormat?: Exclude<ContentFormatChoice, "any"> } = {};
-      if (topic?.trim()) body.topic = topic.trim();
-      if (format && format !== "any") body.contentFormat = format;
-      const res = await api.streamPost("/v1/content/suggest", Object.keys(body).length > 0 ? body : undefined, newActionKey());
-      await readSSEStream(res, setGenProgress, setGenResult, (msg) => toast.error(msg));
-      queryClient.invalidateQueries({ queryKey: ["pipeline-ideas"] });
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to generate ideas");
-    }
-
-    setGenerating(false);
-    setGenProgress(null);
-    setGenMode(null);
-    setIdeaTopic("");
-    setContentFormatChoice("any");
-  }, [queryClient]);
-
-  const handlePlanWeek = useCallback(async () => {
-    setGenerating(true);
-    setGenMode("plan");
-    setGenProgress({ step: 0, label: "Planning your week..." });
-    setGenResult(null);
-
-    try {
-      // A POST with a per-click key (S6-03): the plan costs Peaks, so a link or a prefetch must not run it, and a retry is one charge.
-      const res = await api.streamPost("/v1/content/weekly-plan", undefined, newActionKey());
-      await readSSEStream(res, setGenProgress, setGenResult, (msg) => toast.error(msg));
-      queryClient.invalidateQueries({ queryKey: ["pipeline-ideas"] });
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to plan week");
-    }
-
-    setGenerating(false);
-    setGenProgress(null);
-    setGenMode(null);
-  }, [queryClient]);
-
-  async function handleNewIdea() {
-    if (!newIdeaTitle.trim()) return;
-    try {
-      await api.post("/v1/content/ideas", { title: newIdeaTitle.trim() });
-      setNewIdeaTitle("");
-      setShowNewIdea(false);
-      queryClient.invalidateQueries({ queryKey: ["pipeline-ideas"] });
-    } catch { /* error */ }
-  }
-
-  const progressLabel = genMode === "plan" ? "Planning your week..." : "Generating content ideas...";
+  const columns = useMemo(
+    () => (board.data?.columns ?? []).filter((c) => SHOWN_COLUMNS.includes(c.stage)).map((c) => ({ ...c, shown: c.items })),
+    [board.data],
+  );
+  const postedCount = board.data?.columns.find((c) => c.stage === "posted")?.count ?? 0;
+  const total = board.data?.columns.reduce((n, c) => n + c.count, 0) ?? 0;
+  const ideaCount = board.data?.columns.find((c) => c.stage === "idea")?.count;
 
   return (
     <PageShell width="full">
-      <PlanBack />
       <PageHeader
-        title="Idea pipeline"
-        description="From idea to published — drag cards to move through stages"
+        title="Plan"
+        description="Every idea and post by how far along it is."
         actions={
-          <>
-          <Button variant="outline" size="sm" onClick={() => { setShowNewIdea(!showNewIdea); setShowTopicInput(false); }}>
-            <Plus className="mr-1.5 h-4 w-4" />
-            New Idea
+          <Button ref={ideasRef} type="button" aria-expanded={ideasBox} disabled={!!ideasNote || ideasBusy} title={ideasNote ?? undefined} onClick={() => setIdeasBox((v) => !v)}>
+            Get ideas
           </Button>
-          <Button size="sm" onClick={() => { setShowTopicInput(!showTopicInput); setShowNewIdea(false); }} disabled={generating || !!ideasNote} title={ideasNote ?? undefined}>
-            {genMode === "ideas" ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Sparkles className="mr-1.5 h-4 w-4" />}
-            Get Ideas
-          </Button>
-          <Button variant="outline" size="sm" onClick={handlePlanWeek} disabled={generating || !!planNote} title={planNote ?? undefined}>
-            {genMode === "plan" ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <CalendarDays className="mr-1.5 h-4 w-4" />}
-            Plan Week
-          </Button>
-          </>
         }
       />
-      <PageIntro id="strategist" />
+      <PlanTabs />
+      <GetIdeasBox open={ideasBox} onClose={() => setIdeasBox(false)} onBusy={setIdeasBusy} label="Get ideas" returnFocusTo={ideasRef} />
 
-      {/* New idea inline form */}
-      {showNewIdea && (
-        <div className="flex gap-2">
-          <Input
-            autoFocus
-            value={newIdeaTitle}
-            onChange={(e) => setNewIdeaTitle(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") handleNewIdea();
-              if (e.key === "Escape") { setShowNewIdea(false); setNewIdeaTitle(""); }
-            }}
-            placeholder="What's the idea?"
-            className="flex-1"
-          />
-          <Button size="sm" onClick={handleNewIdea}>Add</Button>
-          <Button variant="ghost" size="sm" onClick={() => { setShowNewIdea(false); setNewIdeaTitle(""); }}>Cancel</Button>
+      {banner ? (
+        <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3.5 py-2.5 text-sm">
+          <span className="min-w-0 flex-1">{banner.text}</span>
+          {banner.calendar ? <Button asChild size="sm" variant="outline"><Link href={CONTENT_CALENDAR}>Open Calendar</Link></Button> : null}
+          <Button size="sm" variant="ghost" onClick={() => setBanner(null)}>Dismiss</Button>
         </div>
-      )}
+      ) : null}
 
-      {/* Topic input for AI idea generation */}
-      {showTopicInput && !generating && (
-        <div className="rounded-lg border bg-card p-4 shadow-sm space-y-3">
-          <div className="flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-primary" />
-            <p className="text-sm font-medium">Generate content ideas</p>
-          </div>
-          <Textarea
-            autoFocus
-            value={ideaTopic}
-            onChange={(e) => setIdeaTopic(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleGetIdeas(ideaTopic, contentFormatChoice); }
-              if (e.key === "Escape") { setShowTopicInput(false); setIdeaTopic(""); }
-            }}
-            placeholder="Optional: describe a topic, angle, or trend to focus on... (leave empty for AI to decide based on your content + latest news)"
-            className="min-h-16 resize-none text-sm"
-          />
-          {/* Content format selector + destination platform context (Amendment 3). */}
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2">
-              <label htmlFor="content-format-select" className="text-xs font-medium text-muted-foreground">
-                Format
-              </label>
-              <Select
-                value={contentFormatChoice}
-                onValueChange={(value) => setContentFormatChoice(value as ContentFormatChoice)}
-              >
-                <SelectTrigger id="content-format-select" className="h-8 w-44 text-xs" aria-label="Content format">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {CONTENT_FORMAT_OPTIONS.map(({ value, label, hint, Icon }) => (
-                    <SelectItem key={value} value={value} className="text-xs">
-                      <div className="flex items-center gap-2">
-                        <Icon className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
-                        <div className="flex flex-col">
-                          <span className="font-medium leading-tight">{label}</span>
-                          <span className="text-micro text-muted-foreground leading-tight">{hint}</span>
-                        </div>
-                      </div>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <span className="font-medium">Destination:</span>
-              <span>Newsletter (Beehiiv)</span>
-              <span aria-hidden className="text-muted-foreground/50">·</span>
-              <span className="text-micro">more platforms coming</span>
-            </div>
-          </div>
-          <div className="flex items-center justify-between">
-            <p className="text-xs text-muted-foreground">
-              AI will check latest news, analyse your library, and suggest 7 prioritised ideas
-            </p>
-            <div className="flex items-center gap-2">
-              <ActionCost action="contentIdeas" className="text-xs" />
-              <Button variant="ghost" size="sm" onClick={() => { setShowTopicInput(false); setIdeaTopic(""); setContentFormatChoice("any"); }}>Cancel</Button>
-              <Button size="sm" onClick={() => handleGetIdeas(ideaTopic, contentFormatChoice)} className="gap-1.5">
-                <Send className="h-3.5 w-3.5" />
-                Generate
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
+      <Toolbar
+        chips={[{ key: "all", label: "Everyone's" }, { key: "kept", label: "★ Kept" }, { key: "stuck", label: "Stuck over 5 days" }]}
+        value={filter}
+        onChange={setFilter}
+        search={{ value: q, onChange: setQ, placeholder: "Search by title" }}
+      />
+      <p className="text-sm text-muted-foreground">Cards move by themselves as the work moves.</p>
 
-      {/* Generation progress card */}
-      {(generating || genResult) && (
-        <div className="rounded-lg border bg-card p-6 shadow-sm">
-          {generating ? (
-            <div className="flex items-center gap-4">
-              <Loader2 className="h-6 w-6 animate-spin text-primary shrink-0" />
-              <div className="flex-1">
-                <div className="flex items-center gap-3">
-                  <p className="font-medium">{progressLabel}</p>
-                  <ElapsedTimer running={generating} estimatedSeconds={20} />
-                </div>
-                {genProgress && (
-                  <p className="text-sm text-muted-foreground animate-pulse">
-                    {genProgress.label}
-                  </p>
-                )}
-                {genProgress?.hint && (
-                  <p className="mt-1 text-xs text-muted-foreground/70">
-                    {genProgress.hint}
-                  </p>
-                )}
-              </div>
-            </div>
-          ) : genResult ? (
-            <div className="space-y-3">
-              <div className="flex items-center gap-3">
-                <CheckCircle className="h-5 w-5 text-success shrink-0" />
-                <p className="font-medium">{genResult.count} ideas generated</p>
-                <Button variant="ghost" size="sm" className="ml-auto text-xs" onClick={() => setGenResult(null)}>Dismiss</Button>
-              </div>
-              {genResult.ideas.length > 0 && (
-                <ul className="space-y-1 pl-8">
-                  {genResult.ideas.map((idea, i) => (
-                    <li key={i} className="text-sm text-muted-foreground">{idea.topic}</li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          ) : null}
-        </div>
-      )}
-
-      {/* Kanban board */}
-      {view === "loading" ? (
-        <div className="flex gap-3">
-          {Array.from({ length: 5 }).map((_, i) => (
-            <div key={i} className="flex-1 rounded-xl bg-muted/40 p-3">
-              <Skeleton className="mb-2 h-3 w-16" />
-              {Array.from({ length: 2 - (i % 2) }).map((_, j) => (
-                <div key={j} className="mb-1.5 rounded-lg border bg-card p-3">
-                  <Skeleton className="h-3.5 w-full" />
-                  <Skeleton className="mt-1.5 h-2.5 w-2/3" />
-                </div>
+      {board.isPending && !board.data ? (
+        <LoadingState shape="split" label="Loading your ideas" />
+      ) : board.isError ? (
+        <ErrorState what="your ideas" reason="Nothing is lost." onRetry={() => void board.refetch()} />
+      ) : total === 0 && (filter !== "all" || q.trim()) ? (
+        <EmptyState title="Nothing matches" text="Try another filter or clear the search." />
+      ) : total === 0 ? (
+        <EmptyState title="No ideas yet" text={`${cadence}. Ask Peakhour for the first batch, or add one of your own.`} action={<Button disabled={!!ideasNote} title={ideasNote ?? undefined} onClick={() => setIdeasBox(true)}>Get ideas</Button>} />
+      ) : (
+        <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-5">
+          {columns.map((col) => (
+            <section key={col.stage} aria-labelledby={`col-${col.stage}`} className="flex min-w-0 flex-col gap-2 rounded-xl bg-muted/40 p-3">
+              <h2 id={`col-${col.stage}`} className="text-sm font-semibold">
+                {STAGE_LABEL[col.stage]} <span className="font-normal text-muted-foreground">{col.count}</span>
+              </h2>
+              {col.shown.length === 0 ? <p className="text-sm text-muted-foreground">{col.count === 0 ? "Nothing here." : "Nothing matches."}</p> : null}
+              {col.shown.map((r) => (
+                <Card
+                  key={r.key}
+                  record={r}
+                  busy={back.isPending || keep.isPending || notNow.isPending}
+                  onBack={() => back.mutate(r)}
+                  onKeep={() => keep.mutate(r)}
+                  onNotNow={() => notNow.mutate(r)}
+                  onDelete={() => setDeleting(r)}
+                />
               ))}
-            </div>
+              {col.count > col.items.length ? (
+                <Button asChild size="sm" variant="ghost" className="self-start">
+                  <Link href={col.stage === "idea" ? "/dashboard/content/plan" : CONTENT_CALENDAR}>See all {col.count}{col.stage === "idea" ? " in Ideas" : ""}</Link>
+                </Button>
+              ) : col.stage === "idea" && ideaCount ? (
+                <Button asChild size="sm" variant="ghost" className="self-start"><Link href="/dashboard/content/plan">See all {ideaCount} in Ideas</Link></Button>
+              ) : null}
+            </section>
           ))}
         </div>
-      ) : view === "offline" || view === "error" ? (
-        <QueryError
-          what="your ideas"
-          kind={view}
-          onRetry={() => void pipelineQuery.refetch()}
-        />
-      ) : data ? (
-        <KanbanBoard
-          data={data}
-          onRefresh={() => queryClient.invalidateQueries({ queryKey: ["pipeline-ideas"] })}
-        />
-      ) : (
-        <EmptyState
-          icon={Sparkles}
-          title="No ideas yet"
-          description="Your content plan turns what Peakhour knows about your business into ideas you can move from idea to published. Nothing is here yet, so ask for the first batch."
-          action={{ label: "Get ideas", onClick: () => { setShowTopicInput(true); setShowNewIdea(false); } }}
-          className="min-h-0 py-16"
-        />
       )}
+      {board.data && postedCount > 0 ? (
+        <p className="text-sm text-muted-foreground">{postedCount} went out. <Link className="underline" href="/dashboard/content/results">See how they did</Link></p>
+      ) : null}
+
+      <AlertDialog open={deleting !== null} onOpenChange={(o) => !o && setDeleting(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete &ldquo;{deleting?.title}&rdquo;?</AlertDialogTitle>
+            <AlertDialogDescription>The idea and its draft leave your list, and Peakhour learns you did not want it. To keep it for later, choose Not now.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={del.isPending}>Cancel</AlertDialogCancel>
+            <AlertDialogAction disabled={del.isPending} onClick={(e) => { e.preventDefault(); if (deleting) del.mutate(deleting); }}>Delete</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </PageShell>
+  );
+}
+
+function Card({ record: r, busy, onBack, onKeep, onNotNow, onDelete }: { record: PlanRecord; busy: boolean; onBack: () => void; onKeep: () => void; onNotNow: () => void; onDelete: () => void }) {
+  const isIdea = r.kind === "idea";
+  const canBack = isIdea && r.stage !== "idea" && !r.approved && r.stage !== "posted";
+  // Not now and Delete are for an idea that has not been written or approved: never on a card that is waiting, going out or approved
+  const notStarted = isIdea && !r.approved && (r.stage === "idea" || r.stage === "outline_ready");
+  const meta = [r.channels.join(", "), r.expiresAt ? `expires ${new Date(r.expiresAt).toLocaleDateString("en-GB", { weekday: "short" })}` : ""].filter(Boolean).join(" · ");
+  return (
+    <article aria-label={r.title} className="flex flex-col gap-1 rounded-lg border bg-card px-3 py-2.5">
+      <div className="flex items-start gap-1">
+        <b className="min-w-0 flex-1 text-sm font-medium">{r.starred ? <span aria-label="Kept">★ </span> : null}{r.title}</b>
+        {isIdea ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" className="-mr-1 size-7" aria-label={`More for ${r.title}`}><MoreHorizontal className="size-4" aria-hidden /></Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {canBack ? <DropdownMenuItem disabled={busy} onSelect={onBack}>Back to Ideas <span className="ml-2 text-micro text-muted-foreground">the draft is kept</span></DropdownMenuItem> : null}
+              <DropdownMenuItem disabled={busy} onSelect={onKeep}>{r.starred ? "Stop keeping" : "★ Keep"}</DropdownMenuItem>
+              {notStarted && r.stage === "idea" ? <DropdownMenuItem disabled={busy} onSelect={onNotNow}>Not now</DropdownMenuItem> : null}
+              {notStarted ? <DropdownMenuSeparator /> : null}
+              {notStarted ? <DropdownMenuItem disabled={busy || !!r.starred} className="text-destructive focus:text-destructive" onSelect={onDelete}>Delete…</DropdownMenuItem> : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
+      </div>
+      {meta ? <span className="text-micro text-muted-foreground">{meta}</span> : null}
+      {r.problem === "failed" ? <span className="text-micro font-medium text-destructive">Did not post. Open Calendar to fix it.</span> : null}
+      {r.movedAt && r.movedBy === "auto" && r.stage !== "idea" ? <span className="text-micro text-muted-foreground">Moved here by itself · {formatRelative(r.movedAt)}</span> : null}
+      <Link href={isIdea && (r.stage === "idea" || r.stage === "outline_ready") ? `/dashboard/strategist/${r.id}` : r.href} className="self-start pt-0.5 text-sm font-medium underline-offset-2 hover:underline">{ACTION[r.stage]}</Link>
+    </article>
   );
 }

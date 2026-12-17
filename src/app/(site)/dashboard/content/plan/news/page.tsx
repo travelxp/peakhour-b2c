@@ -3,9 +3,11 @@
 import { RoleFence } from "@/components/role-fence";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Newspaper, AlertCircle, CalendarPlus } from "lucide-react";
+import { AlertCircle, CalendarPlus } from "lucide-react";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
-import { PlanBack } from "@/components/content/plan-back";
+import Link from "next/link";
+import { CONTENT_NEEDS_OK } from "@/lib/content-nav";
+import { PlanTabs } from "../_components/plan-tabs";
 import { api, ApiError } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,7 +17,6 @@ import { SourcesPanel } from "./components/sources-panel";
 import { ApproveNewsSheet } from "./components/approve-news-sheet";
 import { EmptyNewsDesk } from "./components/empty-news-desk";
 import type { NewsIdea } from "./types";
-import { PageIntro } from "@/components/dashboard/page-intro";
 
 /**
  * /dashboard/content/news — News Desk (N5). The autonomous newsroom's approval
@@ -39,17 +40,16 @@ export default function NewsDeskPage() {
   const ideas = data ?? [];
 
   const invalidateQueue = () =>
-    void queryClient.invalidateQueries({ queryKey: ["news-ideas"] });
+    void Promise.all([queryClient.invalidateQueries({ queryKey: ["news-ideas"] }), queryClient.invalidateQueries({ queryKey: ["pipeline-ideas"] })]); // the second one refreshes Plan
 
   return (
     <PageShell>
-      <PlanBack />
       <PageHeader
-        icon={<Newspaper className="size-6" aria-hidden />}
-        title="News drafts"
-        description="Corroborated, brand-voice news drafts awaiting your go. Each shows the sources that back it — multi-source verified, refactored, never copied."
+        title="Plan"
+        description="News your customers would care about, checked against more than one source and written in your voice."
+        actions={<Button asChild variant="outline"><Link href="/dashboard/content/plan/sources">Choose sources</Link></Button>}
       />
-      <PageIntro id="news" />
+      <PlanTabs />
 
       {isError ? (
         <ErrorBlock error={error} />
@@ -107,6 +107,9 @@ function NewsCard({ idea, onApprove }: { idea: NewsIdea; onApprove: () => void }
         <div className="rounded-md border bg-muted/30 p-3">
           <SourcesPanel provenance={idea.sourceProvenance} />
         </div>
+        <p className="text-sm text-muted-foreground">
+          Waiting for your OK. This is the same post as in <Link className="underline" href={`${CONTENT_NEEDS_OK}?filter=news`}>Needs your OK</Link>.
+        </p>
         <div className="flex justify-end">
           <RoleFence needs="edit" what="approve or schedule content">
             <Button size="sm" onClick={onApprove} className="gap-1.5">

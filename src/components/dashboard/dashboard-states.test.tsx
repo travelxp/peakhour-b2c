@@ -30,19 +30,19 @@ describe("PageIntro", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it("renders with no window at all (server render)", () => {
-    const html = renderToStaticMarkup(<PageIntro id="strategist" />);
-    expect(html).toContain(PAGE_INTRO_COPY.strategist.title);
+    const html = renderToStaticMarkup(<PageIntro id="sources" />);
+    expect(html).toContain(PAGE_INTRO_COPY.sources.title);
     expect(html).toContain("Hide this tip");
   });
 
   it("stays hidden once dismissed and the choice is stored", () => {
     const ls = fakeStorage();
     vi.stubGlobal("window", { localStorage: ls });
-    store.dismissPageIntro("news");
-    expect(store.isPageIntroDismissed("news")).toBe(true);
+    store.dismissPageIntro("sources");
+    expect(store.isPageIntroDismissed("sources")).toBe(true);
     store.resetPageIntroSession();
-    expect(store.isPageIntroDismissed("news")).toBe(true); // from storage
-    expect(store.isPageIntroDismissed("sources")).toBe(false);
+    expect(store.isPageIntroDismissed("sources")).toBe(true); // from storage
+    expect(store.isPageIntroDismissed("another-page" as never)).toBe(false);
   });
 
   it("survives storage that throws: renders, and dismissal holds for the session", () => {
