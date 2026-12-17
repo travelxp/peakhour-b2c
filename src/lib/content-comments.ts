@@ -42,6 +42,8 @@ export interface CommentRow {
   /** Facebook and Instagram only: what Meta allows this Page to do with the comment. */
   canHide?: boolean;
   canRemove?: boolean;
+  /** Facebook and Instagram only: the post the comment is on, for "Show post" (its words and its link; the api gives no picture or reach). */
+  post?: { text?: string; link?: string };
   /** Where the reply goes. */
   target: { owner?: string; postId?: string; commentId?: string; postUrn?: string; commentUrn?: string; tweetId?: string };
 }
@@ -100,6 +102,7 @@ export function fromMeta(channel: "facebook" | "instagram", owner: string, postI
     hidden: m.isHidden,
     canHide: m.isHidden || m.canHide,
     canRemove: m.canRemove,
+    ...(postText?.trim() ? { post: { text: postText.trim() } } : {}),
     target: { owner, postId, commentId: m.id },
   });
   return [one(c), ...c.replies.map((r) => one(r, c))];
