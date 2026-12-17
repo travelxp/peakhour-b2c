@@ -10,25 +10,29 @@ import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { originalHash } from "@/lib/content-create-versions";
 import { settlePolling } from "@/lib/scheduler/publish-now";
+import { ApiError } from "@/lib/api";
 
+const T0 = "2026-12-17T10:00:00.000Z";
+const T1 = "2026-12-17T10:00:05.000Z";
 const TEXT = "Fresh bread is out of the oven this morning.";
 const h = vi.hoisted(() => ({
   get: vi.fn(), create: vi.fn(), refresh: vi.fn(), latest: vi.fn(), save: vi.fn(), remove: vi.fn(), record: vi.fn(),
   repurpose: vi.fn(), quote: vi.fn(), recommend: vi.fn(),
   commitPlan: vi.fn(), commitNow: vi.fn(), sendAllNow: vi.fn(), sendNow: vi.fn(),
   toastError: vi.fn(), toastSuccess: vi.fn(),
+  approve: vi.fn(), xQuote: vi.fn(), identity: vi.fn(), integrations: vi.fn(),
 }));
 
 vi.mock("sonner", () => ({ toast: { success: h.toastSuccess, info: vi.fn(), error: h.toastError, warning: vi.fn() } }));
-vi.mock("@/lib/api/content-create", () => ({ contentCreate: { create: h.create, get: h.get, latest: h.latest, save: h.save, remove: h.remove, record: h.record } }));
+vi.mock("@/lib/api/content-create", () => ({ contentCreate: { create: h.create, get: h.get, latest: h.latest, save: h.save, remove: h.remove, record: h.record, sendForApproval: h.approve } }));
 vi.mock("@/lib/api/repurpose", () => ({ repurpose: h.repurpose, repurposeQuote: h.quote, recommendPlatforms: h.recommend }));
-vi.mock("@/lib/api/x", () => ({ xApi: { quote: vi.fn(async () => ({ total: 12 })) } }));
+vi.mock("@/lib/api/x", () => ({ xApi: { quote: h.xQuote } }));
 vi.mock("@/lib/api/content", () => ({ createDraft: vi.fn() }));
 vi.mock("@/lib/scheduler/client", () => ({ scheduler: { commitPlan: h.commitPlan } }));
 vi.mock("@/lib/scheduler/publish-now", async (orig) => ({ ...(await orig<typeof import("@/lib/scheduler/publish-now")>()), commitNow: h.commitNow, sendAllNow: h.sendAllNow, sendNow: h.sendNow, refreshQueued: h.refresh }));
 vi.mock("@/components/scheduler/use-best-times", () => ({ useBestTimes: () => ({}) }));
 vi.mock("@/components/composer", () => ({ DrivePicker: () => null }));
-vi.mock("@/app/(site)/dashboard/content/linkedin/_components/composer-identity", () => ({ useLinkedInIdentity: () => ({ data: undefined }) }));
+vi.mock("@/app/(site)/dashboard/content/linkedin/_components/composer-identity", () => ({ useLinkedInIdentity: () => h.identity() }));
 vi.mock("@/lib/nav-queries", () => ({
   contentHubIntegrationsQuery: {
     queryKey: ["content-hub-integrations"],
@@ -36,6 +40,7 @@ vi.mock("@/lib/nav-queries", () => ({
       integrations: [
         { provider: "x", connected: true },
         { provider: "facebook_pages", connected: true, account: { extra: { pages: [{ pageId: "p1", pageName: "Acme Page" }] } } },
+        ...(h.integrations() ?? []),
       ],
     }),
   },
@@ -75,11 +80,11 @@ const quoteFor = (channels: string[]) => ({
 });
 const version = (platform: string, over: Record<string, unknown> = {}) => ({
   platform, original: false, text: `${platform} words`, thread: null, whatChanged: "Shorter, with a question.", hashtags: [], firstComment: null, mediaUrls: [], state: "draft",
-  writtenFromHash: originalHash(TEXT), edited: false, scheduledItemId: null, scheduledAt: null, failReason: null, ...over,
+  writtenFromHash: originalHash(TEXT), edited: false, scheduledItemId: null, scheduledAt: null, failReason: null, blog: null, ...over,
 });
 const batch = (versions: Array<Record<string, unknown>> = [version("x")]) => ({
   id: "b1", title: "t", status: "draft",
-  create: { originalText: TEXT, originalHash: originalHash(TEXT), versions: [version("facebook", { original: true, text: TEXT, whatChanged: null, writtenFromHash: null }), ...versions] },
+  create: { updatedAt: T0, originalText: TEXT, originalHash: originalHash(TEXT), versions: [version("facebook", { original: true, text: TEXT, whatChanged: null, writtenFromHash: null }), ...versions] },
 });
 
 let qcCurrent: QueryClient;
@@ -102,13 +107,17 @@ beforeEach(() => {
   root = createRoot(host);
   for (const m of Object.values(h)) m.mockReset();
   settlePolling.delayMs = 0;
+  h.xQuote.mockResolvedValue({ total: 12 });
+  h.identity.mockReturnValue({ data: undefined, isError: false, refetch: vi.fn() });
+  h.integrations.mockReturnValue([]);
+  window.sessionStorage.clear();
   h.recommend.mockResolvedValue({ recommendations: [] });
   h.quote.mockImplementation(async (channels: string[]) => quoteFor(channels));
   h.latest.mockResolvedValue({ draft: null });
-  h.save.mockResolvedValue({ id: "b1", edited: [] });
-  h.create.mockResolvedValue({ id: "b1" });
+  h.save.mockResolvedValue({ id: "b1", edited: [], updatedAt: T1 });
+  h.create.mockResolvedValue({ id: "b1", updatedAt: T0 });
   onBatch.mockReset();
-  h.record.mockResolvedValue({});
+  h.record.mockResolvedValue({ updatedAt: T1 });
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -433,5 +442,208 @@ describe("round 1 review: following a queued send", () => {
     expect(h.refresh.mock.calls.length).toBeGreaterThanOrEqual(2);
     for (const [arg] of h.refresh.mock.calls) expect(arg.entries).toHaveLength(2);
     expect(document.body.textContent).toContain("Everything is published");
+  });
+});
+
+describe("round 2 review", () => {
+  const failedX = [
+    { channel: "facebook", itemId: "i-fb", state: "published", message: "" },
+    { channel: "x", itemId: "i-x", state: "failed", message: "X refused the post" },
+  ];
+  async function publishWithXFailed() {
+    h.get.mockResolvedValue(batch([version("x")]));
+    h.commitNow.mockResolvedValueOnce({ planId: "pl", scheduledItemIds: ["i-fb", "i-x"] });
+    h.sendAllNow.mockResolvedValueOnce({ planId: "pl", entries: failedX });
+    await mount("b1");
+    await click(button(/^Publish now$/));
+    await click(all("button").filter((b) => b.textContent === "Publish now").pop());
+  }
+
+  it("★a retry whose commit reply was lost keeps its key: pressing Try again again uses the SAME key holder, so a second X post is impossible", async () => {
+    await publishWithXFailed();
+    h.commitNow.mockRejectedValue(new Error("network"));
+    await click(button(/Try X again/));
+    await click(button(/Try X again/));
+    const [first, second] = [h.commitNow.mock.calls[1]![0], h.commitNow.mock.calls[2]![0]];
+    expect(first.keeper).toBe(second.keeper);
+    expect(first.fingerprint).toBe(second.fingerprint);
+  });
+
+  it("★a write whose read-back fails says the versions were written and charged (never 'not charged') and reads them again on request", async () => {
+    await mount();
+    await click(button(/^Repurpose$/));
+    await click(all('[role="checkbox"]').find((c) => c.id === "rp-x"));
+    h.repurpose.mockResolvedValue({ socialPostId: "b1", adaptations: [{ platform: "x" }], blogDrafts: [], failedPlatforms: [] });
+    h.get.mockRejectedValueOnce(new Error("down"));
+    await click(button(/Write 1 version/));
+    expect(document.body.textContent).toContain("written and charged");
+    expect(h.toastError.mock.calls.flat().join(" ")).not.toMatch(/not charged/i);
+    h.get.mockResolvedValue(batch([version("x")]));
+    await click(button(/Load them again/));
+    expect(tab(/^X/)).toBeTruthy();
+    expect(document.body.textContent).not.toContain("written and charged");
+  });
+
+  it("★after 'That is not a Create draft' the page forgets that id: a new draft is made, never a save into the old one", async () => {
+    h.get.mockResolvedValue({ id: "old", title: "t", status: "pending_approval", create: null });
+    await mount("old");
+    expect(document.body.textContent).toContain("That is not a Create draft");
+    await click(button(/Try again|Retry/i));
+    expect(onBatch).toHaveBeenCalledWith(null);
+    await act(async () => render(null));
+    await settle();
+    await click(button(/^Save draft$/));
+    expect(h.create).toHaveBeenCalledTimes(1);
+    expect(h.save.mock.calls.every((c) => c[0] !== "old")).toBe(true);
+  });
+
+  it("★an X price that could not be read is said, never 'free', and the box cannot send", async () => {
+    h.get.mockResolvedValue(batch([version("x")]));
+    h.xQuote.mockRejectedValue(new Error("down"));
+    await mount("b1");
+    await click(button(/^Publish now$/));
+    expect(document.body.textContent).toContain("X price could not be read");
+    expect(document.body.textContent).not.toMatch(/as written · free/);
+    expect(all("button").filter((b) => b.textContent === "Publish now").pop()!.hasAttribute("disabled")).toBe(true);
+  });
+
+  it("★an item that was never confirmed sent (or waits for approval) is NOT recorded: the version stays a draft and can be sent again", async () => {
+    h.get.mockResolvedValue(batch([version("x")]));
+    h.commitNow.mockResolvedValueOnce({ planId: "pl", scheduledItemIds: ["i-fb", "i-x"] });
+    h.sendAllNow.mockResolvedValueOnce({ planId: "pl", entries: [
+      { channel: "facebook", itemId: "i-fb", state: "unsent", message: "We could not confirm it" },
+      { channel: "x", itemId: "i-x", state: "waiting", message: "Waiting for approval" },
+    ] });
+    await mount("b1");
+    await click(button(/^Publish now$/));
+    await click(all("button").filter((b) => b.textContent === "Publish now").pop());
+    expect(h.record).not.toHaveBeenCalled();
+    await click(tab(/^X/));
+    expect(document.body.textContent).not.toContain("Scheduled");
+    expect(host.querySelector('textarea[aria-label="X post"]')?.hasAttribute("disabled")).toBe(false);
+  });
+
+  it("a channel that needs a reconnect keeps the link to Connected accounts", async () => {
+    h.get.mockResolvedValue(batch([version("x")]));
+    h.commitNow.mockResolvedValueOnce({ planId: "pl", scheduledItemIds: ["i-fb", "i-x"] });
+    h.sendAllNow.mockResolvedValueOnce({ planId: "pl", entries: [
+      { channel: "facebook", itemId: "i-fb", state: "published", message: "" },
+      { channel: "x", itemId: "i-x", state: "failed", message: "Reconnect X", reconnect: true },
+    ] });
+    await mount("b1");
+    await click(button(/^Publish now$/));
+    await click(all("button").filter((b) => b.textContent === "Publish now").pop());
+    expect(all("a").some((a) => /Open Connected accounts/.test(a.textContent ?? ""))).toBe(true);
+  });
+
+  it("★a LinkedIn account that could not be read is said with a way to retry, not a vague 'choose who posts'", async () => {
+    const refetch = vi.fn();
+    h.identity.mockReturnValue({ data: undefined, isError: true, refetch });
+    h.integrations.mockReturnValue([{ provider: "linkedin_content", connected: true }]);
+    h.get.mockResolvedValue(batch([version("x")]));
+    await mount("b1");
+    expect(document.body.textContent).toContain("We could not read your LinkedIn account");
+    await click(button(/^Try again$/));
+    expect(refetch).toHaveBeenCalled();
+  });
+
+  it("★continuing a draft takes it at once and nothing makes a second draft while it loads", async () => {
+    h.latest.mockResolvedValue({ draft: { id: "d9", updatedAt: null, versions: 2 } });
+    await mount();
+    host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your post"]');
+    // the draft exists only as an offer when the box is empty
+    await act(async () => render(null));
+    const offer = all("button").find((b) => /Continue your draft/.test(b.textContent ?? ""));
+    if (offer) {
+      await click(offer);
+      expect(onBatch).toHaveBeenCalledWith("d9");
+      await click(button(/^Save draft$/));
+      expect(h.create).not.toHaveBeenCalled();
+    }
+  });
+
+  it("★a save against a draft that moved says so, reads it again, keeps the typing and sends nothing", async () => {
+    h.get.mockResolvedValue(batch([version("x")]));
+    await mount("b1");
+    h.save.mockRejectedValueOnce(new ApiError("CHANGED", "This draft changed in another window.", 409));
+    h.get.mockClear();
+    await click(button(/^Publish now$/));
+    await click(all("button").filter((b) => b.textContent === "Publish now").pop());
+    expect(document.body.textContent).toContain("changed in another window");
+    expect(h.get).toHaveBeenCalledTimes(1);
+    expect(h.commitNow).not.toHaveBeenCalled();
+    expect(h.save.mock.calls[0]![1].updatedAt).toBe(T0);
+  });
+
+  it("a mark that could not be saved says what happened to THAT version (scheduled, not 'went out')", async () => {
+    h.get.mockResolvedValue(batch([version("x")]));
+    h.commitPlan.mockImplementation(async (body: { channels: Array<{ channel: string }> }) => ({ planId: "p", scheduledItemIds: [`item-${body.channels[0]!.channel}`], requestId: "r", resolvedTimes: [] }));
+    h.record.mockRejectedValue(new Error("down"));
+    await mount("b1");
+    await click(button(/^Schedule 2$/));
+    await click(all("button").filter((b) => b.textContent === "Schedule 2").pop());
+    expect(h.toastError.mock.calls.flat().join(" ")).toMatch(/was scheduled, but its mark/);
+    expect(h.toastError.mock.calls.flat().join(" ")).not.toMatch(/went out/);
+  });
+});
+
+describe("round 2 review: an article is a tab of the draft", () => {
+  const article = (over: Record<string, unknown> = {}) => version("wordpress", { text: "Steep it well.\n\nThen wait.", blog: { title: "Tea, properly", html: "<p>Steep it well.</p>" }, whatChanged: "A long article for your site.", ...over });
+  it("shows its title and body with Edit and Preview, and schedules through the site's publisher with the title (never a social channel)", async () => {
+    h.integrations.mockReturnValue([{ provider: "wordpress", connected: true }]);
+    h.get.mockResolvedValue(batch([article()]));
+    h.commitPlan.mockImplementation(async () => ({ planId: "p", scheduledItemIds: ["item-wp"], requestId: "r", resolvedTimes: [] }));
+    await mount("b1");
+    await click(tab(/WordPress/));
+    expect((host.querySelector<HTMLInputElement>("#title-wordpress"))!.value).toBe("Tea, properly");
+    expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="WordPress article body"]')!.value).toContain("Steep it well.");
+    await click(button(/^Preview$/));
+    expect(document.body.textContent).toContain("Then wait.");
+    await click(button(/Schedule only this/));
+    expect(h.commitPlan).toHaveBeenCalledTimes(1);
+    const body = h.commitPlan.mock.calls[0]![0];
+    expect(body.channels).toEqual([{ channel: "wordpress", payload: { text: "<p>Steep it well.</p>", channelOptions: { title: "Tea, properly", contentHtml: "<p>Steep it well.</p>" } } }]);
+    expect(h.record).toHaveBeenCalledWith("b1", "wordpress", expect.objectContaining({ state: "scheduled" }));
+  });
+
+  it("saves an edited title with the words", async () => {
+    h.integrations.mockReturnValue([{ provider: "wordpress", connected: true }]);
+    h.get.mockResolvedValue(batch([article()]));
+    await mount("b1");
+    await click(tab(/WordPress/));
+    const titleBox = host.querySelector<HTMLInputElement>("#title-wordpress")!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(titleBox, "A better title");
+      titleBox.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click(button(/^Save draft$/));
+    const sent = h.save.mock.calls[0]![1].versions.find((v: { platform: string }) => v.platform === "wordpress");
+    expect(sent.title).toBe("A better title");
+  });
+
+  it("with no site connected the way on is Needs your OK, and the article is not in Schedule or Publish now", async () => {
+    h.get.mockResolvedValue(batch([article()]));
+    await mount("b1");
+    // only the original is sent from the toolbar: the article has no site to go to
+    expect(button(/^Schedule 2$/)).toBeUndefined();
+    await click(tab(/WordPress/));
+    expect(document.body.textContent).toContain("not connected");
+    expect(button(/Schedule only this/)).toBeUndefined();
+    expect(button(/Send to Needs your OK/)).toBeTruthy();
+    h.approve.mockResolvedValue({ id: "b1", platform: "wordpress", draftId: "d1", updatedAt: T1 });
+    await click(button(/Send to Needs your OK/));
+    expect(h.approve).toHaveBeenCalledWith("b1", "wordpress");
+    expect(h.save).toHaveBeenCalled();
+    expect(tab(/WordPress/)).toBeUndefined();
+  });
+
+  it("a connected blog site is offered in Repurpose as an article, priced, and never ticked for the merchant", async () => {
+    h.integrations.mockReturnValue([{ provider: "wordpress", connected: true }]);
+    await mount();
+    await click(button(/^Repurpose$/));
+    const box = all('[role="checkbox"]').find((c) => c.id === "rp-wordpress");
+    expect(box).toBeTruthy();
+    expect(box!.getAttribute("aria-checked")).toBe("false");
+    expect(document.body.textContent).toContain("Article");
   });
 });

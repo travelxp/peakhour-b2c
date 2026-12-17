@@ -2,8 +2,7 @@
 
 import { Button } from "@/components/ui/button";
 import { ChannelLogo } from "@/components/console/channel-logo";
-import { channelName } from "@/lib/channel-catalogue";
-import { CREATE_ORDER } from "@/lib/content-create-versions";
+import { CREATE_ORDER, versionName } from "@/lib/content-create-versions";
 import type { Session } from "./use-create-session";
 
 const WORD = { draft: "Not scheduled", scheduled: "Scheduled", published: "Published", failed: "Did not go out" } as const;
@@ -24,7 +23,7 @@ export function WhereCard({ s, onAdd, onOpen }: { s: Session; onAdd: (channel: s
           <li key={v.platform} className="flex items-center gap-2 text-sm">
             <ChannelLogo channel={v.platform} size={16} />
             <button type="button" onClick={() => onOpen(v.platform)} className="min-w-0 flex-1 text-left hover:underline">
-              <span className="block font-medium">{channelName(v.platform)}</span>
+              <span className="block font-medium">{versionName(v.platform)}</span>
               <span className="block text-xs text-muted-foreground">
                 {v.state === "draft" ? (v.time ? new Date(v.time).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : WORD.draft) : WORD[v.state]}
               </span>
@@ -42,8 +41,8 @@ export function WhereCard({ s, onAdd, onOpen }: { s: Session; onAdd: (channel: s
               return (
                 <li key={c} className="flex items-center gap-2 text-sm">
                   <ChannelLogo channel={c} size={16} />
-                  <span className="min-w-0 flex-1">{channelName(c)}</span>
-                  <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => onAdd(c)} aria-label={`${skip ? "Add anyway" : "Add"} ${channelName(c)}`}>
+                  <span className="min-w-0 flex-1">{versionName(c)}</span>
+                  <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => onAdd(c)} aria-label={`${skip ? "Add anyway" : "Add"} ${versionName(c)}`}>
                     {skip ? "Add anyway" : "Add"}
                   </Button>
                 </li>

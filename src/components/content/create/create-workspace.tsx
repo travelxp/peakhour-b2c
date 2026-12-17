@@ -7,11 +7,10 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ChannelLogo } from "@/components/console/channel-logo";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
-import { channelName } from "@/lib/channel-catalogue";
 import { bestTimeLine } from "@/lib/scheduler/best-times";
 import { detectTimezone } from "@/lib/scheduler/format";
 import { useBestTimes } from "@/components/scheduler/use-best-times";
-import { isStale, popFootnote, popTitle, scheduleCount, schedulable, timeProblem, type PageVersion } from "@/lib/content-create-versions";
+import { isStale, popFootnote, popTitle, scheduleCount, schedulable, timeProblem, xPriceKnown, type PageVersion, versionName } from "@/lib/content-create-versions";
 import { cn } from "@/lib/utils";
 import { RepurposePicker } from "./repurpose-picker";
 import { VersionPanel } from "./version-panel";
@@ -24,6 +23,7 @@ const NOTICE_TONE = { good: "border-success bg-success/10", info: "border-state-
 /** The small box under Schedule or Publish now: only when pressed, only the versions not yet scheduled, each with its time, and what it costs. */
 function ConfirmBox({ kind, targets, problem, xPeaks, busy, onConfirm }: { kind: "sch" | "pub"; targets: PageVersion[]; problem: (v: PageVersion) => string | null; xPeaks: number | null | undefined; busy: boolean; onConfirm: () => void }) {
   const bad = targets.map((v) => ({ v, why: problem(v) })).filter((x) => x.why);
+  const hasX = targets.some((v) => v.platform === "x");
   return (
     <div className="space-y-3">
       <h3 className="text-sm font-semibold">{popTitle(kind, targets.length)}</h3>
@@ -31,14 +31,14 @@ function ConfirmBox({ kind, targets, problem, xPeaks, busy, onConfirm }: { kind:
         {targets.map((v) => (
           <li key={v.platform} className="flex items-center gap-2">
             <ChannelLogo channel={v.platform} size={14} />
-            <span className="flex-1">{channelName(v.platform)}</span>
+            <span className="flex-1">{versionName(v.platform)}</span>
             {kind === "sch" && <span className="text-xs text-muted-foreground">{v.time.replace("T", " ")}</span>}
           </li>
         ))}
       </ul>
-      {bad.map(({ v, why }) => <p key={v.platform} role="alert" className="text-xs text-destructive-on-tint">{channelName(v.platform)}: {why}</p>)}
-      <p className="text-xs text-muted-foreground">{popFootnote(kind, xPeaks ?? null, targets.some((v) => v.platform === "x"))}</p>
-      <Button size="sm" disabled={busy || bad.length > 0 || targets.length === 0} onClick={onConfirm}>
+      {bad.map(({ v, why }) => <p key={v.platform} role="alert" className="text-xs text-destructive-on-tint">{versionName(v.platform)}: {why}</p>)}
+      <p className="text-xs text-muted-foreground">{popFootnote(kind, xPeaks, hasX)}</p>
+      <Button size="sm" disabled={busy || bad.length > 0 || targets.length === 0 || !xPriceKnown(xPeaks, hasX)} onClick={onConfirm}>
         {kind === "sch" ? scheduleCount(targets.length) : "Publish now"}
       </Button>
     </div>
@@ -69,7 +69,8 @@ export function CreateWorkspace({ seedText, seedLabel, batchParam, onBatch }: { 
 
   const tabId = (v: PageVersion) => (v.original ? "original" : v.platform);
   const current = active === "repurpose" ? null : (s.all.find((v) => tabId(v) === active) ?? s.original);
-  const targets = schedulable(s.all).filter((v) => v.original ? s.text.trim() !== "" : true);
+  // an article is sent only to a site that is connected (otherwise its way on is Needs your OK on its own tab)
+  const targets = schedulable(s.all).filter((v) => (v.original ? s.text.trim() !== "" : true) && (!v.blog || s.blogConnected.includes(v.platform)));
   const now = new Date();
   const schProblem = (v: PageVersion) => s.problems(v)[0] ?? timeProblem(v.time, now);
   const pubProblem = (v: PageVersion) => s.problems(v)[0] ?? null;
@@ -117,8 +118,10 @@ export function CreateWorkspace({ seedText, seedLabel, batchParam, onBatch }: { 
       {s.notice && (
         <div role="status" className={cn("flex flex-wrap items-center gap-2 rounded-lg border px-3.5 py-2.5 text-sm", NOTICE_TONE[s.notice.tone])}>
           <span className="min-w-0 flex-1"><strong className="font-semibold">{s.notice.bold}</strong> {s.notice.rest}</span>
+          {s.notice.reload && <Button size="sm" variant="outline" disabled={busy} onClick={() => void s.reload()}>Load them again</Button>}
+          {s.notice.reconnect && <Button size="sm" variant="outline" asChild><Link href="/dashboard/settings/integrations">Open Connected accounts</Link></Button>}
           {s.notice.retry?.map((p) => (
-            <Button key={p} size="sm" variant="outline" disabled={busy} onClick={() => void s.retry(p)}>Try {channelName(p)} again</Button>
+            <Button key={p} size="sm" variant="outline" disabled={busy} onClick={() => void s.retry(p)}>Try {versionName(p)} again</Button>
           ))}
           <Button size="icon" variant="ghost" className="size-7" aria-label="Dismiss" onClick={s.dismissNotice}><X className="size-4" aria-hidden /></Button>
         </div>
@@ -129,6 +132,14 @@ export function CreateWorkspace({ seedText, seedLabel, batchParam, onBatch }: { 
           Everything is published.
           <Button size="sm" variant="outline" onClick={() => { s.startNew(); setActive("original"); }}>Write another post</Button>
         </p>
+      )}
+
+      {s.linkedin.failed && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-warning bg-warning/10 px-3.5 py-2.5 text-sm">
+          <span className="min-w-0 flex-1"><strong className="font-semibold">We could not read your LinkedIn account.</strong> LinkedIn cannot be posted to until we can.</span>
+          <Button size="sm" variant="outline" onClick={s.linkedin.retry}>Try again</Button>
+          <Button size="sm" variant="outline" asChild><Link href="/dashboard/settings/integrations">Open Connected accounts</Link></Button>
+        </div>
       )}
 
       {hasLinkedIn && s.linkedin.options.length > 1 && (
@@ -157,7 +168,7 @@ export function CreateWorkspace({ seedText, seedLabel, batchParam, onBatch }: { 
                   className={cn("-mb-px inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-sm", on ? "border-foreground font-semibold" : "border-transparent text-muted-foreground hover:text-foreground")}
                 >
                   <ChannelLogo channel={v.platform} size={14} />
-                  {v.original ? `${channelName(v.platform)} (original)` : channelName(v.platform)}
+                  {v.original ? `${versionName(v.platform)} (original)` : versionName(v.platform)}
                   {stale && <span role="img" aria-label="Written from an older original" className="size-2 rounded-full bg-warning" />}
                 </button>
               );

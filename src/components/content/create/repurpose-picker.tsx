@@ -6,8 +6,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { ChannelLogo } from "@/components/console/channel-logo";
 import { StatusPill } from "@/components/console/status-pill";
 import { PriceButton } from "@/components/console/price-button";
-import { channelName } from "@/lib/channel-catalogue";
 import { useRepurposeQuote } from "@/hooks/use-repurpose-quote";
+import { versionName } from "@/lib/content-create-versions";
 import type { Session } from "./use-create-session";
 
 interface Candidate {
@@ -29,9 +29,12 @@ export function RepurposePicker({ s, preset, onDone }: { s: Session; preset: str
     const out: Candidate[] = s.fit.rows
       .filter((r) => !taken.has(r.channel))
       .map((r) => ({ channel: r.channel, word: r.word, tone: r.band === "green" ? "ok" : r.band === "amber" ? "gold" : "med", ...(r.rationale ? { note: r.rationale } : {}), recommended: r.recommended }));
-    // ★Blog articles are not written here: they are long pieces reviewed in Needs your OK, and Create refuses them whole.
+    // A connected blog site gets an article as one more version (its own tab: title and body), priced as an article. It is never ticked for the merchant.
+    for (const channel of s.blogConnected) {
+      if (!taken.has(channel)) out.push({ channel, word: "Article", tone: "med", note: "A long article for your site, written from this post.", recommended: false });
+    }
     return out;
-  }, [s.fit.rows, taken]);
+  }, [s.fit.rows, s.blogConnected, taken]);
 
   const [choices, setChoices] = useState<Record<string, boolean>>({});
   const ticked = candidates.filter((c) => (c.channel in choices ? choices[c.channel] : preset.includes(c.channel) || (preset.length === 0 && c.recommended))).map((c) => c.channel);
@@ -65,7 +68,7 @@ export function RepurposePicker({ s, preset, onDone }: { s: Session; preset: str
                 </span>
                 {c.note && <span className="block text-xs text-muted-foreground">{c.note}</span>}
               </label>
-              <span className="shrink-0 text-sm tabular-nums text-muted-foreground" aria-label={`${channelName(c.channel)} price`}>
+              <span className="shrink-0 text-sm tabular-nums text-muted-foreground" aria-label={`${versionName(c.channel)} price`}>
                 {price === undefined ? (priceList.unavailable ? "Price unavailable" : "...") : price === 0 ? "Free" : `${price.toLocaleString("en-US")} Peaks`}
               </span>
             </li>

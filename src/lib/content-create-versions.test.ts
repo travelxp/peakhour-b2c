@@ -7,6 +7,10 @@ import {
   originalChannel,
   originalHash,
   popFootnote,
+  xPriceKnown,
+  articleHtml,
+  blogChannelEntry,
+  blogProblems,
   popTitle,
   resultLine,
   scheduleCount,
@@ -22,7 +26,7 @@ import type { CreateVersionDto } from "@/lib/api/content-create";
 
 const dto = (over: Partial<CreateVersionDto> = {}): CreateVersionDto => ({
   platform: "x", original: false, text: "hi", thread: null, whatChanged: null, hashtags: [], firstComment: null, mediaUrls: [], state: "draft",
-  writtenFromHash: null, edited: false, scheduledItemId: null, scheduledAt: null, failReason: null, ...over,
+  writtenFromHash: null, edited: false, scheduledItemId: null, scheduledAt: null, failReason: null, blog: null, ...over,
 });
 
 describe("which channel the original goes to", () => {
@@ -116,7 +120,15 @@ describe("the words on the buttons", () => {
   });
   it("shows an X price only when there is an X version and the api gave one", () => {
     expect(popFootnote("pub", 280, true)).toContain("280");
-    expect(popFootnote("pub", null, true)).toMatch(/free/);
+    expect(popFootnote("pub", 0, true)).toMatch(/free/);
+    // ★never "free" for an X price that is unknown
+    expect(popFootnote("pub", null, true)).toMatch(/X price could not be read/);
+    expect(popFootnote("pub", null, true)).not.toMatch(/free/);
+    expect(popFootnote("sch", undefined, true)).not.toMatch(/free/);
+    expect(xPriceKnown(null, true)).toBe(false);
+    expect(xPriceKnown(undefined, true)).toBe(false);
+    expect(xPriceKnown(0, true)).toBe(true);
+    expect(xPriceKnown(null, false)).toBe(true);
     expect(popFootnote("sch", 280, false)).not.toContain("280");
   });
   it("says who took it and who did not, and nothing when nothing happened", () => {
@@ -137,5 +149,21 @@ describe("reading the api's rows", () => {
   it("shows a scheduled version at the time it was scheduled for", () => {
     const at = new Date(2026, 11, 25, 9, 30);
     expect(toPageVersions([dto({ state: "scheduled", scheduledAt: at.toISOString() })], now)[0]!.time).toBe("2026-12-25T09:30");
+  });
+});
+
+describe("an article is a version", () => {
+  const article = { platform: "wordpress", text: "Para one.\n\nPara <two>", blog: { title: "Tea guide", html: "<h2>Steep</h2><p>writer markup</p>" }, dirty: false, edited: false };
+  it("goes to its site's publisher with its title and body markup; the writer's markup stays until the merchant edits the words", () => {
+    const [c] = blogChannelEntry(article);
+    expect(c).toMatchObject({ channel: "wordpress", payload: { text: "<h2>Steep</h2><p>writer markup</p>", channelOptions: { title: "Tea guide", contentHtml: "<h2>Steep</h2><p>writer markup</p>" } } });
+    const [edited] = blogChannelEntry({ ...article, dirty: true });
+    expect(edited!.payload.channelOptions).toMatchObject({ contentHtml: "<p>Para one.</p>\n<p>Para &lt;two&gt;</p>" });
+    expect(articleHtml("a\nb")).toBe("<p>a<br>b</p>");
+  });
+  it("needs a title and words", () => {
+    expect(blogProblems(article)).toEqual([]);
+    expect(blogProblems({ ...article, blog: { title: "  ", html: "" } })).toEqual(["Give the article a title."]);
+    expect(blogProblems({ ...article, text: " " })).toEqual(["The article has no words."]);
   });
 });

@@ -1,6 +1,7 @@
 import { buildChannels, channelProblems, type LinkedInAuthorChoice, type MediaItem } from "@/lib/content-create";
 import { PLATFORM_LIMITS } from "@/components/composer/types";
 import { isComposeChannel, type ComposeChannel } from "@/lib/compose-channel";
+import { channelName } from "@/lib/channel-catalogue";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
 import type { CreateVersionDto, CreateVersionState } from "@/lib/api/content-create";
 import type { CommitPlanRequest } from "@/lib/scheduler/types";
@@ -15,10 +16,38 @@ import type { CommitPlanRequest } from "@/lib/scheduler/types";
 
 /** The channels Create can write and send to, in the order the page lists them. */
 export const CREATE_ORDER: readonly ComposeChannel[] = ["linkedin", "instagram", "facebook", "x", "threads"];
-/** Blog channels: Repurpose writes an article for them, and it is reviewed in Needs your OK (a draft in the content library, not a scheduled post). */
+/** Blog channels: Repurpose writes an article for them, as one more version of the draft (its own tab: title and body). It goes out through the site's own publisher, or waits in Needs your OK when no site is connected. */
 export const BLOG_CHANNELS = ["wordpress", "shopify"] as const;
 
+/** The article's body as the site will show it: the words as escaped paragraphs (the api makes the same markup, so what is sent is what was saved). */
+export function articleHtml(text: string): string {
+  const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return text
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((p) => `<p>${esc(p).replace(/\n/g, "<br>")}</p>`)
+    .join("\n");
+}
+
+/** What stops an article from going out, in plain words. Empty means it can go. */
+export function blogProblems(v: Pick<PageVersion, "text" | "blog">): string[] {
+  const out: string[] = [];
+  if (!v.blog?.title.trim()) out.push("Give the article a title.");
+  if (!v.text.trim()) out.push("The article has no words.");
+  return out;
+}
+
+/** The scheduler entry for an article: the site's own publisher takes the title and the body markup. A body the merchant has not touched is the writer's own markup. */
+export function blogChannelEntry(v: Pick<PageVersion, "platform" | "text" | "blog" | "dirty" | "edited">): CommitPlanRequest["channels"] {
+  const html = v.dirty || v.edited || !v.blog?.html ? articleHtml(v.text) : v.blog.html;
+  return [{ channel: v.platform, payload: { text: html, channelOptions: { title: (v.blog?.title ?? "").trim(), contentHtml: html } } }];
+}
+
 export const isBlogChannel = (channel: string): boolean => (BLOG_CHANNELS as readonly string[]).includes(channel);
+
+/** A channel as the merchant says it: an app's name, or the blog site's ("WordPress", "Shopify blog"). */
+export const versionName = (channel: string): string => (channel === "wordpress" ? "WordPress" : channel === "shopify" ? "Shopify blog" : channelName(channel));
 
 /** The channel the original is posted on: the first connected one in page order. Null when none is connected. */
 export function originalChannel(connected: readonly ComposeChannel[]): ComposeChannel | null {
@@ -132,11 +161,17 @@ export const scheduleCount = (n: number): string => (n > 1 ? `Schedule ${n}` : "
 export const popTitle = (kind: "sch" | "pub", n: number): string => (kind === "sch" ? `Schedule ${n} version${n === 1 ? "" : "s"}?` : `Publish ${n} version${n === 1 ? "" : "s"} now?`);
 
 /** The line under the list: it is public, as written, and what it costs. Scheduling and publishing use the text as written and are free, X aside only when the api prices it. */
-export function popFootnote(kind: "sch" | "pub", xPeaks: number | null, hasX: boolean): string {
+export function popFootnote(kind: "sch" | "pub", xPeaks: number | null | undefined, hasX: boolean): string {
   const when = kind === "sch" ? "at those times" : "at once";
+  // ★NEVER "free" for an X post whose price is not known: unreadable and still-loading are said, and the box keeps its button off (`xPriceKnown`)
+  if (hasX && xPeaks === null) return `Public ${when}, as written · the X price could not be read`;
+  if (hasX && xPeaks === undefined) return `Public ${when}, as written · reading the X price`;
   const cost = hasX && xPeaks ? `the X post uses ${xPeaks.toLocaleString("en-US")} Peaks, the rest are free` : "free";
   return `Public ${when}, as written · ${cost}`;
 }
+
+/** The X price is known (a number, zero included) or there is no X post in the press: only then may the box send. */
+export const xPriceKnown = (xPeaks: number | null | undefined, hasX: boolean): boolean => !hasX || typeof xPeaks === "number";
 
 /** The one line above the tabs after Publish now. `failed` are the channel names that did not take it. */
 export function resultLine(published: readonly string[], failed: readonly string[]): { tone: "good" | "info"; bold: string; rest: string } | null {
