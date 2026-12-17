@@ -30,7 +30,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { flexRender } from "@tanstack/react-table";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { CONTENT_FETCH_LIMIT, ContentStats, GapAnalysis } from "./_components/shared";
-import { AdScoreBar, ArticleCard, KpiCard } from "./_components/cards";
+import { AdScoreBar, ArticleCard } from "./_components/cards";
+import { OldIssuesCard } from "./_components/old-issues";
 
 // The Intelligence tab is not the first one shown, so its charts load on demand.
 const SectorHeatmap = dynamic(() => import("./_components/insight-charts").then((m) => m.SectorHeatmap));
@@ -101,7 +102,7 @@ export default function ContentPage() {
     // On success we navigate away, so no need to clear creatingDraft.
   }
 
-  const { data: stats, isLoading: statsLoading } = useQuery({
+  const { data: stats, isLoading: statsLoading, isError: statsError, refetch: refetchStats } = useQuery({
     queryKey: ["content-stats"],
     queryFn: () => api.get<ContentStats>("/v1/content/stats"),
   });
@@ -259,7 +260,7 @@ export default function ContentPage() {
     <TooltipProvider>
       <ChannelPage
         channel="beehiiv"
-        description="Your past newsletters, sorted by topic and rated for how well they would work as ads."
+        description="Your past newsletters, sorted by topic and given an ad rating (Peakhour's guess). From Beehiiv."
         headerActions={
             <>
             <Button
@@ -358,34 +359,8 @@ export default function ContentPage() {
       >
         {(section) => (
         <>
-        {/* KPI Strip */}
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <KpiCard
-            title="Issues"
-            value={stats?.total}
-            subtitle={stats ? `from ${stats.total > 0 ? "Beehiiv" : "no source"}` : undefined}
-            loading={statsLoading}
-          />
-          <KpiCard
-            title="Sorted by topic"
-            value={stats ? `${stats.taggedPercent}%` : undefined}
-            subtitle={stats ? `${stats.tagged} of ${stats.total} articles` : undefined}
-            loading={statsLoading}
-          />
-          <KpiCard
-            title="Ready to reuse"
-            value={stats ? `${stats.contentReadinessScore}` : undefined}
-            subtitle="Out of 100"
-            loading={statsLoading}
-            progress={stats?.contentReadinessScore}
-          />
-          <KpiCard
-            title="Good for ads"
-            value={stats?.highPotential}
-            subtitle={`Rated 7 or more out of 10 (average ${stats?.avgAdScore ?? "—"})`}
-            loading={statsLoading}
-          />
-        </div>
+        {/* Your old issues: three plain counts (no weighted score), then the one line that the ad rating is a guess */}
+        <OldIssuesCard stats={stats} loading={statsLoading} error={statsError} onRetry={() => void refetchStats()} />
 
         {/* Tabs */}
           {/* ── Issues Tab ─────────────────────────────────── */}

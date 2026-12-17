@@ -17,10 +17,16 @@ export interface ContentStats {
    *  the targeted re-analyse button targets. */
   incomplete?: number;
   highPotential: number;
-  avgAdScore: number;
+  /** Issues Peakhour gave an ad rating; the rest are "not rated". */
+  rated?: number;
+  /** Issues that stay useful all year ("good to reuse"). */
+  evergreen?: number;
+  /** null when nothing is rated yet. */
+  avgAdScore: number | null;
   evergreenPercent: number;
   sectorDiversity: number;
-  contentReadinessScore: number;
+  /** Kept by the api; the page no longer shows the weighted score. */
+  contentReadinessScore?: number;
   shelfLifeDistribution: Record<string, number>;
   sentimentDistribution: Record<string, number>;
 }
@@ -31,7 +37,7 @@ export interface GapAnalysis {
   highPotentialUnused: {
     contentId: string;
     contentTitle: string;
-    adPotential: { score: number; bestAngle?: string; bestHook?: string };
+    adPotential: { score?: number; bestAngle?: string; bestHook?: string };
     sectors: { name: string; weight: number }[];
   }[];
   keywordFrequency: { _id: string; count: number }[];

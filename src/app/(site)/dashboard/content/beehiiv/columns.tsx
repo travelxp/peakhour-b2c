@@ -28,6 +28,7 @@ import {
 import { Info, Loader2, RefreshCw, Share2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
+import { adRatingText } from "./_components/old-issues";
 
 /**
  * Per-row Re-analyse button. Wired to POST /v1/content/drafts/:id/retag
@@ -196,8 +197,11 @@ export interface Draft {
     shelfLifeRationale?: string;
     urgency?: number;
     urgencyRationale?: string;
-    adPotentialScore: number;
+    /** Peakhour's guess, 1 to 10. Absent = "not rated": the model gave no score (never a made-up 5). */
+    adPotentialScore?: number;
     adPotentialAngle?: string;
+    /** Why the issue would make a good ad (the reason behind the guess). */
+    adPotentialWhy?: string;
     topKeywords: string[];
     audienceRelevance: { segment: string; relevance: number }[];
   } | null;
@@ -522,9 +526,11 @@ export function getContentColumns(
   },
   {
     id: "adScore",
-    accessorFn: (row) => row.tags?.adPotentialScore ?? 0,
+    // "Not rated" is skipped by the sort (always last), never read as 0
+    accessorFn: (row) => row.tags?.adPotentialScore ?? undefined,
+    sortUndefined: "last",
     header: ({ column }) => (
-      <DataTableColumnHeader column={column} title="Ad Score" />
+      <DataTableColumnHeader column={column} title="Ad rating (guess)" />
     ),
     cell: ({ row }) => {
       const score = row.original.tags?.adPotentialScore;
@@ -568,7 +574,7 @@ export function getContentColumns(
             </Tooltip>
           );
         }
-        return <span className="text-xs text-muted-foreground">Not scored</span>;
+        return <span className="text-xs text-muted-foreground">Not rated</span>;
       }
       const color =
         score >= 8
@@ -591,8 +597,9 @@ export function getContentColumns(
               <span className="text-xs">{score}</span>
             </div>
           </TooltipTrigger>
-          <TooltipContent>
-            <p>Ad Potential Score: {score}/10</p>
+          <TooltipContent className="max-w-xs">
+            <p>{adRatingText(score)}</p>
+            {row.original.tags?.adPotentialWhy ? <p className="mt-1">{row.original.tags.adPotentialWhy}</p> : null}
           </TooltipContent>
         </Tooltip>
       );

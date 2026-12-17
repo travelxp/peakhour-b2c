@@ -57,7 +57,7 @@ interface FullArticle {
     shelfLife: string;
     audienceRelevance: { segment: string; relevance: number; whyRelevant?: string }[];
     adPotential: {
-      score: number;
+      score?: number;
       bestAngle?: string;
       bestHook?: string;
       bestStat?: string;
@@ -423,23 +423,27 @@ export default function ArticleDetailPage() {
               {/* Ad Potential Card */}
               <Card className="border-2 border-primary/20">
                 <CardHeader className="pb-3">
-                  <CardTitle className="text-lg">Ad Potential</CardTitle>
+                  <CardTitle className="text-lg">Ad rating (guess)</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-4">
-                  {/* Score */}
-                  <div className="text-center">
-                    <div className="text-4xl font-bold">
-                      {t.adPotential?.score ?? "—"}
-                      <span className="text-lg text-muted-foreground font-normal">
-                        /10
-                      </span>
+                  {/* Score: Peakhour's guess from reading the issue. No score = "Not rated", never 0 or 5. */}
+                  {typeof t.adPotential?.score === "number" ? (
+                    <div className="text-center">
+                      <div className="text-4xl font-bold">
+                        {t.adPotential.score}
+                        <span className="text-lg text-muted-foreground font-normal">
+                          /10
+                        </span>
+                      </div>
+                      <Progress
+                        value={t.adPotential.score * 10}
+                        aria-label="Ad rating, Peakhour's guess"
+                        className="h-2 mt-2"
+                      />
                     </div>
-                    <Progress
-                      value={(t.adPotential?.score ?? 0) * 10}
-                      aria-label="Ad potential"
-                      className="h-2 mt-2"
-                    />
-                  </div>
+                  ) : (
+                    <p className="text-center text-lg font-medium text-muted-foreground">Not rated</p>
+                  )}
 
                   <Separator />
 
