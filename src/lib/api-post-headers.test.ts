@@ -88,7 +88,7 @@ vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
 // the first run of this file did.
 process.env.NEXT_PUBLIC_API_URL = "https://api.test";
 
-const { api, clearCsrfToken } = await import("./api");
+const { api, clearCsrfToken, whileKeepalive } = await import("./api");
 
 function headersOf(index = 0): Record<string, string> {
   const raw = h.calls[index]!.headers;
@@ -196,5 +196,14 @@ describe("★★the caller CSRF header is stripped even when we hold none (round
     const csrfKeys = Object.keys(retry).filter((k) => k.toLowerCase() === "x-csrf-token");
     expect(csrfKeys).toHaveLength(1);
     expect(headersOf(1)["x-csrf-token"]).toBe("csrf-real");
+  });
+});
+
+describe("whileKeepalive: a reply posted as the tab closes", () => {
+  it("asks the browser to finish the send (keepalive) only inside it", async () => {
+    await whileKeepalive(() => api.post("/v1/x", { a: 1 }));
+    await api.post("/v1/x", { a: 2 });
+    expect(h.calls[0]!.init.keepalive).toBe(true);
+    expect(h.calls[1]!.init.keepalive).toBeUndefined();
   });
 });
