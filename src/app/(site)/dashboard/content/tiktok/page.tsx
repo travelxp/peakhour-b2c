@@ -181,7 +181,8 @@ function Ready({ broken }: { broken: boolean }) {
 
 function Row({ item, highlighted, onFinish }: { item: ScheduledItemDto; highlighted: boolean; onFinish: () => void }) {
   const view = tiktokStatusView(item);
-  const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" }).format(new Date(item.createdAt));
+  const made = new Date(item.createdAt);
+  const day = Number.isNaN(made.getTime()) ? "" : new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" }).format(made);
   return (
     <li id={`tiktok-item-${item._id}`} className={`flex flex-wrap items-start gap-3 px-4 py-2.5 ${highlighted ? "bg-muted/50" : ""}`} data-highlighted={highlighted ? "true" : undefined}>
       <span className="min-w-0 flex-1">
@@ -189,7 +190,7 @@ function Row({ item, highlighted, onFinish }: { item: ScheduledItemDto; highligh
           <span className="line-clamp-2 text-sm font-medium">{item.payload.text || "TikTok post with no caption"}</span>
           <StatusPill tone={TONE[view.tone]}>{view.label}</StatusPill>
         </span>
-        <span className="block text-xs text-muted-foreground">{day} · {isVideoItem(item) ? "video" : "photos"}</span>
+        <span className="block text-xs text-muted-foreground">{[day, isVideoItem(item) ? "video" : "photos"].filter(Boolean).join(" · ")}</span>
         <span className="block text-xs text-muted-foreground">{view.detail}</span>
       </span>
       {view.action !== null ? (

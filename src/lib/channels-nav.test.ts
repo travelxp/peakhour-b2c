@@ -24,4 +24,19 @@ describe("which channels the sidebar and each page treat as connected", () => {
     expect(connectedProviders(rows).has("facebook_pages")).toBe(true);
     expect(channelHealth(fbOnly(), "linkedin_content")).toBe("none");
   });
+
+  it("a Facebook-only login that needs reconnecting does not make Instagram or WhatsApp look broken, but Facebook is", () => {
+    const rows = fbOnly("needs_reauth").map((r) => (r.provider === "facebook" ? { ...r, connected: false } : r));
+    const set = connectedProviders(rows);
+    expect(set.has("instagram")).toBe(false);
+    expect(set.has("whatsapp")).toBe(false);
+    expect(channelHealth(rows, "instagram")).toBe("none");
+    expect(channelHealth(rows, "whatsapp")).toBe("none");
+    expect(channelHealth(rows, "facebook_pages")).toBe("broken");
+  });
+
+  it("an Instagram account on the Page makes a reconnecting login broken for Instagram too", () => {
+    const rows = [{ provider: "facebook", connected: false, status: "needs_reauth", account: { extra: { pages: [{ pageId: "1", instagramAccountId: "9" }] } } } as ContentHubIntegration];
+    expect(channelHealth(rows, "instagram")).toBe("broken");
+  });
 });

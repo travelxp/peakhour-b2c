@@ -92,7 +92,7 @@ export const CHANNEL_VIEWS: Record<ChannelPageKey, ChannelView> = {
   },
 };
 
-export const isChannelPageKey = (v: string): v is ChannelPageKey => v in CHANNEL_VIEWS;
+export const isChannelPageKey = (v: string): v is ChannelPageKey => Object.hasOwn(CHANNEL_VIEWS, v);
 
 /** What a Threads or TikTok page says in place of numbers. */
 export const GAP_NOTE: Partial<Record<ChannelPageKey | "tiktok", string>> = {
@@ -274,7 +274,7 @@ export function postMeta(p: ChannelPost): string {
   return [day, p.hasMedia ? "photo or video" : "text"].filter(Boolean).join(" · ");
 }
 
-/** The link that opens Create with this channel ticked. Create reads `?channel` (follow-up: it ignores it until then and opens as before). */
+/** The link that opens Create with this channel ticked. Create reads `?channel` and ticks it (a key it cannot post to, such as TikTok, ticks nothing). */
 export function newPostHref(channel: string): string {
   return `${CONTENT_CREATE}?${new URLSearchParams({ channel }).toString()}`;
 }

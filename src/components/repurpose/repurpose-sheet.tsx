@@ -352,13 +352,12 @@ export function RepurposeSheet({ open, onOpenChange, source }: Props) {
   function handleSaveAsDraft() {
     // The variants are ALREADY persisted to soc_social_posts by the
     // /v1/content/repurpose call — "Save as draft" is the no-op
-    // confirmation that nothing further is auto-scheduled. The
-    // soc_social_posts surface on each channel's dashboard tab
-    // (e.g. /dashboard/content/linkedin → SuggestedDraftsPanel)
-    // shows the draft awaiting publish.
+    // confirmation that nothing further is auto-scheduled. The drafts
+    // wait in Content > Needs your OK, where they are approved or
+    // scheduled; a channel's page lists published posts only.
     toast.success("Saved as drafts.", {
       description:
-        "Your variants are saved in Peakhour. Open each channel's dashboard tab to publish or schedule them anytime.",
+        "Your variants are saved in Peakhour. Find them in Needs your OK to publish or schedule them anytime.",
     });
     onOpenChange(false);
   }

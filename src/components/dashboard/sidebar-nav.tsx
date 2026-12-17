@@ -262,7 +262,6 @@ export function SidebarNav({
   );
 }
 
-/** One page link in a pillar's list; a page with a `logo` (a channel) draws its official logo first. The "+ Connect a channel" entry is a plain, quieter link. */
 /**
  * A group's links: the channels this business is connected to, plus the page you are on (so a channel you have not connected still lights its row) and the
  * "add" entry. The connected set is read here, so the read happens only while the group is on screen and no other dashboard page pays for it; `override` is
@@ -289,6 +288,7 @@ function Links({ members, providers, activeSub, intentProps }: { members: NavSub
   );
 }
 
+/** One page link in a pillar's list; a page with a `logo` (a channel) draws its official logo first. The "+ Connect a channel" entry is a plain, quieter link. */
 function SubLink({ s, activeSub, intentProps }: { s: NavSub; activeSub: string | undefined; intentProps: (href: string) => NavIntentProps }) {
   return (
     <SidebarMenuSubItem>

@@ -158,6 +158,7 @@ describe("the places that said 'Uses Peaks.'", () => {
     expect(read("components/repurpose/repurpose-sheet.tsx")).toContain("useRepurposeQuote(");
     const studio = read("app/(site)/dashboard/content/whatsapp/templates/page.tsx");
     expect(studio.match(/<ActionCost action="waTemplateStudio"/g)).toHaveLength(3);
+    expect(read("app/(site)/dashboard/content/x/_components/mentions-list.tsx")).toContain('<ActionCost action="xReply"');
   });
 });
 

@@ -1,5 +1,5 @@
 import { isRecoverableStatus } from "@/lib/integration-card-state";
-import { flattenMetaIntegration } from "@/lib/integrations-meta";
+import { META_VIRTUAL_CARDS, flattenMetaIntegration } from "@/lib/integrations-meta";
 import type { ContentHubIntegration } from "@/lib/nav-queries";
 
 /**
@@ -14,9 +14,20 @@ export function connectedProviders(integrations: ContentHubIntegration[] | undef
     if (row.availability === "coming_soon") continue;
     // `connected` alone says a connection works; a recoverable status (expired, needs reauth, error) says it exists and needs the merchant. A Meta capability
     // row copies the parent Page's status "active" while its own `connected` is false, so "active" is never read as a connection here.
-    if (row.connected === true || isRecoverableStatus(row.status)) out.add(row.provider);
+    if (row.connected === true || isBroken(row)) out.add(row.provider);
   }
   return out;
+}
+
+/**
+ * A recoverable status is about THIS channel only when it can be. A Meta capability row (Facebook Pages, Instagram, WhatsApp) copies its parent login's status, so
+ * a login that needs reconnecting would make a card the business never had look broken: such a row counts only when its own card has resources in the login's `extra`
+ * (an Instagram account on a Page, a WhatsApp account). Every other provider's status is its own.
+ */
+function isBroken(row: ContentHubIntegration): boolean {
+  if (!isRecoverableStatus(row.status)) return false;
+  const card = META_VIRTUAL_CARDS.find((c) => c.virtualProvider === row.provider);
+  return card ? card.hasResources(row.account?.extra ?? {}) : true;
 }
 
 export type ChannelHealth = "ok" | "broken" | "none";
@@ -28,6 +39,6 @@ export type ChannelHealth = "ok" | "broken" | "none";
 export function channelHealth(integrations: ContentHubIntegration[] | undefined, provider: string): ChannelHealth {
   const row = flattenMetaIntegration(Array.isArray(integrations) ? integrations : []).find((r) => r.provider === provider);
   if (!row) return "none";
-  if (isRecoverableStatus(row.status)) return "broken";
+  if (isBroken(row)) return "broken";
   return row.connected === true ? "ok" : "none";
 }

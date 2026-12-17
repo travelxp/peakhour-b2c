@@ -68,12 +68,12 @@ afterEach(async () => {
   host.remove();
 });
 
-async function mount(channel: ChannelPageKey) {
+async function mount(channel: ChannelPageKey, props: Partial<React.ComponentProps<typeof ChannelOverviewPage>> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await act(async () => {
     root.render(
       <QueryClientProvider client={client}>
-        <ChannelOverviewPage channel={channel} />
+        <ChannelOverviewPage channel={channel} {...props} />
       </QueryClientProvider>,
     );
   });
@@ -132,6 +132,14 @@ describe("a channel page with numbers", () => {
     await mount("linkedin");
     expect([...host.querySelectorAll("th")].map((t) => t.textContent)).not.toContain("Sales");
     expect(text()).toContain("Not available yet: no order has come from a Peakhour post link yet");
+  });
+
+  it("a page can send its comments entry somewhere else (X's own Mentions block, until Comments can reply on X)", async () => {
+    h.integrations.mockResolvedValue(connected("x"));
+    h.read.mockResolvedValue(data("x", { followers: null }));
+    await mount("x", { commentsLink: { label: "Mentions on X", href: "#x-mentions" } });
+    expect(link(/Mentions on X/)?.getAttribute("href")).toBe("#x-mentions");
+    expect(link(/Comments on X/)).toBeUndefined();
   });
 
   it("X has no Followers tile, notes it, and points mentions to Comments filtered to X", async () => {

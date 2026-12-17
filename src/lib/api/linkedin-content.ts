@@ -299,13 +299,8 @@ export interface EngagersResponse {
   totalMentions?: number;
 }
 
-/** Shared TanStack Query cache key for the LinkedIn suggested-drafts
- *  surface. Producer: `onboarding/launch/page.tsx` writes the
- *  generate-from-profile response via `queryClient.setQueryData`.
- *  Consumer: `SuggestedDraftsPanel` on the LinkedIn dashboard reads
- *  from the same key. Lives in the api-client module so both
- *  consumers reach a neutral location (not a Next.js `_components`
- *  private folder). */
+/** TanStack Query cache key for the LinkedIn suggested-drafts response of `generateFromProfile`. The panel that read it (on the LinkedIn dashboard) was removed
+ *  with the channel pages rebuild, so nothing reads this key now; it stays with `generateFromProfile` for the explicit button that brings the drafts back. */
 export const SUGGESTED_DRAFTS_QUERY_KEY = ["linkedin-suggested-drafts"] as const;
 
 /** One per-category finding from the content-policy classifier. */

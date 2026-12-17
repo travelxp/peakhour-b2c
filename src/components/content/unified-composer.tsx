@@ -35,7 +35,7 @@ import { contentHubIntegrationsQuery } from "@/lib/nav-queries";
 import { channelName } from "@/lib/channel-catalogue";
 import { consolePriceOf } from "@/lib/content-console";
 import type { ComposeChannel } from "@/lib/compose-channel";
-import { buildChannels, channelProblems, confirmSentence, publishConfirmSentence, publishVerb, publishedTitle, fitRows, postTitle, schedulePrice, scheduleVerb, tickedChannels, type FitRow } from "@/lib/content-create";
+import { seedChoices, buildChannels, channelProblems, confirmSentence, publishConfirmSentence, publishVerb, publishedTitle, fitRows, postTitle, schedulePrice, scheduleVerb, tickedChannels, type FitRow } from "@/lib/content-create";
 import { useAuth } from "@/providers/auth-provider";
 import { CONTENT_CALENDAR } from "@/lib/content-nav";
 import Link from "next/link";
@@ -48,11 +48,11 @@ import Link from "next/link";
 
 const TONE: Record<FitRow["band"], StatusTone> = { green: "ok", amber: "info", grey: "med", none: "lock" };
 
-export function UnifiedComposer({ seedText = "", seedLabel }: { seedText?: string; seedLabel?: string }) {
+export function UnifiedComposer({ seedText = "", seedLabel, seedChannel }: { seedText?: string; seedLabel?: string; seedChannel?: string }) {
   const qc = useQueryClient();
   const { business } = useAuth();
   const [text, setText] = useState(seedText);
-  const [choices, setChoices] = useState<Record<string, boolean>>({});
+  const [choices, setChoices] = useState<Record<string, boolean>>(() => seedChoices(seedChannel));
   const [previewOf, setPreviewOf] = useState<ComposeChannel | null>(null);
   const [step, setStep] = useState<"edit" | "schedule">("edit");
   const [authorKey, setAuthorKey] = useState<string | null>(null);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { publishConfirmSentence, publishVerb, publishedTitle, channelProblems, confirmSentence, fitRows, schedulePrice, scheduleVerb, tickedChannels } from "./content-create";
+import { publishConfirmSentence, publishVerb, publishedTitle, channelProblems, confirmSentence, fitRows, schedulePrice, scheduleVerb, tickedChannels, seedChoices } from "./content-create";
 
 describe("content create", () => {
   const recs = [
@@ -41,5 +41,15 @@ describe("publish now words", () => {
     expect(publishConfirmSentence(["Facebook", "Instagram"], null)).toBe("Facebook and Instagram. Your text goes out publicly at once, as written. It is free.");
     expect(publishConfirmSentence(["Facebook", "X"], 40)).toContain("The X post uses 40 Peaks; the rest are free.");
     expect(publishedTitle(["Facebook", "Instagram"])).toBe("Published to Facebook and Instagram.");
+  });
+});
+
+describe("?channel= on Create", () => {
+  it("ticks the channel a channel page sends, over the fit's pick, and ignores a key it cannot post to", () => {
+    expect(seedChoices("instagram")).toEqual({ instagram: true });
+    expect(tickedChannels(fitRows(["linkedin", "instagram"], [{ channel: "linkedin", recommended: true } as never]), seedChoices("instagram"))).toEqual(expect.arrayContaining(["instagram"]));
+    expect(seedChoices("tiktok")).toEqual({});
+    expect(seedChoices(null)).toEqual({});
+    expect(seedChoices("__proto__")).toEqual({});
   });
 });
