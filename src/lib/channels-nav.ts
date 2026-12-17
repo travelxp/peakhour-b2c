@@ -1,4 +1,4 @@
-import { hasConnection } from "@/lib/integration-card-state";
+import { isRecoverableStatus } from "@/lib/integration-card-state";
 import { flattenMetaIntegration } from "@/lib/integrations-meta";
 import type { ContentHubIntegration } from "@/lib/nav-queries";
 
@@ -12,7 +12,9 @@ export function connectedProviders(integrations: ContentHubIntegration[] | undef
   const out = new Set<string>();
   for (const row of flattenMetaIntegration(Array.isArray(integrations) ? integrations : [])) {
     if (row.availability === "coming_soon") continue;
-    if (row.connected === true || hasConnection(row.status)) out.add(row.provider);
+    // `connected` alone says a connection works; a recoverable status (expired, needs reauth, error) says it exists and needs the merchant. A Meta capability
+    // row copies the parent Page's status "active" while its own `connected` is false, so "active" is never read as a connection here.
+    if (row.connected === true || isRecoverableStatus(row.status)) out.add(row.provider);
   }
   return out;
 }
@@ -26,6 +28,6 @@ export type ChannelHealth = "ok" | "broken" | "none";
 export function channelHealth(integrations: ContentHubIntegration[] | undefined, provider: string): ChannelHealth {
   const row = flattenMetaIntegration(Array.isArray(integrations) ? integrations : []).find((r) => r.provider === provider);
   if (!row) return "none";
-  if (row.connected === true && (row.status === undefined || row.status === "active")) return "ok";
-  return hasConnection(row.status) ? "broken" : "none";
+  if (isRecoverableStatus(row.status)) return "broken";
+  return row.connected === true ? "ok" : "none";
 }

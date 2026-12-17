@@ -23,7 +23,6 @@ import { CreditCapBanner } from "@/components/dashboard/credits-cap-banner";
 import { CommandMenu } from "@/components/molecules/command-menu";
 import { SidebarStorageMeter } from "@/components/dashboard/sidebar-storage-meter";
 import { SidebarNav } from "@/components/dashboard/sidebar-nav";
-import { useConnectedProviders } from "@/hooks/use-connected-providers";
 import { ConsoleHeader } from "@/components/dashboard/console-header";
 import { AskContextProvider } from "@/providers/ask-context-provider";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -139,8 +138,6 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   // Hover/focus/touch on a nav link warms its route code and first query; the
   // links are prefetch={false} so ~40 of them do not prefetch on every load.
   const intentProps = useNavIntent();
-  // The sidebar's Channels group lists the connected channels only (one shared read, no request of its own).
-  const { providers: connectedChannels } = useConnectedProviders();
   const mandateState = mandateStateOf(rules.data);
   const navGroups = navGroupsFor(mandateState);
   const crumb = crumbFor(pathname ?? "", navGroups);
@@ -269,7 +266,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
         </SidebarHeader>
 
         {/* ── Navigation: four groups, sub-items for the active pillar only ── */}
-        <SidebarNav groups={navGroups} pathname={pathname ?? ""} features={entitlements?.features} intentProps={intentProps} connectedProviders={connectedChannels} />
+        <SidebarNav groups={navGroups} pathname={pathname ?? ""} features={entitlements?.features} intentProps={intentProps} />
 
         {/* ── Footer: storage meter. The account chip lives in the header now. ── */}
         <SidebarFooter>

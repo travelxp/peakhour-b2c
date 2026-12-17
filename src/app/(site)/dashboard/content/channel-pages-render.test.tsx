@@ -145,14 +145,14 @@ describe("a channel page with numbers", () => {
 });
 
 describe("a channel that gives no numbers", () => {
-  it("Threads says why in one line, draws no tiles, chart or window, and lists its posts as not shared yet", async () => {
+  it("Threads says why in one line, draws no tiles or chart, keeps the window (its posts are windowed), and lists its posts as not shared yet", async () => {
     h.integrations.mockResolvedValue(connected("threads"));
     h.read.mockResolvedValue(data("threads", { numbers: false, weekly: [], totals: { now: fig(), prev: null }, measuredCount: 0, posts: [post({ measured: false, figures: fig(), tag: null })], followers: null, whatWorks: [], nextScheduled: null }));
     await mount("threads");
     expect(text()).toContain("Threads is not sharing numbers with Peakhour yet");
     expect(host.querySelector('[data-slot="tile"]')).toBeNull();
     expect(host.querySelector('[role="img"]')).toBeNull();
-    expect(host.querySelector('[data-slot="window-picker"]')).toBeNull();
+    expect(host.querySelector('[data-slot="window-picker"]')).not.toBeNull();
     expect(text()).toContain("Not shared yet");
     expect(text()).toContain("Peakhour learns what works here once this channel shares numbers");
     expect(link(/Comments on/)).toBeUndefined();

@@ -10,6 +10,7 @@ vi.mock("next/link", () => ({ default: ({ href, children, prefetch, onClick, ...
 vi.mock("next/dynamic", () => ({ default: () => () => null }));
 vi.mock("@/hooks/use-needs-you", () => ({ useNeedsYou: () => ({ total: 0, status: "ok", byPillar: {}, alsoWaiting: { inbox: 0, leads: 0, comments: 0, googleReviews: null }, refetch() {} }) }));
 vi.mock("@/hooks/use-feedback", () => ({ useMyTickets: () => ({ data: [] }) }));
+vi.mock("@/hooks/use-connected-providers", () => ({ useConnectedProviders: () => ({ providers: undefined, isLoading: true, error: false }) }));
 vi.mock("@/hooks/use-jobs", () => ({ useRunningJobCount: () => 0 }));
 vi.mock("@/components/dashboard/locked-nav-item", () => ({ LockedNavItem: () => <li /> }));
 
@@ -34,6 +35,13 @@ describe("the Channels group", () => {
     expect(labels().map((t) => (t ?? "").replace(/^(.+)\1$/, "$1"))).toEqual(["LinkedIn", "X", "+ Connect a channel"]);
     const add = [...box.querySelectorAll("a")].find((a) => a.textContent === "+ Connect a channel")!;
     expect(add.getAttribute("href")).toBe("/dashboard/integrations");
+  });
+
+  it("keeps the row of the channel page you are on, even when that channel is not connected", () => {
+    at("/dashboard/content/instagram", ["linkedin_content"]);
+    const inst = [...box.querySelectorAll("a")].find((a) => a.getAttribute("href") === "/dashboard/content/instagram")!;
+    expect(inst.getAttribute("aria-current")).toBe("page");
+    expect(box.querySelector('a[href="/dashboard/content/x"]')).toBeNull();
   });
 
   it("lists no channel while the connections are unknown (loading or failed), and still offers to connect one", () => {

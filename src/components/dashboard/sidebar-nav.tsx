@@ -20,6 +20,7 @@ import {
 import { LockedNavItem } from "@/components/dashboard/locked-nav-item";
 import { activeSubHref } from "@/lib/growth-v2-nav";
 import { isPillarActive, navBadgeCount, pageSubs, type NavBadgeKey, type NavGroup, type NavSub } from "@/lib/dashboard-nav";
+import { useConnectedProviders } from "@/hooks/use-connected-providers";
 import { useNeedsYou } from "@/hooks/use-needs-you";
 import { useMyTickets } from "@/hooks/use-feedback";
 import { useRunningJobCount } from "@/hooks/use-jobs";
@@ -226,7 +227,7 @@ export function SidebarNav({
                         ))}
                         {[...new Set(item.subItems.flatMap((s) => (s.group ? [s.group] : [])))].map((name) => {
                           const groupId = `${subId}-${name}`;
-                          const shown = item.subItems!.filter((s) => s.group === name && (s.add || !s.provider || connectedProviders?.has(s.provider)));
+                          const members = item.subItems!.filter((s) => s.group === name);
                           const groupOpen = !closedGroups[`${item.href}:${name}`];
                           return (
                             <SidebarMenuSubItem key={`group-${name}`}>
@@ -242,9 +243,7 @@ export function SidebarNav({
                               </button>
                               {groupOpen && (
                                 <ul id={groupId} className="flex min-w-0 flex-col gap-0.5">
-                                  {shown.map((s) => (
-                                    <SubLink key={s.href} s={s} activeSub={activeSub} intentProps={intentProps} />
-                                  ))}
+                                  <GroupLinks members={members} override={connectedProviders} activeSub={activeSub} intentProps={intentProps} />
                                 </ul>
                               )}
                             </SidebarMenuSubItem>
@@ -264,6 +263,32 @@ export function SidebarNav({
 }
 
 /** One page link in a pillar's list; a page with a `logo` (a channel) draws its official logo first. The "+ Connect a channel" entry is a plain, quieter link. */
+/**
+ * A group's links: the channels this business is connected to, plus the page you are on (so a channel you have not connected still lights its row) and the
+ * "add" entry. The connected set is read here, so the read happens only while the group is on screen and no other dashboard page pays for it; `override` is
+ * for a caller that already holds the set.
+ */
+function GroupLinks({ members, override, activeSub, intentProps }: { members: NavSub[]; override: ReadonlySet<string> | undefined; activeSub: string | undefined; intentProps: (href: string) => NavIntentProps }) {
+  return override ? <Links members={members} providers={override} activeSub={activeSub} intentProps={intentProps} /> : <LiveLinks members={members} activeSub={activeSub} intentProps={intentProps} />;
+}
+
+function LiveLinks({ members, activeSub, intentProps }: { members: NavSub[]; activeSub: string | undefined; intentProps: (href: string) => NavIntentProps }) {
+  const { providers } = useConnectedProviders();
+  return <Links members={members} providers={providers} activeSub={activeSub} intentProps={intentProps} />;
+}
+
+function Links({ members, providers, activeSub, intentProps }: { members: NavSub[]; providers: ReadonlySet<string> | undefined; activeSub: string | undefined; intentProps: (href: string) => NavIntentProps }) {
+  return (
+    <>
+      {members
+        .filter((s) => s.add || !s.provider || providers?.has(s.provider) || s.href === activeSub)
+        .map((s) => (
+          <SubLink key={s.href} s={s} activeSub={activeSub} intentProps={intentProps} />
+        ))}
+    </>
+  );
+}
+
 function SubLink({ s, activeSub, intentProps }: { s: NavSub; activeSub: string | undefined; intentProps: (href: string) => NavIntentProps }) {
   return (
     <SidebarMenuSubItem>
