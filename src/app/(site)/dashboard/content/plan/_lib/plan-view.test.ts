@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { ApiError } from "@/lib/api";
 import { backBanner, filterBoard, isStuck } from "./board-view";
 import { filterCounts, filterPlanIdeas, originLabel } from "./plan-view";
+import { planIdeasQuery } from "@/lib/nav-queries";
+import { planKeys } from "./plan-api";
 import type { PlanIdeaRow, PlanRecord } from "./plan-api";
 
 const idea = (o: Partial<PlanIdeaRow>): PlanIdeaRow => ({ _id: "i", title: "T", ...o });
@@ -49,5 +51,11 @@ describe("By stage filters and banners", () => {
     expect(backBanner(new ApiError("ONLY_SENDER_CAN_TAKE_BACK", "x", 409))?.text).toMatch(/Only the person who sent/);
     expect(backBanner(new ApiError("BOOM", "x", 500))).toBeNull();
     expect(backBanner(new Error("x"))).toBeNull();
+  });
+});
+
+describe("prefetch", () => {
+  it("the Plan route warms the same key the Ideas page reads", () => {
+    expect(planIdeasQuery.queryKey).toEqual([...planKeys.ideas]);
   });
 });

@@ -317,7 +317,7 @@ function ComingUp({ orgId, businessId }: { orgId?: string; businessId?: string }
   );
 }
 
-const INPUT_NAME = { customer_questions: "Customer questions", goal_and_growth: "Your goal and Growth plans", news_and_trends: "News and search trends", posts_and_store: "Past posts and your store" } as const;
+const INPUT_NAME = { customer_questions: "Customer questions", goal_and_growth: "Your goal and Growth campaigns", news_and_trends: "News and search trends", posts_and_store: "Past posts and your store" } as const;
 
 function WhereIdeasComeFrom() {
   const inputs = useQuery({ queryKey: planKeys.inputs, queryFn: planApi.inputs, staleTime: 60_000, retry: false });

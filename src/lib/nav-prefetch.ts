@@ -12,7 +12,7 @@ import {
   deskTagsQuery,
   insightsQuery,
   integrationsListQuery,
-  pipelineIdeasQuery,
+  planIdeasQuery,
 } from "@/lib/nav-queries";
 
 /**
@@ -66,7 +66,7 @@ export const INTENT_QUERIES: Record<string, (ctx: PrefetchContext, search: URLSe
       : [],
   "/dashboard/inbox/asks": (c) => (c.orgId && c.businessId ? [insightsQuery(c.orgId, c.businessId)] : []),
   "/dashboard/content/create": () => [contentHubIntegrationsQuery],
-  "/dashboard/content/plan": () => [pipelineIdeasQuery],
+  "/dashboard/content/plan": () => [planIdeasQuery],
   [GROWTH_HOME]: (c) => (c.businessId ? [growthV2HomeQuery(c.businessId)] : []),
   // The store list gates the whole commerce subtree behind a loading screen.
   "/dashboard/commerce": (c) => (c.businessId ? [commerceStoresQuery(c.businessId)] : []),

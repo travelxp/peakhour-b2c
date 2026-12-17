@@ -34,7 +34,7 @@ export const ORIGIN_LABEL: Record<IdeaOrigin, string> = {
   holiday: "Holiday",
   news: "News",
   customer_question: "Customer question",
-  growth_plan: "Growth plan",
+  growth_plan: "Growth campaign",
   worked_before: "Worked before",
   studio: "Studio",
   your_idea: "Your idea",

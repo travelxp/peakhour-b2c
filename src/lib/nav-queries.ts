@@ -54,6 +54,13 @@ export const pipelineIdeasQuery = queryOptions({
   staleTime: 30_000,
 });
 
+/** Content > Plan > Ideas: the ideas not started (the same key the page reads, so the prefetch warms it). */
+export const planIdeasQuery = queryOptions({
+  queryKey: ["plan", "ideas"],
+  queryFn: () => api.get<Array<{ _id: string; title: string }>>("/v1/content/ideas?stage=idea"),
+  staleTime: 30_000,
+});
+
 /** Inbox: the review lane, hoisted to the page so its tab badge exists before the lane is opened. */
 export const inboxReviewsQuery = queryOptions({
   queryKey: ["inbox-reviews"],
