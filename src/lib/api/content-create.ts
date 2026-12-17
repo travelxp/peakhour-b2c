@@ -1,0 +1,57 @@
+import { api } from "@/lib/api";
+
+/**
+ * Content > Create: the batch of versions (peakhour-api `routes/content/repurposed.ts`, mongodb mig 2280). One version per channel; X's post and
+ * thread are one version. The types mirror the api's `CreateVersion`. Writing a version is `POST /v1/content/repurpose` with `create` (lib/api/repurpose.ts).
+ */
+
+export type CreateVersionState = "draft" | "scheduled" | "published" | "failed";
+
+export interface CreateVersionDto {
+  platform: string;
+  /** The original (first in the batch), as opposed to a version written from it. */
+  original: boolean;
+  text: string;
+  /** The parts of an X thread, or null when this version has none. */
+  thread: string[] | null;
+  /** Why Peakhour chose this angle and format for the channel: the "What changed" line. */
+  whatChanged: string | null;
+  hashtags: string[];
+  firstComment: string | null;
+  mediaUrls: string[];
+  state: CreateVersionState;
+  /** The fingerprint of the original it was written from; null on a version with none. */
+  writtenFromHash: string | null;
+  /** The merchant changed its words by hand. */
+  edited: boolean;
+  scheduledItemId: string | null;
+  scheduledAt: string | null;
+  failReason: string | null;
+}
+
+export interface CreateBatchDto {
+  id: string;
+  title: string;
+  status: string;
+  /** null for an old approval batch: it is not a Create draft. */
+  create: { originalText: string; originalHash: string; versions: CreateVersionDto[] } | null;
+}
+
+export interface VersionEditDto {
+  platform: string;
+  text: string;
+  thread?: string[];
+  mediaUrls?: string[];
+  /** "Keep as it is": the version is judged against this original from now on. */
+  writtenFromHash?: string;
+}
+
+export const contentCreate = {
+  get: (id: string) => api.get<CreateBatchDto>(`/v1/content/repurposed/${encodeURIComponent(id)}`),
+  latest: () => api.get<{ draft: { id: string; updatedAt: string | null; versions: number } | null }>("/v1/content/repurposed/create/latest"),
+  save: (id: string, body: { originalText: string; originalHash: string; originalMediaUrls?: string[]; versions: VersionEditDto[] }) =>
+    api.put<{ id: string; edited: string[] }>(`/v1/content/repurposed/${encodeURIComponent(id)}/create`, body),
+  remove: (id: string, platform: string) => api.delete<{ id: string; removed: string }>(`/v1/content/repurposed/${encodeURIComponent(id)}/versions/${encodeURIComponent(platform)}`),
+  record: (id: string, platform: string, body: { state: "scheduled" | "published" | "failed"; itemId?: string; reason?: string }) =>
+    api.put<{ id: string; platform: string; state: CreateVersionState }>(`/v1/content/repurposed/${encodeURIComponent(id)}/versions/${encodeURIComponent(platform)}/state`, body),
+};
