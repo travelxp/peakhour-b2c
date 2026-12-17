@@ -91,6 +91,15 @@ function Comments() {
   const pending = useRef(new Map<string, { timer: ReturnType<typeof setTimeout>; fire: () => Promise<void> }>());
   // the api write each comment last made (Done), so an Undo is sent after it and never races it
   const writes = useRef(new Map<string, Promise<unknown>>());
+  // the Idempotency-Key of an X reply, per comment and text; kept until that reply went, so a retry is the same action
+  const xKeys = useRef(new Map<string, Record<string, string>>());
+  // the X mentions already marked read from here (each once)
+  const xRead = useRef(new Set<string>());
+  const markRead = useCallback((row: CommentRow) => {
+    if (row.channel !== "x" || !row.open || xRead.current.has(row.id)) return;
+    xRead.current.add(row.id);
+    void xApi.markMentionRead(row.id).catch(() => xRead.current.delete(row.id));
+  }, []);
   useEffect(() => {
     // sent with `keepalive`, so the browser finishes the post even as the tab goes away
     const flush = () => pending.current.forEach((w) => { clearTimeout(w.timer); void whileKeepalive(() => w.fire()); });
@@ -127,7 +136,25 @@ function Comments() {
     return mergeReload(prev && !Array.isArray(prev) ? prev : undefined, fresh);
   };
   const li = useQuery({ queryKey: ["content-comments", "linkedin"], enabled: on("linkedin"), staleTime: 60_000, retry: false, queryFn: async () => (await linkedInContentApi.interactions({ filter: "needs_reply", limit: 30 })).rows.map(fromLinkedIn).filter((r): r is CommentRow => !!r) });
-  const x = useQuery({ queryKey: ["content-comments", "x"], enabled: on("x"), staleTime: 60_000, retry: false, queryFn: async () => (await xApi.listMentions({ filter: "all", sort: "recent", limit: 30 })).mentions.map(fromX) });
+  // X: the unread mentions come first, then the rest; each list keeps its cursor, so "Load more" reaches every mention
+  const [xCursors, setXCursors] = useState<{ unread: string | null; all: string | null }>({ unread: null, all: null });
+  const loadX = async () => {
+    const [u, a] = await Promise.all([xApi.listMentions({ filter: "unread", sort: "recent", limit: 30 }), xApi.listMentions({ filter: "all", sort: "recent", limit: 30 })]);
+    setXCursors({ unread: u.nextCursor ?? null, all: a.nextCursor ?? null });
+    return mergeX([], [...u.mentions, ...a.mentions]);
+  };
+  const moreX = useMutation({
+    mutationFn: async () => {
+      const [u, a] = await Promise.all([
+        xCursors.unread ? xApi.listMentions({ filter: "unread", sort: "recent", limit: 30, cursor: xCursors.unread }) : null,
+        xCursors.all ? xApi.listMentions({ filter: "all", sort: "recent", limit: 30, cursor: xCursors.all }) : null,
+      ]);
+      const next = [...(u?.mentions ?? []), ...(a?.mentions ?? [])];
+      patchRows(qc, "x", (d) => mergeX(d, next));
+      setXCursors({ unread: u ? (u.nextCursor ?? null) : xCursors.unread, all: a ? (a.nextCursor ?? null) : xCursors.all });
+    },
+  });
+  const x = useQuery({ queryKey: ["content-comments", "x"], enabled: on("x"), staleTime: 60_000, retry: false, queryFn: loadX });
   const fb = useQuery({ queryKey: ["content-comments", "facebook"], enabled: on("facebook"), staleTime: 5 * 60_000, refetchOnWindowFocus: false, retry: false, queryFn: () => reload("facebook") });
   const ig = useQuery({ queryKey: ["content-comments", "instagram"], enabled: on("instagram"), staleTime: 5 * 60_000, refetchOnWindowFocus: false, retry: false, queryFn: () => reload("instagram") });
   const qs = { linkedin: li, x, facebook: fb, instagram: ig };
@@ -198,8 +225,12 @@ function Comments() {
     } else if (row.channel === "facebook" || row.channel === "instagram") {
       await engagementFor(row.channel).reply(t.owner!, t.postId!, t.commentId!, text);
     } else if (row.channel === "x") {
-      // a priced post on X (the price is on the Send button); one key per send, so a double press is one charge
-      await xApi.publish({ text, replyToTweetId: t.tweetId! }, newActionKey());
+      // a priced post on X (the price is on the Send button). One key per composed reply (this comment and these words): a retry after a lost answer reuses it
+      const id = `${row.key}\n${text}`;
+      const key = xKeys.current.get(id) ?? newActionKey();
+      xKeys.current.set(id, key);
+      await xApi.publish({ text, replyToTweetId: t.tweetId! }, key);
+      xKeys.current.delete(id);
     }
   }, []);
 
@@ -220,6 +251,7 @@ function Comments() {
         return;
       }
       patchRows(qc, row.channel, (d) => setRowAnswered(d, row.id));
+      markRead(row);
       // from now on Undo is too late; the notice says so instead of offering it
       setNotice((n) => (n && n.key === row.key ? { id: n.id + 1, key: row.key, text: "Reply sent." } : n));
       // the saved reply is counted once, here, when a person used it by hand (the replies the api prepared were counted when it matched them)
@@ -242,7 +274,7 @@ function Comments() {
   const markDone = (rows: CommentRow[]) => {
     // the comment stays where it is until you leave the tab, as it does after a send or a hide
     if (rows.length === 1) setPinned(rows[0]!.key);
-    rows.forEach((r) => setMark(r.key, { done: true }));
+    rows.forEach((r) => { setMark(r.key, { done: true }); markRead(r); });
     const writing = rows.map((r) => { const w = commentsApi.setState(refOf(r), "done"); writes.current.set(r.key, w); return w; });
     Promise.all(writing).then(() => void qc.invalidateQueries({ queryKey: ["comment-states"] })).catch(() => {
       rows.forEach((r) => setMark(r.key, null));
@@ -324,6 +356,7 @@ function Comments() {
   const lacking = (["facebook", "instagram"] as const).some((c) => { const d = qs[c].data; return !!d && !Array.isArray(d) && d.failed > 0; });
   const feeds = (["facebook", "instagram"] as const).flatMap((c) => { const d = qs[c].data; return d && !Array.isArray(d) && (app === "all" || app === c) ? [{ channel: c, feed: d as MetaFeed }] : []; });
   const hasMoreComments = feeds.some((f) => f.feed.cursors.length > 0);
+  const hasMoreX = on("x") && (app === "all" || app === "x") && (xCursors.unread !== null || xCursors.all !== null);
   const hasOlderPosts = feeds.some((f) => !f.feed.exhausted);
 
   const rowByRef = new Map(allRows.map((r) => [refKey(refOf(r)), r] as const));
@@ -338,12 +371,13 @@ function Comments() {
       {canAct ? <Button size="sm" variant="ghost" onClick={() => markDone(fold)}>Mark all done</Button> : null}
     </div>
   ) : null;
-  const moreRow = hasMoreComments || hasOlderPosts || more.isError || lacking ? (
+  const moreRow = hasMoreComments || hasOlderPosts || hasMoreX || more.isError || moreX.isError || lacking ? (
     <div className="flex flex-wrap items-center gap-2 pt-2">
       {hasMoreComments ? <Button variant="outline" size="sm" disabled={more.isPending} onClick={() => more.mutate({ kind: "comments", feeds })}>Load more comments</Button> : null}
       {hasOlderPosts ? <Button variant="outline" size="sm" disabled={more.isPending} onClick={() => more.mutate({ kind: "posts", feeds })}>Load older posts</Button> : null}
+      {hasMoreX ? <Button variant="outline" size="sm" disabled={moreX.isPending} onClick={() => moreX.mutate()}>Load more X mentions</Button> : null}
       {lacking ? <span className="text-sm text-muted-foreground">Some comments could not be loaded just now.</span> : null}
-      {more.isError ? <span role="alert" className="text-sm text-destructive-on-tint">That did not load. Try again.</span> : null}
+      {more.isError || moreX.isError ? <span role="alert" className="text-sm text-destructive-on-tint">That did not load. Try again.</span> : null}
     </div>
   ) : null;
   const footer = foldRow || moreRow ? <div className="flex flex-col gap-2 pt-2">{foldRow}{moreRow}</div> : undefined;
@@ -405,6 +439,7 @@ function Comments() {
               canAct={canAct}
               repeat={repeat[r.key] ?? null}
               onSend={send}
+              onOpen={markRead}
               onDone={(row) => markDone([row])}
               onPin={() => setPinned(r.key)}
               onRepeatSave={(text) => saveRepeat.mutate(text)}
@@ -453,4 +488,10 @@ function Item({ row, state }: { row: CommentRow; state: CommentState | undefined
       </span>
     </>
   );
+}
+
+/** X mentions as rows, after the ones already held: a mention seen twice (it is both unread and among the latest) is one row. */
+function mergeX(have: readonly CommentRow[], mentions: Parameters<typeof fromX>[0][]): CommentRow[] {
+  const seen = new Set(have.map((r) => r.id));
+  return [...have, ...mentions.filter((m) => !seen.has(m.id) && seen.add(m.id)).map(fromX)];
 }

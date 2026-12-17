@@ -1,7 +1,7 @@
 "use client";
 
 import { newActionKey } from "@/lib/api";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -43,6 +43,8 @@ export interface DetailProps {
   canAct: boolean;
   /** "Peakhour spots a reply you repeat", for this person's last send. */
   repeat: RepeatOffer | null;
+  /** Called once when this comment is opened (an X mention is marked read). */
+  onOpen?: (row: CommentRow) => void;
   onSend: (row: CommentRow, text: string, savedId?: string, authorKey?: string | null) => void;
   onDone: (row: CommentRow) => void;
   onPin: () => void;
@@ -52,13 +54,23 @@ export interface DetailProps {
 }
 
 /** X's post limit: a reply longer than this is refused by X, so Send waits until it fits. */
+// the api refuses an X reply over 280 characters counted as the api counts them (string length), so the box counts the same way: a count that differed would pass what the api then refuses
 const X_REPLY_MAX = 280;
 const HANDOFF_WORD: Record<HandoffKind, string> = { lead: "Lead", support: "Support" };
 const STATUS_WORD: Record<string, string> = { queued: "New", in_review: "Being handled", waiting_on_customer: "Waiting for them", resolved: "Done", closed: "Closed" };
 
+/** A reply on X is a priced post: the price is on the Send button. Only an X comment reads the price. */
+function XSendButton({ disabled, onClick }: { disabled: boolean; onClick: () => void }) {
+  const price = consolePriceOf(useActionCost("xReply"));
+  return <PriceButton size="sm" price={price} disabled={disabled} onClick={onClick}>Send</PriceButton>;
+}
+
 export function CommentDetail(p: DetailProps) {
   const { row } = p;
   const qc = useQueryClient();
+  // the page keys this component by the comment, so this runs once as it is opened
+  const { onOpen } = p;
+  useEffect(() => { onOpen?.(row); }, [row, onOpen]);
   const [text, setText] = useState("");
   const [from, setFrom] = useState<{ id: string; title: string; missing: string[] } | null>(null);
   const [drafted, setDrafted] = useState(false);
@@ -71,8 +83,6 @@ export function CommentDetail(p: DetailProps) {
   const chosen = authorKey ?? options[0]?.value ?? null;
   const meta = row.channel === "facebook" || row.channel === "instagram" ? row.channel : null;
   const draftCost = consolePriceOf(useActionCost(row.channel === "linkedin" ? "linkedinReply" : "commentsReply"));
-  // a reply on X is a priced post: the price is on the Send button
-  const sendCost = consolePriceOf(useActionCost("xReply"));
 
   // the page keys this component by the comment, so a draft or saved reply never carries to another one
 
@@ -200,7 +210,7 @@ export function CommentDetail(p: DetailProps) {
             <span className="flex-1" />
             <Button size="sm" variant="ghost" onClick={() => p.onDone(row)}>Done</Button>
             {row.channel === "x" ? (
-              <PriceButton size="sm" price={sendCost} disabled={!text.trim() || !!blocker} onClick={() => p.onSend(row, text.trim(), from?.id, chosen)}>Send</PriceButton>
+              <XSendButton disabled={!text.trim() || !!blocker} onClick={() => p.onSend(row, text.trim(), from?.id, chosen)} />
             ) : (
               <Button size="sm" disabled={!text.trim() || !!blocker} onClick={() => p.onSend(row, text.trim(), from?.id, chosen)}>Send</Button>
             )}

@@ -207,6 +207,11 @@ export const scheduler = {
     );
   },
 
+  /** One item of this business by id (a link may name one the date window of the list does not reach). A 404 when it is not this business's. */
+  getItem(itemId: string) {
+    return api.get<{ item: ScheduledItemDto }>(`/v1/scheduler/items/${encodeURIComponent(itemId)}`);
+  },
+
   getPlan(planId: string) {
     return api.get<PlanDetailResponse>(`/v1/scheduler/plans/${planId}`);
   },

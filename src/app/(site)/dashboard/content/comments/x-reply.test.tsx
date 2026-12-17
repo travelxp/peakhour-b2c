@@ -6,7 +6,7 @@ import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 const state = vi.hoisted(() => ({ role: "owner", params: new URLSearchParams(), mentions: [] as unknown[] }));
-const x = vi.hoisted(() => ({ listMentions: vi.fn(), publish: vi.fn() }));
+const x = vi.hoisted(() => ({ listMentions: vi.fn(), publish: vi.fn(), markMentionRead: vi.fn() }));
 vi.mock("@/lib/api/x", () => ({ xApi: x }));
 vi.mock("@/lib/api/meta-engagement", () => ({ engagementFor: () => ({ owners: vi.fn().mockResolvedValue([]), posts: vi.fn().mockResolvedValue([]), comments: vi.fn(), replies: vi.fn(), reply: vi.fn(), hide: vi.fn(), remove: vi.fn() }) }));
 vi.mock("@/lib/api/linkedin-content", () => ({ linkedInContentApi: { interactions: vi.fn(), createComment: vi.fn() } }));
@@ -36,6 +36,7 @@ beforeEach(() => {
   state.params = new URLSearchParams("channel=x");
   x.listMentions.mockReset().mockResolvedValue({ mentions: [mention()] });
   x.publish.mockReset().mockResolvedValue({ id: "t1", text: "ok" });
+  x.markMentionRead.mockReset().mockResolvedValue({ id: "m1", readAt: "2026-12-01T11:00:00Z" });
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -77,5 +78,74 @@ describe("replying to an X mention in Comments", () => {
     await mount();
     expect(document.querySelector("textarea")).toBeNull();
     expect(x.publish).not.toHaveBeenCalled();
+  });
+
+  it("marks the mention read when it is opened, once, and not again when it is answered", async () => {
+    await mount();
+    expect(x.markMentionRead).toHaveBeenCalledTimes(1);
+    expect(x.markMentionRead).toHaveBeenCalledWith("m1");
+    await type("Yes.");
+    await act(async () => { btn(/^Send/)!.click(); });
+    await settle();
+    expect(x.markMentionRead).toHaveBeenCalledTimes(1);
+  });
+
+  it("answering marks it read when marking it on open did not go through", async () => {
+    x.markMentionRead.mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ id: "m1", readAt: "x" });
+    await mount();
+    expect(x.markMentionRead).toHaveBeenCalledTimes(1);
+    await type("Yes.");
+    await act(async () => { btn(/^Send/)!.click(); });
+    await settle();
+    expect(x.markMentionRead).toHaveBeenCalledTimes(2);
+  });
+
+  it("marks a mention read when it is marked done without being opened (Mark all done on the thank-yous)", async () => {
+    x.listMentions.mockResolvedValue({ mentions: [mention(), mention({ id: "m2", externalId: "tw-2", text: "Thanks!" })] });
+    await mount();
+    expect(x.markMentionRead.mock.calls.map((c) => c[0])).toEqual(["m1"]);
+    await act(async () => { btn(/Mark all done/)!.click(); });
+    await settle();
+    expect(x.markMentionRead.mock.calls.map((c) => c[0])).toEqual(["m1", "m2"]);
+  });
+
+  it("an already read mention is not marked again", async () => {
+    x.listMentions.mockResolvedValue({ mentions: [mention({ readAt: "2026-12-01T10:30:00Z" })] });
+    await mount();
+    expect(x.markMentionRead).not.toHaveBeenCalled();
+  });
+
+  it("a retry of the same reply after a failure reuses its Idempotency-Key; other words get their own", async () => {
+    x.publish.mockRejectedValueOnce(new Error("lost")).mockRejectedValueOnce(new Error("lost")).mockResolvedValue({ id: "t1", text: "ok" });
+    await mount();
+    await type("Yes, we ship.");
+    await act(async () => { btn(/^Send/)!.click(); });
+    await settle();
+    await type("Yes, we ship.");
+    await act(async () => { btn(/^Send/)!.click(); });
+    await settle();
+    await type("Yes, we do ship.");
+    await act(async () => { btn(/^Send/)!.click(); });
+    await settle();
+    const keys = x.publish.mock.calls.map((c) => c[1]["Idempotency-Key"]);
+    expect(keys).toHaveLength(3);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it("loads the unread mentions first and pages both lists, so no mention is out of reach", async () => {
+    x.listMentions.mockImplementation(async (q: { filter: string; cursor?: string }) => {
+      if (q.filter === "unread") return q.cursor ? { mentions: [mention({ id: "u2", externalId: "tw-u2", text: "Another unread?" })], nextCursor: null } : { mentions: [mention()], nextCursor: "cu" };
+      return q.cursor ? { mentions: [mention({ id: "a2", externalId: "tw-a2", text: "An older one?", readAt: "2026-11-01T00:00:00Z" })], nextCursor: null } : { mentions: [mention(), mention({ id: "a1", externalId: "tw-a1", text: "Read one?", readAt: "2026-11-02T00:00:00Z" })], nextCursor: "ca" };
+    });
+    await mount();
+    expect(x.listMentions.mock.calls.map((c) => c[0].filter).sort()).toEqual(["all", "unread"]);
+    expect(btn(/Load more X mentions/)).toBeDefined();
+    await act(async () => { btn(/Load more X mentions/)!.click(); });
+    await settle();
+    expect(x.listMentions).toHaveBeenCalledWith(expect.objectContaining({ filter: "unread", cursor: "cu" }));
+    expect(x.listMentions).toHaveBeenCalledWith(expect.objectContaining({ filter: "all", cursor: "ca" }));
+    expect(document.body.textContent).toContain("Another unread?");
+    expect(btn(/Load more X mentions/)).toBeUndefined();
   });
 });

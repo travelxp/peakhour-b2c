@@ -4,10 +4,19 @@ import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 
 /** TikTok inside Create: `?channel=tiktok` opens the caption and media step and goes on to the choices once saved; `?item=<id>` opens the choices of a saved post. */
-const h = vi.hoisted(() => ({ avail: true }));
+const h = vi.hoisted(() => ({ avail: true, single: { isSuccess: false, isError: false, data: undefined, error: null } as { isSuccess: boolean; isError: boolean; data?: { item: Record<string, unknown> }; error: unknown }, singleAsked: [] as Array<{ id: string | null; enabled: boolean }> }));
 vi.mock("@/hooks/use-tiktok-content", () => ({
   useTikTokAvailable: () => ({ available: h.avail, loading: false, error: false, refetch: vi.fn() }),
-  useTikTokItems: () => ({ data: { items: [{ _id: "a1", status: "needs_action", payload: { text: "Loaf" }, attempts: [{ errorCode: "tiktok_privacy_required" }] }, { _id: "old", status: "cancelled", cancellationReason: "superseded_by_reschedule", payload: { text: "Loaf" } }] } }),
+  useTikTokItems: () => ({ isSuccess: true, isError: false, data: { items: [{ _id: "a1", status: "needs_action", payload: { text: "Loaf" }, attempts: [{ errorCode: "tiktok_privacy_required" }] }, { _id: "old", status: "cancelled", cancellationReason: "superseded_by_reschedule", payload: { text: "Loaf" } }, { _id: "pub", status: "published", externalUrl: "https://tiktok.com/x", payload: { text: "Loaf" } }] } }),
+  useTikTokItem: (id: string | null, enabled: boolean) => { h.singleAsked.push({ id, enabled }); return enabled ? h.single : { isSuccess: false, isError: false, data: undefined, error: null }; },
+}));
+vi.mock("@/components/ui/dialog", () => ({
+  Dialog: ({ children, open }: { children: React.ReactNode; open: boolean }) => (open ? <div data-testid="note">{children}</div> : null),
+  DialogContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  DialogHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  DialogFooter: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  DialogTitle: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
+  DialogDescription: ({ children }: { children: React.ReactNode }) => <p>{children}</p>,
 }));
 vi.mock("next/dynamic", () => ({
   default: (load: () => Promise<unknown>) => {
@@ -26,7 +35,7 @@ let host: HTMLDivElement;
 let root: Root;
 const onItem = vi.fn();
 const onNew = vi.fn();
-beforeEach(() => { h.avail = true; onItem.mockReset(); onNew.mockReset(); host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host); });
+beforeEach(() => { h.avail = true; h.single = { isSuccess: false, isError: false, data: undefined, error: null }; h.singleAsked.length = 0; onItem.mockReset(); onNew.mockReset(); host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host); });
 afterEach(() => { act(() => root.unmount()); host.remove(); });
 const mount = (channel: string | null, item: string | null) => act(async () => root.render(<TikTokStep channel={channel} item={item} onItem={onItem} onNew={onNew} />));
 const press = (label: string) => act(async () => { [...host.querySelectorAll("button")].find((b) => b.textContent === label)!.click(); });
@@ -64,5 +73,40 @@ describe("the TikTok step in Create", () => {
     expect(onNew).toHaveBeenCalled();
     await press("close");
     expect(onItem).toHaveBeenCalledWith(null);
+  });
+
+  it("a published post gets a note, not the choices sheet", async () => {
+    await mount(null, "pub");
+    expect(host.querySelector('[data-testid="post-sheet"]')).toBeNull();
+    expect(host.querySelector('[data-testid="note"]')?.textContent).toContain("Published");
+  });
+
+  it("a post the list does not hold is read by its id, and its choices open when it still waits for them", async () => {
+    h.single = { isSuccess: true, isError: false, data: { item: { _id: "far", status: "queued", payload: { text: "Later" } } }, error: null };
+    await mount(null, "far");
+    expect(h.singleAsked.some((a) => a.id === "far" && a.enabled)).toBe(true);
+    expect(host.querySelector('[data-testid="post-sheet"]')?.textContent).toContain("far");
+  });
+
+  it("a post in the list is not read again by its id", async () => {
+    await mount(null, "a1");
+    expect(h.singleAsked.every((a) => !a.enabled)).toBe(true);
+  });
+
+  it("a post that is not this business's says so instead of showing nothing", async () => {
+    const { ApiError } = await import("@/lib/api");
+    h.single = { isSuccess: false, isError: true, data: undefined, error: new ApiError("ITEM_NOT_FOUND", "Item not found", 404) };
+    await mount(null, "gone");
+    expect(host.querySelector('[data-testid="note"]')?.textContent).toContain("This post could not be found");
+    expect(host.querySelector('[data-testid="post-sheet"]')).toBeNull();
+    await press("Close");
+    expect(onItem).toHaveBeenCalledWith(null);
+  });
+
+  it("a read that failed another way says it could not be opened, not that it is gone", async () => {
+    const { ApiError } = await import("@/lib/api");
+    h.single = { isSuccess: false, isError: true, data: undefined, error: new ApiError("X", "boom", 500) };
+    await mount(null, "gone");
+    expect(host.querySelector('[data-testid="note"]')?.textContent).toContain("could not be opened");
   });
 });
