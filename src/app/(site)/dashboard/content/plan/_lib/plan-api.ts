@@ -111,6 +111,8 @@ export interface BoardQuery {
 export interface PlanBoard {
   /** `countIsFloor`: the api stopped counting (a very large Posted column); show the count as "N+". */
   columns: Array<{ stage: PlanStage; count: number; items: PlanRecord[]; countIsFloor?: boolean }>;
+  /** Set by the api when it applied `mine=1`. Without it a Mine page must not show the list (an older api ignores the parameter and answers for everyone). */
+  mine?: boolean;
 }
 
 /**

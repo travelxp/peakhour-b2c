@@ -120,10 +120,10 @@ export default function PlanByStagePage() {
 
       {(board.isPending && !board.data) || switching ? (
         <LoadingState shape="split" label="Loading your ideas" />
-      ) : board.isError ? (
-        <ErrorState what="your ideas" reason="Nothing is lost." onRetry={() => void board.refetch()} />
+      ) : board.isError || (mine && board.data && !board.isPlaceholderData && board.data.mine !== true) ? (
+        <ErrorState what={mine ? "your cards" : "your ideas"} reason="Nothing is lost." onRetry={() => void board.refetch()} />
       ) : total === 0 && mine && !searching ? (
-        <EmptyState title="Nothing of yours here yet." text="Cards you made or sent for an OK show here." />
+        <EmptyState title="Nothing of yours here yet." text="Ideas you made show here, and posts you sent for an OK." />
       ) : total === 0 && (filter !== "all" || searching) ? (
         <EmptyState title="Nothing matches" text="Try another filter or clear the search." />
       ) : total === 0 ? (
@@ -147,7 +147,9 @@ export default function PlanByStagePage() {
                   onDelete={() => setDeleting(r)}
                 />
               ))}
-              {mine ? null : col.count > col.items.length ? (
+              {mine ? (
+                col.count > col.items.length ? <p className="text-sm text-muted-foreground">Showing {col.items.length} of {col.count}</p> : null
+              ) : col.count > col.items.length ? (
                 <Button asChild size="sm" variant="ghost" className="self-start">
                   <Link href={col.stage === "idea" ? "/dashboard/content/plan" : CONTENT_CALENDAR}>See all {col.count}{col.stage === "idea" ? " in Ideas" : ""}</Link>
                 </Button>
@@ -159,7 +161,7 @@ export default function PlanByStagePage() {
         </div>
       )}
       {board.data && !switching && postedCount > 0 ? (
-        <p className="text-sm text-muted-foreground">{mine ? "Some of yours went out. " : `${postedLabel} went out. `}<Link className="underline" href="/dashboard/content/results">See how they did</Link></p>
+        <p className="text-sm text-muted-foreground">{mine ? `${postedLabel} of yours went out. ` : `${postedLabel} went out. `}<Link className="underline" href="/dashboard/content/results">See how they did</Link></p>
       ) : null}
 
       <AlertDialog open={deleting !== null} onOpenChange={(o) => !o && setDeleting(null)}>

@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const h = vi.hoisted(() => ({ board: (() => ({})) as () => unknown, calls: [] as string[] }));
+const h = vi.hoisted(() => ({ board: (() => ({})) as () => unknown, calls: [] as string[], noEcho: false }));
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard/content/plan/pipeline", useRouter: () => ({ replace: () => undefined }), useSearchParams: () => new URLSearchParams() }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...r }: { href: string; children: React.ReactNode }) => <a href={href} {...r}>{children}</a> }));
@@ -18,7 +18,7 @@ vi.mock("@/components/console/tabs-strip", () => ({ TabsStrip: () => <nav aria-l
 vi.mock("@/lib/api/content", () => ({ deleteIdea: async () => ({}), setIdeaStarred: async () => ({}) }));
 vi.mock("@/lib/api", async (orig) => {
   const real = (await orig()) as Record<string, unknown>;
-  return { ...real, newActionKey: () => ({}), api: { get: async (p: string) => { h.calls.push(`GET ${p}`); return h.board(); }, post: async (p: string) => { h.calls.push(`POST ${p}`); return {}; }, patch: async (p: string) => { h.calls.push(`PATCH ${p}`); return {}; } } };
+  return { ...real, newActionKey: () => ({}), api: { get: async (p: string) => { h.calls.push(`GET ${p}`); const r = await h.board(); return p.includes("mine=1") && !h.noEcho ? { ...(r as object), mine: true } : r; }, post: async (p: string) => { h.calls.push(`POST ${p}`); return {}; }, patch: async (p: string) => { h.calls.push(`PATCH ${p}`); return {}; } } };
 });
 
 const Page = (await import("./page")).default;
@@ -29,6 +29,7 @@ const col = (stage: string, items: object[], count = items.length) => ({ stage, 
 const record = (o: object) => ({ key: "idea:1", kind: "idea", id: "1", title: "Plum cake spice mix", channels: ["linkedin"], stage: "being_written", approved: false, movedAt: new Date(Date.now() - 600_000).toISOString(), movedBy: "auto", href: "/dashboard/x", ...o });
 
 beforeEach(() => {
+  h.noEcho = false;
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -120,7 +121,8 @@ describe("Content > Plan > By stage", () => {
     await act(async () => { ([...container.querySelectorAll("button")].find((b) => b.textContent?.includes("Mine")) as HTMLElement).click(); });
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     expect(container.textContent).not.toContain("See all");
-    expect(container.textContent).not.toMatch(/\d+ went out/);
+    expect(container.textContent).toContain("Showing 1 of 7");
+    expect(container.textContent).toContain("3 of yours went out");
     expect(container.textContent).toContain("See how they did");
   });
 
@@ -142,12 +144,21 @@ describe("Content > Plan > By stage", () => {
     expect(container.textContent).toContain("8000+ went out");
   });
 
+  it("a Mine answer without the api's mine echo is an error, never the team's cards under Mine", async () => {
+    h.noEcho = true;
+    await mount();
+    await act(async () => { ([...container.querySelectorAll("button")].find((b) => b.textContent?.includes("Mine")) as HTMLElement).click(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Couldn't load your cards");
+    expect(container.textContent).not.toContain("Founder story");
+  });
+
   it("a Mine board that fails to load is an error, not 'Nothing of yours'", async () => {
     h.board = () => { throw new Error("500"); };
     await mount();
     await act(async () => { ([...container.querySelectorAll("button")].find((b) => b.textContent?.includes("Mine")) as HTMLElement).click(); });
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Couldn't load your ideas");
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Couldn't load your cards");
     expect(container.textContent).not.toContain("Nothing of yours here yet.");
   });
 
