@@ -27,7 +27,22 @@ const h = vi.hoisted(() => ({
 vi.mock("sonner", () => ({ toast: { success: h.toastSuccess, info: vi.fn(), error: h.toastError, warning: vi.fn() } }));
 // the api keeps what was recorded: a read after a record shows it (the page reads the draft again after recording)
 const srv = vi.hoisted(() => ({ states: {} as Record<string, { state: string; itemId: string; reason?: string }>, viewer: false }));
-vi.mock("@/hooks/use-inbox-desk", () => ({ useTeamTimeZone: () => setTeamTimeZoneForTest("Asia/Kolkata") }));
+// the team clock: India time and known, unless a test says the settings have not answered yet
+const clock = vi.hoisted(() => {
+  let v = { zone: "Asia/Kolkata", ready: true };
+  const subs = new Set<() => void>();
+  return { get: () => v, set: (n: Partial<typeof v>) => { v = { ...v, ...n }; subs.forEach((f) => f()); }, sub: (f: () => void) => (subs.add(f), () => void subs.delete(f)) };
+});
+vi.mock("@/hooks/use-inbox-desk", async () => {
+  const React = await import("react");
+  return {
+    useTeamClock: () => {
+      const v = React.useSyncExternalStore(clock.sub, clock.get);
+      setTeamTimeZoneForTest(v.zone);
+      return v;
+    },
+  };
+});
 vi.mock("@/hooks/use-role-abilities", () => ({ useRoleNote: (_n: string, what: string) => (srv.viewer ? `Viewers can't ${what}.` : null) }));
 vi.mock("@/lib/api/content-create", () => ({
   contentCreate: {
@@ -135,6 +150,7 @@ beforeEach(() => {
   for (const m of Object.values(h)) m.mockReset();
   for (const k of Object.keys(srv.states)) delete srv.states[k];
   srv.viewer = false;
+  clock.set({ zone: "Asia/Kolkata", ready: true });
   settlePolling.delayMs = 0;
   h.xQuote.mockResolvedValue({ total: 12 });
   h.identity.mockReturnValue({ data: undefined, isError: false, refetch: vi.fn() });
@@ -274,6 +290,30 @@ describe("Schedule", () => {
     expect(h.commitPlan.mock.calls.every((c) => c[0].timezone === "Asia/Kolkata")).toBe(true);
     expect(h.record).toHaveBeenCalledWith("b1", "x", { state: "scheduled", itemId: "item-x" });
     expect(h.record).toHaveBeenCalledWith("b1", "facebook", expect.objectContaining({ state: "scheduled" }));
+  });
+
+  it("★waits for the team zone before reading the draft: settings that answer AFTER the read cannot leave the times hours off", async () => {
+    clock.set({ zone: "Asia/Kolkata", ready: false });
+    h.get.mockResolvedValue(batch([version("x")]));
+    h.commitPlan.mockImplementation(async (body: { channels: Array<{ channel: string }> }) => ({ planId: "p", scheduledItemIds: [`item-${body.channels[0]!.channel}`], requestId: "r", resolvedTimes: [] }));
+    await mount("b1");
+    expect(h.get).not.toHaveBeenCalled(); // nothing is read, and no wall time is made, in a guessed zone
+    await act(async () => clock.set({ zone: "Europe/London", ready: true }));
+    await settle();
+    expect(h.get).toHaveBeenCalled();
+    await click(button(/^Schedule 2$/));
+    await click(all("button").filter((b) => b.textContent === "Schedule 2").pop());
+    const times = h.commitPlan.mock.calls.map((c) => c[0].canonicalScheduledAtUtc);
+    // 9:30 and 10:00 on London's clock in winter are 09:30Z and 10:00Z (India time would have given 04:00Z and 04:30Z)
+    expect(times.every((t) => /T(09:30|10:00):00\.000Z$/.test(t))).toBe(true);
+    expect(h.commitPlan.mock.calls.every((c) => c[0].timezone === "Europe/London")).toBe(true);
+  });
+
+  it("names the clock beside the time input, so nobody has to convert", async () => {
+    clock.set({ zone: "America/New_York", ready: true });
+    h.get.mockResolvedValue(batch([version("x")]));
+    await mount("b1");
+    expect(document.body.textContent).toContain("Goes out · New York time");
   });
 
   it("keeps the words and says which version was refused when one is not accepted", async () => {

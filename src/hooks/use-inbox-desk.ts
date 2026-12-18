@@ -1,6 +1,6 @@
 "use client";
 
-import { setTeamTimeZone } from "@/lib/team-time-zone";
+import { holdTeamZoneFor, setTeamTimeZone, teamTimeZone, teamZoneFrom } from "@/lib/team-time-zone";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
@@ -35,12 +35,22 @@ export function useDeskSettings() {
 }
 
 /**
- * The zone every Inbox time is shown in: the business's own (its team-hours zone), else India time. ★SET DURING RENDER on purpose: it is a derived
- * constant the formatters below read, and children of the pane must see the new zone in the same pass that learns it.
+ * The team's clock: the zone every Inbox and Create time is shown in, and whether the answer is in. Order: the team-hours zone, the business's own saved zone, else India time.
+ * ★SET DURING RENDER on purpose: it is a derived constant the formatters read, and children of the pane must see the new zone in the same pass that learns it.
+ * ★`ready` is false until the settings answered (or failed): a screen that turns a typed time into an instant waits for it, so it never reads a time in a guess.
+ * ★A zone is only set from an ANSWER, never from "not loaded yet"; a different business drops the held zone first.
  */
+export function useTeamClock(): { zone: string; ready: boolean } {
+  const { business } = useAuth();
+  const q = useDeskSettings();
+  holdTeamZoneFor(business?._id ?? "none");
+  if (q.data) setTeamTimeZone(teamZoneFrom(q.data.settings?.hours?.timezone, q.data.businessTimeZone));
+  return { zone: teamTimeZone(), ready: q.data !== undefined || q.isError };
+}
+
+/** The zone every Inbox time is shown in (see `useTeamClock`). */
 export function useTeamTimeZone(): string {
-  const zone = useDeskSettings().data?.settings?.hours?.timezone;
-  return setTeamTimeZone(zone);
+  return useTeamClock().zone;
 }
 
 /** Teammates a conversation can be assigned to (editors and above), and who "me" is. */

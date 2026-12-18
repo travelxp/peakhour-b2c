@@ -8,8 +8,9 @@ import { contentCreate, type CreateBatchDto, type VersionEditDto } from "@/lib/a
 import { recommendPlatforms, repurpose, type PlatformRecommendation, type RepurposeQuoteTokens } from "@/lib/api/repurpose";
 import { xApi } from "@/lib/api/x";
 import { scheduler } from "@/lib/scheduler/client";
-import { useTeamTimeZone } from "@/hooks/use-inbox-desk";
-import { teamTimeZone } from "@/lib/team-time-zone";
+import { useTeamClock } from "@/hooks/use-inbox-desk";
+import { teamTimeZone, zoneLabel } from "@/lib/team-time-zone";
+import { toWallInput, wallToInstant } from "@/lib/zoned-time";
 import { commitNow, isRefusal, refreshQueued, sendAllNow, sendNow, settlePolling, type NowEntry } from "@/lib/scheduler/publish-now";
 import { createKeyKeeper } from "@/lib/scheduler/idempotency-key";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
@@ -65,6 +66,8 @@ export interface Session {
   batchId: string | null;
   loadError: { message: string; retry: () => void } | null;
   loading: boolean;
+  /** The team clock every time on the page is on: "India time" and its zone name. */
+  zone: { name: string; id: string };
   curHash: string;
   stale: PageVersion[];
   fit: { rows: FitRow[]; recommendations: PlatformRecommendation[]; platformFitId: string | undefined; pending: boolean; failed: boolean };
@@ -153,7 +156,8 @@ function originalOf(text: string, channel: ComposeChannel | null, now: Date): Pa
 
 export function useCreateSession({ seedText, batchParam, onBatch, channel }: { seedText: string; batchParam: string | null; onBatch: (id: string | null) => void; channel?: string | null }): Session {
   const qc = useQueryClient();
-  useTeamTimeZone(); // set during render, so the first time offered and every time read back is on the team clock
+  // The team clock (set during render). ★Nothing that turns a time into a wall string runs before the zone is KNOWN: a time written in a guessed zone and read in the real one would be hours off.
+  const { zone, ready: zoneReady } = useTeamClock();
   const viewerNote = useRoleNote("edit", "write, schedule or publish");
   const nowRef = useRef(new Date());
   const [orig, setOrig] = useState<PageVersion | null>(null);
@@ -213,7 +217,7 @@ export function useCreateSession({ seedText, batchParam, onBatch, channel }: { s
   // ── an existing draft ──
   const batchQuery = useQuery({
     queryKey: ["content-create-batch", batchParam],
-    enabled: !!batchParam && madeHere !== batchParam && left !== batchParam,
+    enabled: zoneReady && !!batchParam && madeHere !== batchParam && left !== batchParam,
     staleTime: 0,
     gcTime: 0,
     retry: false,
@@ -221,7 +225,7 @@ export function useCreateSession({ seedText, batchParam, onBatch, channel }: { s
   });
   const latest = useQuery({
     queryKey: ["content-create-latest"],
-    enabled: !batchParam && !batchId && seedText === "",
+    enabled: zoneReady && !batchParam && !batchId && seedText === "",
     staleTime: 60_000,
     retry: false,
     queryFn: () => contentCreate.latest(),
@@ -246,21 +250,38 @@ export function useCreateSession({ seedText, batchParam, onBatch, channel }: { s
   }, [orig, versions]);
 
   useEffect(() => {
-    if (hydrated.current || !batchQuery.data || batchQuery.data.id === left) return;
+    if (!zoneReady || hydrated.current || !batchQuery.data || batchQuery.data.id === left) return;
     hydrated.current = true;
     // this page wrote the batch itself (the address only caught up): what is on screen is newer than the read
     if (orig && batchId === batchQuery.data.id) return;
     if (batchQuery.data.create) hydrate(batchQuery.data, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per read; orig and batchId are only consulted at that moment
-  }, [batchQuery.data, hydrate]);
+  }, [batchQuery.data, hydrate, zoneReady]);
 
   // the original on screen, for the channel it goes out on
   const batchOrigChannel = orig && batchId ? orig.platform : null;
   const origChannel: ComposeChannel | null = (batchOrigChannel ? asComposeChannel(batchOrigChannel) : null) ?? originalChannel(connected, channel);
   useEffect(() => {
-    if (orig || batchParam || !origChannel) return;
+    if (!zoneReady || orig || batchParam || !origChannel) return;
     setOrig(originalOf(text, origChannel, nowRef.current));
-  }, [orig, batchParam, origChannel, text]);
+  }, [zoneReady, orig, batchParam, origChannel, text]);
+  // The team's zone changed after times were typed (its hours were saved elsewhere): each time keeps the INSTANT it named and is shown on the new clock.
+  const heldZone = useRef(zone);
+  useEffect(() => {
+    if (!zoneReady) {
+      heldZone.current = zone;
+      return;
+    }
+    const from = heldZone.current;
+    if (from === zone) return;
+    heldZone.current = zone;
+    const move = (t: string): string => {
+      const iso = wallToInstant(t, from);
+      return iso ? toWallInput(new Date(iso), zone) : t;
+    };
+    setOrig((o) => (o ? { ...o, time: move(o.time) } : o));
+    setVersions((vs) => vs.map((v) => ({ ...v, time: move(v.time) })));
+  }, [zone, zoneReady]);
   const original: PageVersion | null = useMemo(() => (orig ? { ...orig, text } : null), [orig, text]);
   const all = useMemo(() => (original ? [original, ...versions] : versions), [original, versions]);
   const curHash = useMemo(() => originalHash(text), [text]);
@@ -897,7 +918,7 @@ export function useCreateSession({ seedText, batchParam, onBatch, channel }: { s
     setTextState("");
   }
 
-  const loadingNow = !!batchParam && madeHere !== batchParam && left !== batchParam && batchQuery.isPending;
+  const loadingNow = !zoneReady || (!!batchParam && madeHere !== batchParam && left !== batchParam && batchQuery.isPending);
   // the actions read this ref (their closures are older than the render that finished loading)
   loadingRef.current = loadingNow;
   const continueDraft = !batchId && !batchParam && latest.data?.draft && text.trim() === "" ? { id: latest.data.draft.id, versions: latest.data.draft.versions } : null;
@@ -914,6 +935,7 @@ export function useCreateSession({ seedText, batchParam, onBatch, channel }: { s
     batchId,
     loadError,
     loading: loadingNow,
+    zone: { name: zoneLabel(zone), id: zone },
     curHash,
     stale,
     fit: { rows, recommendations: fitQuery.data?.recommendations ?? [], platformFitId: fitQuery.data?.platformFitId, pending: fitQuery.isFetching, failed: fitQuery.isError },

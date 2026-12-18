@@ -5,6 +5,7 @@
  */
 
 const WALL = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)$/;
+const DAY_MS = 86_400_000;
 const pad = (n: number) => String(n).padStart(2, "0");
 
 const formatters = new Map<string, Intl.DateTimeFormat>();
@@ -38,13 +39,20 @@ const asUtc = (w: Wall): number => Date.UTC(w.y, w.mo - 1, w.d, w.h, w.mi, w.s);
 /** The zone's offset from UTC at an instant, in ms. */
 const offsetAt = (ms: number, zone: string): number => asUtc(wallOf(ms, zone)) - Math.floor(ms / 1000) * 1000;
 
-/** The instant (ms) a wall clock names in a zone; a time skipped by a clock change lands just after it. */
+/**
+ * The instant (ms) a wall clock names in a zone. Two readings are tried (the offset a day before and a day after); one that reads back as the same wall clock is the answer.
+ * A time that happens twice (the clocks go back) is the earlier one. A time that does not exist (the clocks go forward) lands one hour on, just after the gap, in every zone
+ * (02:30 on that night in New York is 03:30, in London 01:30 is 02:30): the same rule west and east of UTC.
+ */
 export function instantOfWall(y: number, mo: number, d: number, h: number, mi: number, zone: string): number {
   const guess = Date.UTC(y, mo - 1, d, h, mi);
-  let t = guess - offsetAt(guess, zone);
-  const again = guess - offsetAt(t, zone);
-  if (again !== t) t = again;
-  return t;
+  const candidates = [...new Set([guess - offsetAt(guess - DAY_MS, zone), guess - offsetAt(guess + DAY_MS, zone)])].sort((a, b) => a - b);
+  const matches = candidates.filter((t) => {
+    const w = wallOf(t, zone);
+    return w.y === y && w.mo === mo && w.d === d && w.h === h && w.mi === mi;
+  });
+  if (matches.length > 0) return matches[0]!;
+  return candidates[candidates.length - 1]!;
 }
 
 /** `YYYY-MM-DDTHH:mm` of an instant on the zone's clock. */
@@ -64,12 +72,12 @@ export function wallToInstant(local: string, zone: string): string | null {
   return new Date(instantOfWall(y, mo, d, h, mi, zone)).toISOString();
 }
 
-/** A wall time with no zone at all, shown as written: "Sat, Dec 19, 9:00 AM". Does not depend on the browser's zone. */
-export function formatWall(local: string, opts: Intl.DateTimeFormatOptions): string | null {
+/** A wall time with no zone at all, shown as written in the app's locale ("Sat, Dec 19, 9:00 AM" in English). Does not depend on the browser's zone. */
+export function formatWall(local: string, opts: Intl.DateTimeFormatOptions, locale?: string): string | null {
   const m = WALL.exec(local);
   if (!m) return null;
   const [y, mo, d, h, mi] = m.slice(1).map(Number) as [number, number, number, number, number];
-  return new Intl.DateTimeFormat("en-US", { ...opts, timeZone: "UTC" }).format(new Date(Date.UTC(y, mo - 1, d, h, mi)));
+  return new Intl.DateTimeFormat(locale, { ...opts, timeZone: "UTC" }).format(new Date(Date.UTC(y, mo - 1, d, h, mi)));
 }
 
 /** "8 am", "1:30 pm". */

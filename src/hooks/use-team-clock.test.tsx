@@ -1,0 +1,91 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createRoot, type Root } from "react-dom/client";
+import { act, useEffect } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
+const h = vi.hoisted(() => ({ get: vi.fn(), biz: { _id: "b1" } as { _id: string } }));
+vi.mock("@/lib/api", () => ({ api: { get: h.get, post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() }, ApiError: class extends Error {} }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: h.biz, org: { _id: "o1" } }) }));
+
+const { useTeamClock } = await import("./use-inbox-desk");
+const { teamTimeZone, setTeamTimeZone, DEFAULT_TEAM_TIME_ZONE } = await import("@/lib/team-time-zone");
+
+let host: HTMLDivElement;
+let root: Root;
+let qc: QueryClient;
+const box: { seen: { zone: string; ready: boolean } } = { seen: { zone: "", ready: false } };
+function Probe() {
+  const clock = useTeamClock();
+  useEffect(() => {
+    box.seen = clock;
+  });
+  return null;
+}
+const answer = (over: Record<string, unknown>) => h.get.mockResolvedValue({ settings: { hours: null }, defaults: {}, aiPauseCopy: {}, ...over });
+const render = async () => {
+  await act(async () => root.render(<QueryClientProvider client={qc}><Probe /></QueryClientProvider>));
+  await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+};
+
+beforeEach(() => {
+  host = document.createElement("div");
+  root = createRoot(host);
+  qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  h.biz = { _id: "b1" };
+  setTeamTimeZone(null);
+  h.get.mockReset();
+});
+afterEach(() => act(() => root.unmount()));
+
+describe("the team clock", () => {
+  it("team hours zone first, then the business's own zone, then India time", async () => {
+    answer({ settings: { hours: { enabled: true, timezone: "Europe/London", days: [] } }, businessTimeZone: "America/New_York" });
+    await render();
+    expect(box.seen).toEqual({ zone: "Europe/London", ready: true });
+    qc.clear();
+    h.biz = { _id: "b2" };
+    answer({ settings: { hours: null }, businessTimeZone: "America/New_York" });
+    await render();
+    expect(box.seen).toEqual({ zone: "America/New_York", ready: true });
+    qc.clear();
+    h.biz = { _id: "b3" };
+    answer({ settings: { hours: null }, businessTimeZone: null });
+    await render();
+    expect(box.seen).toEqual({ zone: DEFAULT_TEAM_TIME_ZONE, ready: true });
+  });
+
+  it("an unreadable zone name is skipped, not trusted", async () => {
+    answer({ settings: { hours: { enabled: true, timezone: "Mars/Olympus", days: [] } }, businessTimeZone: "Europe/London" });
+    await render();
+    expect(box.seen.zone).toBe("Europe/London");
+  });
+
+  it("is not ready until the settings answered, and a pending read never overwrites a held zone", async () => {
+    answer({ businessTimeZone: "Europe/London" });
+    await render();
+    expect(teamTimeZone()).toBe("Europe/London");
+    // the same business asks again and has no data yet (a new query key): the held zone is kept, not reset to India time
+    h.get.mockReturnValue(new Promise(() => {}));
+    qc.removeQueries();
+    await render();
+    expect(box.seen.ready).toBe(false);
+    expect(teamTimeZone()).toBe("Europe/London");
+  });
+
+  it("a failed read is ready (India time is the honest fallback) and says nothing is known", async () => {
+    h.get.mockRejectedValue(new Error("down"));
+    await render();
+    expect(box.seen).toEqual({ zone: DEFAULT_TEAM_TIME_ZONE, ready: true });
+  });
+
+  it("another business never reads the first one's zone while its own answer is on the way", async () => {
+    answer({ businessTimeZone: "Europe/London" });
+    await render();
+    expect(box.seen.zone).toBe("Europe/London");
+    h.biz = { _id: "b2" };
+    h.get.mockReturnValue(new Promise(() => {}));
+    await render();
+    expect(box.seen).toEqual({ zone: DEFAULT_TEAM_TIME_ZONE, ready: false });
+  });
+});

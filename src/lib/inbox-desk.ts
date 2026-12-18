@@ -105,6 +105,8 @@ export interface WhatsappOrderOnlyCopy {
 
 export interface DeskSettingsResponse {
   settings: DeskSettings;
+  /** The business's own saved zone (its setting, its stores', the owner's): used for times when the team has set no team hours. Absent on an older api. */
+  businessTimeZone?: string | null;
   defaults: { awayMessage: string; opensToken: string };
   aiPauseCopy: AiPauseCopy;
   /** Absent on an older api: nothing is drawn and nothing is reworded. */

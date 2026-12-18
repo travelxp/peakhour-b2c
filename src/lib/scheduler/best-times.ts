@@ -6,6 +6,7 @@
 import { api } from "../api";
 import { channelDisplayName } from "./format";
 import { slotInZone, timeOfDayInZone } from "../zoned-time";
+import { zoneLabel } from "../team-time-zone";
 
 export interface BestTimeView {
   channel: string;
@@ -37,7 +38,7 @@ export const bestTimes = {
  * "Your best time on LinkedIn: Tue 7 pm (from your last 31 posts)", or "Typical best time on LinkedIn: 8 am" while the business has no repeat history of its own.
  * Null when there is nothing to say (a channel that keeps no best time). PURE.
  */
-export function bestTimeLine(view: BestTimeView | undefined, shownZone?: string, now: Date = new Date()): string | null {
+export function bestTimeLine(view: BestTimeView | undefined, shownZone?: string, now: Date = new Date(), nameZone = false): string | null {
   if (!view || !view.label) return null;
   // The api works the time out on the business's clock. It is shown on the TEAM's clock (`shownZone`), converted here, so the line never names a zone or reads in the wrong one.
   let label = view.label;
@@ -48,6 +49,8 @@ export function bestTimeLine(view: BestTimeView | undefined, shownZone?: string,
     // an answer without the numbers cannot be converted: say whose clock it is rather than let it be read on the wrong one
     else clock = `, ${view.timezone.replace(/_/g, " ")} time`;
   }
+  // Create says whose clock it is in a few words ("India time") so nobody has to convert
+  if (nameZone && shownZone && !clock) label = `${label} ${zoneLabel(shownZone)}`;
   const name = channelDisplayName(view.channel);
   if (view.source === "own") {
     if (!Number.isInteger(view.scoredPosts) || view.scoredPosts < 1) return `Your best time on ${name}: ${label}${clock}`;

@@ -6,6 +6,8 @@
 export const DEFAULT_TEAM_TIME_ZONE = "Asia/Kolkata";
 
 let zone = DEFAULT_TEAM_TIME_ZONE;
+/** Whose zone is held: a business switch drops it (the other business's zone is never carried over). */
+let heldFor: string | null = null;
 
 /** Whether the host knows this zone name. */
 export function isKnownZone(z: unknown): z is string {
@@ -22,6 +24,30 @@ export function isKnownZone(z: unknown): z is string {
 export function setTeamTimeZone(z: string | null | undefined): string {
   zone = isKnownZone(z) ? z.trim() : DEFAULT_TEAM_TIME_ZONE;
   return zone;
+}
+
+/**
+ * The zone for a business, from what the api answered, in this order: its team-hours zone, the business's own saved zone, else India time. A zone is only ever SET
+ * from an answer (never from "not loaded yet"), and a different business drops the held one first, so one business's zone is never read for another.
+ */
+export function teamZoneFrom(hours: unknown, business: unknown): string {
+  return isKnownZone(hours) ? hours.trim() : isKnownZone(business) ? business.trim() : DEFAULT_TEAM_TIME_ZONE;
+}
+
+/** Tell the module which business is on screen: another one than before resets the held zone to India time until its own answer arrives. */
+export function holdTeamZoneFor(businessKey: string): void {
+  if (heldFor !== businessKey) {
+    heldFor = businessKey;
+    zone = DEFAULT_TEAM_TIME_ZONE;
+  }
+}
+
+/** "India time", "London time", "New York time": a zone said in a few words, so nobody has to convert. */
+export function zoneLabel(z: string): string {
+  if (z === "Asia/Kolkata" || z === "Asia/Calcutta") return "India time";
+  if (z === "UTC" || z === "Etc/UTC") return "UTC";
+  const city = z.split("/").pop() ?? z;
+  return `${city.replace(/_/g, " ")} time`;
 }
 
 export const teamTimeZone = (): string => zone;

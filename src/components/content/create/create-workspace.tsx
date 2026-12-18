@@ -8,7 +8,6 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { ChannelLogo } from "@/components/console/channel-logo";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
 import { bestTimeLine } from "@/lib/scheduler/best-times";
-import { useTeamTimeZone } from "@/hooks/use-inbox-desk";
 import { useBestTimes } from "@/components/scheduler/use-best-times";
 import { isStale, scheduleCount, schedulable, timeProblem, type PageVersion, versionName } from "@/lib/content-create-versions";
 import { cn } from "@/lib/utils";
@@ -26,7 +25,7 @@ export function CreateWorkspace({ seedText, seedLabel, batchParam, onBatch, chan
   const [active, setActive] = useState<string>("original");
   const [pop, setPop] = useState<Pop>(null);
   const [preset, setPreset] = useState<string[]>([]);
-  const tz = useTeamTimeZone(); // every time on this page is on the business's clock (else India time)
+  const tz = s.zone.id; // every time on this page is on the team clock (team hours, else the business's own zone, else India time)
   const best = useBestTimes(s.all.map((v) => v.platform));
 
   if (s.loadError) return <ErrorState what="this draft" reason={s.loadError.message} onRetry={s.loadError.retry} />;
@@ -165,7 +164,7 @@ export function CreateWorkspace({ seedText, seedLabel, batchParam, onBatch, chan
           {active === "repurpose" ? (
             <RepurposePicker s={s} preset={preset} onDone={(first) => setActive(first ?? "original")} />
           ) : current ? (
-            <VersionPanel key={current.platform} s={s} v={current} bestTime={bestTimeLine(best[current.platform], tz)} />
+            <VersionPanel key={current.platform} s={s} v={current} bestTime={bestTimeLine(best[current.platform], tz, new Date(), true)} />
           ) : (
             <p className="text-sm text-muted-foreground">Write the post to begin.</p>
           )}

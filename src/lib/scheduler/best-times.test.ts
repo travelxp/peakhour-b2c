@@ -41,6 +41,15 @@ describe("bestTimeLine", () => {
     expect(bestTimeLine(typical, "Asia/Kolkata", now)).not.toMatch(/UTC/);
   });
 
+  it("Create names the clock in a few words, after the converted time", () => {
+    const now = new Date("2026-12-17T08:00:00Z");
+    const typical = view({ source: "typical", timezone: "UTC", label: "8 am", typical: [{ hour: 8, minute: 0 }], best: null });
+    expect(bestTimeLine(typical, "Asia/Kolkata", now, true)).toBe("Typical best time on LinkedIn: 1:30 pm India time");
+    expect(bestTimeLine(view({ timezone: "America/New_York" }), "America/New_York", now, true)).toBe("Your best time on LinkedIn: Tue 7 pm New York time (from your last 31 posts)");
+    // the calendar's own use is unchanged: no zone words
+    expect(bestTimeLine(typical, "Asia/Kolkata", now)).toBe("Typical best time on LinkedIn: 1:30 pm");
+  });
+
   it("never says 'from your last 0 posts'", () => {
     expect(bestTimeLine(view({ scoredPosts: 0 }))).toBe("Your best time on LinkedIn: Tue 7 pm");
   });
