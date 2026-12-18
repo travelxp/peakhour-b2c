@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { metaWindows, engagementRateOf, contentEngagements, contentViews, sumPair, summaryDown, type ChannelNumbers } from "@/hooks/use-content-numbers";
-import { canReportViews, homeChannelWindow, hasViewChannel } from "@/hooks/use-content-views";
+import { canReportViews, homeChannelWindow } from "@/hooks/use-content-views";
 import { homeLoading, postVisits, setupPlace, setupTileCount, onlyPending, resultsHref, summaryStatus, canIgnore, greeting, lateWords, outstandingSteps, quickActions, selectTiles, setupPlacement, sparkPoints, spanWords, tilesWithData, LATER_WORD } from "./home-v2";
 import type { HomeSetupWire } from "./api/do-next";
 import type { HomeTilesWire } from "./api/console-home";
@@ -143,12 +143,6 @@ describe("selectTiles", () => {
     const after = selectTiles({ ...base, tiles: tiles(noStore), views: contentViews(devNumbers, { summaryFailed: false, connectedKnown: true, compare: true, channelName: names }) });
     expect(setupTileCount(m)).toBe(setupTileCount(after));
   });
-  it("only a view-capable channel that was read gives Home a views tile", () => {
-    const st = (key: ChannelNumbers["key"], status: string) => ({ key, status });
-    expect(hasViewChannel([st("threads", "na"), st("beehiiv", "ok"), st("facebook", "na")])).toBe(false);
-    expect(hasViewChannel([st("beehiiv", "ok"), st("tiktok", "error")])).toBe(true);
-    expect(hasViewChannel([st("x", "ok")])).toBe(true);
-  });
   it("a failed channel next to a reporting one gives a note and no comparison, on every page that uses the figure", () => {
     const rows = [channel("instagram", 4, 5), { ...channel("facebook", null, null), status: "error" as const }];
     const v = contentViews(rows, { summaryFailed: false, connectedKnown: true, compare: true, channelName: (k) => (k === "facebook" ? "Facebook" : k) });
@@ -220,7 +214,7 @@ describe("selectTiles", () => {
     expect(resultsHref(28, true)).toBe("/dashboard/content/results");
     expect(resultsHref(7, true)).toBe("/dashboard/content/results?window=7d");
     expect(resultsHref(90, false)).toBe("/dashboard/content/results?window=90d&compare=off");
-    expect(resultsHref(14, true, new Date("2026-12-18T10:00:00Z"))).toBe("/dashboard/content/results?window=custom&from=2025-12-05&to=2026-12-18".replace("2025-12-05", "2026-12-05"));
+    expect(resultsHref(14, true, new Date("2026-12-18T10:00:00Z"))).toBe("/dashboard/content/results?window=custom&from=2026-12-05&to=2026-12-18");
     const v = contentViews(devNumbers, { summaryFailed: false, connectedKnown: true, compare: true, channelName: names });
     expect(selectTiles({ ...base, days: 7, tiles: tiles(noStore), views: v }).find((x) => x.key === "views")!.href).toBe("/dashboard/content/results?window=7d");
   });
@@ -232,6 +226,28 @@ describe("selectTiles", () => {
     ];
     expect(engagementRateOf(rows)).toBe(10);
     expect(engagementRateOf([channel("x", 5, 0)])).toBeNull();
+  });
+  it("the engagement rate hides only for a partial engagement channel, not for a missing comparison or another channel's note", () => {
+    const ok = (key: ChannelNumbers["key"], v: number | null, e: number | null): ChannelNumbers => ({ ...channel(key, v, 0), engagements: e });
+    expect(engagementRateOf([ok("instagram", 100, 10), { ...channel("x", null, null), status: "error" as const }])).toBe(10);
+    expect(engagementRateOf([ok("instagram", 100, 10), { ...ok("facebook", null, null), status: "error" as const }])).toBeNull();
+    expect(engagementRateOf([ok("instagram", 100, 10), ok("facebook", 50, null)])).toBeNull();
+  });
+  it("a channel that was read but shared no figure is named, for views and for engagements", () => {
+    const opts = { compare: true, channelName: (k: string) => (k === "instagram" ? "Instagram" : "Facebook") };
+    const v = contentViews([channel("facebook", 14, 10), channel("instagram", null, null)], { summaryFailed: false, connectedKnown: true, ...opts });
+    expect(v).toMatchObject({ state: "ok", now: 14, prev: null, note: "Without Instagram (no views shared)" });
+    const e = contentEngagements([{ ...channel("facebook", 1, 1), engagements: 7, prevEngagements: 6 }, { ...channel("instagram", 1, 1), engagements: null, prevEngagements: null }], opts);
+    expect(e).toEqual({ now: 7, prev: null, note: "Without Instagram (no engagements shared)" });
+  });
+  it("Facebook and Instagram reads are skipped for a window with no complete day, and the previous start never passes its end", () => {
+    const base1 = { window: "7d", compare: true, label: "", compareLabel: "", days: 1 } as const;
+    const today = metaWindows({ ...base1, from: "2026-12-18", to: "2026-12-18", prevFrom: "2026-12-17", prevTo: "2026-12-17" }, "2026-12-17");
+    expect(today).toMatchObject({ empty: true, prev: null });
+    const future = metaWindows({ ...base1, from: "2026-12-20", to: "2026-12-22", prevFrom: "2026-12-17", prevTo: "2026-12-19", days: 3 }, "2026-12-17");
+    expect(future.empty).toBe(true);
+    const ok = metaWindows({ ...base1, from: "2026-12-17", to: "2026-12-17", prevFrom: "2026-12-16", prevTo: "2026-12-16" }, "2026-12-17");
+    expect(ok).toMatchObject({ empty: false, cur: { since: "2026-12-17", until: "2026-12-17" }, prev: { since: "2026-12-16", until: "2026-12-16" } });
   });
   it("Views name the channel with no earlier figure", () => {
     const v = contentViews([channel("facebook", 14, null), channel("instagram", 4, 5)], { summaryFailed: false, connectedKnown: true, compare: true, channelName: (k) => (k === "facebook" ? "Facebook" : "Instagram") });

@@ -57,26 +57,30 @@ const dayMs = (d: string) => Date.parse(`${d}T00:00:00.000Z`);
 
 /**
  * The windows asked of Facebook and Instagram. Their current read stops at yesterday (today is not complete); the previous one is then shortened to the SAME number of
- * days (its start moves later, its end stays), so a change never compares 27 days with 28. Pure; `yesterdayIso` is injectable for tests.
+ * days (its start moves later, its end stays), so a change never compares 27 days with 28. When nothing of the current window is complete yet (it ends today and
+ * starts today, or lies in the future) `empty` is true and neither window is read. Pure; `yesterdayIso` is injectable for tests.
  */
-export function metaWindows(w: ConsoleWindow, yesterdayIso: string = yesterday()): { cur: InsightWindow; prev: InsightWindow | null } {
+export function metaWindows(w: ConsoleWindow, yesterdayIso: string = yesterday()): { cur: InsightWindow; prev: InsightWindow | null; empty: boolean } {
   const until = w.to > yesterdayIso ? yesterdayIso : w.to;
+  const empty = until < w.from;
   const cut = Math.max(0, Math.round((dayMs(w.to) - dayMs(until)) / 86_400_000));
-  return {
-    cur: { since: w.from, until },
-    prev: w.prevFrom && w.prevTo ? { since: cut > 0 ? new Date(dayMs(w.prevFrom) + cut * 86_400_000).toISOString().slice(0, 10) : w.prevFrom, until: w.prevTo } : null,
-  };
+  let prev: InsightWindow | null = null;
+  if (!empty && w.prevFrom && w.prevTo) {
+    const since = new Date(dayMs(w.prevFrom) + cut * 86_400_000).toISOString().slice(0, 10);
+    prev = { since: since > w.prevTo ? w.prevTo : since, until: w.prevTo };
+  }
+  return { cur: { since: w.from, until }, prev, empty };
 }
 
 const QUERY = { staleTime: 5 * 60_000, refetchOnWindowFocus: false, retry: 1 } as const;
 
 export function useContentNumbers(w: ConsoleWindow, connected: ReadonlySet<ContentChannelKey> | null): ChannelNumbers[] {
-  const { cur, prev } = metaWindows(w);
+  const { cur, prev, empty: metaEmpty } = metaWindows(w);
   const on = (k: ContentChannelKey) => connected?.has(k) ?? false;
 
   const fb = useQuery({
     queryKey: ["content-numbers", "facebook", cur.since, cur.until, prev?.since ?? null],
-    enabled: on("facebook"),
+    enabled: on("facebook") && !metaEmpty,
     ...QUERY,
     queryFn: async () => {
       const pages = await metaContentApi.pages();
@@ -92,7 +96,7 @@ export function useContentNumbers(w: ConsoleWindow, connected: ReadonlySet<Conte
 
   const ig = useQuery({
     queryKey: ["content-numbers", "instagram", cur.since, cur.until, prev?.since ?? null],
-    enabled: on("instagram"),
+    enabled: on("instagram") && !metaEmpty,
     ...QUERY,
     queryFn: async () => {
       const accounts = await metaContentApi.instagramAccounts();
@@ -143,6 +147,7 @@ export function useContentNumbers(w: ConsoleWindow, connected: ReadonlySet<Conte
 
   // Instagram
   if (!on("instagram")) out.push(na("instagram", "Not connected."));
+  else if (metaEmpty) out.push(na("instagram", "This window has no complete day yet."));
   else if (ig.isError) out.push({ ...na("instagram", needsReauth(ig.error) ? "Your Instagram login has expired. Reconnect Instagram to see these numbers." : "Couldn't read Instagram numbers."), status: "error", ...(needsReauth(ig.error) ? { reauth: true } : {}) });
   else if (ig.isPending) out.push(loading("instagram"));
   else if (!ig.data) out.push(na("instagram", "No Instagram account is linked."));
@@ -157,6 +162,7 @@ export function useContentNumbers(w: ConsoleWindow, connected: ReadonlySet<Conte
 
   // Facebook
   if (!on("facebook")) out.push(na("facebook", "Not connected."));
+  else if (metaEmpty) out.push(na("facebook", "This window has no complete day yet."));
   else if (fb.isError) out.push({ ...na("facebook", needsReauth(fb.error) ? "Your Facebook login has expired. Reconnect Facebook to see these numbers." : "Couldn't read Facebook numbers."), status: "error", ...(needsReauth(fb.error) ? { reauth: true } : {}) });
   else if (fb.isPending) out.push(loading("facebook"));
   else if (!fb.data) out.push(na("facebook", "No Facebook Page is linked."));
@@ -284,12 +290,20 @@ export function partialFigure(
   now: (r: ChannelNumbers) => number | null,
   before: (r: ChannelNumbers) => number | null,
   capable: ReadonlySet<ContentChannelKey>,
-  opts: { compare: boolean; channelName: (k: ContentChannelKey) => string },
+  opts: { compare: boolean; channelName: (k: ContentChannelKey) => string; what?: string },
 ): PartialFigure {
   const v = sumPair(numbers, now, before);
   if (v.now === null) return { now: null, prev: null, note: null };
   const failed = numbers.filter((r) => r.status === "error" && capable.has(r.key)).map((r) => opts.channelName(r.key));
-  if (failed.length > 0) return { now: v.now, prev: null, note: `Without ${channelList(failed)} (couldn't read ${failed.length > 1 ? "them" : "it"})` };
+  // a channel that was read but shared no figure while others did is missing from the sum too
+  const unshared = numbers.filter((r) => r.status === "ok" && capable.has(r.key) && now(r) == null).map((r) => opts.channelName(r.key));
+  if (failed.length > 0 || unshared.length > 0) {
+    const parts = [
+      failed.length > 0 ? `Without ${channelList(failed)} (couldn't read ${failed.length > 1 ? "them" : "it"})` : null,
+      unshared.length > 0 ? `${failed.length > 0 ? "without" : "Without"} ${channelList(unshared)} (no ${opts.what ?? "views"} shared)` : null,
+    ].filter(Boolean);
+    return { now: v.now, prev: null, note: parts.join("; ") };
+  }
   if (v.prev === null && opts.compare) {
     const missing = numbers.filter((r) => r.status === "ok" && now(r) != null && before(r) == null).map((r) => opts.channelName(r.key));
     if (missing.length > 0) return { now: v.now, prev: null, note: `No comparison: ${channelList(missing)} ${missing.length > 1 ? "have" : "has"} no earlier figure` };
@@ -323,14 +337,17 @@ export function contentViews(numbers: readonly ChannelNumbers[], opts: { summary
 
 /**
  * Engagement rate: engagements over the views of the SAME channels (those that reported both), never over views from channels that cannot report engagements
- * (X, TikTok). Null when none reported both or the views are 0.
+ * (X, TikTok). Null when none reported both, the views are 0, or an engagement channel failed or shared only one of the two (a partial rate is not shown).
  */
 export function engagementRateOf(numbers: readonly ChannelNumbers[]): number | null {
   let e = 0;
   let v = 0;
   let any = false;
   for (const r of numbers) {
-    if (r.status !== "ok" || !ENGAGEMENT_CAPABLE.has(r.key) || r.engagements == null || r.views == null) continue;
+    if (!ENGAGEMENT_CAPABLE.has(r.key)) continue;
+    // an engagement channel that failed, or shared only one of the two figures, makes the rate partial: no rate
+    if (r.status === "error" || (r.status === "ok" && (r.engagements == null) !== (r.views == null))) return null;
+    if (r.status !== "ok" || r.engagements == null || r.views == null) continue;
     any = true;
     e += r.engagements;
     v += r.views;
@@ -340,7 +357,7 @@ export function engagementRateOf(numbers: readonly ChannelNumbers[]): number | n
 
 /** The Engagements figure on Results: the same partial rule as Views over the channels that report engagements. */
 export function contentEngagements(numbers: readonly ChannelNumbers[], opts: { compare: boolean; channelName: (k: ContentChannelKey) => string }): PartialFigure {
-  return partialFigure(numbers, (r) => r.engagements, (r) => r.prevEngagements, ENGAGEMENT_CAPABLE, opts);
+  return partialFigure(numbers, (r) => r.engagements, (r) => r.prevEngagements, ENGAGEMENT_CAPABLE, { ...opts, what: "engagements" });
 }
 
 /** The channel summary counts as failed only when it has nothing to show: a failed background refresh that kept its data is not a failure. */

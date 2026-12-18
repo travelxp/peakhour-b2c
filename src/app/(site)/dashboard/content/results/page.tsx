@@ -74,8 +74,8 @@ function ContentResults() {
   const failed = numbers.filter((r) => r.status === "error" && ENGAGEMENT_CAPABLE.has(r.key)).map((r) => channelName(r.key));
   const viewsNa = views.na ?? "";
   const engNa = summaryFailed ? "Couldn't read which channels are connected" : failed.length > 0 ? `Couldn't read engagements from ${channelList(failed)}` : "No channel has shared engagements yet";
-  // a rate over partial data is not shown: the note says what is missing instead
-  const rate = eng.note || views.note ? null : engagementRateOf(numbers);
+  // the rate hides only when an engagement channel is partial (notes about other channels or a missing comparison do not)
+  const rate = engagementRateOf(numbers);
   const sales = res.data ? salesTile(res.data) : { kind: "na" as const, reason: res.isError ? "Couldn't read sales credited to posts" : "…" };
   const trend = res.data ? salesTrend(res.data.salesByWeek) : null;
 
@@ -161,7 +161,7 @@ function ContentResults() {
         ) : eng.now === null ? (
           <Tile label="Engagements" na={engNa} />
         ) : (
-          <Tile label="Engagements" value={figure(eng.now)} delta={deltaOf(eng.now, eng.prev, { vs: w.compareLabel })} source={eng.note ?? (rate === null ? undefined : `${rate}% of views`)} />
+          <Tile label="Engagements" value={figure(eng.now)} delta={deltaOf(eng.now, eng.prev, { vs: w.compareLabel })} source={[eng.note, rate === null ? null : `${rate}% of views`].filter(Boolean).join(" · ") || undefined} />
         )}
         <Tile label="Site visits" na={res.data ? `${naFromApi(res.data.visitsReason)}. Web page visits are in Website, Web pages` : res.isError ? "Couldn't read visits from posts" : "…"} />
         {res.data?.leads ? (

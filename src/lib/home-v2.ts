@@ -106,12 +106,6 @@ const nf = (n: number, locale?: string) => n.toLocaleString(locale);
 const arrowless = (d: TileDelta | undefined, from: string | undefined) => ({ ...(d ? { delta: d } : {}), ...(from ? { from } : {}) });
 const hasSeries = (s: number[] | null | undefined): s is number[] => !!s && s.length >= 2;
 
-/**
- * Up to five tiles for this business: Sales, Orders and Average order when a store's orders are readable; Site visits when Google Analytics is
- * connected (a store without it gets a tile that says what to connect); Leads, called Enquiries when there is no store; Post views for a business
- * without a store when a platform shares them. A part that cannot be read says why. With nothing connected and nothing counted: an empty list,
- * and the page says the numbers come after you connect.
- */
 /** Content Results for the window Home shows, in Results' own window parameters, so the figure there is the one on Home. */
 export function resultsHref(days: number | undefined, compare: boolean, now: Date = new Date()): string {
   const q = new URLSearchParams();
@@ -131,6 +125,12 @@ export function resultsHref(days: number | undefined, compare: boolean, now: Dat
 /** Only still-pending tiles: the block stays a skeleton (never the "connect" message, never a layout jump) until the tile settles. */
 export const onlyPending = (tiles: readonly TileModel[]): boolean => tiles.length > 0 && tiles.every((x) => x.pending === true);
 
+/**
+ * Up to five tiles for this business: Sales, Orders and Average order when a store's orders are readable; Site visits when Google Analytics is
+ * connected (a store without it gets a tile that says what to connect); Leads, called Enquiries when there is no store; Post views for a business
+ * without a store when a platform shares them. A part that cannot be read says why. With nothing connected and nothing counted: an empty list,
+ * and the page says the numbers come after you connect.
+ */
 export function selectTiles(i: TileInput): TileModel[] {
   const t = i.tiles;
   const out: TileModel[] = [];

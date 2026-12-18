@@ -50,7 +50,7 @@ function HomePage() {
   const gaDays = [7, 28, 90].includes(days) ? days : undefined;
   const ga = useAnalyticsInsights(undefined, true, { windowDays: gaDays, compare: gaDays !== undefined });
   // Post views (a business without a store): the same channel figure Content home and Results show. Their reads start once Home knows there is no store.
-  const views = useHomeViews(days, true, tiles.data ? tiles.data.currency === null : null, tiles.dataUpdatedAt || null);
+  const views = useHomeViews(days, true, tiles.data ? tiles.data.currency === null : null);
   const setup = useHomeSetup();
   const ideas = useHomeIdeas();
   const did = useWorkLogSummary({ window: w, author: "peakhour" });
