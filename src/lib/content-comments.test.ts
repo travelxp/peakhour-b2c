@@ -83,11 +83,11 @@ describe("moderation helpers", () => {
     expect(next[1]).toBe(rows[1]);
     expect(setRowHidden(next, "a", false)[0]!.hidden).toBe(false);
   });
-  it("drops a deleted row", () => {
-    expect(dropRow([row("facebook", "a", true, "x"), row("facebook", "b", true, "x")], "a").map((r) => r.id)).toEqual(["b"]);
-  });
   it("names each app's permission", () => {
     expect(MODERATION_PERMISSION).toEqual({ facebook: "pages_manage_engagement", instagram: "instagram_manage_comments" });
+  });
+  it("drops a deleted row", () => {
+    expect(dropRow([row("facebook", "a", true, "x"), row("facebook", "b", true, "x")], "a").map((r) => r.id)).toEqual(["b"]);
   });
 });
 

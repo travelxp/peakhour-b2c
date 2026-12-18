@@ -110,7 +110,7 @@ export function fromMeta(channel: "facebook" | "instagram", owner: string, postI
 
 const metaOpen = (hidden: boolean, replies: number) => !hidden && replies === 0;
 
-/** The permission each app's Hide, Unhide and Delete actions run on, named once so a reviewer sees it where the actions are. */
+/** The permission each app's Hide, Unhide and Delete actions run on, named once so a reviewer sees it where the actions are (in a small note beside them, never in the reply area). */
 export const MODERATION_PERMISSION = {
   facebook: "pages_manage_engagement",
   instagram: "instagram_manage_comments",

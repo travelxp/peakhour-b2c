@@ -1,6 +1,6 @@
 import { teamTimeZone } from "@/lib/team-time-zone";
 import { ApiError } from "@/lib/api";
-import { maskIdentifier } from "@/lib/mask-identifier";
+import { maskedPhone } from "@/lib/mask-identifier";
 import type { ListFetchState } from "@/lib/list-fetch-state";
 import type { Priority, ResponseTimer, ThreadAssignee, Viewer } from "@/lib/inbox-desk";
 
@@ -124,6 +124,8 @@ export interface InboxRow {
   threadId: string;
   channel: Channel;
   title: string;
+  /** The contact's real name when the api has one; `title` falls back to a number or "<App> contact" without it. */
+  name?: string | null;
   preview: string;
   status: string;
   updatedAt: string | null;
@@ -182,11 +184,25 @@ interface StorefrontLike {
   viewers?: Viewer[];
 }
 
+/**
+ * The one name a conversation goes by in the list, the header and the confirmation text: the contact's name, else (WhatsApp only) their
+ * number with all but the last three digits hidden, else "<App> contact". Another app's id (an Instagram or Messenger user id, an X id)
+ * and a hashed chat id are never shown as a name or a number.
+ */
+export function contactTitle(contactName: string | null | undefined, waId: string | null | undefined, channel: Channel): string {
+  const name = contactName?.trim();
+  if (name) return name;
+  if (channel === "storefront") return "Storefront visitor";
+  return (channel === "whatsapp" ? maskedPhone(waId) : null) ?? `${CHANNEL_LABEL[channel]} contact`;
+}
+
 export function rowOfWhatsApp(c: WaLike): InboxRow {
+  const channel = dmChannelOf(c.channel);
   return {
     threadId: c.threadId,
-    channel: dmChannelOf(c.channel),
-    title: c.contactName || maskIdentifier(c.waId ?? "") || "WhatsApp contact",
+    channel,
+    title: contactTitle(c.contactName, c.waId, channel),
+    name: c.contactName?.trim() || null,
     preview: c.preview,
     status: c.status,
     updatedAt: c.updatedAt,

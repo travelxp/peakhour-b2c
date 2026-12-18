@@ -386,7 +386,7 @@ function Comments() {
   const showReady = tab === "need" && !readyHidden && ready.length > 0;
   const foldRow = fold.length > 0 && !showFold ? (
     <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm" data-slot="fold-row">
-      <span className="min-w-0 flex-1">{fold.length} thank-yous and casual comments</span>
+      <span className="min-w-0 flex-1">{fold.length === 1 ? "1 thank-you or casual comment" : `${fold.length} thank-yous and casual comments`}</span>
       <Button size="sm" variant="outline" onClick={() => setShowFold(true)}>Show</Button>
       {canAct ? <Button size="sm" variant="ghost" onClick={() => markDone(fold)}>Mark all done</Button> : null}
     </div>
