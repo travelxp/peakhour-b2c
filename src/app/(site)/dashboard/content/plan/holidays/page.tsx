@@ -662,13 +662,25 @@ function EventRow({
   const movingYears = event.dates ? Object.keys(event.dates).sort() : [];
   // "N ideas" whenever there are ideas; "No idea yet" only for a date that makes ideas
   const ideaWord = ideas?.state === "ideas" ? ideaCountWord(ideas.count) : ideas?.state === "none" && canGet ? "No idea yet" : null;
-  // the button stays mounted when ideas exist (it becomes "Get more ideas"), so focus always returns to it
-  const hasIdeas = ideas?.state === "ideas";
-  const returnTo = ideasReturn;
+  // "Get more ideas" only when there is a count AND an idea to open; a count with no idea id keeps plain "Get ideas"
+  const hasIdeas = ideas?.state === "ideas" && ideas.count > 0 && !!ideas.ideaId;
+  const liveTitle = `${hasIdeas ? "Get more ideas" : "Get ideas"} for ${event.name}`;
+  // the box keeps the title it opened with until it closes, so a refetch mid-run never renames it
+  const [openTitle, setOpenTitle] = useState<string | null>(null);
+  const boxTitle = ideasOpen && openTitle ? openTitle : liveTitle;
+  const openLink = useRef<HTMLAnchorElement | null>(null);
+  const menuTrigger = useRef<HTMLButtonElement | null>(null);
+  // where focus goes when the box closes: the pressed button; if a refetch removed it, Open idea; else the row's menu
+  const returnTo = useRef<{ readonly current: HTMLElement | null }>({
+    get current() {
+      const b = ideasReturn.current;
+      return b?.isConnected ? b : (openLink.current ?? menuTrigger.current);
+    },
+  }).current as React.RefObject<HTMLElement | null>;
 
   return (
     <div className="flex flex-col gap-2">
-    <div className="flex items-center gap-4 rounded-lg border bg-card p-4">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border bg-card p-4">
       <div
         aria-hidden="true"
         className="flex size-10 shrink-0 items-center justify-center rounded-md border text-muted-foreground"
@@ -676,7 +688,7 @@ function EventRow({
         <CalendarDays className="size-5" />
       </div>
 
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 basis-40">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="truncate text-sm font-medium">{event.name}</h3>
           {/* Per-event status chip. Absent or "confirmed" stays
@@ -748,18 +760,19 @@ function EventRow({
         ) : null}
       </div>
 
-      <div className="flex shrink-0 items-center gap-1">
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1 max-sm:shrink">
         {ideas?.state === "ideas" && ideas.ideaId ? (
-          <Button asChild size="sm" variant="outline"><Link href={openIdeaHref(ideas.ideaId)} aria-label={`Open idea for ${event.name}`}>Open idea</Link></Button>
+          <Button asChild size="sm" variant="outline"><Link ref={openLink} href={openIdeaHref(ideas.ideaId)} aria-label={`Open idea for ${event.name}`}>Open idea</Link></Button>
         ) : null}
         {canGet ? (
-          <Button size="sm" variant={hasIdeas ? "ghost" : "outline"} disabled={!!ideasNote || ideasBusy} title={ideasNote ?? undefined} aria-expanded={ideasOpen} aria-label={`${hasIdeas ? "Get more ideas" : "Get ideas"} for ${event.name}`} onClick={(e) => onGetIdeas(e.currentTarget)}>
+          <Button size="sm" variant={hasIdeas ? "ghost" : "outline"} disabled={!!ideasNote || ideasBusy} title={ideasNote ?? undefined} aria-expanded={ideasOpen} aria-label={liveTitle} onClick={(e) => { setOpenTitle(liveTitle); onGetIdeas(e.currentTarget); }}>
             {hasIdeas ? "Get more ideas" : "Get ideas"}<ActionCostShort action="contentIdeas" prefix=" · " />
           </Button>
         ) : null}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
+              ref={menuTrigger}
               variant="ghost"
               size="icon"
               aria-label={`Actions for ${event.name}`}
@@ -789,7 +802,7 @@ function EventRow({
       open={ideasOpen}
       onClose={onCloseIdeas}
       onBusy={onIdeasBusy}
-      label={`${hasIdeas ? "Get more ideas" : "Get ideas"} for ${event.name}`}
+      label={boxTitle}
       fixedTopic={`${event.name}${dateInfo.primary ? `, ${dateInfo.primary}` : ""}`}
       forEventKey={holidayKey(event)}
       intro="Peakhour looks at this date, your goal, your products and customer questions, then adds up to 7 ideas to Ideas. Nothing is written or posted."
