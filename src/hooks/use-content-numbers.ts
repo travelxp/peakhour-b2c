@@ -151,15 +151,16 @@ export function useContentNumbers(w: ConsoleWindow, connected: ReadonlySet<Conte
   else if (!li.data) out.push(loading("linkedin"));
   else {
     const now = linkedInWindowSums(li.data.posts, cw.from, cw.to);
-    const cut = feedMayBeCut(li.data.posts, li.data.nextCursor !== null, cw.prevFrom ?? cw.from);
-    // a feed cut inside the previous window undercounts it: no comparison against it
+    const curCut = feedMayBeCut(li.data.posts, li.data.nextCursor !== null, cw.from);
+    // a feed cut inside the previous window undercounts it: no comparison against it (only when a previous window was asked for)
+    const cut = !!cw.prevFrom && feedMayBeCut(li.data.posts, li.data.nextCursor !== null, cw.prevFrom);
     const before = cw.prevFrom && cw.prevTo && !cut ? linkedInWindowSums(li.data.posts, cw.prevFrom, cw.prevTo) : null;
     out.push({
       key: "linkedin", status: "ok", views: now.views, prevViews: before ? before.views : null,
       engagements: now.engagements, prevEngagements: before ? before.engagements : null, followers: liFollowers.data?.latest ?? null,
-      ...(feedMayBeCut(li.data.posts, li.data.nextCursor !== null, cw.from) ? { cut: true } : {}),
+      ...(curCut ? { cut: true } : {}),
       ...(cut ? { prevCut: true } : {}),
-      note: cut ? "Posts published in the window, newest 50 only" : "Posts published in the window",
+      note: cut || curCut ? "Posts published in the window, newest 50 only" : "Posts published in the window",
     });
   }
 
@@ -223,13 +224,13 @@ export function useContentNumbers(w: ConsoleWindow, connected: ReadonlySet<Conte
       tt.data!.videos
         .filter((v) => v.createTime && inDayRange(new Date(v.createTime * 1000).toISOString(), from, to))
         .reduce((n, v) => n + (v.viewCount ?? 0), 0);
-    // for the previous window's count an entry the api dropped (no id) may also be a missing video: `dropped` counts there only
-    const prevMore = tt.data.hasMore === undefined ? undefined : tt.data.hasMore || (tt.data.dropped ?? 0) > 0;
-    const prevCut = !!cw.prevFrom && videosMayBeCut(tt.data.videos.map((v) => v.createTime), cw.prevFrom, prevMore);
+    // an entry the api dropped (not a video object, or no id) may be a missing video in either window: `dropped` counts with `hasMore`
+    const more = tt.data.hasMore === undefined ? undefined : tt.data.hasMore || (tt.data.dropped ?? 0) > 0;
+    const prevCut = !!cw.prevFrom && videosMayBeCut(tt.data.videos.map((v) => v.createTime), cw.prevFrom, more);
     out.push({
       key: "tiktok", status: "ok", views: sum(cw.from, cw.to), prevViews: cw.prevFrom && cw.prevTo && !prevCut ? sum(cw.prevFrom, cw.prevTo) : null,
       engagements: null, prevEngagements: null, followers: tt.data.account.followerCount ?? null, note: "Recent videos published in the window",
-      ...(videosMayBeCut(tt.data.videos.map((v) => v.createTime), cw.from, tt.data.hasMore) ? { cut: true } : {}),
+      ...(videosMayBeCut(tt.data.videos.map((v) => v.createTime), cw.from, more) ? { cut: true } : {}),
       ...(prevCut ? { prevCut: true } : {}),
     });
   }
@@ -298,7 +299,7 @@ export const ENGAGEMENT_CAPABLE: ReadonlySet<ContentChannelKey> = new Set<Conten
 /** A channel's reason as a short lower-case fragment for a note: "no account linked", "views not shared yet", "no complete day yet". */
 export function shortReason(reason: string, what: string): string {
   if (reason === NO_COMPLETE_DAY) return "no complete day yet";
-  if (/linked/i.test(reason)) return /\bPage\b/.test(reason) ? "no Page linked" : "no account linked";
+  if (/\bis linked\b/i.test(reason)) return /\bPage\b/.test(reason) ? "no Page linked" : "no account linked";
   if (/not shared|has not shared|shares numbers once|does not share/i.test(reason)) return `${what} not shared yet`;
   const r = reason.replace(/\.$/, "");
   return r.charAt(0).toLowerCase() + r.slice(1);

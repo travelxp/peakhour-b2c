@@ -281,6 +281,9 @@ describe("selectTiles", () => {
     // a short list is complete: it still compares (its earlier figure is 0)
     expect(videosMayBeCut([sec("2026-12-10"), sec("2026-11-25")], "2026-10-24")).toBe(false);
     expect(videosMayBeCut([], "2026-10-24")).toBe(false);
+    // a full list whose times are all unknown may be cut, unless TikTok says there is no more
+    expect(videosMayBeCut(Array.from({ length: TIKTOK_VIDEO_LIST_MAX }, () => null), "2026-10-24")).toBe(true);
+    expect(videosMayBeCut(Array.from({ length: TIKTOK_VIDEO_LIST_MAX }, () => null), "2026-10-24", false)).toBe(false);
     // TikTok says there is more but no post time is known: may be cut
     expect(videosMayBeCut([], "2026-10-24", true)).toBe(true);
     expect(videosMayBeCut([null, undefined], "2026-10-24", true)).toBe(true);
@@ -295,6 +298,9 @@ describe("selectTiles", () => {
     expect(shortReason("X has not shared views for these posts yet.", "views")).toBe("views not shared yet");
     expect(shortReason("No complete day yet", "views")).toBe("no complete day yet");
     expect(shortReason("No Facebook Page is linked.", "views")).toBe("no Page linked");
+    // "LinkedIn" alone is not a missing link
+    expect(shortReason("LinkedIn has not shared views for these posts yet.", "views")).toBe("views not shared yet");
+    expect(shortReason("Couldn't read LinkedIn posts.", "views")).toBe("couldn't read LinkedIn posts");
     const rows: ChannelNumbers[] = [{ ...channel("facebook", null, null), status: "na", reason: "Not connected." }, { ...channel("instagram", null, null), status: "na", reason: "No Instagram account is linked." }];
     expect(firstUnavailableReason(rows, ENGAGEMENT_CAPABLE)).toBe("No Instagram account is linked.");
     expect(firstUnavailableReason([rows[0]!], ENGAGEMENT_CAPABLE)).toBeNull();

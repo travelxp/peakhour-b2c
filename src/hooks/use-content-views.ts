@@ -46,7 +46,7 @@ export function useHomeViews(days: number, compare: boolean, storeless: boolean 
     const s = new Set<ContentChannelKey>();
     for (const c of summary.data.channels) {
       const k = contentChannelKey(c.key);
-      if (k && c.health !== "disconnected") s.add(k);
+      if (k && VIEW_CAPABLE.has(k) && c.health !== "disconnected") s.add(k);
     }
     return s;
   }, [storeless, summary.data]);
@@ -54,12 +54,14 @@ export function useHomeViews(days: number, compare: boolean, storeless: boolean 
   const w = useMemo(() => homeChannelWindow(days, compare, new Date(`${today}T12:00:00.000Z`)), [days, compare, today]);
   const numbers = useContentNumbers(w, connected, { followers: false });
   // the real length of the span the figure covers (it ends yesterday): "vs prior 27 days"
-  const compareLabel = completeWindow(w).compareLabel;
+  const cw = completeWindow(w);
+  const compareLabel = cw.compareLabel;
   // Home decides whether the Post views tile exists before it draws the row: resolved once the connected channels answered (or the business has a store)
   const resolved = storeless === false || (storeless === true && (!!summary.data || summary.isError));
   if (storeless !== true) return { views: null, resolved, compareLabel };
   // nothing to say until the connected channels are known and one of them can report views (then the tile stays: it never appears and vanishes); a failed summary read with nothing known gives no tile (never a "couldn't read" tile to a business with no socials)
-  if (!canReportViews(connected)) return { views: null, resolved, compareLabel };
+  // a window with no complete day (one day ending today): no tile at all, never "No complete day yet" on Home
+  if (cw.empty || !canReportViews(connected)) return { views: null, resolved, compareLabel };
   const views = contentViews(numbers, { summaryFailed: false, connectedKnown: true, compare, channelName });
   return { views, resolved, compareLabel };
 }

@@ -63,8 +63,8 @@ export function videosMayBeCut(createTimes: ReadonlyArray<number | null | undefi
   if (hasMore === false) return false;
   if (hasMore === undefined && createTimes.length < TIKTOK_VIDEO_LIST_MAX) return false;
   const known = createTimes.filter((t): t is number => typeof t === "number" && t > 0);
-  // TikTok says there is more but no post's time is known: the window may be cut
-  if (known.length === 0) return hasMore === true;
+  // a full list (or TikTok saying there is more) with no known post time: the window may be cut
+  if (known.length === 0) return true;
   return new Date(Math.min(...known) * 1000).toISOString().slice(0, 10) >= from;
 }
 
