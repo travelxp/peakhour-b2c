@@ -148,17 +148,39 @@ describe("Content > Plan > Holidays: ideas per date", () => {
     expect(document.activeElement).toBe(rowOf("Christmas").querySelector("button[aria-label='Get more ideas for Christmas']"));
   });
 
-  it("Get more ideas failing shows the error, keeps the count and the box, and focus can return to the button", async () => {
+  it("Get more ideas failing shows the error, keeps the count, the box and its title, and the button works again", async () => {
     await mount();
     h.streamFail = "The ideas service is down";
-    {
-      await press(rowOf("Christmas").querySelector("button[aria-label='Get more ideas for Christmas']"));
-      await press(confirmBtn());
-      expect(h.toasts).toContain("The ideas service is down");
-      expect(rowOf("Christmas").textContent).toContain("2 ideas");
-      await press(button("Cancel"));
-      expect(document.activeElement).toBe(rowOf("Christmas").querySelector("button[aria-label='Get more ideas for Christmas']"));
-    }
+    await press(rowOf("Christmas").querySelector("button[aria-label='Get more ideas for Christmas']"));
+    await press(confirmBtn());
+    expect(h.toasts).toContain("The ideas service is down");
+    expect(rowOf("Christmas").textContent).toContain("2 ideas");
+    expect(container.textContent).toContain("Get more ideas for Christmas");
+    expect(confirmBtn()).not.toBeNull();
+    expect((confirmBtn() as HTMLButtonElement).disabled).toBe(false);
+    expect((rowOf("Christmas").querySelector("button[aria-label='Get more ideas for Christmas']") as HTMLButtonElement).disabled).toBe(false);
+    await press(button("Cancel"));
+    expect(document.activeElement).toBe(rowOf("Christmas").querySelector("button[aria-label='Get more ideas for Christmas']"));
+  });
+
+  it("the box says it adds up to 7 new ideas and skips ones close to what the date has", async () => {
+    await mount();
+    await press(rowOf("Christmas").querySelector("button[aria-label='Get more ideas for Christmas']"));
+    expect(container.textContent).toContain("adds up to 7 new ideas");
+    expect(container.textContent).toContain("skipping any close to what this date already has");
+  });
+
+  it("the button leaving AFTER the box closed (the date stops making ideas on a refetch) hands focus to Open idea", async () => {
+    h.holidays = () => ({ events: [{ key: "Christmas|12", date: "x", ideaCount: 2, firstIdeaId: "abc123", canGetIdeas: true }] });
+    await mount();
+    await press(rowOf("Christmas").querySelector("button[aria-label='Get more ideas for Christmas']"));
+    await press(button("Cancel"));
+    expect(document.activeElement).toBe(rowOf("Christmas").querySelector("button[aria-label='Get more ideas for Christmas']"));
+    h.holidays = () => ({ events: [{ key: "Christmas|12", date: "x", ideaCount: 2, firstIdeaId: "abc123", canGetIdeas: false }] });
+    await act(async () => { await qc.invalidateQueries({ queryKey: ["pipeline-ideas", "plan", "holidays"] }); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(rowOf("Christmas").querySelector("button[aria-label^='Get']")).toBeNull();
+    expect(document.activeElement).toBe(rowOf("Christmas").querySelector("a"));
   });
 
   it("a count with no idea to open keeps plain Get ideas, never Get more ideas", async () => {

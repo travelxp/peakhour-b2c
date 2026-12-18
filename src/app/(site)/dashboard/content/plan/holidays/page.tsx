@@ -670,13 +670,26 @@ function EventRow({
   const boxTitle = ideasOpen && openTitle ? openTitle : liveTitle;
   const openLink = useRef<HTMLAnchorElement | null>(null);
   const menuTrigger = useRef<HTMLButtonElement | null>(null);
-  // where focus goes when the box closes: the pressed button; if a refetch removed it, Open idea; else the row's menu
-  const returnTo = useRef<{ readonly current: HTMLElement | null }>({
+  // where focus goes when the box closes: the pressed button; if a refetch removed it, Open idea; else the row's menu.
+  // Built once: it only reads refs (ideasReturn, openLink, menuTrigger), which are stable for the row's life, at the moment focus is returned.
+  const [returnTo] = useState<React.RefObject<HTMLElement | null>>(() => ({
     get current() {
       const b = ideasReturn.current;
       return b?.isConnected ? b : (openLink.current ?? menuTrigger.current);
     },
-  }).current as React.RefObject<HTMLElement | null>;
+  }));
+  // the button leaves (the date stopped making ideas) after this row's box closed: if focus fell to the page, give it to a control still here
+  const hadButton = useRef(false);
+  const pressedHere = useRef(false);
+  useEffect(() => {
+    if (ideasOpen) pressedHere.current = true;
+    if (!canGet && hadButton.current && pressedHere.current && !ideasOpen) {
+      const a = document.activeElement;
+      if (!a || a === document.body) (openLink.current ?? menuTrigger.current)?.focus();
+      pressedHere.current = false;
+    }
+    hadButton.current = canGet;
+  }, [canGet, ideasOpen]);
 
   return (
     <div className="flex flex-col gap-2">
@@ -805,7 +818,7 @@ function EventRow({
       label={boxTitle}
       fixedTopic={`${event.name}${dateInfo.primary ? `, ${dateInfo.primary}` : ""}`}
       forEventKey={holidayKey(event)}
-      intro="Peakhour looks at this date, your goal, your products and customer questions, then adds up to 7 ideas to Ideas. Nothing is written or posted."
+      intro="Peakhour looks at this date, your goal, your products and customer questions, then adds up to 7 new ideas to Ideas, skipping any close to what this date already has. Nothing is written or posted."
       returnFocusTo={returnTo}
     />
     </div>
