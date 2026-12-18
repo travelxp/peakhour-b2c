@@ -12,6 +12,11 @@ export function holidayIdeasOf(stats: readonly HolidayIdeaStat[] | undefined, fa
   return s && s.ideaCount > 0 ? { state: "ideas", count: s.ideaCount, ideaId: s.firstIdeaId } : { state: "none" };
 }
 
+/** Whether a date offers Get ideas: the api's own flag when the read answered, else the page's local rule (status only). Both hide the button on the same rows. */
+export function holidayMakesIdeas(stats: readonly HolidayIdeaStat[] | undefined, key: string, fallback: boolean): boolean {
+  return stats?.find((x) => x.key === key)?.canGetIdeas ?? fallback;
+}
+
 export const ideaCountWord = (n: number): string => `${n} ${n === 1 ? "idea" : "ideas"}`;
 
 /** The same idea page the Ideas list opens. */

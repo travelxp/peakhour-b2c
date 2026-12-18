@@ -56,7 +56,7 @@ import { PlanTabs } from "../_components/plan-tabs";
 import { useRoleNote } from "@/hooks/use-role-abilities";
 import { withHolidayFields, type SeasonalEventType } from "./seasonal-event-wire";
 import { planApi, planKeys } from "../_lib/plan-api";
-import { holidayIdeasOf, holidayKey, ideaCountWord, openIdeaHref, type HolidayIdeas } from "../_lib/holiday-ideas";
+import { holidayIdeasOf, holidayKey, holidayMakesIdeas, ideaCountWord, openIdeaHref, type HolidayIdeas } from "../_lib/holiday-ideas";
 
 // ── Types ───────────────────────────────────────────────────────
 
@@ -570,6 +570,7 @@ export default function SeasonalEventsPage() {
                 event={e}
                 dateInfo={dateInfo}
                 ideas={ideaStats.isPending ? null : holidayIdeasOf(ideaStats.data, ideaStats.isError, holidayKey(e))}
+                canGet={holidayMakesIdeas(ideaStats.data, holidayKey(e), canGetIdeas(e))}
                 onEdit={() => openEditor(originalIndex)}
                 onDelete={() => setDeleteIndex(originalIndex)}
                 onGetIdeas={(btn) => { ideasBtn.current = btn; setIdeasFor(eventKey(e)); }}
@@ -630,6 +631,7 @@ function EventRow({
   event,
   dateInfo,
   ideas,
+  canGet,
   onEdit,
   onDelete,
   onGetIdeas,
@@ -643,6 +645,8 @@ function EventRow({
   dateInfo: EventDateInfo;
   /** null while the idea counts load */
   ideas: HolidayIdeas | null;
+  /** the api's flag (same rule as its 400): false hides Get ideas */
+  canGet: boolean;
   onEdit: () => void;
   onDelete: () => void;
   onGetIdeas: (button: HTMLElement) => void;
@@ -655,7 +659,7 @@ function EventRow({
   const ideasNote = useRoleNote("edit", "get ideas");
   const movingYears = event.dates ? Object.keys(event.dates).sort() : [];
   // "N ideas" whenever there are ideas; "No idea yet" only for a date that makes ideas
-  const ideaWord = ideas?.state === "ideas" ? ideaCountWord(ideas.count) : ideas?.state === "none" && canGetIdeas(event) ? "No idea yet" : null;
+  const ideaWord = ideas?.state === "ideas" ? ideaCountWord(ideas.count) : ideas?.state === "none" && canGet ? "No idea yet" : null;
   // the Get ideas button leaves when the first idea arrives; closing its box must put focus on what took its place
   const openLink = useRef<HTMLAnchorElement | null>(null);
   const hasLink = ideas?.state === "ideas" && !!ideas.ideaId;
@@ -750,7 +754,7 @@ function EventRow({
         {ideas?.state === "ideas" && ideas.ideaId ? (
           <Button asChild size="sm" variant="outline"><Link ref={openLink} href={openIdeaHref(ideas.ideaId)} aria-label={`Open idea for ${event.name}`}>Open idea</Link></Button>
         ) : null}
-        {canGetIdeas(event) && (ideas?.state !== "ideas" || ideasOpen) ? (
+        {canGet && (ideas?.state !== "ideas" || ideasOpen) ? (
           <Button size="sm" variant="outline" disabled={!!ideasNote || ideasBusy} title={ideasNote ?? undefined} aria-expanded={ideasOpen} aria-label={`Get ideas for ${event.name}`} onClick={(e) => onGetIdeas(e.currentTarget)}>
             Get ideas<ActionCostShort action="contentIdeas" prefix=" · " />
           </Button>
@@ -802,7 +806,7 @@ const eventKey = holidayKey;
 
 /** Ideas are made only for a date that is going ahead. A postponed or cancelled one makes none, and neither does a tentative one: "No ideas until you say the date is sure" (the approved design). */
 function canGetIdeas(e: SeasonalEvent): boolean {
-  return e.status !== "postponed" && e.status !== "cancelled" && e.status !== "tentative";
+  return e.status !== "postponed" && e.status !== "cancelled" && e.status !== "tentative" && e.region === undefined;
 }
 
 // ── Editor dialog (add or edit) ──────────────────────────────────

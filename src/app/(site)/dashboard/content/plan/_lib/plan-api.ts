@@ -87,6 +87,8 @@ export interface HolidayIdeaStat {
   date: string;
   ideaCount: number;
   firstIdeaId: string | null;
+  /** The api's own rule: false for a tentative, postponed, cancelled or regional date, which never offers Get ideas. */
+  canGetIdeas: boolean;
 }
 
 export interface PlanRecord {

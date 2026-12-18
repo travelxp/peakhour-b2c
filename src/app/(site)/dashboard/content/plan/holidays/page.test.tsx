@@ -22,7 +22,7 @@ vi.mock("@/lib/api", async (orig) => {
       get: async (path: string) => {
         if (path.startsWith("/v1/content/plan/holidays")) return h.holidays();
         if (path.startsWith("/v1/dashboard/org")) {
-          return { taxonomy: { seasonalEvents: [{ name: "Christmas", month: 12, relevance: "hamper orders must ship early", dates: { [year]: `${year}-12-25` } }, { name: "New Year", month: 1, dates: { [year]: `${year}-01-01` } }, { name: "Eid", month: 4, status: "tentative", dates: { [year]: `${year}-04-10` } }, { name: "Onam", month: 8, dates: { [year]: `${year}-08-26` } }] } };
+          return { taxonomy: { seasonalEvents: [{ name: "Christmas", month: 12, relevance: "hamper orders must ship early", dates: { [year]: `${year}-12-25` } }, { name: "New Year", month: 1, dates: { [year]: `${year}-01-01` } }, { name: "Eid", month: 4, status: "tentative", dates: { [year]: `${year}-04-10` } }, { name: "Onam", month: 8, dates: { [year]: `${year}-08-26` } }, { name: "Boyne", month: 7, region: "IE-NI", dates: { [year]: `${year}-07-12` } }] } };
         }
         throw new Error(`no route ${path}`);
       },
@@ -115,6 +115,24 @@ describe("Content > Plan > Holidays: ideas per date", () => {
     const link = rowOf("New Year").querySelector("a");
     expect(link?.getAttribute("href")).toBe("/dashboard/strategist/ny1");
     expect(document.activeElement).toBe(link);
+  });
+
+  it("Get ideas is hidden exactly where the api says the date makes no ideas (its flag wins), shown where it says it does", async () => {
+    h.holidays = () => ({ events: [{ key: "Boyne|7", date: "x", ideaCount: 0, firstIdeaId: null, canGetIdeas: false }, { key: "Onam|8", date: "x", ideaCount: 0, firstIdeaId: null, canGetIdeas: true }, { key: "Christmas|12", date: "x", ideaCount: 0, firstIdeaId: null, canGetIdeas: false }] });
+    await mount();
+    expect(rowOf("Boyne").textContent).not.toContain("Get ideas");
+    expect(rowOf("Boyne").textContent).not.toContain("No idea yet");
+    expect(rowOf("Onam").textContent).toContain("Get ideas");
+    // the api's flag beats the page's own status rule, so the button and the api's refusal can never disagree
+    expect(rowOf("Christmas").textContent).not.toContain("Get ideas");
+  });
+
+  it("with the read down, a regional or tentative date still hides Get ideas by the page's own rule", async () => {
+    h.holidays = () => { throw new Error("down"); };
+    await mount();
+    expect(rowOf("Boyne").textContent).not.toContain("Get ideas");
+    expect(rowOf("Eid").textContent).not.toContain("Get ideas");
+    expect(rowOf("Onam").textContent).toContain("Get ideas");
   });
 
   it("a count with no idea to open still says the count, without a link, never No idea yet", async () => {
