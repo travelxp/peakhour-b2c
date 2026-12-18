@@ -309,6 +309,16 @@ describe("selectTiles", () => {
     const v = contentViews([{ ...channel("linkedin", 3200, null), cut: true }, channel("instagram", null, null)], o);
     expect(v).toMatchObject({ now: 3200, atLeast: true, note: "Without Instagram (no views shared); newest posts only on LinkedIn" });
   });
+  it("a cut previous list is worded as not all read; a real null keeps 'no earlier figure'", () => {
+    const o = { summaryFailed: false, connectedKnown: true, compare: true, channelName: (k: string) => (k === "linkedin" ? "LinkedIn" : k === "tiktok" ? "TikTok" : "Facebook") };
+    const v = contentViews([{ ...channel("linkedin", 30, null), prevCut: true }, channel("facebook", 14, null)], o);
+    expect(v.note).toBe("No comparison: earlier LinkedIn posts not all read; Facebook has no earlier figure");
+    expect(contentViews([channel("facebook", 14, null)], o).note).toBe("No comparison: Facebook has no earlier figure");
+  });
+  it("a window without a day count still says its length", () => {
+    const w = { window: "custom", compare: true, from: "2026-12-01", to: "2026-12-10", prevFrom: "2026-11-21", prevTo: "2026-11-30", label: "", compareLabel: "", days: Number.NaN } as const;
+    expect(completeWindow(w, "2026-12-17")).toMatchObject({ days: 10, compareLabel: "vs prior 10 days" });
+  });
   it("only quiet rows left: the first quiet reason is the na reason", () => {
     const q: ChannelNumbers = { ...channel("x", null, null), status: "na", reason: "No X posts were published in this window.", quiet: true };
     expect(firstUnavailableReason([q], ENGAGEMENT_CAPABLE)).toBeNull();

@@ -156,7 +156,7 @@ function ChannelTile({ channelKey, row, sales, health }: { channelKey: ContentCh
         <span className="font-display text-2xl font-semibold leading-tight tabular-nums">{moneyLabel(sales.money)}</span>
       ) : row?.status === "ok" && row.views !== null ? (
         <span className="font-display text-2xl font-semibold leading-tight tabular-nums">
-          {figure(row.views)} <span className="text-sm font-normal text-muted-foreground">views</span>
+          {figure(row.views)}{row.cut ? "+" : ""} <span className="text-sm font-normal text-muted-foreground">views</span>
         </span>
       ) : row?.status === "ok" && row.opens != null ? (
         <span className="font-display text-2xl font-semibold leading-tight tabular-nums">
@@ -167,7 +167,7 @@ function ChannelTile({ channelKey, row, sales, health }: { channelKey: ContentCh
       ) : (
         <span className="text-sm text-muted-foreground">{reason ?? "No numbers yet"}</span>
       )}
-      {sales && row?.status === "ok" && row.views !== null ? <span className="text-micro text-muted-foreground">{figure(row.views)} views · {ordersLabel(sales.orders)}</span> : null}
+      {sales && row?.status === "ok" && row.views !== null ? <span className="text-micro text-muted-foreground">{figure(row.views)}{row.cut ? "+" : ""} views · {ordersLabel(sales.orders)}</span> : null}
       {!sales && row?.status === "ok" && row.note ? <span className="text-micro text-muted-foreground">{row.note}</span> : null}
       <span>
         <StatusPill tone={h.tone}>{h.word}</StatusPill>

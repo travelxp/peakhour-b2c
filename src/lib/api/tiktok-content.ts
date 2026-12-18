@@ -51,6 +51,8 @@ export interface TikTokInsights {
   videos: TikTokVideoStats[];
   /** TikTok has more videos than this one page (or entries were dropped): the list may be cut. Absent from an older api: callers fall back to the page size. */
   hasMore?: boolean;
+  /** Entries TikTok returned that the api dropped (no id). Counted only for the previous window's cut check: a dropped entry may be a missing earlier video. */
+  dropped?: number;
   missingScopes: string[];
   readAt: string | null;
 }

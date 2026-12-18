@@ -42,6 +42,8 @@ export interface ChannelNumbers {
   prevOpens?: number | null;
   /** status "na" because there was nothing to report in the window (no post), not because a figure is missing. */
   quiet?: boolean;
+  /** The PREVIOUS window's list was cut (LinkedIn feed, TikTok list): its figure is withheld, and the note says the earlier posts were not all read. */
+  prevCut?: boolean;
   /** The figures for the CURRENT window are a lower bound: the list read was cut inside it (newest posts only). */
   cut?: boolean;
   /** Set when the figures cover less than the window ("posts published in the window, newest 50"). */
@@ -75,8 +77,10 @@ export function completeWindow(w: ConsoleWindow, yesterdayIso: string = yesterda
   const empty = to < w.from;
   if (empty) return { ...w, to, prevFrom: null, prevTo: null, days: 0, empty: true };
   const cut = Math.round((dayMs(w.to) - dayMs(to)) / DAY);
+  // days out of the span when the window carries none (never "NaN days")
+  const total = Number.isFinite(w.days) ? w.days : Math.round((dayMs(w.to) - dayMs(w.from)) / DAY) + 1;
   const prevFrom = w.prevFrom && w.prevTo ? isoDay(Math.min(dayMs(w.prevFrom) + cut * DAY, dayMs(w.prevTo))) : null;
-  return { ...w, to, prevFrom, prevTo: prevFrom ? w.prevTo : null, days: w.days - cut, compareLabel: w.compare ? `vs prior ${w.days - cut} days` : "", empty: false };
+  return { ...w, to, prevFrom, prevTo: prevFrom ? w.prevTo : null, days: total - cut, compareLabel: w.compare ? `vs prior ${total - cut} days` : "", empty: false };
 }
 
 const QUERY = { staleTime: 5 * 60_000, refetchOnWindowFocus: false, retry: 1 } as const;
@@ -154,6 +158,7 @@ export function useContentNumbers(w: ConsoleWindow, connected: ReadonlySet<Conte
       key: "linkedin", status: "ok", views: now.views, prevViews: before ? before.views : null,
       engagements: now.engagements, prevEngagements: before ? before.engagements : null, followers: liFollowers.data?.latest ?? null,
       ...(feedMayBeCut(li.data.posts, li.data.nextCursor !== null, cw.from) ? { cut: true } : {}),
+      ...(cut ? { prevCut: true } : {}),
       note: cut ? "Posts published in the window, newest 50 only" : "Posts published in the window",
     });
   }
@@ -218,10 +223,14 @@ export function useContentNumbers(w: ConsoleWindow, connected: ReadonlySet<Conte
       tt.data!.videos
         .filter((v) => v.createTime && inDayRange(new Date(v.createTime * 1000).toISOString(), from, to))
         .reduce((n, v) => n + (v.viewCount ?? 0), 0);
+    // for the previous window's count an entry the api dropped (no id) may also be a missing video: `dropped` counts there only
+    const prevMore = tt.data.hasMore === undefined ? undefined : tt.data.hasMore || (tt.data.dropped ?? 0) > 0;
+    const prevCut = !!cw.prevFrom && videosMayBeCut(tt.data.videos.map((v) => v.createTime), cw.prevFrom, prevMore);
     out.push({
-      key: "tiktok", status: "ok", views: sum(cw.from, cw.to), prevViews: cw.prevFrom && cw.prevTo && !videosMayBeCut(tt.data.videos.map((v) => v.createTime), cw.prevFrom, tt.data.hasMore) ? sum(cw.prevFrom, cw.prevTo) : null,
+      key: "tiktok", status: "ok", views: sum(cw.from, cw.to), prevViews: cw.prevFrom && cw.prevTo && !prevCut ? sum(cw.prevFrom, cw.prevTo) : null,
       engagements: null, prevEngagements: null, followers: tt.data.account.followerCount ?? null, note: "Recent videos published in the window",
       ...(videosMayBeCut(tt.data.videos.map((v) => v.createTime), cw.from, tt.data.hasMore) ? { cut: true } : {}),
+      ...(prevCut ? { prevCut: true } : {}),
     });
   }
 
@@ -350,8 +359,15 @@ export function partialFigure(
   // a channel whose list was cut inside the window gives a lower bound: "3,200+", no change, and the note says why (instead of "no earlier figure")
   if (cutNames.length > 0) return { now: v.now, prev: null, note: `Newest posts only on ${channelList(cutNames)}`, atLeast: true };
   if (v.prev === null && opts.compare) {
-    const missing = numbers.filter((r) => r.status === "ok" && now(r) != null && before(r) == null).map((r) => opts.channelName(r.key));
-    if (missing.length > 0) return { now: v.now, prev: null, note: `No comparison: ${channelList(missing)} ${missing.length > 1 ? "have" : "has"} no earlier figure`, atLeast: false };
+    const noPrev = numbers.filter((r) => r.status === "ok" && now(r) != null && before(r) == null);
+    // a previous list that was cut is worded differently from a real null
+    const unread = noPrev.filter((r) => r.prevCut).map((r) => opts.channelName(r.key));
+    const missing = noPrev.filter((r) => !r.prevCut).map((r) => opts.channelName(r.key));
+    const parts = [
+      unread.length > 0 ? `earlier ${channelList(unread)} posts not all read` : null,
+      missing.length > 0 ? `${channelList(missing)} ${missing.length > 1 ? "have" : "has"} no earlier figure` : null,
+    ].filter((p): p is string => !!p);
+    if (parts.length > 0) return { now: v.now, prev: null, note: `No comparison: ${parts.join("; ")}`, atLeast: false };
   }
   return { now: v.now, prev: v.prev, note: null, atLeast: false };
 }

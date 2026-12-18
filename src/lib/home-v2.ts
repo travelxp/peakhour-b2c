@@ -98,9 +98,9 @@ export interface TileInput {
   compare: boolean;
   /** The page window, in days: Google Analytics' change is shown only when it covers the same days. */
   days?: number;
-  /** Post views: the SAME figure as the Views tile on Content home and Results (`contentViews`). Absent for a business with a store, or with no channel connected. */
   /** "vs prior 27 days": the real length of the span Post views covers. */
   viewsCompareLabel?: string;
+  /** Post views: the SAME figure as the Views tile on Content home and Results (`contentViews`). Absent for a business with a store, or with no channel connected. */
   views?: { state: "loading" | "ok" | "na"; now: number | null; prev: number | null; na: string | null; note?: string | null; atLeast?: boolean } | null;
 }
 
