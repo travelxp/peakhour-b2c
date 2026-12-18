@@ -267,11 +267,36 @@ export function pillOf(tag: PostTag | null, days: number): { tone: "gold" | "ok"
   return null;
 }
 
-/** "28 Nov · photo or video" / "28 Nov · text". */
-export function postMeta(p: ChannelPost): string {
+/** "28 Nov · photo or video" / "28 Nov · text"; a post made outside Peakhour ends "Posted on Instagram" (one quiet note, no badge). */
+export function postMeta(p: ChannelPost, channelName?: string): string {
   const d = new Date(p.publishedAt);
   const day = Number.isNaN(d.getTime()) ? "" : new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(d);
-  return [day, p.hasMedia ? "photo or video" : "text"].filter(Boolean).join(" · ");
+  return [day, p.hasMedia ? "photo or video" : "text", p.origin === "native" && channelName ? `Posted on ${channelName}` : ""].filter(Boolean).join(" · ");
+}
+
+const OUTSIDE_WHY: Record<string, string> = {
+  needs_reauth: "Log in to {app} again in Connected accounts.",
+  throttled: "{app} asked Peakhour to slow down. It tries again tomorrow.",
+  no_permission: "Peakhour is not allowed to read them. Reconnect {app} and allow it.",
+  no_page: "Choose which account to use in Connected accounts.",
+  no_peaks: "You do not have enough Peaks to read them. Add Peaks, then it tries again tomorrow.",
+  price_missing: "The price of reading them is not set yet. It tries again tomorrow.",
+  provider_error: "It tries again tomorrow.",
+};
+
+/** The line shown when reading the posts made outside Peakhour failed: never "no posts". Null when the read did not fail. */
+export function outsideFailure(appName: string, outside: ChannelPageData["outside"]): { title: string; why: string } | null {
+  if (!outside || outside.state !== "failed") return null;
+  const why = (OUTSIDE_WHY[outside.reason ?? ""] ?? OUTSIDE_WHY.provider_error!).replace("{app}", appName);
+  return { title: `Couldn't read your ${appName} posts.`, why };
+}
+
+/** The small note under the Posts table: where the posts come from and how fresh they are. */
+export function postsFootnote(channel: ChannelPageKey, appName: string, outside: ChannelPageData["outside"]): string {
+  if (channel === "linkedin") return "Posts from your LinkedIn Pages.";
+  if (outside?.state === "off") return `Posts made with Peakhour. Posts you make on ${appName} yourself are not listed: turn that on in ${appName} settings.`;
+  if (outside?.state === "pending") return `Posts made with Peakhour. Posts you make on ${appName} yourself are being read and appear within a day. Numbers are read once a day.`;
+  return `Posts made with Peakhour and posts you made on ${appName} yourself. Numbers are read once a day.`;
 }
 
 /** The link to Create for this channel (`?channel=`). Create (write once, then repurpose) does not read it yet; the link is harmless there and ticking the channel is a follow-up. */
@@ -285,8 +310,10 @@ export function tiktokFinishHref(itemId: string): string {
 }
 
 /** "Reuse": Create with the post's own words in the box. */
-export function reuseHref(channel: string, post: Pick<ChannelPost, "text" | "title">, channelName: string): string {
-  const q = new URLSearchParams({ channel, text: post.text || post.title, label: `A ${channelName} post you can reuse` });
+export function reuseHref(channel: string, post: Pick<ChannelPost, "text" | "title"> & { origin?: ChannelPost["origin"] }, channelName: string): string {
+  // a post made outside Peakhour with no words has nothing to hand to Create (its title is "Post without text", not its words)
+  const text = post.origin === "native" ? post.text : post.text || post.title;
+  const q = new URLSearchParams({ channel, ...(text ? { text } : {}), label: `A ${channelName} post you can reuse` });
   return `${CONTENT_CREATE}?${q.toString()}`;
 }
 
