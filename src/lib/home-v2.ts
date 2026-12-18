@@ -199,12 +199,13 @@ export function selectTiles(i: TileInput): TileModel[] {
 }
 
 /**
- * What Home waits for: the tiles and Google Analytics only. The channel reads behind Post views can be slow, so they hold back nothing: the other tiles draw at once and
+ * What Home waits for: the tiles and Google Analytics, and (for the Performance row only) whether a Post views tile exists. The slow channel reads behind it hold back nothing: the other tiles draw at once and
  * only the Post views tile shows a placeholder (`pending`). Setup's place is decided without that tile (`setupTileCount`), so it never moves when the tile arrives.
  */
-export function homeLoading(i: { tilesPending: boolean; gaPending: boolean }): { settled: boolean; performanceLoading: boolean } {
+export function homeLoading(i: { tilesPending: boolean; gaPending: boolean; viewsUnresolved: boolean }): { settled: boolean; performanceLoading: boolean } {
   const settled = !i.tilesPending && !i.gaPending;
-  return { settled, performanceLoading: !settled };
+  // the row also waits until it is known whether a Post views tile exists (a quick read of the connected channels), so the tile is never inserted after the row has drawn
+  return { settled, performanceLoading: !settled || i.viewsUnresolved };
 }
 
 /** How many tiles with data decide where Setup goes: Post views is left out (it arrives later and must not move Setup). */

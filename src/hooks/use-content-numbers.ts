@@ -6,7 +6,7 @@ import { linkedInContentApi } from "@/lib/api/linkedin-content";
 import { tiktokContentApi } from "@/lib/api/tiktok-content";
 import { useContentResults, useFollowerSeries } from "@/hooks/use-content-results";
 import { needsReauth } from "@/lib/content-comments";
-import { feedMayBeCut, inDayRange, linkedInWindowSums, type ContentChannelKey } from "@/lib/content-console";
+import { feedMayBeCut, inDayRange, linkedInWindowSums, videosMayBeCut, type ContentChannelKey } from "@/lib/content-console";
 import type { ConsoleWindow } from "@/components/console/window";
 
 /**
@@ -40,10 +40,13 @@ export interface ChannelNumbers {
   /** Newsletter only: unique opens in the window and the one before (never counted as views). */
   opens?: number | null;
   prevOpens?: number | null;
+  /** status "na" because there was nothing to report in the window (no post), not because a figure is missing. */
+  quiet?: boolean;
   /** Set when the figures cover less than the window ("posts published in the window, newest 50"). */
   note?: string;
 }
 
+const NOT_CONNECTED = "Not connected.";
 const na = (key: ContentChannelKey, reason: string): ChannelNumbers => ({
   key, status: "na", reason, views: null, prevViews: null, engagements: null, prevEngagements: null, followers: null,
 });
@@ -54,28 +57,33 @@ const loading = (key: ContentChannelKey): ChannelNumbers => ({
 const yesterday = () => new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate()) - 86_400_000).toISOString().slice(0, 10);
 
 const dayMs = (d: string) => Date.parse(`${d}T00:00:00.000Z`);
+const DAY = 86_400_000;
+const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+/** Why a window with no complete day has no figure. */
+export const NO_COMPLETE_DAY = "No complete day yet";
 
 /**
- * The windows asked of Facebook and Instagram. Their current read stops at yesterday (today is not complete); the previous one is then shortened to the SAME number of
- * days (its start moves later, its end stays), so a change never compares 27 days with 28. When nothing of the current window is complete yet (it ends today and
- * starts today, or lies in the future) `empty` is true and neither window is read. Pure; `yesterdayIso` is injectable for tests.
+ * The ONE span every channel is read over (Facebook, Instagram, LinkedIn, X, TikTok): complete UTC days only, so it ends yesterday at the latest, and the previous window is
+ * exactly as long (its start moves later, its end stays). `empty` is true when no day of the window is complete (it ends today and starts today, or lies in the future):
+ * nothing is read and every channel says why. Pure; `yesterdayIso` is injectable for tests.
  */
-export function metaWindows(w: ConsoleWindow, yesterdayIso: string = yesterday()): { cur: InsightWindow; prev: InsightWindow | null; empty: boolean } {
-  const until = w.to > yesterdayIso ? yesterdayIso : w.to;
-  const empty = until < w.from;
-  const cut = Math.max(0, Math.round((dayMs(w.to) - dayMs(until)) / 86_400_000));
-  let prev: InsightWindow | null = null;
-  if (!empty && w.prevFrom && w.prevTo) {
-    const since = new Date(dayMs(w.prevFrom) + cut * 86_400_000).toISOString().slice(0, 10);
-    prev = { since: since > w.prevTo ? w.prevTo : since, until: w.prevTo };
-  }
-  return { cur: { since: w.from, until }, prev, empty };
+export function completeWindow(w: ConsoleWindow, yesterdayIso: string = yesterday()): ConsoleWindow & { empty: boolean } {
+  const to = w.to > yesterdayIso ? yesterdayIso : w.to;
+  const empty = to < w.from;
+  if (empty) return { ...w, to, prevFrom: null, prevTo: null, days: 0, empty: true };
+  const cut = Math.round((dayMs(w.to) - dayMs(to)) / DAY);
+  const prevFrom = w.prevFrom && w.prevTo ? isoDay(Math.min(dayMs(w.prevFrom) + cut * DAY, dayMs(w.prevTo))) : null;
+  return { ...w, to, prevFrom, prevTo: prevFrom ? w.prevTo : null, days: w.days - cut, empty: false };
 }
 
 const QUERY = { staleTime: 5 * 60_000, refetchOnWindowFocus: false, retry: 1 } as const;
 
 export function useContentNumbers(w: ConsoleWindow, connected: ReadonlySet<ContentChannelKey> | null): ChannelNumbers[] {
-  const { cur, prev, empty: metaEmpty } = metaWindows(w);
+  const cw = completeWindow(w);
+  const metaEmpty = cw.empty;
+  const cur: InsightWindow = { since: cw.from, until: cw.to };
+  const prev: InsightWindow | null = cw.prevFrom && cw.prevTo ? { since: cw.prevFrom, until: cw.prevTo } : null;
   const on = (k: ContentChannelKey) => connected?.has(k) ?? false;
 
   const fb = useQuery({
@@ -118,7 +126,7 @@ export function useContentNumbers(w: ConsoleWindow, connected: ReadonlySet<Conte
   });
 
   // X and the newsletter come from the one results read; LinkedIn's follower count from the stored daily series.
-  const results = useContentResults(w, { enabled: on("x") || on("beehiiv") });
+  const results = useContentResults(cw, { enabled: (on("x") || on("beehiiv")) && !cw.empty });
   const liFollowers = useFollowerSeries("linkedin", 90, on("linkedin"));
 
   const tt = useQuery({
@@ -132,12 +140,14 @@ export function useContentNumbers(w: ConsoleWindow, connected: ReadonlySet<Conte
 
   // LinkedIn
   if (!on("linkedin")) out.push(na("linkedin", "Not connected."));
+  else if (cw.empty) out.push(na("linkedin", NO_COMPLETE_DAY));
   else if (li.isError) out.push({ ...na("linkedin", "Couldn't read LinkedIn posts."), status: "error" });
   else if (!li.data) out.push(loading("linkedin"));
   else {
-    const now = linkedInWindowSums(li.data.posts, w.from, w.to);
-    const before = w.prevFrom && w.prevTo ? linkedInWindowSums(li.data.posts, w.prevFrom, w.prevTo) : null;
-    const cut = feedMayBeCut(li.data.posts, li.data.nextCursor !== null, w.prevFrom ?? w.from);
+    const now = linkedInWindowSums(li.data.posts, cw.from, cw.to);
+    const cut = feedMayBeCut(li.data.posts, li.data.nextCursor !== null, cw.prevFrom ?? cw.from);
+    // a feed cut inside the previous window undercounts it: no comparison against it
+    const before = cw.prevFrom && cw.prevTo && !cut ? linkedInWindowSums(li.data.posts, cw.prevFrom, cw.prevTo) : null;
     out.push({
       key: "linkedin", status: "ok", views: now.views, prevViews: before ? before.views : null,
       engagements: now.engagements, prevEngagements: before ? before.engagements : null, followers: liFollowers.data?.latest ?? null,
@@ -147,7 +157,7 @@ export function useContentNumbers(w: ConsoleWindow, connected: ReadonlySet<Conte
 
   // Instagram
   if (!on("instagram")) out.push(na("instagram", "Not connected."));
-  else if (metaEmpty) out.push(na("instagram", "This window has no complete day yet."));
+  else if (metaEmpty) out.push(na("instagram", NO_COMPLETE_DAY));
   else if (ig.isError) out.push({ ...na("instagram", needsReauth(ig.error) ? "Your Instagram login has expired. Reconnect Instagram to see these numbers." : "Couldn't read Instagram numbers."), status: "error", ...(needsReauth(ig.error) ? { reauth: true } : {}) });
   else if (ig.isPending) out.push(loading("instagram"));
   else if (!ig.data) out.push(na("instagram", "No Instagram account is linked."));
@@ -162,7 +172,7 @@ export function useContentNumbers(w: ConsoleWindow, connected: ReadonlySet<Conte
 
   // Facebook
   if (!on("facebook")) out.push(na("facebook", "Not connected."));
-  else if (metaEmpty) out.push(na("facebook", "This window has no complete day yet."));
+  else if (metaEmpty) out.push(na("facebook", NO_COMPLETE_DAY));
   else if (fb.isError) out.push({ ...na("facebook", needsReauth(fb.error) ? "Your Facebook login has expired. Reconnect Facebook to see these numbers." : "Couldn't read Facebook numbers."), status: "error", ...(needsReauth(fb.error) ? { reauth: true } : {}) });
   else if (fb.isPending) out.push(loading("facebook"));
   else if (!fb.data) out.push(na("facebook", "No Facebook Page is linked."));
@@ -176,10 +186,12 @@ export function useContentNumbers(w: ConsoleWindow, connected: ReadonlySet<Conte
 
   // X
   if (!on("x")) out.push(na("x", "Not connected."));
+  else if (cw.empty) out.push(na("x", NO_COMPLETE_DAY));
   else if (results.isError) out.push({ ...na("x", "Couldn't read X numbers."), status: "error" });
   else if (!results.data) out.push(loading("x"));
   else if (results.data.x.views === null) {
-    out.push(na("x", results.data.x.posts === 0 ? "No X posts were published in this window." : "X has not shared views for these posts yet."));
+    // no X post in the window is "nothing to report", not a missing figure
+    out.push({ ...na("x", results.data.x.posts === 0 ? "No X posts were published in this window." : "X has not shared views for these posts yet."), ...(results.data.x.posts === 0 ? { quiet: true } : {}) });
   } else {
     const xr = results.data.x;
     out.push({
@@ -193,6 +205,7 @@ export function useContentNumbers(w: ConsoleWindow, connected: ReadonlySet<Conte
 
   // TikTok
   if (!on("tiktok")) out.push(na("tiktok", "Not connected."));
+  else if (cw.empty) out.push(na("tiktok", NO_COMPLETE_DAY));
   else if (tt.isError) out.push({ ...na("tiktok", "Couldn't read TikTok numbers."), status: "error" });
   else if (!tt.data) out.push(loading("tiktok"));
   else if (tt.data.missingScopes.length > 0 || !tt.data.account) {
@@ -203,13 +216,14 @@ export function useContentNumbers(w: ConsoleWindow, connected: ReadonlySet<Conte
         .filter((v) => v.createTime && inDayRange(new Date(v.createTime * 1000).toISOString(), from, to))
         .reduce((n, v) => n + (v.viewCount ?? 0), 0);
     out.push({
-      key: "tiktok", status: "ok", views: sum(w.from, w.to), prevViews: w.prevFrom && w.prevTo ? sum(w.prevFrom, w.prevTo) : null,
+      key: "tiktok", status: "ok", views: sum(cw.from, cw.to), prevViews: cw.prevFrom && cw.prevTo && !videosMayBeCut(tt.data.videos.map((v) => v.createTime), cw.prevFrom) ? sum(cw.prevFrom, cw.prevTo) : null,
       engagements: null, prevEngagements: null, followers: tt.data.account.followerCount ?? null, note: "Recent videos published in the window",
     });
   }
 
   // Newsletter: opens and clicks, never views
   if (!on("beehiiv")) out.push(na("beehiiv", "Not connected."));
+  else if (cw.empty) out.push(na("beehiiv", NO_COMPLETE_DAY));
   else if (results.isError) out.push({ ...na("beehiiv", "Couldn't read newsletter numbers."), status: "error" });
   else if (!results.data) out.push(loading("beehiiv"));
   else if (results.data.newsletter.opens === null) out.push(na("beehiiv", results.data.newsletter.issues === 0 ? "No issue was sent in this window." : "Beehiiv has not shared opens for these issues yet."));
@@ -297,12 +311,15 @@ export function partialFigure(
   const failed = numbers.filter((r) => r.status === "error" && capable.has(r.key)).map((r) => opts.channelName(r.key));
   // a channel that was read but shared no figure while others did is missing from the sum too
   const unshared = numbers.filter((r) => r.status === "ok" && capable.has(r.key) && now(r) == null).map((r) => opts.channelName(r.key));
-  if (failed.length > 0 || unshared.length > 0) {
+  // a connected channel that cannot give a figure (no account linked, not shared yet) is missing too, with its own reason
+  const unavailable = numbers.filter((r) => r.status === "na" && !r.quiet && capable.has(r.key) && r.reason && r.reason !== NOT_CONNECTED).map((r) => `${opts.channelName(r.key)} (${r.reason!.replace(/\.$/, "")})`);
+  if (failed.length > 0 || unshared.length > 0 || unavailable.length > 0) {
     const parts = [
-      failed.length > 0 ? `Without ${channelList(failed)} (couldn't read ${failed.length > 1 ? "them" : "it"})` : null,
-      unshared.length > 0 ? `${failed.length > 0 ? "without" : "Without"} ${channelList(unshared)} (no ${opts.what ?? "views"} shared)` : null,
-    ].filter(Boolean);
-    return { now: v.now, prev: null, note: parts.join("; ") };
+      failed.length > 0 ? `${channelList(failed)} (couldn't read ${failed.length > 1 ? "them" : "it"})` : null,
+      unshared.length > 0 ? `${channelList(unshared)} (no ${opts.what ?? "views"} shared)` : null,
+      ...unavailable,
+    ].filter((p): p is string => !!p);
+    return { now: v.now, prev: null, note: parts.map((p, i) => `${i === 0 ? "Without" : "without"} ${p}`).join("; ") };
   }
   if (v.prev === null && opts.compare) {
     const missing = numbers.filter((r) => r.status === "ok" && now(r) != null && before(r) == null).map((r) => opts.channelName(r.key));
@@ -331,7 +348,9 @@ export function contentViews(numbers: readonly ChannelNumbers[], opts: { summary
   const f = partialFigure(numbers, (r) => r.views, (r) => r.prevViews, VIEW_CAPABLE, opts);
   if (f.now !== null) return { state: "ok", now: f.now, prev: f.prev, na: null, note: f.note };
   const failed = numbers.filter((r) => r.status === "error" && VIEW_CAPABLE.has(r.key)).map((r) => opts.channelName(r.key));
-  const na = failed.length > 0 ? `Couldn't read views from ${channelList(failed)}` : "No platform has shared views yet";
+  // every capable channel is unavailable: say the first reason (not "no platform has shared views" when e.g. the window has no complete day)
+  const firstReason = numbers.find((r) => r.status === "na" && !r.quiet && VIEW_CAPABLE.has(r.key) && r.reason && r.reason !== NOT_CONNECTED)?.reason;
+  const na = failed.length > 0 ? `Couldn't read views from ${channelList(failed)}` : firstReason ?? "No platform has shared views yet";
   return { state: "na", now: null, prev: null, na, note: null };
 }
 

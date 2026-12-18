@@ -52,6 +52,13 @@ export function feedMayBeCut(posts: readonly LinkedInFeedPost[], hasMore: boolea
   return !!oldest && oldest.slice(0, 10) >= from;
 }
 
+/** True when a list of videos (newest first, no way to ask for more) may not reach back to `from`: its oldest video is still inside the window, so earlier ones may be missing. */
+export function videosMayBeCut(createTimes: ReadonlyArray<number | null | undefined>, from: string): boolean {
+  const known = createTimes.filter((t): t is number => typeof t === "number" && t > 0);
+  if (known.length === 0) return false;
+  return new Date(Math.min(...known) * 1000).toISOString().slice(0, 10) > from;
+}
+
 /** Engagement rate as a percentage with one decimal, or null with no views to divide by (never "0%" for no data). */
 export function engagementRate(engagements: number | null, views: number | null): number | null {
   if (engagements == null || views == null || views <= 0) return null;

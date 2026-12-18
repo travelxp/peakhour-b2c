@@ -34,12 +34,13 @@ function useToday(): string {
 }
 
 /**
+ * Post views follows the Performance tiles' last-N-days rule (round 3), not the page's custom range, on purpose.
  * Home's Post views: the SAME figure as the Views tile on Content home and Content Results (`contentViews` over `useContentNumbers`, same query keys, so a visit to
  * Content costs Home nothing and the reverse). `storeless` is whether the business has no store (only then is there such a tile): null until known, false makes
  * no channel read at all. The channel summary starts at once, not after the tiles. Returns null when there is nothing to say.
  */
-export function useHomeViews(days: number, compare: boolean, storeless: boolean | null): ContentViews | null {
-  const summary = useHomeSummary({ enabled: storeless === true });
+export function useHomeViews(days: number, compare: boolean, storeless: boolean | null): { views: ContentViews | null; resolved: boolean } {
+  const summary = useHomeSummary({ enabled: storeless !== false });
   const connected = useMemo(() => {
     if (storeless !== true || !summary.data) return null;
     const s = new Set<ContentChannelKey>();
@@ -52,9 +53,11 @@ export function useHomeViews(days: number, compare: boolean, storeless: boolean 
   const today = useToday();
   const w = useMemo(() => homeChannelWindow(days, compare, new Date(`${today}T12:00:00.000Z`)), [days, compare, today]);
   const numbers = useContentNumbers(w, connected);
-  if (storeless !== true) return null;
+  // Home decides whether the Post views tile exists before it draws the row: resolved once the connected channels answered (or the business has a store)
+  const resolved = storeless === false || (storeless === true && (!!summary.data || summary.isError));
+  if (storeless !== true) return { views: null, resolved };
   // nothing to say until the connected channels are known and one of them can report views (then the tile stays: it never appears and vanishes); a failed summary read with nothing known gives no tile (never a "couldn't read" tile to a business with no socials)
-  if (!canReportViews(connected)) return null;
+  if (!canReportViews(connected)) return { views: null, resolved };
   const views = contentViews(numbers, { summaryFailed: false, connectedKnown: true, compare, channelName });
-  return views;
+  return { views, resolved };
 }
