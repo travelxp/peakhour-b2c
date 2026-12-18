@@ -14,7 +14,7 @@ import { TrendChart } from "@/components/console/trend-chart";
 import { Tile, TileGrid, deltaOf } from "@/components/console/tile";
 import { WindowPicker, useWindow } from "@/components/console/window-picker";
 import { useHomeSummary } from "@/hooks/use-home-summary";
-import { sumPair, useContentNumbers, type ChannelNumbers } from "@/hooks/use-content-numbers";
+import { contentViews, sumPair, useContentNumbers, type ChannelNumbers } from "@/hooks/use-content-numbers";
 import { useContentResults } from "@/hooks/use-content-results";
 import { tiktokContentApi } from "@/lib/api/tiktok-content";
 import { channelName } from "@/lib/channel-catalogue";
@@ -63,12 +63,13 @@ function ContentResults() {
   const res = useContentResults(w, { limit: 50 });
   const [seg, setSeg] = useState<Seg>("channel");
 
-  const views = sumPair(numbers, (r) => r.views, (r) => r.prevViews);
+  // the headline Views figure is the shared one (Content home and Home's Post views tile read the same function)
+  const views = contentViews(numbers, { summaryFailed: summary.isError, connectedKnown: connected !== null, channelName });
   const eng = sumPair(numbers, (r) => r.engagements, (r) => r.prevEngagements);
   const loading = !summary.isError && (connected === null || numbers.some((r) => r.status === "loading"));
   // a channel that errored is not "no views": say which ones could not be read
   const failed = numbers.filter((r) => r.status === "error").map((r) => channelName(r.key));
-  const viewsNa = summary.isError ? "Couldn't read which channels are connected" : failed.length > 0 ? `Couldn't read views from ${failed.join(", ")}` : "No channel has shared views yet";
+  const viewsNa = views.na ?? "";
   const engNa = summary.isError ? "Couldn't read which channels are connected" : failed.length > 0 ? `Couldn't read engagements from ${failed.join(", ")}` : "No channel has shared engagements yet";
   const rate = engagementRate(eng.now, views.now);
   const sales = res.data ? salesTile(res.data) : { kind: "na" as const, reason: res.isError ? "Couldn't read sales credited to posts" : "…" };

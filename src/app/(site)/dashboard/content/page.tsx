@@ -16,7 +16,7 @@ import { useAuth } from "@/providers/auth-provider";
 import { useContentResults } from "@/hooks/use-content-results";
 import { useWorkLogSummary } from "@/hooks/use-work-log";
 import { DidCard } from "../overview/_components/did-card";
-import { sumPair, useContentNumbers, type ChannelNumbers } from "@/hooks/use-content-numbers";
+import { contentViews, useContentNumbers, type ChannelNumbers } from "@/hooks/use-content-numbers";
 import { postVisits, summaryStatus } from "@/lib/home-v2";
 import { CHANNEL_PAGE, CONTENT_CHANNEL_KEYS, contentChannelKey, figure, type ContentChannelKey } from "@/lib/content-console";
 import { CONTENT_CREATE, CONTENT_RESULTS } from "@/lib/content-nav";
@@ -72,7 +72,7 @@ function ContentHome() {
   // sales credited to post links; leads and visits say why they have no figure (the api's own reason)
   const results = useContentResults(w);
   const sales = results.data ? salesTile(results.data) : null;
-  const views = sumPair(numbers, (r) => r.views, (r) => r.prevViews);
+  const views = contentViews(numbers, { summaryFailed: summary.isError, connectedKnown: connected !== null, channelName });
   const stillLoading = connected === null || numbers.some((r) => r.status === "loading");
 
   return (
@@ -111,7 +111,7 @@ function ContentHome() {
         {stillLoading ? (
           <Tile label="Views" value="…" source="channels that report views" />
         ) : views.now === null ? (
-          <Tile label="Views" na="No channel has shared views yet" source="channels that report views" />
+          <Tile label="Views" na={views.na ?? ""} source="channels that report views" />
         ) : (
           <Tile label="Views" value={figure(views.now)} delta={deltaOf(views.now, views.prev, { vs: w.compareLabel })} source="channels that report views" />
         )}

@@ -249,3 +249,27 @@ export function sumPair(
   }
   return { now: any ? n : null, prev: any && anyPrev ? p : null };
 }
+
+/** The headline "Views" figure of Content home, Content Results and Home's Post views tile: ONE definition, so the three cannot disagree. */
+export interface ContentViews {
+  state: "loading" | "ok" | "na";
+  now: number | null;
+  prev: number | null;
+  /** Why there is no figure (state "na"): a read that failed is never "no platform has shared views". */
+  na: string | null;
+}
+
+/**
+ * Views the connected channels report for the window (`sumPair` over `numbers`: a change is only computed over channels that reported BOTH windows, so a
+ * "from N" never compares different sets of channels). `connected` null means the connected channels are not known yet (or not wanted): loading.
+ */
+export function contentViews(numbers: readonly ChannelNumbers[], opts: { summaryFailed: boolean; connectedKnown: boolean; channelName: (k: ContentChannelKey) => string }): ContentViews {
+  if (!opts.summaryFailed && (!opts.connectedKnown || numbers.some((r) => r.status === "loading"))) return { state: "loading", now: null, prev: null, na: null };
+  const v = sumPair(numbers, (r) => r.views, (r) => r.prevViews);
+  // "from N" only when the previous window is as complete as this one: every channel counted now also reported before (else the change would compare different sets)
+  const complete = numbers.every((r) => r.status !== "ok" || r.views == null || r.prevViews != null);
+  if (v.now !== null) return { state: "ok", now: v.now, prev: complete ? v.prev : null, na: null };
+  const failed = numbers.filter((r) => r.status === "error").map((r) => opts.channelName(r.key));
+  const na = opts.summaryFailed ? "Couldn't read which channels are connected" : failed.length > 0 ? `Couldn't read views from ${failed.join(", ")}` : "No platform has shared views yet";
+  return { state: "na", now: null, prev: null, na };
+}

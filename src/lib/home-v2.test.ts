@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { contentViews, sumPair, type ChannelNumbers } from "@/hooks/use-content-numbers";
 import { postVisits, setupPlace, summaryStatus, canIgnore, greeting, lateWords, outstandingSteps, quickActions, selectTiles, setupPlacement, sparkPoints, spanWords, tilesWithData, LATER_WORD } from "./home-v2";
 import type { HomeSetupWire } from "./api/do-next";
 import type { HomeTilesWire } from "./api/console-home";
@@ -100,17 +103,57 @@ describe("selectTiles", () => {
     expect(m[0]!.series).toEqual([1, 2, 3]);
     expect(m[4]!.label).toBe("Leads");
   });
+  const noStore = { currency: null, orders: undefined, avgOrderMinor: undefined } as const;
+  // the dev case 2026-12-18: Facebook 14, Instagram 4, LinkedIn 0; the api's per-post measurement has nothing (and once had 261,037)
+  const channel = (key: ChannelNumbers["key"], views: number | null, prevViews: number | null): ChannelNumbers => ({ key, status: "ok", views, prevViews, engagements: null, prevEngagements: null, followers: null });
+  const devNumbers = [channel("facebook", 14, 10), channel("instagram", 4, 5), channel("linkedin", 0, 0)];
+  const names = (k: string) => k;
   it("calls leads Enquiries and offers post views when there is no store", () => {
-    const m = selectTiles({ ...base, tiles: tiles({ currency: null, orders: undefined, avgOrderMinor: undefined, postViews: { now: 4100, prev: 4460, series: [1, 2], measuredPosts: 3, reason: null } }) });
+    const views = contentViews(devNumbers, { summaryFailed: false, connectedKnown: true, channelName: names });
+    const m = selectTiles({ ...base, tiles: tiles(noStore), views });
     expect(m.map((t) => [t.key, t.label])).toEqual([["visits", "Site visits"], ["leads", "Enquiries"], ["views", "Post views"]]);
   });
-  it("post views are shown as 'at least' when the api read more posts than Results counts, with no change arrow and no 'from' line (a lower bound cannot be compared)", () => {
-    const tile = (cut: boolean) => selectTiles({ ...base, tiles: tiles({ currency: null, orders: undefined, avgOrderMinor: undefined, postViews: { now: 4100, prev: 4460, series: [1, 2], measuredPosts: 3, cut, reason: null } }) }).find((t) => t.key === "views")!;
-    expect(tile(true).value).toMatch(/4,?100\+$/);
-    expect(tile(true).delta).toBeUndefined();
-    expect(tile(true).from).toBeUndefined();
-    expect(tile(false).value).toMatch(/4,?100$/);
-    expect(tile(false).from).toMatch(/4,?460/);
+  it("Home's Post views is the headline figure Results and Content home show, not the per-post sum", () => {
+    // what Results and Content home compute for the tile: sumPair over the channel numbers
+    const headline = sumPair(devNumbers, (r) => r.views, (r) => r.prevViews);
+    expect(headline.now).toBe(18);
+    const views = contentViews(devNumbers, { summaryFailed: false, connectedKnown: true, channelName: names });
+    expect([views.now, views.prev]).toEqual([headline.now, headline.prev]);
+    // the api still sends a per-post sum (261,037 before, nothing now): it must not reach the tile
+    const stale = { now: 261037, prev: 1, series: [1, 2, 3], measuredPosts: 9, cut: false, reason: null };
+    const tile = selectTiles({ ...base, tiles: tiles({ ...noStore, postViews: stale }), views }).find((t) => t.key === "views")!;
+    expect(tile.value).toBe("18");
+    expect(tile.from).toBe("from 15");
+    expect(tile.series).toBeUndefined();
+    expect(tile.href).toBe("/dashboard/content/results");
+    // and with only the per-post sum and no channel figure, there is no number from it
+    const none = selectTiles({ ...base, tiles: tiles({ ...noStore, postViews: stale }) }).find((t) => t.key === "views");
+    expect(none).toBeUndefined();
+  });
+  it("Home never reads the api's per-post postViews sum", () => {
+    const src = readFileSync(join(__dirname, "home-v2.ts"), "utf8");
+    expect(src).not.toMatch(/\.postViews|postViews\s*[:?]/);
+  });
+  it("shows no 'from' when the previous window was not read for the same channels", () => {
+    const rows = [channel("facebook", 14, null), channel("instagram", 4, 5)];
+    const t = selectTiles({ ...base, tiles: tiles(noStore), views: contentViews(rows, { summaryFailed: false, connectedKnown: true, channelName: names }) }).find((x) => x.key === "views")!;
+    expect(t.value).toBe("18");
+    expect(t.from).toBeUndefined();
+    expect(t.delta).toBeUndefined();
+    const lone = selectTiles({ ...base, tiles: tiles(noStore), views: contentViews([channel("facebook", 14, null)], { summaryFailed: false, connectedKnown: true, channelName: names }) }).find((x) => x.key === "views")!;
+    expect(lone.from).toBeUndefined();
+    expect(lone.delta).toBeUndefined();
+  });
+  it("says 'No platform has shared views yet' only when the shared figure is null, and a failed read says so instead", () => {
+    const quiet = [channel("facebook", null, null), channel("instagram", null, null)];
+    const na = selectTiles({ ...base, tiles: tiles(noStore), views: contentViews(quiet, { summaryFailed: false, connectedKnown: true, channelName: names }) }).find((x) => x.key === "views")!;
+    expect(na.value).toBeNull();
+    expect(na.na).toBe("No platform has shared views yet");
+    const failed = [{ ...channel("facebook", null, null), status: "error" as const }, channel("instagram", null, null)];
+    const bad = selectTiles({ ...base, tiles: tiles(noStore), views: contentViews(failed, { summaryFailed: false, connectedKnown: true, channelName: names }) }).find((x) => x.key === "views")!;
+    expect(bad.na).toBe("Couldn't read views from facebook");
+    const loading = selectTiles({ ...base, tiles: tiles(noStore), views: contentViews([{ ...channel("facebook", null, null), status: "loading" }], { summaryFailed: false, connectedKnown: true, channelName: names }) });
+    expect(loading.find((x) => x.key === "views")).toBeUndefined();
   });
   it("keeps a real zero as 0 and says it", () => {
     const m = selectTiles({ ...base, tiles: tiles({ leads: { now: 0, prev: 5 } }) });
