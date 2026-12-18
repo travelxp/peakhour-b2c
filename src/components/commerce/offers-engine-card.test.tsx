@@ -5,6 +5,8 @@ import { act } from "react";
 import type { OffersEngineView } from "@/hooks/use-offers-engine";
 
 const h = vi.hoisted(() => ({
+  ids: { orgId: "o1", merchantId: "m1" },
+  mounts: 0,
   access: { known: true, canDecide: true, canAct: true },
   q: {} as Record<string, unknown>,
   save: {} as { mutate: ReturnType<typeof vi.fn>; isPending: boolean; isError: boolean; error?: unknown },
@@ -13,7 +15,12 @@ const h = vi.hoisted(() => ({
 vi.mock("@/hooks/use-can-decide-prices", () => ({ useCommerceAccess: () => h.access }));
 vi.mock("@/hooks/use-offers-engine", () => ({ useOffersEngine: () => h.q, useSetOffersEngine: () => h.save }));
 
-vi.mock("@/components/commerce/own-offer-budget-row", () => ({ OwnOfferBudgetRow: () => null }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: h.ids.orgId } }) }));
+vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ merchantId: h.ids.merchantId }) }));
+vi.mock("@/components/commerce/own-offer-budget-row", async () => {
+  const React = await import("react");
+  return { OwnOfferBudgetRow: () => { React.useEffect(() => { h.mounts += 1; }, []); return null; } };
+});
 
 const { OffersEngineCard, ON_LINE, OWNER_ONLY_LINE, SAVE_ERROR, OFF_LINE_FALLBACK } = await import("./offers-engine-card");
 
@@ -34,6 +41,8 @@ const sw = () => container.querySelector('[role="switch"]') as HTMLButtonElement
 const btn = (label: string) => [...container.querySelectorAll("button")].find((b) => b.textContent?.includes(label)) as HTMLButtonElement | undefined;
 
 beforeEach(() => {
+  h.ids = { orgId: "o1", merchantId: "m1" };
+  h.mounts = 0;
   h.access = { known: true, canDecide: true, canAct: true };
   h.q = { data: on, isPending: false, error: null, refetch: vi.fn() };
   h.save = { mutate: vi.fn(), isPending: false, isError: false };
@@ -155,5 +164,18 @@ describe("Offers Engine card", () => {
     show();
     expect(container.textContent).toContain(OWNER_ONLY_LINE);
     expect(container.textContent).not.toContain(SAVE_ERROR);
+  });
+
+  it("remounts the own-budget row when the store or org switches", () => {
+    show();
+    expect(h.mounts).toBe(1);
+    show();
+    expect(h.mounts).toBe(1);
+    h.ids = { orgId: "o1", merchantId: "m2" };
+    show();
+    expect(h.mounts).toBe(2);
+    h.ids = { orgId: "o2", merchantId: "m2" };
+    show();
+    expect(h.mounts).toBe(3);
   });
 });

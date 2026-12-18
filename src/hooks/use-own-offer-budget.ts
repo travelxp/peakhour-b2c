@@ -35,7 +35,7 @@ export function useOwnOfferBudget() {
   });
 }
 
-interface SaveVars { amountMinor: number | null; merchantId: string | null }
+interface SaveVars { amountMinor: number | null; merchantId: string | null; orgId: string | null }
 
 /**
  * `null` clears it. Not optimistic: the field only changes once the api has saved. Free (no Peaks).
@@ -50,15 +50,15 @@ export function useSetOwnOfferBudget() {
   const m = useMutation<OwnOfferBudgetView, Error, SaveVars>({
     mutationFn: ({ amountMinor, merchantId }) =>
       api.put<OwnOfferBudgetView>(withStore("/v1/commerce/settings/offer-budget", merchantId ?? undefined), { amountMinor }),
-    onSuccess: (view, { merchantId }) => {
-      qc.setQueryData([OWN_OFFER_BUDGET_KEY, orgId, merchantId], view);
-      return qc.invalidateQueries({ queryKey: [ACTIVITY_KEY, orgId] }).then(() => undefined);
+    onSuccess: (view, { merchantId, orgId: savedOrg }) => {
+      qc.setQueryData([OWN_OFFER_BUDGET_KEY, savedOrg, merchantId], view);
+      return qc.invalidateQueries({ queryKey: [ACTIVITY_KEY, savedOrg] }).then(() => undefined);
     },
   });
   const { mutate, mutateAsync } = m;
   return {
     ...m,
-    mutate: (amountMinor: number | null) => mutate({ amountMinor, merchantId: store.merchantId ?? null }),
-    mutateAsync: (amountMinor: number | null) => mutateAsync({ amountMinor, merchantId: store.merchantId ?? null }),
+    mutate: (amountMinor: number | null) => mutate({ amountMinor, merchantId: store.merchantId ?? null, orgId }),
+    mutateAsync: (amountMinor: number | null) => mutateAsync({ amountMinor, merchantId: store.merchantId ?? null, orgId }),
   };
 }

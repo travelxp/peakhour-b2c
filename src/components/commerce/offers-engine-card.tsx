@@ -7,6 +7,8 @@ import { ErrorState, LoadingState } from "@/components/console/page-states";
 import { isNoStore } from "@/components/commerce/commerce-states";
 import { quotePrice } from "@/lib/peaks-price-label";
 import { OwnOfferBudgetRow } from "@/components/commerce/own-offer-budget-row";
+import { useAuth } from "@/providers/auth-provider";
+import { useActiveStore } from "@/providers/active-store-provider";
 import { useCommerceAccess } from "@/hooks/use-can-decide-prices";
 import { useOffersEngine, useSetOffersEngine, type OffersEngineTask } from "@/hooks/use-offers-engine";
 
@@ -38,6 +40,8 @@ export function OffersEngineCard() {
   const q = useOffersEngine();
   const save = useSetOffersEngine();
   const access = useCommerceAccess();
+  const { org } = useAuth();
+  const store = useActiveStore();
   const [confirmOff, setConfirmOff] = useState(false);
 
   if (q.data === undefined) {
@@ -72,7 +76,8 @@ export function OffersEngineCard() {
       <ul className="flex flex-col gap-1.5 border-t pt-3">
         {view.tasks.map((t) => <TaskLine key={`${t.label}|${t.when}`} t={t} />)}
       </ul>
-      <OwnOfferBudgetRow />
+      {/* keyed by org and store: a switch remounts it, so typed text and a stale save error never carry to another store */}
+      <OwnOfferBudgetRow key={`${org?._id ?? ""}:${store.merchantId ?? ""}`} />
       <ConfirmAction
         inline
         open={confirmOff}

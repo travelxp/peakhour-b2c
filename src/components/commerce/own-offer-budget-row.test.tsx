@@ -13,7 +13,7 @@ const h = vi.hoisted(() => ({
 vi.mock("@/hooks/use-can-decide-prices", () => ({ useCommerceAccess: () => h.access }));
 vi.mock("@/hooks/use-own-offer-budget", () => ({ useOwnOfferBudget: () => h.q, useSetOwnOfferBudget: () => h.save }));
 
-const { OwnOfferBudgetRow, parseBudgetInput, OWN_BUDGET_HELP, OWN_BUDGET_OWNER_ONLY, OWN_BUDGET_BAD_AMOUNT, OWN_BUDGET_IN_USE, OWN_BUDGET_NO_CURRENCY } = await import("./own-offer-budget-row");
+const { OwnOfferBudgetRow, parseBudgetInput, OWN_BUDGET_HELP, OWN_BUDGET_OWNER_ONLY, OWN_BUDGET_BAD_AMOUNT, OWN_BUDGET_IN_USE, OWN_BUDGET_NO_CURRENCY, OWN_BUDGET_NONE_SET } = await import("./own-offer-budget-row");
 
 const base: OwnOfferBudgetView = { ownOfferBudget: null, storeCurrency: "GBP", storeDecimals: 2, inUse: true, helpLine: "x" };
 let container: HTMLDivElement;
@@ -64,6 +64,7 @@ describe("parseBudgetInput", () => {
 
 describe("Own offer budget row", () => {
   it("renders the name, help line and the in-use line", () => {
+    h.q = { data: { ...base, helpLine: OWN_BUDGET_HELP, ownOfferBudget: { amountMinor: 50000, currency: "GBP" } } };
     show();
     expect(container.textContent).toContain("Your own offer budget");
     expect(container.textContent).toContain(OWN_BUDGET_HELP);
@@ -165,5 +166,24 @@ describe("Own offer budget row", () => {
     h.q = { data: { ...base } };
     show();
     expect(input().value).toBe("42");
+  });
+
+  it("says no budget is set (not 'this is your budget') when inUse and nothing usable is saved", () => {
+    show();
+    expect(container.textContent).toContain(OWN_BUDGET_NONE_SET);
+    expect(container.textContent).not.toContain(OWN_BUDGET_IN_USE);
+    h.q = { data: { ...base, ownOfferBudget: { amountMinor: 50000, currency: "EUR" } } };
+    show();
+    expect(container.textContent).toContain(OWN_BUDGET_NONE_SET);
+    expect(container.textContent).not.toContain(OWN_BUDGET_IN_USE);
+  });
+
+  it("renders the api's help line, falling back to the built-in one", () => {
+    h.q = { data: { ...base, helpLine: "From the api." } };
+    show();
+    expect(container.textContent).toContain("From the api.");
+    h.q = { data: { ...base, helpLine: "" } };
+    show();
+    expect(container.textContent).toContain(OWN_BUDGET_HELP);
   });
 });

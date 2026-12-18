@@ -11,6 +11,7 @@ export const OWN_BUDGET_HELP = "Used only while your store has no paid orders in
 export const OWN_BUDGET_OWNER_ONLY = "Only an owner or admin can change this.";
 export const OWN_BUDGET_BAD_AMOUNT = "Enter a whole amount of at least 1, or leave it empty to clear it.";
 export const OWN_BUDGET_NO_CURRENCY = "Your store's currency isn't known yet, so a budget can't be set.";
+export const OWN_BUDGET_NONE_SET = "No budget is set, so offers are refused until you set one.";
 export const OWN_BUDGET_SAVE_ERROR = "Couldn't save that. Try again in a moment.";
 export const OWN_BUDGET_IN_USE = "Your store has no paid orders in the last 30 days, so this is your offer budget now.";
 export const OWN_BUDGET_NOT_IN_USE = "Your store has paid orders, so Peakhour is using your margin. This is kept for when orders stop.";
@@ -69,26 +70,27 @@ export function OwnOfferBudgetRow() {
   const mismatch = saved !== null && saved.currency !== code;
 
   const onSave = () => {
-    if (unknownCurrency) return;
+    if (code === null || decimals === null) return;
     const parsed = parseBudgetInput(text, decimals);
     if (parsed === "bad") { setBad(true); return; }
     setBad(false);
     save.mutate(parsed);
   };
-  const savedLine = saved && !unknownCurrency && !mismatch
+  const savedLine = saved && code !== null && decimals !== null && !mismatch
     ? `Set to ${saved.currency} ${(saved.amountMinor / 10 ** decimals).toLocaleString("en", { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}.`
     : null;
 
   return (
     <div data-slot="own-offer-budget" className="flex flex-col gap-2 border-t pt-3">
       <h3 id="own-offer-budget-title" className="text-sm font-medium">{OWN_BUDGET_TITLE}</h3>
-      <p className="text-sm text-muted-foreground">{OWN_BUDGET_HELP}</p>
+      <p className="text-sm text-muted-foreground">{view.helpLine || OWN_BUDGET_HELP}</p>
       {unknownCurrency && <p className="text-sm text-muted-foreground">{OWN_BUDGET_NO_CURRENCY}</p>}
       {!unknownCurrency && mismatch && (
         <p className="text-sm text-muted-foreground">{`Your own offer budget is in ${saved!.currency}, but your store sells in ${code}. Set it again in ${code}.`}</p>
       )}
       {savedLine && <p className="text-sm tabular-nums">{savedLine}</p>}
-      {view.inUse === true && <p className="text-sm text-muted-foreground">{OWN_BUDGET_IN_USE}</p>}
+      {view.inUse === true && saved && !mismatch && <p className="text-sm text-muted-foreground">{OWN_BUDGET_IN_USE}</p>}
+      {view.inUse === true && (!saved || mismatch) && <p className="text-sm text-muted-foreground">{OWN_BUDGET_NONE_SET}</p>}
       {view.inUse === false && saved && <p className="text-sm text-muted-foreground">{OWN_BUDGET_NOT_IN_USE}</p>}
       {locked ? (
         <p className="text-sm text-muted-foreground">{OWN_BUDGET_OWNER_ONLY}</p>
