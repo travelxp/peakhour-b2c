@@ -9,7 +9,7 @@ import { useOwnOfferBudget, useSetOwnOfferBudget } from "@/hooks/use-own-offer-b
 export const OWN_BUDGET_TITLE = "Your own offer budget";
 export const OWN_BUDGET_HELP = "Used only while your store has no paid orders in the last 30 days. Once orders come in, Peakhour sets the budget from your margin again.";
 export const OWN_BUDGET_OWNER_ONLY = "Only an owner or admin can change this.";
-export const OWN_BUDGET_BAD_AMOUNT = "Enter a whole amount of at least 1, or leave it empty to clear it.";
+export const OWN_BUDGET_BAD_AMOUNT = "Enter an amount of at least 1, or leave it empty to clear it.";
 export const OWN_BUDGET_NO_CURRENCY = "Your store's currency isn't known yet, so a budget can't be set.";
 export const OWN_BUDGET_NONE_SET = "No budget is set, so offers are refused until you set one.";
 export const OWN_BUDGET_SAVE_ERROR = "Couldn't save that. Try again in a moment.";
