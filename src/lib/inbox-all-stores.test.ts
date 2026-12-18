@@ -65,7 +65,8 @@ describe("a row", () => {
   });
   it("falls back to the number, then to a plain word, never to nothing", () => {
     expect(rowOfAllStores(conv({ contactName: null, waId: "919800000001" })).title).toBe("•••••••••001");
-    expect(rowOfAllStores(conv({ contactName: null, waId: "" })).title).toBe("Contact");
+    expect(rowOfAllStores(conv({ contactName: null, waId: "" })).title).toBe("WhatsApp contact");
+    expect(rowOfAllStores(conv({ contactName: null, channel: "instagram", waId: "17841400000000001" })).title).toBe("Instagram contact");
     expect(rowOfAllStores(conv({ contactName: null, channel: "storefront" })).title).toBe("Storefront visitor");
   });
   it("lists a conversation once, keeping its first (newest) copy", () => {
