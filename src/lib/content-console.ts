@@ -52,6 +52,22 @@ export function feedMayBeCut(posts: readonly LinkedInFeedPost[], hasMore: boolea
   return !!oldest && oldest.slice(0, 10) >= from;
 }
 
+/** The most videos `GET /v1/tiktok/content/insights` returns (the api's TIKTOK_VIDEO_LIST_MAX, one fixed page, no way to ask for more). */
+export const TIKTOK_VIDEO_LIST_MAX = 20;
+
+/**
+ * True when the video list may be cut: the api says there are more (`hasMore`), or, from an older api that does not say, the list is FULL (a short list is complete);
+ * AND its oldest video is still inside the window (`>= from`), so earlier ones may be missing. A short complete list simply has no earlier videos: its earlier figure is 0.
+ */
+export function videosMayBeCut(createTimes: ReadonlyArray<number | null | undefined>, from: string, hasMore?: boolean): boolean {
+  if (hasMore === false) return false;
+  if (hasMore === undefined && createTimes.length < TIKTOK_VIDEO_LIST_MAX) return false;
+  const known = createTimes.filter((t): t is number => typeof t === "number" && t > 0);
+  // a full list (or TikTok saying there is more) with no known post time: the window may be cut
+  if (known.length === 0) return true;
+  return new Date(Math.min(...known) * 1000).toISOString().slice(0, 10) >= from;
+}
+
 /** Engagement rate as a percentage with one decimal, or null with no views to divide by (never "0%" for no data). */
 export function engagementRate(engagements: number | null, views: number | null): number | null {
   if (engagements == null || views == null || views <= 0) return null;

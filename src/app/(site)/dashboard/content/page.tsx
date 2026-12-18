@@ -16,7 +16,7 @@ import { useAuth } from "@/providers/auth-provider";
 import { useContentResults } from "@/hooks/use-content-results";
 import { useWorkLogSummary } from "@/hooks/use-work-log";
 import { DidCard } from "../overview/_components/did-card";
-import { sumPair, useContentNumbers, type ChannelNumbers } from "@/hooks/use-content-numbers";
+import { completeWindow, contentViews, summaryDown, useContentNumbers, type ChannelNumbers } from "@/hooks/use-content-numbers";
 import { postVisits, summaryStatus } from "@/lib/home-v2";
 import { CHANNEL_PAGE, CONTENT_CHANNEL_KEYS, contentChannelKey, figure, type ContentChannelKey } from "@/lib/content-console";
 import { CONTENT_CREATE, CONTENT_RESULTS } from "@/lib/content-nav";
@@ -69,11 +69,13 @@ function ContentHome() {
   }, [summary.data, widgets]);
 
   const numbers = useContentNumbers(w, connected);
+  const cw = completeWindow(w);
   // sales credited to post links; leads and visits say why they have no figure (the api's own reason)
+  // a second read on the FULL window (not the complete-days span the channel figures use): one cheap own-api read that keeps the post list and sales on the whole window
   const results = useContentResults(w);
   const sales = results.data ? salesTile(results.data) : null;
-  const views = sumPair(numbers, (r) => r.views, (r) => r.prevViews);
-  const stillLoading = connected === null || numbers.some((r) => r.status === "loading");
+  const views = contentViews(numbers, { summaryFailed: summaryDown(summary), connectedKnown: connected !== null, compare: w.compare, channelName });
+  const stillLoading = views.state === "loading";
 
   return (
     <PageShell width="wide">
@@ -111,9 +113,9 @@ function ContentHome() {
         {stillLoading ? (
           <Tile label="Views" value="…" source="channels that report views" />
         ) : views.now === null ? (
-          <Tile label="Views" na="No channel has shared views yet" source="channels that report views" />
+          <Tile label="Views" na={views.na ?? ""} source="channels that report views" />
         ) : (
-          <Tile label="Views" value={figure(views.now)} delta={deltaOf(views.now, views.prev, { vs: w.compareLabel })} source="channels that report views" />
+          <Tile label="Views" value={figure(views.now) + (views.atLeast ? "+" : "")} delta={deltaOf(views.now, views.prev, { vs: cw.compareLabel })} source={[views.note ?? "channels that report views", cw.to < w.to ? "up to yesterday" : ""].filter(Boolean).join(" · ")} />
         )}
       </TileGrid>
 
@@ -154,7 +156,7 @@ function ChannelTile({ channelKey, row, sales, health }: { channelKey: ContentCh
         <span className="font-display text-2xl font-semibold leading-tight tabular-nums">{moneyLabel(sales.money)}</span>
       ) : row?.status === "ok" && row.views !== null ? (
         <span className="font-display text-2xl font-semibold leading-tight tabular-nums">
-          {figure(row.views)} <span className="text-sm font-normal text-muted-foreground">views</span>
+          {figure(row.views)}{row.cut ? "+" : ""} <span className="text-sm font-normal text-muted-foreground">views</span>
         </span>
       ) : row?.status === "ok" && row.opens != null ? (
         <span className="font-display text-2xl font-semibold leading-tight tabular-nums">
@@ -165,7 +167,7 @@ function ChannelTile({ channelKey, row, sales, health }: { channelKey: ContentCh
       ) : (
         <span className="text-sm text-muted-foreground">{reason ?? "No numbers yet"}</span>
       )}
-      {sales && row?.status === "ok" && row.views !== null ? <span className="text-micro text-muted-foreground">{figure(row.views)} views · {ordersLabel(sales.orders)}</span> : null}
+      {sales && row?.status === "ok" && row.views !== null ? <span className="text-micro text-muted-foreground">{figure(row.views)}{row.cut ? "+" : ""} views · {ordersLabel(sales.orders)}</span> : null}
       {!sales && row?.status === "ok" && row.note ? <span className="text-micro text-muted-foreground">{row.note}</span> : null}
       <span>
         <StatusPill tone={h.tone}>{h.word}</StatusPill>

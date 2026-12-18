@@ -74,6 +74,8 @@ export interface TileModel {
   /** Plain words after the delta: "from ₹1,57,000". */
   from?: string;
   series?: number[];
+  /** This tile alone is still being read: it shows a placeholder while the other tiles are already drawn. */
+  pending?: boolean;
 }
 
 export interface GaInput {
@@ -96,11 +98,36 @@ export interface TileInput {
   compare: boolean;
   /** The page window, in days: Google Analytics' change is shown only when it covers the same days. */
   days?: number;
+  /** "vs prior 27 days": the real length of the span Post views covers. */
+  viewsCompareLabel?: string;
+  /** Post views: the SAME figure as the Views tile on Content home and Results (`contentViews`). Absent for a business with a store, or with no channel connected. */
+  views?: { state: "loading" | "ok" | "na"; now: number | null; prev: number | null; na: string | null; note?: string | null; atLeast?: boolean } | null;
 }
 
 const nf = (n: number, locale?: string) => n.toLocaleString(locale);
 const arrowless = (d: TileDelta | undefined, from: string | undefined) => ({ ...(d ? { delta: d } : {}), ...(from ? { from } : {}) });
 const hasSeries = (s: number[] | null | undefined): s is number[] => !!s && s.length >= 2;
+
+/** Content Results for the window Home shows, in Results' own window parameters, so the figure there is the one on Home. */
+export function resultsHref(rawDays: number | undefined, compare: boolean, now: Date = new Date()): string {
+  // the same 1 to 90 clamp as Home's channel window
+  const days = rawDays === undefined ? undefined : Math.min(Math.max(Math.floor(rawDays), 1), 90);
+  const q = new URLSearchParams();
+  if (days === 7) q.set("window", "7d");
+  else if (days === 90) q.set("window", "90d");
+  else if (days !== undefined && days !== 28) {
+    const to = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    q.set("window", "custom");
+    q.set("from", new Date(to.getTime() - (days - 1) * 86_400_000).toISOString().slice(0, 10));
+    q.set("to", to.toISOString().slice(0, 10));
+  }
+  if (!compare) q.set("compare", "off");
+  const s = q.toString();
+  return `/dashboard/content/results${s ? `?${s}` : ""}`;
+}
+
+/** Only still-pending tiles: the block stays a skeleton (never the "connect" message, never a layout jump) until the tile settles. */
+export const onlyPending = (tiles: readonly TileModel[]): boolean => tiles.length > 0 && tiles.every((x) => x.pending === true);
 
 /**
  * Up to five tiles for this business: Sales, Orders and Average order when a store's orders are readable; Site visits when Google Analytics is
@@ -159,14 +186,30 @@ export function selectTiles(i: TileInput): TileModel[] {
     if (out.length > 0 || !quiet) {
       out.push({ key: "leads", label: storeConnected ? "Leads" : "Enquiries", href: "/dashboard/leads", value: nf(t.leads.now, i.locale), ...(t.leads.now === 0 ? { note: "None in these " + t.windowDays + " days" } : {}), ...arrowless(ld, cmp ? `from ${nf(t.leads.prev, i.locale)}` : undefined), ...(hasSeries(t.series?.leads) ? { series: t.series!.leads } : {}) });
     }
-    const pv = t.postViews;
-    if (!storeConnected && pv && pv.now !== null) {
-      // a lower bound ("at least") cannot be compared with another window: no arrow, no change, no "from"
-      const vd = cmp ? deltaOf(pv.now, pv.prev, {}) : undefined;
-      out.push({ key: "views", label: "Post views", href: "/dashboard/content/results", value: nf(pv.now, i.locale) + (pv.cut ? "+" : ""), ...(pv.cut ? {} : arrowless(vd, cmp && pv.prev != null ? `from ${nf(pv.prev, i.locale)}` : undefined)), ...(hasSeries(pv.series) ? { series: pv.series! } : {}) });
+    // Post views = the channels' own reported views, never a sum of per-post measurements (that read is empty for most businesses). No sparkline: the channel reads give no daily series.
+    const pv = i.views;
+    if (!storeConnected && pv && pv.state === "loading") {
+      out.push({ key: "views", label: "Post views", href: resultsHref(i.days, cmp), value: null, pending: true });
+    } else if (!storeConnected && pv) {
+      if (pv.now !== null) {
+        const vd = cmp ? deltaOf(pv.now, pv.prev, {}) : undefined;
+        out.push({ key: "views", label: "Post views", href: resultsHref(i.days, cmp), value: nf(pv.now, i.locale) + (pv.atLeast ? "+" : ""), note: [pv.note ? `${pv.note} · up to yesterday` : "Up to yesterday", cmp && pv.prev != null ? i.viewsCompareLabel : ""].filter(Boolean).join(" · "), ...arrowless(vd, cmp && pv.prev != null ? `from ${nf(pv.prev, i.locale)}` : undefined) });
+      } else {
+        out.push({ key: "views", label: "Post views", href: resultsHref(i.days, cmp), value: null, na: pv.na ?? "No platform has shared views yet" });
+      }
     }
   }
   return out.slice(0, 5);
+}
+
+/**
+ * What Home waits for: the tiles and Google Analytics, and (for the Performance row only) whether a Post views tile exists. The slow channel reads behind it hold back nothing: the other tiles draw at once and
+ * only the Post views tile shows a placeholder (`pending`). Setup never counts or waits for the Post views tile, so it never moves for it.
+ */
+export function homeLoading(i: { tilesPending: boolean; gaPending: boolean; viewsUnresolved: boolean }): { settled: boolean; performanceLoading: boolean } {
+  const settled = !i.tilesPending && !i.gaPending;
+  // the row also waits until it is known whether a Post views tile exists (a quick read of the connected channels), so the tile is never inserted after the row has drawn
+  return { settled, performanceLoading: !settled || i.viewsUnresolved };
 }
 
 /** Tiles that carry a real number: Setup moves down once two have data. */
