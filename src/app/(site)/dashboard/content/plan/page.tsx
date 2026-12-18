@@ -351,6 +351,7 @@ function ComingUp({ orgId, businessId }: { orgId?: string; businessId?: string }
       ) : upcoming.length === 0 ? (
         <p className="text-sm text-muted-foreground">No holiday or event in the next 60 days.</p>
       ) : (
+        <>
         <ul className="divide-y">
           {upcoming.map((u) => (
             <li key={u.key} className="py-2 text-sm">
@@ -359,6 +360,13 @@ function ComingUp({ orgId, businessId }: { orgId?: string; businessId?: string }
             </li>
           ))}
         </ul>
+          {ideaStats.isError ? (
+            <p className="flex items-center gap-2 pt-1 text-micro text-muted-foreground">
+              Couldn&apos;t load the idea counts.
+              <Button size="sm" variant="outline" onClick={() => void ideaStats.refetch()}>Try again</Button>
+            </p>
+          ) : null}
+        </>
       )}
     </Card>
   );

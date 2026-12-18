@@ -387,7 +387,7 @@ export default function SeasonalEventsPage() {
 
   async function persistEvents(next: SeasonalEvent[], successMessage: string, renames: Array<{ from: string; to: string }> = []) {
     try {
-      await api.put("/v1/dashboard/org", {
+      const saved = await api.put<{ ideasRelinked?: boolean } | undefined>("/v1/dashboard/org", {
         // an edited date keeps its ideas: the api re-keys them old -> new (only when the saved list agrees)
         taxonomy: { seasonalEvents: next, ...(renames.length ? { seasonalEventRenames: renames } : {}) },
       });
@@ -395,7 +395,9 @@ export default function SeasonalEventsPage() {
       void qc.invalidateQueries({ queryKey: planKeys.holidays });
       const updated = await api.get<OrgDetails>("/v1/dashboard/org");
       setOrgDetails(updated);
-      toast.success(successMessage);
+      // the list is saved either way; if its ideas could not follow a renamed date, say so instead of a plain success
+      if (saved?.ideasRelinked === false) toast.warning("Saved. Its ideas still sit under the old name. Try saving again.");
+      else toast.success(successMessage);
     } catch (err) {
       if (err instanceof ApiError) toast.error(err.message);
       else toast.error("Save failed. Please try again.");
@@ -662,10 +664,18 @@ function EventRow({
   const ideaWord = ideas?.state === "ideas" ? ideaCountWord(ideas.count) : ideas?.state === "none" && canGet ? "No idea yet" : null;
   // the Get ideas button leaves when the first idea arrives; closing its box must put focus on what took its place
   const openLink = useRef<HTMLAnchorElement | null>(null);
+  // this row's Get ideas was pressed: if the button goes while focus is lost (the refetch removed it), focus moves to what replaced it
+  const pressed = useRef(false);
   const hasLink = ideas?.state === "ideas" && !!ideas.ideaId;
   const returnTo = useRef<HTMLElement | null>(null);
   useEffect(() => {
     returnTo.current = hasLink && openLink.current ? openLink.current : ideasReturn.current;
+    if (ideasOpen) pressed.current = true;
+    else if (pressed.current && hasLink && openLink.current) {
+      pressed.current = false;
+      const a = document.activeElement;
+      if (!a || a === document.body) openLink.current.focus();
+    }
   }, [ideasOpen, hasLink, ideasReturn]);
 
   return (
@@ -754,7 +764,7 @@ function EventRow({
         {ideas?.state === "ideas" && ideas.ideaId ? (
           <Button asChild size="sm" variant="outline"><Link ref={openLink} href={openIdeaHref(ideas.ideaId)} aria-label={`Open idea for ${event.name}`}>Open idea</Link></Button>
         ) : null}
-        {canGet && (ideas?.state !== "ideas" || ideasOpen) ? (
+        {canGet && (!(ideas?.state === "ideas" && ideas.ideaId) || ideasOpen) ? (
           <Button size="sm" variant="outline" disabled={!!ideasNote || ideasBusy} title={ideasNote ?? undefined} aria-expanded={ideasOpen} aria-label={`Get ideas for ${event.name}`} onClick={(e) => onGetIdeas(e.currentTarget)}>
             Get ideas<ActionCostShort action="contentIdeas" prefix=" · " />
           </Button>
