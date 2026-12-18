@@ -662,21 +662,9 @@ function EventRow({
   const movingYears = event.dates ? Object.keys(event.dates).sort() : [];
   // "N ideas" whenever there are ideas; "No idea yet" only for a date that makes ideas
   const ideaWord = ideas?.state === "ideas" ? ideaCountWord(ideas.count) : ideas?.state === "none" && canGet ? "No idea yet" : null;
-  // the Get ideas button leaves when the first idea arrives; closing its box must put focus on what took its place
-  const openLink = useRef<HTMLAnchorElement | null>(null);
-  // this row's Get ideas was pressed: if the button goes while focus is lost (the refetch removed it), focus moves to what replaced it
-  const pressed = useRef(false);
-  const hasLink = ideas?.state === "ideas" && !!ideas.ideaId;
-  const returnTo = useRef<HTMLElement | null>(null);
-  useEffect(() => {
-    returnTo.current = hasLink && openLink.current ? openLink.current : ideasReturn.current;
-    if (ideasOpen) pressed.current = true;
-    else if (pressed.current && hasLink && openLink.current) {
-      pressed.current = false;
-      const a = document.activeElement;
-      if (!a || a === document.body) openLink.current.focus();
-    }
-  }, [ideasOpen, hasLink, ideasReturn]);
+  // the button stays mounted when ideas exist (it becomes "Get more ideas"), so focus always returns to it
+  const hasIdeas = ideas?.state === "ideas";
+  const returnTo = ideasReturn;
 
   return (
     <div className="flex flex-col gap-2">
@@ -762,11 +750,11 @@ function EventRow({
 
       <div className="flex shrink-0 items-center gap-1">
         {ideas?.state === "ideas" && ideas.ideaId ? (
-          <Button asChild size="sm" variant="outline"><Link ref={openLink} href={openIdeaHref(ideas.ideaId)} aria-label={`Open idea for ${event.name}`}>Open idea</Link></Button>
+          <Button asChild size="sm" variant="outline"><Link href={openIdeaHref(ideas.ideaId)} aria-label={`Open idea for ${event.name}`}>Open idea</Link></Button>
         ) : null}
-        {canGet && (!(ideas?.state === "ideas" && ideas.ideaId) || ideasOpen) ? (
-          <Button size="sm" variant="outline" disabled={!!ideasNote || ideasBusy} title={ideasNote ?? undefined} aria-expanded={ideasOpen} aria-label={`Get ideas for ${event.name}`} onClick={(e) => onGetIdeas(e.currentTarget)}>
-            Get ideas<ActionCostShort action="contentIdeas" prefix=" · " />
+        {canGet ? (
+          <Button size="sm" variant={hasIdeas ? "ghost" : "outline"} disabled={!!ideasNote || ideasBusy} title={ideasNote ?? undefined} aria-expanded={ideasOpen} aria-label={`${hasIdeas ? "Get more ideas" : "Get ideas"} for ${event.name}`} onClick={(e) => onGetIdeas(e.currentTarget)}>
+            {hasIdeas ? "Get more ideas" : "Get ideas"}<ActionCostShort action="contentIdeas" prefix=" · " />
           </Button>
         ) : null}
         <DropdownMenu>
@@ -801,7 +789,7 @@ function EventRow({
       open={ideasOpen}
       onClose={onCloseIdeas}
       onBusy={onIdeasBusy}
-      label={`Get ideas for ${event.name}`}
+      label={`${hasIdeas ? "Get more ideas" : "Get ideas"} for ${event.name}`}
       fixedTopic={`${event.name}${dateInfo.primary ? `, ${dateInfo.primary}` : ""}`}
       forEventKey={holidayKey(event)}
       intro="Peakhour looks at this date, your goal, your products and customer questions, then adds up to 7 ideas to Ideas. Nothing is written or posted."
