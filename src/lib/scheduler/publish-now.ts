@@ -172,19 +172,19 @@ export async function sendNow(planId: string, entry: NowEntry): Promise<NowEntry
 }
 
 /** The commit body for "now": this minute. Built once per post and reused on a retry, so the time never moves. */
-export function nowBody(args: { title?: string | undefined; source: CommitPlanRequest["source"]; channels: CommitPlanRequest["channels"] }): CommitPlanRequest {
+export function nowBody(args: { title?: string | undefined; source: CommitPlanRequest["source"]; channels: CommitPlanRequest["channels"]; /** The zone of the caller's own team clock; this browser's zone when the page has none. */ timezone?: string | undefined }): CommitPlanRequest {
   return {
     ...(args.title ? { title: args.title } : {}),
     source: args.source,
     channels: args.channels,
     staggerStrategy: "synchronized",
     canonicalScheduledAtUtc: new Date().toISOString(),
-    timezone: detectTimezone(),
+    timezone: args.timezone ?? detectTimezone(),
   };
 }
 
 /** Commit the post for this minute (under the keeper's key) and name each item by its channel. Throws what the api refused with. */
-export async function commitNow(args: { fingerprint: string; keeper: KeyKeeper; title?: string | undefined; source: CommitPlanRequest["source"]; channels: CommitPlanRequest["channels"] }): Promise<NowPlan> {
+export async function commitNow(args: { fingerprint: string; keeper: KeyKeeper; title?: string | undefined; source: CommitPlanRequest["source"]; channels: CommitPlanRequest["channels"]; timezone?: string | undefined }): Promise<NowPlan> {
   const { key, body } = args.keeper.claim(args.fingerprint, () => nowBody(args));
   const plan = await scheduler.commitPlan(body, { idempotencyKey: key });
   // known: the next post is a new post

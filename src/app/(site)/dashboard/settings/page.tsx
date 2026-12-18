@@ -7,6 +7,7 @@ import { integrationsAckHref, isAckRequiredCode } from "@/lib/overseas-ack";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/providers/auth-provider";
+import { deskKeys } from "@/hooks/use-desk-settings";
 import { api, ApiError } from "@/lib/api";
 import { updateProfile, type UserPreferences } from "@/lib/auth";
 import { TimeZoneCombobox } from "@/components/ui/time-zone-combobox";
@@ -265,6 +266,8 @@ function SettingsContent() {
           },
         });
         await refreshUser();
+        // the owner's zone is the last fallback of the team clock: Create and the Inbox read it again
+        await queryClient.invalidateQueries({ queryKey: deskKeys.zone(business?._id ?? "none") });
         setZoneEdit(null);
         setIndianEdit(null);
         toast.success("Settings saved");

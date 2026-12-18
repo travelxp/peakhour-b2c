@@ -103,8 +103,16 @@ export interface WhatsappOrderOnlyCopy {
   note: string;
 }
 
+/** `GET /v1/inbox-desk/team-zone`: only the team's clock, read apart from the WhatsApp switches so the Inbox half failing never blocks Create. */
+export interface TeamZoneResponse {
+  hoursTimeZone: string | null;
+  businessTimeZone: string | null;
+}
+
 export interface DeskSettingsResponse {
   settings: DeskSettings;
+  /** The business's own saved zone (its setting, its stores', the owner's): used for times when the team has set no team hours. Absent on an older api. */
+  businessTimeZone?: string | null;
   defaults: { awayMessage: string; opensToken: string };
   aiPauseCopy: AiPauseCopy;
   /** Absent on an older api: nothing is drawn and nothing is reworded. */

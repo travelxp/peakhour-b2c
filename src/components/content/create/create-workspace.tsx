@@ -8,7 +8,6 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { ChannelLogo } from "@/components/console/channel-logo";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
 import { bestTimeLine } from "@/lib/scheduler/best-times";
-import { detectTimezone } from "@/lib/scheduler/format";
 import { useBestTimes } from "@/components/scheduler/use-best-times";
 import { isStale, scheduleCount, schedulable, timeProblem, type PageVersion, versionName } from "@/lib/content-create-versions";
 import { cn } from "@/lib/utils";
@@ -26,9 +25,12 @@ export function CreateWorkspace({ seedText, seedLabel, batchParam, onBatch, chan
   const [active, setActive] = useState<string>("original");
   const [pop, setPop] = useState<Pop>(null);
   const [preset, setPreset] = useState<string[]>([]);
-  const tz = detectTimezone();
+  const tz = s.zone.id; // every time on this page is on the team clock (team hours, else the business's own zone, else India time)
   const best = useBestTimes(s.all.map((v) => v.platform));
 
+  // ★No time is made on a guessed zone: when the team's zone cannot be read, nothing here can schedule or publish, and the page says so
+  if (s.zone.state === "failed") return <ErrorState what="your team's time zone" reason="Create needs it to send a post at the right time." onRetry={s.zone.retry} />;
+  if (s.zone.state === "no-business") return <EmptyState title="Choose a business" text="Create writes and schedules posts for one business. Pick one to start." />;
   if (s.loadError) return <ErrorState what="this draft" reason={s.loadError.message} onRetry={s.loadError.retry} />;
   if (s.loading || s.integrationsPending) return <LoadingState shape="list" label="Loading Create" />;
   if (s.integrationsError) return <ErrorState what="your channels" reason="Create needs to know which channels are connected." />;
@@ -47,7 +49,7 @@ export function CreateWorkspace({ seedText, seedLabel, batchParam, onBatch, chan
   // an article is sent only to a site that is connected (otherwise its way on is Needs your OK on its own tab)
   const targets = schedulable(s.all).filter((v) => (v.original ? s.text.trim() !== "" : true) && (!v.blog || s.blogConnected.includes(v.platform)));
   const now = new Date();
-  const schProblem = (v: PageVersion) => s.problems(v)[0] ?? timeProblem(v.time, now);
+  const schProblem = (v: PageVersion) => s.problems(v)[0] ?? timeProblem(v.time, now, s.zone.id);
   const pubProblem = (v: PageVersion) => s.problems(v)[0] ?? null;
   const busy = s.busy !== "idle" || s.viewerNote !== null;
   const hasLinkedIn = s.all.some((v) => v.platform === "linkedin");
@@ -130,7 +132,7 @@ export function CreateWorkspace({ seedText, seedLabel, batchParam, onBatch, chan
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <div className="min-w-0 space-y-4">
-          <div role="tablist" aria-label="Versions" className="flex gap-1 overflow-x-auto border-b">
+          <div role="tablist" aria-label="Versions" className="flex gap-1 overflow-x-auto overflow-y-hidden border-b">
             {s.all.map((v) => {
               const id = tabId(v);
               const on = active === id || (active === "original" && v.original);
@@ -165,7 +167,7 @@ export function CreateWorkspace({ seedText, seedLabel, batchParam, onBatch, chan
           {active === "repurpose" ? (
             <RepurposePicker s={s} preset={preset} onDone={(first) => setActive(first ?? "original")} />
           ) : current ? (
-            <VersionPanel key={current.platform} s={s} v={current} bestTime={bestTimeLine(best[current.platform], tz)} />
+            <VersionPanel key={current.platform} s={s} v={current} bestTime={bestTimeLine(best[current.platform], tz, new Date(), true)} />
           ) : (
             <p className="text-sm text-muted-foreground">Write the post to begin.</p>
           )}

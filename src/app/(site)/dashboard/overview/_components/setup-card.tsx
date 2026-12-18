@@ -7,9 +7,6 @@ import { Progress } from "@/components/ui/progress";
 import type { HomeSetupWire } from "@/lib/api/do-next";
 import { SETUP_COPY, SETUP_SHOWN, outstandingSteps } from "@/lib/home-v2";
 
-/** The step's number: its place among the steps that fit this business. */
-const position = (setup: HomeSetupWire, key: HomeSetupWire["steps"][number]["key"]): number => setup.steps.filter((s) => s.relevant).findIndex((s) => s.key === key) + 1;
-
 /**
  * Setup: "N of M done", a bar, and the steps still to do (three, then Show more). It moves by itself (the page decides top or bottom) and is gone
  * when the steps that fit this business are done. A business without a store never sees the store step.
@@ -20,6 +17,8 @@ export function SetupCard({ setup }: { setup: HomeSetupWire }) {
   const shown = all ? left : left.slice(0, SETUP_SHOWN);
   const hidden = left.length - shown.length;
   const done = setup.doneCount;
+  // Numbers follow on from every step that is not on the list (done, or not known yet), so the visible ones run 1 after another and never skip.
+  const numbered = setup.relevantCount - left.length;
   const total = setup.relevantCount;
   return (
     <section data-slot="setup-card" aria-label="Setup" className="flex flex-col gap-2.5 rounded-lg border bg-card px-4 py-3.5">
@@ -36,7 +35,7 @@ export function SetupCard({ setup }: { setup: HomeSetupWire }) {
           return (
             <li key={s.key} className="flex flex-wrap items-center gap-2.5 border-t py-2.5 text-sm first:border-t-0">
               <span aria-hidden className="grid size-[30px] flex-none place-items-center rounded-lg bg-muted text-micro font-semibold">
-                {position(setup, s.key)}
+                {numbered + i + 1}
               </span>
               <span className="flex min-w-44 flex-1 flex-col gap-px">
                 <span className="font-semibold">{c.title}</span>

@@ -39,7 +39,7 @@ describe("the sales tile", () => {
   it("says why there is no number while no order was ever credited, never 0", () => {
     const t = salesTile({ sales: null, salesReason: "no_credited_orders_yet" });
     expect(t.kind).toBe("na");
-    expect(t.kind === "na" && t.reason).toMatch(/^Not available yet/);
+    expect(t.kind === "na" && t.reason).toBe("Not available yet: no order has come from a Peakhour post link yet");
   });
   it("shows 0 only once an order was credited at some time", () => {
     expect(salesTile({ sales: { now: { orders: 0, money: [] }, prev: null }, salesReason: null })).toMatchObject({ kind: "value", value: "0", orders: 0 });
