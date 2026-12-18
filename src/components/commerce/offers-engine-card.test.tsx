@@ -13,6 +13,8 @@ const h = vi.hoisted(() => ({
 vi.mock("@/hooks/use-can-decide-prices", () => ({ useCommerceAccess: () => h.access }));
 vi.mock("@/hooks/use-offers-engine", () => ({ useOffersEngine: () => h.q, useSetOffersEngine: () => h.save }));
 
+vi.mock("@/components/commerce/own-offer-budget-row", () => ({ OwnOfferBudgetRow: () => null }));
+
 const { OffersEngineCard, ON_LINE, OWNER_ONLY_LINE, SAVE_ERROR, OFF_LINE_FALLBACK } = await import("./offers-engine-card");
 
 const tasks = [

@@ -6,6 +6,7 @@ import { ConfirmAction } from "@/components/console/confirm-action";
 import { ErrorState, LoadingState } from "@/components/console/page-states";
 import { isNoStore } from "@/components/commerce/commerce-states";
 import { quotePrice } from "@/lib/peaks-price-label";
+import { OwnOfferBudgetRow } from "@/components/commerce/own-offer-budget-row";
 import { useCommerceAccess } from "@/hooks/use-can-decide-prices";
 import { useOffersEngine, useSetOffersEngine, type OffersEngineTask } from "@/hooks/use-offers-engine";
 
@@ -71,6 +72,7 @@ export function OffersEngineCard() {
       <ul className="flex flex-col gap-1.5 border-t pt-3">
         {view.tasks.map((t) => <TaskLine key={`${t.label}|${t.when}`} t={t} />)}
       </ul>
+      <OwnOfferBudgetRow />
       <ConfirmAction
         inline
         open={confirmOff}
