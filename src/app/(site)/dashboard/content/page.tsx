@@ -16,7 +16,7 @@ import { useAuth } from "@/providers/auth-provider";
 import { useContentResults } from "@/hooks/use-content-results";
 import { useWorkLogSummary } from "@/hooks/use-work-log";
 import { DidCard } from "../overview/_components/did-card";
-import { contentViews, useContentNumbers, type ChannelNumbers } from "@/hooks/use-content-numbers";
+import { contentViews, summaryDown, useContentNumbers, type ChannelNumbers } from "@/hooks/use-content-numbers";
 import { postVisits, summaryStatus } from "@/lib/home-v2";
 import { CHANNEL_PAGE, CONTENT_CHANNEL_KEYS, contentChannelKey, figure, type ContentChannelKey } from "@/lib/content-console";
 import { CONTENT_CREATE, CONTENT_RESULTS } from "@/lib/content-nav";
@@ -72,7 +72,7 @@ function ContentHome() {
   // sales credited to post links; leads and visits say why they have no figure (the api's own reason)
   const results = useContentResults(w);
   const sales = results.data ? salesTile(results.data) : null;
-  const views = contentViews(numbers, { summaryFailed: summary.isError, connectedKnown: connected !== null, channelName });
+  const views = contentViews(numbers, { summaryFailed: summaryDown(summary), connectedKnown: connected !== null, channelName });
   const stillLoading = views.state === "loading";
 
   return (

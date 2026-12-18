@@ -176,11 +176,13 @@ export function selectTiles(i: TileInput): TileModel[] {
 }
 
 /**
- * What Home waits for. The greeting and Setup wait for the tiles and Google Analytics only (never for the channel reads behind Post views, which can be slow);
+ * What Home waits for. The greeting waits for the tiles and Google Analytics only (never for the channel reads behind Post views, which can be slow); Setup also waits for the views read, because its place depends on the tile count;
  * the Performance block counts Post views loading as loading, so its empty message never shows before that tile arrives.
  */
-export function homeLoading(i: { tilesPending: boolean; gaPending: boolean; viewsLoading: boolean }): { settled: boolean; performanceLoading: boolean } {
-  return { settled: !i.tilesPending && !i.gaPending, performanceLoading: i.tilesPending || i.gaPending || i.viewsLoading };
+export function homeLoading(i: { tilesPending: boolean; gaPending: boolean; viewsLoading: boolean }): { settled: boolean; setupReady: boolean; performanceLoading: boolean } {
+  const settled = !i.tilesPending && !i.gaPending;
+  // Setup is placed from how many tiles have data, so it waits for the views tile too (it must never move once placed); the greeting does not
+  return { settled, setupReady: settled && !i.viewsLoading, performanceLoading: !settled || i.viewsLoading };
 }
 
 /** Tiles that carry a real number: Setup moves down once two have data. */

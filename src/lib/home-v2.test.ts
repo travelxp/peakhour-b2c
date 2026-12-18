@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { contentViews, sumPair, type ChannelNumbers } from "@/hooks/use-content-numbers";
+import { contentViews, sumPair, summaryDown, type ChannelNumbers } from "@/hooks/use-content-numbers";
 import { clampedWindow, hasViewChannel } from "@/hooks/use-content-views";
 import { resolveWindow } from "@/components/console/window";
 import { homeLoading, postVisits, setupPlace, summaryStatus, canIgnore, greeting, lateWords, outstandingSteps, quickActions, selectTiles, setupPlacement, sparkPoints, spanWords, tilesWithData, LATER_WORD } from "./home-v2";
@@ -135,8 +135,11 @@ describe("selectTiles", () => {
   it("greeting and Setup do not wait for the views reads; the Performance block does, so its empty message never flashes", () => {
     const l = homeLoading({ tilesPending: false, gaPending: false, viewsLoading: true });
     expect(l.settled).toBe(true);
+    // Setup waits for the views tile (its place depends on the tile count and must not move once placed); the greeting does not
+    expect(l.setupReady).toBe(false);
+    expect(homeLoading({ tilesPending: false, gaPending: false, viewsLoading: false }).setupReady).toBe(true);
     expect(l.performanceLoading).toBe(true);
-    expect(homeLoading({ tilesPending: false, gaPending: false, viewsLoading: false })).toEqual({ settled: true, performanceLoading: false });
+    expect(homeLoading({ tilesPending: false, gaPending: false, viewsLoading: false })).toEqual({ settled: true, setupReady: true, performanceLoading: false });
     expect(homeLoading({ tilesPending: true, gaPending: false, viewsLoading: false }).settled).toBe(false);
   });
   it("only a view-capable channel that was read gives Home a views tile", () => {
@@ -148,11 +151,24 @@ describe("selectTiles", () => {
   it("a failed channel next to a reporting one gives a note and no comparison, on every page that uses the figure", () => {
     const rows = [channel("instagram", 4, 5), { ...channel("facebook", null, null), status: "error" as const }];
     const v = contentViews(rows, { summaryFailed: false, connectedKnown: true, channelName: (k) => (k === "facebook" ? "Facebook" : k) });
-    expect(v).toMatchObject({ state: "ok", now: 4, prev: null, note: "Without Facebook, couldn't read" });
+    expect(v).toMatchObject({ state: "ok", now: 4, prev: null, note: "Without Facebook (couldn't read it)" });
     const m = selectTiles({ ...base, tiles: tiles(noStore), views: v }).find((x) => x.key === "views")!;
     expect(m.value).toBe("4");
-    expect(m.note).toBe("Without Facebook, couldn't read");
+    expect(m.note).toBe("Without Facebook (couldn't read it)");
     expect(m.from).toBeUndefined();
+  });
+  it("a failed newsletter does not make the views partial; two failed channels are listed with one join", () => {
+    const rows = [channel("facebook", 14, 10), channel("instagram", 4, 5), { ...channel("beehiiv", null, null), status: "error" as const }];
+    expect(contentViews(rows, { summaryFailed: false, connectedKnown: true, channelName: names })).toMatchObject({ state: "ok", now: 18, prev: 15, note: null });
+    const two = [channel("linkedin", 3, 2), { ...channel("facebook", null, null), status: "error" as const }, { ...channel("x", null, null), status: "error" as const }];
+    expect(contentViews(two, { summaryFailed: false, connectedKnown: true, channelName: (k) => (k === "x" ? "X" : "Facebook") }).note).toBe("Without Facebook and X (couldn't read them)");
+    const none = [{ ...channel("facebook", null, null), status: "error" as const }, { ...channel("x", null, null), status: "error" as const }];
+    expect(contentViews(none, { summaryFailed: false, connectedKnown: true, channelName: (k) => (k === "x" ? "X" : "Facebook") }).na).toBe("Couldn't read views from Facebook and X");
+  });
+  it("a failed background refresh that kept its data is not a failed summary", () => {
+    expect(summaryDown({ isError: true, data: { channels: [] } })).toBe(false);
+    expect(summaryDown({ isError: true, data: undefined })).toBe(true);
+    expect(summaryDown({ isError: false, data: undefined })).toBe(false);
   });
   it("a failed summary is an error message, never 'still loading'", () => {
     expect(contentViews([], { summaryFailed: true, connectedKnown: false, channelName: names })).toMatchObject({ state: "na", na: "Couldn't read which channels are connected" });

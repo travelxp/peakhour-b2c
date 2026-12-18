@@ -251,6 +251,16 @@ export function sumPair(
   return { now: any ? n : null, prev: any && complete ? p : null };
 }
 
+/** Channels whose numbers can include views (Threads, newsletters and anything not connected cannot). */
+export const VIEW_CAPABLE: ReadonlySet<ContentChannelKey> = new Set<ContentChannelKey>(["facebook", "instagram", "linkedin", "x", "tiktok"]);
+/** Channels whose numbers can include engagements. */
+export const ENGAGEMENT_CAPABLE: ReadonlySet<ContentChannelKey> = new Set<ContentChannelKey>(["facebook", "instagram", "linkedin"]);
+
+/** "Facebook", "Facebook and X", "Facebook, X and LinkedIn": the one way a list of channels is written, in every note and reason. */
+export function channelList(names: readonly string[]): string {
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0] ?? "";
+}
+
 /** The headline "Views" figure of Content home, Content Results and Home's Post views tile: ONE definition, so the three cannot disagree. */
 export interface ContentViews {
   state: "loading" | "ok" | "na";
@@ -268,15 +278,18 @@ export interface ContentViews {
  */
 export function contentViews(numbers: readonly ChannelNumbers[], opts: { summaryFailed: boolean; connectedKnown: boolean; channelName: (k: ContentChannelKey) => string }): ContentViews {
   if (opts.summaryFailed) return { state: "na", now: null, prev: null, na: "Couldn't read which channels are connected", note: null };
-  if (!opts.connectedKnown || numbers.some((r) => r.status === "loading")) return { state: "loading", now: null, prev: null, na: null, note: null };
+  if (!opts.connectedKnown || numbers.some((r) => VIEW_CAPABLE.has(r.key) && r.status === "loading")) return { state: "loading", now: null, prev: null, na: null, note: null };
   const v = sumPair(numbers, (r) => r.views, (r) => r.prevViews);
-  const failed = numbers.filter((r) => r.status === "error").map((r) => opts.channelName(r.key));
-  const list = failed.length > 1 ? `${failed.slice(0, -1).join(", ")} and ${failed[failed.length - 1]}` : failed[0] ?? "";
+  const failed = numbers.filter((r) => r.status === "error" && VIEW_CAPABLE.has(r.key)).map((r) => opts.channelName(r.key));
+  const list = channelList(failed);
   if (v.now !== null) {
     return failed.length > 0
-      ? { state: "ok", now: v.now, prev: null, na: null, note: `Without ${list}, couldn't read` }
+      ? { state: "ok", now: v.now, prev: null, na: null, note: `Without ${list} (couldn't read ${failed.length > 1 ? "them" : "it"})` }
       : { state: "ok", now: v.now, prev: v.prev, na: null, note: null };
   }
-  const na = failed.length > 0 ? `Couldn't read views from ${failed.join(", ")}` : "No platform has shared views yet";
+  const na = failed.length > 0 ? `Couldn't read views from ${list}` : "No platform has shared views yet";
   return { state: "na", now: null, prev: null, na, note: null };
 }
+
+/** The channel summary counts as failed only when it has nothing to show: a failed background refresh that kept its data is not a failure. */
+export const summaryDown = (s: { isError: boolean; data?: unknown }): boolean => s.isError && !s.data;

@@ -2,13 +2,10 @@
 
 import { useMemo } from "react";
 import { useHomeSummary } from "@/hooks/use-home-summary";
-import { contentViews, useContentNumbers, type ContentViews } from "@/hooks/use-content-numbers";
+import { VIEW_CAPABLE, summaryDown, contentViews, useContentNumbers, type ContentViews } from "@/hooks/use-content-numbers";
 import { channelName } from "@/lib/channel-catalogue";
 import { contentChannelKey, type ContentChannelKey } from "@/lib/content-console";
 import { resolveWindow, type ConsoleWindow } from "@/components/console/window";
-
-/** Channels whose numbers can include views (Threads, newsletters and anything not connected cannot). */
-const VIEW_CAPABLE: ReadonlySet<ContentChannelKey> = new Set<ContentChannelKey>(["facebook", "instagram", "linkedin", "x", "tiktok"]);
 
 /** The window Home asks channels about: never longer than 90 days (as the tiles and Google Analytics), same end day. Pure. */
 export function clampedWindow(w: ConsoleWindow, maxDays = 90): ConsoleWindow {
@@ -30,6 +27,8 @@ export function hasViewChannel(numbers: ReadonlyArray<{ key: ContentChannelKey; 
  */
 export function useHomeViews(w: ConsoleWindow, storeless: boolean | null): ContentViews | null {
   const summary = useHomeSummary();
+  // a failed background refresh that kept its data is not a failure
+  const summaryFailed = summaryDown(summary);
   const connected = useMemo(() => {
     if (storeless !== true || !summary.data) return null;
     const s = new Set<ContentChannelKey>();
@@ -41,7 +40,7 @@ export function useHomeViews(w: ConsoleWindow, storeless: boolean | null): Conte
   }, [storeless, summary.data]);
   const numbers = useContentNumbers(useMemo(() => clampedWindow(w), [w]), connected);
   if (storeless !== true) return null;
-  if (summary.isError) return contentViews(numbers, { summaryFailed: true, connectedKnown: false, channelName });
+  if (summaryFailed) return contentViews(numbers, { summaryFailed: true, connectedKnown: false, channelName });
   const views = contentViews(numbers, { summaryFailed: false, connectedKnown: connected !== null, channelName });
   if (views.state !== "loading" && !hasViewChannel(numbers)) return null;
   return views;

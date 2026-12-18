@@ -65,8 +65,8 @@ function HomePage() {
   const gaInput: GaInput | null = g ? { connected: g.connected, pending: g.pending, sessions: g.funnel ? g.funnel.sessions : null, prevSessions: g.compare?.available ? (g.compare.funnel?.sessions ?? null) : null, period: g.period ?? null, windowDays: g.windowDays ?? null } : null;
   const models = selectTiles({ tiles: tiles.data, tilesFailed: tiles.isError && !tiles.data, ga: gaInput, gaFailed: ga.isError && !ga.data, locale, compare: true, days, views });
   // Setup waits for the numbers to settle, so it does not jump from the top to the bottom when they arrive
-  const { settled, performanceLoading } = homeLoading({ tilesPending: tiles.isPending, gaPending: ga.isPending, viewsLoading: views?.state === "loading" });
-  const place = setupPlace(settled, setup.data, tilesWithData(models));
+  const { settled, setupReady, performanceLoading } = homeLoading({ tilesPending: tiles.isPending, gaPending: ga.isPending, viewsLoading: views?.state === "loading" });
+  const place = setupPlace(setupReady, setup.data, tilesWithData(models));
   const fresh = setup.data?.accountsConnected === false && place === "top";
   // The hour is read on the client after mount (the server's hour is not the visitor's), and the title waits for the setup read, so it never changes after it shows
   const [hour, setHour] = React.useState<number | null>(null);
