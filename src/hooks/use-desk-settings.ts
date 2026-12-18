@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
-import type { DeskSettingsResponse, TeamZoneResponse } from "@/lib/inbox-desk";
+import type { DeskSettingsResponse } from "@/lib/inbox-desk";
 
 /** The Inbox desk's settings read, kept apart from the rest of the desk hooks so a page that needs one switch (the Assistant page) does not carry them. */
 

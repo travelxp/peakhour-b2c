@@ -4,11 +4,11 @@ import { createRoot, type Root } from "react-dom/client";
 import { act, useEffect } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const h = vi.hoisted(() => ({ get: vi.fn(), biz: { _id: "b1" } as { _id: string } }));
+const h = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), biz: { _id: "b1" } as { _id: string }, authLoading: false }));
 vi.mock("@/lib/api", () => ({ api: { get: h.get, post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() }, ApiError: class extends Error {} }));
-vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: h.biz, org: { _id: "o1" } }) }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: h.biz, org: { _id: "o1" }, isLoading: h.authLoading }) }));
 
-const { useTeamClock } = await import("./use-inbox-desk");
+const { useTeamClock, useSaveDeskSettings } = await import("./use-inbox-desk");
 const { teamTimeZone, setTeamTimeZone, DEFAULT_TEAM_TIME_ZONE } = await import("@/lib/team-time-zone");
 
 let host: HTMLDivElement;
@@ -36,6 +36,8 @@ beforeEach(() => {
   h.biz = { _id: "b1" };
   setTeamTimeZone(null);
   h.get.mockReset();
+  h.put.mockReset();
+  h.authLoading = false;
 });
 afterEach(() => act(() => root.unmount()));
 
@@ -111,5 +113,34 @@ describe("the team clock", () => {
     await render();
     expect(box.seen.state).toBe("no-business");
     expect(teamTimeZone()).toBe("Europe/London"); // the last real business's zone stays until a DIFFERENT real business is shown
+  });
+
+  it("while auth is still resolving the business it is loading, not 'no business'; no business is said only once auth has settled", async () => {
+    h.biz = {} as { _id: string };
+    h.authLoading = true;
+    await render();
+    expect(box.seen).toMatchObject({ ready: false, state: "loading" });
+    h.authLoading = false;
+    await render();
+    expect(box.seen.state).toBe("no-business");
+  });
+
+  it("saving the team hours reads the zone again, not only the settings", async () => {
+    answer({ hoursTimeZone: "Europe/London" });
+    h.put.mockResolvedValue({ settings: {} });
+    const saveBox: { save: null | (() => void) } = { save: null };
+    function Saver() {
+      const m = useSaveDeskSettings();
+      useEffect(() => {
+        saveBox.save = () => m.mutate({ days: [], availableUserIds: [], awayMessage: "", smartTagRules: [], routingRules: [] } as never);
+      });
+      return null;
+    }
+    await act(async () => root.render(<QueryClientProvider client={qc}><Probe /><Saver /></QueryClientProvider>));
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(box.seen.zone).toBe("Europe/London");
+    answer({ hoursTimeZone: "Asia/Dubai" });
+    await act(async () => { saveBox.save!(); await new Promise((r) => setTimeout(r, 50)); });
+    expect(box.seen.zone).toBe("Asia/Dubai");
   });
 });

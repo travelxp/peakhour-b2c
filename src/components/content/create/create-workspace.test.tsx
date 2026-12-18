@@ -468,6 +468,17 @@ describe("Publish now", () => {
     expect(button(/Try Facebook again/)).toBeUndefined();
   });
 
+  it("★asks for the plan in the team's zone (the page's own clock), not this browser's", async () => {
+    clock.set({ zone: "Europe/London", ready: true });
+    h.get.mockResolvedValue(batch([version("x")]));
+    h.commitNow.mockResolvedValue({ planId: "pl", scheduledItemIds: ["i-fb", "i-x"] });
+    h.sendAllNow.mockResolvedValue({ planId: "pl", entries: entries("published") });
+    await mount("b1");
+    await click(button(/^Publish now$/));
+    await click(all("button").filter((b) => b.textContent === "Publish now").pop());
+    expect(h.commitNow).toHaveBeenCalledWith(expect.objectContaining({ timezone: "Europe/London" }));
+  });
+
   it("says everything is published when every version went out", async () => {
     h.get.mockResolvedValue(batch([version("x")]));
     h.commitNow.mockResolvedValue({ planId: "pl", scheduledItemIds: ["i-fb", "i-x"] });

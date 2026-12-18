@@ -766,7 +766,7 @@ export function useCreateSession({ seedText, batchParam, onBatch, channel }: { s
       const key = targets.map((v) => v.platform).join("+");
       let plan;
       try {
-        plan = await commitNow({ fingerprint: JSON.stringify(channels), keeper: keeperFor(nowKeys, key), title: postTitle(targets[0]!.text), source: sourceFor(targets[0]!, id), channels });
+        plan = await commitNow({ fingerprint: JSON.stringify(channels), keeper: keeperFor(nowKeys, key), title: postTitle(targets[0]!.text), source: sourceFor(targets[0]!, id), channels, timezone: zoneRef.current });
       } catch (e) {
         // ★A commit whose reply was lost may have been made: its key is KEPT (here and for any retry of one of these channels), so the same press again replays that commit and never makes a second post
         if (isRefusal(e)) unconfirmed.current.delete(key);

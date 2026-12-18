@@ -26,7 +26,7 @@ const threadPath = (threadId: string) => `${BASE}/threads/${encodeURIComponent(t
  */
 export type TeamClockState = "loading" | "ready" | "failed" | "no-business";
 export function useTeamClock(): { zone: string; ready: boolean; state: TeamClockState; /** The real business this clock is for, null when none is picked. */ businessKey: string | null; retry: () => void } {
-  const { business } = useAuth();
+  const { business, isLoading: authLoading } = useAuth();
   const biz = business?._id ?? "none";
   // ★ONLY the zone is read here (`/team-zone`), never the WhatsApp half of the settings: a failed Inbox read must not stop Create. Its own key, so the settings and the zone fail apart.
   const q = useQuery({
@@ -39,7 +39,8 @@ export function useTeamClock(): { zone: string; ready: boolean; state: TeamClock
   // the zone returned is THIS business's own answer, never read back from the shared holder (a sibling must not be able to change what this hook returns)
   const own = q.data ? teamZoneFrom(q.data.hoursTimeZone, q.data.businessTimeZone) : null;
   if (own) setTeamTimeZone(own);
-  const state: TeamClockState = !business?._id ? "no-business" : q.data ? "ready" : q.isError ? "failed" : "loading";
+  // while auth is still resolving there is no business YET: that is loading, not "no business"
+  const state: TeamClockState = !business?._id ? (authLoading ? "loading" : "no-business") : q.data ? "ready" : q.isError ? "failed" : "loading";
   return { zone: own ?? teamTimeZone(), ready: state === "ready", state, businessKey: business?._id ?? null, retry: () => void q.refetch() };
 }
 
@@ -272,7 +273,8 @@ export function useSaveDeskSettings() {
   return useMutation({
     mutationFn: (form: Parameters<typeof patchFromForm>[0]) => api.put<{ settings: DeskSettings }>(`${BASE}/settings`, patchFromForm(form)),
     // returned, so the save settles only once the form has the saved values to show
-    onSuccess: () => qc.invalidateQueries({ queryKey: deskKeys.settings(biz) }),
+    // the team hours hold the team's zone: the clock Create and the Inbox are on is read again too
+    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: deskKeys.settings(biz) }), qc.invalidateQueries({ queryKey: deskKeys.zone(biz) })]),
   });
 }
 
