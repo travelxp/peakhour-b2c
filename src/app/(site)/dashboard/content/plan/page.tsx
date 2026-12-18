@@ -355,7 +355,7 @@ function ComingUp({ orgId, businessId }: { orgId?: string; businessId?: string }
           {upcoming.map((u) => (
             <li key={u.key} className="py-2 text-sm">
               <b className="font-medium">{u.name}</b>
-              <span className="block text-muted-foreground">{[u.when, ideaStats.isPending ? null : comingUpIdeaWord(holidayIdeasOf(ideaStats.data, ideaStats.isError, u.key))].filter(Boolean).join(" · ")}</span>
+              <span className="block text-muted-foreground">{[u.when, ideaStats.isPending ? null : comingUpIdeaWord(holidayIdeasOf(ideaStats.data, ideaStats.isError, u.key), u.canGetIdeas)].filter(Boolean).join(" · ")}</span>
             </li>
           ))}
         </ul>

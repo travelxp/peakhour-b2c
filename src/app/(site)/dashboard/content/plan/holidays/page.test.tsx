@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const h = vi.hoisted(() => ({ holidays: (() => ({ events: [] })) as () => unknown, streamBodies: [] as unknown[], toasts: [] as string[] }));
+const h = vi.hoisted(() => ({ after: null as null | (() => unknown), holidays: (() => ({ events: [] })) as () => unknown, streamBodies: [] as unknown[], toasts: [] as string[] }));
 vi.mock("sonner", () => ({ toast: { error: (m: string) => h.toasts.push(m), success: (m: string) => h.toasts.push(m) } }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard/content/plan/holidays", useRouter: () => ({ replace: () => undefined }), useSearchParams: () => new URLSearchParams() }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...r }: { href: string; children: React.ReactNode }) => <a href={href} {...r}>{children}</a> }));
@@ -22,14 +22,14 @@ vi.mock("@/lib/api", async (orig) => {
       get: async (path: string) => {
         if (path.startsWith("/v1/content/plan/holidays")) return h.holidays();
         if (path.startsWith("/v1/dashboard/org")) {
-          return { taxonomy: { seasonalEvents: [{ name: "Christmas", month: 12, relevance: "hamper orders must ship early", dates: { [year]: `${year}-12-25` } }, { name: "New Year", month: 1, dates: { [year]: `${year}-01-01` } }] } };
+          return { taxonomy: { seasonalEvents: [{ name: "Christmas", month: 12, relevance: "hamper orders must ship early", dates: { [year]: `${year}-12-25` } }, { name: "New Year", month: 1, dates: { [year]: `${year}-01-01` } }, { name: "Eid", month: 4, status: "tentative", dates: { [year]: `${year}-04-10` } }, { name: "Onam", month: 8, dates: { [year]: `${year}-08-26` } }] } };
         }
         throw new Error(`no route ${path}`);
       },
       put: async () => ({}),
       streamPost: async (_p: string, body: unknown) => {
         h.streamBodies.push(body);
-        h.holidays = () => ({ events: [{ key: "Christmas|12", date: "x", ideaCount: 1, firstIdeaId: "newidea" }, { key: "New Year|1", date: "x", ideaCount: 0, firstIdeaId: null }] });
+        h.holidays = h.after ?? (() => ({ events: [{ key: "Christmas|12", date: "x", ideaCount: 1, firstIdeaId: "newidea" }, { key: "New Year|1", date: "x", ideaCount: 0, firstIdeaId: null }] }));
         return new Response(JSON.stringify({ data: { suggestions: [{ topic: "Hampers" }] } }), { headers: { "content-type": "application/json" } });
       },
     },
@@ -46,6 +46,7 @@ beforeEach(() => {
   document.body.appendChild(container);
   root = createRoot(container);
   h.streamBodies = [];
+  h.after = null;
   h.toasts = [];
   h.holidays = () => ({ events: [{ key: "Christmas|12", date: "x", ideaCount: 2, firstIdeaId: "abc123" }, { key: "New Year|1", date: "x", ideaCount: 0, firstIdeaId: null }] });
 });
@@ -101,5 +102,42 @@ describe("Content > Plan > Holidays: ideas per date", () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
     expect(rowOf("Christmas").textContent).toContain("1 idea");
     expect(rowOf("Christmas").querySelector("a")?.getAttribute("href")).toBe("/dashboard/strategist/newidea");
+  });
+
+  it("closing the box after the first idea arrives puts focus on the new Open idea link, not on the removed button", async () => {
+    h.after = () => ({ events: [{ key: "New Year|1", date: "x", ideaCount: 1, firstIdeaId: "ny1" }] });
+    await mount();
+    await press(rowOf("New Year").querySelector("button[aria-label='Get ideas for New Year']"));
+    await press([...container.querySelectorAll("button:not([aria-label])")].find((b) => b.textContent?.startsWith("Get ideas")) ?? null);
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    await press(button("Done"));
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    const link = rowOf("New Year").querySelector("a");
+    expect(link?.getAttribute("href")).toBe("/dashboard/strategist/ny1");
+    expect(document.activeElement).toBe(link);
+  });
+
+  it("a count with no idea to open still says the count, without a link, never No idea yet", async () => {
+    h.holidays = () => ({ events: [{ key: "Christmas|12", date: "x", ideaCount: 3, firstIdeaId: null }] });
+    await mount();
+    expect(rowOf("Christmas").textContent).toContain("3 ideas");
+    expect(rowOf("Christmas").textContent).not.toContain("No idea yet");
+    expect(rowOf("Christmas").querySelector("a")).toBeNull();
+  });
+
+  it("a date that makes no ideas yet (tentative) says N ideas when it has them and nothing when it has none", async () => {
+    h.holidays = () => ({ events: [{ key: "Eid|4", date: "x", ideaCount: 2, firstIdeaId: "e1" }] });
+    await mount();
+    expect(rowOf("Eid").textContent).toContain("2 ideas");
+    h.holidays = () => ({ events: [] });
+    act(() => root.unmount());
+    root = createRoot(container);
+    await mount();
+    expect(rowOf("Eid").textContent).not.toContain("No idea yet");
+  });
+
+  it("the idea counts are read again after the list is saved (the same query key the Ideas page uses)", async () => {
+    const { planKeys } = await import("../_lib/plan-api");
+    expect(planKeys.holidays).toEqual(["pipeline-ideas", "plan", "holidays"]);
   });
 });

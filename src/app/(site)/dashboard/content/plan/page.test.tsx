@@ -193,6 +193,14 @@ describe("Content > Plan > Ideas", () => {
       expect(items.find((l) => l.textContent?.includes("Pongal"))?.textContent).toContain("3 ideas");
       expect(items.find((l) => l.textContent?.includes("Lohri"))?.textContent).toContain("no idea yet");
     });
+    it("a tentative date never says no idea yet, but still says N ideas when it has them", async () => {
+      h.routes["/v1/dashboard/org"] = () => ({ taxonomy: { seasonalEvents: [{ ...soon(), status: "tentative" }, { ...soon2(), status: "tentative" }] } });
+      h.routes["/v1/content/plan/holidays"] = () => ({ events: [{ key: `Pongal|${soon().month}`, date: "x", ideaCount: 2, firstIdeaId: "a" }, { key: `Lohri|${soon().month}`, date: "x", ideaCount: 0, firstIdeaId: null }] });
+      await mount();
+      const items = [...container.querySelectorAll("section[aria-labelledby='plan-coming'] li")];
+      expect(items.find((l) => l.textContent?.includes("Pongal"))?.textContent).toContain("2 ideas");
+      expect(items.find((l) => l.textContent?.includes("Lohri"))?.textContent).not.toContain("no idea yet");
+    });
     it("a failed read never says no idea yet", async () => {
       h.routes["/v1/dashboard/org"] = () => ({ taxonomy: { seasonalEvents: [soon()] } });
       await mount();
