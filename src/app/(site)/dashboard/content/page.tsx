@@ -16,7 +16,7 @@ import { useAuth } from "@/providers/auth-provider";
 import { useContentResults } from "@/hooks/use-content-results";
 import { useWorkLogSummary } from "@/hooks/use-work-log";
 import { DidCard } from "../overview/_components/did-card";
-import { contentViews, summaryDown, useContentNumbers, type ChannelNumbers } from "@/hooks/use-content-numbers";
+import { completeWindow, contentViews, summaryDown, useContentNumbers, type ChannelNumbers } from "@/hooks/use-content-numbers";
 import { postVisits, summaryStatus } from "@/lib/home-v2";
 import { CHANNEL_PAGE, CONTENT_CHANNEL_KEYS, contentChannelKey, figure, type ContentChannelKey } from "@/lib/content-console";
 import { CONTENT_CREATE, CONTENT_RESULTS } from "@/lib/content-nav";
@@ -70,6 +70,7 @@ function ContentHome() {
 
   const numbers = useContentNumbers(w, connected);
   // sales credited to post links; leads and visits say why they have no figure (the api's own reason)
+  // a second read on the FULL window (not the complete-days span the channel figures use): one cheap own-api read that keeps the post list and sales on the whole window
   const results = useContentResults(w);
   const sales = results.data ? salesTile(results.data) : null;
   const views = contentViews(numbers, { summaryFailed: summaryDown(summary), connectedKnown: connected !== null, compare: w.compare, channelName });
@@ -113,7 +114,7 @@ function ContentHome() {
         ) : views.now === null ? (
           <Tile label="Views" na={views.na ?? ""} source="channels that report views" />
         ) : (
-          <Tile label="Views" value={figure(views.now)} delta={deltaOf(views.now, views.prev, { vs: w.compareLabel })} source={views.note ?? "channels that report views"} />
+          <Tile label="Views" value={figure(views.now)} delta={deltaOf(views.now, views.prev, { vs: completeWindow(w).compareLabel })} source={views.note ?? "channels that report views"} />
         )}
       </TileGrid>
 

@@ -107,7 +107,9 @@ const arrowless = (d: TileDelta | undefined, from: string | undefined) => ({ ...
 const hasSeries = (s: number[] | null | undefined): s is number[] => !!s && s.length >= 2;
 
 /** Content Results for the window Home shows, in Results' own window parameters, so the figure there is the one on Home. */
-export function resultsHref(days: number | undefined, compare: boolean, now: Date = new Date()): string {
+export function resultsHref(rawDays: number | undefined, compare: boolean, now: Date = new Date()): string {
+  // the same 1 to 90 clamp as Home's channel window
+  const days = rawDays === undefined ? undefined : Math.min(Math.max(Math.floor(rawDays), 1), 90);
   const q = new URLSearchParams();
   if (days === 7) q.set("window", "7d");
   else if (days === 90) q.set("window", "90d");
@@ -189,7 +191,7 @@ export function selectTiles(i: TileInput): TileModel[] {
     } else if (!storeConnected && pv) {
       if (pv.now !== null) {
         const vd = cmp ? deltaOf(pv.now, pv.prev, {}) : undefined;
-        out.push({ key: "views", label: "Post views", href: resultsHref(i.days, cmp), value: nf(pv.now, i.locale), ...(pv.note ? { note: pv.note } : {}), ...arrowless(vd, cmp && pv.prev != null ? `from ${nf(pv.prev, i.locale)}` : undefined) });
+        out.push({ key: "views", label: "Post views", href: resultsHref(i.days, cmp), value: nf(pv.now, i.locale), note: pv.note ? `${pv.note} · up to yesterday` : "Up to yesterday", ...arrowless(vd, cmp && pv.prev != null ? `from ${nf(pv.prev, i.locale)}` : undefined) });
       } else {
         out.push({ key: "views", label: "Post views", href: resultsHref(i.days, cmp), value: null, na: pv.na ?? "No platform has shared views yet" });
       }
@@ -200,7 +202,7 @@ export function selectTiles(i: TileInput): TileModel[] {
 
 /**
  * What Home waits for: the tiles and Google Analytics, and (for the Performance row only) whether a Post views tile exists. The slow channel reads behind it hold back nothing: the other tiles draw at once and
- * only the Post views tile shows a placeholder (`pending`). Setup's place is decided without that tile (`setupTileCount`), so it never moves when the tile arrives.
+ * only the Post views tile shows a placeholder (`pending`). Setup counts the tile once it has resolved with a figure.
  */
 export function homeLoading(i: { tilesPending: boolean; gaPending: boolean; viewsUnresolved: boolean }): { settled: boolean; performanceLoading: boolean } {
   const settled = !i.tilesPending && !i.gaPending;
@@ -208,8 +210,8 @@ export function homeLoading(i: { tilesPending: boolean; gaPending: boolean; view
   return { settled, performanceLoading: !settled || i.viewsUnresolved };
 }
 
-/** How many tiles with data decide where Setup goes: Post views is left out (it arrives later and must not move Setup). */
-export const setupTileCount = (tiles: readonly TileModel[]): number => tilesWithData(tiles.filter((x) => x.key !== "views"));
+/** How many tiles with data decide where Setup goes; Post views counts once it has resolved with a figure (a pending or empty one has no value). */
+export const setupTileCount = (tiles: readonly TileModel[]): number => tilesWithData(tiles);
 
 /** Tiles that carry a real number: Setup moves down once two have data. */
 export const tilesWithData = (tiles: readonly TileModel[]): number => tiles.filter((x) => x.value !== null).length;

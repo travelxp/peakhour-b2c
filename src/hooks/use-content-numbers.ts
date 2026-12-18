@@ -74,7 +74,7 @@ export function completeWindow(w: ConsoleWindow, yesterdayIso: string = yesterda
   if (empty) return { ...w, to, prevFrom: null, prevTo: null, days: 0, empty: true };
   const cut = Math.round((dayMs(w.to) - dayMs(to)) / DAY);
   const prevFrom = w.prevFrom && w.prevTo ? isoDay(Math.min(dayMs(w.prevFrom) + cut * DAY, dayMs(w.prevTo))) : null;
-  return { ...w, to, prevFrom, prevTo: prevFrom ? w.prevTo : null, days: w.days - cut, empty: false };
+  return { ...w, to, prevFrom, prevTo: prevFrom ? w.prevTo : null, days: w.days - cut, compareLabel: w.compare ? `vs prior ${w.days - cut} days` : "", empty: false };
 }
 
 const QUERY = { staleTime: 5 * 60_000, refetchOnWindowFocus: false, retry: 1 } as const;
@@ -120,7 +120,7 @@ export function useContentNumbers(w: ConsoleWindow, connected: ReadonlySet<Conte
 
   const li = useQuery({
     queryKey: ["content-numbers", "linkedin"],
-    enabled: on("linkedin"),
+    enabled: on("linkedin") && !cw.empty,
     ...QUERY,
     queryFn: () => linkedInContentApi.feed({ limit: 50 }),
   });
@@ -131,7 +131,7 @@ export function useContentNumbers(w: ConsoleWindow, connected: ReadonlySet<Conte
 
   const tt = useQuery({
     queryKey: ["content-numbers", "tiktok"],
-    enabled: on("tiktok"),
+    enabled: on("tiktok") && !cw.empty,
     ...QUERY,
     queryFn: () => tiktokContentApi.insights(),
   });
@@ -282,6 +282,20 @@ export const VIEW_CAPABLE: ReadonlySet<ContentChannelKey> = new Set<ContentChann
 /** Channels whose numbers can include engagements. */
 export const ENGAGEMENT_CAPABLE: ReadonlySet<ContentChannelKey> = new Set<ContentChannelKey>(["facebook", "instagram", "linkedin"]);
 
+/** A channel's reason as a short lower-case fragment for a note: "no account linked", "views not shared yet", "no complete day yet". */
+export function shortReason(reason: string, what: string): string {
+  if (reason === NO_COMPLETE_DAY) return "no complete day yet";
+  if (/linked/i.test(reason)) return "no account linked";
+  if (/not shared|has not shared|shares numbers once|does not share/i.test(reason)) return `${what} not shared yet`;
+  const r = reason.replace(/\.$/, "");
+  return r.charAt(0).toLowerCase() + r.slice(1);
+}
+
+/** The first reason a connected, capable channel has no figure (not "Not connected", not "nothing to report"), or null. Full wording, for a tile that has no figure. */
+export function firstUnavailableReason(numbers: readonly ChannelNumbers[], capable: ReadonlySet<ContentChannelKey>): string | null {
+  return numbers.find((r) => r.status === "na" && !r.quiet && capable.has(r.key) && r.reason && r.reason !== NOT_CONNECTED)?.reason ?? null;
+}
+
 /** "Facebook", "Facebook and X", "Facebook, X and LinkedIn": the one way a list of channels is written, in every note and reason. */
 export function channelList(names: readonly string[]): string {
   return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0] ?? "";
@@ -312,7 +326,7 @@ export function partialFigure(
   // a channel that was read but shared no figure while others did is missing from the sum too
   const unshared = numbers.filter((r) => r.status === "ok" && capable.has(r.key) && now(r) == null).map((r) => opts.channelName(r.key));
   // a connected channel that cannot give a figure (no account linked, not shared yet) is missing too, with its own reason
-  const unavailable = numbers.filter((r) => r.status === "na" && !r.quiet && capable.has(r.key) && r.reason && r.reason !== NOT_CONNECTED).map((r) => `${opts.channelName(r.key)} (${r.reason!.replace(/\.$/, "")})`);
+  const unavailable = numbers.filter((r) => r.status === "na" && !r.quiet && capable.has(r.key) && r.reason && r.reason !== NOT_CONNECTED).map((r) => `${opts.channelName(r.key)} (${shortReason(r.reason!, opts.what ?? "views")})`);
   if (failed.length > 0 || unshared.length > 0 || unavailable.length > 0) {
     const parts = [
       failed.length > 0 ? `${channelList(failed)} (couldn't read ${failed.length > 1 ? "them" : "it"})` : null,
@@ -349,7 +363,7 @@ export function contentViews(numbers: readonly ChannelNumbers[], opts: { summary
   if (f.now !== null) return { state: "ok", now: f.now, prev: f.prev, na: null, note: f.note };
   const failed = numbers.filter((r) => r.status === "error" && VIEW_CAPABLE.has(r.key)).map((r) => opts.channelName(r.key));
   // every capable channel is unavailable: say the first reason (not "no platform has shared views" when e.g. the window has no complete day)
-  const firstReason = numbers.find((r) => r.status === "na" && !r.quiet && VIEW_CAPABLE.has(r.key) && r.reason && r.reason !== NOT_CONNECTED)?.reason;
+  const firstReason = firstUnavailableReason(numbers, VIEW_CAPABLE);
   const na = failed.length > 0 ? `Couldn't read views from ${channelList(failed)}` : firstReason ?? "No platform has shared views yet";
   return { state: "na", now: null, prev: null, na, note: null };
 }
