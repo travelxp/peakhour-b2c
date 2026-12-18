@@ -12,7 +12,7 @@ import { TrendChart } from "@/components/console/trend-chart";
 import { TabsStrip } from "@/components/console/tabs-strip";
 import { WindowPicker, useWindow } from "@/components/console/window-picker";
 import { channelName } from "@/lib/channel-catalogue";
-import { useContentNumbers } from "@/hooks/use-content-numbers";
+import { completeWindow, useContentNumbers } from "@/hooks/use-content-numbers";
 import { useHomeSummary } from "@/hooks/use-home-summary";
 import { useContentResults, useFollowerSeries } from "@/hooks/use-content-results";
 import { CONTENT_CHANNEL_KEYS, contentChannelKey, figure, type ContentChannelKey } from "@/lib/content-console";
@@ -102,6 +102,8 @@ function Overview({ channel, extra }: { channel: string; extra?: React.ReactNode
   const health = summary.data?.channels.find((c) => contentChannelKey(c.key) === key)?.health;
   const connected = useMemo(() => (key && health && health !== "disconnected" ? new Set<ContentChannelKey>([key]) : null), [key, health]);
   const row = useContentNumbers(w, connected).find((r) => r.key === key);
+  const cw = completeWindow(w); // the span the channel figures cover (complete days), as Content home and Results
+
   const name = channelName(channel);
   const notConnected = !!key && health === "disconnected";
   // sales and leads credited to this channel's posts, and the stored follower trend (LinkedIn, Facebook)
@@ -137,12 +139,12 @@ function Overview({ channel, extra }: { channel: string; extra?: React.ReactNode
         ) : summary.isLoading || !row || row.status === "loading" ? (
           <Tile label="Views" value="…" />
         ) : row.status === "ok" && row.views != null ? (
-          <Tile label="Views" value={figure(row.views)} delta={deltaOf(row.views, row.prevViews, { vs: w.compareLabel })} source={row.note} />
+          <Tile label="Views" value={figure(row.views) + (row.cut ? "+" : "")} delta={deltaOf(row.views, row.prevViews, { vs: cw.compareLabel })} source={[row.note, row.prevCut ? "earlier posts not all read" : null, cw.to < w.to ? "up to yesterday" : null].filter(Boolean).join(" · ") || undefined} />
         ) : (
           <Tile label="Views" na={row.reason ?? `${name} does not share views`} />
         )}
         {channel === "beehiiv" && row?.status === "ok" && row.opens != null ? (
-          <Tile label="Opens" value={figure(row.opens)} delta={deltaOf(row.opens, row.prevOpens, { vs: w.compareLabel })} source="unique opens on issues sent in the window" />
+          <Tile label="Opens" value={figure(row.opens)} delta={deltaOf(row.opens, row.prevOpens, { vs: cw.compareLabel })} source={["unique opens on issues sent in the window", cw.to < w.to ? "up to yesterday" : null].filter(Boolean).join(" · ")} />
         ) : null}
         {key !== null && !notConnected && results.data?.leads ? (
           <Tile label="Leads" value={figure(results.data.leads.now)} delta={w.compare ? deltaOf(results.data.leads.now, results.data.leads.prev, { vs: w.compareLabel, asPoints: true }) : undefined} source="from forms and buying comments on your posts" />

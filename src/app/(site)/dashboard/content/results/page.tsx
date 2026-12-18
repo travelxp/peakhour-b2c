@@ -14,7 +14,7 @@ import { TrendChart } from "@/components/console/trend-chart";
 import { Tile, TileGrid, deltaOf } from "@/components/console/tile";
 import { WindowPicker, useWindow } from "@/components/console/window-picker";
 import { useHomeSummary } from "@/hooks/use-home-summary";
-import { sumPair, useContentNumbers, type ChannelNumbers } from "@/hooks/use-content-numbers";
+import { ENGAGEMENT_CAPABLE, channelList, completeWindow, firstUnavailableReason, contentEngagements, contentViews, engagementRateOf, summaryDown, useContentNumbers, type ChannelNumbers } from "@/hooks/use-content-numbers";
 import { useContentResults } from "@/hooks/use-content-results";
 import { tiktokContentApi } from "@/lib/api/tiktok-content";
 import { channelName } from "@/lib/channel-catalogue";
@@ -59,18 +59,26 @@ function ContentResults() {
     return s;
   }, [summary.data]);
   const numbers = useContentNumbers(w, connected);
+  const cw = completeWindow(w);
+  // the figures stop at yesterday when the window reaches today (as on Home)
+  const upTo = cw.to < w.to ? "up to yesterday" : ""; // the span the figures cover: "vs prior N days" says its real length
   // posts of every channel that stamps results, ranked across channels, with the sales credited to each (GET /v1/content/post-results)
   const res = useContentResults(w, { limit: 50 });
   const [seg, setSeg] = useState<Seg>("channel");
 
-  const views = sumPair(numbers, (r) => r.views, (r) => r.prevViews);
-  const eng = sumPair(numbers, (r) => r.engagements, (r) => r.prevEngagements);
-  const loading = !summary.isError && (connected === null || numbers.some((r) => r.status === "loading"));
+  // the headline Views figure is the shared one (Content home and Home's Post views tile read the same function)
+  const summaryFailed = summaryDown(summary);
+  const views = contentViews(numbers, { summaryFailed, connectedKnown: connected !== null, compare: w.compare, channelName });
+  const eng = contentEngagements(numbers, { compare: w.compare, channelName });
+  const loading = !summaryFailed && (connected === null || numbers.some((r) => r.status === "loading"));
+  // Engagements waits only for the channels that can report them
+  const engLoading = !summaryFailed && (connected === null || numbers.some((r) => r.status === "loading" && ENGAGEMENT_CAPABLE.has(r.key)));
   // a channel that errored is not "no views": say which ones could not be read
-  const failed = numbers.filter((r) => r.status === "error").map((r) => channelName(r.key));
-  const viewsNa = summary.isError ? "Couldn't read which channels are connected" : failed.length > 0 ? `Couldn't read views from ${failed.join(", ")}` : "No channel has shared views yet";
-  const engNa = summary.isError ? "Couldn't read which channels are connected" : failed.length > 0 ? `Couldn't read engagements from ${failed.join(", ")}` : "No channel has shared engagements yet";
-  const rate = engagementRate(eng.now, views.now);
+  const failed = numbers.filter((r) => r.status === "error" && ENGAGEMENT_CAPABLE.has(r.key)).map((r) => channelName(r.key));
+  const viewsNa = views.na ?? "";
+  const engNa = summaryFailed ? "Couldn't read which channels are connected" : failed.length > 0 ? `Couldn't read engagements from ${channelList(failed)}` : firstUnavailableReason(numbers, ENGAGEMENT_CAPABLE) ?? "No channel has shared engagements yet";
+  // the rate hides only when an engagement channel is partial (notes about other channels or a missing comparison do not)
+  const rate = engagementRateOf(numbers);
   const sales = res.data ? salesTile(res.data) : { kind: "na" as const, reason: res.isError ? "Couldn't read sales credited to posts" : "…" };
   const trend = res.data ? salesTrend(res.data.salesByWeek) : null;
 
@@ -102,8 +110,8 @@ function ContentResults() {
   const channelCols: BreakdownColumn<ChannelNumbers>[] = [
     { key: "channel", header: "Channel", render: (r) => <ChannelLink k={r.key} /> },
     { key: "followers", header: "Followers", numeric: true, render: (r) => (r.followers == null ? "—" : figure(r.followers)), sortValue: (r) => r.followers ?? -1 },
-    { key: "views", header: "Views", numeric: true, render: (r) => (r.status === "ok" ? (r.views == null ? "—" : figure(r.views)) : <span className="text-muted-foreground">{r.status === "loading" ? "…" : r.reason}{r.reauth ? <> <Link className="underline" href={reauthNotice(r.key as "facebook" | "instagram", channelName(r.key), "/dashboard/content/results").href}>Reconnect {channelName(r.key)}</Link></> : null}</span>), sortValue: (r) => r.views ?? -1 },
-    { key: "engagements", header: "Engagements", numeric: true, render: (r) => (r.engagements == null ? "—" : figure(r.engagements)), sortValue: (r) => r.engagements ?? -1 },
+    { key: "views", header: "Views", numeric: true, render: (r) => (r.status === "ok" ? (r.views == null ? "—" : figure(r.views) + (r.cut ? "+" : "")) : <span className="text-muted-foreground">{r.status === "loading" ? "…" : r.reason}{r.reauth ? <> <Link className="underline" href={reauthNotice(r.key as "facebook" | "instagram", channelName(r.key), "/dashboard/content/results").href}>Reconnect {channelName(r.key)}</Link></> : null}</span>), sortValue: (r) => r.views ?? -1 },
+    { key: "engagements", header: "Engagements", numeric: true, render: (r) => (r.engagements == null ? "—" : figure(r.engagements) + (r.cut ? "+" : "")), sortValue: (r) => r.engagements ?? -1 },
     { key: "rate", header: "Eng. rate", numeric: true, render: (r) => { const v = engagementRate(r.engagements, r.views); return v == null ? "—" : `${v}%`; }, sortValue: (r) => engagementRate(r.engagements, r.views) ?? -1 },
   ];
   const postCols: BreakdownColumn<PostRow>[] = [
@@ -141,22 +149,22 @@ function ContentResults() {
         }
       />
 
-      {summary.isError ? <ErrorState what="your connected channels" onRetry={() => void summary.refetch()} /> : null}
+      {summaryFailed ? <ErrorState what="your connected channels" onRetry={() => void summary.refetch()} /> : null}
 
       <TileGrid>
-        {loading ? (
+        {views.state === "loading" ? (
           <Tile label="Views" value="…" />
         ) : views.now === null ? (
           <Tile label="Views" na={viewsNa} source="channels that report views" />
         ) : (
-          <Tile label="Views" value={figure(views.now)} delta={deltaOf(views.now, views.prev, { vs: w.compareLabel })} source="channels that report views" />
+          <Tile label="Views" value={figure(views.now) + (views.atLeast ? "+" : "")} delta={deltaOf(views.now, views.prev, { vs: cw.compareLabel })} source={[views.note ?? "channels that report views", upTo].filter(Boolean).join(" · ")} />
         )}
-        {loading ? (
+        {engLoading ? (
           <Tile label="Engagements" value="…" />
         ) : eng.now === null ? (
           <Tile label="Engagements" na={engNa} />
         ) : (
-          <Tile label="Engagements" value={figure(eng.now)} delta={deltaOf(eng.now, eng.prev, { vs: w.compareLabel })} source={rate === null ? undefined : `${rate}% of views`} />
+          <Tile label="Engagements" value={figure(eng.now) + (eng.atLeast ? "+" : "")} delta={deltaOf(eng.now, eng.prev, { vs: cw.compareLabel })} source={[eng.note, rate === null ? null : `${rate}% of views`, upTo || null].filter(Boolean).join(" · ") || undefined} />
         )}
         <Tile label="Site visits" na={res.data ? `${naFromApi(res.data.visitsReason)}. Web page visits are in Website, Web pages` : res.isError ? "Couldn't read visits from posts" : "…"} />
         {res.data?.leads ? (

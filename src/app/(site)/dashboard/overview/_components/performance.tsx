@@ -24,9 +24,11 @@ function Spark({ series }: { series?: number[] }) {
 function PerfTile({ t }: { t: TileModel }) {
   const na = t.value === null;
   return (
-    <Link href={t.href} data-slot="perf-tile" data-na={na ? "" : undefined} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-x-2 rounded-lg border bg-card px-3 py-2.5 hover:border-muted-foreground focus-visible:outline-2 focus-visible:outline-ring">
+    <Link href={t.href} data-slot="perf-tile" data-na={na && !t.pending ? "" : undefined} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-x-2 rounded-lg border bg-card px-3 py-2.5 hover:border-muted-foreground focus-visible:outline-2 focus-visible:outline-ring">
       <span className="col-span-full text-[0.78rem] text-muted-foreground">{t.label}</span>
-      {na ? (
+      {t.pending ? (
+        <span role="status" aria-label={`Loading ${t.label}`} className="col-span-full h-[1.9rem] w-16 animate-pulse rounded bg-muted/60" />
+      ) : na ? (
         <span className="col-span-full text-[0.84rem] font-medium leading-[1.9] text-muted-foreground">{t.na}</span>
       ) : (
         <>
@@ -35,7 +37,7 @@ function PerfTile({ t }: { t: TileModel }) {
         </>
       )}
       {t.note ? <span className="col-span-full text-micro text-muted-foreground">{t.note}</span> : null}
-      {!na && (t.delta || t.from) ? (
+      {!na && !t.pending && (t.delta || t.from) ? (
         <span className="col-span-full text-micro text-muted-foreground">
           {t.delta ? (
             <b className={cn("font-semibold", TONE[t.delta.tone])}>

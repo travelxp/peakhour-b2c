@@ -13,9 +13,10 @@ import { api } from "@/lib/api";
 import { useAnalyticsInsights } from "@/hooks/use-analytics-insights";
 import { useDoNext, useHomeIdeas, useHomeSetup, useJobActions } from "@/hooks/use-do-next";
 import { useHomeTiles } from "@/hooks/use-home-tiles";
+import { useHomeViews } from "@/hooks/use-content-views";
 import { useWorkLogSummary } from "@/hooks/use-work-log";
 import { displayBusinessName } from "@/lib/business-name";
-import { greeting, quickActions, selectTiles, setupPlace, summaryStatus, tilesWithData, updatedWord, type GaInput } from "@/lib/home-v2";
+import { greeting, homeLoading, onlyPending, quickActions, selectTiles, setupPlace, summaryStatus, tilesWithData, updatedWord, type GaInput } from "@/lib/home-v2";
 import type { BusinessApp } from "@/lib/api/business-apps";
 import { AskBox } from "./_components/ask-box";
 import { DidCard } from "./_components/did-card";
@@ -48,6 +49,8 @@ function HomePage() {
   // Google Analytics reads its own windows (7, 28, 30, 90): ask for the page's when it is one of them, so the tile and its change cover the same days
   const gaDays = [7, 28, 90].includes(days) ? days : undefined;
   const ga = useAnalyticsInsights(undefined, true, { windowDays: gaDays, compare: gaDays !== undefined });
+  // Post views (a business without a store): the same channel figure Content home and Results show. The channel summary starts with the tiles; the row waits for it so the tile is never added after the row has drawn.
+  const { views, resolved: viewsResolved, compareLabel: viewsCompareLabel } = useHomeViews(days, true, tiles.data ? tiles.data.currency === null : tiles.isError ? false : null);
   const setup = useHomeSetup();
   const ideas = useHomeIdeas();
   const did = useWorkLogSummary({ window: w, author: "peakhour" });
@@ -60,10 +63,11 @@ function HomePage() {
   const locale = user?.preferences?.numberFormat || undefined;
   const g = ga.data;
   const gaInput: GaInput | null = g ? { connected: g.connected, pending: g.pending, sessions: g.funnel ? g.funnel.sessions : null, prevSessions: g.compare?.available ? (g.compare.funnel?.sessions ?? null) : null, period: g.period ?? null, windowDays: g.windowDays ?? null } : null;
-  const models = selectTiles({ tiles: tiles.data, tilesFailed: tiles.isError && !tiles.data, ga: gaInput, gaFailed: ga.isError && !ga.data, locale, compare: true, days });
+  const models = selectTiles({ tiles: tiles.data, tilesFailed: tiles.isError && !tiles.data, ga: gaInput, gaFailed: ga.isError && !ga.data, locale, compare: true, days, views, viewsCompareLabel });
   // Setup waits for the numbers to settle, so it does not jump from the top to the bottom when they arrive
-  const settled = !tiles.isPending && !ga.isPending;
-  const place = setupPlace(settled, setup.data, tilesWithData(models));
+  const { settled, performanceLoading } = homeLoading({ tilesPending: tiles.isPending, gaPending: ga.isPending, viewsUnresolved: !viewsResolved });
+  // Setup never waits on or moves for the Post views tile
+  const place = setupPlace(settled, setup.data, tilesWithData(models.filter((m) => m.key !== "views")));
   const fresh = setup.data?.accountsConnected === false && place === "top";
   // The hour is read on the client after mount (the server's hour is not the visitor's), and the title waits for the setup read, so it never changes after it shows
   const [hour, setHour] = React.useState<number | null>(null);
@@ -97,8 +101,8 @@ function HomePage() {
         days={days}
         compare
         updated={tiles.dataUpdatedAt ? updatedWord(tiles.dataUpdatedAt, new Date().getTime()) : null}
-        loading={tiles.isPending || ga.isPending}
-        empty={!tiles.isPending && !ga.isPending && models.length === 0}
+        loading={performanceLoading || onlyPending(models)}
+        empty={!performanceLoading && models.filter((m) => !m.pending).length === 0}
       />
 
       <div className="grid items-start gap-3.5 [grid-template-columns:minmax(0,1.65fr)_minmax(0,1fr)] max-[1100px]:grid-cols-1">
