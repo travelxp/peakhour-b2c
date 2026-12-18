@@ -28,6 +28,9 @@ export function CreateWorkspace({ seedText, seedLabel, batchParam, onBatch, chan
   const tz = s.zone.id; // every time on this page is on the team clock (team hours, else the business's own zone, else India time)
   const best = useBestTimes(s.all.map((v) => v.platform));
 
+  // ★No time is made on a guessed zone: when the team's zone cannot be read, nothing here can schedule or publish, and the page says so
+  if (s.zone.state === "failed") return <ErrorState what="your team's time zone" reason="Create needs it to send a post at the right time." onRetry={s.zone.retry} />;
+  if (s.zone.state === "no-business") return <EmptyState title="Choose a business" text="Create writes and schedules posts for one business. Pick one to start." />;
   if (s.loadError) return <ErrorState what="this draft" reason={s.loadError.message} onRetry={s.loadError.retry} />;
   if (s.loading || s.integrationsPending) return <LoadingState shape="list" label="Loading Create" />;
   if (s.integrationsError) return <ErrorState what="your channels" reason="Create needs to know which channels are connected." />;

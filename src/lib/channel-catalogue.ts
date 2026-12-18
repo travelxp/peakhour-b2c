@@ -101,5 +101,5 @@ export function channelColor(entry: ChannelEntry): string | undefined {
   if (entry.logo.kind !== "component" || !entry.logo.brand) return undefined;
   const hex = BRAND_COLORS[entry.logo.brand];
   // a black mark (X) would vanish on the dark background: it follows the text colour instead
-  return hex === "#000000" ? "var(--foreground)" : hex;
+  return hex === BRAND_COLORS.x ? "var(--foreground)" : hex;
 }

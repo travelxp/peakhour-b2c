@@ -29,9 +29,21 @@ vi.mock("sonner", () => ({ toast: { success: h.toastSuccess, info: vi.fn(), erro
 const srv = vi.hoisted(() => ({ states: {} as Record<string, { state: string; itemId: string; reason?: string }>, viewer: false }));
 // the team clock: India time and known, unless a test says the settings have not answered yet
 const clock = vi.hoisted(() => {
-  let v = { zone: "Asia/Kolkata", ready: true };
+  type State = "loading" | "ready" | "failed" | "no-business";
+  let v = { zone: "Asia/Kolkata", ready: true, state: "ready" as State, retry: () => {} };
   const subs = new Set<() => void>();
-  return { get: () => v, set: (n: Partial<typeof v>) => { v = { ...v, ...n }; subs.forEach((f) => f()); }, sub: (f: () => void) => (subs.add(f), () => void subs.delete(f)) };
+  const retry = vi.fn();
+  return {
+    retry,
+    get: () => v,
+    // `ready` alone says loading/ready; `state` says failed or no-business
+    set: (n: Partial<{ zone: string; ready: boolean; state: State }>) => {
+      const ready = n.ready ?? (n.state ? n.state === "ready" : v.ready);
+      v = { ...v, ...n, ready, state: n.state ?? (ready ? "ready" : "loading"), retry };
+      subs.forEach((f) => f());
+    },
+    sub: (f: () => void) => (subs.add(f), () => void subs.delete(f)),
+  };
 });
 vi.mock("@/hooks/use-inbox-desk", async () => {
   const React = await import("react");
@@ -151,6 +163,7 @@ beforeEach(() => {
   for (const k of Object.keys(srv.states)) delete srv.states[k];
   srv.viewer = false;
   clock.set({ zone: "Asia/Kolkata", ready: true });
+  clock.retry.mockReset();
   settlePolling.delayMs = 0;
   h.xQuote.mockResolvedValue({ total: 12 });
   h.identity.mockReturnValue({ data: undefined, isError: false, refetch: vi.fn() });
@@ -307,6 +320,44 @@ describe("Schedule", () => {
     // 9:30 and 10:00 on London's clock in winter are 09:30Z and 10:00Z (India time would have given 04:00Z and 04:30Z)
     expect(times.every((t) => /T(09:30|10:00):00\.000Z$/.test(t))).toBe(true);
     expect(h.commitPlan.mock.calls.every((c) => c[0].timezone === "Europe/London")).toBe(true);
+  });
+
+  it("★a new post made once the zone arrives is offered 9:00 on the REAL clock: the first answer is adopted, never converted from India time", async () => {
+    clock.set({ zone: "Asia/Kolkata", ready: false });
+    await mount();
+    await act(async () => clock.set({ zone: "Europe/London", ready: true }));
+    await settle();
+    const input = host.querySelector<HTMLInputElement>('input[type="datetime-local"]');
+    expect(input?.value).toMatch(/T09:00$/);
+  });
+
+  it("★another business: times typed for the old one are reset to the new one's own first times, not moved off the old clock", async () => {
+    clock.set({ zone: "Europe/London", ready: true });
+    await mount();
+    expect(host.querySelector<HTMLInputElement>('input[type="datetime-local"]')?.value).toMatch(/T09:00$/);
+    await act(async () => clock.set({ ready: false })); // the other business's settings are on the way
+    await act(async () => clock.set({ zone: "America/New_York", ready: true }));
+    await settle();
+    expect(host.querySelector<HTMLInputElement>('input[type="datetime-local"]')?.value).toMatch(/T09:00$/);
+  });
+
+  it("★a team zone that cannot be read is an error with Retry, and nothing can be scheduled or published on a guess", async () => {
+    clock.set({ state: "failed" });
+    h.get.mockResolvedValue(batch([version("x")]));
+    await mount("b1");
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("time zone");
+    expect(button(/^Schedule/)).toBeUndefined();
+    expect(button(/^Publish now$/)).toBeUndefined();
+    expect(h.get).not.toHaveBeenCalled();
+    await click(button(/^Try again$|^Retry$/));
+    expect(clock.retry).toHaveBeenCalled();
+  });
+
+  it("with no business to ask about, Create says so instead of spinning for ever", async () => {
+    clock.set({ state: "no-business" });
+    await mount();
+    expect(host.textContent).toContain("Choose a business");
+    expect(host.querySelector('[role="status"][aria-busy="true"]')).toBeNull();
   });
 
   it("names the clock beside the time input, so nobody has to convert", async () => {

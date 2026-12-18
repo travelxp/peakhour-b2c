@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CHANNEL_CATALOGUE, channelEntry, channelName } from "./channel-catalogue";
 import { ChannelLogo } from "@/components/console/channel-logo";
+import { BRAND_COLORS } from "@/components/brand/brand-colors";
 
 const REQUIRED = ["instagram", "facebook", "messenger", "threads", "whatsapp", "whatsapp_status", "google_search", "google_shopping", "youtube", "linkedin", "x", "tiktok", "beehiiv", "email", "google_business"];
 
@@ -28,10 +29,10 @@ describe("channel catalogue", () => {
   it("a black mark (X, Threads, TikTok) is drawn light on a dark background, never black on black", () => {
     // X is inline artwork: its colour follows the text colour. Threads and TikTok are black files: they are inverted in the dark theme.
     expect(renderToStaticMarkup(<ChannelLogo channel="x" />)).toContain("color:var(--foreground)");
-    expect(renderToStaticMarkup(<ChannelLogo channel="x" />)).not.toContain("#000000");
+    expect(renderToStaticMarkup(<ChannelLogo channel="x" />)).not.toContain(BRAND_COLORS.x);
     for (const k of ["threads", "tiktok"]) expect(renderToStaticMarkup(<ChannelLogo channel={k} />)).toMatch(/<img\b[^>]*class="[^"]*dark:invert/);
     // a coloured mark keeps its own colour and is never inverted
-    expect(renderToStaticMarkup(<ChannelLogo channel="linkedin" />)).toContain("#0A66C2");
+    expect(renderToStaticMarkup(<ChannelLogo channel="linkedin" />)).toContain(BRAND_COLORS.linkedin);
     expect(renderToStaticMarkup(<ChannelLogo channel="messenger" />)).not.toContain("dark:invert");
   });
   it("names are apps, not companies", () => {

@@ -37,15 +37,17 @@ export function useDeskSettings() {
 /**
  * The team's clock: the zone every Inbox and Create time is shown in, and whether the answer is in. Order: the team-hours zone, the business's own saved zone, else India time.
  * ★SET DURING RENDER on purpose: it is a derived constant the formatters read, and children of the pane must see the new zone in the same pass that learns it.
- * ★`ready` is false until the settings answered (or failed): a screen that turns a typed time into an instant waits for it, so it never reads a time in a guess.
- * ★A zone is only set from an ANSWER, never from "not loaded yet"; a different business drops the held zone first.
+ * ★`state` says what is known: "loading" until the settings answered, "failed" when they could not be read (a screen that makes a time out of a typed one must not guess the zone),
+ * "no-business" when there is no business to ask about. A zone is only set from an ANSWER, never from "not loaded yet"; a different business drops the held zone first.
  */
-export function useTeamClock(): { zone: string; ready: boolean } {
+export type TeamClockState = "loading" | "ready" | "failed" | "no-business";
+export function useTeamClock(): { zone: string; ready: boolean; state: TeamClockState; retry: () => void } {
   const { business } = useAuth();
   const q = useDeskSettings();
   holdTeamZoneFor(business?._id ?? "none");
   if (q.data) setTeamTimeZone(teamZoneFrom(q.data.settings?.hours?.timezone, q.data.businessTimeZone));
-  return { zone: teamTimeZone(), ready: q.data !== undefined || q.isError };
+  const state: TeamClockState = !business?._id ? "no-business" : q.data ? "ready" : q.isError ? "failed" : "loading";
+  return { zone: teamTimeZone(), ready: state === "ready", state, retry: () => void q.refetch() };
 }
 
 /** The zone every Inbox time is shown in (see `useTeamClock`). */

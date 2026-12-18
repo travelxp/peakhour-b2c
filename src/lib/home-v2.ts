@@ -162,7 +162,7 @@ export function selectTiles(i: TileInput): TileModel[] {
     const pv = t.postViews;
     if (!storeConnected && pv && pv.now !== null) {
       const vd = cmp ? deltaOf(pv.now, pv.prev, {}) : undefined;
-      out.push({ key: "views", label: "Post views", href: "/dashboard/content/results", value: nf(pv.now, i.locale), ...arrowless(vd, cmp && pv.prev != null ? `from ${nf(pv.prev, i.locale)}` : undefined), ...(hasSeries(pv.series) ? { series: pv.series! } : {}) });
+      out.push({ key: "views", label: "Post views", href: "/dashboard/content/results", value: nf(pv.now, i.locale) + (pv.cut ? "+" : ""), ...arrowless(vd, cmp && pv.prev != null ? `from ${nf(pv.prev, i.locale)}` : undefined), ...(hasSeries(pv.series) ? { series: pv.series! } : {}) });
     }
   }
   return out.slice(0, 5);

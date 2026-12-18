@@ -67,7 +67,7 @@ export interface Session {
   loadError: { message: string; retry: () => void } | null;
   loading: boolean;
   /** The team clock every time on the page is on: "India time" and its zone name. */
-  zone: { name: string; id: string };
+  zone: { name: string; id: string; state: "loading" | "ready" | "failed" | "no-business"; retry: () => void };
   curHash: string;
   stale: PageVersion[];
   fit: { rows: FitRow[]; recommendations: PlatformRecommendation[]; platformFitId: string | undefined; pending: boolean; failed: boolean };
@@ -157,7 +157,7 @@ function originalOf(text: string, channel: ComposeChannel | null, now: Date): Pa
 export function useCreateSession({ seedText, batchParam, onBatch, channel }: { seedText: string; batchParam: string | null; onBatch: (id: string | null) => void; channel?: string | null }): Session {
   const qc = useQueryClient();
   // The team clock (set during render). ★Nothing that turns a time into a wall string runs before the zone is KNOWN: a time written in a guessed zone and read in the real one would be hours off.
-  const { zone, ready: zoneReady } = useTeamClock();
+  const { zone, ready: zoneReady, state: zoneState, retry: retryZone } = useTeamClock();
   const viewerNote = useRoleNote("edit", "write, schedule or publish");
   const nowRef = useRef(new Date());
   const [orig, setOrig] = useState<PageVersion | null>(null);
@@ -266,15 +266,26 @@ export function useCreateSession({ seedText, batchParam, onBatch, channel }: { s
     setOrig(originalOf(text, origChannel, nowRef.current));
   }, [zoneReady, orig, batchParam, origChannel, text]);
   // The team's zone changed after times were typed (its hours were saved elsewhere): each time keeps the INSTANT it named and is shown on the new clock.
-  const heldZone = useRef(zone);
+  // ★The first answer is ADOPTED, never converted from: times made before it do not exist (nothing is made until the zone is known). Losing the answer (another business) drops the
+  // held zone, and the times typed for the old business are reset to the new business's own first times, never moved off the old business's clock.
+  const heldZone = useRef<string | null>(null);
+  const resetTimes = useRef(false);
   useEffect(() => {
     if (!zoneReady) {
-      heldZone.current = zone;
+      if (heldZone.current !== null) resetTimes.current = true;
+      heldZone.current = null;
       return;
     }
     const from = heldZone.current;
-    if (from === zone) return;
     heldZone.current = zone;
+    if (resetTimes.current) {
+      resetTimes.current = false;
+      const again = (t: PageVersion, i: number): PageVersion => ({ ...t, time: defaultTime(i, new Date(), zone) });
+      setOrig((o) => (o ? again(o, 0) : o));
+      setVersions((vs) => vs.map((v, i) => again(v, i + 1)));
+      return;
+    }
+    if (from === null || from === zone) return;
     const move = (t: string): string => {
       const iso = wallToInstant(t, from);
       return iso ? toWallInput(new Date(iso), zone) : t;
@@ -918,7 +929,7 @@ export function useCreateSession({ seedText, batchParam, onBatch, channel }: { s
     setTextState("");
   }
 
-  const loadingNow = !zoneReady || (!!batchParam && madeHere !== batchParam && left !== batchParam && batchQuery.isPending);
+  const loadingNow = zoneState === "loading" || (!!batchParam && madeHere !== batchParam && left !== batchParam && batchQuery.isPending);
   // the actions read this ref (their closures are older than the render that finished loading)
   loadingRef.current = loadingNow;
   const continueDraft = !batchId && !batchParam && latest.data?.draft && text.trim() === "" ? { id: latest.data.draft.id, versions: latest.data.draft.versions } : null;
@@ -935,7 +946,7 @@ export function useCreateSession({ seedText, batchParam, onBatch, channel }: { s
     batchId,
     loadError,
     loading: loadingNow,
-    zone: { name: zoneLabel(zone), id: zone },
+    zone: { name: zoneLabel(zone), id: zone, state: zoneState, retry: retryZone },
     curHash,
     stale,
     fit: { rows, recommendations: fitQuery.data?.recommendations ?? [], platformFitId: fitQuery.data?.platformFitId, pending: fitQuery.isFetching, failed: fitQuery.isError },

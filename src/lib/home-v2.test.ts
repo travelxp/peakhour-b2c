@@ -104,6 +104,11 @@ describe("selectTiles", () => {
     const m = selectTiles({ ...base, tiles: tiles({ currency: null, orders: undefined, avgOrderMinor: undefined, postViews: { now: 4100, prev: 4460, series: [1, 2], measuredPosts: 3, reason: null } }) });
     expect(m.map((t) => [t.key, t.label])).toEqual([["visits", "Site visits"], ["leads", "Enquiries"], ["views", "Post views"]]);
   });
+  it("post views are shown as 'at least' when the api read more posts than Results counts", () => {
+    const pv = (cut: boolean) => selectTiles({ ...base, tiles: tiles({ currency: null, orders: undefined, avgOrderMinor: undefined, postViews: { now: 4100, prev: 4460, series: [1, 2], measuredPosts: 3, cut, reason: null } }) }).find((t) => t.key === "views")!.value;
+    expect(pv(true)).toMatch(/4,?100\+$/);
+    expect(pv(false)).toMatch(/4,?100$/);
+  });
   it("keeps a real zero as 0 and says it", () => {
     const m = selectTiles({ ...base, tiles: tiles({ leads: { now: 0, prev: 5 } }) });
     const l = m.find((t) => t.key === "leads")!;

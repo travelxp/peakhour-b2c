@@ -46,6 +46,15 @@ export function holdTeamZoneFor(businessKey: string): void {
 export function zoneLabel(z: string): string {
   if (z === "Asia/Kolkata" || z === "Asia/Calcutta") return "India time";
   if (z === "UTC" || z === "Etc/UTC") return "UTC";
+  // a fixed-offset zone ("Etc/GMT+5", whose sign is the reverse of what it reads) is said by its real offset, "GMT-5 time"
+  if (/^Etc\//.test(z) || /^[+-]\d/.test(z)) {
+    try {
+      const part = new Intl.DateTimeFormat("en-US", { timeZone: z, timeZoneName: "shortOffset" }).formatToParts(new Date()).find((p) => p.type === "timeZoneName");
+      if (part?.value) return `${part.value} time`;
+    } catch {
+      /* an unreadable zone falls through to its name */
+    }
+  }
   const city = z.split("/").pop() ?? z;
   return `${city.replace(/_/g, " ")} time`;
 }

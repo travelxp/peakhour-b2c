@@ -14,7 +14,7 @@ const { teamTimeZone, setTeamTimeZone, DEFAULT_TEAM_TIME_ZONE } = await import("
 let host: HTMLDivElement;
 let root: Root;
 let qc: QueryClient;
-const box: { seen: { zone: string; ready: boolean } } = { seen: { zone: "", ready: false } };
+const box: { seen: { zone: string; ready: boolean; state: string } } = { seen: { zone: "", ready: false, state: "" } };
 function Probe() {
   const clock = useTeamClock();
   useEffect(() => {
@@ -42,17 +42,17 @@ describe("the team clock", () => {
   it("team hours zone first, then the business's own zone, then India time", async () => {
     answer({ settings: { hours: { enabled: true, timezone: "Europe/London", days: [] } }, businessTimeZone: "America/New_York" });
     await render();
-    expect(box.seen).toEqual({ zone: "Europe/London", ready: true });
+    expect(box.seen).toMatchObject({ zone: "Europe/London", ready: true, state: "ready" });
     qc.clear();
     h.biz = { _id: "b2" };
     answer({ settings: { hours: null }, businessTimeZone: "America/New_York" });
     await render();
-    expect(box.seen).toEqual({ zone: "America/New_York", ready: true });
+    expect(box.seen).toMatchObject({ zone: "America/New_York", ready: true });
     qc.clear();
     h.biz = { _id: "b3" };
     answer({ settings: { hours: null }, businessTimeZone: null });
     await render();
-    expect(box.seen).toEqual({ zone: DEFAULT_TEAM_TIME_ZONE, ready: true });
+    expect(box.seen).toMatchObject({ zone: DEFAULT_TEAM_TIME_ZONE, ready: true });
   });
 
   it("an unreadable zone name is skipped, not trusted", async () => {
@@ -73,10 +73,17 @@ describe("the team clock", () => {
     expect(teamTimeZone()).toBe("Europe/London");
   });
 
-  it("a failed read is ready (India time is the honest fallback) and says nothing is known", async () => {
+  it("a failed read is NOT ready: it is a failure to show, never a quiet India time", async () => {
     h.get.mockRejectedValue(new Error("down"));
     await render();
-    expect(box.seen).toEqual({ zone: DEFAULT_TEAM_TIME_ZONE, ready: true });
+    expect(box.seen).toMatchObject({ ready: false, state: "failed" });
+  });
+
+  it("no business means no answer to wait for: it says so instead of staying loading for ever", async () => {
+    h.biz = {} as { _id: string };
+    await render();
+    expect(box.seen).toMatchObject({ ready: false, state: "no-business" });
+    expect(h.get).not.toHaveBeenCalled();
   });
 
   it("another business never reads the first one's zone while its own answer is on the way", async () => {
@@ -86,6 +93,6 @@ describe("the team clock", () => {
     h.biz = { _id: "b2" };
     h.get.mockReturnValue(new Promise(() => {}));
     await render();
-    expect(box.seen).toEqual({ zone: DEFAULT_TEAM_TIME_ZONE, ready: false });
+    expect(box.seen).toMatchObject({ zone: DEFAULT_TEAM_TIME_ZONE, ready: false, state: "loading" });
   });
 });

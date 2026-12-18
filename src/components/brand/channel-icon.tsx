@@ -12,7 +12,7 @@ import {
 import { BRAND_COLORS } from "./brand-colors";
 
 /** Black brand marks (X, Threads, TikTok) follow the text colour so they show on a dark background. */
-const ink = (hex: string) => (hex === "#000000" ? "var(--foreground)" : hex);
+const ink = (hex: string) => (hex === BRAND_COLORS.x ? "var(--foreground)" : hex);
 
 type IconComponent = LucideIcon | ((props: { className?: string }) => React.JSX.Element);
 

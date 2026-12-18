@@ -26,6 +26,12 @@ describe("Setup", () => {
     const nums = [...html.matchAll(/aria-hidden="true"[^>]*>(\d)<\/span>/g)].map((m) => m[1]);
     expect(nums).toEqual(["2", "3", "4"]);
   });
+  it("a step whose state is not known yet (null) does not leave a gap in the numbers", () => {
+    // 5 steps: store done, accounts not known, three to do: the three read 3, 4, 5 (one after another), never 2, 4, 5
+    const html = renderToStaticMarkup(<SetupCard setup={{ steps: steps([["store", true], ["accounts", null], ["leadform", false], ["limits", false], ["team", false]]), doneCount: 1, relevantCount: 5, accountsConnected: false, generatedAt: "" }} />);
+    const nums = [...html.matchAll(/aria-hidden="true"[^>]*>(\d)<\/span>/g)].map((m) => m[1]);
+    expect(nums).toEqual(["3", "4", "5"]);
+  });
   it("never shows the store step to a business without a store (4 relevant steps)", () => {
     const html = renderToStaticMarkup(<SetupCard setup={{ steps: steps([["store", false, false], ["accounts", false], ["team", false]]), doneCount: 0, relevantCount: 2, accountsConnected: false, generatedAt: "" }} />);
     expect(html).not.toContain("Connect your store");
