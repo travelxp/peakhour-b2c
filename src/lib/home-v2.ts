@@ -193,7 +193,7 @@ export function selectTiles(i: TileInput): TileModel[] {
     } else if (!storeConnected && pv) {
       if (pv.now !== null) {
         const vd = cmp ? deltaOf(pv.now, pv.prev, {}) : undefined;
-        out.push({ key: "views", label: "Post views", href: resultsHref(i.days, cmp), value: nf(pv.now, i.locale) + (pv.atLeast ? "+" : ""), note: [pv.note ? `${pv.note} · up to yesterday` : "Up to yesterday", cmp ? i.viewsCompareLabel : ""].filter(Boolean).join(" · "), ...arrowless(vd, cmp && pv.prev != null ? `from ${nf(pv.prev, i.locale)}` : undefined) });
+        out.push({ key: "views", label: "Post views", href: resultsHref(i.days, cmp), value: nf(pv.now, i.locale) + (pv.atLeast ? "+" : ""), note: [pv.note ? `${pv.note} · up to yesterday` : "Up to yesterday", cmp && pv.prev != null ? i.viewsCompareLabel : ""].filter(Boolean).join(" · "), ...arrowless(vd, cmp && pv.prev != null ? `from ${nf(pv.prev, i.locale)}` : undefined) });
       } else {
         out.push({ key: "views", label: "Post views", href: resultsHref(i.days, cmp), value: null, na: pv.na ?? "No platform has shared views yet" });
       }

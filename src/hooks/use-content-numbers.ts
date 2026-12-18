@@ -327,7 +327,7 @@ export interface PartialFigure {
 
 /**
  * Sum `now` over the channels that report it. A channel in `capable` that failed to read while others reported makes the figure partial: it says so ("Without Facebook
- * (couldn't read it)") and has no comparison. A counted channel with no earlier figure also drops the comparison (a partial previous window is misleading), and the note says
+ * (couldn't read it)"); it is left out of both windows, so the change stays over the channels that reported both. A counted channel with no earlier figure also drops the comparison (a partial previous window is misleading), and the note says
  * which ("No comparison: Facebook has no earlier figure"). `compare` false: the comparison was not asked for, so nothing to explain.
  */
 export function partialFigure(
@@ -345,20 +345,7 @@ export function partialFigure(
   const unshared = numbers.filter((r) => r.status === "ok" && capable.has(r.key) && now(r) == null).map((r) => opts.channelName(r.key));
   // a connected channel that cannot give a figure (no account linked, not shared yet) is missing too, with its own reason
   const unavailable = numbers.filter((r) => r.status === "na" && !r.quiet && capable.has(r.key) && r.reason && r.reason !== NOT_CONNECTED).map((r) => `${opts.channelName(r.key)} (${shortReason(r.reason!, opts.what ?? "views")})`);
-  if (failed.length > 0 || unshared.length > 0 || unavailable.length > 0) {
-    const parts = [
-      failed.length > 0 ? `${channelList(failed)} (couldn't read ${failed.length > 1 ? "them" : "it"})` : null,
-      unshared.length > 0 ? `${channelList(unshared)} (no ${opts.what ?? "views"} shared)` : null,
-      ...unavailable,
-    ].filter((p): p is string => !!p);
-    const without = parts.map((p, i) => `${i === 0 ? "Without" : "without"} ${p}`);
-    // a cut channel is named too, alongside the missing ones
-    if (cutNames.length > 0) without.push(`newest posts only on ${channelList(cutNames)}`);
-    return { now: v.now, prev: null, note: without.join("; "), atLeast: cutNames.length > 0 };
-  }
-  // a channel whose list was cut inside the window gives a lower bound: "3,200+", no change, and the note says why (instead of "no earlier figure")
-  if (cutNames.length > 0) return { now: v.now, prev: null, note: `Newest posts only on ${channelList(cutNames)}`, atLeast: true };
-  if (v.prev === null && opts.compare) {
+  const noPrevNote = (): string | null => {
     const noPrev = numbers.filter((r) => r.status === "ok" && now(r) != null && before(r) == null);
     // a previous list that was cut is worded differently from a real null
     const unread = noPrev.filter((r) => r.prevCut).map((r) => opts.channelName(r.key));
@@ -367,7 +354,30 @@ export function partialFigure(
       unread.length > 0 ? `earlier ${channelList(unread)} posts not all read` : null,
       missing.length > 0 ? `${channelList(missing)} ${missing.length > 1 ? "have" : "has"} no earlier figure` : null,
     ].filter((p): p is string => !!p);
-    if (parts.length > 0) return { now: v.now, prev: null, note: `No comparison: ${parts.join("; ")}`, atLeast: false };
+    return parts.length > 0 ? `No comparison: ${parts.join("; ")}` : null;
+  };
+  // a cut current window is a lower bound ("3,200+"): no change
+  const atLeast = cutNames.length > 0;
+  if (failed.length > 0 || unshared.length > 0 || unavailable.length > 0) {
+    const parts = [
+      failed.length > 0 ? `${channelList(failed)} (couldn't read ${failed.length > 1 ? "them" : "it"})` : null,
+      unshared.length > 0 ? `${channelList(unshared)} (no ${opts.what ?? "views"} shared)` : null,
+      ...unavailable,
+    ].filter((p): p is string => !!p);
+    const notes = parts.map((p, i) => `${i === 0 ? "Without" : "without"} ${p}`);
+    // a cut channel is named too, alongside the missing ones
+    if (atLeast) notes.push(`newest posts only on ${channelList(cutNames)}`);
+    // a missing channel is left out of BOTH windows: the change stays over the channels that reported both
+    else if (v.prev === null && opts.compare) {
+      const np = noPrevNote();
+      if (np) notes.push(np.charAt(0).toLowerCase() + np.slice(1));
+    }
+    return { now: v.now, prev: atLeast ? null : v.prev, note: notes.join("; "), atLeast };
+  }
+  if (atLeast) return { now: v.now, prev: null, note: `Newest posts only on ${channelList(cutNames)}`, atLeast: true };
+  if (v.prev === null && opts.compare) {
+    const np = noPrevNote();
+    if (np) return { now: v.now, prev: null, note: np, atLeast: false };
   }
   return { now: v.now, prev: v.prev, note: null, atLeast: false };
 }

@@ -139,12 +139,12 @@ function Overview({ channel, extra }: { channel: string; extra?: React.ReactNode
         ) : summary.isLoading || !row || row.status === "loading" ? (
           <Tile label="Views" value="…" />
         ) : row.status === "ok" && row.views != null ? (
-          <Tile label="Views" value={figure(row.views) + (row.cut ? "+" : "")} delta={deltaOf(row.views, row.prevViews, { vs: cw.compareLabel })} source={[row.note, cw.to < w.to ? "up to yesterday" : null].filter(Boolean).join(" · ") || undefined} />
+          <Tile label="Views" value={figure(row.views) + (row.cut ? "+" : "")} delta={deltaOf(row.views, row.prevViews, { vs: cw.compareLabel })} source={[row.note, row.prevCut ? "earlier posts not all read" : null, cw.to < w.to ? "up to yesterday" : null].filter(Boolean).join(" · ") || undefined} />
         ) : (
           <Tile label="Views" na={row.reason ?? `${name} does not share views`} />
         )}
         {channel === "beehiiv" && row?.status === "ok" && row.opens != null ? (
-          <Tile label="Opens" value={figure(row.opens)} delta={deltaOf(row.opens, row.prevOpens, { vs: cw.compareLabel })} source="unique opens on issues sent in the window" />
+          <Tile label="Opens" value={figure(row.opens)} delta={deltaOf(row.opens, row.prevOpens, { vs: cw.compareLabel })} source={["unique opens on issues sent in the window", cw.to < w.to ? "up to yesterday" : null].filter(Boolean).join(" · ")} />
         ) : null}
         {key !== null && !notConnected && results.data?.leads ? (
           <Tile label="Leads" value={figure(results.data.leads.now)} delta={w.compare ? deltaOf(results.data.leads.now, results.data.leads.prev, { vs: w.compareLabel, asPoints: true }) : undefined} source="from forms and buying comments on your posts" />
