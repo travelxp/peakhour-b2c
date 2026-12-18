@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "@/lib/api";
-import { backBanner, filterBoard, isStuck } from "./board-view";
+import { backBanner, isStuck } from "./board-view";
 import { filterCounts, filterPlanIdeas, originLabel } from "./plan-view";
 import { planIdeasQuery } from "@/lib/nav-queries";
 import { planKeys } from "./plan-api";
@@ -39,11 +39,6 @@ describe("By stage filters and banners", () => {
     expect(isStuck(rec({ movedAt: "2026-12-15T00:00:00Z" }), now)).toBe(false);
     expect(isStuck(rec({ stage: "idea", movedAt: "2026-11-01T00:00:00Z" }), now)).toBe(false);
     expect(isStuck(rec({ stage: "scheduled", movedAt: "2026-11-01T00:00:00Z" }), now)).toBe(false);
-  });
-  it("kept and search", () => {
-    const items = [rec({ key: "1", title: "A", starred: true }), rec({ key: "2", title: "B" })];
-    expect(filterBoard(items, "kept", "", now).map((r) => r.key)).toEqual(["1"]);
-    expect(filterBoard(items, "all", "b", now).map((r) => r.key)).toEqual(["2"]);
   });
   it("the three refusals have the banner words; other errors have none", () => {
     expect(backBanner(new ApiError("APPROVED_CANNOT_MOVE_BACK", "x", 409))?.text).toMatch(/approved post can't be moved back/);

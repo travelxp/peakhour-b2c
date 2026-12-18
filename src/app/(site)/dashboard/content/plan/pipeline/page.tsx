@@ -46,7 +46,11 @@ export default function PlanByStagePage() {
   // Kept, Stuck over 5 days and the search run on the api over every record, so a match past the first 20 in a column is never hidden.
   const deferredQ = useDeferredValue(q);
   const bf = { kept: filter === "kept", stuck: filter === "stuck", q: deferredQ, ...(filter === "mine" ? { mine: true } : {}) };
-  const board = useQuery({ queryKey: planKeys.board(bf), queryFn: () => planApi.board(bf), staleTime: 15_000, retry: false, placeholderData: keepPreviousData });
+  const board = useQuery({ queryKey: planKeys.board(bf), queryFn: async () => ({ ...(await planApi.board(bf)), forFilter: filter }), staleTime: 15_000, retry: false, placeholderData: keepPreviousData });
+  // A search keeps the last answer on screen while it loads; a new Everyone's/Mine/Kept/Stuck must not show another list's cards under its chip.
+  const switching = board.isPlaceholderData && board.data?.forFilter !== filter;
+  const searching = deferredQ.trim().length > 0;
+  const mine = filter === "mine";
   const refresh = () => void qc.invalidateQueries({ queryKey: planKeys.all });
 
   const back = useMutation({
@@ -78,7 +82,9 @@ export default function PlanByStagePage() {
     () => (board.data?.columns ?? []).filter((c) => SHOWN_COLUMNS.includes(c.stage)).map((c) => ({ ...c, shown: c.items })),
     [board.data],
   );
-  const postedCount = board.data?.columns.find((c) => c.stage === "posted")?.count ?? 0;
+  const postedCol = board.data?.columns.find((c) => c.stage === "posted");
+  const postedCount = postedCol?.count ?? 0;
+  const postedLabel = `${postedCount}${postedCol?.countIsFloor ? "+" : ""}`;
   const total = board.data?.columns.reduce((n, c) => n + c.count, 0) ?? 0;
   const ideaCount = board.data?.columns.find((c) => c.stage === "idea")?.count;
 
@@ -112,13 +118,13 @@ export default function PlanByStagePage() {
       />
       <p className="text-sm text-muted-foreground">Cards move by themselves as the work moves.</p>
 
-      {board.isPending && !board.data ? (
+      {(board.isPending && !board.data) || switching ? (
         <LoadingState shape="split" label="Loading your ideas" />
       ) : board.isError ? (
         <ErrorState what="your ideas" reason="Nothing is lost." onRetry={() => void board.refetch()} />
-      ) : total === 0 && filter === "mine" && !q.trim() ? (
+      ) : total === 0 && mine && !searching ? (
         <EmptyState title="Nothing of yours here yet." text="Cards you made or sent for an OK show here." />
-      ) : total === 0 && (filter !== "all" || q.trim()) ? (
+      ) : total === 0 && (filter !== "all" || searching) ? (
         <EmptyState title="Nothing matches" text="Try another filter or clear the search." />
       ) : total === 0 ? (
         <EmptyState title="No ideas yet" text={`${cadence}. Ask Peakhour for the first batch, or add one of your own.`} action={<Button disabled={!!ideasNote} title={ideasNote ?? undefined} onClick={() => setIdeasBox(true)}>Get ideas</Button>} />
@@ -141,7 +147,7 @@ export default function PlanByStagePage() {
                   onDelete={() => setDeleting(r)}
                 />
               ))}
-              {col.count > col.items.length ? (
+              {mine ? null : col.count > col.items.length ? (
                 <Button asChild size="sm" variant="ghost" className="self-start">
                   <Link href={col.stage === "idea" ? "/dashboard/content/plan" : CONTENT_CALENDAR}>See all {col.count}{col.stage === "idea" ? " in Ideas" : ""}</Link>
                 </Button>
@@ -152,8 +158,8 @@ export default function PlanByStagePage() {
           ))}
         </div>
       )}
-      {board.data && postedCount > 0 ? (
-        <p className="text-sm text-muted-foreground">{postedCount} went out. <Link className="underline" href="/dashboard/content/results">See how they did</Link></p>
+      {board.data && !switching && postedCount > 0 ? (
+        <p className="text-sm text-muted-foreground">{mine ? "Some of yours went out. " : `${postedLabel} went out. `}<Link className="underline" href="/dashboard/content/results">See how they did</Link></p>
       ) : null}
 
       <AlertDialog open={deleting !== null} onOpenChange={(o) => !o && setDeleting(null)}>

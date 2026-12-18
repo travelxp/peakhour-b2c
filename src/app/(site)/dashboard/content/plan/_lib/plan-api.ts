@@ -109,7 +109,8 @@ export interface BoardQuery {
 }
 
 export interface PlanBoard {
-  columns: Array<{ stage: PlanStage; count: number; items: PlanRecord[] }>;
+  /** `countIsFloor`: the api stopped counting (a very large Posted column); show the count as "N+". */
+  columns: Array<{ stage: PlanStage; count: number; items: PlanRecord[]; countIsFloor?: boolean }>;
 }
 
 /**

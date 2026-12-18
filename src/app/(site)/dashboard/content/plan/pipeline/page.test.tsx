@@ -112,6 +112,36 @@ describe("Content > Plan > By stage", () => {
     expect(container.textContent).not.toContain("No ideas yet");
   });
 
+  it("under Mine there are no See all links to everyone's lists, and the went-out line carries no count", async () => {
+    h.board = () => ({ columns: [col("idea", [record({ key: "idea:9", id: "9", title: "Mine idea", stage: "idea" })], 7), col("outline_ready", []), col("being_written", []), col("waiting_ok", []), col("scheduled", []), col("posted", [], 3)] });
+    await mount();
+    expect(container.textContent).toContain("See all 7");
+    expect(container.textContent).toContain("3 went out");
+    await act(async () => { ([...container.querySelectorAll("button")].find((b) => b.textContent?.includes("Mine")) as HTMLElement).click(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(container.textContent).not.toContain("See all");
+    expect(container.textContent).not.toMatch(/\d+ went out/);
+    expect(container.textContent).toContain("See how they did");
+  });
+
+  it("switching to Mine never shows the previous list's cards under the Mine chip while it loads", async () => {
+    await mount();
+    expect(container.textContent).toContain("Founder story");
+    let release: (v: unknown) => void = () => undefined;
+    h.board = () => new Promise((r) => { release = r; }) as unknown as object;
+    await act(async () => { ([...container.querySelectorAll("button")].find((b) => b.textContent?.includes("Mine")) as HTMLElement).click(); });
+    expect(container.textContent).not.toContain("Founder story");
+    expect(container.textContent).toContain("Loading your ideas");
+    await act(async () => { release({ columns: [col("idea", [record({ key: "idea:5", id: "5", title: "Only mine", stage: "idea" })]), col("posted", [])] }); await new Promise((r) => setTimeout(r, 0)); });
+    expect(container.textContent).toContain("Only mine");
+  });
+
+  it("a very large Posted count is shown as N+", async () => {
+    h.board = () => ({ columns: [col("idea", [record({ stage: "idea" })]), col("posted", [], 8000)].map((c) => (c.stage === "posted" ? { ...c, countIsFloor: true } : c)) });
+    await mount();
+    expect(container.textContent).toContain("8000+ went out");
+  });
+
   it("a Mine board that fails to load is an error, not 'Nothing of yours'", async () => {
     h.board = () => { throw new Error("500"); };
     await mount();
