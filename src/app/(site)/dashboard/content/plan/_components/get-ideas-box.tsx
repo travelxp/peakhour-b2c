@@ -145,7 +145,7 @@ function GetIdeasForm({
           ) : null}
           <p className="text-sm text-muted-foreground">{intro ?? "Peakhour uses this week's goal, customer questions, news and your past posts, then adds up to 7 new ideas, best first. Nothing is posted."}</p>
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" onClick={() => void run()}>Get ideas<ActionCostShort action="contentIdeas" prefix=" · " /></Button>
+            <Button type="button" data-testid="get-ideas-confirm" onClick={() => void run()}>Get ideas<ActionCostShort action="contentIdeas" prefix=" · " /></Button>
             <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
           </div>
         </>
