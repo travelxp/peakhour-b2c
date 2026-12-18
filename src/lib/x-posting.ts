@@ -107,7 +107,7 @@ export const X_OUTSIDE_COPY = {
   title: "Posts you make on X yourself",
   intro: "Peakhour can read the posts you make on X directly, so they show in Posts and in your results. X charges for every post it returns, so this is off until you turn it on.",
   switchLabel: "Read my X posts",
-  switchHelp: "Once a day, newest 20 posts from the last 30 days.",
+  switchHelp: "Once a day, new posts only (the first read takes up to 20 posts from the last 30 days). Figures are as of the day the post was read.",
   confirmTitle: "Turn on reading your X posts?",
   noPrice: "The price of reading your X posts is not set yet, so it cannot be turned on.",
   connectFirst: "Connect your X account first.",
@@ -126,5 +126,5 @@ export function outsideRateLine(s: Pick<XOutsidePostsStatus, "peaksPerUnit" | "p
 /** The one plain sentence in the confirmation, with the price. */
 export function outsideConfirmSentence(s: Pick<XOutsidePostsStatus, "peaksPerUnit" | "postsPerUnit">): string {
   const rate = outsideRateLine(s);
-  return rate ? `It uses ${rate} Posts are counted across days, and you pay only for posts X returns that you did not post with Peakhour.` : X_OUTSIDE_COPY.noPrice;
+  return rate ? `It uses ${rate} Posts are counted across days, so a read that returns few posts costs nothing until ten are reached. X charges for every post it returns, including the ones you post with Peakhour.` : X_OUTSIDE_COPY.noPrice;
 }

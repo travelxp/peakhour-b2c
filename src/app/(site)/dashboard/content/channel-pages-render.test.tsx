@@ -219,6 +219,8 @@ describe("posts made outside Peakhour (lane NP)", () => {
     await mount("x");
     expect(text()).toContain("Couldn't read your X posts.");
     expect(text()).not.toContain("No X posts were published");
+    // the failure line stands alone: no second "no posts" line under it
+    expect(text()).not.toContain("No posts made with Peakhour were published");
   });
   it("the empty state only says there are no X posts when the read of the outside ones worked", async () => {
     const empty = { posts: [], totalPosts: 0, postCount: 0, measuredCount: 0 };

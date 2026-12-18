@@ -288,7 +288,9 @@ const OUTSIDE_WHY: Record<string, string> = {
 export function outsideFailure(appName: string, outside: ChannelPageData["outside"]): { title: string; why: string } | null {
   if (!outside || outside.state !== "failed") return null;
   const why = (OUTSIDE_WHY[outside.reason ?? ""] ?? OUTSIDE_WHY.provider_error!).replace("{app}", appName);
-  return { title: `Couldn't read your ${appName} posts.`, why };
+  const d = outside.lastOkAt ? new Date(outside.lastOkAt) : null;
+  const last = d && !Number.isNaN(d.getTime()) ? ` Last read ${new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(d)}.` : "";
+  return { title: `Couldn't read your ${appName} posts.`, why: `${why}${last}` };
 }
 
 /** The small note under the Posts table: where the posts come from and how fresh they are. */
@@ -296,7 +298,9 @@ export function postsFootnote(channel: ChannelPageKey, appName: string, outside:
   if (channel === "linkedin") return "Posts from your LinkedIn Pages.";
   // ★"posts you made on <app> yourself" is promised only when the read worked: off, waiting, failed and "no way to read" all say what the table really holds
   if (outside?.state === "ok") return `Posts made with Peakhour and posts you made on ${appName} yourself. Numbers are read once a day.`;
-  return "Posts made with Peakhour. Numbers are read once a day.";
+  // a short note that the table does not hold them (off names the switch; a failed read has its own line above the table)
+  const how = outside?.state === "off" ? ` Turn on "Read my ${appName} posts" in ${appName} settings.` : "";
+  return `Posts made with Peakhour. Posts you made on ${appName} yourself are not listed.${how} Numbers are read once a day.`;
 }
 
 /** The link to Create for this channel (`?channel=`). Create (write once, then repurpose) does not read it yet; the link is harmless there and ticking the channel is a follow-up. */

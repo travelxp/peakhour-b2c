@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { XOutsidePostsStatus } from "@/lib/x-posting";
 
 const h = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn() }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "biz1" } }) }));
 vi.mock("@/lib/api", () => ({ api: { get: h.get, put: h.put }, API_BASE_URL: "https://api.example" }));
 
 const { XOutsidePostsCard } = await import("./x-outside-posts-card");
@@ -107,6 +108,12 @@ describe("the X outside-posts card", () => {
     await click(sw());
     expect(sw().getAttribute("aria-checked")).toBe("false");
     expect(host.querySelector('[data-testid="x-outside-error"]')!.textContent).toContain("could not be read back");
+  });
+  it("with no price there is no Yes to press: the dialog can only be closed", async () => {
+    // an enabled read with no price can still be turned off, but nothing can be agreed to without a price
+    await mount(status({ peaksPerUnit: null, enabled: false }));
+    expect(sw().disabled).toBe(true);
+    expect(button("Yes")).toBeUndefined();
   });
   it("for one post it says each post", () => {
     expect(lib.outsideRateLine({ peaksPerUnit: 5, postsPerUnit: 1 })).toBe("5 Peaks for each post X returns.");

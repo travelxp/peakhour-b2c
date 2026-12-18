@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { useAuth } from "@/providers/auth-provider";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
@@ -20,7 +21,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { X_OUTSIDE_COPY, outsideConfirmSentence, outsideRateLine, xPostingErrorMessage, type XOutsidePostsStatus } from "@/lib/x-posting";
 
-export const X_OUTSIDE_KEY = ["x-outside-posts-status"] as const;
+/** One status per business: switching business never shows another business's switch. */
+export const xOutsideKey = (businessId: string | null) => ["x-outside-posts-status", businessId] as const;
 
 interface ViewProps {
   status: XOutsidePostsStatus;
@@ -83,7 +85,8 @@ export function XOutsidePostsCardView({ status, busy, error, confirming, onToggl
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel onClick={onNo}>{X_OUTSIDE_COPY.no}</AlertDialogCancel>
-            <AlertDialogAction onClick={onYes}>{X_OUTSIDE_COPY.yes}</AlertDialogAction>
+            {/* no price, no Yes: there is nothing to agree to */}
+            {status.peaksPerUnit !== null ? <AlertDialogAction onClick={onYes}>{X_OUTSIDE_COPY.yes}</AlertDialogAction> : null}
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -93,7 +96,9 @@ export function XOutsidePostsCardView({ status, busy, error, confirming, onToggl
 
 /** The container: reads the status, asks before turning the read on, re-reads after every change. */
 export function XOutsidePostsCard() {
-  const query = useQuery({ queryKey: X_OUTSIDE_KEY, queryFn: () => api.get<XOutsidePostsStatus>("/v1/x/content/posting/outside-posts"), staleTime: 30_000 });
+  const businessId = useAuth().business?._id ?? null;
+  const queryKey = xOutsideKey(businessId);
+  const query = useQuery({ queryKey, queryFn: () => api.get<XOutsidePostsStatus>("/v1/x/content/posting/outside-posts"), staleTime: 30_000 });
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -124,7 +129,7 @@ export function XOutsidePostsCard() {
     try {
       const saved = await api.put<XOutsidePostsStatus>("/v1/x/content/posting/outside-posts", { enabled });
       // the answer IS the new status: show it at once, then confirm with a read
-      if (saved && typeof saved === "object" && "enabled" in saved) qc.setQueryData(X_OUTSIDE_KEY, saved);
+      if (saved && typeof saved === "object" && "enabled" in saved) qc.setQueryData(queryKey, saved);
       // the channel page lists (or stops listing) these posts: read it again
       void qc.invalidateQueries({ queryKey: ["channel-page"] });
     } catch (err) {
@@ -145,6 +150,7 @@ export function XOutsidePostsCard() {
       confirming={confirming}
       onToggle={(on) => (on ? setConfirming(true) : void setEnabled(false))}
       onYes={() => {
+        if (query.data?.peaksPerUnit === null) return;
         setConfirming(false);
         void setEnabled(true);
       }}

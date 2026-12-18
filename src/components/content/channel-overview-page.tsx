@@ -242,11 +242,11 @@ function PostsCard({ channel, data }: { channel: ChannelPageKey; data: ChannelPa
           <strong className="font-semibold">{failure.title}</strong> {failure.why}
         </p>
       ) : null}
-      {rows.length === 0 ? (
+      {rows.length === 0 ? (failure ? null : (
         <p className="px-4 pb-4 text-sm text-muted-foreground">
           {channel === "linkedin" || data.outside?.state === "ok" ? `No ${view.name} posts were published in this window.` : "No posts made with Peakhour were published in this window."}
         </p>
-      ) : (
+      )) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[34rem] border-collapse text-sm">
             <caption className="sr-only">{view.name} posts published in the window, with their numbers</caption>
