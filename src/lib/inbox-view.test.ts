@@ -496,3 +496,25 @@ describe("the team's time zone is the business's own (India time when it has non
     }
   });
 });
+
+describe("a chat id is never shown as a name", () => {
+  const HASH = "8ba3ced6b74326aec9f6877bfc4c0fa1";
+  it("a hashed WhatsApp id gives the plain label in the list", () => {
+    expect(wa({ contactName: null, waId: HASH }).title).toBe("WhatsApp contact");
+  });
+  it("a number is still masked, a name still wins", () => {
+    expect(wa({ contactName: null, waId: "919812345678" }).title).toBe("•••••••••678");
+    expect(wa({ contactName: "Asha", waId: HASH }).title).toBe("Asha");
+  });
+  it("another app's id is never shown as a masked phone, and the fallback names the app", () => {
+    const dm = (channel: "instagram" | "messenger" | "x", waId: string) => rowOfWhatsApp({ threadId: "t", waId, contactName: null, channel, status: "active", updatedAt: null, lastInboundAt: null, preview: "" });
+    expect(dm("instagram", "17841400000000001").title).toBe("Instagram contact");
+    expect(dm("messenger", "1055550001234").title).toBe("Messenger contact");
+    expect(dm("x", "1234567890123").title).toBe("X contact");
+  });
+  it("the confirmation label never prints the hash either", async () => {
+    const { maskedCustomerLabel } = await import("@/lib/inbox-customer");
+    expect(maskedCustomerLabel(null, `whatsapp:pn1:${HASH}`)).toBe("this customer");
+    expect(maskedCustomerLabel(null, "instagram:111:17841400000000001")).toBe("this customer");
+  });
+});

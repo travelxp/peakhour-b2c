@@ -38,7 +38,7 @@ export function ConfirmBox({ kind, targets, problem, xPeaks, busy, onConfirm }: 
 export function OneVersionConfirm({ s, v, kind, label, disabled }: { s: Session; v: PageVersion; kind: "sch" | "pub"; label: string; disabled?: boolean }) {
   const [open, setOpen] = useState(false);
   const busy = s.busy !== "idle" || s.viewerNote !== null;
-  const problem = (x: PageVersion) => (kind === "sch" ? (s.problems(x)[0] ?? timeProblem(x.time, new Date())) : (s.problems(x)[0] ?? null));
+  const problem = (x: PageVersion) => (kind === "sch" ? (s.problems(x)[0] ?? timeProblem(x.time, new Date(), s.zone.id)) : (s.problems(x)[0] ?? null));
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>

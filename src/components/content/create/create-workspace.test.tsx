@@ -6,11 +6,13 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
-import { act } from "react";
+import { act, useEffect } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { originalHash } from "@/lib/content-create-versions";
 import { settlePolling } from "@/lib/scheduler/publish-now";
 import { ApiError } from "@/lib/api";
+import { holdTeamZoneFor, setTeamTimeZone as setTeamTimeZoneForTest, teamTimeZone } from "@/lib/team-time-zone";
+import { useCreateSession, type Session } from "./use-create-session";
 
 const T0 = "2026-12-17T10:00:00.000Z";
 const T1 = "2026-12-17T10:00:05.000Z";
@@ -26,6 +28,39 @@ const h = vi.hoisted(() => ({
 vi.mock("sonner", () => ({ toast: { success: h.toastSuccess, info: vi.fn(), error: h.toastError, warning: vi.fn() } }));
 // the api keeps what was recorded: a read after a record shows it (the page reads the draft again after recording)
 const srv = vi.hoisted(() => ({ states: {} as Record<string, { state: string; itemId: string; reason?: string }>, viewer: false }));
+// the team clock: India time and known, unless a test says the settings have not answered yet
+const clock = vi.hoisted(() => {
+  type State = "loading" | "ready" | "failed" | "no-business";
+  let v = { zone: "Asia/Kolkata", ready: true, state: "ready" as State, businessKey: "biz1" as string | null, retry: () => {} };
+  const subs = new Set<() => void>();
+  const retry = vi.fn();
+  return {
+    retry,
+    applied: "" as string,
+    get: () => v,
+    // `ready` alone says loading/ready; `state` says failed or no-business
+    set: (n: Partial<{ zone: string; ready: boolean; state: State; businessKey: string | null }>) => {
+      const ready = n.ready ?? (n.state ? n.state === "ready" : v.ready);
+      v = { ...v, ...n, ready, state: n.state ?? (ready ? "ready" : "loading"), retry };
+      subs.forEach((f) => f());
+    },
+    sub: (f: () => void) => (subs.add(f), () => void subs.delete(f)),
+  };
+});
+vi.mock("@/hooks/use-inbox-desk", async () => {
+  const React = await import("react");
+  return {
+    useTeamClock: () => {
+      const v = React.useSyncExternalStore(clock.sub, clock.get);
+      // the real hook sets the shared holder when its answer CHANGES; a sibling can reset it afterwards, so it is not forced back on every render here
+      if (clock.applied !== v.zone) {
+        clock.applied = v.zone;
+        setTeamTimeZoneForTest(v.zone);
+      }
+      return v;
+    },
+  };
+});
 vi.mock("@/hooks/use-role-abilities", () => ({ useRoleNote: (_n: string, what: string) => (srv.viewer ? `Viewers can't ${what}.` : null) }));
 vi.mock("@/lib/api/content-create", () => ({
   contentCreate: {
@@ -133,6 +168,9 @@ beforeEach(() => {
   for (const m of Object.values(h)) m.mockReset();
   for (const k of Object.keys(srv.states)) delete srv.states[k];
   srv.viewer = false;
+  clock.applied = "";
+  clock.set({ zone: "Asia/Kolkata", ready: true, businessKey: "biz1" });
+  clock.retry.mockReset();
   settlePolling.delayMs = 0;
   h.xQuote.mockResolvedValue({ total: 12 });
   h.identity.mockReturnValue({ data: undefined, isError: false, refetch: vi.fn() });
@@ -239,6 +277,14 @@ describe("a draft with versions", () => {
     expect(tab(/Facebook/)).toBeTruthy();
   });
 
+  it("the version tabs scroll sideways only: no up and down scrollbar on a one-row strip", async () => {
+    h.get.mockResolvedValue(batch([version("x")]));
+    await mount("b1");
+    const strip = document.querySelector('[role="tablist"][aria-label="Versions"]');
+    expect(strip?.className).toContain("overflow-x-auto");
+    expect(strip?.className).toContain("overflow-y-hidden");
+  });
+
   it("reports a draft that cannot be opened as an error with a way to try again", async () => {
     h.get.mockRejectedValue(new Error("That draft could not be opened"));
     await mount("b1");
@@ -259,8 +305,120 @@ describe("Schedule", () => {
     expect(h.commitPlan).toHaveBeenCalledTimes(2);
     const times = h.commitPlan.mock.calls.map((c) => c[0].canonicalScheduledAtUtc);
     expect(new Set(times).size).toBe(2);
+    // ★the times offered are 9:00 and 9:30 on the TEAM clock (India time here), so the instants are 03:30 and 04:00 UTC whatever zone this machine is in
+    expect(times.every((t) => /T0[34]:[03]0:00\.000Z$/.test(t))).toBe(true);
+    expect(h.commitPlan.mock.calls.every((c) => c[0].timezone === "Asia/Kolkata")).toBe(true);
     expect(h.record).toHaveBeenCalledWith("b1", "x", { state: "scheduled", itemId: "item-x" });
     expect(h.record).toHaveBeenCalledWith("b1", "facebook", expect.objectContaining({ state: "scheduled" }));
+  });
+
+  it("★waits for the team zone before reading the draft: settings that answer AFTER the read cannot leave the times hours off", async () => {
+    clock.set({ zone: "Asia/Kolkata", ready: false });
+    h.get.mockResolvedValue(batch([version("x")]));
+    h.commitPlan.mockImplementation(async (body: { channels: Array<{ channel: string }> }) => ({ planId: "p", scheduledItemIds: [`item-${body.channels[0]!.channel}`], requestId: "r", resolvedTimes: [] }));
+    await mount("b1");
+    expect(h.get).not.toHaveBeenCalled(); // nothing is read, and no wall time is made, in a guessed zone
+    await act(async () => clock.set({ zone: "Europe/London", ready: true }));
+    await settle();
+    expect(h.get).toHaveBeenCalled();
+    await click(button(/^Schedule 2$/));
+    await click(all("button").filter((b) => b.textContent === "Schedule 2").pop());
+    const times = h.commitPlan.mock.calls.map((c) => c[0].canonicalScheduledAtUtc);
+    // 9:30 and 10:00 on London's clock in winter are 09:30Z and 10:00Z (India time would have given 04:00Z and 04:30Z)
+    expect(times.every((t) => /T(09:30|10:00):00\.000Z$/.test(t))).toBe(true);
+    expect(h.commitPlan.mock.calls.every((c) => c[0].timezone === "Europe/London")).toBe(true);
+  });
+
+  it("★a new post made once the zone arrives is offered 9:00 on the REAL clock: the first answer is adopted, never converted from India time", async () => {
+    clock.set({ zone: "Asia/Kolkata", ready: false });
+    await mount();
+    await act(async () => clock.set({ zone: "Europe/London", ready: true }));
+    await settle();
+    const input = host.querySelector<HTMLInputElement>('input[type="datetime-local"]');
+    expect(input?.value).toMatch(/T09:00$/);
+  });
+
+  it("★another business: times typed for the old one are reset to the new one's own first times, not moved off the old clock", async () => {
+    clock.set({ zone: "Europe/London", ready: true });
+    await mount();
+    expect(host.querySelector<HTMLInputElement>('input[type="datetime-local"]')?.value).toMatch(/T09:00$/);
+    await act(async () => clock.set({ ready: false, businessKey: "biz2" })); // the other business's settings are on the way
+    await act(async () => clock.set({ zone: "America/New_York", ready: true }));
+    await settle();
+    expect(host.querySelector<HTMLInputElement>('input[type="datetime-local"]')?.value).toMatch(/T09:00$/);
+  });
+
+  it("★a sibling that renders with no business, between Create's render and Schedule, cannot change what Create commits: Create hands on the zone of its own clock", async () => {
+    clock.set({ zone: "Europe/London", ready: true });
+    h.get.mockResolvedValue(batch([version("x")]));
+    h.commitPlan.mockImplementation(async (body: { channels: Array<{ channel: string }> }) => ({ planId: "p", scheduledItemIds: [`item-${body.channels[0]!.channel}`], requestId: "r", resolvedTimes: [] }));
+    await mount("b1");
+    // what a sibling rendering `useTeamClock()` with no business does to the shared holder: it drops back to India time
+    holdTeamZoneFor("none");
+    setTeamTimeZoneForTest(null);
+    expect(teamTimeZone()).toBe("Asia/Kolkata");
+    await click(button(/^Schedule 2$/));
+    await click(all("button").filter((b) => b.textContent === "Schedule 2").pop());
+    const times = h.commitPlan.mock.calls.map((c) => c[0].canonicalScheduledAtUtc);
+    expect(times.length).toBe(2);
+    expect(times.every((t) => /T(09:30|10:00):00\.000Z$/.test(t))).toBe(true); // London winter, not the 04:00Z India time would give
+    expect(h.commitPlan.mock.calls.every((c) => c[0].timezone === "Europe/London")).toBe(true);
+  });
+
+  it("★a business that is briefly missing and comes back is the SAME business: a scheduled version keeps its time and typed times survive; a different business resets only unscheduled ones", async () => {
+    const box: { s: Session | null } = { s: null };
+    function Probe() {
+      const s = useCreateSession({ seedText: "", batchParam: "b1", onBatch, channel: null });
+      useEffect(() => {
+        box.s = s;
+      });
+      return null;
+    }
+    h.get.mockResolvedValue(batch([version("x", { state: "scheduled", scheduledItemId: "item-x", scheduledAt: "2026-12-25T04:00:00.000Z" }), version("instagram")]));
+    qcCurrent = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    await act(async () => root.render(<QueryClientProvider client={qcCurrent}><Probe /></QueryClientProvider>));
+    await settle();
+    const timeOf = (p: string) => box.s!.all.find((v) => v.platform === p)?.time;
+    expect(timeOf("x")).toBe("2026-12-25T09:30"); // 04:00Z on India's clock
+    await act(async () => box.s!.setTime("instagram", "2026-12-30T08:15"));
+    await act(async () => clock.set({ state: "no-business", businessKey: null }));
+    await act(async () => clock.set({ state: "ready", ready: true, businessKey: "biz1" }));
+    await settle();
+    expect(timeOf("x")).toBe("2026-12-25T09:30");
+    expect(timeOf("instagram")).toBe("2026-12-30T08:15");
+    // a DIFFERENT business: the scheduled version still keeps what was committed, the typed draft time goes back to the new business's first time
+    await act(async () => clock.set({ ready: false, businessKey: "biz2" }));
+    await act(async () => clock.set({ zone: "Asia/Kolkata", ready: true }));
+    await settle();
+    expect(timeOf("x")).toBe("2026-12-25T09:30");
+    expect(timeOf("instagram")).not.toBe("2026-12-30T08:15");
+    expect(timeOf("instagram")).toMatch(/T(09|10):\d0$/);
+  });
+
+  it("★a team zone that cannot be read is an error with Retry, and nothing can be scheduled or published on a guess", async () => {
+    clock.set({ state: "failed" });
+    h.get.mockResolvedValue(batch([version("x")]));
+    await mount("b1");
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("time zone");
+    expect(button(/^Schedule/)).toBeUndefined();
+    expect(button(/^Publish now$/)).toBeUndefined();
+    expect(h.get).not.toHaveBeenCalled();
+    await click(button(/^Try again$|^Retry$/));
+    expect(clock.retry).toHaveBeenCalled();
+  });
+
+  it("with no business to ask about, Create says so instead of spinning for ever", async () => {
+    clock.set({ state: "no-business" });
+    await mount();
+    expect(host.textContent).toContain("Choose a business");
+    expect(host.querySelector('[role="status"][aria-busy="true"]')).toBeNull();
+  });
+
+  it("names the clock beside the time input, so nobody has to convert", async () => {
+    clock.set({ zone: "America/New_York", ready: true });
+    h.get.mockResolvedValue(batch([version("x")]));
+    await mount("b1");
+    expect(document.body.textContent).toContain("Goes out · New York time");
   });
 
   it("keeps the words and says which version was refused when one is not accepted", async () => {
@@ -308,6 +466,17 @@ describe("Publish now", () => {
     expect(document.body.textContent).toContain("Published to");
     expect(button(/Try X again/)).toBeTruthy();
     expect(button(/Try Facebook again/)).toBeUndefined();
+  });
+
+  it("★asks for the plan in the team's zone (the page's own clock), not this browser's", async () => {
+    clock.set({ zone: "Europe/London", ready: true });
+    h.get.mockResolvedValue(batch([version("x")]));
+    h.commitNow.mockResolvedValue({ planId: "pl", scheduledItemIds: ["i-fb", "i-x"] });
+    h.sendAllNow.mockResolvedValue({ planId: "pl", entries: entries("published") });
+    await mount("b1");
+    await click(button(/^Publish now$/));
+    await click(all("button").filter((b) => b.textContent === "Publish now").pop());
+    expect(h.commitNow).toHaveBeenCalledWith(expect.objectContaining({ timezone: "Europe/London" }));
   });
 
   it("says everything is published when every version went out", async () => {

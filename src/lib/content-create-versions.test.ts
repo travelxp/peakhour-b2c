@@ -17,6 +17,7 @@ import {
   schedulable,
   timeProblem,
   timeToUtc,
+  toLocalInput,
   toPageVersions,
   versionChannel,
   versionKeyOfChannel,
@@ -102,16 +103,36 @@ describe("what goes to the scheduler", () => {
 });
 
 describe("times", () => {
-  const now = new Date(2026, 11, 17, 15, 20);
-  it("offers tomorrow 9:00 and half an hour more for each further version", () => {
-    expect(defaultTime(0, now)).toBe("2026-12-18T09:00");
-    expect(defaultTime(2, now)).toBe("2026-12-18T10:00");
+  // 15:20 on 17 Dec in India = 09:50 UTC; the team clock is India time whatever zone this machine is in
+  const now = new Date("2026-12-17T09:50:00Z");
+  const IST = "Asia/Kolkata";
+  it("offers tomorrow 9:00 on the team clock and half an hour more for each further version", () => {
+    expect(defaultTime(0, now, IST)).toBe("2026-12-18T09:00");
+    expect(defaultTime(2, now, IST)).toBe("2026-12-18T10:00");
+  });
+  it("tomorrow is tomorrow on the TEAM's calendar, not the browser's", () => {
+    // 23:30 UTC on the 17th is already 05:00 on the 18th in India: tomorrow there is the 19th
+    expect(defaultTime(0, new Date("2026-12-17T23:30:00Z"), IST)).toBe("2026-12-19T09:00");
+    expect(defaultTime(0, new Date("2026-12-17T23:30:00Z"), "America/Los_Angeles")).toBe("2026-12-18T09:00");
   });
   it("refuses a time that has passed or is empty", () => {
-    expect(timeProblem("2026-12-17T10:00", now)).toMatch(/passed/);
-    expect(timeProblem("", now)).toMatch(/Pick/);
-    expect(timeProblem("2026-12-18T09:00", now)).toBeNull();
-    expect(timeToUtc("nonsense")).toBeNull();
+    expect(timeProblem("2026-12-17T10:00", now, IST)).toMatch(/passed/);
+    expect(timeProblem("", now, IST)).toMatch(/Pick/);
+    expect(timeProblem("2026-12-18T09:00", now, IST)).toBeNull();
+    expect(timeToUtc("nonsense", IST)).toBeNull();
+  });
+  it("saves the instant the person meant on the team clock, whatever zone the browser is in", () => {
+    expect(timeToUtc("2026-12-19T09:00", IST)).toBe("2026-12-19T03:30:00.000Z");
+    expect(timeToUtc("2026-12-19T09:00", "America/New_York")).toBe("2026-12-19T14:00:00.000Z");
+    expect(timeToUtc("2026-07-19T09:00", "America/New_York")).toBe("2026-07-19T13:00:00.000Z");
+    expect(timeToUtc("2026-12-19T09:00", "UTC")).toBe("2026-12-19T09:00:00.000Z");
+  });
+  it("reads a saved instant back onto the team clock, and round-trips", () => {
+    expect(toLocalInput(new Date("2026-12-19T03:30:00.000Z"), IST)).toBe("2026-12-19T09:00");
+    expect(timeToUtc(toLocalInput(new Date("2026-12-19T03:30:00.000Z"), IST), IST)).toBe("2026-12-19T03:30:00.000Z");
+  });
+  it("rejects a date that does not exist", () => {
+    expect(timeToUtc("2026-02-31T09:00", IST)).toBeNull();
   });
 });
 
@@ -144,15 +165,16 @@ describe("the words on the buttons", () => {
 });
 
 describe("reading the api's rows", () => {
+  const IST = "Asia/Kolkata";
   const now = new Date(2026, 11, 17, 10, 0);
   it("keeps the time the merchant chose for a channel across a re-read", () => {
-    const before = toPageVersions([dto()], now);
+    const before = toPageVersions([dto()], now, [], IST);
     const edited = [{ ...before[0]!, time: "2026-12-30T08:00" }];
-    expect(toPageVersions([dto()], now, edited)[0]!.time).toBe("2026-12-30T08:00");
+    expect(toPageVersions([dto()], now, edited, IST)[0]!.time).toBe("2026-12-30T08:00");
   });
   it("shows a scheduled version at the time it was scheduled for", () => {
-    const at = new Date(2026, 11, 25, 9, 30);
-    expect(toPageVersions([dto({ state: "scheduled", scheduledAt: at.toISOString() })], now)[0]!.time).toBe("2026-12-25T09:30");
+    const at = new Date("2026-12-25T04:00:00Z"); // 09:30 on the team clock (India time unless the business has set its own zone)
+    expect(toPageVersions([dto({ state: "scheduled", scheduledAt: at.toISOString() })], now, [], IST)[0]!.time).toBe("2026-12-25T09:30");
   });
 });
 

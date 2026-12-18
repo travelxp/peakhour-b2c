@@ -1,12 +1,15 @@
 "use client";
 
-import { setTeamTimeZone } from "@/lib/team-time-zone";
+import { holdTeamZoneFor, setTeamTimeZone, teamTimeZone, teamZoneFrom } from "@/lib/team-time-zone";
 import { useEffect, useRef, useState } from "react";
+import { deskKeys, useDeskSettings, useWaOrderOnlyOn } from "./use-desk-settings";
+
+export { deskKeys, useDeskSettings, useWaOrderOnlyOn };
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { deskTagsQuery } from "@/lib/nav-queries";
 import { useAuth } from "@/providers/auth-provider";
-import type { DeskNote, DeskSettings, DeskSettingsResponse, DeskTag, Priority, SavedView, SavedViewFilters, TeamMemberRef, ThreadAssignee, Viewer, WhatsappOrderOnly } from "@/lib/inbox-desk";
+import type { TeamZoneResponse, DeskNote, DeskSettings, DeskSettingsResponse, DeskTag, Priority, SavedView, SavedViewFilters, TeamMemberRef, ThreadAssignee, Viewer, WhatsappOrderOnly } from "@/lib/inbox-desk";
 import { PING_EVERY_MS, patchFromForm } from "@/lib/inbox-desk";
 import { chatAssistant, type Channel, type ChatAssistant } from "@/lib/inbox-view";
 
@@ -15,32 +18,35 @@ import { chatAssistant, type Channel, type ChatAssistant } from "@/lib/inbox-vie
 const BASE = "/v1/inbox-desk";
 const threadPath = (threadId: string) => `${BASE}/threads/${encodeURIComponent(threadId)}`;
 
-export const deskKeys = {
-  settings: (biz: string) => ["inbox-desk", "settings", biz] as const,
-  team: (org: string) => ["inbox-desk", "team", org] as const,
-  tags: (biz: string) => ["inbox-desk", "tags", biz] as const,
-  notes: (biz: string, threadId: string) => ["inbox-desk", "notes", biz, threadId] as const,
-  views: (biz: string) => ["inbox-desk", "views", biz] as const,
-};
-
-export function useDeskSettings() {
-  const { business } = useAuth();
+/**
+ * The team's clock: the zone every Inbox and Create time is shown in, and whether the answer is in. Order: the team-hours zone, the business's own saved zone, else India time.
+ * ★SET DURING RENDER on purpose: it is a derived constant the formatters read, and children of the pane must see the new zone in the same pass that learns it.
+ * ★`state` says what is known: "loading" until the settings answered, "failed" when they could not be read (a screen that makes a time out of a typed one must not guess the zone),
+ * "no-business" when there is no business to ask about. A zone is only set from an ANSWER, never from "not loaded yet"; a different business drops the held zone first.
+ */
+export type TeamClockState = "loading" | "ready" | "failed" | "no-business";
+export function useTeamClock(): { zone: string; ready: boolean; state: TeamClockState; /** The real business this clock is for, null when none is picked. */ businessKey: string | null; retry: () => void } {
+  const { business, isLoading: authLoading } = useAuth();
   const biz = business?._id ?? "none";
-  return useQuery({
-    queryKey: deskKeys.settings(biz),
-    queryFn: () => api.get<DeskSettingsResponse>(`${BASE}/settings`),
+  // ★ONLY the zone is read here (`/team-zone`), never the WhatsApp half of the settings: a failed Inbox read must not stop Create. Its own key, so the settings and the zone fail apart.
+  const q = useQuery({
+    queryKey: deskKeys.zone(biz),
+    queryFn: () => api.get<TeamZoneResponse>(`${BASE}/team-zone`),
     enabled: Boolean(business?._id),
     staleTime: 30_000,
   });
+  holdTeamZoneFor(biz);
+  // the zone returned is THIS business's own answer, never read back from the shared holder (a sibling must not be able to change what this hook returns)
+  const own = q.data ? teamZoneFrom(q.data.hoursTimeZone, q.data.businessTimeZone) : null;
+  if (own) setTeamTimeZone(own);
+  // while auth is still resolving there is no business YET: that is loading, not "no business"
+  const state: TeamClockState = !business?._id ? (authLoading ? "loading" : "no-business") : q.data ? "ready" : q.isError ? "failed" : "loading";
+  return { zone: own ?? teamTimeZone(), ready: state === "ready", state, businessKey: business?._id ?? null, retry: () => void q.refetch() };
 }
 
-/**
- * The zone every Inbox time is shown in: the business's own (its team-hours zone), else India time. ★SET DURING RENDER on purpose: it is a derived
- * constant the formatters below read, and children of the pane must see the new zone in the same pass that learns it.
- */
+/** The zone every Inbox time is shown in (see `useTeamClock`). */
 export function useTeamTimeZone(): string {
-  const zone = useDeskSettings().data?.settings?.hours?.timezone;
-  return setTeamTimeZone(zone);
+  return useTeamClock().zone;
 }
 
 /** Teammates a conversation can be assigned to (editors and above), and who "me" is. */
@@ -267,7 +273,8 @@ export function useSaveDeskSettings() {
   return useMutation({
     mutationFn: (form: Parameters<typeof patchFromForm>[0]) => api.put<{ settings: DeskSettings }>(`${BASE}/settings`, patchFromForm(form)),
     // returned, so the save settles only once the form has the saved values to show
-    onSuccess: () => qc.invalidateQueries({ queryKey: deskKeys.settings(biz) }),
+    // the team hours hold the team's zone: the clock Create and the Inbox are on is read again too
+    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: deskKeys.settings(biz) }), qc.invalidateQueries({ queryKey: deskKeys.zone(biz) })]),
   });
 }
 
@@ -290,15 +297,6 @@ export function useSetAiPause() {
     },
     onSettled: () => void qc.invalidateQueries({ queryKey: key }),
   });
-}
-
-/**
- * Whether "Order messages only" is on, so the assistant answers order requests (change address, cancel, refund, order questions) on WhatsApp but not other chats. null = the settings have not answered: say neither.
- * An older api without the field reads as off.
- */
-export function useWaOrderOnlyOn(): boolean | null {
-  const { data } = useDeskSettings();
-  return data ? data.whatsappOrderOnly?.on === true : null;
 }
 
 /** What may be said about the assistant on a chat of this channel, from the same settings read. */

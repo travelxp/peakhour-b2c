@@ -1,6 +1,6 @@
 "use client";
 
-import { useWaOrderOnlyOn } from "@/hooks/use-inbox-desk";
+import { useWaOrderOnlyOn } from "@/hooks/use-desk-settings";
 
 /** The Shopper assistant page's description. WhatsApp is named only once the settings have answered that "Order messages only" is off. */
 export function AssistantPageDescription() {

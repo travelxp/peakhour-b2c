@@ -31,6 +31,25 @@ describe("bestTimeLine", () => {
     expect(bestTimeLine(view(), "Asia/Kolkata")).toBe("Your best time on LinkedIn: Tue 7 pm (from your last 31 posts)");
   });
 
+  it("shows the time on the team's clock and never names UTC", () => {
+    const now = new Date("2026-12-17T08:00:00Z");
+    // the business has no zone of its own (UTC), the team works on India time: 8 am typical is 1:30 pm there, Tue 7 pm is Wed 12:30 am
+    const typical = view({ source: "typical", timezone: "UTC", label: "8 am", typical: [{ hour: 8, minute: 0 }], best: null });
+    expect(bestTimeLine(typical, "Asia/Kolkata", now)).toBe("Typical best time on LinkedIn: 1:30 pm");
+    const own = view({ timezone: "UTC", label: "Tue 7 pm", best: { dayOfWeek: 2, hour: 19 } });
+    expect(bestTimeLine(own, "Asia/Kolkata", now)).toBe("Your best time on LinkedIn: Wed 12:30 am (from your last 31 posts)");
+    expect(bestTimeLine(typical, "Asia/Kolkata", now)).not.toMatch(/UTC/);
+  });
+
+  it("Create names the clock in a few words, after the converted time", () => {
+    const now = new Date("2026-12-17T08:00:00Z");
+    const typical = view({ source: "typical", timezone: "UTC", label: "8 am", typical: [{ hour: 8, minute: 0 }], best: null });
+    expect(bestTimeLine(typical, "Asia/Kolkata", now, true)).toBe("Typical best time on LinkedIn: 1:30 pm India time");
+    expect(bestTimeLine(view({ timezone: "America/New_York" }), "America/New_York", now, true)).toBe("Your best time on LinkedIn: Tue 7 pm New York time (from your last 31 posts)");
+    // the calendar's own use is unchanged: no zone words
+    expect(bestTimeLine(typical, "Asia/Kolkata", now)).toBe("Typical best time on LinkedIn: 1:30 pm");
+  });
+
   it("never says 'from your last 0 posts'", () => {
     expect(bestTimeLine(view({ scoredPosts: 0 }))).toBe("Your best time on LinkedIn: Tue 7 pm");
   });

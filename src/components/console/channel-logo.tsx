@@ -15,7 +15,7 @@ export function ChannelLogo({ channel, showName = false, size = 16, className }:
   return (
     <span className={cn("inline-flex items-center gap-1.5", className)} data-slot="channel-logo" data-channel={entry.key}>
       {logo.kind === "file" ? (
-        <img src={logo.src} alt="" aria-hidden width={size} height={size} className="shrink-0" />
+        <img src={logo.src} alt="" aria-hidden width={size} height={size} className={cn("shrink-0", logo.invertOnDark && "dark:invert")} />
       ) : (
         <span className="inline-flex shrink-0" style={{ width: size, height: size, color: logo.kind === "component" ? channelColor(entry) : undefined }}>
           <logo.Icon className="size-full" />

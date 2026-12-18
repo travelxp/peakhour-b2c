@@ -1,6 +1,7 @@
 import { teamTimeZone } from "@/lib/team-time-zone";
 import { ApiError } from "@/lib/api";
-import { maskIdentifier } from "@/lib/mask-identifier";
+import { maskedPhone } from "@/lib/mask-identifier";
+import { channelOfThreadKey } from "@/lib/inbox-view";
 import { canReply } from "@/lib/wa-inbox-reply";
 import { DELETE_VISITOR_BODY, DELETE_VISITOR_CONFIRM, DELETE_VISITOR_TITLE, DELETE_VISITOR_TOAST } from "@/lib/storefront-handover";
 
@@ -229,12 +230,24 @@ export function actionError(e: unknown, whatFailed: string): string {
 }
 
 /**
- * Who a reply goes to, for the Send button's confirmation: the customer's name, else the end of their number with the rest hidden.
- * ★MASKED. The thread key holds the full number, and this sentence is read aloud to an agent's owner and shown in a prompt.
+ * Who a reply goes to, for the Send button's confirmation: the customer's name, else (a WhatsApp chat with a number in its key) the end of
+ * their number with the rest hidden, else "this customer". The conversation screen passes the name it already shows (`contactTitle`), so
+ * the confirmation and the header agree; this is the fallback when only the thread key is known.
+ * ★MASKED. The thread key holds the full number, and this sentence is read aloud to an agent's owner and shown in a prompt. Another
+ * app's id and a hashed chat id are never printed.
  */
 export function maskedCustomerLabel(contactName: string | null | undefined, threadId: string): string {
   const name = contactName?.trim();
   if (name) return name;
   const tail = threadId.split(":").slice(2).join(":");
-  return tail ? maskIdentifier(tail) : "this customer";
+  return (channelOfThreadKey(threadId) === "whatsapp" ? maskedPhone(tail) : null) ?? "this customer";
+}
+
+/**
+ * Who a Send confirmation names: the customer's name, else their masked number (so two unnamed chats differ), else the name the header
+ * shows ("Instagram contact"), else "this customer".
+ */
+export function confirmationName(customerName: string | null | undefined, displayName: string | undefined, threadId: string): string {
+  const masked = maskedCustomerLabel(customerName, threadId);
+  return masked !== "this customer" ? masked : displayName || masked;
 }

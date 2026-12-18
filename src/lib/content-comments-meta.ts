@@ -5,7 +5,7 @@ import { fromMeta, type CommentRow } from "@/lib/content-comments";
  * Loading Facebook and Instagram comments for the Comments queue. A business moderates ONE Page and ONE Instagram account: the
  * ones it saved (the api serves posts and comments for those only). First load: the newest posts, then comments for the posts
  * that have some, at most FIRST_LOAD_POSTS of them, about ten calls. Everything older comes through "Load older posts".
- * Calls run in parallel, never more than CONCURRENCY at once, and each settles on its own: one post whose comments fail costs
+ * Calls run in parallel: the first load reads up to FIRST_LOAD_POSTS posts' comments at once (one provider round: eight parallel requests over HTTP/2, accepted; the same number of calls as before, no extra); everything else (older posts, more comments) runs at most CONCURRENCY at once, and each settles on its own: one post whose comments fail costs
  * that post, not the channel. Pure of React so it is tested with a fake `EngagementApi`.
  */
 
@@ -68,14 +68,14 @@ type Chan = "facebook" | "instagram";
 interface Post { id: string; text?: string; commentCount?: number }
 
 /** Read comments for the posts in `posts` that have some, up to FIRST_LOAD_POSTS of them. */
-async function readPosts(eng: EngagementApi, channel: Chan, owner: Owner, posts: readonly Post[], seen: ReadonlySet<string>) {
+async function readPosts(eng: EngagementApi, channel: Chan, owner: Owner, posts: readonly Post[], seen: ReadonlySet<string>, limit: number = CONCURRENCY) {
   const fresh = posts.filter((p) => !seen.has(p.id));
   // a count of 0 means nothing to read; a post whose count the api does not give is read to find out
   const withComments = fresh.filter((p) => (p.commentCount ?? 1) > 0);
   const slots = withComments.slice(0, FIRST_LOAD_POSTS);
   const handled = new Set(slots.map((p) => p.id));
   for (const p of fresh) if ((p.commentCount ?? 1) <= 0) handled.add(p.id);
-  const pages = await mapSettled(slots, CONCURRENCY, (p): Promise<MetaCommentPage> => eng.comments(owner.id, p.id));
+  const pages = await mapSettled(slots, limit, (p): Promise<MetaCommentPage> => eng.comments(owner.id, p.id));
   const rows: CommentRow[] = [];
   const cursors: PostCursor[] = [];
   let failed = 0;
@@ -94,7 +94,8 @@ export async function loadMetaFeed(eng: EngagementApi, channel: Chan): Promise<M
   const owner = (await eng.owners())[0] ?? null;
   if (!owner) return { ...empty, owner: null };
   const posts = await eng.posts(owner.id, POSTS_STEP);
-  const r = await readPosts(eng, channel, owner, posts, new Set());
+  // the first load reads all FIRST_LOAD_POSTS at once: one provider round, not two (same number of calls)
+  const r = await readPosts(eng, channel, owner, posts, new Set(), FIRST_LOAD_POSTS);
   const unread = posts.some((p) => !r.handled.has(p.id));
   return { ...empty, owner, rows: r.rows, seen: [...r.handled], cursors: r.cursors, failed: r.failed, exhausted: posts.length < POSTS_STEP && !unread };
 }

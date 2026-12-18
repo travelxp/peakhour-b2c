@@ -92,7 +92,7 @@ function ArticlePanel({ s, v, bestTime }: { s: Session; v: PageVersion; bestTime
       {!locked && problems.length > 0 && <p role="alert" className="text-sm text-destructive-on-tint">{problems.join(" ")}</p>}
       {!locked && connected && (
         <div className="space-y-1">
-          <label htmlFor={`time-${v.platform}`} className="text-sm font-medium">Goes out</label>
+          <label htmlFor={`time-${v.platform}`} className="text-sm font-medium">Goes out <span className="font-normal text-muted-foreground">· {s.zone.name}</span></label>
           <input id={`time-${v.platform}`} type="datetime-local" value={v.time} onChange={(e) => s.setTime(v.platform, e.target.value)} className="block h-9 w-full max-w-64 rounded-md border bg-background px-2 text-sm" />
           {bestTime && <p className="text-xs text-muted-foreground">{bestTime}</p>}
         </div>
@@ -232,7 +232,7 @@ function PostPanel({ s, v, bestTime }: { s: Session; v: PageVersion; bestTime: s
 
       {!locked && (
         <div className="space-y-1">
-          <label htmlFor={`time-${v.platform}`} className="text-sm font-medium">Goes out</label>
+          <label htmlFor={`time-${v.platform}`} className="text-sm font-medium">Goes out <span className="font-normal text-muted-foreground">· {s.zone.name}</span></label>
           <input
             id={`time-${v.platform}`}
             type="datetime-local"

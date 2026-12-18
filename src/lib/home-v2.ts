@@ -161,8 +161,9 @@ export function selectTiles(i: TileInput): TileModel[] {
     }
     const pv = t.postViews;
     if (!storeConnected && pv && pv.now !== null) {
+      // a lower bound ("at least") cannot be compared with another window: no arrow, no change, no "from"
       const vd = cmp ? deltaOf(pv.now, pv.prev, {}) : undefined;
-      out.push({ key: "views", label: "Post views", href: "/dashboard/content/results", value: nf(pv.now, i.locale), ...arrowless(vd, cmp && pv.prev != null ? `from ${nf(pv.prev, i.locale)}` : undefined), ...(hasSeries(pv.series) ? { series: pv.series! } : {}) });
+      out.push({ key: "views", label: "Post views", href: "/dashboard/content/results", value: nf(pv.now, i.locale) + (pv.cut ? "+" : ""), ...(pv.cut ? {} : arrowless(vd, cmp && pv.prev != null ? `from ${nf(pv.prev, i.locale)}` : undefined)), ...(hasSeries(pv.series) ? { series: pv.series! } : {}) });
     }
   }
   return out.slice(0, 5);

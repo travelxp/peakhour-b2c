@@ -152,7 +152,7 @@ export interface HomeTilesWire {
   avgOrderMinor?: { now: number | null; prev: number | null };
   /** Daily, oldest first, `windowDays` entries ending today; `sales` and `orders` are null when there is no readable store. */
   series?: { sales: number[] | null; orders: number[] | null; leads: number[] };
-  postViews?: { now: number | null; prev: number | null; series: number[] | null; measuredPosts: number; reason: string | null };
+  postViews?: { now: number | null; prev: number | null; series: number[] | null; measuredPosts: number; /** More posts than Results reads: the number is "at least". */ cut?: boolean; reason: string | null };
   generatedAt: string;
 }
 

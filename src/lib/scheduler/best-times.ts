@@ -5,6 +5,8 @@
  */
 import { api } from "../api";
 import { channelDisplayName } from "./format";
+import { slotInZone, timeOfDayInZone } from "../zoned-time";
+import { zoneLabel } from "../team-time-zone";
 
 export interface BestTimeView {
   channel: string;
@@ -15,6 +17,10 @@ export interface BestTimeView {
   label: string | null;
   /** How many of the business's own posts the figure comes from. */
   scoredPosts: number;
+  /** The own best slot (0 = Sunday) on `timezone`'s clock; null for a typical figure. The api sends it; it lets the page show the time on the team's clock. */
+  best?: { dayOfWeek: number; hour: number } | null;
+  /** The channel's typical times of day on `timezone`'s clock, in the api's order. */
+  typical?: Array<{ hour: number; minute: number }>;
 }
 
 export interface BestTimesResponse {
@@ -32,15 +38,24 @@ export const bestTimes = {
  * "Your best time on LinkedIn: Tue 7 pm (from your last 31 posts)", or "Typical best time on LinkedIn: 8 am" while the business has no repeat history of its own.
  * Null when there is nothing to say (a channel that keeps no best time). PURE.
  */
-export function bestTimeLine(view: BestTimeView | undefined, composerTimezone?: string): string | null {
+export function bestTimeLine(view: BestTimeView | undefined, shownZone?: string, now: Date = new Date(), nameZone = false): string | null {
   if (!view || !view.label) return null;
-  // the label is on the BUSINESS's clock; when the composer shows another zone, say whose clock it is so nobody reads it in the wrong one
-  const clock = view.timezone && composerTimezone && view.timezone !== composerTimezone ? `, ${view.timezone.replace(/_/g, " ")} time` : "";
+  // The api works the time out on the business's clock. It is shown on the TEAM's clock (`shownZone`), converted here, so the line never names a zone or reads in the wrong one.
+  let label = view.label;
+  let clock = "";
+  if (shownZone && view.timezone && view.timezone !== shownZone) {
+    if (view.source === "own" && view.best) label = slotInZone(view.best, view.timezone, shownZone, now);
+    else if (view.source === "typical" && view.typical?.[0]) label = timeOfDayInZone(view.typical[0], view.timezone, shownZone, now);
+    // an answer without the numbers cannot be converted: say whose clock it is rather than let it be read on the wrong one
+    else clock = `, ${view.timezone.replace(/_/g, " ")} time`;
+  }
+  // Create says whose clock it is in a few words ("India time") so nobody has to convert
+  if (nameZone && shownZone && !clock) label = `${label} ${zoneLabel(shownZone)}`;
   const name = channelDisplayName(view.channel);
   if (view.source === "own") {
-    if (!Number.isInteger(view.scoredPosts) || view.scoredPosts < 1) return `Your best time on ${name}: ${view.label}${clock}`;
+    if (!Number.isInteger(view.scoredPosts) || view.scoredPosts < 1) return `Your best time on ${name}: ${label}${clock}`;
     const posts = view.scoredPosts === 1 ? "your last post" : `your last ${view.scoredPosts} posts`;
-    return `Your best time on ${name}: ${view.label} (from ${posts}${clock})`;
+    return `Your best time on ${name}: ${label} (from ${posts}${clock})`;
   }
-  return `Typical best time on ${name}: ${view.label}${clock}`;
+  return `Typical best time on ${name}: ${label}${clock}`;
 }

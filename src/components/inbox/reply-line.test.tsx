@@ -27,12 +27,14 @@ let root: Root | null = null;
 let host: HTMLElement;
 let store: ReturnType<typeof createComposerStore>;
 let deskHours: unknown = null;
+let listRows: object[] = [];
 let settings: { whatsappOrderOnly: { on: boolean; keepOtherChatsOut: boolean; autoAddressChanges: boolean } };
 
 const kept = new Map<string, string>();
 beforeEach(() => {
   kept.clear();
   deskHours = null;
+  listRows = [];
   Object.defineProperty(window, "localStorage", { configurable: true, value: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) } });
   settings = { whatsappOrderOnly: { on: false, keepOtherChatsOut: false, autoAddressChanges: false } };
   window.matchMedia ??= ((q: string) => ({ matches: false, media: q, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia;
@@ -53,15 +55,17 @@ const messages = [{ role: "user", content: WORDS, timestamp: "2026-12-17T12:14:0
 const wa = (over: object = {}) => ({ threadId: TID, channel: "whatsapp", contactName: "Lakshmi R.", status: "active", needsYou: false, messages, replyWindowEndsAt: new Date(Date.now() + 10 * 60 * MIN).toISOString(), ...over });
 
 type Thread = Record<string, unknown>;
-async function open(thread: Thread, role = "owner") {
+async function open(thread: Thread, role = "owner", hang = false) {
   let current = thread;
   h.get.mockImplementation((path: string) => {
     const p = String(path);
-    if (p.endsWith(encodeURIComponent(String(current.threadId)))) return Promise.resolve({ conversation: current, thread: current, ...current });
+    if (p.endsWith(encodeURIComponent(String(current.threadId)))) return hang ? new Promise(() => {}) : Promise.resolve({ conversation: current, thread: current, ...current });
+    if (p.includes("/v1/inbox-desk/team-zone")) return Promise.resolve({ hoursTimeZone: (deskHours as { timezone?: string } | null)?.timezone ?? null, businessTimeZone: null });
     if (p.includes("/v1/inbox-desk/settings")) return Promise.resolve({ settings: { aiPaused: false, hours: deskHours }, ...settings, whatsappOrderOnlyCopy: { title: "T", on: "on", off: "off", keepOutTitle: "k", keepOut: "k", note: "n" } });
     if (p.includes("members")) return Promise.resolve({ members: [{ userId: "u2", name: "Joseph", email: "j@x.com" }] });
     // the lists answer (empty) so a re-read after a write settles; anything else never does
-    if (p.includes("storefront-chats") || /conversations(\?|$)/.test(p)) return Promise.resolve({ conversations: [], chats: [], items: [] });
+    if (p.includes("storefront-chats")) return Promise.resolve({ conversations: [], chats: [], items: [], nextCursor: null });
+    if (/conversations(\?|$)/.test(p)) return Promise.resolve({ conversations: listRows, chats: [], items: [], nextCursor: null });
     return new Promise(() => {});
   });
   store = createComposerStore();
@@ -71,7 +75,7 @@ async function open(thread: Thread, role = "owner") {
   root = createRoot(host);
   const render = () => root!.render(<QueryClientProvider client={client}><ConversationsPane role={role} selected={String(thread.threadId)} onSelect={() => {}} composerStore={store} /></QueryClientProvider>);
   act(render);
-  for (let i = 0; i < 400 && !host.querySelector('[data-testid="reply-area"]'); i++) await act(async () => void (await new Promise((r) => setTimeout(r, 10))));
+  for (let i = 0; i < (hang ? 20 : 400) && !host.querySelector('[data-testid="reply-area"]'); i++) await act(async () => void (await new Promise((r) => setTimeout(r, 10))));
   await flush();
   return { change: async (next: Thread) => { current = next; act(() => void client.invalidateQueries({ queryKey: ["wa-thread"] })); await flush(); } };
 }
@@ -190,6 +194,64 @@ describe("the reply time shows only in the last 2 hours", () => {
     await open(wa({ threadId: `instagram:111:${"b".repeat(32)}`, channel: "instagram", replyWindowEndsAt: new Date(Date.now() - MIN).toISOString() }));
     expect(area().textContent).toContain("The 24-hour reply time is over. You can reply when they write again.");
     expect(area().querySelector("textarea")).toBeNull();
+  });
+});
+
+describe("the header name of a conversation that is not in the list", () => {
+  const header = () => host.querySelector("h2")?.textContent;
+  it("an unnamed Instagram chat opened from a link (not in the list, e.g. while the list is on WhatsApp) never reads 'WhatsApp contact'", async () => {
+    await open(wa({ threadId: `instagram:111:${"b".repeat(32)}`, channel: "instagram", contactName: null }));
+    expect(header()).toBe("Instagram contact");
+  });
+  it("an unnamed Messenger chat reads Messenger contact, and a hash is never the name", async () => {
+    await open(wa({ threadId: `messenger:111:${"8ba3ced6b74326aec9f6877bfc4c0fa1"}`, channel: "messenger", contactName: null }));
+    expect(header()).toBe("Messenger contact");
+    expect(host.textContent).not.toContain("8ba3ced6b74326aec9f6877bfc4c0fa1");
+  });
+  it("a deep-linked Instagram chat never flashes 'WhatsApp contact' while its thread is still loading", async () => {
+    await open(wa({ threadId: `instagram:111:${"b".repeat(32)}`, channel: "instagram", contactName: null }), "owner", true);
+    expect(header()).toBe("Instagram contact");
+  });
+  it("a deep-linked WhatsApp chat with a number shows it masked, before and after the thread loads", async () => {
+    const t = wa({ threadId: "whatsapp:111:919800000678", contactName: null });
+    await open(t, "owner", true);
+    expect(header()).toBe("•••••••••678");
+    act(() => root!.unmount());
+    root = null;
+    host.remove();
+    await open(t);
+    expect(header()).toBe("•••••••••678");
+    const send = [...host.querySelectorAll("[data-agent-confirm]")].map((e) => e.getAttribute("data-agent-confirm"));
+    expect(send).toEqual(expect.arrayContaining([expect.stringContaining("Sends this reply to •••••••••678")]));
+  });
+  it("the thread has no name but the list row does: the header and the Send confirmation both read the row's name", async () => {
+    const t = wa({ threadId: "whatsapp:111:919800000678", contactName: null });
+    listRows = [{ threadId: "whatsapp:111:919800000678", waId: "919800000678", contactName: "Asha", channel: "whatsapp", status: "active", updatedAt: "2026-12-17T10:00:00Z", lastInboundAt: null, preview: "hi" }];
+    await open(t);
+    for (let i = 0; i < 10 && header() !== "Asha"; i++) await flush();
+    expect(header()).toBe("Asha");
+    const send = [...host.querySelectorAll("[data-agent-confirm]")].map((e) => e.getAttribute("data-agent-confirm"));
+    expect(send).toEqual(expect.arrayContaining([expect.stringContaining("Sends this reply to Asha")]));
+  });
+  it("an unnamed row with a number and a hashed key: the list, the header and the confirmation show the same masked number", async () => {
+    const key = `whatsapp:111:${"8ba3ced6b74326aec9f6877bfc4c0fa1"}`;
+    listRows = [{ threadId: key, waId: "919800000678", contactName: null, channel: "whatsapp", status: "active", updatedAt: "2026-12-17T10:00:00Z", lastInboundAt: null, preview: "hi" }];
+    await open(wa({ threadId: key, contactName: null }));
+    for (let i = 0; i < 10 && header() !== "•••••••••678"; i++) await flush();
+    expect(header()).toBe("•••••••••678");
+    expect(host.querySelector("ul, [role=list]")?.textContent ?? host.textContent).toContain("•••••••••678");
+    const send = [...host.querySelectorAll("[data-agent-confirm]")].map((e) => e.getAttribute("data-agent-confirm"));
+    expect(send).toEqual(expect.arrayContaining([expect.stringContaining("Sends this reply to •••••••••678")]));
+  });
+  it("an unnamed WhatsApp chat with a hashed id reads WhatsApp contact; one with a number reads it masked", async () => {
+    await open(wa({ threadId: `whatsapp:111:${"8ba3ced6b74326aec9f6877bfc4c0fa1"}`, contactName: null }));
+    expect(header()).toBe("WhatsApp contact");
+  });
+  it("the Send confirmation names the same person as the header", async () => {
+    await open(wa({ threadId: `whatsapp:111:${"8ba3ced6b74326aec9f6877bfc4c0fa1"}`, contactName: null }));
+    const send = [...host.querySelectorAll("[data-agent-confirm]")].map((e) => e.getAttribute("data-agent-confirm"));
+    expect(send.length).toBeGreaterThan(0);
+    expect(send).toEqual(expect.arrayContaining([expect.stringContaining("WhatsApp contact")]));
   });
 });
 

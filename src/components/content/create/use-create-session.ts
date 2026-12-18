@@ -8,7 +8,9 @@ import { contentCreate, type CreateBatchDto, type VersionEditDto } from "@/lib/a
 import { recommendPlatforms, repurpose, type PlatformRecommendation, type RepurposeQuoteTokens } from "@/lib/api/repurpose";
 import { xApi } from "@/lib/api/x";
 import { scheduler } from "@/lib/scheduler/client";
-import { detectTimezone } from "@/lib/scheduler/format";
+import { useTeamClock } from "@/hooks/use-inbox-desk";
+import { zoneLabel } from "@/lib/team-time-zone";
+import { toWallInput, wallToInstant } from "@/lib/zoned-time";
 import { commitNow, isRefusal, refreshQueued, sendAllNow, sendNow, settlePolling, type NowEntry } from "@/lib/scheduler/publish-now";
 import { createKeyKeeper } from "@/lib/scheduler/idempotency-key";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
@@ -64,6 +66,8 @@ export interface Session {
   batchId: string | null;
   loadError: { message: string; retry: () => void } | null;
   loading: boolean;
+  /** The team clock every time on the page is on: "India time" and its zone name. */
+  zone: { name: string; id: string; state: "loading" | "ready" | "failed" | "no-business"; retry: () => void };
   curHash: string;
   stale: PageVersion[];
   fit: { rows: FitRow[]; recommendations: PlatformRecommendation[]; platformFitId: string | undefined; pending: boolean; failed: boolean };
@@ -126,7 +130,7 @@ function writeSent(batch: string, sent: SentMap) {
 /** The api's words for a refused call, else ours. */
 const say = (e: unknown, fallback: string): string => (e instanceof Error && e.message ? e.message.replace(/[.\s]+$/, "") : fallback);
 
-function originalOf(text: string, channel: ComposeChannel | null, now: Date): PageVersion | null {
+function originalOf(text: string, channel: ComposeChannel | null, now: Date, zone: string): PageVersion | null {
   if (!channel) return null;
   return {
     platform: channel,
@@ -146,12 +150,18 @@ function originalOf(text: string, channel: ComposeChannel | null, now: Date): Pa
     blog: null,
     dirty: false,
     savedText: text,
-    time: defaultTime(0, now),
+    time: defaultTime(0, now, zone),
   };
 }
 
 export function useCreateSession({ seedText, batchParam, onBatch, channel }: { seedText: string; batchParam: string | null; onBatch: (id: string | null) => void; channel?: string | null }): Session {
   const qc = useQueryClient();
+  // The team clock (set during render). ★Nothing that turns a time into a wall string runs before the zone is KNOWN: a time written in a guessed zone and read in the real one would be hours off.
+  const { zone, ready: zoneReady, state: zoneState, retry: retryZone, businessKey: bizKey } = useTeamClock();
+  // ★THIS page's own zone, handed to everything that turns a time into an instant (Schedule, Publish, the commit body). It is never read back from the shared holder, which a sibling
+  // rendering with no business could reset: a time is committed in the zone this page was shown it in.
+  const zoneRef = useRef(zone);
+  zoneRef.current = zone;
   const viewerNote = useRoleNote("edit", "write, schedule or publish");
   const nowRef = useRef(new Date());
   const [orig, setOrig] = useState<PageVersion | null>(null);
@@ -211,7 +221,7 @@ export function useCreateSession({ seedText, batchParam, onBatch, channel }: { s
   // ── an existing draft ──
   const batchQuery = useQuery({
     queryKey: ["content-create-batch", batchParam],
-    enabled: !!batchParam && madeHere !== batchParam && left !== batchParam,
+    enabled: zoneReady && !!batchParam && madeHere !== batchParam && left !== batchParam,
     staleTime: 0,
     gcTime: 0,
     retry: false,
@@ -219,7 +229,7 @@ export function useCreateSession({ seedText, batchParam, onBatch, channel }: { s
   });
   const latest = useQuery({
     queryKey: ["content-create-latest"],
-    enabled: !batchParam && !batchId && seedText === "",
+    enabled: zoneReady && !batchParam && !batchId && seedText === "",
     staleTime: 60_000,
     retry: false,
     queryFn: () => contentCreate.latest(),
@@ -227,7 +237,7 @@ export function useCreateSession({ seedText, batchParam, onBatch, channel }: { s
 
   const hydrate = useCallback((dto: CreateBatchDto, keepTimes: boolean) => {
     if (!dto.create) return;
-    const mapped = toPageVersions(dto.create.versions, nowRef.current, keepTimes ? [...(orig ? [orig] : []), ...versions] : []);
+    const mapped = toPageVersions(dto.create.versions, nowRef.current, keepTimes ? [...(orig ? [orig] : []), ...versions] : [], zoneRef.current);
     const o = mapped.find((v) => v.original) ?? null;
     setOrig(o);
     setVersions(mapped.filter((v) => !v.original));
@@ -244,21 +254,56 @@ export function useCreateSession({ seedText, batchParam, onBatch, channel }: { s
   }, [orig, versions]);
 
   useEffect(() => {
-    if (hydrated.current || !batchQuery.data || batchQuery.data.id === left) return;
+    if (!zoneReady || hydrated.current || !batchQuery.data || batchQuery.data.id === left) return;
     hydrated.current = true;
     // this page wrote the batch itself (the address only caught up): what is on screen is newer than the read
     if (orig && batchId === batchQuery.data.id) return;
     if (batchQuery.data.create) hydrate(batchQuery.data, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per read; orig and batchId are only consulted at that moment
-  }, [batchQuery.data, hydrate]);
+  }, [batchQuery.data, hydrate, zoneReady]);
 
   // the original on screen, for the channel it goes out on
   const batchOrigChannel = orig && batchId ? orig.platform : null;
   const origChannel: ComposeChannel | null = (batchOrigChannel ? asComposeChannel(batchOrigChannel) : null) ?? originalChannel(connected, channel);
   useEffect(() => {
-    if (orig || batchParam || !origChannel) return;
-    setOrig(originalOf(text, origChannel, nowRef.current));
-  }, [orig, batchParam, origChannel, text]);
+    if (!zoneReady || orig || batchParam || !origChannel) return;
+    setOrig(originalOf(text, origChannel, nowRef.current, zoneRef.current));
+  }, [zoneReady, orig, batchParam, origChannel, text]);
+  // The team's zone changed after times were typed (its hours were saved elsewhere): each time keeps the INSTANT it named and is shown on the new clock.
+  // ★The first answer is ADOPTED, never converted from: times made before it do not exist (nothing is made until the zone is known). Times are reset ONLY when the business really changes
+  // (a different real business id), to that business's own first times; a business that is briefly missing and comes back is the same business and keeps every time. A version already
+  // scheduled or published is never reset (its time is what was committed); a zone change only re-shows its instant.
+  const heldZone = useRef<string | null>(null);
+  const resetTimes = useRef(false);
+  const lastBiz = useRef<string | null>(bizKey);
+  useEffect(() => {
+    if (bizKey === null) return;
+    if (lastBiz.current !== null && lastBiz.current !== bizKey) {
+      resetTimes.current = true;
+      heldZone.current = null;
+    }
+    lastBiz.current = bizKey;
+  }, [bizKey]);
+  useEffect(() => {
+    if (!zoneReady) return;
+    const from = heldZone.current;
+    heldZone.current = zone;
+    if (resetTimes.current) {
+      resetTimes.current = false;
+      const again = (t: PageVersion, i: number): PageVersion => (isLocked(t.state) ? t : { ...t, time: defaultTime(i, new Date(), zone) });
+      setOrig((o) => (o ? again(o, 0) : o));
+      setVersions((vs) => vs.map((v, i) => again(v, i + 1)));
+      return;
+    }
+    if (from === null || from === zone) return;
+    // a scheduled or published version too: it keeps the instant it was committed at and is only shown on the new clock
+    const move = (t: PageVersion): PageVersion => {
+      const iso = wallToInstant(t.time, from);
+      return iso ? { ...t, time: toWallInput(new Date(iso), zone) } : t;
+    };
+    setOrig((o) => (o ? move(o) : o));
+    setVersions((vs) => vs.map(move));
+  }, [zone, zoneReady, bizKey]);
   const original: PageVersion | null = useMemo(() => (orig ? { ...orig, text } : null), [orig, text]);
   const all = useMemo(() => (original ? [original, ...versions] : versions), [original, versions]);
   const curHash = useMemo(() => originalHash(text), [text]);
@@ -451,7 +496,7 @@ export function useCreateSession({ seedText, batchParam, onBatch, channel }: { s
     qc.setQueryData(["content-create-batch", id], dto);
     if (!dto.create) return dto;
     loadedAt.current = dto.create.updatedAt;
-    const mapped = toPageVersions(dto.create.versions, nowRef.current, [...(live.current.orig ? [live.current.orig] : []), ...live.current.versions]);
+    const mapped = toPageVersions(dto.create.versions, nowRef.current, [...(live.current.orig ? [live.current.orig] : []), ...live.current.versions], zoneRef.current);
     const serverOrig = mapped.find((v) => v.original) ?? null;
     setVersions((cur) =>
       mapped
@@ -639,12 +684,12 @@ export function useCreateSession({ seedText, batchParam, onBatch, channel }: { s
         targets.map(async (v) => {
           const ch = asComposeChannel(v.platform);
           const name = versionName(v.platform);
-          const when = timeToUtc(v.time);
-          const wrong = v.blog ? (blogProblems(v)[0] ?? timeProblem(v.time, new Date())) : ch ? (problems(v)[0] ?? timeProblem(v.time, new Date())) : "That channel cannot be sent from here.";
+          const when = timeToUtc(v.time, zoneRef.current);
+          const wrong = v.blog ? (blogProblems(v)[0] ?? timeProblem(v.time, new Date(), zoneRef.current)) : ch ? (problems(v)[0] ?? timeProblem(v.time, new Date(), zoneRef.current)) : "That channel cannot be sent from here.";
           if ((!ch && !v.blog) || !when || wrong) return void failed.push({ name, why: wrong ?? "Pick a date and time." });
           // an article goes through the site's own publisher with its title and body; every post through its channel's entry
           const channels = v.blog ? blogChannelEntry(v) : versionChannel(ch!, v, author);
-          const body: CommitPlanRequest = { title: postTitle(v.text), source: sourceFor(v, id), channels, staggerStrategy: "synchronized", canonicalScheduledAtUtc: when, timezone: detectTimezone() };
+          const body: CommitPlanRequest = { title: postTitle(v.text), source: sourceFor(v, id), channels, staggerStrategy: "synchronized", canonicalScheduledAtUtc: when, timezone: zoneRef.current };
           const keeper = keeperFor(scheduleKeys, v.platform);
           try {
             const plan = await scheduler.commitPlan(body, { idempotencyKey: keeper.keyFor(body) });
@@ -721,7 +766,7 @@ export function useCreateSession({ seedText, batchParam, onBatch, channel }: { s
       const key = targets.map((v) => v.platform).join("+");
       let plan;
       try {
-        plan = await commitNow({ fingerprint: JSON.stringify(channels), keeper: keeperFor(nowKeys, key), title: postTitle(targets[0]!.text), source: sourceFor(targets[0]!, id), channels });
+        plan = await commitNow({ fingerprint: JSON.stringify(channels), keeper: keeperFor(nowKeys, key), title: postTitle(targets[0]!.text), source: sourceFor(targets[0]!, id), channels, timezone: zoneRef.current });
       } catch (e) {
         // ★A commit whose reply was lost may have been made: its key is KEPT (here and for any retry of one of these channels), so the same press again replays that commit and never makes a second post
         if (isRefusal(e)) unconfirmed.current.delete(key);
@@ -895,7 +940,7 @@ export function useCreateSession({ seedText, batchParam, onBatch, channel }: { s
     setTextState("");
   }
 
-  const loadingNow = !!batchParam && madeHere !== batchParam && left !== batchParam && batchQuery.isPending;
+  const loadingNow = zoneState === "loading" || (!!batchParam && madeHere !== batchParam && left !== batchParam && batchQuery.isPending);
   // the actions read this ref (their closures are older than the render that finished loading)
   loadingRef.current = loadingNow;
   const continueDraft = !batchId && !batchParam && latest.data?.draft && text.trim() === "" ? { id: latest.data.draft.id, versions: latest.data.draft.versions } : null;
@@ -912,6 +957,7 @@ export function useCreateSession({ seedText, batchParam, onBatch, channel }: { s
     batchId,
     loadError,
     loading: loadingNow,
+    zone: { name: zoneLabel(zone), id: zone, state: zoneState, retry: retryZone },
     curHash,
     stale,
     fit: { rows, recommendations: fitQuery.data?.recommendations ?? [], platformFitId: fitQuery.data?.platformFitId, pending: fitQuery.isFetching, failed: fitQuery.isError },
