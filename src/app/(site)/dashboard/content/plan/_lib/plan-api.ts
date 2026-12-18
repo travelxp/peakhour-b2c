@@ -81,6 +81,14 @@ export interface PlanInputs {
   inputs: Array<{ key: "customer_questions" | "goal_and_growth" | "news_and_trends" | "posts_and_store"; detail: string }>;
 }
 
+/** One holiday of the business: the ideas made for its next date, and the best one to open (api GET /plan/holidays). */
+export interface HolidayIdeaStat {
+  key: string;
+  date: string;
+  ideaCount: number;
+  firstIdeaId: string | null;
+}
+
 export interface PlanRecord {
   key: string;
   kind: "idea" | "draft" | "repurposed" | "post";
@@ -116,6 +124,7 @@ export const planKeys = {
   quote: ["pipeline-ideas", "plan", "week-quote"] as const,
   board: (f: { kept: boolean; stuck: boolean; q: string }) => ["pipeline-ideas", "plan", "board", f] as const,
   setAside: ["pipeline-ideas", "plan", "set-aside"] as const,
+  holidays: ["pipeline-ideas", "plan", "holidays"] as const,
   all: ["pipeline-ideas", "plan"] as const,
 };
 
@@ -129,6 +138,7 @@ export const planApi = {
   quote: () => api.get<{ action: string; peaks: number }>("/v1/content/plan/week/quote"),
   skipped: () => api.get<PlanSkipped>("/v1/content/plan/skipped?days=7"),
   inputs: () => api.get<PlanInputs>("/v1/content/plan/inputs"),
+  holidays: () => api.get<{ events: HolidayIdeaStat[] }>("/v1/content/plan/holidays").then((r) => r.events),
   board: (f: { kept: boolean; stuck: boolean; q: string }) => {
     const p = new URLSearchParams();
     if (f.kept) p.set("kept", "1");

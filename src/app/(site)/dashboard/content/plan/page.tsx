@@ -25,6 +25,7 @@ import { useAuth } from "@/providers/auth-provider";
 import { CONTENT_CALENDAR, CONTENT_CREATE } from "@/lib/content-nav";
 import { formatRelative } from "@/lib/scheduler/format";
 import { comingUp, fromStudio, type SeasonalEventRow } from "@/lib/plan-ideas";
+import { comingUpIdeaWord, holidayIdeasOf } from "./_lib/holiday-ideas";
 import { GOAL_LABEL, GOAL_SHORT, STAGE_WORD, planApi, planKeys, type PlanIdeaRow, type PlanWeek, type WeekGoal } from "./_lib/plan-api";
 import { useAutoWrite } from "@/components/content/auto-write-card";
 import { usePlanCadence } from "./_lib/use-plan-cadence";
@@ -338,6 +339,8 @@ function ComingUp({ orgId, businessId }: { orgId?: string; businessId?: string }
     enabled: !!orgId && !!businessId,
     staleTime: 60_000,
   });
+  // The same counts as the Holidays page. A failed read says so on the row; it is never shown as "no idea yet".
+  const ideaStats = useQuery({ queryKey: planKeys.holidays, queryFn: planApi.holidays, enabled: !!orgId && !!businessId, staleTime: 30_000, retry: false });
   const upcoming = useMemo(() => comingUp(orgQuery.data?.taxonomy?.seasonalEvents ?? [], new Date()), [orgQuery.data]);
   return (
     <Card id="plan-coming" title="Coming up" aside={<>next 60 days · <Link className="underline" href="/dashboard/content/plan/holidays">All dates</Link></>}>
@@ -350,7 +353,10 @@ function ComingUp({ orgId, businessId }: { orgId?: string; businessId?: string }
       ) : (
         <ul className="divide-y">
           {upcoming.map((u) => (
-            <li key={u.name} className="py-2 text-sm"><b className="font-medium">{u.name}</b><span className="block text-muted-foreground">{u.when}</span></li>
+            <li key={u.key} className="py-2 text-sm">
+              <b className="font-medium">{u.name}</b>
+              <span className="block text-muted-foreground">{[u.when, ideaStats.isPending ? null : comingUpIdeaWord(holidayIdeasOf(ideaStats.data, ideaStats.isError, u.key))].filter(Boolean).join(" · ")}</span>
+            </li>
           ))}
         </ul>
       )}

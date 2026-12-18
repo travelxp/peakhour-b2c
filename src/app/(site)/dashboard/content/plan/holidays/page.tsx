@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/providers/auth-provider";
 import { api, ApiError } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
@@ -53,6 +55,8 @@ import { GetIdeasBox } from "../_components/get-ideas-box";
 import { PlanTabs } from "../_components/plan-tabs";
 import { useRoleNote } from "@/hooks/use-role-abilities";
 import { withHolidayFields, type SeasonalEventType } from "./seasonal-event-wire";
+import { planApi, planKeys } from "../_lib/plan-api";
+import { holidayIdeasOf, holidayKey, ideaCountWord, openIdeaHref, type HolidayIdeas } from "../_lib/holiday-ideas";
 
 // ── Types ───────────────────────────────────────────────────────
 
@@ -377,6 +381,8 @@ export default function SeasonalEventsPage() {
   }, [org?._id]);
 
   const events = orgDetails?.taxonomy?.seasonalEvents ?? [];
+  // How many ideas each date has and the best one to open: one read for the whole list. A failed read is shown as a failure, never as "No idea yet".
+  const ideaStats = useQuery({ queryKey: planKeys.holidays, queryFn: planApi.holidays, enabled: !!org?._id, staleTime: 30_000, retry: false });
 
   async function persistEvents(next: SeasonalEvent[], successMessage: string) {
     try {
@@ -482,6 +488,13 @@ export default function SeasonalEventsPage() {
         </div>
       ) : null}
 
+      {ideaStats.isError && indexedEvents.length > 0 ? (
+        <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
+          Couldn&apos;t load how many ideas each date has. Nothing was changed.
+          <Button size="sm" variant="outline" onClick={() => void ideaStats.refetch()}>Try again</Button>
+        </div>
+      ) : null}
+
       {indexedEvents.length === 0 ? (
         <div className="rounded-lg border border-dashed bg-card p-8 text-center">
           <CalendarDays className="mx-auto h-8 w-8 text-muted-foreground/40" />
@@ -550,6 +563,7 @@ export default function SeasonalEventsPage() {
                 key={eventKey(e)}
                 event={e}
                 dateInfo={dateInfo}
+                ideas={ideaStats.isPending ? null : holidayIdeasOf(ideaStats.data, ideaStats.isError, holidayKey(e))}
                 onEdit={() => openEditor(originalIndex)}
                 onDelete={() => setDeleteIndex(originalIndex)}
                 onGetIdeas={(btn) => { ideasBtn.current = btn; setIdeasFor(eventKey(e)); }}
@@ -609,6 +623,7 @@ export default function SeasonalEventsPage() {
 function EventRow({
   event,
   dateInfo,
+  ideas,
   onEdit,
   onDelete,
   onGetIdeas,
@@ -620,6 +635,8 @@ function EventRow({
 }: {
   event: SeasonalEvent;
   dateInfo: EventDateInfo;
+  /** null while the idea counts load */
+  ideas: HolidayIdeas | null;
   onEdit: () => void;
   onDelete: () => void;
   onGetIdeas: (button: HTMLElement) => void;
@@ -705,15 +722,20 @@ function EventRow({
             </Badge>
           ) : null}
         </div>
-        {event.relevance ? (
+        {event.relevance || (ideas && ideas.state !== "unknown" && canGetIdeas(event)) ? (
           <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
+            {ideas?.state === "ideas" ? <span className="font-medium text-foreground">{ideaCountWord(ideas.count)}</span> : ideas?.state === "none" && canGetIdeas(event) ? "No idea yet" : null}
+            {(ideas?.state === "ideas" || (ideas?.state === "none" && canGetIdeas(event))) && event.relevance ? " · " : null}
             {event.relevance}
           </p>
         ) : null}
       </div>
 
       <div className="flex shrink-0 items-center gap-1">
-        {canGetIdeas(event) ? (
+        {ideas?.state === "ideas" ? (
+          <Button asChild size="sm" variant="outline"><Link href={openIdeaHref(ideas.ideaId)} aria-label={`Open idea for ${event.name}`}>Open idea</Link></Button>
+        ) : null}
+        {canGetIdeas(event) && (ideas?.state !== "ideas" || ideasOpen) ? (
           <Button size="sm" variant="outline" disabled={!!ideasNote || ideasBusy} title={ideasNote ?? undefined} aria-expanded={ideasOpen} aria-label={`Get ideas for ${event.name}`} onClick={(e) => onGetIdeas(e.currentTarget)}>
             Get ideas<ActionCostShort action="contentIdeas" prefix=" · " />
           </Button>
@@ -752,6 +774,7 @@ function EventRow({
       onBusy={onIdeasBusy}
       label={`Get ideas for ${event.name}`}
       fixedTopic={`${event.name}${dateInfo.primary ? `, ${dateInfo.primary}` : ""}`}
+      forEventKey={holidayKey(event)}
       intro="Peakhour looks at this date, your goal, your products and customer questions, then adds up to 7 ideas to Ideas. Nothing is written or posted."
       returnFocusTo={ideasReturn}
     />

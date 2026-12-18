@@ -24,6 +24,7 @@ export function GetIdeasBox({
   onClose,
   label,
   fixedTopic,
+  forEventKey,
   intro,
   returnFocusTo,
   onBusy,
@@ -33,6 +34,8 @@ export function GetIdeasBox({
   onBusy?: (busy: boolean) => void;
   label: string;
   fixedTopic?: string;
+  /** A holiday row's key: the api links every idea of this run to that date. */
+  forEventKey?: string;
   intro?: string;
   returnFocusTo?: React.RefObject<HTMLElement | null>;
 }) {
@@ -43,6 +46,7 @@ export function GetIdeasBox({
       <GetIdeasForm
         label={label}
         fixedTopic={fixedTopic}
+        forEventKey={forEventKey}
         intro={intro}
         onClose={onClose}
         onBusy={(b) => { busy.current = b; onBusy?.(b); }}
@@ -55,6 +59,7 @@ function GetIdeasForm({
   onClose,
   label,
   fixedTopic,
+  forEventKey,
   intro,
   onBusy,
 }: {
@@ -63,6 +68,7 @@ function GetIdeasForm({
   onBusy?: (busy: boolean) => void;
   label: string;
   fixedTopic?: string;
+  forEventKey?: string;
   intro?: string;
 }) {
   const qc = useQueryClient();
@@ -88,10 +94,11 @@ function GetIdeasForm({
     setResult(null);
     setProgress({ step: 0, label: "Starting…" });
     try {
-      const body: { topic?: string; contentFormat?: Exclude<ContentFormatChoice, "any"> } = {};
+      const body: { topic?: string; contentFormat?: Exclude<ContentFormatChoice, "any">; forEvent?: { key: string } } = {};
       const t = (fixedTopic ?? topic).trim();
       if (t) body.topic = t;
       if (format !== "any") body.contentFormat = format;
+      if (forEventKey) body.forEvent = { key: forEventKey };
       const res = await api.streamPost("/v1/content/suggest", Object.keys(body).length ? body : undefined, newActionKey());
       await readSSEStream(res, setProgress, setResult, (msg) => toast.error(msg));
       void qc.invalidateQueries({ queryKey: planKeys.all });
@@ -101,7 +108,7 @@ function GetIdeasForm({
     }
     setRunning(false);
     setProgress(null);
-  }, [running, fixedTopic, topic, format, qc]);
+  }, [running, fixedTopic, forEventKey, topic, format, qc]);
 
   return (
     <>
