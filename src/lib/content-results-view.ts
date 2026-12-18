@@ -63,7 +63,7 @@ export function salesComparable(now: SalesCredit, prev: SalesCredit | null): { n
 export type SalesTile = { kind: "value"; value: string; orders: number; compare: { now: number; prev: number } | null } | { kind: "na"; reason: string };
 
 export function salesTile(r: Pick<ContentResults, "sales" | "salesReason">): SalesTile {
-  if (!r.sales) return { kind: "na", reason: "Not available yet: no order has come from a Peakhour post link yet. Orders are credited once a post with a store link has sent a shopper" };
+  if (!r.sales) return { kind: "na", reason: "Not available yet: no order has come from a Peakhour post link yet" };
   const { now, prev } = r.sales;
   return { kind: "value", value: now.orders === 0 ? "0" : moneyLabel(now.money), orders: now.orders, compare: salesComparable(now, prev) };
 }

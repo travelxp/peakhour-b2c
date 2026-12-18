@@ -25,6 +25,15 @@ describe("channel catalogue", () => {
     // The artwork itself carries no <text> (a typed letter in a box).
     expect(html).not.toMatch(/<text\b/);
   });
+  it("a black mark (X, Threads, TikTok) is drawn light on a dark background, never black on black", () => {
+    // X is inline artwork: its colour follows the text colour. Threads and TikTok are black files: they are inverted in the dark theme.
+    expect(renderToStaticMarkup(<ChannelLogo channel="x" />)).toContain("color:var(--foreground)");
+    expect(renderToStaticMarkup(<ChannelLogo channel="x" />)).not.toContain("#000000");
+    for (const k of ["threads", "tiktok"]) expect(renderToStaticMarkup(<ChannelLogo channel={k} />)).toMatch(/<img\b[^>]*class="[^"]*dark:invert/);
+    // a coloured mark keeps its own colour and is never inverted
+    expect(renderToStaticMarkup(<ChannelLogo channel="linkedin" />)).toContain("#0A66C2");
+    expect(renderToStaticMarkup(<ChannelLogo channel="messenger" />)).not.toContain("dark:invert");
+  });
   it("names are apps, not companies", () => {
     expect(CHANNEL_CATALOGUE.some((c) => /^meta$/i.test(c.name))).toBe(false);
     expect(channelName("twitter")).toBe("X");

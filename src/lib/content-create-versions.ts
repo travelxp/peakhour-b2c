@@ -5,6 +5,8 @@ import { channelName } from "@/lib/channel-catalogue";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
 import type { CreateVersionDto, CreateVersionState } from "@/lib/api/content-create";
 import type { CommitPlanRequest } from "@/lib/scheduler/types";
+import { teamTimeZone } from "@/lib/team-time-zone";
+import { toWallInput, wallOf, wallToInstant } from "@/lib/zoned-time";
 
 /**
  * The pure half of the versions on Content > Create (no React, so the rules are tested): which channel the original goes to, when a version is out of date, what
@@ -130,29 +132,26 @@ export function versionChannel(channel: ComposeChannel, v: Pick<PageVersion, "te
 /** Versions the page offers to schedule: not scheduled or published yet. A failed one may be sent again. */
 export const schedulable = <T extends { state: CreateVersionState }>(versions: readonly T[]): T[] => versions.filter((v) => !isLocked(v.state));
 
-/** `YYYY-MM-DDTHH:mm`, local wall clock, as the datetime-local input holds it. */
-export function toLocalInput(d: Date): string {
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+/** `YYYY-MM-DDTHH:mm` on the team's clock (the business's zone, else India time), as the datetime-local input holds it. */
+export function toLocalInput(d: Date, zone: string = teamTimeZone()): string {
+  return toWallInput(d, zone);
 }
 
-/** The first time offered: tomorrow at 9:00, then half an hour later for each further version, so versions do not all go out in the same minute. */
-export function defaultTime(position: number, now: Date): string {
-  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 9, 0, 0, 0);
-  d.setMinutes(d.getMinutes() + 30 * position);
-  return toLocalInput(d);
+/** The first time offered: tomorrow at 9:00 on the team's clock, then half an hour later for each further version, so versions do not all go out in the same minute. */
+export function defaultTime(position: number, now: Date, zone: string = teamTimeZone()): string {
+  const w = wallOf(now.getTime(), zone);
+  const d = new Date(Date.UTC(w.y, w.mo - 1, w.d + 1, 9, 30 * position));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}T${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
 }
 
-/** The instant the input names (its local wall clock in this browser's zone), or null when it is empty or not a date. */
-export function timeToUtc(local: string): string | null {
-  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(local)) return null;
-  const d = new Date(local);
-  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+/** The instant the input names (its wall clock in the TEAM zone, whatever zone this browser is in), or null when it is empty or not a date. */
+export function timeToUtc(local: string, zone: string = teamTimeZone()): string | null {
+  return wallToInstant(local, zone);
 }
 
 /** A time that has already passed cannot be scheduled. */
-export const timeProblem = (local: string, now: Date): string | null => {
-  const utc = timeToUtc(local);
+export const timeProblem = (local: string, now: Date, zone: string = teamTimeZone()): string | null => {
+  const utc = timeToUtc(local, zone);
   if (!utc) return "Pick a date and time.";
   return new Date(utc).getTime() <= now.getTime() ? "That time has passed. Pick a later one." : null;
 };

@@ -39,7 +39,7 @@ export type ChannelKey =
 /** A logo is inline artwork (a component), a checked-in file under public/, or (email only, a generic glyph) a lucide icon. */
 export type ChannelLogoSpec =
   | { kind: "component"; Icon: ComponentType<{ className?: string }>; brand?: BrandName }
-  | { kind: "file"; src: string }
+  | { kind: "file"; src: string; /** A black-on-transparent mark: shown light on a dark background. */ invertOnDark?: boolean }
   | { kind: "glyph"; Icon: ComponentType<{ className?: string }> };
 
 export interface ChannelEntry {
@@ -53,7 +53,7 @@ export const CHANNEL_CATALOGUE: readonly ChannelEntry[] = [
   { key: "instagram", name: "Instagram", logo: { kind: "component", Icon: InstagramIcon, brand: "instagram" } },
   { key: "facebook", name: "Facebook", logo: { kind: "component", Icon: FacebookIcon, brand: "facebook" } },
   { key: "messenger", name: "Messenger", logo: { kind: "file", src: "/brands/messenger.svg" } },
-  { key: "threads", name: "Threads", logo: { kind: "file", src: LOCAL_BRAND_LOGOS.threads ?? "/brands/threads.svg" } },
+  { key: "threads", name: "Threads", logo: { kind: "file", src: LOCAL_BRAND_LOGOS.threads ?? "/brands/threads.svg", invertOnDark: true } },
   { key: "whatsapp", name: "WhatsApp", logo: { kind: "component", Icon: WhatsAppIcon, brand: "whatsapp" } },
   { key: "whatsapp_status", name: "WhatsApp Status", logo: { kind: "component", Icon: WhatsAppIcon, brand: "whatsapp" } },
   { key: "google_search", name: "Google Search", logo: { kind: "component", Icon: GoogleIcon, brand: "google" } },
@@ -61,7 +61,7 @@ export const CHANNEL_CATALOGUE: readonly ChannelEntry[] = [
   { key: "youtube", name: "YouTube", logo: { kind: "component", Icon: YoutubeIcon, brand: "youtube" } },
   { key: "linkedin", name: "LinkedIn", logo: { kind: "component", Icon: LinkedinIcon, brand: "linkedin" } },
   { key: "x", name: "X", logo: { kind: "component", Icon: TwitterIcon, brand: "x" } },
-  { key: "tiktok", name: "TikTok", logo: { kind: "file", src: LOCAL_BRAND_LOGOS.tiktok ?? "/brands/tiktok.svg" } },
+  { key: "tiktok", name: "TikTok", logo: { kind: "file", src: LOCAL_BRAND_LOGOS.tiktok ?? "/brands/tiktok.svg", invertOnDark: true } },
   { key: "beehiiv", name: "beehiiv", logo: { kind: "component", Icon: BeehiivIcon, brand: "beehiiv" } },
   { key: "email", name: "Email", logo: { kind: "glyph", Icon: Mail } },
   { key: "google_business", name: "Google Business Profile", logo: { kind: "component", Icon: GoogleIcon, brand: "googleBusinessProfile" } },
@@ -98,5 +98,8 @@ export function channelName(key: string): string {
 
 /** The brand colour for a catalogue entry's inline artwork (a hex from brand-colors.ts), if it has one. */
 export function channelColor(entry: ChannelEntry): string | undefined {
-  return entry.logo.kind === "component" && entry.logo.brand ? BRAND_COLORS[entry.logo.brand] : undefined;
+  if (entry.logo.kind !== "component" || !entry.logo.brand) return undefined;
+  const hex = BRAND_COLORS[entry.logo.brand];
+  // a black mark (X) would vanish on the dark background: it follows the text colour instead
+  return hex === "#000000" ? "var(--foreground)" : hex;
 }

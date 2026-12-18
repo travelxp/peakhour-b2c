@@ -11,6 +11,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { originalHash } from "@/lib/content-create-versions";
 import { settlePolling } from "@/lib/scheduler/publish-now";
 import { ApiError } from "@/lib/api";
+import { setTeamTimeZone as setTeamTimeZoneForTest } from "@/lib/team-time-zone";
 
 const T0 = "2026-12-17T10:00:00.000Z";
 const T1 = "2026-12-17T10:00:05.000Z";
@@ -26,6 +27,7 @@ const h = vi.hoisted(() => ({
 vi.mock("sonner", () => ({ toast: { success: h.toastSuccess, info: vi.fn(), error: h.toastError, warning: vi.fn() } }));
 // the api keeps what was recorded: a read after a record shows it (the page reads the draft again after recording)
 const srv = vi.hoisted(() => ({ states: {} as Record<string, { state: string; itemId: string; reason?: string }>, viewer: false }));
+vi.mock("@/hooks/use-inbox-desk", () => ({ useTeamTimeZone: () => setTeamTimeZoneForTest("Asia/Kolkata") }));
 vi.mock("@/hooks/use-role-abilities", () => ({ useRoleNote: (_n: string, what: string) => (srv.viewer ? `Viewers can't ${what}.` : null) }));
 vi.mock("@/lib/api/content-create", () => ({
   contentCreate: {
@@ -239,6 +241,14 @@ describe("a draft with versions", () => {
     expect(tab(/Facebook/)).toBeTruthy();
   });
 
+  it("the version tabs scroll sideways only: no up and down scrollbar on a one-row strip", async () => {
+    h.get.mockResolvedValue(batch([version("x")]));
+    await mount("b1");
+    const strip = document.querySelector('[role="tablist"][aria-label="Versions"]');
+    expect(strip?.className).toContain("overflow-x-auto");
+    expect(strip?.className).toContain("overflow-y-hidden");
+  });
+
   it("reports a draft that cannot be opened as an error with a way to try again", async () => {
     h.get.mockRejectedValue(new Error("That draft could not be opened"));
     await mount("b1");
@@ -259,6 +269,9 @@ describe("Schedule", () => {
     expect(h.commitPlan).toHaveBeenCalledTimes(2);
     const times = h.commitPlan.mock.calls.map((c) => c[0].canonicalScheduledAtUtc);
     expect(new Set(times).size).toBe(2);
+    // ★the times offered are 9:00 and 9:30 on the TEAM clock (India time here), so the instants are 03:30 and 04:00 UTC whatever zone this machine is in
+    expect(times.every((t) => /T0[34]:[03]0:00\.000Z$/.test(t))).toBe(true);
+    expect(h.commitPlan.mock.calls.every((c) => c[0].timezone === "Asia/Kolkata")).toBe(true);
     expect(h.record).toHaveBeenCalledWith("b1", "x", { state: "scheduled", itemId: "item-x" });
     expect(h.record).toHaveBeenCalledWith("b1", "facebook", expect.objectContaining({ state: "scheduled" }));
   });

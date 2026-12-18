@@ -8,7 +8,8 @@ import { contentCreate, type CreateBatchDto, type VersionEditDto } from "@/lib/a
 import { recommendPlatforms, repurpose, type PlatformRecommendation, type RepurposeQuoteTokens } from "@/lib/api/repurpose";
 import { xApi } from "@/lib/api/x";
 import { scheduler } from "@/lib/scheduler/client";
-import { detectTimezone } from "@/lib/scheduler/format";
+import { useTeamTimeZone } from "@/hooks/use-inbox-desk";
+import { teamTimeZone } from "@/lib/team-time-zone";
 import { commitNow, isRefusal, refreshQueued, sendAllNow, sendNow, settlePolling, type NowEntry } from "@/lib/scheduler/publish-now";
 import { createKeyKeeper } from "@/lib/scheduler/idempotency-key";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
@@ -152,6 +153,7 @@ function originalOf(text: string, channel: ComposeChannel | null, now: Date): Pa
 
 export function useCreateSession({ seedText, batchParam, onBatch, channel }: { seedText: string; batchParam: string | null; onBatch: (id: string | null) => void; channel?: string | null }): Session {
   const qc = useQueryClient();
+  useTeamTimeZone(); // set during render, so the first time offered and every time read back is on the team clock
   const viewerNote = useRoleNote("edit", "write, schedule or publish");
   const nowRef = useRef(new Date());
   const [orig, setOrig] = useState<PageVersion | null>(null);
@@ -644,7 +646,7 @@ export function useCreateSession({ seedText, batchParam, onBatch, channel }: { s
           if ((!ch && !v.blog) || !when || wrong) return void failed.push({ name, why: wrong ?? "Pick a date and time." });
           // an article goes through the site's own publisher with its title and body; every post through its channel's entry
           const channels = v.blog ? blogChannelEntry(v) : versionChannel(ch!, v, author);
-          const body: CommitPlanRequest = { title: postTitle(v.text), source: sourceFor(v, id), channels, staggerStrategy: "synchronized", canonicalScheduledAtUtc: when, timezone: detectTimezone() };
+          const body: CommitPlanRequest = { title: postTitle(v.text), source: sourceFor(v, id), channels, staggerStrategy: "synchronized", canonicalScheduledAtUtc: when, timezone: teamTimeZone() };
           const keeper = keeperFor(scheduleKeys, v.platform);
           try {
             const plan = await scheduler.commitPlan(body, { idempotencyKey: keeper.keyFor(body) });

@@ -3,6 +3,7 @@
 import { Button } from "@/components/ui/button";
 import { ChannelLogo } from "@/components/console/channel-logo";
 import { CREATE_ORDER, versionName } from "@/lib/content-create-versions";
+import { formatWall } from "@/lib/zoned-time";
 import type { Session } from "./use-create-session";
 
 const WORD = { draft: "Not scheduled", scheduled: "Scheduled", published: "Published", failed: "Did not go out" } as const;
@@ -25,7 +26,7 @@ export function WhereCard({ s, onAdd, onOpen }: { s: Session; onAdd: (channel: s
             <button type="button" onClick={() => onOpen(v.platform)} className="min-w-0 flex-1 text-left hover:underline">
               <span className="block font-medium">{versionName(v.platform)}</span>
               <span className="block text-xs text-muted-foreground">
-                {v.state === "draft" ? (v.time ? new Date(v.time).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : WORD.draft) : WORD[v.state]}
+                {v.state === "draft" ? (v.time ? (formatWall(v.time, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) ?? WORD.draft) : WORD.draft) : WORD[v.state]}
               </span>
             </button>
           </li>

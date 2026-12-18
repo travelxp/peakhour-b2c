@@ -20,6 +20,12 @@ describe("Setup", () => {
     expect(html).not.toContain("Connect your store");
     expect(html).toContain("Show 1 more");
   });
+  it("numbers the steps still to do one after another, never skipping the one that is done", () => {
+    // the second step is done: the three shown are 2, 3, 4 (one done, so the first to do is number 2), not 1, 3, 4
+    const html = renderToStaticMarkup(<SetupCard setup={{ steps: steps([["store", false], ["accounts", true], ["leadform", false], ["limits", false], ["team", false]]), doneCount: 1, relevantCount: 5, accountsConnected: true, generatedAt: "" }} />);
+    const nums = [...html.matchAll(/aria-hidden="true"[^>]*>(\d)<\/span>/g)].map((m) => m[1]);
+    expect(nums).toEqual(["2", "3", "4"]);
+  });
   it("never shows the store step to a business without a store (4 relevant steps)", () => {
     const html = renderToStaticMarkup(<SetupCard setup={{ steps: steps([["store", false, false], ["accounts", false], ["team", false]]), doneCount: 0, relevantCount: 2, accountsConnected: false, generatedAt: "" }} />);
     expect(html).not.toContain("Connect your store");
