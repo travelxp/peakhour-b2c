@@ -16,7 +16,7 @@ import { useHomeTiles } from "@/hooks/use-home-tiles";
 import { useHomeViews } from "@/hooks/use-content-views";
 import { useWorkLogSummary } from "@/hooks/use-work-log";
 import { displayBusinessName } from "@/lib/business-name";
-import { greeting, homeLoading, quickActions, selectTiles, setupPlace, summaryStatus, setupTileCount, updatedWord, type GaInput } from "@/lib/home-v2";
+import { greeting, homeLoading, onlyPending, quickActions, selectTiles, setupPlace, summaryStatus, setupTileCount, updatedWord, type GaInput } from "@/lib/home-v2";
 import type { BusinessApp } from "@/lib/api/business-apps";
 import { AskBox } from "./_components/ask-box";
 import { DidCard } from "./_components/did-card";
@@ -50,7 +50,7 @@ function HomePage() {
   const gaDays = [7, 28, 90].includes(days) ? days : undefined;
   const ga = useAnalyticsInsights(undefined, true, { windowDays: gaDays, compare: gaDays !== undefined });
   // Post views (a business without a store): the same channel figure Content home and Results show. Their reads start once Home knows there is no store.
-  const views = useHomeViews(days, true, tiles.data ? tiles.data.currency === null : null);
+  const views = useHomeViews(days, true, tiles.data ? tiles.data.currency === null : null, tiles.dataUpdatedAt || null);
   const setup = useHomeSetup();
   const ideas = useHomeIdeas();
   const did = useWorkLogSummary({ window: w, author: "peakhour" });
@@ -100,8 +100,8 @@ function HomePage() {
         days={days}
         compare
         updated={tiles.dataUpdatedAt ? updatedWord(tiles.dataUpdatedAt, new Date().getTime()) : null}
-        loading={performanceLoading}
-        empty={!performanceLoading && models.length === 0}
+        loading={performanceLoading || onlyPending(models)}
+        empty={!performanceLoading && models.filter((m) => !m.pending).length === 0}
       />
 
       <div className="grid items-start gap-3.5 [grid-template-columns:minmax(0,1.65fr)_minmax(0,1fr)] max-[1100px]:grid-cols-1">

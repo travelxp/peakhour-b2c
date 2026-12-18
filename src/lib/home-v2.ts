@@ -112,6 +112,25 @@ const hasSeries = (s: number[] | null | undefined): s is number[] => !!s && s.le
  * without a store when a platform shares them. A part that cannot be read says why. With nothing connected and nothing counted: an empty list,
  * and the page says the numbers come after you connect.
  */
+/** Content Results for the window Home shows, in Results' own window parameters, so the figure there is the one on Home. */
+export function resultsHref(days: number | undefined, compare: boolean, now: Date = new Date()): string {
+  const q = new URLSearchParams();
+  if (days === 7) q.set("window", "7d");
+  else if (days === 90) q.set("window", "90d");
+  else if (days !== undefined && days !== 28) {
+    const to = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    q.set("window", "custom");
+    q.set("from", new Date(to.getTime() - (days - 1) * 86_400_000).toISOString().slice(0, 10));
+    q.set("to", to.toISOString().slice(0, 10));
+  }
+  if (!compare) q.set("compare", "off");
+  const s = q.toString();
+  return `/dashboard/content/results${s ? `?${s}` : ""}`;
+}
+
+/** Only still-pending tiles: the block stays a skeleton (never the "connect" message, never a layout jump) until the tile settles. */
+export const onlyPending = (tiles: readonly TileModel[]): boolean => tiles.length > 0 && tiles.every((x) => x.pending === true);
+
 export function selectTiles(i: TileInput): TileModel[] {
   const t = i.tiles;
   const out: TileModel[] = [];
@@ -166,13 +185,13 @@ export function selectTiles(i: TileInput): TileModel[] {
     // Post views = the channels' own reported views, never a sum of per-post measurements (that read is empty for most businesses). No sparkline: the channel reads give no daily series.
     const pv = i.views;
     if (!storeConnected && pv && pv.state === "loading") {
-      out.push({ key: "views", label: "Post views", href: "/dashboard/content/results", value: null, pending: true });
+      out.push({ key: "views", label: "Post views", href: resultsHref(i.days, cmp), value: null, pending: true });
     } else if (!storeConnected && pv) {
       if (pv.now !== null) {
         const vd = cmp ? deltaOf(pv.now, pv.prev, {}) : undefined;
-        out.push({ key: "views", label: "Post views", href: "/dashboard/content/results", value: nf(pv.now, i.locale), ...(pv.note ? { note: pv.note } : {}), ...arrowless(vd, cmp && pv.prev != null ? `from ${nf(pv.prev, i.locale)}` : undefined) });
+        out.push({ key: "views", label: "Post views", href: resultsHref(i.days, cmp), value: nf(pv.now, i.locale), ...(pv.note ? { note: pv.note } : {}), ...arrowless(vd, cmp && pv.prev != null ? `from ${nf(pv.prev, i.locale)}` : undefined) });
       } else {
-        out.push({ key: "views", label: "Post views", href: "/dashboard/content/results", value: null, na: pv.na ?? "No platform has shared views yet" });
+        out.push({ key: "views", label: "Post views", href: resultsHref(i.days, cmp), value: null, na: pv.na ?? "No platform has shared views yet" });
       }
     }
   }

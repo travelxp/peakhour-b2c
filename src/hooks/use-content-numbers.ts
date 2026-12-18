@@ -53,12 +53,18 @@ const loading = (key: ContentChannelKey): ChannelNumbers => ({
 
 const yesterday = () => new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate()) - 86_400_000).toISOString().slice(0, 10);
 
-function metaWindows(w: ConsoleWindow): { cur: InsightWindow; prev: InsightWindow | null } {
-  const y = yesterday();
-  const until = w.to > y ? y : w.to;
+const dayMs = (d: string) => Date.parse(`${d}T00:00:00.000Z`);
+
+/**
+ * The windows asked of Facebook and Instagram. Their current read stops at yesterday (today is not complete); the previous one is then shortened to the SAME number of
+ * days (its start moves later, its end stays), so a change never compares 27 days with 28. Pure; `yesterdayIso` is injectable for tests.
+ */
+export function metaWindows(w: ConsoleWindow, yesterdayIso: string = yesterday()): { cur: InsightWindow; prev: InsightWindow | null } {
+  const until = w.to > yesterdayIso ? yesterdayIso : w.to;
+  const cut = Math.max(0, Math.round((dayMs(w.to) - dayMs(until)) / 86_400_000));
   return {
     cur: { since: w.from, until },
-    prev: w.prevFrom && w.prevTo ? { since: w.prevFrom, until: w.prevTo } : null,
+    prev: w.prevFrom && w.prevTo ? { since: cut > 0 ? new Date(dayMs(w.prevFrom) + cut * 86_400_000).toISOString().slice(0, 10) : w.prevFrom, until: w.prevTo } : null,
   };
 }
 
@@ -313,6 +319,23 @@ export function contentViews(numbers: readonly ChannelNumbers[], opts: { summary
   const failed = numbers.filter((r) => r.status === "error" && VIEW_CAPABLE.has(r.key)).map((r) => opts.channelName(r.key));
   const na = failed.length > 0 ? `Couldn't read views from ${channelList(failed)}` : "No platform has shared views yet";
   return { state: "na", now: null, prev: null, na, note: null };
+}
+
+/**
+ * Engagement rate: engagements over the views of the SAME channels (those that reported both), never over views from channels that cannot report engagements
+ * (X, TikTok). Null when none reported both or the views are 0.
+ */
+export function engagementRateOf(numbers: readonly ChannelNumbers[]): number | null {
+  let e = 0;
+  let v = 0;
+  let any = false;
+  for (const r of numbers) {
+    if (r.status !== "ok" || !ENGAGEMENT_CAPABLE.has(r.key) || r.engagements == null || r.views == null) continue;
+    any = true;
+    e += r.engagements;
+    v += r.views;
+  }
+  return any && v > 0 ? Math.round((e / v) * 1000) / 10 : null;
 }
 
 /** The Engagements figure on Results: the same partial rule as Views over the channels that report engagements. */

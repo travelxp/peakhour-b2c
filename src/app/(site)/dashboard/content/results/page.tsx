@@ -14,7 +14,7 @@ import { TrendChart } from "@/components/console/trend-chart";
 import { Tile, TileGrid, deltaOf } from "@/components/console/tile";
 import { WindowPicker, useWindow } from "@/components/console/window-picker";
 import { useHomeSummary } from "@/hooks/use-home-summary";
-import { ENGAGEMENT_CAPABLE, channelList, contentEngagements, contentViews, summaryDown, useContentNumbers, type ChannelNumbers } from "@/hooks/use-content-numbers";
+import { ENGAGEMENT_CAPABLE, channelList, contentEngagements, contentViews, engagementRateOf, summaryDown, useContentNumbers, type ChannelNumbers } from "@/hooks/use-content-numbers";
 import { useContentResults } from "@/hooks/use-content-results";
 import { tiktokContentApi } from "@/lib/api/tiktok-content";
 import { channelName } from "@/lib/channel-catalogue";
@@ -68,12 +68,14 @@ function ContentResults() {
   const views = contentViews(numbers, { summaryFailed, connectedKnown: connected !== null, compare: w.compare, channelName });
   const eng = contentEngagements(numbers, { compare: w.compare, channelName });
   const loading = !summaryFailed && (connected === null || numbers.some((r) => r.status === "loading"));
+  // Engagements waits only for the channels that can report them
+  const engLoading = !summaryFailed && (connected === null || numbers.some((r) => r.status === "loading" && ENGAGEMENT_CAPABLE.has(r.key)));
   // a channel that errored is not "no views": say which ones could not be read
   const failed = numbers.filter((r) => r.status === "error" && ENGAGEMENT_CAPABLE.has(r.key)).map((r) => channelName(r.key));
   const viewsNa = views.na ?? "";
   const engNa = summaryFailed ? "Couldn't read which channels are connected" : failed.length > 0 ? `Couldn't read engagements from ${channelList(failed)}` : "No channel has shared engagements yet";
   // a rate over partial data is not shown: the note says what is missing instead
-  const rate = eng.note || views.note ? null : engagementRate(eng.now, views.now);
+  const rate = eng.note || views.note ? null : engagementRateOf(numbers);
   const sales = res.data ? salesTile(res.data) : { kind: "na" as const, reason: res.isError ? "Couldn't read sales credited to posts" : "…" };
   const trend = res.data ? salesTrend(res.data.salesByWeek) : null;
 
@@ -154,7 +156,7 @@ function ContentResults() {
         ) : (
           <Tile label="Views" value={figure(views.now)} delta={deltaOf(views.now, views.prev, { vs: w.compareLabel })} source={views.note ?? "channels that report views"} />
         )}
-        {loading ? (
+        {engLoading ? (
           <Tile label="Engagements" value="…" />
         ) : eng.now === null ? (
           <Tile label="Engagements" na={engNa} />

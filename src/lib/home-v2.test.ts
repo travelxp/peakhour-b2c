@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { contentEngagements, contentViews, sumPair, summaryDown, type ChannelNumbers } from "@/hooks/use-content-numbers";
-import { homeChannelWindow, hasViewChannel } from "@/hooks/use-content-views";
-import { homeLoading, postVisits, setupPlace, setupTileCount, summaryStatus, canIgnore, greeting, lateWords, outstandingSteps, quickActions, selectTiles, setupPlacement, sparkPoints, spanWords, tilesWithData, LATER_WORD } from "./home-v2";
+import { metaWindows, engagementRateOf, contentEngagements, contentViews, sumPair, summaryDown, type ChannelNumbers } from "@/hooks/use-content-numbers";
+import { canReportViews, homeChannelWindow, hasViewChannel } from "@/hooks/use-content-views";
+import { homeLoading, postVisits, setupPlace, setupTileCount, onlyPending, resultsHref, summaryStatus, canIgnore, greeting, lateWords, outstandingSteps, quickActions, selectTiles, setupPlacement, sparkPoints, spanWords, tilesWithData, LATER_WORD } from "./home-v2";
 import type { HomeSetupWire } from "./api/do-next";
 import type { HomeTilesWire } from "./api/console-home";
 
@@ -195,6 +195,43 @@ describe("selectTiles", () => {
     expect(noEarlier).toEqual({ now: 8, prev: null, note: "No comparison: Facebook has no earlier figure" });
     expect(contentEngagements([withEng("instagram", 5, 4), withEng("facebook", 3, null)], { ...opts, compare: false }).note).toBeNull();
     expect(contentEngagements([withEng("instagram", 5, 4), withEng("facebook", 3, 2)], opts)).toEqual({ now: 8, prev: 6, note: null });
+  });
+  it("Facebook and Instagram: when the current read stops at yesterday the previous window is shortened to the same number of days", () => {
+    const w = { window: "28d", compare: true, from: "2026-11-21", to: "2026-12-18", prevFrom: "2026-10-24", prevTo: "2026-11-20", label: "", compareLabel: "", days: 28 } as const;
+    const m = metaWindows(w, "2026-12-17");
+    const len = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000) + 1;
+    expect(m.cur).toEqual({ since: "2026-11-21", until: "2026-12-17" });
+    expect(m.prev).toEqual({ since: "2026-10-25", until: "2026-11-20" });
+    expect(len(m.cur.since, m.cur.until)).toBe(len(m.prev!.since, m.prev!.until));
+    // a window that ends before today is not cut
+    expect(metaWindows({ ...w, to: "2026-12-10", from: "2026-11-13", prevFrom: "2026-10-16", prevTo: "2026-11-12" }, "2026-12-17").prev).toEqual({ since: "2026-10-16", until: "2026-11-12" });
+  });
+  it("Post views: nothing pending without a connected channel that can report views; a lone pending tile keeps the block a skeleton, not 'empty'", () => {
+    expect(canReportViews(null)).toBe(false);
+    expect(canReportViews(new Set(["threads", "beehiiv"] as const))).toBe(false);
+    expect(canReportViews(new Set(["beehiiv", "facebook"] as const))).toBe(true);
+    const pending = selectTiles({ ...base, tiles: undefined, tilesFailed: false, ga: null, views: { state: "loading", now: null, prev: null, na: null } });
+    expect(onlyPending(pending)).toBe(false); // no tiles data at all: nothing drawn
+    const only = [{ key: "views", label: "Post views", href: "/x", value: null, pending: true }];
+    expect(onlyPending(only)).toBe(true);
+    expect(onlyPending([...only, { key: "leads", label: "Leads", href: "/y", value: "3" }])).toBe(false);
+  });
+  it("the Post views tile opens Results for the window Home shows", () => {
+    expect(resultsHref(28, true)).toBe("/dashboard/content/results");
+    expect(resultsHref(7, true)).toBe("/dashboard/content/results?window=7d");
+    expect(resultsHref(90, false)).toBe("/dashboard/content/results?window=90d&compare=off");
+    expect(resultsHref(14, true, new Date("2026-12-18T10:00:00Z"))).toBe("/dashboard/content/results?window=custom&from=2025-12-05&to=2026-12-18".replace("2025-12-05", "2026-12-05"));
+    const v = contentViews(devNumbers, { summaryFailed: false, connectedKnown: true, compare: true, channelName: names });
+    expect(selectTiles({ ...base, days: 7, tiles: tiles(noStore), views: v }).find((x) => x.key === "views")!.href).toBe("/dashboard/content/results?window=7d");
+  });
+  it("engagement rate divides by the views of the channels that reported engagements only", () => {
+    const rows: ChannelNumbers[] = [
+      { ...channel("instagram", 100, 0), engagements: 10 },
+      { ...channel("x", 900, 0), engagements: null },
+      { ...channel("tiktok", 1000, 0), engagements: null },
+    ];
+    expect(engagementRateOf(rows)).toBe(10);
+    expect(engagementRateOf([channel("x", 5, 0)])).toBeNull();
   });
   it("Views name the channel with no earlier figure", () => {
     const v = contentViews([channel("facebook", 14, null), channel("instagram", 4, 5)], { summaryFailed: false, connectedKnown: true, compare: true, channelName: (k) => (k === "facebook" ? "Facebook" : "Instagram") });
