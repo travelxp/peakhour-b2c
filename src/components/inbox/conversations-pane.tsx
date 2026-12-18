@@ -87,7 +87,6 @@ import { listFetchState, showsRows, showsSkeleton } from "@/lib/list-fetch-state
 import { canExportConversations, downloadConversationExport, expiryBanner, threadExportPath } from "@/lib/wa-conversation-export";
 import {
   actionError,
-  maskedCustomerLabel,
   canChangeConversation,
   offersDeleteContact,
   deleteContactToast,
@@ -659,7 +658,7 @@ export function ConversationsPane({
       {selected && (
         <>
           <ThreadHeader
-            title={contactName || (selectedChannel === "storefront" ? "Storefront visitor" : maskedCustomerLabel(null, selected))}
+            title={contactName || rows.find((r) => r.threadId === selected)?.title || (selectedChannel === "storefront" ? "Storefront visitor" : "WhatsApp contact")}
             channel={selected ? openChannel : "whatsapp"}
             sub={subLine}
             assign={

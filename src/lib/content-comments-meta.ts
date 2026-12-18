@@ -14,7 +14,8 @@ export const POSTS_STEP = 12;
 /** Posts whose comments are read in one load. */
 export const FIRST_LOAD_POSTS = 8;
 export const MAX_POSTS = 96;
-export const CONCURRENCY = 6;
+/** The first load reads FIRST_LOAD_POSTS posts: all at once, so it costs one provider round, not two. */
+export const CONCURRENCY = FIRST_LOAD_POSTS;
 
 /** A post whose comments run past the first page: where to read on. */
 export interface PostCursor {

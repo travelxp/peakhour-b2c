@@ -84,11 +84,12 @@ const chipText = (label: string) => [...document.querySelectorAll("[role=toolbar
 const detail = () => document.querySelector("section[aria-label^='Comment from']")?.getAttribute("aria-label");
 
 describe("moderating a Facebook comment from the Comments queue", () => {
-  it("shows Hide, Delete and the permission they use", async () => {
+  it("shows Hide and Delete without naming a permission", async () => {
     await mount();
     expect(btn("Hide comment")).toBeTruthy();
     expect(btn("Delete comment")).toBeTruthy();
-    expect(host.textContent).toContain("pages_manage_engagement");
+    expect(host.textContent).not.toContain("pages_manage_engagement");
+    expect(host.textContent).not.toMatch(/permission you gave/);
   });
 
   it("hides at once, before the api answers, and offers Unhide", async () => {
@@ -169,10 +170,10 @@ describe("with two comments", () => {
 
 describe("Instagram", () => {
   beforeEach(() => { state.channels = ["instagram"]; });
-  it("names its own permission and hides through the Instagram routes", async () => {
+  it("hides through the Instagram routes", async () => {
     ig().hide.mockResolvedValue({ hidden: true });
     await mount();
-    expect(host.textContent).toContain("instagram_manage_comments");
+    expect(host.textContent).not.toContain("instagram_manage_comments");
     expect(host.textContent).not.toContain("pages_manage_engagement");
     await click(btn("Hide comment")!);
     expect(ig().hide).toHaveBeenCalledWith("pg1", "p1", "i1", true);
@@ -281,6 +282,13 @@ describe("the redesigned queue", () => {
     expect(host.textContent).toContain("2 thank-yous and casual comments");
     await click(btn("Show")!);
     expect(list()).toContain("Thanks!");
+  });
+
+  it("says one thank-you in the singular", async () => {
+    load(fb(), [comment("q"), comment("t1", { text: "Thanks!" })]);
+    await mount();
+    expect(host.textContent).toContain("1 thank-you or casual comment");
+    expect(host.textContent).not.toContain("1 thank-yous");
   });
 
   it("Mark all done moves the folded comments to Answered through the api, and Undo puts them back", async () => {

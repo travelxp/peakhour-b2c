@@ -110,12 +110,6 @@ export function fromMeta(channel: "facebook" | "instagram", owner: string, postI
 
 const metaOpen = (hidden: boolean, replies: number) => !hidden && replies === 0;
 
-/** The permission each app's Hide, Unhide and Delete actions run on, named once so a reviewer sees it where the actions are. */
-export const MODERATION_PERMISSION = {
-  facebook: "pages_manage_engagement",
-  instagram: "instagram_manage_comments",
-} as const;
-
 /** The queue with one comment's hidden state set. A hidden comment no longer waits for a reply. Other rows are untouched. */
 export function setRowHidden(rows: readonly CommentRow[], id: string, hidden: boolean): CommentRow[] {
   // a Facebook or Instagram row knows its own reply count, so un-hiding it gives back exactly the state it had

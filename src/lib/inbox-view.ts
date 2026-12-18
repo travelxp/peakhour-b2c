@@ -1,6 +1,6 @@
 import { teamTimeZone } from "@/lib/team-time-zone";
 import { ApiError } from "@/lib/api";
-import { maskIdentifier } from "@/lib/mask-identifier";
+import { maskedPhone } from "@/lib/mask-identifier";
 import type { ListFetchState } from "@/lib/list-fetch-state";
 import type { Priority, ResponseTimer, ThreadAssignee, Viewer } from "@/lib/inbox-desk";
 
@@ -186,7 +186,7 @@ export function rowOfWhatsApp(c: WaLike): InboxRow {
   return {
     threadId: c.threadId,
     channel: dmChannelOf(c.channel),
-    title: c.contactName || maskIdentifier(c.waId ?? "") || "WhatsApp contact",
+    title: c.contactName || maskedPhone(c.waId) || "WhatsApp contact",
     preview: c.preview,
     status: c.status,
     updatedAt: c.updatedAt,

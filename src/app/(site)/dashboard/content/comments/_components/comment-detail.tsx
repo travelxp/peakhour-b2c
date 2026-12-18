@@ -19,7 +19,7 @@ import { buildAuthorOptions } from "@/lib/linkedin-composer";
 import { consolePriceOf } from "@/lib/content-console";
 import { channelName } from "@/lib/channel-catalogue";
 import { ageOf, fillSaved, pickWording, refOf, splitSaved, type LocalMark } from "@/lib/comment-view";
-import { addReplies, dropRow, fromMeta, MODERATION_PERMISSION, setRowHidden, type CommentRow } from "@/lib/content-comments";
+import { addReplies, dropRow, fromMeta, setRowHidden, type CommentRow } from "@/lib/content-comments";
 import { commentsErrorMessage, replyBlocker } from "@/lib/meta-comments-view";
 import { useLinkedInIdentity } from "../../linkedin/_components/composer-identity";
 import { patchFeed, patchRows } from "./cache";
@@ -246,7 +246,6 @@ export function CommentDetail(p: DetailProps) {
       {handoff.isError ? <p role="alert" className="text-sm text-destructive-on-tint">That did not go through. Try again.</p> : null}
       {meta && row.repliesCursor ? <div><Button variant="outline" size="sm" onClick={() => moreReplies.mutate()} disabled={moreReplies.isPending}>{moreReplies.isPending ? "Loading" : "Show more replies"}</Button></div> : null}
       {moreReplies.isError ? <p role="alert" className="text-sm text-destructive-on-tint">{commentsErrorMessage(moreReplies.error, "Could not load more replies. Try again.")}</p> : null}
-      {meta ? <p className="text-micro text-muted-foreground">Reply, hide, unhide and delete use the {MODERATION_PERMISSION[meta]} permission you gave Peakhour for {channelName(meta)}.</p> : null}
 
       {meta ? (
         <ConfirmAction

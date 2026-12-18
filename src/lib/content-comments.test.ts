@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chipCount, filterOf, fromLinkedIn, fromMeta, fromX, MODERATION_PERMISSION, addReplies, dropRow, setRowAnswered, setRowHidden, visibleComments, type CommentRow, type SourceState } from "./content-comments";
+import { chipCount, filterOf, fromLinkedIn, fromMeta, fromX, addReplies, dropRow, setRowAnswered, setRowHidden, visibleComments, type CommentRow, type SourceState } from "./content-comments";
 
 const row = (channel: CommentRow["channel"], id: string, open: boolean, at: string): CommentRow => ({ key: `${channel}:${id}`, channel, id, author: "A", text: "t", on: "p", at, open, category: null, target: {} });
 
@@ -85,9 +85,6 @@ describe("moderation helpers", () => {
   });
   it("drops a deleted row", () => {
     expect(dropRow([row("facebook", "a", true, "x"), row("facebook", "b", true, "x")], "a").map((r) => r.id)).toEqual(["b"]);
-  });
-  it("names each app's permission", () => {
-    expect(MODERATION_PERMISSION).toEqual({ facebook: "pages_manage_engagement", instagram: "instagram_manage_comments" });
   });
 });
 

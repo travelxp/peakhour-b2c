@@ -41,6 +41,13 @@ describe("loading Facebook and Instagram comments for the queue", () => {
     expect(vi.mocked(many.comments)).toHaveBeenCalledTimes(FIRST_LOAD_POSTS);
     expect(vi.mocked(many.owners).mock.calls.length + vi.mocked(many.posts).mock.calls.length + FIRST_LOAD_POSTS).toBeLessThanOrEqual(10);
   });
+  it("reads the first load's posts in ONE round (all at once), not in waves", async () => {
+    let running = 0;
+    let peak = 0;
+    const eng = fake({ comments: vi.fn(async (_o: string, post: string) => { running++; peak = Math.max(peak, running); await new Promise((r) => setTimeout(r, 5)); running--; return { comments: [cm(`c-${post}`)], nextCursor: null }; }) });
+    await loadMetaFeed(eng, "facebook");
+    expect(peak).toBe(FIRST_LOAD_POSTS);
+  });
   it("one post whose comments fail costs that post, not the channel", async () => {
     const eng = fake({ comments: vi.fn(async (_o: string, post: string) => { if (post === "p1") throw new Error("404"); return { comments: [cm(`c-${post}`)], nextCursor: null }; }) });
     const feed = await loadMetaFeed(eng, "facebook");
@@ -81,7 +88,7 @@ describe("loading Facebook and Instagram comments for the queue", () => {
 });
 
 describe("mapSettled", () => {
-  it("never runs more than six at once, and reaches six, with 24 calls", async () => {
+  it("never runs more than CONCURRENCY at once, and reaches it, with 24 calls", async () => {
     let running = 0;
     let peak = 0;
     const gates: Array<() => void> = [];
@@ -99,7 +106,7 @@ describe("mapSettled", () => {
       await new Promise((r) => setTimeout(r, 0));
     }
     const out = await done;
-    expect(peak).toBe(6);
+    expect(peak).toBe(CONCURRENCY);
     expect(out.every((r) => r.ok)).toBe(true);
     expect(out.map((r) => (r.ok ? r.value : -1))).toEqual(Array.from({ length: 24 }, (_, i) => i));
   });
