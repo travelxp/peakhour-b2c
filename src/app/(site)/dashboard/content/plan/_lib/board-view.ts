@@ -1,7 +1,7 @@
 import { ApiError } from "@/lib/api";
 import type { PlanRecord } from "./plan-api";
 
-export type BoardFilter = "all" | "kept" | "stuck";
+export type BoardFilter = "all" | "mine" | "kept" | "stuck";
 export const STUCK_DAYS = 5;
 
 /** A record that has not moved for more than STUCK_DAYS while it waits on work or a person. */

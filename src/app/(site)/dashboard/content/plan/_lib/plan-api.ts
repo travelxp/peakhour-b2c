@@ -100,6 +100,14 @@ export interface PlanRecord {
   href: string;
 }
 
+/** What the By stage board is asked for. `mine`: only the signed-in person's cards (the api answers for the session's user). */
+export interface BoardQuery {
+  kept: boolean;
+  stuck: boolean;
+  q: string;
+  mine?: boolean;
+}
+
 export interface PlanBoard {
   columns: Array<{ stage: PlanStage; count: number; items: PlanRecord[] }>;
 }
@@ -114,7 +122,7 @@ export const planKeys = {
   skipped: ["pipeline-ideas", "plan", "skipped"] as const,
   inputs: ["pipeline-ideas", "plan", "inputs"] as const,
   quote: ["pipeline-ideas", "plan", "week-quote"] as const,
-  board: (f: { kept: boolean; stuck: boolean; q: string }) => ["pipeline-ideas", "plan", "board", f] as const,
+  board: (f: BoardQuery) => ["pipeline-ideas", "plan", "board", f] as const,
   setAside: ["pipeline-ideas", "plan", "set-aside"] as const,
   all: ["pipeline-ideas", "plan"] as const,
 };
@@ -129,8 +137,9 @@ export const planApi = {
   quote: () => api.get<{ action: string; peaks: number }>("/v1/content/plan/week/quote"),
   skipped: () => api.get<PlanSkipped>("/v1/content/plan/skipped?days=7"),
   inputs: () => api.get<PlanInputs>("/v1/content/plan/inputs"),
-  board: (f: { kept: boolean; stuck: boolean; q: string }) => {
+  board: (f: BoardQuery) => {
     const p = new URLSearchParams();
+    if (f.mine) p.set("mine", "1");
     if (f.kept) p.set("kept", "1");
     if (f.stuck) p.set("stuck", "1");
     if (f.q.trim()) p.set("q", f.q.trim());

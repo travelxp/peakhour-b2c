@@ -26,7 +26,7 @@ import { PlanTabs } from "../_components/plan-tabs";
  * Content > Plan > By stage: the same records as Ideas, by how far the work has got. Cards move by themselves as the work moves (the api derives the stage
  * from the real draft, OK and Calendar slot); nobody drags a card forward. The ⋯ menu holds the rare moves and opens only when pressed.
  */
-const FILTERS: BoardFilter[] = ["all", "kept", "stuck"];
+const FILTERS: BoardFilter[] = ["all", "mine", "kept", "stuck"];
 const SHOWN_COLUMNS: PlanStage[] = ["idea", "outline_ready", "being_written", "waiting_ok", "scheduled"];
 const ACTION: Record<PlanStage, string> = { idea: "Draft it", outline_ready: "Write it", being_written: "Continue", waiting_ok: "Review", scheduled: "See in Calendar", posted: "See how it did" };
 
@@ -45,7 +45,7 @@ export default function PlanByStagePage() {
 
   // Kept, Stuck over 5 days and the search run on the api over every record, so a match past the first 20 in a column is never hidden.
   const deferredQ = useDeferredValue(q);
-  const bf = { kept: filter === "kept", stuck: filter === "stuck", q: deferredQ };
+  const bf = { kept: filter === "kept", stuck: filter === "stuck", q: deferredQ, ...(filter === "mine" ? { mine: true } : {}) };
   const board = useQuery({ queryKey: planKeys.board(bf), queryFn: () => planApi.board(bf), staleTime: 15_000, retry: false, placeholderData: keepPreviousData });
   const refresh = () => void qc.invalidateQueries({ queryKey: planKeys.all });
 
@@ -105,7 +105,7 @@ export default function PlanByStagePage() {
       ) : null}
 
       <Toolbar
-        chips={[{ key: "all", label: "Everyone's" }, { key: "kept", label: "★ Kept" }, { key: "stuck", label: "Stuck over 5 days" }]}
+        chips={[{ key: "all", label: "Everyone's" }, { key: "mine", label: "Mine" }, { key: "kept", label: "★ Kept" }, { key: "stuck", label: "Stuck over 5 days" }]}
         value={filter}
         onChange={setFilter}
         search={{ value: q, onChange: setQ, placeholder: "Search by title" }}
@@ -116,6 +116,8 @@ export default function PlanByStagePage() {
         <LoadingState shape="split" label="Loading your ideas" />
       ) : board.isError ? (
         <ErrorState what="your ideas" reason="Nothing is lost." onRetry={() => void board.refetch()} />
+      ) : total === 0 && filter === "mine" && !q.trim() ? (
+        <EmptyState title="Nothing of yours here yet." text="Cards you made or sent for an OK show here." />
       ) : total === 0 && (filter !== "all" || q.trim()) ? (
         <EmptyState title="Nothing matches" text="Try another filter or clear the search." />
       ) : total === 0 ? (

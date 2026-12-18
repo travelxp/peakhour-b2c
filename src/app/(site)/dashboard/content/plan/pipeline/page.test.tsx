@@ -94,6 +94,33 @@ describe("Content > Plan > By stage", () => {
     expect(h.calls).toContain("GET /v1/content/plan/board?kept=1");
   });
 
+  it("Mine is a chip beside Everyone's and asks the api for the signed-in person's cards", async () => {
+    await mount();
+    const chips = [...container.querySelectorAll("button")].map((b) => b.textContent ?? "");
+    expect(chips.findIndex((t) => t.includes("Mine"))).toBeGreaterThan(chips.findIndex((t) => t.includes("Everyone")));
+    await act(async () => { ([...container.querySelectorAll("button")].find((b) => b.textContent?.includes("Mine")) as HTMLElement).click(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(h.calls).toContain("GET /v1/content/plan/board?mine=1");
+  });
+
+  it("Mine with nothing says so in plain words", async () => {
+    h.board = () => ({ columns: [col("idea", []), col("outline_ready", []), col("being_written", []), col("waiting_ok", []), col("scheduled", []), col("posted", [])] });
+    await mount();
+    await act(async () => { ([...container.querySelectorAll("button")].find((b) => b.textContent?.includes("Mine")) as HTMLElement).click(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(container.textContent).toContain("Nothing of yours here yet.");
+    expect(container.textContent).not.toContain("No ideas yet");
+  });
+
+  it("a Mine board that fails to load is an error, not 'Nothing of yours'", async () => {
+    h.board = () => { throw new Error("500"); };
+    await mount();
+    await act(async () => { ([...container.querySelectorAll("button")].find((b) => b.textContent?.includes("Mine")) as HTMLElement).click(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Couldn't load your ideas");
+    expect(container.textContent).not.toContain("Nothing of yours here yet.");
+  });
+
   it("a board that fails to load is an error with Try again, never 'No ideas yet'", async () => {
     h.board = () => { throw new Error("404"); };
     await mount();
