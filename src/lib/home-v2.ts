@@ -99,7 +99,7 @@ export interface TileInput {
   /** The page window, in days: Google Analytics' change is shown only when it covers the same days. */
   days?: number;
   /** Post views: the SAME figure as the Views tile on Content home and Results (`contentViews`). Absent for a business with a store, or with no channel connected. */
-  views?: { state: "loading" | "ok" | "na"; now: number | null; prev: number | null; na: string | null; note?: string | null } | null;
+  views?: { state: "loading" | "ok" | "na"; now: number | null; prev: number | null; na: string | null; note?: string | null; atLeast?: boolean } | null;
 }
 
 const nf = (n: number, locale?: string) => n.toLocaleString(locale);
@@ -191,7 +191,7 @@ export function selectTiles(i: TileInput): TileModel[] {
     } else if (!storeConnected && pv) {
       if (pv.now !== null) {
         const vd = cmp ? deltaOf(pv.now, pv.prev, {}) : undefined;
-        out.push({ key: "views", label: "Post views", href: resultsHref(i.days, cmp), value: nf(pv.now, i.locale), note: pv.note ? `${pv.note} · up to yesterday` : "Up to yesterday", ...arrowless(vd, cmp && pv.prev != null ? `from ${nf(pv.prev, i.locale)}` : undefined) });
+        out.push({ key: "views", label: "Post views", href: resultsHref(i.days, cmp), value: nf(pv.now, i.locale) + (pv.atLeast ? "+" : ""), note: pv.note ? `${pv.note} · up to yesterday` : "Up to yesterday", ...arrowless(vd, cmp && pv.prev != null ? `from ${nf(pv.prev, i.locale)}` : undefined) });
       } else {
         out.push({ key: "views", label: "Post views", href: resultsHref(i.days, cmp), value: null, na: pv.na ?? "No platform has shared views yet" });
       }
@@ -209,9 +209,6 @@ export function homeLoading(i: { tilesPending: boolean; gaPending: boolean; view
   // the row also waits until it is known whether a Post views tile exists (a quick read of the connected channels), so the tile is never inserted after the row has drawn
   return { settled, performanceLoading: !settled || i.viewsUnresolved };
 }
-
-/** How many tiles with data decide where Setup goes; Post views counts once it has resolved with a figure (a pending or empty one has no value). */
-export const setupTileCount = (tiles: readonly TileModel[]): number => tilesWithData(tiles);
 
 /** Tiles that carry a real number: Setup moves down once two have data. */
 export const tilesWithData = (tiles: readonly TileModel[]): number => tiles.filter((x) => x.value !== null).length;

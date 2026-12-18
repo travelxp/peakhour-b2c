@@ -69,6 +69,7 @@ function ContentHome() {
   }, [summary.data, widgets]);
 
   const numbers = useContentNumbers(w, connected);
+  const cw = completeWindow(w);
   // sales credited to post links; leads and visits say why they have no figure (the api's own reason)
   // a second read on the FULL window (not the complete-days span the channel figures use): one cheap own-api read that keeps the post list and sales on the whole window
   const results = useContentResults(w);
@@ -114,7 +115,7 @@ function ContentHome() {
         ) : views.now === null ? (
           <Tile label="Views" na={views.na ?? ""} source="channels that report views" />
         ) : (
-          <Tile label="Views" value={figure(views.now)} delta={deltaOf(views.now, views.prev, { vs: completeWindow(w).compareLabel })} source={views.note ?? "channels that report views"} />
+          <Tile label="Views" value={figure(views.now) + (views.atLeast ? "+" : "")} delta={deltaOf(views.now, views.prev, { vs: cw.compareLabel })} source={[views.note ?? "channels that report views", cw.to < w.to ? "up to yesterday" : ""].filter(Boolean).join(" · ")} />
         )}
       </TileGrid>
 

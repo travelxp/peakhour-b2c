@@ -52,7 +52,7 @@ export function useHomeViews(days: number, compare: boolean, storeless: boolean 
   }, [storeless, summary.data]);
   const today = useToday();
   const w = useMemo(() => homeChannelWindow(days, compare, new Date(`${today}T12:00:00.000Z`)), [days, compare, today]);
-  const numbers = useContentNumbers(w, connected);
+  const numbers = useContentNumbers(w, connected, { followers: false });
   // Home decides whether the Post views tile exists before it draws the row: resolved once the connected channels answered (or the business has a store)
   const resolved = storeless === false || (storeless === true && (!!summary.data || summary.isError));
   if (storeless !== true) return { views: null, resolved };

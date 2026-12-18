@@ -63,7 +63,7 @@ export function videosMayBeCut(createTimes: ReadonlyArray<number | null | undefi
   if (createTimes.length < TIKTOK_VIDEO_LIST_MAX) return false;
   const known = createTimes.filter((t): t is number => typeof t === "number" && t > 0);
   if (known.length === 0) return false;
-  return new Date(Math.min(...known) * 1000).toISOString().slice(0, 10) > from;
+  return new Date(Math.min(...known) * 1000).toISOString().slice(0, 10) >= from;
 }
 
 /** Engagement rate as a percentage with one decimal, or null with no views to divide by (never "0%" for no data). */

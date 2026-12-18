@@ -16,7 +16,7 @@ import { useHomeTiles } from "@/hooks/use-home-tiles";
 import { useHomeViews } from "@/hooks/use-content-views";
 import { useWorkLogSummary } from "@/hooks/use-work-log";
 import { displayBusinessName } from "@/lib/business-name";
-import { greeting, homeLoading, onlyPending, quickActions, selectTiles, setupPlace, summaryStatus, setupTileCount, updatedWord, type GaInput } from "@/lib/home-v2";
+import { greeting, homeLoading, onlyPending, quickActions, selectTiles, setupPlace, summaryStatus, tilesWithData, updatedWord, type GaInput } from "@/lib/home-v2";
 import type { BusinessApp } from "@/lib/api/business-apps";
 import { AskBox } from "./_components/ask-box";
 import { DidCard } from "./_components/did-card";
@@ -66,7 +66,8 @@ function HomePage() {
   const models = selectTiles({ tiles: tiles.data, tilesFailed: tiles.isError && !tiles.data, ga: gaInput, gaFailed: ga.isError && !ga.data, locale, compare: true, days, views });
   // Setup waits for the numbers to settle, so it does not jump from the top to the bottom when they arrive
   const { settled, performanceLoading } = homeLoading({ tilesPending: tiles.isPending, gaPending: ga.isPending, viewsUnresolved: !viewsResolved });
-  const place = setupPlace(settled, setup.data, setupTileCount(models));
+  // Setup never waits on or moves for the Post views tile
+  const place = setupPlace(settled, setup.data, tilesWithData(models.filter((m) => m.key !== "views")));
   const fresh = setup.data?.accountsConnected === false && place === "top";
   // The hour is read on the client after mount (the server's hour is not the visitor's), and the title waits for the setup read, so it never changes after it shows
   const [hour, setHour] = React.useState<number | null>(null);

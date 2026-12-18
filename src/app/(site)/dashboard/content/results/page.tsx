@@ -59,7 +59,9 @@ function ContentResults() {
     return s;
   }, [summary.data]);
   const numbers = useContentNumbers(w, connected);
-  const cw = completeWindow(w); // the span the figures cover: "vs prior N days" says its real length
+  const cw = completeWindow(w);
+  // the figures stop at yesterday when the window reaches today (as on Home)
+  const upTo = cw.to < w.to ? "up to yesterday" : ""; // the span the figures cover: "vs prior N days" says its real length
   // posts of every channel that stamps results, ranked across channels, with the sales credited to each (GET /v1/content/post-results)
   const res = useContentResults(w, { limit: 50 });
   const [seg, setSeg] = useState<Seg>("channel");
@@ -155,14 +157,14 @@ function ContentResults() {
         ) : views.now === null ? (
           <Tile label="Views" na={viewsNa} source="channels that report views" />
         ) : (
-          <Tile label="Views" value={figure(views.now)} delta={deltaOf(views.now, views.prev, { vs: cw.compareLabel })} source={views.note ?? "channels that report views"} />
+          <Tile label="Views" value={figure(views.now) + (views.atLeast ? "+" : "")} delta={deltaOf(views.now, views.prev, { vs: cw.compareLabel })} source={[views.note ?? "channels that report views", upTo].filter(Boolean).join(" · ")} />
         )}
         {engLoading ? (
           <Tile label="Engagements" value="…" />
         ) : eng.now === null ? (
           <Tile label="Engagements" na={engNa} />
         ) : (
-          <Tile label="Engagements" value={figure(eng.now)} delta={deltaOf(eng.now, eng.prev, { vs: cw.compareLabel })} source={[eng.note, rate === null ? null : `${rate}% of views`].filter(Boolean).join(" · ") || undefined} />
+          <Tile label="Engagements" value={figure(eng.now) + (eng.atLeast ? "+" : "")} delta={deltaOf(eng.now, eng.prev, { vs: cw.compareLabel })} source={[eng.note, rate === null ? null : `${rate}% of views`, upTo || null].filter(Boolean).join(" · ") || undefined} />
         )}
         <Tile label="Site visits" na={res.data ? `${naFromApi(res.data.visitsReason)}. Web page visits are in Website, Web pages` : res.isError ? "Couldn't read visits from posts" : "…"} />
         {res.data?.leads ? (

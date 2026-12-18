@@ -42,6 +42,8 @@ export interface ChannelNumbers {
   prevOpens?: number | null;
   /** status "na" because there was nothing to report in the window (no post), not because a figure is missing. */
   quiet?: boolean;
+  /** The figures for the CURRENT window are a lower bound: the list read was cut inside it (newest posts only). */
+  cut?: boolean;
   /** Set when the figures cover less than the window ("posts published in the window, newest 50"). */
   note?: string;
 }
@@ -79,7 +81,7 @@ export function completeWindow(w: ConsoleWindow, yesterdayIso: string = yesterda
 
 const QUERY = { staleTime: 5 * 60_000, refetchOnWindowFocus: false, retry: 1 } as const;
 
-export function useContentNumbers(w: ConsoleWindow, connected: ReadonlySet<ContentChannelKey> | null): ChannelNumbers[] {
+export function useContentNumbers(w: ConsoleWindow, connected: ReadonlySet<ContentChannelKey> | null, opts: { followers?: boolean } = {}): ChannelNumbers[] {
   const cw = completeWindow(w);
   const metaEmpty = cw.empty;
   const cur: InsightWindow = { since: cw.from, until: cw.to };
@@ -127,7 +129,7 @@ export function useContentNumbers(w: ConsoleWindow, connected: ReadonlySet<Conte
 
   // X and the newsletter come from the one results read; LinkedIn's follower count from the stored daily series.
   const results = useContentResults(cw, { enabled: (on("x") || on("beehiiv")) && !cw.empty });
-  const liFollowers = useFollowerSeries("linkedin", 90, on("linkedin"));
+  const liFollowers = useFollowerSeries("linkedin", 90, on("linkedin") && (opts.followers ?? true));
 
   const tt = useQuery({
     queryKey: ["content-numbers", "tiktok"],
@@ -151,6 +153,7 @@ export function useContentNumbers(w: ConsoleWindow, connected: ReadonlySet<Conte
     out.push({
       key: "linkedin", status: "ok", views: now.views, prevViews: before ? before.views : null,
       engagements: now.engagements, prevEngagements: before ? before.engagements : null, followers: liFollowers.data?.latest ?? null,
+      ...(feedMayBeCut(li.data.posts, li.data.nextCursor !== null, cw.from) ? { cut: true } : {}),
       note: cut ? "Posts published in the window, newest 50 only" : "Posts published in the window",
     });
   }
@@ -218,6 +221,7 @@ export function useContentNumbers(w: ConsoleWindow, connected: ReadonlySet<Conte
     out.push({
       key: "tiktok", status: "ok", views: sum(cw.from, cw.to), prevViews: cw.prevFrom && cw.prevTo && !videosMayBeCut(tt.data.videos.map((v) => v.createTime), cw.prevFrom) ? sum(cw.prevFrom, cw.prevTo) : null,
       engagements: null, prevEngagements: null, followers: tt.data.account.followerCount ?? null, note: "Recent videos published in the window",
+      ...(videosMayBeCut(tt.data.videos.map((v) => v.createTime), cw.from) ? { cut: true } : {}),
     });
   }
 
@@ -293,7 +297,9 @@ export function shortReason(reason: string, what: string): string {
 
 /** The first reason a connected, capable channel has no figure (not "Not connected", not "nothing to report"), or null. Full wording, for a tile that has no figure. */
 export function firstUnavailableReason(numbers: readonly ChannelNumbers[], capable: ReadonlySet<ContentChannelKey>): string | null {
-  return numbers.find((r) => r.status === "na" && !r.quiet && capable.has(r.key) && r.reason && r.reason !== NOT_CONNECTED)?.reason ?? null;
+  const isNa = (r: ChannelNumbers) => r.status === "na" && capable.has(r.key) && r.reason && r.reason !== NOT_CONNECTED;
+  // only "nothing to report" rows left (no post in the window): their reason is the honest one
+  return (numbers.find((r) => isNa(r) && !r.quiet) ?? numbers.find(isNa))?.reason ?? null;
 }
 
 /** "Facebook", "Facebook and X", "Facebook, X and LinkedIn": the one way a list of channels is written, in every note and reason. */
@@ -306,6 +312,8 @@ export interface PartialFigure {
   now: number | null;
   prev: number | null;
   note: string | null;
+  /** The sum is a lower bound (a channel's list was cut inside the window): shown "3,200+", no change. */
+  atLeast: boolean;
 }
 
 /**
@@ -321,8 +329,9 @@ export function partialFigure(
   opts: { compare: boolean; channelName: (k: ContentChannelKey) => string; what?: string },
 ): PartialFigure {
   const v = sumPair(numbers, now, before);
-  if (v.now === null) return { now: null, prev: null, note: null };
+  if (v.now === null) return { now: null, prev: null, note: null, atLeast: false };
   const failed = numbers.filter((r) => r.status === "error" && capable.has(r.key)).map((r) => opts.channelName(r.key));
+  const cutNames = numbers.filter((r) => r.status === "ok" && r.cut && capable.has(r.key) && now(r) != null).map((r) => opts.channelName(r.key));
   // a channel that was read but shared no figure while others did is missing from the sum too
   const unshared = numbers.filter((r) => r.status === "ok" && capable.has(r.key) && now(r) == null).map((r) => opts.channelName(r.key));
   // a connected channel that cannot give a figure (no account linked, not shared yet) is missing too, with its own reason
@@ -333,13 +342,15 @@ export function partialFigure(
       unshared.length > 0 ? `${channelList(unshared)} (no ${opts.what ?? "views"} shared)` : null,
       ...unavailable,
     ].filter((p): p is string => !!p);
-    return { now: v.now, prev: null, note: parts.map((p, i) => `${i === 0 ? "Without" : "without"} ${p}`).join("; ") };
+    return { now: v.now, prev: null, note: parts.map((p, i) => `${i === 0 ? "Without" : "without"} ${p}`).join("; "), atLeast: cutNames.length > 0 };
   }
+  // a channel whose list was cut inside the window gives a lower bound: "3,200+", no change, and the note says why (instead of "no earlier figure")
+  if (cutNames.length > 0) return { now: v.now, prev: null, note: `Newest posts only on ${channelList(cutNames)}`, atLeast: true };
   if (v.prev === null && opts.compare) {
     const missing = numbers.filter((r) => r.status === "ok" && now(r) != null && before(r) == null).map((r) => opts.channelName(r.key));
-    if (missing.length > 0) return { now: v.now, prev: null, note: `No comparison: ${channelList(missing)} ${missing.length > 1 ? "have" : "has"} no earlier figure` };
+    if (missing.length > 0) return { now: v.now, prev: null, note: `No comparison: ${channelList(missing)} ${missing.length > 1 ? "have" : "has"} no earlier figure`, atLeast: false };
   }
-  return { now: v.now, prev: v.prev, note: null };
+  return { now: v.now, prev: v.prev, note: null, atLeast: false };
 }
 
 /** The headline "Views" figure of Content home, Content Results and Home's Post views tile: ONE definition, so the three cannot disagree. */
@@ -351,21 +362,23 @@ export interface ContentViews {
   na: string | null;
   /** state "ok" but the figure is partial or has no comparison: says why. */
   note: string | null;
+  /** The figure is a lower bound ("3,200+"). */
+  atLeast: boolean;
 }
 
 /**
  * Views the connected channels report for the window. `connectedKnown` false means the connected channels are not known yet: loading (unless the summary failed).
  */
 export function contentViews(numbers: readonly ChannelNumbers[], opts: { summaryFailed: boolean; connectedKnown: boolean; compare: boolean; channelName: (k: ContentChannelKey) => string }): ContentViews {
-  if (opts.summaryFailed) return { state: "na", now: null, prev: null, na: "Couldn't read which channels are connected", note: null };
-  if (!opts.connectedKnown || numbers.some((r) => VIEW_CAPABLE.has(r.key) && r.status === "loading")) return { state: "loading", now: null, prev: null, na: null, note: null };
+  if (opts.summaryFailed) return { state: "na", now: null, prev: null, na: "Couldn't read which channels are connected", note: null, atLeast: false };
+  if (!opts.connectedKnown || numbers.some((r) => VIEW_CAPABLE.has(r.key) && r.status === "loading")) return { state: "loading", now: null, prev: null, na: null, note: null, atLeast: false };
   const f = partialFigure(numbers, (r) => r.views, (r) => r.prevViews, VIEW_CAPABLE, opts);
-  if (f.now !== null) return { state: "ok", now: f.now, prev: f.prev, na: null, note: f.note };
+  if (f.now !== null) return { state: "ok", now: f.now, prev: f.prev, na: null, note: f.note, atLeast: f.atLeast };
   const failed = numbers.filter((r) => r.status === "error" && VIEW_CAPABLE.has(r.key)).map((r) => opts.channelName(r.key));
   // every capable channel is unavailable: say the first reason (not "no platform has shared views" when e.g. the window has no complete day)
   const firstReason = firstUnavailableReason(numbers, VIEW_CAPABLE);
   const na = failed.length > 0 ? `Couldn't read views from ${channelList(failed)}` : firstReason ?? "No platform has shared views yet";
-  return { state: "na", now: null, prev: null, na, note: null };
+  return { state: "na", now: null, prev: null, na, note: null, atLeast: false };
 }
 
 /**
@@ -378,6 +391,7 @@ export function engagementRateOf(numbers: readonly ChannelNumbers[]): number | n
   let any = false;
   for (const r of numbers) {
     if (!ENGAGEMENT_CAPABLE.has(r.key)) continue;
+    if (r.status === "ok" && r.cut) return null; // a lower bound has no rate
     // an engagement channel that failed, or shared only one of the two figures, makes the rate partial: no rate
     if (r.status === "error" || (r.status === "ok" && (r.engagements == null) !== (r.views == null))) return null;
     if (r.status !== "ok" || r.engagements == null || r.views == null) continue;

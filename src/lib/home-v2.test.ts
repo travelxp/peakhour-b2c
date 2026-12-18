@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { firstUnavailableReason, ENGAGEMENT_CAPABLE, shortReason, completeWindow, engagementRateOf, contentEngagements, contentViews, sumPair, summaryDown, type ChannelNumbers } from "@/hooks/use-content-numbers";
 import { TIKTOK_VIDEO_LIST_MAX, videosMayBeCut } from "@/lib/content-console";
 import { canReportViews, homeChannelWindow } from "@/hooks/use-content-views";
-import { homeLoading, postVisits, setupPlace, setupTileCount, onlyPending, resultsHref, summaryStatus, canIgnore, greeting, lateWords, outstandingSteps, quickActions, selectTiles, setupPlacement, sparkPoints, spanWords, tilesWithData, LATER_WORD } from "./home-v2";
+import { homeLoading, postVisits, setupPlace, onlyPending, resultsHref, summaryStatus, canIgnore, greeting, lateWords, outstandingSteps, quickActions, selectTiles, setupPlacement, sparkPoints, spanWords, tilesWithData, LATER_WORD } from "./home-v2";
 import type { HomeSetupWire } from "./api/do-next";
 import type { HomeTilesWire } from "./api/console-home";
 
@@ -142,7 +142,9 @@ describe("selectTiles", () => {
     // the other tiles are already there; Setup counts the views tile only once it has a figure
     expect(m.map((x) => x.key)).toEqual(["visits", "leads", "views"]);
     const after = selectTiles({ ...base, tiles: tiles(noStore), views: contentViews(devNumbers, { summaryFailed: false, connectedKnown: true, compare: true, channelName: names }) });
-    expect(setupTileCount(after)).toBe(setupTileCount(m) + 1);
+    // Setup never counts the views tile, so it does not move when the tile arrives
+    const sans = (t: ReturnType<typeof selectTiles>) => tilesWithData(t.filter((x) => x.key !== "views"));
+    expect(sans(after)).toBe(sans(m));
   });
   it("a failed channel next to a reporting one gives a note and no comparison, on every page that uses the figure", () => {
     const rows = [channel("instagram", 4, 5), { ...channel("facebook", null, null), status: "error" as const }];
@@ -185,11 +187,11 @@ describe("selectTiles", () => {
     const withEng = (key: ChannelNumbers["key"], e: number | null, pe: number | null): ChannelNumbers => ({ ...channel(key, 1, 1), engagements: e, prevEngagements: pe });
     const opts = { compare: true, channelName: (k: string) => (k === "facebook" ? "Facebook" : "Instagram") };
     const partial = contentEngagements([withEng("instagram", 5, 4), { ...withEng("facebook", null, null), status: "error" as const }], opts);
-    expect(partial).toEqual({ now: 5, prev: null, note: "Without Facebook (couldn't read it)" });
+    expect(partial).toEqual({ now: 5, prev: null, note: "Without Facebook (couldn't read it)", atLeast: false });
     const noEarlier = contentEngagements([withEng("instagram", 5, 4), withEng("facebook", 3, null)], opts);
-    expect(noEarlier).toEqual({ now: 8, prev: null, note: "No comparison: Facebook has no earlier figure" });
+    expect(noEarlier).toEqual({ now: 8, prev: null, note: "No comparison: Facebook has no earlier figure", atLeast: false });
     expect(contentEngagements([withEng("instagram", 5, 4), withEng("facebook", 3, null)], { ...opts, compare: false }).note).toBeNull();
-    expect(contentEngagements([withEng("instagram", 5, 4), withEng("facebook", 3, 2)], opts)).toEqual({ now: 8, prev: 6, note: null });
+    expect(contentEngagements([withEng("instagram", 5, 4), withEng("facebook", 3, 2)], opts)).toEqual({ now: 8, prev: 6, note: null, atLeast: false });
   });
   it("every channel is read over the same complete days: the window ends yesterday and the previous one is shortened to the same length", () => {
     const w = { window: "28d", compare: true, from: "2026-11-21", to: "2026-12-18", prevFrom: "2026-10-24", prevTo: "2026-11-20", label: "", compareLabel: "", days: 28 } as const;
@@ -238,7 +240,7 @@ describe("selectTiles", () => {
     const v = contentViews([channel("facebook", 14, 10), channel("instagram", null, null)], { summaryFailed: false, connectedKnown: true, ...opts });
     expect(v).toMatchObject({ state: "ok", now: 14, prev: null, note: "Without Instagram (no views shared)" });
     const e = contentEngagements([{ ...channel("facebook", 1, 1), engagements: 7, prevEngagements: 6 }, { ...channel("instagram", 1, 1), engagements: null, prevEngagements: null }], opts);
-    expect(e).toEqual({ now: 7, prev: null, note: "Without Instagram (no engagements shared)" });
+    expect(e).toEqual({ now: 7, prev: null, note: "Without Instagram (no engagements shared)", atLeast: false });
   });
   it("a window with no complete day gives every channel one reason, not a silent drop", () => {
     const base1 = { window: "7d", compare: true, label: "", compareLabel: "", days: 1 } as const;
@@ -262,6 +264,8 @@ describe("selectTiles", () => {
     const full = (oldest: string) => [...Array.from({ length: TIKTOK_VIDEO_LIST_MAX - 1 }, (_, i) => sec("2026-12-10", i)), sec(oldest)];
     expect(videosMayBeCut(full("2026-11-25"), "2026-10-24")).toBe(true);
     expect(videosMayBeCut(full("2026-10-01"), "2026-10-24")).toBe(false);
+    // the oldest video dated exactly on the window start may have earlier neighbours: cut
+    expect(videosMayBeCut(full("2026-10-24"), "2026-10-24")).toBe(true);
     // a short list is complete: it still compares (its earlier figure is 0)
     expect(videosMayBeCut([sec("2026-12-10"), sec("2026-11-25")], "2026-10-24")).toBe(false);
     expect(videosMayBeCut([], "2026-10-24")).toBe(false);
@@ -282,8 +286,22 @@ describe("selectTiles", () => {
     expect(completeWindow({ ...w, compare: false }, "2026-12-17").compareLabel).toBe("");
     const m = selectTiles({ ...base, tiles: tiles(noStore), views: contentViews(devNumbers, { summaryFailed: false, connectedKnown: true, compare: true, channelName: names }) });
     expect(m.find((x) => x.key === "views")!.note).toBe("Up to yesterday");
-    expect(setupTileCount(m)).toBe(tilesWithData(m));
     expect(resultsHref(500, true)).toBe("/dashboard/content/results?window=90d");
+  });
+  it("a cut channel list gives a lower bound with '+', no change, and its own note (not 'no earlier figure')", () => {
+    const o = { summaryFailed: false, connectedKnown: true, compare: true, channelName: (k: string) => (k === "linkedin" ? "LinkedIn" : "Facebook") };
+    const v = contentViews([{ ...channel("linkedin", 3200, null), cut: true }, channel("facebook", 14, 10)], o);
+    expect(v).toMatchObject({ state: "ok", now: 3214, prev: null, atLeast: true, note: "Newest posts only on LinkedIn" });
+    const tile = selectTiles({ ...base, tiles: tiles(noStore), views: v }).find((x) => x.key === "views")!;
+    expect(tile.value).toBe("3,214+");
+    expect(tile.from).toBeUndefined();
+    expect(contentViews([channel("linkedin", 3200, 3000), channel("facebook", 14, 10)], o)).toMatchObject({ atLeast: false, prev: 3010 });
+    expect(engagementRateOf([{ ...channel("linkedin", 100, 0), engagements: 5, cut: true }])).toBeNull();
+  });
+  it("only quiet rows left: the first quiet reason is the na reason", () => {
+    const q: ChannelNumbers = { ...channel("x", null, null), status: "na", reason: "No X posts were published in this window.", quiet: true };
+    expect(firstUnavailableReason([q], ENGAGEMENT_CAPABLE)).toBeNull();
+    expect(firstUnavailableReason([q], new Set(["x"] as const))).toBe("No X posts were published in this window.");
   });
   it("Home's row waits until it is known whether a Post views tile exists, but the greeting does not", () => {
     expect(homeLoading({ tilesPending: false, gaPending: false, viewsUnresolved: true })).toEqual({ settled: true, performanceLoading: true });
