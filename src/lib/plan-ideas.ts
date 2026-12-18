@@ -103,15 +103,27 @@ export interface SeasonalEventRow {
   month: number;
   dates?: Record<string, string>;
   status?: "confirmed" | "tentative" | "postponed" | "cancelled";
+  /** A holiday kept in one region only: it makes no ideas (the api's rule). */
+  region?: string;
 }
+
+/** A holiday row's key: its name and month (the list has no id). ONE definition: the Holidays page, Coming up and the api's idea link all use it. */
+export const holidayKey = (e: { name: string; month: number }): string => `${e.name}|${e.month}`;
 
 export interface ComingUpRow {
   name: string;
+  /** `<name>|<month>`: the key the api links ideas to a holiday by. */
+  key: string;
+  /** False for a date that makes no ideas yet (tentative): it never says "no idea yet". */
+  canGetIdeas: boolean;
   /** "Thu 25 Dec", or "in December" when only the month is known. */
   when: string;
   /** Whole days from `now`, or null when only the month is known. */
   inDays: number | null;
 }
+
+/** The page's own copy of the api's rule, used only until its answer arrives: tentative, postponed, cancelled and regional dates make no ideas. */
+const makesIdeas = (e: SeasonalEventRow): boolean => (e.status === undefined || e.status === "confirmed") && e.region === undefined;
 
 const DAY = 86_400_000;
 const utcDay = (d: Date) => Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
@@ -131,13 +143,13 @@ export function comingUp(events: readonly SeasonalEventRow[], now: Date, days = 
     const exact = [e.dates?.[String(year)], e.dates?.[String(year + 1)]].filter((d): d is string => !!d).map((d) => Date.parse(`${d}T00:00:00Z`)).filter((t) => !Number.isNaN(t));
     const at = exact.find((t) => t >= today && t <= today + days * DAY);
     if (at !== undefined) {
-      out.push({ name: e.name, when: fmtDay(at), inDays: Math.round((at - today) / DAY), sort: at });
+      out.push({ name: e.name, key: holidayKey(e), canGetIdeas: makesIdeas(e), when: fmtDay(at), inDays: Math.round((at - today) / DAY), sort: at });
       continue;
     }
     if (exact.length > 0) continue; // dated, and not inside the window
     const thisMonth = now.getUTCMonth() + 1;
     const nextMonth = (thisMonth % 12) + 1;
-    if (e.month === thisMonth || e.month === nextMonth) out.push({ name: e.name, when: `in ${MONTHS[e.month - 1]}`, inDays: null, sort: today + (e.month === thisMonth ? 0 : 31) * DAY + 1 });
+    if (e.month === thisMonth || e.month === nextMonth) out.push({ name: e.name, key: holidayKey(e), canGetIdeas: makesIdeas(e), when: `in ${MONTHS[e.month - 1]}`, inDays: null, sort: today + (e.month === thisMonth ? 0 : 31) * DAY + 1 });
   }
-  return out.sort((a, b) => a.sort - b.sort).map((r) => ({ name: r.name, when: r.when, inDays: r.inDays }));
+  return out.sort((a, b) => a.sort - b.sort).map((r) => ({ name: r.name, key: r.key, canGetIdeas: r.canGetIdeas, when: r.when, inDays: r.inDays }));
 }

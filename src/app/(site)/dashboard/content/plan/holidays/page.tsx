@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/providers/auth-provider";
 import { api, ApiError } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
@@ -53,6 +55,8 @@ import { GetIdeasBox } from "../_components/get-ideas-box";
 import { PlanTabs } from "../_components/plan-tabs";
 import { useRoleNote } from "@/hooks/use-role-abilities";
 import { withHolidayFields, type SeasonalEventType } from "./seasonal-event-wire";
+import { planApi, planKeys } from "../_lib/plan-api";
+import { holidayIdeasOf, holidayKey, holidayMakesIdeas, ideaCountWord, openIdeaHref, type HolidayIdeas } from "../_lib/holiday-ideas";
 
 // ── Types ───────────────────────────────────────────────────────
 
@@ -334,6 +338,7 @@ function getEventDateInfo(event: SeasonalEvent, now: Date = new Date()): EventDa
  */
 export default function SeasonalEventsPage() {
   const { org } = useAuth();
+  const qc = useQueryClient();
   const [orgDetails, setOrgDetails] = useState<OrgDetails | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -377,15 +382,22 @@ export default function SeasonalEventsPage() {
   }, [org?._id]);
 
   const events = orgDetails?.taxonomy?.seasonalEvents ?? [];
+  // How many ideas each date has and the best one to open: one read for the whole list. A failed read is shown as a failure, never as "No idea yet".
+  const ideaStats = useQuery({ queryKey: planKeys.holidays, queryFn: planApi.holidays, enabled: !!org?._id, staleTime: 30_000, retry: false });
 
-  async function persistEvents(next: SeasonalEvent[], successMessage: string) {
+  async function persistEvents(next: SeasonalEvent[], successMessage: string, renames: Array<{ from: string; to: string }> = []) {
     try {
-      await api.put("/v1/dashboard/org", {
-        taxonomy: { seasonalEvents: next },
+      const saved = await api.put<{ ideasRelinked?: boolean } | undefined>("/v1/dashboard/org", {
+        // an edited date keeps its ideas: the api re-keys them old -> new (only when the saved list agrees)
+        taxonomy: { seasonalEvents: next, ...(renames.length ? { seasonalEventRenames: renames } : {}) },
       });
+      // the idea counts follow the list (an added, edited or removed date changes what they are counted for)
+      void qc.invalidateQueries({ queryKey: planKeys.holidays });
       const updated = await api.get<OrgDetails>("/v1/dashboard/org");
       setOrgDetails(updated);
-      toast.success(successMessage);
+      // the list is saved either way; if its ideas could not follow a renamed date, say so instead of a plain success
+      if (saved?.ideasRelinked === false) toast.warning("Saved. Its ideas still sit under the old name. Try saving again.");
+      else toast.success(successMessage);
     } catch (err) {
       if (err instanceof ApiError) toast.error(err.message);
       else toast.error("Save failed. Please try again.");
@@ -405,6 +417,8 @@ export default function SeasonalEventsPage() {
       editorIndex === null
         ? `Added ${updatedEvent.name}`
         : `Updated ${updatedEvent.name}`,
+      // the edit target is known here, so a changed name or month is a rename, not a remove and an add
+      editorIndex !== null && events[editorIndex] && holidayKey(events[editorIndex]) !== holidayKey(updatedEvent) ? [{ from: holidayKey(events[editorIndex]), to: holidayKey(updatedEvent) }] : [],
     );
   }
 
@@ -482,6 +496,13 @@ export default function SeasonalEventsPage() {
         </div>
       ) : null}
 
+      {ideaStats.isError && indexedEvents.length > 0 ? (
+        <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
+          Couldn&apos;t load how many ideas each date has. Nothing was changed.
+          <Button size="sm" variant="outline" onClick={() => void ideaStats.refetch()}>Try again</Button>
+        </div>
+      ) : null}
+
       {indexedEvents.length === 0 ? (
         <div className="rounded-lg border border-dashed bg-card p-8 text-center">
           <CalendarDays className="mx-auto h-8 w-8 text-muted-foreground/40" />
@@ -550,6 +571,8 @@ export default function SeasonalEventsPage() {
                 key={eventKey(e)}
                 event={e}
                 dateInfo={dateInfo}
+                ideas={ideaStats.isPending ? null : holidayIdeasOf(ideaStats.data, ideaStats.isError, holidayKey(e))}
+                canGet={holidayMakesIdeas(ideaStats.data, holidayKey(e), canGetIdeas(e))}
                 onEdit={() => openEditor(originalIndex)}
                 onDelete={() => setDeleteIndex(originalIndex)}
                 onGetIdeas={(btn) => { ideasBtn.current = btn; setIdeasFor(eventKey(e)); }}
@@ -609,6 +632,8 @@ export default function SeasonalEventsPage() {
 function EventRow({
   event,
   dateInfo,
+  ideas,
+  canGet,
   onEdit,
   onDelete,
   onGetIdeas,
@@ -620,6 +645,10 @@ function EventRow({
 }: {
   event: SeasonalEvent;
   dateInfo: EventDateInfo;
+  /** null while the idea counts load */
+  ideas: HolidayIdeas | null;
+  /** the api's flag (same rule as its 400): false hides Get ideas */
+  canGet: boolean;
   onEdit: () => void;
   onDelete: () => void;
   onGetIdeas: (button: HTMLElement) => void;
@@ -631,6 +660,23 @@ function EventRow({
 }) {
   const ideasNote = useRoleNote("edit", "get ideas");
   const movingYears = event.dates ? Object.keys(event.dates).sort() : [];
+  // "N ideas" whenever there are ideas; "No idea yet" only for a date that makes ideas
+  const ideaWord = ideas?.state === "ideas" ? ideaCountWord(ideas.count) : ideas?.state === "none" && canGet ? "No idea yet" : null;
+  // the Get ideas button leaves when the first idea arrives; closing its box must put focus on what took its place
+  const openLink = useRef<HTMLAnchorElement | null>(null);
+  // this row's Get ideas was pressed: if the button goes while focus is lost (the refetch removed it), focus moves to what replaced it
+  const pressed = useRef(false);
+  const hasLink = ideas?.state === "ideas" && !!ideas.ideaId;
+  const returnTo = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    returnTo.current = hasLink && openLink.current ? openLink.current : ideasReturn.current;
+    if (ideasOpen) pressed.current = true;
+    else if (pressed.current && hasLink && openLink.current) {
+      pressed.current = false;
+      const a = document.activeElement;
+      if (!a || a === document.body) openLink.current.focus();
+    }
+  }, [ideasOpen, hasLink, ideasReturn]);
 
   return (
     <div className="flex flex-col gap-2">
@@ -705,15 +751,20 @@ function EventRow({
             </Badge>
           ) : null}
         </div>
-        {event.relevance ? (
+        {event.relevance || ideaWord ? (
           <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
+            {ideas?.state === "ideas" ? <span className="font-medium text-foreground">{ideaWord}</span> : ideaWord}
+            {ideaWord && event.relevance ? " · " : null}
             {event.relevance}
           </p>
         ) : null}
       </div>
 
       <div className="flex shrink-0 items-center gap-1">
-        {canGetIdeas(event) ? (
+        {ideas?.state === "ideas" && ideas.ideaId ? (
+          <Button asChild size="sm" variant="outline"><Link ref={openLink} href={openIdeaHref(ideas.ideaId)} aria-label={`Open idea for ${event.name}`}>Open idea</Link></Button>
+        ) : null}
+        {canGet && (!(ideas?.state === "ideas" && ideas.ideaId) || ideasOpen) ? (
           <Button size="sm" variant="outline" disabled={!!ideasNote || ideasBusy} title={ideasNote ?? undefined} aria-expanded={ideasOpen} aria-label={`Get ideas for ${event.name}`} onClick={(e) => onGetIdeas(e.currentTarget)}>
             Get ideas<ActionCostShort action="contentIdeas" prefix=" · " />
           </Button>
@@ -752,19 +803,20 @@ function EventRow({
       onBusy={onIdeasBusy}
       label={`Get ideas for ${event.name}`}
       fixedTopic={`${event.name}${dateInfo.primary ? `, ${dateInfo.primary}` : ""}`}
+      forEventKey={holidayKey(event)}
       intro="Peakhour looks at this date, your goal, your products and customer questions, then adds up to 7 ideas to Ideas. Nothing is written or posted."
-      returnFocusTo={ideasReturn}
+      returnFocusTo={returnTo}
     />
     </div>
   );
 }
 
 /** A row's stable id: its name and month (the list has no id, and its index moves when a row is added or removed). */
-const eventKey = (e: Pick<SeasonalEvent, "name" | "month">): string => `${e.name}|${e.month}`;
+const eventKey = holidayKey;
 
 /** Ideas are made only for a date that is going ahead. A postponed or cancelled one makes none, and neither does a tentative one: "No ideas until you say the date is sure" (the approved design). */
 function canGetIdeas(e: SeasonalEvent): boolean {
-  return e.status !== "postponed" && e.status !== "cancelled" && e.status !== "tentative";
+  return e.status !== "postponed" && e.status !== "cancelled" && e.status !== "tentative" && e.region === undefined;
 }
 
 // ── Editor dialog (add or edit) ──────────────────────────────────

@@ -181,4 +181,46 @@ describe("Content > Plan > Ideas", () => {
     expect(studio?.textContent).toContain("Write it");
     expect(studio?.textContent).toContain("Make previews");
   });
+
+  describe("Coming up says whether each date has an idea", () => {
+    const soon = () => { const d = new Date(Date.now() + 10 * 86_400_000); return { name: "Pongal", month: d.getUTCMonth() + 1, dates: { [String(d.getUTCFullYear())]: d.toISOString().slice(0, 10) } }; };
+    const soon2 = () => ({ ...soon(), name: "Lohri" });
+    it("N ideas, or no idea yet, from the holidays read", async () => {
+      h.routes["/v1/dashboard/org"] = () => ({ taxonomy: { seasonalEvents: [soon(), soon2()] } });
+      h.routes["/v1/content/plan/holidays"] = () => ({ events: [{ key: `Pongal|${soon().month}`, date: "x", ideaCount: 3, firstIdeaId: "a" }, { key: `Lohri|${soon().month}`, date: "x", ideaCount: 0, firstIdeaId: null }] });
+      await mount();
+      const items = [...container.querySelectorAll("#plan-coming ~ ul li, section[aria-labelledby='plan-coming'] li")];
+      expect(items.find((l) => l.textContent?.includes("Pongal"))?.textContent).toContain("3 ideas");
+      expect(items.find((l) => l.textContent?.includes("Lohri"))?.textContent).toContain("no idea yet");
+    });
+    it("a tentative date never says no idea yet, but still says N ideas when it has them", async () => {
+      h.routes["/v1/dashboard/org"] = () => ({ taxonomy: { seasonalEvents: [{ ...soon(), status: "tentative" }, { ...soon2(), status: "tentative" }] } });
+      h.routes["/v1/content/plan/holidays"] = () => ({ events: [{ key: `Pongal|${soon().month}`, date: "x", ideaCount: 2, firstIdeaId: "a" }, { key: `Lohri|${soon().month}`, date: "x", ideaCount: 0, firstIdeaId: null }] });
+      await mount();
+      const items = [...container.querySelectorAll("section[aria-labelledby='plan-coming'] li")];
+      expect(items.find((l) => l.textContent?.includes("Pongal"))?.textContent).toContain("2 ideas");
+      expect(items.find((l) => l.textContent?.includes("Lohri"))?.textContent).not.toContain("no idea yet");
+    });
+    it("a failed read offers Try again, which reads the counts again", async () => {
+      h.routes["/v1/dashboard/org"] = () => ({ taxonomy: { seasonalEvents: [soon()] } });
+      await mount();
+      const before = h.calls.filter((c) => c.startsWith("/v1/content/plan/holidays")).length;
+      await press(button("Try again"));
+      expect(h.calls.filter((c) => c.startsWith("/v1/content/plan/holidays")).length).toBeGreaterThan(before);
+    });
+    it("a regional date never says no idea yet, even before the read answers with its own flag", async () => {
+      h.routes["/v1/dashboard/org"] = () => ({ taxonomy: { seasonalEvents: [{ ...soon(), region: "IE-NI" }] } });
+      h.routes["/v1/content/plan/holidays"] = () => ({ events: [] });
+      await mount();
+      const li = container.querySelector("section[aria-labelledby='plan-coming'] li");
+      expect(li?.textContent).not.toContain("no idea yet");
+    });
+    it("a failed read never says no idea yet", async () => {
+      h.routes["/v1/dashboard/org"] = () => ({ taxonomy: { seasonalEvents: [soon()] } });
+      await mount();
+      const li = container.querySelector("section[aria-labelledby='plan-coming'] li");
+      expect(li?.textContent).toContain("idea count unavailable");
+      expect(li?.textContent).not.toContain("no idea yet");
+    });
+  });
 });
