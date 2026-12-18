@@ -49,6 +49,8 @@ export interface TikTokVideoStats {
 export interface TikTokInsights {
   account: TikTokAccountStats | null;
   videos: TikTokVideoStats[];
+  /** TikTok has more videos than this one page (or entries were dropped): the list may be cut. Absent from an older api: callers fall back to the page size. */
+  hasMore?: boolean;
   missingScopes: string[];
   readAt: string | null;
 }

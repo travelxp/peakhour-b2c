@@ -50,7 +50,7 @@ function HomePage() {
   const gaDays = [7, 28, 90].includes(days) ? days : undefined;
   const ga = useAnalyticsInsights(undefined, true, { windowDays: gaDays, compare: gaDays !== undefined });
   // Post views (a business without a store): the same channel figure Content home and Results show. The channel summary starts with the tiles; the row waits for it so the tile is never added after the row has drawn.
-  const { views, resolved: viewsResolved } = useHomeViews(days, true, tiles.data ? tiles.data.currency === null : tiles.isError ? false : null);
+  const { views, resolved: viewsResolved, compareLabel: viewsCompareLabel } = useHomeViews(days, true, tiles.data ? tiles.data.currency === null : tiles.isError ? false : null);
   const setup = useHomeSetup();
   const ideas = useHomeIdeas();
   const did = useWorkLogSummary({ window: w, author: "peakhour" });
@@ -63,7 +63,7 @@ function HomePage() {
   const locale = user?.preferences?.numberFormat || undefined;
   const g = ga.data;
   const gaInput: GaInput | null = g ? { connected: g.connected, pending: g.pending, sessions: g.funnel ? g.funnel.sessions : null, prevSessions: g.compare?.available ? (g.compare.funnel?.sessions ?? null) : null, period: g.period ?? null, windowDays: g.windowDays ?? null } : null;
-  const models = selectTiles({ tiles: tiles.data, tilesFailed: tiles.isError && !tiles.data, ga: gaInput, gaFailed: ga.isError && !ga.data, locale, compare: true, days, views });
+  const models = selectTiles({ tiles: tiles.data, tilesFailed: tiles.isError && !tiles.data, ga: gaInput, gaFailed: ga.isError && !ga.data, locale, compare: true, days, views, viewsCompareLabel });
   // Setup waits for the numbers to settle, so it does not jump from the top to the bottom when they arrive
   const { settled, performanceLoading } = homeLoading({ tilesPending: tiles.isPending, gaPending: ga.isPending, viewsUnresolved: !viewsResolved });
   // Setup never waits on or moves for the Post views tile

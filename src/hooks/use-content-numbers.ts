@@ -219,9 +219,9 @@ export function useContentNumbers(w: ConsoleWindow, connected: ReadonlySet<Conte
         .filter((v) => v.createTime && inDayRange(new Date(v.createTime * 1000).toISOString(), from, to))
         .reduce((n, v) => n + (v.viewCount ?? 0), 0);
     out.push({
-      key: "tiktok", status: "ok", views: sum(cw.from, cw.to), prevViews: cw.prevFrom && cw.prevTo && !videosMayBeCut(tt.data.videos.map((v) => v.createTime), cw.prevFrom) ? sum(cw.prevFrom, cw.prevTo) : null,
+      key: "tiktok", status: "ok", views: sum(cw.from, cw.to), prevViews: cw.prevFrom && cw.prevTo && !videosMayBeCut(tt.data.videos.map((v) => v.createTime), cw.prevFrom, tt.data.hasMore) ? sum(cw.prevFrom, cw.prevTo) : null,
       engagements: null, prevEngagements: null, followers: tt.data.account.followerCount ?? null, note: "Recent videos published in the window",
-      ...(videosMayBeCut(tt.data.videos.map((v) => v.createTime), cw.from) ? { cut: true } : {}),
+      ...(videosMayBeCut(tt.data.videos.map((v) => v.createTime), cw.from, tt.data.hasMore) ? { cut: true } : {}),
     });
   }
 
@@ -289,7 +289,7 @@ export const ENGAGEMENT_CAPABLE: ReadonlySet<ContentChannelKey> = new Set<Conten
 /** A channel's reason as a short lower-case fragment for a note: "no account linked", "views not shared yet", "no complete day yet". */
 export function shortReason(reason: string, what: string): string {
   if (reason === NO_COMPLETE_DAY) return "no complete day yet";
-  if (/linked/i.test(reason)) return "no account linked";
+  if (/linked/i.test(reason)) return /\bPage\b/.test(reason) ? "no Page linked" : "no account linked";
   if (/not shared|has not shared|shares numbers once|does not share/i.test(reason)) return `${what} not shared yet`;
   const r = reason.replace(/\.$/, "");
   return r.charAt(0).toLowerCase() + r.slice(1);
@@ -342,7 +342,10 @@ export function partialFigure(
       unshared.length > 0 ? `${channelList(unshared)} (no ${opts.what ?? "views"} shared)` : null,
       ...unavailable,
     ].filter((p): p is string => !!p);
-    return { now: v.now, prev: null, note: parts.map((p, i) => `${i === 0 ? "Without" : "without"} ${p}`).join("; "), atLeast: cutNames.length > 0 };
+    const without = parts.map((p, i) => `${i === 0 ? "Without" : "without"} ${p}`);
+    // a cut channel is named too, alongside the missing ones
+    if (cutNames.length > 0) without.push(`newest posts only on ${channelList(cutNames)}`);
+    return { now: v.now, prev: null, note: without.join("; "), atLeast: cutNames.length > 0 };
   }
   // a channel whose list was cut inside the window gives a lower bound: "3,200+", no change, and the note says why (instead of "no earlier figure")
   if (cutNames.length > 0) return { now: v.now, prev: null, note: `Newest posts only on ${channelList(cutNames)}`, atLeast: true };

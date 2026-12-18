@@ -110,7 +110,7 @@ function ContentResults() {
   const channelCols: BreakdownColumn<ChannelNumbers>[] = [
     { key: "channel", header: "Channel", render: (r) => <ChannelLink k={r.key} /> },
     { key: "followers", header: "Followers", numeric: true, render: (r) => (r.followers == null ? "—" : figure(r.followers)), sortValue: (r) => r.followers ?? -1 },
-    { key: "views", header: "Views", numeric: true, render: (r) => (r.status === "ok" ? (r.views == null ? "—" : figure(r.views)) : <span className="text-muted-foreground">{r.status === "loading" ? "…" : r.reason}{r.reauth ? <> <Link className="underline" href={reauthNotice(r.key as "facebook" | "instagram", channelName(r.key), "/dashboard/content/results").href}>Reconnect {channelName(r.key)}</Link></> : null}</span>), sortValue: (r) => r.views ?? -1 },
+    { key: "views", header: "Views", numeric: true, render: (r) => (r.status === "ok" ? (r.views == null ? "—" : figure(r.views) + (r.cut ? "+" : "")) : <span className="text-muted-foreground">{r.status === "loading" ? "…" : r.reason}{r.reauth ? <> <Link className="underline" href={reauthNotice(r.key as "facebook" | "instagram", channelName(r.key), "/dashboard/content/results").href}>Reconnect {channelName(r.key)}</Link></> : null}</span>), sortValue: (r) => r.views ?? -1 },
     { key: "engagements", header: "Engagements", numeric: true, render: (r) => (r.engagements == null ? "—" : figure(r.engagements)), sortValue: (r) => r.engagements ?? -1 },
     { key: "rate", header: "Eng. rate", numeric: true, render: (r) => { const v = engagementRate(r.engagements, r.views); return v == null ? "—" : `${v}%`; }, sortValue: (r) => engagementRate(r.engagements, r.views) ?? -1 },
   ];

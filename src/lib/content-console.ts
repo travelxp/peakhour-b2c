@@ -56,11 +56,12 @@ export function feedMayBeCut(posts: readonly LinkedInFeedPost[], hasMore: boolea
 export const TIKTOK_VIDEO_LIST_MAX = 20;
 
 /**
- * True when the video list may be cut: it is FULL (a short list is complete) and its oldest video is still inside the window, so earlier ones may be missing.
- * A short list that does not reach `from` simply has no earlier videos: its earlier figure is 0.
+ * True when the video list may be cut: the api says there are more (`hasMore`), or, from an older api that does not say, the list is FULL (a short list is complete);
+ * AND its oldest video is still inside the window (`>= from`), so earlier ones may be missing. A short complete list simply has no earlier videos: its earlier figure is 0.
  */
-export function videosMayBeCut(createTimes: ReadonlyArray<number | null | undefined>, from: string): boolean {
-  if (createTimes.length < TIKTOK_VIDEO_LIST_MAX) return false;
+export function videosMayBeCut(createTimes: ReadonlyArray<number | null | undefined>, from: string, hasMore?: boolean): boolean {
+  if (hasMore === false) return false;
+  if (hasMore === undefined && createTimes.length < TIKTOK_VIDEO_LIST_MAX) return false;
   const known = createTimes.filter((t): t is number => typeof t === "number" && t > 0);
   if (known.length === 0) return false;
   return new Date(Math.min(...known) * 1000).toISOString().slice(0, 10) >= from;

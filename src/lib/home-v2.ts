@@ -99,6 +99,8 @@ export interface TileInput {
   /** The page window, in days: Google Analytics' change is shown only when it covers the same days. */
   days?: number;
   /** Post views: the SAME figure as the Views tile on Content home and Results (`contentViews`). Absent for a business with a store, or with no channel connected. */
+  /** "vs prior 27 days": the real length of the span Post views covers. */
+  viewsCompareLabel?: string;
   views?: { state: "loading" | "ok" | "na"; now: number | null; prev: number | null; na: string | null; note?: string | null; atLeast?: boolean } | null;
 }
 
@@ -191,7 +193,7 @@ export function selectTiles(i: TileInput): TileModel[] {
     } else if (!storeConnected && pv) {
       if (pv.now !== null) {
         const vd = cmp ? deltaOf(pv.now, pv.prev, {}) : undefined;
-        out.push({ key: "views", label: "Post views", href: resultsHref(i.days, cmp), value: nf(pv.now, i.locale) + (pv.atLeast ? "+" : ""), note: pv.note ? `${pv.note} · up to yesterday` : "Up to yesterday", ...arrowless(vd, cmp && pv.prev != null ? `from ${nf(pv.prev, i.locale)}` : undefined) });
+        out.push({ key: "views", label: "Post views", href: resultsHref(i.days, cmp), value: nf(pv.now, i.locale) + (pv.atLeast ? "+" : ""), note: [pv.note ? `${pv.note} · up to yesterday` : "Up to yesterday", cmp ? i.viewsCompareLabel : ""].filter(Boolean).join(" · "), ...arrowless(vd, cmp && pv.prev != null ? `from ${nf(pv.prev, i.locale)}` : undefined) });
       } else {
         out.push({ key: "views", label: "Post views", href: resultsHref(i.days, cmp), value: null, na: pv.na ?? "No platform has shared views yet" });
       }
@@ -202,7 +204,7 @@ export function selectTiles(i: TileInput): TileModel[] {
 
 /**
  * What Home waits for: the tiles and Google Analytics, and (for the Performance row only) whether a Post views tile exists. The slow channel reads behind it hold back nothing: the other tiles draw at once and
- * only the Post views tile shows a placeholder (`pending`). Setup counts the tile once it has resolved with a figure.
+ * only the Post views tile shows a placeholder (`pending`). Setup never counts or waits for the Post views tile, so it never moves for it.
  */
 export function homeLoading(i: { tilesPending: boolean; gaPending: boolean; viewsUnresolved: boolean }): { settled: boolean; performanceLoading: boolean } {
   const settled = !i.tilesPending && !i.gaPending;
