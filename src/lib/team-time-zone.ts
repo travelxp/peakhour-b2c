@@ -34,8 +34,13 @@ export function teamZoneFrom(hours: unknown, business: unknown): string {
   return isKnownZone(hours) ? hours.trim() : isKnownZone(business) ? business.trim() : DEFAULT_TEAM_TIME_ZONE;
 }
 
-/** Tell the module which business is on screen: another one than before resets the held zone to India time until its own answer arrives. */
+/**
+ * Tell the module which business is on screen: another REAL one than before resets the held zone to India time until its own answer arrives. "none" (a screen with no business, a
+ * sibling rendering before one is picked) is not a business: it never resets the held zone, so the last real business's zone stays until a different real business is shown.
+ * ★This held value is for DISPLAY formatters only. Anything that WRITES a time (Create's schedule and publish) takes the zone it got from its own `useTeamClock()` and passes it on.
+ */
 export function holdTeamZoneFor(businessKey: string): void {
+  if (businessKey === "none") return;
   if (heldFor !== businessKey) {
     heldFor = businessKey;
     zone = DEFAULT_TEAM_TIME_ZONE;

@@ -9,7 +9,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 import { api } from "@/lib/api";
 import { deskTagsQuery } from "@/lib/nav-queries";
 import { useAuth } from "@/providers/auth-provider";
-import type { DeskNote, DeskSettings, DeskSettingsResponse, DeskTag, Priority, SavedView, SavedViewFilters, TeamMemberRef, ThreadAssignee, Viewer, WhatsappOrderOnly } from "@/lib/inbox-desk";
+import type { TeamZoneResponse, DeskNote, DeskSettings, DeskSettingsResponse, DeskTag, Priority, SavedView, SavedViewFilters, TeamMemberRef, ThreadAssignee, Viewer, WhatsappOrderOnly } from "@/lib/inbox-desk";
 import { PING_EVERY_MS, patchFromForm } from "@/lib/inbox-desk";
 import { chatAssistant, type Channel, type ChatAssistant } from "@/lib/inbox-view";
 
@@ -25,13 +25,22 @@ const threadPath = (threadId: string) => `${BASE}/threads/${encodeURIComponent(t
  * "no-business" when there is no business to ask about. A zone is only set from an ANSWER, never from "not loaded yet"; a different business drops the held zone first.
  */
 export type TeamClockState = "loading" | "ready" | "failed" | "no-business";
-export function useTeamClock(): { zone: string; ready: boolean; state: TeamClockState; retry: () => void } {
+export function useTeamClock(): { zone: string; ready: boolean; state: TeamClockState; /** The real business this clock is for, null when none is picked. */ businessKey: string | null; retry: () => void } {
   const { business } = useAuth();
-  const q = useDeskSettings();
-  holdTeamZoneFor(business?._id ?? "none");
-  if (q.data) setTeamTimeZone(teamZoneFrom(q.data.settings?.hours?.timezone, q.data.businessTimeZone));
+  const biz = business?._id ?? "none";
+  // ★ONLY the zone is read here (`/team-zone`), never the WhatsApp half of the settings: a failed Inbox read must not stop Create. Its own key, so the settings and the zone fail apart.
+  const q = useQuery({
+    queryKey: deskKeys.zone(biz),
+    queryFn: () => api.get<TeamZoneResponse>(`${BASE}/team-zone`),
+    enabled: Boolean(business?._id),
+    staleTime: 30_000,
+  });
+  holdTeamZoneFor(biz);
+  // the zone returned is THIS business's own answer, never read back from the shared holder (a sibling must not be able to change what this hook returns)
+  const own = q.data ? teamZoneFrom(q.data.hoursTimeZone, q.data.businessTimeZone) : null;
+  if (own) setTeamTimeZone(own);
   const state: TeamClockState = !business?._id ? "no-business" : q.data ? "ready" : q.isError ? "failed" : "loading";
-  return { zone: teamTimeZone(), ready: state === "ready", state, retry: () => void q.refetch() };
+  return { zone: own ?? teamTimeZone(), ready: state === "ready", state, businessKey: business?._id ?? null, retry: () => void q.refetch() };
 }
 
 /** The zone every Inbox time is shown in (see `useTeamClock`). */

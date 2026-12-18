@@ -5,7 +5,6 @@ import { channelName } from "@/lib/channel-catalogue";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
 import type { CreateVersionDto, CreateVersionState } from "@/lib/api/content-create";
 import type { CommitPlanRequest } from "@/lib/scheduler/types";
-import { teamTimeZone } from "@/lib/team-time-zone";
 import { toWallInput, wallOf, wallToInstant } from "@/lib/zoned-time";
 
 /**
@@ -132,25 +131,25 @@ export function versionChannel(channel: ComposeChannel, v: Pick<PageVersion, "te
 /** Versions the page offers to schedule: not scheduled or published yet. A failed one may be sent again. */
 export const schedulable = <T extends { state: CreateVersionState }>(versions: readonly T[]): T[] => versions.filter((v) => !isLocked(v.state));
 
-/** `YYYY-MM-DDTHH:mm` on the team's clock (the business's zone, else India time), as the datetime-local input holds it. */
-export function toLocalInput(d: Date, zone: string = teamTimeZone()): string {
+/** `YYYY-MM-DDTHH:mm` on the team's clock (the zone passed in: the caller's own `useTeamClock()` zone, never a global), as the datetime-local input holds it. */
+export function toLocalInput(d: Date, zone: string): string {
   return toWallInput(d, zone);
 }
 
 /** The first time offered: tomorrow at 9:00 on the team's clock, then half an hour later for each further version, so versions do not all go out in the same minute. */
-export function defaultTime(position: number, now: Date, zone: string = teamTimeZone()): string {
+export function defaultTime(position: number, now: Date, zone: string): string {
   const w = wallOf(now.getTime(), zone);
   const d = new Date(Date.UTC(w.y, w.mo - 1, w.d + 1, 9, 30 * position));
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}T${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
 }
 
 /** The instant the input names (its wall clock in the TEAM zone, whatever zone this browser is in), or null when it is empty or not a date. */
-export function timeToUtc(local: string, zone: string = teamTimeZone()): string | null {
+export function timeToUtc(local: string, zone: string): string | null {
   return wallToInstant(local, zone);
 }
 
 /** A time that has already passed cannot be scheduled. */
-export const timeProblem = (local: string, now: Date, zone: string = teamTimeZone()): string | null => {
+export const timeProblem = (local: string, now: Date, zone: string): string | null => {
   const utc = timeToUtc(local, zone);
   if (!utc) return "Pick a date and time.";
   return new Date(utc).getTime() <= now.getTime() ? "That time has passed. Pick a later one." : null;
@@ -192,10 +191,10 @@ export const versionKeyOfChannel = (channel: string): string => (channel.startsW
 export const asComposeChannel = (k: string): ComposeChannel | null => (isComposeChannel(k) && (CREATE_ORDER as readonly string[]).includes(k) ? (k as ComposeChannel) : null);
 
 /** The api's rows as the page holds them, in the order the api gives them (the original first). */
-export function toPageVersions(dtos: readonly CreateVersionDto[], now: Date, previous: readonly PageVersion[] = []): PageVersion[] {
+export function toPageVersions(dtos: readonly CreateVersionDto[], now: Date, previous: readonly PageVersion[], zone: string): PageVersion[] {
   return dtos.map((d, i) => {
     const before = previous.find((p) => p.platform === d.platform);
-    const when = d.scheduledAt ? toLocalInput(new Date(d.scheduledAt)) : null;
-    return { ...d, dirty: false, savedText: d.text, time: when ?? before?.time ?? defaultTime(i + 1, now) };
+    const when = d.scheduledAt ? toLocalInput(new Date(d.scheduledAt), zone) : null;
+    return { ...d, dirty: false, savedText: d.text, time: when ?? before?.time ?? defaultTime(i + 1, now, zone) };
   });
 }

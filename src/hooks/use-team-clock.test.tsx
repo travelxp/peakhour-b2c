@@ -22,7 +22,8 @@ function Probe() {
   });
   return null;
 }
-const answer = (over: Record<string, unknown>) => h.get.mockResolvedValue({ settings: { hours: null }, defaults: {}, aiPauseCopy: {}, ...over });
+// the clock reads ONLY `/v1/inbox-desk/team-zone`: { hoursTimeZone, businessTimeZone }
+const answer = (over: Record<string, unknown>) => h.get.mockResolvedValue({ hoursTimeZone: null, businessTimeZone: null, ...over });
 const render = async () => {
   await act(async () => root.render(<QueryClientProvider client={qc}><Probe /></QueryClientProvider>));
   await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
@@ -40,23 +41,23 @@ afterEach(() => act(() => root.unmount()));
 
 describe("the team clock", () => {
   it("team hours zone first, then the business's own zone, then India time", async () => {
-    answer({ settings: { hours: { enabled: true, timezone: "Europe/London", days: [] } }, businessTimeZone: "America/New_York" });
+    answer({ hoursTimeZone: "Europe/London", businessTimeZone: "America/New_York" });
     await render();
     expect(box.seen).toMatchObject({ zone: "Europe/London", ready: true, state: "ready" });
     qc.clear();
     h.biz = { _id: "b2" };
-    answer({ settings: { hours: null }, businessTimeZone: "America/New_York" });
+    answer({ businessTimeZone: "America/New_York" });
     await render();
     expect(box.seen).toMatchObject({ zone: "America/New_York", ready: true });
     qc.clear();
     h.biz = { _id: "b3" };
-    answer({ settings: { hours: null }, businessTimeZone: null });
+    answer({ businessTimeZone: null });
     await render();
     expect(box.seen).toMatchObject({ zone: DEFAULT_TEAM_TIME_ZONE, ready: true });
   });
 
   it("an unreadable zone name is skipped, not trusted", async () => {
-    answer({ settings: { hours: { enabled: true, timezone: "Mars/Olympus", days: [] } }, businessTimeZone: "Europe/London" });
+    answer({ hoursTimeZone: "Mars/Olympus", businessTimeZone: "Europe/London" });
     await render();
     expect(box.seen.zone).toBe("Europe/London");
   });
@@ -94,5 +95,21 @@ describe("the team clock", () => {
     h.get.mockReturnValue(new Promise(() => {}));
     await render();
     expect(box.seen).toMatchObject({ zone: DEFAULT_TEAM_TIME_ZONE, ready: false, state: "loading" });
+  });
+
+  it("reads only the zone endpoint, never the WhatsApp half of the settings", async () => {
+    answer({ businessTimeZone: "Europe/London" });
+    await render();
+    expect(h.get.mock.calls.map((c) => c[0])).toEqual(["/v1/inbox-desk/team-zone"]);
+  });
+
+  it("a sibling with no business cannot change the zone this hook returns, and never resets the held zone", async () => {
+    answer({ businessTimeZone: "Europe/London" });
+    await render();
+    expect(box.seen.zone).toBe("Europe/London");
+    h.biz = {} as { _id: string };
+    await render();
+    expect(box.seen.state).toBe("no-business");
+    expect(teamTimeZone()).toBe("Europe/London"); // the last real business's zone stays until a DIFFERENT real business is shown
   });
 });

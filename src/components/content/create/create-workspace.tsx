@@ -49,7 +49,7 @@ export function CreateWorkspace({ seedText, seedLabel, batchParam, onBatch, chan
   // an article is sent only to a site that is connected (otherwise its way on is Needs your OK on its own tab)
   const targets = schedulable(s.all).filter((v) => (v.original ? s.text.trim() !== "" : true) && (!v.blog || s.blogConnected.includes(v.platform)));
   const now = new Date();
-  const schProblem = (v: PageVersion) => s.problems(v)[0] ?? timeProblem(v.time, now);
+  const schProblem = (v: PageVersion) => s.problems(v)[0] ?? timeProblem(v.time, now, s.zone.id);
   const pubProblem = (v: PageVersion) => s.problems(v)[0] ?? null;
   const busy = s.busy !== "idle" || s.viewerNote !== null;
   const hasLinkedIn = s.all.some((v) => v.platform === "linkedin");

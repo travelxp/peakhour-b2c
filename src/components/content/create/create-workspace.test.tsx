@@ -6,12 +6,13 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
-import { act } from "react";
+import { act, useEffect } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { originalHash } from "@/lib/content-create-versions";
 import { settlePolling } from "@/lib/scheduler/publish-now";
 import { ApiError } from "@/lib/api";
-import { setTeamTimeZone as setTeamTimeZoneForTest } from "@/lib/team-time-zone";
+import { holdTeamZoneFor, setTeamTimeZone as setTeamTimeZoneForTest, teamTimeZone } from "@/lib/team-time-zone";
+import { useCreateSession, type Session } from "./use-create-session";
 
 const T0 = "2026-12-17T10:00:00.000Z";
 const T1 = "2026-12-17T10:00:05.000Z";
@@ -30,14 +31,15 @@ const srv = vi.hoisted(() => ({ states: {} as Record<string, { state: string; it
 // the team clock: India time and known, unless a test says the settings have not answered yet
 const clock = vi.hoisted(() => {
   type State = "loading" | "ready" | "failed" | "no-business";
-  let v = { zone: "Asia/Kolkata", ready: true, state: "ready" as State, retry: () => {} };
+  let v = { zone: "Asia/Kolkata", ready: true, state: "ready" as State, businessKey: "biz1" as string | null, retry: () => {} };
   const subs = new Set<() => void>();
   const retry = vi.fn();
   return {
     retry,
+    applied: "" as string,
     get: () => v,
     // `ready` alone says loading/ready; `state` says failed or no-business
-    set: (n: Partial<{ zone: string; ready: boolean; state: State }>) => {
+    set: (n: Partial<{ zone: string; ready: boolean; state: State; businessKey: string | null }>) => {
       const ready = n.ready ?? (n.state ? n.state === "ready" : v.ready);
       v = { ...v, ...n, ready, state: n.state ?? (ready ? "ready" : "loading"), retry };
       subs.forEach((f) => f());
@@ -50,7 +52,11 @@ vi.mock("@/hooks/use-inbox-desk", async () => {
   return {
     useTeamClock: () => {
       const v = React.useSyncExternalStore(clock.sub, clock.get);
-      setTeamTimeZoneForTest(v.zone);
+      // the real hook sets the shared holder when its answer CHANGES; a sibling can reset it afterwards, so it is not forced back on every render here
+      if (clock.applied !== v.zone) {
+        clock.applied = v.zone;
+        setTeamTimeZoneForTest(v.zone);
+      }
       return v;
     },
   };
@@ -162,7 +168,8 @@ beforeEach(() => {
   for (const m of Object.values(h)) m.mockReset();
   for (const k of Object.keys(srv.states)) delete srv.states[k];
   srv.viewer = false;
-  clock.set({ zone: "Asia/Kolkata", ready: true });
+  clock.applied = "";
+  clock.set({ zone: "Asia/Kolkata", ready: true, businessKey: "biz1" });
   clock.retry.mockReset();
   settlePolling.delayMs = 0;
   h.xQuote.mockResolvedValue({ total: 12 });
@@ -335,10 +342,57 @@ describe("Schedule", () => {
     clock.set({ zone: "Europe/London", ready: true });
     await mount();
     expect(host.querySelector<HTMLInputElement>('input[type="datetime-local"]')?.value).toMatch(/T09:00$/);
-    await act(async () => clock.set({ ready: false })); // the other business's settings are on the way
+    await act(async () => clock.set({ ready: false, businessKey: "biz2" })); // the other business's settings are on the way
     await act(async () => clock.set({ zone: "America/New_York", ready: true }));
     await settle();
     expect(host.querySelector<HTMLInputElement>('input[type="datetime-local"]')?.value).toMatch(/T09:00$/);
+  });
+
+  it("★a sibling that renders with no business, between Create's render and Schedule, cannot change what Create commits: Create hands on the zone of its own clock", async () => {
+    clock.set({ zone: "Europe/London", ready: true });
+    h.get.mockResolvedValue(batch([version("x")]));
+    h.commitPlan.mockImplementation(async (body: { channels: Array<{ channel: string }> }) => ({ planId: "p", scheduledItemIds: [`item-${body.channels[0]!.channel}`], requestId: "r", resolvedTimes: [] }));
+    await mount("b1");
+    // what a sibling rendering `useTeamClock()` with no business does to the shared holder: it drops back to India time
+    holdTeamZoneFor("none");
+    setTeamTimeZoneForTest(null);
+    expect(teamTimeZone()).toBe("Asia/Kolkata");
+    await click(button(/^Schedule 2$/));
+    await click(all("button").filter((b) => b.textContent === "Schedule 2").pop());
+    const times = h.commitPlan.mock.calls.map((c) => c[0].canonicalScheduledAtUtc);
+    expect(times.length).toBe(2);
+    expect(times.every((t) => /T(09:30|10:00):00\.000Z$/.test(t))).toBe(true); // London winter, not the 04:00Z India time would give
+    expect(h.commitPlan.mock.calls.every((c) => c[0].timezone === "Europe/London")).toBe(true);
+  });
+
+  it("★a business that is briefly missing and comes back is the SAME business: a scheduled version keeps its time and typed times survive; a different business resets only unscheduled ones", async () => {
+    const box: { s: Session | null } = { s: null };
+    function Probe() {
+      const s = useCreateSession({ seedText: "", batchParam: "b1", onBatch, channel: null });
+      useEffect(() => {
+        box.s = s;
+      });
+      return null;
+    }
+    h.get.mockResolvedValue(batch([version("x", { state: "scheduled", scheduledItemId: "item-x", scheduledAt: "2026-12-25T04:00:00.000Z" }), version("instagram")]));
+    qcCurrent = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    await act(async () => root.render(<QueryClientProvider client={qcCurrent}><Probe /></QueryClientProvider>));
+    await settle();
+    const timeOf = (p: string) => box.s!.all.find((v) => v.platform === p)?.time;
+    expect(timeOf("x")).toBe("2026-12-25T09:30"); // 04:00Z on India's clock
+    await act(async () => box.s!.setTime("instagram", "2026-12-30T08:15"));
+    await act(async () => clock.set({ state: "no-business", businessKey: null }));
+    await act(async () => clock.set({ state: "ready", ready: true, businessKey: "biz1" }));
+    await settle();
+    expect(timeOf("x")).toBe("2026-12-25T09:30");
+    expect(timeOf("instagram")).toBe("2026-12-30T08:15");
+    // a DIFFERENT business: the scheduled version still keeps what was committed, the typed draft time goes back to the new business's first time
+    await act(async () => clock.set({ ready: false, businessKey: "biz2" }));
+    await act(async () => clock.set({ zone: "Asia/Kolkata", ready: true }));
+    await settle();
+    expect(timeOf("x")).toBe("2026-12-25T09:30");
+    expect(timeOf("instagram")).not.toBe("2026-12-30T08:15");
+    expect(timeOf("instagram")).toMatch(/T(09|10):\d0$/);
   });
 
   it("★a team zone that cannot be read is an error with Retry, and nothing can be scheduled or published on a guess", async () => {

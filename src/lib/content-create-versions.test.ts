@@ -165,15 +165,16 @@ describe("the words on the buttons", () => {
 });
 
 describe("reading the api's rows", () => {
+  const IST = "Asia/Kolkata";
   const now = new Date(2026, 11, 17, 10, 0);
   it("keeps the time the merchant chose for a channel across a re-read", () => {
-    const before = toPageVersions([dto()], now);
+    const before = toPageVersions([dto()], now, [], IST);
     const edited = [{ ...before[0]!, time: "2026-12-30T08:00" }];
-    expect(toPageVersions([dto()], now, edited)[0]!.time).toBe("2026-12-30T08:00");
+    expect(toPageVersions([dto()], now, edited, IST)[0]!.time).toBe("2026-12-30T08:00");
   });
   it("shows a scheduled version at the time it was scheduled for", () => {
     const at = new Date("2026-12-25T04:00:00Z"); // 09:30 on the team clock (India time unless the business has set its own zone)
-    expect(toPageVersions([dto({ state: "scheduled", scheduledAt: at.toISOString() })], now)[0]!.time).toBe("2026-12-25T09:30");
+    expect(toPageVersions([dto({ state: "scheduled", scheduledAt: at.toISOString() })], now, [], IST)[0]!.time).toBe("2026-12-25T09:30");
   });
 });
 
