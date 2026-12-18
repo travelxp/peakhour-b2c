@@ -2,6 +2,9 @@
 
 import { holdTeamZoneFor, setTeamTimeZone, teamTimeZone, teamZoneFrom } from "@/lib/team-time-zone";
 import { useEffect, useRef, useState } from "react";
+import { deskKeys, useDeskSettings, useWaOrderOnlyOn } from "./use-desk-settings";
+
+export { deskKeys, useDeskSettings, useWaOrderOnlyOn };
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { deskTagsQuery } from "@/lib/nav-queries";
@@ -14,25 +17,6 @@ import { chatAssistant, type Channel, type ChatAssistant } from "@/lib/inbox-vie
 
 const BASE = "/v1/inbox-desk";
 const threadPath = (threadId: string) => `${BASE}/threads/${encodeURIComponent(threadId)}`;
-
-export const deskKeys = {
-  settings: (biz: string) => ["inbox-desk", "settings", biz] as const,
-  team: (org: string) => ["inbox-desk", "team", org] as const,
-  tags: (biz: string) => ["inbox-desk", "tags", biz] as const,
-  notes: (biz: string, threadId: string) => ["inbox-desk", "notes", biz, threadId] as const,
-  views: (biz: string) => ["inbox-desk", "views", biz] as const,
-};
-
-export function useDeskSettings() {
-  const { business } = useAuth();
-  const biz = business?._id ?? "none";
-  return useQuery({
-    queryKey: deskKeys.settings(biz),
-    queryFn: () => api.get<DeskSettingsResponse>(`${BASE}/settings`),
-    enabled: Boolean(business?._id),
-    staleTime: 30_000,
-  });
-}
 
 /**
  * The team's clock: the zone every Inbox and Create time is shown in, and whether the answer is in. Order: the team-hours zone, the business's own saved zone, else India time.
@@ -302,15 +286,6 @@ export function useSetAiPause() {
     },
     onSettled: () => void qc.invalidateQueries({ queryKey: key }),
   });
-}
-
-/**
- * Whether "Order messages only" is on, so the assistant answers order requests (change address, cancel, refund, order questions) on WhatsApp but not other chats. null = the settings have not answered: say neither.
- * An older api without the field reads as off.
- */
-export function useWaOrderOnlyOn(): boolean | null {
-  const { data } = useDeskSettings();
-  return data ? data.whatsappOrderOnly?.on === true : null;
 }
 
 /** What may be said about the assistant on a chat of this channel, from the same settings read. */
