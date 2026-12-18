@@ -250,6 +250,7 @@ export function WaComposer({
   endsAt,
   store,
   customerName,
+  displayName,
   numberState,
   teachFrom,
 }: {
@@ -260,6 +261,8 @@ export function WaComposer({
   store: ComposerStore;
   /** The customer's name, for the Send confirmation; the number is masked when there is none. */
   customerName?: string | null;
+  /** The name the conversation header shows, so the confirmation text names the same person (two unnamed chats stay apart). */
+  displayName?: string;
   /** INBOX: `threadNumberState`; "old" = the chat's number is not connected, so there is no box, only the reason. */
   numberState?: "current" | "old" | "unknown";
   /**
@@ -377,7 +380,7 @@ export function WaComposer({
             />
             <span>{mem.text.trim().length > textMax ? problem : `${mem.text.trim().length}/${textMax}`}</span>
           </span>
-          <Button size="sm" disabled={Boolean(problem) || mem.pending} data-agent-detail={mem.text.trim()} data-agent-confirm={`Sends this reply to ${maskedCustomerLabel(customerName, threadId)}: "${mem.text.trim().length > 120 ? `${mem.text.trim().slice(0, 120)}…` : mem.text.trim()}"`} onClick={() => submit("button")}>
+          <Button size="sm" disabled={Boolean(problem) || mem.pending} data-agent-detail={mem.text.trim()} data-agent-confirm={`Sends this reply to ${displayName || maskedCustomerLabel(customerName, threadId)}: "${mem.text.trim().length > 120 ? `${mem.text.trim().slice(0, 120)}…` : mem.text.trim()}"`} onClick={() => submit("button")}>
             {mem.pending ? "Sending…" : confirm ? "Send again anyway" : "Send"}
           </Button>
         </div>
@@ -487,7 +490,7 @@ export function WaComposer({
             <Button
               size="sm"
               disabled={Boolean(valueProblem) || mem.pending || !payload}
-              data-agent-confirm={`Sends this template to ${maskedCustomerLabel(customerName, threadId)}`}
+              data-agent-confirm={`Sends this template to ${displayName || maskedCustomerLabel(customerName, threadId)}`}
               onClick={() => payload && void send(payload)}
             >
               {mem.pending ? "Sending…" : confirm ? "Send again anyway" : "Send template"}

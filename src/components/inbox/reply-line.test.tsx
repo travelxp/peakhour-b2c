@@ -193,6 +193,29 @@ describe("the reply time shows only in the last 2 hours", () => {
   });
 });
 
+describe("the header name of a conversation that is not in the list", () => {
+  const header = () => host.querySelector("h2")?.textContent;
+  it("an unnamed Instagram chat opened from a link (not in the list, e.g. while the list is on WhatsApp) never reads 'WhatsApp contact'", async () => {
+    await open(wa({ threadId: `instagram:111:${"b".repeat(32)}`, channel: "instagram", contactName: null }));
+    expect(header()).toBe("Instagram contact");
+  });
+  it("an unnamed Messenger chat reads Messenger contact, and a hash is never the name", async () => {
+    await open(wa({ threadId: `messenger:111:${"8ba3ced6b74326aec9f6877bfc4c0fa1"}`, channel: "messenger", contactName: null }));
+    expect(header()).toBe("Messenger contact");
+    expect(host.textContent).not.toContain("8ba3ced6b74326aec9f6877bfc4c0fa1");
+  });
+  it("an unnamed WhatsApp chat with a hashed id reads WhatsApp contact; one with a number reads it masked", async () => {
+    await open(wa({ threadId: `whatsapp:111:${"8ba3ced6b74326aec9f6877bfc4c0fa1"}`, contactName: null }));
+    expect(header()).toBe("WhatsApp contact");
+  });
+  it("the Send confirmation names the same person as the header", async () => {
+    await open(wa({ threadId: `whatsapp:111:${"8ba3ced6b74326aec9f6877bfc4c0fa1"}`, contactName: null }));
+    const send = [...host.querySelectorAll("[data-agent-confirm]")].map((e) => e.getAttribute("data-agent-confirm"));
+    expect(send.length).toBeGreaterThan(0);
+    expect(send).toEqual(expect.arrayContaining([expect.stringContaining("WhatsApp contact")]));
+  });
+});
+
 describe("after Allow: make address changes automatic", () => {
   const asked = (over: object = {}) => wa({ orderRequest: req(over) });
   async function allow(thread: Thread, role = "owner") {

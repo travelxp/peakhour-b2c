@@ -182,11 +182,24 @@ interface StorefrontLike {
   viewers?: Viewer[];
 }
 
+/**
+ * The one name a conversation goes by in the list, the header and the confirmation text: the contact's name, else (WhatsApp only) their
+ * number with all but the last three digits hidden, else "<App> contact". Another app's id (an Instagram or Messenger user id, an X id)
+ * and a hashed chat id are never shown as a name or a number.
+ */
+export function contactTitle(contactName: string | null | undefined, waId: string | null | undefined, channel: Channel): string {
+  const name = contactName?.trim();
+  if (name) return name;
+  if (channel === "storefront") return "Storefront visitor";
+  return (channel === "whatsapp" ? maskedPhone(waId) : null) ?? `${CHANNEL_LABEL[channel]} contact`;
+}
+
 export function rowOfWhatsApp(c: WaLike): InboxRow {
+  const channel = dmChannelOf(c.channel);
   return {
     threadId: c.threadId,
-    channel: dmChannelOf(c.channel),
-    title: c.contactName || maskedPhone(c.waId) || "WhatsApp contact",
+    channel,
+    title: contactTitle(c.contactName, c.waId, channel),
     preview: c.preview,
     status: c.status,
     updatedAt: c.updatedAt,

@@ -41,12 +41,24 @@ describe("loading Facebook and Instagram comments for the queue", () => {
     expect(vi.mocked(many.comments)).toHaveBeenCalledTimes(FIRST_LOAD_POSTS);
     expect(vi.mocked(many.owners).mock.calls.length + vi.mocked(many.posts).mock.calls.length + FIRST_LOAD_POSTS).toBeLessThanOrEqual(10);
   });
-  it("reads the first load's posts in ONE round (all at once), not in waves", async () => {
-    let running = 0;
-    let peak = 0;
-    const eng = fake({ comments: vi.fn(async (_o: string, post: string) => { running++; peak = Math.max(peak, running); await new Promise((r) => setTimeout(r, 5)); running--; return { comments: [cm(`c-${post}`)], nextCursor: null }; }) });
+  const gated = () => {
+    const state = { running: 0, peak: 0, started: [] as string[] };
+    const eng = fake({ comments: vi.fn(async (_o: string, post: string) => { state.running++; state.peak = Math.max(state.peak, state.running); state.started.push(post); await new Promise((r) => setTimeout(r, 5)); state.running--; return { comments: [cm(`c-${post}`)], nextCursor: null }; }) });
+    return { state, eng };
+  };
+  it("reads the first load's 8 posts in ONE round: all 8 start before any finishes", async () => {
+    const { state, eng } = gated();
     await loadMetaFeed(eng, "facebook");
-    expect(peak).toBe(FIRST_LOAD_POSTS);
+    expect(state.started).toHaveLength(8);
+    expect(state.peak).toBe(8);
+  });
+  it("older posts and more comments still run at most 6 at a time", async () => {
+    const { state, eng } = gated();
+    const feed = await loadMetaFeed(eng, "facebook");
+    state.peak = 0;
+    await loadOlderPosts(eng, "facebook", { ...feed, seen: [], postLimit: POSTS_STEP });
+    expect(state.peak).toBe(6);
+    expect(CONCURRENCY).toBe(6);
   });
   it("one post whose comments fail costs that post, not the channel", async () => {
     const eng = fake({ comments: vi.fn(async (_o: string, post: string) => { if (post === "p1") throw new Error("404"); return { comments: [cm(`c-${post}`)], nextCursor: null }; }) });
@@ -106,7 +118,7 @@ describe("mapSettled", () => {
       await new Promise((r) => setTimeout(r, 0));
     }
     const out = await done;
-    expect(peak).toBe(CONCURRENCY);
+    expect(peak).toBe(6);
     expect(out.every((r) => r.ok)).toBe(true);
     expect(out.map((r) => (r.ok ? r.value : -1))).toEqual(Array.from({ length: 24 }, (_, i) => i));
   });

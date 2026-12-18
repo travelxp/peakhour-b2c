@@ -14,8 +14,7 @@ export const POSTS_STEP = 12;
 /** Posts whose comments are read in one load. */
 export const FIRST_LOAD_POSTS = 8;
 export const MAX_POSTS = 96;
-/** The first load reads FIRST_LOAD_POSTS posts: all at once, so it costs one provider round, not two. */
-export const CONCURRENCY = FIRST_LOAD_POSTS;
+export const CONCURRENCY = 6;
 
 /** A post whose comments run past the first page: where to read on. */
 export interface PostCursor {
@@ -69,14 +68,14 @@ type Chan = "facebook" | "instagram";
 interface Post { id: string; text?: string; commentCount?: number }
 
 /** Read comments for the posts in `posts` that have some, up to FIRST_LOAD_POSTS of them. */
-async function readPosts(eng: EngagementApi, channel: Chan, owner: Owner, posts: readonly Post[], seen: ReadonlySet<string>) {
+async function readPosts(eng: EngagementApi, channel: Chan, owner: Owner, posts: readonly Post[], seen: ReadonlySet<string>, limit: number = CONCURRENCY) {
   const fresh = posts.filter((p) => !seen.has(p.id));
   // a count of 0 means nothing to read; a post whose count the api does not give is read to find out
   const withComments = fresh.filter((p) => (p.commentCount ?? 1) > 0);
   const slots = withComments.slice(0, FIRST_LOAD_POSTS);
   const handled = new Set(slots.map((p) => p.id));
   for (const p of fresh) if ((p.commentCount ?? 1) <= 0) handled.add(p.id);
-  const pages = await mapSettled(slots, CONCURRENCY, (p): Promise<MetaCommentPage> => eng.comments(owner.id, p.id));
+  const pages = await mapSettled(slots, limit, (p): Promise<MetaCommentPage> => eng.comments(owner.id, p.id));
   const rows: CommentRow[] = [];
   const cursors: PostCursor[] = [];
   let failed = 0;
@@ -95,7 +94,8 @@ export async function loadMetaFeed(eng: EngagementApi, channel: Chan): Promise<M
   const owner = (await eng.owners())[0] ?? null;
   if (!owner) return { ...empty, owner: null };
   const posts = await eng.posts(owner.id, POSTS_STEP);
-  const r = await readPosts(eng, channel, owner, posts, new Set());
+  // the first load reads all FIRST_LOAD_POSTS at once: one provider round, not two (same number of calls)
+  const r = await readPosts(eng, channel, owner, posts, new Set(), FIRST_LOAD_POSTS);
   const unread = posts.some((p) => !r.handled.has(p.id));
   return { ...empty, owner, rows: r.rows, seen: [...r.handled], cursors: r.cursors, failed: r.failed, exhausted: posts.length < POSTS_STEP && !unread };
 }

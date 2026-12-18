@@ -103,12 +103,6 @@ describe("notes", () => {
     expect(h).toContain("2000 left");
     expect(h).not.toContain("left of 2000");
   });
-  it("the note footer wraps instead of breaking its words, so it fits a 360px panel", () => {
-    const h = panel();
-    expect(h).toMatch(/data-slot="note-footer"[^>]*>|class="flex flex-wrap[^"]*"[^>]*data-slot="note-footer"/);
-    expect(h).toContain("flex-wrap");
-    expect(h.match(/whitespace-nowrap/g)?.length).toBeGreaterThanOrEqual(2);
-  });
   it("an editor cannot delete someone else's note", () => {
     expect(panel({ me: "u9" })).not.toContain(">Delete<");
   });

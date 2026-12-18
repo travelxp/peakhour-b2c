@@ -1,5 +1,4 @@
-import type { Channel, InboxRow, InboxState } from "@/lib/inbox-view";
-import { maskedPhone } from "@/lib/mask-identifier";
+import { contactTitle, type Channel, type InboxRow, type InboxState } from "@/lib/inbox-view";
 import type { ResponseTimer, ThreadAssignee } from "@/lib/inbox-desk";
 
 /**
@@ -75,7 +74,7 @@ export function rowOfAllStores(c: AllStoresConversation): AllStoresRow {
   return {
     threadId: c.threadId,
     channel: c.channel,
-    title: c.contactName || maskedPhone(c.waId) || (c.channel === "storefront" ? "Storefront visitor" : "Contact"),
+    title: contactTitle(c.contactName, c.waId, c.channel),
     preview: c.preview,
     status: c.status,
     updatedAt: c.updatedAt,

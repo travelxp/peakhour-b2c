@@ -6,6 +6,8 @@ import Link from "next/link";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Info } from "lucide-react";
 import { ChannelLogo } from "@/components/console/channel-logo";
 import { ConfirmAction } from "@/components/console/confirm-action";
 import { PriceButton } from "@/components/console/price-button";
@@ -19,7 +21,7 @@ import { buildAuthorOptions } from "@/lib/linkedin-composer";
 import { consolePriceOf } from "@/lib/content-console";
 import { channelName } from "@/lib/channel-catalogue";
 import { ageOf, fillSaved, pickWording, refOf, splitSaved, type LocalMark } from "@/lib/comment-view";
-import { addReplies, dropRow, fromMeta, setRowHidden, type CommentRow } from "@/lib/content-comments";
+import { addReplies, dropRow, fromMeta, MODERATION_PERMISSION, setRowHidden, type CommentRow } from "@/lib/content-comments";
 import { commentsErrorMessage, replyBlocker } from "@/lib/meta-comments-view";
 import { useLinkedInIdentity } from "../../linkedin/_components/composer-identity";
 import { patchFeed, patchRows } from "./cache";
@@ -183,6 +185,7 @@ export function CommentDetail(p: DetailProps) {
             <div className="flex flex-wrap gap-2">
               {row.canHide ? <Button size="sm" variant="outline" onClick={() => hide.mutate(false)} disabled={hide.isPending}>Unhide comment</Button> : null}
               {row.canRemove ? <Button size="sm" variant="outline" onClick={() => setDeleting(true)} disabled={remove.isPending}>Delete comment</Button> : null}
+              {meta ? <PermissionTip app={meta} /> : null}
             </div>
           ) : null}
         </div>
@@ -239,6 +242,7 @@ export function CommentDetail(p: DetailProps) {
         <div className="flex flex-wrap items-center gap-2">
           {row.canHide ? <Button size="sm" variant="outline" onClick={() => hide.mutate(true)} disabled={hide.isPending}>Hide comment</Button> : null}
           {row.canRemove ? <Button size="sm" variant="outline" onClick={() => setDeleting(true)} disabled={remove.isPending}>Delete comment</Button> : null}
+          {meta ? <PermissionTip app={meta} /> : null}
         </div>
       ) : null}
       {hide.isError ? <p role="alert" className="text-sm text-destructive-on-tint">{commentsErrorMessage(hide.error, "That change was not saved. Try again.")}</p> : null}
@@ -328,5 +332,21 @@ function SavedChoice({ s, row, onUse }: { s: SavedReply; row: CommentRow; onUse:
       <b className="font-semibold">{s.title}</b>
       <span className="max-w-full truncate text-xs text-muted-foreground">{fillSaved(pickWording(s, s.usageCount), { author: row.author }).text}</span>
     </button>
+  );
+}
+
+/** A small info toggletip beside Hide, Unhide and Delete: which permission those actions run on. Tap, Enter or Space opens it; Escape closes it. */
+function PermissionTip({ app }: { app: "facebook" | "instagram" }) {
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button type="button" aria-label="Which permission these actions use" data-slot="permission-tip" className="inline-flex size-8 items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+          <Info className="size-4" aria-hidden="true" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="w-64 text-xs" role="note">
+        Hide, unhide and delete use the {channelName(app)} permission {MODERATION_PERMISSION[app]}.
+      </PopoverContent>
+    </Popover>
   );
 }

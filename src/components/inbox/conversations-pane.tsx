@@ -125,6 +125,7 @@ import {
   type ReadMarks,
   type StatusFilter,
   CHANNEL_LABEL,
+  contactTitle,
   CONVERSATION_TABS,
   chipOfFilters,
   emptyListSwitch,
@@ -428,6 +429,8 @@ export function ConversationsPane({
   const openThread = selectedChannel === "storefront" ? sfThread : waThread;
   // the real channel of the open thread (Messenger / Instagram / WhatsApp / Storefront), for the header chip and the WhatsApp-only parts
   const openChannel: Channel = selectedChannel === "storefront" ? "storefront" : dmChannelOf(waThread?.channel ?? rows.find((r) => r.threadId === selected)?.channel);
+  // the one name this conversation goes by: the list row's, else the same rule on the open thread's own channel (a deep link or a filter can leave the row out of the list)
+  const headerTitle = contactName || rows.find((r) => r.threadId === selected)?.title || contactTitle(null, null, openChannel);
   // a WhatsApp chat promises an assistant reply only once the settings have answered that "Order messages only" is off
   const assistant = useChatAssistant(openChannel);
   const assistantReplies = assistant === "replies";
@@ -658,7 +661,7 @@ export function ConversationsPane({
       {selected && (
         <>
           <ThreadHeader
-            title={contactName || rows.find((r) => r.threadId === selected)?.title || (selectedChannel === "storefront" ? "Storefront visitor" : "WhatsApp contact")}
+            title={headerTitle}
             channel={selected ? openChannel : "whatsapp"}
             sub={subLine}
             assign={
@@ -839,6 +842,7 @@ export function ConversationsPane({
                   numberState={numberState}
                   assistantReplies={assistantReplies}
                   customerName={contactName}
+                  displayName={headerTitle}
                   replyInFlight={replyInFlight}
                   onHandBack={() => setConfirmHandBack(true)}
                   handBackPending={resume.isPending}

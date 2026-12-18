@@ -74,6 +74,8 @@ const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20
 async function mount() { await act(async () => { render(); }); await settle(); }
 /** The page re-reads the address after a change to it; the test's router only records it. */
 async function go(item: string | null) { state.params = new URLSearchParams(item ? `item=${item}` : ""); await act(async () => { render(); }); await settle(); }
+(globalThis as { ResizeObserver?: unknown }).ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
+const tip = () => document.querySelector("[data-slot=permission-tip]") as HTMLElement | null;
 const btn = (label: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === label) as HTMLButtonElement | undefined;
 const click = async (b: HTMLElement) => { await act(async () => { b.click(); }); await settle(); };
 const type = async (value: string) => {
@@ -84,12 +86,17 @@ const chipText = (label: string) => [...document.querySelectorAll("[role=toolbar
 const detail = () => document.querySelector("section[aria-label^='Comment from']")?.getAttribute("aria-label");
 
 describe("moderating a Facebook comment from the Comments queue", () => {
-  it("shows Hide and Delete without naming a permission", async () => {
+  it("names the permission only in a toggletip beside Hide and Delete, never in the reply area", async () => {
     await mount();
     expect(btn("Hide comment")).toBeTruthy();
     expect(btn("Delete comment")).toBeTruthy();
     expect(host.textContent).not.toContain("pages_manage_engagement");
     expect(host.textContent).not.toMatch(/permission you gave/);
+    const actions = btn("Hide comment")!.parentElement!;
+    expect(actions.contains(tip())).toBe(true);
+    expect(document.querySelector("textarea")!.closest(".border-t")!.contains(tip())).toBe(false);
+    await click(tip()!);
+    expect(document.querySelector("[role=note]")?.textContent).toBe("Hide, unhide and delete use the Facebook permission pages_manage_engagement.");
   });
 
   it("hides at once, before the api answers, and offers Unhide", async () => {
@@ -174,7 +181,9 @@ describe("Instagram", () => {
     ig().hide.mockResolvedValue({ hidden: true });
     await mount();
     expect(host.textContent).not.toContain("instagram_manage_comments");
-    expect(host.textContent).not.toContain("pages_manage_engagement");
+    await click(tip()!);
+    expect(document.querySelector("[role=note]")?.textContent).toContain("Instagram permission instagram_manage_comments");
+    expect(document.querySelector("[role=note]")?.textContent).not.toContain("pages_manage_engagement");
     await click(btn("Hide comment")!);
     expect(ig().hide).toHaveBeenCalledWith("pg1", "p1", "i1", true);
     expect(fb().hide).not.toHaveBeenCalled();
