@@ -159,8 +159,10 @@ describe("posts made outside Peakhour (lane NP)", () => {
   });
   it("the footnote follows the read: LinkedIn, off, waiting, normal", () => {
     expect(postsFootnote("linkedin", "LinkedIn", null)).toBe("Posts from your LinkedIn Pages.");
-    expect(postsFootnote("x", "X", { state: "off", reason: null, lastOkAt: null })).toContain("not listed");
-    expect(postsFootnote("x", "X", { state: "pending", reason: null, lastOkAt: null })).toContain("being read");
     expect(postsFootnote("facebook", "Facebook", { state: "ok", reason: null, lastOkAt: null })).toContain("you made on Facebook yourself");
+    // ★never promised unless the read worked: off, waiting, failed and "no connection can read it" all say what the table holds
+    for (const o of [{ state: "off" as const, reason: null, lastOkAt: null }, { state: "pending" as const, reason: null, lastOkAt: null }, { state: "failed" as const, reason: "throttled", lastOkAt: null }, null]) {
+      expect(postsFootnote("x", "X", o)).toBe("Posts made with Peakhour. Numbers are read once a day.");
+    }
   });
 });

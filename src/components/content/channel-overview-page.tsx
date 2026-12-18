@@ -244,7 +244,7 @@ function PostsCard({ channel, data }: { channel: ChannelPageKey; data: ChannelPa
       ) : null}
       {rows.length === 0 ? (
         <p className="px-4 pb-4 text-sm text-muted-foreground">
-          {failure ? "No posts made with Peakhour were published in this window." : `No ${view.name} posts were published in this window.`}
+          {channel === "linkedin" || data.outside?.state === "ok" ? `No ${view.name} posts were published in this window.` : "No posts made with Peakhour were published in this window."}
         </p>
       ) : (
         <div className="overflow-x-auto">

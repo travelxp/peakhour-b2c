@@ -220,6 +220,21 @@ describe("posts made outside Peakhour (lane NP)", () => {
     expect(text()).toContain("Couldn't read your X posts.");
     expect(text()).not.toContain("No X posts were published");
   });
+  it("the empty state only says there are no X posts when the read of the outside ones worked", async () => {
+    const empty = { posts: [], totalPosts: 0, postCount: 0, measuredCount: 0 };
+    for (const [outside, saysPeakhour] of [[{ state: "ok" as const, reason: null, lastOkAt: null }, false], [{ state: "off" as const, reason: null, lastOkAt: null }, true], [{ state: "pending" as const, reason: null, lastOkAt: null }, true], [null, true]] as const) {
+      h.read.mockResolvedValue(data("x", { ...empty, outside }));
+      h.integrations.mockResolvedValue(connected("x"));
+      await mount("x");
+      expect(text().includes("No posts made with Peakhour were published in this window.")).toBe(saysPeakhour);
+      expect(text().includes("posts you made on X yourself")).toBe(!saysPeakhour);
+      await act(async () => root.unmount());
+      host.remove();
+      host = document.createElement("div");
+      document.body.appendChild(host);
+      root = createRoot(host);
+    }
+  });
   it("no failure line when the read is fine", async () => {
     h.read.mockResolvedValue(data("facebook", { outside: { state: "ok", reason: null, lastOkAt: "2026-12-18T11:00:00.000Z" } }));
     h.integrations.mockResolvedValue(connected("facebook"));

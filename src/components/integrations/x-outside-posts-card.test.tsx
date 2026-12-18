@@ -47,7 +47,7 @@ describe("the X outside-posts card", () => {
   it("starts off and shows the api's price", async () => {
     await mount(status());
     expect(sw().getAttribute("aria-checked")).toBe("false");
-    expect(host.querySelector('[data-testid="x-outside-price"]')!.textContent).toBe("60 Peaks for every 10 posts X returns (rounded up).");
+    expect(host.querySelector('[data-testid="x-outside-price"]')!.textContent).toBe("60 Peaks for every 10 posts X returns.");
   });
   it("turning it ON asks first with the price; nothing is saved until Yes", async () => {
     await mount(status());
@@ -92,6 +92,25 @@ describe("the X outside-posts card", () => {
     await act(async () => { root.render(<QueryClientProvider client={client}><XOutsidePostsCard /></QueryClientProvider>); });
     await settle();
     expect(host.querySelector('[data-testid="x-outside-load-error"]')).not.toBeNull();
+  });
+  it("a read that is on keeps its Off control even when X is not connected any more", async () => {
+    await mount(status({ connected: false, enabled: true }));
+    expect(sw()).not.toBeNull();
+    expect(sw().getAttribute("aria-checked")).toBe("true");
+    await click(sw());
+    expect(h.put).toHaveBeenCalledWith("/v1/x/content/posting/outside-posts", { enabled: false });
+  });
+  it("the answer to the save is shown at once, before the read-back; a read-back that fails is said", async () => {
+    await mount(status({ enabled: true }));
+    h.get.mockRejectedValue(new Error("down"));
+    h.put.mockResolvedValue(status({ enabled: false }));
+    await click(sw());
+    expect(sw().getAttribute("aria-checked")).toBe("false");
+    expect(host.querySelector('[data-testid="x-outside-error"]')!.textContent).toContain("could not be read back");
+  });
+  it("for one post it says each post", () => {
+    expect(lib.outsideRateLine({ peaksPerUnit: 5, postsPerUnit: 1 })).toBe("5 Peaks for each post X returns.");
+    expect(lib.outsideRateLine({ peaksPerUnit: 60, postsPerUnit: 10 })).toBe("60 Peaks for every 10 posts X returns.");
   });
   it("helpers: no price gives no rate line", () => {
     expect(lib.outsideRateLine({ peaksPerUnit: null, postsPerUnit: 10 })).toBeNull();

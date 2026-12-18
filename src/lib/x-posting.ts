@@ -112,17 +112,19 @@ export const X_OUTSIDE_COPY = {
   noPrice: "The price of reading your X posts is not set yet, so it cannot be turned on.",
   connectFirst: "Connect your X account first.",
   loadFailed: "This setting could not be loaded.",
+  refreshFailed: "Saved, but the setting could not be read back. Reload to see it.",
   yes: "Yes",
   no: "No",
 } as const;
 
 /** "60 Peaks for every 10 posts X returns", or null when there is no price. */
 export function outsideRateLine(s: Pick<XOutsidePostsStatus, "peaksPerUnit" | "postsPerUnit">): string | null {
-  return s.peaksPerUnit === null ? null : `${peaksWord(s.peaksPerUnit)} for every ${s.postsPerUnit} posts X returns (rounded up).`;
+  if (s.peaksPerUnit === null) return null;
+  return s.postsPerUnit === 1 ? `${peaksWord(s.peaksPerUnit)} for each post X returns.` : `${peaksWord(s.peaksPerUnit)} for every ${s.postsPerUnit} posts X returns.`;
 }
 
 /** The one plain sentence in the confirmation, with the price. */
 export function outsideConfirmSentence(s: Pick<XOutsidePostsStatus, "peaksPerUnit" | "postsPerUnit">): string {
   const rate = outsideRateLine(s);
-  return rate ? `Each day it uses ${rate} You pay only for the posts X returns.` : X_OUTSIDE_COPY.noPrice;
+  return rate ? `It uses ${rate} Posts are counted across days, and you pay only for posts X returns that you did not post with Peakhour.` : X_OUTSIDE_COPY.noPrice;
 }

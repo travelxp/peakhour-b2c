@@ -45,7 +45,7 @@ export function XOutsidePostsCardView({ status, busy, error, confirming, onToggl
       </CardHeader>
       <CardContent className="space-y-3">
         {!status.connected ? <p className="text-sm text-muted-foreground">{X_OUTSIDE_COPY.connectFirst}</p> : null}
-        {status.connected ? (
+        {status.connected || status.enabled ? (
           <>
             {rate ? (
               <p className="text-sm" data-testid="x-outside-price">
@@ -122,13 +122,17 @@ export function XOutsidePostsCard() {
     setBusy(true);
     setError(null);
     try {
-      await api.put("/v1/x/content/posting/outside-posts", { enabled });
+      const saved = await api.put<XOutsidePostsStatus>("/v1/x/content/posting/outside-posts", { enabled });
+      // the answer IS the new status: show it at once, then confirm with a read
+      if (saved && typeof saved === "object" && "enabled" in saved) qc.setQueryData(X_OUTSIDE_KEY, saved);
       // the channel page lists (or stops listing) these posts: read it again
       void qc.invalidateQueries({ queryKey: ["channel-page"] });
     } catch (err) {
       setError(xPostingErrorMessage(err));
     } finally {
-      await query.refetch().catch(() => null);
+      // a read that fails is said, not hidden behind the old switch
+      const again = await query.refetch().catch(() => null);
+      if (!again || again.isError) setError((e) => e ?? X_OUTSIDE_COPY.refreshFailed);
       setBusy(false);
     }
   }

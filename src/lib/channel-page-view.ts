@@ -294,9 +294,9 @@ export function outsideFailure(appName: string, outside: ChannelPageData["outsid
 /** The small note under the Posts table: where the posts come from and how fresh they are. */
 export function postsFootnote(channel: ChannelPageKey, appName: string, outside: ChannelPageData["outside"]): string {
   if (channel === "linkedin") return "Posts from your LinkedIn Pages.";
-  if (outside?.state === "off") return `Posts made with Peakhour. Posts you make on ${appName} yourself are not listed: turn that on in ${appName} settings.`;
-  if (outside?.state === "pending") return `Posts made with Peakhour. Posts you make on ${appName} yourself are being read and appear within a day. Numbers are read once a day.`;
-  return `Posts made with Peakhour and posts you made on ${appName} yourself. Numbers are read once a day.`;
+  // ★"posts you made on <app> yourself" is promised only when the read worked: off, waiting, failed and "no way to read" all say what the table really holds
+  if (outside?.state === "ok") return `Posts made with Peakhour and posts you made on ${appName} yourself. Numbers are read once a day.`;
+  return "Posts made with Peakhour. Numbers are read once a day.";
 }
 
 /** The link to Create for this channel (`?channel=`). Create (write once, then repurpose) does not read it yet; the link is harmless there and ticking the channel is a follow-up. */
