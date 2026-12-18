@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
+import { withStore } from "@/lib/commerce-store";
 import { ACTIVITY_KEY } from "@/hooks/use-commerce-activity";
 
 /**
@@ -12,7 +13,10 @@ import { ACTIVITY_KEY } from "@/hooks/use-commerce-activity";
  */
 export interface OwnOfferBudgetView {
   ownOfferBudget: { amountMinor: number; currency: string } | null;
-  storeCurrency: string;
+  /** null = the store's currency is not known yet: no budget can be set. */
+  storeCurrency: string | null;
+  /** The api's own decimals for the store currency (null with it). */
+  storeDecimals: number | null;
   inUse: boolean | null;
   helpLine: string;
 }
@@ -31,18 +35,30 @@ export function useOwnOfferBudget() {
   });
 }
 
-/** `null` clears it. Not optimistic: the field only changes once the api has saved. Free (no Peaks). */
+interface SaveVars { amountMinor: number | null; merchantId: string | null }
+
+/**
+ * `null` clears it. Not optimistic: the field only changes once the api has saved. Free (no Peaks).
+ * The store is captured when Save is pressed and used for BOTH the path and the cache key, so a store switch mid-save cannot write one
+ * store's answer into another store's cache.
+ */
 export function useSetOwnOfferBudget() {
   const store = useActiveStore();
   const qc = useQueryClient();
   const { org } = useAuth();
   const orgId = org?._id ?? null;
-  const key = [OWN_OFFER_BUDGET_KEY, orgId, store.merchantId ?? null];
-  return useMutation<OwnOfferBudgetView, Error, number | null>({
-    mutationFn: (amountMinor) => api.put<OwnOfferBudgetView>(store.path("/v1/commerce/settings/offer-budget"), { amountMinor }),
-    onSuccess: (view) => {
-      qc.setQueryData(key, view);
+  const m = useMutation<OwnOfferBudgetView, Error, SaveVars>({
+    mutationFn: ({ amountMinor, merchantId }) =>
+      api.put<OwnOfferBudgetView>(withStore("/v1/commerce/settings/offer-budget", merchantId ?? undefined), { amountMinor }),
+    onSuccess: (view, { merchantId }) => {
+      qc.setQueryData([OWN_OFFER_BUDGET_KEY, orgId, merchantId], view);
       return qc.invalidateQueries({ queryKey: [ACTIVITY_KEY, orgId] }).then(() => undefined);
     },
   });
+  const { mutate, mutateAsync } = m;
+  return {
+    ...m,
+    mutate: (amountMinor: number | null) => mutate({ amountMinor, merchantId: store.merchantId ?? null }),
+    mutateAsync: (amountMinor: number | null) => mutateAsync({ amountMinor, merchantId: store.merchantId ?? null }),
+  };
 }
