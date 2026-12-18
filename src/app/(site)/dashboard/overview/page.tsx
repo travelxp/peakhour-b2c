@@ -16,7 +16,7 @@ import { useHomeTiles } from "@/hooks/use-home-tiles";
 import { useHomeViews } from "@/hooks/use-content-views";
 import { useWorkLogSummary } from "@/hooks/use-work-log";
 import { displayBusinessName } from "@/lib/business-name";
-import { greeting, homeLoading, quickActions, selectTiles, setupPlace, summaryStatus, tilesWithData, updatedWord, type GaInput } from "@/lib/home-v2";
+import { greeting, homeLoading, quickActions, selectTiles, setupPlace, summaryStatus, setupTileCount, updatedWord, type GaInput } from "@/lib/home-v2";
 import type { BusinessApp } from "@/lib/api/business-apps";
 import { AskBox } from "./_components/ask-box";
 import { DidCard } from "./_components/did-card";
@@ -50,7 +50,7 @@ function HomePage() {
   const gaDays = [7, 28, 90].includes(days) ? days : undefined;
   const ga = useAnalyticsInsights(undefined, true, { windowDays: gaDays, compare: gaDays !== undefined });
   // Post views (a business without a store): the same channel figure Content home and Results show. Their reads start once Home knows there is no store.
-  const views = useHomeViews(w, tiles.data ? tiles.data.currency === null : null);
+  const views = useHomeViews(days, true, tiles.data ? tiles.data.currency === null : null);
   const setup = useHomeSetup();
   const ideas = useHomeIdeas();
   const did = useWorkLogSummary({ window: w, author: "peakhour" });
@@ -65,8 +65,8 @@ function HomePage() {
   const gaInput: GaInput | null = g ? { connected: g.connected, pending: g.pending, sessions: g.funnel ? g.funnel.sessions : null, prevSessions: g.compare?.available ? (g.compare.funnel?.sessions ?? null) : null, period: g.period ?? null, windowDays: g.windowDays ?? null } : null;
   const models = selectTiles({ tiles: tiles.data, tilesFailed: tiles.isError && !tiles.data, ga: gaInput, gaFailed: ga.isError && !ga.data, locale, compare: true, days, views });
   // Setup waits for the numbers to settle, so it does not jump from the top to the bottom when they arrive
-  const { settled, setupReady, performanceLoading } = homeLoading({ tilesPending: tiles.isPending, gaPending: ga.isPending, viewsLoading: views?.state === "loading" });
-  const place = setupPlace(setupReady, setup.data, tilesWithData(models));
+  const { settled, performanceLoading } = homeLoading({ tilesPending: tiles.isPending, gaPending: ga.isPending });
+  const place = setupPlace(settled, setup.data, setupTileCount(models));
   const fresh = setup.data?.accountsConnected === false && place === "top";
   // The hour is read on the client after mount (the server's hour is not the visitor's), and the title waits for the setup read, so it never changes after it shows
   const [hour, setHour] = React.useState<number | null>(null);

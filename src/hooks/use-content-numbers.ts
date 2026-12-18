@@ -261,6 +261,36 @@ export function channelList(names: readonly string[]): string {
   return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0] ?? "";
 }
 
+/** A headline figure over the channels: the sum now, the comparison when complete, and a short note when it is partial or has no comparison (never silently). */
+export interface PartialFigure {
+  now: number | null;
+  prev: number | null;
+  note: string | null;
+}
+
+/**
+ * Sum `now` over the channels that report it. A channel in `capable` that failed to read while others reported makes the figure partial: it says so ("Without Facebook
+ * (couldn't read it)") and has no comparison. A counted channel with no earlier figure also drops the comparison (a partial previous window is misleading), and the note says
+ * which ("No comparison: Facebook has no earlier figure"). `compare` false: the comparison was not asked for, so nothing to explain.
+ */
+export function partialFigure(
+  numbers: readonly ChannelNumbers[],
+  now: (r: ChannelNumbers) => number | null,
+  before: (r: ChannelNumbers) => number | null,
+  capable: ReadonlySet<ContentChannelKey>,
+  opts: { compare: boolean; channelName: (k: ContentChannelKey) => string },
+): PartialFigure {
+  const v = sumPair(numbers, now, before);
+  if (v.now === null) return { now: null, prev: null, note: null };
+  const failed = numbers.filter((r) => r.status === "error" && capable.has(r.key)).map((r) => opts.channelName(r.key));
+  if (failed.length > 0) return { now: v.now, prev: null, note: `Without ${channelList(failed)} (couldn't read ${failed.length > 1 ? "them" : "it"})` };
+  if (v.prev === null && opts.compare) {
+    const missing = numbers.filter((r) => r.status === "ok" && now(r) != null && before(r) == null).map((r) => opts.channelName(r.key));
+    if (missing.length > 0) return { now: v.now, prev: null, note: `No comparison: ${channelList(missing)} ${missing.length > 1 ? "have" : "has"} no earlier figure` };
+  }
+  return { now: v.now, prev: v.prev, note: null };
+}
+
 /** The headline "Views" figure of Content home, Content Results and Home's Post views tile: ONE definition, so the three cannot disagree. */
 export interface ContentViews {
   state: "loading" | "ok" | "na";
@@ -268,27 +298,26 @@ export interface ContentViews {
   prev: number | null;
   /** Why there is no figure (state "na"): a read that failed is never "no platform has shared views". */
   na: string | null;
-  /** state "ok" but a channel could not be read: the figure is partial, so it says so and has no comparison. */
+  /** state "ok" but the figure is partial or has no comparison: says why. */
   note: string | null;
 }
 
 /**
  * Views the connected channels report for the window. `connectedKnown` false means the connected channels are not known yet: loading (unless the summary failed).
- * A channel that failed while others reported gives the partial figure with a note and no comparison, never a silent undercount.
  */
-export function contentViews(numbers: readonly ChannelNumbers[], opts: { summaryFailed: boolean; connectedKnown: boolean; channelName: (k: ContentChannelKey) => string }): ContentViews {
+export function contentViews(numbers: readonly ChannelNumbers[], opts: { summaryFailed: boolean; connectedKnown: boolean; compare: boolean; channelName: (k: ContentChannelKey) => string }): ContentViews {
   if (opts.summaryFailed) return { state: "na", now: null, prev: null, na: "Couldn't read which channels are connected", note: null };
   if (!opts.connectedKnown || numbers.some((r) => VIEW_CAPABLE.has(r.key) && r.status === "loading")) return { state: "loading", now: null, prev: null, na: null, note: null };
-  const v = sumPair(numbers, (r) => r.views, (r) => r.prevViews);
+  const f = partialFigure(numbers, (r) => r.views, (r) => r.prevViews, VIEW_CAPABLE, opts);
+  if (f.now !== null) return { state: "ok", now: f.now, prev: f.prev, na: null, note: f.note };
   const failed = numbers.filter((r) => r.status === "error" && VIEW_CAPABLE.has(r.key)).map((r) => opts.channelName(r.key));
-  const list = channelList(failed);
-  if (v.now !== null) {
-    return failed.length > 0
-      ? { state: "ok", now: v.now, prev: null, na: null, note: `Without ${list} (couldn't read ${failed.length > 1 ? "them" : "it"})` }
-      : { state: "ok", now: v.now, prev: v.prev, na: null, note: null };
-  }
-  const na = failed.length > 0 ? `Couldn't read views from ${list}` : "No platform has shared views yet";
+  const na = failed.length > 0 ? `Couldn't read views from ${channelList(failed)}` : "No platform has shared views yet";
   return { state: "na", now: null, prev: null, na, note: null };
+}
+
+/** The Engagements figure on Results: the same partial rule as Views over the channels that report engagements. */
+export function contentEngagements(numbers: readonly ChannelNumbers[], opts: { compare: boolean; channelName: (k: ContentChannelKey) => string }): PartialFigure {
+  return partialFigure(numbers, (r) => r.engagements, (r) => r.prevEngagements, ENGAGEMENT_CAPABLE, opts);
 }
 
 /** The channel summary counts as failed only when it has nothing to show: a failed background refresh that kept its data is not a failure. */

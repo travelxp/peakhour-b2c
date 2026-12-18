@@ -14,7 +14,7 @@ import { TrendChart } from "@/components/console/trend-chart";
 import { Tile, TileGrid, deltaOf } from "@/components/console/tile";
 import { WindowPicker, useWindow } from "@/components/console/window-picker";
 import { useHomeSummary } from "@/hooks/use-home-summary";
-import { ENGAGEMENT_CAPABLE, summaryDown, channelList, contentViews, sumPair, useContentNumbers, type ChannelNumbers } from "@/hooks/use-content-numbers";
+import { ENGAGEMENT_CAPABLE, channelList, contentEngagements, contentViews, summaryDown, useContentNumbers, type ChannelNumbers } from "@/hooks/use-content-numbers";
 import { useContentResults } from "@/hooks/use-content-results";
 import { tiktokContentApi } from "@/lib/api/tiktok-content";
 import { channelName } from "@/lib/channel-catalogue";
@@ -65,14 +65,15 @@ function ContentResults() {
 
   // the headline Views figure is the shared one (Content home and Home's Post views tile read the same function)
   const summaryFailed = summaryDown(summary);
-  const views = contentViews(numbers, { summaryFailed, connectedKnown: connected !== null, channelName });
-  const eng = sumPair(numbers, (r) => r.engagements, (r) => r.prevEngagements);
+  const views = contentViews(numbers, { summaryFailed, connectedKnown: connected !== null, compare: w.compare, channelName });
+  const eng = contentEngagements(numbers, { compare: w.compare, channelName });
   const loading = !summaryFailed && (connected === null || numbers.some((r) => r.status === "loading"));
   // a channel that errored is not "no views": say which ones could not be read
   const failed = numbers.filter((r) => r.status === "error" && ENGAGEMENT_CAPABLE.has(r.key)).map((r) => channelName(r.key));
   const viewsNa = views.na ?? "";
   const engNa = summaryFailed ? "Couldn't read which channels are connected" : failed.length > 0 ? `Couldn't read engagements from ${channelList(failed)}` : "No channel has shared engagements yet";
-  const rate = engagementRate(eng.now, views.now);
+  // a rate over partial data is not shown: the note says what is missing instead
+  const rate = eng.note || views.note ? null : engagementRate(eng.now, views.now);
   const sales = res.data ? salesTile(res.data) : { kind: "na" as const, reason: res.isError ? "Couldn't read sales credited to posts" : "…" };
   const trend = res.data ? salesTrend(res.data.salesByWeek) : null;
 
@@ -146,7 +147,7 @@ function ContentResults() {
       {summaryFailed ? <ErrorState what="your connected channels" onRetry={() => void summary.refetch()} /> : null}
 
       <TileGrid>
-        {loading ? (
+        {views.state === "loading" ? (
           <Tile label="Views" value="…" />
         ) : views.now === null ? (
           <Tile label="Views" na={viewsNa} source="channels that report views" />
@@ -158,7 +159,7 @@ function ContentResults() {
         ) : eng.now === null ? (
           <Tile label="Engagements" na={engNa} />
         ) : (
-          <Tile label="Engagements" value={figure(eng.now)} delta={deltaOf(eng.now, eng.prev, { vs: w.compareLabel })} source={rate === null ? undefined : `${rate}% of views`} />
+          <Tile label="Engagements" value={figure(eng.now)} delta={deltaOf(eng.now, eng.prev, { vs: w.compareLabel })} source={eng.note ?? (rate === null ? undefined : `${rate}% of views`)} />
         )}
         <Tile label="Site visits" na={res.data ? `${naFromApi(res.data.visitsReason)}. Web page visits are in Website, Web pages` : res.isError ? "Couldn't read visits from posts" : "…"} />
         {res.data?.leads ? (

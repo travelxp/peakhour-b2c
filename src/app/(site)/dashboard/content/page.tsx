@@ -72,7 +72,7 @@ function ContentHome() {
   // sales credited to post links; leads and visits say why they have no figure (the api's own reason)
   const results = useContentResults(w);
   const sales = results.data ? salesTile(results.data) : null;
-  const views = contentViews(numbers, { summaryFailed: summaryDown(summary), connectedKnown: connected !== null, channelName });
+  const views = contentViews(numbers, { summaryFailed: summaryDown(summary), connectedKnown: connected !== null, compare: w.compare, channelName });
   const stillLoading = views.state === "loading";
 
   return (

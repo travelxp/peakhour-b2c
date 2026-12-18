@@ -74,6 +74,8 @@ export interface TileModel {
   /** Plain words after the delta: "from ₹1,57,000". */
   from?: string;
   series?: number[];
+  /** This tile alone is still being read: it shows a placeholder while the other tiles are already drawn. */
+  pending?: boolean;
 }
 
 export interface GaInput {
@@ -163,7 +165,9 @@ export function selectTiles(i: TileInput): TileModel[] {
     }
     // Post views = the channels' own reported views, never a sum of per-post measurements (that read is empty for most businesses). No sparkline: the channel reads give no daily series.
     const pv = i.views;
-    if (!storeConnected && pv && pv.state !== "loading") {
+    if (!storeConnected && pv && pv.state === "loading") {
+      out.push({ key: "views", label: "Post views", href: "/dashboard/content/results", value: null, pending: true });
+    } else if (!storeConnected && pv) {
       if (pv.now !== null) {
         const vd = cmp ? deltaOf(pv.now, pv.prev, {}) : undefined;
         out.push({ key: "views", label: "Post views", href: "/dashboard/content/results", value: nf(pv.now, i.locale), ...(pv.note ? { note: pv.note } : {}), ...arrowless(vd, cmp && pv.prev != null ? `from ${nf(pv.prev, i.locale)}` : undefined) });
@@ -176,14 +180,16 @@ export function selectTiles(i: TileInput): TileModel[] {
 }
 
 /**
- * What Home waits for. The greeting waits for the tiles and Google Analytics only (never for the channel reads behind Post views, which can be slow); Setup also waits for the views read, because its place depends on the tile count;
- * the Performance block counts Post views loading as loading, so its empty message never shows before that tile arrives.
+ * What Home waits for: the tiles and Google Analytics only. The channel reads behind Post views can be slow, so they hold back nothing: the other tiles draw at once and
+ * only the Post views tile shows a placeholder (`pending`). Setup's place is decided without that tile (`setupTileCount`), so it never moves when the tile arrives.
  */
-export function homeLoading(i: { tilesPending: boolean; gaPending: boolean; viewsLoading: boolean }): { settled: boolean; setupReady: boolean; performanceLoading: boolean } {
+export function homeLoading(i: { tilesPending: boolean; gaPending: boolean }): { settled: boolean; performanceLoading: boolean } {
   const settled = !i.tilesPending && !i.gaPending;
-  // Setup is placed from how many tiles have data, so it waits for the views tile too (it must never move once placed); the greeting does not
-  return { settled, setupReady: settled && !i.viewsLoading, performanceLoading: !settled || i.viewsLoading };
+  return { settled, performanceLoading: !settled };
 }
+
+/** How many tiles with data decide where Setup goes: Post views is left out (it arrives later and must not move Setup). */
+export const setupTileCount = (tiles: readonly TileModel[]): number => tilesWithData(tiles.filter((x) => x.key !== "views"));
 
 /** Tiles that carry a real number: Setup moves down once two have data. */
 export const tilesWithData = (tiles: readonly TileModel[]): number => tiles.filter((x) => x.value !== null).length;
