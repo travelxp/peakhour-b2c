@@ -185,7 +185,7 @@ export function CommentDetail(p: DetailProps) {
             <div className="flex flex-wrap gap-2">
               {row.canHide ? <Button size="sm" variant="outline" onClick={() => hide.mutate(false)} disabled={hide.isPending}>Unhide comment</Button> : null}
               {row.canRemove ? <Button size="sm" variant="outline" onClick={() => setDeleting(true)} disabled={remove.isPending}>Delete comment</Button> : null}
-              {meta ? <PermissionTip app={meta} /> : null}
+              {meta && (row.canHide || row.canRemove) ? <PermissionTip app={meta} /> : null}
             </div>
           ) : null}
         </div>
@@ -242,7 +242,7 @@ export function CommentDetail(p: DetailProps) {
         <div className="flex flex-wrap items-center gap-2">
           {row.canHide ? <Button size="sm" variant="outline" onClick={() => hide.mutate(true)} disabled={hide.isPending}>Hide comment</Button> : null}
           {row.canRemove ? <Button size="sm" variant="outline" onClick={() => setDeleting(true)} disabled={remove.isPending}>Delete comment</Button> : null}
-          {meta ? <PermissionTip app={meta} /> : null}
+          {meta && (row.canHide || row.canRemove) ? <PermissionTip app={meta} /> : null}
         </div>
       ) : null}
       {hide.isError ? <p role="alert" className="text-sm text-destructive-on-tint">{commentsErrorMessage(hide.error, "That change was not saved. Try again.")}</p> : null}
@@ -344,7 +344,7 @@ function PermissionTip({ app }: { app: "facebook" | "instagram" }) {
           <Info className="size-4" aria-hidden="true" />
         </button>
       </PopoverTrigger>
-      <PopoverContent className="w-64 text-xs" role="note">
+      <PopoverContent className="w-64 text-xs">
         Hide, unhide and delete use the {channelName(app)} permission {MODERATION_PERMISSION[app]}.
       </PopoverContent>
     </Popover>

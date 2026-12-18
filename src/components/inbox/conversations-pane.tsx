@@ -428,9 +428,9 @@ export function ConversationsPane({
   const contactName = selectedChannel === "storefront" ? sfThread?.contactName : waThread?.contactName;
   const openThread = selectedChannel === "storefront" ? sfThread : waThread;
   // the real channel of the open thread (Messenger / Instagram / WhatsApp / Storefront), for the header chip and the WhatsApp-only parts
-  const openChannel: Channel = selectedChannel === "storefront" ? "storefront" : dmChannelOf(waThread?.channel ?? rows.find((r) => r.threadId === selected)?.channel);
-  // the one name this conversation goes by: the list row's, else the same rule on the open thread's own channel (a deep link or a filter can leave the row out of the list)
-  const headerTitle = contactName || rows.find((r) => r.threadId === selected)?.title || contactTitle(null, null, openChannel);
+  const openChannel: Channel = selectedChannel === "storefront" ? "storefront" : dmChannelOf(waThread?.channel ?? rows.find((r) => r.threadId === selected)?.channel ?? channelOfThreadKey(selected));
+  // the one name this conversation goes by: the list row's, else the same rule on the thread key's own channel and number (a deep link or a filter can leave the row out of the list)
+  const headerTitle = contactName || rows.find((r) => r.threadId === selected)?.title || contactTitle(null, (selected ?? "").split(":").slice(2).join(":"), openChannel);
   // a WhatsApp chat promises an assistant reply only once the settings have answered that "Order messages only" is off
   const assistant = useChatAssistant(openChannel);
   const assistantReplies = assistant === "replies";

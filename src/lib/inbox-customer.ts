@@ -241,3 +241,12 @@ export function maskedCustomerLabel(contactName: string | null | undefined, thre
   const tail = threadId.split(":").slice(2).join(":");
   return (threadId.startsWith("whatsapp:") ? maskedPhone(tail) : null) ?? "this customer";
 }
+
+/**
+ * Who a Send confirmation names: the customer's name, else their masked number (so two unnamed chats differ), else the name the header
+ * shows ("Instagram contact"), else "this customer".
+ */
+export function confirmationName(customerName: string | null | undefined, displayName: string | undefined, threadId: string): string {
+  const masked = maskedCustomerLabel(customerName, threadId);
+  return masked !== "this customer" ? masked : displayName || masked;
+}

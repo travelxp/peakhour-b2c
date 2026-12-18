@@ -5,7 +5,7 @@ import { fromMeta, type CommentRow } from "@/lib/content-comments";
  * Loading Facebook and Instagram comments for the Comments queue. A business moderates ONE Page and ONE Instagram account: the
  * ones it saved (the api serves posts and comments for those only). First load: the newest posts, then comments for the posts
  * that have some, at most FIRST_LOAD_POSTS of them, about ten calls. Everything older comes through "Load older posts".
- * Calls run in parallel, never more than CONCURRENCY at once, and each settles on its own: one post whose comments fail costs
+ * Calls run in parallel: the first load reads up to FIRST_LOAD_POSTS posts' comments at once (one provider round); everything else (older posts, more comments) runs at most CONCURRENCY at once, and each settles on its own: one post whose comments fail costs
  * that post, not the channel. Pure of React so it is tested with a fake `EngagementApi`.
  */
 

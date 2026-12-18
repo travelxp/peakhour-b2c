@@ -96,7 +96,7 @@ describe("moderating a Facebook comment from the Comments queue", () => {
     expect(actions.contains(tip())).toBe(true);
     expect(document.querySelector("textarea")!.closest(".border-t")!.contains(tip())).toBe(false);
     await click(tip()!);
-    expect(document.querySelector("[role=note]")?.textContent).toBe("Hide, unhide and delete use the Facebook permission pages_manage_engagement.");
+    expect(document.querySelector("[data-slot=popover-content]")?.textContent).toBe("Hide, unhide and delete use the Facebook permission pages_manage_engagement.");
   });
 
   it("hides at once, before the api answers, and offers Unhide", async () => {
@@ -182,8 +182,8 @@ describe("Instagram", () => {
     await mount();
     expect(host.textContent).not.toContain("instagram_manage_comments");
     await click(tip()!);
-    expect(document.querySelector("[role=note]")?.textContent).toContain("Instagram permission instagram_manage_comments");
-    expect(document.querySelector("[role=note]")?.textContent).not.toContain("pages_manage_engagement");
+    expect(document.querySelector("[data-slot=popover-content]")?.textContent).toContain("Instagram permission instagram_manage_comments");
+    expect(document.querySelector("[data-slot=popover-content]")?.textContent).not.toContain("pages_manage_engagement");
     await click(btn("Hide comment")!);
     expect(ig().hide).toHaveBeenCalledWith("pg1", "p1", "i1", true);
     expect(fb().hide).not.toHaveBeenCalled();

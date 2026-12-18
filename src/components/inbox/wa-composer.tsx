@@ -10,7 +10,7 @@ import { Textarea } from "@ui-sdk/react/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useInboxPrices, useSuggestReply, useWaReply, useWaStudioTemplates } from "@/hooks/use-wa-conversations";
 import { SavedReplyPicker } from "@/components/inbox/saved-reply-picker";
-import { actionError, maskedCustomerLabel, priced } from "@/lib/inbox-customer";
+import { actionError, confirmationName, priced } from "@/lib/inbox-customer";
 import { CHANNEL_LABEL, channelOfThreadKey } from "@/lib/inbox-view";
 import { listFetchState, showsSkeleton } from "@/lib/list-fetch-state";
 import { windowRunningOut } from "@/lib/inbox-reply-line";
@@ -380,7 +380,7 @@ export function WaComposer({
             />
             <span>{mem.text.trim().length > textMax ? problem : `${mem.text.trim().length}/${textMax}`}</span>
           </span>
-          <Button size="sm" disabled={Boolean(problem) || mem.pending} data-agent-detail={mem.text.trim()} data-agent-confirm={`Sends this reply to ${displayName || maskedCustomerLabel(customerName, threadId)}: "${mem.text.trim().length > 120 ? `${mem.text.trim().slice(0, 120)}…` : mem.text.trim()}"`} onClick={() => submit("button")}>
+          <Button size="sm" disabled={Boolean(problem) || mem.pending} data-agent-detail={mem.text.trim()} data-agent-confirm={`Sends this reply to ${confirmationName(customerName, displayName, threadId)}: "${mem.text.trim().length > 120 ? `${mem.text.trim().slice(0, 120)}…` : mem.text.trim()}"`} onClick={() => submit("button")}>
             {mem.pending ? "Sending…" : confirm ? "Send again anyway" : "Send"}
           </Button>
         </div>
@@ -490,7 +490,7 @@ export function WaComposer({
             <Button
               size="sm"
               disabled={Boolean(valueProblem) || mem.pending || !payload}
-              data-agent-confirm={`Sends this template to ${displayName || maskedCustomerLabel(customerName, threadId)}`}
+              data-agent-confirm={`Sends this template to ${confirmationName(customerName, displayName, threadId)}`}
               onClick={() => payload && void send(payload)}
             >
               {mem.pending ? "Sending…" : confirm ? "Send again anyway" : "Send template"}
