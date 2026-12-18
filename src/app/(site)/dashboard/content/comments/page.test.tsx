@@ -106,6 +106,19 @@ describe("moderating a Facebook comment from the Comments queue", () => {
     expect(document.querySelectorAll("[data-slot=permission-tip]")).toHaveLength(1);
   });
 
+  it("the tip is also on a hidden comment (one, even when it cannot be unhidden or deleted) and once for a comment with replies", async () => {
+    load(fb(), [comment("c1", { isHidden: true, canHide: false, canRemove: false })]);
+    state.params = new URLSearchParams("tab=hid");
+    await mount();
+    expect(document.querySelectorAll("[data-slot=permission-tip]")).toHaveLength(1);
+  });
+  it("one tip covers the replies' own Hide and Delete: no tip per reply", async () => {
+    load(fb(), [comment("top", { replies: [comment("rep", { authorName: "Replier" }), comment("rep2", { authorName: "Other" })] })]);
+    state.params = new URLSearchParams("tab=ans");
+    await mount();
+    expect(document.querySelectorAll("[data-slot=permission-tip]")).toHaveLength(1);
+  });
+
   it("hides at once, before the api answers, and offers Unhide", async () => {
     fb().hide.mockReturnValue(new Promise(() => {}));
     await mount();

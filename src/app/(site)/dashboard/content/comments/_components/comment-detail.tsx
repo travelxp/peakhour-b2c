@@ -185,7 +185,7 @@ export function CommentDetail(p: DetailProps) {
             <div className="flex flex-wrap gap-2">
               {row.canHide ? <Button size="sm" variant="outline" onClick={() => hide.mutate(false)} disabled={hide.isPending}>Unhide comment</Button> : null}
               {row.canRemove ? <Button size="sm" variant="outline" onClick={() => setDeleting(true)} disabled={remove.isPending}>Delete comment</Button> : null}
-              {meta && (row.canHide || row.canRemove) ? <PermissionTip app={meta} /> : null}
+              {meta ? <PermissionTip app={meta} /> : null}
             </div>
           ) : null}
         </div>
@@ -238,10 +238,10 @@ export function CommentDetail(p: DetailProps) {
       ) : null}
 
       {meta && !p.canModerate ? <p className="text-sm text-muted-foreground">Only an owner or admin can hide or delete comments.</p> : null}
-      {meta && !row.hidden && (canReplyHere || (p.canModerate && (row.canHide || row.canRemove))) ? (
+      {meta && p.canModerate && !row.hidden ? (
         <div className="flex flex-wrap items-center gap-2">
-          {p.canModerate && row.canHide ? <Button size="sm" variant="outline" onClick={() => hide.mutate(true)} disabled={hide.isPending}>Hide comment</Button> : null}
-          {p.canModerate && row.canRemove ? <Button size="sm" variant="outline" onClick={() => setDeleting(true)} disabled={remove.isPending}>Delete comment</Button> : null}
+          {row.canHide ? <Button size="sm" variant="outline" onClick={() => hide.mutate(true)} disabled={hide.isPending}>Hide comment</Button> : null}
+          {row.canRemove ? <Button size="sm" variant="outline" onClick={() => setDeleting(true)} disabled={remove.isPending}>Delete comment</Button> : null}
           <PermissionTip app={meta} />
         </div>
       ) : null}

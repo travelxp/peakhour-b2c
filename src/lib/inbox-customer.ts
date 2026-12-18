@@ -1,6 +1,7 @@
 import { teamTimeZone } from "@/lib/team-time-zone";
 import { ApiError } from "@/lib/api";
 import { maskedPhone } from "@/lib/mask-identifier";
+import { channelOfThreadKey } from "@/lib/inbox-view";
 import { canReply } from "@/lib/wa-inbox-reply";
 import { DELETE_VISITOR_BODY, DELETE_VISITOR_CONFIRM, DELETE_VISITOR_TITLE, DELETE_VISITOR_TOAST } from "@/lib/storefront-handover";
 
@@ -239,7 +240,7 @@ export function maskedCustomerLabel(contactName: string | null | undefined, thre
   const name = contactName?.trim();
   if (name) return name;
   const tail = threadId.split(":").slice(2).join(":");
-  return (threadId.startsWith("whatsapp:") ? maskedPhone(tail) : null) ?? "this customer";
+  return (channelOfThreadKey(threadId) === "whatsapp" ? maskedPhone(tail) : null) ?? "this customer";
 }
 
 /**

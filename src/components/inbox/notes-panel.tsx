@@ -83,7 +83,7 @@ export function NotesPanelView({
           />
           <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1" data-slot="note-footer">
             <span className={`shrink-0 whitespace-nowrap text-micro ${draft.remaining < 0 ? "text-destructive" : "text-muted-foreground"}`}>
-              {draft.remaining} left
+              {draft.remaining < 0 ? `${-draft.remaining} over` : `${draft.remaining} left`}
             </span>
             {onMention && (
               <DropdownMenu>

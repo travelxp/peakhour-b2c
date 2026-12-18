@@ -63,7 +63,8 @@ async function open(thread: Thread, role = "owner", hang = false) {
     if (p.includes("/v1/inbox-desk/settings")) return Promise.resolve({ settings: { aiPaused: false, hours: deskHours }, ...settings, whatsappOrderOnlyCopy: { title: "T", on: "on", off: "off", keepOutTitle: "k", keepOut: "k", note: "n" } });
     if (p.includes("members")) return Promise.resolve({ members: [{ userId: "u2", name: "Joseph", email: "j@x.com" }] });
     // the lists answer (empty) so a re-read after a write settles; anything else never does
-    if (p.includes("storefront-chats") || /conversations(\?|$)/.test(p)) return Promise.resolve({ conversations: listRows, chats: [], items: [], nextCursor: null });
+    if (p.includes("storefront-chats")) return Promise.resolve({ conversations: [], chats: [], items: [], nextCursor: null });
+    if (/conversations(\?|$)/.test(p)) return Promise.resolve({ conversations: listRows, chats: [], items: [], nextCursor: null });
     return new Promise(() => {});
   });
   store = createComposerStore();
@@ -230,6 +231,16 @@ describe("the header name of a conversation that is not in the list", () => {
     expect(header()).toBe("Asha");
     const send = [...host.querySelectorAll("[data-agent-confirm]")].map((e) => e.getAttribute("data-agent-confirm"));
     expect(send).toEqual(expect.arrayContaining([expect.stringContaining("Sends this reply to Asha")]));
+  });
+  it("an unnamed row with a number and a hashed key: the list, the header and the confirmation show the same masked number", async () => {
+    const key = `whatsapp:111:${"8ba3ced6b74326aec9f6877bfc4c0fa1"}`;
+    listRows = [{ threadId: key, waId: "919800000678", contactName: null, channel: "whatsapp", status: "active", updatedAt: "2026-12-17T10:00:00Z", lastInboundAt: null, preview: "hi" }];
+    await open(wa({ threadId: key, contactName: null }));
+    for (let i = 0; i < 10 && header() !== "•••••••••678"; i++) await flush();
+    expect(header()).toBe("•••••••••678");
+    expect(host.querySelector("ul, [role=list]")?.textContent ?? host.textContent).toContain("•••••••••678");
+    const send = [...host.querySelectorAll("[data-agent-confirm]")].map((e) => e.getAttribute("data-agent-confirm"));
+    expect(send).toEqual(expect.arrayContaining([expect.stringContaining("Sends this reply to •••••••••678")]));
   });
   it("an unnamed WhatsApp chat with a hashed id reads WhatsApp contact; one with a number reads it masked", async () => {
     await open(wa({ threadId: `whatsapp:111:${"8ba3ced6b74326aec9f6877bfc4c0fa1"}`, contactName: null }));

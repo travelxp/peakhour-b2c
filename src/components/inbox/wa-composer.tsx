@@ -261,7 +261,7 @@ export function WaComposer({
   store: ComposerStore;
   /** The customer's name, for the Send confirmation; the number is masked when there is none. */
   customerName?: string | null;
-  /** The name the conversation header shows, so the confirmation text names the same person (two unnamed chats stay apart). */
+  /** The name the conversation header shows, so the confirmation text names the same person as the list and the header when there is no name or number to give (two unnamed chats of one app read alike). */
   displayName?: string;
   /** INBOX: `threadNumberState`; "old" = the chat's number is not connected, so there is no box, only the reason. */
   numberState?: "current" | "old" | "unknown";
