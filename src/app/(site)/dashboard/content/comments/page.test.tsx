@@ -96,7 +96,14 @@ describe("moderating a Facebook comment from the Comments queue", () => {
     expect(actions.contains(tip())).toBe(true);
     expect(document.querySelector("textarea")!.closest(".border-t")!.contains(tip())).toBe(false);
     await click(tip()!);
-    expect(document.querySelector("[data-slot=popover-content]")?.textContent).toBe("Hide, unhide and delete use the Facebook permission pages_manage_engagement.");
+    expect(document.querySelector("[data-slot=popover-content]")?.textContent).toBe("Reply, hide, unhide and delete use the Facebook permission pages_manage_engagement.");
+  });
+
+  it("a comment that cannot be hidden or deleted but can be replied to still has the permission tip, once", async () => {
+    load(fb(), [comment("c1", { canHide: false, canRemove: false })]);
+    await mount();
+    expect(btn("Hide comment")).toBeUndefined();
+    expect(document.querySelectorAll("[data-slot=permission-tip]")).toHaveLength(1);
   });
 
   it("hides at once, before the api answers, and offers Unhide", async () => {

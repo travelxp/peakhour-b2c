@@ -124,6 +124,8 @@ export interface InboxRow {
   threadId: string;
   channel: Channel;
   title: string;
+  /** The contact's real name when the api has one; `title` falls back to a number or "<App> contact" without it. */
+  name?: string | null;
   preview: string;
   status: string;
   updatedAt: string | null;
@@ -200,6 +202,7 @@ export function rowOfWhatsApp(c: WaLike): InboxRow {
     threadId: c.threadId,
     channel,
     title: contactTitle(c.contactName, c.waId, channel),
+    name: c.contactName?.trim() || null,
     preview: c.preview,
     status: c.status,
     updatedAt: c.updatedAt,

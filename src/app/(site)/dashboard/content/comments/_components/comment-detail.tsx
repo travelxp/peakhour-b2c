@@ -238,11 +238,11 @@ export function CommentDetail(p: DetailProps) {
       ) : null}
 
       {meta && !p.canModerate ? <p className="text-sm text-muted-foreground">Only an owner or admin can hide or delete comments.</p> : null}
-      {meta && p.canModerate && !row.hidden ? (
+      {meta && !row.hidden && (canReplyHere || (p.canModerate && (row.canHide || row.canRemove))) ? (
         <div className="flex flex-wrap items-center gap-2">
-          {row.canHide ? <Button size="sm" variant="outline" onClick={() => hide.mutate(true)} disabled={hide.isPending}>Hide comment</Button> : null}
-          {row.canRemove ? <Button size="sm" variant="outline" onClick={() => setDeleting(true)} disabled={remove.isPending}>Delete comment</Button> : null}
-          {meta && (row.canHide || row.canRemove) ? <PermissionTip app={meta} /> : null}
+          {p.canModerate && row.canHide ? <Button size="sm" variant="outline" onClick={() => hide.mutate(true)} disabled={hide.isPending}>Hide comment</Button> : null}
+          {p.canModerate && row.canRemove ? <Button size="sm" variant="outline" onClick={() => setDeleting(true)} disabled={remove.isPending}>Delete comment</Button> : null}
+          <PermissionTip app={meta} />
         </div>
       ) : null}
       {hide.isError ? <p role="alert" className="text-sm text-destructive-on-tint">{commentsErrorMessage(hide.error, "That change was not saved. Try again.")}</p> : null}
@@ -335,7 +335,7 @@ function SavedChoice({ s, row, onUse }: { s: SavedReply; row: CommentRow; onUse:
   );
 }
 
-/** A small info toggletip beside Hide, Unhide and Delete: which permission those actions run on. Tap, Enter or Space opens it; Escape closes it. */
+/** A small info toggletip in the comment's actions row: which permission reply, hide, unhide and delete run on (one per comment; a reply's own Hide and Delete are covered by it). Tap, Enter or Space opens it; Escape closes it. */
 function PermissionTip({ app }: { app: "facebook" | "instagram" }) {
   return (
     <Popover>
@@ -345,7 +345,7 @@ function PermissionTip({ app }: { app: "facebook" | "instagram" }) {
         </button>
       </PopoverTrigger>
       <PopoverContent className="w-64 text-xs">
-        Hide, unhide and delete use the {channelName(app)} permission {MODERATION_PERMISSION[app]}.
+        Reply, hide, unhide and delete use the {channelName(app)} permission {MODERATION_PERMISSION[app]}.
       </PopoverContent>
     </Popover>
   );

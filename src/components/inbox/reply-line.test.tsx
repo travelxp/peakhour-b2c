@@ -27,12 +27,14 @@ let root: Root | null = null;
 let host: HTMLElement;
 let store: ReturnType<typeof createComposerStore>;
 let deskHours: unknown = null;
+let listRows: object[] = [];
 let settings: { whatsappOrderOnly: { on: boolean; keepOtherChatsOut: boolean; autoAddressChanges: boolean } };
 
 const kept = new Map<string, string>();
 beforeEach(() => {
   kept.clear();
   deskHours = null;
+  listRows = [];
   Object.defineProperty(window, "localStorage", { configurable: true, value: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) } });
   settings = { whatsappOrderOnly: { on: false, keepOtherChatsOut: false, autoAddressChanges: false } };
   window.matchMedia ??= ((q: string) => ({ matches: false, media: q, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia;
@@ -61,7 +63,7 @@ async function open(thread: Thread, role = "owner", hang = false) {
     if (p.includes("/v1/inbox-desk/settings")) return Promise.resolve({ settings: { aiPaused: false, hours: deskHours }, ...settings, whatsappOrderOnlyCopy: { title: "T", on: "on", off: "off", keepOutTitle: "k", keepOut: "k", note: "n" } });
     if (p.includes("members")) return Promise.resolve({ members: [{ userId: "u2", name: "Joseph", email: "j@x.com" }] });
     // the lists answer (empty) so a re-read after a write settles; anything else never does
-    if (p.includes("storefront-chats") || /conversations(\?|$)/.test(p)) return Promise.resolve({ conversations: [], chats: [], items: [] });
+    if (p.includes("storefront-chats") || /conversations(\?|$)/.test(p)) return Promise.resolve({ conversations: listRows, chats: [], items: [], nextCursor: null });
     return new Promise(() => {});
   });
   store = createComposerStore();
@@ -212,10 +214,22 @@ describe("the header name of a conversation that is not in the list", () => {
     const t = wa({ threadId: "whatsapp:111:919800000678", contactName: null });
     await open(t, "owner", true);
     expect(header()).toBe("•••••••••678");
+    act(() => root!.unmount());
+    root = null;
+    host.remove();
     await open(t);
     expect(header()).toBe("•••••••••678");
     const send = [...host.querySelectorAll("[data-agent-confirm]")].map((e) => e.getAttribute("data-agent-confirm"));
     expect(send).toEqual(expect.arrayContaining([expect.stringContaining("Sends this reply to •••••••••678")]));
+  });
+  it("the thread has no name but the list row does: the header and the Send confirmation both read the row's name", async () => {
+    const t = wa({ threadId: "whatsapp:111:919800000678", contactName: null });
+    listRows = [{ threadId: "whatsapp:111:919800000678", waId: "919800000678", contactName: "Asha", channel: "whatsapp", status: "active", updatedAt: "2026-12-17T10:00:00Z", lastInboundAt: null, preview: "hi" }];
+    await open(t);
+    for (let i = 0; i < 10 && header() !== "Asha"; i++) await flush();
+    expect(header()).toBe("Asha");
+    const send = [...host.querySelectorAll("[data-agent-confirm]")].map((e) => e.getAttribute("data-agent-confirm"));
+    expect(send).toEqual(expect.arrayContaining([expect.stringContaining("Sends this reply to Asha")]));
   });
   it("an unnamed WhatsApp chat with a hashed id reads WhatsApp contact; one with a number reads it masked", async () => {
     await open(wa({ threadId: `whatsapp:111:${"8ba3ced6b74326aec9f6877bfc4c0fa1"}`, contactName: null }));
