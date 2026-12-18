@@ -87,7 +87,6 @@ import { listFetchState, showsRows, showsSkeleton } from "@/lib/list-fetch-state
 import { canExportConversations, downloadConversationExport, expiryBanner, threadExportPath } from "@/lib/wa-conversation-export";
 import {
   actionError,
-  maskedCustomerLabel,
   canChangeConversation,
   offersDeleteContact,
   deleteContactToast,
@@ -126,6 +125,7 @@ import {
   type ReadMarks,
   type StatusFilter,
   CHANNEL_LABEL,
+  contactTitle,
   CONVERSATION_TABS,
   chipOfFilters,
   emptyListSwitch,
@@ -428,7 +428,13 @@ export function ConversationsPane({
   const contactName = selectedChannel === "storefront" ? sfThread?.contactName : waThread?.contactName;
   const openThread = selectedChannel === "storefront" ? sfThread : waThread;
   // the real channel of the open thread (Messenger / Instagram / WhatsApp / Storefront), for the header chip and the WhatsApp-only parts
-  const openChannel: Channel = selectedChannel === "storefront" ? "storefront" : dmChannelOf(waThread?.channel ?? rows.find((r) => r.threadId === selected)?.channel);
+  const openChannel: Channel = selectedChannel === "storefront" ? "storefront" : dmChannelOf(waThread?.channel ?? rows.find((r) => r.threadId === selected)?.channel ?? channelOfThreadKey(selected));
+  // the one name this conversation goes by: the list row's, else the same rule on the thread key's own channel and number (a deep link or a filter can leave the row out of the list)
+  // ONE source for the name, so the header and the Send confirmation agree: a real name (the thread's, else the list row's), else the number from the key (WhatsApp), else "<App> contact"
+  const realName = contactName?.trim() || rows.find((r) => r.threadId === selected)?.name?.trim() || null;
+  // the list row's own title when it is in the list (the very string the list shows), else the same rule on the thread key
+  const listRow = rows.find((r) => r.threadId === selected);
+  const headerTitle = contactName?.trim() || listRow?.title || contactTitle(null, (selected ?? "").split(":").slice(2).join(":"), openChannel);
   // a WhatsApp chat promises an assistant reply only once the settings have answered that "Order messages only" is off
   const assistant = useChatAssistant(openChannel);
   const assistantReplies = assistant === "replies";
@@ -659,7 +665,7 @@ export function ConversationsPane({
       {selected && (
         <>
           <ThreadHeader
-            title={contactName || (selectedChannel === "storefront" ? "Storefront visitor" : maskedCustomerLabel(null, selected))}
+            title={headerTitle}
             channel={selected ? openChannel : "whatsapp"}
             sub={subLine}
             assign={
@@ -699,7 +705,7 @@ export function ConversationsPane({
             title={`Hand back to the assistant?`}
             what={
               assistantReplies
-                ? `It will answer ${contactName ? `${contactName.split(/\s+/)[0]}’s` : "their"} next message.`
+                ? `It will answer ${realName ? `${realName.split(/\s+/)[0]}’s` : "their"} next message.`
                 : "The conversation goes back to the assistant's queue, and nobody on your team is asked about it until it hands back again."
             }
             where={CHANNEL_LABEL[openChannel]}
@@ -716,7 +722,7 @@ export function ConversationsPane({
             open={confirmDone && Boolean(waThread)}
             onOpenChange={setConfirmDone}
             title="Mark done and hand back?"
-            what={`It goes back to the assistant, which will answer ${contactName ? `${contactName.split(/\s+/)[0]}’s` : "their"} next message.`}
+            what={`It goes back to the assistant, which will answer ${realName ? `${realName.split(/\s+/)[0]}’s` : "their"} next message.`}
             where={CHANNEL_LABEL[openChannel]}
             stops={draftAtRisk(composerMemory) ? RESUME_DRAFT_BODY : undefined}
             confirmLabel={draftAtRisk(composerMemory) ? "Mark done anyway" : "Mark done"}
@@ -804,7 +810,7 @@ export function ConversationsPane({
                           media={(item.line as { media?: MessageMedia | null }).media ?? null}
                           threadId={selected ?? undefined}
                           time={clockLabel(item.line.timestamp)}
-                          sender={senderLabel(item.line, { contactName: contactName ?? null, currentUserId: user?._id ?? null, memberName })}
+                          sender={senderLabel(item.line, { contactName: realName, currentUserId: user?._id ?? null, memberName })}
                         />
                       ),
                     )}
@@ -839,7 +845,8 @@ export function ConversationsPane({
                   memberName={memberName}
                   numberState={numberState}
                   assistantReplies={assistantReplies}
-                  customerName={contactName}
+                  customerName={realName}
+                  displayName={headerTitle}
                   replyInFlight={replyInFlight}
                   onHandBack={() => setConfirmHandBack(true)}
                   handBackPending={resume.isPending}

@@ -74,6 +74,8 @@ const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20
 async function mount() { await act(async () => { render(); }); await settle(); }
 /** The page re-reads the address after a change to it; the test's router only records it. */
 async function go(item: string | null) { state.params = new URLSearchParams(item ? `item=${item}` : ""); await act(async () => { render(); }); await settle(); }
+(globalThis as { ResizeObserver?: unknown }).ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
+const tip = () => document.querySelector("[data-slot=permission-tip]") as HTMLElement | null;
 const btn = (label: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === label) as HTMLButtonElement | undefined;
 const click = async (b: HTMLElement) => { await act(async () => { b.click(); }); await settle(); };
 const type = async (value: string) => {
@@ -84,11 +86,37 @@ const chipText = (label: string) => [...document.querySelectorAll("[role=toolbar
 const detail = () => document.querySelector("section[aria-label^='Comment from']")?.getAttribute("aria-label");
 
 describe("moderating a Facebook comment from the Comments queue", () => {
-  it("shows Hide, Delete and the permission they use", async () => {
+  it("names the permission only in a toggletip beside Hide and Delete, never in the reply area", async () => {
     await mount();
     expect(btn("Hide comment")).toBeTruthy();
     expect(btn("Delete comment")).toBeTruthy();
-    expect(host.textContent).toContain("pages_manage_engagement");
+    expect(host.textContent).not.toContain("pages_manage_engagement");
+    expect(host.textContent).not.toMatch(/permission you gave/);
+    const actions = btn("Hide comment")!.parentElement!;
+    expect(actions.contains(tip())).toBe(true);
+    expect(document.querySelector("textarea")!.closest(".border-t")!.contains(tip())).toBe(false);
+    await click(tip()!);
+    expect(document.querySelector("[data-slot=popover-content]")?.textContent).toBe("Reply, hide, unhide and delete use the Facebook permission pages_manage_engagement.");
+  });
+
+  it("a comment that cannot be hidden or deleted but can be replied to still has the permission tip, once", async () => {
+    load(fb(), [comment("c1", { canHide: false, canRemove: false })]);
+    await mount();
+    expect(btn("Hide comment")).toBeUndefined();
+    expect(document.querySelectorAll("[data-slot=permission-tip]")).toHaveLength(1);
+  });
+
+  it("the tip is also on a hidden comment (one, even when it cannot be unhidden or deleted) and once for a comment with replies", async () => {
+    load(fb(), [comment("c1", { isHidden: true, canHide: false, canRemove: false })]);
+    state.params = new URLSearchParams("tab=hid");
+    await mount();
+    expect(document.querySelectorAll("[data-slot=permission-tip]")).toHaveLength(1);
+  });
+  it("one tip covers the replies' own Hide and Delete: no tip per reply", async () => {
+    load(fb(), [comment("top", { replies: [comment("rep", { authorName: "Replier" }), comment("rep2", { authorName: "Other" })] })]);
+    state.params = new URLSearchParams("tab=ans");
+    await mount();
+    expect(document.querySelectorAll("[data-slot=permission-tip]")).toHaveLength(1);
   });
 
   it("hides at once, before the api answers, and offers Unhide", async () => {
@@ -169,11 +197,13 @@ describe("with two comments", () => {
 
 describe("Instagram", () => {
   beforeEach(() => { state.channels = ["instagram"]; });
-  it("names its own permission and hides through the Instagram routes", async () => {
+  it("hides through the Instagram routes", async () => {
     ig().hide.mockResolvedValue({ hidden: true });
     await mount();
-    expect(host.textContent).toContain("instagram_manage_comments");
-    expect(host.textContent).not.toContain("pages_manage_engagement");
+    expect(host.textContent).not.toContain("instagram_manage_comments");
+    await click(tip()!);
+    expect(document.querySelector("[data-slot=popover-content]")?.textContent).toContain("Instagram permission instagram_manage_comments");
+    expect(document.querySelector("[data-slot=popover-content]")?.textContent).not.toContain("pages_manage_engagement");
     await click(btn("Hide comment")!);
     expect(ig().hide).toHaveBeenCalledWith("pg1", "p1", "i1", true);
     expect(fb().hide).not.toHaveBeenCalled();
@@ -281,6 +311,13 @@ describe("the redesigned queue", () => {
     expect(host.textContent).toContain("2 thank-yous and casual comments");
     await click(btn("Show")!);
     expect(list()).toContain("Thanks!");
+  });
+
+  it("says one thank-you in the singular", async () => {
+    load(fb(), [comment("q"), comment("t1", { text: "Thanks!" })]);
+    await mount();
+    expect(host.textContent).toContain("1 thank-you or casual comment");
+    expect(host.textContent).not.toContain("1 thank-yous");
   });
 
   it("Mark all done moves the folded comments to Answered through the api, and Undo puts them back", async () => {

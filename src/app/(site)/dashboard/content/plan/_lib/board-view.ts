@@ -1,23 +1,7 @@
 import { ApiError } from "@/lib/api";
-import type { PlanRecord } from "./plan-api";
 
-export type BoardFilter = "all" | "kept" | "stuck";
-export const STUCK_DAYS = 5;
-
-/** A record that has not moved for more than STUCK_DAYS while it waits on work or a person. */
-export function isStuck(r: PlanRecord, now: number): boolean {
-  if (r.stage === "idea" || r.stage === "scheduled" || r.stage === "posted" || !r.movedAt) return false;
-  return now - Date.parse(r.movedAt) > STUCK_DAYS * 86_400_000;
-}
-
-export function filterBoard(items: readonly PlanRecord[], filter: BoardFilter, q: string, now: number): PlanRecord[] {
-  const needle = q.trim().toLowerCase();
-  return items.filter((r) => {
-    if (filter === "kept" && !r.starred) return false;
-    if (filter === "stuck" && !isStuck(r, now)) return false;
-    return !needle || r.title.toLowerCase().includes(needle);
-  });
-}
+/** Every filter is asked of the api over every record (Mine is the signed-in person on the api side); nothing is cut from the 20 cards here. */
+export type BoardFilter = "all" | "mine" | "kept" | "stuck";
 
 /** The words of the banner for a refused Back to Ideas (the codes the api answers with). `null` for any other failure. */
 export function backBanner(err: unknown): { text: string; calendar?: boolean } | null {

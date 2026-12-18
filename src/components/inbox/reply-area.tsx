@@ -91,6 +91,7 @@ export function ReplyArea({
   numberState,
   assistantReplies,
   customerName,
+  displayName,
   replyInFlight,
   onHandBack,
   handBackPending,
@@ -106,6 +107,8 @@ export function ReplyArea({
   numberState: "current" | "old" | "unknown";
   assistantReplies: boolean;
   customerName?: string | null;
+  /** The name the conversation header shows; the composer's confirmation text uses it. */
+  displayName?: string;
   replyInFlight: boolean;
   onHandBack: () => void;
   handBackPending: boolean;
@@ -214,6 +217,7 @@ export function ReplyArea({
         endsAt={thread.replyWindowEndsAt}
         store={store}
         customerName={customerName}
+        displayName={displayName}
         numberState={numberState}
         {...(channel === "whatsapp" ? { teachFrom: thread } : {})}
       />

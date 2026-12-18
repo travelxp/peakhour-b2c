@@ -9,7 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { NoteCard } from "@/components/inbox/note-card";
 import { useAddNote, useDeleteNote, useDeskTeam, useThreadNotes } from "@/hooks/use-inbox-desk";
 import { actionError } from "@/lib/inbox-customer";
-import { NOTE_LABEL, NOTE_MAX, canDeleteNote, canWorkConversation, createFlightGuard, insertMention, mentionNames, mentionsIn, noteDraft, type DeskNote, type TeamMemberRef } from "@/lib/inbox-desk";
+import { NOTE_LABEL, canDeleteNote, canWorkConversation, createFlightGuard, insertMention, mentionNames, mentionsIn, noteDraft, type DeskNote, type TeamMemberRef } from "@/lib/inbox-desk";
 import { previewTime } from "@/lib/inbox-view";
 
 /**
@@ -81,14 +81,14 @@ export function NotesPanelView({
             aria-label="Add a note"
             className="min-h-16 text-xs"
           />
-          <div className="flex items-center justify-between gap-2">
-            <span className={`text-micro ${draft.remaining < 0 ? "text-destructive" : "text-muted-foreground"}`}>
-              {draft.remaining} left of {NOTE_MAX}
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1" data-slot="note-footer">
+            <span className={`shrink-0 whitespace-nowrap text-micro ${draft.remaining < 0 ? "text-destructive" : "text-muted-foreground"}`}>
+              {draft.remaining < 0 ? `${-draft.remaining} over` : `${draft.remaining} left`}
             </span>
             {onMention && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button size="xs" variant="ghost" disabled={saving || team.filter((m) => m.userId !== me).length === 0} aria-label="Mention a teammate">
+                  <Button size="xs" variant="ghost" className="shrink-0 whitespace-nowrap" disabled={saving || team.filter((m) => m.userId !== me).length === 0} aria-label="Mention a teammate">
                     <AtSign />
                     Mention
                   </Button>
@@ -104,7 +104,7 @@ export function NotesPanelView({
                 </DropdownMenuContent>
               </DropdownMenu>
             )}
-            <Button size="sm" disabled={!draft.canSave} onClick={onAdd}>
+            <Button size="sm" className="ml-auto shrink-0 whitespace-nowrap" disabled={!draft.canSave} onClick={onAdd}>
               {saving ? "Saving…" : "Add note"}
             </Button>
           </div>

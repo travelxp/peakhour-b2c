@@ -100,7 +100,8 @@ describe("notes", () => {
     expect(h).toContain('aria-label="Add a note"');
     expect(h).toContain("Add note");
     expect(h).toContain(">Delete<");
-    expect(h).toContain("2000 left of 2000");
+    expect(h).toContain("2000 left");
+    expect(h).not.toContain("left of 2000");
   });
   it("an editor cannot delete someone else's note", () => {
     expect(panel({ me: "u9" })).not.toContain(">Delete<");
