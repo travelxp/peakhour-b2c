@@ -10,7 +10,7 @@ const h = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn() }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "biz1" } }) }));
 vi.mock("@/lib/api", () => ({ api: { get: h.get, put: h.put }, API_BASE_URL: "https://api.example" }));
 
-const { XOutsidePostsCard } = await import("./x-outside-posts-card");
+const { XOutsidePostsCard, XOutsidePostsCardView } = await import("./x-outside-posts-card");
 const lib = await import("@/lib/x-posting");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -107,13 +107,42 @@ describe("the X outside-posts card", () => {
     h.put.mockResolvedValue(status({ enabled: false }));
     await click(sw());
     expect(sw().getAttribute("aria-checked")).toBe("false");
-    expect(host.querySelector('[data-testid="x-outside-error"]')!.textContent).toContain("could not be read back");
+    expect(host.querySelector('[data-testid="x-outside-error"]')!.textContent).toContain("could not check it again");
   });
   it("with no price there is no Yes to press: the dialog can only be closed", async () => {
     // an enabled read with no price can still be turned off, but nothing can be agreed to without a price
     await mount(status({ peaksPerUnit: null, enabled: false }));
     expect(sw().disabled).toBe(true);
     expect(button("Yes")).toBeUndefined();
+  });
+  it("★the dialog opened with no price has no Yes at all (the view is asked to confirm with peaksPerUnit null)", async () => {
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    const noop = () => undefined;
+    await act(async () => { root.render(<XOutsidePostsCardView status={status({ peaksPerUnit: null })} busy={false} error={null} confirming onToggle={noop} onYes={noop} onNo={noop} />); });
+    await settle();
+    expect(dialog()).not.toBeNull();
+    expect(dialog()!.textContent).toContain("not set yet");
+    expect(button("Yes")).toBeUndefined();
+    expect(button("No")).toBeDefined();
+  });
+  it("★a save whose answer has no usable status shows the switch as asked, and a failed read-back does not contradict it", async () => {
+    await mount(status());
+    h.put.mockResolvedValue(undefined);
+    h.get.mockRejectedValue(new Error("down"));
+    await click(sw());
+    await click(button("Yes"));
+    expect(sw().getAttribute("aria-checked")).toBe("true");
+    const msg = host.querySelector('[data-testid="x-outside-error"]')!.textContent!;
+    expect(msg).toMatch(/^Saved\./);
+    expect(msg).not.toMatch(/not saved|failed|could not be saved/i);
+  });
+  it("★the confirmation counts with the api's postsPerUnit, never a typed number", () => {
+    expect(lib.outsideConfirmSentence({ peaksPerUnit: 60, postsPerUnit: 25 })).toContain("until 25 are reached");
+    expect(lib.outsideConfirmSentence({ peaksPerUnit: 60, postsPerUnit: 25 })).not.toMatch(/\bten\b/i);
+    expect(lib.outsideConfirmSentence({ peaksPerUnit: 5, postsPerUnit: 1 })).not.toContain("until");
+    expect(lib.X_OUTSIDE_COPY.switchHelp).toBe("Reads your posts from the last 3 days once a day; figures stop updating after 3 days.");
   });
   it("for one post it says each post", () => {
     expect(lib.outsideRateLine({ peaksPerUnit: 5, postsPerUnit: 1 })).toBe("5 Peaks for each post X returns.");

@@ -213,6 +213,19 @@ describe("posts made outside Peakhour (lane NP)", () => {
     expect(f.getAttribute("role")).toBe("alert");
     expect(f.textContent).toContain("Couldn't read your Instagram posts.");
   });
+  it("★a failed read with outside rows in the table says when it last read, never that they are not listed", async () => {
+    h.read.mockResolvedValue(data("instagram", { posts: [post({ origin: "native" })], outside: { state: "failed", reason: "throttled", lastOkAt: "2026-12-12T08:00:00.000Z" } }));
+    h.integrations.mockResolvedValue(connected("instagram"));
+    await mount("instagram");
+    expect(text()).toContain("Last read 12 Dec; newer posts you made yourself are not listed yet.");
+    expect(text()).not.toContain("Posts you made on Instagram yourself are not listed");
+  });
+  it("a failed read with no outside row in the table says the table holds none", async () => {
+    h.read.mockResolvedValue(data("instagram", { posts: [post()], outside: { state: "failed", reason: "throttled", lastOkAt: "2026-12-12T08:00:00.000Z" } }));
+    h.integrations.mockResolvedValue(connected("instagram"));
+    await mount("instagram");
+    expect(text()).toContain("Posts you made on Instagram yourself are not listed");
+  });
   it("an empty list after a failed read does not claim there were no posts", async () => {
     h.read.mockResolvedValue(data("x", { posts: [], totalPosts: 0, postCount: 0, measuredCount: 0, outside: { state: "failed", reason: "needs_reauth", lastOkAt: null } }));
     h.integrations.mockResolvedValue(connected("x"));

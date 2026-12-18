@@ -288,17 +288,34 @@ const OUTSIDE_WHY: Record<string, string> = {
 export function outsideFailure(appName: string, outside: ChannelPageData["outside"]): { title: string; why: string } | null {
   if (!outside || outside.state !== "failed") return null;
   const why = (OUTSIDE_WHY[outside.reason ?? ""] ?? OUTSIDE_WHY.provider_error!).replace("{app}", appName);
-  const d = outside.lastOkAt ? new Date(outside.lastOkAt) : null;
-  const last = d && !Number.isNaN(d.getTime()) ? ` Last read ${new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(d)}.` : "";
-  return { title: `Couldn't read your ${appName} posts.`, why: `${why}${last}` };
+  const day = lastReadDay(outside.lastOkAt);
+  return { title: `Couldn't read your ${appName} posts.`, why: `${why}${day ? ` Last read ${day}.` : ""}` };
 }
 
-/** The small note under the Posts table: where the posts come from and how fresh they are. */
-export function postsFootnote(channel: ChannelPageKey, appName: string, outside: ChannelPageData["outside"]): string {
+/** "12 Dec" for the day the posts were last read, or null when never. */
+function lastReadDay(lastOkAt: string | null | undefined): string | null {
+  const d = lastOkAt ? new Date(lastOkAt) : null;
+  return d && !Number.isNaN(d.getTime()) ? new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(d) : null;
+}
+
+/**
+ * The small note under the Posts table: where the posts come from and how fresh they are. ★It says what the table HOLDS: `hasOutside` is whether any listed row is a post the merchant made on
+ * the app themselves (rows read earlier stay listed after a read fails or the switch goes off).
+ */
+export function postsFootnote(channel: ChannelPageKey, appName: string, outside: ChannelPageData["outside"], hasOutside = false): string {
   if (channel === "linkedin") return "Posts from your LinkedIn Pages.";
-  // ★"posts you made on <app> yourself" is promised only when the read worked: off, waiting, failed and "no way to read" all say what the table really holds
-  if (outside?.state === "ok") return `Posts made with Peakhour and posts you made on ${appName} yourself. Numbers are read once a day.`;
-  // a short note that the table does not hold them (off names the switch; a failed read has its own line above the table)
+  const mine = `Posts made with Peakhour and posts you made on ${appName} yourself.`;
+  if (outside?.state === "ok") return `${mine} Numbers are read once a day.`;
+  if (hasOutside) {
+    // the table holds earlier outside posts: a failed read says how recent they are, never that nothing is there
+    if (outside?.state === "failed") {
+      const day = lastReadDay(outside.lastOkAt);
+      return `${mine} ${day ? `Last read ${day}; newer` : "Newer"} posts you made yourself are not listed yet. Numbers are read once a day.`;
+    }
+    const how = outside?.state === "off" ? ` Turn on "Read my ${appName} posts" in ${appName} settings to keep them up to date.` : "";
+    return `${mine} Newer posts you made yourself are not listed.${how} Numbers are read once a day.`;
+  }
+  // the table holds none: say so (off names the switch; a failed read has its own line above the table)
   const how = outside?.state === "off" ? ` Turn on "Read my ${appName} posts" in ${appName} settings.` : "";
   return `Posts made with Peakhour. Posts you made on ${appName} yourself are not listed.${how} Numbers are read once a day.`;
 }

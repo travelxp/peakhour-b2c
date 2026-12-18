@@ -166,6 +166,11 @@ describe("posts made outside Peakhour (lane NP)", () => {
     for (const o of [{ state: "pending" as const, reason: null, lastOkAt: null }, { state: "failed" as const, reason: "throttled", lastOkAt: null }, null]) {
       expect(postsFootnote("x", "X", o)).toBe("Posts made with Peakhour. Posts you made on X yourself are not listed. Numbers are read once a day.");
     }
+    // the table holds outside posts read earlier: a failed read says when it last read, and that newer ones are not listed yet; never "not listed" for rows that are listed
+    expect(postsFootnote("x", "X", { state: "failed", reason: "throttled", lastOkAt: "2026-12-12T08:00:00.000Z" }, true)).toBe("Posts made with Peakhour and posts you made on X yourself. Last read 12 Dec; newer posts you made yourself are not listed yet. Numbers are read once a day.");
+    expect(postsFootnote("x", "X", { state: "failed", reason: "throttled", lastOkAt: null }, true)).toContain("Newer posts you made yourself are not listed yet.");
+    expect(postsFootnote("x", "X", { state: "off", reason: null, lastOkAt: null }, true)).toContain("posts you made on X yourself");
+    expect(postsFootnote("x", "X", { state: "off", reason: null, lastOkAt: null }, true)).not.toContain("Posts you made on X yourself are not listed");
     // off names the switch
     expect(postsFootnote("x", "X", { state: "off", reason: null, lastOkAt: null })).toContain('Turn on "Read my X posts"');
   });

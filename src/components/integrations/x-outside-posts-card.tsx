@@ -129,7 +129,9 @@ export function XOutsidePostsCard() {
     try {
       const saved = await api.put<XOutsidePostsStatus>("/v1/x/content/posting/outside-posts", { enabled });
       // the answer IS the new status: show it at once, then confirm with a read
-      if (saved && typeof saved === "object" && "enabled" in saved) qc.setQueryData(queryKey, saved);
+      if (saved && typeof saved === "object" && typeof (saved as { enabled?: unknown }).enabled === "boolean") qc.setQueryData(queryKey, saved);
+      // no usable status in the answer: the save worked, so show the switch as asked (never the old value)
+      else qc.setQueryData<XOutsidePostsStatus>(queryKey, (old) => (old ? { ...old, enabled } : old));
       // the channel page lists (or stops listing) these posts: read it again
       void qc.invalidateQueries({ queryKey: ["channel-page"] });
     } catch (err) {

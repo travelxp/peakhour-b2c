@@ -282,7 +282,7 @@ function PostsCard({ channel, data }: { channel: ChannelPageKey; data: ChannelPa
         ) : null}
       </div>
       <p className="px-4 pb-3.5 text-xs text-muted-foreground">
-        {postsFootnote(channel, view.name, data.outside)}
+        {postsFootnote(channel, view.name, data.outside, data.posts.some((p) => p.origin === "native"))}
       </p>
     </section>
   );
