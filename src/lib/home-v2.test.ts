@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { contentViews, sumPair, type ChannelNumbers } from "@/hooks/use-content-numbers";
-import { postVisits, setupPlace, summaryStatus, canIgnore, greeting, lateWords, outstandingSteps, quickActions, selectTiles, setupPlacement, sparkPoints, spanWords, tilesWithData, LATER_WORD } from "./home-v2";
+import { clampedWindow, hasViewChannel } from "@/hooks/use-content-views";
+import { resolveWindow } from "@/components/console/window";
+import { homeLoading, postVisits, setupPlace, summaryStatus, canIgnore, greeting, lateWords, outstandingSteps, quickActions, selectTiles, setupPlacement, sparkPoints, spanWords, tilesWithData, LATER_WORD } from "./home-v2";
 import type { HomeSetupWire } from "./api/do-next";
 import type { HomeTilesWire } from "./api/console-home";
 
@@ -129,6 +131,43 @@ describe("selectTiles", () => {
     // and with only the per-post sum and no channel figure, there is no number from it
     const none = selectTiles({ ...base, tiles: tiles({ ...noStore, postViews: stale }) }).find((t) => t.key === "views");
     expect(none).toBeUndefined();
+  });
+  it("greeting and Setup do not wait for the views reads; the Performance block does, so its empty message never flashes", () => {
+    const l = homeLoading({ tilesPending: false, gaPending: false, viewsLoading: true });
+    expect(l.settled).toBe(true);
+    expect(l.performanceLoading).toBe(true);
+    expect(homeLoading({ tilesPending: false, gaPending: false, viewsLoading: false })).toEqual({ settled: true, performanceLoading: false });
+    expect(homeLoading({ tilesPending: true, gaPending: false, viewsLoading: false }).settled).toBe(false);
+  });
+  it("only a view-capable channel that was read gives Home a views tile", () => {
+    const st = (key: ChannelNumbers["key"], status: string) => ({ key, status });
+    expect(hasViewChannel([st("threads", "na"), st("beehiiv", "ok"), st("facebook", "na")])).toBe(false);
+    expect(hasViewChannel([st("beehiiv", "ok"), st("tiktok", "error")])).toBe(true);
+    expect(hasViewChannel([st("x", "ok")])).toBe(true);
+  });
+  it("a failed channel next to a reporting one gives a note and no comparison, on every page that uses the figure", () => {
+    const rows = [channel("instagram", 4, 5), { ...channel("facebook", null, null), status: "error" as const }];
+    const v = contentViews(rows, { summaryFailed: false, connectedKnown: true, channelName: (k) => (k === "facebook" ? "Facebook" : k) });
+    expect(v).toMatchObject({ state: "ok", now: 4, prev: null, note: "Without Facebook, couldn't read" });
+    const m = selectTiles({ ...base, tiles: tiles(noStore), views: v }).find((x) => x.key === "views")!;
+    expect(m.value).toBe("4");
+    expect(m.note).toBe("Without Facebook, couldn't read");
+    expect(m.from).toBeUndefined();
+  });
+  it("a failed summary is an error message, never 'still loading'", () => {
+    expect(contentViews([], { summaryFailed: true, connectedKnown: false, channelName: names })).toMatchObject({ state: "na", na: "Couldn't read which channels are connected" });
+  });
+  it("sumPair compares only when every counted channel reported both windows (engagements too)", () => {
+    const rows = [{ ...channel("facebook", 1, 1), engagements: 10, prevEngagements: 8 }, { ...channel("instagram", 1, 1), engagements: 5, prevEngagements: null }];
+    expect(sumPair(rows, (r) => r.engagements, (r) => r.prevEngagements)).toEqual({ now: 15, prev: null });
+    expect(sumPair(rows.slice(0, 1), (r) => r.engagements, (r) => r.prevEngagements)).toEqual({ now: 10, prev: 8 });
+  });
+  it("Home asks the channels about at most 90 days", () => {
+    const w = resolveWindow(new URLSearchParams("window=custom&from=2026-01-01&to=2026-12-01"), new Date("2026-12-02T00:00:00Z"));
+    expect(w.days).toBeGreaterThan(90);
+    const c = clampedWindow(w);
+    expect([c.days, c.to]).toEqual([90, "2026-12-01"]);
+    expect(clampedWindow(resolveWindow(new URLSearchParams(), new Date("2026-12-02T00:00:00Z"))).days).toBe(28);
   });
   it("Home never reads the api's per-post postViews sum", () => {
     const src = readFileSync(join(__dirname, "home-v2.ts"), "utf8");

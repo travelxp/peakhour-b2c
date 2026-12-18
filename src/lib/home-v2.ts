@@ -6,7 +6,6 @@ import { deltaOf, type TileDelta } from "@/components/console/tile";
 import type { DoNextJobWire, HomeSetupWire } from "@/lib/api/do-next";
 import type { HomeTilesWire } from "@/lib/api/console-home";
 import { formatStoreMoney } from "@/lib/home-overview";
-import { figure } from "@/lib/content-console";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -98,7 +97,7 @@ export interface TileInput {
   /** The page window, in days: Google Analytics' change is shown only when it covers the same days. */
   days?: number;
   /** Post views: the SAME figure as the Views tile on Content home and Results (`contentViews`). Absent for a business with a store, or with no channel connected. */
-  views?: { state: "loading" | "ok" | "na"; now: number | null; prev: number | null; na: string | null } | null;
+  views?: { state: "loading" | "ok" | "na"; now: number | null; prev: number | null; na: string | null; note?: string | null } | null;
 }
 
 const nf = (n: number, locale?: string) => n.toLocaleString(locale);
@@ -167,13 +166,21 @@ export function selectTiles(i: TileInput): TileModel[] {
     if (!storeConnected && pv && pv.state !== "loading") {
       if (pv.now !== null) {
         const vd = cmp ? deltaOf(pv.now, pv.prev, {}) : undefined;
-        out.push({ key: "views", label: "Post views", href: "/dashboard/content/results", value: figure(pv.now), ...arrowless(vd, cmp && pv.prev != null ? `from ${figure(pv.prev)}` : undefined) });
+        out.push({ key: "views", label: "Post views", href: "/dashboard/content/results", value: nf(pv.now, i.locale), ...(pv.note ? { note: pv.note } : {}), ...arrowless(vd, cmp && pv.prev != null ? `from ${nf(pv.prev, i.locale)}` : undefined) });
       } else {
         out.push({ key: "views", label: "Post views", href: "/dashboard/content/results", value: null, na: pv.na ?? "No platform has shared views yet" });
       }
     }
   }
   return out.slice(0, 5);
+}
+
+/**
+ * What Home waits for. The greeting and Setup wait for the tiles and Google Analytics only (never for the channel reads behind Post views, which can be slow);
+ * the Performance block counts Post views loading as loading, so its empty message never shows before that tile arrives.
+ */
+export function homeLoading(i: { tilesPending: boolean; gaPending: boolean; viewsLoading: boolean }): { settled: boolean; performanceLoading: boolean } {
+  return { settled: !i.tilesPending && !i.gaPending, performanceLoading: i.tilesPending || i.gaPending || i.viewsLoading };
 }
 
 /** Tiles that carry a real number: Setup moves down once two have data. */

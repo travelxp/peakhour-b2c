@@ -150,7 +150,7 @@ function ContentResults() {
         ) : views.now === null ? (
           <Tile label="Views" na={viewsNa} source="channels that report views" />
         ) : (
-          <Tile label="Views" value={figure(views.now)} delta={deltaOf(views.now, views.prev, { vs: w.compareLabel })} source="channels that report views" />
+          <Tile label="Views" value={figure(views.now)} delta={deltaOf(views.now, views.prev, { vs: w.compareLabel })} source={views.note ?? "channels that report views"} />
         )}
         {loading ? (
           <Tile label="Engagements" value="…" />

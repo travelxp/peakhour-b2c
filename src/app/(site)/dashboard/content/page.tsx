@@ -73,7 +73,7 @@ function ContentHome() {
   const results = useContentResults(w);
   const sales = results.data ? salesTile(results.data) : null;
   const views = contentViews(numbers, { summaryFailed: summary.isError, connectedKnown: connected !== null, channelName });
-  const stillLoading = connected === null || numbers.some((r) => r.status === "loading");
+  const stillLoading = views.state === "loading";
 
   return (
     <PageShell width="wide">
@@ -113,7 +113,7 @@ function ContentHome() {
         ) : views.now === null ? (
           <Tile label="Views" na={views.na ?? ""} source="channels that report views" />
         ) : (
-          <Tile label="Views" value={figure(views.now)} delta={deltaOf(views.now, views.prev, { vs: w.compareLabel })} source="channels that report views" />
+          <Tile label="Views" value={figure(views.now)} delta={deltaOf(views.now, views.prev, { vs: w.compareLabel })} source={views.note ?? "channels that report views"} />
         )}
       </TileGrid>
 

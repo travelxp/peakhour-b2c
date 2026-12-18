@@ -225,7 +225,10 @@ export function sumFigure(rows: readonly ChannelNumbers[], pick: (r: ChannelNumb
   return any ? n : null;
 }
 
-/** Sum a figure now and before over the channels that reported BOTH, so a delta never compares different sets of channels. */
+/**
+ * Sum a figure now and before. The change is only given when EVERY channel counted now also reported the window before (otherwise it would compare different
+ * sets of channels): then `prev` is null, never a partial sum.
+ */
 export function sumPair(
   rows: readonly ChannelNumbers[],
   now: (r: ChannelNumbers) => number | null,
@@ -234,7 +237,7 @@ export function sumPair(
   let n = 0;
   let p = 0;
   let any = false;
-  let anyPrev = false;
+  let complete = true;
   for (const r of rows) {
     if (r.status !== "ok") continue;
     const a = now(r);
@@ -242,12 +245,10 @@ export function sumPair(
     any = true;
     n += a;
     const b = before(r);
-    if (b != null) {
-      anyPrev = true;
-      p += b;
-    }
+    if (b == null) complete = false;
+    else p += b;
   }
-  return { now: any ? n : null, prev: any && anyPrev ? p : null };
+  return { now: any ? n : null, prev: any && complete ? p : null };
 }
 
 /** The headline "Views" figure of Content home, Content Results and Home's Post views tile: ONE definition, so the three cannot disagree. */
@@ -257,19 +258,25 @@ export interface ContentViews {
   prev: number | null;
   /** Why there is no figure (state "na"): a read that failed is never "no platform has shared views". */
   na: string | null;
+  /** state "ok" but a channel could not be read: the figure is partial, so it says so and has no comparison. */
+  note: string | null;
 }
 
 /**
- * Views the connected channels report for the window (`sumPair` over `numbers`: a change is only computed over channels that reported BOTH windows, so a
- * "from N" never compares different sets of channels). `connected` null means the connected channels are not known yet (or not wanted): loading.
+ * Views the connected channels report for the window. `connectedKnown` false means the connected channels are not known yet: loading (unless the summary failed).
+ * A channel that failed while others reported gives the partial figure with a note and no comparison, never a silent undercount.
  */
 export function contentViews(numbers: readonly ChannelNumbers[], opts: { summaryFailed: boolean; connectedKnown: boolean; channelName: (k: ContentChannelKey) => string }): ContentViews {
-  if (!opts.summaryFailed && (!opts.connectedKnown || numbers.some((r) => r.status === "loading"))) return { state: "loading", now: null, prev: null, na: null };
+  if (opts.summaryFailed) return { state: "na", now: null, prev: null, na: "Couldn't read which channels are connected", note: null };
+  if (!opts.connectedKnown || numbers.some((r) => r.status === "loading")) return { state: "loading", now: null, prev: null, na: null, note: null };
   const v = sumPair(numbers, (r) => r.views, (r) => r.prevViews);
-  // "from N" only when the previous window is as complete as this one: every channel counted now also reported before (else the change would compare different sets)
-  const complete = numbers.every((r) => r.status !== "ok" || r.views == null || r.prevViews != null);
-  if (v.now !== null) return { state: "ok", now: v.now, prev: complete ? v.prev : null, na: null };
   const failed = numbers.filter((r) => r.status === "error").map((r) => opts.channelName(r.key));
-  const na = opts.summaryFailed ? "Couldn't read which channels are connected" : failed.length > 0 ? `Couldn't read views from ${failed.join(", ")}` : "No platform has shared views yet";
-  return { state: "na", now: null, prev: null, na };
+  const list = failed.length > 1 ? `${failed.slice(0, -1).join(", ")} and ${failed[failed.length - 1]}` : failed[0] ?? "";
+  if (v.now !== null) {
+    return failed.length > 0
+      ? { state: "ok", now: v.now, prev: null, na: null, note: `Without ${list}, couldn't read` }
+      : { state: "ok", now: v.now, prev: v.prev, na: null, note: null };
+  }
+  const na = failed.length > 0 ? `Couldn't read views from ${failed.join(", ")}` : "No platform has shared views yet";
+  return { state: "na", now: null, prev: null, na, note: null };
 }
