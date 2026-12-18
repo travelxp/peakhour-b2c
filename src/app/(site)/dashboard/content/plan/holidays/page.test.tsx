@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const h = vi.hoisted(() => ({ puts: [] as unknown[], putResult: undefined as unknown, holidayReads: 0, after: null as null | (() => unknown), holidays: (() => ({ events: [] })) as () => unknown, streamBodies: [] as unknown[], toasts: [] as string[] }));
+const h = vi.hoisted(() => ({ puts: [] as unknown[], putResult: undefined as unknown, holidayReads: 0, after: null as null | (() => unknown), holidays: (() => ({ events: [] })) as () => unknown, streamBodies: [] as unknown[], streamFail: null as string | null, toasts: [] as string[] }));
 vi.mock("sonner", () => ({ toast: { error: (m: string) => h.toasts.push(m), success: (m: string) => h.toasts.push(`ok: ${m}`), warning: (m: string) => h.toasts.push(`warn: ${m}`) } }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard/content/plan/holidays", useRouter: () => ({ replace: () => undefined }), useSearchParams: () => new URLSearchParams() }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...r }: { href: string; children: React.ReactNode }) => <a href={href} {...r}>{children}</a> }));
@@ -29,6 +29,7 @@ vi.mock("@/lib/api", async (orig) => {
       put: async (_p: string, body: unknown) => { h.puts.push(body); return h.putResult; },
       streamPost: async (_p: string, body: unknown) => {
         h.streamBodies.push(body);
+        if (h.streamFail) throw new Error(h.streamFail);
         h.holidays = h.after ?? (() => ({ events: [{ key: "Christmas|12", date: "x", ideaCount: 2, firstIdeaId: "abc123" }, { key: "New Year|1", date: "x", ideaCount: 1, firstIdeaId: "nynew" }] }));
         return new Response(JSON.stringify({ data: { suggestions: [{ topic: "Hampers" }] } }), { headers: { "content-type": "application/json" } });
       },
@@ -46,6 +47,7 @@ beforeEach(() => {
   document.body.appendChild(container);
   root = createRoot(container);
   h.streamBodies = [];
+  h.streamFail = null;
   h.after = null;
   h.puts = [];
   h.putResult = undefined;
@@ -65,6 +67,7 @@ async function mount() {
 }
 const press = async (el: Element | null) => { await act(async () => { (el as HTMLElement).click(); }); await act(async () => { await new Promise((r) => setTimeout(r, 20)); }); };
 const button = (text: string) => [...container.querySelectorAll("button")].find((b) => b.textContent?.includes(text)) ?? null;
+const confirmBtn = () => container.querySelector("[data-testid='get-ideas-confirm']");
 const rowOf = (name: string) => [...container.querySelectorAll("h3")].find((e) => e.textContent === name)?.closest("div.rounded-lg") as HTMLElement;
 
 describe("Content > Plan > Holidays: ideas per date", () => {
@@ -74,7 +77,9 @@ describe("Content > Plan > Holidays: ideas per date", () => {
     expect(xmas.textContent).toContain("2 ideas");
     expect(xmas.textContent).toContain("hamper orders must ship early");
     expect(xmas.querySelector("a")?.getAttribute("href")).toBe("/dashboard/strategist/abc123");
-    expect(xmas.textContent).not.toContain("Get ideas");
+    // a date with ideas keeps Open idea AND offers Get more ideas (ghost, same price)
+    expect(xmas.textContent).toContain("Get more ideas · 40 Peaks");
+    expect(xmas.querySelector("button[aria-label='Get more ideas for Christmas']")?.className).toContain("hover:bg-accent");
     const ny = rowOf("New Year");
     expect(ny.textContent).toContain("No idea yet");
     expect(ny.textContent).toContain("Get ideas · 40 Peaks");
@@ -101,7 +106,7 @@ describe("Content > Plan > Holidays: ideas per date", () => {
     await mount();
     await press(rowOf("New Year").querySelector("button[aria-label='Get ideas for New Year']"));
     // the box's own button (the row's button carries an aria-label)
-    await press([...container.querySelectorAll("button:not([aria-label])")].find((b) => b.textContent?.startsWith("Get ideas")) ?? null);
+    await press(confirmBtn());
     expect(h.streamBodies[0]).toMatchObject({ forEvent: { key: "New Year|1" } });
     await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
     // the PRESSED row's own new count and link; the other row is untouched
@@ -112,27 +117,132 @@ describe("Content > Plan > Holidays: ideas per date", () => {
     expect(rowOf("Christmas").querySelector("a")?.getAttribute("href")).toBe("/dashboard/strategist/abc123");
   });
 
-  it("closing the box after the first idea arrives puts focus on the new Open idea link, not on the removed button", async () => {
+  it("closing the box after the first idea arrives keeps focus on the row's button, which stays mounted as Get more ideas", async () => {
     h.after = () => ({ events: [{ key: "New Year|1", date: "x", ideaCount: 1, firstIdeaId: "ny1" }] });
     await mount();
     await press(rowOf("New Year").querySelector("button[aria-label='Get ideas for New Year']"));
-    await press([...container.querySelectorAll("button:not([aria-label])")].find((b) => b.textContent?.startsWith("Get ideas")) ?? null);
+    await press(confirmBtn());
     await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
     await press(button("Done"));
     await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
-    const link = rowOf("New Year").querySelector("a");
-    expect(link?.getAttribute("href")).toBe("/dashboard/strategist/ny1");
-    expect(document.activeElement).toBe(link);
+    expect(rowOf("New Year").querySelector("a")?.getAttribute("href")).toBe("/dashboard/strategist/ny1");
+    const more = rowOf("New Year").querySelector("button[aria-label='Get more ideas for New Year']");
+    expect(more).not.toBeNull();
+    expect(document.activeElement).toBe(more);
+  });
+
+  it("Get more ideas opens a box that names the row, sends the same date, charges the shown price once, and refreshes the count", async () => {
+    h.after = () => ({ events: [{ key: "Christmas|12", date: "x", ideaCount: 4, firstIdeaId: "abc123" }] });
+    await mount();
+    const row = rowOf("Christmas");
+    await press(row.querySelector("button[aria-label='Get more ideas for Christmas']"));
+    expect(container.textContent).toContain("Get more ideas for Christmas");
+    expect(h.streamBodies).toHaveLength(0);
+    await press(confirmBtn());
+    expect(h.streamBodies).toHaveLength(1);
+    expect(h.streamBodies[0]).toMatchObject({ forEvent: { key: "Christmas|12" } });
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    await press(button("Done"));
+    expect(rowOf("Christmas").textContent).toContain("4 ideas");
+    expect(rowOf("Christmas").querySelector("a")?.getAttribute("href")).toBe("/dashboard/strategist/abc123");
+    expect(document.activeElement).toBe(rowOf("Christmas").querySelector("button[aria-label='Get more ideas for Christmas']"));
+  });
+
+  it("Get more ideas failing shows the error, keeps the count, the box and its title, and the button works again", async () => {
+    await mount();
+    h.streamFail = "The ideas service is down";
+    await press(rowOf("Christmas").querySelector("button[aria-label='Get more ideas for Christmas']"));
+    await press(confirmBtn());
+    expect(h.toasts).toContain("The ideas service is down");
+    expect(rowOf("Christmas").textContent).toContain("2 ideas");
+    expect(container.textContent).toContain("Get more ideas for Christmas");
+    expect(confirmBtn()).not.toBeNull();
+    expect((confirmBtn() as HTMLButtonElement).disabled).toBe(false);
+    expect((rowOf("Christmas").querySelector("button[aria-label='Get more ideas for Christmas']") as HTMLButtonElement).disabled).toBe(false);
+    await press(button("Cancel"));
+    expect(document.activeElement).toBe(rowOf("Christmas").querySelector("button[aria-label='Get more ideas for Christmas']"));
+  });
+
+  it("the box says it adds up to 7 new ideas and skips ones close to what the date has", async () => {
+    await mount();
+    await press(rowOf("Christmas").querySelector("button[aria-label='Get more ideas for Christmas']"));
+    expect(container.textContent).toContain("adds up to 7 new ideas");
+    expect(container.textContent).toContain("skipping any close to what this date already has");
+  });
+
+  it("the button leaving AFTER the box closed (the date stops making ideas on a refetch) hands focus to Open idea", async () => {
+    h.holidays = () => ({ events: [{ key: "Christmas|12", date: "x", ideaCount: 2, firstIdeaId: "abc123", canGetIdeas: true }] });
+    await mount();
+    await press(rowOf("Christmas").querySelector("button[aria-label='Get more ideas for Christmas']"));
+    await press(button("Cancel"));
+    expect(document.activeElement).toBe(rowOf("Christmas").querySelector("button[aria-label='Get more ideas for Christmas']"));
+    h.holidays = () => ({ events: [{ key: "Christmas|12", date: "x", ideaCount: 2, firstIdeaId: "abc123", canGetIdeas: false }] });
+    await act(async () => { await qc.invalidateQueries({ queryKey: ["pipeline-ideas", "plan", "holidays"] }); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(rowOf("Christmas").querySelector("button[aria-label^='Get']")).toBeNull();
+    expect(document.activeElement).toBe(rowOf("Christmas").querySelector("a"));
+  });
+
+  it("a count with no idea to open keeps plain Get ideas, never Get more ideas", async () => {
+    h.holidays = () => ({ events: [{ key: "Christmas|12", date: "x", ideaCount: 3, firstIdeaId: null }] });
+    await mount();
+    expect(rowOf("Christmas").querySelector("button[aria-label='Get ideas for Christmas']")).not.toBeNull();
+    expect(rowOf("Christmas").textContent).not.toContain("Get more ideas");
+  });
+
+  it("the box keeps the title it opened with while the count refetches mid-run", async () => {
+    h.after = () => ({ events: [{ key: "New Year|1", date: "x", ideaCount: 1, firstIdeaId: "ny1" }] });
+    await mount();
+    await press(rowOf("New Year").querySelector("button[aria-label='Get ideas for New Year']"));
+    await press(confirmBtn());
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    // the row's button is now "Get more ideas", the open box still says what it opened as
+    expect(rowOf("New Year").querySelector("button[aria-label='Get more ideas for New Year']")).not.toBeNull();
+    const heading = [...container.querySelectorAll("h2")].find((e) => e.textContent?.includes("New Year"));
+    expect(heading?.textContent).toBe("Get ideas for New Year");
+  });
+
+  it("if the pressed button is removed while the box is open (the date stops making ideas), closing puts focus on Open idea", async () => {
+    h.holidays = () => ({ events: [{ key: "Christmas|12", date: "x", ideaCount: 2, firstIdeaId: "abc123", canGetIdeas: true }] });
+    h.after = () => ({ events: [{ key: "Christmas|12", date: "x", ideaCount: 3, firstIdeaId: "abc123", canGetIdeas: false }] });
+    await mount();
+    await press(rowOf("Christmas").querySelector("button[aria-label='Get more ideas for Christmas']"));
+    await press(confirmBtn());
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(rowOf("Christmas").querySelector("button[aria-label^='Get']")).toBeNull();
+    await press(button("Done"));
+    expect(document.activeElement).toBe(rowOf("Christmas").querySelector("a"));
+  });
+
+  it("with no idea link either, focus falls to the row's menu button", async () => {
+    h.holidays = () => ({ events: [{ key: "New Year|1", date: "x", ideaCount: 0, firstIdeaId: null, canGetIdeas: true }] });
+    h.after = () => ({ events: [{ key: "New Year|1", date: "x", ideaCount: 0, firstIdeaId: null, canGetIdeas: false }] });
+    await mount();
+    await press(rowOf("New Year").querySelector("button[aria-label='Get ideas for New Year']"));
+    await press(confirmBtn());
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    await press(button("Done"));
+    expect(document.activeElement).toBe(rowOf("New Year").querySelector("button[aria-label='Actions for New Year']"));
+  });
+
+  it("narrow screens: the row and its actions wrap instead of overflowing", async () => {
+    await mount();
+    const row = rowOf("Christmas");
+    expect(row.className).toContain("flex-wrap");
+    expect(row.querySelector("button[aria-label='Get more ideas for Christmas']")?.parentElement?.className).toContain("flex-wrap");
   });
 
   it("Get ideas is hidden exactly where the api says the date makes no ideas (its flag wins), shown where it says it does", async () => {
-    h.holidays = () => ({ events: [{ key: "Boyne|7", date: "x", ideaCount: 0, firstIdeaId: null, canGetIdeas: false }, { key: "Onam|8", date: "x", ideaCount: 0, firstIdeaId: null, canGetIdeas: true }, { key: "Christmas|12", date: "x", ideaCount: 0, firstIdeaId: null, canGetIdeas: false }] });
+    h.holidays = () => ({ events: [{ key: "Boyne|7", date: "x", ideaCount: 0, firstIdeaId: null, canGetIdeas: false }, { key: "Onam|8", date: "x", ideaCount: 0, firstIdeaId: null, canGetIdeas: true }, { key: "Christmas|12", date: "x", ideaCount: 3, firstIdeaId: "c1", canGetIdeas: false }] });
     await mount();
     expect(rowOf("Boyne").textContent).not.toContain("Get ideas");
     expect(rowOf("Boyne").textContent).not.toContain("No idea yet");
     expect(rowOf("Onam").textContent).toContain("Get ideas");
     // the api's flag beats the page's own status rule, so the button and the api's refusal can never disagree
-    expect(rowOf("Christmas").textContent).not.toContain("Get ideas");
+    expect(rowOf("Christmas").textContent).not.toContain("Get more ideas");
+    expect(rowOf("Christmas").textContent).toContain("3 ideas");
+    expect(rowOf("Christmas").querySelector("a")).not.toBeNull();
+    expect(rowOf("Christmas").querySelector("button[aria-label^='Get']")).toBeNull();
   });
 
   it("with the read down, a regional or tentative date still hides Get ideas by the page's own rule", async () => {
@@ -149,8 +259,8 @@ describe("Content > Plan > Holidays: ideas per date", () => {
     expect(rowOf("Christmas").textContent).toContain("3 ideas");
     expect(rowOf("Christmas").textContent).not.toContain("No idea yet");
     expect(rowOf("Christmas").querySelector("a")).toBeNull();
-    // nothing to open, so Get ideas is still offered
-    expect(rowOf("Christmas").textContent).toContain("Get ideas");
+    // nothing to open, so plain Get ideas is still offered
+    expect(rowOf("Christmas").textContent).toContain("Get ideas · 40 Peaks");
   });
 
   it("a date that makes no ideas yet (tentative) says N ideas when it has them and nothing when it has none", async () => {
@@ -212,20 +322,18 @@ describe("Content > Plan > Holidays: ideas per date", () => {
     expect(h.toasts.some((t) => t.startsWith("ok:"))).toBe(false);
   });
 
-  it("if the refetch removes the Get ideas button after its box closed, focus moves to the new Open idea link", async () => {
+  it("a refetch that adds the first idea after the box closed leaves focus on the button, now Get more ideas", async () => {
     h.after = () => ({ events: [{ key: "New Year|1", date: "x", ideaCount: 0, firstIdeaId: null }] });
     await mount();
     await press(rowOf("New Year").querySelector("button[aria-label='Get ideas for New Year']"));
-    await press([...container.querySelectorAll("button:not([aria-label])")].find((b) => b.textContent?.startsWith("Get ideas")) ?? null);
+    await press(confirmBtn());
     await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
     await press(button("Done"));
     expect(document.activeElement).toBe(rowOf("New Year").querySelector("button[aria-label='Get ideas for New Year']"));
-    // the idea arrives later (a refetch), after the box was closed and the button had focus
     h.holidays = () => ({ events: [{ key: "New Year|1", date: "x", ideaCount: 1, firstIdeaId: "late" }] });
     await act(async () => { await qc.invalidateQueries({ queryKey: ["pipeline-ideas", "plan", "holidays"] }); });
     await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
-    const link = rowOf("New Year").querySelector("a");
-    expect(link?.getAttribute("href")).toBe("/dashboard/strategist/late");
-    expect(document.activeElement).toBe(link);
+    expect(rowOf("New Year").querySelector("a")?.getAttribute("href")).toBe("/dashboard/strategist/late");
+    expect(document.activeElement).toBe(rowOf("New Year").querySelector("button[aria-label='Get more ideas for New Year']"));
   });
 });

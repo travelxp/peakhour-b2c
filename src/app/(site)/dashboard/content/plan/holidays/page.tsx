@@ -662,25 +662,38 @@ function EventRow({
   const movingYears = event.dates ? Object.keys(event.dates).sort() : [];
   // "N ideas" whenever there are ideas; "No idea yet" only for a date that makes ideas
   const ideaWord = ideas?.state === "ideas" ? ideaCountWord(ideas.count) : ideas?.state === "none" && canGet ? "No idea yet" : null;
-  // the Get ideas button leaves when the first idea arrives; closing its box must put focus on what took its place
+  // "Get more ideas" only when there is a count AND an idea to open; a count with no idea id keeps plain "Get ideas"
+  const hasIdeas = ideas?.state === "ideas" && ideas.count > 0 && !!ideas.ideaId;
+  const liveTitle = `${hasIdeas ? "Get more ideas" : "Get ideas"} for ${event.name}`;
+  // the box keeps the title it opened with until it closes, so a refetch mid-run never renames it
+  const [openTitle, setOpenTitle] = useState<string | null>(null);
+  const boxTitle = ideasOpen && openTitle ? openTitle : liveTitle;
   const openLink = useRef<HTMLAnchorElement | null>(null);
-  // this row's Get ideas was pressed: if the button goes while focus is lost (the refetch removed it), focus moves to what replaced it
-  const pressed = useRef(false);
-  const hasLink = ideas?.state === "ideas" && !!ideas.ideaId;
-  const returnTo = useRef<HTMLElement | null>(null);
+  const menuTrigger = useRef<HTMLButtonElement | null>(null);
+  // where focus goes when the box closes: the pressed button; if a refetch removed it, Open idea; else the row's menu.
+  // Built once: it only reads refs (ideasReturn, openLink, menuTrigger), which are stable for the row's life, at the moment focus is returned.
+  const [returnTo] = useState<React.RefObject<HTMLElement | null>>(() => ({
+    get current() {
+      const b = ideasReturn.current;
+      return b?.isConnected ? b : (openLink.current ?? menuTrigger.current);
+    },
+  }));
+  // the button leaves (the date stopped making ideas) after this row's box closed: if focus fell to the page, give it to a control still here
+  const hadButton = useRef(false);
+  const pressedHere = useRef(false);
   useEffect(() => {
-    returnTo.current = hasLink && openLink.current ? openLink.current : ideasReturn.current;
-    if (ideasOpen) pressed.current = true;
-    else if (pressed.current && hasLink && openLink.current) {
-      pressed.current = false;
+    if (ideasOpen) pressedHere.current = true;
+    if (!canGet && hadButton.current && pressedHere.current && !ideasOpen) {
       const a = document.activeElement;
-      if (!a || a === document.body) openLink.current.focus();
+      if (!a || a === document.body) (openLink.current ?? menuTrigger.current)?.focus();
+      pressedHere.current = false;
     }
-  }, [ideasOpen, hasLink, ideasReturn]);
+    hadButton.current = canGet;
+  }, [canGet, ideasOpen]);
 
   return (
     <div className="flex flex-col gap-2">
-    <div className="flex items-center gap-4 rounded-lg border bg-card p-4">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border bg-card p-4">
       <div
         aria-hidden="true"
         className="flex size-10 shrink-0 items-center justify-center rounded-md border text-muted-foreground"
@@ -688,7 +701,7 @@ function EventRow({
         <CalendarDays className="size-5" />
       </div>
 
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 basis-40">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="truncate text-sm font-medium">{event.name}</h3>
           {/* Per-event status chip. Absent or "confirmed" stays
@@ -760,18 +773,19 @@ function EventRow({
         ) : null}
       </div>
 
-      <div className="flex shrink-0 items-center gap-1">
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1 max-sm:shrink">
         {ideas?.state === "ideas" && ideas.ideaId ? (
           <Button asChild size="sm" variant="outline"><Link ref={openLink} href={openIdeaHref(ideas.ideaId)} aria-label={`Open idea for ${event.name}`}>Open idea</Link></Button>
         ) : null}
-        {canGet && (!(ideas?.state === "ideas" && ideas.ideaId) || ideasOpen) ? (
-          <Button size="sm" variant="outline" disabled={!!ideasNote || ideasBusy} title={ideasNote ?? undefined} aria-expanded={ideasOpen} aria-label={`Get ideas for ${event.name}`} onClick={(e) => onGetIdeas(e.currentTarget)}>
-            Get ideas<ActionCostShort action="contentIdeas" prefix=" · " />
+        {canGet ? (
+          <Button size="sm" variant={hasIdeas ? "ghost" : "outline"} disabled={!!ideasNote || ideasBusy} title={ideasNote ?? undefined} aria-expanded={ideasOpen} aria-label={liveTitle} onClick={(e) => { setOpenTitle(liveTitle); onGetIdeas(e.currentTarget); }}>
+            {hasIdeas ? "Get more ideas" : "Get ideas"}<ActionCostShort action="contentIdeas" prefix=" · " />
           </Button>
         ) : null}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
+              ref={menuTrigger}
               variant="ghost"
               size="icon"
               aria-label={`Actions for ${event.name}`}
@@ -801,10 +815,10 @@ function EventRow({
       open={ideasOpen}
       onClose={onCloseIdeas}
       onBusy={onIdeasBusy}
-      label={`Get ideas for ${event.name}`}
+      label={boxTitle}
       fixedTopic={`${event.name}${dateInfo.primary ? `, ${dateInfo.primary}` : ""}`}
       forEventKey={holidayKey(event)}
-      intro="Peakhour looks at this date, your goal, your products and customer questions, then adds up to 7 ideas to Ideas. Nothing is written or posted."
+      intro="Peakhour looks at this date, your goal, your products and customer questions, then adds up to 7 new ideas to Ideas, skipping any close to what this date already has. Nothing is written or posted."
       returnFocusTo={returnTo}
     />
     </div>
