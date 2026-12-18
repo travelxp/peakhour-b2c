@@ -60,6 +60,7 @@ async function open(thread: Thread, role = "owner", hang = false) {
   h.get.mockImplementation((path: string) => {
     const p = String(path);
     if (p.endsWith(encodeURIComponent(String(current.threadId)))) return hang ? new Promise(() => {}) : Promise.resolve({ conversation: current, thread: current, ...current });
+    if (p.includes("/v1/inbox-desk/team-zone")) return Promise.resolve({ hoursTimeZone: (deskHours as { timezone?: string } | null)?.timezone ?? null, businessTimeZone: null });
     if (p.includes("/v1/inbox-desk/settings")) return Promise.resolve({ settings: { aiPaused: false, hours: deskHours }, ...settings, whatsappOrderOnlyCopy: { title: "T", on: "on", off: "off", keepOutTitle: "k", keepOut: "k", note: "n" } });
     if (p.includes("members")) return Promise.resolve({ members: [{ userId: "u2", name: "Joseph", email: "j@x.com" }] });
     // the lists answer (empty) so a re-read after a write settles; anything else never does
