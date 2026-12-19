@@ -204,8 +204,8 @@ export function stopLines(f: StopFacts): StopLine[] {
     agent: "content",
     text:
       f.contentJobs && f.contentJobs.length > 0
-        ? `Content auto-write: ${joinNames(f.contentJobs)} ${f.contentJobs.length === 1 ? "is" : "are"} turned off, so no new drafts are written. Posts already scheduled stay in the Calendar. You turn each job back on in its card below.`
-        : "Content auto-write: no job is on, so nothing changes. Posts already scheduled stay in the Calendar.",
+        ? `Content auto-write: ${joinNames(f.contentJobs)} ${f.contentJobs.length === 1 ? "is" : "are"} turned off, so no new drafts are written. Posts Peakhour scheduled by itself that have not gone out yet are cancelled; posts you scheduled yourself stay in the Calendar. Every channel set to Post by itself goes back to Ask me first. You turn each job back on in its card below.`
+        : "Content auto-write: no job is on, so no new drafts are written. Posts Peakhour scheduled by itself that have not gone out yet are cancelled; posts you scheduled yourself stay in the Calendar. Every channel set to Post by itself goes back to Ask me first.",
     link: { label: "Calendar", href: "/dashboard/calendar" },
   });
   return lines;
@@ -221,15 +221,34 @@ export type StopPart = "growth" | "commerce" | "assistant" | "content";
 export interface StopOutcome {
   part: StopPart;
   ok: boolean;
+  /** Content only: how many posts Peakhour had scheduled by itself that the stop cancelled. */
+  cancelled?: number;
+  /** Content only: how many channels were on Post by itself and were set back to Ask me first. */
+  channelsSetToAsk?: number;
+}
+
+/** "2 channels were set back to Ask me first." Empty when none were on Post by itself. */
+export function channelsSetBackSentence(n: number | undefined): string {
+  if (!n || n < 1) return "";
+  return n === 1 ? "1 channel was set back to Ask me first." : `${n} channels were set back to Ask me first.`;
+}
+
+/** "3 posts Peakhour had scheduled by itself were cancelled." Empty when none were. */
+export function cancelledSentence(n: number | undefined): string {
+  if (!n || n < 1) return "";
+  return n === 1 ? "1 post Peakhour had scheduled by itself was cancelled." : `${n} posts Peakhour had scheduled by itself were cancelled.`;
 }
 
 /** One sentence for the toast after the stop: what stopped and what did not (never "stopped" when a part failed). */
 export function stopSummary(results: StopOutcome[]): { tone: "ok" | "partial" | "failed"; text: string } {
   const failed = results.filter((r) => !r.ok).map((r) => PART_NAME[r.part]);
   if (results.length === 0) return { tone: "failed", text: "Nothing was stopped." };
-  if (failed.length === 0) return { tone: "ok", text: "Everything is stopped. Start each agent again from its card below." };
+  const cancelled = results.reduce((n, r) => n + (r.ok ? (r.cancelled ?? 0) : 0), 0);
+  const setBack = results.reduce((n, r) => n + (r.ok ? (r.channelsSetToAsk ?? 0) : 0), 0);
+  const said = [cancelledSentence(cancelled), channelsSetBackSentence(setBack)].filter(Boolean).join(" ");
+  if (failed.length === 0) return { tone: "ok", text: `Everything is stopped. ${said ? `${said} ` : ""}Start each agent again from its card below.` };
   if (failed.length === results.length) return { tone: "failed", text: "Nothing could be stopped. Try again." };
-  return { tone: "partial", text: `Stopped, except ${joinNames(failed)}. Try again for ${failed.length === 1 ? "that one" : "those"}.` };
+  return { tone: "partial", text: `Stopped, except ${joinNames(failed)}. ${said ? `${said} ` : ""}Try again for ${failed.length === 1 ? "that one" : "those"}.` };
 }
 
 const PART_NAME: Record<StopPart, string> = {
