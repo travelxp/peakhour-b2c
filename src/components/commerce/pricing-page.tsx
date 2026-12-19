@@ -124,7 +124,7 @@ function PricingBody() {
         </div>
         <TileGrid>
           <Tile label="Biggest discount" value={g.maxDiscountPct != null ? `${g.maxDiscountPct}%` : undefined} na={g.maxDiscountPct == null ? "Not set" : undefined} source="no test goes further" />
-          <Tile label="Margin floor" value={g.marginFloorPct != null ? `${g.marginFloorPct}%` : undefined} na={g.marginFloorPct == null ? "Not set" : undefined} source="after discount, tax and channel fees; shipping not counted yet" />
+          <Tile label="Margin floor" value={g.marginFloorPct != null ? `${g.marginFloorPct}%` : undefined} na={g.marginFloorPct == null ? "Not set" : undefined} source={g.marginFloorPct != null ? "a test stops below it, after discount, tax and channel fees; shipping not counted yet" : "a test stops only below cost"} />
           <Tile label="Products on markdown at once" value={g.maxOnMarkdown != null ? String(g.maxOnMarkdown) : undefined} na={g.maxOnMarkdown == null ? "No limit set" : undefined} source="a test never goes over this" />
           <Tile label="Tests running now" value={unread ? undefined : String(running.length)} na={tests.isPending ? "Loading" : unread ? "Couldn't read your tests" : undefined} source="one test covers a few slow products" />
         </TileGrid>
@@ -336,13 +336,14 @@ export function TestsTable({ chains, kind }: { chains: ReturnType<typeof chainsO
         rows={rows}
         columns={[
           { key: "step", header: "Step", render: (t: TestRow) => `Step ${t.step} · ${t.depthPct}% off`, sortValue: (t: TestRow) => t.step },
-          { key: "cohort", header: "On markdown", numeric: true, render: (t: TestRow) => `${t.cohortSize} ${t.cohortSize === 1 ? "product" : "products"}` },
-          { key: "holdout", header: "Kept at full price", numeric: true, render: (t: TestRow) => t.holdoutSize },
+          { key: "cohort", header: "On markdown", numeric: true, sortValue: (t: TestRow) => t.cohortSize, render: (t: TestRow) => `${t.cohortSize} ${t.cohortSize === 1 ? "product" : "products"}` },
+          { key: "holdout", header: "Kept at full price", numeric: true, sortValue: (t: TestRow) => t.holdoutSize, render: (t: TestRow) => t.holdoutSize },
           { key: "day", header: "Where it is", render: (t: TestRow) => testLine(t).split(",")[0] },
           {
             key: "units",
             header: "Units sold",
             numeric: true,
+            sortValue: (t: TestRow) => unitsLine(t).sort,
             render: (t: TestRow) => {
               const u = unitsLine(t);
               return (

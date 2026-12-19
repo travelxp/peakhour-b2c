@@ -196,7 +196,7 @@ describe("startOutcome", () => {
   });
 });
 
-const row = (over: Partial<TestRow> = {}): TestRow => ({ campaignId: "c1", rootCampaignId: "c1", parentCampaignId: null, step: 1, depthPct: 10, status: "active", daysRunning: 3, cohortSize: 8, holdoutSize: 8, decision: "running", decisionReason: null, stopReason: null, watchNote: null, cohortUnits: null, holdoutUnits: null, ...over });
+const row = (over: Partial<TestRow> = {}): TestRow => ({ campaignId: "c1", rootCampaignId: "c1", parentCampaignId: null, step: 1, depthPct: 10, status: "active", daysRunning: 3, cohortSize: 8, holdoutSize: 8, decision: "running", decisionReason: null, stopReason: null, watchNote: null, cohortUnits: null, holdoutUnits: null, unmeasurableReason: null, ...over });
 
 describe("acceptTests", () => {
   it("null when the answer is not a list (an older api or a failed read), a defensive list otherwise", () => {
@@ -273,9 +273,15 @@ describe("CM-PRICING: a test Peakhour stopped itself, and the units column", () 
     expect(decisionLine(row({ watchNote: "a product of this test has no cost per item" }))).toBe("Not fully checked yet: a product of this test has no cost per item.");
     expect(decisionLine(row({ status: "expired", decision: "stop", watchNote: "old" }))).toBe("");
   });
-  it("the units column compares with similar products at full price, and never shows a 0 for not measured", () => {
-    expect(unitsLine(row({ cohortUnits: 12, holdoutUnits: 7 }))).toEqual({ value: "12 units", against: "vs 7 units for similar products at full price" });
-    expect(unitsLine(row({ cohortUnits: 1, holdoutUnits: 1 })).value).toBe("1 unit");
+  it("the units column compares PER PRODUCT (the groups differ in size), and never shows a 0 for not measured", () => {
+    expect(unitsLine(row({ cohortUnits: 12, cohortSize: 6, holdoutUnits: 7, holdoutSize: 14 }))).toEqual({ value: "2 per product", against: "vs 0.5 per product for similar products at full price", sort: 2 });
+    expect(unitsLine(row({ cohortUnits: 3, cohortSize: 2, holdoutUnits: 0, holdoutSize: 0 })).against).toBe("No similar products at full price to compare");
     expect(unitsLine(row()).value).toBe("Not measured yet");
+    expect(unitsLine(row({ status: "expired", unmeasurableReason: "too_few_products" }))).toEqual({ value: "Not measured", against: "Too few products to compare", sort: -1 });
+    expect(unitsLine(row({ status: "expired" })).against).toBe("");
+  });
+  it("a failed teardown reads Not fully ended before any stop label; both lines show for a running test with a verdict and a note", () => {
+    expect(decisionWords(row({ status: "failed", decision: "stop", stopReason: "margin_below_floor" }))).toEqual({ label: "Not fully ended", tone: "caution" });
+    expect(decisionLine(row({ decisionReason: "Held.", watchNote: "no cost per item" }))).toBe("Held. Not fully checked yet: no cost per item.");
   });
 });
