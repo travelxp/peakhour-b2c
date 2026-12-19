@@ -8,6 +8,7 @@ describe("commerce-judgeme", () => {
   it("says each problem in a sentence and nothing when there is none", () => {
     expect(judgemeProblemSentence(null)).toBeNull();
     expect(judgemeProblemSentence("token_rejected")).toMatch(/turned down the token/);
+    expect(judgemeProblemSentence("not_found")).toMatch(/does not know this shop/);
     expect(judgemeProblemSentence("no_store")).toMatch(/None of your stores/);
     expect(judgemeProblemSentence("rate_limited", "4:10 pm")).toMatch(/resumes around 4:10 pm/);
     expect(judgemeProblemSentence("rate_limited")).toMatch(/in a little while/);

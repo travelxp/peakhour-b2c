@@ -29,7 +29,7 @@ export function JudgeMeCard() {
   const isAdmin = mayAct(role, "admin");
   const when = (iso: string | null) => (iso ? formatDateTime(iso) : null);
   const problem = judgemeProblemSentence(s.problem, when(s.pausedUntil));
-  const needsToken = !s.connected || s.problem === "token_rejected";
+  const needsToken = !s.connected || s.problem === "token_rejected" || s.problem === "not_found";
   const clean = cleanToken(token);
 
   const submit = () => {

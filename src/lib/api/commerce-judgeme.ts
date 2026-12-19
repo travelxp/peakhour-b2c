@@ -2,7 +2,7 @@
  * Judge.me on the Reviews page (CM-JUDGEME): the api's state read (`GET /v1/commerce/reviews/judgeme`), the generic integrations routes that connect and
  * disconnect it, and the sentences the card and banner say. Pure: the hooks are `@/hooks/use-judgeme`.
  */
-export type JudgeMeProblem = "token_rejected" | "no_store" | "rate_limited" | "error";
+export type JudgeMeProblem = "token_rejected" | "no_store" | "not_found" | "rate_limited" | "error";
 
 export interface JudgeMeState {
   /** The active store is a Shopify store with a known domain, so Judge.me can be connected for it. */
@@ -31,6 +31,8 @@ export function judgemeProblemSentence(problem: JudgeMeProblem | null, when?: st
       return "Judge.me turned down the token, so new reviews are not being read. Paste the Private API token again to reconnect.";
     case "no_store":
       return "None of your stores matches this Judge.me shop, so no reviews are being read. Disconnect and connect Judge.me from the right store.";
+    case "not_found":
+      return "Judge.me does not know this shop any more, so no reviews are being read. Paste the Private API token again to reconnect.";
     case "rate_limited":
       return `Judge.me asked us to slow down. Reading resumes${when ? ` around ${when}` : " in a little while"}.`;
     case "error":
