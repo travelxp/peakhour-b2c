@@ -21,7 +21,7 @@ export function UnreadableNote({ networks }: { networks: readonly { label: strin
 }
 
 /** The connect cards, the network and listing choices and "Is this your business?". Every Presence sub-page shows it under its header. */
-function ScopeBar({ scope, showConnect, listingNote }: { scope: PresenceScope; showConnect: boolean; listingNote?: string }) {
+function ScopeBar({ scope, showConnect, listingNote, hideListingSwitcher }: { scope: PresenceScope; showConnect: boolean; listingNote?: string; hideListingSwitcher: boolean }) {
   const { capsQ, networks, unreadable, panelsReady, netSwitcher, switcher } = scope;
   return (
     <>
@@ -43,7 +43,7 @@ function ScopeBar({ scope, showConnect, listingNote }: { scope: PresenceScope; s
           <span className="text-micro text-muted-foreground">Everything below is for this network. Figures are never added across networks.</span>
         </div>
       ) : null}
-      {panelsReady && switcher ? (
+      {panelsReady && switcher && !hideListingSwitcher ? (
         <div className="flex flex-wrap items-center gap-2">
           <label htmlFor="presence-location" className="text-sm font-medium">
             Listing
@@ -74,6 +74,7 @@ export function PresenceFrame({
   width = "standard",
   showConnect = false,
   listingNote,
+  hideListingSwitcher = false,
   children,
 }: {
   title: string;
@@ -84,6 +85,8 @@ export function PresenceFrame({
   showConnect?: boolean;
   /** Replaces the listing helper line on a page where some blocks are not per listing. */
   listingNote?: string;
+  /** The page draws its own shop choice (the Overview has "All N shops"), so the listing select is left out. */
+  hideListingSwitcher?: boolean;
   children: (scope: PresenceScope) => ReactNode;
 }) {
   const scope = usePresenceScope();
@@ -91,7 +94,7 @@ export function PresenceFrame({
     <FeatureGate feature="presence.nav" featureName="Presence" mode="hide">
       <PageShell width={width}>
         <PageHeader title={title} description={description} actions={actions} />
-        <ScopeBar scope={scope} showConnect={showConnect} listingNote={listingNote} />
+        <ScopeBar scope={scope} showConnect={showConnect} listingNote={listingNote} hideListingSwitcher={hideListingSwitcher} />
         {scope.capsQ.isPending || !scope.panelsReady ? (
           <LoadingState shape="tiles" label="Loading Presence" />
         ) : !showConnect && !scope.aboutNetwork ? (
