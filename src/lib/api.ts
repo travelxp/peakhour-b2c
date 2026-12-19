@@ -1,3 +1,5 @@
+import { recordFailedRequest } from "@/lib/last-error";
+
 /**
  * Paths where a 401 must NOT trigger the auto-refresh retry.
  *
@@ -297,6 +299,12 @@ class ApiClient {
           details?: unknown;
         }) || error;
 
+      recordFailedRequest({
+        path,
+        status: finalRes.status,
+        message: errorEnvelope.message || "Request failed",
+        requestId: requestIdOf(finalJson),
+      });
       throw new ApiError(
         errorEnvelope.code || "UNKNOWN",
         errorEnvelope.message || "Request failed",

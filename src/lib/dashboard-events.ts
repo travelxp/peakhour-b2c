@@ -1,7 +1,7 @@
 /**
  * Window events that let a component outside the dashboard shell ask the
- * shell's own widgets to open. The command menu and the feedback sheet live in
- * dashboard/layout.tsx; an error screen or a 404 cannot reach their state, so
+ * shell's own widgets to open. The command menu and Raise a ticket live in
+ * the Console header; an error screen or a 404 cannot reach their state, so
  * it dispatches one of these and the widget listens.
  */
 export const OPEN_COMMAND_MENU_EVENT = "ph:open-command-menu";
@@ -14,7 +14,38 @@ function fire(name: string): void {
 }
 
 export const openCommandMenu = (): void => fire(OPEN_COMMAND_MENU_EVENT);
-export const openFeedback = (): void => fire(OPEN_FEEDBACK_EVENT);
+/** What a caller can hand the Raise a ticket dialog: the kind to start on, and the error to attach ("Report this"). */
+export interface RaiseRequest {
+  kind?: "bug" | "question" | "idea";
+  error?: { message: string; requestId?: string; path?: string };
+}
+
+const KINDS = ["bug", "question", "idea"];
+
+/** Keeps only what the dialog reads, so `onClick={openFeedback}` (which passes a click event) opens it plain. */
+export function cleanRaiseRequest(input: unknown): RaiseRequest {
+  if (!input || typeof input !== "object") return {};
+  const r = input as { kind?: unknown; error?: unknown; nativeEvent?: unknown; type?: unknown };
+  if (r.nativeEvent !== undefined || typeof r.type === "string") return {};
+  const out: RaiseRequest = {};
+  if (typeof r.kind === "string" && KINDS.includes(r.kind)) out.kind = r.kind as RaiseRequest["kind"];
+  const e = r.error as { message?: unknown; requestId?: unknown; path?: unknown } | undefined;
+  if (e && typeof e.message === "string" && e.message.trim()) {
+    out.error = {
+      message: e.message.slice(0, 500),
+      ...(typeof e.requestId === "string" && e.requestId ? { requestId: e.requestId.slice(0, 100) } : {}),
+      ...(typeof e.path === "string" && e.path ? { path: e.path.slice(0, 300) } : {}),
+    };
+  }
+  return out;
+}
+
+/** Open Raise a ticket. `kind` skips the first step; `error` is attached as the last error (it opens as a problem). */
+export const openFeedback = (request?: RaiseRequest): void => {
+  if (typeof window === "undefined") return;
+  const detail = cleanRaiseRequest(request);
+  window.dispatchEvent(new CustomEvent<RaiseRequest>(OPEN_FEEDBACK_EVENT, { detail }));
+};
 
 /** Open the docked Ask Peakhour panel; `question` seeds the composer (it never sends by itself). */
 export const openAsk = (question?: string): void => {

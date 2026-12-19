@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 
 vi.mock("next/link", () => ({ default: ({ href, children, ...r }: { href: string; children: React.ReactNode }) => <a href={href} {...r}>{children}</a> }));
@@ -6,14 +8,14 @@ vi.mock("next/dynamic", () => ({ default: () => () => null }));
 const needs = { total: 17 as number | null, status: "ok" as "ok" | "error" | "loading", byPillar: { content: [1, 2, 3], growth: [1, 2], studio: [] } as Record<string, unknown[]>, alsoWaiting: { inbox: 4, leads: 1, comments: 5, googleReviews: null }, refetch: () => {} };
 vi.mock("@/hooks/use-needs-you", () => ({ useNeedsYou: () => needs }));
 vi.mock("@/hooks/use-do-next", () => ({ useDoNext: () => ({ total: needs.total, status: needs.status, jobs: [], failed: [], refetch: () => {} }) }));
-vi.mock("@/hooks/use-feedback", () => ({ useMyTickets: () => ({ data: [] }) }));
+const support = { open: 0, waitingOnYou: 0 };
+vi.mock("@/hooks/use-support", () => ({ useSupportSummary: () => ({ data: support }) }));
 vi.mock("@/hooks/use-jobs", () => ({ useRunningJobCount: () => 0 }));
 vi.mock("@/hooks/use-connected-providers", () => ({ useConnectedProviders: () => ({ providers: undefined, isLoading: true, error: false }) }));
 vi.mock("@/components/dashboard/locked-nav-item", () => ({ LockedNavItem: ({ label }: { label: string }) => <li>locked:{label}</li> }));
 vi.mock("@/components/dashboard/balance-chip", () => ({ BalanceChip: () => <span data-href="/dashboard/peaks">balance</span> }));
 vi.mock("@/components/dashboard/workspace-switcher", () => ({ WorkspaceSwitcher: () => <span>switcher</span> }));
 vi.mock("@/components/dashboard/user-avatar", () => ({ UserAvatar: () => <span>avatar</span> }));
-vi.mock("@/components/molecules/feedback-widget", () => ({ FeedbackWidget: () => <span>feedback</span> }));
 vi.mock("@/hooks/use-dashboard-org", () => ({ useDashboardOrg: () => ({ data: undefined }) }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ user: { name: "A", email: "a@x.y" }, org: { name: "Org" }, logout: () => {}, entitlements: {}, business: null }) }));
 
@@ -34,7 +36,7 @@ describe("the sidebar", () => {
   it("shows the four group labels and every pillar", () => {
     const html = nav("/dashboard/overview");
     for (const g of ["Today", "Grow", "Store", "Account"]) expect(html).toContain(g);
-    for (const l of ["Home", "Inbox", "Leads", "Content", "Studio", "Growth", "Commerce", "Presence", "Website", "Activity", "Connected accounts", "Drive", "Peaks", "Settings"]) expect(html).toContain(`<span>${l}</span>`);
+    for (const l of ["Home", "Inbox", "Leads", "Content", "Studio", "Growth", "Commerce", "Presence", "Website", "Activity", "Connected accounts", "Drive", "Peaks", "Support", "Settings"]) expect(html).toContain(`<span>${l}</span>`);
   });
 
   it("marks every pillar that has pages inside with an arrow, open on the active one, and no other", () => {
@@ -61,6 +63,23 @@ describe("the sidebar", () => {
     expect(inContent).toContain("4 conversations are waiting on you");
     const onHome = nav("/dashboard/overview");
     expect(onHome).toContain("8 things waiting in Content");
+  });
+
+  it("lists Support in the Account group after Peaks, with no ticket entry left under Settings", () => {
+    const html = nav("/dashboard/settings");
+    expect(html.indexOf("<span>Peaks</span>")).toBeLessThan(html.indexOf("<span>Support</span>"));
+    expect(html.indexOf("<span>Support</span>")).toBeLessThan(html.indexOf("<span>Settings</span>"));
+    expect(html).not.toContain("Support tickets");
+  });
+
+  it("puts a dot, with words for a screen reader, on Support only while Peakhour has asked something", () => {
+    expect(nav("/dashboard/overview")).not.toContain("Peakhour asked you something");
+    support.waitingOnYou = 1;
+    const one = nav("/dashboard/overview");
+    expect(one).toContain("Peakhour asked you something on a ticket: open Support to answer");
+    support.waitingOnYou = 2;
+    expect(nav("/dashboard/overview")).toContain("on 2 tickets");
+    support.waitingOnYou = 0;
   });
 
   it("keeps the gates: Studio hidden, Commerce locked", () => {
@@ -104,5 +123,24 @@ describe("the header", () => {
     expect(bar).toContain("Ask Peakhour or go to a page");
     expect(bar).toContain("Needs you: 17 things are waiting on you");
     expect(bar).toContain("balance");
+  });
+
+  it("has a Help button next to Ask on every page: icon and word from md up, the icon alone on phones", () => {
+    const html = renderToStaticMarkup(
+      <SidebarProvider>
+        <ConsoleHeader crumb={["Home"]} />
+      </SidebarProvider>,
+    );
+    const label = 'aria-label="Help: raise a ticket or ask"';
+    expect(html.split(label)).toHaveLength(3);
+    const bar = html.slice(html.indexOf('data-slot="mobile-bar"'));
+    const barButton = bar.slice(bar.indexOf(label), bar.indexOf("</button>", bar.indexOf(label)));
+    expect(barButton).not.toContain(">Help<");
+    const top = html.slice(0, html.indexOf('data-slot="mobile-bar"'));
+    expect(top).toContain("<span>Help</span>");
+  });
+
+  it("no longer offers Send feedback in the account menu", () => {
+    expect(readFileSync(join(__dirname, "console-header.tsx"), "utf8")).not.toMatch(/Send feedback/);
   });
 });

@@ -41,15 +41,13 @@ vi.mock("@/providers/auth-provider", () => ({ useAuth: () => session, useOptiona
 const pages: Array<[string, () => Promise<{ default: React.ComponentType }>]> = [
   ["/dashboard/integrations", () => import("./integrations/page")],
   ["/dashboard/peaks", () => import("./peaks/page")],
+  ["/dashboard/support", () => import("./support/page")],
   ["/dashboard/settings", () => import("./settings/page")],
   ["/dashboard/settings/team", () => import("./settings/team/page")],
   ["/dashboard/settings/autonomy", () => import("./settings/autonomy/page")],
   ["/dashboard/settings/billing", () => import("./settings/billing/page")],
   ["/dashboard/settings/preferences", () => import("./settings/preferences/page")],
-  ["/dashboard/settings/tickets", () => import("./settings/tickets/page")],
   ["/dashboard/settings/whatsapp", () => import("./settings/whatsapp/page")],
-  ["/dashboard/settings/feedback-admin", () => import("./settings/feedback-admin/page")],
-  ["/dashboard/settings/feedback-admin/[id]", () => import("./settings/feedback-admin/[id]/page")],
 ];
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

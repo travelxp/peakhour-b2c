@@ -30,6 +30,8 @@ const ALLOWED = new Map<string, string>([
   ["src/components/drive/replace-file.tsx", "Drive's own page: replacing a file in place keeps its address, so it is not 'add a file to a place'"],
   ["src/app/(site)/dashboard/content/plan/sources/components/add-source-drawer.tsx", "an OPML or XML import of feed sources: a list of feeds, not media"],
   ["src/app/(site)/dashboard/integrations/_components/connect-modals.tsx", "the Apple .p8 key: a credential, which must never enter Drive"],
+  ["src/components/support/raise-ticket-dialog.tsx", "Support: screenshots and videos that show a problem to our team. They are kept apart from Drive (private, not counted in storage, deleted 180 days after the ticket is done) and are never used in a post, ad, page or message"],
+  ["src/components/support/ticket-files.tsx", "Support: the paperclip on a ticket reply, the same private ticket files as the Raise a ticket dialog"],
 ]);
 
 const IMAGE_LINK_ASK = /(?:paste|enter|add|type)\s+(?:an?\s+)?(?:image|photo|picture)\s+(?:url|link|address)|image\s+(?:url|link|address)|https?:\/\/\S*\.(?:jpe?g|png|gif|webp)\b/i;

@@ -10,6 +10,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty";
+import { ReportThisButton } from "@/components/support/report-this-button";
 import { cn } from "@/lib/utils";
 
 interface ErrorFallbackProps {
@@ -25,6 +26,8 @@ interface ErrorFallbackProps {
   resetLabel?: string;
   /** Tailwind classes for the outer container. */
   className?: string;
+  /** Show "Report this" (opens Raise a ticket). Only inside the Console, where the dialog is mounted. */
+  reportable?: boolean;
 }
 
 /**
@@ -39,6 +42,7 @@ export function ErrorFallback({
   description = "We hit an unexpected error rendering this view. Try again, or reload the page.",
   resetLabel = "Try again",
   className,
+  reportable = false,
 }: ErrorFallbackProps) {
   const detail = error?.message?.trim();
   const digest = error?.digest;
@@ -76,6 +80,7 @@ export function ErrorFallback({
           <Button variant="outline" onClick={() => window.location.reload()}>
             Reload page
           </Button>
+          {reportable && <ReportThisButton variant="outline" size="default" message={detail || title} requestId={digest} />}
         </div>
 
         {/* `digest` lets ops correlate this exact error with the server log

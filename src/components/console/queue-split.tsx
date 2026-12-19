@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
  * No item selected shows the first one (when `selectFirst`, default) or `placeholder`.
  * Example: `<QueueSplit items={threads} itemKey={(t) => t.id} renderItem={(t) => <b>{t.name}</b>} renderDetail={(t) => <Thread t={t} />} />`
  */
-export function QueueSplit<T>({ items, itemKey, renderItem, renderDetail, placeholder = "Pick an item from the list.", selectFirst = true, listLabel = "Queue", className, listHeader, listFooter, listClassName, detailClassName, selectedKey: controlledKey, renderUnlisted, groupHeading }: {
+export function QueueSplit<T>({ items, itemKey, renderItem, renderDetail, placeholder = "Pick an item from the list.", selectFirst = true, listLabel = "Queue", className, listHeader, listFooter, listClassName, detailClassName, selectedKey: controlledKey, renderUnlisted, groupHeading, itemParam = "item" }: {
   items: T[];
   itemKey: (item: T) => string;
   renderItem: (item: T, selected: boolean) => React.ReactNode;
@@ -31,16 +31,18 @@ export function QueueSplit<T>({ items, itemKey, renderItem, renderDetail, placeh
   renderUnlisted?: (key: string) => React.ReactNode;
   /** Additive (PR-REVIEWS): a heading drawn above a row, or null. Used to group a list ("Needs a careful reply"). */
   groupHeading?: (item: T, index: number) => React.ReactNode;
+  /** Additive (SU-UI): the address key a row's press writes, for a page whose selection is `?ticket=` and not `?item=`. */
+  itemParam?: string;
 }) {
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname() ?? "";
-  const wanted = controlledKey !== undefined ? controlledKey : (params?.get("item") ?? null);
+  const wanted = controlledKey !== undefined ? controlledKey : (params?.get(itemParam) ?? null);
   const selected = items.find((i) => itemKey(i) === wanted) ?? (selectFirst ? items[0] : undefined);
   const selectedKey = selected ? itemKey(selected) : undefined;
   const pick = (key: string) => {
     const p = new URLSearchParams(params?.toString() ?? "");
-    p.set("item", key);
+    p.set(itemParam, key);
     router.replace(`${pathname}?${p.toString()}`, { scroll: false });
   };
   const list = (

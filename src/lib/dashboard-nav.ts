@@ -14,6 +14,7 @@ import {
   HardDrive,
   Palette,
   Users,
+  LifeBuoy,
   type LucideIcon,
 } from "lucide-react";
 import { GROWTH_HOME, activeSubHref, growthNav, type MandateState } from "@/lib/growth-v2-nav";
@@ -50,7 +51,7 @@ import {
  */
 export type NavBadgeKey =
   | "running-jobs"
-  | "open-tickets"
+  | "support-waiting"
   | "studio-shortlist"
   | "inbox"
   | "leads"
@@ -261,6 +262,7 @@ export const PILLAR_NAV: NavGroup[] = [
       pillar("/dashboard/integrations", "Connected accounts", Plug),
       pillar("/dashboard/drive", "Drive", HardDrive),
       pillar("/dashboard/peaks", "Peaks", Zap),
+      pillar("/dashboard/support", "Support", LifeBuoy, { badge: "support-waiting" }),
       pillar("/dashboard/settings", "Settings", Settings, {
         subItems: [
           sub("/dashboard/settings", "General"),
@@ -270,7 +272,6 @@ export const PILLAR_NAV: NavGroup[] = [
           // Not drawn in the prototype; kept under Settings (Blueprint).
           sub("/dashboard/settings/preferences", "Preferences"),
           sub("/dashboard/settings/whatsapp", "Peakhour on WhatsApp"),
-          sub("/dashboard/settings/tickets", "Support tickets", { badge: "open-tickets" }),
         ],
       }),
     ],
@@ -364,6 +365,6 @@ export function navBadgeCount(
     case "growth-decisions":
       return n(len("growth"));
     default:
-      return null; // running-jobs, open-tickets and studio-shortlist have their own sources
+      return null; // running-jobs, support-waiting and studio-shortlist have their own sources
   }
 }

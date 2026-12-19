@@ -2,6 +2,7 @@
 
 import { AlertTriangle, RotateCw, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ReportThisButton } from "@/components/support/report-this-button";
 import { cn } from "@/lib/utils";
 
 interface QueryErrorProps {
@@ -40,11 +41,16 @@ export function QueryError({ what, kind = "error", onRetry, className }: QueryEr
             : "This is a problem loading the list, not an empty one. Nothing was changed."}
         </p>
       </div>
-      {onRetry && !offline && (
-        <Button size="sm" variant="outline" onClick={onRetry}>
-          <RotateCw className="mr-1.5 size-4" />
-          Retry
-        </Button>
+      {!offline && (
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          {onRetry && (
+            <Button size="sm" variant="outline" onClick={onRetry}>
+              <RotateCw className="mr-1.5 size-4" />
+              Retry
+            </Button>
+          )}
+          <ReportThisButton message={`We couldn't load ${what}`} />
+        </div>
       )}
     </div>
   );

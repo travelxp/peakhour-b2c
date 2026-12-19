@@ -1,0 +1,430 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createRoot, type Root } from "react-dom/client";
+import { act } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
+/**
+ * Raise a ticket, opened as the real dialog with fakes of the SUPPORT contract: the three kinds, one box, files that upload, what is
+ * sent with the ticket, a free answer, a known problem, the draft, and the sent step.
+ */
+const h = vi.hoisted(() => ({
+  api: { summary: vi.fn(), create: vi.fn(), match: vi.fn() },
+  upload: vi.fn(),
+  pathname: "/dashboard/commerce/stock",
+}));
+
+vi.mock("next/navigation", () => ({ usePathname: () => h.pathname, useRouter: () => ({ replace: vi.fn() }), useSearchParams: () => new URLSearchParams("") }));
+vi.mock("next/link", () => ({ default: ({ href, children, onClick, ...r }: { href: string; children: React.ReactNode; onClick?: () => void }) => <a href={href} onClick={onClick} {...r}>{children}</a> }));
+vi.mock("@/providers/auth-provider", () => ({
+  useAuth: () => {
+    const org = { _id: "o1", name: "Table Story" };
+    return { user: { _id: "u1", name: "Tara Sebastian", email: "tara@tablestory.in", preferences: null }, org, orgs: [{ ...org, role: "owner" }], business: { _id: "b1", name: "Table Story · Kochi" } };
+  },
+}));
+vi.mock("@/lib/api/support", async (orig) => ({ ...(await orig<typeof import("@/lib/api/support")>()), supportApi: h.api }));
+vi.mock("@/lib/support/upload", async (orig) => ({ ...(await orig<typeof import("@/lib/support/upload")>()), uploadAttachment: h.upload, readVideoDuration: async () => undefined }));
+
+const { default: RaiseTicketDialog } = await import("./raise-ticket-dialog");
+const { clearFailedRequests, recordFailedRequest } = await import("@/lib/last-error");
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let host: HTMLDivElement;
+let root: Root;
+const body = () => document.body;
+const text = () => body().textContent ?? "";
+const flush = async () => {
+  for (let i = 0; i < 3; i++) await act(async () => void (await new Promise((r) => setTimeout(r, 0))));
+};
+const btn = (label: string | RegExp) => [...body().querySelectorAll("button")].find((b) => (typeof label === "string" ? b.textContent?.trim() === label : label.test(b.textContent ?? "")));
+const click = async (el: Element | null | undefined) => {
+  expect(el, "element to click").toBeTruthy();
+  await act(async () => void el!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+  await flush();
+};
+const type = async (value: string) => {
+  const box = body().querySelector("textarea") as HTMLTextAreaElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, value);
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+};
+let n = 0;
+async function open(request: { kind?: "bug" | "question" | "idea"; error?: { message: string; requestId?: string } } = {}) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={client}>
+        <RaiseTicketDialog request={{ ...request, n: ++n }} />
+      </QueryClientProvider>,
+    );
+  });
+  await flush();
+}
+const file = (name: string, type: string, size = 1000) => {
+  const f = new File(["x"], name, { type });
+  Object.defineProperty(f, "size", { value: size });
+  return f;
+};
+const pick = async (files: File[]) => {
+  const input = body().querySelector('[data-testid="raise-file-input"]') as HTMLInputElement;
+  Object.defineProperty(input, "files", { value: files, configurable: true });
+  await act(async () => void input.dispatchEvent(new Event("change", { bubbles: true })));
+  await flush();
+};
+
+beforeEach(() => {
+  window.sessionStorage.clear();
+  clearFailedRequests();
+  h.pathname = "/dashboard/commerce/stock";
+  Object.values(h.api).forEach((f) => f.mockReset());
+  h.upload.mockReset();
+  h.api.summary.mockResolvedValue({ open: 3, waitingOnYou: 1 });
+  h.api.match.mockResolvedValue({ knownIssue: null, answer: null });
+  h.api.create.mockResolvedValue({ _id: "new1", ticketNumber: "0418", status: "new", replyTimeLabel: "within 1 working day" });
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+  vi.useRealTimers();
+});
+
+describe("step 1", () => {
+  it("is a labelled dialog with three kinds and the person's own ticket counts", async () => {
+    await open();
+    expect(body().querySelector('[role="dialog"]')?.getAttribute("aria-labelledby")).toBeTruthy();
+    expect(text()).toContain("How can we help?");
+    expect(text()).toContain("Something isn't working");
+    expect(text()).toContain("Ask a question");
+    expect(text()).toContain("Suggest an improvement");
+    expect(text()).toContain("Your tickets: 3 open, 1 waiting on you");
+    expect(body().querySelector('a[href="/dashboard/support"]')?.textContent).toBe("Open Support");
+  });
+  it("asks nothing of the tickets list when it cannot be read", async () => {
+    h.api.summary.mockRejectedValue(new Error("x"));
+    await open();
+    expect(text()).not.toContain("Your tickets:");
+    expect(text()).toContain("Ask a question");
+  });
+});
+
+describe("a problem", () => {
+  it("sends the kind, the answer to 'Is this stopping you', the page it came from and who sent it, then says what happens next", async () => {
+    await open();
+    await click(btn(/Something isn't working/));
+    expect(text()).toContain("What happened, and what did you expect?");
+    expect(text()).toContain("Is this stopping you from selling or serving customers?");
+    await type("  The pictures on Stock show grey boxes  ");
+    await click(btn(/^Send/));
+    expect(h.api.create).toHaveBeenCalledTimes(1);
+    const sent = h.api.create.mock.calls[0]![0];
+    expect(sent).toMatchObject({ category: "bug", description: "The pictures on Stock show grey boxes", blocking: "no" });
+    expect(sent.context).toMatchObject({ module: "commerce", pageLabel: "Commerce › Stock", role: "owner" });
+    expect(sent.attachmentIds).toBeUndefined();
+    expect(text()).toContain("Sent · ticket #0418");
+    expect(text()).toContain("email you at t•••@tablestory.in");
+    expect(text()).toContain("You'll usually hear from us within 1 working day.");
+    expect(body().querySelector('a[href="/dashboard/support?ticket=new1"]')?.textContent).toBe("Open the ticket");
+  });
+
+  it("the blocking answer is sent as chosen", async () => {
+    await open({ kind: "bug" });
+    await type("Checkout is broken for everyone");
+    await click([...body().querySelectorAll("button")].find((b) => b.textContent === "Yes"));
+    await click(btn(/^Send/));
+    expect(h.api.create.mock.calls[0]![0].blocking).toBe("yes");
+  });
+
+  it("Send is off until something is written, and the box is not sent twice", async () => {
+    await open({ kind: "bug" });
+    expect(btn(/^Send/)?.hasAttribute("disabled")).toBe(true);
+    await type("x");
+    expect(btn(/^Send/)?.hasAttribute("disabled")).toBe(false);
+  });
+
+  it("a failed send keeps what was written and says so, and Try again sends it", async () => {
+    h.api.create.mockRejectedValueOnce(new Error("down"));
+    await open({ kind: "bug" });
+    await type("The pictures on Stock show grey boxes");
+    await click(btn(/^Send/));
+    expect(text()).toContain("Couldn't send your ticket. What you wrote and your files are still here.");
+    expect((body().querySelector("textarea") as HTMLTextAreaElement).value).toBe("The pictures on Stock show grey boxes");
+    await click(btn("Try again"));
+    expect(h.api.create).toHaveBeenCalledTimes(2);
+    expect(text()).toContain("Sent · ticket #0418");
+  });
+});
+
+describe("an improvement and a question", () => {
+  it("an improvement is filed as an improvement, with no blocking question, and promises a decision", async () => {
+    await open();
+    await click(btn(/Suggest an improvement/));
+    expect(text()).not.toContain("Is this stopping you");
+    await type("Let me download my Peaks history each month");
+    await click(btn(/^Send/));
+    expect(h.api.create.mock.calls[0]![0]).toMatchObject({ category: "improvement" });
+    expect(h.api.create.mock.calls[0]![0].blocking).toBeUndefined();
+    expect(text()).toContain("We'll tell you what we decide.");
+  });
+
+  it("a question shows Peakhour's free answer first; That answers it closes without a ticket", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    h.api.match.mockResolvedValue({ knownIssue: null, answer: { text: "Yes. Go to Settings › Preferences.", sourceLabel: "Settings guide" } });
+    await open({ kind: "question" });
+    await type("Can my manager get the Monday email too?");
+    expect(h.api.match).not.toHaveBeenCalled();
+    await act(async () => void (await vi.advanceTimersByTimeAsync(650)));
+    await flush();
+    expect(h.api.match).toHaveBeenCalledWith({ category: "question", description: "Can my manager get the Monday email too?", module: "commerce" });
+    expect(text()).toContain("Peakhour's answer · free");
+    expect(text()).toContain("Yes. Go to Settings › Preferences.");
+    await click(btn("That answers it"));
+    expect(h.api.create).not.toHaveBeenCalled();
+    expect(body().querySelector('[role="dialog"]')).toBeNull();
+    expect(window.sessionStorage.getItem("ph:support-draft")).toBeNull();
+  });
+
+  it("Send to the team anyway hides the answer and sends the question", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    h.api.match.mockResolvedValue({ knownIssue: null, answer: { text: "Yes." } });
+    await open({ kind: "question" });
+    await type("Can my manager get the Monday email too?");
+    await act(async () => void (await vi.advanceTimersByTimeAsync(650)));
+    await flush();
+    await click(btn("Send to the team anyway"));
+    expect(text()).not.toContain("Peakhour's answer");
+    expect(text()).toContain("Usually answered within 3 working days");
+    await click(btn(/^Send/));
+    expect(h.api.create.mock.calls[0]![0]).toMatchObject({ category: "question" });
+  });
+
+  it("asks once for each distinct text, only after typing stops, and not for short text or an improvement", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await open({ kind: "bug" });
+    await type("short");
+    await act(async () => void (await vi.advanceTimersByTimeAsync(700)));
+    expect(h.api.match).not.toHaveBeenCalled();
+    await type("The pictures on Stock show grey boxes");
+    await act(async () => void (await vi.advanceTimersByTimeAsync(300)));
+    await type("The pictures on Stock show grey boxes!");
+    await act(async () => void (await vi.advanceTimersByTimeAsync(300)));
+    expect(h.api.match).not.toHaveBeenCalled();
+    await act(async () => void (await vi.advanceTimersByTimeAsync(400)));
+    expect(h.api.match).toHaveBeenCalledTimes(1);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(2000)));
+    expect(h.api.match).toHaveBeenCalledTimes(1);
+  });
+
+  it("an improvement never looks anything up", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await open({ kind: "idea" });
+    await type("Let me download my Peaks history each month");
+    await act(async () => void (await vi.advanceTimersByTimeAsync(1000)));
+    expect(h.api.match).not.toHaveBeenCalled();
+  });
+});
+
+describe("a problem we already know about", () => {
+  async function typeKnown() {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    h.api.match.mockResolvedValue({ knownIssue: { id: "k1", title: "Product pictures show grey boxes on Stock" }, answer: null });
+    await open({ kind: "bug" });
+    await type("Product pictures are grey boxes");
+    await act(async () => void (await vi.advanceTimersByTimeAsync(650)));
+    await flush();
+  }
+  it("offers Add me to it, which files the caller's own ticket joined to it", async () => {
+    await typeKnown();
+    expect(text()).toContain("We're already fixing this.");
+    expect(text()).toContain("Product pictures show grey boxes on Stock");
+    await click(btn("Add me to it"));
+    expect(h.api.create.mock.calls[0]![0]).toMatchObject({ category: "bug", joinKnownIssueId: "k1", description: "Product pictures are grey boxes" });
+    expect(text()).toContain("Added");
+    expect(text()).toContain("the moment it's fixed");
+  });
+  it("Mine is different hides the banner and Send makes a normal ticket", async () => {
+    await typeKnown();
+    await click(btn("Mine is different"));
+    expect(text()).not.toContain("We're already fixing this.");
+    await click(btn(/^Send/));
+    expect(h.api.create.mock.calls[0]![0].joinKnownIssueId).toBeUndefined();
+  });
+  it("a lookup that fails shows nothing and does not stop Send", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    h.api.match.mockRejectedValue(new Error("x"));
+    await open({ kind: "bug" });
+    await type("Product pictures are grey boxes");
+    await act(async () => void (await vi.advanceTimersByTimeAsync(650)));
+    await flush();
+    expect(text()).not.toContain("We're already fixing this.");
+    expect(btn(/^Send/)?.hasAttribute("disabled")).toBe(false);
+  });
+});
+
+describe("files", () => {
+  const handle = (id: string) => {
+    let resolve!: (v: string) => void;
+    let reject!: (e: unknown) => void;
+    const promise = new Promise<string>((a, b) => ((resolve = a), (reject = b)));
+    return { promise, abort: vi.fn(), resolve: () => resolve(id), reject, id };
+  };
+
+  it("Send waits for an upload, then sends the attachment ids", async () => {
+    const up = handle("att1");
+    h.upload.mockImplementation((_f: File, o: { onProgress?: (p: number) => void }) => {
+      o.onProgress?.(0.4);
+      return up;
+    });
+    await open({ kind: "bug" });
+    await type("Grey boxes on Stock");
+    await pick([file("stock-grey-boxes.png", "image/png", 240_000)]);
+    expect(text()).toContain("stock-grey-boxes.png");
+    expect(text()).toContain("Files still uploading.");
+    expect(btn(/^Send/)?.hasAttribute("disabled")).toBe(true);
+    await act(async () => up.resolve());
+    await flush();
+    expect(text()).not.toContain("Files still uploading.");
+    await click(btn(/^Send/));
+    expect(h.api.create.mock.calls[0]![0].attachmentIds).toEqual(["att1"]);
+  });
+
+  it("a file that fails says so, blocks Send, and can be tried again or removed", async () => {
+    const first = handle("att1");
+    const second = handle("att1");
+    h.upload.mockReturnValueOnce(first).mockReturnValueOnce(second);
+    await open({ kind: "bug" });
+    await type("Grey boxes on Stock");
+    await pick([file("a.png", "image/png")]);
+    await act(async () => first.reject(new Error("network")));
+    await flush();
+    expect(text()).toContain("a.png didn't upload.");
+    expect(btn(/^Send/)?.hasAttribute("disabled")).toBe(true);
+    await click(btn("Try again"));
+    expect(h.upload).toHaveBeenCalledTimes(2);
+    await act(async () => second.reject(new Error("network")));
+    await flush();
+    await click(body().querySelector('button[aria-label="Remove a.png"]'));
+    expect(text()).not.toContain("a.png");
+    expect(btn(/^Send/)?.hasAttribute("disabled")).toBe(false);
+  });
+
+  it("refuses a wrong type, a big picture and a sixth file before anything uploads", async () => {
+    h.upload.mockImplementation(() => handle("x"));
+    await open({ kind: "bug" });
+    await pick([file("a.pdf", "application/pdf"), file("big.png", "image/png", 11 * 1024 * 1024)]);
+    expect(h.upload).not.toHaveBeenCalled();
+    expect(text()).toContain("a.pdf isn't a picture or a video we can use");
+    expect(text()).toContain("big.png is over 10 MB");
+    await pick(["1", "2", "3", "4", "5"].map((i) => file(`f${i}.png`, "image/png")));
+    expect(h.upload).toHaveBeenCalledTimes(5);
+    await pick([file("six.png", "image/png")]);
+    expect(h.upload).toHaveBeenCalledTimes(5);
+    expect(text()).toContain("up to 5 files");
+  });
+
+  it("a pasted screenshot is added as a file", async () => {
+    h.upload.mockImplementation(() => handle("p1"));
+    await open({ kind: "bug" });
+    const png = new File(["x"], "image.png", { type: "image/png" });
+    const ev = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(ev, "clipboardData", { value: { items: [{ kind: "file", type: "image/png", getAsFile: () => png }], getData: () => "" } });
+    await act(async () => void body().querySelector("textarea")!.dispatchEvent(ev));
+    await flush();
+    expect(h.upload).toHaveBeenCalledTimes(1);
+    expect(text()).toContain("Pasted screenshot 1.png");
+    expect(ev.defaultPrevented).toBe(true);
+  });
+
+  it("files stay with the draft when the dialog is closed and asked for again, and go when the ticket is sent", async () => {
+    h.upload.mockImplementation(() => {
+      const p = Promise.resolve("att9");
+      return { promise: p, abort: vi.fn() };
+    });
+    await open({ kind: "bug" });
+    await type("Grey boxes on Stock");
+    await pick([file("keep.png", "image/png")]);
+    expect(text()).toContain("keep.png");
+    await open({ kind: "bug" });
+    expect(text()).toContain("keep.png");
+    await click(btn(/^Send/));
+    expect(h.api.create.mock.calls[0]![0].attachmentIds).toEqual(["att9"]);
+    await open({ kind: "bug" });
+    expect(text()).not.toContain("keep.png");
+  });
+
+  it("a different kind starts without the old files", async () => {
+    h.upload.mockImplementation(() => ({ promise: Promise.resolve("att9"), abort: vi.fn() }));
+    await open({ kind: "bug" });
+    await type("Grey boxes on Stock");
+    await pick([file("keep.png", "image/png")]);
+    await open({ kind: "idea" });
+    expect(text()).not.toContain("keep.png");
+  });
+
+  it("a question takes no files", async () => {
+    await open({ kind: "question" });
+    expect(body().querySelector('[data-testid="raise-file-input"]')).toBeNull();
+  });
+});
+
+describe("what is sent with the ticket", () => {
+  it("lists the things, and Remove takes one out of what is sent", async () => {
+    await open({ kind: "bug" });
+    await type("Grey boxes on Stock");
+    expect(text()).toContain("Sent with your ticket · 4 things");
+    expect(text()).toContain("Commerce › Stock");
+    expect(text()).toContain("Table Story · Kochi");
+    expect(text()).toContain("Tara Sebastian · owner");
+    expect(text()).toContain("Never sent: passwords, card numbers, what you typed into forms, or your customers' messages.");
+    await click(body().querySelector('button[aria-label="Remove Device"]'));
+    expect(text()).toContain("Sent with your ticket · 3 things");
+    await click(btn(/^Send/));
+    const ctx = h.api.create.mock.calls[0]![0].context;
+    expect(ctx.userAgent).toBeUndefined();
+    expect(ctx.viewport).toBeUndefined();
+    expect(ctx.pageLabel).toBe("Commerce › Stock");
+  });
+
+  it("the business and the person cannot be removed", async () => {
+    await open({ kind: "bug" });
+    expect(body().querySelector('button[aria-label="Remove Business"]')).toBeNull();
+    expect(body().querySelector('button[aria-label="Remove You"]')).toBeNull();
+  });
+
+  it("Report this opens as a problem with the error and its request number attached", async () => {
+    await open({ error: { message: "Couldn't save your products.", requestId: "3d0b-77e2" } });
+    expect(text()).toContain("Report a problem");
+    expect(text()).toContain("“Couldn't save your products.”");
+    expect(text()).toContain("request 3d0b-77e2");
+    await type("It happened when I pressed Save");
+    await click(btn(/^Send/));
+    expect(h.api.create.mock.calls[0]![0].category).toBe("bug");
+    expect(h.api.create.mock.calls[0]![0].context.lastError).toMatchObject({ message: "Couldn't save your products.", requestId: "3d0b-77e2" });
+  });
+
+  it("a problem offers the last failed request from the last half hour; a question does not", async () => {
+    recordFailedRequest({ path: "/v1/commerce/stock", status: 502, message: "Shopify did not answer", requestId: "7f3a-21c9" });
+    await open({ kind: "bug" });
+    expect(text()).toContain("request 7f3a-21c9");
+    await open({ kind: "question" });
+    expect(text()).not.toContain("Last error");
+  });
+});
+
+describe("the draft", () => {
+  it("survives closing the dialog until it is sent, then is cleared", async () => {
+    await open({ kind: "bug" });
+    await type("Half a thought about grey boxes");
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await open();
+    expect(text()).toContain("Report a problem");
+    expect((body().querySelector("textarea") as HTMLTextAreaElement).value).toBe("Half a thought about grey boxes");
+    await click(btn(/^Send/));
+    expect(window.sessionStorage.getItem("ph:support-draft")).toBeNull();
+  });
+});

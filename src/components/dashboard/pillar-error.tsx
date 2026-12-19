@@ -2,10 +2,10 @@
 
 import { useEffect } from "react";
 import Link from "next/link";
-import { Home, MessageSquareWarning } from "lucide-react";
+import { Home } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ErrorFallback } from "@/components/molecules/error-fallback";
-import { openFeedback } from "@/lib/dashboard-events";
+import { ReportThisButton } from "@/components/support/report-this-button";
 import { navLabel } from "@/lib/nav-copy";
 
 interface PillarErrorProps {
@@ -19,7 +19,7 @@ interface PillarErrorProps {
 /**
  * Body of every dashboard pillar's `error.tsx`. Retry calls the framework's
  * `reset`, "Back to Home" always works, and "Report this" opens the
- * feedback sheet that lives in the dashboard top bar.
+ * Raise a ticket dialog (as a problem, with this error attached).
  */
 export function PillarError({ href, error, reset }: PillarErrorProps) {
   const area = navLabel(href);
@@ -43,10 +43,7 @@ export function PillarError({ href, error, reset }: PillarErrorProps) {
             Back to Home
           </Link>
         </Button>
-        <Button variant="ghost" size="sm" onClick={openFeedback}>
-          <MessageSquareWarning className="mr-1.5 size-4" />
-          Report this
-        </Button>
+        <ReportThisButton message={error.message?.trim() || `${area} hit a problem`} requestId={error.digest} />
       </div>
     </div>
   );
