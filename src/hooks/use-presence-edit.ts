@@ -15,6 +15,7 @@ import {
   outcomeSlot,
   presenceEditKeys,
   wantsOutcomes,
+  waitingHolidayChanges,
   type CapabilitiesResponse,
   type ChangeCardData,
   type OutcomeSlot,
@@ -141,6 +142,11 @@ export function useHolidayAutonomy() {
   return useQuery({ queryKey: presenceEditKeys.holidayAutonomy, queryFn: () => presenceEditApi.holidayAutonomy(), staleTime: 60_000, refetchOnWindowFocus: false });
 }
 
+/** Holiday hours waiting for approval in every place (the holiday set card approves them in one action). */
+export function useWaitingHoliday(enabled: boolean) {
+  return useQuery({ queryKey: ["presence", "edit", "holiday-waiting"], queryFn: async () => waitingHolidayChanges((await presenceEditApi.openChanges()).items), enabled, staleTime: 30_000, refetchOnWindowFocus: false });
+}
+
 export function useHolidaySet(listingId: string | undefined) {
   const qc = useQueryClient();
   const refresh = async () => {
@@ -148,6 +154,7 @@ export function useHolidaySet(listingId: string | undefined) {
       qc.invalidateQueries({ queryKey: presenceEditKeys.changes(listingId ?? "") }),
       qc.invalidateQueries({ queryKey: presenceEditKeys.requests(listingId ?? "") }),
       qc.invalidateQueries({ queryKey: ["presence", "edit", "offers"] }),
+      qc.invalidateQueries({ queryKey: ["presence", "edit", "holiday-waiting"] }),
       qc.invalidateQueries({ queryKey: ["presence", "listing"] }),
     ]);
   };
