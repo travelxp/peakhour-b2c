@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
  * No item selected shows the first one (when `selectFirst`, default) or `placeholder`.
  * Example: `<QueueSplit items={threads} itemKey={(t) => t.id} renderItem={(t) => <b>{t.name}</b>} renderDetail={(t) => <Thread t={t} />} />`
  */
-export function QueueSplit<T>({ items, itemKey, renderItem, renderDetail, placeholder = "Pick an item from the list.", selectFirst = true, listLabel = "Queue", className, listHeader, listFooter, listClassName, detailClassName, selectedKey: controlledKey, renderUnlisted }: {
+export function QueueSplit<T>({ items, itemKey, renderItem, renderDetail, placeholder = "Pick an item from the list.", selectFirst = true, listLabel = "Queue", className, listHeader, listFooter, listClassName, detailClassName, selectedKey: controlledKey, renderUnlisted, groupHeading }: {
   items: T[];
   itemKey: (item: T) => string;
   renderItem: (item: T, selected: boolean) => React.ReactNode;
@@ -29,6 +29,8 @@ export function QueueSplit<T>({ items, itemKey, renderItem, renderDetail, placeh
   selectedKey?: string | null;
   /** Additive (L2): the detail for a selected key that is not in `items` (a deep link outside the current filter). */
   renderUnlisted?: (key: string) => React.ReactNode;
+  /** Additive (PR-REVIEWS): a heading drawn above a row, or null. Used to group a list ("Needs a careful reply"). */
+  groupHeading?: (item: T, index: number) => React.ReactNode;
 }) {
   const params = useSearchParams();
   const router = useRouter();
@@ -43,11 +45,12 @@ export function QueueSplit<T>({ items, itemKey, renderItem, renderDetail, placeh
   };
   const list = (
     <ul aria-label={listLabel} className="overflow-hidden rounded-lg border bg-card">
-        {items.map((it) => {
+        {items.map((it, index) => {
           const k = itemKey(it);
           const on = k === selectedKey;
           return (
             <li key={k} className="border-t first:border-t-0">
+              {groupHeading?.(it, index) ? <h3 className="bg-muted/40 px-3 py-1.5 text-micro font-medium uppercase tracking-wide text-muted-foreground">{groupHeading(it, index)}</h3> : null}
               <button type="button" aria-current={on ? "true" : undefined} onClick={() => pick(k)} className={cn("flex w-full gap-2.5 px-3 py-2.5 text-left text-sm", on && "bg-muted shadow-[inset_3px_0_0_var(--primary)]")}>
                 {renderItem(it, on)}
               </button>
