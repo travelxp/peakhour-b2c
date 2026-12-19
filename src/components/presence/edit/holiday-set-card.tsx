@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { useEditCapabilities, useHolidayAutonomy, useHolidaySet } from "@/hooks/use-presence-edit";
+import { useEditCapabilities, useHolidayAutonomy, useHolidaySet, useWaitingHoliday } from "@/hooks/use-presence-edit";
+import { keepInViewInBrowser } from "@/lib/keep-in-view";
 import { capabilityFor, errorWords, holidayApprovedWords, type ChangeCardData, type HolidayMode } from "@/lib/presence-edit";
 
 const MODE_LABEL: Record<HolidayMode, string> = { off: "Off", ask: "Ask me first", auto: "Send by itself" };
@@ -26,10 +28,15 @@ export function HolidaySetCard({ listingId }: { listingId: string | undefined })
   const [skipped, setSkipped] = useState<Array<{ listingId: string; network: string; message?: string }>>([]);
   const [left, setLeft] = useState<Set<string>>(new Set());
   const [sentNote, setSentNote] = useState<string | null>(null);
-  // Do next links here (#holiday-set); the card draws after its data, so the browser's own jump to the hash has already missed it.
+  const canApprove = caps.data?.can?.approve === true;
+  // Holiday hours already waiting in ANY place (Peakhour prepared them, or a person did), so one approval here sends them all.
+  const waiting = useWaitingHoliday(canApprove);
+  // Do next links here (#holiday-set). The card draws after its data and the cards around it settle later still, so keep it in view for a moment.
   const ready = !auto.isPending;
   useEffect(() => {
-    if (ready && typeof window !== "undefined" && window.location.hash === "#holiday-set") document.getElementById("holiday-set")?.scrollIntoView({ block: "start" });
+    if (!ready || typeof window === "undefined" || window.location.hash !== "#holiday-set") return;
+    const el = document.getElementById("holiday-set");
+    return el ? keepInViewInBrowser(el) : undefined;
   }, [ready]);
 
   if (auto.isPending) return <Card className="p-4 text-sm text-muted-foreground" aria-busy="true">Loading holiday hours settings...</Card>;
@@ -42,7 +49,9 @@ export function HolidaySetCard({ listingId }: { listingId: string | undefined })
     );
   }
   const { mode, canSet } = auto.data;
-  const chosen = (items ?? []).filter((i) => !left.has(i.id));
+  // what can be approved here: what is waiting in every place, plus the set just prepared (each once)
+  const shown = [...new Map([...(waiting.data ?? []), ...(items ?? [])].map((i) => [i.id, i])).values()];
+  const chosen = shown.filter((i) => !left.has(i.id));
   // The network's name for the sentence: said only when every chosen place is on the same network.
   const labels = [...new Set(chosen.map((i) => capabilityFor(caps.data, i.network)?.label ?? ""))];
   const networkLabel = labels.length === 1 && labels[0] ? labels[0] : "the network";
@@ -90,11 +99,23 @@ export function HolidaySetCard({ listingId }: { listingId: string | undefined })
       ) : null}
       {set.prepare.isError ? <p role="alert" className="text-sm text-destructive">{errorWords(set.prepare.error)}</p> : null}
 
-      {items !== null && items.length === 0 ? <p className="text-sm text-muted-foreground">Nothing is waiting for your approval from this set.</p> : null}
-      {items !== null && items.length > 0 ? (
+      {!canApprove ? (
+        <p className="text-sm text-muted-foreground">
+          Only an owner or admin can approve holiday hours. See what is waiting in <Link className="underline" href="/dashboard/presence/requests">Requests</Link>.
+        </p>
+      ) : null}
+      {canApprove && waiting.isError ? (
+        <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+          We could not read the holiday hours waiting for approval. This is a problem loading them, not an empty list.
+          <Button size="sm" variant="outline" onClick={() => void waiting.refetch()}>Try again</Button>
+        </p>
+      ) : null}
+      {canApprove && waiting.isPending ? <p className="text-sm text-muted-foreground" aria-busy="true">Loading the holiday hours waiting for approval...</p> : null}
+      {canApprove && !waiting.isPending && !waiting.isError && shown.length === 0 ? <p className="text-sm text-muted-foreground">No holiday hours are waiting for your approval.</p> : null}
+      {canApprove && shown.length > 0 ? (
         <div className="space-y-2">
           <ul className="flex flex-col gap-1 text-sm" aria-label="Places in this holiday set">
-            {items.map((i) => (
+            {shown.map((i) => (
               <li key={i.id}>
                 <label className="flex items-center gap-2">
                   <input type="checkbox" checked={!left.has(i.id)} onChange={(e) => setLeft((s) => { const n = new Set(s); if (e.target.checked) n.delete(i.id); else n.add(i.id); return n; })} />
@@ -111,6 +132,7 @@ export function HolidaySetCard({ listingId }: { listingId: string | undefined })
                 onSuccess: (r) => {
                   setSentNote(holidayApprovedWords(r.results, networkLabel));
                   setItems(null);
+                  setLeft(new Set());
                 },
               })
             }

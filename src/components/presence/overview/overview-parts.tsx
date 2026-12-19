@@ -15,6 +15,8 @@ import {
   replyTimeWords,
   shopsBehind,
   tileDelta,
+  answerScope,
+  scopedHref,
   type FigureKey,
   type OverviewPart,
   type OverviewTopic,
@@ -180,8 +182,8 @@ export function ReputationCard({ o, onRetry }: { o: PresenceOverviewResponse; on
         <h2 className="text-base font-semibold">Reputation</h2>
         <span className="text-micro text-muted-foreground">{partFailed(o, "reviews") ? "reviews could not be read" : head}</span>
       </div>
-      {partFailed(o, "reviews", "reputation") ? <ErrorState what="your review figures" onRetry={onRetry} /> : null}
-      {!partFailed(o, "reputation") && r ? (
+      {partFailed(o, "reviews", "reputation", "summary") ? <ErrorState what="your review figures" onRetry={onRetry} /> : null}
+      {!partFailed(o, "reputation", "summary") && r ? (
         r.medianReplyMs !== null ? (
           <div className="flex items-start justify-between gap-3 text-sm">
             <span>
@@ -199,11 +201,9 @@ export function ReputationCard({ o, onRetry }: { o: PresenceOverviewResponse; on
           {topics.praise.length ? <p className="text-sm"><b className="font-medium">What people praise</b><span className="block text-micro text-muted-foreground">{themeWords(topics.praise)}</span></p> : null}
           {topics.complaints.length ? <p className="text-sm"><b className="font-medium">What people complain about</b><span className="block text-micro text-muted-foreground">{themeWords(topics.complaints)}</span></p> : null}
         </>
-      ) : partFailed(o, "summary") ? (
-        <p role="alert" className="text-micro text-destructive">The themes in your reviews could not be read.</p>
       ) : null}
       <Button asChild size="sm" variant="outline" className="self-start">
-        <Link href={REVIEWS}>Open reviews</Link>
+        <Link href={scopedHref(REVIEWS, answerScope(o))}>Open reviews</Link>
       </Button>
     </section>
   );
@@ -220,7 +220,7 @@ export function DidCard({ o, onRetry, windowLabel }: { o: PresenceOverviewRespon
           {windowLabel} · <Link className="underline" href="/dashboard/activity">Open Activity</Link>
         </span>
       </div>
-      {partFailed(o, "did", "reputation") && !o.did ? (
+      {partFailed(o, "did", "reputation", "summary") && !o.did ? (
         <ErrorState what="what Peakhour did" onRetry={onRetry} />
       ) : rows.length === 0 ? (
         <p className="text-sm text-muted-foreground">Nothing yet in this window. Replies, posts and holiday hours Peakhour handles show up here.</p>
@@ -234,6 +234,7 @@ export function DidCard({ o, onRetry, windowLabel }: { o: PresenceOverviewRespon
           ))}
         </ul>
       )}
+      {o.did && partFailed(o, "did") ? <p role="alert" className="text-micro text-destructive">Posts, holiday hours and spam counts could not be read, so they are left out.</p> : null}
     </section>
   );
 }
@@ -260,7 +261,7 @@ export function UncoveredWords({ o }: { o: PresenceOverviewResponse }) {
         ))}
       </ul>
       <Button asChild size="sm" variant="outline" className="self-start">
-        <Link href="/dashboard/presence/listing#edit-listing">Improve description</Link>
+        <Link href={scopedHref(LISTING, answerScope(o), "edit-listing")}>Improve description</Link>
       </Button>
     </div>
   );

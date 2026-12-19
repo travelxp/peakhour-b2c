@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allShopsLabel, daysNote, didRows, pickedPlace, replySpeed, replyTimeWords, shopsBehind, tileDelta, type FigureTotal } from "./presence-overview";
+import { answerScope, scopedHref, allShopsLabel, daysNote, didRows, pickedPlace, replySpeed, replyTimeWords, shopsBehind, tileDelta, type FigureTotal } from "./presence-overview";
 import { laterToastOf, laterWordOf } from "./do-next-words";
 
 const kochi = { locationName: "locations/1", title: "Kochi" };
@@ -57,10 +57,13 @@ describe("what Peakhour did", () => {
     expect(rows[0]!.title).toContain("1 sent by itself");
     expect(rows[0]!.detail).toBe("Median reply 6 hours");
   });
-  it("counts saved replies from the summary, and an older answer without it still reads", () => {
-    expect(didRows({ ...did, repliesFromSaved: 3 }, null)[0]!.title).toContain("3 from a saved reply");
+  it("says whole sentences: how many were published, how they were sent, and the drafts waiting", () => {
+    expect(didRows({ ...did, repliesFromSaved: 3 }, null)[0]!.title).toBe("4 review replies were published (1 sent by itself, 3 from a saved reply), 2 replies drafted for you to check");
     expect(didRows(did, null)[0]!.title).not.toContain("saved reply");
-    expect(didRows({ ...did, repliesPublished: 0, repliesDrafted: 0, repliesByItself: 0, postsPublished: 0, repliesFromSaved: 2 }, null)).toHaveLength(1);
+    expect(didRows({ ...did, repliesPublished: 0, repliesByItself: 0 }, null)[0]!.title).toBe("2 replies drafted for you to check");
+  });
+  it("never makes a row from a fragment: sent-by-itself or saved counts with nothing published say nothing", () => {
+    expect(didRows({ ...did, repliesPublished: 0, repliesDrafted: 0, repliesByItself: 2, postsPublished: 0, repliesFromSaved: 2 }, null)).toEqual([]);
   });
   it("is empty when nothing happened", () => expect(didRows({ ...did, repliesPublished: 0, repliesDrafted: 0, repliesByItself: 0, postsPublished: 0 }, null)).toEqual([]));
 });
@@ -134,5 +137,17 @@ describe("an older api that sends no `change`", () => {
     const old = { current: 120, prior: 100, days: { window: 28, current: 28, prior: 28 }, byShop: [], left: [], missingDays: [] };
     expect(tileDelta(old as never, true, "vs")).toMatchObject({ value: "20%" });
     expect(daysNote(old as never)).toBeNull();
+  });
+});
+
+describe("links keep the shop and the network", () => {
+  it("builds the query from the scope and puts the anchor last", () => {
+    expect(scopedHref("/dashboard/presence/listing", { location: "locations/2", network: "net" }, "edit-listing")).toBe("/dashboard/presence/listing?location=locations%2F2&network=net#edit-listing");
+    expect(scopedHref("/dashboard/presence/reviews", {})).toBe("/dashboard/presence/reviews");
+  });
+  it("an answer about one shop names it; an answer about every shop names none", () => {
+    const place = { locationName: "locations/2", title: "B" } as never;
+    expect(answerScope({ scope: "place", places: [place], network: { key: "net", label: "N" } })).toEqual({ location: "locations/2", network: "net" });
+    expect(answerScope({ scope: "all", places: [place, place], network: { key: "net", label: "N" } })).toEqual({ location: undefined, network: "net" });
   });
 });

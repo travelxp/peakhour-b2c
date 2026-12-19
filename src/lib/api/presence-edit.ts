@@ -37,6 +37,9 @@ export const presenceEditApi = {
     return { items: mergeChanges(open.items, history.items) };
   },
 
+  /** Every open change of the business (every place), for the holiday set card. */
+  openChanges: () => api.get<{ items: ChangeCardData[] }>("/v1/presence/changes?status=open&limit=200"),
+
   propose: (body: ProposeBody) =>
     api.post<{ items: ChangeCardData[]; notChecked: Array<{ id: string; code: string; message: string }> }>("/v1/presence/changes", body),
 

@@ -155,13 +155,17 @@ export interface DidRow {
 export function didRows(d: NonNullable<PresenceOverviewResponse["did"]>, medianReplyMs: number | null): DidRow[] {
   const rows: DidRow[] = [];
   const published = d.repliesPublished;
-  if (published > 0 || d.repliesDrafted > 0 || (d.repliesFromSaved ?? 0) > 0) {
-    const bits: string[] = [];
-    if (published > 0) bits.push(`${published} ${plural(published, "review reply was", "review replies were")} published`);
-    if (d.repliesByItself > 0) bits.push(`${d.repliesByItself} sent by itself`);
-    if ((d.repliesFromSaved ?? 0) > 0) bits.push(`${d.repliesFromSaved} from a saved reply`);
-    if (d.repliesDrafted > 0) bits.push(`${d.repliesDrafted} ${plural(d.repliesDrafted, "reply", "replies")} drafted for you to check`);
-    rows.push({ key: "replies", title: bits.join(", "), ...(medianReplyMs !== null ? { detail: `Median reply ${replyTimeWords(medianReplyMs)}` } : {}) });
+  if (published > 0 || d.repliesDrafted > 0) {
+    // always whole sentences: how many were published (with how they were sent in brackets), and how many drafts wait for a person
+    const parts: string[] = [];
+    if (published > 0) {
+      const how: string[] = [];
+      if (d.repliesByItself > 0) how.push(`${d.repliesByItself} sent by itself`);
+      if ((d.repliesFromSaved ?? 0) > 0) how.push(`${d.repliesFromSaved} from a saved reply`);
+      parts.push(`${published} ${plural(published, "review reply was", "review replies were")} published${how.length ? ` (${how.join(", ")})` : ""}`);
+    }
+    if (d.repliesDrafted > 0) parts.push(`${d.repliesDrafted} ${plural(d.repliesDrafted, "reply", "replies")} drafted for you to check`);
+    rows.push({ key: "replies", title: parts.join(", "), ...(medianReplyMs !== null ? { detail: `Median reply ${replyTimeWords(medianReplyMs)}` } : {}) });
   }
   if (d.postsPublished > 0) rows.push({ key: "posts", title: `Published ${d.postsPublished} ${plural(d.postsPublished, "update", "updates")} on your profile` });
   if (d.holidayHoursPrepared > 0) rows.push({ key: "holiday", title: `Prepared holiday hours ${d.holidayHoursPrepared === 1 ? "once" : `${d.holidayHoursPrepared} times`}` });
@@ -169,6 +173,18 @@ export function didRows(d: NonNullable<PresenceOverviewResponse["did"]>, medianR
   if (d.bestOutcome) rows.push({ key: "outcome", title: d.bestOutcome.text });
   return rows;
 }
+
+/** A Presence page link that keeps the place and the network this page is about (a link to Reviews or Listing from one shop must open THAT shop). */
+export function scopedHref(path: string, s: { location?: string | null | undefined; network?: string | null | undefined }, hash?: string): string {
+  const q = new URLSearchParams();
+  if (s.location) q.set("location", s.location);
+  if (s.network) q.set("network", s.network);
+  const qs = q.toString();
+  return `${path}${qs ? `?${qs}` : ""}${hash ? `#${hash}` : ""}`;
+}
+
+/** The place an answer is about, for links: the one shop's name, or none when it covers every shop. */
+export const answerScope = (o: Pick<PresenceOverviewResponse, "scope" | "places" | "network">): { location: string | undefined; network: string } => ({ location: o.scope === "place" ? o.places[0]?.locationName : undefined, network: o.network.key });
 
 /** "All 3 shops" in the switcher. */
 export const allShopsLabel = (n: number): string => `All ${n} shops`;

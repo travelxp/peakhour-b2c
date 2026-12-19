@@ -110,6 +110,9 @@ export interface UncoveredWordsResponse { state: "ready" | "no_answer" | "locati
 
 export type RequestGroupId = "needs_you" | "with_network" | "live" | "not_sent" | "network_changed" | "replaced";
 
+/** The holiday-hours changes still waiting for a person (nothing sent yet), across every place. */
+export const waitingHolidayChanges = (items: readonly ChangeCardData[]): ChangeCardData[] => items.filter((i) => i.field === "specialHours" && (i.status === "proposed" || i.status === "validated"));
+
 /** `GET /v1/presence/changes` item (the api's `view`). */
 export interface ChangeCardData {
   id: string;
