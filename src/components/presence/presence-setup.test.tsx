@@ -37,7 +37,7 @@ function draw(view: SetupView | null, read: VerificationRead | null = null, scop
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   if (view) qc.setQueryData(presenceSetupKey("net_a"), view);
   if (read) qc.setQueryData(presenceSetupVerificationKey("net_a"), { verification: read });
-  return renderToStaticMarkup(createElement(QueryClientProvider, { client: qc }, createElement(PresenceSetupGate, { scope: scope(scopeNet) }, createElement("p", null, "THE OVERVIEW"))));
+  return renderToStaticMarkup(createElement(QueryClientProvider, { client: qc }, createElement(PresenceSetupGate as never, { scope: scope(scopeNet) } as never, createElement("p", null, "THE OVERVIEW"))));
 }
 
 describe("the gate on the Overview", () => {
