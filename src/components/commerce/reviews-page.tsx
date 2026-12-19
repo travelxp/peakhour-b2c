@@ -7,6 +7,7 @@ import { Progress } from "@/components/ui/progress";
 import { Textarea } from "@/components/ui/textarea";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
 import { PriceButton } from "@/components/console/price-button";
+import { SavedReplyPicker, appendReply } from "@/components/inbox/saved-reply-picker";
 import { QueueSplit } from "@/components/console/queue-split";
 import { StatusPill } from "@/components/console/status-pill";
 import { Tile, TileGrid } from "@/components/console/tile";
@@ -14,7 +15,7 @@ import { Toolbar } from "@/components/console/toolbar";
 import { CommerceGate, ConnectStore, isNoStore } from "@/components/commerce/commerce-states";
 import { useWindow } from "@/components/console/window-picker";
 import { usePublishReply, useReviewDone, useReviewsWindow } from "@/hooks/use-commerce-console";
-import { publishStance, refusalSentence, sharePct, tileDeltaOf, windowWords, type ReviewsWindow } from "@/lib/api/commerce-console";
+import { promiseList, promisesOfRefusal, publishStance, refusalSentence, reviewSourcesLine, sharePct, tileDeltaOf, windowWords, type ReviewsWindow } from "@/lib/api/commerce-console";
 import { useCommercePrice } from "@/hooks/use-commerce-price";
 import { useOrgRole } from "@/hooks/use-autonomy-page";
 import { ROLE_REASON } from "@/lib/autonomy";
@@ -51,6 +52,7 @@ function ReviewsBody() {
   const items = list.data?.items;
   const counts = useMemo(() => reviewCounts(items ?? []), [items]);
   const rows = useMemo(() => filterReviews(items ?? [], filter, q), [items, filter, q]);
+  const sources = useMemo(() => reviewSourcesLine((items ?? []).map((r) => r.source)), [items]);
 
   if (summary.isPending) return <LoadingState shape="tiles" label="Loading your product reviews" />;
   if (!summary.data) {
@@ -69,6 +71,11 @@ function ReviewsBody() {
         <TopIssues s={s} />
         <WhatShoppersSay s={s} />
       </div>
+      {sources && (
+        <p className="rounded-lg border bg-card px-3 py-2 text-sm text-muted-foreground" data-testid="review-source-banner">
+          These reviews are read from <b className="font-semibold text-foreground">{sources}</b>. Peakhour drafts the reply; you post it there, then press I posted it myself.
+        </p>
+      )}
       <Toolbar
         chips={[
           { key: "needs_reply", label: "Needs a reply", count: items ? counts.needs_reply : "?" },
@@ -230,12 +237,29 @@ function ReviewDetail({ review }: { review: ReviewListItem }) {
   const stored = fresh ?? review.responseDraft;
   const [text, setText] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
+  // "I allow this": the merchant has read what the reply promises and will keep it. Any change to the words takes it back.
+  const [allowed, setAllowed] = useState(false);
   const shown = text ?? stored ?? "";
   const published = review.responseStatus === "published";
   const publish = usePublishReply();
   const done = useReviewDone();
   // C5, C6: see `publishStance`.
   const { mayPublish, cannotPost } = publishStance(useOrgRole(), publish.error);
+  // What the reply promises: the api's read of the stored or fresh draft; for words edited here, the api's read at publish (it refuses and says what).
+  const promises = published ? [] : text === null ? (fresh !== null ? draft.data?.promises : review.promises) ?? [] : promisesOfRefusal(publish.error);
+  const flagged = promises.length > 0 && !allowed;
+  const change = (next: string) => {
+    setText(next);
+    setAllowed(false);
+    publish.reset();
+  };
+  const insertSaved = (body: string): boolean => {
+    const r = appendReply(shown, body, 20000);
+    if (!r.fitted) return false;
+    change(r.text);
+    setEditing(true);
+    return true;
+  };
 
   const copy = async () => {
     try {
@@ -261,10 +285,21 @@ function ReviewDetail({ review }: { review: ReviewListItem }) {
           </div>
         ) : shown ? (
           <div className="rounded-lg border border-primary px-3 py-2 text-sm">
-            {editing ? <Textarea aria-label="Edit the reply" rows={5} value={shown} onChange={(e) => setText(e.target.value)} /> : <p className="whitespace-pre-wrap">{shown}</p>}
+            {editing ? <Textarea aria-label="Edit the reply" rows={5} value={shown} onChange={(e) => change(e.target.value)} /> : <p className="whitespace-pre-wrap">{shown}</p>}
             <small className="mt-1 block text-micro text-muted-foreground">Draft by Peakhour · edit before you use it</small>
           </div>
         ) : null}
+        {flagged && (
+          <div role="alert" className="flex flex-col gap-1.5 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm" data-testid="promise-flag">
+            <p>
+              <b className="font-semibold">This reply promises {promiseList(promises)}.</b> Peakhour never promises anything for you. Edit it, or confirm you will keep the promise.
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              <Button size="sm" variant="outline" onClick={() => setEditing(true)}>Edit</Button>
+              <Button size="sm" variant="outline" onClick={() => setAllowed(true)}>I allow this</Button>
+            </div>
+          </div>
+        )}
       </div>
       {!published && (
         <div className="flex flex-wrap items-center gap-1.5">
@@ -276,12 +311,14 @@ function ReviewDetail({ review }: { review: ReviewListItem }) {
             disabled={draft.isPending}
             onClick={() => {
               setText(null);
+              setAllowed(false);
               setEditing(false);
               draft.mutate(review.id, { onError: () => toast.error("Couldn't draft a reply", { description: "You were not charged. Try again." }) });
             }}
           >
             {draft.isPending ? "Drafting…" : shown ? "Draft again" : "Draft reply"}
           </PriceButton>
+          <SavedReplyPicker channel={review.source ?? "other"} label="Use a saved reply · free" draft={shown} disabled={draft.isPending} onInsert={insertSaved} />
           {shown && <Button variant="outline" size="sm" onClick={() => void copy()}>Copy reply</Button>}
         </div>
       )}
@@ -291,7 +328,7 @@ function ReviewDetail({ review }: { review: ReviewListItem }) {
             {cannotPost ? (
               <Button size="sm" onClick={() => void copy()}>Copy the reply</Button>
             ) : (
-              <Button size="sm" disabled={!mayPublish || publish.isPending} title={mayPublish ? undefined : ROLE_REASON.editor} onClick={() => publish.mutate(review.id)}>{publish.isPending ? "Publishing…" : "Publish reply"}</Button>
+              <Button size="sm" disabled={!mayPublish || publish.isPending || flagged} title={mayPublish ? (flagged ? "Edit the promise out, or press I allow this first." : undefined) : ROLE_REASON.editor} onClick={() => publish.mutate({ reviewId: review.id, ...(text !== null ? { reply: text } : {}), confirmPromises: allowed })}>{publish.isPending ? "Publishing…" : "Publish reply"}</Button>
             )}
             <Button
               size="sm"
@@ -303,7 +340,7 @@ function ReviewDetail({ review }: { review: ReviewListItem }) {
             </Button>
           </div>
           {!mayPublish && !cannotPost && <p className="text-micro text-muted-foreground">{ROLE_REASON.editor}</p>}
-          {publish.isError && <p role="alert" className="text-micro text-muted-foreground">{refusalSentence(publish.error, "Peakhour cannot post this reply to your store. Copy it and paste it under the review, then press I posted it myself.")}</p>}
+          {publish.isError && promisesOfRefusal(publish.error).length === 0 && <p role="alert" className="text-micro text-muted-foreground">{refusalSentence(publish.error, "Peakhour cannot post this reply to your store. Copy it and paste it under the review, then press I posted it myself.")}</p>}
         </div>
       )}
     </section>
