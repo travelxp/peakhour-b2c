@@ -282,6 +282,7 @@ const OUTSIDE_WHY: Record<string, string> = {
   no_peaks: "You do not have enough Peaks to read them. Add Peaks, then it tries again tomorrow.",
   price_missing: "The price of reading them is not set yet. It tries again tomorrow.",
   provider_error: "It tries again tomorrow.",
+  internal_error: "Peakhour couldn't save your {app} posts. We'll try again tomorrow.",
 };
 
 /** The line shown when reading the posts made outside Peakhour failed: never "no posts". Null when the read did not fail. */

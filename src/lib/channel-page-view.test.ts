@@ -158,6 +158,7 @@ describe("posts made outside Peakhour (lane NP)", () => {
     expect(f.why).not.toContain("Last read");
     expect(outsideFailure("Instagram", { state: "failed", reason: "throttled", lastOkAt: "2026-12-12T08:00:00.000Z" })!.why).toMatch(/Last read 12 Dec\.$/);
     expect(outsideFailure("X", { state: "failed", reason: "something_new", lastOkAt: null })!.why).toBe("It tries again tomorrow.");
+    expect(outsideFailure("Instagram", { state: "failed", reason: "internal_error", lastOkAt: null })!.why).toBe("Peakhour couldn't save your Instagram posts. We'll try again tomorrow.");
   });
   it("the footnote follows the read: LinkedIn, off, waiting, normal", () => {
     expect(postsFootnote("linkedin", "LinkedIn", null)).toBe("Posts from your LinkedIn Pages.");
