@@ -10,7 +10,8 @@ import { DidCard, FigureTiles, PlaceSwitcher, ReputationCard, ShopsTable } from 
 import { ListingScoreCard } from "@/components/presence/listing-score-card";
 import { SearchTermsSection } from "@/components/presence/search-terms-section";
 import { PresenceFrame } from "@/components/presence/presence-frame";
-import { useDoNext, useJobActions } from "@/hooks/use-do-next";
+import { useDoNext } from "@/hooks/use-do-next";
+import { useJobActions } from "@/hooks/use-job-actions";
 import { useListingQuery } from "@/hooks/use-presence-listing";
 import { useLocale } from "@/hooks/use-locale";
 import { usePresenceOverview } from "@/hooks/use-presence-overview";

@@ -11,7 +11,8 @@ import { DiscoveryProgressStrip } from "@/components/dashboard/discovery-progres
 import { useAuth } from "@/providers/auth-provider";
 import { api } from "@/lib/api";
 import { useAnalyticsInsights } from "@/hooks/use-analytics-insights";
-import { useDoNext, useHomeIdeas, useHomeSetup, useJobActions } from "@/hooks/use-do-next";
+import { useDoNext, useHomeIdeas, useHomeSetup } from "@/hooks/use-do-next";
+import { useJobActions } from "@/hooks/use-job-actions";
 import { useHomeTiles } from "@/hooks/use-home-tiles";
 import { useHomeViews } from "@/hooks/use-content-views";
 import { useWorkLogSummary } from "@/hooks/use-work-log";
