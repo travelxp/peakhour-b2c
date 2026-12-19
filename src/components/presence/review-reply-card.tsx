@@ -300,7 +300,7 @@ export function PresenceReviewReply({ item, onChanged }: { item: InboxItem | Que
         )}
       </div>
 
-      {queued ? <AutoReplyNote item={queued} disabled={sending} onUse={(words) => { if (!insert(words)) toast.error("The thank-you doesn't fit. Shorten your reply first."); }} /> : null}
+      {queued ? <AutoReplyNote item={queued} disabled={sending} onEdit={(words) => { if (!insert(words)) toast.error("The thank-you doesn't fit. Shorten your reply first."); }} onSend={(words) => { if (insert(words)) setConfirming(true); else toast.error("The thank-you doesn't fit. Shorten your reply first."); }} /> : null}
 
       {/* The reply on the listing, or waiting for the network's check. */}
       {state.published && (

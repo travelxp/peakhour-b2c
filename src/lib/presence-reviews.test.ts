@@ -32,6 +32,8 @@ describe("the thank-you note", () => {
   it("shows every state a person could act on, and nothing for a skipped one", () => {
     expect(autoReplyView(undefined, NOW, undefined)).toBe("none");
     expect(autoReplyView({ state: "skipped", source: "saved" }, NOW, undefined)).toBe("none");
+    // a dropped thank-you that was paid for says so, even after a person replied
+    expect(autoReplyView({ state: "skipped", source: "written", peaks: 5, text: "x", heldReason: "answered_elsewhere" }, NOW, "Mine")).toBe("dropped");
     expect(autoReplyView({ state: "ready", source: "written", text: "x" }, NOW, undefined)).toBe("ready");
     expect(autoReplyView({ state: "held", source: "written", heldReason: "has_link" }, NOW, undefined)).toBe("held");
     expect(autoReplyView({ state: "held", source: "written", heldReason: "unconfirmed", text: "x" }, NOW, undefined)).toBe("unconfirmed");
@@ -76,11 +78,12 @@ describe("autonomy", () => {
     expect(modeAllowed("ask", a({ canChoose: true, writtenPeaks: null, source: "saved" }))).toBe(true);
     expect(modeAllowed("off", a({ writtenPeaks: null }))).toBe(true);
   });
-  it("the price is the rate card's exact number in Peaks, and no price says so", () => {
+  it("the price is the rate card's, shown to the nearest 5, and no price says so", () => {
     expect(writtenPriceLine(5)).toBe("5 Peaks for each reply it writes.");
-    // the exact rate-card number, the one the api charges: never rounded to 5
-    expect(writtenPriceLine(12)).toBe("12 Peaks for each reply it writes.");
-    expect(writtenPriceLine(7.5)).toBe("7.5 Peaks for each reply it writes.");
+    // Peaks are shown to the nearest 5, whatever the card holds
+    expect(writtenPriceLine(12)).toBe("10 Peaks for each reply it writes.");
+    expect(writtenPriceLine(7.5)).toBe("10 Peaks for each reply it writes.");
+    expect(writtenPriceLine(1250)).toBe("1,250 Peaks for each reply it writes.");
     expect(writtenPriceLine(null)).toMatch(/not available/);
     expect(writtenPriceLine(0)).toBe("Free.");
     expect(modeSummary("ask", "written", 0)).toMatch(/\(free\)/);

@@ -9,7 +9,8 @@ import { StatusPill } from "@/components/console/status-pill";
 import { ApiError } from "@/lib/api";
 import { presenceApi } from "@/lib/api/presence";
 import { savedRepliesApi } from "@/lib/api/saved-replies";
-import { autoReplyView, heldWords, similarLine, supportLine, triagePills, type QueueReview } from "@/lib/presence-reviews";
+import { useNow } from "@/hooks/use-now";
+import { autoReplyView, heldWords, shownPeaks, similarLine, supportLine, triagePills, type QueueReview } from "@/lib/presence-reviews";
 
 /** Markup only. The words and rules are in `lib/presence-reviews.ts`. Everything here is about one review in the Presence Reviews queue. */
 
@@ -38,16 +39,20 @@ export function ReviewBadges({ item }: { item: QueueReview }) {
   );
 }
 
-/** A thank-you Peakhour wrote (Ask me first), one it held, or one it sent. "Use it" puts the words in the box; the person still presses Publish. */
-export function AutoReplyNote({ item, onUse, disabled }: { item: QueueReview; onUse: (text: string) => void; disabled?: boolean }) {
-  // the time is read once when the card opens, so the note does not change under a render
-  const [now] = useState(() => Date.now());
+/**
+ * The thank-you record on a review, in words that match what the api does. Peakhour never sends a doubtful one again by itself: a reply that is ready, that may not have gone out, or that did not go through is shown
+ * with its words and a Send button, and a press goes through the normal publish (with its confirm box). What a dropped one cost is said, so the Peaks are explained.
+ */
+export function AutoReplyNote({ item, onSend, onEdit, disabled }: { item: QueueReview; onSend: (text: string) => void; onEdit: (text: string) => void; disabled?: boolean }) {
+  const now = useNow();
   const a = item.review.autoReply;
   const view = autoReplyView(a, now, item.review.replyPublished);
   if (!a || view === "none") return null;
+  const cost = a.peaks && a.peaks > 0 ? ` It cost ${shownPeaks(a.peaks)} Peaks.` : "";
+  const box = "mt-2 rounded-md border bg-muted/40 p-2 text-xs";
   if (view === "writing") {
     return (
-      <div className="mt-2 rounded-md border bg-muted/40 p-2 text-xs">
+      <div className={box}>
         <p className="font-medium">Peakhour is writing a thank-you</p>
         <p className="mt-0.5 text-muted-foreground">Nothing has been sent.</p>
       </div>
@@ -55,45 +60,55 @@ export function AutoReplyNote({ item, onUse, disabled }: { item: QueueReview; on
   }
   if (view === "stalled") {
     return (
-      <div className="mt-2 rounded-md border bg-muted/40 p-2 text-xs">
+      <div className={box}>
         <p className="font-medium">A thank-you did not finish</p>
-        <p className="mt-0.5 text-muted-foreground">Nothing was sent. Peakhour will try again, or you can reply yourself.</p>
+        <p className="mt-0.5 text-muted-foreground">Nothing was sent. You can reply yourself below.</p>
       </div>
     );
   }
-  if (view === "unconfirmed") {
+  if (view === "dropped") {
     return (
-      <div className="mt-2 rounded-md border bg-muted/40 p-2 text-xs">
-        <p className="font-medium">Peakhour is checking whether a thank-you went out</p>
-        <p className="mt-0.5 text-muted-foreground">It will not send a second one. If you would rather reply yourself, write it below.</p>
+      <div className={box}>
+        <p className="font-medium">Peakhour wrote a thank-you and did not send it</p>
+        <p className="mt-0.5 text-muted-foreground">{heldWords(a.heldReason)}{cost}</p>
+        {a.text ? <p className="mt-0.5 whitespace-pre-wrap text-muted-foreground">{a.text}</p> : null}
       </div>
     );
   }
-  if (a.state === "sent") {
+  if (view === "sent") {
     return (
       <div className="mt-2 rounded-md border border-success/30 bg-success/5 p-2 text-xs">
         <p className="font-medium">Peakhour sent this thank-you</p>
-        <p className="mt-0.5 text-muted-foreground">It is in your work log. To change it, edit the reply below and update it.</p>
+        <p className="mt-0.5 text-muted-foreground">It is in your work log.{cost} To change it, edit the reply below and update it.</p>
       </div>
     );
   }
   if (view === "held") {
     return (
-      <div className="mt-2 rounded-md border bg-muted/40 p-2 text-xs">
+      <div className={box}>
         <p className="font-medium">Peakhour held a thank-you for you</p>
-        <p className="mt-0.5 text-muted-foreground">{heldWords(a.heldReason)} Nothing was sent.</p>
+        <p className="mt-0.5 text-muted-foreground">{heldWords(a.heldReason)} Nothing was sent.{cost}</p>
+        {a.text ? <p className="mt-0.5 whitespace-pre-wrap text-muted-foreground">{a.text}</p> : null}
       </div>
     );
   }
+  // ready, or possibly sent (unconfirmed): the words and a Send button
+  const title = view === "unconfirmed" ? "Peakhour could not tell whether a thank-you went out" : a.heldReason === "did_not_go_through" ? "A thank-you did not go through" : "A thank-you is ready for you";
   return (
     <div className="mt-2 rounded-md border border-primary/30 bg-primary/5 p-2 text-xs">
-      <p className="font-medium">A thank-you is ready for you</p>
+      <p className="font-medium">{title}</p>
+      {view === "unconfirmed" ? <p className="mt-0.5 text-muted-foreground">If it is not on your listing, you can send it. Peakhour will not send it again by itself.{cost}</p> : cost ? <p className="mt-0.5 text-muted-foreground">{cost.trim()}</p> : null}
       {a.text ? <p className="mt-0.5 whitespace-pre-wrap text-muted-foreground">{a.text}</p> : null}
-      {a.heldReason ? <p className="mt-0.5 text-muted-foreground">{heldWords(a.heldReason)}</p> : null}
+      {a.heldReason && view !== "unconfirmed" && a.heldReason !== "did_not_go_through" ? <p className="mt-0.5 text-muted-foreground">{heldWords(a.heldReason)}</p> : null}
       {a.text ? (
-        <Button size="sm" variant="outline" className="mt-1.5 h-7 px-2 text-xs" disabled={disabled} onClick={() => onUse(a.text ?? "")}>
-          Use it
-        </Button>
+        <span className="mt-1.5 flex flex-wrap gap-1.5">
+          <Button size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={disabled} onClick={() => onSend(a.text ?? "")}>
+            Send
+          </Button>
+          <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" disabled={disabled} onClick={() => onEdit(a.text ?? "")}>
+            Edit first
+          </Button>
+        </span>
       ) : null}
     </div>
   );

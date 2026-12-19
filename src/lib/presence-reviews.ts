@@ -4,6 +4,7 @@
  * No network is named here: a place and its words arrive on the row.
  */
 import type { InboxItem } from "@/lib/api/inbox";
+import { formatPeaks } from "@/lib/pricing";
 
 export type ReviewGroup = "careful" | "quick" | "replied" | "spam";
 export type ReviewFilter = "waiting" | "replied" | "low" | "all";
@@ -29,12 +30,14 @@ export interface AutoReplyRecord {
   at?: string;
 }
 
-export type AutoReplyView = "none" | "ready" | "sent" | "held" | "writing" | "stalled" | "unconfirmed";
+export type AutoReplyView = "none" | "ready" | "sent" | "held" | "writing" | "stalled" | "unconfirmed" | "dropped";
 
 /** Which note a thank-you record gets. Nothing is hidden that the person could act on: a claim that never finished and a send nobody has confirmed both say so. */
 export function autoReplyView(a: AutoReplyRecord | undefined, now: number, replyPublished: string | undefined): AutoReplyView {
-  if (!a || a.state === "skipped") return "none";
+  if (!a) return "none";
   if (a.state === "sent") return "sent";
+  // looked at and not sent: shown only when it cost Peaks, so the charge is explained
+  if (a.state === "skipped") return a.peaks && a.peaks > 0 ? "dropped" : "none";
   // a reply is already live: a thank-you that was waiting is moot
   if (replyPublished && replyPublished.trim() !== "") return "none";
   if (a.state === "held" && a.heldReason === "working") {
@@ -160,7 +163,13 @@ export function heldWords(reason: string | undefined): string {
     case "repeats_opening":
       return "It starts the way one of your last 20 replies did.";
     case "unconfirmed":
-      return "Peakhour could not tell if it was sent, and is checking.";
+      return "Peakhour could not tell whether this was sent. Nothing will be sent again by itself.";
+    case "did_not_go_through":
+      return "It did not go through. Nothing was sent.";
+    case "answered_by_person":
+      return "You replied yourself.";
+    case "no_longer_eligible":
+      return "The review changed while it was being written, so it was not sent.";
     case "answered_elsewhere":
       return "Someone had already replied.";
     case "missing_detail":
@@ -206,11 +215,16 @@ export function modeAllowed(mode: AutonomyMode, a: Pick<ReviewAutonomy, "canChoo
   return a.canChoose && !(a.source === "written" && a.writtenPeaks === null);
 }
 
-/** The price line for the written source: the rate card's own number, the one a send is charged, never rounded. Null: no price, and written replies cannot be switched on. */
+/** Peaks as a person reads them: to the nearest 5 (owner rule), through the shared Peaks formatter. The charge itself is the rate card's number. */
+export function shownPeaks(peaks: number): string {
+  return formatPeaks(Math.max(5, Math.round(peaks / 5) * 5));
+}
+
+/** The price line for the written source, from the rate card's number. Null: no price, and written replies cannot be switched on. */
 export function writtenPriceLine(peaks: number | null): string {
   if (peaks === null) return "The price is not available right now, so written replies cannot be switched on.";
   if (peaks <= 0) return "Free.";
-  return `${peaks} Peaks for each reply it writes.`;
+  return `${shownPeaks(peaks)} Peaks for each reply it writes.`;
 }
 
 export const SOURCE_OPTIONS: ReadonlyArray<{ key: AutonomySource; label: string }> = [
@@ -228,6 +242,6 @@ export const ALWAYS_ASKS: ReadonlyArray<string> = [
 /** The line under the mode, saying what it will do with the choice made. */
 export function modeSummary(mode: AutonomyMode, source: AutonomySource, writtenPeaks: number | null): string {
   if (mode === "off") return "Off. Every review waits for you.";
-  const how = source === "written" ? `written from the review (${writtenPeaks === null ? "price not available" : writtenPeaks <= 0 ? "free" : `${writtenPeaks} Peaks each`})` : "taken from your saved replies (free)";
+  const how = source === "written" ? `written from the review (${writtenPeaks === null ? "price not available" : writtenPeaks <= 0 ? "free" : `${shownPeaks(writtenPeaks)} Peaks each`})` : "taken from your saved replies (free)";
   return mode === "ask" ? `Peakhour will draft thank-yous ${how} and wait for you to send them.` : `Peakhour will send thank-yous ${how} once they pass its checks. Each one is in your work log, and you can edit it afterwards.`;
 }
