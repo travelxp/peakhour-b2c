@@ -13,6 +13,48 @@ export const STUDIO_COPY = {
   /** The page title. The nav label, tab names and description live in nav-copy.ts, the one place the navigation is named. */
   title: "Studio",
 
+  /** The four steps of Studio, shown as a strip on Make, on a creative's previews and on the Shortlist (SM). */
+  steps: {
+    label: "The four steps",
+    done: "done",
+    items: ["Choose what to make", "Describe it, make previews", "Heart the ones you like", "Make the final"],
+    /** Words have no final: three steps, the third is choosing the option. */
+    wordsItems: ["Choose what to make", "Describe it, make options", "Choose the option you like"],
+  },
+
+  /** Make, the guided page (SM): a start, then the brief, then where hearts and finals happen. */
+  make: {
+    description: "Make a picture for a post or an ad in four steps. Start from a product, an idea, or a blank page.",
+    howItWorks:
+      "Previews are quick first looks, priced on the button. Heart the ones you like and they wait in your Shortlist. You only pay for the full-quality final when you make it.",
+    running: (n: number) => `${n} running`,
+    runningId: "studio-running-now",
+    start: {
+      title: "What do you want to make?",
+      label: "What do you want to make?",
+      product: { title: "A product", text: "Uses your real product photo." },
+      idea: { title: "An idea", text: "Ideas from your products and your Content Plan." },
+      scratch: { title: "Start from scratch", text: "Describe any picture. No product or idea needed." },
+      pickStart: "Choose a way to start above.",
+      pickIdea: "Pick an idea above.",
+      pickProduct: "Choose a product above.",
+      chooseProducts: "Choose products",
+      changeProducts: "Change products",
+      chosen: (n: number) => (n === 1 ? "1 product chosen" : `${n} products chosen`),
+    },
+    describe: { title: "Describe it, then make previews" },
+    heart: {
+      title: "Heart the ones you like",
+      text: "Your previews open on their own page in about two minutes. Heart is the only thing to do there: it means keep this one.",
+    },
+    final: {
+      title: "Make the final",
+      text: "Pick the best of your hearted previews in the Shortlist and make the final. It is saved in Drive and added to the post when there is one.",
+      go: "Go to Shortlist",
+      waiting: (n: number) => `· ${n} waiting`,
+    },
+  },
+
   /** S1, Studio home. */
   ideas: {
     intro: "Post ideas for you. Each one says why.",
@@ -69,6 +111,11 @@ export const STUDIO_COPY = {
       title: "Previews are coming soon",
       description:
         "We're getting the picture maker ready. Your ideas, Library and settings work now. We'll tell you the day previews open.",
+    },
+    /** A press with no product while the whole-picture step is not switched on. */
+    noProduct: {
+      title: "Pictures from a description open soon",
+      description: "Add a product to make previews now.",
     },
     chip: "Coming soon",
     backToIdeas: "Back to ideas",
@@ -208,8 +255,12 @@ export const STUDIO_COPY = {
     },
     products: {
       label: "Products",
+      labelImage: "Product in the picture",
+      optional: "Optional",
+      add: "Add a product",
       change: "Change products",
       none: "No product chosen yet",
+      noneImage: "No product. Your picture will come from the description above.",
       noPhoto: "No photo yet",
       addPhoto: "Add a photo",
       smallPhoto: "This photo is small. The picture may look soft. Add a bigger one for a sharper result.",
@@ -222,6 +273,12 @@ export const STUDIO_COPY = {
       placeholderProduct: (product: string) => `Something to say about ${product}`,
       placeholderBlank: "For example: Weekend offer on our best seller",
       counter: (n: number, max: number) => `${n} of ${max}`,
+    },
+    scene: {
+      label: "What should the picture show?",
+      hintProduct: "The setting around your product, for example a wooden table in morning light. Optional.",
+      hintNone: "Describe the whole picture. To show one of your products, add it below so we use its real photo.",
+      placeholder: "For example: a wooden table in morning light",
     },
     language: { label: "Language" },
     shape: {
@@ -243,7 +300,8 @@ export const STUDIO_COPY = {
     savePlan: "Save this plan",
     planSaved: "Plan saved. It's waiting under Saved plans.",
     saveFailed: "We couldn't save your plan. Check your connection and try again.",
-    needsProduct: "Choose a product to start.",
+    needsScene: "Say what the picture should show, or add a product.",
+    needsLine: "Say what the post is about, or add a product.",
     needsPhoto: (title: string) => `Add a photo of ${title} so the picture shows the real one.`,
     loading: "Loading your plan",
     error: { what: "your plan" },

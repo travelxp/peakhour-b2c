@@ -334,9 +334,27 @@ describe("the plan", () => {
     expect(out[0]!.photo!.mediaId).toBe("m-a0");
     expect(out[0]!.title).toBe("Saree");
   });
-  it("a product with no photo blocks the plan and names the product; no product blocks too", () => {
+  it("the plan must say something: picture needs a product or a scene, words a product or a line", () => {
+    const base = { hasPhoto: () => true, titleOf: () => "" };
+    expect(planBlock({ ...base, productIds: [] })).toEqual({ kind: "empty", words: false });
+    expect(planBlock({ ...base, productIds: [], scene: "   " })).toEqual({ kind: "empty", words: false });
+    expect(planBlock({ ...base, productIds: [], line: "A line" })).toEqual({ kind: "empty", words: false }); // a line does not make a picture
+    expect(planBlock({ ...base, productIds: [], scene: "A wooden table" })).toBeNull();
+    expect(planBlock({ ...base, productIds: ["a"] })).toBeNull();
+    expect(planBlock({ ...base, productIds: ["a"], hasPhoto: () => false, titleOf: () => "Saree", scene: "A table" })).toEqual({ kind: "no_photo", productId: "a", title: "Saree" });
+    expect(planBlock({ ...base, words: true, productIds: [] })).toEqual({ kind: "empty", words: true });
+    expect(planBlock({ ...base, words: true, productIds: [], scene: "A table" })).toEqual({ kind: "empty", words: true });
+    expect(planBlock({ ...base, words: true, productIds: [], line: "Weekend offer" })).toBeNull();
+    expect(planBlock({ ...base, words: true, productIds: ["a"], hasPhoto: () => false })).toBeNull();
+  });
+  it("BRIEF_EMPTY from the api reads as the screen's own words", () => {
+    const e = err("VALIDATION_ERROR", 422, "Say what the picture should show, or pick a product.", { reason: "BRIEF_EMPTY" });
+    expect(studioRefusal(e).text).toBe("Say what the picture should show, or add a product.");
+    expect(studioRefusal(e, "That", true).text).toBe("Say what the post is about, or add a product.");
+    expect(studioRefusal(err("VALIDATION_ERROR", 422, "Too long")).text).toBe("Too long");
+  });
+  it("a product with no photo blocks the plan and names the product", () => {
     const has = new Set(["a"]);
-    expect(planBlock({ productIds: [], hasPhoto: () => true, titleOf: () => "" })).toEqual({ kind: "no_product" });
     expect(planBlock({ productIds: ["a", "b"], hasPhoto: (id) => has.has(id), titleOf: (id) => `Title ${id}` })).toEqual({ kind: "no_photo", productId: "b", title: "Title b" });
     expect(planBlock({ productIds: ["a"], hasPhoto: (id) => has.has(id), titleOf: () => "" })).toBeNull();
   });
