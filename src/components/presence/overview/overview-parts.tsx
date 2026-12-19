@@ -61,6 +61,7 @@ export function figureNotes(o: PresenceOverviewResponse): string[] {
 export function FigureTiles({
   o,
   declared,
+  viewsSplit = false,
   compare,
   compareLabel,
   formatNumber,
@@ -69,6 +70,8 @@ export function FigureTiles({
 }: {
   o: PresenceOverviewResponse;
   declared: ReadonlySet<string> | null;
+  /** The network declares the views split, so the Profile views tile may say Maps and Search. */
+  viewsSplit?: boolean;
   compare: boolean;
   compareLabel: string;
   formatNumber: (n: number) => string;
@@ -87,8 +90,8 @@ export function FigureTiles({
           const label = all ? `${t.label}, all ${o.allPlaces.length} shops` : t.label;
           if (total.current === null) return <Tile key={t.key} label={label} na={`${o.network.label} sent no figure for this window`} />;
           const behind = all ? shopsBehind(total, formatNumber) : "";
-          // the Maps and Search words only where the network declares the split (`viewsSplit` is added to `declared` by the page)
-          const one = t.key === "views" && declared?.has("viewsSplit") ? viewsSplitLine(total, "Search and Maps together", formatNumber) : t.one;
+          // the Maps and Search words only where the network declares the split (`viewsSplit` prop)
+          const one = t.key === "views" && viewsSplit ? viewsSplitLine(total, "Search and Maps together", formatNumber) : t.one;
           return <Tile key={t.key} label={label} value={formatNumber(total.current)} delta={tileDelta(total, compare, compareLabel)} source={behind ? (t.key === "views" ? `${one}. ${behind}` : behind) : one} />;
         })}
       </TileGrid>

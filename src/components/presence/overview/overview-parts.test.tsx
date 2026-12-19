@@ -35,8 +35,8 @@ describe("the tiles", () => {
     expect(h).toContain("Calls");
     expect(h).not.toContain("Profile views");
   });
-  const split = new Set(["calls", "directions", "websiteClicks", "views", "viewsSplit"]);
-  const outD = (o: PresenceOverviewResponse, declared: ReadonlySet<string> | null) => renderToStaticMarkup(<FigureTiles o={o} declared={declared} compare compareLabel="" formatNumber={(n) => n.toLocaleString("de-DE")} failed={false} onRetry={() => {}} />);
+  const split = new Set(["calls", "directions", "websiteClicks", "views"]);
+  const outD = (o: PresenceOverviewResponse, declared: ReadonlySet<string> | null, viewsSplit = declared === split) => renderToStaticMarkup(<FigureTiles o={o} declared={declared} viewsSplit={viewsSplit} compare compareLabel="" formatNumber={(n) => n.toLocaleString("de-DE")} failed={false} onRetry={() => {}} />);
   it("Profile views say Maps and Search when the network declares the split and the whole window has it", () => {
     const h = outD(base({ scope: "place", totals: { ...base().totals, views: tot(6420, { split: { maps: 4180, search: 2240 } }) as never } }), split);
     expect(h).toContain("Maps 4.180 · Search 2.240"); // the page's own number format
