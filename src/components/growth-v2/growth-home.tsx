@@ -33,7 +33,7 @@ import {
 import { DECISIONS_ROUTE, CAMPAIGNS_ROUTE, isNotSetUp, mandateStateOf } from "@/lib/growth-v2-nav";
 import { formatMoney, figureText, figureValue, formatCount, unitFor } from "@/lib/growth-v2-figure";
 import { PLATFORM_APPS, efficiencyText, growthWindow, moneyCurrency, spendPace, type SpendPace } from "@/lib/growth-console";
-import { AUTONOMY_WORDS, RAN_MODE_WORDS, doNextRows, goalTiles, isNewBusiness } from "@/lib/growth-home";
+import { AUTONOMY_WORDS, RAN_MODE_WORDS, doNextRows, goalTiles, isNewBusiness, mergeDoNext } from "@/lib/growth-home";
 import { useGrowthSetup } from "@/hooks/use-growth-setup";
 import { isAnswerable } from "@/lib/growth-v2-decisions";
 import { GetStarted } from "./get-started";
@@ -88,13 +88,11 @@ export function GrowthHome() {
  * stand in (they were this card's rows before), so a failed home never hides a decision that is waiting. An older api with no `doNext` reads the same way.
  */
 export function GrowthDoNext({ doNext, homeStatus }: { doNext: DoNextItem[] | undefined; homeStatus: "ok" | "loading" | "error" }) {
-  const decisions = useGrowthV2Decisions("open");
+  return homeStatus === "ok" && doNext !== undefined ? <DoNextFromApi doNext={doNext} /> : <DoNextFallback />;
+}
+
+function useDoNextSummary() {
   const counts = useGrowthV2DecisionCounts();
-  const needs = useNeedsYou();
-  const rulesRead = useGrowthV2Rules();
-  const timeZone = rulesRead.data && !rulesRead.data.preview ? rulesRead.data.data.guardrails.timeZone : null;
-  // A reconnect or failure for Growth, counted by the shared hook; its approvals are the decisions (in `doNext`, or read here), so only fixes are added.
-  const fixes = needs.byPillar.growth.filter((n) => n.kind === "fix").map(doNextFixRow);
   const n = counts.data?.data.open;
   const summary = (
     <>
@@ -104,9 +102,24 @@ export function GrowthDoNext({ doNext, homeStatus }: { doNext: DoNextItem[] | un
       </Link>
     </>
   );
-  if (homeStatus === "ok" && doNext !== undefined) {
-    return <DoNextCard rows={[...doNextRows(doNext, timeZone), ...fixes]} status="ok" summary={summary} />;
-  }
+  return summary;
+}
+
+/** The api's list as it came (it ranks, caps at five and holds the decisions). Only a fix it does not already list is added, and the card never shows more than five rows. */
+function DoNextFromApi({ doNext }: { doNext: DoNextItem[] }) {
+  const needs = useNeedsYou();
+  const rulesRead = useGrowthV2Rules();
+  const summary = useDoNextSummary();
+  const timeZone = rulesRead.data && !rulesRead.data.preview ? rulesRead.data.data.guardrails.timeZone : null;
+  const rows = mergeDoNext(doNextRows(doNext, timeZone), needs.byPillar.growth.filter((x) => x.kind === "fix").map(doNextFixRow));
+  return <DoNextCard rows={rows} status="ok" summary={summary} />;
+}
+
+/** While the home read is on its way, or if it failed: the open decisions and fixes stand in, so a failed home never hides a decision that is waiting. */
+function DoNextFallback() {
+  const decisions = useGrowthV2Decisions("open");
+  const needs = useNeedsYou();
+  const summary = useDoNextSummary();
   const status = decisions.isError && !decisions.data ? "error" : !decisions.data ? "loading" : "ok";
   const open = decisions.data?.data.decisions.filter((d) => isAnswerable(d)) ?? [];
   const rows = growthNeedsYouRows(
@@ -148,7 +161,7 @@ function useConfirmCeiling() {
   const patch = usePatchRules();
   const canSpend = useCanSpend();
   return {
-    canConfirm: canSpend !== false,
+    canConfirm: canSpend === true,
     confirming: patch.isPending,
     confirm: (amount: number) =>
       patch.mutate(

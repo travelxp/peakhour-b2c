@@ -1,10 +1,10 @@
 import type { TileProps } from "@/components/console/tile";
 import type { NeedsYouRow } from "@/components/console/needs-you-list";
-import type { BusinessType, DoNextItem, FeedRanMode, GoalRules, HomeLimits, HomeResponse, HomeRulesResponse, Money, OutcomeKind, RuleFigure } from "@/lib/api/growth-v2";
+import type { BusinessType, DoNextItem, FeedRanMode, GoalRules, HomeLimits, HomeResponse, HomeRulesResponse, Money, OutcomeKind, RuleFigure, WantMore } from "@/lib/api/growth-v2";
 import type { TrackingSummary } from "@/lib/api/growth";
 import { absentReason, figureValue, formatCount, formatMoney, unitFor } from "@/lib/growth-v2-figure";
 import { fractionDelta, homeTiles, moneyCurrency } from "@/lib/growth-console";
-import { CAMPAIGNS_ROUTE, DECISIONS_ROUTE, GOALS_ROUTE } from "@/lib/growth-v2-nav";
+import { CAMPAIGNS_ROUTE, DECISIONS_ROUTE, FIRST_RUN_ROUTE, GOALS_ROUTE } from "@/lib/growth-v2-nav";
 
 /**
  * Pure model behind the Growth home redesign (GH-home). No React, so every state and every goal kind is table tested.
@@ -175,6 +175,14 @@ export function doNextRows(items: readonly DoNextItem[] | undefined, timeZone?: 
   return (items ?? []).map((i) => ({ id: i.id, title: i.title, meta: doNextMeta(i, timeZone), verb: DO_NEXT_VERB[i.kind], href: doNextHref(i) }));
 }
 
+/** The api's rows first; a needs-you row joins only when no api row has its id or its link, and the card never holds more than the api's five. */
+export function mergeDoNext(fromApi: NeedsYouRow[], extra: NeedsYouRow[], cap = 5): NeedsYouRow[] {
+  const ids = new Set(fromApi.map((r) => r.id));
+  const links = new Set(fromApi.map((r) => r.href).filter(Boolean));
+  const novel = extra.filter((r) => !ids.has(r.id) && !(r.href && links.has(r.href)));
+  return [...fromApi, ...novel].slice(0, cap);
+}
+
 // -- The plan's limits ----------------------------------------------------------------------------
 
 const moneyOf = (m: Money | undefined): { value: number; currency: string } | undefined => (m && "value" in m ? { value: m.value, currency: m.currency } : undefined);
@@ -259,7 +267,21 @@ export const STARTING_PLAN: Record<BusinessType, { headline: string; lines: stri
   other: { headline: "For your business", lines: ["Start with one channel and a small test, then add more as results arrive."] },
 };
 
-/** What do you want more of? The answers are the goal kinds a business can start on; the page links each to the Goals page. */
+/** What the first-run wizard calls the four answers; bookings and calls are leads there. */
+export function wantMoreOfKind(kind: OutcomeKind): WantMore {
+  return kind === "sales" ? "orders" : kind === "awareness" ? "awareness" : kind === "traffic" ? "visits" : "leads";
+}
+
+/** Where "Set up your plan for ..." goes: the wizard, with the picked answer preselected. */
+export const startPlanHref = (kind: OutcomeKind): string => `${FIRST_RUN_ROUTE}?want=${wantMoreOfKind(kind)}`;
+
+/** `?want=` on the start page: only the four answers the wizard knows; anything else is ignored. */
+export function wantMoreParam(v: string | string[] | undefined): WantMore | undefined {
+  const one = Array.isArray(v) ? v[0] : v;
+  return one === "orders" || one === "leads" || one === "awareness" || one === "visits" ? one : undefined;
+}
+
+/** What do you want more of? The answers are the goal kinds a business can start on; each leads to the first-run wizard with that answer preselected. */
 export const WANT_MORE_OF: Array<{ kind: OutcomeKind; label: string }> = [
   { kind: "sales", label: "Sales" },
   { kind: "leads", label: "Leads" },
@@ -321,7 +343,7 @@ export function ruleRows(r: HomeRulesResponse): GoalRuleRows[] {
         : [
             fig("Not judged before it has spent", g.pause.minSpend, (n) => formatMoney(n, r.currency)),
             fig("Judged over the last", g.pause.lookbackDays, days),
-            fig("Paused when it costs more than", g.pause.tolerance, (n) => `${n.toFixed(2).replace(/\.?0+$/, "")} times your goal`),
+            fig("Paused when it costs more than", g.pause.tolerance, (n) => `${n.toFixed(2).replace(/\.?0+$/, "")} ${n === 1 ? "time" : "times"} your goal`),
           ];
     const t = g.test;
     const test: RuleRow[] = [

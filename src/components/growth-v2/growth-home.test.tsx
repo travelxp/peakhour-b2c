@@ -34,7 +34,7 @@ vi.mock("@/lib/api/growth-v2", async (orig) => ({
 const { HomeBody, GrowthDoNext } = await import("./growth-home");
 const { SpendCard, TrackingCard, RulesCard, DoNextCard, NewBusinessCard, GetStartedButton, GoalStrip } = await import("./growth-home-parts");
 const { SetupStepsView } = await import("./setup-steps-screen");
-const { doNextRows } = await import("@/lib/growth-home");
+const { doNextRows, mergeDoNext, wantMoreOfKind, wantMoreParam, startPlanHref } = await import("@/lib/growth-home");
 const { spendPace } = await import("@/lib/growth-console");
 
 const html = (n: React.ReactElement) => renderToStaticMarkup(n);
@@ -127,12 +127,27 @@ describe("HomeBody: a new business", () => {
   ] as const)("the %s starting plan", (type, words) => {
     expect(body(fresh(type, false))).toContain(words);
   });
+  it("the picked answer goes to the first-run wizard as ?want=", () => {
+    expect(wantMoreOfKind("sales")).toBe("orders");
+    expect(wantMoreOfKind("bookings")).toBe("leads");
+    expect(wantMoreOfKind("traffic")).toBe("visits");
+    expect(wantMoreParam("visits")).toBe("visits");
+    expect(wantMoreParam(["leads", "x"])).toBe("leads");
+    expect(wantMoreParam("sales")).toBeUndefined();
+    expect(startPlanHref("sales")).toBe("/dashboard/growth/start?want=orders");
+    expect(startPlanHref("awareness")).toBe("/dashboard/growth/start?want=awareness");
+  });
   it("with no ceiling suggested yet it says why instead of a figure", () => {
     expect(body(fresh("local", false))).toContain("No ceiling is suggested yet");
   });
   it("a ceiling button is off, with the reason, for someone who cannot spend", () => {
     h.canSpend = false;
     expect(body(fresh("store", true))).toMatch(/<button[^>]*disabled=""[^>]*>Use this ceiling|<button[^>]*title="Only an owner or admin can change the ceiling."[^>]*disabled/);
+    h.canSpend = true;
+  });
+  it("the ceiling button stays off while the role is unknown", () => {
+    h.canSpend = undefined as unknown as boolean;
+    expect(body(fresh("store", true))).toMatch(/<button[^>]*disabled=""[^>]*>Use this ceiling|<button[^>]*title="Only an owner[^>]*disabled/);
     h.canSpend = true;
   });
 });
@@ -274,6 +289,28 @@ describe("Do next", () => {
     const out = html(<GrowthDoNext doNext={[item("z")]} homeStatus="ok" />);
     expect(out.indexOf("Title z")).toBeLessThan(out.indexOf("Customer list did not refresh"));
     h.needs = { byPillar: { growth: [] } };
+  });
+  it("a fix the api already lists is not shown twice (same id, or same link)", () => {
+    const fix: DoNextItem = { ...item("trk"), kind: "fix", title: "Tracking is not set", target: { type: "tracking" } };
+    h.needs = { byPillar: { growth: [{ id: "x1", kind: "fix", title: "Fix tracking again", href: doNextRows([fix])[0]!.href, verb: "Fix" }, { id: "trk", kind: "fix", title: "Same id", href: "/other", verb: "Fix" }] } };
+    const out = html(<GrowthDoNext doNext={[fix]} homeStatus="ok" />);
+    expect(out).toContain("Tracking is not set");
+    expect(out).not.toContain("Fix tracking again");
+    expect(out).not.toContain("Same id");
+    h.needs = { byPillar: { growth: [] } };
+  });
+  it("never more than five rows: the api's five are kept and extra fixes are dropped", () => {
+    h.needs = { byPillar: { growth: [{ id: "fx", kind: "fix", title: "Extra fix", href: "/dashboard/x", verb: "Fix" }] } };
+    const out = html(<GrowthDoNext doNext={["a", "b", "c", "d", "e"].map(item)} homeStatus="ok" />);
+    expect(out).toContain("Title e");
+    expect(out).not.toContain("Extra fix");
+    expect(mergeDoNext(doNextRows(["a", "b", "c"].map(item)), [1, 2, 3, 4].map((i) => ({ id: `f${i}`, title: `F${i}`, href: `/f${i}`, verb: "Fix" }))).length).toBe(5);
+    h.needs = { byPillar: { growth: [] } };
+  });
+  it("with the home loaded it does not read the open decisions", () => {
+    h.decisions.data = { data: { decisions: [{ id: "d9", title: "Only in the queue", summary: "x", status: "proposed", needsPerson: true }] } };
+    expect(html(<GrowthDoNext doNext={[item("z")]} homeStatus="ok" />)).not.toContain("Only in the queue");
+    h.decisions.data = undefined;
   });
 });
 

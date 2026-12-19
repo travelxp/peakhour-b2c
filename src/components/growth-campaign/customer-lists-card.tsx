@@ -86,7 +86,7 @@ export function CustomerListsCard() {
               {preview.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Check who would be included
             </Button>
-            <Button size="sm" variant="outline" onClick={() => refresh.mutate(undefined, { onError: (e) => toast.error("The list was not refreshed.", { description: refreshRefusal(e) }) })} disabled={!mayAdmin || refresh.isPending} title={mayAdmin ? undefined : ROLE_REASON.admin} data-testid="refresh-now">
+            <Button size="sm" variant="outline" onClick={() => { refresh.reset(); refresh.mutate(undefined, { onError: (e) => toast.error("The list was not refreshed.", { description: refreshRefusal(e) }) }) }} disabled={!mayAdmin || refresh.isPending} title={mayAdmin ? undefined : ROLE_REASON.admin} data-testid="refresh-now">
               {refresh.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Refresh now
             </Button>
@@ -99,7 +99,7 @@ export function CustomerListsCard() {
 
           {refresh.data && (
             <ul className="space-y-0.5 text-sm" aria-live="polite" data-testid="refresh-result">
-              {refreshLines(refresh.data).map((l) => <li key={l}>{l}</li>)}
+              {refreshLines(refresh.data).map((l, i) => <li key={`${i}-${l.slice(0, 24)}`}>{l}</li>)}
             </ul>
           )}
 

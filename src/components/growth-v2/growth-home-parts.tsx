@@ -10,13 +10,15 @@ import { NeedsYouList, type NeedsYouRow } from "@/components/console/needs-you-l
 import type { HomeResponse, HomeRulesResponse } from "@/lib/api/growth-v2";
 import type { TrackingSummary } from "@/lib/api/growth";
 import { formatMoney } from "@/lib/growth-v2-figure";
-import { FIRST_RUN_ROUTE, GET_STARTED_ROUTE, GOALS_ROUTE } from "@/lib/growth-v2-nav";
+import type { OutcomeKind } from "@/lib/api/growth-v2";
+import { GET_STARTED_ROUTE, GOALS_ROUTE } from "@/lib/growth-v2-nav";
 import type { SpendPace } from "@/lib/growth-console";
 import {
   BUSINESS_TYPE_WORDS,
   STARTING_PLAN,
   TRACKING_ROUTE,
   WANT_MORE_OF,
+  startPlanHref,
   goalChips,
   limitsView,
   ruleRows,
@@ -172,7 +174,7 @@ export function SpendCard({ pace, pacing, onConfirmCeiling, confirming, canConfi
           <span className="min-w-0 flex-1">
             Peakhour suggests a monthly ceiling of <strong>{lim.proposal.amountText}</strong>. {lim.proposal.basis.join(" ")}
           </span>
-          <Button size="sm" onClick={() => onConfirmCeiling?.(lim.proposal!.amount)} disabled={!canConfirm || confirming || !onConfirmCeiling} title={canConfirm === false ? "Only an owner or admin can change the ceiling." : undefined}>
+          <Button size="sm" onClick={() => onConfirmCeiling?.(lim.proposal!.amount)} disabled={!canConfirm || confirming || !onConfirmCeiling} title={canConfirm ? undefined : "Only an owner or admin can change the ceiling."}>
             {confirming ? "Saving…" : "Use this ceiling"}
           </Button>
         </div>
@@ -303,7 +305,7 @@ export function NewBusinessCard({ pacing, canConfirm, onConfirmCeiling, confirmi
         </div>
         {picked ? (
           <p className="mt-1.5 text-sm text-muted-foreground">
-            <Link href={`${FIRST_RUN_ROUTE}`} className="text-state-info-on-tint hover:underline">
+            <Link href={startPlanHref(picked as OutcomeKind)} className="text-state-info-on-tint hover:underline">
               Set up your plan for {WANT_MORE_OF.find((o) => o.kind === picked)?.label.toLowerCase()}
             </Link>
           </p>
