@@ -11,6 +11,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 const h = vi.hoisted(() => ({
   api: { summary: vi.fn(), create: vi.fn(), match: vi.fn() },
   upload: vi.fn(),
+  duration: vi.fn<(f: File) => Promise<number | undefined>>(async () => undefined),
   pathname: "/dashboard/commerce/stock",
 }));
 
@@ -23,7 +24,7 @@ vi.mock("@/providers/auth-provider", () => ({
   },
 }));
 vi.mock("@/lib/api/support", async (orig) => ({ ...(await orig<typeof import("@/lib/api/support")>()), supportApi: h.api }));
-vi.mock("@/lib/support/upload", async (orig) => ({ ...(await orig<typeof import("@/lib/support/upload")>()), uploadAttachment: h.upload, readVideoDuration: async () => undefined }));
+vi.mock("@/lib/support/upload", async (orig) => ({ ...(await orig<typeof import("@/lib/support/upload")>()), uploadAttachment: h.upload, readVideoDuration: (f: File) => h.duration(f) }));
 
 const { default: RaiseTicketDialog } = await import("./raise-ticket-dialog");
 const { clearFailedRequests, recordFailedRequest } = await import("@/lib/last-error");
@@ -51,7 +52,7 @@ const type = async (value: string) => {
   });
 };
 let n = 0;
-async function open(request: { kind?: "bug" | "question" | "idea"; error?: { message: string; requestId?: string } } = {}) {
+async function open(request: { kind?: "bug" | "question" | "idea"; error?: { message: string; requestId?: string; digest?: string } } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await act(async () => {
     root.render(
@@ -80,6 +81,8 @@ beforeEach(() => {
   h.pathname = "/dashboard/commerce/stock";
   Object.values(h.api).forEach((f) => f.mockReset());
   h.upload.mockReset();
+  h.duration.mockReset();
+  h.duration.mockResolvedValue(undefined);
   h.api.summary.mockResolvedValue({ open: 3, waitingOnYou: 1 });
   h.api.match.mockResolvedValue({ knownIssue: null, answer: null });
   h.api.create.mockResolvedValue({ _id: "new1", ticketNumber: "0418", status: "new", replyTimeLabel: "within 1 working day" });
@@ -185,7 +188,7 @@ describe("an improvement and a question", () => {
     await click(btn("That answers it"));
     expect(h.api.create).not.toHaveBeenCalled();
     expect(body().querySelector('[role="dialog"]')).toBeNull();
-    expect(window.sessionStorage.getItem("ph:support-draft")).toBeNull();
+    expect(window.sessionStorage.getItem("ph:support-draft:question")).toBeNull();
   });
 
   it("Send to the team anyway hides the answer and sends the question", async () => {
@@ -246,6 +249,14 @@ describe("a problem we already know about", () => {
     expect(text()).toContain("Added");
     expect(text()).toContain("the moment it's fixed");
   });
+  it("Add me to it waits while a file uploads or has failed, like Send", async () => {
+    const up = { promise: new Promise<string>(() => {}), abort: vi.fn() };
+    h.upload.mockReturnValue(up);
+    await typeKnown();
+    expect(btn("Add me to it")?.hasAttribute("disabled")).toBe(false);
+    await pick([file("a.png", "image/png")]);
+    expect(btn("Add me to it")?.hasAttribute("disabled")).toBe(true);
+  });
   it("Mine is different hides the banner and Send makes a normal ticket", async () => {
     await typeKnown();
     await click(btn("Mine is different"));
@@ -290,6 +301,18 @@ describe("files", () => {
     expect(text()).not.toContain("Files still uploading.");
     await click(btn(/^Send/));
     expect(h.api.create.mock.calls[0]![0].attachmentIds).toEqual(["att1"]);
+  });
+
+  it("a video still being measured when the ticket is cleared is dropped, not uploaded", async () => {
+    let finish!: (v: number) => void;
+    h.duration.mockReturnValue(new Promise<number>((a) => (finish = a)));
+    await open({ kind: "bug" });
+    await pick([file("clip.mp4", "video/mp4")]);
+    await open({ kind: "idea" });
+    await act(async () => finish(5));
+    await flush();
+    expect(h.upload).not.toHaveBeenCalled();
+    expect(text()).not.toContain("clip.mp4");
   });
 
   it("a file that fails says so, blocks Send, and can be tried again or removed", async () => {
@@ -425,6 +448,38 @@ describe("the draft", () => {
     expect(text()).toContain("Report a problem");
     expect((body().querySelector("textarea") as HTMLTextAreaElement).value).toBe("Half a thought about grey boxes");
     await click(btn(/^Send/));
-    expect(window.sessionStorage.getItem("ph:support-draft")).toBeNull();
+    expect(window.sessionStorage.getItem("ph:support-draft:bug")).toBeNull();
+  });
+
+  it("a question draft survives Report this and an explicit other kind; opening writes nothing", async () => {
+    await open({ kind: "question" });
+    await type("Can I post one reel twice?");
+    expect(window.sessionStorage.getItem("ph:support-draft:question")).toContain("Can I post one reel twice?");
+    await open({ error: { message: "Couldn't save", requestId: "r1" } });
+    expect(window.sessionStorage.getItem("ph:support-draft:question")).toContain("Can I post one reel twice?");
+    expect(window.sessionStorage.getItem("ph:support-draft:bug")).toBeNull();
+    await open({ kind: "idea" });
+    expect(window.sessionStorage.getItem("ph:support-draft:question")).toContain("Can I post one reel twice?");
+    await open({ kind: "question" });
+    expect((body().querySelector("textarea") as HTMLTextAreaElement).value).toBe("Can I post one reel twice?");
+  });
+});
+
+describe("a request number is the error's own", () => {
+  it("an unrelated newer failure is not attached to a pressed error", async () => {
+    recordFailedRequest({ path: "/v1/commerce/stock", status: 502, message: "Shopify did not answer", requestId: "7f3a-21c9" });
+    await open({ error: { message: "Couldn't load tickets." } });
+    expect(text()).not.toContain("request 7f3a-21c9");
+    await type("x");
+    await click(btn(/^Send/));
+    expect(h.api.create.mock.calls[0]![0].context.lastError.requestId).toBeUndefined();
+  });
+  it("a render error's digest is sent as digest, not as a request number", async () => {
+    await open({ error: { message: "Render failed", digest: "d-123" } as { message: string } });
+    await type("x");
+    await click(btn(/^Send/));
+    const e = h.api.create.mock.calls[0]![0].context.lastError;
+    expect(e.digest).toBe("d-123");
+    expect(e.requestId).toBeUndefined();
   });
 });

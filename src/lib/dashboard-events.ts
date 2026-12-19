@@ -17,7 +17,7 @@ export const openCommandMenu = (): void => fire(OPEN_COMMAND_MENU_EVENT);
 /** What a caller can hand the Raise a ticket dialog: the kind to start on, and the error to attach ("Report this"). */
 export interface RaiseRequest {
   kind?: "bug" | "question" | "idea";
-  error?: { message: string; requestId?: string; path?: string };
+  error?: { message: string; requestId?: string; path?: string; digest?: string };
 }
 
 const KINDS = ["bug", "question", "idea"];
@@ -29,12 +29,13 @@ export function cleanRaiseRequest(input: unknown): RaiseRequest {
   if (r.nativeEvent !== undefined || typeof r.type === "string") return {};
   const out: RaiseRequest = {};
   if (typeof r.kind === "string" && KINDS.includes(r.kind)) out.kind = r.kind as RaiseRequest["kind"];
-  const e = r.error as { message?: unknown; requestId?: unknown; path?: unknown } | undefined;
+  const e = r.error as { message?: unknown; requestId?: unknown; path?: unknown; digest?: unknown } | undefined;
   if (e && typeof e.message === "string" && e.message.trim()) {
     out.error = {
       message: e.message.slice(0, 500),
       ...(typeof e.requestId === "string" && e.requestId ? { requestId: e.requestId.slice(0, 100) } : {}),
       ...(typeof e.path === "string" && e.path ? { path: e.path.slice(0, 300) } : {}),
+      ...(typeof e.digest === "string" && e.digest ? { digest: e.digest.slice(0, 100) } : {}),
     };
   }
   return out;

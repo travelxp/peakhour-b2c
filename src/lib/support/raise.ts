@@ -80,11 +80,14 @@ export function browserLabel(ua: string): string {
 // ── The draft ────────────────────────────────────────────────
 
 export const DRAFT_KEY = "ph:support-draft";
+const KINDS: readonly RaiseKind[] = ["bug", "question", "idea"];
+const draftKey = (k: RaiseKind): string => `${DRAFT_KEY}:${k}`;
 
 export interface Draft {
   kind: RaiseKind;
   text: string;
   blocking: Blocking;
+  savedAt?: number;
 }
 
 function storage(): Storage | null {
@@ -95,32 +98,40 @@ function storage(): Storage | null {
   }
 }
 
-export function loadDraft(): Draft | null {
-  const raw = storage()?.getItem(DRAFT_KEY);
+function readDraft(kind: RaiseKind): Draft | null {
+  const raw = storage()?.getItem(draftKey(kind));
   if (!raw) return null;
   try {
     const d = JSON.parse(raw) as Partial<Draft>;
-    if (!d || (d.kind !== "bug" && d.kind !== "question" && d.kind !== "idea") || typeof d.text !== "string") return null;
-    return { kind: d.kind, text: d.text.slice(0, MAX_TEXT), blocking: d.blocking === "yes" || d.blocking === "partly" ? d.blocking : "no" };
+    if (!d || typeof d.text !== "string") return null;
+    return { kind, text: d.text.slice(0, MAX_TEXT), blocking: d.blocking === "yes" || d.blocking === "partly" ? d.blocking : "no", savedAt: typeof d.savedAt === "number" ? d.savedAt : 0 };
   } catch {
     return null;
   }
 }
 
+/** One draft per kind, so asking for one kind (or "Report this") never touches an unsent draft of another. With no kind: the newest one. */
+export function loadDraft(kind?: RaiseKind): Draft | null {
+  if (kind) return readDraft(kind);
+  const all = KINDS.map(readDraft).filter((d): d is Draft => d !== null);
+  return all.sort((a, b) => (b.savedAt ?? 0) - (a.savedAt ?? 0))[0] ?? null;
+}
+
+/** Called only when the person types: an empty text removes that kind's draft, nothing else. */
 export function saveDraft(d: Draft): void {
   const s = storage();
   if (!s) return;
   try {
-    if (!d.text.trim()) s.removeItem(DRAFT_KEY);
-    else s.setItem(DRAFT_KEY, JSON.stringify(d));
+    if (!d.text.trim()) s.removeItem(draftKey(d.kind));
+    else s.setItem(draftKey(d.kind), JSON.stringify({ text: d.text, blocking: d.blocking, savedAt: Date.now() }));
   } catch {
     // storage full or blocked: the draft just does not survive a close
   }
 }
 
-export function clearDraft(): void {
+export function clearDraft(kind?: RaiseKind): void {
   try {
-    storage()?.removeItem(DRAFT_KEY);
+    for (const k of kind ? [kind] : KINDS) storage()?.removeItem(draftKey(k));
   } catch {
     // nothing to clear
   }
@@ -150,31 +161,34 @@ export function applyRemoved(context: TicketContext, removed: ReadonlySet<Contex
 
 // ── The last error ───────────────────────────────────────────
 
+type LastError = NonNullable<TicketContext["lastError"]>;
+
 /**
- * What goes in "Last error". An error the person pressed "Report this" on always carries its message; the request number and path
- * of the failed call join it only when that call failed in the last two minutes (so a message is never given another call's number).
- * With no error pressed, the newest failure from the last half hour is offered.
+ * What goes in "Last error". An error the person pressed "Report this" on carries its own message, request number, path and digest,
+ * and nothing is borrowed from another call: the newest failed request joins it only when its path is the pressed error's path.
+ * With no error pressed, the newest failure from the last half hour is offered as it is.
  */
 export function resolveLastError(
-  pressed: { message: string; requestId?: string; path?: string } | undefined,
+  pressed: { message: string; requestId?: string; path?: string; digest?: string } | undefined,
   recent: { message: string; requestId?: string; path: string; at: string } | null,
   now = Date.now(),
-): NonNullable<TicketContext["lastError"]> | undefined {
+): LastError | undefined {
   if (pressed) {
-    const fresh = recent && now - Date.parse(recent.at) <= 2 * 60_000 ? recent : null;
+    const same = recent && pressed.path !== undefined && recent.path === pressed.path && now - Date.parse(recent.at) <= 2 * 60_000 ? recent : null;
     return {
       message: pressed.message,
-      requestId: pressed.requestId ?? fresh?.requestId,
-      path: pressed.path ?? fresh?.path,
-      at: fresh?.at ?? new Date(now).toISOString(),
+      requestId: pressed.requestId ?? same?.requestId,
+      path: pressed.path,
+      digest: pressed.digest,
+      at: same?.at ?? new Date(now).toISOString(),
     };
   }
   if (!recent) return undefined;
   return { message: recent.message, requestId: recent.requestId, path: recent.path, at: recent.at };
 }
 
-/** "“Couldn't load pictures” at 4:10 pm · request 7f3a-21c9" */
-export function lastErrorLine(e: NonNullable<TicketContext["lastError"]>): string {
+/** "“Couldn't load pictures” at 4:10 pm · request 7f3a-21c9" (a render error shows its digest as "ref"). */
+export function lastErrorLine(e: LastError): string {
   const when = e.at ? new Date(e.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "";
-  return `“${e.message}”${when ? ` at ${when}` : ""}${e.requestId ? ` · request ${e.requestId}` : ""}`;
+  return `“${e.message}”${when ? ` at ${when}` : ""}${e.requestId ? ` · request ${e.requestId}` : ""}${e.digest ? ` · ref ${e.digest}` : ""}`;
 }

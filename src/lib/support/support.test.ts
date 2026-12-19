@@ -72,13 +72,21 @@ describe("what is sent with a ticket", () => {
     expect(maskEmail("nope")).toBeNull();
     expect(browserLabel("Mozilla/5.0 Chrome/131.0.0.0 Safari/537.36")).toBe("Chrome 131");
   });
-  it("a pressed error keeps its message; another call's request number joins only when it is fresh", () => {
+  it("a pressed error never borrows another call's request number; the ring joins only when it is the same path and fresh", () => {
     const now = Date.parse("2026-12-19T10:00:00Z");
     const fresh = { message: "Shopify did not answer", requestId: "7f3a", path: "/v1/x", at: "2026-12-19T09:59:00Z" };
     const stale = { ...fresh, at: "2026-12-19T09:00:00Z" };
-    expect(resolveLastError({ message: "Couldn't save your products." }, fresh, now)).toMatchObject({ message: "Couldn't save your products.", requestId: "7f3a", path: "/v1/x" });
-    expect(resolveLastError({ message: "Couldn't save your products." }, stale, now)?.requestId).toBeUndefined();
-    expect(resolveLastError({ message: "m", requestId: "own" }, fresh, now)?.requestId).toBe("own");
+    // an unrelated newer failure is not this error's
+    const none = resolveLastError({ message: "Couldn't save your products." }, fresh, now);
+    expect(none?.requestId).toBeUndefined();
+    expect(none?.path).toBeUndefined();
+    expect(resolveLastError({ message: "m", path: "/v1/x" }, fresh, now)).toMatchObject({ requestId: "7f3a", path: "/v1/x" });
+    expect(resolveLastError({ message: "m", path: "/v1/x" }, stale, now)?.requestId).toBeUndefined();
+    expect(resolveLastError({ message: "m", path: "/v1/other" }, fresh, now)?.requestId).toBeUndefined();
+    expect(resolveLastError({ message: "m", requestId: "own", path: "/v1/other" }, fresh, now)).toMatchObject({ requestId: "own", path: "/v1/other" });
+    expect(resolveLastError({ message: "render failed", digest: "d-9" }, fresh, now)).toMatchObject({ digest: "d-9" });
+    expect(resolveLastError({ message: "render failed", digest: "d-9" }, fresh, now)?.requestId).toBeUndefined();
+    expect(lastErrorLine({ message: "x", digest: "d-9" })).toContain("ref d-9");
     expect(resolveLastError(undefined, null, now)).toBeUndefined();
     expect(lastErrorLine({ message: "Boom", requestId: "r1", at: "2026-12-19T10:00:00Z" })).toContain("request r1");
   });
@@ -91,11 +99,22 @@ describe("the draft", () => {
   });
   it("survives until it is cleared, and an empty text is not a draft", () => {
     saveDraft({ kind: "bug", text: "Grey boxes", blocking: "partly" });
-    expect(loadDraft()).toEqual({ kind: "bug", text: "Grey boxes", blocking: "partly" });
+    expect(loadDraft("bug")).toMatchObject({ kind: "bug", text: "Grey boxes", blocking: "partly" });
     saveDraft({ kind: "bug", text: "  ", blocking: "no" });
     expect(loadDraft()).toBeNull();
     saveDraft({ kind: "question", text: "Can I?", blocking: "no" });
     clearDraft();
+    expect(loadDraft()).toBeNull();
+  });
+  it("keeps one draft per kind: saving, emptying or clearing one kind leaves the others", () => {
+    saveDraft({ kind: "question", text: "Can I?", blocking: "no" });
+    saveDraft({ kind: "bug", text: "Grey boxes", blocking: "no" });
+    expect(loadDraft("question")?.text).toBe("Can I?");
+    expect(loadDraft("bug")?.text).toBe("Grey boxes");
+    expect(loadDraft("idea")).toBeNull();
+    saveDraft({ kind: "bug", text: "", blocking: "no" });
+    expect(loadDraft("question")?.text).toBe("Can I?");
+    clearDraft("question");
     expect(loadDraft()).toBeNull();
   });
 });

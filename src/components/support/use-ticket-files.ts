@@ -30,6 +30,8 @@ export function useTicketFiles() {
     filesRef.current = files;
   }, [files]);
   const counter = useRef(0);
+  /** Bumped by clear(): an add still waiting on a video duration when it changes belongs to a ticket already sent or closed, and stops. */
+  const generation = useRef(0);
 
   const patch = useCallback((key: string, p: Partial<TicketFile>) => setFiles((cur) => cur.map((f) => (f.key === key ? { ...f, ...p } : f))), []);
 
@@ -58,10 +60,12 @@ export function useTicketFiles() {
   const add = useCallback(
     async (incoming: File[]) => {
       const refused: string[] = [];
+      const mine = generation.current;
       let have = filesRef.current.length;
       for (const file of incoming) {
         const isVideo = file.type.startsWith("video/");
         const durationSec = isVideo ? await readVideoDuration(file) : undefined;
+        if (generation.current !== mine) return;
         const verdict = checkFile(file, have, durationSec);
         if (!verdict.ok) {
           refused.push(verdict.reason ?? `${file.name} can't be attached.`);
@@ -89,6 +93,7 @@ export function useTicketFiles() {
   }, []);
 
   const clear = useCallback(() => {
+    generation.current += 1;
     handles.current.forEach((h) => h.abort());
     handles.current.clear();
     sources.current.clear();

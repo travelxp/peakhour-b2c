@@ -53,6 +53,10 @@ export interface TicketComment {
   createdByName?: string;
   createdAt: string;
   attachments?: AttachmentRef[];
+  /** True when the signed-in person wrote it (a customer message). */
+  mine?: boolean;
+  /** Display name of whoever wrote it. */
+  author?: string;
 }
 
 export interface TicketContext {
@@ -66,7 +70,7 @@ export interface TicketContext {
   role?: string;
   appVersion?: string;
   timeZone?: string;
-  lastError?: { message: string; requestId?: string; path?: string; at?: string };
+  lastError?: { message: string; requestId?: string; path?: string; at?: string; digest?: string };
 }
 
 export interface TicketDetail {
@@ -213,7 +217,8 @@ export interface StaffMember {
 }
 
 export interface StaffListParams {
-  tab: StaffTab;
+  /** "all" searches every tab (an exact ticket-number lookup). */
+  tab: StaffTab | "all";
   q?: string;
   category?: TicketCategory | "";
   urgency?: TicketUrgency | "";
@@ -234,7 +239,7 @@ export const staffSupportApi = {
   detail: (id: string) => api.get<StaffTicketDetail>(`${staffBase}/tickets/${id}`),
   staff: () => api.get<StaffMember[]>(`${staffBase}/staff`),
   take: (id: string) => api.post<unknown>(`${staffBase}/tickets/${id}/take`, {}),
-  patch: (id: string, body: { assignedToId?: string; urgency?: TicketUrgency; status?: "working" | "waiting" }) => api.patch<unknown>(`${staffBase}/tickets/${id}`, body),
+  patch: (id: string, body: { assignedToId?: string | null; urgency?: TicketUrgency; status?: "working" | "waiting" }) => api.patch<unknown>(`${staffBase}/tickets/${id}`, body),
   message: (id: string, body: { body: string; audience: "customer" | "team"; waitForCustomer?: boolean; attachmentIds?: string[] }) => api.post<unknown>(`${staffBase}/tickets/${id}/messages`, body),
   done: (id: string, body: { outcome: TicketOutcome; note?: string; duplicateOfId?: string }) => api.post<unknown>(`${staffBase}/tickets/${id}/done`, body),
   link: (id: string, duplicateOfId: string) => api.post<unknown>(`${staffBase}/tickets/${id}/link`, { duplicateOfId }),

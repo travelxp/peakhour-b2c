@@ -80,7 +80,7 @@ export function ErrorFallback({
           <Button variant="outline" onClick={() => window.location.reload()}>
             Reload page
           </Button>
-          {reportable && <ReportThisButton variant="outline" size="default" message={detail || title} requestId={digest} />}
+          {reportable && <ReportThisButton variant="outline" size="default" message={detail || title} digest={digest} />}
         </div>
 
         {/* `digest` lets ops correlate this exact error with the server log

@@ -148,6 +148,16 @@ describe("the queue", () => {
     expect(text()).toContain("Showing problem tickets only.");
   });
 
+  it("an Improvement row (api category feature) and the Improvement filter agree", async () => {
+    h.staff.list.mockResolvedValue({ items: [row({ category: "feature", title: "Let me reorder pictures" })], counts });
+    h.search = "kind=improvement";
+    await render();
+    expect(h.staff.list).toHaveBeenLastCalledWith(expect.objectContaining({ category: "improvement" }));
+    expect(text()).toContain("Showing improvement tickets only.");
+    const r = host.querySelector("ul[aria-label='Tickets from customers'] button");
+    expect(r!.textContent).toContain("Table Story · Kochi · Improvement");
+  });
+
   it("without the support role it says the view is for staff, not that there is nothing", async () => {
     const { ApiError } = await import("@/lib/api");
     h.staff.list.mockRejectedValue(new ApiError("FORBIDDEN", "no", 403));
@@ -287,20 +297,20 @@ describe("one ticket", () => {
     expect(btn("Mark done and tell Tara")?.hasAttribute("disabled")).toBe(true);
   });
 
-  it("Join them looks the number up and joins this ticket to that one", async () => {
-    h.staff.list.mockImplementation(async (p: { q?: string }) => (p.q === "0415" ? { items: [row({ _id: "t5", ticketNumber: "0415" })], counts } : { items: [row()], counts }));
+  it("Join them looks the number up across every tab and joins this ticket to that one, even a waiting one", async () => {
+    h.staff.list.mockImplementation(async (p: { q?: string; tab: string }) => (p.q === "0415" && p.tab === "all" ? { items: [row({ _id: "t5", ticketNumber: "0415", status: "waiting" })], counts } : { items: [row()], counts }));
     await render();
     await setValue(document.body.querySelector('input[aria-label="Ticket number to join"]') as HTMLInputElement, "#0415");
     await click([...document.body.querySelectorAll("button")].find((b) => b.textContent === "Join them" && !b.hasAttribute("disabled")));
     expect(h.staff.link).toHaveBeenCalledWith("t1", "t5");
   });
 
-  it("Join them says so when no open ticket has the number", async () => {
+  it("Join them says so when no ticket has the number", async () => {
     await render();
     await setValue(document.body.querySelector('input[aria-label="Ticket number to join"]') as HTMLInputElement, "9999");
     await click([...document.body.querySelectorAll("button")].find((b) => b.textContent === "Join them" && !b.hasAttribute("disabled")));
     expect(h.staff.link).not.toHaveBeenCalled();
-    expect(text()).toContain("No open ticket has that number.");
+    expect(text()).toContain("No ticket has that number.");
   });
 
   it("Look again re-reads it for free, and Peakhour's reading is shown", async () => {
@@ -322,6 +332,9 @@ describe("one ticket", () => {
     h.staff.detail.mockResolvedValue(full({ status: "done", outcome: "fixed" }));
     await render();
     expect(text()).toContain("Done · Fixed");
+    h.staff.detail.mockResolvedValue(full({ status: "done" }));
+    await render();
+    expect(text()).toContain("Done");
     expect(btn("Send")).toBeUndefined();
     expect(btn("Take it")).toBeUndefined();
   });

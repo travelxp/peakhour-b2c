@@ -1,6 +1,6 @@
 "use client";
 
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import {
   staffSupportApi,
   supportApi,
@@ -59,16 +59,32 @@ export function useAttachmentUrl(id: string, staff = false) {
   return useQuery({
     queryKey: supportKeys.attachment(id, staff),
     queryFn: () => (staff ? staffSupportApi.attachmentUrl(id) : supportApi.attachmentUrl(id)),
-    staleTime: 4 * 60_000,
+    // A signed link is not data that goes stale with the ticket: it is fetched once and renewed only shortly before it runs out.
+    staleTime: Infinity,
     gcTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    refetchInterval: (q) => {
+      const at = q.state.data ? Date.parse(q.state.data.expiresAt) : NaN;
+      return Number.isFinite(at) ? Math.max(10_000, at - Date.now() - 60_000) : false;
+    },
   });
+}
+
+/** A change to a ticket refreshes what shows the ticket, never the attachment links (those refresh on their own expiry). */
+function invalidateTickets(qc: QueryClient) {
+  for (const queryKey of [supportKeys.summary, ["support", "list"], ["support", "detail"]]) void qc.invalidateQueries({ queryKey });
+}
+
+function invalidateStaff(qc: QueryClient) {
+  for (const queryKey of [["support", "staff", "list"], ["support", "staff", "detail"]]) void qc.invalidateQueries({ queryKey });
 }
 
 export function useCreateSupportTicket() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: CreateTicketBody) => supportApi.create(body),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: supportKeys.all }),
+    onSuccess: () => invalidateTickets(qc),
   });
 }
 
@@ -76,7 +92,7 @@ export function useReplyToTicket(id: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (v: { body: string; attachmentIds?: string[] }) => supportApi.reply(id, v),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: supportKeys.all }),
+    onSuccess: () => invalidateTickets(qc),
   });
 }
 
@@ -84,7 +100,7 @@ export function useReopenTicket(id: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: () => supportApi.reopen(id),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: supportKeys.all }),
+    onSuccess: () => invalidateTickets(qc),
   });
 }
 
@@ -117,10 +133,10 @@ export function useStaffPeople() {
 /** Every staff action refreshes the list (counts move) and this ticket. */
 export function useStaffActions(id: string) {
   const qc = useQueryClient();
-  const refresh = () => void qc.invalidateQueries({ queryKey: supportKeys.staffAll });
+  const refresh = () => invalidateStaff(qc);
   return {
     take: useMutation({ mutationFn: () => staffSupportApi.take(id), onSuccess: refresh }),
-    patch: useMutation({ mutationFn: (b: { assignedToId?: string; urgency?: TicketUrgency; status?: "working" | "waiting" }) => staffSupportApi.patch(id, b), onSuccess: refresh }),
+    patch: useMutation({ mutationFn: (b: { assignedToId?: string | null; urgency?: TicketUrgency; status?: "working" | "waiting" }) => staffSupportApi.patch(id, b), onSuccess: refresh }),
     message: useMutation({
       mutationFn: (b: { body: string; audience: "customer" | "team"; waitForCustomer?: boolean }) => staffSupportApi.message(id, b),
       onSuccess: refresh,

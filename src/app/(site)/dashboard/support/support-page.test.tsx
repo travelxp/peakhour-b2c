@@ -240,6 +240,14 @@ describe("a ticket", () => {
     expect(host.querySelector('a[href="/dashboard/settings/preferences"]')).toBeTruthy();
   });
 
+  it("a Peakhour message with no name is from Peakhour, not 'Peakhour from Peakhour'", async () => {
+    h.api.detail.mockResolvedValue(detail({ comments: [{ _id: "c9", type: "reply", body: "Fixed on our side.", createdAt: "2026-12-12T11:40:00Z" }] }));
+    await render();
+    expect(text()).toContain("Fixed on our side.");
+    expect(text()).toContain("Peakhour · ");
+    expect(text()).not.toContain("Peakhour from Peakhour");
+  });
+
   it("a waiting ticket says it is waiting for the person", async () => {
     h.api.detail.mockResolvedValue(detail({ status: "waiting" }));
     await render();
@@ -256,8 +264,13 @@ describe("a ticket", () => {
       set.call(box, "Here is another screenshot");
       box.dispatchEvent(new Event("input", { bubbles: true }));
     });
+    const urlCalls = h.api.attachmentUrl.mock.calls.length;
+    expect(urlCalls).toBeGreaterThan(0);
     await click(button("Send"));
     expect(h.api.reply).toHaveBeenCalledWith("t1", { body: "Here is another screenshot" });
+    // the ticket is read again, the signed picture links are not
+    expect(h.api.detail.mock.calls.length).toBeGreaterThan(1);
+    expect(h.api.attachmentUrl.mock.calls.length).toBe(urlCalls);
     expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("");
   });
 

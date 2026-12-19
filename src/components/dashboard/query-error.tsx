@@ -13,13 +13,16 @@ interface QueryErrorProps {
   /** Wired to the query's `refetch`. Omit for the offline strip, which retries by itself. */
   onRetry?: () => void;
   className?: string;
+  /** The failed call's own request number, when the error carries one (an ApiError does). */
+  requestId?: string;
+  path?: string;
 }
 
 /**
  * Inline replacement for a list that could not load. Never reads as "empty":
  * it says the load failed, that nothing was changed, and offers Retry.
  */
-export function QueryError({ what, kind = "error", onRetry, className }: QueryErrorProps) {
+export function QueryError({ what, kind = "error", onRetry, className, requestId, path }: QueryErrorProps) {
   const offline = kind === "offline";
   const Icon = offline ? WifiOff : AlertTriangle;
   return (
@@ -49,7 +52,7 @@ export function QueryError({ what, kind = "error", onRetry, className }: QueryEr
               Retry
             </Button>
           )}
-          <ReportThisButton message={`We couldn't load ${what}`} />
+          <ReportThisButton message={`We couldn't load ${what}`} requestId={requestId} path={path} />
         </div>
       )}
     </div>

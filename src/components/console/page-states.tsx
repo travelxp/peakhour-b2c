@@ -77,7 +77,7 @@ export function LoadingState({ shape = "list", label = "Loading", className }: {
  * Only pass `onRetry` when a retry really re-reads the data. Every Console error box carries "Report this" (pass `report={false}` outside the Console).
  * Example: `<ErrorState what="your orders" reason="Shopify did not answer." onRetry={refetch} />`
  */
-export function ErrorState({ what, reason, onRetry, className, report = true }: { what: string; reason?: string; onRetry?: () => void; className?: string; report?: boolean }) {
+export function ErrorState({ what, reason, onRetry, className, report = true, requestId, path }: { what: string; reason?: string; onRetry?: () => void; className?: string; report?: boolean; requestId?: string; path?: string }) {
   return (
     <div role="alert" data-slot="error-state" className={cn("flex flex-wrap items-center gap-3 rounded-lg border border-destructive bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive-on-tint", className)}>
       <AlertTriangle aria-hidden className="size-4 shrink-0" />
@@ -91,7 +91,7 @@ export function ErrorState({ what, reason, onRetry, className, report = true }: 
           Try again
         </Button>
       )}
-      {report && <ReportThisButton message={`Couldn't load ${what}.${reason ? ` ${reason}` : ""}`} />}
+      {report && <ReportThisButton message={`Couldn't load ${what}.${reason ? ` ${reason}` : ""}`} requestId={requestId} path={path} />}
     </div>
   );
 }

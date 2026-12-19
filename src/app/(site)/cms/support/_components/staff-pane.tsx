@@ -18,9 +18,12 @@ import { ApiError } from "@/lib/api";
 import { staffSupportApi, type StaffTicketDetail, type TicketOutcome, type TicketUrgency } from "@/lib/api/support";
 import { browserLabel, lastErrorLine, MAX_TEXT } from "@/lib/support/raise";
 import { doneBlocker, dueLine, safePageUrl, staffThread } from "@/lib/support/staff-view";
-import { firstName, kindAndArea, OUTCOMES, outcomeWords, statusWords, ticketLabel, titleOf, urgencyWords } from "@/lib/support/words";
+import { firstName, kindAndArea, doneWords, OUTCOMES, outcomeWords, statusWords, ticketLabel, titleOf, urgencyWords } from "@/lib/support/words";
 
 type Pending = "send" | "ask" | "done" | null;
+
+/** The Given-to choice that takes the ticket back to nobody (PATCH assignedToId: null). */
+const NOBODY = "__nobody";
 
 function Card({ title, aside, children }: { title: string; aside?: React.ReactNode; children: React.ReactNode }) {
   return (
@@ -112,7 +115,7 @@ export function StaffPane({ id, onBack }: { id: string; onBack: () => void }) {
         aside={
           <span className="inline-flex gap-1.5">
             <StatusPill tone={urgency.tone}>{urgency.label}</StatusPill>
-            <StatusPill tone={status.tone}>{done ? `Done · ${outcomeWords(t.outcome)}` : status.label}</StatusPill>
+            <StatusPill tone={status.tone}>{done ? doneWords(t.outcome) : status.label}</StatusPill>
           </span>
         }
       >
@@ -124,11 +127,12 @@ export function StaffPane({ id, onBack }: { id: string; onBack: () => void }) {
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="grid gap-1 text-sm">
             <span className="font-medium">Given to</span>
-            <Select value={t.assignedToId ?? ""} onValueChange={(v) => run(act.patch, { assignedToId: v }, "Couldn't change who it's given to.")} disabled={done || people.isPending}>
+            <Select value={t.assignedToId ?? ""} onValueChange={(v) => run(act.patch, { assignedToId: v === NOBODY ? null : v }, "Couldn't change who it's given to.")} disabled={done || people.isPending}>
               <SelectTrigger aria-label="Given to">
                 <SelectValue placeholder="Nobody yet" />
               </SelectTrigger>
               <SelectContent>
+                {t.assignedToId ? <SelectItem value={NOBODY}>Nobody yet</SelectItem> : null}
                 {(people.data ?? []).map((p) => (
                   <SelectItem key={p._id} value={p._id}>
                     {p.name}
@@ -368,9 +372,9 @@ function PeakhourThinks({ t, analyzing, onLook, onJoin, joining }: { t: StaffTic
     const wanted = number.trim().replace(/^#/, "");
     if (!wanted) return;
     try {
-      const found = await staffSupportApi.list({ tab: "open", q: wanted });
+      const found = await staffSupportApi.list({ tab: "all", q: wanted });
       const match = found.items.find((i) => i.ticketNumber.replace(/^#/, "") === wanted && i._id !== t._id);
-      if (!match) setJoinError("No open ticket has that number.");
+      if (!match) setJoinError("No ticket has that number.");
       else onJoin(match._id);
     } catch {
       setJoinError("Couldn't look that ticket up. Try again.");

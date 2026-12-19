@@ -12,6 +12,7 @@ import { useSupportList, useSupportSummary } from "@/hooks/use-support";
 import { useLocale } from "@/hooks/use-locale";
 import { openAsk, openFeedback } from "@/lib/dashboard-events";
 import type { MerchantTab, TicketListItem } from "@/lib/api/support";
+import { ApiError } from "@/lib/api";
 import { queryViewState } from "@/lib/query-view-state";
 import { hasRaisedByMe, parseMerchantTab, rowByline, waitingBannerText } from "@/lib/support/view";
 import { doneWords, kindAndArea, statusWords } from "@/lib/support/words";
@@ -83,7 +84,7 @@ export function SupportView() {
   else if (view === "error") {
     body = (
       <div className="space-y-2">
-        <ErrorState what="your tickets" reason="Raising a new one still works." onRetry={() => void query.refetch()} />
+        <ErrorState what="your tickets" reason="Raising a new one still works." onRetry={() => void query.refetch()} requestId={query.error instanceof ApiError ? query.error.requestId : undefined} />
       </div>
     );
   } else if (total === 0 && ticket === null) {

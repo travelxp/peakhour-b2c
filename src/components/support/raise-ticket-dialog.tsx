@@ -85,7 +85,9 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
 
   // Each ask starts the dialog again: the kind it names, or the saved draft, or the first step.
   useEffect(() => {
-    const draft = loadDraft();
+    const wanted = request.error ? "bug" : request.kind;
+    // An explicit kind (or Report this) reads only that kind's draft; the other kinds' unsent drafts are left alone.
+    const draft = loadDraft(wanted);
     setOpen(true);
     setDone(null);
     setSendError(null);
@@ -95,7 +97,6 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
     setKnownHidden(false);
     lastMatched.current = "";
     setCtx(captureFeedbackContext(pathname));
-    const wanted = request.error ? "bug" : request.kind;
     // Files stay with their draft: closing and reopening the same problem keeps them; a different kind, or no draft, starts clean.
     if (!draft || (wanted ?? draft.kind) !== kindRef.current) filesState.clear();
     if (wanted) {
@@ -119,9 +120,12 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request.n]);
 
-  useEffect(() => {
-    if (step === 2) saveDraft({ kind, text, blocking });
-  }, [step, kind, text, blocking]);
+  // A draft is written only when the person types, never because the dialog opened or a kind was picked.
+  const edit = (nextText: string, nextBlocking: Blocking) => {
+    setText(nextText);
+    setBlocking(nextBlocking);
+    saveDraft({ kind, text: nextText, blocking: nextBlocking });
+  };
 
   useEffect(() => {
     if (step === 3) headingRef.current?.focus();
@@ -222,7 +226,7 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
     setSendError(null);
     create.mutate(buildBody(joinKnownIssueId), {
       onSuccess: (created) => {
-        clearDraft();
+        clearDraft(kind);
         filesState.clear();
         setDone({ created, added: addedTitle });
         setStep(3);
@@ -235,8 +239,9 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
   const pickKind = (k: RaiseKind) => {
     if (k !== kind) {
       filesState.clear();
-      setText("");
-      setBlocking("no");
+      const saved = loadDraft(k);
+      setText(saved?.text ?? "");
+      setBlocking(saved?.blocking ?? "no");
       lastMatched.current = "";
       setMatch(null);
     }
@@ -321,7 +326,7 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
                 rows={4}
                 maxLength={MAX_TEXT}
                 value={text}
-                onChange={(e) => setText(e.target.value)}
+                onChange={(e) => edit(e.target.value, blocking)}
                 placeholder={copy.placeholder}
                 className="min-h-24 resize-none"
               />
@@ -337,7 +342,7 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
                     type="button"
                     size="sm"
                     onClick={() => {
-                      clearDraft();
+                      clearDraft(kind);
                       close();
                     }}
                   >
@@ -356,7 +361,7 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
                   <b>We&apos;re already fixing this.</b> “{match.result.knownIssue.title}”. Add yourself and we&apos;ll tell you when it&apos;s fixed.
                 </span>
                 <span className="flex flex-wrap gap-2">
-                  <Button type="button" size="sm" disabled={create.isPending || waiting} onClick={() => send(match.result.knownIssue?.id, match.result.knownIssue?.title)}>
+                  <Button type="button" size="sm" disabled={!canSend} onClick={() => send(match.result.knownIssue?.id, match.result.knownIssue?.title)}>
                     Add me to it
                   </Button>
                   <Button type="button" size="sm" variant="outline" onClick={() => setKnownHidden(true)}>
@@ -371,7 +376,7 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
                 <span id="raise-blocking" className="text-sm font-medium">
                   Is this stopping you from selling or serving customers?
                 </span>
-                <ToggleGroup type="single" variant="outline" aria-labelledby="raise-blocking" value={blocking} onValueChange={(v) => v && setBlocking(v as Blocking)}>
+                <ToggleGroup type="single" variant="outline" aria-labelledby="raise-blocking" value={blocking} onValueChange={(v) => v && edit(text, v as Blocking)}>
                   <ToggleGroupItem value="yes">Yes</ToggleGroupItem>
                   <ToggleGroupItem value="partly">Partly</ToggleGroupItem>
                   <ToggleGroupItem value="no">No</ToggleGroupItem>

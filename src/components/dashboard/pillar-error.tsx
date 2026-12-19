@@ -43,7 +43,7 @@ export function PillarError({ href, error, reset }: PillarErrorProps) {
             Back to Home
           </Link>
         </Button>
-        <ReportThisButton message={error.message?.trim() || `${area} hit a problem`} requestId={error.digest} />
+        <ReportThisButton message={error.message?.trim() || `${area} hit a problem`} digest={error.digest} />
       </div>
     </div>
   );

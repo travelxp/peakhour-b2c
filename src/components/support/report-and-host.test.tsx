@@ -76,11 +76,11 @@ describe("Report this", () => {
     await render(<QueryError what="your tickets" kind="offline" />);
     expect(host.textContent).not.toContain("Report this");
   });
-  it("PillarError sends the error's message and its digest as the reference", async () => {
+  it("PillarError sends the error's message and its digest as its own field, never as a request number", async () => {
     const error = Object.assign(new Error("Cannot read properties of undefined"), { digest: "d-123" });
     await render(<PillarError href="/dashboard/commerce" error={error} reset={() => {}} />);
     await press("Report this");
-    expect(events[0]!.detail).toEqual({ kind: "bug", error: { message: "Cannot read properties of undefined", requestId: "d-123" } });
+    expect(events[0]!.detail).toEqual({ kind: "bug", error: { message: "Cannot read properties of undefined", digest: "d-123" } });
   });
   it("ErrorFallback shows it only when asked (the Console's own boundary), not on public pages", async () => {
     await render(<ErrorFallback error={new Error("x")} />);

@@ -107,7 +107,7 @@ export function TicketPane({ id, onBack }: { id: string; onBack: () => void }) {
                     <AttachmentGallery items={c.attachments} />
                   </div>
                   <span className="text-micro text-muted-foreground">
-                    {c.type === "customer" ? (c.createdByName && c.createdByName !== user?.name ? c.createdByName : "You") : `${c.createdByName || "Peakhour"} from Peakhour`} · {formatDateTime(c.createdAt)}
+                    {c.type === "customer" ? (c.mine ?? (!!c.createdByName && c.createdByName === user?.name) ? "You" : c.author || c.createdByName || "Someone on your team") : c.createdByName ? `${c.createdByName} from Peakhour` : "Peakhour"} · {formatDateTime(c.createdAt)}
                   </span>
                 </li>
               ),
