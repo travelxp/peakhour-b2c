@@ -28,15 +28,16 @@ export interface ReviewAsk {
   setAt: string | null;
   available: AskChannel[];
   capDays: number;
-  counts: { days: number; sent: number; followed: number };
+  counts: { days: number; sent: number; followed: number; followDays: number };
   canChoose: boolean;
   canEdit: boolean;
 }
 
 export interface ReviewAskInput {
   mode: "off" | "on";
-  channels: string[];
-  delayDays: number;
+  /** Left out, the api keeps what is saved (the Switch off button sends the mode alone). */
+  channels?: string[];
+  delayDays?: number;
 }
 
 /** What each "not ready" code means, in words a shop owner can act on. An unknown code gets the plain fallback. */
@@ -66,13 +67,13 @@ export function askRules(a: Pick<ReviewAsk, "delayDays" | "capDays">): string[] 
 export function summaryLine(a: Pick<ReviewAsk, "mode" | "channels" | "delayDays" | "available">): string {
   if (a.mode === "off") return "Off. Nobody is asked for a review.";
   const names = a.available.filter((c) => a.channels.includes(c.key)).map((c) => c.label);
-  return `On. Customers are asked ${dayWord(a.delayDays)} after delivery${names.length ? ` by ${names.join(" or ")}` : ""}.`;
+  return `On. Customers are asked ${dayWord(a.delayDays)} after delivery${names.length ? ` by ${names.join(" or ")}` : ""}.${names.length > 1 ? " Channels are tried in this order; the first one the customer agreed to is used." : ""}`;
 }
 
 /** "12 review requests sent, 3 reviews followed within 14 days." Counts only: it does not claim the requests caused them. */
 export function countsLine(c: ReviewAsk["counts"]): string {
   if (c.sent === 0) return "No review requests sent yet.";
-  return `${c.sent} review ${c.sent === 1 ? "request" : "requests"} sent in the last ${c.days} days. ${c.followed} ${c.followed === 1 ? "review" : "reviews"} followed within 14 days.`;
+  return `${c.sent} review ${c.sent === 1 ? "request" : "requests"} sent in the last ${c.days} days. ${c.followed} ${c.followed === 1 ? "review" : "reviews"} followed within ${c.followDays} days.`;
 }
 
 /** Whether a channel can be picked: only a ready one, or one already chosen (so it can be taken off). */
@@ -82,11 +83,21 @@ export function channelPickable(c: AskChannel, chosen: readonly string[]): boole
 
 /** Whether "Switch on" is allowed right now, and why not. */
 export function canSwitchOn(a: Pick<ReviewAsk, "canChoose" | "available">, chosen: readonly string[]): { ok: true } | { ok: false; why: string } {
-  if (!a.canChoose) return { ok: false, why: "Only an owner or admin can switch this on. You can switch it off." };
+  if (!a.canChoose) return { ok: false, why: "Only an owner or admin can switch this on." };
   if (chosen.length === 0) return { ok: false, why: "Choose at least one channel." };
+  // a chosen key the api no longer lists is not ready either (it cannot send)
   const notReady = a.available.filter((c) => chosen.includes(c.key) && !c.ready);
-  if (notReady.length > 0) return { ok: false, why: `${notReady.map((c) => c.label).join(" and ")} is not ready yet.` };
+  const gone = chosen.filter((k) => !a.available.some((c) => c.key === k));
+  if (gone.length > 0) return { ok: false, why: "A channel you chose is no longer available. Choose again." };
+  if (notReady.length > 0) return { ok: false, why: `${notReady.map((c) => c.label).join(" and ")} ${notReady.length === 1 ? "is" : "are"} not ready yet.` };
   return { ok: true };
+}
+
+/** The days box holds what was typed; it is read only when it is saved. A whole number from 1 to 14, else null. */
+export function parseDays(raw: string): number | null {
+  if (!/^\d{1,2}$/.test(raw.trim())) return null;
+  const n = Number(raw);
+  return n >= ASK_MIN_DAYS && n <= ASK_MAX_DAYS ? n : null;
 }
 
 export function clampDays(n: number): number {
@@ -101,4 +112,9 @@ export function toggleChannel(chosen: readonly string[], key: string): string[] 
 export function feeLine(a: Pick<ReviewAsk, "available">, chosen: readonly string[]): string {
   const notes = a.available.filter((c) => chosen.includes(c.key) && c.feeNote).map((c) => c.feeNote as string);
   return notes.length > 0 ? `Free from Peakhour. ${notes.join(" ")}` : "Free from Peakhour.";
+}
+
+/** The chosen channels in the api's own order (the order they are tried in), dropping any the api no longer lists. */
+export function orderChannels(available: readonly AskChannel[], chosen: readonly string[]): string[] {
+  return available.filter((c) => chosen.includes(c.key)).map((c) => c.key);
 }

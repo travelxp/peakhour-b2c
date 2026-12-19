@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useReviewAsk } from "@/hooks/use-presence-review-ask";
-import { ASK_MAX_DAYS, ASK_MIN_DAYS, askRules, canSwitchOn, channelPickable, clampDays, countsLine, dayWord, feeLine, summaryLine, whyNotReady, type ReviewAsk } from "@/lib/presence-review-ask";
+import { ASK_MAX_DAYS, ASK_MIN_DAYS, askRules, canSwitchOn, channelPickable, countsLine, dayWord, feeLine, orderChannels, parseDays, summaryLine, whyNotReady, type ReviewAsk } from "@/lib/presence-review-ask";
 
 /**
  * Get more reviews > Ask after delivery. Off until an owner or admin switches it on; anyone who can edit may switch it off.
@@ -27,12 +27,16 @@ export function ReviewAskCard() {
 
 function AskForm({ a, save }: { a: ReviewAsk; save: ReturnType<typeof useReviewAsk>["save"] }) {
   const [channels, setChannels] = useState<string[]>(a.channels);
-  const [days, setDays] = useState(a.delayDays);
+  const [daysText, setDaysText] = useState(String(a.delayDays));
   const [confirm, setConfirm] = useState(false);
   const on = a.mode === "on";
-  const check = canSwitchOn(a, channels);
-  const dirty = on && (days !== a.delayDays || channels.join(",") !== a.channels.join(","));
-  const readOnly = !a.canEdit || (!a.canChoose && !on);
+  const days = parseDays(daysText);
+  const ordered = orderChannels(a.available, channels);
+  const check = canSwitchOn(a, ordered);
+  // an owner or admin changes the choices; anyone else can only switch it off
+  const readOnly = !a.canEdit || !a.canChoose;
+  const dirty = days !== null ? days !== a.delayDays || ordered.join(",") !== orderChannels(a.available, a.channels).join(",") : true;
+  const shownDays = days ?? a.delayDays;
 
   return (
     <Card className="space-y-3 p-4 md:p-5" data-testid="review-ask-card">
@@ -43,7 +47,7 @@ function AskForm({ a, save }: { a: ReviewAsk; save: ReturnType<typeof useReviewA
       <p className="text-sm text-muted-foreground">{summaryLine(a)}</p>
       <div className="grid gap-1.5">
         <span className="text-sm font-medium">Ask on</span>
-        <ToggleGroup type="multiple" variant="outline" size="sm" value={channels} disabled={readOnly || save.isPending} aria-label="Channels to ask on" className="flex-wrap justify-start" onValueChange={(v) => setChannels(v)}>
+        <ToggleGroup type="multiple" variant="outline" size="sm" value={channels} disabled={readOnly || save.isPending} aria-label="Channels to ask on" className="flex-wrap justify-start" onValueChange={(v) => setChannels(orderChannels(a.available, v))}>
           {a.available.map((c) => (
             <ToggleGroupItem key={c.key} value={c.key} className="px-3" disabled={!channelPickable(c, channels)}>
               {c.label}
@@ -58,35 +62,40 @@ function AskForm({ a, save }: { a: ReviewAsk; save: ReturnType<typeof useReviewA
       </div>
       <div className="grid gap-1.5">
         <Label htmlFor="review-ask-days" className="text-sm font-medium">Days after delivery</Label>
-        <Input id="review-ask-days" type="number" min={ASK_MIN_DAYS} max={ASK_MAX_DAYS} step={1} value={days} disabled={readOnly || save.isPending} onChange={(e) => setDays(clampDays(Number(e.target.value)))} className="w-24" />
-        <p className="text-micro text-muted-foreground">Choose {ASK_MIN_DAYS} to {ASK_MAX_DAYS} days. Now: {dayWord(days)}.</p>
+        <Input id="review-ask-days" inputMode="numeric" value={daysText} disabled={readOnly || save.isPending} onChange={(e) => setDaysText(e.target.value)} onBlur={() => setDaysText(String(days ?? a.delayDays))} className="w-24" aria-invalid={days === null} />
+        <p className="text-micro text-muted-foreground">{days === null ? `Choose a whole number of days from ${ASK_MIN_DAYS} to ${ASK_MAX_DAYS}.` : `Choose ${ASK_MIN_DAYS} to ${ASK_MAX_DAYS} days. Now: ${dayWord(days)}.`}</p>
       </div>
       <ul className="list-disc space-y-0.5 pl-5 text-sm text-muted-foreground">
-        {askRules({ delayDays: days, capDays: a.capDays }).map((l) => <li key={l}>{l}</li>)}
+        {askRules({ delayDays: shownDays, capDays: a.capDays }).map((l) => <li key={l}>{l}</li>)}
       </ul>
       <p className="text-sm" data-testid="review-ask-counts">{countsLine(a.counts)}</p>
       <div className="flex flex-wrap items-center gap-2">
         {on ? (
           <>
-            {dirty ? <Button size="sm" disabled={!a.canChoose || save.isPending || !check.ok} onClick={() => save.mutate({ mode: "on", channels, delayDays: days })}>Save changes</Button> : null}
-            <Button size="sm" variant="outline" disabled={!a.canEdit || save.isPending} onClick={() => save.mutate({ mode: "off", channels: a.channels, delayDays: a.delayDays })}>Switch off</Button>
+            {dirty ? <Button size="sm" disabled={readOnly || save.isPending || days === null || !check.ok} onClick={() => days !== null && save.mutate({ mode: "on", channels: ordered, delayDays: days })}>Save changes</Button> : null}
+            <Button size="sm" variant="outline" disabled={!a.canEdit || save.isPending} onClick={() => save.mutate({ mode: "off" })}>Switch off</Button>
           </>
         ) : (
-          <Button size="sm" disabled={readOnly || save.isPending || !check.ok} onClick={() => setConfirm(true)}>Switch on</Button>
+          <>
+            {dirty && !readOnly ? <Button size="sm" variant="outline" disabled={save.isPending || days === null} onClick={() => days !== null && save.mutate({ mode: "off", channels: ordered, delayDays: days })}>Save</Button> : null}
+            <Button size="sm" disabled={readOnly || save.isPending || days === null || !check.ok} onClick={() => setConfirm(true)}>Switch on</Button>
+          </>
         )}
       </div>
-      {!on && !check.ok && a.canEdit ? <p className="text-micro text-muted-foreground">{check.why}</p> : null}
+      {!check.ok && !readOnly && (!on || dirty) ? <p className="text-micro text-muted-foreground">{check.why}</p> : null}
+      {readOnly && !on && a.canEdit ? <p className="text-micro text-muted-foreground">Only an owner or admin can choose these and switch this on.</p> : null}
+      {readOnly && on && a.canEdit ? <p className="text-micro text-muted-foreground">Only an owner or admin can change these. You can switch it off.</p> : null}
       {!a.canEdit ? <p className="text-micro text-muted-foreground">Only people who can edit can change this.</p> : null}
       <ConfirmAction
         open={confirm}
         onOpenChange={setConfirm}
         title="Ask customers for a review after delivery?"
-        what={`From now on, customers who agreed to messages are asked ${dayWord(days)} after an order is delivered. Orders delivered before now are not asked. Each request is in your work log.`}
+        what={`From now on, customers who agreed to messages are asked ${dayWord(shownDays)} after an order is delivered. Orders delivered before now are not asked. Each request is in your work log.`}
         where="Your customers' messages"
-        cost={feeLine(a, channels)}
+        cost={feeLine(a, ordered)}
         confirmLabel="Switch on"
         pending={save.isPending}
-        onConfirm={() => save.mutate({ mode: "on", channels, delayDays: days }, { onSettled: () => setConfirm(false) })}
+        onConfirm={() => days !== null && save.mutate({ mode: "on", channels: ordered, delayDays: days }, { onSettled: () => setConfirm(false) })}
       />
     </Card>
   );

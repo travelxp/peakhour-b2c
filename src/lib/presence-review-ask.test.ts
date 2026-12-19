@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { askRules, canSwitchOn, channelPickable, clampDays, countsLine, feeLine, summaryLine, toggleChannel, whyNotReady, type AskChannel, type ReviewAsk } from "./presence-review-ask";
+import { askRules, canSwitchOn, channelPickable, clampDays, countsLine, feeLine, orderChannels, parseDays, summaryLine, toggleChannel, whyNotReady, type AskChannel, type ReviewAsk } from "./presence-review-ask";
 
 const email: AskChannel = { key: "email", label: "Email", ready: false, why: "no_sender" };
 const wa: AskChannel = { key: "whatsapp", label: "WhatsApp", ready: true, feeNote: "billed by Meta" };
-const base = (over: Partial<ReviewAsk> = {}): ReviewAsk => ({ mode: "off", channels: [], delayDays: 3, setAt: null, available: [email, wa], capDays: 90, counts: { days: 30, sent: 0, followed: 0 }, canChoose: true, canEdit: true, ...over });
+const base = (over: Partial<ReviewAsk> = {}): ReviewAsk => ({ mode: "off", channels: [], delayDays: 3, setAt: null, available: [email, wa], capDays: 90, counts: { days: 30, sent: 0, followed: 0, followDays: 14 }, canChoose: true, canEdit: true, ...over });
 
 describe("rules said before it is switched on", () => {
   const rules = askRules({ delayDays: 3, capDays: 90 }).join(" ");
@@ -28,6 +28,11 @@ describe("switching on", () => {
     expect(canSwitchOn(base(), ["email"])).toMatchObject({ ok: false, why: "Email is not ready yet." });
     expect(canSwitchOn(base(), ["whatsapp"])).toEqual({ ok: true });
   });
+  it("a chosen channel the api no longer lists is not ready, and two not ready use the plural", () => {
+    expect(canSwitchOn(base(), ["gone"])).toMatchObject({ ok: false, why: expect.stringMatching(/no longer available/) });
+    const sms: AskChannel = { key: "contact", label: "Phone", ready: false, why: "x" };
+    expect(canSwitchOn(base({ available: [email, sms, wa] }), ["email", "contact"])).toMatchObject({ ok: false, why: "Email and Phone are not ready yet." });
+  });
   it("a channel that is not ready cannot be picked, but a chosen one can be taken off", () => {
     expect(channelPickable(email, [])).toBe(false);
     expect(channelPickable(email, ["email"])).toBe(true);
@@ -40,13 +45,30 @@ describe("switching on", () => {
   });
 });
 
+describe("days typed and channel order", () => {
+  it("the days box is read only when saved: whole 1 to 14, else nothing", () => {
+    expect([parseDays("1"), parseDays("14"), parseDays(" 7 "), parseDays(""), parseDays("0"), parseDays("15"), parseDays("2.5"), parseDays("1x")]).toEqual([1, 14, 7, null, null, null, null, null]);
+    expect(parseDays("1")).toBe(1);
+  });
+  it("chosen channels come back in the api order, dropping any it does not list", () => {
+    expect(orderChannels([email, wa], ["whatsapp", "email", "gone"])).toEqual(["email", "whatsapp"]);
+  });
+  it("says the try order when more than one channel is on", () => {
+    expect(summaryLine(base({ mode: "on", channels: ["email", "whatsapp"] }))).toMatch(/tried in this order/);
+    expect(summaryLine(base({ mode: "on", channels: ["whatsapp"] }))).not.toMatch(/tried in this order/);
+  });
+  it("the follow window comes from the api, not a fixed number", () => {
+    expect(countsLine({ days: 30, sent: 2, followed: 2, followDays: 21 })).toMatch(/within 21 days/);
+  });
+});
+
 describe("words", () => {
   it("says the state and the counts plainly, without claiming cause", () => {
     expect(summaryLine(base())).toBe("Off. Nobody is asked for a review.");
     expect(summaryLine(base({ mode: "on", channels: ["whatsapp"], delayDays: 1 }))).toBe("On. Customers are asked 1 day after delivery by WhatsApp.");
-    expect(countsLine({ days: 30, sent: 0, followed: 0 })).toBe("No review requests sent yet.");
-    expect(countsLine({ days: 30, sent: 12, followed: 1 })).toBe("12 review requests sent in the last 30 days. 1 review followed within 14 days.");
-    expect(countsLine({ days: 30, sent: 12, followed: 1 })).not.toMatch(/because|caused|thanks to|resulted/i);
+    expect(countsLine({ days: 30, sent: 0, followed: 0, followDays: 14 })).toBe("No review requests sent yet.");
+    expect(countsLine({ days: 30, sent: 12, followed: 1, followDays: 14 })).toBe("12 review requests sent in the last 30 days. 1 review followed within 14 days.");
+    expect(countsLine({ days: 30, sent: 12, followed: 1, followDays: 14 })).not.toMatch(/because|caused|thanks to|resulted/i);
   });
   it("a not-ready code becomes a sentence; an unknown code gets a plain one", () => {
     expect(whyNotReady("no_sender")).toMatch(/no email service/);

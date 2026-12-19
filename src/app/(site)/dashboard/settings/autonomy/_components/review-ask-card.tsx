@@ -8,7 +8,7 @@ import { StatusPill } from "@/components/console/status-pill";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useReviewAsk } from "@/hooks/use-presence-review-ask";
-import { askRules, canSwitchOn, countsLine, dayWord, feeLine, summaryLine } from "@/lib/presence-review-ask";
+import { askRules, canSwitchOn, countsLine, dayWord, feeLine, orderChannels, summaryLine } from "@/lib/presence-review-ask";
 
 /**
  * Settings > Autonomy > Ask after delivery: asks customers for a review a few days after an order is delivered. Off until an owner or admin switches it on.
@@ -18,6 +18,7 @@ export function ReviewAskAutonomyCard() {
   const { q, save } = useReviewAsk();
   const [confirm, setConfirm] = useState(false);
   const a = q.data;
+  const ready = a ? canSwitchOn(a, a.channels) : { ok: true as const };
 
   return (
     <Card data-agent="review-ask">
@@ -47,16 +48,16 @@ export function ReviewAskAutonomyCard() {
                 className="flex-wrap justify-start"
                 onValueChange={(v) => {
                   if (!v || v === a.mode) return;
-                  if (v === "off") save.mutate({ mode: "off", channels: a.channels, delayDays: a.delayDays });
+                  if (v === "off") save.mutate({ mode: "off" });
                   else setConfirm(true);
                 }}
               >
                 <ToggleGroupItem value="off" className="px-3">Off</ToggleGroupItem>
-                <ToggleGroupItem value="on" className="px-3" disabled={!canSwitchOn(a, a.channels).ok}>On</ToggleGroupItem>
+                <ToggleGroupItem value="on" className="px-3" disabled={!ready.ok}>On</ToggleGroupItem>
               </ToggleGroup>
               <p className="text-micro text-muted-foreground">{summaryLine(a)}</p>
-              {a.mode === "off" && a.canChoose && a.channels.length === 0 ? <p className="text-micro text-muted-foreground">Choose the channels on the Reviews page first.</p> : null}
-              {!a.canEdit ? <p className="text-micro text-muted-foreground">Only people who can edit can change this.</p> : !a.canChoose ? <p className="text-micro text-muted-foreground">Only an owner or admin can switch this on. You can switch it off.</p> : null}
+              {a.mode === "off" && a.canChoose && !ready.ok ? <p className="text-micro text-muted-foreground">{a.channels.length === 0 ? "Choose the channels on the Reviews page, and press Save there, before switching this on." : ready.why}</p> : null}
+              {!a.canEdit ? <p className="text-micro text-muted-foreground">Only people who can edit can change this.</p> : !a.canChoose ? <p className="text-micro text-muted-foreground">{a.mode === "on" ? "Only an owner or admin can switch this on. You can switch it off." : "Only an owner or admin can switch this on."}</p> : null}
             </div>
             <ul className="list-disc space-y-0.5 pl-5 text-sm text-muted-foreground">
               {askRules(a).map((l) => <li key={l}>{l}</li>)}
@@ -74,7 +75,7 @@ export function ReviewAskAutonomyCard() {
         cost={a ? feeLine(a, a.channels) : "Free from Peakhour."}
         confirmLabel="Switch on"
         pending={save.isPending}
-        onConfirm={() => { if (a) save.mutate({ mode: "on", channels: a.channels, delayDays: a.delayDays }, { onSettled: () => setConfirm(false) }); }}
+        onConfirm={() => { if (a) save.mutate({ mode: "on", channels: orderChannels(a.available, a.channels), delayDays: a.delayDays }, { onSettled: () => setConfirm(false) }); }}
       />
     </Card>
   );
