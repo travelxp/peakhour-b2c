@@ -110,7 +110,7 @@ function Body({ scope }: { scope: PresenceScope }) {
 
   return (
     <>
-      <DoNextList title="Do next" jobs={needs.jobs} status={needs.status} failed={needs.failed} onRetry={needs.refetch} onAction={act} locale={locale} showLevels footnote={LATER_NOTE} emptyText="Nothing is waiting on you in Presence." />
+      <DoNextList title="Do next" jobs={needs.jobs} status={needs.status} failed={needs.failed} onRetry={needs.refetch} onAction={act} locale={locale} showLevels timeZone={user?.preferences?.timezone || undefined} footnote={LATER_NOTE} emptyText="Nothing is waiting on you in Presence." />
       {places.length > 1 ? <PlaceSwitcher places={places} value={picked ?? "all"} onChange={(v) => scope.chooseLocation(v)} /> : null}
       {!ready ? (
         <SetupSlot state="not_connected" href={chooseHref} />

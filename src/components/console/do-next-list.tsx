@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import type { DoNextJobWire, DoNextSourceId } from "@/lib/api/do-next";
-import { canIgnore, laterWordOf } from "@/lib/do-next-words";
+import { canIgnore, laterBlocked, laterWordOf } from "@/lib/do-next-words";
 import { DO_NEXT_SHOWN, lateWords } from "@/lib/home-v2";
 import { ChannelLogo } from "./channel-logo";
 import { ErrorState, LoadingState } from "./page-states";
@@ -70,6 +70,8 @@ export interface DoNextListProps {
   showLevels?: boolean;
   /** A line under the rows (what Later and Ignore do). */
   footnote?: string;
+  /** The person's time zone, for the date a Presence row's Do later says. */
+  timeZone?: string;
 }
 
 /**
@@ -78,7 +80,7 @@ export interface DoNextListProps {
  * said in a banner with Try again, and a list that could not be read is never "Nothing is waiting on you.".
  * Example: `<DoNextList title="Do next" jobs={d.jobs} status={d.status} failed={d.failed} onRetry={d.refetch} onAction={act} />`
  */
-export function DoNextList({ title, jobs, status, failed = [], onRetry, onAction, limit = DO_NEXT_SHOWN, emptyText = "Nothing is waiting on you.", now, locale, className, showLevels = false, footnote }: DoNextListProps) {
+export function DoNextList({ title, jobs, status, failed = [], onRetry, onAction, limit = DO_NEXT_SHOWN, emptyText = "Nothing is waiting on you.", now, locale, className, showLevels = false, footnote, timeZone }: DoNextListProps) {
   const [all, setAll] = React.useState(false);
   const at = now ?? new Date();
   const shown = all ? jobs : jobs.slice(0, limit);
@@ -107,7 +109,7 @@ export function DoNextList({ title, jobs, status, failed = [], onRetry, onAction
           {jobs.length > 0 ? (
             <ul className="flex flex-col">
               {shown.map((j) => (
-                <JobRow key={j.key} job={j} now={at} locale={locale} onAction={onAction} showLevels={showLevels} />
+                <JobRow key={j.key} job={j} now={at} locale={locale} onAction={onAction} showLevels={showLevels} timeZone={timeZone} />
               ))}
             </ul>
           ) : null}
@@ -123,7 +125,7 @@ export function DoNextList({ title, jobs, status, failed = [], onRetry, onAction
   );
 }
 
-function JobRow({ job, now, locale, onAction, showLevels }: { job: DoNextJobWire; now: Date; locale?: string; onAction: DoNextListProps["onAction"]; showLevels: boolean }) {
+function JobRow({ job, now, locale, onAction, showLevels, timeZone }: { job: DoNextJobWire; now: Date; locale?: string; onAction: DoNextListProps["onAction"]; showLevels: boolean; timeZone?: string }) {
   const late = lateWords(job, now, locale);
   return (
     <li className="flex flex-wrap items-center gap-2.5 border-t py-2.5 text-sm first:border-t-0 max-[560px]:gap-y-1.5" data-job={job.key}>
@@ -154,8 +156,8 @@ function JobRow({ job, now, locale, onAction, showLevels }: { job: DoNextJobWire
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={() => onAction(job, "later")}>
-            Do later <span className="ml-auto pl-4 text-micro text-muted-foreground">{laterWordOf(job)}</span>
+          <DropdownMenuItem disabled={laterBlocked(job, now)} onSelect={() => onAction(job, "later")}>
+            Do later <span className="ml-auto pl-4 text-micro text-muted-foreground">{laterWordOf(job, now, timeZone)}</span>
           </DropdownMenuItem>
           {canIgnore(job.cls) ? <DropdownMenuItem onSelect={() => onAction(job, "ignore")}>Ignore</DropdownMenuItem> : null}
         </DropdownMenuContent>

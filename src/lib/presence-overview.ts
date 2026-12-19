@@ -20,7 +20,7 @@ export interface FigureTotal {
   /** The window before, over the same shops as `change.current`. */
   prior: number | null;
   /** What the change compares: this figure over the shops that also have a prior figure, and the shops left out of it. */
-  change: { current: number | null; notCompared: ShopRef[] };
+  change?: { current: number | null; notCompared: ShopRef[] };
   /** The last day any shop has a figure for; null with none. Days after it are not counted. */
   through: string | null;
   days: { window: number; current: number; prior: number };
@@ -96,11 +96,12 @@ export function shopsBehind(t: Pick<FigureTotal, "byShop">): string {
 }
 
 /** The honest line about days: nothing when every day of the window is counted, else how many and which shop lacks the rest. */
-export function daysNote(t: Pick<FigureTotal, "days" | "left" | "missingDays" | "through" | "change">, windowTo?: string): string | null {
+export function daysNote(t: Pick<FigureTotal, "days" | "left" | "missingDays"> & Partial<Pick<FigureTotal, "through" | "change">>, windowTo?: string): string | null {
   const parts: string[] = [];
   if (t.through && windowTo && t.through < windowTo) parts.push(`Figures are in up to ${dayWords(t.through)}`);
   if (t.days.current > 0 && t.days.current < t.days.window) parts.push(`Counted over ${t.days.current} of ${t.days.window} days, the days every shop has figures for`);
-  if (t.change.notCompared.length) parts.push(`${t.change.notCompared.map(shopName).join(", ")} ${t.change.notCompared.length === 1 ? "has" : "have"} no figures for the window before, so ${t.change.notCompared.length === 1 ? "it is" : "they are"} left out of the change`);
+  const notCompared = t.change?.notCompared ?? [];
+  if (notCompared.length) parts.push(`${notCompared.map(shopName).join(", ")} ${notCompared.length === 1 ? "has" : "have"} no figures for the window before, so ${notCompared.length === 1 ? "it is" : "they are"} left out of the change`);
   const lack = t.missingDays.slice(0, 2).map((s) => `${shopName(s)} has no figures for ${s.missing} ${s.missing === 1 ? "day" : "days"}`);
   if (lack.length) parts.push(lack.join(", "));
   if (t.left.length) parts.push(`${t.left.map(shopName).join(", ")} sent no figure yet and is not counted`);
@@ -108,8 +109,9 @@ export function daysNote(t: Pick<FigureTotal, "days" | "left" | "missingDays" | 
 }
 
 /** The change against the window before; none when either side has no figure or compare is off. */
-export function tileDelta(t: Pick<FigureTotal, "prior" | "change">, compare: boolean, vs: string): TileDelta | undefined {
-  return compare ? deltaOf(t.change.current, t.prior, { vs }) : undefined;
+export function tileDelta(t: Pick<FigureTotal, "current" | "prior" | "change">, compare: boolean, vs: string): TileDelta | undefined {
+  // an older api sends no `change`: its `current` and `prior` were already over the same days
+  return compare ? deltaOf(t.change ? t.change.current : t.current, t.prior, { vs }) : undefined;
 }
 
 /** "6 hours", "40 minutes", "2 days": the median reply time in words. */

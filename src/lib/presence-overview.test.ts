@@ -105,3 +105,26 @@ describe("polling", () => {
     expect(doNextPollMs("content")).toBe(60_000);
   });
 });
+
+import { laterBlocked } from "./do-next-words";
+describe("a Presence row whose date is within the hour", () => {
+  const now = new Date("2026-12-19T10:00:00Z");
+  const job = (due: string) => ({ key: "a:presence:holiday-hours", cls: "a" as const, due });
+  it("cannot be put off, and says Due now", () => {
+    expect(laterBlocked(job("2026-12-19T10:30:00.000Z"), now)).toBe(true);
+    expect(laterWordOf(job("2026-12-19T10:30:00.000Z"), now)).toBe("due now");
+    expect(laterBlocked(job("2026-12-19T09:00:00.000Z"), now)).toBe(true);
+    expect(laterBlocked(job("2026-12-19T12:00:00.000Z"), now)).toBe(false);
+  });
+  it("says the date in the person's time zone", () => {
+    expect(laterWordOf(job("2026-12-24T00:00:00.000Z"), now, "Asia/Kolkata")).toBe("before 24 Dec");
+    expect(laterWordOf(job("2026-12-24T00:00:00.000Z"), now, "America/New_York")).toBe("before 23 Dec");
+  });
+});
+describe("an older api that sends no `change`", () => {
+  it("still renders: the tile compares current with prior and the note has no left-out shop", () => {
+    const old = { current: 120, prior: 100, days: { window: 28, current: 28, prior: 28 }, byShop: [], left: [], missingDays: [] };
+    expect(tileDelta(old as never, true, "vs")).toMatchObject({ value: "20%" });
+    expect(daysNote(old as never)).toBeNull();
+  });
+});
