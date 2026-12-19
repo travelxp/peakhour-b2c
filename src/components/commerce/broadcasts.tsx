@@ -39,7 +39,11 @@ import {
 import {
   AUDIENCE_OPTIONS,
   BROADCAST_INTRO,
+  AUDIENCE_CONSENT_LINE,
+  REWRITE_RESUBMIT_LINE,
   FEES_NOTE,
+  feeCell,
+  templateReadyToSend,
   NOT_UNDOABLE,
   STATUS_LABEL,
   audienceSentence,
@@ -193,8 +197,10 @@ function SentTable({ rows, currency }: { rows: Broadcast[]; currency: string | n
           { key: "delivered", header: "Delivered", numeric: true, render: (b: Broadcast) => rateOf(b.counts.delivered, b.counts.sent), sortValue: (b: Broadcast) => (b.counts.sent ? b.counts.delivered / b.counts.sent : -1) },
           { key: "read", header: "Read", numeric: true, render: (b: Broadcast) => rateOf(b.counts.read, b.counts.sent), sortValue: (b: Broadcast) => (b.counts.sent ? b.counts.read / b.counts.sent : -1) },
           { key: "replied", header: "Replied", numeric: true, render: (b: Broadcast) => rateOf(b.counts.replied, b.counts.sent), sortValue: (b: Broadcast) => (b.counts.sent ? b.counts.replied / b.counts.sent : -1) },
+          { key: "failed", header: "Failed", numeric: true, render: (b: Broadcast) => formatNumber(b.counts.failed), sortValue: (b: Broadcast) => b.counts.failed },
+          { key: "optedOut", header: "Opted out", numeric: true, render: (b: Broadcast) => formatNumber(b.counts.optedOut ?? 0), sortValue: (b: Broadcast) => b.counts.optedOut ?? 0 },
           { key: "orders", header: "Orders within 7 days", numeric: true, render: (b: Broadcast) => `${b.counts.attributedOrders}${b.counts.attributedMinor > 0 && currency ? ` · ${moneyMinor(b.counts.attributedMinor, currency, formatNumber)}` : ""}`, sortValue: (b: Broadcast) => b.counts.attributedOrders },
-          { key: "fee", header: "Meta fee", numeric: true, render: (b: Broadcast) => (b.estimate ? <span>{moneyMinor(b.estimate.totalMinor, b.estimate.currency, formatNumber)} <span className="text-muted-foreground">estimated, billed by Meta</span></span> : "?"), sortValue: (b: Broadcast) => b.estimate?.totalMinor ?? -1 },
+          { key: "fee", header: "Meta fee", numeric: true, render: (b: Broadcast) => (b.feeEstimate ? <span>{feeCell(b, (m, c) => moneyMinor(m, c, formatNumber))} <span className="text-muted-foreground">on delivered messages, billed by Meta</span></span> : "?"), sortValue: (b: Broadcast) => b.feeEstimate?.minor ?? -1 },
         ]}
       />
     </section>
@@ -291,9 +297,14 @@ function Composer({ ratesAsOf, blocked, initial }: { ratesAsOf: string; blocked:
 
   const list = templates.data?.templates ?? [];
   const chosen = list.find((t) => `${t.name}|${t.language}` === tpl);
+  // The template text on screen. A rewrite that changes the template's own text (not just its values) must go back to Meta, so Send waits until the approved list carries that text.
+  const [rewrittenBody, setRewrittenBody] = useState<string | null>(null);
+  const textChanged = !!chosen && rewrittenBody !== null && rewrittenBody !== chosen.body;
+  const sendReady = templateReadyToSend(chosen?.body, rewrittenBody ?? chosen?.body);
 
   function pickTemplate(v: string) {
     setTpl(v);
+    setRewrittenBody(null);
     setPreview(null);
     const t = list.find((x) => `${x.name}|${x.language}` === v);
     setParams(t ? Array.from({ length: t.slots }, () => "") : []);
@@ -353,7 +364,8 @@ function Composer({ ratesAsOf, blocked, initial }: { ratesAsOf: string; blocked:
       {
         onSuccess: (next) => {
           setPreview(null);
-          setParams(next);
+          setParams(next.bodyParams);
+          if (next.templateBody) setRewrittenBody(next.templateBody);
           setNotice({ tone: "ok", text: "The values were rewritten. Read them before you review; nothing was sent." });
         },
         onError: (e) => setNotice({ tone: "bad", text: `${refusalSentence(e, "We could not rewrite that.")} You were not charged.` }),
@@ -375,7 +387,7 @@ function Composer({ ratesAsOf, blocked, initial }: { ratesAsOf: string; blocked:
 
   async function onConfirm() {
     // One request at a time: the dialog closes on confirm, and a send cannot be undone.
-    if (!preview || createM.isPending || blocked) return;
+    if (!preview || createM.isPending || blocked || !sendReady) return;
     // The time was checked at Review; the page may have sat open since.
     if (preview.draft.scheduledFor && new Date(preview.draft.scheduledFor).getTime() < Date.now()) {
       setNotice({ tone: "bad", text: "That time has passed. Choose a new time and review again. Nothing was sent." });
@@ -428,7 +440,8 @@ function Composer({ ratesAsOf, blocked, initial }: { ratesAsOf: string; blocked:
               <option key={`${t.name}|${t.language}`} value={`${t.name}|${t.language}`}>{t.name} ({t.language})</option>
             ))}
           </select>
-          {chosen && <p className="max-w-xl whitespace-pre-wrap rounded-md border bg-muted/40 p-3 text-sm">{chosen.body}</p>}
+          {chosen && <p className="max-w-xl whitespace-pre-wrap rounded-md border bg-muted/40 p-3 text-sm">{rewrittenBody ?? chosen.body}</p>}
+          {textChanged && <p role="status" data-rewrite-resubmit className="text-sm text-muted-foreground">{REWRITE_RESUBMIT_LINE}</p>}
         </div>
         {chosen && chosen.slots > 0 && (
           <div className="space-y-2">
@@ -449,13 +462,24 @@ function Composer({ ratesAsOf, blocked, initial }: { ratesAsOf: string; blocked:
           </div>
         )}
         <div className="space-y-1">
-          <Label htmlFor="bc-audience">Who gets it</Label>
-          <select id="bc-audience" className={field} value={kind} onChange={(e) => { setKind(e.target.value as AudienceKind); setPreview(null); }}>
+          <span id="bc-audience-label" className="text-sm font-medium">Who gets it</span>
+          <div role="radiogroup" aria-labelledby="bc-audience-label" className="flex flex-wrap gap-2">
             {AUDIENCE_OPTIONS.map((o) => (
-              <option key={o.kind} value={o.kind}>{o.label}</option>
+              <button
+                key={o.kind}
+                type="button"
+                role="radio"
+                aria-checked={kind === o.kind}
+                data-audience={o.kind}
+                className={`rounded-full border px-3 py-1 text-sm ${kind === o.kind ? "border-primary bg-primary/10 font-medium" : "bg-background text-muted-foreground"}`}
+                onClick={() => { setKind(o.kind); setPreview(null); }}
+              >
+                {o.label}
+              </button>
             ))}
-          </select>
+          </div>
           <p className="text-xs text-muted-foreground">{AUDIENCE_OPTIONS.find((o) => o.kind === kind)?.help}</p>
+          <p className="text-xs text-muted-foreground">{AUDIENCE_CONSENT_LINE}</p>
         </div>
         {kind === "purchased_recent" && (
           <div className="space-y-1">
@@ -503,7 +527,8 @@ function Composer({ ratesAsOf, blocked, initial }: { ratesAsOf: string; blocked:
             ) : (
               <>
                 <p className="text-sm">{NOT_UNDOABLE}</p>
-                <Button disabled={createM.isPending} onClick={() => setConfirming(true)}>{createM.isPending ? "Setting up…" : preview.draft.scheduledFor ? "Schedule…" : "Send…"}</Button>
+                {!sendReady && <p role="status" className="text-sm text-muted-foreground">{REWRITE_RESUBMIT_LINE}</p>}
+                <Button disabled={createM.isPending || !sendReady} onClick={() => setConfirming(true)}>{createM.isPending ? "Setting up…" : preview.draft.scheduledFor ? "Schedule…" : "Send…"}</Button>
                 <ConfirmAction
                   open={confirming}
                   onOpenChange={setConfirming}

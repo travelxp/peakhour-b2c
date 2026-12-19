@@ -3,7 +3,11 @@ import {
   AUDIENCE_OPTIONS,
   BROADCAST_INTRO,
   CART_INTRO,
+  AUDIENCE_CONSENT_LINE,
+  REWRITE_RESUBMIT_LINE,
   FEES_NOTE,
+  feeCell,
+  templateReadyToSend,
   NOT_UNDOABLE,
   audienceSentence,
   confirmSentence,
@@ -63,9 +67,24 @@ describe("results", () => {
       { label: "Delivered", value: "190 (95%)" },
       { label: "Read", value: "100 (50%)" },
       { label: "Replied", value: "10 (5%)" },
+      { label: "Failed", value: "0" },
+      { label: "Opted out", value: "0" },
       { label: "Orders within 7 days", value: "4" },
     ]);
     expect(resultsLine(counts())[1]!.value).toBe("0 (0%)");
+  });
+  it("shows failed and opted-out counts, and the fee as an estimate", () => {
+    const rows = resultsLine(counts({ sent: 10, failed: 2, optedOut: 3 }));
+    expect(rows.find((r) => r.label === "Failed")!.value).toBe("2");
+    expect(rows.find((r) => r.label === "Opted out")!.value).toBe("3");
+    expect(feeCell({ feeEstimate: { currency: "INR", minor: 632, billable: 8 } }, (m, c) => `${c} ${m / 100}`)).toBe("about INR 6.32 estimate");
+    expect(feeCell({ feeEstimate: null }, () => "x")).toBe("?");
+  });
+  it("Send is available only while the approved template text is the text on screen", () => {
+    expect(templateReadyToSend("Hi {{1}}", "Hi {{1}}")).toBe(true);
+    expect(templateReadyToSend("Hi {{1}}", "Hello {{1}}")).toBe(false);
+    expect(templateReadyToSend(undefined, "Hi")).toBe(false);
+    expect(REWRITE_RESUBMIT_LINE).toBe("Rewriting sends it back to Meta; Send waits for approval.");
   });
   it("says why some were not sent", () => {
     expect(notSentLine(counts())).toBe("");

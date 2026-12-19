@@ -62,6 +62,8 @@ export interface BroadcastCounts {
   skipped: number;
   attributedOrders: number;
   attributedMinor: number;
+  /** Recipients whose marketing consent turned opted out within 7 days after the send (read from the consent ledger by the api). */
+  optedOut?: number;
 }
 
 export interface Broadcast {
@@ -72,6 +74,8 @@ export interface Broadcast {
   audience: Audience;
   audienceSize: number;
   estimate: { currency: string; totalMinor: number } | null;
+  /** Meta fee so far: delivered messages x the per-message rate the preview used. An estimate; null when the currency has no rate. */
+  feeEstimate?: { currency: string; minor: number; billable: number } | null;
   status: "scheduled" | "sending" | "sent" | "cancelled";
   scheduledFor: string;
   startedAt: string | null;
@@ -81,12 +85,31 @@ export interface Broadcast {
 }
 
 export const AUDIENCE_OPTIONS: ReadonlyArray<{ kind: AudienceKind; label: string; help: string }> = [
-  { kind: "all_opted_in", label: "Everyone who opted in", help: "Every shopper who has messaged your store on WhatsApp and agreed to receive offers." },
-  { kind: "purchased_recent", label: "Bought recently", help: "Opted-in shoppers with a paid order in the last number of days you choose." },
+  { kind: "all_opted_in", label: "All opted in", help: "Every shopper who has messaged your store on WhatsApp and agreed to receive offers." },
+  { kind: "purchased_recent", label: "Bought in last N days", help: "Opted-in shoppers with a paid order in the last number of days you choose." },
   { kind: "bought_product", label: "Bought a product", help: "Opted-in shoppers with a paid order that included the product you choose." },
-  { kind: "cod_buyers", label: "Cash on delivery buyers", help: "Opted-in shoppers with a cash on delivery order that was not cancelled." },
-  { kind: "never_purchased", label: "Never purchased", help: "Opted-in shoppers with no order at all." },
+  { kind: "cod_buyers", label: "Paid cash on delivery", help: "Opted-in shoppers with a cash on delivery order that was not cancelled." },
+  { kind: "never_purchased", label: "Never bought", help: "Opted-in shoppers with no order at all." },
 ];
+
+/** Under the audience chips: who is in every group, whichever chip is chosen. */
+export const AUDIENCE_CONSENT_LINE = "Only shoppers who agreed to hear about offers on WhatsApp are included. Anyone who replies STOP is left out.";
+
+/** Shown when a rewrite changed the template's own text. Meta must approve the new text before anything can be sent. */
+export const REWRITE_RESUBMIT_LINE = "Rewriting sends it back to Meta; Send waits for approval.";
+
+/**
+ * May this promo be sent? Only while its template is one Meta has approved and its text is the approved text. `approvedBody` is the body from the approved-templates list
+ * (the only list the composer reads), `shownBody` is the text on screen; a rewrite that changed the template text leaves them different until Meta approves the new text.
+ */
+export function templateReadyToSend(approvedBody: string | undefined, shownBody: string | undefined): boolean {
+  return approvedBody !== undefined && shownBody !== undefined && approvedBody === shownBody;
+}
+
+/** "about ₹632 estimate" for the Meta fee so far, or "?" when the currency has no rate. */
+export function feeCell(b: Pick<Broadcast, "feeEstimate">, format: (minor: number, currency: string) => string): string {
+  return b.feeEstimate ? `about ${format(b.feeEstimate.minor, b.feeEstimate.currency)} estimate` : "?";
+}
 
 export function audienceSentence(a: Audience, productTitle?: string): string {
   switch (a.kind) {
@@ -151,6 +174,8 @@ export function resultsLine(c: BroadcastCounts): Array<{ label: string; value: s
     { label: "Delivered", value: `${c.delivered} (${pct(c.delivered, c.sent)})` },
     { label: "Read", value: `${c.read} (${pct(c.read, c.sent)})` },
     { label: "Replied", value: `${c.replied} (${pct(c.replied, c.sent)})` },
+    { label: "Failed", value: String(c.failed) },
+    { label: "Opted out", value: String(c.optedOut ?? 0) },
     { label: "Orders within 7 days", value: String(c.attributedOrders) },
   ];
 }

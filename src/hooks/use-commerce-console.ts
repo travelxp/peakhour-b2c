@@ -233,6 +233,6 @@ export function useSendPromoTest() {
 export function useRewritePromo() {
   const { store } = useScope();
   return useMutation({
-    mutationFn: async (args: { templateBody: string; bodyParams: string[]; hint?: string }) => (await api.post<{ bodyParams: string[] }>(store.path(consolePaths.promoRewrite), args, newActionKey())).bodyParams,
+    mutationFn: async (args: { templateBody: string; bodyParams: string[]; hint?: string }) => api.post<{ bodyParams: string[]; templateBody?: string }>(store.path(consolePaths.promoRewrite), args, newActionKey()),
   });
 }
