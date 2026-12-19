@@ -178,7 +178,8 @@ export function useReviewDone() {
   const { store } = useScope();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (args: { reviewId: string; reply: string }) => api.post<{ status: string }>(store.path(consolePaths.reviewDone(args.reviewId)), { reply: args.reply }),
+    mutationFn: (args: { reviewId: string; reply: string; confirmPromises?: boolean }) =>
+      api.post<{ status: string }>(store.path(consolePaths.reviewDone(args.reviewId)), { reply: args.reply, ...(args.confirmPromises ? { confirmPromises: true } : {}) }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["commerce-reputation-summary"] });
       void qc.invalidateQueries({ queryKey: ["commerce-reputation-list"] });

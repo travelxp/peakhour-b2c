@@ -240,18 +240,24 @@ function ReviewDetail({ review }: { review: ReviewListItem }) {
   // "I allow this": the merchant has read what the reply promises and will keep it. Any change to the words takes it back.
   const [allowed, setAllowed] = useState(false);
   const shown = text ?? stored ?? "";
+  // What the api would see: trimmed, and blank is no reply at all.
+  const reply = shown.trim();
   const published = review.responseStatus === "published";
   const publish = usePublishReply();
   const done = useReviewDone();
   // C5, C6: see `publishStance`.
   const { mayPublish, cannotPost } = publishStance(useOrgRole(), publish.error);
-  // What the reply promises: the api's read of the stored or fresh draft; for words edited here, the api's read at publish (it refuses and says what).
-  const promises = published ? [] : text === null ? (fresh !== null ? draft.data?.promises : review.promises) ?? [] : promisesOfRefusal(publish.error);
+  // What the reply promises: everything the api has told us, kept while the merchant edits (the first draft's promises, a fresh draft's, and what a refusal of the edited words named).
+  const refused = [...promisesOfRefusal(publish.error), ...promisesOfRefusal(done.error)];
+  const promises = published ? [] : [...new Set([...(fresh !== null ? draft.data?.promises ?? [] : review.promises ?? []), ...refused])];
   const flagged = promises.length > 0 && !allowed;
+  // Edited words are checked by the api when they are used, so the buttons wait only for words the api has flagged: the untouched draft, or a refusal of the edit.
+  const held = flagged && (text === null || refused.length > 0);
   const change = (next: string) => {
     setText(next);
     setAllowed(false);
     publish.reset();
+    done.reset();
   };
   const insertSaved = (body: string): boolean => {
     const r = appendReply(shown, body, 20000);
@@ -263,7 +269,7 @@ function ReviewDetail({ review }: { review: ReviewListItem }) {
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(shown);
+      await navigator.clipboard.writeText(reply);
       toast.success("Reply copied", { description: "Paste it under the review in your store." });
     } catch {
       toast.error("Couldn't copy the reply", { description: "Select the text and copy it yourself." });
@@ -283,7 +289,7 @@ function ReviewDetail({ review }: { review: ReviewListItem }) {
             <small className="block text-micro text-muted-foreground">Published reply</small>
             {stored}
           </div>
-        ) : shown ? (
+        ) : shown || editing ? (
           <div className="rounded-lg border border-primary px-3 py-2 text-sm">
             {editing ? <Textarea aria-label="Edit the reply" rows={5} value={shown} onChange={(e) => change(e.target.value)} /> : <p className="whitespace-pre-wrap">{shown}</p>}
             <small className="mt-1 block text-micro text-muted-foreground">Draft by Peakhour · edit before you use it</small>
@@ -293,6 +299,7 @@ function ReviewDetail({ review }: { review: ReviewListItem }) {
           <div role="alert" className="flex flex-col gap-1.5 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm" data-testid="promise-flag">
             <p>
               <b className="font-semibold">This reply promises {promiseList(promises)}.</b> Peakhour never promises anything for you. Edit it, or confirm you will keep the promise.
+              {text !== null && refused.length === 0 && " You have edited it; Peakhour checks your new words when you use the reply."}
             </p>
             <div className="flex flex-wrap gap-1.5">
               <Button size="sm" variant="outline" onClick={() => setEditing(true)}>Edit</Button>
@@ -303,7 +310,7 @@ function ReviewDetail({ review }: { review: ReviewListItem }) {
       </div>
       {!published && (
         <div className="flex flex-wrap items-center gap-1.5">
-          {shown && <Button variant="outline" size="sm" onClick={() => setEditing((e) => !e)}>{editing ? "Done editing" : "Edit"}</Button>}
+          {reply && <Button variant="outline" size="sm" onClick={() => setEditing((e) => !e)}>{editing ? "Done editing" : "Edit"}</Button>}
           <PriceButton
             variant={shown ? "outline" : "default"}
             size="sm"
@@ -313,28 +320,31 @@ function ReviewDetail({ review }: { review: ReviewListItem }) {
               setText(null);
               setAllowed(false);
               setEditing(false);
+              publish.reset();
+              done.reset();
               draft.mutate(review.id, { onError: () => toast.error("Couldn't draft a reply", { description: "You were not charged. Try again." }) });
             }}
           >
             {draft.isPending ? "Drafting…" : shown ? "Draft again" : "Draft reply"}
           </PriceButton>
           <SavedReplyPicker channel={review.source ?? "other"} label="Use a saved reply · free" draft={shown} disabled={draft.isPending} onInsert={insertSaved} />
-          {shown && <Button variant="outline" size="sm" onClick={() => void copy()}>Copy reply</Button>}
+          {reply && <Button variant="outline" size="sm" disabled={held} title={held ? "Edit the promise out, or press I allow this first." : undefined} onClick={() => void copy()}>Copy reply</Button>}
         </div>
       )}
-      {!published && shown && (
+      {!published && reply && (
         <div className="flex flex-col gap-1.5 border-t pt-2.5">
           <div className="flex flex-wrap items-center gap-1.5">
             {cannotPost ? (
-              <Button size="sm" onClick={() => void copy()}>Copy the reply</Button>
+              <Button size="sm" disabled={held} title={held ? "Edit the promise out, or press I allow this first." : undefined} onClick={() => void copy()}>Copy the reply</Button>
             ) : (
-              <Button size="sm" disabled={!mayPublish || publish.isPending || flagged} title={mayPublish ? (flagged ? "Edit the promise out, or press I allow this first." : undefined) : ROLE_REASON.editor} onClick={() => publish.mutate({ reviewId: review.id, ...(text !== null ? { reply: text } : {}), confirmPromises: allowed })}>{publish.isPending ? "Publishing…" : "Publish reply"}</Button>
+              <Button size="sm" disabled={!mayPublish || publish.isPending || held} title={mayPublish ? (held ? "Edit the promise out, or press I allow this first." : undefined) : ROLE_REASON.editor} onClick={() => publish.mutate({ reviewId: review.id, ...(text !== null ? { reply } : {}), confirmPromises: allowed })}>{publish.isPending ? "Publishing…" : "Publish reply"}</Button>
             )}
             <Button
               size="sm"
               variant={cannotPost ? "default" : "outline"}
-              disabled={done.isPending}
-              onClick={() => done.mutate({ reviewId: review.id, reply: shown }, { onSuccess: () => toast.success("Marked as done"), onError: (e) => toast.error("Couldn't mark it done", { description: refusalSentence(e, "Nothing was changed.") }) })}
+              disabled={done.isPending || held}
+              title={held ? "Edit the promise out, or press I allow this first." : undefined}
+              onClick={() => done.mutate({ reviewId: review.id, reply, confirmPromises: allowed }, { onSuccess: () => toast.success("Marked as done"), onError: (e) => { if (promisesOfRefusal(e).length === 0) toast.error("Couldn't mark it done", { description: refusalSentence(e, "Nothing was changed.") }); } })}
             >
               I posted it myself
             </Button>

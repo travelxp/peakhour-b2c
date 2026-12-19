@@ -44,6 +44,8 @@ describe("the reviews page keeps replies honest", () => {
   });
   it("sends the merchant's confirmation, and the edited words, with Publish", () => {
     expect(src).toMatch(/publish\.mutate\(\{ reviewId: review\.id[\s\S]*confirmPromises: allowed/);
+    expect(src).toMatch(/done\.mutate\(\{ reviewId: review\.id, reply, confirmPromises: allowed/);
+    expect(src).toContain("promisesOfRefusal(done.error)");
   });
   it("names where the reviews were read from", () => {
     expect(src).toContain("review-source-banner");
