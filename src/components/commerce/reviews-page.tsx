@@ -13,6 +13,7 @@ import { StatusPill } from "@/components/console/status-pill";
 import { Tile, TileGrid } from "@/components/console/tile";
 import { Toolbar } from "@/components/console/toolbar";
 import { CommerceGate, ConnectStore, isNoStore } from "@/components/commerce/commerce-states";
+import { JudgeMeCard } from "@/components/commerce/judgeme-card";
 import { useWindow } from "@/components/console/window-picker";
 import { usePublishReply, useReviewDone, useReviewsWindow } from "@/hooks/use-commerce-console";
 import { promiseList, promisesOfRefusal, publishStance, refusalSentence, reviewSourcesLine, sharePct, tileDeltaOf, windowWords, type ReviewsWindow } from "@/lib/api/commerce-console";
@@ -61,11 +62,17 @@ function ReviewsBody() {
   }
   const s = summary.data;
   if (s.totalReviews === 0) {
-    return <EmptyState title="No reviews have synced yet" text="Once your store's reviews sync, your top issues and what shoppers say appear here." />;
+    return (
+      <div className="flex flex-col gap-4">
+        <JudgeMeCard />
+        <EmptyState title="No reviews have synced yet" text="Once your store's reviews sync, your top issues and what shoppers say appear here." />
+      </div>
+    );
   }
 
   return (
     <div className="flex flex-col gap-4">
+      <JudgeMeCard />
       <ReviewTiles s={s} needsReply={list.isError ? null : counts.needs_reply} listReady={!!items} win={win.data ?? null} winFailed={win.isError} vs={w.compareLabel} words={windowWords(w)} />
       <div className="grid gap-4 lg:grid-cols-2">
         <TopIssues s={s} />
