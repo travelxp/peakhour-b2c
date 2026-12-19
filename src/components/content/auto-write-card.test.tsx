@@ -476,3 +476,29 @@ describe("the monthly limit also covers the weekly ideas", () => {
     expect(button("Yes, turn on")!.disabled).toBe(false);
   });
 });
+
+describe("per-channel modes inside the card", () => {
+  const ch = (over = {}) => ({ channel: "instagram", name: "Instagram", connected: true, mode: "ask" as const, canSelf: true, ...over });
+  const chButton = (label: string) => [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === label);
+
+  it("a channel change goes through the card's own save (PUT with only that channel) and the card re-reads", async () => {
+    await mount(status({ channels: [ch()], canChange: true }));
+    await click(chButton("Off for Instagram"));
+    expect(h.put).toHaveBeenCalledWith("/v1/content/auto-write", { channels: { instagram: "off" } });
+    expect(h.get.mock.calls.length).toBeGreaterThan(1);
+  });
+
+  it("a member sees the channels but every option is closed", async () => {
+    h.role = "member";
+    await mount(status({ channels: [ch({ canSelf: false })], canChange: false }));
+    expect(chButton("Off for Instagram")!.disabled).toBe(true);
+    expect(chButton("Post by itself for Instagram")!.disabled).toBe(true);
+  });
+
+  it("a refused channel save is said on the card's own error line, in the api's words", async () => {
+    await mount(status({ channels: [ch()], canChange: true }));
+    h.put.mockRejectedValueOnce(Object.assign(new Error("Only an owner or an admin can change how Peakhour writes for Instagram."), { code: "OWNER_OR_ADMIN" }));
+    await click(chButton("Off for Instagram"));
+    expect(host.querySelector('[data-testid="auto-write-error"]')?.textContent).toContain("Only an owner or an admin");
+  });
+});

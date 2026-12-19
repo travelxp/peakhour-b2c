@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  canRaiseAutonomy, mayAct, commerceToDial, dialToCommerce, growthToDial, isRaise, parseAmountText, parseCount, parsePercent, raisesToOwn, stopLines, stopStatus, stopSummary,
+  canRaiseAutonomy, mayAct, commerceToDial, dialToCommerce, growthToDial, isRaise, parseAmountText, parseCount, parsePercent, raisesToOwn, stopLines, stopStatus, stopSummary, cancelledSentence, channelsSetBackSentence,
 } from "./autonomy";
 
 describe("dial mapping", () => {
@@ -54,12 +54,29 @@ describe("Emergency stop", () => {
   it("leaves out Commerce and the assistant when they could not be read", () => {
     const lines = stopLines({ adPlatforms: null, commerce: false, assistant: false, contentJobs: [] });
     expect(lines.map((l) => l.agent)).toEqual(["growth", "content"]);
-    expect(lines[1].text).toContain("nothing changes");
+    expect(lines[1].text).toContain("no job is on");
+    expect(lines[1].text).toContain("Posts Peakhour scheduled by itself that have not gone out yet are cancelled");
   });
   it("never says stopped when a part failed", () => {
     expect(stopSummary([{ part: "growth", ok: true }, { part: "commerce", ok: false }]).tone).toBe("partial");
     expect(stopSummary([{ part: "growth", ok: false }]).tone).toBe("failed");
     expect(stopSummary([{ part: "growth", ok: true }]).tone).toBe("ok");
+  });
+  it("says which channels were set back to Ask me first (only a part that stopped, and only when some were on Post by itself)", () => {
+    const t = stopSummary([{ part: "growth", ok: true }, { part: "content", ok: true, cancelled: 2, channelsSetToAsk: 2 }]).text;
+    expect(t).toContain("2 posts Peakhour had scheduled by itself were cancelled. 2 channels were set back to Ask me first.");
+    expect(stopSummary([{ part: "content", ok: true, cancelled: 0, channelsSetToAsk: 1 }]).text).toContain("1 channel was set back to Ask me first.");
+    expect(stopSummary([{ part: "content", ok: true, cancelled: 0, channelsSetToAsk: 0 }]).text).not.toContain("Ask me first");
+    expect(stopSummary([{ part: "content", ok: false, channelsSetToAsk: 3 }]).text).not.toContain("Ask me first");
+    expect(channelsSetBackSentence(undefined)).toBe("");
+    expect(stopLines({ adPlatforms: null, commerce: false, assistant: false, contentJobs: [] }).at(-1)!.text).toContain("goes back to Ask me first");
+  });
+  it("names how many posts Peakhour had scheduled by itself were cancelled (and counts only a part that stopped)", () => {
+    expect(stopSummary([{ part: "growth", ok: true }, { part: "content", ok: true, cancelled: 3 }]).text).toContain("3 posts Peakhour had scheduled by itself were cancelled.");
+    expect(stopSummary([{ part: "content", ok: true, cancelled: 1 }]).text).toContain("1 post Peakhour had scheduled by itself was cancelled.");
+    expect(stopSummary([{ part: "content", ok: true, cancelled: 0 }]).text).not.toContain("cancelled");
+    expect(stopSummary([{ part: "growth", ok: true }, { part: "content", ok: false, cancelled: 4 }]).text).not.toContain("cancelled");
+    expect(cancelledSentence(undefined)).toBe("");
   });
   it("status words", () => {
     expect(stopStatus({ adsHalted: false, killSwitch: false, aiPaused: false }).title).toBe("Everything is running");

@@ -8,9 +8,9 @@ import { cn } from "@/lib/utils";
  * with `showName={false}` the name goes in an `sr-only` span.
  * Example: `<ChannelLogo channel="instagram" showName />`
  */
-export function ChannelLogo({ channel, showName = false, size = 16, className }: { channel: string; showName?: boolean; size?: number; className?: string }) {
+export function ChannelLogo({ channel, showName = false, size = 16, className, label }: { channel: string; showName?: boolean; size?: number; className?: string; /** The name to show instead of the catalogue's (the api's own name for the channel, so the visible name matches the control's accessible name). */ label?: string }) {
   const entry = channelEntry(channel);
-  if (!entry) return <span className={cn("text-sm", className)}>{channel}</span>;
+  if (!entry) return <span className={cn("text-sm", className)}>{label ?? channel}</span>;
   const { logo } = entry;
   return (
     <span className={cn("inline-flex items-center gap-1.5", className)} data-slot="channel-logo" data-channel={entry.key}>
@@ -21,7 +21,7 @@ export function ChannelLogo({ channel, showName = false, size = 16, className }:
           <logo.Icon className="size-full" />
         </span>
       )}
-      <span className={showName ? "text-sm" : "sr-only"}>{entry.name}</span>
+      <span className={showName ? "text-sm" : "sr-only"}>{label ?? entry.name}</span>
     </span>
   );
 }
