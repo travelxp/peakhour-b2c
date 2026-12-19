@@ -15,6 +15,7 @@ import { ConfirmAction } from "@/components/console/confirm-action";
 import { ErrorState, LoadingState } from "@/components/console/page-states";
 import { StatusPill } from "@/components/console/status-pill";
 import { Tile, TileGrid } from "@/components/console/tile";
+import { CartMessagePreview, CartsList } from "@/components/commerce/carts-list";
 import { CommerceGate } from "@/components/commerce/commerce-states";
 import { StoreRequired } from "@/components/commerce/store-required";
 import { useSaveWaSettings, useWaOverview } from "@/hooks/use-wa-marketing";
@@ -102,6 +103,10 @@ export function WinBackView({ data }: { data: WaOverview }) {
           <span className="text-micro text-muted-foreground">{FEES_NOTE} No Peaks are used.</span>
         </section>
       </div>
+      <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5">
+        <h2 className="font-display text-[0.9375rem] font-semibold">Carts</h2>
+        <CartsList />
+      </section>
       <section className="flex flex-col gap-3 rounded-lg border bg-card px-4 py-3.5">
         <div className="flex flex-wrap items-baseline gap-2">
           <h2 className="font-display text-[0.9375rem] font-semibold">Reminder settings</h2>
@@ -135,6 +140,10 @@ export function WinBackView({ data }: { data: WaOverview }) {
             <Label htmlFor="wb-days">In this many days</Label>
             <Input id="wb-days" className="w-28" inputMode="numeric" value={days} disabled={save.isPending} onChange={(e) => { save.reset(); setDays(e.target.value); }} />
           </div>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <h3 className="text-sm font-semibold">The message shoppers get</h3>
+          <CartMessagePreview />
         </div>
         <p className="text-micro text-muted-foreground">This limit counts cart reminders and promo messages together. {FEES_NOTE}</p>
         {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
