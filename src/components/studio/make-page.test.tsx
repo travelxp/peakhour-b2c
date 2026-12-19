@@ -64,6 +64,11 @@ const mount = async () => {
   root = createRoot(host);
   await act(async () => root.render(<MakePage />));
 };
+const typeInto = (input: HTMLInputElement, v: string) =>
+  act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, v);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
 const brief = () => host.querySelector('[data-testid="brief"]');
 const radio = (name: RegExp) => [...host.querySelectorAll('[role="radio"]')].find((r) => name.test(r.textContent ?? "")) as HTMLElement;
 const click = (el: Element) => act(async () => void (el as HTMLElement).click());
@@ -103,34 +108,31 @@ describe("Make page", () => {
   it("Start from scratch opens a blank brief and moves the strip to step 2", async () => {
     await mount();
     await click(radio(/Start from scratch/));
-    expect(JSON.parse(brief()!.getAttribute("data-props")!)).toMatchObject({ free: true, focusScene: 1 });
+    expect(JSON.parse(brief()!.getAttribute("data-props")!)).toMatchObject({ free: true, pendingAction: "focusScene" });
     expect(host.querySelector('[aria-current="step"]')?.textContent).toContain("Describe it, make previews");
     expect(window.localStorage.getItem(START_KEY)).toBe("scratch");
   });
 
-  it("A product asks the one brief to open its own picker; step 1 reads the products the brief holds", async () => {
+  it("A product press sets a one-shot ask for the brief, already there when the brief first mounts", async () => {
     await mount();
     await click(radio(/A product/));
-    expect(last.openProductPicker).toBe(1);
-    expect(last.focusScene).toBe(0);
+    expect(last.pendingAction).toBe("openPicker");
     expect(host.textContent).toContain("0 products chosen");
+    await act(async () => last.onActionDone());
+    expect(last.pendingAction).toBeNull();
     await act(async () => last.onProductsChange(["p1", "p2"]));
     expect(host.textContent).toContain("2 products chosen");
     await act(async () => last.onProductsChange(["p2"])); // removed inside the brief
     expect(host.textContent).toContain("1 product chosen");
     await click([...host.querySelectorAll("button")].find((b) => b.textContent === "Change products")!);
-    expect(last.openProductPicker).toBe(2);
+    expect(last.pendingAction).toBe("changeProducts");
   });
 
   it("product and scratch share one brief: switching keeps the instance and what was typed", async () => {
     await mount();
     await click(radio(/Start from scratch/));
     const input = brief() as HTMLInputElement;
-    await act(async () => {
-      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-      set.call(input, "a wooden table");
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
+    await typeInto(input, "a wooden table");
     const id = input.getAttribute("data-instance");
     await click(radio(/A product/));
     await act(async () => last.onProductsChange(["p1"]));
@@ -142,18 +144,58 @@ describe("Make page", () => {
     expect(mounts).toBe(1);
   });
 
-  it("the description box is focused only by pressing Start from scratch, not by a restored pick or ?start=", async () => {
+  it("an idea in between keeps the free brief mounted (hidden): back again, the same plan and the same text", async () => {
+    await mount();
+    await click(radio(/Start from scratch/));
+    const input = brief() as HTMLInputElement;
+    await typeInto(input, "a wooden table");
+    const id = input.getAttribute("data-instance");
+    await click(radio(/An idea/));
+    expect(host.querySelector('[data-slot="studio-free-brief"]')!.hasAttribute("hidden")).toBe(true);
+    await click(radio(/A product/));
+    expect(host.querySelector('[data-slot="studio-free-brief"]')!.hasAttribute("hidden")).toBe(false);
+    const again = host.querySelector('[data-slot="studio-free-brief"] [data-testid="brief"]') as HTMLInputElement;
+    expect(again.getAttribute("data-instance")).toBe(id);
+    expect(again.value).toBe("a wooden table");
+    expect(mounts).toBe(1);
+  });
+
+  it("the ask is made only by a press: a restored pick or ?start= asks nothing", async () => {
     window.localStorage.setItem(START_KEY, "scratch");
     await mount();
-    expect(last.focusScene).toBe(0);
+    expect(last.pendingAction).toBeNull();
     await act(async () => root.unmount());
     host.remove();
     window.localStorage.clear();
     search = "start=scratch";
     await mount();
-    expect(last.focusScene).toBe(0);
+    expect(last.pendingAction).toBeNull();
     await click(radio(/Start from scratch/));
-    expect(last.focusScene).toBe(1);
+    expect(last.pendingAction).toBe("focusScene");
+  });
+
+  it("an idea is picked only while An idea is the start (a stale pick never shows an Already made)", async () => {
+    await mount();
+    await click(radio(/An idea/));
+    await click(host.querySelector('ul[aria-label="Ideas from your products"] button[aria-pressed]')!);
+    expect(host.textContent).toContain("Already made for this idea");
+    await click(radio(/Start from scratch/));
+    expect(host.textContent).not.toContain("Already made for this idea");
+  });
+
+  it("the strip stays on step 1 until something is chosen", async () => {
+    const cur = () => host.querySelector('[aria-current="step"]')?.textContent ?? "";
+    await mount();
+    await click(radio(/A product/));
+    expect(cur()).toContain("Choose what to make");
+    await act(async () => last.onProductsChange(["p1"]));
+    expect(cur()).toContain("Describe it");
+    await click(radio(/An idea/));
+    expect(cur()).toContain("Choose what to make");
+    await click(host.querySelector('ul[aria-label="Ideas from your products"] button[aria-pressed]')!);
+    expect(cur()).toContain("Describe it");
+    await click(radio(/Start from scratch/));
+    expect(cur()).toContain("Describe it");
   });
 
   it("An idea lists the ideas in step 1 and the brief for the one picked fills step 2", async () => {
@@ -192,7 +234,7 @@ describe("Make page", () => {
     expect(radio(/A product/).tabIndex).toBe(-1);
     await act(async () => void radio(/An idea/).dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })));
     expect(radio(/Start from scratch/).getAttribute("aria-checked")).toBe("true");
-    expect(last.focusScene).toBe(0);
+    expect(last.pendingAction).toBeNull();
     await act(async () => void radio(/Start from scratch/).dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })));
     await act(async () => void radio(/An idea/).dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })));
     expect(radio(/A product/).getAttribute("aria-checked")).toBe("true");

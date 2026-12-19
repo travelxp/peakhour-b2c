@@ -158,20 +158,68 @@ describe("the price is asked of the plan as saved", () => {
   });
 });
 
-describe("the description box takes the focus only when asked", () => {
-  it("not on a plain open", async () => {
+describe("the page's one-shot ask", () => {
+  it("a plain open does nothing", async () => {
     await render();
     expect(document.activeElement).not.toBe(document.getElementById("studio-scene"));
+    expect(pickerProps.open).toBe(false);
   });
-  it("when the page asks (the merchant pressed Start from scratch)", async () => {
-    await render({ focusScene: 1 });
+  it("focusScene focuses the description box once, then says it is done", async () => {
+    const done = vi.fn();
+    await render({ pendingAction: "focusScene", onActionDone: done });
     expect(document.activeElement).toBe(document.getElementById("studio-scene"));
+    expect(done).toHaveBeenCalledTimes(1);
   });
-  it("and again on a later ask", async () => {
-    await render({ focusScene: 1 });
-    (document.activeElement as HTMLElement).blur();
-    await act(async () => root.render(<BriefScreen free focusScene={2} />));
-    expect(document.activeElement).toBe(document.getElementById("studio-scene"));
+  it("an ask that is already set when the brief first mounts is done (the first press on A product)", async () => {
+    const done = vi.fn();
+    await render({ pendingAction: "openPicker", onActionDone: done });
+    expect(pickerProps.open).toBe(true);
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+  it("openPicker leaves a plan that already has a product alone; changeProducts always opens", async () => {
+    const done = vi.fn();
+    await render({ onActionDone: done });
+    await act(async () => pickerProps.onChange(["p1"], [{ id: "p1", title: "Saree" }]));
+    await act(async () => root.render(<BriefScreen free pendingAction="openPicker" onActionDone={done} />));
+    expect(pickerProps.open).toBe(false);
+    expect(done).toHaveBeenCalledTimes(1);
+    await act(async () => root.render(<BriefScreen free pendingAction="changeProducts" onActionDone={done} />));
+    expect(pickerProps.open).toBe(true);
+  });
+  it("a remount with no ask does nothing, even if an earlier mount was asked", async () => {
+    await render({ pendingAction: "focusScene", onActionDone: vi.fn() });
+    await act(async () => root.unmount());
+    host.remove();
+    (document.activeElement as HTMLElement | null)?.blur();
+    await render({ pendingAction: null });
+    expect(document.activeElement).not.toBe(document.getElementById("studio-scene"));
+    expect(pickerProps.open).toBe(false);
+  });
+});
+
+describe("a save the api settled is not 'still saving'", () => {
+  it("a refused no-product save leaves the plan unlocked", async () => {
+    create.mockRejectedValue(new ApiError("CREATIVE_NOT_RELEASED", "off", 409));
+    await render();
+    await type("A table");
+    await settle();
+    expect(last.saving).toBe(false);
+  });
+  it("BRIEF_EMPTY from the api leaves the plan unlocked and shows no failure", async () => {
+    create.mockRejectedValue(new ApiError("VALIDATION_ERROR", "empty", 422, undefined, { reason: "BRIEF_EMPTY" }));
+    await render();
+    await type("A table");
+    await settle();
+    expect(last.saving).toBe(false);
+    expect(last.saveFailed).toBe(false);
+  });
+  it("a genuine failure still says so and keeps the plan waiting", async () => {
+    create.mockRejectedValue(new ApiError("INTERNAL", "boom", 500));
+    await render();
+    await type("A table");
+    await settle();
+    expect(last.saveFailed).toBe(true);
+    expect(last.saving).toBe(true);
   });
 });
 
@@ -183,13 +231,5 @@ describe("products and the picker", () => {
     expect(seen.at(-1)).toEqual(["p1", "p2"]);
     await act(async () => last.onRemoveProduct("p1"));
     expect(seen.at(-1)).toEqual(["p2"]);
-  });
-  it("opens its own picker when the page asks, and does not remount between asks", async () => {
-    await render({ openProductPicker: 0 });
-    expect(pickerProps.open).toBe(false);
-    await type("kept");
-    await act(async () => root.render(<BriefScreen free openProductPicker={1} />));
-    expect(pickerProps.open).toBe(true);
-    expect(last.scene).toBe("kept");
   });
 });

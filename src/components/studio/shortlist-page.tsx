@@ -180,11 +180,18 @@ function Detail({ item, groupSize, memory }: { item: ShortlistItem; groupSize: n
   );
 }
 
+/** Step 4 once something waits in the Shortlist; an empty or still-loading one is still step 3 (hearting). */
+export function shortlistStep(count: number): 3 | 4 {
+  return count > 0 ? 4 : 3;
+}
+
 /** The Shortlist (T2): the step strip (step 4), then previews you hearted, grouped by post, with the price on the page. */
 export function ShortlistPage() {
+  // Step 4 is where the merchant is once something waits here; an empty or still-loading Shortlist is still step 3 (hearting).
+  const q = useShortlist();
   return (
     <div className="space-y-4">
-      <StudioSteps current={4} />
+      <StudioSteps current={shortlistStep(q.data?.items.length ?? 0)} />
       <ShortlistBody />
     </div>
   );

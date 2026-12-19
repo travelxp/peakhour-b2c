@@ -8,6 +8,7 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
 import { StudioSteps } from "@/components/studio/studio-steps";
+import type { BriefAction } from "@/components/studio/brief-screen";
 import { useIdeaNotNow } from "@/hooks/use-idea-not-now";
 import { useCancelJob, useJobs } from "@/hooks/use-jobs";
 import { useStudioAbilities, useShortlistCount } from "@/hooks/use-studio-flow";
@@ -433,10 +434,9 @@ export function MakePage() {
   const start = userStart ?? initialStart(urlStart, stored);
   const [products, setProducts] = useState<string[]>([]);
   const [ideaId, setIdeaId] = useState<string | null>(null);
-  // Asks of the one brief that step 2 holds for "A product" and "Start from scratch": open its picker, or focus its description box. Only a press asks;
-  // a restored pick or `?start=` never does, and an arrow passing over a card only picks it.
-  const [pickerAsk, setPickerAsk] = useState(0);
-  const [focusAsk, setFocusAsk] = useState(0);
+  // What a real press asked of the one brief that holds "A product" and "Start from scratch": open its picker, or focus its description box. Only a press
+  // sets it (never an arrow, a restored pick or `?start=`); the brief does it once it is on screen and clears it.
+  const [pending, setPending] = useState<BriefAction | null>(null);
   const pick = (s: MakeStart, viaArrow = false) => {
     setUserStart(s);
     try {
@@ -445,22 +445,25 @@ export function MakePage() {
       // not remembered
     }
     if (viaArrow) return;
-    if (s === "product" && products.length === 0) setPickerAsk((n) => n + 1);
-    if (s === "scratch") setFocusAsk((n) => n + 1);
+    setPending(s === "product" ? "openPicker" : s === "scratch" ? "focusScene" : null);
   };
 
   // Ideas: the products' list or the Content Plan's. The merchant's pick wins; until then the products', or the plan's when the products have none and the plan has some.
   const [picked, setPicked] = useState<"products" | "plan" | null>(null);
   const source = picked ?? (status === "ready" && visible.length === 0 && planStatus === "ready" && (plan.data?.ideas.length ?? 0) > 0 ? "plan" : "products");
-  const productIdea = source === "products" ? visible.find((i) => i.id === ideaId) : undefined;
-  const planIdea = source === "plan" ? plan.data?.ideas.find((i) => i.id === ideaId) : undefined;
+  const productIdea = start === "idea" && source === "products" ? visible.find((i) => i.id === ideaId) : undefined;
+  const planIdea = start === "idea" && source === "plan" ? plan.data?.ideas.find((i) => i.id === ideaId) : undefined;
 
+  // The free brief (product and scratch) stays mounted, hidden, while an idea is shown, so going back keeps the typed plan and its saved copy.
+  const free = start !== null && (
+    <div hidden={start === "idea"} data-slot="studio-free-brief">
+      <BriefScreen key="free" free pendingAction={pending} onActionDone={() => setPending(null)} onProductsChange={setProducts} />
+    </div>
+  );
   let describe: React.ReactNode;
   if (start === null) describe = <p className="text-sm text-muted-foreground">{M.start.pickStart}</p>;
-  else if (start === "scratch" || start === "product") {
-    // One brief for both: switching between them keeps the plan and what was typed. It chooses products in its own picker and reports them back.
-    describe = <BriefScreen key="free" free openProductPicker={pickerAsk} focusScene={focusAsk} onProductsChange={setProducts} />;
-  } else if (productIdea) {
+  else if (start !== "idea") describe = null;
+  else if (productIdea) {
     describe = (
       <>
         <p className="text-sm text-muted-foreground">{productIdea.reason}</p>
@@ -475,10 +478,12 @@ export function MakePage() {
       </>
     );
   } else describe = <p className="text-sm text-muted-foreground">{M.start.pickIdea}</p>;
+  // Step 2 is "on" once something is chosen: scratch, a product in the brief, or an idea picked.
+  const chosen = start === "scratch" || (start === "product" && products.length > 0) || (start === "idea" && !!(productIdea || planIdea));
 
   return (
     <div className="space-y-4">
-      <StudioSteps current={start === null ? 1 : 2} />
+      <StudioSteps current={chosen ? 2 : 1} />
       <HowItWorks running={runningCount} />
       <p role="status" aria-live="polite" className="sr-only">
         {announcement}
@@ -492,7 +497,7 @@ export function MakePage() {
         {start === "product" && (
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <span className="text-muted-foreground">{M.start.chosen(products.length)}</span>
-            <Button type="button" variant="outline" size="sm" className="h-11 sm:h-8" onClick={() => setPickerAsk((n) => n + 1)}>
+            <Button type="button" variant="outline" size="sm" className="h-11 sm:h-8" onClick={() => setPending("changeProducts")}>
               {products.length === 0 ? M.start.chooseProducts : M.start.changeProducts}
             </Button>
           </div>
@@ -513,6 +518,7 @@ export function MakePage() {
           {M.describe.title}
         </h2>
         {describe}
+        {free}
       </section>
 
       <section aria-labelledby="studio-step-3" className="space-y-1 rounded-lg border border-dashed p-4" data-slot="studio-step-3">

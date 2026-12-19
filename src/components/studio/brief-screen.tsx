@@ -43,6 +43,8 @@ import {
 
 const B = STUDIO_COPY.brief;
 
+export type BriefAction = "openPicker" | "changeProducts" | "focusScene";
+
 interface Form {
   /** What is being made. Fixed once the plan is saved (the api holds it); changing it starts a new plan. */
   kind: "image" | "words";
@@ -77,18 +79,20 @@ export function BriefScreen({
   embeddedIdeaId,
   planIdea,
   free,
-  openProductPicker = 0,
-  focusScene = 0,
+  pendingAction = null,
+  onActionDone,
   onProductsChange,
 }: {
   embeddedIdeaId?: string;
   planIdea?: PlanIdea;
   /** Make's "A product" and "Start from scratch": one blank plan the merchant fills in (products optional); switching between the two keeps it. */
   free?: boolean;
-  /** A number that goes up each time the merchant asks to choose products: the brief opens its own picker. */
-  openProductPicker?: number;
-  /** A number that goes up each time the merchant presses "Start from scratch": the description box takes the focus (never on a restored pick). */
-  focusScene?: number;
+  /**
+   * One thing the page asked of this brief by a real press (never by a restored pick): "openPicker" opens the product picker when the plan has no product,
+   * "changeProducts" opens it always, "focusScene" focuses the description box. Done once the plan is on screen, then `onActionDone` clears it.
+   */
+  pendingAction?: BriefAction | null;
+  onActionDone?: () => void;
   /** Tells the page which products the plan holds, so step 1 reads the real list. */
   onProductsChange?: (ids: string[]) => void;
 } = {}) {
@@ -133,11 +137,6 @@ export function BriefScreen({
   /** The platform the api holds for the plan: a change is sent only when the form differs from it (a plan that never had one never sends null). */
   const [serverPlatform, setServerPlatform] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [seenPickerAsk, setSeenPickerAsk] = useState(openProductPicker);
-  if (openProductPicker !== seenPickerAsk) {
-    setSeenPickerAsk(openProductPicker);
-    if (openProductPicker > 0) setPickerOpen(true);
-  }
   /** The api refused a press with no product as not released (the whole-picture step is off): its own card, separate from "previews are off". */
   const [wholeOff, setWholeOff] = useState(false);
   const [refusal, setRefusal] = useState<StudioRefusal | undefined>(undefined);
@@ -209,10 +208,14 @@ export function BriefScreen({
     setInitialised(true);
   }, [initialised, savedId, saved.data, ideaId, ideas.data, productsParam, kindParam, countParam, planIdea]);
 
-  // "Start from scratch" pressed on Make: the description box takes the focus once the blank plan is on screen.
+  // The page's one-shot ask, done exactly once when the plan is on screen. A brief that mounts with no ask does nothing.
   useEffect(() => {
-    if (focusScene > 0 && initialised) document.getElementById("studio-scene")?.focus();
-  }, [focusScene, initialised]);
+    if (!pendingAction || !initialised) return;
+    if (pendingAction === "focusScene") document.getElementById("studio-scene")?.focus();
+    else if (pendingAction === "changeProducts" || form.productIds.length === 0) setPickerOpen(true);
+    onActionDone?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingAction, initialised]);
 
   // The page's step 1 reads the products the plan really holds.
   useEffect(() => {
@@ -272,7 +275,9 @@ export function BriefScreen({
   // A plan with no product has no photos to look up, so it never waits for the Library.
   const syncable = initialised && !hydrated && !ideaGone && previewsOn === "on" && canMake && saysSomething && (words || form.productIds.length === 0 || photoLookupDone || !!creativeId);
   /** The form holds something the api has not seen (being saved, waiting for the timer, or a save that failed). */
-  const dirty = syncable && synced !== snapshot;
+  /** A save the api settled with a refusal (nothing to make from, or not released yet): the card or the bar says so; it is not "still saving". */
+  const settled = failedSnapshot === snapshot && !saveFailed;
+  const dirty = syncable && synced !== snapshot && !settled;
 
   useEffect(() => {
     if (!hydrated) return;
@@ -317,10 +322,12 @@ export function BriefScreen({
           } else if (isNotReleased(e)) {
             if (!words && form.productIds.length === 0) {
               setWholeOff(true);
+              setSaveFailed(false);
               setFailedSnapshot(snapshot);
             } else setReleasedOff(true);
           } else if (e instanceof ApiError && (e.details as { reason?: string } | undefined)?.reason === "BRIEF_EMPTY") {
             // The api says the plan holds nothing to make from: the bar already says what to add, so no generic error; the save waits for a change.
+            setSaveFailed(false);
             setFailedSnapshot(snapshot);
           } else {
             // The plan the api holds is still the old one: the price and the button stay off until a save works.
@@ -337,7 +344,7 @@ export function BriefScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [syncable, saving, snapshot, synced, failedSnapshot, creativeId]);
 
-  const quoteOn = syncable && !!creativeId && !dirty && !saving && !block;
+  const quoteOn = syncable && !!creativeId && synced === snapshot && !saving && !block;
   // The quote is of the plan as saved: its key carries the saved snapshot, so a price asked of one content is never shown for another.
   const quote = usePressQuote(creativeId ?? undefined, "previews", words ? undefined : form.count, quoteOn, synced ?? undefined);
   // A refusal of a no-product press holds only while the plan has no product: adding one clears it.
