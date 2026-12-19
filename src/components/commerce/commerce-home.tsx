@@ -16,7 +16,7 @@ import { StoreRequired } from "@/components/commerce/store-required";
 import { useCommerceMoney } from "@/hooks/use-commerce-money";
 import { useLocale } from "@/hooks/use-locale";
 import { useCommerceSummary } from "@/hooks/use-commerce-summary";
-import { useSalesWindow } from "@/hooks/use-commerce-console";
+import { useSalesWindow, useSyncStatus } from "@/hooks/use-commerce-console";
 import { sharePct, tileDeltaOf, windowWords, type OwnerPart, type SalesWindow } from "@/lib/api/commerce-console";
 import { useCommerceActivity } from "@/hooks/use-commerce-activity";
 import { useCommerceCatalog } from "@/hooks/use-commerce-catalog";
@@ -30,6 +30,9 @@ import { statusMeta } from "@/lib/commerce-action-status";
 import { listingBand } from "@/lib/commerce-console";
 import { moneyMinor } from "@/lib/wa-marketing";
 import { useActiveStore } from "@/providers/active-store-provider";
+
+/** How the store stays current, said on the Stores card: changes are pushed as they happen, and a full check runs once a day as the safety net. */
+export const STORE_SYNC_NOTE = "Changes arrive as they happen, and we check everything once a day.";
 
 /** Recommendation types the Pricer owns (the % icon); everything else is stock or listing work. */
 const PRICE_TYPES = new Set(["dead_stock_recovery", "aov_increase", "margin_protect"]);
@@ -210,9 +213,10 @@ function StoresCard() {
   const active = useActiveStore();
   const summary = useCommerceSummary();
   const catalog = useCommerceCatalog(1, 100);
-  const { formatNumber } = useLocale();
+  const { formatNumber, formatRelativeTime } = useLocale();
 
   const store = active.store ?? stores.data?.[0] ?? null;
+  const sync = useSyncStatus(false);
   const needs = catalog.data ? catalog.data.items.filter((i) => listingBand(i.health.qualityScore) === "needs_work").length : null;
   const capped = catalog.data ? catalog.data.total > catalog.data.items.length : false;
 
@@ -232,6 +236,10 @@ function StoresCard() {
             <span className="text-sm text-muted-foreground">{store.platform === "woocommerce" ? "WooCommerce" : "Shopify"} · {store.shopDomain}</span>
             <span className="font-display text-2xl font-semibold leading-tight">Connected</span>
             <span className="text-micro text-muted-foreground">{store.name}</span>
+            <span className="text-micro text-muted-foreground" data-slot="store-sync-note">
+              {STORE_SYNC_NOTE}
+              {sync.data?.syncedAt ? ` Last full check ${formatRelativeTime(sync.data.syncedAt)}.` : ""}
+            </span>
           </div>
         )}
         <Tile

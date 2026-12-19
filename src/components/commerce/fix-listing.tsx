@@ -67,6 +67,11 @@ export function FixListing({ productId }: { productId: string }) {
           items.map((it, i) => (
             <label key={`${it.field}-${it.imageId ?? i}`} className="flex flex-col gap-1 text-sm">
               <span className="font-medium">{FIELD_LABEL[it.field]}{it.label ? ` · ${it.label}` : ""}</span>
+              {it.field !== "category" && it.current !== undefined && (
+                <span className="rounded-md bg-muted px-2 py-1 text-micro text-muted-foreground" data-slot="listing-now">
+                  <b className="font-semibold">Now:</b> {it.current && it.current.trim() ? it.current : "Empty"}
+                </span>
+              )}
               <Textarea value={it.value} rows={it.field === "description" ? 5 : 2} onChange={(e) => setItems(items.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))} />
               {it.note && <span className="text-micro text-muted-foreground">{it.note}</span>}
             </label>

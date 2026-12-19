@@ -53,6 +53,9 @@ const ROWS = 25;
 
 /** The page's chips: the three listing ones, plus the products with no cost per item. */
 type ViewFilter = ProductFilter | "cost_missing";
+/** What the two search columns mean, in the column heading: one is our own check, the other is Google's data. */
+export const LISTING_HEALTH_HELP = "Our own checks on the listing, not from Google";
+export const SEARCH_VISIBILITY_HELP = "From your Google Search Console";
 const COST_OWNER_ONLY = "Only an owner or admin can change a cost per item, because a lower cost loosens the margin checks.";
 
 /** A cost in the store's currency, to the currency's own decimals. A cost with no currency on file is a bare number, never a guessed symbol. */
@@ -202,7 +205,7 @@ function ProductsBody() {
         moreFilters={<p className="text-sm text-muted-foreground">Sort the table by listing health with the column heading.</p>}
       />
 
-      {ready ? <VisibilityNote ready={ready} /> : visibility.isError ? <p className="text-micro text-muted-foreground">We couldn&apos;t load your search data just now, so Search visibility shows a dash.</p> : visibility.data ? <p className="text-micro text-muted-foreground">{visibilityNotReady(visibility.data.state)}</p> : null}
+      {ready ? <VisibilityNote ready={ready} /> : visibility.isError ? <p className="text-micro text-muted-foreground">We couldn&apos;t load your search data just now, so Search visibility shows a dash.</p> : visibility.data ? <ConnectSearchConsoleNote state={visibility.data.state} /> : null}
 
       <CostNotice
         read={costRead}
@@ -276,11 +279,12 @@ function ProductsBody() {
                       <button type="button" className="font-medium hover:underline" onClick={() => setSortHealth(sortHealth === "asc" ? "desc" : "asc")}>
                         Listing health{sortHealth === "asc" ? " ▲" : sortHealth === "desc" ? " ▼" : ""}
                       </button>
+                      <span className="block text-micro font-normal">{LISTING_HEALTH_HELP}</span>
                     </th>
                     <th scope="col" className="px-3 py-2 font-medium">Category</th>
                     <th scope="col" className="px-3 py-2 text-right font-medium">Sold (30 days)</th>
                     <th scope="col" className="px-3 py-2 text-right font-medium">In stock</th>
-                    <th scope="col" className="px-3 py-2 font-medium">Search visibility</th>
+                    <th scope="col" className="px-3 py-2 font-medium">Search visibility<span className="block text-micro font-normal">{SEARCH_VISIBILITY_HELP}</span></th>
                     <th scope="col" className="px-3 py-2 text-right font-medium">Price</th>
                     <th scope="col" className="px-3 py-2 text-right font-medium">Cost per item</th>
                   </tr>
@@ -325,6 +329,16 @@ function ProductsBody() {
           <BatchStartFlow open initialIds={chosen} onClose={() => setPricing(false)} />
         </StudioNoPlanProvider>
       )}
+    </div>
+  );
+}
+
+/** The search data is not ready: say why, and when Search Console is not connected, offer the way to connect it. */
+function ConnectSearchConsoleNote({ state }: { state: string }) {
+  return (
+    <div role="status" className="flex flex-wrap items-center gap-2 text-micro text-muted-foreground">
+      <span>{visibilityNotReady(state)}</span>
+      {state === "not_connected" && <Button asChild size="sm" variant="outline"><Link href="/dashboard/integrations">Connect Search Console</Link></Button>}
     </div>
   );
 }
@@ -447,7 +461,7 @@ export function CostNotice({ read, storeCount, loadedCount, capped, owner, anyEd
         {anyEditable ? "Add the cost per item in the product's panel." : `Add the cost per item in ${owner} and it arrives with the next sync.`}
         {capped && ` ${formatNumber(loadedCount)} of them are in the products loaded here.`}
       </span>
-      {canShow && <Button size="sm" variant="outline" onClick={onShow}>Show them</Button>}
+      {canShow && <Button size="sm" variant="outline" onClick={onShow}>{anyEditable ? `Add the ${formatNumber(storeCount)} ${storeCount === 1 ? "cost" : "costs"}` : "Show them"}</Button>}
       {!anyEditable && <Button asChild size="sm" variant="ghost"><Link href="/dashboard/integrations">Connected accounts</Link></Button>}
     </div>
   );

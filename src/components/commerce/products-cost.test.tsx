@@ -60,6 +60,17 @@ describe("Cost missing banner", () => {
     expect(container.textContent).toContain("in Shopify");
     expect(container.querySelector('a[href="/dashboard/integrations"]')).not.toBeNull();
   });
+  it("where costs are editable here the button says how many costs to add and opens the missing list; otherwise it says Show them", () => {
+    const onShow = vi.fn();
+    show(notice({ anyEditable: true, onShow }));
+    act(() => btn("Add the 23 costs")!.click());
+    expect(onShow).toHaveBeenCalled();
+    show(notice({ anyEditable: true, storeCount: 1 }));
+    expect(btn("Add the 1 cost")).toBeDefined();
+    show(notice({ anyEditable: false }));
+    expect(btn("Show them")).toBeDefined();
+    expect(btn("Add the")).toBeUndefined();
+  });
   it("a failed cost read claims nothing is missing and offers Try again", () => {
     const onRetry = vi.fn();
     show(notice({ read: "failed", storeCount: undefined, onRetry }));

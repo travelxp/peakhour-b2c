@@ -81,6 +81,8 @@ export interface ListingDraftItem {
   field: "seo_title" | "seo_description" | "description" | "image_alt" | "category";
   imageId?: string;
   value: string;
+  /** What the store says now for this field (the api sends it for titles, descriptions and photo text); null when it is empty. */
+  current?: string | null;
   label?: string;
   note?: string;
 }
