@@ -6,13 +6,15 @@ import { api } from "@/lib/api";
 import type { WirePillar } from "@/lib/api/console-home";
 
 export type DoNextClass = "c" | "a" | "s";
-export type DoNextView = "home" | "content";
-export type DoNextSourceId = "approvals" | "fixes" | "inbox" | "leads" | "comments" | "reviews" | "growth" | "suggestions";
+export type DoNextView = "home" | "content" | "presence";
+export type DoNextSourceId = "approvals" | "fixes" | "inbox" | "leads" | "comments" | "reviews" | "growth" | "suggestions" | "presence" | "gaps";
 
 export interface DoNextJobWire {
   key: string;
   cls: DoNextClass;
   level: 1 | 2 | 3 | 4;
+  /** The Shopify app's four levels, settled by the api for every job. */
+  workLevel?: "urgent" | "high" | "quick" | "recommended";
   pillar: WirePillar;
   icon: string;
   title: string;
@@ -25,6 +27,8 @@ export interface DoNextJobWire {
   count?: number;
   ids?: string[];
   atLeast?: true;
+  /** The place a row is about, set only when the business has several (Presence rows). */
+  place?: string;
 }
 
 export interface DoNextWire {

@@ -19,7 +19,7 @@ describe("Presence says what it does", () => {
   const card = flat("components/presence/network-connect-card.tsx");
 
   it("the header: what the page does today, and that a change is prepared here and approved by a person", () => {
-    expect(home).toContain("See your listing, how customers use it, and your reviews. A person approves each change before it is sent.");
+    expect(home).toContain("How customers find and rate your business, and what Peakhour did about it. A person approves each change before it is sent.");
     expect(home).not.toContain("use Google for now");
     expect(home).not.toContain("Connect your Google Business Profile listing and answer");
   });
