@@ -311,13 +311,17 @@ export function heldValue(held: { value: unknown; sig: string } | undefined, sig
 }
 
 /** What a person reads after "Put mine back": sent at once for an owner or admin (their press is the approval), prepared for an editor. */
-export function putBackWords(items: ReadonlyArray<Pick<ChangeCardData, "status" | "held">>, label: string): string {
+export function putBackWords(items: ReadonlyArray<Pick<ChangeCardData, "status" | "held"> & Partial<Pick<ChangeCardData, "group" | "groupReason" | "reason">>>, label: string): string {
+  // A change that was blocked or not sent is never "sent" or "prepared": say why.
+  const stopped = items.find((i) => i.status === "blocked" || i.group === "not_sent");
+  if (stopped) return `This was not sent to ${label}${stopped.groupReason ?? stopped.reason?.message ? `: ${stopped.groupReason ?? stopped.reason?.message}` : "."}`;
   const s = sentState(items);
   return s.sent ? sentWords(label, s.held) : "Prepared. Review it under Change your listing, then approve it. Nothing is sent until then.";
 }
 
 /** What approving a holiday set says: each place that went, each that is saved until sending is switched on, and any that failed. */
 export function holidayApprovedWords(results: ReadonlyArray<{ ok: boolean; held?: boolean; message?: string; code?: string }>, label = "the network"): string {
+  if (results.length === 0) return "Nothing was approved.";
   const ok = results.filter((r) => r.ok);
   const held = ok.filter((r) => r.held).length;
   const sent = ok.length - held;

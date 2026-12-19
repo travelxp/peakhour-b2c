@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { useHolidayAutonomy, useHolidaySet } from "@/hooks/use-presence-edit";
-import { errorWords, holidayApprovedWords, type ChangeCardData, type HolidayMode } from "@/lib/presence-edit";
+import { useEditCapabilities, useHolidayAutonomy, useHolidaySet } from "@/hooks/use-presence-edit";
+import { capabilityFor, errorWords, holidayApprovedWords, type ChangeCardData, type HolidayMode } from "@/lib/presence-edit";
 
 const MODE_LABEL: Record<HolidayMode, string> = { off: "Off", ask: "Ask me first", auto: "Send by itself" };
 const MODE_HELP: Record<HolidayMode, string> = {
@@ -21,6 +21,7 @@ const MODE_HELP: Record<HolidayMode, string> = {
 export function HolidaySetCard({ listingId }: { listingId: string | undefined }) {
   const auto = useHolidayAutonomy();
   const set = useHolidaySet(listingId);
+  const caps = useEditCapabilities();
   const [items, setItems] = useState<ChangeCardData[] | null>(null);
   const [skipped, setSkipped] = useState<Array<{ listingId: string; network: string; message?: string }>>([]);
   const [left, setLeft] = useState<Set<string>>(new Set());
@@ -37,6 +38,9 @@ export function HolidaySetCard({ listingId }: { listingId: string | undefined })
   }
   const { mode, canSet } = auto.data;
   const chosen = (items ?? []).filter((i) => !left.has(i.id));
+  // The network's name for the sentence: said only when every chosen place is on the same network.
+  const labels = [...new Set(chosen.map((i) => capabilityFor(caps.data, i.network)?.label ?? ""))];
+  const networkLabel = labels.length === 1 && labels[0] ? labels[0] : "the network";
 
   return (
     <Card className="space-y-3 p-4" data-testid="holiday-set-card">
@@ -100,7 +104,7 @@ export function HolidaySetCard({ listingId }: { listingId: string | undefined })
             onClick={() =>
               set.approve.mutate(chosen.map((i) => i.id), {
                 onSuccess: (r) => {
-                  setSentNote(holidayApprovedWords(r.results));
+                  setSentNote(holidayApprovedWords(r.results, networkLabel));
                   setItems(null);
                 },
               })

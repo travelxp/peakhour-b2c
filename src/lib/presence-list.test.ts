@@ -118,4 +118,11 @@ describe("review round 2", () => {
     expect(out).toMatchObject({ kind: "prepared", sent: true });
     expect(outcomeOf({ items: [{ id: "c1", status: "validated" } as never], notChecked: [{ id: "c1", message: "x" }] })).toMatchObject({ kind: "not_checked" });
   });
+
+  it("(r3 nits) a blocked or not-sent put-back says why; an empty approval has a sentence", () => {
+    expect(putBackWords([{ status: "blocked", held: null, reason: { code: "x", message: "Too long." } }], "Google")).toBe("This was not sent to Google: Too long.");
+    expect(putBackWords([{ status: "validated", held: null, group: "not_sent", groupReason: "Refused." }], "Google")).toBe("This was not sent to Google: Refused.");
+    expect(holidayApprovedWords([], "Google")).toBe("Nothing was approved.");
+    expect(holidayApprovedWords([{ ok: true, held: true }], "Google")).toContain("sending to Google is switched on");
+  });
 });
