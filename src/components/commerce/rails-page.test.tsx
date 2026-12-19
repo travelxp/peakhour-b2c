@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
   access: { known: true, canDecide: true, canAct: true },
   list: {} as { data?: unknown; isPending: boolean; isError: boolean; error: unknown; refetch: () => void },
   placements: {} as { data?: unknown; isError: boolean },
+  suggestions: { data: { suggestions: [] as unknown[] }, isPending: false, isError: false, refetch: () => {} } as { data?: { suggestions: unknown[] }; isPending: boolean; isError: boolean; refetch: () => void },
   publish: { mutate: vi.fn(), isPending: false },
   unpublish: { mutate: vi.fn(), isPending: false },
   end: { mutate: vi.fn(), isPending: false },
@@ -18,6 +19,7 @@ vi.mock("@/hooks/use-can-decide-prices", () => ({ useCommerceAccess: () => h.acc
 vi.mock("@/hooks/use-commerce-rails", () => ({
   useRails: () => h.list,
   useRailPlacements: () => h.placements,
+  useRailSuggestions: () => h.suggestions,
   usePublishRail: () => h.publish,
   useUnpublishRail: () => h.unpublish,
   useEndRailTest: () => h.end,
@@ -38,7 +40,7 @@ const rail = (over: Partial<RailRow> = {}): RailRow => ({
   productCount: 8, servingCount: 8, mirror: { state: "current", reason: null },
   performance: { days: 30, impressions: 1000, clicks: 70, ctr: 0.07, orders: 4, liftStatus: "insufficient", experiment: null }, ...over,
 });
-const data = (over: Partial<RailsData> = {}): RailsData => ({ supported: true, canDecide: true, currency: "INR", shopDomain: "s.myshopify.com", rails: [rail()], suggestions: [], ...over });
+const data = (over: Partial<RailsData> = {}): RailsData => ({ supported: true, canDecide: true, currency: "INR", shopDomain: "s.myshopify.com", rails: [rail()], ...over });
 const placed: PlacementsData = {
   checked: true, zones: [{ zoneId: "z1", placements: [{ template: "index", state: "rendering" }] }], unboundBlocks: [], unresolvedBlocks: [], productContextBlocks: [],
   editorLinks: { index: "https://e/index", product: "https://e/product", collection: "https://e/collection", cart: "https://e/cart" },
@@ -53,6 +55,7 @@ beforeEach(() => {
   h.access = { known: true, canDecide: true, canAct: true };
   h.list = { data: data(), isPending: false, isError: false, error: null, refetch: vi.fn() };
   h.placements = { data: placed, isError: false };
+  h.suggestions = { data: { suggestions: [] }, isPending: false, isError: false, refetch: () => {} };
   for (const m of [h.publish, h.unpublish, h.end, h.add]) m.mutate = vi.fn();
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -92,7 +95,8 @@ describe("Smart rails page", () => {
   });
 
   it("members read only: no buttons that write, and a note says why", async () => {
-    h.list = { ...h.list, data: data({ canDecide: false, rails: [rail({ status: { kind: "draft", label: "Draft", tone: "info", published: false } })], suggestions: [{ railType: "trending", title: "Trending", why: "w", evidenceLine: "e" }] }) };
+    h.list = { ...h.list, data: data({ canDecide: false, rails: [rail({ status: { kind: "draft", label: "Draft", tone: "info", published: false } })] }) };
+    h.suggestions = { ...h.suggestions, data: { suggestions: [{ railType: "trending", title: "Trending", why: "w", evidenceLine: "e" }] } };
     await show();
     expect(container.textContent).toContain(READ_ONLY_NOTE);
     expect(btn("Publish")).toBeUndefined();
@@ -100,7 +104,8 @@ describe("Smart rails page", () => {
   });
 
   it("an owner adds a suggestion as a draft and publishes a draft only after the confirm", async () => {
-    h.list = { ...h.list, data: data({ rails: [rail({ status: { kind: "draft", label: "Draft", tone: "info", published: false } })], suggestions: [{ railType: "trending", title: "Trending", why: "w", evidenceLine: "e" }] }) };
+    h.list = { ...h.list, data: data({ rails: [rail({ status: { kind: "draft", label: "Draft", tone: "info", published: false } })] }) };
+    h.suggestions = { ...h.suggestions, data: { suggestions: [{ railType: "trending", title: "Trending", why: "w", evidenceLine: "e" }] } };
     await show();
     await act(async () => btn("Add as draft")!.click());
     expect(h.add.mutate).toHaveBeenCalledWith({ railType: "trending" }, expect.anything());
@@ -122,6 +127,34 @@ describe("Smart rails page", () => {
     const confirm = [...document.querySelectorAll("button")].find((b) => b.textContent === "End test");
     await act(async () => confirm!.click());
     expect(h.end.mutate).toHaveBeenCalledWith({ zoneId: "z1", winner: "b" }, expect.anything());
+  });
+
+  it("a failed theme read says could not check on every row, never an endless Checking", async () => {
+    h.placements = { data: undefined, isError: true };
+    await show();
+    expect(container.textContent).toContain("Could not check your theme");
+    expect(container.textContent).not.toContain("Checking your theme");
+  });
+
+  it("the empty list words depend on who is looking and whether there is a suggestion", async () => {
+    h.list = { ...h.list, data: data({ rails: [] }) };
+    await show();
+    expect(container.textContent).toContain("Peakhour suggests rails once");
+    h.suggestions = { ...h.suggestions, data: { suggestions: [{ railType: "t", title: "T", why: "w", evidenceLine: "e" }] } };
+    await show();
+    expect(container.textContent).toContain("Add one from the suggestions below");
+    h.list = { ...h.list, data: data({ rails: [], canDecide: false }) };
+    await show();
+    expect(container.textContent).toContain("An owner or admin can add one");
+  });
+
+  it("an Add that finds the rail already live says so", async () => {
+    h.suggestions = { ...h.suggestions, data: { suggestions: [{ railType: "trending", title: "Trending", why: "w", evidenceLine: "e" }] } };
+    await show();
+    await act(async () => btn("Add as draft")!.click());
+    const { toast } = await import("sonner");
+    (h.add.mutate.mock.calls[0]![1] as { onSuccess: (r: unknown) => void }).onSuccess({ reused: true, active: true });
+    expect(toast.success).toHaveBeenCalledWith("This rail is already on your store.");
   });
 
   it("another channel and an empty store each get their own words", async () => {

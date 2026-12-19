@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
-import { railPaths, type PlacementsData, type RailsData } from "@/lib/api/commerce-rails";
+import { railPaths, type AddRailAnswer, type PlacementsData, type RailsData, type RailSuggestionsData } from "@/lib/api/commerce-rails";
 
 /**
  * Commerce > Smart rails (GET /v1/commerce/rails and its writes). ★EVERY KEY NAMES THE ORG, THE BUSINESS AND THE STORE (as use-commerce-offers does).
@@ -30,6 +30,19 @@ export function useRails() {
   });
 }
 
+/** Suggestions are their own read, so the table shows without waiting for them. */
+export function useRailSuggestions() {
+  const store = useActiveStore();
+  const { isAuthenticated, org, business } = useAuth();
+  return useQuery<RailSuggestionsData>({
+    queryKey: useKey("suggestions"),
+    queryFn: () => api.get<RailSuggestionsData>(store.path(railPaths.suggestions)),
+    enabled: isAuthenticated && !!org?._id && !!business?._id,
+    staleTime: 30_000,
+    retry: false,
+  });
+}
+
 /** The theme check reads the store's theme, so it is its own, slower read: the table shows first and "Where" fills in. */
 export function useRailPlacements(enabled: boolean) {
   const store = useActiveStore();
@@ -48,15 +61,15 @@ function useRefresh() {
   const { org, business } = useAuth();
   const orgId = org?._id ?? null;
   const businessId = business?._id ?? null;
-  return () => Promise.all([qc.invalidateQueries({ queryKey: [RAILS_KEY, "list", orgId, businessId] }), qc.invalidateQueries({ queryKey: [RAILS_KEY, "placements", orgId, businessId] })]).then(() => undefined);
+  return () => Promise.all([qc.invalidateQueries({ queryKey: [RAILS_KEY, "list", orgId, businessId] }), qc.invalidateQueries({ queryKey: [RAILS_KEY, "placements", orgId, businessId] }), qc.invalidateQueries({ queryKey: [RAILS_KEY, "suggestions", orgId, businessId] })]).then(() => undefined);
 }
 
 /** Make a Draft from a suggestion. It never reaches shoppers until Publish. */
 export function useAddRailFromSuggestion() {
   const store = useActiveStore();
   const refresh = useRefresh();
-  return useMutation<unknown, Error, { railType: string }>({
-    mutationFn: ({ railType }) => api.post(store.path(railPaths.fromSuggestion), { railType }),
+  return useMutation<AddRailAnswer, Error, { railType: string }>({
+    mutationFn: ({ railType }) => api.post<AddRailAnswer>(store.path(railPaths.fromSuggestion), { railType }),
     onSettled: refresh,
   });
 }

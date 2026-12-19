@@ -9,15 +9,20 @@ import { StatusPill, type StatusTone } from "@/components/console/status-pill";
 import { Tile, TileGrid } from "@/components/console/tile";
 import { CommerceGate, ConnectStore, isNoStore } from "@/components/commerce/commerce-states";
 import { StoreRequired } from "@/components/commerce/store-required";
-import { useAddRailFromSuggestion, useEndRailTest, usePublishRail, useRailPlacements, useRails, useUnpublishRail } from "@/hooks/use-commerce-rails";
+import { useAddRailFromSuggestion, useEndRailTest, usePublishRail, useRailPlacements, useRailSuggestions, useRails, useUnpublishRail } from "@/hooks/use-commerce-rails";
 import { useCommerceAccess } from "@/hooks/use-can-decide-prices";
 import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
-import { howPicked, pageWords, percent, railFailure, themeBlockMissing, whereWords, type InstallPageKey, type PlacementsData, type RailRow, type RailSuggestion, type RailTest, type RailTone, type RailsData } from "@/lib/api/commerce-rails";
+import { howPicked, pageWords, percent, railFailure, themeBlockMissing, whereWords, type InstallPageKey, type PlacementsData, type RailRow, type RailTest, type RailTone, type RailsData } from "@/lib/api/commerce-rails";
 
 export const READ_ONLY_NOTE = "Only an owner or admin can publish, switch off or add a Smart rail. You can look at everything here.";
 export const NO_RAILS_TITLE = "No Smart rails yet";
-export const NO_RAILS_TEXT = "A Smart rail is a shelf of products Peakhour keeps fresh on your store, like best sellers or bought together. Add one from the suggestions below. It stays a draft until you publish it.";
+/** The empty list says what the viewer can do next: add from a suggestion (owner/admin, when there is one), or ask an owner or admin. */
+export function noRailsText(canDecide: boolean, hasSuggestions: boolean): string {
+  const what = "A Smart rail is a shelf of products Peakhour keeps fresh on your store, like best sellers or bought together.";
+  if (!canDecide) return `${what} None has been added yet. An owner or admin can add one.`;
+  return hasSuggestions ? `${what} Add one from the suggestions below. It stays a draft until you publish it.` : `${what} Peakhour suggests rails once your store has the orders and views to base them on.`;
+}
 export const BUILD_NOTE = "To build a rail from scratch (your own rules, pinned products, a bought-together discount), open Peakhour in your Shopify admin and choose Smart rails.";
 
 const TONE: Record<RailTone, StatusTone> = { success: "ok", info: "info", warning: "med" };
@@ -56,8 +61,11 @@ function RailsContent() {
 function Loaded({ data }: { data: RailsData }) {
   const access = useCommerceAccess();
   const canDecide = data.canDecide && access.canDecide;
+  const suggestionsQ = useRailSuggestions();
+  const suggestions = suggestionsQ.data?.suggestions ?? [];
   const placementsQ = useRailPlacements(data.rails.length > 0);
-  const placements = placementsQ.data;
+  // a failed theme read is "could not check", never an endless "Checking…"
+  const placements: PlacementsData | undefined = placementsQ.isError ? { checked: false } : placementsQ.data;
   const missing = themeBlockMissing(data.rails, placements);
   const tests = data.rails.filter((r) => r.performance?.experiment);
 
@@ -73,13 +81,13 @@ function Loaded({ data }: { data: RailsData }) {
       {placementsQ.isError && <p role="status" className="text-sm text-muted-foreground">We could not check your theme just now, so the Where column may be incomplete.</p>}
       <TileGrid>
         <Tile label="Rails live" value={String(live)} source={`${data.rails.length} in all`} />
-        <Tile label="Shoppers saw a rail" {...(anyPerf ? { value: sum((r) => r.performance?.impressions).toLocaleString(), source: `last ${days} days` } : { na: "Not counted yet" })} />
+        <Tile label="Rail views" {...(anyPerf ? { value: sum((r) => r.performance?.impressions).toLocaleString(), source: `last ${days} days` } : { na: "Not counted yet" })} />
         <Tile label="Clicks" {...(anyPerf ? { value: sum((r) => r.performance?.clicks).toLocaleString(), source: `last ${days} days` } : { na: "Not counted yet" })} />
         <Tile label="Orders credited" {...(anyPerf ? { value: sum((r) => r.performance?.orders).toLocaleString(), source: `last ${days} days · the storefront's own count, not verified` } : { na: "Not counted yet" })} />
       </TileGrid>
       {tests.map((r) => <TestCard key={r.zoneId} rail={r} canDecide={canDecide} />)}
-      <RailsTable rails={data.rails} placements={placements} canDecide={canDecide} />
-      <Suggestions suggestions={data.suggestions} canDecide={canDecide} />
+      <RailsTable rails={data.rails} placements={placements} canDecide={canDecide} hasSuggestions={suggestions.length > 0} />
+      <Suggestions query={suggestionsQ} canDecide={canDecide} />
       <p className="text-sm text-muted-foreground" data-slot="rails-build-note">
         {BUILD_NOTE}
         {data.shopDomain && <> <a className="underline underline-offset-2" href={`https://${data.shopDomain}/admin/apps`} target="_blank" rel="noreferrer">Open your Shopify admin</a></>}
@@ -106,8 +114,8 @@ export function ThemeBanner({ show, placements }: { show: boolean; placements: P
   );
 }
 
-function RailsTable({ rails, placements, canDecide }: { rails: RailRow[]; placements: PlacementsData | null | undefined; canDecide: boolean }) {
-  if (rails.length === 0) return <EmptyState title={NO_RAILS_TITLE} text={NO_RAILS_TEXT} />;
+function RailsTable({ rails, placements, canDecide, hasSuggestions }: { rails: RailRow[]; placements: PlacementsData | null | undefined; canDecide: boolean; hasSuggestions: boolean }) {
+  if (rails.length === 0) return <EmptyState title={NO_RAILS_TITLE} text={noRailsText(canDecide, hasSuggestions)} />;
   return (
     <div className="overflow-x-auto rounded-lg border" data-slot="rails-table">
       <table className="w-full text-sm">
@@ -195,7 +203,7 @@ function RailLine({ rail, placements, canDecide }: { rail: RailRow; placements: 
   );
 }
 
-const verdictTone = (v: RailTest["result"]["verdict"]): StatusTone => (v === "not_enough_data" ? "med" : "ok");
+const verdictTone = (v: RailTest["result"]["verdict"]): StatusTone => (v === "b_ahead" ? "ok" : "info");
 
 /** The test running on a rail: two shelves, each shown to part of your shoppers. Ending it keeps one. */
 function TestCard({ rail, canDecide }: { rail: RailRow; canDecide: boolean }) {
@@ -248,11 +256,13 @@ function TestCard({ rail, canDecide }: { rail: RailRow; canDecide: boolean }) {
   );
 }
 
-function Suggestions({ suggestions, canDecide }: { suggestions: RailSuggestion[]; canDecide: boolean }) {
+function Suggestions({ query, canDecide }: { query: ReturnType<typeof useRailSuggestions>; canDecide: boolean }) {
   const add = useAddRailFromSuggestion();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const shown = suggestions;
+  const shown = query.data?.suggestions ?? [];
+  if (query.isPending) return <LoadingState shape="list" label="Loading suggestions" />;
+  if (query.isError) return <ErrorState what="rail suggestions" reason="This is a problem reading them, not an empty list." onRetry={() => void query.refetch()} />;
   if (shown.length === 0) {
     return <EmptyState title="No suggestions yet" text="Peakhour suggests rails once your store has the orders and views to base them on." />;
   }
@@ -260,7 +270,7 @@ function Suggestions({ suggestions, canDecide }: { suggestions: RailSuggestion[]
     setError(null);
     setBusy(railType);
     add.mutate({ railType }, {
-      onSuccess: () => toast.success("Added as a draft. Publish it when you are ready."),
+      onSuccess: (res) => toast.success(res?.reused ? (res.active ? "This rail is already on your store." : "This rail is already in your list.") : "Added as a draft. Publish it when you are ready."),
       onError: (e) => setError(railFailure(e, "add")),
       onSettled: () => setBusy(null),
     });

@@ -10,6 +10,7 @@ const COMMERCE = "/v1/commerce";
 
 export const railPaths = {
   list: `${COMMERCE}/rails`,
+  suggestions: `${COMMERCE}/rails/suggestions`,
   placements: `${COMMERCE}/rails/placements`,
   fromSuggestion: `${COMMERCE}/rails/from-suggestion`,
   publish: (zoneId: string) => `${COMMERCE}/rails/${encodeURIComponent(zoneId)}/publish`,
@@ -78,7 +79,18 @@ export interface RailsData {
   currency: string | null;
   shopDomain: string | null;
   rails: RailRow[];
+}
+
+export interface RailSuggestionsData {
   suggestions: RailSuggestion[];
+}
+
+/** The answer of Add as draft: `reused` is a rail the suggestion already had (it may be live), `active` whether shoppers see it. */
+export interface AddRailAnswer {
+  zoneId: string;
+  title: string;
+  active: boolean;
+  reused: boolean;
 }
 
 export type InstallPageKey = "index" | "product" | "collection" | "cart";
@@ -118,18 +130,25 @@ export function howPicked(r: Pick<RailRow, "rankingStrategy" | "railType" | "ref
 
 const PAGE_WORDS: Record<string, string> = { index: "Home page", product: "Product page", collection: "Collection page", cart: "Cart page" };
 
-/** A theme template ("product", "sections/header-group", "collection.json") as the page it sits on. */
+const words = (k: string) => k.replace(/[_-]+/g, " ").replace(/^./, (c) => c.toUpperCase());
+
+/** A theme template ("product", "sections/header-group", "config/settings_data.json", "customers/account") as the place it sits on. */
 export function pageWords(template: string): string {
-  if (template.startsWith("sections/")) return template.includes("footer") ? "Footer" : "Header";
-  const key = template.replace(/\.(json|liquid)$/, "").split(".")[0] ?? template;
-  return PAGE_WORDS[key] ?? key.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+  if (template.startsWith("sections/")) return /^sections\/header(?![a-z])/.test(template) ? "Header" : "Site-wide section";
+  if (template.startsWith("config/")) return "Theme settings";
+  const bare = template.replace(/^templates\//, "").replace(/\.(json|liquid)$/, "");
+  if (bare.includes("/")) return words(bare.split("/").join(" "));
+  const key = bare.split(".")[0] ?? bare;
+  return PAGE_WORDS[key] ?? words(key);
 }
 
 /** Where a rail shows: the pages its blocks are on, or the honest reason there is none. `placements` null = the theme was not read (yet). */
 export function whereWords(r: Pick<RailRow, "context" | "zoneId" | "status">, placements: PlacementsData | null | undefined): string {
-  if (r.context === "product") return "Every product page, each product's own list";
+  if (r.context === "product" && !r.status.published) return "Not on your store";
   if (!placements) return "Checking your theme…";
   if (!placements.checked) return "Could not check your theme";
+  // a product-page rail has no zone block of its own: it shows where a product-context block is on the theme, and only while published
+  if (r.context === "product") return placements.productContextBlocks.length > 0 ? "Every product page, each product's own list" : "Not on a page yet";
   const z = placements.zones.find((x) => x.zoneId === r.zoneId);
   const pages = [...new Set((z?.placements ?? []).filter((p) => p.state === "rendering" || p.state === "placed_no_impressions").map((p) => pageWords(p.template)))];
   if (pages.length > 0) return pages.join(", ");
@@ -143,7 +162,7 @@ export function percent(v: number | null | undefined): string {
 /** The theme blocks the page asks the merchant to add: true only when the theme was read and a published rail has no block. */
 export function themeBlockMissing(rails: readonly RailRow[], placements: PlacementsData | null | undefined): boolean {
   if (!placements || !placements.checked) return false;
-  return rails.some((r) => r.context === "global" && r.status.published && r.status.kind === "not_placed");
+  return rails.some((r) => (r.context === "global" ? r.status.published && r.status.kind === "not_placed" : r.status.published && placements.productContextBlocks.length === 0));
 }
 
 /** The sentence under a refused press: the api's own where it wrote one for the merchant, a plain one otherwise. Always says nothing changed when nothing did. */

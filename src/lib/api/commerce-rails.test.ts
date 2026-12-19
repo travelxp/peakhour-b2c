@@ -14,7 +14,12 @@ describe("commerce rails words", () => {
     expect(pageWords("index")).toBe("Home page");
     expect(pageWords("product.json")).toBe("Product page");
     expect(pageWords("sections/header-group.json")).toBe("Header");
-    expect(pageWords("sections/footer-group")).toBe("Footer");
+    expect(pageWords("sections/footer-group")).toBe("Site-wide section");
+    expect(pageWords("sections/header-group.json")).toBe("Header");
+    expect(pageWords("config/settings_data.json")).toBe("Theme settings");
+    expect(pageWords("customers/account")).toBe("Customers account");
+    expect(pageWords("page.contact")).toBe("Page");
+    expect(pageWords("list-collections")).toBe("List collections");
   });
 
   it("where: a theme that was not read is never 'not on your store'", () => {
@@ -23,7 +28,11 @@ describe("commerce rails words", () => {
     const placements = { checked: true as const, zones: [{ zoneId: "z", placements: [{ template: "cart", state: "rendering" }, { template: "index", state: "unbound" }] }], unboundBlocks: [], unresolvedBlocks: [], productContextBlocks: [], editorLinks: {} as never };
     expect(whereWords(base, placements)).toBe("Cart page");
     expect(whereWords({ ...base, zoneId: "other", status: { ...base.status, published: false } }, placements)).toBe("Not on your store");
-    expect(whereWords({ ...base, context: "product" }, null)).toMatch(/product page/);
+    const product = { ...base, context: "product" as const };
+    expect(whereWords(product, { ...placements, productContextBlocks: [{}] })).toMatch(/product page/);
+    expect(whereWords(product, placements)).toBe("Not on a page yet");
+    expect(whereWords({ ...product, status: { ...base.status, published: false } }, placements)).toBe("Not on your store");
+    expect(whereWords(product, null)).toBe("Checking your theme…");
   });
 
   it("the theme-block banner needs a read theme and a published rail with no block", () => {
@@ -33,6 +42,9 @@ describe("commerce rails words", () => {
     expect(themeBlockMissing([r("not_placed")], { checked: false })).toBe(false);
     expect(themeBlockMissing([r("not_placed")], null)).toBe(false);
     expect(themeBlockMissing([r("live")], ok)).toBe(false);
+    const prod = { ...r("live"), context: "product" as const };
+    expect(themeBlockMissing([prod], ok)).toBe(true);
+    expect(themeBlockMissing([prod], { ...ok, productContextBlocks: [{}] })).toBe(false);
   });
 
   it("a refusal says why in plain words and that nothing changed", () => {
