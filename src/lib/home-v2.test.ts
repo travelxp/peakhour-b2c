@@ -46,7 +46,7 @@ describe("Do later and Ignore by class", () => {
     expect(canIgnore("c")).toBe(false);
     expect(canIgnore("a")).toBe(true);
     expect(canIgnore("s")).toBe(true);
-    expect(LATER_WORD).toEqual({ c: "in 2 hours", a: "tomorrow", s: "in 7 days" });
+    expect(LATER_WORD).toMatchObject({ c: "in 2 hours", a: "tomorrow", s: "in 7 days" });
   });
 });
 

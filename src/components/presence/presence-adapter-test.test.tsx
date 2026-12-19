@@ -27,6 +27,8 @@ import { presenceScoreQueryKey, scoreEmptyState } from "@/lib/presence-score";
 import { REVIEW_SUMMARY_QUERY_KEY } from "@/lib/review-summary";
 import { REVIEW_KIT_QUERY_KEY, posterHref } from "@/lib/review-kit";
 import { presenceEditKeys } from "@/lib/presence-edit";
+import { overviewQueryKey, type PresenceOverviewResponse } from "@/lib/presence-overview";
+import { resolveWindow } from "@/components/console/window";
 import { presenceSetupKey } from "@/hooks/use-presence-setup";
 import { networkCardState } from "@/components/presence/network-card-state";
 
@@ -95,6 +97,17 @@ const scoreAnswer = (n: ConnectableNetwork) => n.capabilities.listing
   ? { state: "ready", listingId: "l1", network: { key: n.network, label: n.label }, score: { score: 70, seen: { scored: 5, unknown: 0, notApplicable: 0, total: 5, pointsEarned: 10, pointsCounted: 14, sentence: "We checked 5 things." }, market: { code: "IN", name: "India" }, business: { group: "shop", noun: "shop" }, checks: [], fixes: [], ordering: { by: "kind_of_business", reason: "figures_not_read", callShare: 0.5, group: "shop" } }, health: [] }
   : { state: "no_listing" };
 
+/** `GET /v1/presence/overview`: one request for the page, answered for one place. */
+const total = (v: number | null) => ({ change: { current: v, notCompared: [] }, through: null, current: v, prior: v === null ? null : 1, days: { window: 28, current: v === null ? 0 : 28, prior: 28 }, byShop: [], left: [], missingDays: [] });
+const overviewAnswer = (n: ConnectableNetwork, calls: number | null): PresenceOverviewResponse => ({
+  state: "ready", network: { key: n.network, label: n.label }, window: { from: "x", to: "y", days: 28, prior: { from: "p", to: "q" } }, scope: "place",
+  places: [], allPlaces: [{ locationName: `${n.network}-place`, title: null }],
+  totals: { calls: total(calls), directions: total(null), websiteClicks: total(calls === null ? null : 1), views: total(null) },
+  rating: { value: null, reviews: 0 }, listingScore: { average: null, shops: 0, read: 0, of: 0 }, reviewsWaiting: null,
+  reputation: { newReviews: 0, replies: 0, medianReplyMs: null, repliedWithinDay: null }, did: null,
+  foundBy: n.capabilities.searchTerms ? { state: "no_answer", reason: "no_terms" } as never : null, failed: [],
+});
+
 /** Render the page with the cache filled as the api would fill it, the api's default connection being `defaultNet`. */
 function render(defaultNet: ConnectableNetwork, nets: ConnectableNetwork[] = NETS, statusOf: (n: ConnectableNetwork) => string = () => "active", primeDefault = true, kitFor?: (n: ConnectableNetwork) => unknown) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
@@ -111,6 +124,8 @@ function render(defaultNet: ConnectableNetwork, nets: ConnectableNetwork[] = NET
     qc.setQueryData([...REVIEW_SUMMARY_QUERY_KEY, "all", n.network], summaryAnswer(n, n === GOOGLE_NET ? 5 : n === LOCAL_NET ? 3 : 1.5, n === GOOGLE_NET ? 2 : n === LOCAL_NET ? 1 : 2));
     qc.setQueryData([...REVIEW_KIT_QUERY_KEY, null, n.network], (kitFor ? kitFor(n) : n.capabilities.listing ? kitAnswer(n) : { state: "no_listing" }));
     qc.setQueryData(presenceScoreQueryKey(undefined, n.network), scoreAnswer(n));
+    const win = resolveWindow(new URLSearchParams());
+    qc.setQueryData(overviewQueryKey("b1", win.from, win.to, `${n.network}-place`, n.network), overviewAnswer(n, n === GOOGLE_NET ? 9 : n === LOCAL_NET ? 4 : null));
     // a network that offers no setup step: the Overview gate draws the Overview (the setup path has its own tests)
     qc.setQueryData(presenceSetupKey(n.network), { network: n.network, label: n.label, steps: { find: false, draft: false, create: false, verification: false }, connection: { state: "connected", managedCount: 1, managesPlace: false, managesChosen: false, manageUrl: null, connectHref: null, pickerPath: null }, place: null });
   }
