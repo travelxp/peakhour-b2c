@@ -14,6 +14,7 @@ import {
   type SalesWindow,
   type VendorTerm,
 } from "@/lib/api/commerce-console";
+import type { AssistantWhere } from "@/lib/assistant-where";
 
 /**
  * Hooks over the Commerce Console's phase-3 endpoints (adapter: `@/lib/api/commerce-console`). Each read is keyed by org, business and the active store,
@@ -47,6 +48,25 @@ export function useCartsDetail(w: Pick<ConsoleWindow, "from" | "to">) {
 export function useAssistantOutcomes(days: 7 | 28) {
   const { store, enabled, key } = useScope();
   return useQuery<AssistantOutcomes>({ queryKey: [CONSOLE_KEY, "assistant", days, ...key], queryFn: () => api.get<AssistantOutcomes>(store.path(consolePaths.assistantOutcomes(days))), enabled, ...READ });
+}
+
+/** Where the assistant is on: the api's one status plus the theme links (`GET /commerce/assistant/where`). */
+export function useAssistantWhere() {
+  const { store, enabled, key } = useScope();
+  return useQuery<AssistantWhere>({ queryKey: [CONSOLE_KEY, "assistant-where", ...key], queryFn: () => api.get<AssistantWhere>(store.path(consolePaths.assistantWhere)), enabled, staleTime: 60_000, retry: false });
+}
+
+/**
+ * The store chat's two switches. ★NOT OPTIMISTIC: a switch moves only once the api has answered (adding to the online store publishes to Shopify and can be refused);
+ * the card reads the status again once it settles.
+ */
+export function useSetStoreChat() {
+  const { store } = useScope();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (patch: { live?: boolean; membersOnly?: boolean }) => api.patch<{ live?: boolean; assistantMembersOnly?: boolean }>(store.path(consolePaths.assistantStoreChat), patch),
+    onSettled: () => void qc.invalidateQueries({ queryKey: [CONSOLE_KEY, "assistant-where"] }),
+  });
 }
 
 export function useResync() {

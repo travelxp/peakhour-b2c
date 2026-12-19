@@ -120,6 +120,7 @@ import {
   waInboxState,
   waNotice,
   type ChannelFilter,
+  channelFromParam,
   type InboxRow,
   type InboxState,
   type ReadMarks,
@@ -225,7 +226,9 @@ export function ConversationsPane({
 }) {
   const { user, business } = useAuth();
   const [expiringOnly, setExpiringOnly] = useState(false);
-  const [channel, setChannel] = useState<ChannelFilter>("all");
+  // ★ONLY THE FIRST RENDER READS THE ADDRESS (`?channel=storefront` from the Shopper assistant's tiles); the chips own it after that
+  const openParams = useSearchParams();
+  const [channel, setChannel] = useState<ChannelFilter>(() => channelFromParam(openParams?.get("channel")));
   const [status, setStatus] = useState<StatusFilter>(DEFAULT_STATUS_FILTER);
   const [searchRaw, setSearchRaw] = useState("");
   const needs = useNeedsYou();

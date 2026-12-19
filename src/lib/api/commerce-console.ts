@@ -17,6 +17,8 @@ export const consolePaths = {
   reviewsWindow: (w: Pick<ConsoleWindow, "from" | "to">) => `${COMMERCE}/reviews/window?from=${w.from}&to=${w.to}`,
   cartsDetail: (w: Pick<ConsoleWindow, "from" | "to">) => `${COMMERCE}/carts/detail?from=${w.from}&to=${w.to}`,
   assistantOutcomes: (days: 7 | 28) => `${COMMERCE}/assistant/outcomes?window=${days}`,
+  assistantWhere: `${COMMERCE}/assistant/where`,
+  assistantStoreChat: `${COMMERCE}/assistant/store-chat`,
   resync: `${COMMERCE}/products/resync`,
   syncStatus: `${COMMERCE}/products/sync`,
   listingQuote: `${COMMERCE}/listing-fix/quote`,

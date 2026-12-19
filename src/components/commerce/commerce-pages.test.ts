@@ -40,7 +40,7 @@ describe("old Commerce routes redirect", () => {
     ["inventory", "/dashboard/commerce/stock"],
     ["win-back", "/dashboard/commerce/carts"],
     ["broadcasts", "/dashboard/commerce/promos"],
-    ["channels", "/dashboard/commerce"],
+    ["channels", "/dashboard/commerce/assistant"],
     ["autopilot", "/dashboard/settings/autonomy"],
     ["knowledge", "/dashboard/commerce/assistant?tab=answers"],
   ];

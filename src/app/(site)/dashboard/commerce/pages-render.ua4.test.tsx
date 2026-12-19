@@ -59,7 +59,7 @@ const redirects = {
   "/dashboard/commerce/inventory": { page: (await import("./inventory/page")).default, to: "/dashboard/commerce/stock" },
   "/dashboard/commerce/win-back": { page: (await import("./win-back/page")).default, to: "/dashboard/commerce/carts" },
   "/dashboard/commerce/broadcasts": { page: (await import("./broadcasts/page")).default, to: "/dashboard/commerce/promos" },
-  "/dashboard/commerce/channels": { page: (await import("./channels/page")).default, to: "/dashboard/commerce" },
+  "/dashboard/commerce/channels": { page: (await import("./channels/page")).default, to: "/dashboard/commerce/assistant" },
   "/dashboard/commerce/knowledge": { page: (await import("./knowledge/page")).default, to: "/dashboard/commerce/assistant?tab=answers" },
   "/dashboard/commerce/autopilot": { page: (await import("./autopilot/page")).default, to: "/dashboard/settings/autonomy" },
 } as const;

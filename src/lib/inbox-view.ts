@@ -35,6 +35,11 @@ export const CHANNEL_FILTERS: Array<{ value: ChannelFilter; label: string }> = [
   { value: "x", label: CHANNEL_LABEL.x },
 ];
 
+/** The channel an address asks the list to open on (`?channel=storefront`, from the Shopper assistant's tiles); anything else is "all". Read once, for the first render. */
+export function channelFromParam(v: string | null | undefined): ChannelFilter {
+  return CHANNEL_FILTERS.some((f) => f.value === v) ? (v as ChannelFilter) : "all";
+}
+
 /** Messenger and Instagram chips appear only once the business has such a conversation (or one is chosen); WhatsApp and Storefront always do. */
 export function visibleChannelFilters(seen: readonly Channel[], chosen: ChannelFilter): typeof CHANNEL_FILTERS {
   return CHANNEL_FILTERS.filter((f) => f.value === "all" || f.value === "whatsapp" || f.value === "storefront" || f.value === chosen || seen.includes(f.value));

@@ -9,9 +9,11 @@ import { TabsStrip, activeTabKey, type TabItem } from "@/components/console/tabs
 import { useWindow } from "@/components/console/window-picker";
 import { useAssistantOutcomes } from "@/hooks/use-commerce-console";
 import { assistantWindow, outcomeDelta, type OutcomeFigure } from "@/lib/api/commerce-console";
+import { OUTCOME_LABELS, OUTCOME_SOURCE, ASSISTANT_CHATS_HREF } from "@/lib/assistant-outcomes";
 import { useKbRequests, useKbSuggestions } from "@/hooks/use-kb-lists";
 
 // The policies list is a side panel that needs its own query and the policy builder, so it loads after the page paints.
+const AssistantWhereCard = dynamic(() => import("@/components/commerce/assistant-where").then((m) => m.AssistantWhereCard), { ssr: false });
 const PoliciesCard = dynamic(() => import("@/components/commerce/policies-card").then((m) => m.PoliciesCard), { ssr: false });
 // The Answers and Questions tabs open on demand, so their editors load only then.
 const AnswersTab = dynamic(() => import("@/components/commerce/knowledge-base").then((m) => m.AnswersTab), { ssr: false });
@@ -39,12 +41,12 @@ function AssistantBody() {
   const outcomes = useAssistantOutcomes(aw.days);
   const win = `last ${aw.days} days`;
   const note = aw.follows ? "" : ` · the assistant reads 7 or 28 days, so this shows ${win}`;
-  const figure = (f: OutcomeFigure | undefined, label: string, href?: string) => {
+  const figure = (f: OutcomeFigure | undefined, label: string, definition: string, href?: string) => {
     const base = { label, href };
     if (outcomes.isPending) return <Tile {...base} na="Loading" />;
     if (outcomes.isError || !f) return <Tile {...base} na="Couldn't read this" />;
     if (f.value === null) return <Tile {...base} na={f.reason ?? "Not counted for this store yet"} />;
-    return <Tile {...base} value={String(f.value)} delta={aw.follows ? outcomeDelta(f, w.compareLabel) : undefined} source={`${win}${note}`} />;
+    return <Tile {...base} value={String(f.value)} delta={aw.follows ? outcomeDelta(f, w.compareLabel) : undefined} source={`${definition} · ${win}${note}`} />;
   };
   const toApprove = suggestions.data?.suggestions.length;
   const open = requests.data ? requests.data.requests.filter((r) => r.status === "open").length : undefined;
@@ -60,15 +62,9 @@ function AssistantBody() {
     <>
       <TabsStrip tabs={tabs} pinnedTitle="Shopper assistant" label="Shopper assistant sections" />
       <TileGrid>
-        {figure(outcomes.data?.answered, "Questions answered")}
-        {figure(outcomes.data?.handedToTeam, "Handed to your team", "/dashboard/inbox")}
-        <Tile
-          label="Couldn't answer"
-          value={open === undefined ? undefined : String(open)}
-          na={open === undefined ? (requests.isError ? "Couldn't read the questions" : "Loading") : undefined}
-          source="add an answer so it can next time"
-          href="/dashboard/commerce/assistant?tab=questions"
-        />
+        {figure(outcomes.data?.answered, OUTCOME_LABELS.answered, OUTCOME_SOURCE.answered, ASSISTANT_CHATS_HREF)}
+        {figure(outcomes.data?.handedToTeam, OUTCOME_LABELS.handedToTeam, OUTCOME_SOURCE.handedToTeam, ASSISTANT_CHATS_HREF)}
+        {figure(outcomes.data?.leftToConfirm, OUTCOME_LABELS.leftToConfirm, OUTCOME_SOURCE.leftToConfirm, "/dashboard/commerce/assistant?tab=questions")}
       </TileGrid>
       {active === "answers" ? (
         <AnswersTab />
@@ -77,7 +73,10 @@ function AssistantBody() {
       ) : (
         <div className="grid items-start gap-3.5 lg:grid-cols-[minmax(0,1fr)_340px]">
           <CommerceAssistantPreview />
-          <PoliciesCard />
+          <div className="flex flex-col gap-3.5">
+            <AssistantWhereCard />
+            <PoliciesCard />
+          </div>
         </div>
       )}
     </>
