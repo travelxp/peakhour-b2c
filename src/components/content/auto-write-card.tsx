@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { ChannelModes } from "@/components/content/channel-modes";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -193,6 +194,7 @@ export function AutoWriteCardView(p: ViewProps) {
             );
           })}
         </ul>
+        <ChannelModes status={status} />
         {/* nothing is paused when no job is on (the api sends none then either); the link goes only to someone who can add Peaks */}
         {status.pause && status.jobs.some((j) => j.enabled) ? (
           <div role="status" className="rounded-lg border border-warning/40 bg-warning/15 p-3 text-sm text-warning-on-tint" data-testid="auto-write-paused">

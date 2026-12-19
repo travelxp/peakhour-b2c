@@ -9,6 +9,7 @@ import { StatusPill } from "@/components/console/status-pill";
 import { AiPauseView } from "@/components/inbox/ai-pause";
 import { WhatsappRepliesControl } from "@/components/inbox/whatsapp-replies";
 import { useAutoWrite } from "@/components/content/auto-write-card";
+import { ChannelModes } from "@/components/content/channel-modes";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -447,6 +448,7 @@ export function AutonomyScreen() {
                 />
               ))}
             </div>
+            <ChannelModes status={write} />
             {!canRaise ? <p className="text-micro text-muted-foreground">{AUTO_WRITE_COPY.adminOnly}</p> : null}
           </>
         )}
