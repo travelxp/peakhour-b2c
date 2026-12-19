@@ -38,7 +38,7 @@ const id = Promise.resolve({ id: "p1" });
 type Entry = { name: string; load: () => Promise<{ default: unknown }>; props?: Record<string, unknown> };
 const routes: Entry[] = [
   { name: "/growth", load: () => import("./page") },
-  { name: "/growth/start", load: () => import("./start/page") },
+  { name: "/growth/start", load: () => import("./start/page"), props: { searchParams: sp() } },
   { name: "/growth/decisions", load: () => import("./decisions/page") },
   { name: "/growth/goals", load: () => import("./goals/page") },
   { name: "/growth/working", load: () => import("./working/page") },

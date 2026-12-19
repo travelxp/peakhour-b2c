@@ -52,7 +52,7 @@ const MAP_A2: Array<{ group: string; item: [string, string]; subs?: Array<[strin
   {
     group: "Grow",
     item: ["Growth", "/dashboard/growth"],
-    subs: [["Home", "/dashboard/growth"], ["Decisions", "/dashboard/growth/decisions"], ["Campaigns", "/dashboard/growth/campaigns"], ["What's working", "/dashboard/growth/working"], ["Goals", "/dashboard/growth/goals"]],
+    subs: [["Home", "/dashboard/growth"], ["Get started", "/dashboard/growth/get-started"], ["Decisions", "/dashboard/growth/decisions"], ["Campaigns", "/dashboard/growth/campaigns"], ["What's working", "/dashboard/growth/working"], ["Goals", "/dashboard/growth/goals"]],
   },
   {
     group: "Store",

@@ -432,7 +432,21 @@ export const audiencesApi = {
 
   /** Send the customers who agreed to marketing (hashed on our side) to the channel. Owner or admin. */
   sendCustomerList: (body: { name: string; platform: string }) => api.post<CustomerListRecord>("/v1/audiences/customer-lists", body),
+
+  /** GH-C: rebuild the one list Peakhour keeps fresh (consenting customers only) and tell every channel the whole list. Owner or admin. */
+  refreshCustomerList: () => api.post<CustomerListRefreshResult>("/v1/audiences/refresh"),
 };
+
+/** One channel's answer to Refresh now (mirror of the api's `ChannelRefresh`). A channel that cannot take a list says so; it is never dropped. */
+export type CustomerListChannelRefresh =
+  | { platform: string; supported: true; status: "refreshed"; created: boolean; added: number; removed: number; total: number; excludedForConsent: number }
+  | { platform: string; supported: true; status: "emptied"; removed: number; excludedForConsent: number }
+  | { platform: string; supported: true; status: "nothing_to_send"; excludedForConsent: number }
+  | { platform: string; supported: true; status: "not_recorded"; added: number; removed: number; total: number; excludedForConsent: number; reason: string }
+  | { platform: string; supported: true; status: "not_connected" | "no_ad_account" | "too_large" | "busy" | "refused" | "failed"; reason: string }
+  | { platform: string; supported: false; reason: string };
+
+export type CustomerListRefreshResult = { source: "store"; channels: CustomerListChannelRefresh[] } | { source: "none"; reason: string; channels: CustomerListChannelRefresh[] };
 
 export interface CustomerListCounts {
   customers: number;

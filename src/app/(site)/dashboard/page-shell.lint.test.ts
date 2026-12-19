@@ -45,6 +45,7 @@ export const DELEGATES: Record<string, string> = {
   "growth/working/page.tsx": "components/growth-v2/working-screen.tsx",
   "growth/decisions/page.tsx": "components/growth-v2/decisions-screen.tsx",
   "growth/goals/page.tsx": "components/growth-v2/goals-screen.tsx",
+  "growth/get-started/page.tsx": "components/growth-v2/setup-steps-screen.tsx",
   "growth/start/page.tsx": "components/growth-v2/first-run-screen.tsx",
   // Content channel pages (T4): ChannelPage owns the shell, the header and the Overview tab (Newsletter and WhatsApp still).
   "content/beehiiv/page.tsx": "components/content/channel-page.tsx",
