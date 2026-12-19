@@ -62,6 +62,8 @@ export interface BroadcastCounts {
   skipped: number;
   attributedOrders: number;
   attributedMinor: number;
+  /** Recipients whose marketing consent turned opted out within 7 days after the send (read from the consent ledger by the api). */
+  optedOut?: number | null;
 }
 
 export interface Broadcast {
@@ -72,6 +74,8 @@ export interface Broadcast {
   audience: Audience;
   audienceSize: number;
   estimate: { currency: string; totalMinor: number } | null;
+  /** Meta fee so far: delivered messages x the per-message rate the preview used. An estimate; null when the currency has no rate. */
+  feeEstimate?: { currency: string; minor: number; billable: number } | null;
   status: "scheduled" | "sending" | "sent" | "cancelled";
   scheduledFor: string;
   startedAt: string | null;
@@ -81,25 +85,43 @@ export interface Broadcast {
 }
 
 export const AUDIENCE_OPTIONS: ReadonlyArray<{ kind: AudienceKind; label: string; help: string }> = [
-  { kind: "all_opted_in", label: "Everyone who opted in", help: "Every shopper who has messaged your store on WhatsApp and agreed to receive offers." },
-  { kind: "purchased_recent", label: "Bought recently", help: "Opted-in shoppers with a paid order in the last number of days you choose." },
+  { kind: "all_opted_in", label: "All opted in", help: "Every shopper who has messaged your store on WhatsApp and agreed to receive offers." },
+  { kind: "purchased_recent", label: "Bought in last N days", help: "Opted-in shoppers with a paid order in the last number of days you choose." },
   { kind: "bought_product", label: "Bought a product", help: "Opted-in shoppers with a paid order that included the product you choose." },
-  { kind: "cod_buyers", label: "Cash on delivery buyers", help: "Opted-in shoppers with a cash on delivery order that was not cancelled." },
-  { kind: "never_purchased", label: "Never purchased", help: "Opted-in shoppers with no order at all." },
+  { kind: "cod_buyers", label: "Ordered cash on delivery", help: "Opted-in shoppers with a cash on delivery order that was not cancelled." },
+  { kind: "never_purchased", label: "Never bought", help: "Opted-in shoppers with no order at all." },
 ];
+
+/** Under the audience chips: who is in every group, whichever chip is chosen. */
+export const AUDIENCE_CONSENT_LINE = "Only shoppers who agreed to hear about offers on WhatsApp are included. Anyone who replies STOP is left out.";
+
+/**
+ * The Meta fee for a promo, always an estimate (the column says so): "about ₹6.32 so far" from the delivered messages (`feeEstimate`); an older api answers only with the whole-audience `estimate`, shown as
+ * "about ₹7.90 for the whole audience" until it deploys. "?" when the store's currency has no rate.
+ */
+export function feeCell(b: Pick<Broadcast, "feeEstimate" | "estimate">, format: (minor: number, currency: string) => string): string {
+  if (b.feeEstimate) return `about ${format(b.feeEstimate.minor, b.feeEstimate.currency)} so far`;
+  if (b.estimate) return `about ${format(b.estimate.totalMinor, b.estimate.currency)} for the whole audience`;
+  return "?";
+}
+
+/** A count an older api does not send is a dash, never a false 0. */
+export function countOrDash(n: number | null | undefined, format: (n: number) => string = String): string {
+  return typeof n === "number" ? format(n) : "—";
+}
 
 export function audienceSentence(a: Audience, productTitle?: string): string {
   switch (a.kind) {
     case "all_opted_in":
-      return "Everyone who opted in";
+      return "All opted in";
     case "purchased_recent":
-      return `Bought in the last ${a.days ?? 0} days`;
+      return `Bought in last ${a.days ?? 0} days`;
     case "bought_product":
       return `Bought ${productTitle ?? "a product you chose"}`;
     case "cod_buyers":
-      return "Cash on delivery buyers";
+      return "Ordered cash on delivery";
     case "never_purchased":
-      return "Never purchased";
+      return "Never bought";
   }
 }
 
@@ -145,13 +167,14 @@ export function confirmSentence(size: number, estimateLine: string, scheduledFor
 const pct = (n: number, of: number) => (of <= 0 ? "0%" : `${Math.round((n / of) * 100)}%`);
 
 /** A results row as the merchant reads it: each figure beside the share of messages sent. */
-export function resultsLine(c: BroadcastCounts): Array<{ label: string; value: string }> {
+export function resultsLine(c: BroadcastCounts, format: (n: number) => string = String): Array<{ label: string; value: string }> {
   return [
-    { label: "Sent", value: String(c.sent) },
-    { label: "Delivered", value: `${c.delivered} (${pct(c.delivered, c.sent)})` },
-    { label: "Read", value: `${c.read} (${pct(c.read, c.sent)})` },
-    { label: "Replied", value: `${c.replied} (${pct(c.replied, c.sent)})` },
-    { label: "Orders within 7 days", value: String(c.attributedOrders) },
+    { label: "Sent", value: format(c.sent) },
+    { label: "Delivered", value: `${format(c.delivered)} (${pct(c.delivered, c.sent)})` },
+    { label: "Read", value: `${format(c.read)} (${pct(c.read, c.sent)})` },
+    { label: "Replied", value: `${format(c.replied)} (${pct(c.replied, c.sent)})` },
+    { label: "Opted out", value: countOrDash(c.optedOut, format) },
+    { label: "Orders within 7 days", value: format(c.attributedOrders) },
   ];
 }
 
