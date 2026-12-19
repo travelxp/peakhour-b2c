@@ -1,0 +1,93 @@
+"use client";
+
+import { useState } from "react";
+import { ConfirmAction } from "@/components/console/confirm-action";
+import { ErrorState, LoadingState } from "@/components/console/page-states";
+import { StatusPill } from "@/components/console/status-pill";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { useReviewAsk } from "@/hooks/use-presence-review-ask";
+import { ASK_MAX_DAYS, ASK_MIN_DAYS, askRules, canSwitchOn, channelPickable, clampDays, countsLine, dayWord, feeLine, summaryLine, whyNotReady, type ReviewAsk } from "@/lib/presence-review-ask";
+
+/**
+ * Get more reviews > Ask after delivery. Off until an owner or admin switches it on; anyone who can edit may switch it off.
+ * ★MARKUP ONLY: the words and rules are in `lib/presence-review-ask.ts`; the api checks the role, the channels and the delay.
+ */
+export function ReviewAskCard() {
+  const { q, save } = useReviewAsk();
+  const a = q.data;
+  if (q.isError) return <Card className="p-4"><ErrorState what="Ask after delivery" onRetry={() => void q.refetch()} /></Card>;
+  if (!a) return <Card className="p-4"><LoadingState shape="form" /></Card>;
+  // keyed on what is saved, so the form starts again from it after a save (no effect copying props into state)
+  return <AskForm key={`${a.mode}|${a.channels.join(",")}|${a.delayDays}`} a={a} save={save} />;
+}
+
+function AskForm({ a, save }: { a: ReviewAsk; save: ReturnType<typeof useReviewAsk>["save"] }) {
+  const [channels, setChannels] = useState<string[]>(a.channels);
+  const [days, setDays] = useState(a.delayDays);
+  const [confirm, setConfirm] = useState(false);
+  const on = a.mode === "on";
+  const check = canSwitchOn(a, channels);
+  const dirty = on && (days !== a.delayDays || channels.join(",") !== a.channels.join(","));
+  const readOnly = !a.canEdit || (!a.canChoose && !on);
+
+  return (
+    <Card className="space-y-3 p-4 md:p-5" data-testid="review-ask-card">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-base font-semibold">Ask after delivery</h2>
+        <StatusPill tone={on ? "ok" : "info"}>{on ? "On" : "Off"}</StatusPill>
+      </div>
+      <p className="text-sm text-muted-foreground">{summaryLine(a)}</p>
+      <div className="grid gap-1.5">
+        <span className="text-sm font-medium">Ask on</span>
+        <ToggleGroup type="multiple" variant="outline" size="sm" value={channels} disabled={readOnly || save.isPending} aria-label="Channels to ask on" className="flex-wrap justify-start" onValueChange={(v) => setChannels(v)}>
+          {a.available.map((c) => (
+            <ToggleGroupItem key={c.key} value={c.key} className="px-3" disabled={!channelPickable(c, channels)}>
+              {c.label}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+        <ul className="text-micro text-muted-foreground">
+          {a.available.map((c) => (
+            <li key={c.key}>{c.label}: {c.ready ? c.feeNote ?? "Ready." : whyNotReady(c.why)}</li>
+          ))}
+        </ul>
+      </div>
+      <div className="grid gap-1.5">
+        <Label htmlFor="review-ask-days" className="text-sm font-medium">Days after delivery</Label>
+        <Input id="review-ask-days" type="number" min={ASK_MIN_DAYS} max={ASK_MAX_DAYS} step={1} value={days} disabled={readOnly || save.isPending} onChange={(e) => setDays(clampDays(Number(e.target.value)))} className="w-24" />
+        <p className="text-micro text-muted-foreground">Choose {ASK_MIN_DAYS} to {ASK_MAX_DAYS} days. Now: {dayWord(days)}.</p>
+      </div>
+      <ul className="list-disc space-y-0.5 pl-5 text-sm text-muted-foreground">
+        {askRules({ delayDays: days, capDays: a.capDays }).map((l) => <li key={l}>{l}</li>)}
+      </ul>
+      <p className="text-sm" data-testid="review-ask-counts">{countsLine(a.counts)}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        {on ? (
+          <>
+            {dirty ? <Button size="sm" disabled={!a.canChoose || save.isPending || !check.ok} onClick={() => save.mutate({ mode: "on", channels, delayDays: days })}>Save changes</Button> : null}
+            <Button size="sm" variant="outline" disabled={!a.canEdit || save.isPending} onClick={() => save.mutate({ mode: "off", channels: a.channels, delayDays: a.delayDays })}>Switch off</Button>
+          </>
+        ) : (
+          <Button size="sm" disabled={readOnly || save.isPending || !check.ok} onClick={() => setConfirm(true)}>Switch on</Button>
+        )}
+      </div>
+      {!on && !check.ok && a.canEdit ? <p className="text-micro text-muted-foreground">{check.why}</p> : null}
+      {!a.canEdit ? <p className="text-micro text-muted-foreground">Only people who can edit can change this.</p> : null}
+      <ConfirmAction
+        open={confirm}
+        onOpenChange={setConfirm}
+        title="Ask customers for a review after delivery?"
+        what={`From now on, customers who agreed to messages are asked ${dayWord(days)} after an order is delivered. Orders delivered before now are not asked. Each request is in your work log.`}
+        where="Your customers' messages"
+        cost={feeLine(a, channels)}
+        confirmLabel="Switch on"
+        pending={save.isPending}
+        onConfirm={() => save.mutate({ mode: "on", channels, delayDays: days }, { onSettled: () => setConfirm(false) })}
+      />
+    </Card>
+  );
+}
