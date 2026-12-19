@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { ConfirmDialog } from "@/components/molecules/confirm-dialog";
 import Link from "next/link";
 import { useMemo } from "react";
@@ -40,10 +41,9 @@ import {
   AUDIENCE_OPTIONS,
   BROADCAST_INTRO,
   AUDIENCE_CONSENT_LINE,
-  REWRITE_RESUBMIT_LINE,
   FEES_NOTE,
   feeCell,
-  templateReadyToSend,
+  countOrDash,
   NOT_UNDOABLE,
   STATUS_LABEL,
   audienceSentence,
@@ -197,10 +197,10 @@ function SentTable({ rows, currency }: { rows: Broadcast[]; currency: string | n
           { key: "delivered", header: "Delivered", numeric: true, render: (b: Broadcast) => rateOf(b.counts.delivered, b.counts.sent), sortValue: (b: Broadcast) => (b.counts.sent ? b.counts.delivered / b.counts.sent : -1) },
           { key: "read", header: "Read", numeric: true, render: (b: Broadcast) => rateOf(b.counts.read, b.counts.sent), sortValue: (b: Broadcast) => (b.counts.sent ? b.counts.read / b.counts.sent : -1) },
           { key: "replied", header: "Replied", numeric: true, render: (b: Broadcast) => rateOf(b.counts.replied, b.counts.sent), sortValue: (b: Broadcast) => (b.counts.sent ? b.counts.replied / b.counts.sent : -1) },
-          { key: "failed", header: "Failed", numeric: true, render: (b: Broadcast) => formatNumber(b.counts.failed), sortValue: (b: Broadcast) => b.counts.failed },
-          { key: "optedOut", header: "Opted out", numeric: true, render: (b: Broadcast) => formatNumber(b.counts.optedOut ?? 0), sortValue: (b: Broadcast) => b.counts.optedOut ?? 0 },
+          { key: "failed", header: "Failed", numeric: true, render: (b: Broadcast) => (typeof b.counts.failed === "number" ? formatNumber(b.counts.failed) : countOrDash(null)), sortValue: (b: Broadcast) => b.counts.failed ?? -1 },
+          { key: "optedOut", header: "Opted out", numeric: true, render: (b: Broadcast) => (typeof b.counts.optedOut === "number" ? formatNumber(b.counts.optedOut) : countOrDash(null)), sortValue: (b: Broadcast) => b.counts.optedOut ?? -1 },
           { key: "orders", header: "Orders within 7 days", numeric: true, render: (b: Broadcast) => `${b.counts.attributedOrders}${b.counts.attributedMinor > 0 && currency ? ` · ${moneyMinor(b.counts.attributedMinor, currency, formatNumber)}` : ""}`, sortValue: (b: Broadcast) => b.counts.attributedOrders },
-          { key: "fee", header: "Meta fee", numeric: true, render: (b: Broadcast) => (b.feeEstimate ? <span>{feeCell(b, (m, c) => moneyMinor(m, c, formatNumber))} <span className="text-muted-foreground">on delivered messages, billed by Meta</span></span> : "?"), sortValue: (b: Broadcast) => b.feeEstimate?.minor ?? -1 },
+          { key: "fee", header: "Meta fee", numeric: true, render: (b: Broadcast) => feeCell(b, (m, c) => moneyMinor(m, c, formatNumber)), sortValue: (b: Broadcast) => b.feeEstimate?.minor ?? b.estimate?.totalMinor ?? -1 },
         ]}
       />
     </section>
@@ -297,14 +297,11 @@ function Composer({ ratesAsOf, blocked, initial }: { ratesAsOf: string; blocked:
 
   const list = templates.data?.templates ?? [];
   const chosen = list.find((t) => `${t.name}|${t.language}` === tpl);
-  // The template text on screen. A rewrite that changes the template's own text (not just its values) must go back to Meta, so Send waits until the approved list carries that text.
-  const [rewrittenBody, setRewrittenBody] = useState<string | null>(null);
-  const textChanged = !!chosen && rewrittenBody !== null && rewrittenBody !== chosen.body;
-  const sendReady = templateReadyToSend(chosen?.body, rewrittenBody ?? chosen?.body);
+  // `chosen` comes from Meta's approved list, so it is gone from there when the template is no longer approved; Send then waits.
+  const sendReady = !!chosen;
 
   function pickTemplate(v: string) {
     setTpl(v);
-    setRewrittenBody(null);
     setPreview(null);
     const t = list.find((x) => `${x.name}|${x.language}` === v);
     setParams(t ? Array.from({ length: t.slots }, () => "") : []);
@@ -364,8 +361,7 @@ function Composer({ ratesAsOf, blocked, initial }: { ratesAsOf: string; blocked:
       {
         onSuccess: (next) => {
           setPreview(null);
-          setParams(next.bodyParams);
-          if (next.templateBody) setRewrittenBody(next.templateBody);
+          setParams(next);
           setNotice({ tone: "ok", text: "The values were rewritten. Read them before you review; nothing was sent." });
         },
         onError: (e) => setNotice({ tone: "bad", text: `${refusalSentence(e, "We could not rewrite that.")} You were not charged.` }),
@@ -440,8 +436,7 @@ function Composer({ ratesAsOf, blocked, initial }: { ratesAsOf: string; blocked:
               <option key={`${t.name}|${t.language}`} value={`${t.name}|${t.language}`}>{t.name} ({t.language})</option>
             ))}
           </select>
-          {chosen && <p className="max-w-xl whitespace-pre-wrap rounded-md border bg-muted/40 p-3 text-sm">{rewrittenBody ?? chosen.body}</p>}
-          {textChanged && <p role="status" data-rewrite-resubmit className="text-sm text-muted-foreground">{REWRITE_RESUBMIT_LINE}</p>}
+          {chosen && <p className="max-w-xl whitespace-pre-wrap rounded-md border bg-muted/40 p-3 text-sm">{chosen.body}</p>}
         </div>
         {chosen && chosen.slots > 0 && (
           <div className="space-y-2">
@@ -463,21 +458,11 @@ function Composer({ ratesAsOf, blocked, initial }: { ratesAsOf: string; blocked:
         )}
         <div className="space-y-1">
           <span id="bc-audience-label" className="text-sm font-medium">Who gets it</span>
-          <div role="radiogroup" aria-labelledby="bc-audience-label" className="flex flex-wrap gap-2">
+          <ToggleGroup type="single" variant="outline" spacing={2} aria-labelledby="bc-audience-label" className="flex-wrap" value={kind} onValueChange={(v) => { if (v) { setKind(v as AudienceKind); setPreview(null); } }}>
             {AUDIENCE_OPTIONS.map((o) => (
-              <button
-                key={o.kind}
-                type="button"
-                role="radio"
-                aria-checked={kind === o.kind}
-                data-audience={o.kind}
-                className={`rounded-full border px-3 py-1 text-sm ${kind === o.kind ? "border-primary bg-primary/10 font-medium" : "bg-background text-muted-foreground"}`}
-                onClick={() => { setKind(o.kind); setPreview(null); }}
-              >
-                {o.label}
-              </button>
+              <ToggleGroupItem key={o.kind} value={o.kind} data-audience={o.kind} className="rounded-full px-3">{o.label}</ToggleGroupItem>
             ))}
-          </div>
+          </ToggleGroup>
           <p className="text-xs text-muted-foreground">{AUDIENCE_OPTIONS.find((o) => o.kind === kind)?.help}</p>
           <p className="text-xs text-muted-foreground">{AUDIENCE_CONSENT_LINE}</p>
         </div>
@@ -527,7 +512,7 @@ function Composer({ ratesAsOf, blocked, initial }: { ratesAsOf: string; blocked:
             ) : (
               <>
                 <p className="text-sm">{NOT_UNDOABLE}</p>
-                {!sendReady && <p role="status" className="text-sm text-muted-foreground">{REWRITE_RESUBMIT_LINE}</p>}
+                {!sendReady && <p role="status" className="text-sm text-muted-foreground">Meta no longer lists this template as approved, so it cannot be sent.</p>}
                 <Button disabled={createM.isPending || !sendReady} onClick={() => setConfirming(true)}>{createM.isPending ? "Setting up…" : preview.draft.scheduledFor ? "Schedule…" : "Send…"}</Button>
                 <ConfirmAction
                   open={confirming}

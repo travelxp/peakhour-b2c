@@ -63,7 +63,7 @@ export interface BroadcastCounts {
   attributedOrders: number;
   attributedMinor: number;
   /** Recipients whose marketing consent turned opted out within 7 days after the send (read from the consent ledger by the api). */
-  optedOut?: number;
+  optedOut?: number | null;
 }
 
 export interface Broadcast {
@@ -95,34 +95,33 @@ export const AUDIENCE_OPTIONS: ReadonlyArray<{ kind: AudienceKind; label: string
 /** Under the audience chips: who is in every group, whichever chip is chosen. */
 export const AUDIENCE_CONSENT_LINE = "Only shoppers who agreed to hear about offers on WhatsApp are included. Anyone who replies STOP is left out.";
 
-/** Shown when a rewrite changed the template's own text. Meta must approve the new text before anything can be sent. */
-export const REWRITE_RESUBMIT_LINE = "Rewriting sends it back to Meta; Send waits for approval.";
-
 /**
- * May this promo be sent? Only while its template is one Meta has approved and its text is the approved text. `approvedBody` is the body from the approved-templates list
- * (the only list the composer reads), `shownBody` is the text on screen; a rewrite that changed the template text leaves them different until Meta approves the new text.
+ * The Meta fee for a promo as an estimate: "about ₹6.32 estimate", from the delivered messages so far (`feeEstimate`); an older api answers only with the whole-audience `estimate`, which is used until it
+ * deploys. "?" when the store's currency has no rate.
  */
-export function templateReadyToSend(approvedBody: string | undefined, shownBody: string | undefined): boolean {
-  return approvedBody !== undefined && shownBody !== undefined && approvedBody === shownBody;
+export function feeCell(b: Pick<Broadcast, "feeEstimate" | "estimate">, format: (minor: number, currency: string) => string): string {
+  if (b.feeEstimate) return `about ${format(b.feeEstimate.minor, b.feeEstimate.currency)} estimate`;
+  if (b.estimate) return `about ${format(b.estimate.totalMinor, b.estimate.currency)} estimate`;
+  return "?";
 }
 
-/** "about ₹632 estimate" for the Meta fee so far, or "?" when the currency has no rate. */
-export function feeCell(b: Pick<Broadcast, "feeEstimate">, format: (minor: number, currency: string) => string): string {
-  return b.feeEstimate ? `about ${format(b.feeEstimate.minor, b.feeEstimate.currency)} estimate` : "?";
+/** A count an older api does not send is a dash, never a false 0. */
+export function countOrDash(n: number | null | undefined): string {
+  return typeof n === "number" ? String(n) : "—";
 }
 
 export function audienceSentence(a: Audience, productTitle?: string): string {
   switch (a.kind) {
     case "all_opted_in":
-      return "Everyone who opted in";
+      return "All opted in";
     case "purchased_recent":
-      return `Bought in the last ${a.days ?? 0} days`;
+      return `Bought in last ${a.days ?? 0} days`;
     case "bought_product":
       return `Bought ${productTitle ?? "a product you chose"}`;
     case "cod_buyers":
-      return "Cash on delivery buyers";
+      return "Paid cash on delivery";
     case "never_purchased":
-      return "Never purchased";
+      return "Never bought";
   }
 }
 
@@ -174,8 +173,7 @@ export function resultsLine(c: BroadcastCounts): Array<{ label: string; value: s
     { label: "Delivered", value: `${c.delivered} (${pct(c.delivered, c.sent)})` },
     { label: "Read", value: `${c.read} (${pct(c.read, c.sent)})` },
     { label: "Replied", value: `${c.replied} (${pct(c.replied, c.sent)})` },
-    { label: "Failed", value: String(c.failed) },
-    { label: "Opted out", value: String(c.optedOut ?? 0) },
+    { label: "Opted out", value: countOrDash(c.optedOut) },
     { label: "Orders within 7 days", value: String(c.attributedOrders) },
   ];
 }
