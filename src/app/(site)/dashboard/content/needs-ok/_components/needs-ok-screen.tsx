@@ -14,6 +14,7 @@ import { useNeedsOkActions, type PageToast } from "@/hooks/use-needs-ok-actions"
 import { useOptionalAuth } from "@/providers/auth-provider";
 import { CONTENT_CALENDAR, CONTENT_CREATE } from "@/lib/content-nav";
 import { channelChips, chosenOf, dayLabel, goesOutLine, kindLine, queueRows, rowKey, rowsForChannel } from "@/lib/content-needs-ok";
+import { channelDisplayName } from "@/lib/scheduler/format";
 import { AutoWritePanel } from "./auto-write-panel";
 import { NeedsOkDetail } from "./needs-ok-detail";
 import { PageToastView } from "./page-toast";
@@ -43,7 +44,7 @@ export function NeedsOkScreen() {
   const [channel, setChannel] = useUrlParam("channel", "all");
   const [toast, setToast] = useState<PageToast | null>(null);
   const notify = useCallback((t: PageToast) => setToast(t), []);
-  const dismissToast = useCallback(() => setToast(null), []);
+  const dismissToast = useCallback((id: number) => setToast((t) => (t && t.id === id ? null : t)), []);
   const now = useNow();
   const auth = useOptionalAuth();
   const first = query.data?.pages[0];
@@ -85,7 +86,21 @@ export function NeedsOkScreen() {
             <span className="text-micro text-muted-foreground">Order: goes out soonest first, then posts that lose value if late, then the likeliest to sell.</span>
           </div>
           {shown.length === 0 ? (
-            <EmptyState title="Nothing here for this channel" text="No post for this channel waits for your OK." action={<Button size="sm" variant="outline" onClick={() => setChannel("all")}>Show all channels</Button>} />
+            hasMore ? (
+              <EmptyState
+                title={`None for ${chips.find((c) => c.key === active)?.label ?? channelDisplayName(active)} in the posts loaded so far`}
+                text="More posts are still to load, and one of them may be for this channel."
+                action={
+                  <span className="flex flex-wrap justify-center gap-2">
+                    <Button type="button" size="sm" disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>{query.isFetchingNextPage ? "Loading…" : "Show more"}</Button>
+                    <Button size="sm" variant="outline" onClick={() => setChannel("all")}>Show all channels</Button>
+                    {query.isFetchNextPageError ? <span role="alert" className="basis-full text-sm text-destructive-on-tint">Couldn&apos;t load more. Try again.</span> : null}
+                  </span>
+                }
+              />
+            ) : (
+              <EmptyState title="Nothing here for this channel" text="No post for this channel waits for your OK." action={<Button size="sm" variant="outline" onClick={() => setChannel("all")}>Show all channels</Button>} />
+            )
           ) : (
             <QueueSplit
               items={shown}

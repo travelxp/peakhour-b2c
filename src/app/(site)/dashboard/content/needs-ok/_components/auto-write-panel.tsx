@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { useAutoWriteChannels } from "@/hooks/use-needs-ok";
-import { MODE_WORDS, autoWriteSummary } from "@/lib/content-needs-ok";
+import { CONNECTION_UNKNOWN_WORDS, MODE_WORDS, autoWriteSummary } from "@/lib/content-needs-ok";
 
 const AUTONOMY = "/dashboard/settings/autonomy";
 
@@ -35,8 +35,11 @@ export function AutoWritePanel() {
         </dl>
         {channels ? (
           <ul className="m-0 grid list-none grid-cols-[150px_minmax(0,1fr)] gap-x-3 gap-y-1 p-0 text-[0.8125rem]">
-            {channels.filter((c) => c.connected && c.mode in MODE_WORDS).map((c) => (
-              <li key={c.channel} className="col-span-2 grid grid-cols-subgrid"><span className="text-muted-foreground">{c.name}</span><span>{MODE_WORDS[c.mode]}</span></li>
+            {channels.filter((c) => (c.connected || c.connectionUnknown) && c.mode in MODE_WORDS).map((c) => (
+              <li key={c.channel} className="col-span-2 grid grid-cols-subgrid">
+                <span className="text-muted-foreground">{c.name}</span>
+                <span>{MODE_WORDS[c.mode]}{c.connectionUnknown ? <span className="block text-micro text-muted-foreground">{CONNECTION_UNKNOWN_WORDS}</span> : null}</span>
+              </li>
             ))}
           </ul>
         ) : null}

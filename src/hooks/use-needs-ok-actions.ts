@@ -2,7 +2,7 @@
 
 import { useCallback, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { needsOkApi, needsOkKeys, type NeedsOkRow, type RemoveReason } from "@/hooks/use-needs-ok";
+import { needsOkApi, needsOkKeys, type NeedsOkChannel, type NeedsOkRow, type RemoveReason } from "@/hooks/use-needs-ok";
 import { homeSummaryKey } from "@/hooks/use-home-summary";
 import { approvedMessage, dropRow, errorCode, errorWords, goesOutLine, patchChannel, patchRow, restoreChannel, rowKey, undoWindowOpen, whenLabel, type QueuePages } from "@/lib/content-needs-ok";
 
@@ -57,31 +57,46 @@ export function useNeedsOkActions(zone: string, notify: (t: PageToast) => void) 
 
   // edits to one row go to the api one after another, so a late answer can never overwrite a newer edit
   const chains = useRef(new Map<string, { tail: Promise<unknown>; pending: number }>());
+  // the last at/chosen the server confirmed for each row and channel: a refused edit goes back to this, never to another edit still waiting to be answered
+  const confirmed = useRef(new Map<string, Pick<NeedsOkChannel, "channel" | "at" | "chosen">>());
   const changeChannel = useCallback(async (row: NeedsOkRow, channel: string, change: { at?: string; chosen?: boolean }): Promise<string | null> => {
     const key = rowKey(row);
-    const prior = read()?.pages.flatMap((p) => p.items).find((r) => rowKey(r) === key)?.channels.find((c) => c.channel === channel) ?? row.channels.find((c) => c.channel === channel);
-    write(patchRow(read(), patchChannel(currentRow(read(), row), channel, change)));
+    // a list read that is still on its way would put the old row back over this edit
+    await qc.cancelQueries({ queryKey: needsOkKeys.queue });
     const chain = chains.current.get(key) ?? { tail: Promise.resolve(), pending: 0 };
     chains.current.set(key, chain);
+    const snapKey = `${key}|${channel}`;
+    // with no edit waiting, the list holds what the server said; while one waits, keep the snapshot taken before it
+    if (chain.pending === 0 || !confirmed.current.has(snapKey)) {
+      const prior = currentRow(read(), row).channels.find((c) => c.channel === channel) ?? row.channels.find((c) => c.channel === channel);
+      if (prior) confirmed.current.set(snapKey, { channel, at: prior.at, chosen: prior.chosen });
+    }
+    write(patchRow(read(), patchChannel(currentRow(read(), row), channel, change)));
     chain.pending += 1;
-    const run = chain.tail.then(() => needsOkApi.patchChannel(row, channel, change));
+    const run = chain.tail.then(async () => {
+      await qc.cancelQueries({ queryKey: needsOkKeys.queue });
+      return needsOkApi.patchChannel(row, channel, change);
+    });
     chain.tail = run.catch(() => undefined);
     try {
       const fresh = await run;
       chain.pending -= 1;
+      const sure = fresh.channels.find((c) => c.channel === channel);
+      if (sure) confirmed.current.set(snapKey, { channel, at: sure.at, chosen: sure.chosen });
       // while another edit is queued, the server row is already out of date: keep what is shown
       if (chain.pending === 0) write(patchRow(read(), fresh));
       if (change.at !== undefined) {
         const name = row.channels.find((c) => c.channel === channel)?.name ?? channel;
         notify(newToast({ message: `${name} time changed to ${whenLabel(change.at, zone)}. It still needs your OK.` }));
-        if (chain.pending === 0) void qc.invalidateQueries({ queryKey: needsOkKeys.queue }); // a new time can move the row in the order
       }
+      // once the edits are all answered, read the list again: a new time can move the row in the order, and a Post here change moves the counts
+      if (chain.pending === 0) void qc.invalidateQueries({ queryKey: needsOkKeys.queue });
       return null;
     } catch (e) {
       chain.pending -= 1;
-      // put back only this channel's fields; another edit stays as it is
-      const now = currentRow(read(), row);
-      if (prior) write(patchRow(read(), restoreChannel(now, prior)));
+      // put back only this channel's fields, to what the server last confirmed; another edit stays as it is
+      const prior = confirmed.current.get(snapKey);
+      if (prior) write(patchRow(read(), restoreChannel(currentRow(read(), row), prior)));
       return fail(e);
     }
   }, [read, write, qc, notify, zone, fail]);
@@ -89,8 +104,15 @@ export function useNeedsOkActions(zone: string, notify: (t: PageToast) => void) 
   const approve = useCallback(async (row: NeedsOkRow, channels: Array<{ channel: string; at: string }>): Promise<string | null> => {
     try {
       const done = await needsOkApi.approve(row, channels);
-      write(dropRow(read(), row, "scheduled", done.scheduled.length || channels.length));
-      const n = done.scheduled.length || channels.length;
+      const n = done.scheduled.length;
+      if (n === 0) {
+        // nothing went to Calendar: the row stays, the reasons are the api's own, and there is nothing to undo
+        const words = approvedMessage(0, done.notScheduled);
+        notify(newToast({ message: words, tone: "error" }));
+        settle();
+        return words;
+      }
+      write(dropRow(read(), row, "scheduled", n));
       // Undo only while the api still holds a window: a newsletter approve answers undoUntil = now, so it has none
       const canUndo = undoWindowOpen(done.undoUntil);
       // a channel the api could not schedule is named in its own words (the rest still went to Calendar)

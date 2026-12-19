@@ -1,6 +1,8 @@
 import type { InfiniteData } from "@tanstack/react-query";
 import type { NeedsOkChannel, NeedsOkQueue, NeedsOkRow, RemoveReason } from "@/hooks/use-needs-ok";
 import { toWallInput, wallToInstant } from "@/lib/zoned-time";
+import { CHANNEL_COPY, type AutoWriteChannelRow, type ChannelMode } from "@/lib/auto-write";
+import { CONTENT_CREATE } from "@/lib/content-nav";
 
 /** Pure helpers for Content › Needs your OK: words, times in the business's zone, filters and the cache edits a decision makes. */
 
@@ -20,6 +22,9 @@ export const chosenOf = (r: NeedsOkRow): NeedsOkChannel[] => r.channels.filter((
 
 const isFuture = (iso: string | null, now: Date): iso is string => iso !== null && new Date(iso).getTime() > now.getTime();
 
+/** True when the channel has no time of its own (never set), as opposed to one that has passed. */
+export const noTimeSet = (c: Pick<NeedsOkChannel, "at">): boolean => c.at === null;
+
 /** The time a channel goes out if approved now: its own time while that is ahead, else the next good time Peakhour suggests, else none. */
 export function effectiveAt(c: Pick<NeedsOkChannel, "at" | "suggestedAt">, now: Date): string | null {
   if (isFuture(c.at, now)) return c.at;
@@ -33,7 +38,10 @@ export const timeIsPast = (c: Pick<NeedsOkChannel, "at">, now: Date): boolean =>
 export function approveBlock(r: NeedsOkRow, now: Date): string | null {
   const chosen = chosenOf(r);
   if (chosen.length === 0) return "Tick Post here on at least one channel.";
-  if (chosen.some((c) => effectiveAt(c, now) === null)) return "A time has passed and there is no suggested time yet. Change the time first.";
+  const none = chosen.filter((c) => effectiveAt(c, now) === null);
+  const unset = none.find(noTimeSet);
+  if (unset) return `Pick a time for ${unset.name}.`;
+  if (none.length > 0) return "A time has passed and there is no suggested time yet. Change the time first.";
   return null;
 }
 
@@ -164,6 +172,10 @@ export function errorWords(err: unknown, zone: string): string {
 
 /** What an approve says: how many went to Calendar, then each channel the api could not schedule, in its own words. */
 export function approvedMessage(n: number, notScheduled: ReadonlyArray<{ channel: string; reason: string }> | undefined): string {
+  if (n === 0) {
+    const why = (notScheduled ?? []).map((m) => m.reason.trim()).filter(Boolean).join(" ");
+    return why ? `Nothing was scheduled. ${why}` : "Nothing was scheduled. Try again in a moment.";
+  }
   const done = `${n} post${n === 1 ? "" : "s"} scheduled. ${n === 1 ? "It is" : "They are"} on Calendar now.`;
   const missed = (notScheduled ?? []).map((m) => m.reason.trim()).filter(Boolean);
   return missed.length ? `${done} Not scheduled: ${missed.join(" ")}` : done;
@@ -219,24 +231,20 @@ export function restoreChannel(row: NeedsOkRow, prior: Pick<NeedsOkChannel, "cha
 
 /* ---- Automatic writing summary ---- */
 
-export type AutoMode = "off" | "ask" | "self";
-
-export interface AutoWriteChannel {
-  channel: string;
-  name: string;
-  connected: boolean;
-  mode: AutoMode;
-  canSelf: boolean;
-}
+export type AutoMode = ChannelMode;
+/** The api's per-channel row, as the Settings card reads it (it can say the connection is unknown). */
+export type AutoWriteChannel = AutoWriteChannelRow;
 
 export const MODE_WORDS: Record<AutoMode, string> = { off: "Off", ask: "Ask me first", self: "Post by itself" };
 
 /**
  * "Ask me first on Instagram, Facebook and LinkedIn · Off on X". Only connected channels are named. Without `channels` (the api has not shipped
- * per-channel modes yet) the summary names no mode and says so in words instead of failing.
+ * per-channel modes yet) the summary names no mode and says so in words instead of failing. When the api could not read the connections it says so,
+ * and never claims that no channel is connected.
  */
 export function autoWriteSummary(channels: readonly AutoWriteChannel[] | undefined): string {
   if (!channels) return "Choose in Settings › Autonomy";
+  if (channels.some((c) => c.connectionUnknown)) return "Could not check which channels are connected";
   const connected = channels.filter((c) => c.connected);
   if (connected.length === 0) return "No channel is connected yet";
   const parts = (["ask", "self", "off"] as const)
@@ -244,4 +252,12 @@ export function autoWriteSummary(channels: readonly AutoWriteChannel[] | undefin
     .filter((g) => g.names.length > 0)
     .map((g) => `${MODE_WORDS[g.m]} on ${joinWords(g.names)}`);
   return parts.length > 0 ? parts.join(" · ") : "Choose in Settings › Autonomy";
+}
+
+export const CONNECTION_UNKNOWN_WORDS = CHANNEL_COPY.connectionUnknown;
+
+/** Where "Edit in Create" goes for a row. A batch opens its own draft (`?batch=`); the other kinds have no Create address, so they say where they can be found. */
+export function editInCreate(r: Pick<NeedsOkRow, "kind" | "id">): { href: string; label: string; note: string | null } {
+  if (r.kind === "batch") return { href: `${CONTENT_CREATE}?batch=${encodeURIComponent(r.id)}`, label: "Edit in Create", note: null };
+  return { href: CONTENT_CREATE, label: "Open Create", note: r.kind === "draft" ? "Create does not open an article from here, so find it in your drafts." : "Create does not open this one from here. Write the post there, then it comes back for your OK." };
 }

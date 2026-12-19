@@ -9,8 +9,7 @@ import { RoleFence } from "@/components/role-fence";
 import { StatusPill } from "@/components/console/status-pill";
 import type { NeedsOkRow, RemoveReason } from "@/hooks/use-needs-ok";
 import type { useNeedsOkActions } from "@/hooks/use-needs-ok-actions";
-import { CONTENT_CREATE } from "@/lib/content-nav";
-import { REMOVE_REASONS, approveBlock, chosenOf, dayLabel, effectiveAt, whenLabel } from "@/lib/content-needs-ok";
+import { REMOVE_REASONS, approveBlock, chosenOf, dayLabel, editInCreate, effectiveAt, whenLabel } from "@/lib/content-needs-ok";
 import { ChannelRow } from "./channel-row";
 
 type Actions = ReturnType<typeof useNeedsOkActions>;
@@ -44,6 +43,7 @@ export function NeedsOkDetail({ row, zone, now, actions, accountName }: { row: N
   const [tab, setTab] = useState<string>((chosen[0] ?? row.channels[0])?.channel ?? "");
   const current = row.channels.find((c) => c.channel === tab) ?? row.channels[0];
   const block = approveBlock(row, now);
+  const create = editInCreate(row);
   const can = (a: NeedsOkRow["actions"][number]) => row.actions.includes(a);
   const focusNok = (name: string) => requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(`[data-nok="${name}"]`)?.focus({ preventScroll: true }));
   const plan = useMemo(() => chosen.map((c) => ({ c, at: effectiveAt(c, now) })), [chosen, now]);
@@ -143,14 +143,14 @@ export function NeedsOkDetail({ row, zone, now, actions, accountName }: { row: N
             <Button type="button" data-nok="approve" disabled={busy || !row.canDecide || !can("approve") || block !== null} onClick={() => { setError(null); setPanel("confirm"); }}>
               Approve {chosen.length} post{chosen.length === 1 ? "" : "s"}
             </Button>
-            <Button asChild variant="outline"><Link href={CONTENT_CREATE}>Edit in Create</Link></Button>
+            <Button asChild variant="outline"><Link href={create.href}>{create.label}</Link></Button>
             <Suspense fallback={<Button type="button" variant="ghost" disabled>Not now <ChevronDown aria-hidden /></Button>}>
               <NotNowMenu row={row} busy={busy} onAction={menuAction} />
             </Suspense>
           </div>
         </RoleFence>
         {block && row.canDecide ? <p className="text-micro text-muted-foreground">{block}</p> : null}
-        <p className="text-micro text-muted-foreground">Editing keeps it waiting here. Scheduling it yourself in Create counts as your OK.</p>
+        <p className="text-micro text-muted-foreground">{create.note ? `${create.note} ` : ""}Editing keeps it waiting here. Scheduling it yourself in Create counts as your OK.</p>
         {error && panel === null ? <p role="alert" className="text-sm text-destructive-on-tint">{error}</p> : null}
 
         {panel === "why" ? (

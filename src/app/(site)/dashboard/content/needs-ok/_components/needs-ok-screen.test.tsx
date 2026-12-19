@@ -179,6 +179,10 @@ describe("the page", () => {
     await mount();
     expect(text()).not.toContain("Christmas hamper teaser"); // filtered to tiktok, not silently All
     expect(text()).toContain("Show all channels");
+    // more posts remain, so it never says none wait: it says none are loaded yet, and offers Show more
+    expect(text()).toContain("None for Tiktok in the posts loaded so far");
+    expect(text()).not.toContain("Nothing here for this channel");
+    expect(button("Show more")).toBeTruthy();
   });
 
   it("filters by channel chip from the address", async () => {
@@ -283,6 +287,24 @@ describe("approve", () => {
     const toast = document.querySelector('[data-slot="needs-ok-toast"]')!;
     expect(toast.textContent).toContain("1 post scheduled. It is on Calendar now.");
     expect([...toast.querySelectorAll("button")].some((b) => b.textContent === "Undo")).toBe(false);
+  });
+
+  it("when the api scheduled nothing, keeps the post, says why in an error, offers no Undo and reads the list again", async () => {
+    serve(queue([hamper]));
+    h.post.mockResolvedValue({ scheduled: [], undoUntil: "2099-12-03T00:00:15.000Z", notScheduled: [{ channel: "instagram", reason: "Instagram is not connected, so it will not be published." }] });
+    await mount();
+    const reads = () => h.get.mock.calls.filter((c) => String(c[0]).endsWith("/queue")).length;
+    const before = reads();
+    await click(button(/^Approve 1 post$/));
+    await click(button(/^Approve and schedule/));
+    await flush();
+    const toast = document.querySelector('[data-slot="needs-ok-toast"]')!;
+    expect(toast.textContent).toBe("Nothing was scheduled. Instagram is not connected, so it will not be published.");
+    expect(toast.className).toContain("bg-destructive");
+    expect([...toast.querySelectorAll("button")].some((b) => b.textContent === "Undo")).toBe(false);
+    expect(container.querySelector('ul[aria-label="Waiting for your OK"]')!.textContent).toContain("Christmas hamper teaser");
+    expect(text()).not.toContain("1 post scheduled");
+    expect(reads()).toBeGreaterThan(before);
   });
 
   it("names a channel the api could not schedule, in its words", async () => {
@@ -434,10 +456,62 @@ describe("a refused decision", () => {
     await flush();
     expect(container.querySelector<HTMLInputElement>('input[aria-label="Post here: Facebook"]')!.checked).toBe(false);
     expect(container.querySelector<HTMLInputElement>('input[aria-label="Post here: Instagram"]')!.checked).toBe(false);
-    await act(async () => finish({ ...hamper, channels: [{ ...hamper.channels[0]!, chosen: false }, hamper.channels[1]!] }));
+    const saved = { ...hamper, channels: [{ ...hamper.channels[0]!, chosen: false }, hamper.channels[1]!] };
+    served = queue([saved]); // what the api now lists
+    await act(async () => finish(saved));
     await flush();
     expect(h.patch).toHaveBeenCalledTimes(2);
     expect(container.querySelector<HTMLInputElement>('input[aria-label="Post here: Instagram"]')!.checked).toBe(false);
+  });
+
+  it("two quick edits to one channel that both fail put back what the server had, not the first edit", async () => {
+    serve(queue([hamper]));
+    const fails: Array<(e: unknown) => void> = [];
+    h.patch.mockImplementation(() => new Promise((_, rej) => { fails.push(rej); }));
+    await mount();
+    const fb = () => container.querySelector<HTMLInputElement>('input[aria-label="Post here: Facebook"]')!;
+    await click(fb()); // on
+    await flush();
+    await click(fb()); // off again, queued behind the first
+    await flush();
+    expect(fb().checked).toBe(false);
+    await act(async () => fails[0]!(boom()));
+    await flush();
+    await act(async () => fails[1]!(boom()));
+    await flush();
+    expect(h.patch).toHaveBeenCalledTimes(2);
+    expect(fb().checked).toBe(false); // the server never had it on
+  });
+
+  it("a list read that was already on its way does not overwrite a Post here change", async () => {
+    serve(queue([hamper]));
+    await mount();
+    const oldList = queue([hamper]);
+    let late!: (q: NeedsOkQueue) => void;
+    let calls = 0;
+    h.get.mockImplementation(async (path: string) => {
+      if (path.endsWith("/queue")) {
+        calls += 1;
+        if (calls === 1) return new Promise<NeedsOkQueue>((r) => { late = r; });
+        return new Promise<NeedsOkQueue>(() => {}); // the read that follows the save has not answered yet: only the cache can hold the change
+      }
+      if (path.endsWith("/removed")) return { items: [] };
+      return {};
+    });
+    const turnedOn = { ...hamper, channels: [hamper.channels[0]!, { ...hamper.channels[1]!, chosen: true }] };
+    let saved!: (r: unknown) => void;
+    h.patch.mockImplementation(() => new Promise((r) => { saved = (v) => { served = queue([turnedOn]); r(v); }; }));
+    const fb = () => container.querySelector<HTMLInputElement>('input[aria-label="Post here: Facebook"]')!;
+    await act(async () => { void client.invalidateQueries({ queryKey: ["needs-ok", "queue"] }); });
+    await click(fb());
+    await flush();
+    expect(fb().checked).toBe(true);
+    await act(async () => late(oldList)); // the old read answers while the save is still on its way
+    await flush();
+    expect(fb().checked).toBe(true);
+    await act(async () => saved(turnedOn));
+    await flush();
+    expect(fb().checked).toBe(true);
   });
 
   it("a decision refreshes Plan, the reuse-set page, Calendar and Home as well", async () => {
@@ -450,6 +524,46 @@ describe("a refused decision", () => {
     await flush();
     const keys = spy.mock.calls.map(([f]) => JSON.stringify((f as { queryKey: unknown }).queryKey));
     for (const k of ['["pipeline-ideas"]', '["repurposed-batch"]', '["scheduler:items"]', '["home","summary"]', '["needs-you"]']) expect(keys).toContain(k);
+  });
+});
+
+describe("Edit in Create", () => {
+  it("opens the batch's own draft; a news post has no draft, so it says so", async () => {
+    serve(queue([hamper, pepper]));
+    await mount();
+    const link = () => [...container.querySelectorAll("a")].find((a) => /Create$/.test(a.textContent ?? "") && a.textContent !== "Open Create" || a.textContent === "Open Create" && a.closest("section"));
+    expect(link()!.getAttribute("href")).toBe("/dashboard/content/create?batch=b1");
+    expect(link()!.textContent).toBe("Edit in Create");
+  });
+  it("links a news post to Create with honest words", async () => {
+    serve(queue([pepper]));
+    await mount();
+    const a = [...container.querySelectorAll("a")].find((x) => x.textContent === "Open Create" && x.closest("section"))!;
+    expect(a.getAttribute("href")).toBe("/dashboard/content/create");
+    expect(container.querySelector("section")!.textContent).toContain("Create does not open this one from here");
+  });
+});
+
+describe("a channel with no time", () => {
+  it("says Pick a time, not Time passed, and the Approve hint names the channel", async () => {
+    const blank = row({ id: "b9", title: "No time yet", goesOutAt: null, channels: [channel({ channel: "instagram", name: "Instagram", at: null })] });
+    serve(queue([blank]));
+    await mount();
+    const li = container.querySelector('li[data-channel="instagram"]')!;
+    expect(li.textContent).toContain("Pick a time");
+    expect(li.textContent).not.toContain("Time passed");
+    expect(text()).toContain("Pick a time for Instagram.");
+  });
+});
+
+describe("Automatic writing when connections could not be read", () => {
+  it("says it could not check, and does not say no channel is connected", async () => {
+    serve(queue([hamper]));
+    h.autoWrite = { channels: [{ channel: "instagram", name: "Instagram", connected: false, mode: "ask", canSelf: true, connectionUnknown: true }] };
+    await mount();
+    expect(text()).toContain("Automatic writing: Could not check which channels are connected");
+    expect(text()).not.toContain("No channel is connected yet");
+    expect(text()).toContain("Could not check whether this is connected");
   });
 });
 
@@ -468,6 +582,26 @@ describe("Not now", () => {
     expect(container.querySelector('ul[aria-label="Waiting for your OK"]')!.textContent).not.toContain("Christmas hamper teaser");
     await click(button("Undo"));
     expect(h.post).toHaveBeenCalledWith("/v1/content/needs-ok/batch/b1/unsnooze");
+  });
+
+  it("a late Undo does not close a newer message", async () => {
+    serve(queue([hamper, pepper]));
+    let finish!: (v: unknown) => void;
+    h.post.mockImplementation((p: string) => {
+      if (p.endsWith("/unsnooze")) return new Promise((r) => { finish = r; });
+      served = queue([pepper]);
+      return Promise.resolve({ snoozedUntil: "2099-12-02T03:30:00.000Z" });
+    });
+    await mount();
+    await chooseNotNow("Ask me tomorrow");
+    await click(button("Undo")); // waits on the api
+    served = queue([]);
+    await chooseNotNow("Ask me tomorrow"); // the newer message
+    const newer = document.querySelector('[data-slot="needs-ok-toast"]')!.textContent;
+    expect(newer).toContain("Hidden until");
+    await act(async () => finish({}));
+    await flush();
+    expect(document.querySelector('[data-slot="needs-ok-toast"]')?.textContent).toBe(newer);
   });
 
   it("Move to my drafts takes it off the list, links to Create, and Undo calls from-drafts", async () => {

@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { ChannelLogo } from "@/components/console/channel-logo";
 import { StatusPill } from "@/components/console/status-pill";
 import type { NeedsOkChannel, NeedsOkRow } from "@/hooks/use-needs-ok";
-import { FIT, dayLabel, effectiveAt, inputValue, maxInput, minInput, timeIsPast, timeProblem, whenLabel } from "@/lib/content-needs-ok";
+import { FIT, dayLabel, effectiveAt, inputValue, maxInput, minInput, noTimeSet, timeIsPast, timeProblem, whenLabel } from "@/lib/content-needs-ok";
 import { timeToUtc } from "@/lib/content-create-versions";
 
 /**
@@ -71,7 +71,7 @@ export function ChannelRow({ row, c, zone, now, editing, onEdit, onSaveTime, onC
         {c.fit ? <StatusPill tone={FIT[c.fit].tone}>{FIT[c.fit].text}</StatusPill> : null}
         {c.chosen ? (
           <>
-            {past ? <StatusPill tone="high">Time passed</StatusPill> : null}
+            {past ? <StatusPill tone="high">{noTimeSet(c) ? "Pick a time" : "Time passed"}</StatusPill> : null}
             {shown ? <span>{past ? `Suggested ${shown}` : shown}</span> : past ? <span className="text-muted-foreground">No time yet</span> : null}
             {past && c.suggestedAt ? <Button type="button" size="xs" variant="outline" onClick={() => onUseSuggested(c.suggestedAt!)} aria-label={`Use the suggested time for ${c.name}`}>Use it</Button> : null}
             <Button type="button" size="xs" variant="outline" aria-expanded={editing} aria-controls={editing ? inputId : undefined} data-nok={`time-${c.channel}`} onClick={() => onEdit(!editing)} aria-label={`Change time for ${c.name}`}>Change time</Button>

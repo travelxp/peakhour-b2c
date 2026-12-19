@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { InfiniteData } from "@tanstack/react-query";
 import type { NeedsOkQueue } from "@/hooks/use-needs-ok";
-import { approvedMessage, approveBlock, autoWriteSummary, channelChips, dropRow, effectiveAt, errorWords, goesOutLine, patchChannel, patchRow, queueRows, rowsForChannel, timeProblem, undoWindowOpen, whenLabel } from "./content-needs-ok";
+import { approvedMessage, approveBlock, autoWriteSummary, channelChips, dropRow, editInCreate, effectiveAt, errorWords, goesOutLine, patchChannel, patchRow, queueRows, rowsForChannel, timeProblem, undoWindowOpen, whenLabel } from "./content-needs-ok";
 import { channel, queue, row } from "./content-needs-ok.fixtures";
 
 const ZONE = "Asia/Kolkata";
@@ -102,6 +102,43 @@ describe("the Automatic writing summary", () => {
   it("never fails when the api has no per-channel modes yet", () => {
     expect(autoWriteSummary(undefined)).toBe("Choose in Settings › Autonomy");
     expect(autoWriteSummary([])).toBe("No channel is connected yet");
+  });
+});
+
+describe("a channel with no time at all", () => {
+  it("asks for a time by name, and keeps 'a time has passed' for a time that did", () => {
+    const unset = row({ id: "a", title: "A", channels: [channel({ channel: "x", name: "X", at: null })] });
+    expect(approveBlock(unset, NOW)).toBe("Pick a time for X.");
+  });
+});
+
+describe("an approve that scheduled nothing", () => {
+  it("says nothing was scheduled, then each reason", () => {
+    expect(approvedMessage(0, [{ channel: "x", reason: "X is not connected." }, { channel: "tiktok", reason: "TikTok needs a video." }])).toBe("Nothing was scheduled. X is not connected. TikTok needs a video.");
+    expect(approvedMessage(0, undefined)).toMatch(/^Nothing was scheduled\./);
+    expect(approvedMessage(0, [])).not.toMatch(/0 post/);
+  });
+});
+
+describe("the Automatic writing summary when connections could not be read", () => {
+  it("says so, and never that no channel is connected", () => {
+    const rows = [
+      { channel: "instagram", name: "Instagram", connected: false, mode: "ask" as const, canSelf: true, connectionUnknown: true },
+      { channel: "x", name: "X", connected: false, mode: "off" as const, canSelf: true, connectionUnknown: true },
+    ];
+    expect(autoWriteSummary(rows)).toBe("Could not check which channels are connected");
+    expect(autoWriteSummary(rows)).not.toContain("No channel");
+  });
+});
+
+describe("Edit in Create", () => {
+  it("opens a batch's own draft, and says honestly where the other kinds are", () => {
+    expect(editInCreate({ kind: "batch", id: "b1" })).toMatchObject({ href: "/dashboard/content/create?batch=b1", label: "Edit in Create", note: null });
+    const news = editInCreate({ kind: "news", id: "n1" });
+    expect(news.href).toBe("/dashboard/content/create");
+    expect(news.label).toBe("Open Create");
+    expect(news.note).toBeTruthy();
+    expect(editInCreate({ kind: "draft", id: "d1" }).note).toMatch(/drafts/);
   });
 });
 

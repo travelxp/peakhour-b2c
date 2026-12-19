@@ -10,24 +10,24 @@ const SHOWN_WITH_WORDS_MS = 8000;
 /**
  * The message at the foot of the page after a decision. Undo stays for 5 seconds (the api keeps it for 15); the timer waits while the pointer
  * or keyboard focus is on the message, so Undo is never taken away from someone reaching for it. A refused Undo is said in the same place.
- * `onDismiss` must be stable (useCallback): the timer restarts when it changes.
+ * `onDismiss(id)` closes only the message with that id, so a late Undo never closes a newer message. It must be stable (useCallback): the timer restarts when it changes.
  */
-export function PageToastView({ toast, onDismiss }: { toast: PageToast | null; onDismiss: () => void }) {
+export function PageToastView({ toast, onDismiss }: { toast: PageToast | null; onDismiss: (id: number) => void }) {
   // keyed by id: a new message starts with a fresh timer and no leftover Undo state
   // one wrapper that stays in the page, so a screen reader that watches it hears each new message
   return <div role="status" aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-5 z-50 flex justify-center px-3">{toast ? <ToastBody key={toast.id} toast={toast} onDismiss={onDismiss} /> : null}</div>;
 }
 
-function ToastBody({ toast, onDismiss }: { toast: PageToast; onDismiss: () => void }) {
+function ToastBody({ toast, onDismiss }: { toast: PageToast; onDismiss: (id: number) => void }) {
   const [paused, setPaused] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
   useEffect(() => {
     if (paused || busy) return;
-    const t = setTimeout(onDismiss, problem || !toast.undo ? SHOWN_WITH_WORDS_MS : SHOWN_MS);
+    const t = setTimeout(() => onDismiss(toast.id), problem || !toast.undo ? SHOWN_WITH_WORDS_MS : SHOWN_MS);
     return () => clearTimeout(t);
-  }, [paused, busy, problem, toast.undo, onDismiss]);
+  }, [paused, busy, problem, toast.id, toast.undo, onDismiss]);
 
   const bad = toast.tone === "error" || problem !== null;
   return (
@@ -52,7 +52,7 @@ function ToastBody({ toast, onDismiss }: { toast: PageToast; onDismiss: () => vo
               if (words) {
                 setProblem(words);
                 setBusy(false);
-              } else onDismiss();
+              } else onDismiss(toast.id);
             }}
           >
             {busy ? "Undoing…" : "Undo"}
