@@ -10,12 +10,16 @@ import type { SetupView, VerificationRead } from "@/lib/presence-setup";
  */
 
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: unknown }) => createElement("a", { href }, children as never) }));
+// the steps load as their own chunk in the app; here they are drawn at once so the markup can be read
+const lazy = vi.hoisted(() => ({ steps: null as unknown as { PresenceSetup: (p: never) => unknown } }));
+vi.mock("next/dynamic", () => ({ default: () => (p: object) => createElement(lazy.steps.PresenceSetup as never, p as never) }));
 vi.mock("@/lib/api", () => ({
   ApiError: class extends Error {},
   api: { get: async () => { throw new Error("no network in this test"); }, put: async () => undefined, post: async () => undefined },
 }));
 vi.mock("@/components/drive/drive-picker", () => ({ DrivePicker: ({ trigger }: { trigger: unknown }) => createElement("span", { "data-drive": "1" }, trigger as never) }));
 
+lazy.steps = await import("@/components/presence/presence-setup-steps");
 const { PresenceSetupGate } = await import("@/components/presence/presence-setup");
 const { presenceSetupKey, presenceSetupVerificationKey } = await import("@/hooks/use-presence-setup");
 
