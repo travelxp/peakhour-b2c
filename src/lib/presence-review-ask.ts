@@ -31,6 +31,10 @@ export interface ReviewAsk {
   counts: { days: number; sent: number; followed: number; followDays: number };
   canChoose: boolean;
   canEdit: boolean;
+  /** On AND a chosen channel can send now. On with this false means nothing is going out. */
+  sending: boolean;
+  /** Which chosen channel cannot send, and a code for why (only when On and not sending). */
+  notSending?: { label: string; why: string };
 }
 
 export interface ReviewAskInput {
@@ -64,8 +68,10 @@ export function askRules(a: Pick<ReviewAsk, "delayDays" | "capDays">): string[] 
   ];
 }
 
-export function summaryLine(a: Pick<ReviewAsk, "mode" | "channels" | "delayDays" | "available">): string {
+export function summaryLine(a: Pick<ReviewAsk, "mode" | "channels" | "delayDays" | "available" | "sending" | "notSending">): string {
   if (a.mode === "off") return "Off. Nobody is asked for a review.";
+  // ★ON IS NOT SENDING: never say customers are being asked while the channel cannot send
+  if (!a.sending) return sendingWarning(a) ?? "On, but nothing is going out.";
   const names = a.available.filter((c) => a.channels.includes(c.key)).map((c) => c.label);
   return `On. Customers are asked ${dayWord(a.delayDays)} after delivery${names.length ? ` by ${names.join(" or ")}` : ""}.${names.length > 1 ? " Channels are tried in this order; the first one the customer agreed to is used." : ""}`;
 }
@@ -74,6 +80,14 @@ export function summaryLine(a: Pick<ReviewAsk, "mode" | "channels" | "delayDays"
 export function countsLine(c: ReviewAsk["counts"]): string {
   if (c.sent === 0) return "No review requests sent yet.";
   return `${c.sent} review ${c.sent === 1 ? "request" : "requests"} sent in the last ${c.days} days. ${c.followed} ${c.followed === 1 ? "review" : "reviews"} followed within ${c.followDays} days.`;
+}
+
+/** The warning for a switch that is On but whose channel cannot send, or null when nothing is wrong. Says what is wrong in the shop owner's words; the api names the channel and the code. */
+export function sendingWarning(a: Pick<ReviewAsk, "mode" | "sending" | "notSending">): string | null {
+  if (a.mode !== "on" || a.sending) return null;
+  const n = a.notSending;
+  if (!n || !n.label) return "On, but nothing is going out: no channel is chosen.";
+  return `On, but nothing is going out: ${n.label} is not ready. ${whyNotReady(n.why)}`;
 }
 
 /** Whether a channel can be picked: only a ready one, or one already chosen (so it can be taken off). */
@@ -85,10 +99,7 @@ export function channelPickable(c: AskChannel, chosen: readonly string[]): boole
 export function canSwitchOn(a: Pick<ReviewAsk, "canChoose" | "available">, chosen: readonly string[]): { ok: true } | { ok: false; why: string } {
   if (!a.canChoose) return { ok: false, why: "Only an owner or admin can switch this on." };
   if (chosen.length === 0) return { ok: false, why: "Choose at least one channel." };
-  // a chosen key the api no longer lists is not ready either (it cannot send)
   const notReady = a.available.filter((c) => chosen.includes(c.key) && !c.ready);
-  const gone = chosen.filter((k) => !a.available.some((c) => c.key === k));
-  if (gone.length > 0) return { ok: false, why: "A channel you chose is no longer available. Choose again." };
   if (notReady.length > 0) return { ok: false, why: `${notReady.map((c) => c.label).join(" and ")} ${notReady.length === 1 ? "is" : "are"} not ready yet.` };
   return { ok: true };
 }
@@ -98,14 +109,6 @@ export function parseDays(raw: string): number | null {
   if (!/^\d{1,2}$/.test(raw.trim())) return null;
   const n = Number(raw);
   return n >= ASK_MIN_DAYS && n <= ASK_MAX_DAYS ? n : null;
-}
-
-export function clampDays(n: number): number {
-  return Number.isFinite(n) ? Math.min(ASK_MAX_DAYS, Math.max(ASK_MIN_DAYS, Math.trunc(n))) : 3;
-}
-
-export function toggleChannel(chosen: readonly string[], key: string): string[] {
-  return chosen.includes(key) ? chosen.filter((k) => k !== key) : [...chosen, key];
 }
 
 /** What the chosen channels cost, from what each channel says about itself. Free from Peakhour when none says anything. */

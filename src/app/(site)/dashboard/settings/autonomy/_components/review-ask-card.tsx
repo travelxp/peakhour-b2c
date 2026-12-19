@@ -8,7 +8,7 @@ import { StatusPill } from "@/components/console/status-pill";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useReviewAsk } from "@/hooks/use-presence-review-ask";
-import { askRules, canSwitchOn, countsLine, dayWord, feeLine, orderChannels, summaryLine } from "@/lib/presence-review-ask";
+import { askRules, canSwitchOn, countsLine, dayWord, feeLine, orderChannels, sendingWarning, summaryLine } from "@/lib/presence-review-ask";
 
 /**
  * Settings > Autonomy > Ask after delivery: asks customers for a review a few days after an order is delivered. Off until an owner or admin switches it on.
@@ -30,7 +30,7 @@ export function ReviewAskAutonomyCard() {
         </span>
       </CardHeader>
       <CardContent className="grid gap-4">
-        {q.isError ? (
+        {q.isError && !a ? (
           <ErrorState what="Ask after delivery settings" onRetry={() => void q.refetch()} />
         ) : !a ? (
           <LoadingState shape="form" />
@@ -55,7 +55,7 @@ export function ReviewAskAutonomyCard() {
                 <ToggleGroupItem value="off" className="px-3">Off</ToggleGroupItem>
                 <ToggleGroupItem value="on" className="px-3" disabled={!ready.ok}>On</ToggleGroupItem>
               </ToggleGroup>
-              <p className="text-micro text-muted-foreground">{summaryLine(a)}</p>
+              <p className={sendingWarning(a) ? "text-sm font-medium text-warning-on-tint" : "text-micro text-muted-foreground"} role={sendingWarning(a) ? "status" : undefined}>{summaryLine(a)}</p>
               {a.mode === "off" && a.canChoose && !ready.ok ? <p className="text-micro text-muted-foreground">{a.channels.length === 0 ? "Choose the channels on the Reviews page, and press Save there, before switching this on." : ready.why}</p> : null}
               {!a.canEdit ? <p className="text-micro text-muted-foreground">Only people who can edit can change this.</p> : !a.canChoose ? <p className="text-micro text-muted-foreground">{a.mode === "on" ? "Only an owner or admin can switch this on. You can switch it off." : "Only an owner or admin can switch this on."}</p> : null}
             </div>

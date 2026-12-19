@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useReviewAsk } from "@/hooks/use-presence-review-ask";
-import { ASK_MAX_DAYS, ASK_MIN_DAYS, askRules, canSwitchOn, channelPickable, countsLine, dayWord, feeLine, orderChannels, parseDays, summaryLine, whyNotReady, type ReviewAsk } from "@/lib/presence-review-ask";
+import { ASK_MAX_DAYS, ASK_MIN_DAYS, askRules, canSwitchOn, channelPickable, countsLine, dayWord, feeLine, orderChannels, parseDays, sendingWarning, summaryLine, whyNotReady, type ReviewAsk } from "@/lib/presence-review-ask";
 
 /**
  * Get more reviews > Ask after delivery. Off until an owner or admin switches it on; anyone who can edit may switch it off.
@@ -19,7 +19,7 @@ import { ASK_MAX_DAYS, ASK_MIN_DAYS, askRules, canSwitchOn, channelPickable, cou
 export function ReviewAskCard() {
   const { q, save } = useReviewAsk();
   const a = q.data;
-  if (q.isError) return <Card className="p-4"><ErrorState what="Ask after delivery" onRetry={() => void q.refetch()} /></Card>;
+  if (q.isError && !a) return <Card className="p-4"><ErrorState what="Ask after delivery" onRetry={() => void q.refetch()} /></Card>;
   if (!a) return <Card className="p-4"><LoadingState shape="form" /></Card>;
   // keyed on what is saved, so the form starts again from it after a save (no effect copying props into state)
   return <AskForm key={`${a.mode}|${a.channels.join(",")}|${a.delayDays}`} a={a} save={save} />;
@@ -44,7 +44,7 @@ function AskForm({ a, save }: { a: ReviewAsk; save: ReturnType<typeof useReviewA
         <h2 className="text-base font-semibold">Ask after delivery</h2>
         <StatusPill tone={on ? "ok" : "info"}>{on ? "On" : "Off"}</StatusPill>
       </div>
-      <p className="text-sm text-muted-foreground">{summaryLine(a)}</p>
+      <p className={sendingWarning(a) ? "text-sm font-medium text-warning-on-tint" : "text-sm text-muted-foreground"} role={sendingWarning(a) ? "status" : undefined} data-testid="review-ask-summary">{summaryLine(a)}</p>
       <div className="grid gap-1.5">
         <span className="text-sm font-medium">Ask on</span>
         <ToggleGroup type="multiple" variant="outline" size="sm" value={channels} disabled={readOnly || save.isPending} aria-label="Channels to ask on" className="flex-wrap justify-start" onValueChange={(v) => setChannels(orderChannels(a.available, v))}>
@@ -73,7 +73,7 @@ function AskForm({ a, save }: { a: ReviewAsk; save: ReturnType<typeof useReviewA
         {on ? (
           <>
             {dirty ? <Button size="sm" disabled={readOnly || save.isPending || days === null || !check.ok} onClick={() => days !== null && save.mutate({ mode: "on", channels: ordered, delayDays: days })}>Save changes</Button> : null}
-            <Button size="sm" variant="outline" disabled={!a.canEdit || save.isPending} onClick={() => save.mutate({ mode: "off" })}>Switch off</Button>
+            <Button size="sm" variant="outline" disabled={!a.canEdit || save.isPending} onClick={() => save.mutate(!readOnly && dirty && days !== null ? { mode: "off", channels: ordered, delayDays: days } : { mode: "off" })}>Switch off</Button>
           </>
         ) : (
           <>

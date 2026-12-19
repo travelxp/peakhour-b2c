@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { askRules, canSwitchOn, channelPickable, clampDays, countsLine, feeLine, orderChannels, parseDays, summaryLine, toggleChannel, whyNotReady, type AskChannel, type ReviewAsk } from "./presence-review-ask";
+import { askRules, canSwitchOn, channelPickable, countsLine, feeLine, orderChannels, parseDays, sendingWarning, summaryLine, whyNotReady, type AskChannel, type ReviewAsk } from "./presence-review-ask";
 
 const email: AskChannel = { key: "email", label: "Email", ready: false, why: "no_sender" };
 const wa: AskChannel = { key: "whatsapp", label: "WhatsApp", ready: true, feeNote: "billed by Meta" };
-const base = (over: Partial<ReviewAsk> = {}): ReviewAsk => ({ mode: "off", channels: [], delayDays: 3, setAt: null, available: [email, wa], capDays: 90, counts: { days: 30, sent: 0, followed: 0, followDays: 14 }, canChoose: true, canEdit: true, ...over });
+const base = (over: Partial<ReviewAsk> = {}): ReviewAsk => ({ mode: "off", channels: [], delayDays: 3, setAt: null, available: [email, wa], capDays: 90, counts: { days: 30, sent: 0, followed: 0, followDays: 14 }, canChoose: true, canEdit: true, sending: true, ...over });
 
 describe("rules said before it is switched on", () => {
   const rules = askRules({ delayDays: 3, capDays: 90 }).join(" ");
@@ -28,8 +28,7 @@ describe("switching on", () => {
     expect(canSwitchOn(base(), ["email"])).toMatchObject({ ok: false, why: "Email is not ready yet." });
     expect(canSwitchOn(base(), ["whatsapp"])).toEqual({ ok: true });
   });
-  it("a chosen channel the api no longer lists is not ready, and two not ready use the plural", () => {
-    expect(canSwitchOn(base(), ["gone"])).toMatchObject({ ok: false, why: expect.stringMatching(/no longer available/) });
+  it("two chosen channels that are not ready use the plural", () => {
     const sms: AskChannel = { key: "contact", label: "Phone", ready: false, why: "x" };
     expect(canSwitchOn(base({ available: [email, sms, wa] }), ["email", "contact"])).toMatchObject({ ok: false, why: "Email and Phone are not ready yet." });
   });
@@ -37,11 +36,6 @@ describe("switching on", () => {
     expect(channelPickable(email, [])).toBe(false);
     expect(channelPickable(email, ["email"])).toBe(true);
     expect(channelPickable(wa, [])).toBe(true);
-  });
-  it("toggles a channel and keeps the delay between 1 and 14", () => {
-    expect(toggleChannel(["email"], "whatsapp")).toEqual(["email", "whatsapp"]);
-    expect(toggleChannel(["email", "whatsapp"], "email")).toEqual(["whatsapp"]);
-    expect([clampDays(0), clampDays(99), clampDays(5.9), clampDays(Number.NaN)]).toEqual([1, 14, 5, 3]);
   });
 });
 
@@ -59,6 +53,22 @@ describe("days typed and channel order", () => {
   });
   it("the follow window comes from the api, not a fixed number", () => {
     expect(countsLine({ days: 30, sent: 2, followed: 2, followDays: 21 })).toMatch(/within 21 days/);
+  });
+});
+
+describe("On is not sending", () => {
+  const on = (over: Partial<ReviewAsk> = {}) => base({ mode: "on", channels: ["whatsapp"], ...over });
+  it("never says customers are being asked while a chosen channel cannot send", () => {
+    const a = on({ sending: false, notSending: { label: "WhatsApp", why: "template_not_approved" } });
+    expect(summaryLine(a)).toMatch(/^On, but nothing is going out: WhatsApp is not ready\./);
+    expect(summaryLine(a)).not.toMatch(/are asked/);
+    expect(sendingWarning(a)).toBe(summaryLine(a));
+  });
+  it("says it plainly when no channel is chosen, and stays quiet when it is sending or Off", () => {
+    expect(sendingWarning(on({ sending: false, notSending: { label: "", why: "no_channel" } }))).toMatch(/no channel is chosen/);
+    expect(sendingWarning(on())).toBeNull();
+    expect(sendingWarning(base())).toBeNull();
+    expect(summaryLine(on())).toMatch(/^On\. Customers are asked/);
   });
 });
 
@@ -89,6 +99,18 @@ describe("wiring", () => {
     const page = src("../components/presence/reviews-page.tsx");
     expect(page).toContain("<ReviewAskCard />");
     expect(page).not.toContain("DELIVERY_EMAIL_WHY");
+  });
+  it("a failed background refetch never replaces the form (the error shows only when there is no data)", () => {
+    expect(src("../components/presence/review-ask-card.tsx")).toContain("if (q.isError && !a)");
+    expect(src("../app/(site)/dashboard/settings/autonomy/_components/review-ask-card.tsx")).toContain("q.isError && !a");
+  });
+  it("a switch-off from an owner or admin carries the edited channels and days; an editor's carries the mode alone", () => {
+    const card = src("../components/presence/review-ask-card.tsx");
+    expect(card).toContain("!readOnly && dirty && days !== null ? { mode: \"off\", channels: ordered, delayDays: days } : { mode: \"off\" }");
+    expect(card).toContain("const readOnly = !a.canEdit || !a.canChoose");
+  });
+  it("the toast says Saved when channels or days were sent, and off only for a pure switch-off", () => {
+    expect(src("../hooks/use-presence-review-ask.ts")).toContain("v.mode === \"off\" && v.channels === undefined && v.delayDays === undefined");
   });
   it("Settings > Autonomy lists its own card, one line in the shared list", () => {
     expect(src("../app/(site)/dashboard/settings/autonomy/_components/autonomy-screen.tsx")).toContain("<ReviewAskAutonomyCard />");

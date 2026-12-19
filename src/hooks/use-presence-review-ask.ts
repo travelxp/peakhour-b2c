@@ -11,7 +11,8 @@ export function useReviewAsk() {
   const save = useMutation({
     mutationFn: (v: ReviewAskInput) => presenceApi.setReviewAsk(v),
     onSuccess: (_r, v) => {
-      toast.success(v.mode === "off" ? "Review requests are off." : "Saved.");
+      // a pure switch-off says so; a save that carried channels or days says Saved
+      toast.success(v.mode === "off" && v.channels === undefined && v.delayDays === undefined ? "Review requests are off." : "Saved.");
       void qc.invalidateQueries({ queryKey: REVIEW_ASK_QUERY_KEY });
     },
     onError: (err) => toast.error(err instanceof ApiError && err.message ? err.message : "Couldn't save this. Try again in a moment."),
