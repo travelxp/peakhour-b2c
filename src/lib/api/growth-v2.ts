@@ -4,6 +4,7 @@ import { api, ApiError, newActionKey } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
 import { forgetPendingPlan, rememberPendingPlan } from "@/lib/growth-v2-pending";
 import { CREDITS_KEY } from "@/hooks/use-credits";
+import { GROWTH_V2_RULES_STALE_MS, growthV2RulesKey, growthV2RulesRetry } from "@/lib/growth-v2-rules-options";
 import { isDraftingNewType, newTypeRefetchInterval } from "@/lib/growth-v2-firstrun";
 import { seriesFromHome, type HomeSeries, type PacingSeries } from "@/lib/growth-v2-series";
 
@@ -1072,12 +1073,12 @@ export function loadGrowthV2Rules(): Promise<V2Result<RulesResponse>> {
 export function useGrowthV2Rules() {
   const { business } = useAuth();
   return useQuery<V2Result<RulesResponse>>({
-    queryKey: key(business?._id, "rules"),
+    queryKey: growthV2RulesKey(business?._id),
     queryFn: loadGrowthV2Rules,
     enabled: !!business?._id,
-    staleTime: 60_000,
+    staleTime: GROWTH_V2_RULES_STALE_MS,
     // The nav asks on every dashboard page; a 403 for a business without Growth is an answer, not a blip.
-    retry: false,
+    retry: growthV2RulesRetry,
   });
 }
 
