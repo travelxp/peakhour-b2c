@@ -21,8 +21,10 @@ export function PresenceSetupGate({ scope, children }: { scope: PresenceScope; c
   const vQ = useSetupVerification(network, wantsCheck);
   if (viewQ.isPending && scope.panelsReady) return <LoadingState shape="tiles" label="Loading Presence" />;
   if (wantsCheck && vQ.isPending) return <LoadingState shape="tiles" label="Loading Presence" />;
-  // ★A CHECK THAT COULD NOT BE READ NEVER HIDES THE OVERVIEW: an unreadable answer is not "not verified yet", so the page draws as it always did.
-  if (wantsCheck && vQ.isError) return <>{children}</>;
+  // ★A CHECK THAT COULD NOT BE READ NEVER HIDES A LISTING THAT IS CONNECTED: an unreadable answer is not "not verified yet". When no listing is connected, the setup
+  // screens still decide (below), because the Overview has nothing to show then.
+  const c = viewQ.data?.connection;
+  if (wantsCheck && vQ.isError && c?.state === "connected" && c.managedCount > 0) return <>{children}</>;
   const verified = viewQ.data?.verified ? true : wantsCheck ? (vQ.isSuccess ? vQ.data.verification?.state === "verified" : null) : null;
   if (!needsSetup(viewQ.data, verified)) return <>{children}</>;
   return <PresenceSetup network={network} view={viewQ.data!} />;

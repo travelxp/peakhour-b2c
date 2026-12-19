@@ -137,7 +137,12 @@ function FindCard({ view, network, refresh }: { view: SetupView; network: string
           </Button>
         </div>
       ) : null}
-      {f && view.canEdit && decided === "mine" ? (
+      {f && view.canEdit && decided === "mine" && view.connection.state !== "connected" ? (
+        <p className="text-sm text-muted-foreground" role="status">
+          Connect your account below first. We will then check that it manages that place; if it does not, we will show you where to claim it.
+        </p>
+      ) : null}
+      {f && view.canEdit && decided === "mine" && view.connection.state === "connected" ? (
         view.connection.managesChosen ? (
           <p className="text-sm text-muted-foreground" role="status">
             Your account manages that place, so we will use it instead of making a new one.

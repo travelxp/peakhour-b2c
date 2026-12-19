@@ -76,6 +76,10 @@ describe("a stored or unreadable check", () => {
     const html = draw(placed, null, undefined, true);
     expect(html).toContain("THE OVERVIEW");
   });
+  it("a check that could not be read does not hide the setup when no listing is connected", () => {
+    const html = draw({ ...placed, connection: { ...placed.connection, state: "not_connected", managedCount: 0 } }, null, undefined, true);
+    expect(html).not.toContain("THE OVERVIEW");
+  });
   it("a place stored as verified draws the Overview without reading the check", () => {
     expect(draw({ ...placed, verified: true })).toContain("THE OVERVIEW");
   });
@@ -84,7 +88,7 @@ describe("a stored or unreadable check", () => {
 describe("'This is mine' on a place the account does not manage", () => {
   const found = (managesChosen: boolean, manageUrl: string | null = "https://manage.example/claim"): SetupView => ({
     ...VIEW,
-    connection: { ...VIEW.connection, managesChosen, manageUrl },
+    connection: { ...VIEW.connection, state: "connected", managesChosen, manageUrl },
     find: { searchedAt: "2026-12-01T00:00:00Z", query: { name: "Acme" }, hits: [{ ref: "p/1", name: "Acme Bakes", address: "1 High St" }], decision: "mine", chosenRef: "p/1" },
   });
   it("sends the person to the network's own claim page, then back to connect again, and does not promise", () => {
@@ -97,6 +101,11 @@ describe("'This is mine' on a place the account does not manage", () => {
     const html = draw(found(false, null));
     expect(html).not.toContain("manage.example");
     expect(html).toContain("I have claimed it, connect again");
+  });
+  it("before an account is connected there is nothing to claim yet: it says connect first", () => {
+    const html = draw({ ...found(false), connection: { ...found(false).connection, state: "not_connected" } });
+    expect(html).toContain("Connect your account below first");
+    expect(html).not.toContain("I have claimed it");
   });
   it("an account that already manages it needs no claim step", () => {
     const html = draw(found(true));
