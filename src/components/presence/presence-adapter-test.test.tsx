@@ -27,6 +27,7 @@ import { presenceScoreQueryKey, scoreEmptyState } from "@/lib/presence-score";
 import { REVIEW_SUMMARY_QUERY_KEY } from "@/lib/review-summary";
 import { REVIEW_KIT_QUERY_KEY, posterHref } from "@/lib/review-kit";
 import { presenceEditKeys } from "@/lib/presence-edit";
+import { presenceSetupKey } from "@/hooks/use-presence-setup";
 import { networkCardState } from "@/components/presence/network-card-state";
 
 /**
@@ -110,6 +111,8 @@ function render(defaultNet: ConnectableNetwork, nets: ConnectableNetwork[] = NET
     qc.setQueryData([...REVIEW_SUMMARY_QUERY_KEY, "all", n.network], summaryAnswer(n, n === GOOGLE_NET ? 5 : n === LOCAL_NET ? 3 : 1.5, n === GOOGLE_NET ? 2 : n === LOCAL_NET ? 1 : 2));
     qc.setQueryData([...REVIEW_KIT_QUERY_KEY, null, n.network], (kitFor ? kitFor(n) : n.capabilities.listing ? kitAnswer(n) : { state: "no_listing" }));
     qc.setQueryData(presenceScoreQueryKey(undefined, n.network), scoreAnswer(n));
+    // a network that offers no setup step: the Overview gate draws the Overview (the setup path has its own tests)
+    qc.setQueryData(presenceSetupKey(n.network), { network: n.network, label: n.label, steps: { find: false, draft: false, create: false, verification: false }, connection: { state: "connected", managedCount: 1, managesPlace: false, managesChosen: false, manageUrl: null, connectHref: null, pickerPath: null }, place: null });
   }
   primeEdit(qc);
   return renderToStaticMarkup(createElement(QueryClientProvider, { client: qc }, createElement(PresenceHome)));

@@ -64,6 +64,7 @@ export const DELEGATES: Record<string, string> = {
   "presence/listing/page.tsx": "components/presence/listing-page.tsx",
   "presence/reviews/page.tsx": "components/presence/reviews-page.tsx",
   "presence/requests/page.tsx": "components/presence/requests-page.tsx",
+  "presence/setup/page.tsx": "components/presence/presence-setup-screen.tsx",
   // Website.
   "website/traffic/page.tsx": "components/website/traffic-view.tsx",
   "website/search/page.tsx": "components/website/search-view.tsx",

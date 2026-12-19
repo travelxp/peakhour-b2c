@@ -13,6 +13,7 @@ import { WorkLog } from "@/components/console/work-log";
 import { ListingScoreCard } from "@/components/presence/listing-score-card";
 import { SearchTermsSection } from "@/components/presence/search-terms-section";
 import { PresenceFrame } from "@/components/presence/presence-frame";
+import { PresenceSetupGate } from "@/components/presence/presence-setup";
 import { useNeedsYou } from "@/hooks/use-needs-you";
 import { useWorkLog } from "@/hooks/use-work-log";
 import { useEditCapabilities, useListingChanges } from "@/hooks/use-presence-edit";
@@ -168,7 +169,7 @@ export function PresenceOverview() {
         </>
       }
     >
-      {(scope) => <Body scope={scope} />}
+      {(scope) => <PresenceSetupGate scope={scope}><Body scope={scope} /></PresenceSetupGate>}
     </PresenceFrame>
   );
 }
