@@ -45,6 +45,8 @@ export interface NetworkCapability {
   metrics?: boolean;
   writableFields: string[];
   riskyFields: string[];
+  /** Fields on which a change may make the network ask for a new verification: the one warning under Save is drawn from this. Absent on an older api: none. */
+  reverifyFields?: string[];
   limits: ListingLimits;
   options: { categories?: boolean; attributes?: boolean; services?: boolean };
   /** Which of the four extra panels (posts, links, services, details) the network offers (PE-12). Absent on an older api: none. */
@@ -77,6 +79,37 @@ export interface ChangeIssue {
   field?: string;
 }
 
+export interface NetworkChangedItem {
+  id: string;
+  group: "network_changed";
+  listingId: string;
+  network: string;
+  label: string;
+  externalId: string | null;
+  field: string;
+  path: string | null;
+  suggested: string | null;
+  before: string | null;
+  canPutBack: boolean;
+}
+
+export interface RequestsResponse {
+  counts: Record<RequestGroupId, number>;
+  total: number;
+  items: Array<ChangeCardData | NetworkChangedItem>;
+  truncated: boolean;
+}
+
+export type HolidayMode = "off" | "ask" | "auto";
+export interface HolidayAutonomyResponse { mode: HolidayMode; modes: HolidayMode[]; canSet: boolean }
+export interface HolidayPlaceResult { listingId: string; network: string; status: "prepared" | "skipped"; code?: string; message?: string; changeId?: string; sent?: boolean; held?: boolean; approvedBySystem?: boolean }
+export interface HolidayPrepareResponse { mode: HolidayMode; places: HolidayPlaceResult[]; items: ChangeCardData[] }
+export interface HolidayApproveResponse { results: Array<{ changeId: string; ok: boolean; held?: boolean; code?: string; message?: string }> }
+export interface DescriptionSuggestResponse { suggestion: string; rationale?: string; chargedCredits: number; searchWords: string[] }
+export interface UncoveredWordsResponse { state: "ready" | "no_answer" | "location_not_managed"; month?: string; terms?: Array<{ term: string; searches: number; missing: string[] }>; reason?: string }
+
+export type RequestGroupId = "needs_you" | "with_network" | "live" | "not_sent" | "network_changed" | "replaced";
+
 /** `GET /v1/presence/changes` item (the api's `view`). */
 export interface ChangeCardData {
   id: string;
@@ -87,6 +120,15 @@ export interface ChangeCardData {
   riskTier: "ordinary" | "careful" | "risky";
   notes: string[];
   source: string;
+  /** Who prepared it and who approved it (the api's `view`, PR-LIST). Absent on an older api. */
+  preparedBy?: "peakhour" | "person" | "assistant";
+  approvedBy?: { kind: "person"; userId: string | null; at: string | null } | { kind: "system"; at: string | null } | null;
+  /** The one of five groups the Requests page files it under, and why it was not sent (the network's own reason where it gave one). */
+  group?: RequestGroupId;
+  notSent?: "network_rejected" | "failed" | "blocked" | "expired" | "declined" | "replaced" | null;
+  groupReason?: string | null;
+  /** This change may make the network ask for the listing to be verified again. */
+  mayReverify?: boolean;
   before: unknown;
   after: unknown;
   reason: ChangeIssue | null;
@@ -251,6 +293,50 @@ export function preparedWords(
   const released = publishing ? publishing.state !== "held" : cap.writes.released;
   if (released) return "Your change is prepared and checked. Review it below, then approve it.";
   return `Your change is prepared and checked against ${cap.label}'s rules. ${cap.label} checks it again when it is sent. Review it below, then approve it.`;
+}
+
+/** What a person reads after Save sent a change in one step (an owner or admin). */
+export function sentWords(label: string, held = false): string {
+  // A change approved while sending to the network is switched off is HELD: saved, not yet sent. Never "sent".
+  if (held) return `Saved. It is sent as soon as sending to ${label} is switched on.`;
+  return `Saved and sent to ${label}. ${label} checks it, usually within a day. Nothing more to do.`;
+}
+
+/**
+ * The value waiting for the second press of Save (a field the network may ask to verify again), or undefined once the form has changed since the first press:
+ * a stale value is never sent, whatever the inputs now say.
+ */
+export function heldValue(held: { value: unknown; sig: string } | undefined, sig: string): unknown {
+  return held && held.sig === sig ? held.value : undefined;
+}
+
+/** What a person reads after "Put mine back": sent at once for an owner or admin (their press is the approval), prepared for an editor. */
+export function putBackWords(items: ReadonlyArray<Pick<ChangeCardData, "status" | "held"> & Partial<Pick<ChangeCardData, "group" | "groupReason" | "reason">>>, label: string): string {
+  // A change that was blocked or not sent is never "sent" or "prepared": say why.
+  const stopped = items.find((i) => i.status === "blocked" || i.group === "not_sent");
+  if (stopped) return `This was not sent to ${label}${stopped.groupReason ?? stopped.reason?.message ? `: ${stopped.groupReason ?? stopped.reason?.message}` : "."}`;
+  const s = sentState(items);
+  return s.sent ? sentWords(label, s.held) : "Prepared. Review it under Change your listing, then approve it. Nothing is sent until then.";
+}
+
+/** What approving a holiday set says: each place that went, each that is saved until sending is switched on, and any that failed. */
+export function holidayApprovedWords(results: ReadonlyArray<{ ok: boolean; held?: boolean; message?: string; code?: string }>, label = "the network"): string {
+  if (results.length === 0) return "Nothing was approved.";
+  const ok = results.filter((r) => r.ok);
+  const held = ok.filter((r) => r.held).length;
+  const sent = ok.length - held;
+  const bad = results.filter((r) => !r.ok);
+  const parts: string[] = [];
+  if (sent > 0) parts.push(`Sent to ${sent} ${sent === 1 ? "place" : "places"}. Each is checked on its own.`);
+  if (held > 0) parts.push(`Saved for ${held} ${held === 1 ? "place" : "places"}. ${held === 1 ? "It is" : "They are"} sent as soon as sending to ${label} is switched on.`);
+  if (bad.length > 0) parts.push(`${bad.length} did not go: ${bad.map((b) => b.message ?? b.code).join(" ")}`);
+  return parts.join(" ");
+}
+
+/** Whether every returned change was approved in the same call (an owner or admin's Save), and whether any of them is held because sending is off. */
+export function sentState(items: ReadonlyArray<Pick<ChangeCardData, "status" | "held">>): { sent: boolean; held: boolean } {
+  const sent = items.length > 0 && items.every((i) => i.status === "approved" || i.status === "applying" || i.status === "submitted" || i.status === "live");
+  return { sent, held: sent && items.some((i) => !!i.held) };
 }
 
 // ── The one publishing status ────────────────────────────────────────────────
@@ -919,6 +1005,8 @@ export interface ProposeBody {
   listingId: string;
   network: string;
   changes: Array<{ field: EditField; value: unknown }>;
+  /** Owner or admin: save and send in one call. Set by `usePresenceEditMutations` from the person's role; the api refuses it for an editor. */
+  send?: boolean;
 }
 
 /**
@@ -1053,6 +1141,8 @@ export function errorWords(err: unknown): string {
 
 export const presenceEditKeys = {
   capabilities: ["presence", "edit", "capabilities"] as const,
+  requests: (listingId: string) => ["presence", "edit", "requests", listingId] as const,
+  holidayAutonomy: ["presence", "edit", "holiday-autonomy"] as const,
   changes: (listingId: string) => ["presence", "edit", "changes", listingId] as const,
   /** One answer per listing and per `outcomeSignature`, so a change that has moved is asked for. */
   outcomes: (listingId: string, signature: string) => ["presence", "edit", "outcomes", listingId, signature] as const,

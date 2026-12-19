@@ -29,6 +29,7 @@ import {
   type EditField,
   type NetworkCapability,
   type PhoneDraft,
+  heldValue,
 } from "@/lib/presence-edit";
 
 const DAY_NAMES: Record<string, string> = { mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday", fri: "Friday", sat: "Saturday", sun: "Sunday" };
@@ -39,6 +40,8 @@ interface Props {
   listing: PresenceListing;
   listingId: string;
   submitting: boolean;
+  /** This person's role can approve: Save sends the change in one step. An editor's button says "Send for approval". */
+  canSend?: boolean;
   onSubmit: (field: EditField, value: unknown) => void;
   onCancel: () => void;
 }
@@ -48,13 +51,17 @@ interface Props {
  * are sent whole), and says "Review change", never "Save": a submit makes a proposal, and a person approves it.
  * Values and their checks are `lib/presence-edit.ts`; the api checks again.
  */
-export function FieldForm({ section, cap, listing, listingId, submitting, onSubmit, onCancel }: Props) {
+export function FieldForm({ section, cap, listing, listingId, submitting, canSend = false, onSubmit, onCancel }: Props) {
   const { field } = section;
+  // The ONE warning under Save, drawn from the network's own declaration (never from its name), shown only after Save is pressed.
+  const reverify = !!cap.reverifyFields?.includes(field);
+  // The value waiting for the second press, with the form as it was when it was built: an edit after the first press makes it stale, and it is dropped.
+  const [held, setConfirming] = useState<{ value: unknown; sig: string } | undefined>(undefined);
   const [message, setMessage] = useState<string | null>(null);
   // A value that would wipe a field is sent on the second press, after the note has been read.
   const [wipeSeen, setWipeSeen] = useState<string | null>(null);
   const [dropOk, setDropOk] = useState(false);
-  const [understood, setUnderstood] = useState(!section.risky);
+  const [understood, setUnderstood] = useState(!section.risky || reverify);
 
   const [hours, setHours] = useState<DayDraft[]>(() => hoursDraft(listing.regularHours));
   const [description, setDescription] = useState(listing.description ?? "");
@@ -74,6 +81,8 @@ export function FieldForm({ section, cap, listing, listingId, submitting, onSubm
   // Categories are held by label on the listing (the network's id is not stored), so the form starts empty and a person picks from the list.
   const [extra, setExtra] = useState<CategoryOption[]>([]);
   const [primary, setPrimary] = useState<CategoryOption | null>(null);
+  const sig = JSON.stringify([hours, description, phones, days, website, closed, name, address, extra, primary]);
+  const confirming: unknown = heldValue(held, sig);
 
   function finish<T>(built: Built<T>) {
     if (!built.ok) return setMessage(built.message);
@@ -83,6 +92,12 @@ export function FieldForm({ section, cap, listing, listingId, submitting, onSubm
       return setMessage(wipe);
     }
     setMessage(null);
+    // A name, main category or address may make the network ask for a new verification: say so once, after Save is pressed, then send on the second press.
+    if (reverify && confirming === undefined) {
+      setConfirming({ value: built.value, sig });
+      return;
+    }
+    setConfirming(undefined);
     onSubmit(field, built.value);
   }
 
@@ -126,7 +141,7 @@ export function FieldForm({ section, cap, listing, listingId, submitting, onSubm
 
   return (
     <form onSubmit={submit} className="space-y-3 rounded-lg border bg-muted/30 p-4">
-      {section.risky && (
+      {section.risky && !reverify && (
         <div className="space-y-1 rounded-md border border-warning/40 p-3">
           {riskWarning(field, cap.label).map((w, i) => (
             <p key={i} className="text-xs text-warning-on-tint">
@@ -287,9 +302,27 @@ export function FieldForm({ section, cap, listing, listingId, submitting, onSubm
         </p>
       )}
 
+      {confirming !== undefined && (
+        <div role="alertdialog" aria-label={`Changing your ${section.title.toLowerCase()}`} className="space-y-2 rounded-md border border-warning/40 p-3">
+          <p className="text-sm font-medium">Changing your {section.title.toLowerCase()}</p>
+          <p className="text-xs text-warning-on-tint">
+            {cap.label} may ask you to verify your business again. Your old {section.title.toLowerCase()} stays until {cap.label} accepts the new one.
+            {canSend ? " You do not need to approve this again anywhere." : " An owner or admin approves it before it is sent."}
+          </p>
+          <div className="flex gap-2">
+            <Button type="button" size="sm" disabled={submitting} onClick={() => { const v = confirming; setConfirming(undefined); onSubmit(field, v); }}>
+              {canSend ? "Save and send" : "Send for approval"}
+            </Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setConfirming(undefined)}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      )}
+
       <div className="flex gap-2">
-        <Button type="submit" size="sm" disabled={submitting || !understood}>
-          {submitting ? "Sending..." : "Send for approval · free"}
+        <Button type="submit" size="sm" disabled={submitting || !understood || confirming !== undefined}>
+          {submitting ? "Sending..." : canSend ? `Save and send to ${cap.label} · free` : "Send for approval · free"}
         </Button>
         <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
           Cancel
