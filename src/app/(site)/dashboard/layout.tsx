@@ -32,7 +32,7 @@ import { mandateStateOf } from "@/lib/growth-v2-nav";
 import { forgetPendingPlan } from "@/lib/growth-v2-pending";
 import { crumbFor, navGroupsFor, STUDIO_FEATURE } from "@/lib/dashboard-nav";
 import { MobileTabBar } from "@/components/dashboard/mobile-tab-bar";
-import { useGrowthV2Rules } from "@/lib/api/growth-v2";
+import { useGrowthV2RulesForShell } from "@/lib/growth-v2-rules-shell";
 import { useNavIntent } from "@/hooks/use-nav-intent";
 
 // Client-only widgets that are not needed for first paint. Each is its own
@@ -134,7 +134,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   const { isLoading, isAuthenticated, entitlements, business } = useAuth();
   // Whether a mandate exists decides whether Growth shows First run. The same
   // query feeds the Rules screen, so this is one request, not two.
-  const rules = useGrowthV2Rules();
+  const rules = useGrowthV2RulesForShell();
   // Hover/focus/touch on a nav link warms its route code and first query; the
   // links are prefetch={false} so ~40 of them do not prefetch on every load.
   const intentProps = useNavIntent();
