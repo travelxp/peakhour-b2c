@@ -117,6 +117,8 @@ export interface CreateTicketBody {
   blocking?: Blocking;
   attachmentIds?: string[];
   joinKnownIssueId?: string;
+  /** A question sent after Peakhour's free answer was shown (the team reads it knowing that). */
+  answerShown?: boolean;
 }
 
 export interface CreatedTicket {
@@ -152,7 +154,8 @@ export const supportApi = {
   create: (body: CreateTicketBody) => api.post<CreatedTicket>("/v1/feedback", body),
   reply: (id: string, body: { body: string; attachmentIds?: string[] }) => api.post<TicketComment>(`/v1/feedback/${id}/replies`, body),
   reopen: (id: string) => api.post<unknown>(`/v1/feedback/${id}/reopen`, {}),
-  match: (body: { category: TicketCategory; description: string; module?: string }) => api.post<MatchResult>("/v1/feedback/match", body),
+  match: (body: { category: TicketCategory; description: string; module?: string }, signal?: AbortSignal) =>
+    signal ? api.request<MatchResult>("/v1/feedback/match", { method: "POST", body: JSON.stringify(body), signal }) : api.post<MatchResult>("/v1/feedback/match", body),
   startUpload: (file: { name: string; contentType: string; size: number; durationSec?: number }) => api.post<UploadSlot>("/v1/feedback/attachments", file),
   completeUpload: (id: string) => api.post<ReadyAttachment>(`/v1/feedback/attachments/${id}/complete`, {}),
   attachmentUrl: (id: string) => api.get<{ url: string; expiresAt: string }>(`/v1/feedback/attachments/${id}/url`),
