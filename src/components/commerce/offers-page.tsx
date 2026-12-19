@@ -13,6 +13,8 @@ import { TabsStrip, type TabItem } from "@/components/console/tabs-strip";
 import { CommerceGate, ConnectStore, isNoStore } from "@/components/commerce/commerce-states";
 import { StoreRequired } from "@/components/commerce/store-required";
 import { CampaignIdeas } from "@/components/commerce/offers-campaign-ideas";
+import { OffersEngineCard } from "@/components/commerce/offers-engine-card";
+import { OfferComposer } from "@/components/commerce/offers-composer";
 import { WaitingIdeas } from "@/components/commerce/offers-ideas";
 import { OfferList } from "@/components/commerce/offers-running";
 import { useGetCampaignIdeas, useOffers } from "@/hooks/use-commerce-offers";
@@ -23,7 +25,7 @@ import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { CAMPAIGN_IDEA_TYPES, IDEAS_NOT_AVAILABLE, ideasAnswerNotice, ideasFailureNotice, isEndedOffer, parseTab, skipHeadline, skipNotice, type IdeasNotice, type OffersData } from "@/lib/api/commerce-offers";
 
-/** The header: the Offers Engine switch lives on Pricing, so its button says the state and goes there; then "Get campaign ideas", priced on the button. */
+/** The header: the Offers Engine switch lives on this page (moved from Pricing), so its button says the state and jumps to it; then "Get campaign ideas", priced on the button. */
 export function OffersHeaderActions() {
   const { business } = useAuth();
   const store = useActiveStore();
@@ -37,12 +39,14 @@ function HeaderInner() {
   return (
     <div className="flex flex-col items-end gap-1.5 max-sm:items-start">
       <div className="flex flex-wrap items-center gap-2">
-        <Button asChild variant="outline">
-          <Link href="/dashboard/commerce/pricing">
-            Offers Engine
-            {on !== null && <StatusPill tone={on ? "ok" : "med"}>{on ? "On" : "Off"}</StatusPill>}
-          </Link>
-        </Button>
+        {engine.data && (
+          <Button asChild variant="outline">
+            <Link href="#offers-engine">
+              Offers Engine
+              {on !== null && <StatusPill tone={on ? "ok" : "med"}>{on ? "On" : "Off"}</StatusPill>}
+            </Link>
+          </Button>
+        )}
         <GetCampaignIdeas />
       </div>
     </div>
@@ -65,6 +69,7 @@ export function GetCampaignIdeas() {
   const price = offers.data?.campaignIdeasPeaks;
   const priced = typeof price === "number";
   const locked = !access.canAct;
+  const cardShown = useOffersEngine().data !== undefined;
   const why = locked
     ? "Only an editor, admin or owner can ask for campaign ideas."
     : offers.isError
@@ -97,7 +102,7 @@ export function GetCampaignIdeas() {
       {notice && (
         <p role="status" data-slot="ideas-notice" className="basis-full text-sm" data-tone={notice.tone}>
           {notice.text}
-          {notice.link && <> <Link href={notice.link.href} className="underline underline-offset-2">{notice.link.label}</Link></>}
+          {notice.link && (cardShown || !notice.link.href.includes("#offers-engine")) && <> <Link href={notice.link.href} className="underline underline-offset-2">{notice.link.label}</Link></>}
         </p>
       )}
       <ConfirmAction
@@ -120,6 +125,9 @@ export function OffersPage() {
   return (
     <CommerceGate name="Offers">
       <StoreRequired what="Offers">
+        <div id="offers-engine" className="scroll-mt-24">
+          <OffersEngineCard />
+        </div>
         <OffersBody />
       </StoreRequired>
     </CommerceGate>
@@ -164,6 +172,7 @@ function Loaded({ data }: { data: OffersData }) {
     // a failed read of the ideas is "?", never 0
     { key: "campaign", label: "Campaign ideas", count: recs.isError ? "?" : recs.isPending ? "…" : campaignIdeas.length },
     { key: "ended", label: "Ended", count: ended.length },
+    { key: "describe", label: "Describe your own" },
   ];
 
   return (
@@ -173,6 +182,7 @@ function Loaded({ data }: { data: OffersData }) {
       {tab === "waiting" && <WaitingIdeas ideas={data.waiting} codeWriting={data.codeWriting} canDecide={canDecide} />}
       {tab === "running" && <OfferList offers={running} ended={false} canDecide={canDecide} codeWriting={data.codeWriting} timezone={data.timezone} />}
       {tab === "ended" && <OfferList offers={ended} ended canDecide={canDecide} codeWriting={data.codeWriting} timezone={data.timezone} />}
+      {tab === "describe" && <OfferComposer />}
       {tab === "campaign" &&
         (recs.isError ? (
           <ErrorState what="campaign ideas" reason="This is a problem reading them, not an empty list." onRetry={() => void recs.refetch()} />
@@ -187,6 +197,7 @@ function Loaded({ data }: { data: OffersData }) {
 
 /** When the engine did not run: one notice, the reason in plain words, and the one link that fixes it. */
 export function SkipBanner({ skip, timezone }: { skip: OffersData["engineSkip"]; timezone: string | null }) {
+  const cardShown = useOffersEngine().data !== undefined;
   if (!skip) return null;
   const n = skipNotice(skip.reason);
   const headline = skipHeadline(skip.day, new Date(), timezone, (ymd) => {
@@ -199,7 +210,7 @@ export function SkipBanner({ skip, timezone }: { skip: OffersData["engineSkip"];
   return (
     <div role="status" data-slot="engine-skip" className="flex flex-wrap items-center gap-3 rounded-lg border bg-muted/40 px-4 py-3 text-sm">
       <span className="min-w-0 flex-1"><b>{headline}</b> {n.text}</span>
-      {n.link && <Button asChild size="sm" variant="outline"><Link href={n.link.href}>{n.link.label}</Link></Button>}
+      {n.link && (cardShown || !n.link.href.includes("#offers-engine")) && <Button asChild size="sm" variant="outline"><Link href={n.link.href}>{n.link.label}</Link></Button>}
     </div>
   );
 }

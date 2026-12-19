@@ -14,7 +14,7 @@ export default function Page() {
       <StockProvider>
         <PageHeader
           title="Stock"
-          description="What will run out, and how much to reorder. Days of stock use your recent sales pace."
+          description="What will run out, and how much to reorder. Checked every day by itself, free. Days of stock use your recent sales pace."
           actions={<WhenStore><StockHeaderActions /></WhenStore>}
         />
         <StockPage />

@@ -10,7 +10,7 @@ import { HolidayOffersCard } from "@/components/presence/edit/holiday-offers-car
 import { useEditCapabilities, useListingChanges, usePresenceEditMutations } from "@/hooks/use-presence-edit";
 import { useListingQuery } from "@/hooks/use-presence-listing";
 import { fetchView, primaryEntry } from "@/lib/presence-panels";
-import { capabilityFor, drawnSections, errorWords, formAccess, preparedWords, requestedForm, type EditField } from "@/lib/presence-edit";
+import { capabilityFor, drawnSections, errorWords, formAccess, preparedWords, requestedForm, sentState, sentWords, type EditField } from "@/lib/presence-edit";
 
 /** Another card asking for a field's form. A new object each time, so asking twice for one field opens it twice. */
 export type EditRequest = { field: string };
@@ -53,7 +53,9 @@ export function EditListingCard({
   const header = (
     <div>
       <h2 className="font-medium">Change your listing</h2>
-      <p className="text-xs text-muted-foreground">Prepare a change, check it, and have it approved. Nothing is sent until it is approved.</p>
+      <p className="text-xs text-muted-foreground">
+        {caps.data?.can.approve ? "Save a change and it goes to the network straight away. You are the approval." : "Prepare a change and send it for approval. Nothing is sent until an owner or admin approves it."}
+      </p>
     </div>
   );
 
@@ -126,7 +128,8 @@ export function EditListingCard({
       {
         onSuccess: (r) => {
           setOpen(null);
-          setNotice(preparedWords(r.notChecked.length, cap!, primaryEntry(listingQ.data)?.publishing));
+          const { sent, held } = sentState(r.items);
+          setNotice(sent ? sentWords(cap!.label, held) : preparedWords(r.notChecked.length, cap!, primaryEntry(listingQ.data)?.publishing));
         },
       },
     );
@@ -147,7 +150,7 @@ export function EditListingCard({
       </div>
       {open === s.field && (
         <>
-          <FieldForm section={s} cap={cap} listing={listing} listingId={listing.id} submitting={m.propose.isPending} onSubmit={submit} onCancel={() => setOpen(null)} />
+          <FieldForm section={s} cap={cap} listing={listing} listingId={listing.id} submitting={m.propose.isPending} canSend={caps.data.can.approve} onSubmit={submit} onCancel={() => setOpen(null)} />
           {m.propose.isError && (
             <p role="alert" className="text-xs text-destructive">
               {errorWords(m.propose.error)}

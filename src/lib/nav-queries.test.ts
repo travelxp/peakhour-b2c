@@ -12,6 +12,7 @@ import {
 import { growthV2HomeQuery } from "./api/growth-v2";
 import { commerceStoresQuery } from "@/hooks/use-commerce-stores";
 import { jobsListQuery } from "@/hooks/use-jobs";
+import { DEFAULT_STATUS_FILTER, statusFromParam } from "./inbox-view";
 
 const SRC = path.resolve(__dirname, "..");
 const read = (rel: string) => readFileSync(path.join(SRC, rel), "utf8");
@@ -93,7 +94,8 @@ describe("pages read the same objects the prefetch warms", () => {
     ["components/content/create/use-create-session.ts", "useQuery(contentHubIntegrationsQuery)"],
     [`${DASH}/content/plan/page.tsx`, "queryKey: planKeys.ideas"],
     // the Conversations lane: its first-render state is INBOX_FIRST_VIEW (nav-prefetch.ts)
-    ["components/inbox/conversations-pane.tsx", "useState<StatusFilter>(DEFAULT_STATUS_FILTER)"],
+    // (an address with no ?status= opens on DEFAULT_STATUS_FILTER: pinned below, so the warmed view is still the first one)
+    ["components/inbox/conversations-pane.tsx", "useState<StatusFilter>(() => statusFromParam(params?.get(\"status\")))"],
     ["components/inbox/conversations-pane.tsx", "useWaConversations({ expiringOnly, assignee, tag, priority, topic: q ? null : topic, ...(q ? { q } : { status }) })"],
     ["components/inbox/conversations-pane.tsx", "useStorefrontChats({ expiringOnly, status, assignee, tag, priority, topic, enabled: !q })"],
     ["hooks/use-wa-conversations.ts", "const options = waConversationsOptions(business?._id"],
@@ -107,5 +109,9 @@ describe("pages read the same objects the prefetch warms", () => {
   ];
   it.each(cases)("%s uses %s", (file, needle) => {
     expect(read(file)).toContain(needle);
+  });
+  it("the Conversations lane with no ?status= starts on the status the prefetch warms", () => {
+    expect(statusFromParam(null)).toBe(DEFAULT_STATUS_FILTER);
+    expect(statusFromParam(undefined)).toBe(DEFAULT_STATUS_FILTER);
   });
 });

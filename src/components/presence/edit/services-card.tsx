@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ExtraPanel, type PanelContext } from "@/components/presence/edit/extra-panel";
 import { useBasedDraft } from "@/hooks/use-presence-extras";
-import { addableServices, draftDroppedWords, inFlightChanges, serviceKey, serviceLabel, servicesValue, waitingWords, withCustomService, withService, withoutService, type ServiceEntry, type ServicesResponse } from "@/lib/presence-extras";
+import { addableServices, draftDroppedWords, inFlightChanges, serviceKey, serviceLabel, servicesValue, saveWords, waitingWords, withCustomService, withService, withoutService, type ServiceEntry, type ServicesResponse } from "@/lib/presence-extras";
 
 function ServicesBody({ ctx }: { ctx: PanelContext<ServicesResponse> }) {
   const { data, label, access, busy, submit, changes, network, can } = ctx;
@@ -120,7 +120,7 @@ function ServicesBody({ ctx }: { ctx: PanelContext<ServicesResponse> }) {
           )}
           <div className="flex gap-2">
             <Button size="sm" disabled={busy || !canEdit} onClick={() => void review()}>
-              {busy ? "Sending..." : "Send for approval · free"}
+              {busy ? "Sending..." : saveWords(can, label)}
             </Button>
             <Button size="sm" variant="outline" disabled={busy} onClick={() => { setDraft(null); setMessage(null); }}>
               Cancel

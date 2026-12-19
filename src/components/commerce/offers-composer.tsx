@@ -1,0 +1,378 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { ConfirmAction } from "@/components/console/confirm-action";
+import { PriceButton } from "@/components/console/price-button";
+import { LoadingState } from "@/components/console/page-states";
+import { useCommerceAccess } from "@/hooks/use-can-decide-prices";
+import { useCommerceMoney } from "@/hooks/use-commerce-money";
+import { useComposeAbandon, useComposeApprove, useComposeBlockers, useComposeRefine, useComposeRequote, useComposeTurn, useOffers } from "@/hooks/use-commerce-offers";
+import { useOfferDate } from "@/components/commerce/offers-running";
+import { useOffersEngine } from "@/hooks/use-offers-engine";
+import { api, whileKeepalive } from "@/lib/api";
+import { offerPaths } from "@/lib/api/commerce-offers";
+import { useActiveStore } from "@/providers/active-store-provider";
+import { DECIDER_REASON } from "@/lib/commerce-decide";
+import { blockersFailure, composeFailure, conflictLine, offerSentences, previewFromError, quoteLapsed, quoteNotHonoured, quoteNotHonouredSentence, seenConflictIds, type ComposeAnswer, type ComposePreview, type ComposeRefine } from "@/lib/api/commerce-offers-compose";
+
+export const COMPOSER_INTRO = "Say what to discount, by how much and for how long. For example: 20% off winter coats this weekend, keep a 25% margin.";
+export const COMPOSER_FREE_LINE = "Showing you the offer is free. You pay only when you approve it, and the price is shown first.";
+
+/** Offers › Describe your own: type an offer, see it checked against your margin and your store's other discounts, then approve it. */
+export function OfferComposer() {
+  const blockers = useComposeBlockers();
+  // a disabled query (no business yet) stays pending forever, so loading is shown only while it is really fetching
+  if (blockers.isPending && blockers.fetchStatus !== "idle") return <LoadingState shape="list" label="Checking your store" />;
+  if (blockers.isError) {
+    const f = blockersFailure(blockers.error);
+    return (
+      <section data-slot="composer-error" role="alert" className="flex flex-col items-start gap-2 rounded-lg border bg-muted/40 px-4 py-3 text-sm">
+        <b>{f.retry ? "We could not check your store" : "You can't describe an offer here"}</b>
+        <p>{f.sentence}</p>
+        {f.retry && <Button variant="outline" size="sm" onClick={() => void blockers.refetch()} disabled={blockers.isFetching}>{blockers.isFetching ? "Checking…" : "Try again"}</Button>}
+      </section>
+    );
+  }
+  if (blockers.data && !blockers.data.canDescribe) {
+    const real = blockers.data.blockers.filter((b) => b.code !== "check_failed");
+    // a "can't" with nothing to say is a failed check too: never an empty list of reasons
+    const failed = blockers.data.checkFailed === true || blockers.data.blockers.length === 0 || real.length !== blockers.data.blockers.length;
+    return (
+      <section data-slot={real.length === 0 ? "composer-retry" : "composer-blocked"} className="flex flex-col items-start gap-2 rounded-lg border bg-muted/40 px-4 py-3 text-sm">
+        <b>{real.length === 0 ? "We could not check everything just now" : "You can't describe an offer yet"}</b>
+        {real.length > 0 && <ul className="list-disc pl-5">{real.map((b) => <li key={b.code}>{b.sentence}</li>)}</ul>}
+        {failed && <p>{real.length === 0 ? "Nothing is wrong that we know of. Try again in a moment." : "We could not check everything just now. Try again in a moment."}</p>}
+        {failed && <Button variant="outline" size="sm" onClick={() => void blockers.refetch()} disabled={blockers.isFetching}>{blockers.isFetching ? "Checking…" : "Try again"}</Button>}
+      </section>
+    );
+  }
+  if (!blockers.data) return null;
+  return <ComposerBody />;
+}
+
+function ComposerBody() {
+  const turn = useComposeTurn();
+  const refine = useComposeRefine();
+  const requote = useComposeRequote();
+  const abandon = useComposeAbandon();
+  const access = useCommerceAccess();
+  const [text, setText] = useState("");
+  const [answer, setAnswer] = useState<ComposeAnswer | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  // the open session, for the best-effort close when the merchant leaves. Set where it changes (never read in render), so an answer that arrives for a session that is no longer the open one is told apart and dropped.
+  const store = useActiveStore();
+  const openId = useRef<string | null>(null);
+  const mounted = useRef(true);
+  const abandonRef = useRef(abandon.mutate);
+  useEffect(() => {
+    abandonRef.current = abandon.mutate;
+  });
+  const open = (a: ComposeAnswer | null) => {
+    openId.current = a ? a.sessionId : null;
+    setAnswer(a);
+  };
+  useEffect(() => {
+    mounted.current = true;
+    const path = store.path(offerPaths.composeAbandon);
+    // leaving the page: the browser is asked to finish the close even as the tab goes (keepalive)
+    const onHide = () => {
+      if (openId.current) void whileKeepalive(() => api.post(path, { sessionId: openId.current })).catch(() => undefined);
+    };
+    window.addEventListener("pagehide", onHide);
+    return () => {
+      window.removeEventListener("pagehide", onHide);
+      mounted.current = false;
+      if (openId.current) abandonRef.current({ sessionId: openId.current });
+    };
+  }, [store]);
+
+  const engineCard = useOffersEngine().data !== undefined;
+  const busyAny = turn.isPending || refine.isPending || requote.isPending;
+  const locked = !access.canAct;
+  const run = (input: { sessionId?: string; text?: string; pick?: string }) => {
+    setError(null);
+    const sid = input.sessionId;
+    turn.mutateAsync(input).then(
+      (a) => {
+        // the merchant left while it was being read: close the session it opened
+        if (!mounted.current) {
+          if (a.sessionId) abandonRef.current({ sessionId: a.sessionId });
+          return;
+        }
+        // the session it was for was closed meanwhile: its answer is dropped
+        if (sid !== undefined && openId.current !== sid) return;
+        open(a);
+        if (a.kind === "ask") setText("");
+      },
+      (e) => {
+        if (mounted.current) setError(composeFailure(e));
+      },
+    );
+  };
+  const start = () => {
+    if (text.trim() === "") return;
+    // an answer to a question belongs to the open session; a fresh sentence starts a new offer, so the one still open is closed first and its card goes
+    if (answer && answer.kind === "ask") {
+      run({ sessionId: answer.sessionId, text: text.trim() });
+      return;
+    }
+    if (answer) {
+      abandon.mutate({ sessionId: answer.sessionId });
+      open(null);
+    }
+    run({ text: text.trim() });
+  };
+  const reset = () => {
+    if (answer) abandon.mutate({ sessionId: answer.sessionId });
+    open(null);
+    setText("");
+    setError(null);
+  };
+
+  return (
+    <section data-slot="composer" className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor="offer-sentence" className="text-sm font-semibold">{answer?.kind === "ask" ? answer.ask : "Describe your own offer"}</label>
+        <Textarea id="offer-sentence" value={text} rows={3} maxLength={600} disabled={locked || turn.isPending} placeholder={COMPOSER_INTRO} onChange={(e) => setText(e.target.value)} />
+        <p className="text-micro text-muted-foreground">{locked ? "Only an editor, admin or owner can describe an offer." : COMPOSER_FREE_LINE}</p>
+        <div className="flex flex-wrap gap-1.5">
+          <PriceButton price={0} disabled={locked || text.trim() === "" || busyAny} onClick={start}>{turn.isPending ? "Reading…" : answer?.kind === "ask" ? "Send" : "Show me the offer"}</PriceButton>
+          {answer && <Button variant="ghost" onClick={reset} disabled={busyAny}>Start again</Button>}
+        </div>
+      </div>
+      {error && <p role="alert" className="text-sm text-destructive-on-tint">{error}</p>}
+      {answer?.kind === "choose" && (
+        <div role="group" aria-label={answer.message} className="flex flex-col gap-1.5 text-sm">
+          <b>{answer.message}</b>
+          <div className="flex flex-wrap gap-1.5">
+            {answer.choose.map((o) => (
+              <Button key={o.id} variant="outline" title={o.detail} disabled={turn.isPending} onClick={() => run({ sessionId: answer.sessionId, pick: o.id })}>{o.label}</Button>
+            ))}
+          </div>
+        </div>
+      )}
+      {answer?.kind === "refused" && (
+        <div role="status" data-slot="composer-refused" className="flex flex-col gap-1 rounded-lg border bg-muted/40 px-4 py-3 text-sm">
+          <p>{answer.message}</p>
+          {answer.canSetOwnBudget && (answer.canEditOwnBudget === false
+            ? <p>Ask the store owner or an admin to set an offer budget.</p>
+            : engineCard ? <p><a href="#offers-engine" className="underline underline-offset-2">Set your own offer budget</a></p> : null)}
+        </div>
+      )}
+      {answer?.kind === "preview" && (
+        <PreviewCard
+          key={answer.sessionId}
+          preview={answer.preview}
+          refine={answer.refine}
+          notes={answer.notes}
+          busy={busyAny}
+          requoting={requote.isPending}
+          onRequote={(done) => {
+            setError(null);
+            const sid = answer.sessionId;
+            requote.mutate({ sessionId: sid }, {
+              onSuccess: (a) => {
+                if (openId.current !== sid) return;
+                open(a.kind === "preview" && answer.notes ? { ...a, notes: answer.notes } : a);
+                done?.(a.kind === "preview");
+              },
+              onError: (e) => setError(composeFailure(e)),
+            });
+          }}
+          onRefine={(input) => {
+            setError(null);
+            const sid = answer.sessionId;
+            refine.mutate({ sessionId: sid, ...input }, { onSuccess: (a) => { if (openId.current === sid) open(a); }, onError: (e) => setError(composeFailure(e)) });
+          }}
+          onChanged={(p, r) => open({ kind: "preview", sessionId: p.sessionId, preview: p, refine: r, ...(answer.notes ? { notes: answer.notes } : {}) })}
+          onDone={() => {
+            open(null);
+            setText("");
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRefine, onChanged, onDone }: { preview: ComposePreview; refine: ComposeRefine; notes?: string[] | undefined; busy: boolean; requoting: boolean; onRequote: (done?: (ok: boolean) => void) => void; onRefine: (i: { depthPercent?: number; durationHours?: number; excludeProductIds?: string[]; restoreProductIds?: string[] }) => void; onChanged: (p: ComposePreview, r: ComposeRefine) => void; onDone: () => void }) {
+  const money = useCommerceMoney();
+  const access = useCommerceAccess();
+  const approve = useComposeApprove();
+  const [confirming, setConfirming] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const price = preview.price;
+  const priced = typeof price.peaks === "number";
+  const floor = preview.limits?.lowestMarginPct;
+  const conflicts = preview.shopifyConflicts;
+  const said = offerSentences(preview);
+  const timezone = useOffers().data?.timezone ?? null;
+  const endsOn = useOfferDate(timezone);
+
+  // the signed price lapses (15 minutes): the card says so and offers a fresh one, instead of leaving an Approve that can only fail
+  const [now, setNow] = useState(() => Date.now());
+  const expiresAt = price.expiresAt;
+  useEffect(() => {
+    if (typeof expiresAt !== "number") return;
+    const left = expiresAt - Date.now();
+    if (left <= 0) return;
+    const t = setTimeout(() => setNow(Date.now()), Math.min(left, 2_147_000_000) + 50);
+    return () => clearTimeout(t);
+  }, [expiresAt]);
+  const lapsed = quoteLapsed(price, now);
+
+  const go = () => {
+    setError(null);
+    approve.mutate(
+      { sessionId: preview.sessionId, quoteToken: price.token, seenConflictIds: seenConflictIds(conflicts) },
+      {
+        onSuccess: (r) => {
+          toast.success(r.charged ? `Offer approved. ${r.peaks ?? price.peaks} Peaks used.` : "Offer approved.");
+          setConfirming(false);
+          onDone();
+        },
+        onError: (e) => {
+          setConfirming(false);
+          // the price was lapsed or not honoured: nothing was charged, so ask for a fresh price (no change of the offer is used) and say so once it is here
+          if (quoteNotHonoured(e)) {
+            setError(null);
+            const said = quoteNotHonouredSentence(e);
+            onRequote((ok) => setError(ok ? said : null));
+            return;
+          }
+          // the numbers or the clashes changed: show the new preview, nothing was saved or charged
+          const changed = previewFromError(e);
+          if (changed) onChanged(changed.preview, changed.refine);
+          setError(composeFailure(e));
+        },
+      },
+    );
+  };
+
+  return (
+    <article data-slot="composer-preview" className="flex flex-col gap-3 rounded-lg border px-4 py-3">
+      <header>
+        <h3 className="font-display text-[0.9375rem] font-semibold">{preview.title}</h3>
+        <p className="text-sm text-muted-foreground">{preview.subtitle}</p>
+        <p className="text-sm" data-slot="composer-what">{said.what}</p>
+        {said.window && <p className="text-sm text-muted-foreground">{said.window}</p>}
+        {said.cap && <p className="text-sm text-muted-foreground">{said.cap}</p>}
+      </header>
+
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm" data-slot="composer-margins">
+          <caption className="sr-only">Margin after the discount, for each product</caption>
+          <thead>
+            <tr className="text-left text-micro text-muted-foreground">
+              <th className="py-1 pr-3 font-normal">Product</th>
+              <th className="py-1 pr-3 font-normal">Price</th>
+              <th className="py-1 pr-3 font-normal">You give away</th>
+              <th className="py-1 font-normal">Margin after</th>
+            </tr>
+          </thead>
+          <tbody>
+            {preview.products.map((p) => (
+              <tr key={p.id} className="border-t">
+                <td className="py-1 pr-3">{p.title}</td>
+                <td className="py-1 pr-3 tabular-nums">{money(p.priceMinor, p.currency, { decimals: true })}</td>
+                <td className="py-1 pr-3 tabular-nums">{money(p.perUnitGivenAwayMinor, p.currency, { decimals: true })} each</td>
+                <td className="py-1 tabular-nums">{p.marginAfterPct}%{typeof floor === "number" ? <span className="text-micro text-muted-foreground"> (your minimum {floor}%)</span> : null}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {preview.dropped.length > 0 && (
+        <details className="text-sm">
+          <summary>{preview.dropped.length} {preview.dropped.length === 1 ? "product was" : "products were"} left out</summary>
+          <ul className="list-disc pl-5">{preview.dropped.map((d) => <li key={d.id}><b>{d.title}</b>: {d.detail}</li>)}</ul>
+        </details>
+      )}
+      {preview.conditions && preview.conditions.length > 0 && <ul className="list-disc pl-5 text-sm">{preview.conditions.map((c) => <li key={c}>{c}</li>)}</ul>}
+      {notes && notes.length > 0 && <ul className="list-disc pl-5 text-sm">{notes.map((n) => <li key={n}>{n}</li>)}</ul>}
+
+      <div data-slot="composer-clashes" className="text-sm">
+        <b>Your other discounts</b>
+        {conflicts?.state === "checked" && conflicts.items.length === 0 && <p className="text-muted-foreground">None of your store&apos;s discounts overlap this offer.</p>}
+        {conflicts?.state === "checked" && conflicts.items.length > 0 && (
+          <ul className="list-disc pl-5">
+            {conflicts.items.map((i) => <li key={i.id}>{conflictLine(i, endsOn)}</li>)}
+            {conflicts.more ? <li>And {conflicts.more} more.</li> : null}
+          </ul>
+        )}
+        {(!conflicts || conflicts.state === "not_checked") && <p className="text-muted-foreground">We could not read your store&apos;s discounts just now, so overlaps are not checked.</p>}
+      </div>
+
+      {said.where.length > 0 && (
+        <details className="text-sm" data-slot="composer-where">
+          <summary>Where shoppers see it</summary>
+          <ul className="list-disc pl-5">{said.where.map((w) => <li key={w}>{w}</li>)}</ul>
+        </details>
+      )}
+
+      <RefineControls refine={refine} preview={preview} busy={busy || approve.isPending} onRefine={(i) => { setError(null); onRefine(i); }} />
+
+      {error && <p role="alert" className="text-sm text-destructive-on-tint">{error}</p>}
+      {lapsed && (
+        <p role="status" data-slot="composer-lapsed" className="flex flex-wrap items-center gap-2 text-sm">
+          <span>The price shown has lapsed. Get a fresh one before you approve. It is free and does not use up a change.</span>
+          <Button size="sm" variant="outline" onClick={() => { setError(null); onRequote(); }} disabled={requoting || busy || approve.isPending}>{requoting ? "Updating…" : "Get a fresh price"}</Button>
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <PriceButton price={priced ? price.peaks! : undefined} disabled={!access.canDecide || !priced || lapsed || approve.isPending || busy} title={!access.canDecide ? DECIDER_REASON : !priced ? "There is no price for this just now, so it can't be approved." : undefined} onClick={() => setConfirming(true)}>
+          {approve.isPending ? "Approving…" : "Approve offer"}
+        </PriceButton>
+        {!access.canDecide && <span className="text-micro text-muted-foreground">{DECIDER_REASON}</span>}
+      </div>
+      <ConfirmAction
+        open={confirming}
+        onOpenChange={setConfirming}
+        title="Approve this offer?"
+        what={`${said.what}${said.cap ? ` ${said.cap}` : ""} It goes to your store as a discount once it is set up.`}
+        where="On your Shopify store"
+        stops={preview.window.read ?? "It ends on its own date, or when you stop it in Running."}
+        cost={priced ? price.peaks! : undefined}
+        confirmLabel="Approve offer"
+        onConfirm={go}
+        pending={approve.isPending}
+      />
+    </article>
+  );
+}
+
+/** Free edits: the discount, the length, and which products are in. Each is a fresh check, never a charge. */
+function RefineControls({ refine, preview, busy, onRefine }: { refine: ComposeRefine; preview: ComposePreview; busy: boolean; onRefine: (i: { depthPercent?: number; durationHours?: number; excludeProductIds?: string[]; restoreProductIds?: string[] }) => void }) {
+  const left = refine.editsLeft;
+  return (
+    <details data-slot="composer-refine" className="text-sm">
+      <summary>Change this offer (free){left <= 3 ? ` · ${left} ${left === 1 ? "change" : "changes"} left` : ""}</summary>
+      <div className="mt-2 flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Discount">
+          <span>Discount</span>
+          {refine.depth.options.map((d) => (
+            <Button key={d} size="sm" variant={d === refine.depth.current ? "default" : "outline"} aria-pressed={d === refine.depth.current} disabled={busy || left <= 0} onClick={() => onRefine({ depthPercent: d })}>{d}%</Button>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Length">
+          <span>Length</span>
+          {refine.window.options.map((w) => (
+            <Button key={w.hours} size="sm" variant={w.hours === preview.window.durationHours ? "default" : "outline"} aria-pressed={w.hours === preview.window.durationHours} disabled={busy || left <= 0} onClick={() => onRefine({ durationHours: w.hours })}>{w.label}</Button>
+          ))}
+        </div>
+        <ul aria-label="Products" className="flex flex-col gap-1">
+          {refine.products.map((p) => (
+            <li key={p.id} className="flex items-center gap-2">
+              <span className={p.included ? "" : "text-muted-foreground line-through"}>{p.title}</span>
+              <Button size="sm" variant="ghost" disabled={busy || left <= 0} onClick={() => onRefine(p.included ? { excludeProductIds: [p.id] } : { restoreProductIds: [p.id] })}>{p.included ? "Take out" : "Put back"}</Button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </details>
+  );
+}
