@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -13,8 +14,6 @@ import { StatusPill, type StatusTone } from "@/components/console/status-pill";
 import { Tile, TileGrid } from "@/components/console/tile";
 import { Toolbar } from "@/components/console/toolbar";
 import { ApproveRecButton, RejectRecButton, RoleNotice } from "@/components/commerce/approve-rec-button";
-import { OffersEngineCard } from "@/components/commerce/offers-engine-card";
-import { TaxCard } from "@/components/commerce/tax-card";
 import { CommerceGate, ConnectStore, isNoStore } from "@/components/commerce/commerce-states";
 import { useCommercePrice } from "@/hooks/use-commerce-price";
 import { useCommerceMoney } from "@/hooks/use-commerce-money";
@@ -28,6 +27,10 @@ import { agentBudgetSentence, refusalSentence } from "@/lib/api/commerce-console
 import { useActiveStore } from "@/providers/active-store-provider";
 import { emptyPlanCopy, partialPlanCopy } from "@/lib/pricing-empty-copy";
 import { acceptTests, chainsOf, COST_NOTE, leftOutLines, decisionLine, decisionWords, outcomeHeading, planFacts, proposalNotes, showWaiting, startOutcome, testLine, unitsLine, ungroupedWaiting, waitingRows, headlineNote, headlineOf, type StartOutcome, type TestRow } from "@/lib/markdown-test";
+
+// ★BELOW THE FOLD AND SELDOM OPENED: loaded after the page, so the route's first load stays under its budget
+const OffersEngineCard = dynamic(() => import("@/components/commerce/offers-engine-card").then((m) => m.OffersEngineCard), { loading: () => <LoadingState shape="table" label="Loading" /> });
+const TaxCard = dynamic(() => import("@/components/commerce/tax-card").then((m) => m.TaxCard), { loading: () => <LoadingState shape="table" label="Loading" /> });
 
 type Brief = ReturnType<typeof usePricerBrief>;
 const BriefContext = createContext<Brief | null>(null);
