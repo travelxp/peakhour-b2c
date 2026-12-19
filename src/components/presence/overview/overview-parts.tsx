@@ -50,7 +50,7 @@ const fmt = (n: number | null, f: (n: number) => string): string => (n === null 
 export function figureNotes(o: PresenceOverviewResponse): string[] {
   const notes = new Set<string>();
   for (const t of OVERVIEW_TILES) {
-    const n = daysNote(o.totals[t.key]);
+    const n = daysNote(o.totals[t.key], o.window.to);
     if (n) notes.add(n);
   }
   return [...notes];

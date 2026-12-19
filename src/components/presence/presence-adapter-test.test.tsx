@@ -97,7 +97,7 @@ const scoreAnswer = (n: ConnectableNetwork) => n.capabilities.listing
   : { state: "no_listing" };
 
 /** `GET /v1/presence/overview`: one request for the page, answered for one place. */
-const total = (v: number | null) => ({ current: v, prior: v === null ? null : 1, days: { window: 28, current: v === null ? 0 : 28, prior: 28 }, byShop: [], left: [], missingDays: [] });
+const total = (v: number | null) => ({ change: { current: v, notCompared: [] }, through: null, current: v, prior: v === null ? null : 1, days: { window: 28, current: v === null ? 0 : 28, prior: 28 }, byShop: [], left: [], missingDays: [] });
 const overviewAnswer = (n: ConnectableNetwork, calls: number | null): PresenceOverviewResponse => ({
   state: "ready", network: { key: n.network, label: n.label }, window: { from: "x", to: "y", days: 28, prior: { from: "p", to: "q" } }, scope: "place",
   places: [], allPlaces: [{ locationName: `${n.network}-place`, title: null }],

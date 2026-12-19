@@ -4,7 +4,7 @@ import { laterToastOf, laterWordOf } from "./do-next-words";
 
 const kochi = { locationName: "locations/1", title: "Kochi" };
 const blr = { locationName: "locations/2", title: "Bengaluru" };
-const total = (o: Partial<FigureTotal> = {}): FigureTotal => ({ current: 244, prior: 200, days: { window: 28, current: 28, prior: 28 }, byShop: [{ ...blr, value: 62 }, { ...kochi, value: 182 }], left: [], missingDays: [], ...o });
+const total = (o: Partial<FigureTotal> = {}): FigureTotal => ({ current: 244, prior: 200, change: { current: 244, notCompared: [] }, through: "2026-12-14", days: { window: 28, current: 28, prior: 28 }, byShop: [{ ...blr, value: 62 }, { ...kochi, value: 182 }], left: [], missingDays: [], ...o });
 
 describe("shops behind a total", () => {
   it("names each shop, the biggest first", () => expect(shopsBehind(total())).toBe("Kochi 182 · Bengaluru 62"));
@@ -23,7 +23,13 @@ describe("the days note", () => {
 
 describe("tileDelta", () => {
   it("is absent with compare off", () => expect(tileDelta(total(), false, "vs prior 28 days")).toBeUndefined());
-  it("is absent when a side has no figure (never a made-up zero)", () => expect(tileDelta(total({ current: null }), true, "vs")).toBeUndefined());
+  it("is absent when a side has no figure (never a made-up zero)", () => expect(tileDelta(total({ current: null, change: { current: null, notCompared: [] } }), true, "vs")).toBeUndefined());
+  it("compares the shops that have a prior figure, not the new one", () => {
+    const t = total({ current: 300, change: { current: 244, notCompared: [blr] } });
+    expect(tileDelta(t, true, "vs")).toMatchObject({ value: "22%" });
+    expect(daysNote(t)).toContain("Bengaluru has no figures for the window before, so it is left out of the change");
+  });
+  it("says the figures are in up to a date when the network has not sent the last days", () => expect(daysNote(total({ through: "2026-12-10" }), "2026-12-14")).toContain("Figures are in up to 10 Dec"));
   it("is the change when compare is on", () => expect(tileDelta(total(), true, "vs prior 28 days")).toMatchObject({ value: "22%", tone: "good" }));
 });
 
@@ -78,5 +84,24 @@ describe("Ignore on a Presence row", () => {
     expect(ignoreToastOf({ key: "a:presence:review:r1", cls: "a" })).toBe("Ignored for good.");
     expect(ignoreToastOf({ key: "a:comment:replies", cls: "a" })).toBe("Hidden here. It stays on its own page.");
     expect(ignoreToastOf({ key: "s:presence:thanks", cls: "s" })).not.toBe("Ignored.");
+  });
+});
+
+import { doNextPollMs } from "@/hooks/use-do-next";
+describe("Later on a Presence row with a date", () => {
+  const now = new Date("2026-12-19T10:00:00Z");
+  it("says the date when it is sooner than 7 days, else 7 days", () => {
+    expect(laterWordOf({ key: "a:presence:holiday-hours", cls: "a", due: "2026-12-24T00:00:00.000Z" }, now)).toBe("before 24 Dec");
+    expect(laterToastOf({ key: "a:presence:holiday-hours", cls: "a", due: "2026-12-24T00:00:00.000Z" }, now)).toBe("Back before 24 Dec.");
+    expect(laterWordOf({ key: "a:presence:holiday-hours", cls: "a", due: "2027-01-24T00:00:00.000Z" }, now)).toBe("in 7 days");
+    expect(laterWordOf({ key: "a:presence:review:r", cls: "a", due: null }, now)).toBe("in 7 days");
+  });
+  it("is not used for other rows", () => expect(laterWordOf({ key: "a:approval:x", cls: "a", due: "2026-12-20T00:00:00.000Z" }, now)).toBe("tomorrow"));
+});
+describe("polling", () => {
+  it("the Presence list is not polled every minute (it reads every place's listing score); Home's is", () => {
+    expect(doNextPollMs("presence")).toBe(false);
+    expect(doNextPollMs("home")).toBe(60_000);
+    expect(doNextPollMs("content")).toBe(60_000);
   });
 });

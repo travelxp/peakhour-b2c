@@ -5,6 +5,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getDoNext, getHomeIdeas, getHomeSetup, postIdeasShown, setIdeaState, type DoNextJobWire, type DoNextView, type DoNextWire, type HomeIdeaWire, type IdeaReason, } from "@/lib/api/do-next";
 import { useAuth } from "@/providers/auth-provider";
 
+/** The header polls Home's list every minute. The Presence page's list reads every place's listing score, so it is read when the page opens and after an action, never on a timer. */
+export const doNextPollMs = (view: DoNextView): number | false => (view === "presence" ? false : 60_000);
+
 export const doNextKey = (businessId: string | undefined, view?: DoNextView) => (view ? (["do-next", businessId ?? "none", view] as const) : (["do-next", businessId ?? "none"] as const));
 
 export interface DoNext {
@@ -22,7 +25,7 @@ export interface DoNext {
  */
 export function useDoNext(view: DoNextView = "home", options: { enabled?: boolean } = {}): DoNext {
   const { business } = useAuth();
-  const q = useQuery({ queryKey: doNextKey(business?._id, view), queryFn: () => getDoNext(view), enabled: Boolean(business?._id) && (options.enabled ?? true), staleTime: 30_000, refetchInterval: 60_000 });
+  const q = useQuery({ queryKey: doNextKey(business?._id, view), queryFn: () => getDoNext(view), enabled: Boolean(business?._id) && (options.enabled ?? true), staleTime: 30_000, refetchInterval: doNextPollMs(view) });
   return {
     jobs: q.data?.jobs ?? [],
     total: q.data ? q.data.total : null,

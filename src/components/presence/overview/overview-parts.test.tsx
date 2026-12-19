@@ -7,7 +7,7 @@ const { DidCard, FigureTiles, PlaceSwitcher, ReputationCard, ShopsTable } = awai
 
 const kochi = { locationName: "locations/1", title: "Kochi" };
 const blr = { locationName: "locations/2", title: "Bengaluru" };
-const tot = (cur: number | null, o: Record<string, unknown> = {}) => ({ current: cur, prior: cur === null ? null : 100, days: { window: 28, current: cur === null ? 0 : 28, prior: 28 }, byShop: cur === null ? [] : [{ ...kochi, value: cur - 60 }, { ...blr, value: 60 }], left: [], missingDays: [], ...o });
+const tot = (cur: number | null, o: Record<string, unknown> = {}) => ({ change: { current: cur === null ? null : cur, notCompared: [] }, through: "b", current: cur, prior: cur === null ? null : 100, days: { window: 28, current: cur === null ? 0 : 28, prior: 28 }, byShop: cur === null ? [] : [{ ...kochi, value: cur - 60 }, { ...blr, value: 60 }], left: [], missingDays: [], ...o });
 const place = (p: typeof kochi, o: Record<string, unknown> = {}) => ({ ...p, rating: 4.4, ratedCount: 10, reviewsWaiting: 2, listingScore: 80, callsAndDirections: 50, needs: [], need: { level: "ok", text: "All good" }, ...o });
 const base = (o: Partial<PresenceOverviewResponse> = {}): PresenceOverviewResponse => ({
   state: "ready", network: { key: "n", label: "Net" }, window: { from: "a", to: "b", days: 28, prior: { from: "c", to: "d" } }, scope: "all",
