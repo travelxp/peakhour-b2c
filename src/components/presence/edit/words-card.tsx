@@ -9,7 +9,7 @@ import { useActionCost } from "@/components/dashboard/action-cost";
 import { CREDITS_KEY } from "@/hooks/use-credits";
 import { useEditCapabilities, usePresenceEditMutations, useSuggestDescription, useUncoveredWords } from "@/hooks/use-presence-edit";
 import { actionCostShort } from "@/lib/action-cost";
-import { errorWords, sentWords } from "@/lib/presence-edit";
+import { errorWords, sentState, sentWords } from "@/lib/presence-edit";
 import { preparedWords } from "@/lib/presence-extras";
 
 /**
@@ -101,7 +101,7 @@ export function WordsCard({ listingId, network, location, label }: { listingId: 
               onClick={() =>
                 m.propose.mutate(
                   { listingId, network, changes: [{ field: "description", value: text.trim() }] },
-                  { onSuccess: (r) => setDone(r.items.length && r.items.every((i) => ["approved", "applying", "submitted", "live"].includes(i.status)) ? sentWords(label) : preparedWords(caps.data?.can, label, r.notChecked.length === 0)) },
+                  { onSuccess: (r) => { const s = sentState(r.items); setDone(s.sent ? sentWords(label, s.held) : preparedWords(caps.data?.can, label, r.notChecked.length === 0)); } },
                 )
               }
             >

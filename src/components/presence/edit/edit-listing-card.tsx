@@ -10,7 +10,7 @@ import { HolidayOffersCard } from "@/components/presence/edit/holiday-offers-car
 import { useEditCapabilities, useListingChanges, usePresenceEditMutations } from "@/hooks/use-presence-edit";
 import { useListingQuery } from "@/hooks/use-presence-listing";
 import { fetchView, primaryEntry } from "@/lib/presence-panels";
-import { capabilityFor, drawnSections, errorWords, formAccess, preparedWords, requestedForm, sentWords, type EditField } from "@/lib/presence-edit";
+import { capabilityFor, drawnSections, errorWords, formAccess, preparedWords, requestedForm, sentState, sentWords, type EditField } from "@/lib/presence-edit";
 
 /** Another card asking for a field's form. A new object each time, so asking twice for one field opens it twice. */
 export type EditRequest = { field: string };
@@ -128,8 +128,8 @@ export function EditListingCard({
       {
         onSuccess: (r) => {
           setOpen(null);
-          const sent = r.items.length > 0 && r.items.every((i) => i.status === "approved" || i.status === "applying" || i.status === "submitted" || i.status === "live");
-          setNotice(sent ? sentWords(cap!.label) : preparedWords(r.notChecked.length, cap!, primaryEntry(listingQ.data)?.publishing));
+          const { sent, held } = sentState(r.items);
+          setNotice(sent ? sentWords(cap!.label, held) : preparedWords(r.notChecked.length, cap!, primaryEntry(listingQ.data)?.publishing));
         },
       },
     );

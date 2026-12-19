@@ -209,7 +209,8 @@ export function saveWords(can: { approve: boolean } | null | undefined, label: s
 }
 
 /** What a prepared change says next: an admin approves, so anyone else is told who. */
-export function preparedWords(can: { approve: boolean } | undefined, label: string, checked: boolean, sent = false): string {
+export function preparedWords(can: { approve: boolean } | undefined, label: string, checked: boolean, sent = false, held = false): string {
+  if (sent && held) return `Saved. It is sent as soon as sending to ${label} is switched on.`;
   if (sent) return `Saved and sent to ${label}. ${label} checks it, usually within a day. Nothing more to do.`;
   const head = checked ? "Your change is prepared and checked." : `Your change is prepared, but ${label} could not check it just now.`;
   return `${head} ${can?.approve ? "Review it below, then approve it." : "It is waiting below for an admin or owner to approve."}`;

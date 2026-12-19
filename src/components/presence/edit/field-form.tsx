@@ -29,6 +29,7 @@ import {
   type EditField,
   type NetworkCapability,
   type PhoneDraft,
+  heldValue,
 } from "@/lib/presence-edit";
 
 const DAY_NAMES: Record<string, string> = { mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday", fri: "Friday", sat: "Saturday", sun: "Sunday" };
@@ -54,7 +55,8 @@ export function FieldForm({ section, cap, listing, listingId, submitting, canSen
   const { field } = section;
   // The ONE warning under Save, drawn from the network's own declaration (never from its name), shown only after Save is pressed.
   const reverify = !!cap.reverifyFields?.includes(field);
-  const [confirming, setConfirming] = useState<unknown>(undefined);
+  // The value waiting for the second press, with the form as it was when it was built: an edit after the first press makes it stale, and it is dropped.
+  const [held, setConfirming] = useState<{ value: unknown; sig: string } | undefined>(undefined);
   const [message, setMessage] = useState<string | null>(null);
   // A value that would wipe a field is sent on the second press, after the note has been read.
   const [wipeSeen, setWipeSeen] = useState<string | null>(null);
@@ -79,6 +81,8 @@ export function FieldForm({ section, cap, listing, listingId, submitting, canSen
   // Categories are held by label on the listing (the network's id is not stored), so the form starts empty and a person picks from the list.
   const [extra, setExtra] = useState<CategoryOption[]>([]);
   const [primary, setPrimary] = useState<CategoryOption | null>(null);
+  const sig = JSON.stringify([hours, description, phones, days, website, closed, name, address, extra, primary]);
+  const confirming: unknown = heldValue(held, sig);
 
   function finish<T>(built: Built<T>) {
     if (!built.ok) return setMessage(built.message);
@@ -90,7 +94,7 @@ export function FieldForm({ section, cap, listing, listingId, submitting, canSen
     setMessage(null);
     // A name, main category or address may make the network ask for a new verification: say so once, after Save is pressed, then send on the second press.
     if (reverify && confirming === undefined) {
-      setConfirming(built.value);
+      setConfirming({ value: built.value, sig });
       return;
     }
     setConfirming(undefined);

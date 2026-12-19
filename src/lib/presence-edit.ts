@@ -125,7 +125,7 @@ export interface ChangeCardData {
   approvedBy?: { kind: "person"; userId: string | null; at: string | null } | { kind: "system"; at: string | null } | null;
   /** The one of five groups the Requests page files it under, and why it was not sent (the network's own reason where it gave one). */
   group?: RequestGroupId;
-  notSent?: "network_rejected" | "failed" | "blocked" | "expired" | "declined" | null;
+  notSent?: "network_rejected" | "failed" | "blocked" | "expired" | "declined" | "replaced" | null;
   groupReason?: string | null;
   /** This change may make the network ask for the listing to be verified again. */
   mayReverify?: boolean;
@@ -296,8 +296,24 @@ export function preparedWords(
 }
 
 /** What a person reads after Save sent a change in one step (an owner or admin). */
-export function sentWords(label: string): string {
+export function sentWords(label: string, held = false): string {
+  // A change approved while sending to the network is switched off is HELD: saved, not yet sent. Never "sent".
+  if (held) return `Saved. It is sent as soon as sending to ${label} is switched on.`;
   return `Saved and sent to ${label}. ${label} checks it, usually within a day. Nothing more to do.`;
+}
+
+/**
+ * The value waiting for the second press of Save (a field the network may ask to verify again), or undefined once the form has changed since the first press:
+ * a stale value is never sent, whatever the inputs now say.
+ */
+export function heldValue(held: { value: unknown; sig: string } | undefined, sig: string): unknown {
+  return held && held.sig === sig ? held.value : undefined;
+}
+
+/** Whether every returned change was approved in the same call (an owner or admin's Save), and whether any of them is held because sending is off. */
+export function sentState(items: ReadonlyArray<Pick<ChangeCardData, "status" | "held">>): { sent: boolean; held: boolean } {
+  const sent = items.length > 0 && items.every((i) => i.status === "approved" || i.status === "applying" || i.status === "submitted" || i.status === "live");
+  return { sent, held: sent && items.some((i) => !!i.held) };
 }
 
 // ── The one publishing status ────────────────────────────────────────────────

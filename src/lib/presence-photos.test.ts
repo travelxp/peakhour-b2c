@@ -159,14 +159,14 @@ describe("what a person may press", () => {
 describe("what a proposal answered is read, never assumed", () => {
   const row = (over: Record<string, unknown> = {}) => ({ id: "c1", status: "validated", reason: null, ...over }) as never;
   it("a checked row is prepared; a blocked row is blocked with its reason; a row the network could not check is not prepared", () => {
-    expect(outcomeOf({ items: [row()], notChecked: [] })).toEqual({ kind: "prepared", id: "c1", sent: false });
+    expect(outcomeOf({ items: [row()], notChecked: [] })).toEqual({ kind: "prepared", id: "c1", sent: false, held: false });
     expect(outcomeOf({ items: [row({ status: "blocked", reason: { code: "control_lost", message: "Suspended." } })], notChecked: [] })).toEqual({ kind: "blocked", message: "Suspended." });
     expect(outcomeOf({ items: [row({ status: "blocked" })], notChecked: [] })).toEqual({ kind: "blocked", message: "It was blocked." });
     expect(outcomeOf({ items: [row({ status: "proposed" })], notChecked: [{ id: "c1", message: "Try again in a moment." }] })).toEqual({ kind: "not_checked", message: "Try again in a moment." });
     expect(outcomeOf({ items: [], notChecked: [] })).toEqual({ kind: "blocked", message: "Nothing was prepared." });
   });
   it("another row's not-checked entry does not demote this one", () => {
-    expect(outcomeOf({ items: [row()], notChecked: [{ id: "other", message: "x" }] })).toEqual({ kind: "prepared", id: "c1", sent: false });
+    expect(outcomeOf({ items: [row()], notChecked: [{ id: "other", message: "x" }] })).toEqual({ kind: "prepared", id: "c1", sent: false, held: false });
   });
 });
 

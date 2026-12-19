@@ -216,16 +216,23 @@ export interface Batch {
   failed: Array<{ name: string; message: string }>;
   /** Stored but the network could not check them just now: waiting, but NOT counted as prepared. */
   notChecked: Array<{ name: string; message: string }>;
+  /** Approved in the same call (an owner or admin's Save): nothing is left to approve. `held` of them wait for sending to be switched on. */
+  sent?: number;
+  held?: number;
 }
 
 /**
  * Words for a batch, or null when there is nothing left to say. The "review and approve" line is for the changes of the batch that are STILL
  * open, says who approves, and goes once they settle; a photo that could not be prepared or checked stays named until the next batch.
  */
-export function batchSummary(batch: Batch | null, openIds: ReadonlySet<string>, can: Pick<Can, "approve"> | undefined): string | null {
+export function batchSummary(batch: Batch | null, openIds: ReadonlySet<string>, can: Pick<Can, "approve"> | undefined, label = "the network"): string | null {
   if (!batch) return null;
   const waiting = batch.prepared.filter((id) => openIds.has(id)).length;
   const parts: string[] = [];
+  const sent = batch.sent ?? 0;
+  const held = Math.min(batch.held ?? 0, sent);
+  if (sent - held > 0) parts.push(`${sent - held} ${sent - held === 1 ? "photo was" : "photos were"} saved and sent to ${label}. Nothing more to do.`);
+  if (held > 0) parts.push(`${held} ${held === 1 ? "photo is" : "photos are"} saved. ${held === 1 ? "It is" : "They are"} sent as soon as sending to ${label} is switched on.`);
   if (waiting > 0) {
     parts.push(`${waiting} ${waiting === 1 ? "photo is" : "photos are"} prepared below. ${can?.approve ? "Review each one, then approve it." : "An admin or owner has to approve each one."}`);
   }
@@ -239,8 +246,8 @@ export function batchSummary(batch: Batch | null, openIds: ReadonlySet<string>, 
 }
 
 /** What one proposal answered: prepared and checked, blocked by the checks (with the reason), or stored unchecked. NEVER "prepared" for the last two. */
-export function outcomeOf(r: { items: Array<Pick<ChangeCardData, "id" | "status" | "reason">>; notChecked: Array<{ id: string; message: string }> }):
-  | { kind: "prepared"; id: string; sent: boolean }
+export function outcomeOf(r: { items: Array<Pick<ChangeCardData, "id" | "status" | "reason"> & { held?: ChangeCardData["held"] }>; notChecked: Array<{ id: string; message: string }> }):
+  | { kind: "prepared"; id: string; sent: boolean; held: boolean }
   | { kind: "blocked"; message: string }
   | { kind: "not_checked"; message: string } {
   const row = r.items[0];
@@ -249,7 +256,8 @@ export function outcomeOf(r: { items: Array<Pick<ChangeCardData, "id" | "status"
   const unchecked = r.notChecked.find((n) => n.id === row.id);
   if (unchecked) return { kind: "not_checked", message: unchecked.message };
   // An owner or admin's Save approves in the same call: the row already says so.
-  return { kind: "prepared", id: row.id, sent: ["approved", "applying", "submitted", "live"].includes(row.status as string) };
+  const sent = ["approved", "applying", "submitted", "live"].includes(row.status as string);
+  return { kind: "prepared", id: row.id, sent, held: sent && !!(row as { held?: unknown }).held };
 }
 
 /** A photo change as lines for its before-and-after card. */
