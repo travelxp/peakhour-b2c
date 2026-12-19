@@ -10,6 +10,7 @@ vi.mock("@/hooks/use-needs-you", () => ({ useNeedsYou: () => needs }));
 vi.mock("@/hooks/use-do-next", () => ({ useDoNext: () => ({ total: needs.total, status: needs.status, jobs: [], failed: [], refetch: () => {} }) }));
 const support = { open: 0, waitingOnYou: 0 };
 vi.mock("@/hooks/use-support", () => ({ useSupportSummary: () => ({ data: support }) }));
+vi.mock("@/hooks/use-growth-setup", () => ({ useGrowthSetupLeft: () => 2 }));
 vi.mock("@/hooks/use-jobs", () => ({ useRunningJobCount: () => 0 }));
 vi.mock("@/hooks/use-connected-providers", () => ({ useConnectedProviders: () => ({ providers: undefined, isLoading: true, error: false }) }));
 vi.mock("@/components/dashboard/locked-nav-item", () => ({ LockedNavItem: ({ label }: { label: string }) => <li>locked:{label}</li> }));

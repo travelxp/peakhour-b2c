@@ -7,6 +7,7 @@ const h = vi.hoisted(() => ({
   summary: { data: undefined as unknown, isError: false, refetch: () => {} },
   lists: { data: undefined as unknown, isError: false, refetch: () => {} },
   preview: { data: undefined as unknown, isPending: false, mutate: () => {} },
+  refresh: { data: undefined as unknown, isPending: false, mutate: () => {} },
   role: "admin" as string | null,
 }));
 
@@ -24,10 +25,11 @@ vi.mock("@/hooks/use-customer-lists", () => ({
   useCustomerLists: () => h.lists,
   usePreviewCustomerList: () => h.preview,
   useSendCustomerList: () => ({ mutate: () => {}, isPending: false }),
+  useRefreshCustomerList: () => h.refresh,
 }));
 
 const { TrackingView } = await import("./tracking-view");
-const { CustomerListsCard, sendRefusal } = await import("./customer-lists-card");
+const { CustomerListsCard, sendRefusal, refreshLines, refreshRefusal } = await import("./customer-lists-card");
 const { PlacementPreviews, TiredLine } = await import("./creative-insights-panels");
 const { ApiError } = await import("@/lib/api");
 
@@ -108,6 +110,36 @@ describe("CustomerListsCard", () => {
     h.role = "admin";
     const admin = renderToStaticMarkup(<CustomerListsCard />);
     expect(admin).not.toContain("Only an owner or admin can do this.");
+  });
+  it("GH-C: Refresh now is a button for an admin, off with the reason for a viewer, and its result lists every channel", () => {
+    h.lists.data = { lists: [], platforms: [{ platform: "meta", available: true }] };
+    h.role = "admin";
+    expect(renderToStaticMarkup(<CustomerListsCard />)).toMatch(/data-testid="refresh-now"(?![^>]*disabled)/);
+    h.role = "viewer";
+    expect(renderToStaticMarkup(<CustomerListsCard />)).toMatch(/<button[^>]*disabled=""[^>]*data-testid="refresh-now"|<button[^>]*data-testid="refresh-now"[^>]*disabled=""/);
+    h.role = "admin";
+    h.refresh.data = { source: "store", channels: [{ platform: "meta", supported: true, status: "refreshed", created: false, added: 3, removed: 1, total: 40, excludedForConsent: 6 }, { platform: "linkedin", supported: false, reason: "Not built yet." }] };
+    const html = renderToStaticMarkup(<CustomerListsCard />);
+    expect(html).toContain('data-testid="refresh-result"');
+    expect(html).toContain("40 customers on it (3 added, 1 removed)");
+    expect(html).toContain("not available yet. Not built yet.");
+    h.refresh.data = undefined;
+  });
+  it("GH-C: a failed refresh says some channels may already have been updated, or uses the api's own sentence; one customer is singular", () => {
+    expect(refreshRefusal(new Error("x"))).toBe("We could not refresh the list. Some channels may already have been updated.");
+    expect(refreshRefusal(new ApiError("RATE_LIMITED", "A list was just refreshed. Give it a minute.", 429))).toBe("A list was just refreshed. Give it a minute.");
+    const one = refreshLines({ source: "store", channels: [{ platform: "meta", supported: true, status: "refreshed", created: true, added: 1, removed: 0, total: 1, excludedForConsent: 0 }] })[0];
+    expect(one).toContain("1 customer on it");
+    expect(refreshLines({ source: "store", channels: [{ platform: "meta", supported: true, status: "refreshed", created: false, added: 0, removed: 0, total: 2, excludedForConsent: 0 }] })[0]).toContain("2 customers on it");
+  });
+  it("GH-C: each refresh status is said in words; a channel that cannot take a list is never dropped", () => {
+    const one = (c: unknown) => refreshLines({ source: "store", channels: [c as never] })[0];
+    expect(one({ platform: "meta", supported: true, status: "emptied", removed: 9, excludedForConsent: 9 })).toMatch(/nobody agrees/);
+    expect(one({ platform: "meta", supported: true, status: "nothing_to_send", excludedForConsent: 0 })).toMatch(/nothing was sent/);
+    expect(one({ platform: "meta", supported: true, status: "busy", reason: "x" })).toMatch(/another refresh is running/);
+    expect(one({ platform: "meta", supported: true, status: "no_ad_account", reason: "Connect an ad account." })).toMatch(/not refreshed. Connect an ad account./);
+    expect(one({ platform: "meta", supported: true, status: "not_recorded", added: 0, removed: 0, total: 1, excludedForConsent: 0, reason: "r" })).toMatch(/could not be saved/);
+    expect(refreshLines({ source: "none", reason: "No store is connected.", channels: [] })).toEqual(["No store is connected."]);
   });
   it("a refusal is the api's own sentence, else one that says nothing was sent", () => {
     expect(sendRefusal(new ApiError("TERMS_NOT_ACCEPTED", "Accept the terms in your ad account first.", 409))).toBe("Accept the terms in your ad account first.");

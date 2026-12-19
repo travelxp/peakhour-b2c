@@ -8,7 +8,7 @@ import { deltaOf, type TileDelta } from "@/components/console/tile";
 
 export type FigureKey = "calls" | "directions" | "websiteClicks" | "views";
 export type NeedLevel = "urgent" | "high" | "ok";
-export type OverviewPart = "figures" | "reviews" | "score" | "changes" | "reputation" | "did" | "outcome" | "foundBy";
+export type OverviewPart = "figures" | "reviews" | "score" | "changes" | "reputation" | "did" | "outcome" | "foundBy" | "summary" | "words";
 
 export interface ShopRef {
   locationName: string;
@@ -27,6 +27,8 @@ export interface FigureTotal {
   byShop: Array<ShopRef & { value: number }>;
   left: ShopRef[];
   missingDays: Array<ShopRef & { missing: number }>;
+  /** Only on `views`: Maps and Search over the same days and shops as `current`. Null (or absent on an older api) when the whole window does not have the split. */
+  split?: { maps: number; search: number } | null;
 }
 
 export interface OverviewPlace extends ShopRef {
@@ -37,6 +39,11 @@ export interface OverviewPlace extends ShopRef {
   callsAndDirections: number | null;
   needs: Array<{ level: NeedLevel; text: string }>;
   need: { level: NeedLevel; text: string };
+}
+
+export interface OverviewTopic {
+  topic: string;
+  count: number;
 }
 
 export interface PresenceOverviewResponse {
@@ -52,15 +59,22 @@ export interface PresenceOverviewResponse {
   reviewsWaiting: number | null;
   reputation: { newReviews: number | null; replies: number | null; medianReplyMs: number | null; repliedWithinDay: { within: number; timed: number } | null } | null;
   did: {
-    repliesPublished: number;
-    repliesDrafted: number;
-    repliesByItself: number;
-    postsPublished: number;
-    holidayHoursPrepared: number;
-    spamMarked: number;
+    /** The four reply figures are null when the reviews summary could not be read; the three counts after them are null when their own read failed. */
+    repliesPublished: number | null;
+    repliesDrafted: number | null;
+    repliesByItself: number | null;
+    /** Saved replies used in the window; absent from an older answer. */
+    repliesFromSaved?: number | null;
+    postsPublished: number | null;
+    holidayHoursPrepared: number | null;
+    spamMarked: number | null;
     bestOutcome: { text: string; field: string | null } | null;
   } | null;
+  /** The commonest praise and complaint themes of the window (the reviews summary's). Null or absent: nothing to show. */
+  topics?: { praise: OverviewTopic[]; complaints: OverviewTopic[] } | null;
   foundBy: import("@/lib/presence-found-by").FoundByResponse | null;
+  /** "Words you do not show up for" (one shop only). Null or absent: nothing to show. */
+  uncoveredWords?: { month: string; terms: Array<{ term: string; searches: number; missing: string[] }> } | null;
   failed: OverviewPart[];
 }
 
@@ -86,12 +100,20 @@ const shopName = (s: ShopRef): string => s.title?.trim() || s.locationName;
 const dayWords = (d: string): string => new Date(`${d}T00:00:00.000Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 const count = (n: number): string => n.toLocaleString("en-US");
 
+/**
+ * The line under the Profile views tile. The split only when the api says the WHOLE window has it (it adds up to the total beside it); otherwise
+ * the fallback ("Search and Maps together" where the network declares the split, else the neutral words), never "Maps 0".
+ */
+export function viewsSplitLine(t: Pick<FigureTotal, "split">, fallback: string, formatNumber: (n: number) => string = count): string {
+  return t.split ? `Maps ${formatNumber(t.split.maps)} · Search ${formatNumber(t.split.search)}` : fallback;
+}
+
 /** "Kochi 182 · Bengaluru 62": the shops behind a total, the biggest first. Empty when only one shop is behind it. */
-export function shopsBehind(t: Pick<FigureTotal, "byShop">): string {
+export function shopsBehind(t: Pick<FigureTotal, "byShop">, formatNumber: (n: number) => string = count): string {
   if (t.byShop.length < 2) return "";
   return [...t.byShop]
     .sort((a, b) => b.value - a.value || shopName(a).localeCompare(shopName(b)))
-    .map((s) => `${shopName(s)} ${count(s.value)}`)
+    .map((s) => `${shopName(s)} ${formatNumber(s.value)}`)
     .join(" · ");
 }
 
@@ -143,20 +165,43 @@ export interface DidRow {
 /** "What Peakhour did": only what happened (a row with nothing to say is left out), in plain words. */
 export function didRows(d: NonNullable<PresenceOverviewResponse["did"]>, medianReplyMs: number | null): DidRow[] {
   const rows: DidRow[] = [];
-  const published = d.repliesPublished;
-  if (published > 0 || d.repliesDrafted > 0) {
-    const bits: string[] = [];
-    if (published > 0) bits.push(`${published} ${plural(published, "review reply was", "review replies were")} published`);
-    if (d.repliesByItself > 0) bits.push(`${d.repliesByItself} sent by itself`);
-    if (d.repliesDrafted > 0) bits.push(`${d.repliesDrafted} ${plural(d.repliesDrafted, "reply", "replies")} drafted for you to check`);
-    rows.push({ key: "replies", title: bits.join(", "), ...(medianReplyMs !== null ? { detail: `Median reply ${replyTimeWords(medianReplyMs)}` } : {}) });
+  // a null count is a read that failed: its row is left out (the card says so), never drawn as zero
+  const published = d.repliesPublished ?? 0;
+  const itself = d.repliesByItself ?? 0;
+  const drafted = d.repliesDrafted ?? 0;
+  if (published > 0 || drafted > 0) {
+    // always whole sentences: how many were published (with how they were sent in brackets), and how many drafts wait for a person
+    const parts: string[] = [];
+    if (published > 0) {
+      const how: string[] = [];
+      if (itself > 0) how.push(`${itself} sent by itself`);
+      if ((d.repliesFromSaved ?? 0) > 0) how.push(`${d.repliesFromSaved} from a saved reply`);
+      parts.push(`${published} ${plural(published, "review reply was", "review replies were")} published${how.length ? ` (${how.join(", ")})` : ""}`);
+    }
+    if (drafted > 0) parts.push(`${drafted} ${plural(drafted, "reply", "replies")} waiting for you to check`);
+    rows.push({ key: "replies", title: parts.join(", "), ...(medianReplyMs !== null ? { detail: `Median reply ${replyTimeWords(medianReplyMs)}` } : {}) });
   }
-  if (d.postsPublished > 0) rows.push({ key: "posts", title: `Published ${d.postsPublished} ${plural(d.postsPublished, "update", "updates")} on your profile` });
-  if (d.holidayHoursPrepared > 0) rows.push({ key: "holiday", title: `Prepared holiday hours ${d.holidayHoursPrepared === 1 ? "once" : `${d.holidayHoursPrepared} times`}` });
-  if (d.spamMarked > 0) rows.push({ key: "spam", title: `Marked ${d.spamMarked} ${plural(d.spamMarked, "review", "reviews")} as likely spam`, detail: "Only the network can remove it. Open it and press Report there." });
+  const posts = d.postsPublished ?? 0;
+  const holiday = d.holidayHoursPrepared ?? 0;
+  const spam = d.spamMarked ?? 0;
+  if (posts > 0) rows.push({ key: "posts", title: `Published ${posts} ${plural(posts, "update", "updates")} on your profile` });
+  if (holiday > 0) rows.push({ key: "holiday", title: `Prepared holiday hours ${holiday === 1 ? "once" : `${holiday} times`}` });
+  if (spam > 0) rows.push({ key: "spam", title: `Marked ${spam} ${plural(spam, "review", "reviews")} as likely spam`, detail: "Only the network can remove it. Open it and press Report there." });
   if (d.bestOutcome) rows.push({ key: "outcome", title: d.bestOutcome.text });
   return rows;
 }
+
+/** A Presence page link that keeps the place and the network this page is about (a link to Reviews or Listing from one shop must open THAT shop). */
+export function scopedHref(path: string, s: { location?: string | null | undefined; network?: string | null | undefined }, hash?: string): string {
+  const q = new URLSearchParams();
+  if (s.location) q.set("location", s.location);
+  if (s.network) q.set("network", s.network);
+  const qs = q.toString();
+  return `${path}${qs ? `?${qs}` : ""}${hash ? `#${hash}` : ""}`;
+}
+
+/** The place an answer is about, for links: the one shop's name, or none when it covers every shop. */
+export const answerScope = (o: Pick<PresenceOverviewResponse, "scope" | "places" | "network">): { location: string | undefined; network: string } => ({ location: o.scope === "place" ? o.places[0]?.locationName : undefined, network: o.network.key });
 
 /** "All 3 shops" in the switcher. */
 export const allShopsLabel = (n: number): string => `All ${n} shops`;

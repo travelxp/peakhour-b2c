@@ -251,6 +251,11 @@ export const SUB_COPY: Record<string, NavCopy> = {
     description: "What your ads earned, what they cost and what needs you.",
     aliases: ["Growth overview", "Get started"],
   },
+  "/dashboard/growth/get-started": {
+    label: "Get started",
+    description: "The steps left before Growth runs properly.",
+    aliases: ["Setup"],
+  },
   "/dashboard/growth/decisions": {
     label: "Decisions",
     description: "Changes Peakhour proposes. Approve, edit or decline each.",

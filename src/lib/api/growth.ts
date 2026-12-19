@@ -725,6 +725,12 @@ export interface AttributionSummary {
   notPlaced: number;
   waiting: number;
   creditedByChannel: Array<{ channel: string; count: number }>;
+  /** GH-attribution: of `credited`, orders from people who clicked ads on two channels (credited to the latest click). Optional so a page still reads an older api. */
+  multiChannel?: number;
+  /** Of `credited`, orders credited on a paid utm tag with no click id. */
+  byUtm?: number;
+  /** Per channel: does its reader supply a click time, so "latest click wins" can decide? */
+  latestWins?: Array<{ channel: string; latestWinsReady: boolean }>;
   reasons: Array<{ reason: string; count: number }>;
 }
 export type ClickCaptureState = "not_applicable" | "no_orders" | "too_early" | "capturing" | "none_seen";

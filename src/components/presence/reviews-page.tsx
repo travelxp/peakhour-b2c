@@ -4,7 +4,7 @@ import { useCallback, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
-import { EmptyState, ErrorState, LoadingState, NotAvailableYet } from "@/components/console/page-states";
+import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
 import { QueueSplit } from "@/components/console/queue-split";
 import { StatusPill, type StatusTone } from "@/components/console/status-pill";
 import { Toolbar } from "@/components/console/toolbar";
@@ -12,6 +12,7 @@ import { PresenceFrame } from "@/components/presence/presence-frame";
 import { PresenceReviewReply } from "@/components/presence/review-reply-card";
 import { ReviewPlacesCard } from "@/components/presence/review-places-card";
 import { ReviewKitCard } from "@/components/presence/review-kit-card";
+import { ReviewAskCard } from "@/components/presence/review-ask-card";
 import { ReviewPoster } from "@/components/presence/review-poster";
 import { FeatureGate } from "@/components/upgrade/feature-gate";
 import { useLocale } from "@/hooks/use-locale";
@@ -22,13 +23,6 @@ import { starsLabel } from "@/lib/presence-console";
 import { REVIEW_PLACES_QUERY_KEY } from "@/lib/review-places";
 import { reviewerLabel } from "@/lib/review-reply";
 import { REVIEW_SUMMARY_QUERY_KEY, ratingBars, summariesOf } from "@/lib/review-summary";
-
-/**
- * Why there is no "ask in the delivery email" switch. The "Your order has arrived" email is the store's own: Shopify gives apps no way
- * to change its wording, and Peakhour sends no delivery email of its own. A switch that changes nothing would be a lie, so the row says
- * what is missing. The review link above can be pasted into that email by hand.
- */
-export const DELIVERY_EMAIL_WHY = "Shopify does not let apps edit its \"Your order has arrived\" email, and Peakhour sends no delivery email of its own. Paste the review link above into that email in Shopify yourself";
 
 const REVIEW_QUEUE_KEY = ["presence-review-queue"] as const;
 
@@ -170,7 +164,7 @@ function Body({ scope }: { scope: PresenceScope }) {
         <RatingCard scope={scope} items={all} />
         <div id="get-more-reviews" className="flex flex-col gap-3">
           <ReviewKitCard location={scope.panelLocation} network={scope.panelNetwork} hideUnlessReady={!scope.listingOn} />
-          <NotAvailableYet title="Ask in the delivery email" what={DELIVERY_EMAIL_WHY} />
+          <ReviewAskCard />
         </div>
       </div>
     </>
