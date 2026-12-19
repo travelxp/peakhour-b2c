@@ -1,5 +1,6 @@
 "use client";
 
+import { StudioSteps } from "@/components/studio/studio-steps";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Heart } from "lucide-react";
@@ -179,8 +180,17 @@ function Detail({ item, groupSize, memory }: { item: ShortlistItem; groupSize: n
   );
 }
 
-/** The Shortlist (T2): previews you hearted, grouped by post, with the price on the page. */
+/** The Shortlist (T2): the step strip (step 4), then previews you hearted, grouped by post, with the price on the page. */
 export function ShortlistPage() {
+  return (
+    <div className="space-y-4">
+      <StudioSteps current={4} />
+      <ShortlistBody />
+    </div>
+  );
+}
+
+function ShortlistBody() {
   const q = useShortlist();
   const memoryQ = useMemory();
   const memory = useMemo(

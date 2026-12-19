@@ -3,6 +3,7 @@ import { ImageOff, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
 import { QueryError } from "@/components/dashboard/query-error";
 import { Switch } from "@/components/ui/switch";
@@ -14,7 +15,7 @@ import { QuoteBlock, useStudioNoPlan, type QuoteBlockState } from "@/components/
 import { RefusalNote } from "@/components/studio/refusal-note";
 import type { PostFormat } from "@/lib/api/creative";
 import type { PreviewCount } from "@/lib/api/creative-studio";
-import { countChoices, LINE_MAX, STUDIO_LANGUAGES, STUDIO_PATHS, type PlanBlock, type StudioRefusal } from "@/lib/studio-flow";
+import { countChoices, LINE_MAX, SCENE_MAX, STUDIO_LANGUAGES, STUDIO_PATHS, type PlanBlock, type StudioRefusal } from "@/lib/studio-flow";
 import { STUDIO_ROUTES } from "@/lib/studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { channelLabel } from "@/lib/studio-publish";
@@ -41,6 +42,8 @@ export interface BriefViewProps {
   kind: "image" | "words";
   products: BriefProduct[];
   line: string;
+  /** Picture only: what the picture should show. */
+  scene: string;
   linePlaceholder: string;
   language: string;
   format: PostFormat;
@@ -55,6 +58,8 @@ export interface BriefViewProps {
   /** Is making previews switched on? false = the designed coming-soon card replaces the price and the button. */
   previews: "on" | "coming_soon" | "unknown";
   block: PlanBlock | null;
+  /** The coming-soon card is because a plan with no product was refused as not released (the whole-picture step is off): it says so and points to a product. */
+  wholePictureSoon?: boolean;
   quote: { state: QuoteBlockState; peaks?: number; units?: number; free?: boolean; onRetry: () => void };
   left: number | null;
   canMake: boolean;
@@ -70,6 +75,7 @@ export interface BriefViewProps {
   /** Inside the Make page's detail pane: the price bar sits in the flow instead of fixed to the screen. */
   embedded?: boolean;
   onLine: (v: string) => void;
+  onScene: (v: string) => void;
   onLanguage: (v: string) => void;
   onFormat: (v: PostFormat) => void;
   onCount: (v: PreviewCount) => void;
@@ -244,7 +250,9 @@ export function BriefView(p: BriefViewProps) {
     );
   }
   const words = p.kind === "words";
-  const blockText = p.block?.kind === "no_photo" ? B.needsPhoto(p.block.title) : p.block?.kind === "no_product" ? B.needsProduct : null;
+  const blockText = p.block?.kind === "no_photo" ? B.needsPhoto(p.block.title) : p.block?.kind === "empty" ? (p.block.words ? B.needsLine : B.needsScene) : null;
+  // A press with no product is refused as "not released" while the whole-picture step is off: say so, and say what works now.
+  const noProduct = !words && !!p.wholePictureSoon && p.products.length === 0;
   const advanced = (
     <>
       <LanguageField value={p.language} onChange={p.onLanguage} />
@@ -288,18 +296,38 @@ export function BriefView(p: BriefViewProps) {
         {words && <p className="text-xs text-muted-foreground">{B.wordsPlan.hint}</p>}
       </section>
 
-      {/* 2. Products */}
+      {/* 2. What the picture shows (picture only): above the products and the line */}
+      {!words && (
+        <section className="space-y-1.5" data-slot="studio-brief-scene">
+          <Label htmlFor="studio-scene">{B.scene.label}</Label>
+          <Textarea
+            id="studio-scene"
+            value={p.scene}
+            maxLength={SCENE_MAX}
+            rows={3}
+            placeholder={B.scene.placeholder}
+            aria-describedby="studio-scene-hint"
+            onChange={(e) => p.onScene(e.target.value)}
+          />
+          <p id="studio-scene-hint" className="text-xs text-muted-foreground">
+            {p.products.length > 0 ? B.scene.hintProduct : B.scene.hintNone} {B.line.counter(p.scene.length, SCENE_MAX)}
+          </p>
+        </section>
+      )}
+
+      {/* 3. Products */}
       <section aria-labelledby="studio-products-label" className="space-y-2">
         <div className="flex items-center justify-between gap-2">
           <h2 id="studio-products-label" className="text-sm font-medium">
-            {B.products.label}
+            {words ? B.products.label : B.products.labelImage}
+            {!words && <span className="ms-2 text-xs font-normal text-muted-foreground">{B.products.optional}</span>}
           </h2>
           <Button type="button" variant="outline" size="sm" className="h-11 sm:h-8" onClick={p.onChangeProducts}>
-            {B.products.change}
+            {p.products.length === 0 && !words ? B.products.add : B.products.change}
           </Button>
         </div>
         {p.products.length === 0 ? (
-          <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">{B.products.none}</p>
+          <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">{words ? B.products.none : B.products.noneImage}</p>
         ) : (
           <ul className="space-y-2">
             {p.products.map((pr) => (
@@ -333,7 +361,7 @@ export function BriefView(p: BriefViewProps) {
         )}
       </section>
 
-      {/* 3. The line */}
+      {/* 4. The line */}
       <section className="space-y-1.5">
         <Label htmlFor="studio-line">{B.line.label}</Label>
         <Input
@@ -353,7 +381,7 @@ export function BriefView(p: BriefViewProps) {
       {/* Words only: the platform is chosen before the words are written */}
       {words && <PlatformField value={p.platform} platforms={p.platforms} onChange={p.onPlatform} onRetry={p.onRetryPlatforms} />}
 
-      {/* 4. Where it will go: the shape of the preview (a words-only post has no picture, so no shape) */}
+      {/* 5. Where it will go: the shape of the preview (a words-only post has no picture, so no shape) */}
       {!words && (
       <section aria-labelledby="studio-shape-label" className="space-y-1.5">
         <h2 id="studio-shape-label" className="text-sm font-medium">
@@ -412,8 +440,10 @@ export function BriefView(p: BriefViewProps) {
       {/* The price and the button: a sticky bar above the tab bar. Previews not available yet: the designed coming-soon card instead. */}
       {p.previews === "coming_soon" ? (
         <ComingSoon
-          title={words ? STUDIO_COPY.comingSoon.words.title : STUDIO_COPY.comingSoon.previews.title}
-          description={words ? STUDIO_COPY.comingSoon.words.description : STUDIO_COPY.comingSoon.previews.description}
+          title={words ? STUDIO_COPY.comingSoon.words.title : noProduct ? STUDIO_COPY.comingSoon.noProduct.title : STUDIO_COPY.comingSoon.previews.title}
+          description={
+            words ? STUDIO_COPY.comingSoon.words.description : noProduct ? STUDIO_COPY.comingSoon.noProduct.description : STUDIO_COPY.comingSoon.previews.description
+          }
           actions={
             <>
               <Button type="button" className="h-11" disabled={!!p.block || p.saving || !p.canMake} onClick={p.onSave}>

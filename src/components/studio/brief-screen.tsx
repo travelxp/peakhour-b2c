@@ -52,6 +52,8 @@ interface Form {
   /** Photos the merchant chose for a product, over the Library's. */
   photos: Record<string, { mediaId: string; url?: string }>;
   line: string;
+  /** Picture only: what the picture should show. */
+  scene: string;
   language: string;
   format: PostFormat;
   count: PreviewCount;
@@ -61,7 +63,7 @@ interface Form {
   platform: string | null;
 }
 
-const emptyForm = (kind: Form["kind"] = "image"): Form => ({ kind, productIds: [], titles: {}, photos: {}, line: "", language: "en", format: "feed", count: 4, noAiPeople: undefined, platform: null });
+const emptyForm = (kind: Form["kind"] = "image"): Form => ({ kind, productIds: [], titles: {}, photos: {}, line: "", scene: "", language: "en", format: "feed", count: 4, noAiPeople: undefined, platform: null });
 
 /**
  * The plan screen (UX spec S3). Where the plan comes from: `?idea=` (an idea of today), `?products=a,b` (a catalog row) or nothing (from
@@ -71,13 +73,25 @@ const emptyForm = (kind: Form["kind"] = "image"): Form => ({ kind, productIds: [
  * is asked of the saved plan. While previews are not available nothing is saved until "Save this plan" is pressed, so no plan piles up
  * for a screen nobody can use. The price is asked when the bar is on screen; the receipts go back on the press.
  */
-export function BriefScreen({ embeddedIdeaId, planIdea }: { embeddedIdeaId?: string; planIdea?: PlanIdea } = {}) {
+export function BriefScreen({
+  embeddedIdeaId,
+  planIdea,
+  startProductIds,
+  startBlank,
+}: {
+  embeddedIdeaId?: string;
+  planIdea?: PlanIdea;
+  /** Make's "A product" start: the products the merchant chose in step 1. */
+  startProductIds?: string[];
+  /** Make's "Start from scratch": a blank plan with the description box focused. */
+  startBlank?: boolean;
+} = {}) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
   // Embedded in Make (the idea picked in the list): the idea is the prop, and the address holds none of the plan (no `?c=`), so picking
   // another idea never reopens the last one's saved plan.
-  const embedded = embeddedIdeaId !== undefined || planIdea !== undefined;
+  const embedded = embeddedIdeaId !== undefined || planIdea !== undefined || startProductIds !== undefined || !!startBlank;
   const ideaId = embedded ? embeddedIdeaId : params.get("idea");
   const productsParam = embedded ? null : params.get("products");
   const kindParam = embedded ? null : params.get("kind");
@@ -142,6 +156,7 @@ export function BriefScreen({ embeddedIdeaId, planIdea }: { embeddedIdeaId?: str
         titles: {},
         photos: Object.fromEntries(v.brief.photoMediaIds.map((m, i) => [v.brief.productIds[i]!, { mediaId: m }])),
         line: v.brief.line,
+        scene: v.brief.scene ?? "",
         language: v.brief.language,
         format: v.brief.format,
         count: v.brief.count >= 2 && v.brief.count <= 6 ? (v.brief.count as PreviewCount) : 4,
@@ -177,9 +192,14 @@ export function BriefScreen({ embeddedIdeaId, planIdea }: { embeddedIdeaId?: str
       setInitialised(true);
       return;
     }
-    setForm({ ...emptyForm(kindParam === "words" ? "words" : "image"), productIds: (productsParam ?? "").split(",").filter(Boolean).slice(0, 3), ...(countParam === "2" || countParam === "6" ? { count: Number(countParam) as PreviewCount } : {}) });
+    setForm({ ...emptyForm(kindParam === "words" ? "words" : "image"), productIds: (startProductIds ?? (productsParam ?? "").split(",")).filter(Boolean).slice(0, 3), ...(countParam === "2" || countParam === "6" ? { count: Number(countParam) as PreviewCount } : {}) });
     setInitialised(true);
-  }, [initialised, savedId, saved.data, ideaId, ideas.data, productsParam, kindParam, countParam, planIdea]);
+  }, [initialised, savedId, saved.data, ideaId, ideas.data, productsParam, kindParam, countParam, planIdea, startProductIds]);
+
+  // "Start from scratch" on Make: the description box takes the focus once the blank plan is on screen.
+  useEffect(() => {
+    if (startBlank && initialised) document.getElementById("studio-scene")?.focus();
+  }, [startBlank, initialised]);
 
   // A saved plan that has moved on (previews were made) belongs on the creative page.
   useEffect(() => {
@@ -191,14 +211,22 @@ export function BriefScreen({ embeddedIdeaId, planIdea }: { embeddedIdeaId?: str
   const photoOf = (id: string) => form.photos[id]?.mediaId ?? libraryPhoto.get(id)?.photo?.mediaId;
   const hasPhoto = (id: string) => !!photoOf(id);
   const words = form.kind === "words";
-  // Words only never needs a photo: a product is all the plan asks for.
-  const block = words ? (form.productIds.length === 0 ? { kind: "no_product" as const } : null) : photoLookupDone || form.productIds.every(hasPhoto) ? planBlock({ productIds: form.productIds, hasPhoto, titleOf: (id) => titleOf(id) || "your product" }) : form.productIds.length === 0 ? { kind: "no_product" as const } : null;
+  // The plan must say something: a picture needs a product or a scene, words a product or a line. Words only never needs a photo. While the Library's photos are
+  // still being found, a plan with products waits (no block yet), as before.
+  const block =
+    words || photoLookupDone || form.productIds.every(hasPhoto)
+      ? planBlock({ words, productIds: form.productIds, scene: form.scene, line: form.line, hasPhoto, titleOf: (id) => titleOf(id) || "your product" })
+      : null;
 
+  // The plan holds something to make from (a product, or the scene or line): until then nothing is saved and the bar says what to add.
+  const saysSomething = form.productIds.length > 0 || (words ? form.line.trim() : form.scene.trim()) !== "";
   const body: BriefBody = {
     kind: form.kind,
     ...(planIdea ? { ideaId: planIdea.id, ideaKind: PLAN_IDEA_KIND } : idea ? { ideaId: idea.id, ideaKind: idea.kind } : {}),
     productIds: form.productIds,
     line: form.line.trim(),
+    // Picture only, and only when there is something: a create leaves an empty one off; a patch sends `""` to clear it (`scenePatch`).
+    ...(!words && form.scene.trim() ? { scene: form.scene.trim() } : {}),
     language: form.language,
     format: form.format,
     ...(!words && form.noAiPeople !== undefined ? { noAiPeople: form.noAiPeople } : {}),
@@ -209,6 +237,7 @@ export function BriefScreen({ embeddedIdeaId, planIdea }: { embeddedIdeaId?: str
   const snapshot = JSON.stringify(body);
   // The platform goes to a saved plan only when it differs from what the api holds (so an unrelated edit never re-sends it); taking it back to "Not sure yet" is sent as
   // null. A new plan carries it in the body, or leaves it off.
+  const scenePatch = words ? {} : { scene: form.scene.trim() };
   const platformPatch = words && form.platform !== serverPlatform ? { platform: form.platform } : {};
   // The platforms the words can be written for: the channels the business has connected.
   const connected = useConnectedChannels(words);
@@ -221,7 +250,7 @@ export function BriefScreen({ embeddedIdeaId, planIdea }: { embeddedIdeaId?: str
   // Words only follows the text writer's own switch, not the picture maker's.
   const switchedOn = words ? availability.capabilities.textAds === "on" : availability.capabilities.previews === "on";
   const previewsOn = availability.loading ? "unknown" : switchedOn && !releasedOff ? "on" : "coming_soon";
-  const syncable = initialised && !hydrated && !ideaGone && previewsOn === "on" && canMake && form.productIds.length > 0 && (words || photoLookupDone || !!creativeId);
+  const syncable = initialised && !hydrated && !ideaGone && previewsOn === "on" && canMake && saysSomething && (words || photoLookupDone || !!creativeId);
   /** The form holds something the api has not seen (being saved, waiting for the timer, or a save that failed). */
   const dirty = syncable && synced !== snapshot;
 
@@ -254,7 +283,7 @@ export function BriefScreen({ embeddedIdeaId, planIdea }: { embeddedIdeaId?: str
             const { kind: _kind, platform: _platform, ...rest } = body;
             void _kind;
             void _platform;
-            const r = await patch.mutateAsync({ ...rest, ...platformPatch } as BriefPatch);
+            const r = await patch.mutateAsync({ ...rest, ...scenePatch, ...platformPatch } as BriefPatch);
             setWarnings(r.warnings);
             setServerNoAi(r.brief.noAiPeople);
             setServerPlatform(r.brief.platform ?? null);
@@ -267,6 +296,9 @@ export function BriefScreen({ embeddedIdeaId, planIdea }: { embeddedIdeaId?: str
             router.replace(STUDIO_PATHS.creative(creativeId));
           } else if (isNotReleased(e)) {
             setReleasedOff(true);
+          } else if (e instanceof ApiError && (e.details as { reason?: string } | undefined)?.reason === "BRIEF_EMPTY") {
+            // The api says the plan holds nothing to make from: the bar already says what to add, so no generic error; the save waits for a change.
+            setFailedSnapshot(snapshot);
           } else {
             // The plan the api holds is still the old one: the price and the button stay off until a save works.
             setSaveFailed(true);
@@ -294,7 +326,7 @@ export function BriefScreen({ embeddedIdeaId, planIdea }: { embeddedIdeaId?: str
         const { kind: _kind, platform: _platform, ...rest } = body;
         void _kind;
         void _platform;
-        const r = await patch.mutateAsync({ ...rest, ...platformPatch } as BriefPatch);
+        const r = await patch.mutateAsync({ ...rest, ...scenePatch, ...platformPatch } as BriefPatch);
         setServerPlatform(r.brief.platform ?? null);
       } else {
         const r = await create.mutateAsync(body);
@@ -338,7 +370,7 @@ export function BriefScreen({ embeddedIdeaId, planIdea }: { embeddedIdeaId?: str
       {
         onSuccess: () => router.push(STUDIO_PATHS.creative(creativeId)),
         onError: (e) => {
-          const r = studioRefusal(e, words ? "Writing text ads" : "Making previews");
+          const r = studioRefusal(e, words ? "Writing text ads" : "Making previews", words);
           // Switched off while the merchant was here: the same designed card, no error and no toast.
           if (r.tone === "not_released") setReleasedOff(true);
           else setRefusal(r);
@@ -398,6 +430,8 @@ export function BriefScreen({ embeddedIdeaId, planIdea }: { embeddedIdeaId?: str
         kind={form.kind}
         products={products}
         line={form.line}
+        scene={form.scene}
+        wholePictureSoon={comingSoon && previewsOn === "on" && form.productIds.length === 0}
         linePlaceholder={linePlaceholder({ festival, productTitle: firstTitle })}
         language={form.language}
         format={form.format}
@@ -426,6 +460,7 @@ export function BriefScreen({ embeddedIdeaId, planIdea }: { embeddedIdeaId?: str
         brandNudge={brandEmpty}
         embedded={embedded}
         onLine={(line) => setForm((f) => ({ ...f, line }))}
+        onScene={(scene) => setForm((f) => ({ ...f, scene }))}
         onLanguage={(language) => setForm((f) => ({ ...f, language }))}
         onFormat={(format) => setForm((f) => ({ ...f, format }))}
         onCount={(count) => setForm((f) => ({ ...f, count }))}

@@ -1,5 +1,6 @@
 "use client";
 
+import { StudioSteps } from "@/components/studio/studio-steps";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -312,10 +313,19 @@ export function CreativeWorkspace({ id }: { id: string }) {
   };
 
   // Words only (S20): option cards instead of previews, with the same heart, Shortlist and hand-off. Its own switch, never the picture maker's.
-  if (view.kind === "words") return <WordsWorkspace view={view} />;
+  const steps = <StudioSteps current={3} allDone={view.status === "has_final" || view.finals.length > 0} />;
+  if (view.kind === "words") {
+    return (
+      <div className="space-y-4">
+        {steps}
+        <WordsWorkspace view={view} />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4" data-slot="studio-creative" data-phase={phase}>
+      {steps}
       <p role="status" aria-live="polite" className="sr-only">
         {announcement}
       </p>

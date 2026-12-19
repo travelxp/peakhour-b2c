@@ -21,6 +21,7 @@ const base = (over: Partial<BriefViewProps> = {}): BriefViewProps => ({
   kind: "image" as BriefViewProps["kind"],
   products: [{ id: "p1", title: "Silk saree", photoUrl: "https://x/p1.jpg", hasPhoto: true }],
   line: "",
+  scene: "",
   linePlaceholder: "Diwali offer on silk sarees",
   language: "en",
   format: "story",
@@ -40,6 +41,7 @@ const base = (over: Partial<BriefViewProps> = {}): BriefViewProps => ({
   starting: false,
   brandNudge: false,
   onLine: noop,
+  onScene: noop,
   onLanguage: noop,
   onFormat: noop,
   onCount: noop,
@@ -65,7 +67,7 @@ const makeButton = (html: string, label: string) => new RegExp(`<button[^>]*>${l
 describe("the plan (S3): the rows", () => {
   it("shows the plan with every row, the idea's placeholder and the sticky price bar", () => {
     const html = render();
-    for (const t of ["What we&#x27;re making", "Products", "What should the post say?", "Where it will go", "Options"]) expect(html).toContain(t);
+    for (const t of ["What we&#x27;re making", "Product in the picture", "What should the picture show?", "What should the post say?", "Where it will go", "Options"]) expect(html).toContain(t);
     expect(html).toContain("Silk saree");
     expect(html).toContain('placeholder="Diwali offer on silk sarees"');
     expect(html).toContain('data-slot="studio-brief-bar"');
@@ -202,9 +204,9 @@ describe("the plan: states", () => {
   });
 
   it("no product yet says so and keeps the button off", () => {
-    const html = render({ products: [], block: { kind: "no_product" } });
-    expect(html).toContain("No product chosen yet");
-    expect(html).toContain("Choose a product to start.");
+    const html = render({ products: [], block: { kind: "empty", words: false } });
+    expect(html).toContain("No product. Your picture will come from the description above.");
+    expect(html).toContain("Say what the picture should show, or add a product.");
     expect(makeButton(html, "Make 4 previews")).toContain('disabled=""');
   });
 
@@ -308,8 +310,48 @@ describe("the plan while previews are not available yet (spec 4.3)", () => {
     expect(render({ previews: "coming_soon", planSaved: true })).toContain("Plan saved. It&#x27;s waiting under Saved plans.");
   });
   it("Save this plan waits for a product and a photo", () => {
-    const blocked = render({ previews: "coming_soon", block: { kind: "no_product" } });
+    const blocked = render({ previews: "coming_soon", block: { kind: "empty", words: false } });
     expect(blocked).toMatch(/disabled=""[^>]*>Save this plan/);
+  });
+});
+
+describe("the scene field (SM)", () => {
+  const scene = (html: string) => html.match(/<textarea[^>]*id="studio-scene"[^>]*>/)?.[0];
+  it("is on a picture plan, above the products and the line, and not on a words plan", () => {
+    const html = render();
+    expect(html).toContain("What should the picture show?");
+    expect(html.indexOf("studio-scene")).toBeLessThan(html.indexOf("studio-products-label"));
+    expect(html.indexOf("studio-products-label")).toBeLessThan(html.indexOf('id="studio-line"'));
+    expect(render({ kind: "words" })).not.toContain("studio-scene");
+  });
+  it("is limited to 280 and counts what is typed", () => {
+    const html = render({ scene: "A wooden table" });
+    expect(scene(html)).toContain('maxLength="280"');
+    expect(html).toContain("14 of 280");
+  });
+  it("the hint follows whether a product is in the plan", () => {
+    expect(render()).toContain("The setting around your product, for example a wooden table in morning light. Optional.");
+    const none = render({ products: [], block: { kind: "empty", words: false } });
+    expect(none).toContain("Describe the whole picture. To show one of your products, add it below so we use its real photo.");
+    expect(none).not.toContain("The setting around your product");
+  });
+  it("marks products as optional on a picture and offers Add a product when there is none", () => {
+    const html = render({ products: [] });
+    expect(html).toContain("Product in the picture");
+    expect(html).toContain("Optional");
+    expect(html).toContain("Add a product");
+    const words = render({ kind: "words" });
+    expect(words).not.toContain("Product in the picture");
+    expect(words).toContain("Change products");
+  });
+  it("a words plan with nothing says so in its own words", () => {
+    expect(render({ kind: "words", products: [], block: { kind: "empty", words: true } })).toContain("Say what the post is about, or add a product.");
+  });
+  it("the coming-soon card for a press with no product points to a product", () => {
+    const html = render({ previews: "coming_soon", products: [], wholePictureSoon: true });
+    expect(html).toContain("Pictures from a description open soon. Add a product to make previews now.");
+    expect(render({ previews: "coming_soon", products: [], wholePictureSoon: false })).toContain("Previews are coming soon");
+    expect(render({ previews: "coming_soon", wholePictureSoon: true })).toContain("Previews are coming soon");
   });
 });
 
