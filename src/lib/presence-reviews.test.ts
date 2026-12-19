@@ -61,6 +61,7 @@ describe("lines", () => {
   it("every hold reason has words and an unknown one does not invent a cause", () => {
     for (const r of ["has_phone", "has_link", "has_email", "has_personal_detail", "offer", "promise", "too_long", "not_specific", "repeats_opening", "missing_detail", "reply_rejected", "send_failed"]) expect(heldWords(r)).not.toMatch(/read it first/);
     expect(heldWords("something_new")).toBe("Peakhour held it for you to read first.");
+    expect(heldWords("unverified")).toMatch(/Check it where the review is before sending it again/);
   });
 });
 

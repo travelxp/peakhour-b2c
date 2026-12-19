@@ -93,7 +93,7 @@ export function AutoReplyNote({ item, onSend, onEdit, disabled }: { item: QueueR
     );
   }
   // ready, or possibly sent (unconfirmed): the words and a Send button
-  const title = view === "unconfirmed" ? "Peakhour could not tell whether a thank-you went out" : a.heldReason === "did_not_go_through" ? "A thank-you did not go through" : "A thank-you is ready for you";
+  const title = view === "unconfirmed" ? "Peakhour could not tell whether a thank-you went out" : a.heldReason === "did_not_go_through" ? "A thank-you did not go through" : a.heldReason === "unverified" ? "Check before you send this thank-you again" : "A thank-you is ready for you";
   return (
     <div className="mt-2 rounded-md border border-primary/30 bg-primary/5 p-2 text-xs">
       <p className="font-medium">{title}</p>

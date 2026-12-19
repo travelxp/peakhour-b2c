@@ -164,6 +164,8 @@ export function heldWords(reason: string | undefined): string {
       return "It starts the way one of your last 20 replies did.";
     case "unconfirmed":
       return "Peakhour could not tell whether this was sent. Nothing will be sent again by itself.";
+    case "unverified":
+      return "Peakhour could not check whether this went out. Check it where the review is before sending it again.";
     case "did_not_go_through":
       return "It did not go through. Nothing was sent.";
     case "answered_by_person":
