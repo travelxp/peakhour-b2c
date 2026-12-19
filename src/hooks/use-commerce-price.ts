@@ -7,7 +7,7 @@ import type { ConsolePrice } from "@/components/console/price";
 
 /** Commerce acts whose rate-card row is not in the shared `ACTION_USE_CASES` table (that table is checked against the api's own copy). */
 const LOCAL_USE_CASES = {
-  /** "Check my stock": the paid AI diagnosis of stock health. */
+  /** "Explain my stock": the paid AI diagnosis of stock health. */
   inventoryDiagnosis: ["commerce.inventory.diagnosis"],
   /** One test message in "Try it as a shopper". */
   assistantPreview: ["commerce.assistant"],
