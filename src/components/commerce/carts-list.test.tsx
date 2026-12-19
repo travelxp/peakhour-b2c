@@ -51,6 +51,8 @@ describe("the carts list", () => {
   it("names each reminder's own delivery state", () => {
     expect(reminderPhrase({ step: 2, sentAt: "", status: "failed" })).toBe("Second reminder not delivered");
     expect(reminderPhrase({ step: 1, sentAt: "", status: null })).toBe("First reminder sent");
+    expect(reminderPhrase({ step: 1, sentAt: "", status: "queued" })).toBe("First reminder sending");
+    expect(reminderPhrase({ step: 2, sentAt: "", status: "skipped" })).toBe("Second reminder not sent");
   });
 });
 
@@ -66,6 +68,6 @@ describe("the message preview", () => {
   });
   it("says it is not set up rather than showing nothing", () => {
     preview.value = { isPending: false, isError: false, data: p({ available: false, body: null }) };
-    expect(renderToStaticMarkup(<CartMessagePreview />)).toContain("not set up yet");
+    expect(renderToStaticMarkup(<CartMessagePreview />)).toContain("A sample.");
   });
 });

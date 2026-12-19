@@ -267,6 +267,13 @@ export const OUTCOME_TONE: Record<CartOutcome, "ok" | "info" | "med" | "high"> =
 /** "First reminder read", "Second reminder sent": one phrase per reminder, from the message's own delivery state. */
 export function reminderPhrase(r: CartReminder): string {
   const which = r.step === 1 ? "First" : "Second";
-  const state = r.status === "read" ? "read" : r.status === "delivered" ? "delivered" : r.status === "failed" ? "not delivered" : "sent";
+  const state =
+    r.status === "read" ? "read"
+    : r.status === "delivered" ? "delivered"
+    : r.status === "failed" ? "not delivered"
+    : r.status === "queued" ? "sending"
+    : r.status === "skipped" ? "not sent"
+    : r.status === "sent" || r.status === null ? "sent"
+    : "not sent";
   return `${which} reminder ${state}`;
 }

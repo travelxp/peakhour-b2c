@@ -61,7 +61,7 @@ export function CartMessagePreview() {
   if (q.isPending) return <LoadingState shape="list" label="Loading the message" />;
   if (q.isError || !q.data) return <ErrorState what="the reminder message" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
   const p = q.data;
-  if (!p.available) return <p className="text-sm text-muted-foreground">The cart reminder message is not set up yet, so there is nothing to preview.</p>;
+  if (!p.available) return <p className="text-sm text-muted-foreground">{p.note}</p>;
   return (
     <div className="flex flex-col gap-1.5" data-cart-preview="ready">
       <div className="max-w-sm rounded-lg border bg-muted/40 p-3 text-sm">
@@ -70,8 +70,8 @@ export function CartMessagePreview() {
         {p.footer && <p className="mt-2 text-micro text-muted-foreground">{p.footer}</p>}
         {p.buttons.length > 0 && (
           <div className="mt-2 flex flex-wrap gap-1.5">
-            {p.buttons.map((b) => (
-              <span key={b} className="rounded-md border bg-background px-2 py-0.5 text-micro font-medium">{b}</span>
+            {p.buttons.map((b, i) => (
+              <span key={`${i}-${b}`} className="rounded-md border bg-background px-2 py-0.5 text-micro font-medium">{b}</span>
             ))}
           </div>
         )}

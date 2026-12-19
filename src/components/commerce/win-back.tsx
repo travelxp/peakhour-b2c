@@ -19,7 +19,7 @@ import { CartMessagePreview, CartsList } from "@/components/commerce/carts-list"
 import { CommerceGate } from "@/components/commerce/commerce-states";
 import { StoreRequired } from "@/components/commerce/store-required";
 import { useSaveWaSettings, useWaOverview } from "@/hooks/use-wa-marketing";
-import { CART_INTRO, CART_STOP_NOTE, FEES_NOTE, moneyMinor, readinessCopy, winBackPatch, type WaOverview } from "@/lib/wa-marketing";
+import { CART_INTRO, FEES_NOTE, moneyMinor, readinessCopy, winBackPatch, type WaOverview } from "@/lib/wa-marketing";
 import { rateOf } from "@/lib/commerce-console";
 import { useLocale } from "@/hooks/use-locale";
 
@@ -144,7 +144,6 @@ export function WinBackView({ data }: { data: WaOverview }) {
         <div className="flex flex-col gap-1.5">
           <h3 className="text-sm font-semibold">The message shoppers get</h3>
           <CartMessagePreview />
-          <span className="text-micro text-muted-foreground">{CART_STOP_NOTE}</span>
         </div>
         <p className="text-micro text-muted-foreground">This limit counts cart reminders and promo messages together. {FEES_NOTE}</p>
         {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
