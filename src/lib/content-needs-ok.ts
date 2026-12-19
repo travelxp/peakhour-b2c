@@ -161,6 +161,12 @@ export function errorWords(err: unknown, zone: string): string {
   }
 }
 
+/** Whether an approve's undo window is still open: the api answers `undoUntil` = now when there is none (a newsletter batch). */
+export const undoWindowOpen = (undoUntil: string | null | undefined, now: number = Date.now()): boolean => {
+  const t = undoUntil ? Date.parse(undoUntil) : NaN;
+  return Number.isFinite(t) && t > now;
+};
+
 export const errorCode = (err: unknown): string | null => (err && typeof err === "object" && "code" in err ? String((err as { code: unknown }).code) : null);
 
 /* ---- editing the cached list ---- */

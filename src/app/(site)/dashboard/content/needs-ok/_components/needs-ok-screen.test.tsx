@@ -273,6 +273,18 @@ describe("approve", () => {
     expect(h.post).toHaveBeenCalledWith("/v1/content/needs-ok/batch/b1/undo-approve");
   });
 
+  it("offers no Undo when the api says there is no undo window (a newsletter batch answers undoUntil = now)", async () => {
+    serve(queue([hamper]));
+    h.post.mockResolvedValue({ scheduled: [{ channel: "instagram", at: "2099-12-03T13:30:00.000Z", itemId: "s1" }], undoUntil: new Date(Date.now() - 1).toISOString() });
+    await mount();
+    await click(button(/^Approve 1 post$/));
+    await click(button(/^Approve and schedule/));
+    await flush();
+    const toast = document.querySelector('[data-slot="needs-ok-toast"]')!;
+    expect(toast.textContent).toContain("1 post scheduled. It is on Calendar now.");
+    expect([...toast.querySelectorAll("button")].some((b) => b.textContent === "Undo")).toBe(false);
+  });
+
   it("closes the confirm on Escape and puts focus back on Approve", async () => {
     serve(queue([hamper]));
     await mount();

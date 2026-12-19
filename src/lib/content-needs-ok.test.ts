@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { InfiniteData } from "@tanstack/react-query";
 import type { NeedsOkQueue } from "@/hooks/use-needs-ok";
-import { approveBlock, autoWriteSummary, channelChips, dropRow, effectiveAt, errorWords, goesOutLine, patchChannel, patchRow, queueRows, rowsForChannel, timeProblem, whenLabel } from "./content-needs-ok";
+import { approveBlock, autoWriteSummary, channelChips, dropRow, effectiveAt, errorWords, goesOutLine, patchChannel, patchRow, queueRows, rowsForChannel, timeProblem, undoWindowOpen, whenLabel } from "./content-needs-ok";
 import { channel, queue, row } from "./content-needs-ok.fixtures";
 
 const ZONE = "Asia/Kolkata";
@@ -102,5 +102,19 @@ describe("the Automatic writing summary", () => {
   it("never fails when the api has no per-channel modes yet", () => {
     expect(autoWriteSummary(undefined)).toBe("Choose in Settings › Autonomy");
     expect(autoWriteSummary([])).toBe("No channel is connected yet");
+  });
+});
+
+describe("the approve's undo window", () => {
+  const now = Date.parse("2026-12-03T10:00:00.000Z");
+  it("is open only while undoUntil is still ahead", () => {
+    expect(undoWindowOpen("2026-12-03T10:00:15.000Z", now)).toBe(true);
+    expect(undoWindowOpen("2026-12-03T10:00:00.000Z", now)).toBe(false); // a newsletter batch: undoUntil = now
+    expect(undoWindowOpen("2026-12-03T09:59:59.000Z", now)).toBe(false);
+  });
+  it("is closed when the answer has no usable time", () => {
+    expect(undoWindowOpen(undefined, now)).toBe(false);
+    expect(undoWindowOpen(null, now)).toBe(false);
+    expect(undoWindowOpen("x", now)).toBe(false);
   });
 });
