@@ -18,6 +18,8 @@ import { CREDITS_KEY } from "@/hooks/use-credits";
 import { toastUnhandledApiError } from "@/lib/toast-errors";
 import { canOfferDraft, draftButton, DRAFT_SAVED_NOTE } from "@/lib/review-kit";
 import { useLocale } from "@/hooks/use-locale";
+import { AutoReplyNote, ReviewBadges, SavedReplyChips, SpamActions } from "@/components/presence/review-card-extras";
+import type { QueueReview } from "@/lib/presence-reviews";
 import {
   checkReplyText,
   cap,
@@ -122,7 +124,9 @@ function OutcomeNote({
   );
 }
 
-export function PresenceReviewReply({ item, onChanged }: { item: InboxItem; onChanged: () => void }) {
+export function PresenceReviewReply({ item, onChanged }: { item: InboxItem | QueueReview; onChanged: () => void }) {
+  // the queue adds the place, triage, Support link and auto reply; an older caller passes a plain inbox row and gets the card without them
+  const queued = "support" in item ? item : null;
   const { formatDate } = useLocale();
   const state = composerStateFor(item);
   // ★THE NETWORK'S WORDS AND CAP ARE THE ADAPTER'S (PE-R), served on the row: this card names no network and counts to no number of its own.
@@ -281,6 +285,7 @@ export function PresenceReviewReply({ item, onChanged }: { item: InboxItem; onCh
               and never rendered the field carrying the name. */}
           <p className="truncate text-sm font-medium">{reviewerLabel(item)}</p>
           {item.body && <p className="whitespace-pre-wrap text-xs text-muted-foreground">{item.body}</p>}
+          {queued ? <ReviewBadges item={queued} /> : null}
         </div>
         {item.status !== "resolved" && item.status !== "closed" && (
           <Button
@@ -294,6 +299,8 @@ export function PresenceReviewReply({ item, onChanged }: { item: InboxItem; onCh
           </Button>
         )}
       </div>
+
+      {queued ? <AutoReplyNote item={queued} disabled={sending} onUse={(words) => { if (!insert(words)) toast.error("The thank-you doesn't fit. Shorten your reply first."); }} /> : null}
 
       {/* The reply on the listing, or waiting for the network's check. */}
       {state.published && (
@@ -368,6 +375,7 @@ export function PresenceReviewReply({ item, onChanged }: { item: InboxItem; onCh
                 Use the suggested reply
               </Button>
             )}
+            {queued ? <SavedReplyChips item={queued} disabled={sending} onFill={insert} /> : null}
             <SavedReplyPicker
               channel={item.source}
               draft={text}
@@ -418,6 +426,7 @@ export function PresenceReviewReply({ item, onChanged }: { item: InboxItem; onCh
           )}
         </div>
       )}
+      {queued && !state.published ? <SpamActions item={queued} onChanged={onChanged} /> : null}
       <ConfirmAction
         open={confirming}
         onOpenChange={setConfirming}

@@ -17,12 +17,10 @@ import { FeatureGate } from "@/components/upgrade/feature-gate";
 import { useLocale } from "@/hooks/use-locale";
 import type { PresenceScope } from "@/hooks/use-presence-scope";
 import { presenceApi } from "@/lib/api/presence";
-import type { InboxItem } from "@/lib/api/inbox";
-import { inboxReviewsQuery } from "@/lib/nav-queries";
-import { reviewCounts, reviewMatches, starsLabel, type ReviewChip } from "@/lib/presence-console";
-import { REVIEW_PAGE_LIMIT } from "@/lib/review-page-limit";
+import { REVIEW_CHIPS, URGENCY_NOTE, groupCounts, headingFor, triagePills, type QueueReview, type ReviewFilter } from "@/lib/presence-reviews";
+import { starsLabel } from "@/lib/presence-console";
 import { REVIEW_PLACES_QUERY_KEY } from "@/lib/review-places";
-import { needsAnswer, reviewQueueOrder, reviewerLabel, reviewsAreTruncated } from "@/lib/review-reply";
+import { reviewerLabel } from "@/lib/review-reply";
 import { REVIEW_SUMMARY_QUERY_KEY, ratingBars, summariesOf } from "@/lib/review-summary";
 
 /**
@@ -32,25 +30,20 @@ import { REVIEW_SUMMARY_QUERY_KEY, ratingBars, summariesOf } from "@/lib/review-
  */
 export const DELIVERY_EMAIL_WHY = "Shopify does not let apps edit its \"Your order has arrived\" email, and Peakhour sends no delivery email of its own. Paste the review link above into that email in Shopify yourself";
 
-const CHIPS: Array<{ key: ReviewChip; label: string }> = [
-  { key: "waiting", label: "Waiting on you" },
-  { key: "replied", label: "Replied" },
-  { key: "low", label: "1–3 stars" },
-  { key: "all", label: "All" },
-];
+const REVIEW_QUEUE_KEY = ["presence-review-queue"] as const;
 
 function tone(rating: number | undefined): StatusTone {
   return typeof rating !== "number" ? "med" : rating <= 2 ? "crit" : rating === 3 ? "med" : "ok";
 }
 
-function useFilter(): [ReviewChip, (k: ReviewChip) => void] {
+function useFilter(): [ReviewFilter, (k: ReviewFilter) => void] {
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname() ?? "";
   const raw = params?.get("filter");
-  const value: ReviewChip = CHIPS.some((c) => c.key === raw) ? (raw as ReviewChip) : "waiting";
+  const value: ReviewFilter = REVIEW_CHIPS.some((c) => c.key === raw) ? (raw as ReviewFilter) : "waiting";
   const set = useCallback(
-    (k: ReviewChip) => {
+    (k: ReviewFilter) => {
       const p = new URLSearchParams(params?.toString() ?? "");
       p.set("filter", k);
       p.delete("item");
@@ -61,7 +54,7 @@ function useFilter(): [ReviewChip, (k: ReviewChip) => void] {
   return [value, set];
 }
 
-function RatingCard({ scope, items }: { scope: PresenceScope; items: InboxItem[] }) {
+function RatingCard({ scope, items }: { scope: PresenceScope; items: QueueReview[] }) {
   const q = useQuery({
     queryKey: [...REVIEW_SUMMARY_QUERY_KEY, scope.panelLocation ?? "all", scope.panelNetwork ?? "default"],
     queryFn: () => presenceApi.reviewSummary(undefined, scope.panelLocation, scope.panelNetwork),
@@ -106,15 +99,26 @@ function RatingCard({ scope, items }: { scope: PresenceScope; items: InboxItem[]
 
 function Body({ scope }: { scope: PresenceScope }) {
   const qc = useQueryClient();
-  const q = useQuery(inboxReviewsQuery);
   const [filter, setFilter] = useFilter();
+  // ★ONE READ: the api groups, orders (most urgent first), counts and names each review's place. This page draws what it is told.
+  const q = useQuery({
+    queryKey: [...REVIEW_QUEUE_KEY, filter, scope.panelLocation ?? "all", scope.panelNetwork ?? "default"],
+    queryFn: () => presenceApi.reviewQueue(filter, scope.panelLocation, scope.panelNetwork),
+    staleTime: 30_000,
+  });
   const [search, setSearch] = useState("");
+  const [showReplied, setShowReplied] = useState(false);
   const { formatDate } = useLocale();
-  const all = useMemo(() => reviewQueueOrder(q.data?.items ?? []), [q.data]);
-  const counts = reviewCounts(all);
+  const all = useMemo(() => q.data?.items ?? [], [q.data]);
+  const counts = q.data?.counts;
   const term = search.trim().toLowerCase();
-  const shown = all.filter((i) => reviewMatches(filter, i) && (!term || `${reviewerLabel(i)} ${i.body ?? ""}`.toLowerCase().includes(term)));
+  const matched = all.filter((i) => !term || `${reviewerLabel(i)} ${i.body ?? ""} ${i.place?.name ?? ""}`.toLowerCase().includes(term));
+  // Replied reviews are folded under "All" until asked for; on the Replied chip they are the list.
+  const folded = filter === "all" && !showReplied ? matched.filter((i) => i.group === "replied").length : 0;
+  const shown = folded > 0 ? matched.filter((i) => i.group !== "replied") : matched;
+  const perGroup = groupCounts(matched);
   const onChanged = () => {
+    void qc.invalidateQueries({ queryKey: REVIEW_QUEUE_KEY });
     void qc.invalidateQueries({ queryKey: ["inbox-reviews"] });
     void qc.invalidateQueries({ queryKey: REVIEW_SUMMARY_QUERY_KEY });
     void qc.invalidateQueries({ queryKey: REVIEW_PLACES_QUERY_KEY });
@@ -122,20 +126,23 @@ function Body({ scope }: { scope: PresenceScope }) {
 
   return (
     <>
-      <Toolbar chips={CHIPS.map((c) => ({ key: c.key, label: c.label, count: q.data ? counts[c.key] : undefined }))} value={filter} onChange={(k) => setFilter(k as ReviewChip)} search={{ value: search, onChange: setSearch, placeholder: "Search reviews…" }} />
+      <Toolbar chips={REVIEW_CHIPS.map((c) => ({ key: c.key, label: c.label, count: counts?.[c.key] }))} value={filter} onChange={(k) => setFilter(k as ReviewFilter)} search={{ value: search, onChange: setSearch, placeholder: "Search reviews…" }} />
+      <p className="text-micro text-muted-foreground">{URGENCY_NOTE}</p>
       {q.isError ? (
         <ErrorState what="your reviews" reason="This is a problem loading the list, not an empty queue." onRetry={() => void q.refetch()} />
       ) : q.isPending ? (
         <LoadingState shape="split" label="Loading reviews" />
-      ) : all.length === 0 ? (
-        <EmptyState title="No reviews have reached Peakhour yet" text="Once reviews arrive, each one lands here, worst first, with a reply you can draft and publish. That says nothing about how many reviews you have." />
-      ) : shown.length === 0 ? (
+      ) : all.length === 0 && filter === "all" ? (
+        <EmptyState title="No reviews have reached Peakhour yet" text="Once reviews arrive, each one lands here, most urgent first, with a reply you can draft and publish. That says nothing about how many reviews you have." />
+      ) : shown.length === 0 && folded === 0 ? (
         <EmptyState title={filter === "waiting" ? "No review is waiting on you" : "No review matches"} text={filter === "waiting" ? "Every review that has reached Peakhour has a reply or is marked Done." : "Try another filter or clear the search."} />
       ) : (
         <QueueSplit
           listLabel="Reviews"
           items={shown}
           itemKey={(i) => i._id}
+          groupHeading={(_, index) => headingFor(shown, index, perGroup)}
+          listFooter={folded > 0 ? <Button variant="outline" size="sm" className="mt-2 w-full" onClick={() => setShowReplied(true)}>{`Show ${folded} replied`}</Button> : undefined}
           renderItem={(i) => (
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span className="flex flex-wrap items-center gap-1.5 font-medium">
@@ -143,13 +150,16 @@ function Body({ scope }: { scope: PresenceScope }) {
                 <span className="ml-auto text-micro font-normal text-muted-foreground">{formatDate(i.createdAt)}</span>
               </span>
               <span className="line-clamp-2 text-muted-foreground">{i.body || "A star rating with no comment."}</span>
-              <span className="text-micro text-muted-foreground">{needsAnswer(i) ? "Waiting on you" : "Replied or done"}</span>
+              <span className="flex flex-wrap items-center gap-1 text-micro text-muted-foreground">
+                {i.place ? <span>{i.place.name}</span> : null}
+                {triagePills(i).map((p) => <StatusPill key={p.key} tone={p.tone}>{p.text}</StatusPill>)}
+              </span>
             </span>
           )}
           renderDetail={(i) => <PresenceReviewReply key={i._id} item={i} onChanged={onChanged} />}
         />
       )}
-      {reviewsAreTruncated(q.data?.items) ? <p className="text-micro text-muted-foreground">Showing your {REVIEW_PAGE_LIMIT} most recent reviews. Answer these and older ones come into view.</p> : null}
+      {q.data?.truncated ? <p className="text-micro text-muted-foreground">Showing the reviews that need you most. Answer these and more come into view.</p> : null}
       {scope.switcher ? <ReviewPlacesCard network={scope.panelNetwork} label={scope.fallbackLabel} onPick={(place) => scope.chooseLocation(place)} /> : null}
       <div className="grid items-start gap-3.5 lg:grid-cols-2">
         <RatingCard scope={scope} items={all} />
@@ -175,7 +185,7 @@ export function ReviewsPage() {
   return (
     <PresenceFrame
       title="Reviews"
-      listingNote="The rating and review requests below are for this listing. The review list covers every location, because a review does not say which listing it was left on."
+      listingNote="The rating and review requests below are for this listing. The review list covers every place, and each review names its place."
       description="Your reviews, answered here. Publishing a reply is public, so it asks first."
       actions={
         <Button variant="outline" onClick={() => document.getElementById("get-more-reviews")?.scrollIntoView({ behavior: "smooth" })}>
