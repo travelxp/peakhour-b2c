@@ -141,6 +141,11 @@ export function FirstRunScreen() {
     setTypedShares(undefined);
     setGoalAnswers({});
     setTicked(undefined);
+    // the campaigns were given to lines of the old draft
+    setCampaignPicks({});
+    // a ceiling taken from the old proposal is not the new one: it goes back to the default rather than staying as if confirmed
+    const was = draft ? proposedCeiling(draft)?.amount : undefined;
+    if (was !== undefined && parseAmount(typedCeiling ?? "") === was) setTypedCeiling(undefined);
   };
   const suggestedZone = draft && "absent" in draft.timeZone ? (draft.timeZone.suggested ?? "") : "";
 
@@ -266,11 +271,11 @@ export interface FirstRunViewProps {
   onZone: (tz: string) => void;
   onSaveZone: () => void;
   onSend: () => void;
-  /** PL-3: the "What do you sell?" answers; absent in a view with no lines to ask about. */
   /** GH-E: the starting plan's two questions and the ceiling proposal's "use it"; absent in a view whose draft has no starting plan. */
   onBusinessType?: (t: BusinessType) => void;
   onWantMore?: (w: WantMore) => void;
   onUseCeiling?: (amount: number) => void;
+  /** PL-3: the "What do you sell?" answers; absent in a view with no lines to ask about. */
   onToggleLine?: (lineId: string, on: boolean) => void;
   onLineOffer?: (lineId: string, offerKey: string) => void;
   onLineFocus?: (lineId: string, label: string | undefined) => void;
@@ -573,6 +578,8 @@ const TYPE_LABEL: Record<BusinessType, string> = {
 function StartingPlanCard({ draft, plan, p }: { draft: FirstRunDraftResponse; plan: NonNullable<FirstRunDraftResponse["startingPlan"]>; p: FirstRunViewProps }) {
   const type = shownBusinessType(draft, p.answers) ?? plan.businessType.value;
   const want = p.answers.wantMore ?? plan.wantMore.selected;
+  // With "What do you sell?" lines the goals come from the ticked lines (the api drafts them from the catalog, not from this answer), so the want-more question and goal are not asked.
+  const linesMode = (draft.lines ?? []).length > 0;
   const proposal = proposedCeiling(draft);
   const typed = parseAmount(p.answers.ceiling);
   const currency = proposal?.currency ?? draft.currency ?? "";
@@ -599,6 +606,7 @@ function StartingPlanCard({ draft, plan, p }: { draft: FirstRunDraftResponse; pl
           {plan.askBusinessType ? <p className="text-xs text-muted-foreground">We think {TYPE_LABEL[plan.businessType.value].toLowerCase()}: {plan.businessType.basis.join(" ")} Change it if that is wrong.</p> : null}
         </fieldset>
 
+        {linesMode ? null : (
         <fieldset className="grid gap-2">
           <legend className={LEGEND}>What do you want more of?</legend>
           <div className="flex flex-wrap gap-2">
@@ -610,7 +618,9 @@ function StartingPlanCard({ draft, plan, p }: { draft: FirstRunDraftResponse; pl
           </div>
           {plan.wantMore.default ? <p className="text-xs text-muted-foreground">Starting with what businesses like yours usually want first. Pick another if that is not you.</p> : null}
         </fieldset>
+        )}
 
+        {linesMode ? null : (
         <div className="grid gap-1.5">
           <span className={LEGEND}>Your goal</span>
           {plan.goals.length === 0 ? (
@@ -634,6 +644,7 @@ function StartingPlanCard({ draft, plan, p }: { draft: FirstRunDraftResponse; pl
             ))
           )}
         </div>
+        )}
 
         <div className="grid gap-1.5">
           <span className={LEGEND}>Where the budget would go</span>

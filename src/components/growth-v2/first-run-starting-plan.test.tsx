@@ -26,19 +26,19 @@ const plan = (over: Partial<StartingPlan> = {}): StartingPlan => ({
   budget: { value: { amount: 45000, currency: "INR" }, basis: ["12 leads a month at INR 12500 each is worth INR 150000; 30% of that is INR 45000."], default: false, needsConfirmation: true },
   newBusiness: false, ...over,
 });
-const draft = (sp: StartingPlan | undefined): FirstRunDraftResponse => ({
+const draft = (sp: StartingPlan | undefined, over: Partial<FirstRunDraftResponse> = {}): FirstRunDraftResponse => ({
   alreadyActive: false, currency: "INR", timeZone: { value: "Asia/Kolkata" }, offers: [LEADS], locked: [], askAboutStores: false,
   playbook: { id: "p", version: 1, title: "Services" }, channels: [],
   ceilingBands: { currency: "INR", bands: [{ key: "starter", amount: 30000 }, { key: "steady", amount: 60000 }, { key: "growth", amount: 120000 }] },
-  excludedByGuardrails: [], ...(sp ? { startingPlan: sp } : {}),
+  excludedByGuardrails: [], ...(sp ? { startingPlan: sp } : {}), ...over,
 });
 
-const h = vi.hoisted(() => ({ asked: [] as unknown[], sp: undefined as unknown, mutate: vi.fn() }));
+const h = vi.hoisted(() => ({ asked: [] as unknown[], sp: undefined as unknown, over: {} as Record<string, unknown>, mutate: vi.fn() }));
 vi.mock("@/lib/api/growth-v2", async (orig) => ({
   ...(await orig<typeof import("@/lib/api/growth-v2")>()),
   useFirstRunDraft: (body: FirstRunDraftRequest) => {
     h.asked.push(body);
-    return { data: draft(h.sp as StartingPlan | undefined), isError: false, isPlaceholderData: false };
+    return { data: draft(h.sp as StartingPlan | undefined, h.over as Partial<FirstRunDraftResponse>), isError: false, isPlaceholderData: false };
   },
   useStartPlan: () => ({ isSuccess: false, isError: false, isPending: false, reset: vi.fn(), mutate: h.mutate }),
   usePatchRules: () => ({ isPending: false, isError: false, mutate: vi.fn() }),
@@ -56,8 +56,9 @@ const { FirstRunScreen } = await import("./first-run-screen");
 
 let root: Root;
 let host: HTMLElement;
-const mount = async (sp: StartingPlan | undefined) => {
+const mount = async (sp: StartingPlan | undefined, over: Record<string, unknown> = {}) => {
   h.sp = sp;
+  h.over = over;
   h.asked.length = 0;
   host = document.createElement("div");
   document.body.appendChild(host);
@@ -125,6 +126,30 @@ describe("first run: the starting plan", () => {
     expect(t).not.toContain("Use this ceiling");
     expect(t).toContain("Not available yet: Not available for this business yet");
     expect(t).toContain("You have no results here yet");
+  });
+
+  it("changing the kind drops a ceiling that was the old proposal, but keeps one the owner typed", async () => {
+    await mount(plan());
+    const box = () => document.getElementById("first-run-ceiling") as HTMLInputElement;
+    await act(async () => button("Use this ceiling")!.click());
+    expect(box().value).toBe("45000");
+    await act(async () => button("A local business")!.click());
+    expect(box().value).toBe("60000");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(box(), "70000");
+      box().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => button("An app")!.click());
+    expect(box().value).toBe("70000");
+  });
+
+  it("with lines to tick the want-more question and goal are not asked (the api drafts lines from the catalog, not from it)", async () => {
+    const line = { id: "l1", label: "Flights", matched: true, score: 3, why: "w", offers: [LEADS], locked: [] };
+    await mount(plan(), { lines: [line] });
+    expect(button("Awareness")).toBeUndefined();
+    expect(card().textContent).not.toContain("What do you want more of?");
+    expect(card().textContent).not.toContain("Your goal");
+    expect(button("A local business")).toBeTruthy();
   });
 
   it("a business that already has a plan, or a draft without a starting plan, shows no card", async () => {

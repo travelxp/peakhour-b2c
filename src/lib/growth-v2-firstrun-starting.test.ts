@@ -48,10 +48,11 @@ describe("what the owner wants more of preselects the outcome", () => {
 
 describe("the kind of business is sent with the plan", () => {
   const typed = { ceiling: "50000" };
-  it("the owner's answer, else the detected kind shown preselected", () => {
+  it("the owner's answer is sent; a detected kind they never touched is shown but not recorded; one the api needs no answer for is sent", () => {
     expect(shownBusinessType(draft(), {})).toBe("store");
     expect(shownBusinessType(draft(), { businessType: "app" })).toBe("app");
-    expect(buildPlanBody(draft(), typed)?.businessType).toBe("store");
+    expect(buildPlanBody(draft(), typed)).not.toHaveProperty("businessType");
+    expect(buildPlanBody(draft({ startingPlan: plan({ askBusinessType: false }) }), typed)?.businessType).toBe("store");
     expect(buildPlanBody(draft(), { ...typed, businessType: "local" })?.businessType).toBe("local");
   });
   it("a draft without a starting plan sends none", () => {

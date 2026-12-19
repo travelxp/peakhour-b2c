@@ -282,9 +282,14 @@ function lineGoals(draft: FirstRunDraftResponse, answers: FirstRunAnswers): Conf
   });
 }
 
+/**
+ * ★A GUESS IS NOT RECORDED AS CONFIRMED. The kind is stored on the plan only when the owner answered the question, or the api says the kind
+ * needs no confirmation (`askBusinessType` false). A detected kind the owner never touched is left for the api to derive.
+ */
 const businessTypeField = (draft: FirstRunDraftResponse, answers: FirstRunAnswers): { businessType?: BusinessType } => {
   const t = shownBusinessType(draft, answers);
-  return t ? { businessType: t } : {};
+  const confirmed = answers.businessType !== undefined || draft.startingPlan?.askBusinessType === false;
+  return t && confirmed ? { businessType: t } : {};
 };
 
 /** The plan `POST /onboarding/confirm` takes, or undefined while any answer is missing (the signal is the api's to check). */
