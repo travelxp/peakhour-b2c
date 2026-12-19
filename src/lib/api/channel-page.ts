@@ -42,6 +42,8 @@ export interface ChannelPost {
   /** Results were read for this post. False: every figure is null. */
   measured: boolean;
   figures: PostFigures;
+  /** "not_read_on_x": a post made on X outside Peakhour never has figures (they are not read), so the page says so instead of "not read yet". */
+  figuresNote?: "not_read_on_x" | null;
   tag: PostTag | null;
   boostWhy: string | null;
   sales: SalesCredit | null;

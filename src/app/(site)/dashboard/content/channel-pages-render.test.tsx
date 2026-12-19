@@ -142,6 +142,26 @@ describe("a channel page with numbers", () => {
     expect(text()).toContain("Followers are not shown: Peakhour does not read them from X yet");
     expect(link(/Comments on X/)?.getAttribute("href")).toBe("/dashboard/content/comments?channel=x");
   });
+
+  it("★a post made on X outside Peakhour says views are not read for it (not 'not read yet'); a Peakhour post on X that was not read still says not read yet", async () => {
+    h.integrations.mockResolvedValue(connected("x"));
+    h.read.mockResolvedValue(
+      data("x", {
+        posts: [
+          post({ id: "px1", title: "Typed on X itself", platformPostId: "5001", origin: "native", measured: false, figures: fig(), figuresNote: "not_read_on_x" }),
+          post({ id: "px2", title: "Sent from Peakhour", platformPostId: "5002", measured: false, figures: fig(), figuresNote: null }),
+        ],
+      }),
+    );
+    await mount("x");
+    const outside = [...host.querySelectorAll("tr")].find((r) => /Typed on X itself/.test(r.textContent ?? ""))!;
+    expect(outside.textContent).toContain("Views aren't read for posts made on X");
+    expect(outside.textContent).not.toContain("not read yet");
+    expect(outside.textContent).not.toMatch(/\b0\b/);
+    const ours = [...host.querySelectorAll("tr")].find((r) => /Sent from Peakhour/.test(r.textContent ?? ""))!;
+    expect(ours.textContent).toContain("Numbers not read yet");
+    expect(ours.textContent).not.toContain("aren't read");
+  });
 });
 
 describe("a channel that gives no numbers", () => {
