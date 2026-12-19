@@ -359,7 +359,7 @@ export function navBadgeCount(
       return n(len("content") + (needs.alsoWaiting.comments ?? 0));
     case "content-needs-ok":
       // the page's own list length when the api sends it (one count, read from one list); else the content slice as before
-      return n(typeof needs.needsOkCount === "number" ? needs.needsOkCount : len("content"));
+      return n(needs.needsOkCount ?? len("content"));
     case "content-comments":
       return n(needs.alsoWaiting.comments);
     case "studio":

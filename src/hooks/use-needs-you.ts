@@ -67,7 +67,7 @@ export interface NeedsYou {
   /** One row per pillar for Home; null when the api sent none (an older api), and Home lists `byPillar` instead. */
   groups: NeedsYouGroup[] | null;
   alsoWaiting: AlsoWaiting;
-  /** The Needs your OK page's own count (its list length); null when the api did not send it, and the badge falls back to the content slice. */
+  /** The Needs your OK page's own count (its list length); absent when the api did not send it, and the badge falls back to the content slice. */
   needsOkCount?: number | null;
   /** Why a null `alsoWaiting` count could not be read (not connected, failed), in the merchant's words. */
   alsoWaitingReasons: Partial<Record<keyof AlsoWaiting, string>>;
@@ -115,7 +115,7 @@ export function mapNeedsYou(answer: NeedsYouWire | undefined, failed: boolean, n
     total: unreadable || !answer ? null : answer.total,
     byPillar,
     groups: answer?.groups ? answer.groups.map((g) => ({ pillar: g.pillar, count: g.count, titles: g.titles, more: g.more, href: g.href, verb: g.verb, ...(g.since ? { since: g.since } : {}), ...(g.atLeast ? { atLeast: true } : {}) })) : null,
-    needsOkCount: typeof answer?.needsOkCount === "number" ? answer.needsOkCount : null,
+    needsOkCount: answer?.needsOkCount,
     alsoWaiting: answer?.alsoWaiting ?? { inbox: null, leads: null, comments: null, googleReviews: null },
     alsoWaitingReasons: answer?.alsoWaitingReasons ?? {},
     alsoWaitingAtLeast: answer?.alsoWaitingAtLeast ?? {},
