@@ -60,6 +60,26 @@ describe("Cost missing banner", () => {
     expect(container.textContent).toContain("in Shopify");
     expect(container.querySelector('a[href="/dashboard/integrations"]')).not.toBeNull();
   });
+  const labels = () => [...container.querySelectorAll("button")].map((b) => b.textContent);
+  it("where costs are editable here and you may decide, the button counts the editable missing costs in the opened list and opens it", () => {
+    const onShow = vi.fn();
+    show(notice({ anyEditable: true, editableMissing: 12, onShow }));
+    expect(labels()).toContain("Add the 12 costs");
+    act(() => btn("Add the 12 costs")!.click());
+    expect(onShow).toHaveBeenCalled();
+    show(notice({ anyEditable: true, editableMissing: 1 }));
+    expect(labels()).toContain("Add the 1 cost");
+  });
+  it("gives no number when the list is capped, and says Show them where the store owns the cost or the role may not decide", () => {
+    show(notice({ anyEditable: true, editableMissing: 12, capped: true }));
+    expect(labels()).toContain("Add the costs");
+    show(notice({ anyEditable: false }));
+    expect(labels()).toContain("Show them");
+    h.access = { known: true, canDecide: false, canAct: false };
+    show(notice({ anyEditable: true, editableMissing: 12 }));
+    expect(labels()).toContain("Show them");
+    expect(labels().some((l) => l?.startsWith("Add the"))).toBe(false);
+  });
   it("a failed cost read claims nothing is missing and offers Try again", () => {
     const onRetry = vi.fn();
     show(notice({ read: "failed", storeCount: undefined, onRetry }));
