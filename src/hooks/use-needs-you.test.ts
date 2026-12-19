@@ -16,6 +16,12 @@ const wire = (over: Partial<NeedsYouWire> = {}): NeedsYouWire => ({
 }) as NeedsYouWire;
 
 describe("mapNeedsYou", () => {
+  it("carries the Needs your OK page's count, and null when the api did not send it", () => {
+    const wire = { total: 1, byPillar: {}, alsoWaiting: { inbox: 0, leads: 0, comments: 0, googleReviews: 0 }, alsoWaitingReasons: {}, alsoWaitingAtLeast: {}, sources: { summary: true, attention: true, needsOk: true }, generatedAt: "x" } as never;
+    expect(mapNeedsYou({ ...(wire as object), needsOkCount: 5 } as never, false, NOW).needsOkCount).toBe(5);
+    expect(mapNeedsYou(wire, false, NOW).needsOkCount).toBeUndefined();
+  });
+
   it("is loading until the api answers", () => {
     const r = mapNeedsYou(undefined, false, NOW);
     expect(r.status).toBe("loading");

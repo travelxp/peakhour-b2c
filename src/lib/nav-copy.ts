@@ -178,7 +178,7 @@ export const SUB_COPY: Record<string, NavCopy> = {
   },
   [NEEDS_OK_HREF]: {
     label: NEEDS_OK_LABEL,
-    description: "Everything waiting for your approval, in one list.",
+    description: "Posts waiting for your OK.",
     aliases: ["Auto-publish", "Autopilot", "Approvals"],
   },
   "/dashboard/content/comments": {
