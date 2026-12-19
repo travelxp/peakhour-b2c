@@ -7,7 +7,7 @@ import type { WirePillar } from "@/lib/api/console-home";
 
 export type DoNextClass = "c" | "a" | "s";
 export type DoNextView = "home" | "content" | "presence";
-export type DoNextSourceId = "approvals" | "fixes" | "inbox" | "leads" | "comments" | "reviews" | "growth" | "suggestions" | "presence";
+export type DoNextSourceId = "approvals" | "fixes" | "inbox" | "leads" | "comments" | "reviews" | "growth" | "suggestions" | "presence" | "gaps";
 
 export interface DoNextJobWire {
   key: string;

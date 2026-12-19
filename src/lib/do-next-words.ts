@@ -15,3 +15,5 @@ export const canIgnore = (cls: DoNextClass): boolean => cls !== "c";
 export const isPresenceJob = (key: string): boolean => key.split(":")[1] === "presence";
 export const laterWordOf = (job: { key: string; cls: DoNextClass }): string => (isPresenceJob(job.key) ? "in 7 days" : LATER_WORD[job.cls]);
 export const laterToastOf = (job: { key: string; cls: DoNextClass }): string => (isPresenceJob(job.key) ? "Back in 7 days." : LATER_TOAST[job.cls]);
+/** Ignore on a Presence row stops it (a grouped row returns only when it holds more); the others' words say where an ignored job still lives. */
+export const ignoreToastOf = (job: { key: string; cls: DoNextClass }): string => (isPresenceJob(job.key) ? "Ignored. It won't show here again." : (IGNORE_TOAST[job.cls] ?? "Ignored."));

@@ -50,3 +50,7 @@ describe("DoNextList on Presence", () => {
     expect(out).not.toContain("Kochi");
   });
 });
+
+describe("DoNextList: a listing-score read that failed", () => {
+  it("is named in words, not by its id", () => expect(failedBanner(["gaps"])).toBe("Listing score tips didn't load, so some jobs may be missing."));
+});

@@ -37,6 +37,7 @@ const SOURCE_WORDS: Record<DoNextSourceId, string> = {
   growth: "ad changes",
   suggestions: "suggestions",
   presence: "Presence",
+  gaps: "listing score tips",
 };
 
 /** The level in words, so the colour is never the only signal. */

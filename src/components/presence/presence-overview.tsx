@@ -25,11 +25,23 @@ const REQUESTS = "/dashboard/presence/requests";
 const LATER_NOTE = "Later hides a row for 7 days. Ignore stops it for good.";
 
 /**
- * PR-SETUP's screen goes here: the business has no connected listing yet (`not_connected`), or has not chosen a place (`needs_location`).
- * Until that lane lands, the connect cards above stay the only thing on the page.
+ * PR-SETUP's screen goes here (no connected listing yet: `not_connected`). Until that lane lands, the connect cards above stay the only thing on the page.
+ * A connection with no chosen place (`needs_location`) is not left blank: it says so and links to where the place is chosen.
  */
-function SetupSlot({ state }: { state: "not_connected" | "needs_location" }) {
-  void state;
+export function SetupSlot({ state, href }: { state: "not_connected" | "needs_location"; href: string }) {
+  if (state === "needs_location") {
+    return (
+      <EmptyState
+        title="Choose your place"
+        text="Your account is connected, but no place is chosen yet, so there are no figures to show."
+        action={
+          <Button asChild size="sm">
+            <Link href={href}>Choose your place</Link>
+          </Button>
+        }
+      />
+    );
+  }
   return null;
 }
 
@@ -89,6 +101,7 @@ function Body({ scope }: { scope: PresenceScope }) {
   const picked = pickedPlace(asked, places);
   const ready = scope.panelsReady && !!scope.aboutNetwork;
   const q = usePresenceOverview(w, picked, scope.panelNetwork, ready);
+  const chooseHref = scope.aboutNetwork?.connectHref ?? "/dashboard/integrations";
   const o = q.data && q.data.state === "ready" ? q.data : null;
   const setup = q.data && q.data.state !== "ready" ? q.data.state : null;
   const declared = new Set<string>(declaredMetrics(scope.aboutNetwork?.capabilities).map((m) => m.key));
@@ -99,7 +112,7 @@ function Body({ scope }: { scope: PresenceScope }) {
       <DoNextList title="Do next" jobs={needs.jobs} status={needs.status} failed={needs.failed} onRetry={needs.refetch} onAction={act} locale={locale} showLevels footnote={LATER_NOTE} emptyText="Nothing is waiting on you in Presence." />
       {places.length > 1 ? <PlaceSwitcher places={places} value={picked ?? "all"} onChange={(v) => scope.chooseLocation(v)} /> : null}
       {!ready ? (
-        <SetupSlot state="not_connected" />
+        <SetupSlot state="not_connected" href={chooseHref} />
       ) : q.tooLong ? (
         <EmptyState title="That range is too long" text={`Presence figures cover at most ${OVERVIEW_MAX_DAYS} days. Pick a shorter range.`} />
       ) : q.isPending ? (
@@ -107,7 +120,7 @@ function Body({ scope }: { scope: PresenceScope }) {
       ) : q.isError ? (
         <ErrorState what="your Presence overview" onRetry={() => void q.refetch()} />
       ) : setup ? (
-        <SetupSlot state={setup} />
+        <SetupSlot state={setup} href={chooseHref} />
       ) : o ? (
         <>
           <FigureTiles o={o} declared={declared.size ? declared : null} compare={w.compare} compareLabel={w.compareLabel} formatNumber={formatNumber} failed={o.failed.includes("figures")} onRetry={() => void q.refetch()} />

@@ -71,3 +71,12 @@ describe("Later on a Presence row", () => {
   });
   it("keeps its own word elsewhere", () => expect(laterWordOf({ key: "c:inbox:1", cls: "c" })).not.toBe("in 7 days"));
 });
+
+import { ignoreToastOf } from "./do-next-words";
+describe("Ignore on a Presence row", () => {
+  it("has its own toast, not the 'stays on its own page' one", () => {
+    expect(ignoreToastOf({ key: "a:presence:review:r1", cls: "a" })).toBe("Ignored. It won't show here again.");
+    expect(ignoreToastOf({ key: "a:comment:replies", cls: "a" })).toBe("Hidden here. It stays on its own page.");
+    expect(ignoreToastOf({ key: "s:presence:thanks", cls: "s" })).not.toBe("Ignored.");
+  });
+});

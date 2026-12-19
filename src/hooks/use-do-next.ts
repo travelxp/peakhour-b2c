@@ -4,7 +4,7 @@ import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { getDoNext, getHomeIdeas, getHomeSetup, postIdeasShown, setIdeaState, setJobState, type DoNextJobWire, type DoNextView, type DoNextWire, type HomeIdeaWire, type IdeaReason, type JobAction } from "@/lib/api/do-next";
-import { IGNORE_TOAST, laterToastOf } from "@/lib/do-next-words";
+import { ignoreToastOf, laterToastOf } from "@/lib/do-next-words";
 import { needsYouKey } from "@/hooks/use-needs-you";
 import { useAuth } from "@/providers/auth-provider";
 
@@ -62,7 +62,7 @@ export function useJobActions() {
         toast.error("Couldn't save that. It is back in the list.");
         return;
       }
-      const words = action === "later" ? laterToastOf(job) : (IGNORE_TOAST[job.cls] ?? "Ignored.");
+      const words = action === "later" ? laterToastOf(job) : ignoreToastOf(job);
       toast(words, {
         duration: 5000,
         action: {
