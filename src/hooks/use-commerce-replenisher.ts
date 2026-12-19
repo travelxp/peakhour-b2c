@@ -26,6 +26,13 @@ export interface RestockCandidate {
   dailyVelocity: number;
   daysOfCover: number | null;
   recommendedRestockQty: number;
+  /** Units on purchase orders not yet marked received; already taken off `recommendedRestockQty`. Absent on an older api. */
+  onOrder?: number;
+  /** Numbers of the purchase orders counted in `onOrder` ("PO-0011"). */
+  onOrderNumbers?: string[];
+  /** Last year's season scaling of the daily pace (0.5-3), or null when there is too little history. Absent on an older api. */
+  seasonFactor?: number | null;
+  seasonReason?: string | null;
   lostSalesAvoidedMinor: number | null;
   currency: string | null;
   reason: string;
@@ -60,6 +67,8 @@ export interface RestockPlan {
   truncated: boolean;
   locations: RestockLocation[];
   candidates: RestockCandidate[];
+  /** Selling products left out of `candidates` only because units on an open order cover the need. Absent on an older api. */
+  coveredByOrders?: Array<{ sourceProductId: string; onOrder: number }>;
   totalLostSalesAvoidedMinor: number;
   currency: string | null;
 }

@@ -1,10 +1,10 @@
 "use client";
 
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
-import type { Audience, Broadcast, Preview, WaOverview, WaSettings, WaTemplate } from "@/lib/wa-marketing";
+import type { Audience, Broadcast, CartPage, CartPreview, Preview, WaOverview, WaSettings, WaTemplate } from "@/lib/wa-marketing";
 
 /**
  * WhatsApp cart recovery and broadcasts (`/v1/commerce/wa-marketing/*`, lane I3d). Every figure comes from the api; the same
@@ -24,6 +24,25 @@ function useScope() {
 export function useWaOverview() {
   const { store, enabled, key } = useScope();
   return useQuery<WaOverview>({ queryKey: [WA_KEY, "overview", ...key], queryFn: () => api.get<WaOverview>(store.path(`${BASE}/overview`)), enabled, retry: false });
+}
+
+/** CM-CARTS: the store's carts, one row each, newest first; "Show more" asks for the next page with the cursor the api gave. */
+export function useCartList() {
+  const { store, enabled, key } = useScope();
+  return useInfiniteQuery<CartPage, Error, { pages: CartPage[] }, readonly unknown[], string | null>({
+    queryKey: [WA_KEY, "carts", ...key],
+    queryFn: ({ pageParam }) => api.get<CartPage>(store.path(`${BASE}/carts${pageParam ? `?cursor=${encodeURIComponent(pageParam)}` : ""}`)),
+    initialPageParam: null,
+    getNextPageParam: (last) => last.nextCursor,
+    enabled,
+    retry: false,
+  });
+}
+
+/** CM-CARTS: the cart reminder message with sample values (read-only). */
+export function useCartPreview() {
+  const { store, enabled, key } = useScope();
+  return useQuery<CartPreview>({ queryKey: [WA_KEY, "cart-preview", ...key], queryFn: async () => (await api.get<{ preview: CartPreview }>(store.path(`${BASE}/carts/preview`))).preview, enabled, retry: false });
 }
 
 export function useBroadcasts() {
