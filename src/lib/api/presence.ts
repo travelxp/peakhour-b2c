@@ -3,6 +3,7 @@ import type { ReviewSummaryResponse } from "@/lib/review-summary";
 import type { PlaceReviewsResponse } from "@/lib/review-places";
 import type { ReviewKit } from "@/lib/review-kit";
 import type { FoundByResponse } from "@/lib/presence-found-by";
+import type { PresenceOverviewAnswer } from "@/lib/presence-overview";
 import type { ConnectableNetwork, PresenceInsightsResponse, PresenceListingResponse } from "@/lib/presence-panels";
 
 /**
@@ -26,6 +27,17 @@ export function presenceQuery(p: { days?: number | undefined; location?: string 
 }
 
 export const presenceApi = {
+  /**
+   * The whole Presence overview in ONE request: per-place figures and the combined totals of every place for a window (the same days for every shop),
+   * the shops table, reputation and what Peakhour did. `location` absent is every place. `from`/`to` are UTC dates, at most 90 days.
+   */
+  overview: (p: { from: string; to: string; location?: string | undefined; network?: string | undefined }) => {
+    const q = new URLSearchParams({ from: p.from, to: p.to });
+    if (p.location) q.set("location", p.location);
+    if (p.network) q.set("network", p.network);
+    return api.get<PresenceOverviewAnswer>(`/v1/presence/overview?${q.toString()}`);
+  },
+
   /**
    * The review summary: rating, volume, unanswered, median response time and
    * the worst recent reviews, over a window.

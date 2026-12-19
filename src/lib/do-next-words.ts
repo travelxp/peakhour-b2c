@@ -10,3 +10,8 @@ export const LATER_TOAST: Record<DoNextClass, string> = { c: "Back in 2 hours.",
 export const IGNORE_TOAST: Record<DoNextClass, string | null> = { c: null, a: "Hidden here. It stays on its own page.", s: "Ignored." };
 export const canIgnore = (cls: DoNextClass): boolean => cls !== "c";
 
+
+/** A Presence row (`<cls>:presence:<what>`) is put off for 7 days whatever its class; the api's `laterMsOf` says the same. */
+export const isPresenceJob = (key: string): boolean => key.split(":")[1] === "presence";
+export const laterWordOf = (job: { key: string; cls: DoNextClass }): string => (isPresenceJob(job.key) ? "in 7 days" : LATER_WORD[job.cls]);
+export const laterToastOf = (job: { key: string; cls: DoNextClass }): string => (isPresenceJob(job.key) ? "Back in 7 days." : LATER_TOAST[job.cls]);

@@ -7,10 +7,11 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import type { DoNextJobWire, DoNextSourceId } from "@/lib/api/do-next";
-import { LATER_WORD, canIgnore } from "@/lib/do-next-words";
+import { canIgnore, laterWordOf } from "@/lib/do-next-words";
 import { DO_NEXT_SHOWN, lateWords } from "@/lib/home-v2";
 import { ChannelLogo } from "./channel-logo";
 import { ErrorState, LoadingState } from "./page-states";
+import { StatusPill } from "./status-pill";
 
 const CHANNEL_ICON: Record<string, string> = { ig: "instagram", fb: "facebook", li: "linkedin", xx: "x", wa: "whatsapp" };
 const GLYPH: Record<string, LucideIcon> = { lead: UserRound, chat: MessageSquare, star: Star, box: Package, post: PenLine, img: ImageIcon, ads: Megaphone, pin: MapPin, page: FileText, tag: Tag, book: BookOpen, offer: Percent, web: Globe };
@@ -35,7 +36,12 @@ const SOURCE_WORDS: Record<DoNextSourceId, string> = {
   reviews: "Google reviews",
   growth: "ad changes",
   suggestions: "suggestions",
+  presence: "Presence",
 };
+
+/** The level in words, so the colour is never the only signal. */
+const LEVEL_WORD = { urgent: "Urgent", high: "High", quick: "Quick", recommended: "Recommended" } as const;
+const LEVEL_TONE = { urgent: "crit", high: "high", quick: "info", recommended: "ok" } as const;
 
 /** "Inbox didn't load, so waiting chats may be missing." Pure so the words are tested. */
 export function failedBanner(failed: readonly DoNextSourceId[]): string | null {
@@ -59,6 +65,10 @@ export interface DoNextListProps {
   now?: Date;
   locale?: string;
   className?: string;
+  /** Say each row's level (Urgent, High, Quick, Recommended) and, for a business with several places, its place. The Presence page asks for it. */
+  showLevels?: boolean;
+  /** A line under the rows (what Later and Ignore do). */
+  footnote?: string;
 }
 
 /**
@@ -67,7 +77,7 @@ export interface DoNextListProps {
  * said in a banner with Try again, and a list that could not be read is never "Nothing is waiting on you.".
  * Example: `<DoNextList title="Do next" jobs={d.jobs} status={d.status} failed={d.failed} onRetry={d.refetch} onAction={act} />`
  */
-export function DoNextList({ title, jobs, status, failed = [], onRetry, onAction, limit = DO_NEXT_SHOWN, emptyText = "Nothing is waiting on you.", now, locale, className }: DoNextListProps) {
+export function DoNextList({ title, jobs, status, failed = [], onRetry, onAction, limit = DO_NEXT_SHOWN, emptyText = "Nothing is waiting on you.", now, locale, className, showLevels = false, footnote }: DoNextListProps) {
   const [all, setAll] = React.useState(false);
   const at = now ?? new Date();
   const shown = all ? jobs : jobs.slice(0, limit);
@@ -96,10 +106,11 @@ export function DoNextList({ title, jobs, status, failed = [], onRetry, onAction
           {jobs.length > 0 ? (
             <ul className="flex flex-col">
               {shown.map((j) => (
-                <JobRow key={j.key} job={j} now={at} locale={locale} onAction={onAction} />
+                <JobRow key={j.key} job={j} now={at} locale={locale} onAction={onAction} showLevels={showLevels} />
               ))}
             </ul>
           ) : null}
+          {footnote && jobs.length > 0 ? <p className="text-micro text-muted-foreground">{footnote}</p> : null}
           {jobs.length > limit ? (
             <Button type="button" size="sm" variant="outline" className="self-start" aria-expanded={all} onClick={() => setAll((v) => !v)}>
               {all ? "Show fewer" : `Show ${jobs.length - limit} more`}
@@ -111,13 +122,17 @@ export function DoNextList({ title, jobs, status, failed = [], onRetry, onAction
   );
 }
 
-function JobRow({ job, now, locale, onAction }: { job: DoNextJobWire; now: Date; locale?: string; onAction: DoNextListProps["onAction"] }) {
+function JobRow({ job, now, locale, onAction, showLevels }: { job: DoNextJobWire; now: Date; locale?: string; onAction: DoNextListProps["onAction"]; showLevels: boolean }) {
   const late = lateWords(job, now, locale);
   return (
     <li className="flex flex-wrap items-center gap-2.5 border-t py-2.5 text-sm first:border-t-0 max-[560px]:gap-y-1.5" data-job={job.key}>
       <JobIcon icon={job.icon} />
       <span className="flex min-w-44 flex-1 flex-col gap-px max-[560px]:basis-[calc(100%-90px)]">
-        <span className="font-semibold">{job.title}</span>
+        <span className="font-semibold">
+          {showLevels && job.workLevel ? <StatusPill tone={LEVEL_TONE[job.workLevel]} className="mr-2 align-middle">{LEVEL_WORD[job.workLevel]}</StatusPill> : null}
+          {job.title}
+        </span>
+        {showLevels && job.place ? <span data-slot="do-next-place" className="text-micro font-medium text-foreground">{job.place}</span> : null}
         {late || job.meta ? (
           <span className="text-micro text-muted-foreground">
             {late ? <span className="font-semibold text-warning-on-tint">{late}</span> : null}
@@ -139,7 +154,7 @@ function JobRow({ job, now, locale, onAction }: { job: DoNextJobWire; now: Date;
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem onSelect={() => onAction(job, "later")}>
-            Do later <span className="ml-auto pl-4 text-micro text-muted-foreground">{LATER_WORD[job.cls]}</span>
+            Do later <span className="ml-auto pl-4 text-micro text-muted-foreground">{laterWordOf(job)}</span>
           </DropdownMenuItem>
           {canIgnore(job.cls) ? <DropdownMenuItem onSelect={() => onAction(job, "ignore")}>Ignore</DropdownMenuItem> : null}
         </DropdownMenuContent>
