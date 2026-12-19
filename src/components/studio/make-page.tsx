@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { Loader2 } from "lucide-react";
@@ -417,6 +417,8 @@ const CARD_SECTION = "space-y-3 rounded-lg border bg-card p-4";
 export function MakePage() {
   const params = useSearchParams();
   const urlStart = params.get("start");
+  const router = useRouter();
+  const pathname = usePathname();
   const ideas = usePostIdeas();
   const status = ideasFeedStatus(ideas);
   const list = ideas.data?.ideas;
@@ -443,6 +445,13 @@ export function MakePage() {
       window.localStorage.setItem(START_KEY, s);
     } catch {
       // not remembered
+    }
+    // A pick of the merchant's own makes the address stop saying "start", so a reload opens on this browser's last pick.
+    if (params.has("start")) {
+      const next = new URLSearchParams(params.toString());
+      next.delete("start");
+      const qs = next.toString();
+      router.replace(qs ? `${pathname}?${qs}` : pathname);
     }
     if (viaArrow) return;
     setPending(s === "product" ? "openPicker" : s === "scratch" ? "focusScene" : null);

@@ -28,4 +28,12 @@ describe("StudioSteps", () => {
     expect(states(html)).toEqual(["done", "done", "done", "done"]);
     expect(html).not.toContain("aria-current");
   });
+  it("a words post has three steps and the third is choosing the option", () => {
+    const html = renderToStaticMarkup(<StudioSteps current={3} words />);
+    expect(html).toContain("Choose the option you like");
+    expect(html).not.toContain("Make the final");
+    expect(html).not.toContain("Heart the ones you like");
+    expect(states(html)).toEqual(["done", "done", "current"]);
+    expect(states(renderToStaticMarkup(<StudioSteps current={3} words allDone />))).toEqual(["done", "done", "done"]);
+  });
 });

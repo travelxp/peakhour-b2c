@@ -133,8 +133,8 @@ describe("the plan (S3): the rows", () => {
     const novice = render();
     const pro = render({ proTools: true });
     const optionsAt = (h: string) => h.indexOf("<details");
-    expect(novice.indexOf("studio-language")).toBeGreaterThan(optionsAt(novice));
-    expect(pro.indexOf("studio-language")).toBeLessThan(optionsAt(pro));
+    expect(novice.indexOf("-language")).toBeGreaterThan(optionsAt(novice));
+    expect(pro.indexOf("-language")).toBeLessThan(optionsAt(pro));
   });
 
   it("the line has a counter and is limited to 140 characters", () => {
@@ -316,13 +316,13 @@ describe("the plan while previews are not available yet (spec 4.3)", () => {
 });
 
 describe("the scene field (SM)", () => {
-  const scene = (html: string) => html.match(/<textarea[^>]*id="studio-scene"[^>]*>/)?.[0];
+  const scene = (html: string) => html.match(/<textarea[^>]*data-field="scene"[^>]*>/)?.[0];
   it("is on a picture plan, above the products and the line, and not on a words plan", () => {
     const html = render();
     expect(html).toContain("What should the picture show?");
-    expect(html.indexOf("studio-scene")).toBeLessThan(html.indexOf("studio-products-label"));
-    expect(html.indexOf("studio-products-label")).toBeLessThan(html.indexOf('id="studio-line"'));
-    expect(render({ kind: "words" })).not.toContain("studio-scene");
+    expect(html.indexOf('data-field="scene"')).toBeLessThan(html.indexOf("Product in the picture"));
+    expect(html.indexOf("Product in the picture")).toBeLessThan(html.indexOf("What should the post say?"));
+    expect(render({ kind: "words" })).not.toContain('data-field="scene"');
   });
   it("is limited to 280 and counts what is typed", () => {
     const html = render({ scene: "A wooden table" });
@@ -349,9 +349,22 @@ describe("the scene field (SM)", () => {
   });
   it("the coming-soon card for a press with no product points to a product", () => {
     const html = render({ previews: "coming_soon", products: [], wholePictureSoon: true });
-    expect(html).toContain("Pictures from a description open soon. Add a product to make previews now.");
+    expect(html).toContain("Pictures from a description open soon");
+    expect(html).toContain("Add a product to make previews now.");
+    expect(html.match(/open soon/g)).toHaveLength(1); // the description does not repeat the title
     expect(render({ previews: "coming_soon", products: [], wholePictureSoon: false })).toContain("Previews are coming soon");
     expect(render({ previews: "coming_soon", wholePictureSoon: true })).toContain("Previews are coming soon");
+  });
+});
+
+describe("ids are unique per brief (SM)", () => {
+  it("two briefs on one page share no id, and every label points at its own field", () => {
+    const ids = (html: string) => [...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
+    const a = renderToStaticMarkup(<div><BriefView {...base()} /><BriefView {...base()} /></div>);
+    const all = ids(a);
+    expect(new Set(all).size).toBe(all.length);
+    expect(all.some((i) => i!.startsWith("studio-"))).toBe(false);
+    for (const [, target] of a.matchAll(/(?:for|aria-labelledby|aria-describedby)="([^"]+)"/g)) expect(all).toContain(target);
   });
 });
 

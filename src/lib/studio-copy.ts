@@ -18,6 +18,8 @@ export const STUDIO_COPY = {
     label: "The four steps",
     done: "done",
     items: ["Choose what to make", "Describe it, make previews", "Heart the ones you like", "Make the final"],
+    /** Words have no final: three steps, the third is choosing the option. */
+    wordsItems: ["Choose what to make", "Describe it, make options", "Choose the option you like"],
   },
 
   /** Make, the guided page (SM): a start, then the brief, then where hearts and finals happen. */
@@ -113,7 +115,7 @@ export const STUDIO_COPY = {
     /** A press with no product while the whole-picture step is not switched on. */
     noProduct: {
       title: "Pictures from a description open soon",
-      description: "Pictures from a description open soon. Add a product to make previews now.",
+      description: "Add a product to make previews now.",
     },
     chip: "Coming soon",
     backToIdeas: "Back to ideas",

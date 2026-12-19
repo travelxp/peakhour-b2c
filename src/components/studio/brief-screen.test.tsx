@@ -15,6 +15,8 @@ const create = vi.fn();
 const patch = vi.fn();
 const quoteCalls: unknown[][] = [];
 let quoteNotReleased = false;
+let quoteValue: Props | undefined;
+let pressError: unknown;
 let images: Props = {};
 
 vi.mock("next/navigation", () => ({
@@ -34,7 +36,7 @@ vi.mock("@/components/studio/product-picker", () => ({
 vi.mock("@/components/studio/brief-view", () => ({
   BriefView: (p: Props) => {
     last = p;
-    return <textarea id="studio-scene" value={p.scene} onChange={(e) => p.onScene(e.target.value)} />;
+    return <textarea data-field="scene" value={p.scene} onChange={(e) => p.onScene(e.target.value)} />;
   },
 }));
 vi.mock("@/hooks/use-studio", () => ({
@@ -45,10 +47,10 @@ vi.mock("@/hooks/use-studio", () => ({
 vi.mock("@/hooks/use-studio-flow", () => ({
   useCreateBrief: () => ({ mutateAsync: create }),
   usePatchBrief: () => ({ mutateAsync: patch }),
-  usePress: () => ({ mutate: vi.fn(), isPending: false }),
+  usePress: () => ({ mutate: (_a: unknown, o: { onError?: (e: unknown) => void }) => o.onError?.(pressError), isPending: false }),
   usePressQuote: (...a: unknown[]) => {
     quoteCalls.push(a);
-    return { quote: undefined, loading: false, unavailable: true, notReleased: quoteNotReleased, refetch: vi.fn() };
+    return { quote: quoteValue, loading: false, unavailable: true, notReleased: quoteNotReleased, refetch: vi.fn() };
   },
   useProductImages: () => images,
   useStudioAbilities: () => ({ canMake: true }),
@@ -77,6 +79,8 @@ beforeEach(() => {
   pickerProps = {};
   quoteCalls.length = 0;
   quoteNotReleased = false;
+  quoteValue = undefined;
+  pressError = undefined;
   images = { products: [], data: { pages: [] }, hasNextPage: false, isFetchingNextPage: false, fetchNextPage: vi.fn() };
   create.mockReset().mockResolvedValue(created);
   patch.mockReset().mockResolvedValue({ brief: {}, warnings: [] });
@@ -142,6 +146,43 @@ describe("a no-product press the api will not take yet", () => {
   });
 });
 
+describe("the whole-picture card clears when things change", () => {
+  const priced = (token: string) => ({ main: { token }, totalPeaks: 5 });
+  it("a quote for the plan that comes back priced (the step was switched on later) clears it", async () => {
+    pressError = new ApiError("CREATIVE_NOT_RELEASED", "off", 409);
+    quoteValue = priced("t1");
+    await render();
+    await type("A table");
+    await settle();
+    await act(async () => last.onMake());
+    expect(last.wholePictureSoon).toBe(true);
+    quoteValue = priced("t2");
+    await act(async () => root.render(<BriefScreen free />));
+    expect(last.wholePictureSoon).toBe(false);
+    expect(last.previews).toBe("on");
+  });
+  it("adding a product, removing it again, does not bring the old refusal back", async () => {
+    create.mockRejectedValue(new ApiError("CREATIVE_NOT_RELEASED", "off", 409));
+    await render();
+    await type("A table");
+    await settle();
+    expect(last.wholePictureSoon).toBe(true);
+    await act(async () => pickerProps.onChange(["p1"], [{ id: "p1", title: "Saree" }]));
+    await act(async () => last.onRemoveProduct("p1"));
+    expect(last.wholePictureSoon).toBe(false);
+  });
+  it("switching the kind clears it", async () => {
+    create.mockRejectedValue(new ApiError("CREATIVE_NOT_RELEASED", "off", 409));
+    await render();
+    await type("A table");
+    await settle();
+    expect(last.wholePictureSoon).toBe(true);
+    await act(async () => last.onKind("words"));
+    await act(async () => last.onKind("image"));
+    expect(last.wholePictureSoon).toBe(false);
+  });
+});
+
 describe("the price is asked of the plan as saved", () => {
   it("the quote's key changes with the saved content", async () => {
     await render();
@@ -161,13 +202,13 @@ describe("the price is asked of the plan as saved", () => {
 describe("the page's one-shot ask", () => {
   it("a plain open does nothing", async () => {
     await render();
-    expect(document.activeElement).not.toBe(document.getElementById("studio-scene"));
+    expect(document.activeElement).not.toBe(host.querySelector('[data-field="scene"]'));
     expect(pickerProps.open).toBe(false);
   });
   it("focusScene focuses the description box once, then says it is done", async () => {
     const done = vi.fn();
     await render({ pendingAction: "focusScene", onActionDone: done });
-    expect(document.activeElement).toBe(document.getElementById("studio-scene"));
+    expect(document.activeElement).toBe(host.querySelector('[data-field="scene"]'));
     expect(done).toHaveBeenCalledTimes(1);
   });
   it("an ask that is already set when the brief first mounts is done (the first press on A product)", async () => {
@@ -186,13 +227,23 @@ describe("the page's one-shot ask", () => {
     await act(async () => root.render(<BriefScreen free pendingAction="changeProducts" onActionDone={done} />));
     expect(pickerProps.open).toBe(true);
   });
+  it("focusScene on a words plan brings the plan back to a picture first, then focuses and finishes once", async () => {
+    const done = vi.fn();
+    await render();
+    await act(async () => last.onKind("words"));
+    expect(last.kind).toBe("words");
+    await act(async () => root.render(<BriefScreen free pendingAction="focusScene" onActionDone={done} />));
+    expect(last.kind).toBe("image");
+    expect(document.activeElement).toBe(host.querySelector('[data-field="scene"]'));
+    expect(done).toHaveBeenCalledTimes(1);
+  });
   it("a remount with no ask does nothing, even if an earlier mount was asked", async () => {
     await render({ pendingAction: "focusScene", onActionDone: vi.fn() });
     await act(async () => root.unmount());
     host.remove();
     (document.activeElement as HTMLElement | null)?.blur();
     await render({ pendingAction: null });
-    expect(document.activeElement).not.toBe(document.getElementById("studio-scene"));
+    expect(document.activeElement).not.toBe(host.querySelector('[data-field="scene"]'));
     expect(pickerProps.open).toBe(false);
   });
 });

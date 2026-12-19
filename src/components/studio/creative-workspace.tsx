@@ -202,6 +202,11 @@ export function finalIsReady(view: { status: string; finals: Array<{ state: stri
   return view.status === "has_final" || view.finals.some((f) => f.state === "ready");
 }
 
+/** A words post is done once an option is approved or has gone out (the api's WORDS_SETTLED rule: approved look, or posted, scheduled or sent as an ad). */
+export function wordsSettled(view: { approval: { lookApproved: boolean }; previews: Array<{ sent?: { posted: string[]; scheduled: string[]; inAd: boolean } | null }> }): boolean {
+  return view.approval.lookApproved || view.previews.some((p) => !!p.sent && (p.sent.posted.length > 0 || p.sent.scheduled.length > 0 || p.sent.inAd));
+}
+
 /**
  * The creative page (UX spec S6 to S8, S10): driven by the creative's status. A plan that has no previews yet goes back to the plan screen;
  * previews being made show progress and fill in tile by tile; failed and all-dropped sets say nothing was charged; ready previews show the
@@ -318,7 +323,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
   };
 
   // Words only (S20): option cards instead of previews, with the same heart, Shortlist and hand-off. Its own switch, never the picture maker's.
-  const steps = <StudioSteps current={3} allDone={finalIsReady(view)} />;
+  const steps = <StudioSteps current={3} words={view.kind === "words"} allDone={view.kind === "words" ? wordsSettled(view) : finalIsReady(view)} />;
   if (view.kind === "words") {
     return (
       <div className="space-y-4">

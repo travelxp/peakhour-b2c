@@ -9,6 +9,7 @@ import type { PostIdea } from "@/lib/api/creative";
  * under test is which start is picked, what step 2 shows for it, and where Running now sits.
  */
 let search = "";
+const replaceMock = vi.fn();
 let jobRows: Array<{ id: string }> = [];
 const ideaList: PostIdea[] = [
   { id: "i1", kind: "restock", format: "feed", reason: "Back in stock this week", products: [{ id: "p1", title: "Silk saree" }], productIds: ["p1"], facts: {} } as unknown as PostIdea,
@@ -16,7 +17,7 @@ const ideaList: PostIdea[] = [
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(search),
   usePathname: () => "/dashboard/studio",
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), replace: replaceMock }),
 }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...r }: { href: string; children: React.ReactNode }) => <a href={href} {...r}>{children}</a> }));
 // The brief is one stub that keeps its own typed text and a mount number, and hands its props to `last`, so a remount or a wrong prop shows.
@@ -75,6 +76,7 @@ const click = (el: Element) => act(async () => void (el as HTMLElement).click())
 
 beforeEach(() => {
   mounts = 0;
+  replaceMock.mockClear();
   last = {};
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   window.localStorage.clear();
@@ -158,6 +160,27 @@ describe("Make page", () => {
     expect(again.getAttribute("data-instance")).toBe(id);
     expect(again.value).toBe("a wooden table");
     expect(mounts).toBe(1);
+  });
+
+  it("a press drops start from the address and keeps the other params; no start, no replace", async () => {
+    search = "start=scratch&x=1";
+    await mount();
+    await click(radio(/An idea/));
+    expect(replaceMock).toHaveBeenCalledWith("/dashboard/studio?x=1");
+    await act(async () => root.unmount());
+    host.remove();
+    replaceMock.mockClear();
+    search = "start=idea";
+    await mount();
+    await click(radio(/A product/));
+    expect(replaceMock).toHaveBeenCalledWith("/dashboard/studio");
+    await act(async () => root.unmount());
+    host.remove();
+    replaceMock.mockClear();
+    search = "";
+    await mount();
+    await click(radio(/A product/));
+    expect(replaceMock).not.toHaveBeenCalled();
   });
 
   it("the ask is made only by a press: a restored pick or ?start= asks nothing", async () => {

@@ -1,3 +1,4 @@
+import { useId } from "react";
 import Link from "next/link";
 import { ImageOff, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -96,13 +97,13 @@ export interface BriefViewProps {
 
 const FORMATS: PostFormat[] = ["feed", "story", "reel"];
 
-function LanguageField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+function LanguageField({ uid, value, onChange }: { uid: string; value: string; onChange: (v: string) => void }) {
   const known = STUDIO_LANGUAGES.some((l) => l.code === value);
   return (
     <div className="space-y-1.5">
-      <Label htmlFor="studio-language">{B.language.label}</Label>
+      <Label htmlFor={`${uid}-language`}>{B.language.label}</Label>
       <select
-        id="studio-language"
+        id={`${uid}-language`}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         className="h-11 w-full rounded-md border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -122,12 +123,12 @@ function LanguageField({ value, onChange }: { value: string; onChange: (v: strin
  * Words only: the platform is chosen BEFORE the words are written, so they are written to its limits. "Not sure yet" is the default and writes for Facebook and
  * Instagram; the other choices are the channels the business has connected (a platform the plan already holds stays on the list while it is not connected).
  */
-function PlatformField({ value, platforms, onChange, onRetry }: { value: string | null; platforms: BriefViewProps["platforms"]; onChange: (v: string | null) => void; onRetry: () => void }) {
+function PlatformField({ uid, value, platforms, onChange, onRetry }: { uid: string; value: string | null; platforms: BriefViewProps["platforms"]; onChange: (v: string | null) => void; onRetry: () => void }) {
   const P = B.wordsPlan.platform;
   const choices = value && !platforms.choices.some((c) => c.key === value) ? [{ key: value, label: channelLabel(value) }, ...platforms.choices] : platforms.choices;
   return (
-    <section aria-labelledby="studio-platform-label" className="space-y-1.5" data-slot="studio-brief-platform">
-      <h2 id="studio-platform-label" className="text-sm font-medium">
+    <section aria-labelledby={`${uid}-platform-label`} className="space-y-1.5" data-slot="studio-brief-platform">
+      <h2 id={`${uid}-platform-label`} className="text-sm font-medium">
         {P.label}
       </h2>
       {platforms.state === "loading" && <p className="text-sm text-muted-foreground">{P.loading}</p>}
@@ -147,7 +148,7 @@ function PlatformField({ value, platforms, onChange, onRetry }: { value: string 
           </Link>
         </p>
       )}
-      <div role="radiogroup" aria-labelledby="studio-platform-label" className="grid grid-cols-2 gap-2">
+      <div role="radiogroup" aria-labelledby={`${uid}-platform-label`} className="grid grid-cols-2 gap-2">
         {[{ key: null, label: P.none }, ...choices].map((c) => (
           <button
             key={c.key ?? "none"}
@@ -169,14 +170,14 @@ function PlatformField({ value, platforms, onChange, onRetry }: { value: string 
   );
 }
 
-function CountField({ value, onChange, words = false }: { value: PreviewCount; onChange: (v: PreviewCount) => void; words?: boolean }) {
+function CountField({ uid, value, onChange, words = false }: { uid: string; value: PreviewCount; onChange: (v: PreviewCount) => void; words?: boolean }) {
   const choices = countChoices(value, words);
   return (
     <div className="space-y-1.5">
-      <p id="studio-count-label" className="text-sm font-medium">
+      <p id={`${uid}-count-label`} className="text-sm font-medium">
         {words ? B.wordsPlan.countLabel : B.options.count}
       </p>
-      <div role="radiogroup" aria-labelledby="studio-count-label" className="flex gap-2">
+      <div role="radiogroup" aria-labelledby={`${uid}-count-label`} className="flex gap-2">
         {choices.map((k) => (
           <button
             key={k}
@@ -203,6 +204,8 @@ function CountField({ value, onChange, words = false }: { value: PreviewCount; o
  * the Peaks refusal, a viewer, and the designed coming-soon card that replaces the price and the button while previews are not available.
  */
 export function BriefView(p: BriefViewProps) {
+  // Every id carries this prefix: two briefs on one page (Make keeps one hidden) never share an id.
+  const uid = useId();
   if (p.status === "loading") {
     return (
       <div aria-busy="true" aria-label={B.loading} className="space-y-3">
@@ -255,20 +258,20 @@ export function BriefView(p: BriefViewProps) {
   const noProduct = !words && !!p.wholePictureSoon && p.products.length === 0;
   const advanced = (
     <>
-      <LanguageField value={p.language} onChange={p.onLanguage} />
-      <CountField value={p.count} onChange={p.onCount} words={words} />
+      <LanguageField uid={uid} value={p.language} onChange={p.onLanguage} />
+      <CountField uid={uid} value={p.count} onChange={p.onCount} words={words} />
     </>
   );
   const canPress = p.previews === "on" && p.canMake && !p.block && p.quote.state === "quote" && !p.saving && !p.starting;
   return (
     <div className="space-y-5 pb-44 md:pb-28" data-slot="studio-brief">
       {/* 1. What we are making */}
-      <section aria-labelledby="studio-kind-label" className="space-y-2">
-        <h2 id="studio-kind-label" className="text-sm font-medium">
+      <section aria-labelledby={`${uid}-kind-label`} className="space-y-2">
+        <h2 id={`${uid}-kind-label`} className="text-sm font-medium">
           {B.kind.label}
         </h2>
         <div className="grid grid-cols-3 gap-2">
-          <div role="radiogroup" aria-labelledby="studio-kind-label" className="col-span-2 grid grid-cols-2 gap-2">
+          <div role="radiogroup" aria-labelledby={`${uid}-kind-label`} className="col-span-2 grid grid-cols-2 gap-2">
             {([["image", B.kind.picture], ["words", B.kind.words]] as const).map(([k, name]) => (
               <button
                 key={k}
@@ -299,26 +302,27 @@ export function BriefView(p: BriefViewProps) {
       {/* 2. What the picture shows (picture only): above the products and the line */}
       {!words && (
         <section className="space-y-1.5" data-slot="studio-brief-scene">
-          <Label htmlFor="studio-scene">{B.scene.label}</Label>
+          <Label htmlFor={`${uid}-scene`}>{B.scene.label}</Label>
           <Textarea
-            id="studio-scene"
+            id={`${uid}-scene`}
+            data-field="scene"
             value={p.scene}
             maxLength={SCENE_MAX}
             rows={3}
             placeholder={B.scene.placeholder}
-            aria-describedby="studio-scene-hint"
+            aria-describedby={`${uid}-scene-hint`}
             onChange={(e) => p.onScene(e.target.value)}
           />
-          <p id="studio-scene-hint" className="text-xs text-muted-foreground">
+          <p id={`${uid}-scene-hint`} className="text-xs text-muted-foreground">
             {p.products.length > 0 ? B.scene.hintProduct : B.scene.hintNone} {B.line.counter(p.scene.length, SCENE_MAX)}
           </p>
         </section>
       )}
 
       {/* 3. Products */}
-      <section aria-labelledby="studio-products-label" className="space-y-2">
+      <section aria-labelledby={`${uid}-products-label`} className="space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <h2 id="studio-products-label" className="text-sm font-medium">
+          <h2 id={`${uid}-products-label`} className="text-sm font-medium">
             {words ? B.products.label : B.products.labelImage}
             {!words && <span className="ms-2 text-xs font-normal text-muted-foreground">{B.products.optional}</span>}
           </h2>
@@ -363,31 +367,31 @@ export function BriefView(p: BriefViewProps) {
 
       {/* 4. The line */}
       <section className="space-y-1.5">
-        <Label htmlFor="studio-line">{B.line.label}</Label>
+        <Label htmlFor={`${uid}-line`}>{B.line.label}</Label>
         <Input
-          id="studio-line"
+          id={`${uid}-line`}
           value={p.line}
           maxLength={LINE_MAX}
           placeholder={p.linePlaceholder}
-          aria-describedby="studio-line-hint"
+          aria-describedby={`${uid}-line-hint`}
           onChange={(e) => p.onLine(e.target.value)}
           className="h-11"
         />
-        <p id="studio-line-hint" className="text-xs text-muted-foreground">
+        <p id={`${uid}-line-hint`} className="text-xs text-muted-foreground">
           {B.line.hint} {B.line.counter(p.line.length, LINE_MAX)}
         </p>
       </section>
 
       {/* Words only: the platform is chosen before the words are written */}
-      {words && <PlatformField value={p.platform} platforms={p.platforms} onChange={p.onPlatform} onRetry={p.onRetryPlatforms} />}
+      {words && <PlatformField uid={uid} value={p.platform} platforms={p.platforms} onChange={p.onPlatform} onRetry={p.onRetryPlatforms} />}
 
       {/* 5. Where it will go: the shape of the preview (a words-only post has no picture, so no shape) */}
       {!words && (
-      <section aria-labelledby="studio-shape-label" className="space-y-1.5">
-        <h2 id="studio-shape-label" className="text-sm font-medium">
+      <section aria-labelledby={`${uid}-shape-label`} className="space-y-1.5">
+        <h2 id={`${uid}-shape-label`} className="text-sm font-medium">
           {B.shape.label}
         </h2>
-        <div role="radiogroup" aria-labelledby="studio-shape-label" className="grid grid-cols-3 gap-2">
+        <div role="radiogroup" aria-labelledby={`${uid}-shape-label`} className="grid grid-cols-3 gap-2">
           {FORMATS.map((f) => (
             <button
               key={f}
@@ -419,10 +423,10 @@ export function BriefView(p: BriefViewProps) {
           {!words && (
           <div className="flex items-start justify-between gap-3">
             <div>
-              <Label htmlFor="studio-no-ai-people">{B.options.noAiPeople}</Label>
+              <Label htmlFor={`${uid}-no-ai-people`}>{B.options.noAiPeople}</Label>
               <p className="text-xs text-muted-foreground">{B.options.noAiPeopleHint}</p>
             </div>
-            <Switch id="studio-no-ai-people" checked={p.noAiPeople} onCheckedChange={p.onNoAiPeople} />
+            <Switch id={`${uid}-no-ai-people`} checked={p.noAiPeople} onCheckedChange={p.onNoAiPeople} />
           </div>
           )}
         </div>

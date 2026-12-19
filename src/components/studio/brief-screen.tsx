@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Camera } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
@@ -138,7 +138,9 @@ export function BriefScreen({
   const [serverPlatform, setServerPlatform] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   /** The api refused a press with no product as not released (the whole-picture step is off): its own card, separate from "previews are off". */
-  const [wholeOff, setWholeOff] = useState(false);
+  // The quote's token when it was refused (empty when none was asked yet): a quote priced later has another token, which clears the card.
+  const [wholeOff, setWholeOff] = useState<string | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
   const [refusal, setRefusal] = useState<StudioRefusal | undefined>(undefined);
   const [releasedOff, setReleasedOff] = useState(false);
 
@@ -209,13 +211,19 @@ export function BriefScreen({
   }, [initialised, savedId, saved.data, ideaId, ideas.data, productsParam, kindParam, countParam, planIdea]);
 
   // The page's one-shot ask, done exactly once when the plan is on screen. A brief that mounts with no ask does nothing.
+  // A words plan has no picture to describe: "focus the description" first brings the plan back to a picture (the same path as the tile), then focuses.
   useEffect(() => {
     if (!pendingAction || !initialised) return;
-    if (pendingAction === "focusScene") document.getElementById("studio-scene")?.focus();
-    else if (pendingAction === "changeProducts" || form.productIds.length === 0) setPickerOpen(true);
+    if (pendingAction === "focusScene") {
+      if (form.kind === "words") {
+        if (!saving) onKind("image");
+        return;
+      }
+      rootRef.current?.querySelector<HTMLElement>('[data-field="scene"]')?.focus();
+    } else if (pendingAction === "changeProducts" || form.productIds.length === 0) setPickerOpen(true);
     onActionDone?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingAction, initialised]);
+  }, [pendingAction, initialised, form.kind, saving]);
 
   // The page's step 1 reads the products the plan really holds.
   useEffect(() => {
@@ -321,7 +329,7 @@ export function BriefScreen({
             router.replace(STUDIO_PATHS.creative(creativeId));
           } else if (isNotReleased(e)) {
             if (!words && form.productIds.length === 0) {
-              setWholeOff(true);
+              setWholeOff("");
               setSaveFailed(false);
               setFailedSnapshot(snapshot);
             } else setReleasedOff(true);
@@ -348,7 +356,8 @@ export function BriefScreen({
   // The quote is of the plan as saved: its key carries the saved snapshot, so a price asked of one content is never shown for another.
   const quote = usePressQuote(creativeId ?? undefined, "previews", words ? undefined : form.count, quoteOn, synced ?? undefined);
   // A refusal of a no-product press holds only while the plan has no product: adding one clears it.
-  const wholeSoon = !words && form.productIds.length === 0 && (wholeOff || quote.notReleased);
+  const quoteToken = quote.quote?.main.token ?? "";
+  const wholeSoon = !words && form.productIds.length === 0 && (wholeOff === quoteToken || quote.notReleased);
   const comingSoon = previewsOn === "coming_soon" || quote.notReleased || wholeSoon;
 
   const savePlan = async () => {
@@ -381,6 +390,7 @@ export function BriefScreen({
     setForm((f) => ({ ...f, kind }));
     // What was said about the other kind (switched off, a refusal) is not said about this one.
     setReleasedOff(false);
+    setWholeOff(null);
     setRefusal(undefined);
     if (creativeId) {
       setCreativeId(null);
@@ -406,7 +416,7 @@ export function BriefScreen({
           const r = studioRefusal(e, words ? "Writing text ads" : "Making previews", words);
           // Switched off while the merchant was here: the same designed card, no error and no toast.
           if (r.tone === "not_released") {
-            if (!words && form.productIds.length === 0) setWholeOff(true);
+            if (!words && form.productIds.length === 0) setWholeOff(quoteToken);
             else setReleasedOff(true);
           } else setRefusal(r);
         },
@@ -435,8 +445,10 @@ export function BriefScreen({
   const festival = idea?.kind === "festival" && typeof idea.facts.festival === "string" ? idea.facts.festival : null;
   const firstTitle = form.productIds[0] ? titleOf(form.productIds[0]) : null;
 
-  const picked = (ids: string[], list: { id: string; title: string }[]) =>
+  const picked = (ids: string[], list: { id: string; title: string }[]) => {
+    setWholeOff(null);
     setForm((f) => ({ ...f, productIds: ids, titles: { ...f.titles, ...Object.fromEntries(list.map((p) => [p.id, p.title])) } }));
+  };
 
   const notFound = saved.error instanceof ApiError && saved.error.status === 404;
   const loadError: "gone" | "error" | undefined = savedId
@@ -453,6 +465,7 @@ export function BriefScreen({
 
   return (
     <>
+      <div ref={rootRef}>
       <BriefView
         status={status}
         ideaGone={ideaGone}
@@ -504,7 +517,10 @@ export function BriefScreen({
         onPlatform={(platform) => setForm((f) => ({ ...f, platform }))}
         onRetryPlatforms={() => void connected.refetch()}
         onChangeProducts={() => setPickerOpen(true)}
-        onRemoveProduct={(id) => setForm((f) => ({ ...f, productIds: f.productIds.filter((x) => x !== id) }))}
+        onRemoveProduct={(id) => {
+          setWholeOff(null);
+          setForm((f) => ({ ...f, productIds: f.productIds.filter((x) => x !== id) }));
+        }}
         addPhoto={(productId, title) => (
           <DrivePicker
             destination={{ kind: "page", use: "photo" }}
@@ -528,6 +544,7 @@ export function BriefScreen({
         onRetry={onMake}
         onRequote={() => setRefusal(undefined)}
       />
+      </div>
       <ProductPicker open={pickerOpen} onOpenChange={setPickerOpen} selected={form.productIds} onChange={picked} />
     </>
   );
