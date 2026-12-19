@@ -19,7 +19,7 @@ import { usePresenceOverview } from "@/hooks/use-presence-overview";
 import type { PresenceScope } from "@/hooks/use-presence-scope";
 import { useAuth } from "@/providers/auth-provider";
 import { foundByView } from "@/lib/presence-found-by";
-import { declaredMetrics, drawsInsights, primaryEntry } from "@/lib/presence-panels";
+import { declaredMetrics, declaresViewSplit, drawsInsights, primaryEntry } from "@/lib/presence-panels";
 import { OVERVIEW_MAX_DAYS, pickedPlace, scopedHref, type PresenceOverviewResponse } from "@/lib/presence-overview";
 
 const REVIEWS = "/dashboard/presence/reviews";
@@ -110,6 +110,7 @@ function Body({ scope }: { scope: PresenceScope }) {
   const o = q.data && q.data.state === "ready" ? q.data : null;
   const setup = q.data && q.data.state !== "ready" ? q.data.state : null;
   const declared = new Set<string>(declaredMetrics(scope.aboutNetwork?.capabilities).map((m) => m.key));
+  const viewsSplit = declaresViewSplit(scope.aboutNetwork?.capabilities?.metricKeys);
   const showInsights = drawsInsights({ capabilities: scope.aboutNetwork?.capabilities });
 
   return (
@@ -128,7 +129,7 @@ function Body({ scope }: { scope: PresenceScope }) {
         <SetupSlot state={setup} href={chooseHref} />
       ) : o ? (
         <>
-          <FigureTiles o={o} declared={declared.size ? declared : null} compare={w.compare} compareLabel={w.compareLabel} formatNumber={formatNumber} failed={o.failed.includes("figures")} onRetry={() => void q.refetch()} />
+          <FigureTiles o={o} declared={declared.size ? declared : null} viewsSplit={viewsSplit} compare={w.compare} compareLabel={w.compareLabel} formatNumber={formatNumber} failed={o.failed.includes("figures")} onRetry={() => void q.refetch()} />
           {o.scope === "all" && o.places.length > 1 ? <ShopsTable o={o} onPick={(l) => scope.chooseLocation(l)} /> : null}
           <div className="grid items-start gap-3.5 lg:grid-cols-2">
             <ReputationCard o={o} onRetry={() => void q.refetch()} />

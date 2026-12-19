@@ -27,6 +27,8 @@ export interface FigureTotal {
   byShop: Array<ShopRef & { value: number }>;
   left: ShopRef[];
   missingDays: Array<ShopRef & { missing: number }>;
+  /** Only on `views`: Maps and Search over the same days and shops as `current`. Null (or absent on an older api) when the whole window does not have the split. */
+  split?: { maps: number; search: number } | null;
 }
 
 export interface OverviewPlace extends ShopRef {
@@ -98,12 +100,20 @@ const shopName = (s: ShopRef): string => s.title?.trim() || s.locationName;
 const dayWords = (d: string): string => new Date(`${d}T00:00:00.000Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 const count = (n: number): string => n.toLocaleString("en-US");
 
+/**
+ * The line under the Profile views tile. The split only when the api says the WHOLE window has it (it adds up to the total beside it); otherwise
+ * the fallback ("Search and Maps together" where the network declares the split, else the neutral words), never "Maps 0".
+ */
+export function viewsSplitLine(t: Pick<FigureTotal, "split">, fallback: string, formatNumber: (n: number) => string = count): string {
+  return t.split ? `Maps ${formatNumber(t.split.maps)} · Search ${formatNumber(t.split.search)}` : fallback;
+}
+
 /** "Kochi 182 · Bengaluru 62": the shops behind a total, the biggest first. Empty when only one shop is behind it. */
-export function shopsBehind(t: Pick<FigureTotal, "byShop">): string {
+export function shopsBehind(t: Pick<FigureTotal, "byShop">, formatNumber: (n: number) => string = count): string {
   if (t.byShop.length < 2) return "";
   return [...t.byShop]
     .sort((a, b) => b.value - a.value || shopName(a).localeCompare(shopName(b)))
-    .map((s) => `${shopName(s)} ${count(s.value)}`)
+    .map((s) => `${shopName(s)} ${formatNumber(s.value)}`)
     .join(" · ");
 }
 
