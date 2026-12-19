@@ -49,7 +49,7 @@ export function StockHeaderActions() {
   return (
     <>
       <PriceButton variant="outline" price={checkPrice} disabled={diagnose.isPending} onClick={() => diagnose.mutate()}>
-        {diagnose.isPending ? "Checking…" : "Check my stock"}
+        {diagnose.isPending ? "Explaining…" : "Explain my stock"}
       </PriceButton>
       <PriceButton price={briefPrice} disabled={brief.isPending} onClick={() => brief.mutate()}>
         {brief.isPending ? "Writing…" : "Get restock brief"}
@@ -88,7 +88,7 @@ function StockBody() {
   const data = inv.data;
   const note = stockNotCountedNote(data.stockUnknown);
   const answers = [
-    diagnose.data ? { id: "check", title: "Check my stock", text: diagnose.data.diagnosis } : null,
+    diagnose.data ? { id: "check", title: "Explain my stock", text: diagnose.data.diagnosis } : null,
     brief.data ? { id: "brief", title: "Restock brief", text: brief.data.brief } : null,
   ].filter((x): x is { id: string; title: string; text: string } => x !== null);
 
@@ -97,7 +97,7 @@ function StockBody() {
       {plan.isError && !isNoStore(plan.error) && <ErrorState what="the restock plan" reason="The suggested orders below are missing. Nothing was changed." onRetry={() => void plan.refetch()} />}
       {(diagnose.isError || brief.isError) && (
         <ErrorState
-          what={diagnose.isError ? "your stock check" : "the restock brief"}
+          what={diagnose.isError ? "your stock explanation" : "the restock brief"}
           reason={`${(((diagnose.isError ? diagnose.error : brief.error) as { message?: string } | null)?.message ?? "It did not finish.")} You were not charged for an answer you did not get.`}
           onRetry={() => (diagnose.isError ? diagnose.mutate() : brief.mutate())}
         />
@@ -176,8 +176,12 @@ function StockDetail({ item, windowDays, candidate, leadTimeDays, coverDays }: {
       {candidate ? (
         <div className="flex flex-col gap-0.5 border-t pt-2.5 text-sm">
           <b className="font-semibold">Suggested order: {formatInt(candidate.recommendedRestockQty)}</b>
+          {(candidate.onOrder ?? 0) > 0 && (
+            <span className="text-micro text-muted-foreground">Already on order: {formatInt(candidate.onOrder ?? 0)}, taken off this suggestion until you mark the order as arrived.</span>
+          )}
           <span className="text-micro text-muted-foreground">
             Aims for {coverDays ?? "?"} days of cover at the last {windowDays} days&apos; pace.
+            {candidate.seasonReason ? ` ${candidate.seasonReason}` : ""}
             {candidate.lostSalesAvoidedMinor !== null ? ` A stock-out would cost about ${money(candidate.lostSalesAvoidedMinor, candidate.currency)} in sales.` : ""}
           </span>
         </div>

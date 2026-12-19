@@ -26,6 +26,11 @@ export interface RestockCandidate {
   dailyVelocity: number;
   daysOfCover: number | null;
   recommendedRestockQty: number;
+  /** Units on purchase orders not yet marked received; already taken off `recommendedRestockQty`. Absent on an older api. */
+  onOrder?: number;
+  /** Last year's season scaling of the daily pace (0.5-3), or null when there is too little history. Absent on an older api. */
+  seasonFactor?: number | null;
+  seasonReason?: string | null;
   lostSalesAvoidedMinor: number | null;
   currency: string | null;
   reason: string;
