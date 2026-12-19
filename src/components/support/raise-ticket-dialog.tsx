@@ -57,6 +57,9 @@ const KIND_CHOICES: ReadonlyArray<{ kind: RaiseKind; title: string; text: string
  * Opened by openFeedback() from the header Help button, the Support page, empty states and every "Report this". It is loaded the
  * first time one of those is pressed, never in the first paint. The draft lives in sessionStorage until the ticket is sent.
  */
+/** A question's answer is a bonus: give up on it after this long. */
+const LOOKUP_TIMEOUT_MS = 10_000;
+
 export default function RaiseTicketDialog({ request }: { request: RaiseDialogRequest }) {
   const pathname = usePathname() ?? "";
   const { user, business, orgs, org } = useAuth();
@@ -73,6 +76,10 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
   const [removed, setRemoved] = useState<ReadonlySet<ContextRow["id"]>>(new Set());
   const [match, setMatch] = useState<{ text: string; result: MatchResult } | null>(null);
   const [answerHidden, setAnswerHidden] = useState(false);
+  /** A question's free answer is being fetched (after Continue): the "Peakhour is looking…" line. */
+  const [looking, setLooking] = useState(false);
+  /** The question text Peakhour was last asked about (once, when the person moves on from the question; never while they type). */
+  const [asked, setAsked] = useState("");
   const [knownHidden, setKnownHidden] = useState(false);
   const [done, setDone] = useState<{ created: CreatedTicket; added?: string } | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
@@ -89,6 +96,23 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
     kindRef.current = kind;
   }, [kind]);
 
+  /** The look-up in flight: its id (a reply for any other id is stale) and its controller (aborted on cancel and after LOOKUP_TIMEOUT_MS). */
+  const lookRef = useRef<{ id: number; text: string; ctrl: AbortController; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const lookSeq = useRef(0);
+  /** Cancels the look-up in flight, if any: its reply is ignored and the looking line goes. */
+  const cancelLook = useCallback(() => {
+    const cur = lookRef.current;
+    if (cur) {
+      clearTimeout(cur.timer);
+      cur.ctrl.abort();
+      lookRef.current = null;
+      // a dropped look-up never answered: Continue comes back for this text
+      setAsked("");
+    }
+    setLooking(false);
+  }, []);
+  useEffect(() => cancelLook, [cancelLook]);
+
   // Each ask starts the dialog again: the kind it names, or the saved draft, or the first step.
   useEffect(() => {
     const wanted = request.error ? "bug" : request.kind;
@@ -100,6 +124,8 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
     setSendError(null);
     setRemoved(new Set());
     setMatch(null);
+    cancelLook();
+    setAsked("");
     setAnswerHidden(false);
     setKnownHidden(false);
     lastMatched.current = "";
@@ -129,6 +155,8 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
 
   // A draft is written only when the person types, never because the dialog opened or a kind was picked.
   const edit = (nextText: string, nextBlocking: Blocking) => {
+    // the text changed: a look-up for the old words is dropped (its reply would be for text that is no longer there)
+    if (lookRef.current && lookRef.current.text !== nextText.trim()) cancelLook();
     setText(nextText);
     setBlocking(nextBlocking);
     if (!fromError.current) saveDraft({ kind, text: nextText, blocking: nextBlocking }, scope);
@@ -138,9 +166,10 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
     if (step === 3) headingRef.current?.focus();
   }, [step]);
 
-  // A free answer (question) or a known problem (bug): asked once for each distinct text, 600 ms after typing stops.
+  // A known problem (bug): the look-up reads titles only, no model, so it runs by itself 600 ms after typing stops. A question's answer is a model call: it is NOT asked while the
+  // person types, only once when they move on (Continue, below).
   useEffect(() => {
-    if (step !== 2 || kind === "idea") return;
+    if (step !== 2 || kind !== "bug") return;
     const t = text.trim();
     if (t.length < MATCH_MIN_CHARS || t === lastMatched.current) return;
     let stale = false;
@@ -151,7 +180,6 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
         .then((result) => {
           if (stale) return;
           setMatch({ text: t, result });
-          setAnswerHidden(false);
           setKnownHidden(false);
         })
         .catch(() => {
@@ -163,6 +191,39 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
       clearTimeout(timer);
     };
   }, [step, kind, text, ctx.module]);
+
+  /** Peakhour's free answer to the question, asked once for this text. It never blocks sending: Send stays on, and sends at once, while it runs. */
+  const lookUp = (t: string) => {
+    // already being asked for these words (a double click that beat the re-render): ask once
+    if (lookRef.current?.text === t) return;
+    cancelLook();
+    const id = ++lookSeq.current;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), LOOKUP_TIMEOUT_MS);
+    lookRef.current = { id, text: t, ctrl, timer };
+    setAsked(t);
+    setLooking(true);
+    const settle = () => {
+      if (lookRef.current?.id !== id) return false; // cancelled, or a newer look-up has taken over: this reply is stale
+      clearTimeout(timer);
+      lookRef.current = null;
+      setLooking(false);
+      return true;
+    };
+    supportApi
+      .match({ category: KIND_COPY.question.category, description: t, module: ctx.module }, ctrl.signal)
+      .then((result) => {
+        if (!settle()) return;
+        setMatch({ text: t, result });
+        setAnswerHidden(false);
+      })
+      .catch(() => {
+        if (!settle()) return;
+        // a failed look-up leaves `asked` unset so Continue tries again
+        setAsked("");
+        setMatch(null);
+      });
+  };
 
   const lastError = useMemo(
     () => (kind === "bug" ? resolveLastError(request.error, lastFailedRequest()) : undefined),
@@ -190,6 +251,8 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
   const sentCount = rows.filter((r) => !removed.has(r.id)).length;
   const copy = KIND_COPY[kind];
   const trimmed = text.trim();
+  /** An answer was put in front of the person for THIS text (even if they then chose to send it to the team anyway). */
+  const answerWasShown = kind === "question" && !!match?.result.answer && match.text === trimmed;
   const wantsFiles = kind !== "question";
 
   const toggleRow = (id: ContextRow["id"]) =>
@@ -224,12 +287,15 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
         ...(kind === "bug" ? { blocking } : {}),
         ...(wantsFiles && filesState.readyIds.length ? { attachmentIds: filesState.readyIds } : {}),
         ...(joinKnownIssueId ? { joinKnownIssueId } : {}),
+        // the team reads the question knowing Peakhour's answer was put in front of the person first
+        ...(answerWasShown ? { answerShown: true } : {}),
       };
     },
-    [ctx, role, lastError, removed, rows, copy.category, trimmed, kind, blocking, wantsFiles, filesState.readyIds],
+    [ctx, role, lastError, removed, rows, copy.category, trimmed, kind, blocking, wantsFiles, filesState.readyIds, answerWasShown],
   );
 
   const send = (joinKnownIssueId?: string, addedTitle?: string) => {
+    cancelLook();
     setSendError(null);
     setLimited(false);
     create.mutate(buildBody(joinKnownIssueId), {
@@ -252,12 +318,14 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
 
   const close = () => setOpen(false);
   const pickKind = (k: RaiseKind) => {
+    cancelLook();
     if (k !== kind) {
       filesState.clear();
       const saved = loadDraft(k, scope);
       setText(saved?.text ?? "");
       setBlocking(saved?.blocking ?? "no");
       lastMatched.current = "";
+      setAsked("");
       setMatch(null);
     }
     setKind(k);
@@ -272,10 +340,12 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
     void filesState.add(images);
   };
 
-  const showAnswer = kind === "question" && match?.result.answer && !answerHidden && match.text === trimmed;
+  const showAnswer = answerWasShown && !answerHidden;
   const showKnown = kind === "bug" && match?.result.knownIssue && !knownHidden && match.text === trimmed;
   const waiting = filesState.busy;
   const canSend = trimmed.length > 0 && !waiting && filesState.failed === 0 && !create.isPending;
+  /** A question long enough to be worth an answer, not yet looked up: the button says Continue and the answer is fetched once. */
+  const needsLook = kind === "question" && trimmed.length >= MATCH_MIN_CHARS && asked !== trimmed;
   const title = step === 1 ? "How can we help?" : step === 3 ? "Thanks" : copy.title;
   const email = maskEmail(user?.email);
   const openCount = summary.data?.open;
@@ -346,6 +416,19 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
                 className="min-h-24 resize-none"
               />
             </div>
+
+            {kind === "question" && looking && (
+              <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Loader2 aria-hidden className="size-4 animate-spin" />
+                Peakhour is looking…
+              </p>
+            )}
+
+            {kind === "question" && !looking && asked === trimmed && match?.text === trimmed && !match.result.answer && (
+              <p role="status" className="text-sm text-muted-foreground">
+                No instant answer — send it to the team
+              </p>
+            )}
 
             {showAnswer && match?.result.answer && (
               <div role="region" aria-label="Peakhour's answer" className="grid gap-2 rounded-lg border bg-brand-soft/40 p-3 text-sm">
@@ -453,10 +536,23 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
             )}
 
             <div className="flex flex-wrap items-center gap-2">
-              <span className="min-w-0 flex-1 text-sm text-muted-foreground">{kind === "question" && match?.result.answer && answerHidden ? "Usually answered within 3 working days" : copy.eta}</span>
-              <Button type="button" variant="ghost" onClick={() => setStep(1)}>
+              <span className="min-w-0 flex-1 text-sm text-muted-foreground">{answerWasShown && answerHidden ? "Usually answered within 3 working days" : copy.eta}</span>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => {
+                  cancelLook();
+                  setStep(1);
+                }}
+              >
                 Back
               </Button>
+              {kind === "question" && trimmed.length >= MATCH_MIN_CHARS && (
+                // its own button, so a double click cannot turn Continue into Send; it stays in place (disabled) once the look-up has been asked
+                <Button type="button" variant="outline" disabled={!canSend || looking || !needsLook} onClick={() => lookUp(trimmed)}>
+                  Continue
+                </Button>
+              )}
               <Button type="submit" disabled={!canSend}>
                 {create.isPending ? (
                   <>

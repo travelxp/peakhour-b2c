@@ -204,10 +204,12 @@ describe("an improvement and a question", () => {
     h.api.match.mockResolvedValue({ knownIssue: null, answer: { text: "Yes. Go to Settings › Preferences.", sourceLabel: "Settings guide" } });
     await open({ kind: "question" });
     await type("Can my manager get the Monday email too?");
+    // typing alone never asks: the answer is a model call, asked once when the person moves on
+    await act(async () => void (await vi.advanceTimersByTimeAsync(5000)));
     expect(h.api.match).not.toHaveBeenCalled();
-    await act(async () => void (await vi.advanceTimersByTimeAsync(650)));
+    await click(btn("Continue"));
     await flush();
-    expect(h.api.match).toHaveBeenCalledWith({ category: "question", description: "Can my manager get the Monday email too?", module: "commerce" });
+    expect(h.api.match).toHaveBeenCalledWith({ category: "question", description: "Can my manager get the Monday email too?", module: "commerce" }, expect.any(AbortSignal));
     expect(text()).toContain("Peakhour's answer · free");
     expect(text()).toContain("Yes. Go to Settings › Preferences.");
     await click(btn("That answers it"));
@@ -221,13 +223,104 @@ describe("an improvement and a question", () => {
     h.api.match.mockResolvedValue({ knownIssue: null, answer: { text: "Yes." } });
     await open({ kind: "question" });
     await type("Can my manager get the Monday email too?");
-    await act(async () => void (await vi.advanceTimersByTimeAsync(650)));
+    await click(btn("Continue"));
     await flush();
     await click(btn("Send to the team anyway"));
     expect(text()).not.toContain("Peakhour's answer");
     expect(text()).toContain("Usually answered within 3 working days");
     await click(btn(/^Send/));
     expect(h.api.create.mock.calls[0]![0]).toMatchObject({ category: "question" });
+  });
+
+  it("shows 'Peakhour is looking…' while a question's answer is on its way, then the answer in its place", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let resolve!: (v: unknown) => void;
+    h.api.match.mockReturnValue(new Promise((r) => (resolve = r)));
+    await open({ kind: "question" });
+    await type("Can my manager get the Monday email too?");
+    expect(text()).not.toContain("Peakhour is looking");
+    await act(async () => void (await vi.advanceTimersByTimeAsync(5000)));
+    expect(h.api.match).not.toHaveBeenCalled();
+    await click(btn("Continue"));
+    expect(h.api.match).toHaveBeenCalledTimes(1);
+    expect(text()).toContain("Peakhour is looking…");
+    expect(body().querySelector('[role="status"]')?.textContent).toContain("Peakhour is looking…");
+    await act(async () => resolve({ knownIssue: null, answer: { text: "Yes.", sourceLabel: "Settings guide" } }));
+    await flush();
+    expect(text()).not.toContain("Peakhour is looking");
+    expect(text()).toContain("Peakhour's answer · free");
+    expect(text()).toContain("From Settings guide");
+  });
+
+  it("with no answer the looking line goes and no panel appears; a failed look-up does the same", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    h.api.match.mockResolvedValueOnce({ knownIssue: null, answer: null });
+    await open({ kind: "question" });
+    await type("Can my manager get the Monday email too?");
+    await click(btn("Continue"));
+    await flush();
+    expect(text()).not.toContain("Peakhour is looking");
+    expect(text()).not.toContain("Peakhour's answer");
+    h.api.match.mockRejectedValueOnce(new Error("down"));
+    await type("Can my manager get the Monday email too, please?");
+    await click(btn("Continue"));
+    await flush();
+    expect(text()).not.toContain("Peakhour is looking");
+    expect(text()).not.toContain("Peakhour's answer");
+    // the question can still be sent whatever the look-up did
+    await click(btn(/^Send\s*·\s*free/));
+    expect(h.api.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("a problem never shows the looking line", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    h.api.match.mockReturnValue(new Promise(() => undefined));
+    await open({ kind: "bug" });
+    await type("The pictures on Stock show grey boxes");
+    await act(async () => void (await vi.advanceTimersByTimeAsync(650)));
+    expect(h.api.match).toHaveBeenCalledTimes(1);
+    expect(text()).not.toContain("Peakhour is looking");
+  });
+
+  it("a question sent after its answer was shown says so; Send to the team anyway and plain Send both do", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    h.api.match.mockResolvedValue({ knownIssue: null, answer: { text: "Yes." } });
+    await open({ kind: "question" });
+    await type("Can my manager get the Monday email too?");
+    await click(btn("Continue"));
+    await flush();
+    await click(btn("Send to the team anyway"));
+    await click(btn(/^Send/));
+    expect(h.api.create.mock.calls[0]![0]).toMatchObject({ category: "question", answerShown: true });
+  });
+
+  it("nothing is said when no answer was shown, when the text was changed after it, or for a problem", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    h.api.match.mockResolvedValue({ knownIssue: null, answer: null });
+    await open({ kind: "question" });
+    await type("Can my manager get the Monday email too?");
+    await click(btn("Continue"));
+    await flush();
+    await click(btn(/^Send/));
+    expect(h.api.create.mock.calls[0]![0].answerShown).toBeUndefined();
+  });
+
+  it("an answer for the old text is not claimed for the edited one", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    h.api.match.mockResolvedValueOnce({ knownIssue: null, answer: { text: "Yes." } });
+    await open({ kind: "question" });
+    await type("Can my manager get the Monday email too?");
+    await click(btn("Continue"));
+    await flush();
+    expect(text()).toContain("Peakhour's answer · free");
+    h.api.match.mockResolvedValue({ knownIssue: null, answer: null });
+    await type("Can my manager get the Monday email too, and the Friday one?");
+    // the old answer is gone with the old text: Continue asks again for the new one
+    expect(text()).not.toContain("Peakhour's answer");
+    await click(btn("Continue"));
+    await flush();
+    await click(btn(/^Send/));
+    expect(h.api.create.mock.calls[0]![0].answerShown).toBeUndefined();
   });
 
   it("asks once for each distinct text, only after typing stops, and not for short text or an improvement", async () => {
@@ -253,6 +346,172 @@ describe("an improvement and a question", () => {
     await type("Let me download my Peaks history each month");
     await act(async () => void (await vi.advanceTimersByTimeAsync(1000)));
     expect(h.api.match).not.toHaveBeenCalled();
+  });
+});
+
+describe("the free answer never gets in the way", () => {
+  const Q = "Can my manager get the Monday email too?";
+  const pending = () => {
+    let resolve!: (v: unknown) => void;
+    let reject!: (e: unknown) => void;
+    h.api.match.mockImplementation(() => new Promise((res, rej) => ((resolve = res), (reject = rej))));
+    return { resolve: (v: unknown) => resolve(v), reject: (e: unknown) => reject(e) };
+  };
+
+  it("Send stays on while Peakhour is looking, and sends at once without the answer", async () => {
+    pending();
+    await open({ kind: "question" });
+    await type(Q);
+    await click(btn("Continue"));
+    expect(text()).toContain("Peakhour is looking…");
+    const send = btn(/^Send/) as HTMLButtonElement;
+    expect(send.disabled).toBe(false);
+    await click(send);
+    expect(h.api.create).toHaveBeenCalledTimes(1);
+    expect(h.api.create.mock.calls[0]![0].answerShown).toBeUndefined();
+  });
+
+  it("a look-up that takes more than about 10 s is given up (its request is aborted) and Continue tries again", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let signal: AbortSignal | undefined;
+    h.api.match.mockImplementationOnce((_b: unknown, s?: AbortSignal) => {
+      signal = s;
+      return new Promise((_res, rej) => s?.addEventListener("abort", () => rej(new Error("aborted"))));
+    });
+    await open({ kind: "question" });
+    await type(Q);
+    await click(btn("Continue"));
+    expect(text()).toContain("Peakhour is looking…");
+    await act(async () => void (await vi.advanceTimersByTimeAsync(10_500)));
+    await flush();
+    expect(signal?.aborted).toBe(true);
+    expect(text()).not.toContain("Peakhour is looking");
+    expect(btn("Continue")).toBeTruthy();
+  });
+
+  it("editing the text drops the looking line and the old reply", async () => {
+    const p = pending();
+    await open({ kind: "question" });
+    await type(Q);
+    await click(btn("Continue"));
+    expect(text()).toContain("Peakhour is looking…");
+    await type(`${Q} And the Friday one?`);
+    expect(text()).not.toContain("Peakhour is looking");
+    await act(async () => p.resolve({ knownIssue: null, answer: { text: "Old answer." } }));
+    await flush();
+    expect(text()).not.toContain("Old answer.");
+    expect(btn("Continue")).toBeTruthy();
+  });
+
+  it("Back and picking a kind drop the look-up: a late reply shows nothing and the looking line is gone", async () => {
+    const p = pending();
+    await open({ kind: "question" });
+    await type(Q);
+    await click(btn("Continue"));
+    await click(btn("Back"));
+    expect(text()).not.toContain("Peakhour is looking");
+    await click(btn(/Ask a question/));
+    await act(async () => p.resolve({ knownIssue: null, answer: { text: "Late answer." } }));
+    await flush();
+    expect(text()).not.toContain("Late answer.");
+    expect(text()).not.toContain("Peakhour is looking");
+  });
+
+  it("a reopen of the dialog drops the look-up: a late reply is ignored", async () => {
+    const p = pending();
+    await open({ kind: "question" });
+    await type(Q);
+    await click(btn("Continue"));
+    await open({ kind: "question" });
+    expect(text()).not.toContain("Peakhour is looking");
+    await act(async () => p.resolve({ knownIssue: null, answer: { text: "Stale answer." } }));
+    await flush();
+    expect(text()).not.toContain("Stale answer.");
+  });
+
+  it("a failed look-up leaves Continue to try again; no answer says so in one short line", async () => {
+    h.api.match.mockRejectedValueOnce(new Error("down"));
+    await open({ kind: "question" });
+    await type(Q);
+    await click(btn("Continue"));
+    expect((btn("Continue") as HTMLButtonElement).disabled).toBe(false);
+    expect(text()).not.toContain("No instant answer");
+    h.api.match.mockResolvedValueOnce({ knownIssue: null, answer: null });
+    await click(btn("Continue"));
+    expect(h.api.match).toHaveBeenCalledTimes(2);
+    expect(text()).toContain("No instant answer — send it to the team");
+    expect(btn(/^Send\s*·\s*free/)).toBeTruthy();
+  });
+
+  it("a trailing space while looking keeps the look-up and its answer; a real edit brings Continue back", async () => {
+    const p = pending();
+    await open({ kind: "question" });
+    await type(Q);
+    await click(btn("Continue"));
+    await type(`${Q} `);
+    expect(text()).toContain("Peakhour is looking…");
+    await act(async () => p.resolve({ knownIssue: null, answer: { text: "Kept answer." } }));
+    await flush();
+    expect(text()).toContain("Kept answer.");
+  });
+
+  it("Back, then the same kind again, brings Continue back", async () => {
+    pending();
+    await open({ kind: "question" });
+    await type(Q);
+    await click(btn("Continue"));
+    await click(btn("Back"));
+    await click(btn(/Ask a question/));
+    expect(text()).not.toContain("Peakhour is looking");
+    expect((btn("Continue") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("Continue is its own button: a double click asks once and never sends the ticket", async () => {
+    pending();
+    await open({ kind: "question" });
+    await type(Q);
+    const cont = btn("Continue")!;
+    await act(async () => {
+      cont.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      cont.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    await flush();
+    expect(h.api.match).toHaveBeenCalledTimes(1);
+    expect(h.api.create).not.toHaveBeenCalled();
+    expect((btn("Continue") as HTMLButtonElement).disabled).toBe(true);
+    expect((btn(/^Send\s*·\s*free/) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("Send to the team anyway shows the 3-day footer; the footer is the plain one before that", async () => {
+    h.api.match.mockResolvedValue({ knownIssue: null, answer: { text: "Yes." } });
+    await open({ kind: "question" });
+    await type(Q);
+    await click(btn("Continue"));
+    expect(text()).not.toContain("Usually answered within 3 working days");
+    await click(btn("Send to the team anyway"));
+    expect(text()).toContain("Usually answered within 3 working days");
+  });
+
+  it("plain Send while the answer panel is showing sends answerShown: true; the footer says 3 days only after it was hidden", async () => {
+    h.api.match.mockResolvedValue({ knownIssue: null, answer: { text: "Yes." } });
+    await open({ kind: "question" });
+    await type(Q);
+    await click(btn("Continue"));
+    expect(text()).toContain("Peakhour's answer · free");
+    expect(text()).not.toContain("Usually answered within 3 working days");
+    await click(btn(/^Send\s*·\s*free/));
+    expect(h.api.create.mock.calls[0]![0]).toMatchObject({ category: "question", answerShown: true });
+  });
+
+  it("a problem's ticket never carries answerShown", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    h.api.match.mockResolvedValue({ knownIssue: null, answer: { text: "Yes." } });
+    await open({ kind: "bug" });
+    await type("The pictures on Stock show grey boxes");
+    await act(async () => void (await vi.advanceTimersByTimeAsync(650)));
+    await flush();
+    await click(btn(/^Send/));
+    expect(h.api.create.mock.calls[0]![0].answerShown).toBeUndefined();
   });
 });
 
