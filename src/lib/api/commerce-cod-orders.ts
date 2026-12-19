@@ -9,7 +9,8 @@ const BASE = "/v1/commerce/cod-orders";
 
 export const codOrdersPaths = {
   page: (windowDays: 7 | 28) => `${BASE}/page?window=${windowDays}`,
-  table: (filter: CodOrdersFilter) => `${BASE}/table?filter=${encodeURIComponent(filter)}&limit=20`,
+  table: (filter: CodOrdersFilter, cursor?: string | null) => `${BASE}/table?filter=${encodeURIComponent(filter)}&limit=20${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
+  onHold: `${BASE}/on-hold`,
   writes: `${BASE}/writes`,
   releaseHold: (id: string) => `${BASE}/${encodeURIComponent(id)}/release-hold`,
   cancel: (id: string) => `${BASE}/${encodeURIComponent(id)}/cancel`,
@@ -52,6 +53,14 @@ export interface CodOrdersTable {
   nextCursor: string | null;
 }
 
+/** The orders Peakhour is holding now: the same read as the app's Do next count. */
+export interface CodOnHold {
+  connected: boolean;
+  rows: CodOrderRow[];
+  /** True when more orders were held than the read carries. */
+  atLeast: boolean;
+}
+
 export interface CodOrdersPage {
   connected: boolean;
   whatsapp: { state: WhatsAppState } | null;
@@ -81,10 +90,7 @@ export interface CodWriteAnswer {
   link?: { url: string; kind: string; expiresAt: string; discountPct: number | null; amountDueFormatted: string | null };
 }
 
-/** The chip a list reads: On hold is the declined chip; Recent orders is every order where WhatsApp asks, else the cash-on-delivery ones. */
-export function holdFilter(filters: readonly CodOrdersFilter[]): CodOrdersFilter | null {
-  return filters.includes("declined") ? "declined" : null;
-}
+/** The chip Recent orders reads: every order where WhatsApp asks, else the cash-on-delivery ones. (On hold is its own read, `onHold`.) */
 export function recentFilter(filters: readonly CodOrdersFilter[]): CodOrdersFilter | null {
   return filters.includes("all") ? "all" : filters.includes("cod") ? "cod" : null;
 }
@@ -124,4 +130,12 @@ export function parseReturnCost(text: string): { ok: true; value: number | null 
   const n = Number(t);
   if (!Number.isFinite(n) || n < 0) return { ok: false, error: "Enter the cost as a number, 0 or more." };
   return { ok: true, value: Math.round(n * 100) / 100 };
+}
+
+/** What an api refusal means for the whole page, or null when it is an ordinary failure (shown with Try again). */
+export function pageRefusal(error: unknown): { title: string; text: string; connect?: boolean } | null {
+  const code = (error as { code?: string } | null)?.code;
+  if (code === "WHATSAPP_UNAVAILABLE") return { title: "Not available in your country yet", text: "Peakhour's WhatsApp confirmations for cash-on-delivery orders aren't offered where your store is." };
+  if (code === "NOT_SHOPIFY_STORE") return { title: "Orders work with Shopify stores", text: "Connect a Shopify store to see and manage cash-on-delivery orders here.", connect: true };
+  return null;
 }

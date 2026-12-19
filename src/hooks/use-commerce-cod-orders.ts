@@ -1,14 +1,16 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
-import { codOrdersPaths, type CodOrdersFilter, type CodOrdersPage, type CodOrdersTable, type CodWriteAnswer, type CodWritesStatus } from "@/lib/api/commerce-cod-orders";
+import { codOrdersPaths, type CodOnHold, type CodOrdersFilter, type CodOrdersPage, type CodOrdersTable, type CodWriteAnswer, type CodWritesStatus } from "@/lib/api/commerce-cod-orders";
 
 /**
  * Commerce > Orders (cash on delivery). ★EVERY KEY NAMES THE ORG, THE BUSINESS AND THE STORE, like the Offers hooks, so a switch never shows the last business's orders.
  * The writes are never optimistic: a cancel or a hold is on the store or it is not, so the page moves only when the api has answered.
+ * ★THE TOASTS ARE HERE, NOT IN THE ROW: a press refreshes the lists, the row may leave the list, and a callback handed to `mutate` does not run once its row has unmounted.
  */
 export const COD_ORDERS_KEY = "commerce-cod-orders";
 
@@ -23,9 +25,23 @@ export function useCodOrdersPage(windowDays: 7 | 28 = 28) {
   return useQuery<CodOrdersPage>({ queryKey: [...base, "page", windowDays], queryFn: () => api.get<CodOrdersPage>(store.path(codOrdersPaths.page(windowDays))), enabled, staleTime: 30_000, retry: false });
 }
 
+export function useCodOnHold(enabled = true) {
+  const { store, enabled: on, base } = useScope();
+  return useQuery<CodOnHold>({ queryKey: [...base, "on-hold"], queryFn: () => api.get<CodOnHold>(store.path(codOrdersPaths.onHold)), enabled: on && enabled, staleTime: 30_000, retry: false });
+}
+
+/** A chip's rows, a page at a time (`fetchNextPage` follows the api's `nextCursor`). */
 export function useCodOrdersTable(filter: CodOrdersFilter | null) {
   const { store, enabled, base } = useScope();
-  return useQuery<CodOrdersTable>({ queryKey: [...base, "table", filter], queryFn: () => api.get<CodOrdersTable>(store.path(codOrdersPaths.table(filter as CodOrdersFilter))), enabled: enabled && !!filter, staleTime: 30_000, retry: false });
+  return useInfiniteQuery<CodOrdersTable>({
+    queryKey: [...base, "table", filter],
+    queryFn: ({ pageParam }) => api.get<CodOrdersTable>(store.path(codOrdersPaths.table(filter as CodOrdersFilter, pageParam as string | null))),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.nextCursor,
+    enabled: enabled && !!filter,
+    staleTime: 30_000,
+    retry: false,
+  });
 }
 
 export function useCodWritesStatus() {
@@ -36,25 +52,34 @@ export function useCodWritesStatus() {
 function useRefresh() {
   const qc = useQueryClient();
   const { org, business } = useAuth();
-  return () => qc.invalidateQueries({ queryKey: [COD_ORDERS_KEY, org?._id ?? null, business?._id ?? null] }).then(() => undefined);
+  // ★NOT RETURNED from onSettled: returning the promise would hold the mutation "pending" until every list had re-read
+  return () => {
+    void qc.invalidateQueries({ queryKey: [COD_ORDERS_KEY, org?._id ?? null, business?._id ?? null] });
+  };
 }
 
-/** Release hold, Cancel order. The answer carries the api's own sentence, which the page shows whether it worked or not. */
+const failedWords = (e: Error) => e.message || "We couldn't do that just now. Nothing was changed.";
+
+/** Release hold, Cancel order. A refused press comes back as an error carrying the api's own sentence. */
 export function useCodOrderAction(kind: "releaseHold" | "cancel") {
   const store = useActiveStore();
   const refresh = useRefresh();
   return useMutation<CodWriteAnswer, Error, { id: string }>({
     mutationFn: ({ id }) => api.post<CodWriteAnswer>(store.path(kind === "cancel" ? codOrdersPaths.cancel(id) : codOrdersPaths.releaseHold(id))),
+    onSuccess: (a) => toast.success(a.message),
+    onError: (e) => toast.error(failedWords(e)),
     onSettled: refresh,
   });
 }
 
-/** The pay-online link. `pct` is the percentage the dialog quoted: the api applies nothing if the offer has moved since. */
+/** The pay-online link. `pct` is the percentage the dialog quoted: the api applies nothing if the offer has moved since. The page holds the link it returns (`mutateAsync`). */
 export function useMakePayOnlineLink() {
   const store = useActiveStore();
   const refresh = useRefresh();
   return useMutation<CodWriteAnswer, Error, { id: string; pct: number }>({
     mutationFn: ({ id, pct }) => api.post<CodWriteAnswer>(store.path(codOrdersPaths.payOnlineLink(id)), { pct }),
+    onSuccess: (a) => toast.success(a.message),
+    onError: (e) => toast.error(failedWords(e)),
     onSettled: refresh,
   });
 }
