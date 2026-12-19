@@ -38,5 +38,8 @@ describe("Fix listing shows what the store says now", () => {
     act(() => [...container.querySelectorAll("button")].find((b) => b.textContent === "Write it")!.click());
     const nows = [...container.querySelectorAll('[data-slot="listing-now"]')].map((n) => n.textContent);
     expect(nows).toEqual(["Now: Old title", "Now: Empty"]);
+    const ta = container.querySelector("textarea")!;
+    expect(ta.getAttribute("aria-describedby")).toBe(container.querySelector('[data-slot="listing-now"]')!.id);
+    expect(container.querySelector("label")!.getAttribute("for")).toBe(ta.id);
   });
 });

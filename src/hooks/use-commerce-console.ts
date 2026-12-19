@@ -102,7 +102,12 @@ export function useListingQuote() {
 export function useListingDraft() {
   const { store } = useScope();
   return useMutation({
-    mutationFn: async (ref: string) => (await api.post<{ drafts: ListingDraft[] }>(store.path(consolePaths.listingDrafts), { targets: [{ kind: "product", ref, parts: ["seo", "details"] }] })).drafts,
+    // The api names the suggested text `proposed` (and the store's text `current`); the editor and apply call it `value`.
+    mutationFn: async (ref: string) =>
+      (await api.post<{ drafts: ListingDraft[] }>(store.path(consolePaths.listingDrafts), { targets: [{ kind: "product", ref, parts: ["seo", "details"] }] })).drafts.map((d) => ({
+        ...d,
+        items: d.items?.map((i) => ({ ...i, value: (i as { proposed?: string }).proposed ?? i.value })),
+      })),
   });
 }
 export function useListingApply() {

@@ -211,6 +211,7 @@ function ProductsBody() {
         read={costRead}
         storeCount={first.data?.missingCostCount}
         loadedCount={missing.length}
+        editableMissing={missing.filter((i) => i.costEditable === true).length}
         capped={capped}
         owner={costOwnerName(data.channel)}
         anyEditable={items.some((i) => i.costEditable === true)}
@@ -338,7 +339,7 @@ function ConnectSearchConsoleNote({ state }: { state: string }) {
   return (
     <div role="status" className="flex flex-wrap items-center gap-2 text-micro text-muted-foreground">
       <span>{visibilityNotReady(state)}</span>
-      {state === "not_connected" && <Button asChild size="sm" variant="outline"><Link href="/dashboard/integrations">Connect Search Console</Link></Button>}
+      {(state === "not_connected" || state === "not_configured") && <Button asChild size="sm" variant="outline"><Link href="/dashboard/integrations">{state === "not_connected" ? "Connect Search Console" : "Pick the site"}</Link></Button>}
     </div>
   );
 }
@@ -441,8 +442,9 @@ function ListingCard({ item, visibility, price, costRead, onClose }: { item: Cat
 }
 
 /** The note over the table: how many products have no cost per item, or that the count could not be read. Never claims "missing" without the count. */
-export function CostNotice({ read, storeCount, loadedCount, capped, owner, anyEditable, canShow, onShow, onRetry, retrying }: { read: CostRead; storeCount: number | undefined; loadedCount: number; capped: boolean; owner: string; anyEditable: boolean; canShow: boolean; onShow: () => void; onRetry: () => void; retrying: boolean }) {
+export function CostNotice({ read, storeCount, loadedCount, editableMissing, capped, owner, anyEditable, canShow, onShow, onRetry, retrying }: { read: CostRead; storeCount: number | undefined; loadedCount: number; editableMissing?: number; capped: boolean; owner: string; anyEditable: boolean; canShow: boolean; onShow: () => void; onRetry: () => void; retrying: boolean }) {
   const { formatNumber } = useLocale();
+  const { canDecide } = useCommerceAccess();
   if (read === "loading") return null;
   if (read === "failed") {
     return (
@@ -461,7 +463,7 @@ export function CostNotice({ read, storeCount, loadedCount, capped, owner, anyEd
         {anyEditable ? "Add the cost per item in the product's panel." : `Add the cost per item in ${owner} and it arrives with the next sync.`}
         {capped && ` ${formatNumber(loadedCount)} of them are in the products loaded here.`}
       </span>
-      {canShow && <Button size="sm" variant="outline" onClick={onShow}>{anyEditable ? `Add the ${formatNumber(storeCount)} ${storeCount === 1 ? "cost" : "costs"}` : "Show them"}</Button>}
+      {canShow && <Button size="sm" variant="outline" onClick={onShow}>{anyEditable && canDecide ? (capped || editableMissing === undefined ? "Add the costs" : `Add the ${formatNumber(editableMissing)} ${editableMissing === 1 ? "cost" : "costs"}`) : "Show them"}</Button>}
       {!anyEditable && <Button asChild size="sm" variant="ghost"><Link href="/dashboard/integrations">Connected accounts</Link></Button>}
     </div>
   );

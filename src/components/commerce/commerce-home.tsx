@@ -217,6 +217,7 @@ function StoresCard() {
 
   const store = active.store ?? stores.data?.[0] ?? null;
   const sync = useSyncStatus(false);
+  const failed = sync.data?.failedAt && (!sync.data.syncedAt || new Date(sync.data.failedAt) > new Date(sync.data.syncedAt)) ? sync.data : null;
   const needs = catalog.data ? catalog.data.items.filter((i) => listingBand(i.health.qualityScore) === "needs_work").length : null;
   const capped = catalog.data ? catalog.data.total > catalog.data.items.length : false;
 
@@ -236,10 +237,14 @@ function StoresCard() {
             <span className="text-sm text-muted-foreground">{store.platform === "woocommerce" ? "WooCommerce" : "Shopify"} · {store.shopDomain}</span>
             <span className="font-display text-2xl font-semibold leading-tight">Connected</span>
             <span className="text-micro text-muted-foreground">{store.name}</span>
+            {/* The sync read is the active store's: the line shows only when the card is that store. */}
+            {active.store?.merchantId === store.merchantId && (
             <span className="text-micro text-muted-foreground" data-slot="store-sync-note">
-              {STORE_SYNC_NOTE}
-              {sync.data?.syncedAt ? ` Last full check ${formatRelativeTime(sync.data.syncedAt)}.` : ""}
+              {failed
+                ? `The last check failed${failed.failReason ? `: ${failed.failReason}` : "."}`
+                : `${STORE_SYNC_NOTE}${sync.data?.syncedAt ? ` Last full check ${formatRelativeTime(sync.data.syncedAt)}.` : ""}`}
             </span>
+            )}
           </div>
         )}
         <Tile
