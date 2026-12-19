@@ -40,7 +40,7 @@ export function useSaveCommerceDial() {
 export function useStopScheduledPosts() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: () => api.post<{ cancelled: number }>("/v1/content/auto-write/stop-scheduled", {}),
+    mutationFn: () => api.post<{ cancelled: number; channelsSetToAsk: string[] }>("/v1/content/auto-write/stop-scheduled", {}),
     onSettled: () => void qc.invalidateQueries({ queryKey: ["content-auto-write"] }),
   });
 }

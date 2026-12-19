@@ -147,6 +147,7 @@ export function AutonomyScreen() {
   async function stopEverything() {
     const jobs: Array<[StopOutcome["part"], Promise<unknown>]> = [["growth", haltAds.mutateAsync(true)]];
     let cancelled = 0;
+    let channelsSetToAsk = 0;
     if (board) jobs.push(["commerce", killSwitch.mutateAsync(true)]);
     if (desk) jobs.push(["assistant", setPause.mutateAsync(true)]);
     // Content: the jobs go off AND every not-yet-sent post Peakhour scheduled by itself is cancelled (idempotent). Both must work for the part to count as stopped.
@@ -156,11 +157,12 @@ export function AutonomyScreen() {
       const turnOff = Object.keys(off).length > 0 ? saveWrite.mutateAsync({ jobs: off }) : Promise.resolve(null);
       const cancel = stopScheduled.mutateAsync().then((r) => {
         cancelled = r?.cancelled ?? 0;
+        channelsSetToAsk = r?.channelsSetToAsk?.length ?? 0;
       });
       jobs.push(["content", Promise.all([turnOff, cancel])]);
     }
     const settled = await Promise.allSettled(jobs.map(([, p]) => p));
-    const results: StopOutcome[] = jobs.map(([part], i) => ({ part, ok: settled[i].status === "fulfilled", ...(part === "content" ? { cancelled } : {}) }));
+    const results: StopOutcome[] = jobs.map(([part], i) => ({ part, ok: settled[i].status === "fulfilled", ...(part === "content" ? { cancelled, channelsSetToAsk } : {}) }));
     const s = stopSummary(results);
     (s.tone === "ok" ? toast.success : toast.error)(s.text);
     void rulesQ.refetch();
