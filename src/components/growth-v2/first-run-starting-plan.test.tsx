@@ -33,12 +33,12 @@ const draft = (sp: StartingPlan | undefined, over: Partial<FirstRunDraftResponse
   excludedByGuardrails: [], ...(sp ? { startingPlan: sp } : {}), ...over,
 });
 
-const h = vi.hoisted(() => ({ asked: [] as unknown[], sp: undefined as unknown, over: {} as Record<string, unknown>, mutate: vi.fn() }));
+const h = vi.hoisted(() => ({ asked: [] as unknown[], sp: undefined as unknown, over: {} as Record<string, unknown>, spFor: undefined as undefined | ((b: FirstRunDraftRequest) => unknown), mutate: vi.fn() }));
 vi.mock("@/lib/api/growth-v2", async (orig) => ({
   ...(await orig<typeof import("@/lib/api/growth-v2")>()),
   useFirstRunDraft: (body: FirstRunDraftRequest) => {
     h.asked.push(body);
-    return { data: draft(h.sp as StartingPlan | undefined, h.over as Partial<FirstRunDraftResponse>), isError: false, isPlaceholderData: false };
+    return { data: draft((h.spFor ? h.spFor(body) : h.sp) as StartingPlan | undefined, h.over as Partial<FirstRunDraftResponse>), isError: false, isPlaceholderData: false };
   },
   useStartPlan: () => ({ isSuccess: false, isError: false, isPending: false, reset: vi.fn(), mutate: h.mutate }),
   usePatchRules: () => ({ isPending: false, isError: false, mutate: vi.fn() }),
@@ -59,6 +59,7 @@ let host: HTMLElement;
 const mount = async (sp: StartingPlan | undefined, over: Record<string, unknown> = {}) => {
   h.sp = sp;
   h.over = over;
+  h.spFor = undefined;
   h.asked.length = 0;
   host = document.createElement("div");
   document.body.appendChild(host);
@@ -128,8 +129,10 @@ describe("first run: the starting plan", () => {
     expect(t).toContain("You have no results here yet");
   });
 
-  it("changing the kind drops a ceiling that was the old proposal, but keeps one the owner typed", async () => {
+  it("changing the kind drops a ceiling taken from the old proposal when the proposal changes, but keeps one the owner typed, or the same proposal", async () => {
     await mount(plan());
+    // the api proposes another amount once the kind is local
+    h.spFor = (b) => plan(b.businessType === "local" ? { budget: { value: { amount: 20000, currency: "INR" }, basis: ["b"], default: false, needsConfirmation: true } } : {});
     const box = () => document.getElementById("first-run-ceiling") as HTMLInputElement;
     await act(async () => button("Use this ceiling")!.click());
     expect(box().value).toBe("45000");
@@ -150,6 +153,39 @@ describe("first run: the starting plan", () => {
     expect(card().textContent).not.toContain("What do you want more of?");
     expect(card().textContent).not.toContain("Your goal");
     expect(button("A local business")).toBeTruthy();
+  });
+
+  it("★a proposal equal to the default band is not shown as taken until the owner presses the button, and editing the box un-takes it", async () => {
+    // the default (steady) band is 60,000: propose the same number
+    await mount(plan({ budget: { value: { amount: 60000, currency: "INR" }, basis: ["b"], default: false, needsConfirmation: true } }));
+    const box = () => document.getElementById("first-run-ceiling") as HTMLInputElement;
+    expect(box().value).toBe("60000");
+    expect(button("Using this ceiling")).toBeUndefined();
+    expect(button("Use this ceiling")!.getAttribute("aria-pressed")).toBe("false");
+    await act(async () => button("Use this ceiling")!.click());
+    expect(button("Using this ceiling")!.getAttribute("aria-pressed")).toBe("true");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(box(), "60000 ".trim() + "0");
+      box().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(button("Using this ceiling")).toBeUndefined();
+  });
+
+  it("a kind the api sends that this build has no word for is shown humanised and does not crash", async () => {
+    await mount(plan({ businessType: { value: "marketplace_seller" as never, basis: ["b"], default: true }, businessTypes: ["store", "marketplace_seller" as never] }));
+    expect(button("Marketplace seller")).toBeTruthy();
+    expect(card().textContent).toContain("We think marketplace seller");
+  });
+
+  it("with lines to tick, changing the kind of business keeps the ticked lines", async () => {
+    const lineA = { id: "a", label: "Flights", matched: true, score: 3, why: "w", offers: [LEADS], locked: [] };
+    const lineB = { id: "b", label: "Hotels", matched: true, score: 3, why: "w", offers: [LEADS], locked: [] };
+    await mount(plan(), { lines: [lineA, lineB] });
+    const boxes = () => [...document.querySelectorAll('input[type="checkbox"]')] as HTMLInputElement[];
+    await act(async () => boxes()[1]!.click());
+    expect(boxes().map((b) => b.checked)).toEqual([true, false]);
+    await act(async () => button("A local business")!.click());
+    expect(boxes().map((b) => b.checked)).toEqual([true, false]);
   });
 
   it("a business that already has a plan, or a draft without a starting plan, shows no card", async () => {
