@@ -4,6 +4,8 @@ import {
   BROADCAST_INTRO,
   CART_INTRO,
   FEES_NOTE,
+  feeCell,
+  countOrDash,
   NOT_UNDOABLE,
   audienceSentence,
   confirmSentence,
@@ -36,7 +38,7 @@ describe("readinessCopy says what is in the way", () => {
 
 describe("the sentences", () => {
   it("name each audience", () => {
-    expect(audienceSentence({ kind: "purchased_recent", days: 30 })).toBe("Bought in the last 30 days");
+    expect(audienceSentence({ kind: "purchased_recent", days: 30 })).toBe("Bought in last 30 days");
     expect(audienceSentence({ kind: "bought_product", sourceProductId: "1" }, "Linen shirt")).toBe("Bought Linen shirt");
     expect(AUDIENCE_OPTIONS.map((o) => o.kind)).toEqual(["all_opted_in", "purchased_recent", "bought_product", "cod_buyers", "never_purchased"]);
   });
@@ -63,9 +65,23 @@ describe("results", () => {
       { label: "Delivered", value: "190 (95%)" },
       { label: "Read", value: "100 (50%)" },
       { label: "Replied", value: "10 (5%)" },
+      { label: "Opted out", value: "—" },
       { label: "Orders within 7 days", value: "4" },
     ]);
     expect(resultsLine(counts())[1]!.value).toBe("0 (0%)");
+  });
+  it("shows the opted-out count, a dash when the api does not send it (never a false 0), and the fee as an estimate", () => {
+    expect(resultsLine(counts({ sent: 10, optedOut: 3 })).find((r) => r.label === "Opted out")!.value).toBe("3");
+    expect(resultsLine(counts({ sent: 10, optedOut: 0 })).find((r) => r.label === "Opted out")!.value).toBe("0");
+    expect(resultsLine(counts({ sent: 10, optedOut: null })).find((r) => r.label === "Opted out")!.value).toBe("—");
+    expect(countOrDash(undefined)).toBe("—");
+    expect(countOrDash(1234, (n) => `#${n}`)).toBe("#1234");
+    expect(resultsLine(counts({ sent: 1500 }), (n) => `<${n}>`)[0]!.value).toBe("<1500>");
+    const fmt = (m: number, c: string) => `${c} ${m / 100}`;
+    expect(feeCell({ feeEstimate: { currency: "INR", minor: 632, billable: 8 }, estimate: null }, fmt)).toBe("about INR 6.32 so far");
+    // an api that has not deployed yet sends no feeEstimate: fall back to the whole-audience estimate
+    expect(feeCell({ estimate: { currency: "INR", totalMinor: 790 } }, fmt)).toBe("about INR 7.9 for the whole audience");
+    expect(feeCell({ feeEstimate: null, estimate: null }, fmt)).toBe("?");
   });
   it("says why some were not sent", () => {
     expect(notSentLine(counts())).toBe("");
