@@ -174,7 +174,7 @@ function PromoDetail({ b, currency }: { b: Broadcast; currency: string | null })
   return (
     <>
       <BroadcastRow b={b} currency={currency} busy={cancel.isPending} onCancel={() => { cancel.reset(); cancel.mutate(b.id); }} />
-      {b.estimate && <p className="text-micro text-muted-foreground">About {moneyMinor(b.estimate.totalMinor, b.estimate.currency, formatNumber)} billed by Meta to your WhatsApp account. No Peaks are used.</p>}
+      {(b.feeEstimate || b.estimate) && <p className="text-micro text-muted-foreground">Meta fee, {feeCell(b, (m, c) => moneyMinor(m, c, formatNumber))} (an estimate), billed by Meta to your WhatsApp account. No Peaks are used.</p>}
       {cancel.isError && <p role="alert" className="text-sm text-destructive">{cancel.error instanceof Error ? cancel.error.message : "We could not cancel that."}</p>}
     </>
   );
@@ -197,10 +197,10 @@ function SentTable({ rows, currency }: { rows: Broadcast[]; currency: string | n
           { key: "delivered", header: "Delivered", numeric: true, render: (b: Broadcast) => rateOf(b.counts.delivered, b.counts.sent), sortValue: (b: Broadcast) => (b.counts.sent ? b.counts.delivered / b.counts.sent : -1) },
           { key: "read", header: "Read", numeric: true, render: (b: Broadcast) => rateOf(b.counts.read, b.counts.sent), sortValue: (b: Broadcast) => (b.counts.sent ? b.counts.read / b.counts.sent : -1) },
           { key: "replied", header: "Replied", numeric: true, render: (b: Broadcast) => rateOf(b.counts.replied, b.counts.sent), sortValue: (b: Broadcast) => (b.counts.sent ? b.counts.replied / b.counts.sent : -1) },
-          { key: "failed", header: "Failed", numeric: true, render: (b: Broadcast) => (typeof b.counts.failed === "number" ? formatNumber(b.counts.failed) : countOrDash(null)), sortValue: (b: Broadcast) => b.counts.failed ?? -1 },
-          { key: "optedOut", header: "Opted out", numeric: true, render: (b: Broadcast) => (typeof b.counts.optedOut === "number" ? formatNumber(b.counts.optedOut) : countOrDash(null)), sortValue: (b: Broadcast) => b.counts.optedOut ?? -1 },
+          { key: "failed", header: "Failed", numeric: true, render: (b: Broadcast) => formatNumber(b.counts.failed), sortValue: (b: Broadcast) => b.counts.failed },
+          { key: "optedOut", header: "Opted out", numeric: true, render: (b: Broadcast) => countOrDash(b.counts.optedOut, formatNumber), sortValue: (b: Broadcast) => b.counts.optedOut ?? -1 },
           { key: "orders", header: "Orders within 7 days", numeric: true, render: (b: Broadcast) => `${b.counts.attributedOrders}${b.counts.attributedMinor > 0 && currency ? ` · ${moneyMinor(b.counts.attributedMinor, currency, formatNumber)}` : ""}`, sortValue: (b: Broadcast) => b.counts.attributedOrders },
-          { key: "fee", header: "Meta fee", numeric: true, render: (b: Broadcast) => feeCell(b, (m, c) => moneyMinor(m, c, formatNumber)), sortValue: (b: Broadcast) => b.feeEstimate?.minor ?? b.estimate?.totalMinor ?? -1 },
+          { key: "fee", header: "Meta fee (estimate)", numeric: true, render: (b: Broadcast) => feeCell(b, (m, c) => moneyMinor(m, c, formatNumber)), sortValue: (b: Broadcast) => b.feeEstimate?.minor ?? b.estimate?.totalMinor ?? -1 },
         ]}
       />
     </section>
@@ -297,8 +297,9 @@ function Composer({ ratesAsOf, blocked, initial }: { ratesAsOf: string; blocked:
 
   const list = templates.data?.templates ?? [];
   const chosen = list.find((t) => `${t.name}|${t.language}` === tpl);
-  // `chosen` comes from Meta's approved list, so it is gone from there when the template is no longer approved; Send then waits.
-  const sendReady = !!chosen;
+  // Only a list that loaded WITHOUT error and lacks the template means it is no longer approved. A failed or empty read (a refetch, a soft error) says nothing about approval: the read-error lines above show, and, as before, the server re-checks the template when the promo is created.
+  const noLongerApproved = !!templates.data && !templates.data.error && !!tpl && !chosen;
+  const sendReady = !noLongerApproved;
 
   function pickTemplate(v: string) {
     setTpl(v);
@@ -512,7 +513,7 @@ function Composer({ ratesAsOf, blocked, initial }: { ratesAsOf: string; blocked:
             ) : (
               <>
                 <p className="text-sm">{NOT_UNDOABLE}</p>
-                {!sendReady && <p role="status" className="text-sm text-muted-foreground">Meta no longer lists this template as approved, so it cannot be sent.</p>}
+                {noLongerApproved && <p role="status" className="text-sm text-muted-foreground">Meta no longer lists this template as approved, so it cannot be sent.</p>}
                 <Button disabled={createM.isPending || !sendReady} onClick={() => setConfirming(true)}>{createM.isPending ? "Setting up…" : preview.draft.scheduledFor ? "Schedule…" : "Send…"}</Button>
                 <ConfirmAction
                   open={confirming}
@@ -552,8 +553,8 @@ export function BroadcastRow({ b, currency, busy = false, onCancel }: { b: Broad
       <CardContent className="space-y-3">
         <p className="whitespace-pre-wrap text-sm text-muted-foreground">{b.message}</p>
         {b.status !== "cancelled" && (
-          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-            {resultsLine(b.counts).map((r) => (
+          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            {resultsLine(b.counts, formatNumber).map((r) => (
               <div key={r.label}>
                 <dt className="text-xs text-muted-foreground">{r.label}</dt>
                 <dd className="font-semibold">{r.value}</dd>

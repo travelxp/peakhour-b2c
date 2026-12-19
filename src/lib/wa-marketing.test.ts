@@ -75,10 +75,12 @@ describe("results", () => {
     expect(resultsLine(counts({ sent: 10, optedOut: 0 })).find((r) => r.label === "Opted out")!.value).toBe("0");
     expect(resultsLine(counts({ sent: 10, optedOut: null })).find((r) => r.label === "Opted out")!.value).toBe("—");
     expect(countOrDash(undefined)).toBe("—");
+    expect(countOrDash(1234, (n) => `#${n}`)).toBe("#1234");
+    expect(resultsLine(counts({ sent: 1500 }), (n) => `<${n}>`)[0]!.value).toBe("<1500>");
     const fmt = (m: number, c: string) => `${c} ${m / 100}`;
-    expect(feeCell({ feeEstimate: { currency: "INR", minor: 632, billable: 8 }, estimate: null }, fmt)).toBe("about INR 6.32 estimate");
+    expect(feeCell({ feeEstimate: { currency: "INR", minor: 632, billable: 8 }, estimate: null }, fmt)).toBe("about INR 6.32 so far");
     // an api that has not deployed yet sends no feeEstimate: fall back to the whole-audience estimate
-    expect(feeCell({ estimate: { currency: "INR", totalMinor: 790 } }, fmt)).toBe("about INR 7.9 estimate");
+    expect(feeCell({ estimate: { currency: "INR", totalMinor: 790 } }, fmt)).toBe("about INR 7.9 for the whole audience");
     expect(feeCell({ feeEstimate: null, estimate: null }, fmt)).toBe("?");
   });
   it("says why some were not sent", () => {
