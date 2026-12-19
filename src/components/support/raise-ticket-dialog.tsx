@@ -73,6 +73,8 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
   const [removed, setRemoved] = useState<ReadonlySet<ContextRow["id"]>>(new Set());
   const [match, setMatch] = useState<{ text: string; result: MatchResult } | null>(null);
   const [answerHidden, setAnswerHidden] = useState(false);
+  /** A question's free answer is being fetched (after the debounce): the "Peakhour is looking…" line. */
+  const [looking, setLooking] = useState(false);
   const [knownHidden, setKnownHidden] = useState(false);
   const [done, setDone] = useState<{ created: CreatedTicket; added?: string } | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
@@ -100,6 +102,7 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
     setSendError(null);
     setRemoved(new Set());
     setMatch(null);
+    setLooking(false);
     setAnswerHidden(false);
     setKnownHidden(false);
     lastMatched.current = "";
@@ -146,6 +149,8 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
     let stale = false;
     const timer = setTimeout(() => {
       lastMatched.current = t;
+      // only a question waits on Peakhour's answer; a problem's known-issue look-up is quick and shows nothing while it runs
+      if (kind === "question") setLooking(true);
       supportApi
         .match({ category: KIND_COPY[kind].category, description: t, module: ctx.module })
         .then((result) => {
@@ -153,14 +158,18 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
           setMatch({ text: t, result });
           setAnswerHidden(false);
           setKnownHidden(false);
+          setLooking(false);
         })
         .catch(() => {
-          if (!stale) setMatch(null);
+          if (stale) return;
+          setMatch(null);
+          setLooking(false);
         });
     }, MATCH_DEBOUNCE_MS);
     return () => {
       stale = true;
       clearTimeout(timer);
+      setLooking(false);
     };
   }, [step, kind, text, ctx.module]);
 
@@ -190,6 +199,8 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
   const sentCount = rows.filter((r) => !removed.has(r.id)).length;
   const copy = KIND_COPY[kind];
   const trimmed = text.trim();
+  /** An answer was put in front of the person for THIS text (even if they then chose to send it to the team anyway). */
+  const answerWasShown = kind === "question" && !!match?.result.answer && match.text === trimmed;
   const wantsFiles = kind !== "question";
 
   const toggleRow = (id: ContextRow["id"]) =>
@@ -224,9 +235,11 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
         ...(kind === "bug" ? { blocking } : {}),
         ...(wantsFiles && filesState.readyIds.length ? { attachmentIds: filesState.readyIds } : {}),
         ...(joinKnownIssueId ? { joinKnownIssueId } : {}),
+        // the team reads the question knowing Peakhour's answer was put in front of the person first
+        ...(answerWasShown ? { answerShown: true } : {}),
       };
     },
-    [ctx, role, lastError, removed, rows, copy.category, trimmed, kind, blocking, wantsFiles, filesState.readyIds],
+    [ctx, role, lastError, removed, rows, copy.category, trimmed, kind, blocking, wantsFiles, filesState.readyIds, answerWasShown],
   );
 
   const send = (joinKnownIssueId?: string, addedTitle?: string) => {
@@ -272,7 +285,7 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
     void filesState.add(images);
   };
 
-  const showAnswer = kind === "question" && match?.result.answer && !answerHidden && match.text === trimmed;
+  const showAnswer = answerWasShown && !answerHidden;
   const showKnown = kind === "bug" && match?.result.knownIssue && !knownHidden && match.text === trimmed;
   const waiting = filesState.busy;
   const canSend = trimmed.length > 0 && !waiting && filesState.failed === 0 && !create.isPending;
@@ -346,6 +359,13 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
                 className="min-h-24 resize-none"
               />
             </div>
+
+            {kind === "question" && looking && (
+              <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Loader2 aria-hidden className="size-4 animate-spin" />
+                Peakhour is looking…
+              </p>
+            )}
 
             {showAnswer && match?.result.answer && (
               <div role="region" aria-label="Peakhour's answer" className="grid gap-2 rounded-lg border bg-brand-soft/40 p-3 text-sm">

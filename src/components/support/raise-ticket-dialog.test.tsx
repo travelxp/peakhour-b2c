@@ -230,6 +230,91 @@ describe("an improvement and a question", () => {
     expect(h.api.create.mock.calls[0]![0]).toMatchObject({ category: "question" });
   });
 
+  it("shows 'Peakhour is looking…' while a question's answer is on its way, then the answer in its place", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let resolve!: (v: unknown) => void;
+    h.api.match.mockReturnValue(new Promise((r) => (resolve = r)));
+    await open({ kind: "question" });
+    await type("Can my manager get the Monday email too?");
+    expect(text()).not.toContain("Peakhour is looking");
+    await act(async () => void (await vi.advanceTimersByTimeAsync(650)));
+    expect(h.api.match).toHaveBeenCalledTimes(1);
+    expect(text()).toContain("Peakhour is looking…");
+    expect(body().querySelector('[role="status"]')?.textContent).toContain("Peakhour is looking…");
+    await act(async () => resolve({ knownIssue: null, answer: { text: "Yes.", sourceLabel: "Settings guide" } }));
+    await flush();
+    expect(text()).not.toContain("Peakhour is looking");
+    expect(text()).toContain("Peakhour's answer · free");
+    expect(text()).toContain("From Settings guide");
+  });
+
+  it("with no answer the looking line goes and no panel appears; a failed look-up does the same", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    h.api.match.mockResolvedValueOnce({ knownIssue: null, answer: null });
+    await open({ kind: "question" });
+    await type("Can my manager get the Monday email too?");
+    await act(async () => void (await vi.advanceTimersByTimeAsync(650)));
+    await flush();
+    expect(text()).not.toContain("Peakhour is looking");
+    expect(text()).not.toContain("Peakhour's answer");
+    h.api.match.mockRejectedValueOnce(new Error("down"));
+    await type("Can my manager get the Monday email too, please?");
+    await act(async () => void (await vi.advanceTimersByTimeAsync(650)));
+    await flush();
+    expect(text()).not.toContain("Peakhour is looking");
+    expect(text()).not.toContain("Peakhour's answer");
+    // the question can still be sent
+    await click(btn(/^Send/));
+    expect(h.api.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("a problem never shows the looking line", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    h.api.match.mockReturnValue(new Promise(() => undefined));
+    await open({ kind: "bug" });
+    await type("The pictures on Stock show grey boxes");
+    await act(async () => void (await vi.advanceTimersByTimeAsync(650)));
+    expect(h.api.match).toHaveBeenCalledTimes(1);
+    expect(text()).not.toContain("Peakhour is looking");
+  });
+
+  it("a question sent after its answer was shown says so; Send to the team anyway and plain Send both do", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    h.api.match.mockResolvedValue({ knownIssue: null, answer: { text: "Yes." } });
+    await open({ kind: "question" });
+    await type("Can my manager get the Monday email too?");
+    await act(async () => void (await vi.advanceTimersByTimeAsync(650)));
+    await flush();
+    await click(btn("Send to the team anyway"));
+    await click(btn(/^Send/));
+    expect(h.api.create.mock.calls[0]![0]).toMatchObject({ category: "question", answerShown: true });
+  });
+
+  it("nothing is said when no answer was shown, when the text was changed after it, or for a problem", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    h.api.match.mockResolvedValue({ knownIssue: null, answer: null });
+    await open({ kind: "question" });
+    await type("Can my manager get the Monday email too?");
+    await act(async () => void (await vi.advanceTimersByTimeAsync(650)));
+    await flush();
+    await click(btn(/^Send/));
+    expect(h.api.create.mock.calls[0]![0].answerShown).toBeUndefined();
+  });
+
+  it("an answer for the old text is not claimed for the edited one", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    h.api.match.mockResolvedValueOnce({ knownIssue: null, answer: { text: "Yes." } });
+    await open({ kind: "question" });
+    await type("Can my manager get the Monday email too?");
+    await act(async () => void (await vi.advanceTimersByTimeAsync(650)));
+    await flush();
+    expect(text()).toContain("Peakhour's answer · free");
+    h.api.match.mockReturnValue(new Promise(() => undefined));
+    await type("Can my manager get the Monday email too, and the Friday one?");
+    await click(btn(/^Send/));
+    expect(h.api.create.mock.calls[0]![0].answerShown).toBeUndefined();
+  });
+
   it("asks once for each distinct text, only after typing stops, and not for short text or an improvement", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await open({ kind: "bug" });

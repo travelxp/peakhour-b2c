@@ -117,6 +117,8 @@ export interface CreateTicketBody {
   blocking?: Blocking;
   attachmentIds?: string[];
   joinKnownIssueId?: string;
+  /** A question sent after Peakhour's free answer was shown (the team reads it knowing that). */
+  answerShown?: boolean;
 }
 
 export interface CreatedTicket {
