@@ -39,12 +39,14 @@ function HeaderInner() {
   return (
     <div className="flex flex-col items-end gap-1.5 max-sm:items-start">
       <div className="flex flex-wrap items-center gap-2">
-        <Button asChild variant="outline">
-          <Link href="#offers-engine">
-            Offers Engine
-            {on !== null && <StatusPill tone={on ? "ok" : "med"}>{on ? "On" : "Off"}</StatusPill>}
-          </Link>
-        </Button>
+        {engine.data && (
+          <Button asChild variant="outline">
+            <Link href="#offers-engine">
+              Offers Engine
+              {on !== null && <StatusPill tone={on ? "ok" : "med"}>{on ? "On" : "Off"}</StatusPill>}
+            </Link>
+          </Button>
+        )}
         <GetCampaignIdeas />
       </div>
     </div>
@@ -67,6 +69,7 @@ export function GetCampaignIdeas() {
   const price = offers.data?.campaignIdeasPeaks;
   const priced = typeof price === "number";
   const locked = !access.canAct;
+  const cardShown = useOffersEngine().data !== undefined;
   const why = locked
     ? "Only an editor, admin or owner can ask for campaign ideas."
     : offers.isError
@@ -99,7 +102,7 @@ export function GetCampaignIdeas() {
       {notice && (
         <p role="status" data-slot="ideas-notice" className="basis-full text-sm" data-tone={notice.tone}>
           {notice.text}
-          {notice.link && <> <Link href={notice.link.href} className="underline underline-offset-2">{notice.link.label}</Link></>}
+          {notice.link && (cardShown || !notice.link.href.includes("#offers-engine")) && <> <Link href={notice.link.href} className="underline underline-offset-2">{notice.link.label}</Link></>}
         </p>
       )}
       <ConfirmAction
@@ -194,6 +197,7 @@ function Loaded({ data }: { data: OffersData }) {
 
 /** When the engine did not run: one notice, the reason in plain words, and the one link that fixes it. */
 export function SkipBanner({ skip, timezone }: { skip: OffersData["engineSkip"]; timezone: string | null }) {
+  const cardShown = useOffersEngine().data !== undefined;
   if (!skip) return null;
   const n = skipNotice(skip.reason);
   const headline = skipHeadline(skip.day, new Date(), timezone, (ymd) => {
@@ -206,7 +210,7 @@ export function SkipBanner({ skip, timezone }: { skip: OffersData["engineSkip"];
   return (
     <div role="status" data-slot="engine-skip" className="flex flex-wrap items-center gap-3 rounded-lg border bg-muted/40 px-4 py-3 text-sm">
       <span className="min-w-0 flex-1"><b>{headline}</b> {n.text}</span>
-      {n.link && <Button asChild size="sm" variant="outline"><Link href={n.link.href}>{n.link.label}</Link></Button>}
+      {n.link && (cardShown || !n.link.href.includes("#offers-engine")) && <Button asChild size="sm" variant="outline"><Link href={n.link.href}>{n.link.label}</Link></Button>}
     </div>
   );
 }

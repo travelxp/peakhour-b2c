@@ -58,7 +58,7 @@ export interface ComposeRefine {
 export type ComposeAnswer =
   | { kind: "ask"; sessionId: string; ask: string }
   | { kind: "choose"; sessionId: string; message: string; choose: Array<{ label: string; id: string; detail?: string }> }
-  | { kind: "refused"; sessionId: string; code: string; message: string }
+  | { kind: "refused"; sessionId: string; code: string; message: string; /** A "no paid orders" refusal: the merchant can set their own offer budget (`canEditOwnBudget` says whether THIS user may; else ask the owner). */ canSetOwnBudget?: boolean; canEditOwnBudget?: boolean; storeCurrency?: string }
   | { kind: "preview"; sessionId: string; preview: ComposePreview; refine: ComposeRefine; notes?: string[] };
 
 export interface ComposeBlockers {
@@ -132,6 +132,13 @@ export function quoteLapsed(price: ComposePrice, now: number): boolean {
 }
 export function quoteNotHonoured(e: unknown): boolean {
   return e instanceof ApiError && e.code === "QUOTE_NOT_HONOURED";
+}
+/** What to say once a fresh price is shown after a quote was not honoured: "lapsed" only when the api says it expired, else the api's own reason. Nothing was charged either way (the quote is checked first). */
+export function quoteNotHonouredSentence(e: unknown): string {
+  const reason = e instanceof ApiError ? (e.details as { reason?: unknown } | undefined)?.reason : undefined;
+  if (reason === "expired") return "The price you saw had lapsed, so nothing was charged. The price shown now is fresh. Approve again if you are happy with it.";
+  const said = e instanceof ApiError && e.message ? e.message.trim() : "";
+  return `${said ? `${said} ` : ""}Nothing was charged. The price shown now is fresh. Approve again if you are happy with it.`;
 }
 
 /** The preview and refine cards an approval answered with when the numbers or the clashes changed (409 PREVIEW_CHANGED / CONFLICT_CHANGED), else null. */

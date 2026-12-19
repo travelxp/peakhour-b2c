@@ -7,7 +7,7 @@ import { ApiError } from "@/lib/api";
 const h = vi.hoisted(() => ({
   access: { known: true, canDecide: true, canAct: true },
   blockers: {} as Record<string, unknown>,
-  turn: { mutate: vi.fn(), isPending: false },
+  turn: { mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false },
   refine: { mutate: vi.fn(), isPending: false },
   approve: { mutate: vi.fn(), isPending: false },
   abandon: { mutate: vi.fn() },
@@ -18,6 +18,8 @@ vi.mock("@/hooks/use-can-decide-prices", () => ({ useCommerceAccess: () => h.acc
 vi.mock("@/hooks/use-commerce-money", () => ({ useCommerceMoney: () => (m: number, c: string) => `${c} ${(m / 100).toFixed(2)}` }));
 vi.mock("@/hooks/use-commerce-offers", () => ({ useComposeBlockers: () => h.blockers, useComposeTurn: () => h.turn, useComposeRefine: () => h.refine, useComposeApprove: () => h.approve, useComposeAbandon: () => h.abandon, useComposeRequote: () => h.requote, useOffers: () => ({ data: { timezone: "Asia/Kolkata" } }) }));
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDate: (iso: string) => `d:${iso.slice(0, 10)}`, formatNumber: (n: number) => String(n) }) }));
+vi.mock("@/hooks/use-offers-engine", () => ({ useOffersEngine: () => ({ data: { offersEngine: "on" } }) }));
+vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ path: (p: string) => p }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
 
 const { OfferComposer } = await import("./offers-composer");
@@ -45,7 +47,7 @@ const btn = (label: string) => [...container.querySelectorAll("button")].find((b
 beforeEach(() => {
   h.access = { known: true, canDecide: true, canAct: true };
   h.blockers = { data: { canDescribe: true, blockers: [] }, isPending: false };
-  h.turn = { mutate: vi.fn(), isPending: false };
+  h.turn = { mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false };
   h.approve = { mutate: vi.fn(), isPending: false };
   h.abandon = { mutate: vi.fn() };
   h.requote = { mutate: vi.fn(), isPending: false };
@@ -67,13 +69,13 @@ describe("OfferComposer", () => {
   });
 
   it("sends the sentence, and shows margin per product, the clash list and the Peaks price before anything runs", async () => {
-    h.turn.mutate = vi.fn((_i, o) => o.onSuccess({ kind: "preview", sessionId: "s1", preview, refine }));
+    h.turn.mutateAsync = vi.fn(async () => ({ kind: "preview", sessionId: "s1", preview, refine }));
     await show();
     const box = container.querySelector("textarea") as HTMLTextAreaElement;
     const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
     await act(() => { set.call(box, "20% off winter coats"); box.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(() => btn("Show me the offer")!.click());
-    expect(h.turn.mutate).toHaveBeenCalledWith({ text: "20% off winter coats" }, expect.anything());
+    expect(h.turn.mutateAsync).toHaveBeenCalledWith({ text: "20% off winter coats" });
     const t = container.textContent ?? "";
     expect(t).toContain("Wool Coat");
     expect(t).toContain("31.5%");
@@ -83,7 +85,7 @@ describe("OfferComposer", () => {
   });
 
   it("approving sends the signed quote and every clash id shown; a member who cannot decide has it off", async () => {
-    h.turn.mutate = vi.fn((_i, o) => o.onSuccess({ kind: "preview", sessionId: "s1", preview, refine }));
+    h.turn.mutateAsync = vi.fn(async () => ({ kind: "preview", sessionId: "s1", preview, refine }));
     await show();
     const box = container.querySelector("textarea") as HTMLTextAreaElement;
     const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
@@ -98,7 +100,7 @@ describe("OfferComposer", () => {
 
   it("an editor cannot approve", async () => {
     h.access = { known: true, canDecide: false, canAct: true };
-    h.turn.mutate = vi.fn((_i, o) => o.onSuccess({ kind: "preview", sessionId: "s1", preview, refine }));
+    h.turn.mutateAsync = vi.fn(async () => ({ kind: "preview", sessionId: "s1", preview, refine }));
     await show();
     const box = container.querySelector("textarea") as HTMLTextAreaElement;
     const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
@@ -113,7 +115,7 @@ describe("OfferComposer", () => {
     await act(() => { set.call(box, t); box.dispatchEvent(new Event("input", { bubbles: true })); });
   };
   const toPreview = async (p: unknown = preview, notes?: string[]) => {
-    h.turn.mutate = vi.fn((_i, o) => o.onSuccess({ kind: "preview", sessionId: "s1", preview: p, refine, ...(notes ? { notes } : {}) }));
+    h.turn.mutateAsync = vi.fn(async () => ({ kind: "preview", sessionId: "s1", preview: p, refine, ...(notes ? { notes } : {}) }));
     await show();
     await type("x");
     await act(() => btn("Show me the offer")!.click());
@@ -173,15 +175,16 @@ describe("OfferComposer", () => {
   });
 
   it("QUOTE_NOT_HONOURED at approval asks for a fresh preview and says nothing was charged", async () => {
-    h.approve.mutate = vi.fn((_i, o) => o.onError(new ApiError("QUOTE_NOT_HONOURED", "stale", 409)));
+    h.approve.mutate = vi.fn((_i, o) => o.onError(new ApiError("QUOTE_NOT_HONOURED", "That price quote was for a different amount.", 409, undefined, { reason: "units_mismatch" })));
     h.requote.mutate = vi.fn((_i, o) => o.onSuccess({ kind: "preview", sessionId: "s1", preview, refine }));
     await toPreview();
     await act(() => btn("Approve offer")!.click());
     const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve offer")).pop() as HTMLButtonElement;
     await act(() => confirm.click());
     expect(h.requote.mutate).toHaveBeenCalledWith({ sessionId: "s1" }, expect.anything());
-    expect(container.textContent).toContain("nothing was charged");
-    expect(container.textContent).toContain("fresh");
+    expect(container.textContent).toContain("That price quote was for a different amount.");
+    expect(container.textContent).toContain("Nothing was charged");
+    expect(container.textContent).not.toContain("had lapsed");
   });
 
   it("an owner-only refusal shows the api's sentence", async () => {
@@ -212,5 +215,43 @@ describe("OfferComposer", () => {
     const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve offer")).pop() as HTMLButtonElement;
     await act(() => confirm.click());
     expect(container.textContent).toContain("One product from your last run is gone.");
+  });
+
+  it("a new sentence takes the old preview off the screen at once, and a failed new turn leaves no live Approve", async () => {
+    await toPreview();
+    h.turn.mutateAsync = vi.fn(async () => { throw new Error("boom"); });
+    await type("another offer");
+    await act(() => btn("Show me the offer")!.click());
+    expect(container.querySelector("[data-slot=composer-preview]")).toBeNull();
+    expect(btn("Approve offer")).toBeUndefined();
+  });
+
+  it("canDescribe false with no reasons is a try-again state", async () => {
+    h.blockers = { isPending: false, fetchStatus: "idle", refetch: vi.fn(), isFetching: false, data: { canDescribe: false, blockers: [] } };
+    await show();
+    expect(btn("Try again")).toBeDefined();
+    expect(container.textContent).not.toContain("describe an offer yet");
+  });
+
+  it("a refused answer that can be fixed with the merchant's own budget points to it; one who cannot edit is told to ask", async () => {
+    h.turn.mutateAsync = vi.fn(async () => ({ kind: "refused", sessionId: "s2", code: "no_paid_orders", message: "No paid orders yet.", canSetOwnBudget: true, canEditOwnBudget: true }));
+    await show();
+    await type("x");
+    await act(() => btn("Show me the offer")!.click());
+    expect(container.querySelector("a[href='#offers-engine']")).not.toBeNull();
+    h.turn.mutateAsync = vi.fn(async () => ({ kind: "refused", sessionId: "s3", code: "no_paid_orders", message: "No paid orders yet.", canSetOwnBudget: true, canEditOwnBudget: false }));
+    await type("y");
+    await act(() => btn("Show me the offer")!.click());
+    expect(container.textContent).toContain("Ask the store owner");
+  });
+
+  it("the lapsed wording is used only when the api says the quote expired", async () => {
+    h.approve.mutate = vi.fn((_i, o) => o.onError(new ApiError("QUOTE_NOT_HONOURED", "m", 409, undefined, { reason: "expired" })));
+    h.requote.mutate = vi.fn((_i, o) => o.onSuccess({ kind: "preview", sessionId: "s1", preview, refine }));
+    await toPreview();
+    await act(() => btn("Approve offer")!.click());
+    const confirm = [...document.querySelectorAll("button")].filter((b) => b.textContent?.includes("Approve offer")).pop() as HTMLButtonElement;
+    await act(() => confirm.click());
+    expect(container.textContent).toContain("had lapsed");
   });
 });

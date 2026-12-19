@@ -11,8 +11,12 @@ import { useCommerceAccess } from "@/hooks/use-can-decide-prices";
 import { useCommerceMoney } from "@/hooks/use-commerce-money";
 import { useComposeAbandon, useComposeApprove, useComposeBlockers, useComposeRefine, useComposeRequote, useComposeTurn, useOffers } from "@/hooks/use-commerce-offers";
 import { useOfferDate } from "@/components/commerce/offers-running";
+import { useOffersEngine } from "@/hooks/use-offers-engine";
+import { api, whileKeepalive } from "@/lib/api";
+import { offerPaths } from "@/lib/api/commerce-offers";
+import { useActiveStore } from "@/providers/active-store-provider";
 import { DECIDER_REASON } from "@/lib/commerce-decide";
-import { blockersFailure, composeFailure, conflictLine, offerSentences, previewFromError, quoteLapsed, quoteNotHonoured, seenConflictIds, type ComposeAnswer, type ComposePreview, type ComposeRefine } from "@/lib/api/commerce-offers-compose";
+import { blockersFailure, composeFailure, conflictLine, offerSentences, previewFromError, quoteLapsed, quoteNotHonoured, quoteNotHonouredSentence, seenConflictIds, type ComposeAnswer, type ComposePreview, type ComposeRefine } from "@/lib/api/commerce-offers-compose";
 
 export const COMPOSER_INTRO = "Say what to discount, by how much and for how long. For example: 20% off winter coats this weekend, keep a 25% margin.";
 export const COMPOSER_FREE_LINE = "Showing you the offer is free. You pay only when you approve it, and the price is shown first.";
@@ -34,7 +38,8 @@ export function OfferComposer() {
   }
   if (blockers.data && !blockers.data.canDescribe) {
     const real = blockers.data.blockers.filter((b) => b.code !== "check_failed");
-    const failed = blockers.data.checkFailed === true || real.length !== blockers.data.blockers.length;
+    // a "can't" with nothing to say is a failed check too: never an empty list of reasons
+    const failed = blockers.data.checkFailed === true || blockers.data.blockers.length === 0 || real.length !== blockers.data.blockers.length;
     return (
       <section data-slot={real.length === 0 ? "composer-retry" : "composer-blocked"} className="flex flex-col items-start gap-2 rounded-lg border bg-muted/40 px-4 py-3 text-sm">
         <b>{real.length === 0 ? "We could not check everything just now" : "You can't describe an offer yet"}</b>
@@ -58,36 +63,72 @@ function ComposerBody() {
   const [answer, setAnswer] = useState<ComposeAnswer | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // the open session, for the best-effort close when the merchant leaves; an approved or abandoned one is cleared
+  // the open session, for the best-effort close when the merchant leaves. Set where it changes (never read in render), so an answer that arrives for a session that is no longer the open one is told apart and dropped.
+  const store = useActiveStore();
   const openId = useRef<string | null>(null);
+  const mounted = useRef(true);
   const abandonRef = useRef(abandon.mutate);
-  const sessionNow = answer ? answer.sessionId : null;
   useEffect(() => {
-    openId.current = sessionNow;
     abandonRef.current = abandon.mutate;
   });
-  useEffect(() => () => {
-    if (openId.current) abandonRef.current({ sessionId: openId.current });
-  }, []);
+  const open = (a: ComposeAnswer | null) => {
+    openId.current = a ? a.sessionId : null;
+    setAnswer(a);
+  };
+  useEffect(() => {
+    mounted.current = true;
+    const path = store.path(offerPaths.composeAbandon);
+    // leaving the page: the browser is asked to finish the close even as the tab goes (keepalive)
+    const onHide = () => {
+      if (openId.current) void whileKeepalive(() => api.post(path, { sessionId: openId.current })).catch(() => undefined);
+    };
+    window.addEventListener("pagehide", onHide);
+    return () => {
+      window.removeEventListener("pagehide", onHide);
+      mounted.current = false;
+      if (openId.current) abandonRef.current({ sessionId: openId.current });
+    };
+  }, [store]);
 
+  const engineCard = useOffersEngine().data !== undefined;
+  const busyAny = turn.isPending || refine.isPending || requote.isPending;
   const locked = !access.canAct;
   const run = (input: { sessionId?: string; text?: string; pick?: string }) => {
     setError(null);
-    turn.mutate(input, { onSuccess: (a) => { setAnswer(a); if (a.kind === "ask") setText(""); }, onError: (e) => setError(composeFailure(e)) });
+    const sid = input.sessionId;
+    turn.mutateAsync(input).then(
+      (a) => {
+        // the merchant left while it was being read: close the session it opened
+        if (!mounted.current) {
+          if (a.sessionId) abandonRef.current({ sessionId: a.sessionId });
+          return;
+        }
+        // the session it was for was closed meanwhile: its answer is dropped
+        if (sid !== undefined && openId.current !== sid) return;
+        open(a);
+        if (a.kind === "ask") setText("");
+      },
+      (e) => {
+        if (mounted.current) setError(composeFailure(e));
+      },
+    );
   };
   const start = () => {
     if (text.trim() === "") return;
-    // an answer to a question belongs to the open session; a fresh sentence starts a new offer, so the one still open is closed first
+    // an answer to a question belongs to the open session; a fresh sentence starts a new offer, so the one still open is closed first and its card goes
     if (answer && answer.kind === "ask") {
       run({ sessionId: answer.sessionId, text: text.trim() });
       return;
     }
-    if (answer) abandon.mutate({ sessionId: answer.sessionId });
+    if (answer) {
+      abandon.mutate({ sessionId: answer.sessionId });
+      open(null);
+    }
     run({ text: text.trim() });
   };
   const reset = () => {
     if (answer) abandon.mutate({ sessionId: answer.sessionId });
-    setAnswer(null);
+    open(null);
     setText("");
     setError(null);
   };
@@ -99,8 +140,8 @@ function ComposerBody() {
         <Textarea id="offer-sentence" value={text} rows={3} maxLength={600} disabled={locked || turn.isPending} placeholder={COMPOSER_INTRO} onChange={(e) => setText(e.target.value)} />
         <p className="text-micro text-muted-foreground">{locked ? "Only an editor, admin or owner can describe an offer." : COMPOSER_FREE_LINE}</p>
         <div className="flex flex-wrap gap-1.5">
-          <PriceButton price={0} disabled={locked || text.trim() === "" || turn.isPending} onClick={start}>{turn.isPending ? "Reading…" : answer?.kind === "ask" ? "Send" : "Show me the offer"}</PriceButton>
-          {answer && <Button variant="ghost" onClick={reset} disabled={turn.isPending}>Start again</Button>}
+          <PriceButton price={0} disabled={locked || text.trim() === "" || busyAny} onClick={start}>{turn.isPending ? "Reading…" : answer?.kind === "ask" ? "Send" : "Show me the offer"}</PriceButton>
+          {answer && <Button variant="ghost" onClick={reset} disabled={busyAny}>Start again</Button>}
         </div>
       </div>
       {error && <p role="alert" className="text-sm text-destructive-on-tint">{error}</p>}
@@ -114,26 +155,42 @@ function ComposerBody() {
           </div>
         </div>
       )}
-      {answer?.kind === "refused" && <p role="status" data-slot="composer-refused" className="rounded-lg border bg-muted/40 px-4 py-3 text-sm">{answer.message}</p>}
+      {answer?.kind === "refused" && (
+        <div role="status" data-slot="composer-refused" className="flex flex-col gap-1 rounded-lg border bg-muted/40 px-4 py-3 text-sm">
+          <p>{answer.message}</p>
+          {answer.canSetOwnBudget && (answer.canEditOwnBudget === false
+            ? <p>Ask the store owner or an admin to set an offer budget.</p>
+            : engineCard ? <p><a href="#offers-engine" className="underline underline-offset-2">Set your own offer budget</a></p> : null)}
+        </div>
+      )}
       {answer?.kind === "preview" && (
         <PreviewCard
           key={answer.sessionId}
           preview={answer.preview}
           refine={answer.refine}
           notes={answer.notes}
-          busy={refine.isPending || requote.isPending}
+          busy={busyAny}
           requoting={requote.isPending}
           onRequote={(done) => {
             setError(null);
-            requote.mutate({ sessionId: answer.sessionId }, { onSuccess: (a) => { setAnswer(a.kind === "preview" && answer.notes ? { ...a, notes: answer.notes } : a); done?.(a.kind === "preview"); }, onError: (e) => setError(composeFailure(e)) });
+            const sid = answer.sessionId;
+            requote.mutate({ sessionId: sid }, {
+              onSuccess: (a) => {
+                if (openId.current !== sid) return;
+                open(a.kind === "preview" && answer.notes ? { ...a, notes: answer.notes } : a);
+                done?.(a.kind === "preview");
+              },
+              onError: (e) => setError(composeFailure(e)),
+            });
           }}
           onRefine={(input) => {
             setError(null);
-            refine.mutate({ sessionId: answer.sessionId, ...input }, { onSuccess: setAnswer, onError: (e) => setError(composeFailure(e)) });
+            const sid = answer.sessionId;
+            refine.mutate({ sessionId: sid, ...input }, { onSuccess: (a) => { if (openId.current === sid) open(a); }, onError: (e) => setError(composeFailure(e)) });
           }}
-          onChanged={(p, r) => setAnswer({ kind: "preview", sessionId: p.sessionId, preview: p, refine: r, ...(answer.notes ? { notes: answer.notes } : {}) })}
+          onChanged={(p, r) => open({ kind: "preview", sessionId: p.sessionId, preview: p, refine: r, ...(answer.notes ? { notes: answer.notes } : {}) })}
           onDone={() => {
-            setAnswer(null);
+            open(null);
             setText("");
           }}
         />
@@ -183,7 +240,8 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
           // the price was lapsed or not honoured: nothing was charged, so ask for a fresh price (no change of the offer is used) and say so once it is here
           if (quoteNotHonoured(e)) {
             setError(null);
-            onRequote((ok) => setError(ok ? "The price you saw had lapsed, so nothing was charged. The price shown now is fresh. Approve again if you are happy with it." : null));
+            const said = quoteNotHonouredSentence(e);
+            onRequote((ok) => setError(ok ? said : null));
             return;
           }
           // the numbers or the clashes changed: show the new preview, nothing was saved or charged
@@ -256,13 +314,13 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
         </details>
       )}
 
-      <RefineControls refine={refine} preview={preview} busy={busy} onRefine={(i) => { setError(null); onRefine(i); }} />
+      <RefineControls refine={refine} preview={preview} busy={busy || approve.isPending} onRefine={(i) => { setError(null); onRefine(i); }} />
 
       {error && <p role="alert" className="text-sm text-destructive-on-tint">{error}</p>}
       {lapsed && (
         <p role="status" data-slot="composer-lapsed" className="flex flex-wrap items-center gap-2 text-sm">
           <span>The price shown has lapsed. Get a fresh one before you approve. It is free and does not use up a change.</span>
-          <Button size="sm" variant="outline" onClick={() => { setError(null); onRequote(); }} disabled={requoting}>{requoting ? "Updating…" : "Get a fresh price"}</Button>
+          <Button size="sm" variant="outline" onClick={() => { setError(null); onRequote(); }} disabled={requoting || busy || approve.isPending}>{requoting ? "Updating…" : "Get a fresh price"}</Button>
         </p>
       )}
       <div className="flex flex-wrap items-center gap-2">
