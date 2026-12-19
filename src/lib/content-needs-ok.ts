@@ -155,7 +155,8 @@ export function errorWords(err: unknown, zone: string): string {
     case "SELF_APPROVAL": return "You sent this one. An owner or admin approves it.";
     case "NO_CHANNEL": return "Tick Post here on at least one channel.";
     case "ALREADY_SENT": return "It has already gone out, so it can't be undone here. Stop it on Calendar.";
-    case "TOO_LATE": return "The 30 days are over, so this can't be restored any more.";
+    // the api words why (30 days over, or a news story past its week); fall back to the 30 days
+    case "TOO_LATE": return e.message && !/^HTTP \d+/.test(e.message) ? e.message : "The 30 days are over, so this can't be restored any more.";
     case "CHANGED": return "It was changed after it moved, so it can't go back to this list.";
     default: return e.message && !/^HTTP \d+/.test(e.message) ? e.message : "That didn't work. Try again.";
   }

@@ -118,3 +118,11 @@ describe("the approve's undo window", () => {
     expect(undoWindowOpen("x", now)).toBe(false);
   });
 });
+
+describe("a restore that is too late", () => {
+  it("says the api's own reason (a news story past its week), else the 30 days", () => {
+    expect(errorWords({ code: "TOO_LATE", message: "This story is more than a week old, so it can't come back." }, "Asia/Kolkata")).toBe("This story is more than a week old, so it can't come back.");
+    expect(errorWords({ code: "TOO_LATE", message: "HTTP 409" }, "Asia/Kolkata")).toBe("The 30 days are over, so this can't be restored any more.");
+    expect(errorWords({ code: "TOO_LATE" }, "Asia/Kolkata")).toBe("The 30 days are over, so this can't be restored any more.");
+  });
+});
