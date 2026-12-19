@@ -20,6 +20,7 @@ import {
   channelLabel,
   codeStateWords,
   offerActionFailure,
+  salesProfitWords,
   stateTone,
   stateWords,
   validOwnCode,
@@ -167,10 +168,17 @@ function Totals({ offer }: { offer: RunningOffer }) {
   const money = useCommerceMoney();
   const { formatNumber } = useLocale();
   const w = totalsWords(offer, (m, c) => money(m, c, { decimals: true }), (n) => formatNumber(n));
+  const sp = salesProfitWords(offer, (m, c) => money(m, c, { decimals: true }));
   return (
     <dl data-slot="offer-totals" className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
       <div><dt className="text-micro text-muted-foreground">Orders</dt><dd className="font-semibold">{w.orders}</dd></div>
       <div><dt className="text-micro text-muted-foreground">Discount given</dt><dd className="font-semibold">{w.given}</dd></div>
+      <div data-slot="offer-sales"><dt className="text-micro text-muted-foreground">Sales</dt><dd className="font-semibold">{sp.sales}</dd></div>
+      <div data-slot="offer-profit">
+        <dt className="text-micro text-muted-foreground">Profit after discount</dt>
+        <dd className="font-semibold">{sp.profit}</dd>
+        {sp.profitNote && <dd className="text-micro font-normal text-muted-foreground">{sp.profitNote}</dd>}
+      </div>
     </dl>
   );
 }

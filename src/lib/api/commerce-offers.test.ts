@@ -10,7 +10,7 @@ const fmt = (n: number) => String(n);
 describe("skipNotice: one reason, one fixing link", () => {
   it.each([
     ["peaks_low", "Add Peaks", "/dashboard/peaks"],
-    ["engine_off", "Open the switch", "/dashboard/commerce/pricing"],
+    ["engine_off", "Open the switch", "/dashboard/commerce/offers#offers-engine"],
     ["no_plan", "Open Billing", "/dashboard/settings/billing"],
   ])("%s links to %s", (reason, label, href) => {
     expect(skipNotice(reason).link).toEqual({ label, href });
@@ -103,7 +103,7 @@ describe("Get campaign ideas: every typed answer in plain words", () => {
     ["PEAKS_LOW", 402, "Add Peaks", "/dashboard/peaks"],
     ["CREDITS_EXHAUSTED", 429, "Add Peaks", "/dashboard/peaks"],
     ["NO_PLAN", 402, "Open Billing", "/dashboard/settings/billing"],
-    ["ENGINE_OFF", 409, "Open the switch", "/dashboard/commerce/pricing"],
+    ["ENGINE_OFF", 409, "Open the switch", "/dashboard/commerce/offers#offers-engine"],
   ])("%s has its one fixing link", (code, status, label, href) => {
     expect(ideasFailureNotice(new ApiError(code, "", status)).link).toEqual({ label, href });
   });

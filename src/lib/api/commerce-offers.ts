@@ -15,6 +15,12 @@ export const offerPaths = {
   stop: (actionId: string) => `${COMMERCE}/offers/${encodeURIComponent(actionId)}/stop`,
   addCode: (campaignId: string) => `${COMMERCE}/offers/${encodeURIComponent(campaignId)}/codes`,
   campaignIdeas: `${COMMERCE}/offers/campaign-ideas`,
+  composeBlockers: `${COMMERCE}/offers/compose/blockers`,
+  composeIdeas: `${COMMERCE}/offers/compose/ideas`,
+  compose: `${COMMERCE}/offers/compose`,
+  composeRefine: `${COMMERCE}/offers/compose/refine`,
+  composeApprove: `${COMMERCE}/offers/compose/approve`,
+  composeAbandon: `${COMMERCE}/offers/compose/abandon`,
   reject: (id: string) => `${COMMERCE}/recommendations/${encodeURIComponent(id)}/reject`,
 } as const;
 
@@ -82,6 +88,13 @@ export interface RunningOffer {
   /** The most the offer may give away, minor units of `currency`. Null = no limit is recorded. */
   spendLimitMinor: number | null;
   currency: string | null;
+  /** What the offer's orders sold, at list price before its discount (minor units of `currency`). Null = not known. */
+  salesMinor?: number | null;
+  /** Sales less the offer's discount, the cost of goods and channel fees. Null = UNKNOWN (see `profitUnknownReason`), never zero for "could not tell". */
+  profitMinor?: number | null;
+  /** True when a channel or payment fee is out of `profitMinor`; false means "before payment fees". */
+  profitFeesIncluded?: boolean;
+  profitUnknownReason?: "no_order_lines" | "no_cost" | "refunded_order" | "discount_unknown" | "fees_unknown" | "other_currency" | "too_many_orders" | "not_measured" | null;
 }
 
 export interface OffersData {
@@ -144,8 +157,8 @@ export function listWords(items: string[]): string {
 
 // -- tabs -----------------------------------------------------------------------------------------
 
-export type OffersTab = "waiting" | "running" | "campaign" | "ended";
-export const OFFER_TABS: OffersTab[] = ["waiting", "running", "campaign", "ended"];
+export type OffersTab = "waiting" | "running" | "campaign" | "ended" | "describe";
+export const OFFER_TABS: OffersTab[] = ["waiting", "running", "campaign", "ended", "describe"];
 
 const ENDED_STATES: ReadonlySet<string> = new Set<OfferState>(["ended", "stopped", "failed"]);
 
@@ -175,7 +188,7 @@ export function skipNotice(reason: string): SkipNotice {
     case "peaks_low":
       return { text: "Peakhour paused this because your Peaks are low. Add Peaks and it picks up again. Nothing was charged.", link: { label: "Add Peaks", href: "/dashboard/peaks" } };
     case "engine_off":
-      return { text: "The Offers Engine is switched off, so Peakhour is not looking for new offers. Offers that are already live run to their own end.", link: { label: "Open the switch", href: "/dashboard/commerce/pricing" } };
+      return { text: "The Offers Engine is switched off, so Peakhour is not looking for new offers. Offers that are already live run to their own end.", link: { label: "Open the switch", href: "/dashboard/commerce/offers#offers-engine" } };
     case "no_plan":
       return { text: "Peakhour paused this because your subscription has ended. Nothing was charged. Choose a subscription to carry on.", link: { label: "Open Billing", href: "/dashboard/settings/billing" } };
     case "unavailable":
@@ -353,7 +366,7 @@ export function ideasFailureNotice(e: unknown): IdeasNotice {
     case "NO_PLAN":
       return { tone: "problem", text: said ?? "Your subscription has ended, so nothing was written. Nothing was charged.", link: { label: "Open Billing", href: "/dashboard/settings/billing" } };
     case "ENGINE_OFF":
-      return { tone: "problem", text: said ?? "The Offers Engine is switched off, so nothing was written.", link: { label: "Open the switch", href: "/dashboard/commerce/pricing" } };
+      return { tone: "problem", text: said ?? "The Offers Engine is switched off, so nothing was written.", link: { label: "Open the switch", href: "/dashboard/commerce/offers#offers-engine" } };
     case "NO_PRICE":
       return { tone: "problem", text: "Campaign ideas are not available right now, so Peakhour did not run them. Nothing was charged.", link: null };
     case "CHECK_FAILED":
@@ -375,3 +388,24 @@ export function ideasFailureNotice(e: unknown): IdeasNotice {
 
 /** The Peaks line for the button, or why there is no price. Null price means no rate-card row: the press is not offered. */
 export const IDEAS_NOT_AVAILABLE = "Campaign ideas are not available right now.";
+
+/**
+ * Sales and profit after the offer's discount, in words. ★PROFIT IS UNKNOWN, NEVER ZERO, when any counted line has no cost: the api sends null and a reason, and the screen says what to do about it.
+ * "Before payment fees" is said whenever no channel or payment fee is inside the figure.
+ */
+export function salesProfitWords(
+  o: Pick<RunningOffer, "salesMinor" | "profitMinor" | "profitFeesIncluded" | "profitUnknownReason" | "currency">,
+  money: (minor: number, currency: string | null) => string,
+): { sales: string; profit: string; profitNote: string | null } {
+  const sales = typeof o.salesMinor === "number" ? money(o.salesMinor, o.currency) : "Not known yet";
+  if (typeof o.profitMinor === "number") return { sales, profit: money(o.profitMinor, o.currency), profitNote: o.profitFeesIncluded ? null : "Before payment fees" };
+  const why: Record<string, string> = {
+    no_cost: "Add what your products cost to see this",
+    fees_unknown: "Your channel fees are not set up yet",
+    refunded_order: "Some orders were part refunded",
+    no_order_lines: "Some orders have no item detail yet",
+    discount_unknown: "Some orders have no discount amount yet",
+    other_currency: "Some orders are in another currency",
+  };
+  return { sales, profit: "Not known yet", profitNote: (o.profitUnknownReason && why[o.profitUnknownReason]) || null };
+}

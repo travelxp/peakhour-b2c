@@ -1,10 +1,11 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "@/lib/api";
+import { api, newActionKey } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { ACTIONS_KEY } from "@/hooks/use-commerce-actions";
+import type { ComposeAnswer, ComposeApproved, ComposeBlockers, ComposeRefineInput } from "@/lib/api/commerce-offers-compose";
 import { offerPaths, type AddCodeInput, type ApproveOfferInput, type CampaignIdeasAnswer, type OffersData } from "@/lib/api/commerce-offers";
 
 /**
@@ -101,5 +102,54 @@ export function useGetCampaignIdeas() {
   return useMutation<CampaignIdeasAnswer, Error, void>({
     mutationFn: () => api.post<CampaignIdeasAnswer>(store.path(offerPaths.campaignIdeas), {}),
     onSettled: refresh,
+  });
+}
+
+// -- "Describe your own offer" (the composer). Preview and edits are free; only the approval charges, and it is never optimistic. --
+
+/** What stops describing an offer (the Offers Engine off, a switch, a release hold): a read. */
+export function useComposeBlockers() {
+  const store = useActiveStore();
+  const { isAuthenticated, org, business } = useAuth();
+  return useQuery<ComposeBlockers>({
+    queryKey: [OFFERS_KEY, "compose-blockers", org?._id ?? null, business?._id ?? null, store.merchantId ?? null],
+    queryFn: () => api.get<ComposeBlockers>(store.path(offerPaths.composeBlockers)),
+    enabled: isAuthenticated && !!org?._id && !!business?._id,
+    staleTime: 30_000,
+    retry: false,
+  });
+}
+
+/** One turn: the merchant's sentence, an answer to a question, or a pick. */
+export function useComposeTurn() {
+  const store = useActiveStore();
+  return useMutation<ComposeAnswer, Error, { sessionId?: string; text?: string; pick?: string }>({
+    mutationFn: (input) => api.post<ComposeAnswer>(store.path(offerPaths.compose), input),
+  });
+}
+
+/** A change to the preview (depth, length, a product out or back): free, every gate again. */
+export function useComposeRefine() {
+  const store = useActiveStore();
+  return useMutation<ComposeAnswer, Error, ComposeRefineInput>({
+    mutationFn: (input) => api.post<ComposeAnswer>(store.path(offerPaths.composeRefine), input),
+  });
+}
+
+/** Approve: the only charge, under the signed quote the preview carried (`x-peaks-quote`), once per press (`Idempotency-Key`). Refreshes the lists when it has answered. */
+export function useComposeApprove() {
+  const store = useActiveStore();
+  const refresh = useRefreshAfterWrite();
+  return useMutation<ComposeApproved, Error, { sessionId: string; quoteToken: string | null; seenConflictIds: string[] }>({
+    mutationFn: ({ sessionId, quoteToken, seenConflictIds }) =>
+      api.post<ComposeApproved>(store.path(offerPaths.composeApprove), { sessionId, seenConflictIds }, { ...newActionKey(), ...(quoteToken ? { "x-peaks-quote": quoteToken } : {}) }),
+    onSettled: refresh,
+  });
+}
+
+export function useComposeAbandon() {
+  const store = useActiveStore();
+  return useMutation<unknown, Error, { sessionId: string }>({
+    mutationFn: (input) => api.post(store.path(offerPaths.composeAbandon), input),
   });
 }

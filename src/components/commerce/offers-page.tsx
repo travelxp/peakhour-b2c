@@ -13,6 +13,8 @@ import { TabsStrip, type TabItem } from "@/components/console/tabs-strip";
 import { CommerceGate, ConnectStore, isNoStore } from "@/components/commerce/commerce-states";
 import { StoreRequired } from "@/components/commerce/store-required";
 import { CampaignIdeas } from "@/components/commerce/offers-campaign-ideas";
+import { OffersEngineCard } from "@/components/commerce/offers-engine-card";
+import { OfferComposer } from "@/components/commerce/offers-composer";
 import { WaitingIdeas } from "@/components/commerce/offers-ideas";
 import { OfferList } from "@/components/commerce/offers-running";
 import { useGetCampaignIdeas, useOffers } from "@/hooks/use-commerce-offers";
@@ -23,7 +25,7 @@ import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { CAMPAIGN_IDEA_TYPES, IDEAS_NOT_AVAILABLE, ideasAnswerNotice, ideasFailureNotice, isEndedOffer, parseTab, skipHeadline, skipNotice, type IdeasNotice, type OffersData } from "@/lib/api/commerce-offers";
 
-/** The header: the Offers Engine switch lives on Pricing, so its button says the state and goes there; then "Get campaign ideas", priced on the button. */
+/** The header: the Offers Engine switch lives on this page (moved from Pricing), so its button says the state and jumps to it; then "Get campaign ideas", priced on the button. */
 export function OffersHeaderActions() {
   const { business } = useAuth();
   const store = useActiveStore();
@@ -38,7 +40,7 @@ function HeaderInner() {
     <div className="flex flex-col items-end gap-1.5 max-sm:items-start">
       <div className="flex flex-wrap items-center gap-2">
         <Button asChild variant="outline">
-          <Link href="/dashboard/commerce/pricing">
+          <Link href="#offers-engine">
             Offers Engine
             {on !== null && <StatusPill tone={on ? "ok" : "med"}>{on ? "On" : "Off"}</StatusPill>}
           </Link>
@@ -120,6 +122,9 @@ export function OffersPage() {
   return (
     <CommerceGate name="Offers">
       <StoreRequired what="Offers">
+        <div id="offers-engine" className="scroll-mt-24">
+          <OffersEngineCard />
+        </div>
         <OffersBody />
       </StoreRequired>
     </CommerceGate>
@@ -164,6 +169,7 @@ function Loaded({ data }: { data: OffersData }) {
     // a failed read of the ideas is "?", never 0
     { key: "campaign", label: "Campaign ideas", count: recs.isError ? "?" : recs.isPending ? "…" : campaignIdeas.length },
     { key: "ended", label: "Ended", count: ended.length },
+    { key: "describe", label: "Describe your own" },
   ];
 
   return (
@@ -173,6 +179,7 @@ function Loaded({ data }: { data: OffersData }) {
       {tab === "waiting" && <WaitingIdeas ideas={data.waiting} codeWriting={data.codeWriting} canDecide={canDecide} />}
       {tab === "running" && <OfferList offers={running} ended={false} canDecide={canDecide} codeWriting={data.codeWriting} timezone={data.timezone} />}
       {tab === "ended" && <OfferList offers={ended} ended canDecide={canDecide} codeWriting={data.codeWriting} timezone={data.timezone} />}
+      {tab === "describe" && <OfferComposer />}
       {tab === "campaign" &&
         (recs.isError ? (
           <ErrorState what="campaign ideas" reason="This is a problem reading them, not an empty list." onRetry={() => void recs.refetch()} />

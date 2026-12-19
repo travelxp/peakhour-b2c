@@ -13,7 +13,6 @@ import { StatusPill, type StatusTone } from "@/components/console/status-pill";
 import { Tile, TileGrid } from "@/components/console/tile";
 import { Toolbar } from "@/components/console/toolbar";
 import { ApproveRecButton, RejectRecButton, RoleNotice } from "@/components/commerce/approve-rec-button";
-import { OffersEngineCard } from "@/components/commerce/offers-engine-card";
 import { TaxCard } from "@/components/commerce/tax-card";
 import { CommerceGate, ConnectStore, isNoStore } from "@/components/commerce/commerce-states";
 import { useCommercePrice } from "@/hooks/use-commerce-price";
@@ -65,10 +64,21 @@ export function PricingHeaderActions() {
   );
 }
 
+/** The Offers Engine switch moved to Offers (CM-OFFERS): one line here, so nobody hunts for it. */
+export const OFFERS_MOVED_LINE = "The Offers Engine switch is now on the Offers page.";
+function OffersMovedBanner() {
+  return (
+    <p data-slot="offers-moved" className="rounded-lg border bg-muted/40 px-4 py-3 text-sm">
+      {OFFERS_MOVED_LINE}{" "}
+      <Link href="/dashboard/commerce/offers#offers-engine" className="underline underline-offset-2">Go to Offers</Link>
+    </p>
+  );
+}
+
 export function PricingPage() {
   return (
     <CommerceGate name="Pricing">
-      <OffersEngineCard />
+      <OffersMovedBanner />
       <TaxCard />
       <PricingBody />
     </CommerceGate>
