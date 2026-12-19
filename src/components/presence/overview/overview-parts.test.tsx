@@ -35,21 +35,28 @@ describe("the tiles", () => {
     expect(h).toContain("Calls");
     expect(h).not.toContain("Profile views");
   });
-  it("Profile views say Maps and Search when the whole window has the split", () => {
-    const h = out(base({ scope: "place", totals: { ...base().totals, views: tot(6420, { split: { maps: 4180, search: 2240 } }) as never } }));
-    expect(h).toContain("Maps 4,180 · Search 2,240");
+  const split = new Set(["calls", "directions", "websiteClicks", "views", "viewsSplit"]);
+  const outD = (o: PresenceOverviewResponse, declared: ReadonlySet<string> | null) => renderToStaticMarkup(<FigureTiles o={o} declared={declared} compare compareLabel="" formatNumber={(n) => n.toLocaleString("de-DE")} failed={false} onRetry={() => {}} />);
+  it("Profile views say Maps and Search when the network declares the split and the whole window has it", () => {
+    const h = outD(base({ scope: "place", totals: { ...base().totals, views: tot(6420, { split: { maps: 4180, search: 2240 } }) as never } }), split);
+    expect(h).toContain("Maps 4.180 · Search 2.240"); // the page's own number format
     expect(h).not.toContain("Search and Maps together");
   });
-  it("Profile views say 'Search and Maps together' when the split is missing or partial, never Maps 0", () => {
-    for (const split of [null, undefined]) {
-      const h = out(base({ scope: "place", totals: { ...base().totals, views: tot(6420, { split }) as never } }));
+  it("say 'Search and Maps together' when a declared split is missing or partial, never Maps 0", () => {
+    for (const s of [null, undefined]) {
+      const h = outD(base({ scope: "place", totals: { ...base().totals, views: tot(6420, { split: s }) as never } }), split);
       expect(h).toContain("Search and Maps together");
       expect(h).not.toMatch(/Maps 0|Search 0/);
     }
   });
-  it("with several shops the split and the shops behind the total are both said", () => {
-    const h = out(base({ totals: { ...base().totals, views: tot(6420, { split: { maps: 4180, search: 2240 } }) as never } }));
-    expect(h).toContain("Maps 4,180 · Search 2,240. Kochi 6,360 · Bengaluru 60");
+  it("keep the neutral words where the network does not declare the split, even if a split arrives", () => {
+    const h = outD(base({ scope: "place", totals: { ...base().totals, views: tot(6420, { split: { maps: 1, search: 2 } }) as never } }), new Set(["views"]));
+    expect(h).toContain("all views of your listing together");
+    expect(h).not.toContain("Maps");
+  });
+  it("with several shops the split and the shops behind the total are both said, in the page's number format", () => {
+    const h = outD(base({ totals: { ...base().totals, views: tot(6420, { split: { maps: 4180, search: 2240 } }) as never } }), split);
+    expect(h).toContain("Maps 4.180 · Search 2.240. Kochi 6.360 · Bengaluru 60");
   });
   it("show an error with Try again when the figures failed", () => expect(out(base({ failed: ["figures"] }), true)).toContain("Try again"));
 });

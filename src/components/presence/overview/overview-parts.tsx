@@ -86,8 +86,9 @@ export function FigureTiles({
           const total = o.totals[t.key as FigureKey];
           const label = all ? `${t.label}, all ${o.allPlaces.length} shops` : t.label;
           if (total.current === null) return <Tile key={t.key} label={label} na={`${o.network.label} sent no figure for this window`} />;
-          const behind = all ? shopsBehind(total) : "";
-          const one = t.key === "views" ? viewsSplitLine(total, t.one) : t.one;
+          const behind = all ? shopsBehind(total, formatNumber) : "";
+          // the Maps and Search words only where the network declares the split (`viewsSplit` is added to `declared` by the page)
+          const one = t.key === "views" && declared?.has("viewsSplit") ? viewsSplitLine(total, "Search and Maps together", formatNumber) : t.one;
           return <Tile key={t.key} label={label} value={formatNumber(total.current)} delta={tileDelta(total, compare, compareLabel)} source={behind ? (t.key === "views" ? `${one}. ${behind}` : behind) : one} />;
         })}
       </TileGrid>

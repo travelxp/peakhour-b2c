@@ -238,7 +238,14 @@ export type NeutralMetricKey =
   | "websiteClicks"
   | "messagingClicks"
   | "bookings"
-  | "impressions";
+  | "impressions"
+  | "impressionsMaps"
+  | "impressionsSearch";
+
+/** True when a network declares the views split (both parts); only then do screens say "Maps" and "Search". */
+export function declaresViewSplit(keys: readonly string[] | null | undefined): boolean {
+  return Array.isArray(keys) && keys.includes("impressionsMaps") && keys.includes("impressionsSearch");
+}
 
 export interface PresenceCapabilities {
   /** The network gives a listing that can be read, so the listing, score and edit panels draw. Absent on an api that predates the field. */

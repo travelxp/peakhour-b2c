@@ -19,7 +19,7 @@ import { usePresenceOverview } from "@/hooks/use-presence-overview";
 import type { PresenceScope } from "@/hooks/use-presence-scope";
 import { useAuth } from "@/providers/auth-provider";
 import { foundByView } from "@/lib/presence-found-by";
-import { declaredMetrics, drawsInsights, primaryEntry } from "@/lib/presence-panels";
+import { declaredMetrics, declaresViewSplit, drawsInsights, primaryEntry } from "@/lib/presence-panels";
 import { OVERVIEW_MAX_DAYS, pickedPlace, type PresenceOverviewResponse } from "@/lib/presence-overview";
 
 const REVIEWS = "/dashboard/presence/reviews";
@@ -107,6 +107,7 @@ function Body({ scope }: { scope: PresenceScope }) {
   const o = q.data && q.data.state === "ready" ? q.data : null;
   const setup = q.data && q.data.state !== "ready" ? q.data.state : null;
   const declared = new Set<string>(declaredMetrics(scope.aboutNetwork?.capabilities).map((m) => m.key));
+  if (declaresViewSplit(scope.aboutNetwork?.capabilities?.metricKeys)) declared.add("viewsSplit");
   const showInsights = drawsInsights({ capabilities: scope.aboutNetwork?.capabilities });
 
   return (

@@ -80,7 +80,7 @@ export const OVERVIEW_TILES = [
   { key: "calls", label: "Calls", one: "taps on Call in your listing" },
   { key: "directions", label: "Directions", one: "route requests to your listing" },
   { key: "websiteClicks", label: "Website clicks", one: "taps through to your website" },
-  { key: "views", label: "Profile views", one: "Search and Maps together" },
+  { key: "views", label: "Profile views", one: "all views of your listing together" },
 ] as const satisfies ReadonlyArray<{ key: FigureKey; label: string; one: string }>;
 
 const shopName = (s: ShopRef): string => s.title?.trim() || s.locationName;
@@ -90,18 +90,18 @@ const count = (n: number): string => n.toLocaleString("en-US");
 
 /**
  * The line under the Profile views tile. The split only when the api says the WHOLE window has it (it adds up to the total beside it); otherwise
- * "Search and Maps together", never "Maps 0". A network that does not declare the split sends none, and says the same words.
+ * the fallback ("Search and Maps together" where the network declares the split, else the neutral words), never "Maps 0".
  */
-export function viewsSplitLine(t: Pick<FigureTotal, "split">, fallback: string): string {
-  return t.split ? `Maps ${count(t.split.maps)} · Search ${count(t.split.search)}` : fallback;
+export function viewsSplitLine(t: Pick<FigureTotal, "split">, fallback: string, formatNumber: (n: number) => string = count): string {
+  return t.split ? `Maps ${formatNumber(t.split.maps)} · Search ${formatNumber(t.split.search)}` : fallback;
 }
 
 /** "Kochi 182 · Bengaluru 62": the shops behind a total, the biggest first. Empty when only one shop is behind it. */
-export function shopsBehind(t: Pick<FigureTotal, "byShop">): string {
+export function shopsBehind(t: Pick<FigureTotal, "byShop">, formatNumber: (n: number) => string = count): string {
   if (t.byShop.length < 2) return "";
   return [...t.byShop]
     .sort((a, b) => b.value - a.value || shopName(a).localeCompare(shopName(b)))
-    .map((s) => `${shopName(s)} ${count(s.value)}`)
+    .map((s) => `${shopName(s)} ${formatNumber(s.value)}`)
     .join(" · ");
 }
 
