@@ -211,3 +211,69 @@ export function winBackPatch(current: WaSettings, form: WinBackForm): { ok: true
   if (Object.keys(patch).length === 0) return { ok: false, error: "Nothing has changed, so nothing was saved." };
   return { ok: true, patch: patch as Partial<WaSettings> };
 }
+
+// -- the carts list and the message preview (CM-CARTS) -----------------------------------------------------------------------------
+
+export type CartOutcome = "waiting" | "reminded" | "ordered_after_reminder" | "ordered_before_reminder" | "stopped_by_shopper" | "no_consent" | "not_sent";
+
+export interface CartReminder {
+  step: 1 | 2;
+  sentAt: string;
+  /** sent | delivered | read | failed, or null when the message record has expired. */
+  status: string | null;
+}
+
+export interface CartRow {
+  id: string;
+  /** Last 3 digits only, or null for a cart recorded before the list existed. */
+  phone: string | null;
+  items: string | null;
+  totalMinor: number;
+  currency: string;
+  leftAt: string;
+  reminders: CartReminder[];
+  outcome: CartOutcome;
+  outcomeLabel: string;
+  reason: string | null;
+  recoveredAt: string | null;
+}
+
+export interface CartPage {
+  carts: CartRow[];
+  nextCursor: string | null;
+}
+
+export interface CartPreview {
+  available: boolean;
+  header: string | null;
+  body: string | null;
+  footer: string | null;
+  buttons: string[];
+  note: string;
+}
+
+export const CART_STOP_NOTE = "Reminders stop as soon as the shopper orders or sends STOP.";
+
+export const OUTCOME_TONE: Record<CartOutcome, "ok" | "info" | "med" | "high"> = {
+  waiting: "info",
+  reminded: "med",
+  ordered_after_reminder: "ok",
+  ordered_before_reminder: "med",
+  stopped_by_shopper: "high",
+  no_consent: "med",
+  not_sent: "high",
+};
+
+/** "First reminder read", "Second reminder sent": one phrase per reminder, from the message's own delivery state. */
+export function reminderPhrase(r: CartReminder): string {
+  const which = r.step === 1 ? "First" : "Second";
+  const state =
+    r.status === "read" ? "read"
+    : r.status === "delivered" ? "delivered"
+    : r.status === "failed" ? "not delivered"
+    : r.status === "queued" ? "sending"
+    : r.status === "skipped" ? "not sent"
+    : r.status === "sent" || r.status === null ? "sent"
+    : "not sent";
+  return `${which} reminder ${state}`;
+}
