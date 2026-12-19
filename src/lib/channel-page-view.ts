@@ -281,6 +281,7 @@ const OUTSIDE_WHY: Record<string, string> = {
   no_page: "Choose which account to use in Connected accounts.",
   no_peaks: "You do not have enough Peaks to read them. Add Peaks, then it tries again tomorrow.",
   price_missing: "The price of reading them is not set yet. It tries again tomorrow.",
+  price_unavailable: "X price isn't set up. We've told the team.",
   provider_error: "It tries again tomorrow.",
   internal_error: "Peakhour couldn't save your {app} posts. We'll try again tomorrow.",
 };

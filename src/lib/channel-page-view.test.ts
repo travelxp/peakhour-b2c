@@ -152,6 +152,8 @@ describe("posts made outside Peakhour (lane NP)", () => {
   it("a failed read is a failure line naming the app, never an empty state", () => {
     expect(outsideFailure("Instagram", { state: "ok", reason: null, lastOkAt: null })).toBeNull();
     expect(outsideFailure("Instagram", null)).toBeNull();
+    // ★an X price row the team has to fix: the plain sentence, never the default of "tries again tomorrow"
+    expect(outsideFailure("X", { state: "failed", reason: "price_unavailable", lastOkAt: null })!.why).toBe("X price isn't set up. We've told the team.");
     const f = outsideFailure("Instagram", { state: "failed", reason: "needs_reauth", lastOkAt: null })!;
     expect(f.title).toBe("Couldn't read your Instagram posts.");
     expect(f.why).toContain("Log in to Instagram again");
