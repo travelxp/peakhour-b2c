@@ -167,14 +167,19 @@ export function useSkipSuggestion() {
 
 export function usePublishReply() {
   const { store } = useScope();
-  return useMutation({ mutationFn: (reviewId: string) => api.post<unknown>(store.path(consolePaths.reviewPublish(reviewId)), {}) });
+  // `reply` is the text as edited on the page, so the api reads what would go out; `confirmPromises` is the merchant's "I allow this".
+  return useMutation({
+    mutationFn: (args: { reviewId: string; reply?: string; confirmPromises?: boolean }) =>
+      api.post<unknown>(store.path(consolePaths.reviewPublish(args.reviewId)), { ...(args.reply ? { reply: args.reply } : {}), ...(args.confirmPromises ? { confirmPromises: true } : {}) }),
+  });
 }
 
 export function useReviewDone() {
   const { store } = useScope();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (args: { reviewId: string; reply: string }) => api.post<{ status: string }>(store.path(consolePaths.reviewDone(args.reviewId)), { reply: args.reply }),
+    mutationFn: (args: { reviewId: string; reply: string; confirmPromises?: boolean }) =>
+      api.post<{ status: string }>(store.path(consolePaths.reviewDone(args.reviewId)), { reply: args.reply, ...(args.confirmPromises ? { confirmPromises: true } : {}) }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["commerce-reputation-summary"] });
       void qc.invalidateQueries({ queryKey: ["commerce-reputation-list"] });
