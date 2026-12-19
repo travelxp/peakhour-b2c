@@ -226,6 +226,7 @@ export const PILLAR_NAV: NavGroup[] = [
           sub("/dashboard/commerce/stock", "Stock", { matches: ["/dashboard/commerce/inventory"] }),
           sub("/dashboard/commerce/pricing", "Pricing"),
           sub("/dashboard/commerce/offers", "Offers"),
+          sub("/dashboard/commerce/orders", "Orders (cash on delivery)"),
           sub("/dashboard/commerce/reviews", "Product reviews"),
           sub("/dashboard/commerce/assistant", "Shopper assistant", { matches: ["/dashboard/commerce/knowledge"] }),
           sub("/dashboard/commerce/carts", "Abandoned carts", { matches: ["/dashboard/commerce/win-back"] }),

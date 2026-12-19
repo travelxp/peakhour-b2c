@@ -320,6 +320,11 @@ export const SUB_COPY: Record<string, NavCopy> = {
     description: "Offer and campaign ideas Peakhour writes, and the offers running now.",
     aliases: ["Smart offers", "Discount codes"],
   },
+  "/dashboard/commerce/orders": {
+    label: "Orders (cash on delivery)",
+    description: "Cash-on-delivery orders on hold, recent ones, and their settings.",
+    aliases: ["Orders", "COD", "Cash on delivery"],
+  },
   "/dashboard/commerce/reviews": {
     label: "Product reviews",
     description: "Reviews of your products to read, answer and show off.",
