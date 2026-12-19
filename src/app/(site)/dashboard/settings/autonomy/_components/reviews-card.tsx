@@ -60,17 +60,17 @@ export function ReviewsAutonomyCard() {
               <span className="text-sm font-medium">Thank-you replies to 4 and 5 star reviews</span>
               <ToggleGroup type="single" variant="outline" size="sm" value={a.mode} disabled={save.isPending} aria-label="Review replies" className="flex-wrap justify-start" onValueChange={(v) => { if (v && v !== a.mode) choose({ mode: v as AutonomyMode, source: a.source }); }}>
                 {MODE_OPTIONS.map((m) => (
-                  <ToggleGroupItem key={m.key} value={m.key} className="px-3" disabled={!modeAllowed(m.key, a.canChoose)}>
+                  <ToggleGroupItem key={m.key} value={m.key} className="px-3" disabled={!modeAllowed(m.key, a)}>
                     {m.label}
                   </ToggleGroupItem>
                 ))}
               </ToggleGroup>
               <p className="text-micro text-muted-foreground">{modeSummary(a.mode, a.source, a.writtenPeaks)}</p>
-              {!a.canChoose ? <p className="text-micro text-muted-foreground">Only an owner or admin can switch this on. You can switch it off.</p> : null}
+              {!a.canEdit ? <p className="text-micro text-muted-foreground">Only people who can edit can change this.</p> : !a.canChoose ? <p className="text-micro text-muted-foreground">Only an owner or admin can switch this on. You can switch it off.</p> : null}
             </div>
             <div className="grid gap-1.5">
               <span className="text-sm font-medium">Where the words come from</span>
-              <ToggleGroup type="single" variant="outline" size="sm" value={a.source} disabled={save.isPending || !a.canChoose} aria-label="Where review replies come from" className="flex-wrap justify-start" onValueChange={(v) => { if (v && v !== a.source) choose({ mode: a.mode, source: v as AutonomySource }); }}>
+              <ToggleGroup type="single" variant="outline" size="sm" value={a.source} disabled={save.isPending || !a.canChoose || !a.canEdit} aria-label="Where review replies come from" className="flex-wrap justify-start" onValueChange={(v) => { if (v && v !== a.source) choose({ mode: a.mode, source: v as AutonomySource }); }}>
                 {SOURCE_OPTIONS.map((s) => (
                   <ToggleGroupItem key={s.key} value={s.key} className="px-3" disabled={s.key === "written" && a.writtenPeaks === null}>
                     {s.label}

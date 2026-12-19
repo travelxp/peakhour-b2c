@@ -17,6 +17,9 @@ export interface ReviewTriage {
   checkedAt?: string;
 }
 
+/** A "working" claim older than this is one whose process died: the api takes it back (mirrors `CLAIM_STALE_MS` in the api). */
+export const CLAIM_STALE_MS = 15 * 60_000;
+
 export interface AutoReplyRecord {
   state: "ready" | "held" | "sent" | "skipped";
   source: "written" | "saved";
@@ -24,6 +27,22 @@ export interface AutoReplyRecord {
   heldReason?: string;
   peaks?: number;
   at?: string;
+}
+
+export type AutoReplyView = "none" | "ready" | "sent" | "held" | "writing" | "stalled" | "unconfirmed";
+
+/** Which note a thank-you record gets. Nothing is hidden that the person could act on: a claim that never finished and a send nobody has confirmed both say so. */
+export function autoReplyView(a: AutoReplyRecord | undefined, now: number, replyPublished: string | undefined): AutoReplyView {
+  if (!a || a.state === "skipped") return "none";
+  if (a.state === "sent") return "sent";
+  // a reply is already live: a thank-you that was waiting is moot
+  if (replyPublished && replyPublished.trim() !== "") return "none";
+  if (a.state === "held" && a.heldReason === "working") {
+    const at = a.at ? Date.parse(a.at) : Number.NaN;
+    return Number.isFinite(at) && now - at < CLAIM_STALE_MS ? "writing" : "stalled";
+  }
+  if (a.heldReason === "unconfirmed") return "unconfirmed";
+  return a.state === "ready" ? "ready" : "held";
 }
 
 /** A row of `GET /v1/presence/reviews/queue`: an inbox row plus what the queue adds. */
@@ -140,6 +159,10 @@ export function heldWords(reason: string | undefined): string {
       return "It does not mention anything from the review.";
     case "repeats_opening":
       return "It starts the way one of your last 20 replies did.";
+    case "unconfirmed":
+      return "Peakhour could not tell if it was sent, and is checking.";
+    case "answered_elsewhere":
+      return "Someone had already replied.";
     case "missing_detail":
       return "A saved reply needs a detail this review does not have, like the product.";
     case "reply_rejected":
@@ -166,6 +189,8 @@ export interface ReviewAutonomy {
   /** The rate card's price of one written reply, or null with no row. */
   writtenPeaks: number | null;
   canChoose: boolean;
+  /** This role may change the setting (the api refuses anyone below editor). Only they are offered the switch. */
+  canEdit: boolean;
 }
 
 export const MODE_OPTIONS: ReadonlyArray<{ key: AutonomyMode; label: string; hint: string }> = [
@@ -174,17 +199,18 @@ export const MODE_OPTIONS: ReadonlyArray<{ key: AutonomyMode; label: string; hin
   { key: "auto", label: "Send by itself", hint: "Peakhour sends the thank-you as soon as it passes its checks." },
 ];
 
-/** Which modes this person may pick: anyone who can edit may turn it off; Ask me first and Send by itself are for an owner or admin. */
-export function modeAllowed(mode: AutonomyMode, canChoose: boolean): boolean {
-  return mode === "off" || canChoose;
+/** Which modes this person is offered: nothing to a role that cannot edit; Off to anyone who can; Ask me first and Send by itself to an owner or admin, and not with a written source that has no price. */
+export function modeAllowed(mode: AutonomyMode, a: Pick<ReviewAutonomy, "canChoose" | "canEdit" | "writtenPeaks" | "source">): boolean {
+  if (!a.canEdit) return false;
+  if (mode === "off") return true;
+  return a.canChoose && !(a.source === "written" && a.writtenPeaks === null);
 }
 
-/** The price line for the written source, from the rate card's number (nearest 5). Null when there is no price to say. */
+/** The price line for the written source: the rate card's own number, the one a send is charged, never rounded. Null: no price, and written replies cannot be switched on. */
 export function writtenPriceLine(peaks: number | null): string {
   if (peaks === null) return "The price is not available right now, so written replies cannot be switched on.";
   if (peaks <= 0) return "Free.";
-  const shown = Math.max(5, Math.round(peaks / 5) * 5);
-  return `${shown} Peaks for each reply it writes.`;
+  return `${peaks} Peaks for each reply it writes.`;
 }
 
 export const SOURCE_OPTIONS: ReadonlyArray<{ key: AutonomySource; label: string }> = [
@@ -202,6 +228,6 @@ export const ALWAYS_ASKS: ReadonlyArray<string> = [
 /** The line under the mode, saying what it will do with the choice made. */
 export function modeSummary(mode: AutonomyMode, source: AutonomySource, writtenPeaks: number | null): string {
   if (mode === "off") return "Off. Every review waits for you.";
-  const how = source === "written" ? `written from the review (${writtenPeaks === null ? "price not available" : writtenPeaks <= 0 ? "free" : writtenPriceLine(writtenPeaks).replace(" for each reply it writes.", " each")})` : "taken from your saved replies (free)";
+  const how = source === "written" ? `written from the review (${writtenPeaks === null ? "price not available" : writtenPeaks <= 0 ? "free" : `${writtenPeaks} Peaks each`})` : "taken from your saved replies (free)";
   return mode === "ask" ? `Peakhour will draft thank-yous ${how} and wait for you to send them.` : `Peakhour will send thank-yous ${how} once they pass its checks. Each one is in your work log, and you can edit it afterwards.`;
 }

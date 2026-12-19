@@ -9,7 +9,7 @@ import { StatusPill } from "@/components/console/status-pill";
 import { ApiError } from "@/lib/api";
 import { presenceApi } from "@/lib/api/presence";
 import { savedRepliesApi } from "@/lib/api/saved-replies";
-import { heldWords, similarLine, supportLine, triagePills, type QueueReview } from "@/lib/presence-reviews";
+import { autoReplyView, heldWords, similarLine, supportLine, triagePills, type QueueReview } from "@/lib/presence-reviews";
 
 /** Markup only. The words and rules are in `lib/presence-reviews.ts`. Everything here is about one review in the Presence Reviews queue. */
 
@@ -40,10 +40,35 @@ export function ReviewBadges({ item }: { item: QueueReview }) {
 
 /** A thank-you Peakhour wrote (Ask me first), one it held, or one it sent. "Use it" puts the words in the box; the person still presses Publish. */
 export function AutoReplyNote({ item, onUse, disabled }: { item: QueueReview; onUse: (text: string) => void; disabled?: boolean }) {
+  // the time is read once when the card opens, so the note does not change under a render
+  const [now] = useState(() => Date.now());
   const a = item.review.autoReply;
-  if (!a || a.state === "skipped" || (a.state === "held" && a.heldReason === "working")) return null;
-  // a reply is already on the listing: a thank-you that was waiting (ready or held) is moot, and only the record of one Peakhour sent is worth showing
-  if (a.state !== "sent" && item.review.replyPublished) return null;
+  const view = autoReplyView(a, now, item.review.replyPublished);
+  if (!a || view === "none") return null;
+  if (view === "writing") {
+    return (
+      <div className="mt-2 rounded-md border bg-muted/40 p-2 text-xs">
+        <p className="font-medium">Peakhour is writing a thank-you</p>
+        <p className="mt-0.5 text-muted-foreground">Nothing has been sent.</p>
+      </div>
+    );
+  }
+  if (view === "stalled") {
+    return (
+      <div className="mt-2 rounded-md border bg-muted/40 p-2 text-xs">
+        <p className="font-medium">A thank-you did not finish</p>
+        <p className="mt-0.5 text-muted-foreground">Nothing was sent. Peakhour will try again, or you can reply yourself.</p>
+      </div>
+    );
+  }
+  if (view === "unconfirmed") {
+    return (
+      <div className="mt-2 rounded-md border bg-muted/40 p-2 text-xs">
+        <p className="font-medium">Peakhour is checking whether a thank-you went out</p>
+        <p className="mt-0.5 text-muted-foreground">It will not send a second one. If you would rather reply yourself, write it below.</p>
+      </div>
+    );
+  }
   if (a.state === "sent") {
     return (
       <div className="mt-2 rounded-md border border-success/30 bg-success/5 p-2 text-xs">
@@ -52,7 +77,7 @@ export function AutoReplyNote({ item, onUse, disabled }: { item: QueueReview; on
       </div>
     );
   }
-  if (a.state === "held") {
+  if (view === "held") {
     return (
       <div className="mt-2 rounded-md border bg-muted/40 p-2 text-xs">
         <p className="font-medium">Peakhour held a thank-you for you</p>

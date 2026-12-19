@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupCounts, groupHeading, headingFor, heldWords, modeAllowed, modeSummary, similarLine, supportLine, triagePills, writtenPriceLine, type QueueReview } from "./presence-reviews";
+import { autoReplyView, groupCounts, groupHeading, headingFor, heldWords, modeAllowed, modeSummary, similarLine, supportLine, triagePills, writtenPriceLine, type QueueReview } from "./presence-reviews";
 
 const rv = (over: Partial<QueueReview["review"]> = {}) => ({ review: { rating: 5, ...over } }) as Pick<QueueReview, "review">;
 
@@ -26,6 +26,28 @@ describe("triage pills", () => {
   it("shows likely spam", () => expect(triagePills(rv({ spam: { markedAt: "x" } }))[0]?.text).toBe("Likely spam"));
 });
 
+describe("the thank-you note", () => {
+  const NOW = Date.parse("2026-12-19T10:00:00Z");
+  const at = (minsAgo: number) => new Date(NOW - minsAgo * 60_000).toISOString();
+  it("shows every state a person could act on, and nothing for a skipped one", () => {
+    expect(autoReplyView(undefined, NOW, undefined)).toBe("none");
+    expect(autoReplyView({ state: "skipped", source: "saved" }, NOW, undefined)).toBe("none");
+    expect(autoReplyView({ state: "ready", source: "written", text: "x" }, NOW, undefined)).toBe("ready");
+    expect(autoReplyView({ state: "held", source: "written", heldReason: "has_link" }, NOW, undefined)).toBe("held");
+    expect(autoReplyView({ state: "held", source: "written", heldReason: "unconfirmed", text: "x" }, NOW, undefined)).toBe("unconfirmed");
+    expect(autoReplyView({ state: "sent", source: "written", text: "x" }, NOW, "x")).toBe("sent");
+  });
+  it("a claim is writing for 15 minutes and stalled after, never hidden", () => {
+    expect(autoReplyView({ state: "held", source: "written", heldReason: "working", at: at(5) }, NOW, undefined)).toBe("writing");
+    expect(autoReplyView({ state: "held", source: "written", heldReason: "working", at: at(20) }, NOW, undefined)).toBe("stalled");
+    expect(autoReplyView({ state: "held", source: "written", heldReason: "working" }, NOW, undefined)).toBe("stalled");
+  });
+  it("a waiting thank-you is moot once a reply is live", () => {
+    expect(autoReplyView({ state: "ready", source: "written", text: "x" }, NOW, "Thanks")).toBe("none");
+    expect(autoReplyView({ state: "held", source: "written", heldReason: "working", at: at(1) }, NOW, "Thanks")).toBe("none");
+  });
+});
+
 describe("lines", () => {
   it("Support link says the status is shared", () => expect(supportLine("queued")).toBe("Linked to Support · same status (waiting)"));
   it("similar line is quiet at zero", () => {
@@ -41,15 +63,24 @@ describe("lines", () => {
 });
 
 describe("autonomy", () => {
-  it("only an owner or admin may pick anything but Off", () => {
-    expect(modeAllowed("off", false)).toBe(true);
-    expect(modeAllowed("ask", false)).toBe(false);
-    expect(modeAllowed("auto", false)).toBe(false);
-    expect(modeAllowed("auto", true)).toBe(true);
+  it("offers each role only what the api allows", () => {
+    const a = (over: Partial<Parameters<typeof modeAllowed>[1]> = {}) => ({ canChoose: false, canEdit: true, writtenPeaks: 5, source: "written" as const, ...over });
+    expect(modeAllowed("off", a())).toBe(true);
+    expect(modeAllowed("ask", a())).toBe(false);
+    expect(modeAllowed("auto", a())).toBe(false);
+    expect(modeAllowed("auto", a({ canChoose: true }))).toBe(true);
+    // a viewer is offered nothing, not even Off
+    expect(modeAllowed("off", a({ canEdit: false }))).toBe(false);
+    // a written source with no price cannot be switched on, a saved one can
+    expect(modeAllowed("ask", a({ canChoose: true, writtenPeaks: null }))).toBe(false);
+    expect(modeAllowed("ask", a({ canChoose: true, writtenPeaks: null, source: "saved" }))).toBe(true);
+    expect(modeAllowed("off", a({ writtenPeaks: null }))).toBe(true);
   });
-  it("the price is the rate card's, in Peaks to the nearest 5, and no price says so", () => {
+  it("the price is the rate card's exact number in Peaks, and no price says so", () => {
     expect(writtenPriceLine(5)).toBe("5 Peaks for each reply it writes.");
-    expect(writtenPriceLine(12)).toBe("10 Peaks for each reply it writes.");
+    // the exact rate-card number, the one the api charges: never rounded to 5
+    expect(writtenPriceLine(12)).toBe("12 Peaks for each reply it writes.");
+    expect(writtenPriceLine(7.5)).toBe("7.5 Peaks for each reply it writes.");
     expect(writtenPriceLine(null)).toMatch(/not available/);
     expect(writtenPriceLine(0)).toBe("Free.");
     expect(modeSummary("ask", "written", 0)).toMatch(/\(free\)/);

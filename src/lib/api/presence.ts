@@ -28,8 +28,9 @@ export function presenceQuery(p: { days?: number | undefined; location?: string 
 
 export const presenceApi = {
   /** The Reviews queue: every place's reviews, most urgent first, in groups, with four exact counts. */
-  reviewQueue: (filter: ReviewFilter, location?: string, network?: string) => {
+  reviewQueue: (filter: ReviewFilter, location?: string, network?: string, item?: string) => {
     const q = new URLSearchParams({ filter });
+    if (item) q.set("item", item);
     if (location) q.set("location", location);
     if (network) q.set("network", network);
     return api.get<ReviewQueueResponse>(`/v1/presence/reviews/queue?${q.toString()}`);

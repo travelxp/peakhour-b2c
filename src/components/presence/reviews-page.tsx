@@ -104,9 +104,11 @@ function Body({ scope }: { scope: PresenceScope }) {
   const qc = useQueryClient();
   const [filter, setFilter] = useFilter();
   // ★ONE READ: the api groups, orders (most urgent first), counts and names each review's place. This page draws what it is told.
+  // ★A LINK NAMES ONE REVIEW (Work log > Edit reply): the api loads it by id past its page cap, so the card that opens is the one asked for
+  const linked = useSearchParams()?.get("item") ?? undefined;
   const q = useQuery({
-    queryKey: [...REVIEW_QUEUE_KEY, filter, scope.panelLocation ?? "all", scope.panelNetwork ?? "default"],
-    queryFn: () => presenceApi.reviewQueue(filter, scope.panelLocation, scope.panelNetwork),
+    queryKey: [...REVIEW_QUEUE_KEY, filter, scope.panelLocation ?? "all", scope.panelNetwork ?? "default", linked ?? ""],
+    queryFn: () => presenceApi.reviewQueue(filter, scope.panelLocation, scope.panelNetwork, linked),
     staleTime: 30_000,
   });
   const [search, setSearch] = useState("");
@@ -117,8 +119,8 @@ function Body({ scope }: { scope: PresenceScope }) {
   const term = search.trim().toLowerCase();
   const matched = all.filter((i) => !term || `${reviewerLabel(i)} ${i.body ?? ""} ${i.place?.name ?? ""}`.toLowerCase().includes(term));
   // Replied reviews are folded under "All" until asked for; on the Replied chip they are the list.
-  const folded = filter === "all" && !showReplied ? matched.filter((i) => i.group === "replied").length : 0;
-  const shown = folded > 0 ? matched.filter((i) => i.group !== "replied") : matched;
+  const folded = filter === "all" && !showReplied ? matched.filter((i) => i.group === "replied" && i._id !== linked).length : 0;
+  const shown = folded > 0 ? matched.filter((i) => i.group !== "replied" || i._id === linked) : matched;
   const perGroup = groupCounts(matched);
   const onChanged = () => {
     void qc.invalidateQueries({ queryKey: REVIEW_QUEUE_KEY });
