@@ -20,3 +20,15 @@ export function useSendCustomerList() {
     onSettled: () => void qc.invalidateQueries({ queryKey: ["customer-lists"] }),
   });
 }
+
+/** Refresh now (GH-C): the same rebuild the Monday sweep does. */
+export function useRefreshCustomerList() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => audiencesApi.refreshCustomerList(),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ["customer-lists"] });
+      void qc.invalidateQueries({ queryKey: ["attention"] });
+    },
+  });
+}

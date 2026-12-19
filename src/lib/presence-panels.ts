@@ -238,7 +238,14 @@ export type NeutralMetricKey =
   | "websiteClicks"
   | "messagingClicks"
   | "bookings"
-  | "impressions";
+  | "impressions"
+  | "impressionsMaps"
+  | "impressionsSearch";
+
+/** True when a network declares the views split (both parts); only then do screens say "Maps" and "Search". */
+export function declaresViewSplit(keys: readonly string[] | null | undefined): boolean {
+  return Array.isArray(keys) && keys.includes("impressionsMaps") && keys.includes("impressionsSearch");
+}
 
 export interface PresenceCapabilities {
   /** The network gives a listing that can be read, so the listing, score and edit panels draw. Absent on an api that predates the field. */
@@ -310,13 +317,18 @@ export interface InsightDay {
   messagingClicks: number | null;
   bookings: number | null;
   views: number | null;
+  /** Of `views`, by surface. Null on a day from before the split (never 0); absent on an api that predates it. */
+  viewsMaps?: number | null;
+  viewsSearch?: number | null;
 }
 
 /** `GET /v1/presence/insights`. */
 export interface PresenceInsightsResponse {
   days: number;
   locationName: string | null;
-  totals: Omit<InsightDay, "date">;
+  totals: Omit<InsightDay, "date" | "viewsMaps" | "viewsSearch">;
+  /** The views by surface over the window: `split` only when every day with views has both parts, else null and `missing` days lack it. */
+  viewsSplit?: { split: { maps: number; search: number } | null; missing: number };
   series: InsightDay[];
 }
 
@@ -549,7 +561,7 @@ export function specialHoursText(s: SpecialHours): string {
 
 // ── Insights ─────────────────────────────────────────────────────────────────
 
-export type InsightKey = keyof Omit<InsightDay, "date">;
+export type InsightKey = keyof Omit<InsightDay, "date" | "viewsMaps" | "viewsSearch">;
 
 export const INSIGHT_METRICS: readonly { key: InsightKey; label: string; neutral: NeutralMetricKey }[] = [
   { key: "views", label: "Profile views", neutral: "impressions" },
