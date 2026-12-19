@@ -10,6 +10,7 @@ import { DidCard, FigureTiles, PlaceSwitcher, ReputationCard, ShopsTable } from 
 import { ListingScoreCard } from "@/components/presence/listing-score-card";
 import { SearchTermsSection } from "@/components/presence/search-terms-section";
 import { PresenceFrame } from "@/components/presence/presence-frame";
+import { PresenceSetupGate } from "@/components/presence/presence-setup";
 import { useDoNext } from "@/hooks/use-do-next";
 import { useJobActions } from "@/hooks/use-job-actions";
 import { useListingQuery } from "@/hooks/use-presence-listing";
@@ -26,8 +27,8 @@ const REQUESTS = "/dashboard/presence/requests";
 const LATER_NOTE = "Later hides a row for 7 days. Ignore stops it for good.";
 
 /**
- * PR-SETUP's screen goes here (no connected listing yet: `not_connected`). Until that lane lands, the connect cards above stay the only thing on the page.
- * A connection with no chosen place (`needs_location`) is not left blank: it says so and links to where the place is chosen.
+ * The setup screens are PresenceSetupGate's (no connected listing, or a place not verified yet): it wraps the body below. What is left here is a connection with no chosen place
+ * (`needs_location` from the overview), which says so and links to where the place is chosen.
  */
 export function SetupSlot({ state, href }: { state: "not_connected" | "needs_location"; href: string }) {
   if (state === "needs_location") {
@@ -159,7 +160,7 @@ export function PresenceOverview() {
         </>
       }
     >
-      {(scope) => <Body scope={scope} />}
+      {(scope) => <PresenceSetupGate scope={scope}><Body scope={scope} /></PresenceSetupGate>}
     </PresenceFrame>
   );
 }

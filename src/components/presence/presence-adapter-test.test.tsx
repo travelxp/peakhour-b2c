@@ -29,6 +29,7 @@ import { REVIEW_KIT_QUERY_KEY, posterHref } from "@/lib/review-kit";
 import { presenceEditKeys } from "@/lib/presence-edit";
 import { overviewQueryKey, type PresenceOverviewResponse } from "@/lib/presence-overview";
 import { resolveWindow } from "@/components/console/window";
+import { presenceSetupKey } from "@/hooks/use-presence-setup";
 import { networkCardState } from "@/components/presence/network-card-state";
 
 /**
@@ -125,6 +126,8 @@ function render(defaultNet: ConnectableNetwork, nets: ConnectableNetwork[] = NET
     qc.setQueryData(presenceScoreQueryKey(undefined, n.network), scoreAnswer(n));
     const win = resolveWindow(new URLSearchParams());
     qc.setQueryData(overviewQueryKey("b1", win.from, win.to, `${n.network}-place`, n.network), overviewAnswer(n, n === GOOGLE_NET ? 9 : n === LOCAL_NET ? 4 : null));
+    // a network that offers no setup step: the Overview gate draws the Overview (the setup path has its own tests)
+    qc.setQueryData(presenceSetupKey(n.network), { network: n.network, label: n.label, steps: { find: false, draft: false, create: false, verification: false }, connection: { state: "connected", managedCount: 1, managesPlace: false, managesChosen: false, manageUrl: null, connectHref: null, pickerPath: null }, place: null });
   }
   primeEdit(qc);
   return renderToStaticMarkup(createElement(QueryClientProvider, { client: qc }, createElement(PresenceHome)));
