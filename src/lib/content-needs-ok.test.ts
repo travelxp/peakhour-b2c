@@ -96,6 +96,9 @@ describe("the Automatic writing summary", () => {
     ]);
     expect(s).toBe("Ask me first on Instagram and Facebook · Off on X");
   });
+  it("skips a mode it does not know, and falls back to the Settings line", () => {
+    expect(autoWriteSummary([{ channel: "x", name: "X", connected: true, mode: "weird" as never, canSelf: true }])).toBe("Choose in Settings › Autonomy");
+  });
   it("never fails when the api has no per-channel modes yet", () => {
     expect(autoWriteSummary(undefined)).toBe("Choose in Settings › Autonomy");
     expect(autoWriteSummary([])).toBe("No channel is connected yet");

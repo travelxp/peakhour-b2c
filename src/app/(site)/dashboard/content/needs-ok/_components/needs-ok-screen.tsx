@@ -53,7 +53,8 @@ export function NeedsOkScreen() {
   const rows = useMemo(() => (query.data ? queueRows(query.data.pages) : []), [query.data]);
   const hasMore = Boolean(query.hasNextPage);
   const chips = useMemo(() => channelChips(rows, first?.total ?? rows.length, hasMore), [rows, first?.total, hasMore]);
-  const active = chips.some((c) => c.key === channel) ? channel : "all";
+  // while more pages remain, a channel not in the loaded rows may still have rows on a later page: keep the choice
+  const active = channel === "all" || chips.some((c) => c.key === channel) || hasMore ? channel : "all";
   const shown = useMemo(() => rowsForChannel(rows, active), [rows, active]);
 
   if (query.isPending) return <LoadingState shape="split" label="Loading what is waiting for your OK" />;

@@ -173,6 +173,14 @@ describe("the page", () => {
     expect(text()).toContain("Removed in the last 30 days");
   });
 
+  it("keeps a chosen channel while more pages remain, instead of falling back to All", async () => {
+    h.params = new URLSearchParams("channel=tiktok");
+    serve(queue([hamper], { nextCursor: "c2", total: 30 }));
+    await mount();
+    expect(text()).not.toContain("Christmas hamper teaser"); // filtered to tiktok, not silently All
+    expect(text()).toContain("Show all channels");
+  });
+
   it("filters by channel chip from the address", async () => {
     h.params = new URLSearchParams("channel=linkedin");
     serve(queue([hamper, pepper]));
@@ -358,6 +366,68 @@ describe("times and Post here", () => {
     await flush();
     expect(container.querySelector<HTMLInputElement>('input[aria-label="Post here: Facebook"]')!.checked).toBe(false);
     expect(container.querySelector('[role="alert"]')!.textContent).toBe("Peakhour could not save that.");
+  });
+});
+
+describe("a refused decision", () => {
+  const boom = () => Object.assign(new Error("Peakhour could not do that."), { code: "SERVER", status: 500 });
+
+  it("Send back that fails keeps the post, shows the error, and keeps the typed note", async () => {
+    const sent = row({ id: "i1", kind: "idea", origin: "sent", title: "Spice box story", madeBy: { label: "Sent by Meera", sentByName: "Meera" }, actions: ["approve", "snooze", "send_back"] });
+    serve(queue([sent]));
+    h.post.mockRejectedValue(boom());
+    await mount();
+    await chooseNotNow("Send back");
+    await act(async () => setValue(document.querySelector<HTMLTextAreaElement>("#nok-note")!, "Needs the price."));
+    await click(button(/^Send back$/));
+    await flush();
+    expect(text()).toContain("Spice box story");
+    expect(container.querySelector('[role="group"][aria-label="Send back with a note"] [role="alert"]')!.textContent).toBe("Peakhour could not do that.");
+    expect(document.querySelector<HTMLTextAreaElement>("#nok-note")!.value).toBe("Needs the price.");
+  });
+
+  it("Ask me tomorrow that fails keeps the post on the list with the error beside its controls", async () => {
+    serve(queue([hamper]));
+    h.post.mockRejectedValue(boom());
+    await mount();
+    await chooseNotNow("Ask me tomorrow");
+    expect(container.querySelector('ul[aria-label="Waiting for your OK"]')!.textContent).toContain("Christmas hamper teaser");
+    expect(container.querySelector('section[aria-label="Christmas hamper teaser"] [role="alert"]')!.textContent).toBe("Peakhour could not do that.");
+  });
+
+  it("two quick toggles: when the first fails while the second is still saving, only the first is put back", async () => {
+    serve(queue([hamper]));
+    let n = 0;
+    let finish!: (r: unknown) => void;
+    let refuse!: (e: unknown) => void;
+    h.patch.mockImplementation(() => {
+      n += 1;
+      if (n === 1) return new Promise((_, rej) => { refuse = rej; });
+      return new Promise((r) => { finish = r; });
+    });
+    await mount();
+    await click(container.querySelector('input[aria-label="Post here: Facebook"]')!); // on: will be refused
+    await click(container.querySelector('input[aria-label="Post here: Instagram"]')!); // off: queued behind it
+    await act(async () => refuse(boom()));
+    await flush();
+    expect(container.querySelector<HTMLInputElement>('input[aria-label="Post here: Facebook"]')!.checked).toBe(false);
+    expect(container.querySelector<HTMLInputElement>('input[aria-label="Post here: Instagram"]')!.checked).toBe(false);
+    await act(async () => finish({ ...hamper, channels: [{ ...hamper.channels[0]!, chosen: false }, hamper.channels[1]!] }));
+    await flush();
+    expect(h.patch).toHaveBeenCalledTimes(2);
+    expect(container.querySelector<HTMLInputElement>('input[aria-label="Post here: Instagram"]')!.checked).toBe(false);
+  });
+
+  it("a decision refreshes Plan, the reuse-set page, Calendar and Home as well", async () => {
+    serve(queue([hamper]));
+    h.post.mockResolvedValue({ restoreUntil: "x" });
+    const spy = vi.spyOn(client, "invalidateQueries");
+    await mount();
+    await chooseNotNow("Don’t post this");
+    await click(button("Skip"));
+    await flush();
+    const keys = spy.mock.calls.map(([f]) => JSON.stringify((f as { queryKey: unknown }).queryKey));
+    for (const k of ['["pipeline-ideas"]', '["repurposed-batch"]', '["scheduler:items"]', '["home","summary"]', '["needs-you"]']) expect(keys).toContain(k);
   });
 });
 

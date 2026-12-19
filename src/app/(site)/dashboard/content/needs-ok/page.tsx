@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { Button } from "@/components/ui/button";
-import { NEEDS_OK_LABEL } from "@/lib/nav-copy";
+import { NEEDS_OK_LABEL, NEEDS_OK_HREF, SUB_COPY } from "@/lib/nav-copy";
 import { LoadingState } from "@/components/console/page-states";
 import { NeedsOkScreen } from "./_components/needs-ok-screen";
 
@@ -15,7 +15,7 @@ export default function NeedsOkPage() {
     <PageShell width="wide">
       <PageHeader
         title={NEEDS_OK_LABEL}
-        description="Posts Peakhour wrote by itself, waiting for you. Nothing here goes out until you approve it. Your own drafts and posts already scheduled never show here."
+        description={SUB_COPY[NEEDS_OK_HREF].description}
         actions={
           <Button asChild variant="outline">
             <Link href="/dashboard/settings/autonomy">Automatic writing settings</Link>

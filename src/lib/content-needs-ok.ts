@@ -196,6 +196,13 @@ export function patchChannel(row: NeedsOkRow, channel: string, change: { at?: st
   return { ...row, channels, goesOutAt: times[0] ?? row.goesOutAt, ...(change.at !== undefined ? { timePassed: false } : {}) };
 }
 
+/** Put one channel's `at` and `chosen` back to what they were, leaving every other channel (and edit) alone. */
+export function restoreChannel(row: NeedsOkRow, prior: Pick<NeedsOkChannel, "channel" | "at" | "chosen">): NeedsOkRow {
+  const channels = row.channels.map((c) => (c.channel === prior.channel ? { ...c, at: prior.at, chosen: prior.chosen } : c));
+  const times = channels.filter((c) => c.chosen && c.at).map((c) => c.at!).sort();
+  return { ...row, channels, goesOutAt: times[0] ?? null };
+}
+
 /* ---- Automatic writing summary ---- */
 
 export type AutoMode = "off" | "ask" | "self";
@@ -222,5 +229,5 @@ export function autoWriteSummary(channels: readonly AutoWriteChannel[] | undefin
     .map((m) => ({ m, names: connected.filter((c) => c.mode === m).map((c) => c.name) }))
     .filter((g) => g.names.length > 0)
     .map((g) => `${MODE_WORDS[g.m]} on ${joinWords(g.names)}`);
-  return parts.join(" · ");
+  return parts.length > 0 ? parts.join(" · ") : "Choose in Settings › Autonomy";
 }

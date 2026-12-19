@@ -77,6 +77,14 @@ describe("ChannelPreview", () => {
     expect(el.textContent).toContain("Hello #there");
     expect(el.querySelector(".text-state-info-on-tint")).toBeNull();
   });
+  it("hides a hashtag only when the same whole tag is in the words", () => {
+    const el = show({ text: "Order now #ChristmasHamper", hashtags: ["Christmas", "#christmashamper", "Gifts"] });
+    const tagLine = [...el.querySelectorAll("p")].map((p) => p.textContent);
+    expect(tagLine).toContain("#Christmas #Gifts");
+  });
+  it("rounds a video length to whole seconds first", () => {
+    expect(show({ media: [{ url: "https://cdn.example/r.mp4", kind: "video", alt: null, durationSec: 59.7 }] }).textContent).toContain("Reel 1:00");
+  });
   it("shows the first comment where the app has one", () => {
     expect(show({ firstComment: "Link: tablestory.in" }).textContent).toContain("First comment: Link: tablestory.in");
     expect(show({ channel: "x", firstComment: "Link: tablestory.in", media: [] }).textContent).not.toContain("First comment");

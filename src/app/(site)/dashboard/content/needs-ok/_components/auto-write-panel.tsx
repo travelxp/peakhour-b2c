@@ -35,7 +35,7 @@ export function AutoWritePanel() {
         </dl>
         {channels ? (
           <ul className="m-0 grid list-none grid-cols-[150px_minmax(0,1fr)] gap-x-3 gap-y-1 p-0 text-[0.8125rem]">
-            {channels.filter((c) => c.connected).map((c) => (
+            {channels.filter((c) => c.connected && c.mode in MODE_WORDS).map((c) => (
               <li key={c.channel} className="col-span-2 grid grid-cols-subgrid"><span className="text-muted-foreground">{c.name}</span><span>{MODE_WORDS[c.mode]}</span></li>
             ))}
           </ul>

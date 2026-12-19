@@ -14,7 +14,8 @@ const SHOWN_WITH_WORDS_MS = 8000;
  */
 export function PageToastView({ toast, onDismiss }: { toast: PageToast | null; onDismiss: () => void }) {
   // keyed by id: a new message starts with a fresh timer and no leftover Undo state
-  return toast ? <ToastBody key={toast.id} toast={toast} onDismiss={onDismiss} /> : <div role="status" aria-live="polite" className="sr-only" />;
+  // one wrapper that stays in the page, so a screen reader that watches it hears each new message
+  return <div role="status" aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-5 z-50 flex justify-center px-3">{toast ? <ToastBody key={toast.id} toast={toast} onDismiss={onDismiss} /> : null}</div>;
 }
 
 function ToastBody({ toast, onDismiss }: { toast: PageToast; onDismiss: () => void }) {
@@ -30,8 +31,7 @@ function ToastBody({ toast, onDismiss }: { toast: PageToast; onDismiss: () => vo
 
   const bad = toast.tone === "error" || problem !== null;
   return (
-    <div role="status" aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-5 z-50 flex justify-center px-3">
-      <div
+    <div
         data-slot="needs-ok-toast"
         onMouseEnter={() => setPaused(true)}
         onMouseLeave={() => setPaused(false)}
@@ -58,7 +58,6 @@ function ToastBody({ toast, onDismiss }: { toast: PageToast; onDismiss: () => vo
             {busy ? "Undoing…" : "Undo"}
           </button>
         ) : null}
-      </div>
     </div>
   );
 }

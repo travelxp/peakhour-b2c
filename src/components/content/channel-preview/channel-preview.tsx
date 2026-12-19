@@ -63,7 +63,10 @@ export function splitThread(text: string, max: number): string[] {
   return out;
 }
 
-const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+const mmss = (s: number) => {
+  const t = Math.round(s);
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
+};
 
 function subLine(s: PreviewStyle, p: Pick<ChannelPreviewProps, "handle" | "whenLabel">, reel: boolean): string {
   const when = p.whenLabel ?? "";
@@ -92,7 +95,9 @@ export function ChannelPreview(p: ChannelPreviewProps) {
   const aspect = ASPECT[reel ? "portrait" : style.aspect];
   const body = [p.hook && !p.text.startsWith(p.hook) ? p.hook : "", p.text].filter(Boolean).join("\n\n");
   const parts = style.splitAt ? splitThread(body, style.splitAt) : [body];
-  const tags = (p.hashtags ?? []).filter((h) => !p.text.includes(h.startsWith("#") ? h : `#${h}`));
+  // a tag is already in the words only when the same whole tag is (case aside): #Christmas is not covered by #ChristmasHamper
+  const inText = new Set((p.text.match(/#[\p{L}\p{N}_]+/gu) ?? []).map((t) => t.toLowerCase()));
+  const tags = (p.hashtags ?? []).filter((h) => !inText.has((h.startsWith("#") ? h : `#${h}`).toLowerCase()));
   const sub = subLine(style, p, reel);
 
   const picture = first ? (
@@ -139,7 +144,7 @@ export function ChannelPreview(p: ChannelPreviewProps) {
   return (
     <figure aria-label={`${name} preview`} data-slot="channel-preview" data-channel={entry?.key ?? p.channel} className={cn("m-0 flex w-full max-w-[340px] flex-col overflow-hidden rounded-xl border bg-card text-[0.8125rem]", p.className)}>
       <figcaption className="flex items-center gap-2 px-2.5 py-2">
-        <span aria-hidden className="flex size-[26px] shrink-0 items-center justify-center rounded-full bg-muted text-[0.625rem] font-semibold">{p.accountName.slice(0, 2).toUpperCase()}</span>
+        <span aria-hidden className="flex size-[26px] shrink-0 items-center justify-center rounded-full bg-muted text-micro font-semibold">{p.accountName.slice(0, 2).toUpperCase()}</span>
         <span className="flex min-w-0 flex-1 flex-col leading-snug">
           <b className="truncate font-semibold">{p.accountName}</b>
           {sub ? <span className="truncate text-micro text-muted-foreground">{sub}</span> : null}
