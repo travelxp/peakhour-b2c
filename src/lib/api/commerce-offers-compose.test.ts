@@ -41,7 +41,7 @@ describe("the composer's sentences", () => {
   it("a refused call says what happened and that nothing was charged", () => {
     expect(composeFailure(new ApiError("COMBINED_BELOW_FLOOR", "Your Shopify discount combines. Nothing was saved. You were not charged.", 422))).toContain("not charged");
     expect(composeFailure(new ApiError("CREDITS_EXHAUSTED", "x", 429))).toContain("no Peaks left");
-    expect(composeFailure(new Error("boom"))).toContain("not charged");
+    expect(composeFailure(new Error("boom"))).not.toContain("not charged");
   });
   it("an approval that changed the numbers carries the new preview", () => {
     const preview = { sessionId: "s" };

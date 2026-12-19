@@ -95,9 +95,9 @@ export function composeFailure(e: unknown): string {
   if (e instanceof ApiError) {
     if (e.status === 429 && e.code === "CREDITS_EXHAUSTED") return "You have no Peaks left for this. Top up and try again.";
     if (e.status === 403) return "Only an owner or admin can do that.";
-    return e.message || "That did not work. Nothing was saved and you were not charged.";
+    return e.message || "That did not work. Check Running in a moment before you try again.";
   }
-  return "That did not work. Nothing was saved and you were not charged.";
+  return "That did not work. Check Running in a moment before you try again.";
 }
 
 /** The preview and refine cards an approval answered with when the numbers or the clashes changed (409 PREVIEW_CHANGED / CONFLICT_CHANGED), else null. */
