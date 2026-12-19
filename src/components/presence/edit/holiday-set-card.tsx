@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useEditCapabilities, useHolidayAutonomy, useHolidaySet } from "@/hooks/use-presence-edit";
@@ -26,6 +26,11 @@ export function HolidaySetCard({ listingId }: { listingId: string | undefined })
   const [skipped, setSkipped] = useState<Array<{ listingId: string; network: string; message?: string }>>([]);
   const [left, setLeft] = useState<Set<string>>(new Set());
   const [sentNote, setSentNote] = useState<string | null>(null);
+  // Do next links here (#holiday-set); the card draws after its data, so the browser's own jump to the hash has already missed it.
+  const ready = !auto.isPending;
+  useEffect(() => {
+    if (ready && typeof window !== "undefined" && window.location.hash === "#holiday-set") document.getElementById("holiday-set")?.scrollIntoView({ block: "start" });
+  }, [ready]);
 
   if (auto.isPending) return <Card className="p-4 text-sm text-muted-foreground" aria-busy="true">Loading holiday hours settings...</Card>;
   if (auto.isError) {
@@ -43,7 +48,7 @@ export function HolidaySetCard({ listingId }: { listingId: string | undefined })
   const networkLabel = labels.length === 1 && labels[0] ? labels[0] : "the network";
 
   return (
-    <Card className="space-y-3 p-4" data-testid="holiday-set-card">
+    <Card id="holiday-set" className="scroll-mt-4 space-y-3 p-4" data-testid="holiday-set-card">
       <div>
         <h2 className="text-base font-semibold">Holiday hours</h2>
         <p className="text-sm text-muted-foreground">{MODE_HELP[mode]}</p>

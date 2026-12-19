@@ -8,7 +8,7 @@ import { deltaOf, type TileDelta } from "@/components/console/tile";
 
 export type FigureKey = "calls" | "directions" | "websiteClicks" | "views";
 export type NeedLevel = "urgent" | "high" | "ok";
-export type OverviewPart = "figures" | "reviews" | "score" | "changes" | "reputation" | "did" | "outcome" | "foundBy";
+export type OverviewPart = "figures" | "reviews" | "score" | "changes" | "reputation" | "did" | "outcome" | "foundBy" | "summary" | "words";
 
 export interface ShopRef {
   locationName: string;
@@ -39,6 +39,11 @@ export interface OverviewPlace extends ShopRef {
   need: { level: NeedLevel; text: string };
 }
 
+export interface OverviewTopic {
+  topic: string;
+  count: number;
+}
+
 export interface PresenceOverviewResponse {
   state: "ready";
   network: { key: string; label: string };
@@ -55,12 +60,18 @@ export interface PresenceOverviewResponse {
     repliesPublished: number;
     repliesDrafted: number;
     repliesByItself: number;
+    /** Saved replies used in the window; absent from an older answer. */
+    repliesFromSaved?: number;
     postsPublished: number;
     holidayHoursPrepared: number;
     spamMarked: number;
     bestOutcome: { text: string; field: string | null } | null;
   } | null;
+  /** The commonest praise and complaint themes of the window (the reviews summary's). Null or absent: nothing to show. */
+  topics?: { praise: OverviewTopic[]; complaints: OverviewTopic[] } | null;
   foundBy: import("@/lib/presence-found-by").FoundByResponse | null;
+  /** "Words you do not show up for" (one shop only). Null or absent: nothing to show. */
+  uncoveredWords?: { month: string; terms: Array<{ term: string; searches: number; missing: string[] }> } | null;
   failed: OverviewPart[];
 }
 
@@ -144,10 +155,11 @@ export interface DidRow {
 export function didRows(d: NonNullable<PresenceOverviewResponse["did"]>, medianReplyMs: number | null): DidRow[] {
   const rows: DidRow[] = [];
   const published = d.repliesPublished;
-  if (published > 0 || d.repliesDrafted > 0) {
+  if (published > 0 || d.repliesDrafted > 0 || (d.repliesFromSaved ?? 0) > 0) {
     const bits: string[] = [];
     if (published > 0) bits.push(`${published} ${plural(published, "review reply was", "review replies were")} published`);
     if (d.repliesByItself > 0) bits.push(`${d.repliesByItself} sent by itself`);
+    if ((d.repliesFromSaved ?? 0) > 0) bits.push(`${d.repliesFromSaved} from a saved reply`);
     if (d.repliesDrafted > 0) bits.push(`${d.repliesDrafted} ${plural(d.repliesDrafted, "reply", "replies")} drafted for you to check`);
     rows.push({ key: "replies", title: bits.join(", "), ...(medianReplyMs !== null ? { detail: `Median reply ${replyTimeWords(medianReplyMs)}` } : {}) });
   }

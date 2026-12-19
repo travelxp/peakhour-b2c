@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { DoNextList } from "@/components/console/do-next-list";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
 import { WindowPicker, useWindow } from "@/components/console/window-picker";
-import { DidCard, FigureTiles, PlaceSwitcher, ReputationCard, ShopsTable } from "@/components/presence/overview/overview-parts";
+import { DidCard, FigureTiles, PlaceSwitcher, ReputationCard, ShopsTable, UncoveredWords } from "@/components/presence/overview/overview-parts";
 import { ListingScoreCard } from "@/components/presence/listing-score-card";
 import { SearchTermsSection } from "@/components/presence/search-terms-section";
 import { PresenceFrame } from "@/components/presence/presence-frame";
@@ -85,6 +85,7 @@ function FoundByCard({ o, scope, location }: { o: PresenceOverviewResponse; scop
       ) : view ? (
         <p className="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">{view.text}</p>
       ) : null}
+      {o.scope === "place" && !failed ? <UncoveredWords o={o} /> : null}
       {o.scope === "place" && !listingQ.isPending && entry ? <SearchTermsSection entry={entry} /> : null}
     </section>
   );
@@ -128,7 +129,7 @@ function Body({ scope }: { scope: PresenceScope }) {
           <FigureTiles o={o} declared={declared.size ? declared : null} compare={w.compare} compareLabel={w.compareLabel} formatNumber={formatNumber} failed={o.failed.includes("figures")} onRetry={() => void q.refetch()} />
           {o.scope === "all" && o.places.length > 1 ? <ShopsTable o={o} onPick={(l) => scope.chooseLocation(l)} /> : null}
           <div className="grid items-start gap-3.5 lg:grid-cols-2">
-            <ReputationCard o={o} topics={null} onRetry={() => void q.refetch()} />
+            <ReputationCard o={o} onRetry={() => void q.refetch()} />
             <DidCard o={o} onRetry={() => void q.refetch()} windowLabel={w.label} />
           </div>
           {o.scope === "place" && scope.listingOn ? <ListingScoreCard location={picked === places[0]?.locationName ? undefined : picked} network={scope.panelNetwork} onOpenForm={(field: string) => router.push(`/dashboard/presence/listing#${field === "media" ? "photos-card" : "edit-listing"}`)} /> : null}

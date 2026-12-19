@@ -57,6 +57,11 @@ describe("what Peakhour did", () => {
     expect(rows[0]!.title).toContain("1 sent by itself");
     expect(rows[0]!.detail).toBe("Median reply 6 hours");
   });
+  it("counts saved replies from the summary, and an older answer without it still reads", () => {
+    expect(didRows({ ...did, repliesFromSaved: 3 }, null)[0]!.title).toContain("3 from a saved reply");
+    expect(didRows(did, null)[0]!.title).not.toContain("saved reply");
+    expect(didRows({ ...did, repliesPublished: 0, repliesDrafted: 0, repliesByItself: 0, postsPublished: 0, repliesFromSaved: 2 }, null)).toHaveLength(1);
+  });
   it("is empty when nothing happened", () => expect(didRows({ ...did, repliesPublished: 0, repliesDrafted: 0, repliesByItself: 0, postsPublished: 0 }, null)).toEqual([]));
 });
 

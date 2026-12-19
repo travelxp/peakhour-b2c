@@ -17,6 +17,7 @@ import {
   tileDelta,
   type FigureKey,
   type OverviewPart,
+  type OverviewTopic,
   type OverviewPlace,
   type PresenceOverviewResponse,
 } from "@/lib/presence-overview";
@@ -167,9 +168,11 @@ function ShopRow({ p, onPick }: { p: OverviewPlace; onPick: (locationName: strin
 
 const partFailed = (o: PresenceOverviewResponse, ...parts: OverviewPart[]): boolean => parts.some((x) => o.failed.includes(x));
 
-/** Reputation: how fast replies go and what the rating is. Praise and complaint topics join when the reviews summary carries them. */
-export function ReputationCard({ o, topics, onRetry }: { o: PresenceOverviewResponse; topics: { praise: string[]; complaints: string[] } | null; onRetry: () => void }) {
+/** Reputation: how fast replies go and what the rating is. Praise and complaint themes come from the reviews summary, read in the same answer. */
+export function ReputationCard({ o, onRetry }: { o: PresenceOverviewResponse; onRetry: () => void }) {
   const r = o.reputation;
+  const topics = o.topics ?? null;
+  const themeWords = (xs: readonly OverviewTopic[]): string => xs.map((t) => `${t.topic} (${t.count})`).join(" · ");
   const head = o.rating.value === null ? "no rating yet" : `rating ${o.rating.value.toFixed(1)} from ${o.rating.reviews.toLocaleString("en-US")} ${o.rating.reviews === 1 ? "review" : "reviews"}${r?.newReviews ? ` · ${r.newReviews} new` : ""}`;
   return (
     <section aria-label="Reputation" className="flex flex-col gap-3 rounded-lg border bg-card p-4">
@@ -193,9 +196,11 @@ export function ReputationCard({ o, topics, onRetry }: { o: PresenceOverviewResp
       ) : null}
       {topics ? (
         <>
-          {topics.praise.length ? <p className="text-sm"><b className="font-medium">What people praise</b><span className="block text-micro text-muted-foreground">{topics.praise.join(" · ")}</span></p> : null}
-          {topics.complaints.length ? <p className="text-sm"><b className="font-medium">What people complain about</b><span className="block text-micro text-muted-foreground">{topics.complaints.join(" · ")}</span></p> : null}
+          {topics.praise.length ? <p className="text-sm"><b className="font-medium">What people praise</b><span className="block text-micro text-muted-foreground">{themeWords(topics.praise)}</span></p> : null}
+          {topics.complaints.length ? <p className="text-sm"><b className="font-medium">What people complain about</b><span className="block text-micro text-muted-foreground">{themeWords(topics.complaints)}</span></p> : null}
         </>
+      ) : partFailed(o, "summary") ? (
+        <p role="alert" className="text-micro text-destructive">The themes in your reviews could not be read.</p>
       ) : null}
       <Button asChild size="sm" variant="outline" className="self-start">
         <Link href={REVIEWS}>Open reviews</Link>
@@ -234,3 +239,29 @@ export function DidCard({ o, onRetry, windowLabel }: { o: PresenceOverviewRespon
 }
 
 export { LISTING };
+
+/** "Words you do not show up for": searches whose words the listing text never uses, with the way to fix it. Nothing is drawn when the month is not in yet. */
+export function UncoveredWords({ o }: { o: PresenceOverviewResponse }) {
+  if (o.failed.includes("words")) return <p role="alert" className="text-micro text-destructive">Words you do not show up for could not be read.</p>;
+  const w = o.uncoveredWords;
+  if (!w || w.terms.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-2" data-testid="uncovered-words">
+      <h3 className="text-sm font-medium">Words you do not show up for</h3>
+      <ul className="flex flex-col gap-1.5">
+        {w.terms.map((t) => (
+          <li key={t.term} className="flex items-baseline justify-between gap-3 text-sm">
+            <span className="min-w-0">
+              <b className="font-medium">{t.term}</b>
+              <span className="block truncate text-micro text-muted-foreground">Your description does not say: {t.missing.join(", ")}</span>
+            </span>
+            <span className="shrink-0 tabular-nums text-muted-foreground">{t.searches.toLocaleString("en-US")}</span>
+          </li>
+        ))}
+      </ul>
+      <Button asChild size="sm" variant="outline" className="self-start">
+        <Link href="/dashboard/presence/listing#edit-listing">Improve description</Link>
+      </Button>
+    </div>
+  );
+}

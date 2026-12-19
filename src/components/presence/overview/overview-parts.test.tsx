@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { PresenceOverviewResponse } from "@/lib/presence-overview";
 
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
-const { DidCard, FigureTiles, PlaceSwitcher, ReputationCard, ShopsTable } = await import("./overview-parts");
+const { DidCard, FigureTiles, PlaceSwitcher, ReputationCard, ShopsTable, UncoveredWords } = await import("./overview-parts");
 
 const kochi = { locationName: "locations/1", title: "Kochi" };
 const blr = { locationName: "locations/2", title: "Bengaluru" };
@@ -66,17 +66,46 @@ describe("the place switcher", () => {
 
 describe("reputation and what Peakhour did", () => {
   it("shows the median reply time and replies within a day", () => {
-    const h = renderToStaticMarkup(<ReputationCard o={base()} topics={null} onRetry={() => {}} />);
+    const h = renderToStaticMarkup(<ReputationCard o={base()} onRetry={() => {}} />);
     expect(h).toContain("Median reply time 6 hours");
     expect(h).toContain("2 of 3");
   });
   it("renders without topics, and with them when given", () => {
-    expect(renderToStaticMarkup(<ReputationCard o={base()} topics={null} onRetry={() => {}} />)).not.toContain("What people praise");
-    expect(renderToStaticMarkup(<ReputationCard o={base()} topics={{ praise: ["staff"], complaints: ["wait"] }} onRetry={() => {}} />)).toContain("What people praise");
+    expect(renderToStaticMarkup(<ReputationCard o={base()} onRetry={() => {}} />)).not.toContain("What people praise");
+    const h = renderToStaticMarkup(<ReputationCard o={base({ topics: { praise: [{ topic: "staff", count: 4 }], complaints: [{ topic: "wait", count: 2 }] } })} onRetry={() => {}} />);
+    expect(h).toContain("What people praise");
+    expect(h).toContain("staff (4)");
+    expect(h).toContain("wait (2)");
+  });
+  it("says so when the summary could not be read, and shows no themes", () => {
+    const h = renderToStaticMarkup(<ReputationCard o={base({ failed: ["summary"] })} onRetry={() => {}} />);
+    expect(h).toContain("could not be read");
+    expect(h).not.toContain("What people praise");
   });
   it("says when a read failed, with Try again", () => {
     expect(renderToStaticMarkup(<DidCard o={base({ failed: ["did"] })} onRetry={() => {}} windowLabel="Last 28 days" />)).toContain("Try again");
-    expect(renderToStaticMarkup(<ReputationCard o={base({ failed: ["reputation"] })} topics={null} onRetry={() => {}} />)).not.toContain("Median reply time");
+    expect(renderToStaticMarkup(<ReputationCard o={base({ failed: ["reputation"] })} onRetry={() => {}} />)).not.toContain("Median reply time");
   });
   it("an empty did card says nothing happened yet", () => expect(renderToStaticMarkup(<DidCard o={base({ did: { repliesPublished: 0, repliesDrafted: 0, repliesByItself: 0, postsPublished: 0, holidayHoursPrepared: 0, spamMarked: 0, bestOutcome: null } })} onRetry={() => {}} windowLabel="x" />)).toContain("Nothing yet"));
+});
+
+describe("words you do not show up for", () => {
+  const words = { month: "2026-11", terms: [{ term: "wedding cake", searches: 1200, missing: ["wedding", "cake"] }] };
+  it("lists each term with its count and links Improve description to Listing", () => {
+    const h = renderToStaticMarkup(<UncoveredWords o={base({ scope: "place", uncoveredWords: words })} />);
+    expect(h).toContain("Words you do not show up for");
+    expect(h).toContain("wedding cake");
+    expect(h).toContain("1,200");
+    expect(h).toContain("wedding, cake");
+    expect(h).toContain("Improve description");
+    expect(h).toContain("/dashboard/presence/listing#edit-listing");
+  });
+  it("draws nothing when the source is absent or empty", () => {
+    expect(renderToStaticMarkup(<UncoveredWords o={base({ scope: "place" })} />)).toBe("");
+    expect(renderToStaticMarkup(<UncoveredWords o={base({ scope: "place", uncoveredWords: null })} />)).toBe("");
+    expect(renderToStaticMarkup(<UncoveredWords o={base({ scope: "place", uncoveredWords: { month: "2026-11", terms: [] } })} />)).toBe("");
+  });
+  it("says so, as an error, when the read failed", () => {
+    expect(renderToStaticMarkup(<UncoveredWords o={base({ scope: "place", failed: ["words"] })} />)).toContain("could not be read");
+  });
 });
