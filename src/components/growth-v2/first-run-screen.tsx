@@ -3,14 +3,14 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Building2, MapPin, MessageSquare, Phone, ShoppingCart, Smartphone, type LucideIcon } from "lucide-react";
+import { Building2, MapPin, MessageSquare, Phone, ShoppingCart, Smartphone, Target, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { TimeZoneCombobox } from "@/components/ui/time-zone-combobox";
 import { LockedGoalCards, NothingMeasurable } from "./locked-goals";
 import { ChangeNote } from "./change-note";
-import { useFirstRunDraft, useStartPlan, usePatchRules, type DraftLine, type DraftOffer, type FirstRunDraftResponse, type OutcomeKind } from "@/lib/api/growth-v2";
+import { useFirstRunDraft, useStartPlan, usePatchRules, type BusinessType, type DraftLine, type DraftOffer, type FirstRunDraftResponse, type OutcomeKind, type WantMore } from "@/lib/api/growth-v2";
 import { useSignalReadiness } from "@/lib/api/growth-v2-signal";
 import { canContinue } from "@/lib/growth-v2-signal";
 import { CANNOT_START_PLAN } from "@/lib/growth-v2-role";
@@ -23,6 +23,9 @@ import {
   campaignLine,
   ceilingChips,
   chosenLines,
+  draftRequestOf,
+  proposedCeiling,
+  shownBusinessType,
   lineOffer,
   lineShares,
   lineTarget,
@@ -89,8 +92,11 @@ export function FirstRunScreen() {
   const [goalAnswers, setGoalAnswers] = useState<Record<string, GoalAnswers>>({});
   const [typedShares, setTypedShares] = useState<Record<string, string>>();
   const [campaignPicks, setCampaignPicks] = useState<Record<string, string>>({});
+  // GH-E: the kind of business and what the owner wants more of; absent = what the api detected / the kind's default, shown preselected
+  const [businessType, setBusinessType] = useState<BusinessType>();
+  const [wantMore, setWantMore] = useState<WantMore>();
 
-  const query = useFirstRunDraft({ ...(playbookId ? { playbookId } : {}), ...(inPerson !== undefined ? { customersVisitInPerson: inPerson } : {}) });
+  const query = useFirstRunDraft(draftRequestOf({ playbookId, inPerson, businessType, wantMore }));
   const signalDone = canContinue(useSignalReadiness().data);
   const confirm = useStartPlan();
   const canStart = useCanSpend();
@@ -110,6 +116,8 @@ export function FirstRunScreen() {
     goals: goalAnswers,
     ...(typedShares ? { shares: typedShares } : {}),
     campaigns: campaignPicks,
+    ...(businessType ? { businessType } : {}),
+    ...(wantMore ? { wantMore } : {}),
   };
   const body = draft ? buildPlanBody(draft, answers) : undefined;
   const setGoal = (lineId: string, a: GoalAnswers) => setGoalAnswers((all) => ({ ...all, [lineId]: a }));
@@ -125,6 +133,14 @@ export function FirstRunScreen() {
   const edited = <A extends unknown[]>(fn: (...a: A) => void) => (...a: A) => {
     if (confirm.isSuccess || confirm.isError) confirm.reset();
     fn(...a);
+  };
+  const resetGoalAnswers = () => {
+    setOffer(undefined);
+    setFocus(undefined);
+    setTypedTarget(undefined);
+    setTypedShares(undefined);
+    setGoalAnswers({});
+    setTicked(undefined);
   };
   const suggestedZone = draft && "absent" in draft.timeZone ? (draft.timeZone.suggested ?? "") : "";
 
@@ -172,6 +188,16 @@ export function FirstRunScreen() {
           }
           setInPerson(v);
         })}
+        onBusinessType={edited((t: BusinessType) => {
+          // another kind of business drafts other goals, channels and targets: what was typed or chosen for the old one no longer describes them
+          if (t !== (businessType ?? draft?.startingPlan?.businessType.value)) resetGoalAnswers();
+          setBusinessType(t);
+        })}
+        onWantMore={edited((w: WantMore) => {
+          if (w !== (wantMore ?? draft?.startingPlan?.wantMore.selected)) resetGoalAnswers();
+          setWantMore(w);
+        })}
+        onUseCeiling={edited((amount: number) => setTypedCeiling(String(amount)))}
         onOffer={edited((key: string) => {
           setOffer(key);
           setFocus(undefined);
@@ -241,6 +267,10 @@ export interface FirstRunViewProps {
   onSaveZone: () => void;
   onSend: () => void;
   /** PL-3: the "What do you sell?" answers; absent in a view with no lines to ask about. */
+  /** GH-E: the starting plan's two questions and the ceiling proposal's "use it"; absent in a view whose draft has no starting plan. */
+  onBusinessType?: (t: BusinessType) => void;
+  onWantMore?: (w: WantMore) => void;
+  onUseCeiling?: (amount: number) => void;
   onToggleLine?: (lineId: string, on: boolean) => void;
   onLineOffer?: (lineId: string, offerKey: string) => void;
   onLineFocus?: (lineId: string, label: string | undefined) => void;
@@ -339,17 +369,19 @@ export function FirstRunView(p: FirstRunViewProps) {
         </p>
       ) : null}
 
+      {draft.startingPlan ? <StartingPlanCard draft={draft} plan={draft.startingPlan} p={p} /> : null}
+
       {linesMode ? <LinesQuestions {...p} /> : (
       <Card>
         <CardContent className="grid gap-6">
           <fieldset className="grid gap-2.5">
-            <legend className="font-mono text-micro uppercase tracking-[0.2em] text-muted-foreground">1 &middot; What do you want more of?</legend>
+            <legend className="font-mono text-micro uppercase tracking-[0.2em] text-muted-foreground">1 &middot; {draft.startingPlan ? "Which result should we count?" : "What do you want more of?"}</legend>
             {draft.offers.length === 0 ? (
               <NothingMeasurable locked={draft.locked} />
             ) : (
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                 {draft.offers.map((o) => {
-                  const Icon = ICON[o.kind];
+                  const Icon = ICON[o.kind] ?? Target;
                   return (
                     <button
                       key={offerKey(o)}
@@ -360,7 +392,7 @@ export function FirstRunView(p: FirstRunViewProps) {
                     >
                       <Icon aria-hidden className="size-5" />
                       <b className="text-sm">{o.label}</b>
-                      <span className="text-xs text-muted-foreground">{HINT[o.kind]}</span>
+                      <span className="text-xs text-muted-foreground">{HINT[o.kind] ?? ""}</span>
                     </button>
                   );
                 })}
@@ -522,6 +554,128 @@ export function FirstRunView(p: FirstRunViewProps) {
         </div>
       </Card>
     </>
+  );
+}
+
+const TYPE_LABEL: Record<BusinessType, string> = {
+  store: "An online store",
+  service_b2b: "Services for businesses",
+  local: "A local business",
+  app: "An app",
+  other: "Something else",
+};
+
+/**
+ * GH-E: where Peakhour would start for this kind of business. Two questions (what kind of business, what you want more of), then the goal, the
+ * channels and the monthly budget it would start with, each with its reason. ★NOTHING IS APPLIED HERE: the budget is a proposal the owner takes
+ * with "Use this ceiling", and the plan only starts with "Start plan".
+ */
+function StartingPlanCard({ draft, plan, p }: { draft: FirstRunDraftResponse; plan: NonNullable<FirstRunDraftResponse["startingPlan"]>; p: FirstRunViewProps }) {
+  const type = shownBusinessType(draft, p.answers) ?? plan.businessType.value;
+  const want = p.answers.wantMore ?? plan.wantMore.selected;
+  const proposal = proposedCeiling(draft);
+  const typed = parseAmount(p.answers.ceiling);
+  const currency = proposal?.currency ?? draft.currency ?? "";
+  return (
+    <Card data-testid="starting-plan">
+      <CardHeader>
+        <CardTitle>Where we would start</CardTitle>
+        <CardDescription>
+          {plan.newBusiness
+            ? "You have no results here yet, so these are the usual starting points for a business like yours. Your own results replace them as they come in."
+            : "Drafted from your own sales and results where we have them, and from similar businesses where we do not."}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-6">
+        <fieldset className="grid gap-2">
+          <legend className={LEGEND}>What kind of business is this?</legend>
+          <div className="flex flex-wrap gap-2">
+            {plan.businessTypes.map((t) => (
+              <Button key={t} type="button" size="sm" variant={type === t ? "default" : "outline"} aria-pressed={type === t} onClick={() => p.onBusinessType?.(t)}>
+                {TYPE_LABEL[t]}
+              </Button>
+            ))}
+          </div>
+          {plan.askBusinessType ? <p className="text-xs text-muted-foreground">We think {TYPE_LABEL[plan.businessType.value].toLowerCase()}: {plan.businessType.basis.join(" ")} Change it if that is wrong.</p> : null}
+        </fieldset>
+
+        <fieldset className="grid gap-2">
+          <legend className={LEGEND}>What do you want more of?</legend>
+          <div className="flex flex-wrap gap-2">
+            {plan.wantMore.options.map((o) => (
+              <Button key={o.key} type="button" size="sm" variant={want === o.key ? "default" : "outline"} aria-pressed={want === o.key} onClick={() => p.onWantMore?.(o.key)}>
+                {o.label}
+              </Button>
+            ))}
+          </div>
+          {plan.wantMore.default ? <p className="text-xs text-muted-foreground">Starting with what businesses like yours usually want first. Pick another if that is not you.</p> : null}
+        </fieldset>
+
+        <div className="grid gap-1.5">
+          <span className={LEGEND}>Your goal</span>
+          {plan.goals.length === 0 ? (
+            <p className="text-sm text-muted-foreground" role="status">
+              Not available yet: {plan.notOffered.map((n) => n.reason).filter((r, i, a) => a.indexOf(r) === i).join(" ") || "nothing is connected that can count it."}
+            </p>
+          ) : (
+            plan.goals.map((g) => (
+              <div key={g.kind} className="grid gap-0.5 text-sm">
+                <b>{g.label}</b>
+                <span className="text-xs text-muted-foreground">{g.why}</span>
+                {g.target ? (
+                  <span className="text-xs text-muted-foreground">
+                    Aim for {g.target.unit === "roas" ? `${g.target.value}x return` : `${formatMoney(g.target.value, g.target.currency ?? currency)} each`}. {g.target.basis.join(" ")}
+                    {g.target.default ? " A starting guess your results replace." : ""}
+                  </span>
+                ) : (
+                  <span className="text-xs text-muted-foreground">No starting number for this yet: you name one below.</span>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+
+        <div className="grid gap-1.5">
+          <span className={LEGEND}>Where the budget would go</span>
+          {plan.channels.length === 0 ? <p className="text-sm text-muted-foreground">No channel can run for this business yet.</p> : null}
+          {plan.channels.map((c) => (
+            <div key={c.platform} className="grid gap-0.5">
+              <b className="inline-flex items-center gap-2 text-sm font-medium">
+                <i aria-hidden className="inline-block size-2.5 rounded-sm" style={{ background: PLATFORM_COLOR[c.platform] }} />
+                {PLATFORM_LABEL[c.platform]} &middot; {Math.round(c.monthlyShare * 100)}%
+              </b>
+              <p className="text-xs text-muted-foreground">{c.what} {c.basis.join(" ")}</p>
+              {!c.connected ? <p className="text-xs text-warning-on-tint">Not connected yet. Connect it in Connected accounts to start here.</p> : null}
+            </div>
+          ))}
+        </div>
+
+        <div className="grid gap-1.5 rounded-lg border border-dashed p-3" data-testid="ceiling-proposal">
+          <span className={LEGEND}>Monthly ceiling to confirm</span>
+          {proposal ? (
+            <>
+              <p className="text-sm">
+                We suggest <b className="tabular-nums">{formatMoney(proposal.amount, proposal.currency)}</b> a month at most.
+              </p>
+              <ul className="list-disc pl-5 text-xs text-muted-foreground">
+                {proposal.basis.map((b) => (
+                  <li key={b}>{b}</li>
+                ))}
+              </ul>
+              {proposal.default ? <p className="text-xs text-muted-foreground">This is only a starting rule: it is a share of your sales, not a judgement of what suits you.</p> : null}
+              <div className="flex flex-wrap items-center gap-2">
+                <Button type="button" size="sm" variant={typed === proposal.amount ? "default" : "outline"} aria-pressed={typed === proposal.amount} onClick={() => p.onUseCeiling?.(proposal.amount)}>
+                  {typed === proposal.amount ? "Using this ceiling" : "Use this ceiling"}
+                </Button>
+                <span className="text-xs text-muted-foreground">Nothing is set until you confirm it and press Start plan.</span>
+              </div>
+            </>
+          ) : (
+            <p className="text-sm text-muted-foreground">{"absent" in plan.budget ? plan.budget.absent : "Choose a monthly amount below."}</p>
+          )}
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 

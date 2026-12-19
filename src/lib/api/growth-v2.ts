@@ -650,6 +650,37 @@ export interface FirstRunDraftRequest {
   playbookId?: string;
   /** The merchant's yes to "Do customers visit you in person?". */
   customersVisitInPerson?: boolean;
+  /** GH-E: the merchant's answer to "What kind of business is this?" (prefilled from `startingPlan.businessType`). */
+  businessType?: BusinessType;
+  /** GH-E: the merchant's answer to "What do you want more of?". */
+  wantMore?: WantMore;
+}
+
+/** GH-E: the kinds of business a starting plan is keyed by (mirror of the api's `BUSINESS_TYPES`). */
+export type BusinessType = "store" | "service_b2b" | "local" | "app" | "other";
+/** GH-E: the four answers to "What do you want more of?". */
+export type WantMore = "orders" | "leads" | "awareness" | "visits";
+
+/** GH-E (api `StartingPlan`): the plan a business starts from, by kind. Nothing in it is applied until the owner starts the plan. */
+export interface StartingPlan {
+  businessType: { value: BusinessType; basis: string[]; default: boolean };
+  /** True when the kind was detected, not confirmed: ask, with `businessType.value` preselected. */
+  askBusinessType: boolean;
+  businessTypes: BusinessType[];
+  wantMore: { options: Array<{ key: WantMore; label: string }>; selected: WantMore; default: boolean };
+  goals: Array<{
+    kind: string;
+    label: string;
+    why: string;
+    target?: { value: number; unit: "cost_per_outcome" | "roas"; currency?: string; low: number; high: number; basis: string[]; default: boolean };
+  }>;
+  /** Kinds this want could be measured on that are not offered yet; shown as "not available", never dropped. */
+  notOffered: Array<{ kind: string; reason: string }>;
+  channels: Array<{ platform: AdPlatform; role: "lead" | "test"; monthlyShare: number; what: string; connected: boolean; basis: string[]; default: boolean }>;
+  /** The monthly budget to CONFIRM (never applied by itself); `{ absent }` says why there is none. */
+  budget: { value: { amount: number; currency: string }; basis: string[]; default: boolean; needsConfirmation: true } | { absent: string };
+  /** True when there is no history to start from: every number is a starting default. */
+  newBusiness: boolean;
 }
 
 /**
@@ -712,6 +743,10 @@ export interface DraftChannel {
 }
 
 export interface FirstRunDraftResponse {
+  /** GH-E: the starting plan by kind of business. Absent when the business already has a plan. */
+  startingPlan?: StartingPlan;
+  /** GH-LIMITS: a monthly ceiling PROPOSED from the business's own sales, margin or lead value; the owner confirms it. */
+  ceilingProposal?: { value: { amount: number; currency: string }; basis: string[]; default: boolean } | { absent: string };
   /** PL-5: present while the plan starts from a broader or new playbook: every number is a starting guess their results replace. Show `reason` as it is. */
   startingFrom?: StartingFrom;
   /** PL-5b: present only while a playbook for this business's new type is being built. Ask again every few seconds (`newTypeRefetchInterval`). */
@@ -781,6 +816,8 @@ export interface ConfirmPlanBody {
   goals: ConfirmGoal[];
   currency: string;
   monthlyCeiling: number;
+  /** GH-E: the kind of business shown to and confirmed by the owner in First run. */
+  businessType?: BusinessType;
   playbook?: { id: string; version: number };
   approvers?: string[];
 }
