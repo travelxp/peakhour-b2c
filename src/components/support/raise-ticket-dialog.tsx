@@ -57,6 +57,9 @@ const KIND_CHOICES: ReadonlyArray<{ kind: RaiseKind; title: string; text: string
  * Opened by openFeedback() from the header Help button, the Support page, empty states and every "Report this". It is loaded the
  * first time one of those is pressed, never in the first paint. The draft lives in sessionStorage until the ticket is sent.
  */
+/** A question's answer is a bonus: give up on it after this long. */
+const LOOKUP_TIMEOUT_MS = 10_000;
+
 export default function RaiseTicketDialog({ request }: { request: RaiseDialogRequest }) {
   const pathname = usePathname() ?? "";
   const { user, business, orgs, org } = useAuth();
@@ -77,6 +80,8 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
   const [looking, setLooking] = useState(false);
   /** The question text Peakhour was last asked about (once, when the person moves on from the question; never while they type). */
   const [asked, setAsked] = useState("");
+  /** The text whose look-up failed or timed out: Continue tries again, and Send as is sends without waiting for it. */
+  const [failedFor, setFailedFor] = useState("");
   const [knownHidden, setKnownHidden] = useState(false);
   const [done, setDone] = useState<{ created: CreatedTicket; added?: string } | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
@@ -93,6 +98,21 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
     kindRef.current = kind;
   }, [kind]);
 
+  /** The look-up in flight: its id (a reply for any other id is stale) and its controller (aborted on cancel and after LOOKUP_TIMEOUT_MS). */
+  const lookRef = useRef<{ id: number; ctrl: AbortController; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const lookSeq = useRef(0);
+  /** Cancels the look-up in flight, if any: its reply is ignored and the looking line goes. */
+  const cancelLook = useCallback(() => {
+    const cur = lookRef.current;
+    if (cur) {
+      clearTimeout(cur.timer);
+      cur.ctrl.abort();
+      lookRef.current = null;
+    }
+    setLooking(false);
+  }, []);
+  useEffect(() => cancelLook, [cancelLook]);
+
   // Each ask starts the dialog again: the kind it names, or the saved draft, or the first step.
   useEffect(() => {
     const wanted = request.error ? "bug" : request.kind;
@@ -104,7 +124,7 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
     setSendError(null);
     setRemoved(new Set());
     setMatch(null);
-    setLooking(false);
+    cancelLook();
     setAsked("");
     setAnswerHidden(false);
     setKnownHidden(false);
@@ -135,6 +155,8 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
 
   // A draft is written only when the person types, never because the dialog opened or a kind was picked.
   const edit = (nextText: string, nextBlocking: Blocking) => {
+    // the text changed: a look-up for the old words is dropped (its reply would be for text that is no longer there)
+    if (lookRef.current) cancelLook();
     setText(nextText);
     setBlocking(nextBlocking);
     if (!fromError.current) saveDraft({ kind, text: nextText, blocking: nextBlocking }, scope);
@@ -170,18 +192,37 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
     };
   }, [step, kind, text, ctx.module]);
 
-  /** Peakhour's free answer to the question, asked once for this text. */
+  /** Peakhour's free answer to the question, asked once for this text. It never blocks sending: Send stays on, and sends at once, while it runs. */
   const lookUp = (t: string) => {
+    cancelLook();
+    const id = ++lookSeq.current;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), LOOKUP_TIMEOUT_MS);
+    lookRef.current = { id, ctrl, timer };
     setAsked(t);
+    setFailedFor("");
     setLooking(true);
+    const settle = () => {
+      if (lookRef.current?.id !== id) return false; // cancelled, or a newer look-up has taken over: this reply is stale
+      clearTimeout(timer);
+      lookRef.current = null;
+      setLooking(false);
+      return true;
+    };
     supportApi
-      .match({ category: KIND_COPY.question.category, description: t, module: ctx.module })
+      .match({ category: KIND_COPY.question.category, description: t, module: ctx.module }, ctrl.signal)
       .then((result) => {
+        if (!settle()) return;
         setMatch({ text: t, result });
         setAnswerHidden(false);
       })
-      .catch(() => setMatch(null))
-      .finally(() => setLooking(false));
+      .catch(() => {
+        if (!settle()) return;
+        // a failed look-up leaves `asked` unset so Continue tries again
+        setAsked("");
+        setFailedFor(t);
+        setMatch(null);
+      });
   };
 
   const lastError = useMemo(
@@ -254,6 +295,7 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
   );
 
   const send = (joinKnownIssueId?: string, addedTitle?: string) => {
+    cancelLook();
     setSendError(null);
     setLimited(false);
     create.mutate(buildBody(joinKnownIssueId), {
@@ -276,6 +318,7 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
 
   const close = () => setOpen(false);
   const pickKind = (k: RaiseKind) => {
+    cancelLook();
     if (k !== kind) {
       filesState.clear();
       const saved = loadDraft(k, scope);
@@ -357,7 +400,7 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
             className="flex flex-col gap-3.5"
             onSubmit={(e) => {
               e.preventDefault();
-              if (!canSend || looking) return;
+              if (!canSend) return;
               if (needsLook) lookUp(trimmed);
               else send();
             }}
@@ -380,6 +423,12 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
               <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Loader2 aria-hidden className="size-4 animate-spin" />
                 Peakhour is looking…
+              </p>
+            )}
+
+            {kind === "question" && !looking && asked === trimmed && match?.text === trimmed && !match.result.answer && (
+              <p role="status" className="text-sm text-muted-foreground">
+                No instant answer — send it to the team
               </p>
             )}
 
@@ -489,11 +538,23 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
             )}
 
             <div className="flex flex-wrap items-center gap-2">
-              <span className="min-w-0 flex-1 text-sm text-muted-foreground">{kind === "question" && match?.result.answer && answerHidden ? "Usually answered within 3 working days" : copy.eta}</span>
-              <Button type="button" variant="ghost" onClick={() => setStep(1)}>
+              <span className="min-w-0 flex-1 text-sm text-muted-foreground">{answerWasShown && answerHidden ? "Usually answered within 3 working days" : copy.eta}</span>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => {
+                  cancelLook();
+                  setStep(1);
+                }}
+              >
                 Back
               </Button>
-              <Button type="submit" disabled={!canSend || looking}>
+              {needsLook && failedFor === trimmed && (
+                <Button type="button" variant="outline" disabled={!canSend} onClick={() => send()}>
+                  Send as is
+                </Button>
+              )}
+              <Button type="submit" disabled={!canSend}>
                 {needsLook ? (
                   "Continue"
                 ) : create.isPending ? (
