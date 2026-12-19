@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -13,7 +14,6 @@ import { StatusPill, type StatusTone } from "@/components/console/status-pill";
 import { Tile, TileGrid } from "@/components/console/tile";
 import { Toolbar } from "@/components/console/toolbar";
 import { ApproveRecButton, RejectRecButton, RoleNotice } from "@/components/commerce/approve-rec-button";
-import { TaxCard } from "@/components/commerce/tax-card";
 import { CommerceGate, ConnectStore, isNoStore } from "@/components/commerce/commerce-states";
 import { useCommercePrice } from "@/hooks/use-commerce-price";
 import { useCommerceMoney } from "@/hooks/use-commerce-money";
@@ -27,7 +27,10 @@ import { DECIDER_REASON, ROLE_NOTICE, SAFETY_REASON } from "@/lib/commerce-decid
 import { agentBudgetSentence, refusalSentence } from "@/lib/api/commerce-console";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { emptyPlanCopy, partialPlanCopy } from "@/lib/pricing-empty-copy";
-import { acceptTests, chainsOf, COST_NOTE, leftOutLines, decisionLine, decisionWords, outcomeHeading, planFacts, proposalNotes, showWaiting, startOutcome, testLine, ungroupedWaiting, waitingRows, headlineNote, headlineOf, type StartOutcome, type TestRow } from "@/lib/markdown-test";
+import { acceptTests, chainsOf, COST_NOTE, leftOutLines, decisionLine, decisionWords, outcomeHeading, planFacts, proposalNotes, showWaiting, startOutcome, testLine, unitsLine, ungroupedWaiting, waitingRows, headlineNote, headlineOf, type StartOutcome, type TestRow } from "@/lib/markdown-test";
+
+// ★BELOW THE FOLD AND SELDOM OPENED: loaded after the page, so the route's first load stays under its budget
+const TaxCard = dynamic(() => import("@/components/commerce/tax-card").then((m) => m.TaxCard), { loading: () => <LoadingState shape="table" label="Loading" /> });
 
 type Brief = ReturnType<typeof usePricerBrief>;
 const BriefContext = createContext<Brief | null>(null);
@@ -137,7 +140,7 @@ function PricingBody() {
         </div>
         <TileGrid>
           <Tile label="Biggest discount" value={g.maxDiscountPct != null ? `${g.maxDiscountPct}%` : undefined} na={g.maxDiscountPct == null ? "Not set" : undefined} source="no test goes further" />
-          <Tile label="Margin floor" value={g.marginFloorPct != null ? `${g.marginFloorPct}%` : undefined} na={g.marginFloorPct == null ? "Not set" : undefined} source="a test stops before it would go below" />
+          <Tile label="Margin floor" value={g.marginFloorPct != null ? `${g.marginFloorPct}%` : undefined} na={g.marginFloorPct == null ? "Not set" : undefined} source={g.marginFloorPct != null ? "a test stops below it, after discount, tax and channel fees; shipping not counted yet" : "a test stops only below cost"} />
           <Tile label="Products on markdown at once" value={g.maxOnMarkdown != null ? String(g.maxOnMarkdown) : undefined} na={g.maxOnMarkdown == null ? "No limit set" : undefined} source="a test never goes over this" />
           <Tile label="Tests running now" value={unread ? undefined : String(running.length)} na={tests.isPending ? "Loading" : unread ? "Couldn't read your tests" : undefined} source="one test covers a few slow products" />
         </TileGrid>
@@ -349,9 +352,24 @@ export function TestsTable({ chains, kind }: { chains: ReturnType<typeof chainsO
         rows={rows}
         columns={[
           { key: "step", header: "Step", render: (t: TestRow) => `Step ${t.step} · ${t.depthPct}% off`, sortValue: (t: TestRow) => t.step },
-          { key: "cohort", header: "On markdown", numeric: true, render: (t: TestRow) => `${t.cohortSize} ${t.cohortSize === 1 ? "product" : "products"}` },
-          { key: "holdout", header: "Kept at full price", numeric: true, render: (t: TestRow) => t.holdoutSize },
+          { key: "cohort", header: "On markdown", numeric: true, sortValue: (t: TestRow) => t.cohortSize, render: (t: TestRow) => `${t.cohortSize} ${t.cohortSize === 1 ? "product" : "products"}` },
+          { key: "holdout", header: "Kept at full price", numeric: true, sortValue: (t: TestRow) => t.holdoutSize, render: (t: TestRow) => t.holdoutSize },
           { key: "day", header: "Where it is", render: (t: TestRow) => testLine(t).split(",")[0] },
+          {
+            key: "units",
+            header: "Units sold",
+            numeric: true,
+            sortValue: (t: TestRow) => unitsLine(t).sort,
+            render: (t: TestRow) => {
+              const u = unitsLine(t);
+              return (
+                <span className="flex flex-col gap-0.5">
+                  <span>{u.value}</span>
+                  {u.against && <span className="text-micro text-muted-foreground">{u.against}</span>}
+                </span>
+              );
+            },
+          },
           ...(kind === "running"
             ? [{ key: "stop", header: "", render: (t: TestRow) => <Button size="sm" variant="outline" disabled={stop.isPending || !canDecide} title={canDecide ? undefined : DECIDER_REASON} onClick={() => setStopping(t.campaignId)}>Stop test</Button> }]
             : []),

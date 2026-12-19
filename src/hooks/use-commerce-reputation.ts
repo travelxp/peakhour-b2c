@@ -52,8 +52,8 @@ export interface ReviewListItem {
 
 export type ReviewListFilter = "all" | "needs_response" | "negative";
 
-const SUMMARY_KEY = "commerce-reputation-summary";
-const LIST_KEY = "commerce-reputation-list";
+export const SUMMARY_KEY = "commerce-reputation-summary";
+export const LIST_KEY = "commerce-reputation-list";
 
 export function useReviewsSummary() {
   const store = useActiveStore();
