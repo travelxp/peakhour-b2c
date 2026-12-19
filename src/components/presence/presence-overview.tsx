@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { DoNextList } from "@/components/console/do-next-list";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
 import { WindowPicker, useWindow } from "@/components/console/window-picker";
-import { DidCard, FigureTiles, PlaceSwitcher, ReputationCard, ShopsTable } from "@/components/presence/overview/overview-parts";
+import { DidCard, FigureTiles, PlaceSwitcher, ReputationCard, ShopsTable, UncoveredWords } from "@/components/presence/overview/overview-parts";
 import { ListingScoreCard } from "@/components/presence/listing-score-card";
 import { SearchTermsSection } from "@/components/presence/search-terms-section";
 import { PresenceFrame } from "@/components/presence/presence-frame";
@@ -19,8 +19,8 @@ import { usePresenceOverview } from "@/hooks/use-presence-overview";
 import type { PresenceScope } from "@/hooks/use-presence-scope";
 import { useAuth } from "@/providers/auth-provider";
 import { foundByView } from "@/lib/presence-found-by";
-import { declaredMetrics, drawsInsights, primaryEntry } from "@/lib/presence-panels";
-import { OVERVIEW_MAX_DAYS, pickedPlace, type PresenceOverviewResponse } from "@/lib/presence-overview";
+import { declaredMetrics, declaresViewSplit, drawsInsights, primaryEntry } from "@/lib/presence-panels";
+import { OVERVIEW_MAX_DAYS, pickedPlace, scopedHref, type PresenceOverviewResponse } from "@/lib/presence-overview";
 
 const REVIEWS = "/dashboard/presence/reviews";
 const REQUESTS = "/dashboard/presence/requests";
@@ -85,6 +85,7 @@ function FoundByCard({ o, scope, location }: { o: PresenceOverviewResponse; scop
       ) : view ? (
         <p className="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">{view.text}</p>
       ) : null}
+      {o.scope === "place" ? <UncoveredWords o={o} /> : null}
       {o.scope === "place" && !listingQ.isPending && entry ? <SearchTermsSection entry={entry} /> : null}
     </section>
   );
@@ -103,10 +104,13 @@ function Body({ scope }: { scope: PresenceScope }) {
   const picked = pickedPlace(asked, places);
   const ready = scope.panelsReady && !!scope.aboutNetwork;
   const q = usePresenceOverview(w, picked, scope.panelNetwork, ready);
+  // every link out keeps the shop and the network this page is about
+  const link = { location: picked && picked !== "all" ? picked : undefined, network: scope.panelNetwork };
   const chooseHref = scope.aboutNetwork?.connectHref ?? "/dashboard/integrations";
   const o = q.data && q.data.state === "ready" ? q.data : null;
   const setup = q.data && q.data.state !== "ready" ? q.data.state : null;
   const declared = new Set<string>(declaredMetrics(scope.aboutNetwork?.capabilities).map((m) => m.key));
+  const viewsSplit = declaresViewSplit(scope.aboutNetwork?.capabilities?.metricKeys);
   const showInsights = drawsInsights({ capabilities: scope.aboutNetwork?.capabilities });
 
   return (
@@ -125,18 +129,18 @@ function Body({ scope }: { scope: PresenceScope }) {
         <SetupSlot state={setup} href={chooseHref} />
       ) : o ? (
         <>
-          <FigureTiles o={o} declared={declared.size ? declared : null} compare={w.compare} compareLabel={w.compareLabel} formatNumber={formatNumber} failed={o.failed.includes("figures")} onRetry={() => void q.refetch()} />
+          <FigureTiles o={o} declared={declared.size ? declared : null} viewsSplit={viewsSplit} compare={w.compare} compareLabel={w.compareLabel} formatNumber={formatNumber} failed={o.failed.includes("figures")} onRetry={() => void q.refetch()} />
           {o.scope === "all" && o.places.length > 1 ? <ShopsTable o={o} onPick={(l) => scope.chooseLocation(l)} /> : null}
           <div className="grid items-start gap-3.5 lg:grid-cols-2">
-            <ReputationCard o={o} topics={null} onRetry={() => void q.refetch()} />
+            <ReputationCard o={o} onRetry={() => void q.refetch()} />
             <DidCard o={o} onRetry={() => void q.refetch()} windowLabel={w.label} />
           </div>
-          {o.scope === "place" && scope.listingOn ? <ListingScoreCard location={picked === places[0]?.locationName ? undefined : picked} network={scope.panelNetwork} onOpenForm={(field: string) => router.push(`/dashboard/presence/listing#${field === "media" ? "photos-card" : "edit-listing"}`)} /> : null}
+          {o.scope === "place" && scope.listingOn ? <ListingScoreCard location={picked === places[0]?.locationName ? undefined : picked} network={scope.panelNetwork} onOpenForm={(field: string) => router.push(scopedHref("/dashboard/presence/listing", link, field === "media" ? "photos-card" : "edit-listing"))} /> : null}
           {showInsights ? <FoundByCard o={o} scope={scope} location={picked} /> : null}
         </>
       ) : null}
       <p className="text-micro text-muted-foreground">
-        Change what your listing shows in <Link className="underline" href="/dashboard/presence/listing">Listing</Link>; each change waits in <Link className="underline" href={REQUESTS}>Requests</Link> until you approve it.
+        Change what your listing shows in <Link className="underline" href={scopedHref("/dashboard/presence/listing", link)}>Listing</Link>; each change waits in <Link className="underline" href={scopedHref(REQUESTS, link)}>Requests</Link> until you approve it.
       </p>
     </>
   );
@@ -145,6 +149,7 @@ function Body({ scope }: { scope: PresenceScope }) {
 /** Presence home: Do next, the four totals (all shops added over the same days), the shops table, reputation, what Peakhour did and how customers found you. */
 export function PresenceOverview() {
   const w = useWindow();
+  const sp = useSearchParams();
   return (
     <PresenceFrame
       title="Presence"
@@ -155,7 +160,7 @@ export function PresenceOverview() {
         <>
           <WindowPicker />
           <Button asChild>
-            <Link href={REVIEWS}>Reply to reviews</Link>
+            <Link href={scopedHref(REVIEWS, { location: sp?.get("location"), network: sp?.get("network") })}>Reply to reviews</Link>
           </Button>
         </>
       }
