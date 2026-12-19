@@ -320,6 +320,11 @@ export const SUB_COPY: Record<string, NavCopy> = {
     description: "Offer and campaign ideas Peakhour writes, and the offers running now.",
     aliases: ["Smart offers", "Discount codes"],
   },
+  "/dashboard/commerce/rails": {
+    label: "Smart rails",
+    description: "Product shelves Peakhour keeps fresh on your store, and how they do.",
+    aliases: ["Recommendations", "Product rails"],
+  },
   "/dashboard/commerce/reviews": {
     label: "Product reviews",
     description: "Reviews of your products to read, answer and show off.",
