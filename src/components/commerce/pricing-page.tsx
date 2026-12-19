@@ -18,6 +18,7 @@ import { CommerceGate, ConnectStore, isNoStore } from "@/components/commerce/com
 import { useCommercePrice } from "@/hooks/use-commerce-price";
 import { useCommerceMoney } from "@/hooks/use-commerce-money";
 import { useLocale } from "@/hooks/use-locale";
+import { useOffersEngine } from "@/hooks/use-offers-engine";
 import { usePricer, usePricerBrief, useMarkdownTests, useStartMarkdownTest, type PricingPlan, type PricingProposal } from "@/hooks/use-commerce-pricer";
 import { useCommerceRecommendations, useDecideRecommendation } from "@/hooks/use-commerce-recommendations";
 import { useSkipSuggestion, useStopTest } from "@/hooks/use-commerce-console";
@@ -29,7 +30,6 @@ import { emptyPlanCopy, partialPlanCopy } from "@/lib/pricing-empty-copy";
 import { acceptTests, chainsOf, COST_NOTE, leftOutLines, decisionLine, decisionWords, outcomeHeading, planFacts, proposalNotes, showWaiting, startOutcome, testLine, unitsLine, ungroupedWaiting, waitingRows, headlineNote, headlineOf, type StartOutcome, type TestRow } from "@/lib/markdown-test";
 
 // ★BELOW THE FOLD AND SELDOM OPENED: loaded after the page, so the route's first load stays under its budget
-const OffersEngineCard = dynamic(() => import("@/components/commerce/offers-engine-card").then((m) => m.OffersEngineCard), { loading: () => <LoadingState shape="table" label="Loading" /> });
 const TaxCard = dynamic(() => import("@/components/commerce/tax-card").then((m) => m.TaxCard), { loading: () => <LoadingState shape="table" label="Loading" /> });
 
 type Brief = ReturnType<typeof usePricerBrief>;
@@ -68,10 +68,23 @@ export function PricingHeaderActions() {
   );
 }
 
+/** The Offers Engine switch moved to Offers (CM-OFFERS): one line here, so nobody hunts for it. */
+export const OFFERS_MOVED_LINE = "The Offers Engine switch is now on the Offers page.";
+function OffersMovedBanner() {
+  // only when the Offers page has the switch to show: the old card's own condition (the read answered)
+  if (useOffersEngine().data === undefined) return null;
+  return (
+    <p data-slot="offers-moved" className="rounded-lg border bg-muted/40 px-4 py-3 text-sm">
+      {OFFERS_MOVED_LINE}{" "}
+      <Link href="/dashboard/commerce/offers#offers-engine" className="underline underline-offset-2">Go to Offers</Link>
+    </p>
+  );
+}
+
 export function PricingPage() {
   return (
     <CommerceGate name="Pricing">
-      <OffersEngineCard />
+      <OffersMovedBanner />
       <TaxCard />
       <PricingBody />
     </CommerceGate>

@@ -1,0 +1,149 @@
+import { ApiError } from "@/lib/api";
+
+/**
+ * "Describe your own offer" (`/v1/commerce/offers/compose*`, peakhour-api routes/commerce/offers-compose.ts): the Shopify app's composer engine under the signed-in session. Pure: the api's answer types and the
+ * sentences a screen shows for them. ★The preview's margin, clashes and Peaks price are the api's; nothing here computes a number.
+ */
+
+export interface ComposePreviewProduct {
+  id: string;
+  title: string;
+  priceMinor: number;
+  currency: string;
+  /** Margin after the discount, percent of the discounted price. */
+  marginAfterPct: number;
+  perUnitGivenAwayMinor: number;
+  finalPriceMinor: number | null;
+}
+export interface ComposeConflictItem {
+  id: string;
+  title: string;
+  method: "automatic" | "code";
+  endsAt: string | null;
+  scope: "these_products" | "whole_order" | "unknown";
+  combines: boolean | null;
+}
+export type ComposeConflicts = { state: "checked"; items: ComposeConflictItem[]; more?: number; ids?: string[] } | { state: "not_checked" };
+export interface ComposePrice {
+  peaks: number | null;
+  free: boolean;
+  token: string | null;
+  expiresAt: number | null;
+}
+export interface ComposePreview {
+  type: "offer_preview";
+  sessionId: string;
+  title: string;
+  subtitle: string;
+  depthPercent: number;
+  window: { startsAt: string | null; endsAt: string | null; durationHours: number; read: string | null };
+  products: ComposePreviewProduct[];
+  dropped: Array<{ id: string; title: string; detail: string }>;
+  lines?: Record<string, string | string[] | null | undefined>;
+  /** `percent_off` (a plain percentage), `volume_tier`, `bundle`, `order_goal` or `bogo`. */
+  offerKind?: string;
+  terms?: { currency?: string; spendThresholdMinor?: number | null; buyQuantity?: number | null; volumeQuantity?: number | null; capMinor?: number | null; gift?: { title: string; quantity: number } | null };
+  whereShown?: { label: string | null; lines: string[] };
+  conditions?: string[];
+  limits?: { deepestDiscountPct: number; lowestMarginPct: number };
+  price: ComposePrice;
+  shopifyConflicts?: ComposeConflicts;
+}
+export interface ComposeRefine {
+  depth: { current: number; cap: number; options: number[] };
+  window: { options: Array<{ hours: number; label: string }> };
+  products: Array<{ id: string; title: string; included: boolean; sourceProductId?: string }>;
+  editsLeft: number;
+}
+export type ComposeAnswer =
+  | { kind: "ask"; sessionId: string; ask: string }
+  | { kind: "choose"; sessionId: string; message: string; choose: Array<{ label: string; id: string; detail?: string }> }
+  | { kind: "refused"; sessionId: string; code: string; message: string; /** A "no paid orders" refusal: the merchant can set their own offer budget (`canEditOwnBudget` says whether THIS user may; else ask the owner). */ canSetOwnBudget?: boolean; canEditOwnBudget?: boolean; storeCurrency?: string }
+  | { kind: "preview"; sessionId: string; preview: ComposePreview; refine: ComposeRefine; notes?: string[] };
+
+export interface ComposeBlockers {
+  canDescribe: boolean;
+  blockers: Array<{ code: string; sentence: string }>;
+  checkFailed?: boolean;
+}
+export interface ComposeApproved {
+  approved: true;
+  charged?: boolean;
+  peaks?: number | null;
+  title?: string;
+}
+
+export interface ComposeRefineInput {
+  sessionId: string;
+  depthPercent?: number;
+  durationHours?: number;
+  excludeProductIds?: string[];
+  restoreProductIds?: string[];
+}
+
+/** The ids of every store discount shown beside the preview: sent back at approval so a NEW overlap is caught. */
+export function seenConflictIds(c: ComposeConflicts | undefined): string[] {
+  return c?.state === "checked" ? (c.ids ?? c.items.map((i) => i.id)) : [];
+}
+
+/** The api's own sentences for the offer, so a bogo, a bundle, a volume offer and an order goal are each described as what they are, never as "N% off N products". */
+export function offerSentences(p: ComposePreview): { what: string; window: string | null; cap: string | null; where: string[] } {
+  const line = (k: string): string | null => {
+    const v = p.lines?.[k];
+    return typeof v === "string" && v.trim() !== "" ? v : null;
+  };
+  return {
+    what: line("what") ?? `${p.title}: ${p.depthPercent}% off`,
+    window: line("windowLine") ?? p.window.read,
+    cap: line("capLine"),
+    where: p.whereShown?.lines ?? [],
+  };
+}
+
+/** What a clash is, in a line: "Winter sale (automatic, ends 31 Dec) is on these products". `endsOn` is the caller's shared, store-time-zone date; without it no end date is shown. */
+export function conflictLine(i: ComposeConflictItem, endsOn?: (iso: string | null) => string | null): string {
+  const scope = i.scope === "whole_order" ? "the whole order" : i.scope === "these_products" ? "these products" : "some of these products";
+  const endDate = i.endsAt && endsOn ? endsOn(i.endsAt) : null;
+  const ends = endDate ? `, ends ${endDate}` : "";
+  const how = i.combines === true ? "adds to this offer" : i.combines === false ? "does not add to this offer: the better one applies" : "";
+  return `${i.title} (${i.method === "code" ? "code" : "automatic"}${ends}) is on ${scope}${how ? ` and ${how}` : ""}.`;
+}
+
+/** The sentence for a refused call. The api's message is already the merchant's sentence; a few codes get a plainer lead. */
+export function composeFailure(e: unknown): string {
+  if (e instanceof ApiError) {
+    if (e.status === 429 && e.code === "CREDITS_EXHAUSTED") return "You have no Peaks left for this. Top up and try again.";
+    // the api says who may do it ("Only an owner or admin can approve an offer."); never one fixed sentence for every 403
+    if (e.status === 403) return e.message || "You do not have permission to do that.";
+    return e.message || "That did not work. Check Running in a moment before you try again.";
+  }
+  return "That did not work. Check Running in a moment before you try again.";
+}
+
+/** Offers Engine blockers read failed: the sentence, and whether trying again can help. */
+export function blockersFailure(e: unknown): { sentence: string; retry: boolean } {
+  if (e instanceof ApiError && e.code === "NOT_SUPPORTED") return { sentence: "Describing your own offer works for Shopify stores for now.", retry: false };
+  return { sentence: "We could not check your store just now. Try again in a moment.", retry: true };
+}
+
+/** The price quote on a preview has lapsed (or the api says it is no longer honoured): the preview needs a fresh price, which costs no edit. */
+export function quoteLapsed(price: ComposePrice, now: number): boolean {
+  return typeof price.expiresAt === "number" && price.expiresAt <= now;
+}
+export function quoteNotHonoured(e: unknown): boolean {
+  return e instanceof ApiError && e.code === "QUOTE_NOT_HONOURED";
+}
+/** What to say once a fresh price is shown after a quote was not honoured: "lapsed" only when the api says it expired, else the api's own reason. Nothing was charged either way (the quote is checked first). */
+export function quoteNotHonouredSentence(e: unknown): string {
+  const reason = e instanceof ApiError ? (e.details as { reason?: unknown } | undefined)?.reason : undefined;
+  if (reason === "expired") return "The price you saw had lapsed, so nothing was charged. The price shown now is fresh. Approve again if you are happy with it.";
+  const said = e instanceof ApiError && e.message ? e.message.trim() : "";
+  return `${said ? `${said} ` : ""}Nothing was charged. The price shown now is fresh. Approve again if you are happy with it.`;
+}
+
+/** The preview and refine cards an approval answered with when the numbers or the clashes changed (409 PREVIEW_CHANGED / CONFLICT_CHANGED), else null. */
+export function previewFromError(e: unknown): { preview: ComposePreview; refine: ComposeRefine } | null {
+  if (!(e instanceof ApiError) || (e.code !== "PREVIEW_CHANGED" && e.code !== "CONFLICT_CHANGED")) return null;
+  const d = e.details as { preview?: ComposePreview; refine?: ComposeRefine } | undefined;
+  return d?.preview && d.refine ? { preview: d.preview, refine: d.refine } : null;
+}
