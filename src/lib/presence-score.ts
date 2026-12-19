@@ -42,6 +42,8 @@ export interface ScoreFix {
   note?: string;
   /** The points the score gains when this is fixed. */
   points: number;
+  /** A change for this fix is already waiting: the points are still counted, the fix is waiting on a person, not missing. */
+  waiting?: boolean;
   action: FixAction;
 }
 
@@ -134,8 +136,8 @@ export function checkPoints(c: Pick<ScoreCheck, "state" | "points" | "earned">):
 }
 
 /** "Add photos (+2 points)". */
-export function fixTitleWithPoints(f: Pick<ScoreFix, "title" | "points">): string {
-  return `${f.title} (+${pointWord(f.points)})`;
+export function fixTitleWithPoints(f: Pick<ScoreFix, "title" | "points"> & { waiting?: boolean }): string {
+  return `${f.title} (+${pointWord(f.points)}${f.waiting ? ", waiting on you" : ""})`;
 }
 
 /** Checks in the order a person reads them: what to do, what we could not check, what is done, what does not apply. */
