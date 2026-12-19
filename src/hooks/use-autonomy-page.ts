@@ -36,6 +36,15 @@ export function useSaveCommerceDial() {
   });
 }
 
+/** POST /v1/content/auto-write/stop-scheduled: the Emergency stop's content half. Cancels every not-yet-sent post Peakhour scheduled by itself; answers how many (idempotent: a second press answers 0). */
+export function useStopScheduledPosts() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.post<{ cancelled: number; channelsSetToAsk: string[] }>("/v1/content/auto-write/stop-scheduled", {}),
+    onSettled: () => void qc.invalidateQueries({ queryKey: ["content-auto-write"] }),
+  });
+}
+
 /** PATCH /v1/growth/settings { adsHalted }: stops (or lifts the stop on) all advertising for the business. */
 export function useHaltAds() {
   const qc = useQueryClient();

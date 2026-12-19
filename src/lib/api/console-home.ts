@@ -60,7 +60,7 @@ export interface NeedsYouWire {
 
 export const getNeedsYou = () => api.get<NeedsYouWire>("/v1/needs-you");
 
-export type WorkLogKindWire = "job" | "ledger" | "published" | "drafted" | "lead" | "resolved" | "review_reply" | "action";
+export type WorkLogKindWire = "job" | "ledger" | "published" | "drafted" | "lead" | "resolved" | "review_reply" | "action" | "scheduled";
 
 export interface WorkLogEntryWire {
   id: string;

@@ -48,6 +48,7 @@ const SOURCE_WORDS: Record<WorkLogKindWire, string> = {
   resolved: "resolved conversations and answered reviews",
   review_reply: "answered reviews",
   action: "store changes",
+  scheduled: "posts Peakhour scheduled by itself",
 };
 
 export function rowOf(e: WorkLogEntryWire): WorkLogRow {
