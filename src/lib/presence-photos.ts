@@ -240,7 +240,7 @@ export function batchSummary(batch: Batch | null, openIds: ReadonlySet<string>, 
 
 /** What one proposal answered: prepared and checked, blocked by the checks (with the reason), or stored unchecked. NEVER "prepared" for the last two. */
 export function outcomeOf(r: { items: Array<Pick<ChangeCardData, "id" | "status" | "reason">>; notChecked: Array<{ id: string; message: string }> }):
-  | { kind: "prepared"; id: string }
+  | { kind: "prepared"; id: string; sent: boolean }
   | { kind: "blocked"; message: string }
   | { kind: "not_checked"; message: string } {
   const row = r.items[0];
@@ -248,7 +248,8 @@ export function outcomeOf(r: { items: Array<Pick<ChangeCardData, "id" | "status"
   if (row.status === "blocked") return { kind: "blocked", message: row.reason?.message ?? "It was blocked." };
   const unchecked = r.notChecked.find((n) => n.id === row.id);
   if (unchecked) return { kind: "not_checked", message: unchecked.message };
-  return { kind: "prepared", id: row.id };
+  // An owner or admin's Save approves in the same call: the row already says so.
+  return { kind: "prepared", id: row.id, sent: ["approved", "applying", "submitted", "live"].includes(row.status as string) };
 }
 
 /** A photo change as lines for its before-and-after card. */

@@ -5,7 +5,7 @@
  */
 
 import { chartPoints, metricTotal, windowSeries, type InsightDay, type InsightKey } from "@/lib/presence-panels";
-import { fieldTitle, valueLines, type ChangeCardData, type RequestStage, type RequestStatus } from "@/lib/presence-edit";
+import { fieldTitle, valueLines, type ChangeCardData, type RequestGroupId, type RequestStage, type RequestStatus } from "@/lib/presence-edit";
 import { requestNeedsYou } from "@/lib/presence-summary";
 import { needsAnswer, type ReviewItemLike } from "@/lib/review-reply";
 import type { StatusTone } from "@/components/console/status-pill";
@@ -127,4 +127,41 @@ export function ratingBuckets(items: readonly Pick<ReviewItemLike, "review">[]):
 /** The words for a star rating, so the colour is never the only signal. */
 export function starsLabel(rating: number | undefined): string {
   return typeof rating === "number" ? `${rating} of 5` : "no rating";
+}
+
+// ── Requests: the five groups the api counts ─────────────────────────────────
+
+export const REQUEST_GROUP_ORDER: readonly RequestGroupId[] = ["needs_you", "with_network", "live", "not_sent", "network_changed"];
+
+/** The group chip labels. `label` is the network's name ("Google"), said only where the screen is about one listing. */
+export function requestGroupLabel(g: RequestGroupId, label: string): string {
+  switch (g) {
+    case "needs_you": return "Needs you";
+    case "with_network": return `With ${label}`;
+    case "live": return "Live";
+    case "not_sent": return "Not sent";
+    case "network_changed": return `${label} changed something`;
+  }
+}
+
+export const REQUEST_GROUP_TONE: Record<RequestGroupId, StatusTone> = { needs_you: "high", with_network: "info", live: "ok", not_sent: "med", network_changed: "med" };
+
+/** The group of one change: the api's own word when it sent one, else the old chip mapped across. */
+export function requestGroupOf(c: Pick<ChangeCardData, "group">, st: Pick<RequestStatus, "stage" | "next">): RequestGroupId {
+  if (c.group && c.group !== "network_changed") return c.group;
+  const chip = requestChip(st);
+  return chip === "waiting" ? "needs_you" : chip === "sent" ? "with_network" : chip === "applied" ? "live" : "not_sent";
+}
+
+/** "With Google · checking" for a sent change the network has not yet confirmed; the group label alone otherwise. */
+export function requestRowStatus(group: RequestGroupId, c: Pick<ChangeCardData, "status">, label: string): string {
+  if (group === "with_network") return c.status === "submitted" ? `With ${label} · checking` : `With ${label}`;
+  return requestGroupLabel(group, label);
+}
+
+/** Who prepared it and who approved it, in one sentence for the row. */
+export function requestWho(c: Pick<ChangeCardData, "preparedBy" | "approvedBy">): string {
+  const prepared = c.preparedBy === "peakhour" ? "Prepared by Peakhour" : c.preparedBy === "assistant" ? "Prepared by Ask Peakhour" : c.preparedBy === "person" ? "Prepared by your team" : null;
+  const approved = c.approvedBy ? (c.approvedBy.kind === "system" ? "sent by itself, as you chose" : "approved by a person") : null;
+  return [prepared, approved].filter(Boolean).join(" · ");
 }

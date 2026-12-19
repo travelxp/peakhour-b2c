@@ -6,6 +6,7 @@
     "pricerBrief": ["commerce.pricer.brief"],
     "replenisherBrief": ["commerce.replenisher.brief"],
     "reviewReply": ["commerce.reputation.respond"],
+    "presenceDescriptionSuggest": ["presence_description_suggest"],
     "presenceReviewReply": ["presence_review_reply"],
     "reviewAnalysis": ["commerce.reputation.analyze"],
     "findSources": ["trusted_sources.competitor_recommender"],

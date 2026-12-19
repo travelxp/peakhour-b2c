@@ -1,0 +1,123 @@
+"use client";
+
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { useHolidayAutonomy, useHolidaySet } from "@/hooks/use-presence-edit";
+import { errorWords, type ChangeCardData, type HolidayMode } from "@/lib/presence-edit";
+
+const MODE_LABEL: Record<HolidayMode, string> = { off: "Off", ask: "Ask me first", auto: "Send by itself" };
+const MODE_HELP: Record<HolidayMode, string> = {
+  off: "Peakhour does not prepare holiday hours.",
+  ask: "Peakhour prepares them and waits for your approval.",
+  auto: "Peakhour prepares them and sends them. Each one shows in your Activity.",
+};
+
+/**
+ * Holiday hours across your places. The autonomy setting (Off, Ask me first, Send by itself) is the owner's or an admin's to set; everyone else reads it.
+ * "Prepare for all places" makes ONE holiday set (a change per place, each sent on its own) and ONE approval sends every place that is ticked. A place we
+ * could not prepare says why. Sending is always the place's own call: a place that fails does not stop the others.
+ */
+export function HolidaySetCard({ listingId }: { listingId: string | undefined }) {
+  const auto = useHolidayAutonomy();
+  const set = useHolidaySet(listingId);
+  const [items, setItems] = useState<ChangeCardData[] | null>(null);
+  const [skipped, setSkipped] = useState<Array<{ listingId: string; network: string; message?: string }>>([]);
+  const [left, setLeft] = useState<Set<string>>(new Set());
+  const [sentNote, setSentNote] = useState<string | null>(null);
+
+  if (auto.isPending) return <Card className="p-4 text-sm text-muted-foreground" aria-busy="true">Loading holiday hours settings...</Card>;
+  if (auto.isError) {
+    return (
+      <Card className="flex flex-wrap items-center justify-between gap-2 p-4 text-sm" role="alert">
+        <span>We could not read your holiday hours setting. This is a problem loading it, not a missing setting.</span>
+        <Button size="sm" variant="outline" onClick={() => void auto.refetch()}>Try again</Button>
+      </Card>
+    );
+  }
+  const { mode, canSet } = auto.data;
+  const chosen = (items ?? []).filter((i) => !left.has(i.id));
+
+  return (
+    <Card className="space-y-3 p-4" data-testid="holiday-set-card">
+      <div>
+        <h2 className="text-base font-semibold">Holiday hours</h2>
+        <p className="text-sm text-muted-foreground">{MODE_HELP[mode]}</p>
+      </div>
+      <fieldset className="flex flex-wrap gap-2" disabled={!canSet || set.setMode.isPending}>
+        <legend className="sr-only">Send holiday hours</legend>
+        {(auto.data.modes ?? (["off", "ask", "auto"] as HolidayMode[])).map((k) => (
+          <label key={k} className={`flex cursor-pointer items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm ${mode === k ? "border-primary bg-primary/5 font-medium" : ""}`}>
+            <input type="radio" name="holiday-mode" value={k} checked={mode === k} onChange={() => set.setMode.mutate(k)} />
+            {MODE_LABEL[k]}
+          </label>
+        ))}
+      </fieldset>
+      {!canSet ? <p className="text-xs text-muted-foreground">Only an owner or admin can change this.</p> : null}
+      {set.setMode.isError ? <p role="alert" className="text-sm text-destructive">{errorWords(set.setMode.error)}</p> : null}
+
+      {canSet && mode !== "off" ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={set.prepare.isPending}
+            onClick={() => {
+              setSentNote(null);
+              set.prepare.mutate({}, {
+                onSuccess: (r) => {
+                  setItems(r.items.filter((i) => i.status === "proposed" || i.status === "validated"));
+                  setLeft(new Set());
+                  setSkipped(r.places.filter((p) => p.status !== "prepared"));
+                  const byItself = r.places.filter((p) => p.approvedBySystem);
+                  if (byItself.length > 0) setSentNote(`Sent to ${byItself.filter((p) => p.sent).length} of ${byItself.length} places by itself.${byItself.some((p) => p.held) ? " Some are held until sending is switched on." : ""}`);
+                },
+              });
+            }}
+          >
+            {set.prepare.isPending ? "Preparing..." : "Prepare for all places"}
+          </Button>
+        </div>
+      ) : null}
+      {set.prepare.isError ? <p role="alert" className="text-sm text-destructive">{errorWords(set.prepare.error)}</p> : null}
+
+      {items !== null && items.length === 0 ? <p className="text-sm text-muted-foreground">Nothing is waiting for your approval from this set.</p> : null}
+      {items !== null && items.length > 0 ? (
+        <div className="space-y-2">
+          <ul className="flex flex-col gap-1 text-sm" aria-label="Places in this holiday set">
+            {items.map((i) => (
+              <li key={i.id}>
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={!left.has(i.id)} onChange={(e) => setLeft((s) => { const n = new Set(s); if (e.target.checked) n.delete(i.id); else n.add(i.id); return n; })} />
+                  <span>{i.network} · place {i.listingId.slice(-4)}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+          <Button
+            size="sm"
+            disabled={chosen.length === 0 || set.approve.isPending}
+            onClick={() =>
+              set.approve.mutate(chosen.map((i) => i.id), {
+                onSuccess: (r) => {
+                  const bad = r.results.filter((x) => !x.ok);
+                  setSentNote(bad.length === 0 ? `Sent to ${r.results.length} ${r.results.length === 1 ? "place" : "places"}. Each is checked on its own.` : `Sent to ${r.results.length - bad.length} of ${r.results.length}. ${bad.map((b) => b.message ?? b.code).join(" ")}`);
+                  setItems(null);
+                },
+              })
+            }
+          >
+            {set.approve.isPending ? "Sending..." : `Approve and send to ${chosen.length} ${chosen.length === 1 ? "place" : "places"}`}
+          </Button>
+        </div>
+      ) : null}
+      {set.approve.isError ? <p role="alert" className="text-sm text-destructive">{errorWords(set.approve.error)}</p> : null}
+      {skipped.length > 0 ? (
+        <ul className="text-xs text-muted-foreground" aria-label="Places not prepared">
+          {skipped.map((p) => <li key={`${p.listingId}|${p.network}`}>{p.network} · place {p.listingId.slice(-4)}: {p.message ?? "not prepared"}</li>)}
+        </ul>
+      ) : null}
+      {sentNote ? <p role="status" className="text-sm">{sentNote}</p> : null}
+    </Card>
+  );
+}

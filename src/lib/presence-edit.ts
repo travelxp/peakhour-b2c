@@ -45,6 +45,8 @@ export interface NetworkCapability {
   metrics?: boolean;
   writableFields: string[];
   riskyFields: string[];
+  /** Fields on which a change may make the network ask for a new verification: the one warning under Save is drawn from this. Absent on an older api: none. */
+  reverifyFields?: string[];
   limits: ListingLimits;
   options: { categories?: boolean; attributes?: boolean; services?: boolean };
   /** Which of the four extra panels (posts, links, services, details) the network offers (PE-12). Absent on an older api: none. */
@@ -77,6 +79,37 @@ export interface ChangeIssue {
   field?: string;
 }
 
+export interface NetworkChangedItem {
+  id: string;
+  group: "network_changed";
+  listingId: string;
+  network: string;
+  label: string;
+  externalId: string | null;
+  field: string;
+  path: string | null;
+  suggested: string | null;
+  before: string | null;
+  canPutBack: boolean;
+}
+
+export interface RequestsResponse {
+  counts: Record<RequestGroupId, number>;
+  total: number;
+  items: Array<ChangeCardData | NetworkChangedItem>;
+  truncated: boolean;
+}
+
+export type HolidayMode = "off" | "ask" | "auto";
+export interface HolidayAutonomyResponse { mode: HolidayMode; modes: HolidayMode[]; canSet: boolean }
+export interface HolidayPlaceResult { listingId: string; network: string; status: "prepared" | "skipped"; code?: string; message?: string; changeId?: string; sent?: boolean; held?: boolean; approvedBySystem?: boolean }
+export interface HolidayPrepareResponse { mode: HolidayMode; places: HolidayPlaceResult[]; items: ChangeCardData[] }
+export interface HolidayApproveResponse { results: Array<{ changeId: string; ok: boolean; code?: string; message?: string }> }
+export interface DescriptionSuggestResponse { suggestion: string; rationale?: string; chargedCredits: number; searchWords: string[] }
+export interface UncoveredWordsResponse { state: "ready" | "no_answer" | "location_not_managed"; month?: string; terms?: Array<{ term: string; searches: number; missing: string[] }>; reason?: string }
+
+export type RequestGroupId = "needs_you" | "with_network" | "live" | "not_sent" | "network_changed";
+
 /** `GET /v1/presence/changes` item (the api's `view`). */
 export interface ChangeCardData {
   id: string;
@@ -87,6 +120,15 @@ export interface ChangeCardData {
   riskTier: "ordinary" | "careful" | "risky";
   notes: string[];
   source: string;
+  /** Who prepared it and who approved it (the api's `view`, PR-LIST). Absent on an older api. */
+  preparedBy?: "peakhour" | "person" | "assistant";
+  approvedBy?: { kind: "person"; userId: string | null; at: string | null } | { kind: "system"; at: string | null } | null;
+  /** The one of five groups the Requests page files it under, and why it was not sent (the network's own reason where it gave one). */
+  group?: RequestGroupId;
+  notSent?: "network_rejected" | "failed" | "blocked" | "expired" | "declined" | null;
+  groupReason?: string | null;
+  /** This change may make the network ask for the listing to be verified again. */
+  mayReverify?: boolean;
   before: unknown;
   after: unknown;
   reason: ChangeIssue | null;
@@ -251,6 +293,11 @@ export function preparedWords(
   const released = publishing ? publishing.state !== "held" : cap.writes.released;
   if (released) return "Your change is prepared and checked. Review it below, then approve it.";
   return `Your change is prepared and checked against ${cap.label}'s rules. ${cap.label} checks it again when it is sent. Review it below, then approve it.`;
+}
+
+/** What a person reads after Save sent a change in one step (an owner or admin). */
+export function sentWords(label: string): string {
+  return `Saved and sent to ${label}. ${label} checks it, usually within a day. Nothing more to do.`;
 }
 
 // ── The one publishing status ────────────────────────────────────────────────
@@ -919,6 +966,8 @@ export interface ProposeBody {
   listingId: string;
   network: string;
   changes: Array<{ field: EditField; value: unknown }>;
+  /** Owner or admin: save and send in one call. Set by `usePresenceEditMutations` from the person's role; the api refuses it for an editor. */
+  send?: boolean;
 }
 
 /**
@@ -1053,6 +1102,8 @@ export function errorWords(err: unknown): string {
 
 export const presenceEditKeys = {
   capabilities: ["presence", "edit", "capabilities"] as const,
+  requests: (listingId: string) => ["presence", "edit", "requests", listingId] as const,
+  holidayAutonomy: ["presence", "edit", "holiday-autonomy"] as const,
   changes: (listingId: string) => ["presence", "edit", "changes", listingId] as const,
   /** One answer per listing and per `outcomeSignature`, so a change that has moved is asked for. */
   outcomes: (listingId: string, signature: string) => ["presence", "edit", "outcomes", listingId, signature] as const,

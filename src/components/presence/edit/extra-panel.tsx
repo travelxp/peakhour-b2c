@@ -122,7 +122,7 @@ export function ExtraPanel<D extends { label: string; writes: { notice: string |
       const out = outcomeOf(await m.propose.mutateAsync({ ...target!, proposal: { field, value, ...(base ? { base } : {}) } }));
       // Only the change list is read again, and not waited for: the card has its answer.
       void m.refreshChanges(target!);
-      if (out.kind === "prepared") return { ok: true, message: preparedWords(caps.data?.can, label, true) };
+      if (out.kind === "prepared") return { ok: true, message: preparedWords(caps.data?.can, label, true, out.sent) };
       if (out.kind === "not_checked") return { ok: true, message: preparedWords(caps.data?.can, label, false) };
       return { ok: false, message: out.message };
     } catch (err) {
