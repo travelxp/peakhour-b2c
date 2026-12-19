@@ -106,7 +106,7 @@ export function HolidaySetCard({ listingId }: { listingId: string | undefined })
           <Button size="sm" variant="outline" onClick={() => void caps.refetch()}>Try again</Button>
         </p>
       ) : null}
-      {caps.data && caps.data.can?.approve === false ? (
+      {caps.data && !canApprove ? (
         <p className="text-sm text-muted-foreground">
           Only an owner or admin can approve holiday hours. See what is waiting in <Link className="underline" href="/dashboard/presence/requests">Requests</Link>.
         </p>

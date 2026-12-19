@@ -115,19 +115,31 @@ export const HOLIDAY_APPROVE_BATCH = 25;
 
 /**
  * Approve any number of holiday changes in batches of the route's maximum, one batch at a time, and merge the results. A batch that fails as a whole is
- * reported against each of its places (so the others still go and the person sees which did not), never dropped.
+ * reported against each of its places (so the others still go and the person sees which did not), never dropped. It THROWS when every batch failed, or on a 401 or
+ * 403, so the caller's error path and retry work.
  */
 export async function approveInBatches(ids: readonly string[], send: (batch: string[]) => Promise<HolidayApproveResponse>): Promise<HolidayApproveResponse> {
   const results: HolidayApproveResponse["results"] = [];
+  let failedBatches = 0;
+  let batches = 0;
+  let lastError: unknown = null;
   for (let i = 0; i < ids.length; i += HOLIDAY_APPROVE_BATCH) {
     const batch = ids.slice(i, i + HOLIDAY_APPROVE_BATCH);
+    batches += 1;
     try {
       results.push(...(await send(batch)).results);
     } catch (e) {
+      // a refusal to act at all (signed out, not allowed) is the same for every batch: stop and let the caller show it
+      const status = (e as { status?: number } | null)?.status;
+      if (status === 401 || status === 403) throw e;
+      failedBatches += 1;
+      lastError = e;
       const message = errorWords(e);
       results.push(...batch.map((changeId) => ({ changeId, ok: false, message })));
     }
   }
+  // nothing went through at all: that is an error to show (with Try again), not a list of per-place failures
+  if (batches > 0 && failedBatches === batches) throw lastError;
   return { results };
 }
 

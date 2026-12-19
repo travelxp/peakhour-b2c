@@ -59,9 +59,9 @@ describe("what Peakhour did", () => {
     expect(rows[0]!.detail).toBe("Median reply 6 hours");
   });
   it("says whole sentences: how many were published, how they were sent, and the drafts waiting", () => {
-    expect(didRows({ ...did, repliesFromSaved: 3 }, null)[0]!.title).toBe("4 review replies were published (1 sent by itself, 3 from a saved reply), 2 replies drafted for you to check");
+    expect(didRows({ ...did, repliesFromSaved: 3 }, null)[0]!.title).toBe("4 review replies were published (1 sent by itself, 3 from a saved reply), 2 replies waiting for you to check");
     expect(didRows(did, null)[0]!.title).not.toContain("saved reply");
-    expect(didRows({ ...did, repliesPublished: 0, repliesByItself: 0 }, null)[0]!.title).toBe("2 replies drafted for you to check");
+    expect(didRows({ ...did, repliesPublished: 0, repliesByItself: 0 }, null)[0]!.title).toBe("2 replies waiting for you to check");
   });
   it("never makes a row from a fragment: sent-by-itself or saved counts with nothing published say nothing", () => {
     expect(didRows({ ...did, repliesPublished: 0, repliesDrafted: 0, repliesByItself: 2, postsPublished: 0, repliesFromSaved: 2 }, null)).toEqual([]);
@@ -169,6 +169,14 @@ describe("approving more places than the route takes", () => {
     expect(sent.map((b) => b.length)).toEqual([25, 25, 10]);
     expect(r.results).toHaveLength(60);
     expect(r.results.map((x) => x.changeId)).toEqual(ids);
+  });
+  it("throws when every batch failed, so the error path and retry work", async () => {
+    await expect(approveInBatches(ids, async () => { throw { message: "Down", status: 500 }; })).rejects.toMatchObject({ message: "Down" });
+  });
+  it("throws at once on a 401 or 403, whatever the batch", async () => {
+    let n = 0;
+    await expect(approveInBatches(ids, async () => { n += 1; throw { message: "No", status: 403 }; })).rejects.toMatchObject({ status: 403 });
+    expect(n).toBe(1);
   });
   it("a batch that fails is reported against its own places and the others still go", async () => {
     let n = 0;

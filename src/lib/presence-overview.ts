@@ -168,7 +168,7 @@ export function didRows(d: NonNullable<PresenceOverviewResponse["did"]>, medianR
       if ((d.repliesFromSaved ?? 0) > 0) how.push(`${d.repliesFromSaved} from a saved reply`);
       parts.push(`${published} ${plural(published, "review reply was", "review replies were")} published${how.length ? ` (${how.join(", ")})` : ""}`);
     }
-    if (drafted > 0) parts.push(`${drafted} ${plural(drafted, "reply", "replies")} drafted for you to check`);
+    if (drafted > 0) parts.push(`${drafted} ${plural(drafted, "reply", "replies")} waiting for you to check`);
     rows.push({ key: "replies", title: parts.join(", "), ...(medianReplyMs !== null ? { detail: `Median reply ${replyTimeWords(medianReplyMs)}` } : {}) });
   }
   const posts = d.postsPublished ?? 0;
