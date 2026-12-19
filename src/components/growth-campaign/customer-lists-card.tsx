@@ -9,7 +9,8 @@ import { ErrorState } from "@/components/console/page-states";
 import { StatusPill } from "@/components/console/status-pill";
 import { ApiError } from "@/lib/api";
 import { useLocale } from "@/hooks/use-locale";
-import { useCustomerLists, usePreviewCustomerList, useSendCustomerList } from "@/hooks/use-customer-lists";
+import { useCustomerLists, usePreviewCustomerList, useRefreshCustomerList, useSendCustomerList } from "@/hooks/use-customer-lists";
+import type { CustomerListChannelRefresh, CustomerListRefreshResult } from "@/lib/api/audiences";
 import { trackingChannelLabel } from "@/lib/tracking-copy";
 import { useOrgRole } from "@/hooks/use-autonomy-page";
 import { mayAct, ROLE_REASON } from "@/lib/autonomy";
@@ -20,12 +21,40 @@ export function sendRefusal(err: unknown): string {
   return "We could not send the list. Nothing was sent.";
 }
 
+/**
+ * What Refresh now did, one sentence per channel. A channel that cannot take a list says so (never dropped); a failure carries the api's reason; an empty list says nobody agrees any more.
+ * Pure, so each status is a test.
+ */
+export function refreshLines(r: CustomerListRefreshResult): string[] {
+  const one = (c: CustomerListChannelRefresh): string => {
+    const name = trackingChannelLabel(c.platform);
+    if (!c.supported) return `${name}: not available yet. ${c.reason}`;
+    switch (c.status) {
+      case "refreshed":
+        return `${name}: ${c.created ? "list created" : "list updated"}, ${c.total} customers on it (${c.added} added, ${c.removed} removed). ${c.excludedForConsent} left out because they did not agree to marketing.`;
+      case "emptied":
+        return `${name}: nobody agrees to marketing any more, so the list was taken off ${name}.`;
+      case "nothing_to_send":
+        return `${name}: no customer has agreed to marketing yet, so nothing was sent.`;
+      case "not_recorded":
+        return `${name}: sent, but the record of it could not be saved. ${c.reason}`;
+      case "busy":
+        return `${name}: another refresh is running. Try again in a minute.`;
+      default:
+        return `${name}: not refreshed. ${c.reason}`;
+    }
+  };
+  const lines = r.channels.map(one);
+  return r.source === "none" ? [r.reason, ...lines] : lines;
+}
+
 /** Customer lists: only customers who agreed to marketing, their email addresses hashed here before anything leaves. Free. */
 export function CustomerListsCard() {
   const { formatNumber, formatDateTime } = useLocale();
   const lists = useCustomerLists();
   const preview = usePreviewCustomerList();
   const send = useSendCustomerList();
+  const refresh = useRefreshCustomerList();
   const [name, setName] = useState("");
   const mayAdmin = mayAct(useOrgRole(), "admin");
   const channels = lists.data?.platforms ?? [];
@@ -49,12 +78,22 @@ export function CustomerListsCard() {
               {preview.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Check who would be included
             </Button>
+            <Button size="sm" variant="outline" onClick={() => refresh.mutate(undefined, { onError: (e) => toast.error("The list was not refreshed.", { description: sendRefusal(e) }) })} disabled={!mayAdmin || refresh.isPending} title={mayAdmin ? undefined : ROLE_REASON.admin} data-testid="refresh-now">
+              {refresh.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Refresh now
+            </Button>
             {counts && (
               <p className="text-sm" aria-live="polite">
                 {formatNumber(counts.toSend)} to send: {formatNumber(counts.agreed)} of {formatNumber(counts.customers)} customers agreed to marketing{counts.truncated ? ", and you have more customers than one list can hold" : ""}.
               </p>
             )}
           </div>
+
+          {refresh.data && (
+            <ul className="space-y-0.5 text-sm" aria-live="polite" data-testid="refresh-result">
+              {refreshLines(refresh.data).map((l) => <li key={l}>{l}</li>)}
+            </ul>
+          )}
 
           <form
             className="flex flex-wrap items-end gap-2"

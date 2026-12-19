@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Building2, MapPin, MessageSquare, Phone, ShoppingCart, Smartphone, type LucideIcon } from "lucide-react";
+import { Building2, Eye, MapPin, MessageSquare, MousePointerClick, Phone, ShoppingCart, Smartphone, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -65,7 +65,7 @@ import { ToneBadge } from "./tone";
  * path (`/growth/confirm/[token]`) still exists for a plan someone sent by link, and Growth home keeps its "waiting" state for it.
  */
 
-const ICON: Record<OutcomeKind, LucideIcon> = { bookings: Building2, leads: MessageSquare, sales: ShoppingCart, calls: Phone, store_visits: MapPin, app_installs: Smartphone };
+const ICON: Record<OutcomeKind, LucideIcon> = { bookings: Building2, leads: MessageSquare, sales: ShoppingCart, calls: Phone, store_visits: MapPin, app_installs: Smartphone, awareness: Eye, traffic: MousePointerClick };
 const HINT: Record<OutcomeKind, string> = {
   bookings: "Paid bookings",
   leads: "Enquiries and forms",
@@ -73,6 +73,8 @@ const HINT: Record<OutcomeKind, string> = {
   calls: "Phone and WhatsApp",
   store_visits: "Walk-ins Google can count",
   app_installs: "Installs of your app",
+  awareness: "People who see your ads",
+  traffic: "Visits that stay and read",
 };
 const ROLE_LABEL = { lead: "Lead channel", test: "Test" } as const;
 

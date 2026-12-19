@@ -47,8 +47,8 @@ export interface NotBuiltDetails {
 
 // -- Mandate, as the screens see it (plan 2.1) ---------------------------------
 
-export type OutcomeKind = "sales" | "bookings" | "leads" | "calls" | "store_visits" | "app_installs";
-export type OutcomeSource = "orders" | "win_definition" | "gbp_actions" | "ads_conversions" | "app_analytics";
+export type OutcomeKind = "sales" | "bookings" | "leads" | "calls" | "store_visits" | "app_installs" | "awareness" | "traffic";
+export type OutcomeSource = "orders" | "win_definition" | "gbp_actions" | "ads_conversions" | "app_analytics" | "ads_reach" | "ads_clicks_engaged";
 
 export interface MandateOutcome {
   kind: OutcomeKind;
@@ -141,6 +141,24 @@ export interface WindowRange {
 }
 export type HomeCompare = "holdout" | "last_period";
 
+/** A figure a rule returns (api `RuleFigure`): the value, the sentences that say where it came from, and whether it is a documented starting default. */
+export interface RuleFigure<T = number> {
+  value: T;
+  basis: string[];
+  default: boolean;
+}
+
+/**
+ * `GET /v1/growth/v2/home/rules`: the numbers behind the automatic actions, for THIS business (GH-home-api). `pause` is absent with the reason when the goal has no cost per result to
+ * judge (a goal on return, or one whose reach is not reported). Every amount is in `currency`, per one result.
+ */
+export interface HomeRulesResponse {
+  currency: string;
+  goalKind: OutcomeKind;
+  pause: { minSpend: RuleFigure; lookbackDays: RuleFigure; tolerance: RuleFigure; daysToMinSpend: number | null } | { absent: string };
+  test: { minDays: RuleFigure; minResultsPerArm: RuleFigure; measure: RuleFigure<"results" | "clicks">; nearerMeasure: boolean; daysToEnough: number | null };
+}
+
 export interface HomeKpi {
   key: string;
   label: string;
@@ -186,6 +204,49 @@ export interface HomeGoal {
   primary: boolean;
 }
 
+export type BusinessType = "store" | "service_b2b" | "local" | "app" | "other";
+
+/** GH-LIMITS: the limits of the plan as Growth home shows them (mirror of `HomeLimits` in the api's `routes/growth/v2/types.ts`). Every amount is in the plan currency. */
+export interface HomeLimits {
+  ceiling: Money;
+  /** `ceiling x planFraction`: the engine plans to it and stops raising at it. */
+  plannedCeiling: Money;
+  planFraction: number;
+  /** The month's PROJECTED spend over the ceiling. */
+  fraction: number;
+  state: "ok" | "stop_raising" | "full";
+  projectedMonth: Money;
+  /** The most the engine commits to in one day; `source: "default"` is the documented starting rule (its `basis` says it). */
+  dailyCap: { amount: Money; source: "default" | "owner"; basis: string[] };
+  committedDaily: Money;
+  spend: {
+    peakhour: Money;
+    /** What the ad accounts spent beyond Peakhour's campaigns; absent (never 0) when no channel's account could be read. */
+    outside: Money;
+    /** ESTIMATED from the running campaigns' daily budgets. */
+    today: { amount: Money; estimated: true };
+    soFar: Money;
+    /** Channels whose account spend is not in `outside`. */
+    notCounted: Array<{ platform: string; reason: "unsupported" | "no_reading_yet"; note: string }>;
+  };
+  businessType: { value: BusinessType; basis: string[]; default: boolean };
+  /** A ceiling Peakhour proposes from the business's own history; never applied by itself. */
+  ceilingProposal?: { amount: Money; basis: string[]; proposedAt: string };
+}
+
+/** GH-D1: one "Do next" item (mirror of `DoNextItem`). Already ranked by `score`; at most five. */
+export interface DoNextItem {
+  id: string;
+  kind: "approval" | "deadline" | "fix" | "idea";
+  title: string;
+  /** One plain sentence with the numbers. */
+  why: string;
+  valueAtStake: { amount: number; currency: string; basis: string } | null;
+  deadline: string | null;
+  target: { type: "decision" | "stock" | "tracking" | "plan"; id?: string };
+  score: number;
+}
+
 export interface HomeResponse {
   /** The window the figures cover, on the business clock; `to` is exclusive. */
   window: { key: HomeWindowKey; from: string; to: string; days: number; compare: HomeCompare };
@@ -218,6 +279,8 @@ export interface HomeResponse {
     spentThisMonth: Money;
     monthlyCeiling: Money;
     daysLeft: number;
+    /** GH-LIMITS: absent when it could not be read (an older api, or a failed read); the figures above stand. */
+    limits?: HomeLimits;
     series?: { daysInMonth: number; points: HomeSpendPoint[]; ideal: HomeSpendPoint[]; missingDays: number[] };
   };
   waterfall: Array<{ key: string; label: string; figure: Figure }>;
@@ -227,6 +290,8 @@ export interface HomeResponse {
   feed: Array<{ at: string; kind: HomeFeedKind; title: string; detail?: string; decisionId?: string }>;
   /** PL-2: every active or scheduled goal with this month's outcomes, and their total (absent with the reason when they count different things). */
   goals: { items: HomeGoal[]; monthSoFar: Figure };
+  /** GH-D1: what to do first, ranked (at most 5). Optional so a page still reads an older api. */
+  doNext?: DoNextItem[];
 }
 
 // -- Decisions (H2 reads, C5 acts) ------------------------------------------------------
@@ -243,7 +308,9 @@ export type DecisionKind =
   | "mandate_change"
   | "channel_add"
   /** An optimizer proposal that changes no platform setting: never spends. */
-  | "content_adjustment";
+  | "content_adjustment"
+  /** GH-C: a test resolved `held`: keep the winning version and end the loser. A person decides it below L3. */
+  | "experiment_winner";
 
 export type DecisionStatus =
   | "proposed"
@@ -810,6 +877,7 @@ export function rangeQuery(window: HomeWindowKey, range?: WindowRange): string {
 }
 
 export const growthV2Api = {
+  homeRules: () => api.get<HomeRulesResponse>(`${BASE}/home/rules`),
   home: (window: HomeWindowKey = "7d", compare: HomeCompare = "last_period", range?: WindowRange) =>
     api.get<HomeResponse>(`${BASE}/home?window=${window}&compare=${compare}${rangeQuery(window, range)}`),
   decisions: (queue: DecisionQueue, opts: { cursor?: string; limit?: number } = {}) => {
@@ -938,6 +1006,19 @@ export function growthV2HomeQuery(businessId: string | undefined, window: HomeWi
     // Changing the window keeps the last one on screen until the next arrives, instead of collapsing to a skeleton.
     // ★Only for the same business: another business's figures must never stand in for this one's.
     placeholderData: sameBusiness(businessId),
+  });
+}
+
+/** The rules behind the automatic actions. Read only; a failed read leaves the card out and says so, it never blocks the page. */
+export function useGrowthV2HomeRules() {
+  const { business } = useAuth();
+  const businessId = business?._id;
+  return useQuery({
+    queryKey: key(businessId, "home-rules"),
+    queryFn: () => growthV2Api.homeRules(),
+    enabled: !!businessId,
+    staleTime: 5 * 60_000,
+    retry: false,
   });
 }
 

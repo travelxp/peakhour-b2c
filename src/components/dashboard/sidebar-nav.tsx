@@ -22,6 +22,7 @@ import { activeSubHref } from "@/lib/growth-v2-nav";
 import { isPillarActive, navBadgeCount, pageSubs, type NavBadgeKey, type NavGroup, type NavSub } from "@/lib/dashboard-nav";
 import { useConnectedProviders } from "@/hooks/use-connected-providers";
 import { useNeedsYou } from "@/hooks/use-needs-you";
+import { useGrowthSetupLeft } from "@/hooks/use-growth-setup";
 import { useMyTickets } from "@/hooks/use-feedback";
 import { useRunningJobCount } from "@/hooks/use-jobs";
 import type { NavIntentProps } from "@/hooks/use-nav-intent";
@@ -70,6 +71,7 @@ export const BADGE_DESCRIPTION: Partial<Record<NavBadgeKey, (n: number) => strin
   studio: (n) => `${n} ${n === 1 ? "preview is" : "previews are"} waiting in Studio`,
   growth: (n) => `${n} ${n === 1 ? "decision is" : "decisions are"} waiting on you`,
   "growth-decisions": (n) => `${n} ${n === 1 ? "decision is" : "decisions are"} waiting on you`,
+  "growth-setup": (n) => `${n} ${n === 1 ? "step is" : "steps are"} left before Growth runs properly`,
 };
 
 /** A count that comes from the merged Needs you read (inbox, leads, content, studio, growth). */
@@ -78,6 +80,13 @@ function NeedsBadge({ badge }: { badge: NavBadgeKey }) {
   const count = navBadgeCount(badge, needs);
   if (!count) return null;
   return <NavCountBadge count={count} description={BADGE_DESCRIPTION[badge]?.(count) ?? `${count} waiting`} />;
+}
+
+/** GH-home: the Get started count, from the rules the nav already reads. Hidden while unknown and once every step is done. */
+function GrowthSetupBadge() {
+  const left = useGrowthSetupLeft();
+  if (!left) return null;
+  return <NavCountBadge count={left} description={BADGE_DESCRIPTION["growth-setup"]?.(left) ?? `${left} steps left`} />;
 }
 
 /** Badge showing count of open tickets: fetches lazily. */
@@ -111,6 +120,8 @@ function renderBadge(key: NavBadgeKey) {
       return <RunningJobsBadge />;
     case "open-tickets":
       return <OpenTicketBadge />;
+    case "growth-setup":
+      return <GrowthSetupBadge />;
     case "studio-shortlist":
       return <StudioShortlistBadgeLazy Badge={NavCountBadge} />;
     default:
