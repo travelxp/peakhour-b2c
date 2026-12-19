@@ -325,6 +325,11 @@ export const SUB_COPY: Record<string, NavCopy> = {
     description: "Cash-on-delivery orders on hold, recent ones, and their settings.",
     aliases: ["Orders", "COD", "Cash on delivery"],
   },
+  "/dashboard/commerce/rails": {
+    label: "Smart rails",
+    description: "Product shelves Peakhour keeps fresh on your store, and how they do.",
+    aliases: ["Recommendations", "Product rails"],
+  },
   "/dashboard/commerce/reviews": {
     label: "Product reviews",
     description: "Reviews of your products to read, answer and show off.",

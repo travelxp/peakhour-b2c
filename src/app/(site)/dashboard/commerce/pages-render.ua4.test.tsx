@@ -50,6 +50,7 @@ const pages = {
   "/dashboard/commerce/pricing": (await import("./pricing/page")).default,
   "/dashboard/commerce/offers": (await import("./offers/page")).default,
   "/dashboard/commerce/orders": (await import("./orders/page")).default,
+  "/dashboard/commerce/rails": (await import("./rails/page")).default,
   "/dashboard/commerce/reviews": (await import("./reviews/page")).default,
   "/dashboard/commerce/assistant": (await import("./assistant/page")).default,
   "/dashboard/commerce/carts": (await import("./carts/page")).default,
