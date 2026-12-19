@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "@/lib/api";
-import { composeFailure, conflictLine, previewFromError, seenConflictIds, type ComposeConflicts } from "@/lib/api/commerce-offers-compose";
+import { blockersFailure, composeFailure, conflictLine, offerSentences, previewFromError, quoteLapsed, quoteNotHonoured, seenConflictIds, type ComposeConflicts, type ComposePreview } from "@/lib/api/commerce-offers-compose";
 import { salesProfitWords } from "@/lib/api/commerce-offers";
 
 const money = (m: number, c: string | null) => `${c ?? ""}${(m / 100).toFixed(2)}`;
@@ -49,5 +49,42 @@ describe("the composer's sentences", () => {
     expect(previewFromError(new ApiError("PREVIEW_CHANGED", "m", 409, undefined, { preview, refine }))).toEqual({ preview, refine });
     expect(previewFromError(new ApiError("CONFLICT_CHANGED", "m", 409))).toBeNull();
     expect(previewFromError(new ApiError("OTHER", "m", 409, undefined, { preview, refine }))).toBeNull();
+  });
+});
+
+describe("CM-OFFERS review round 2 sentences", () => {
+  it("a 403 uses the api's own sentence", () => {
+    expect(composeFailure(new ApiError("NOT_AUTHORISED", "Only an owner or admin can approve an offer.", 403))).toBe("Only an owner or admin can approve an offer.");
+    expect(composeFailure(new ApiError("X", "", 403))).toBe("You do not have permission to do that.");
+  });
+  it("the end date comes from the caller's shared date helper, never the browser's", () => {
+    const item = { id: "d1", title: "Winter sale", method: "code" as const, endsAt: "2026-12-31T10:00:00Z", scope: "whole_order" as const, combines: null };
+    expect(conflictLine(item, () => "31 Dec")).toContain("code, ends 31 Dec");
+    expect(conflictLine(item)).not.toContain("ends");
+  });
+  it("the offer's sentences are the api's, with a plain fallback", () => {
+    const p = { title: "T", depthPercent: 20, window: { read: "Fri to Sun" }, lines: { what: "W", windowLine: "Starts now", capLine: "No cap" }, whereShown: { label: null, lines: ["a"] } } as unknown as ComposePreview;
+    expect(offerSentences(p)).toEqual({ what: "W", window: "Starts now", cap: "No cap", where: ["a"] });
+    expect(offerSentences({ title: "T", depthPercent: 20, window: { read: "Fri" } } as unknown as ComposePreview)).toEqual({ what: "T: 20% off", window: "Fri", cap: null, where: [] });
+  });
+  it("blockers: NOT_SUPPORTED has no retry, anything else does", () => {
+    expect(blockersFailure(new ApiError("NOT_SUPPORTED", "x", 409)).retry).toBe(false);
+    expect(blockersFailure(new Error("x")).retry).toBe(true);
+  });
+  it("a quote lapses at its expiry; QUOTE_NOT_HONOURED is recognised", () => {
+    expect(quoteLapsed({ peaks: 1, free: false, token: "t", expiresAt: 100 }, 100)).toBe(true);
+    expect(quoteLapsed({ peaks: 1, free: false, token: "t", expiresAt: 101 }, 100)).toBe(false);
+    expect(quoteLapsed({ peaks: 1, free: false, token: "t", expiresAt: null }, 100)).toBe(false);
+    expect(quoteNotHonoured(new ApiError("QUOTE_NOT_HONOURED", "m", 409))).toBe(true);
+    expect(quoteNotHonoured(new Error("x"))).toBe(false);
+  });
+  it("says so when an order was shared with another offer", () => {
+    const w = salesProfitWords({ salesMinor: 100, profitMinor: 50, profitFeesIncluded: true, profitUnknownReason: null, currency: "INR", overlapsOtherOffers: true }, (m) => String(m));
+    expect(w.overlapNote).toContain("overlaps");
+    expect(salesProfitWords({ salesMinor: 100, profitMinor: 50, profitFeesIncluded: true, profitUnknownReason: null, currency: "INR" }, (m) => String(m))).not.toHaveProperty("overlapNote");
+  });
+  it("profit has words for the two reasons that had none", () => {
+    expect(salesProfitWords({ ...base, profitMinor: null, profitUnknownReason: "too_many_orders" }, money).profitNote).toBeTruthy();
+    expect(salesProfitWords({ ...base, profitMinor: null, profitUnknownReason: "not_measured" }, money).profitNote).toBeTruthy();
   });
 });

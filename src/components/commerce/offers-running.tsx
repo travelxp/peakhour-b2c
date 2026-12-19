@@ -178,6 +178,7 @@ function Totals({ offer }: { offer: RunningOffer }) {
         <dt className="text-micro text-muted-foreground">Profit after discount</dt>
         <dd className="font-semibold">{sp.profit}</dd>
         {sp.profitNote && <dd className="text-micro font-normal text-muted-foreground">{sp.profitNote}</dd>}
+        {sp.overlapNote && <dd data-slot="offer-overlap" className="text-micro font-normal text-muted-foreground">{sp.overlapNote}</dd>}
       </div>
     </dl>
   );

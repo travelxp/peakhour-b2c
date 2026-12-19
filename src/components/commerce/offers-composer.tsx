@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -9,9 +9,10 @@ import { PriceButton } from "@/components/console/price-button";
 import { LoadingState } from "@/components/console/page-states";
 import { useCommerceAccess } from "@/hooks/use-can-decide-prices";
 import { useCommerceMoney } from "@/hooks/use-commerce-money";
-import { useComposeAbandon, useComposeApprove, useComposeBlockers, useComposeRefine, useComposeTurn } from "@/hooks/use-commerce-offers";
+import { useComposeAbandon, useComposeApprove, useComposeBlockers, useComposeRefine, useComposeRequote, useComposeTurn, useOffers } from "@/hooks/use-commerce-offers";
+import { useOfferDate } from "@/components/commerce/offers-running";
 import { DECIDER_REASON } from "@/lib/commerce-decide";
-import { composeFailure, conflictLine, previewFromError, seenConflictIds, type ComposeAnswer, type ComposePreview, type ComposeRefine } from "@/lib/api/commerce-offers-compose";
+import { blockersFailure, composeFailure, conflictLine, offerSentences, previewFromError, quoteLapsed, quoteNotHonoured, seenConflictIds, type ComposeAnswer, type ComposePreview, type ComposeRefine } from "@/lib/api/commerce-offers-compose";
 
 export const COMPOSER_INTRO = "Say what to discount, by how much and for how long. For example: 20% off winter coats this weekend, keep a 25% margin.";
 export const COMPOSER_FREE_LINE = "Showing you the offer is free. You pay only when you approve it, and the price is shown first.";
@@ -19,27 +20,55 @@ export const COMPOSER_FREE_LINE = "Showing you the offer is free. You pay only w
 /** Offers › Describe your own: type an offer, see it checked against your margin and your store's other discounts, then approve it. */
 export function OfferComposer() {
   const blockers = useComposeBlockers();
-  if (blockers.isPending) return <LoadingState shape="list" label="Checking your store" />;
-  if (blockers.data && !blockers.data.canDescribe) {
+  // a disabled query (no business yet) stays pending forever, so loading is shown only while it is really fetching
+  if (blockers.isPending && blockers.fetchStatus !== "idle") return <LoadingState shape="list" label="Checking your store" />;
+  if (blockers.isError) {
+    const f = blockersFailure(blockers.error);
     return (
-      <section data-slot="composer-blocked" className="flex flex-col gap-2 rounded-lg border bg-muted/40 px-4 py-3 text-sm">
-        <b>You can&apos;t describe an offer yet</b>
-        <ul className="list-disc pl-5">{blockers.data.blockers.filter((b) => b.code !== "check_failed").map((b) => <li key={b.code}>{b.sentence}</li>)}</ul>
-        {blockers.data.checkFailed && <p>We could not check everything just now. Try again in a moment.</p>}
+      <section data-slot="composer-error" role="alert" className="flex flex-col items-start gap-2 rounded-lg border bg-muted/40 px-4 py-3 text-sm">
+        <b>{f.retry ? "We could not check your store" : "You can't describe an offer here"}</b>
+        <p>{f.sentence}</p>
+        {f.retry && <Button variant="outline" size="sm" onClick={() => void blockers.refetch()} disabled={blockers.isFetching}>{blockers.isFetching ? "Checking…" : "Try again"}</Button>}
       </section>
     );
   }
+  if (blockers.data && !blockers.data.canDescribe) {
+    const real = blockers.data.blockers.filter((b) => b.code !== "check_failed");
+    const failed = blockers.data.checkFailed === true || real.length !== blockers.data.blockers.length;
+    return (
+      <section data-slot={real.length === 0 ? "composer-retry" : "composer-blocked"} className="flex flex-col items-start gap-2 rounded-lg border bg-muted/40 px-4 py-3 text-sm">
+        <b>{real.length === 0 ? "We could not check everything just now" : "You can't describe an offer yet"}</b>
+        {real.length > 0 && <ul className="list-disc pl-5">{real.map((b) => <li key={b.code}>{b.sentence}</li>)}</ul>}
+        {failed && <p>{real.length === 0 ? "Nothing is wrong that we know of. Try again in a moment." : "We could not check everything just now. Try again in a moment."}</p>}
+        {failed && <Button variant="outline" size="sm" onClick={() => void blockers.refetch()} disabled={blockers.isFetching}>{blockers.isFetching ? "Checking…" : "Try again"}</Button>}
+      </section>
+    );
+  }
+  if (!blockers.data) return null;
   return <ComposerBody />;
 }
 
 function ComposerBody() {
   const turn = useComposeTurn();
   const refine = useComposeRefine();
+  const requote = useComposeRequote();
   const abandon = useComposeAbandon();
   const access = useCommerceAccess();
   const [text, setText] = useState("");
   const [answer, setAnswer] = useState<ComposeAnswer | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // the open session, for the best-effort close when the merchant leaves; an approved or abandoned one is cleared
+  const openId = useRef<string | null>(null);
+  const abandonRef = useRef(abandon.mutate);
+  const sessionNow = answer ? answer.sessionId : null;
+  useEffect(() => {
+    openId.current = sessionNow;
+    abandonRef.current = abandon.mutate;
+  });
+  useEffect(() => () => {
+    if (openId.current) abandonRef.current({ sessionId: openId.current });
+  }, []);
 
   const locked = !access.canAct;
   const run = (input: { sessionId?: string; text?: string; pick?: string }) => {
@@ -48,8 +77,13 @@ function ComposerBody() {
   };
   const start = () => {
     if (text.trim() === "") return;
-    // an answer to a question belongs to the open session; a fresh sentence starts a new offer
-    run({ ...(answer && answer.kind === "ask" ? { sessionId: answer.sessionId } : {}), text: text.trim() });
+    // an answer to a question belongs to the open session; a fresh sentence starts a new offer, so the one still open is closed first
+    if (answer && answer.kind === "ask") {
+      run({ sessionId: answer.sessionId, text: text.trim() });
+      return;
+    }
+    if (answer) abandon.mutate({ sessionId: answer.sessionId });
+    run({ text: text.trim() });
   };
   const reset = () => {
     if (answer) abandon.mutate({ sessionId: answer.sessionId });
@@ -87,12 +121,17 @@ function ComposerBody() {
           preview={answer.preview}
           refine={answer.refine}
           notes={answer.notes}
-          busy={refine.isPending}
+          busy={refine.isPending || requote.isPending}
+          requoting={requote.isPending}
+          onRequote={(done) => {
+            setError(null);
+            requote.mutate({ sessionId: answer.sessionId }, { onSuccess: (a) => { setAnswer(a.kind === "preview" && answer.notes ? { ...a, notes: answer.notes } : a); done?.(a.kind === "preview"); }, onError: (e) => setError(composeFailure(e)) });
+          }}
           onRefine={(input) => {
             setError(null);
             refine.mutate({ sessionId: answer.sessionId, ...input }, { onSuccess: setAnswer, onError: (e) => setError(composeFailure(e)) });
           }}
-          onChanged={(p, r) => setAnswer({ kind: "preview", sessionId: p.sessionId, preview: p, refine: r })}
+          onChanged={(p, r) => setAnswer({ kind: "preview", sessionId: p.sessionId, preview: p, refine: r, ...(answer.notes ? { notes: answer.notes } : {}) })}
           onDone={() => {
             setAnswer(null);
             setText("");
@@ -103,7 +142,7 @@ function ComposerBody() {
   );
 }
 
-function PreviewCard({ preview, refine, notes, busy, onRefine, onChanged, onDone }: { preview: ComposePreview; refine: ComposeRefine; notes?: string[] | undefined; busy: boolean; onRefine: (i: { depthPercent?: number; durationHours?: number; excludeProductIds?: string[]; restoreProductIds?: string[] }) => void; onChanged: (p: ComposePreview, r: ComposeRefine) => void; onDone: () => void }) {
+function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRefine, onChanged, onDone }: { preview: ComposePreview; refine: ComposeRefine; notes?: string[] | undefined; busy: boolean; requoting: boolean; onRequote: (done?: (ok: boolean) => void) => void; onRefine: (i: { depthPercent?: number; durationHours?: number; excludeProductIds?: string[]; restoreProductIds?: string[] }) => void; onChanged: (p: ComposePreview, r: ComposeRefine) => void; onDone: () => void }) {
   const money = useCommerceMoney();
   const access = useCommerceAccess();
   const approve = useComposeApprove();
@@ -113,6 +152,21 @@ function PreviewCard({ preview, refine, notes, busy, onRefine, onChanged, onDone
   const priced = typeof price.peaks === "number";
   const floor = preview.limits?.lowestMarginPct;
   const conflicts = preview.shopifyConflicts;
+  const said = offerSentences(preview);
+  const timezone = useOffers().data?.timezone ?? null;
+  const endsOn = useOfferDate(timezone);
+
+  // the signed price lapses (15 minutes): the card says so and offers a fresh one, instead of leaving an Approve that can only fail
+  const [now, setNow] = useState(() => Date.now());
+  const expiresAt = price.expiresAt;
+  useEffect(() => {
+    if (typeof expiresAt !== "number") return;
+    const left = expiresAt - Date.now();
+    if (left <= 0) return;
+    const t = setTimeout(() => setNow(Date.now()), Math.min(left, 2_147_000_000) + 50);
+    return () => clearTimeout(t);
+  }, [expiresAt]);
+  const lapsed = quoteLapsed(price, now);
 
   const go = () => {
     setError(null);
@@ -126,6 +180,12 @@ function PreviewCard({ preview, refine, notes, busy, onRefine, onChanged, onDone
         },
         onError: (e) => {
           setConfirming(false);
+          // the price was lapsed or not honoured: nothing was charged, so ask for a fresh price (no change of the offer is used) and say so once it is here
+          if (quoteNotHonoured(e)) {
+            setError(null);
+            onRequote((ok) => setError(ok ? "The price you saw had lapsed, so nothing was charged. The price shown now is fresh. Approve again if you are happy with it." : null));
+            return;
+          }
           // the numbers or the clashes changed: show the new preview, nothing was saved or charged
           const changed = previewFromError(e);
           if (changed) onChanged(changed.preview, changed.refine);
@@ -140,7 +200,9 @@ function PreviewCard({ preview, refine, notes, busy, onRefine, onChanged, onDone
       <header>
         <h3 className="font-display text-[0.9375rem] font-semibold">{preview.title}</h3>
         <p className="text-sm text-muted-foreground">{preview.subtitle}</p>
-        <p className="text-sm"><b>{preview.depthPercent}% off</b>{preview.window.read ? ` · ${preview.window.read}` : ""}</p>
+        <p className="text-sm" data-slot="composer-what">{said.what}</p>
+        {said.window && <p className="text-sm text-muted-foreground">{said.window}</p>}
+        {said.cap && <p className="text-sm text-muted-foreground">{said.cap}</p>}
       </header>
 
       <div className="overflow-x-auto">
@@ -180,18 +242,31 @@ function PreviewCard({ preview, refine, notes, busy, onRefine, onChanged, onDone
         {conflicts?.state === "checked" && conflicts.items.length === 0 && <p className="text-muted-foreground">None of your store&apos;s discounts overlap this offer.</p>}
         {conflicts?.state === "checked" && conflicts.items.length > 0 && (
           <ul className="list-disc pl-5">
-            {conflicts.items.map((i) => <li key={i.id}>{conflictLine(i)}</li>)}
+            {conflicts.items.map((i) => <li key={i.id}>{conflictLine(i, endsOn)}</li>)}
             {conflicts.more ? <li>And {conflicts.more} more.</li> : null}
           </ul>
         )}
         {(!conflicts || conflicts.state === "not_checked") && <p className="text-muted-foreground">We could not read your store&apos;s discounts just now, so overlaps are not checked.</p>}
       </div>
 
-      <RefineControls refine={refine} preview={preview} busy={busy} onRefine={onRefine} />
+      {said.where.length > 0 && (
+        <details className="text-sm" data-slot="composer-where">
+          <summary>Where shoppers see it</summary>
+          <ul className="list-disc pl-5">{said.where.map((w) => <li key={w}>{w}</li>)}</ul>
+        </details>
+      )}
+
+      <RefineControls refine={refine} preview={preview} busy={busy} onRefine={(i) => { setError(null); onRefine(i); }} />
 
       {error && <p role="alert" className="text-sm text-destructive-on-tint">{error}</p>}
+      {lapsed && (
+        <p role="status" data-slot="composer-lapsed" className="flex flex-wrap items-center gap-2 text-sm">
+          <span>The price shown has lapsed. Get a fresh one before you approve. It is free and does not use up a change.</span>
+          <Button size="sm" variant="outline" onClick={() => { setError(null); onRequote(); }} disabled={requoting}>{requoting ? "Updating…" : "Get a fresh price"}</Button>
+        </p>
+      )}
       <div className="flex flex-wrap items-center gap-2">
-        <PriceButton price={priced ? price.peaks! : undefined} disabled={!access.canDecide || !priced || approve.isPending || busy} title={!access.canDecide ? DECIDER_REASON : !priced ? "There is no price for this just now, so it can't be approved." : undefined} onClick={() => setConfirming(true)}>
+        <PriceButton price={priced ? price.peaks! : undefined} disabled={!access.canDecide || !priced || lapsed || approve.isPending || busy} title={!access.canDecide ? DECIDER_REASON : !priced ? "There is no price for this just now, so it can't be approved." : undefined} onClick={() => setConfirming(true)}>
           {approve.isPending ? "Approving…" : "Approve offer"}
         </PriceButton>
         {!access.canDecide && <span className="text-micro text-muted-foreground">{DECIDER_REASON}</span>}
@@ -200,7 +275,7 @@ function PreviewCard({ preview, refine, notes, busy, onRefine, onChanged, onDone
         open={confirming}
         onOpenChange={setConfirming}
         title="Approve this offer?"
-        what={`${preview.title}: ${preview.depthPercent}% off ${preview.products.length} ${preview.products.length === 1 ? "product" : "products"}. It goes to your store as a discount once it is set up.`}
+        what={`${said.what}${said.cap ? ` ${said.cap}` : ""} It goes to your store as a discount once it is set up.`}
         where="On your Shopify store"
         stops={preview.window.read ?? "It ends on its own date, or when you stop it in Running."}
         cost={priced ? price.peaks! : undefined}

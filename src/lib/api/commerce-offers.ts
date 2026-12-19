@@ -20,6 +20,7 @@ export const offerPaths = {
   compose: `${COMMERCE}/offers/compose`,
   composeRefine: `${COMMERCE}/offers/compose/refine`,
   composeApprove: `${COMMERCE}/offers/compose/approve`,
+  composeRequote: `${COMMERCE}/offers/compose/requote`,
   composeAbandon: `${COMMERCE}/offers/compose/abandon`,
   reject: (id: string) => `${COMMERCE}/recommendations/${encodeURIComponent(id)}/reject`,
 } as const;
@@ -94,6 +95,8 @@ export interface RunningOffer {
   profitMinor?: number | null;
   /** True when a channel or payment fee is out of `profitMinor`; false means "before payment fees". */
   profitFeesIncluded?: boolean;
+  /** True when an order of this offer also carried another offer: its sales and profit are counted in full for both, so the figures overlap and must not be added up. */
+  overlapsOtherOffers?: boolean;
   profitUnknownReason?: "no_order_lines" | "no_cost" | "refunded_order" | "discount_unknown" | "fees_unknown" | "other_currency" | "too_many_orders" | "not_measured" | null;
 }
 
@@ -394,11 +397,12 @@ export const IDEAS_NOT_AVAILABLE = "Campaign ideas are not available right now."
  * "Before payment fees" is said whenever no channel or payment fee is inside the figure.
  */
 export function salesProfitWords(
-  o: Pick<RunningOffer, "salesMinor" | "profitMinor" | "profitFeesIncluded" | "profitUnknownReason" | "currency">,
+  o: Pick<RunningOffer, "salesMinor" | "profitMinor" | "profitFeesIncluded" | "profitUnknownReason" | "currency" | "overlapsOtherOffers">,
   money: (minor: number, currency: string | null) => string,
-): { sales: string; profit: string; profitNote: string | null } {
+): { sales: string; profit: string; profitNote: string | null; overlapNote?: string } {
   const sales = typeof o.salesMinor === "number" ? money(o.salesMinor, o.currency) : "Not known yet";
-  if (typeof o.profitMinor === "number") return { sales, profit: money(o.profitMinor, o.currency), profitNote: o.profitFeesIncluded ? null : "Before payment fees" };
+  const overlap = o.overlapsOtherOffers ? { overlapNote: "Some orders also carried another offer, so this overlaps with it. Do not add the offers up." } : {};
+  if (typeof o.profitMinor === "number") return { sales, profit: money(o.profitMinor, o.currency), profitNote: o.profitFeesIncluded ? null : "Before payment fees", ...overlap };
   const why: Record<string, string> = {
     no_cost: "Add what your products cost to see this",
     fees_unknown: "Your channel fees are not set up yet",
@@ -406,6 +410,8 @@ export function salesProfitWords(
     no_order_lines: "Some orders have no item detail yet",
     discount_unknown: "Some orders have no discount amount yet",
     other_currency: "Some orders are in another currency",
+    too_many_orders: "This offer has too many orders to add up here",
+    not_measured: "Not measured yet: some orders are not matched to this offer",
   };
-  return { sales, profit: "Not known yet", profitNote: (o.profitUnknownReason && why[o.profitUnknownReason]) || null };
+  return { sales, profit: "Not known yet", profitNote: (o.profitUnknownReason && why[o.profitUnknownReason]) || null, ...overlap };
 }

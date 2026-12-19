@@ -147,6 +147,14 @@ export function useComposeApprove() {
   });
 }
 
+/** A fresh preview, and so a fresh signed price, for the open offer. Free, and it uses none of the offer's changes. */
+export function useComposeRequote() {
+  const store = useActiveStore();
+  return useMutation<ComposeAnswer, Error, { sessionId: string }>({
+    mutationFn: (input) => api.post<ComposeAnswer>(store.path(offerPaths.composeRequote), input),
+  });
+}
+
 export function useComposeAbandon() {
   const store = useActiveStore();
   return useMutation<unknown, Error, { sessionId: string }>({
