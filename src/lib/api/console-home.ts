@@ -52,6 +52,8 @@ export interface NeedsYouWire {
   byPillar: Partial<Record<WirePillar, NeedsYouItemWire[]>>;
   groups?: NeedsYouGroupWire[];
   alsoWaiting: AlsoWaitingWire;
+  /** Rows on Content › Needs your OK (the queue's own total), when the api sends it. */
+  needsOkCount?: number;
   alsoWaitingReasons: Partial<Record<keyof AlsoWaitingWire, string>>;
   alsoWaitingAtLeast: Partial<Record<keyof AlsoWaitingWire, true>>;
   sources: { summary: boolean; attention: boolean; needsOk: boolean };

@@ -1,0 +1,84 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createRoot, type Root } from "react-dom/client";
+import { act } from "react";
+import { ChannelPreview, splitThread, type ChannelPreviewProps } from "./channel-preview";
+
+let container: HTMLDivElement;
+let root: Root;
+beforeEach(() => {
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+});
+
+const photo = (n: number) => ({ url: `https://cdn.example/${n}.jpg`, kind: "image" as const, alt: n === 1 ? "Hamper, front" : null });
+const base: ChannelPreviewProps = { channel: "instagram", accountName: "Table Story", text: "Order by 20 Dec.\n\n#ChristmasHamper #Gifts", media: [photo(1), photo(2), photo(3)], whenLabel: "Wed 2 Dec, 7:00 pm" };
+function show(p: Partial<ChannelPreviewProps>) {
+  act(() => root.render(<ChannelPreview {...base} {...p} />));
+  return container.querySelector<HTMLElement>("[data-slot=channel-preview]")!;
+}
+
+describe("ChannelPreview", () => {
+  it("draws Instagram the way Instagram shows it: picture first, name leading the caption, dots for a carousel, hashtags coloured", () => {
+    const el = show({});
+    expect(el.getAttribute("aria-label")).toBe("Instagram preview");
+    const kids = [...el.children];
+    expect(kids[1]!.querySelector("img")).not.toBeNull(); // the picture comes before the words
+    expect(el.textContent).toContain("1/3");
+    expect(el.querySelector("b")!.textContent).toBe("Table Story");
+    expect(el.querySelectorAll(".text-state-info-on-tint")).toHaveLength(2);
+  });
+  it("draws LinkedIn with the words before the picture, no dots needed for one photo, and plain header time", () => {
+    const el = show({ channel: "linkedin", media: [photo(1)] });
+    expect(el.getAttribute("aria-label")).toBe("LinkedIn preview");
+    const img = el.querySelector("img")!;
+    const words = el.querySelector("p")!;
+    expect(words.compareDocumentPosition(img) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(el.textContent).toContain("Wed 2 Dec, 7:00 pm");
+    expect(el.querySelectorAll("i")).toHaveLength(0);
+  });
+  it("shows a real, lazy, sized image with its alt text, and names an unnamed photo", () => {
+    const el = show({});
+    const img = el.querySelector("img")!;
+    expect(img.getAttribute("alt")).toBe("Hamper, front");
+    expect(img.getAttribute("loading")).toBe("lazy");
+    expect(img.getAttribute("width")).toBeTruthy();
+    expect(img.parentElement!.className).toContain("aspect-square");
+  });
+  it("marks a video as a Reel with its length, in the portrait shape", () => {
+    const el = show({ media: [{ url: "https://cdn.example/r.mp4", kind: "video", alt: null, durationSec: 24 }] });
+    expect(el.querySelector("video")!.getAttribute("aria-label")).toBe("Video for Instagram");
+    expect(el.textContent).toContain("▶ Reel 0:24");
+    expect(el.querySelector("video")!.parentElement!.className).toContain("aspect-[4/5]");
+  });
+  it("shows a link card where the app has one, and none where it doesn't", () => {
+    const link = { url: "https://tablestory.in/joseph", domain: "tablestory.in", title: "Meet Joseph" };
+    expect(show({ channel: "facebook", link }).textContent).toContain("Meet Joseph");
+    expect(show({ channel: "instagram", link }).textContent).not.toContain("Meet Joseph");
+  });
+  it("splits long X text into numbered parts", () => {
+    const text = Array.from({ length: 60 }, (_, i) => `word${i}`).join(" ");
+    const el = show({ channel: "x", text, media: [] });
+    expect(el.textContent).toContain("1/2");
+    expect(el.textContent).toContain("2/2");
+    expect(splitThread("short", 280)).toEqual(["short"]);
+    expect(splitThread(text, 280).every((p) => p.length <= 280)).toBe(true);
+  });
+  it("falls back to a plain card for a channel it has no style for", () => {
+    const el = show({ channel: "mastodon", text: "Hello #there", media: [photo(1)] });
+    expect(el.getAttribute("data-channel")).toBe("mastodon");
+    expect(el.getAttribute("aria-label")).toBe("mastodon preview");
+    expect(el.querySelector("img")).not.toBeNull();
+    expect(el.textContent).toContain("Hello #there");
+    expect(el.querySelector(".text-state-info-on-tint")).toBeNull();
+  });
+  it("shows the first comment where the app has one", () => {
+    expect(show({ firstComment: "Link: tablestory.in" }).textContent).toContain("First comment: Link: tablestory.in");
+    expect(show({ channel: "x", firstComment: "Link: tablestory.in", media: [] }).textContent).not.toContain("First comment");
+  });
+});
