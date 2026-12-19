@@ -204,8 +204,10 @@ describe("an improvement and a question", () => {
     h.api.match.mockResolvedValue({ knownIssue: null, answer: { text: "Yes. Go to Settings › Preferences.", sourceLabel: "Settings guide" } });
     await open({ kind: "question" });
     await type("Can my manager get the Monday email too?");
+    // typing alone never asks: the answer is a model call, asked once when the person moves on
+    await act(async () => void (await vi.advanceTimersByTimeAsync(5000)));
     expect(h.api.match).not.toHaveBeenCalled();
-    await act(async () => void (await vi.advanceTimersByTimeAsync(650)));
+    await click(btn("Continue"));
     await flush();
     expect(h.api.match).toHaveBeenCalledWith({ category: "question", description: "Can my manager get the Monday email too?", module: "commerce" });
     expect(text()).toContain("Peakhour's answer · free");
@@ -221,7 +223,7 @@ describe("an improvement and a question", () => {
     h.api.match.mockResolvedValue({ knownIssue: null, answer: { text: "Yes." } });
     await open({ kind: "question" });
     await type("Can my manager get the Monday email too?");
-    await act(async () => void (await vi.advanceTimersByTimeAsync(650)));
+    await click(btn("Continue"));
     await flush();
     await click(btn("Send to the team anyway"));
     expect(text()).not.toContain("Peakhour's answer");
@@ -237,7 +239,9 @@ describe("an improvement and a question", () => {
     await open({ kind: "question" });
     await type("Can my manager get the Monday email too?");
     expect(text()).not.toContain("Peakhour is looking");
-    await act(async () => void (await vi.advanceTimersByTimeAsync(650)));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(5000)));
+    expect(h.api.match).not.toHaveBeenCalled();
+    await click(btn("Continue"));
     expect(h.api.match).toHaveBeenCalledTimes(1);
     expect(text()).toContain("Peakhour is looking…");
     expect(body().querySelector('[role="status"]')?.textContent).toContain("Peakhour is looking…");
@@ -253,13 +257,13 @@ describe("an improvement and a question", () => {
     h.api.match.mockResolvedValueOnce({ knownIssue: null, answer: null });
     await open({ kind: "question" });
     await type("Can my manager get the Monday email too?");
-    await act(async () => void (await vi.advanceTimersByTimeAsync(650)));
+    await click(btn("Continue"));
     await flush();
     expect(text()).not.toContain("Peakhour is looking");
     expect(text()).not.toContain("Peakhour's answer");
     h.api.match.mockRejectedValueOnce(new Error("down"));
     await type("Can my manager get the Monday email too, please?");
-    await act(async () => void (await vi.advanceTimersByTimeAsync(650)));
+    await click(btn("Continue"));
     await flush();
     expect(text()).not.toContain("Peakhour is looking");
     expect(text()).not.toContain("Peakhour's answer");
@@ -283,7 +287,7 @@ describe("an improvement and a question", () => {
     h.api.match.mockResolvedValue({ knownIssue: null, answer: { text: "Yes." } });
     await open({ kind: "question" });
     await type("Can my manager get the Monday email too?");
-    await act(async () => void (await vi.advanceTimersByTimeAsync(650)));
+    await click(btn("Continue"));
     await flush();
     await click(btn("Send to the team anyway"));
     await click(btn(/^Send/));
@@ -295,7 +299,7 @@ describe("an improvement and a question", () => {
     h.api.match.mockResolvedValue({ knownIssue: null, answer: null });
     await open({ kind: "question" });
     await type("Can my manager get the Monday email too?");
-    await act(async () => void (await vi.advanceTimersByTimeAsync(650)));
+    await click(btn("Continue"));
     await flush();
     await click(btn(/^Send/));
     expect(h.api.create.mock.calls[0]![0].answerShown).toBeUndefined();
@@ -306,11 +310,15 @@ describe("an improvement and a question", () => {
     h.api.match.mockResolvedValueOnce({ knownIssue: null, answer: { text: "Yes." } });
     await open({ kind: "question" });
     await type("Can my manager get the Monday email too?");
-    await act(async () => void (await vi.advanceTimersByTimeAsync(650)));
+    await click(btn("Continue"));
     await flush();
     expect(text()).toContain("Peakhour's answer · free");
-    h.api.match.mockReturnValue(new Promise(() => undefined));
+    h.api.match.mockResolvedValue({ knownIssue: null, answer: null });
     await type("Can my manager get the Monday email too, and the Friday one?");
+    // the old answer is gone with the old text: Continue asks again for the new one
+    expect(text()).not.toContain("Peakhour's answer");
+    await click(btn("Continue"));
+    await flush();
     await click(btn(/^Send/));
     expect(h.api.create.mock.calls[0]![0].answerShown).toBeUndefined();
   });

@@ -73,8 +73,10 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
   const [removed, setRemoved] = useState<ReadonlySet<ContextRow["id"]>>(new Set());
   const [match, setMatch] = useState<{ text: string; result: MatchResult } | null>(null);
   const [answerHidden, setAnswerHidden] = useState(false);
-  /** A question's free answer is being fetched (after the debounce): the "Peakhour is looking…" line. */
+  /** A question's free answer is being fetched (after Continue): the "Peakhour is looking…" line. */
   const [looking, setLooking] = useState(false);
+  /** The question text Peakhour was last asked about (once, when the person moves on from the question; never while they type). */
+  const [asked, setAsked] = useState("");
   const [knownHidden, setKnownHidden] = useState(false);
   const [done, setDone] = useState<{ created: CreatedTicket; added?: string } | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
@@ -103,6 +105,7 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
     setRemoved(new Set());
     setMatch(null);
     setLooking(false);
+    setAsked("");
     setAnswerHidden(false);
     setKnownHidden(false);
     lastMatched.current = "";
@@ -141,37 +144,45 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
     if (step === 3) headingRef.current?.focus();
   }, [step]);
 
-  // A free answer (question) or a known problem (bug): asked once for each distinct text, 600 ms after typing stops.
+  // A known problem (bug): the look-up reads titles only, no model, so it runs by itself 600 ms after typing stops. A question's answer is a model call: it is NOT asked while the
+  // person types, only once when they move on (Continue, below).
   useEffect(() => {
-    if (step !== 2 || kind === "idea") return;
+    if (step !== 2 || kind !== "bug") return;
     const t = text.trim();
     if (t.length < MATCH_MIN_CHARS || t === lastMatched.current) return;
     let stale = false;
     const timer = setTimeout(() => {
       lastMatched.current = t;
-      // only a question waits on Peakhour's answer; a problem's known-issue look-up is quick and shows nothing while it runs
-      if (kind === "question") setLooking(true);
       supportApi
         .match({ category: KIND_COPY[kind].category, description: t, module: ctx.module })
         .then((result) => {
           if (stale) return;
           setMatch({ text: t, result });
-          setAnswerHidden(false);
           setKnownHidden(false);
-          setLooking(false);
         })
         .catch(() => {
-          if (stale) return;
-          setMatch(null);
-          setLooking(false);
+          if (!stale) setMatch(null);
         });
     }, MATCH_DEBOUNCE_MS);
     return () => {
       stale = true;
       clearTimeout(timer);
-      setLooking(false);
     };
   }, [step, kind, text, ctx.module]);
+
+  /** Peakhour's free answer to the question, asked once for this text. */
+  const lookUp = (t: string) => {
+    setAsked(t);
+    setLooking(true);
+    supportApi
+      .match({ category: KIND_COPY.question.category, description: t, module: ctx.module })
+      .then((result) => {
+        setMatch({ text: t, result });
+        setAnswerHidden(false);
+      })
+      .catch(() => setMatch(null))
+      .finally(() => setLooking(false));
+  };
 
   const lastError = useMemo(
     () => (kind === "bug" ? resolveLastError(request.error, lastFailedRequest()) : undefined),
@@ -271,6 +282,7 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
       setText(saved?.text ?? "");
       setBlocking(saved?.blocking ?? "no");
       lastMatched.current = "";
+      setAsked("");
       setMatch(null);
     }
     setKind(k);
@@ -289,6 +301,8 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
   const showKnown = kind === "bug" && match?.result.knownIssue && !knownHidden && match.text === trimmed;
   const waiting = filesState.busy;
   const canSend = trimmed.length > 0 && !waiting && filesState.failed === 0 && !create.isPending;
+  /** A question long enough to be worth an answer, not yet looked up: the button says Continue and the answer is fetched once. */
+  const needsLook = kind === "question" && trimmed.length >= MATCH_MIN_CHARS && asked !== trimmed;
   const title = step === 1 ? "How can we help?" : step === 3 ? "Thanks" : copy.title;
   const email = maskEmail(user?.email);
   const openCount = summary.data?.open;
@@ -343,7 +357,9 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
             className="flex flex-col gap-3.5"
             onSubmit={(e) => {
               e.preventDefault();
-              if (canSend) send();
+              if (!canSend || looking) return;
+              if (needsLook) lookUp(trimmed);
+              else send();
             }}
           >
             <div className="grid gap-1.5">
@@ -477,8 +493,10 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
               <Button type="button" variant="ghost" onClick={() => setStep(1)}>
                 Back
               </Button>
-              <Button type="submit" disabled={!canSend}>
-                {create.isPending ? (
+              <Button type="submit" disabled={!canSend || looking}>
+                {needsLook ? (
+                  "Continue"
+                ) : create.isPending ? (
                   <>
                     <Loader2 aria-hidden className="mr-1.5 size-4 animate-spin" />
                     Sending…
