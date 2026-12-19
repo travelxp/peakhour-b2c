@@ -181,6 +181,8 @@ export const OUTCOME_UNIT: Record<OutcomeKind, { one: string; many: string }> = 
   calls: { one: "call", many: "calls" },
   store_visits: { one: "store visit", many: "store visits" },
   app_installs: { one: "install", many: "installs" },
+  awareness: { one: "person reached", many: "people reached" },
+  traffic: { one: "visit", many: "visits" },
 };
 
 /** The unit for a kind, or a neutral one when the mandate is not known. */
