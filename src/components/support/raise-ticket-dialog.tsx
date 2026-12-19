@@ -76,6 +76,8 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
   const [knownHidden, setKnownHidden] = useState(false);
   const [done, setDone] = useState<{ created: CreatedTicket; added?: string } | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
+  /** The daily ticket limit: waiting will not help, so no Try again; the way on is to reply on an open ticket. */
+  const [limited, setLimited] = useState(false);
   const [ctx, setCtx] = useState(() => captureFeedbackContext(pathname));
   const lastMatched = useRef("");
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -229,6 +231,7 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
 
   const send = (joinKnownIssueId?: string, addedTitle?: string) => {
     setSendError(null);
+    setLimited(false);
     create.mutate(buildBody(joinKnownIssueId), {
       onSuccess: (created) => {
         if (!fromError.current) clearDraft(kind, scope);
@@ -236,7 +239,14 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
         setDone({ created, added: addedTitle });
         setStep(3);
       },
-      onError: (e) => setSendError(e instanceof ApiError && e.status === 403 ? "You can't raise tickets with this sign-in. Sign in again and try again." : "Couldn't send your ticket. What you wrote and your files are still here."),
+      onError: (e) => {
+        if (e instanceof ApiError && (e.code === "TOO_MANY_TICKETS" || e.status === 429)) {
+          setLimited(true);
+          setSendError(e.message || "You've raised a lot of tickets today. Try again tomorrow, or reply on an open ticket.");
+          return;
+        }
+        setSendError(e instanceof ApiError && e.status === 403 ? "You can't raise tickets with this sign-in. Sign in again and try again." : "Couldn't send your ticket. What you wrote and your files are still here.");
+      },
     });
   };
 
@@ -428,9 +438,17 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
             {sendError && (
               <p role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-destructive bg-destructive/10 px-3 py-2 text-sm text-destructive-on-tint">
                 <span className="min-w-0 flex-1">{sendError}</span>
-                <Button type="button" size="sm" variant="outline" disabled={!canSend} onClick={() => send()}>
-                  Try again
-                </Button>
+                {limited ? (
+                  <Button asChild size="sm" variant="outline">
+                    <Link href="/dashboard/support" onClick={close}>
+                      Open Support
+                    </Link>
+                  </Button>
+                ) : (
+                  <Button type="button" size="sm" variant="outline" disabled={!canSend} onClick={() => send()}>
+                    Try again
+                  </Button>
+                )}
               </p>
             )}
 

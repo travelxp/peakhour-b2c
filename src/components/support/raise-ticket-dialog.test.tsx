@@ -162,6 +162,24 @@ describe("a problem", () => {
   });
 });
 
+describe("the daily limit", () => {
+  it("shows the api's message and an Open Support link, keeps the draft and files, and offers no Try again", async () => {
+    const { ApiError } = await import("@/lib/api");
+    h.upload.mockReturnValue({ promise: Promise.resolve("att1"), abort: vi.fn() });
+    h.api.create.mockRejectedValueOnce(new ApiError("TOO_MANY_TICKETS", "You've raised a lot of tickets today. Try again tomorrow, or reply on an open ticket.", 429));
+    await open({ kind: "bug" });
+    await type("Grey boxes again");
+    await pick([file("a.png", "image/png")]);
+    await click(btn(/^Send/));
+    expect(text()).toContain("You've raised a lot of tickets today. Try again tomorrow, or reply on an open ticket.");
+    expect(btn("Try again")).toBeUndefined();
+    expect(body().querySelector('a[href="/dashboard/support"]')?.textContent).toBe("Open Support");
+    expect((body().querySelector("textarea") as HTMLTextAreaElement).value).toBe("Grey boxes again");
+    expect(text()).toContain("a.png");
+    expect(window.sessionStorage.getItem("ph:support-draft:u1:b1:bug")).toContain("Grey boxes again");
+  });
+});
+
 describe("an improvement and a question", () => {
   it("an improvement is filed as an improvement, with no blocking question, and promises a decision", async () => {
     await open();
