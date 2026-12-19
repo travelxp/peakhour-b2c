@@ -81,6 +81,8 @@ export interface ListingDraftItem {
   field: "seo_title" | "seo_description" | "description" | "image_alt" | "category";
   imageId?: string;
   value: string;
+  /** What the store says now for this field (the api sends it for titles, descriptions and photo text); null when it is empty. */
+  current?: string | null;
   label?: string;
   note?: string;
 }
@@ -100,7 +102,12 @@ export function useListingQuote() {
 export function useListingDraft() {
   const { store } = useScope();
   return useMutation({
-    mutationFn: async (ref: string) => (await api.post<{ drafts: ListingDraft[] }>(store.path(consolePaths.listingDrafts), { targets: [{ kind: "product", ref, parts: ["seo", "details"] }] })).drafts,
+    // The api names the suggested text `proposed` (and the store's text `current`); the editor and apply call it `value`.
+    mutationFn: async (ref: string) =>
+      (await api.post<{ drafts: ListingDraft[] }>(store.path(consolePaths.listingDrafts), { targets: [{ kind: "product", ref, parts: ["seo", "details"] }] })).drafts.map((d) => ({
+        ...d,
+        items: d.items?.map((i) => ({ ...i, value: (i as { proposed?: string }).proposed ?? i.value })),
+      })),
   });
 }
 export function useListingApply() {
@@ -160,14 +167,19 @@ export function useSkipSuggestion() {
 
 export function usePublishReply() {
   const { store } = useScope();
-  return useMutation({ mutationFn: (reviewId: string) => api.post<unknown>(store.path(consolePaths.reviewPublish(reviewId)), {}) });
+  // `reply` is the text as edited on the page, so the api reads what would go out; `confirmPromises` is the merchant's "I allow this".
+  return useMutation({
+    mutationFn: (args: { reviewId: string; reply?: string; confirmPromises?: boolean }) =>
+      api.post<unknown>(store.path(consolePaths.reviewPublish(args.reviewId)), { ...(args.reply ? { reply: args.reply } : {}), ...(args.confirmPromises ? { confirmPromises: true } : {}) }),
+  });
 }
 
 export function useReviewDone() {
   const { store } = useScope();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (args: { reviewId: string; reply: string }) => api.post<{ status: string }>(store.path(consolePaths.reviewDone(args.reviewId)), { reply: args.reply }),
+    mutationFn: (args: { reviewId: string; reply: string; confirmPromises?: boolean }) =>
+      api.post<{ status: string }>(store.path(consolePaths.reviewDone(args.reviewId)), { reply: args.reply, ...(args.confirmPromises ? { confirmPromises: true } : {}) }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["commerce-reputation-summary"] });
       void qc.invalidateQueries({ queryKey: ["commerce-reputation-list"] });

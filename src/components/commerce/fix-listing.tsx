@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useListingApply, useListingDraft, useListingQuote, useListingUndo, type ListingDraftItem } from "@/hooks/use-commerce-console";
@@ -21,6 +21,7 @@ const FIELD_LABEL: Record<ListingDraftItem["field"], string> = {
 };
 
 export function FixListing({ productId }: { productId: string }) {
+  const uid = useId();
   const quote = useListingQuote();
   const draft = useListingDraft();
   const apply = useListingApply();
@@ -65,11 +66,22 @@ export function FixListing({ productId }: { productId: string }) {
           <p className="text-sm text-muted-foreground">Nothing to fix on this listing right now.</p>
         ) : (
           items.map((it, i) => (
-            <label key={`${it.field}-${it.imageId ?? i}`} className="flex flex-col gap-1 text-sm">
-              <span className="font-medium">{FIELD_LABEL[it.field]}{it.label ? ` · ${it.label}` : ""}</span>
-              <Textarea value={it.value} rows={it.field === "description" ? 5 : 2} onChange={(e) => setItems(items.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))} />
+            <div key={`${it.field}-${it.imageId ?? i}`} className="flex flex-col gap-1 text-sm">
+              <label htmlFor={`${uid}-${i}`} className="font-medium">{FIELD_LABEL[it.field]}{it.label ? ` · ${it.label}` : ""}</label>
+              {it.field !== "category" && it.current !== undefined && (
+                <span id={`${uid}-now-${i}`} className="line-clamp-3 rounded-md bg-muted px-2 py-1 text-micro text-muted-foreground" data-slot="listing-now">
+                  <b className="font-semibold">Now:</b> {it.current && it.current.trim() ? it.current : "Empty"}
+                </span>
+              )}
+              <Textarea
+                id={`${uid}-${i}`}
+                aria-describedby={it.field !== "category" && it.current !== undefined ? `${uid}-now-${i}` : undefined}
+                value={it.value}
+                rows={it.field === "description" ? 5 : 2}
+                onChange={(e) => setItems(items.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))}
+              />
               {it.note && <span className="text-micro text-muted-foreground">{it.note}</span>}
-            </label>
+            </div>
           ))
         )}
         {apply.isError && <p role="alert" className="text-micro text-destructive">{refusalSentence(apply.error, "We could not write that to your store. Nothing was changed.")}</p>}

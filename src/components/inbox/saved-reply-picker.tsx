@@ -47,6 +47,7 @@ export function SavedReplyPicker({
   onInsert,
   draft,
   disabled,
+  label = "Saved replies",
 }: {
   /** Narrows the list to replies scoped to this surface, plus every
    *  reply with no scope at all — which is most of them. */
@@ -65,6 +66,8 @@ export function SavedReplyPicker({
    *  picker's own empty state asks for something the product cannot do. */
   draft?: string;
   disabled?: boolean;
+  /** The button's words. Reviews say "Use a saved reply · free" so the price beside "Draft reply" reads as the choice it is. */
+  label?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState("");
@@ -174,7 +177,7 @@ export function SavedReplyPicker({
           disabled={disabled}
         >
           <MessageSquareQuote className="size-3.5" />
-          Saved replies
+          {label}
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-80 p-0">
