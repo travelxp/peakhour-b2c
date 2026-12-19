@@ -15,6 +15,7 @@ import {
   replyTimeWords,
   shopsBehind,
   tileDelta,
+  viewsSplitLine,
   type FigureKey,
   type OverviewPart,
   type OverviewPlace,
@@ -86,7 +87,8 @@ export function FigureTiles({
           const label = all ? `${t.label}, all ${o.allPlaces.length} shops` : t.label;
           if (total.current === null) return <Tile key={t.key} label={label} na={`${o.network.label} sent no figure for this window`} />;
           const behind = all ? shopsBehind(total) : "";
-          return <Tile key={t.key} label={label} value={formatNumber(total.current)} delta={tileDelta(total, compare, compareLabel)} source={behind || t.one} />;
+          const one = t.key === "views" ? viewsSplitLine(total, t.one) : t.one;
+          return <Tile key={t.key} label={label} value={formatNumber(total.current)} delta={tileDelta(total, compare, compareLabel)} source={behind ? (t.key === "views" ? `${one}. ${behind}` : behind) : one} />;
         })}
       </TileGrid>
       {notes.map((n) => (

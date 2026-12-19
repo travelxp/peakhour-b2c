@@ -35,6 +35,22 @@ describe("the tiles", () => {
     expect(h).toContain("Calls");
     expect(h).not.toContain("Profile views");
   });
+  it("Profile views say Maps and Search when the whole window has the split", () => {
+    const h = out(base({ scope: "place", totals: { ...base().totals, views: tot(6420, { split: { maps: 4180, search: 2240 } }) as never } }));
+    expect(h).toContain("Maps 4,180 · Search 2,240");
+    expect(h).not.toContain("Search and Maps together");
+  });
+  it("Profile views say 'Search and Maps together' when the split is missing or partial, never Maps 0", () => {
+    for (const split of [null, undefined]) {
+      const h = out(base({ scope: "place", totals: { ...base().totals, views: tot(6420, { split }) as never } }));
+      expect(h).toContain("Search and Maps together");
+      expect(h).not.toMatch(/Maps 0|Search 0/);
+    }
+  });
+  it("with several shops the split and the shops behind the total are both said", () => {
+    const h = out(base({ totals: { ...base().totals, views: tot(6420, { split: { maps: 4180, search: 2240 } }) as never } }));
+    expect(h).toContain("Maps 4,180 · Search 2,240. Kochi 6,360 · Bengaluru 60");
+  });
   it("show an error with Try again when the figures failed", () => expect(out(base({ failed: ["figures"] }), true)).toContain("Try again"));
 });
 
