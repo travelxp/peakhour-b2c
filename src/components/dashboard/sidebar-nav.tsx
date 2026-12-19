@@ -22,8 +22,8 @@ import { activeSubHref } from "@/lib/growth-v2-nav";
 import { isPillarActive, navBadgeCount, pageSubs, type NavBadgeKey, type NavGroup, type NavSub } from "@/lib/dashboard-nav";
 import { useConnectedProviders } from "@/hooks/use-connected-providers";
 import { useNeedsYou } from "@/hooks/use-needs-you";
+import { useSupportSummary } from "@/hooks/use-support-summary";
 import { useGrowthSetupLeft } from "@/hooks/use-growth-setup";
-import { useMyTickets } from "@/hooks/use-feedback";
 import { useRunningJobCount } from "@/hooks/use-jobs";
 import type { NavIntentProps } from "@/hooks/use-nav-intent";
 
@@ -89,17 +89,21 @@ function GrowthSetupBadge() {
   return <NavCountBadge count={left} description={BADGE_DESCRIPTION["growth-setup"]?.(left) ?? `${left} steps left`} />;
 }
 
-/** Badge showing count of open tickets: fetches lazily. */
-function OpenTicketBadge() {
-  const { data: tickets } = useMyTickets();
-  const openCount = tickets?.filter((t) => t.status !== "resolved" && t.status !== "closed").length;
-  if (!openCount) return null;
+/** A dot (not a number) when Peakhour asked this person something on a ticket. One small read, shared with the Support page. */
+export function SupportWaitingDot({ waiting }: { waiting: number }) {
+  if (waiting <= 0) return null;
+  const description = `Peakhour asked you something on ${waiting === 1 ? "a ticket" : `${waiting} tickets`}: open Support to answer`;
   return (
-    <NavCountBadge
-      count={openCount}
-      description={`${openCount} support ${openCount === 1 ? "ticket" : "tickets"} still open: open Support tickets to read the replies`}
-    />
+    <span className="ml-auto flex items-center" title={description}>
+      <span aria-hidden className="size-2 rounded-full bg-primary" />
+      <span className="sr-only">{description}</span>
+    </span>
   );
+}
+
+function SupportBadge() {
+  const { data } = useSupportSummary();
+  return <SupportWaitingDot waiting={data?.waitingOnYou ?? 0} />;
 }
 
 /** Badge showing count of running or pending background jobs for this business. */
@@ -118,8 +122,8 @@ function renderBadge(key: NavBadgeKey) {
   switch (key) {
     case "running-jobs":
       return <RunningJobsBadge />;
-    case "open-tickets":
-      return <OpenTicketBadge />;
+    case "support-waiting":
+      return <SupportBadge />;
     case "growth-setup":
       return <GrowthSetupBadge />;
     case "studio-shortlist":

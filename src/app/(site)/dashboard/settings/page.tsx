@@ -23,7 +23,7 @@ import { metaConnectNoticeMessage } from "@/lib/meta-connect-notice";
 import { IntegrationFitAttention } from "@/components/integrations/integration-fit-attention";
 import { RequestReviewButton } from "@/components/integrations/request-review-button";
 import { CreateWorkspaceButton } from "@/components/integrations/create-workspace-button";
-import { ContactSupportDialog } from "@/components/support/contact-support-dialog";
+import { openFeedback } from "@/lib/dashboard-events";
 import { Badge } from "@/components/ui/badge";
 import { ErrorState } from "@/components/console/page-states";
 import { addressLine, addressToForm, addressUpdate, EMPTY_ADDRESS_FORM, type AddressForm, type BusinessAddress } from "@/lib/business-address";
@@ -352,7 +352,7 @@ function SettingsContent() {
       <PageHeader
         title="General"
         description="Details about this business that Peakhour uses in posts, replies, invoices and reports."
-        actions={<ContactSupportDialog />}
+        actions={<Button variant="outline" onClick={() => openFeedback()}>Contact support</Button>}
       />
 
       {justConnectedProvider !== null && metaNotice === null && (
