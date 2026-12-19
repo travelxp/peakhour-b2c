@@ -369,6 +369,13 @@ describe("which pillar is active, the crumb, and the counts", () => {
     expect(crumbFor("/dashboard/nowhere", g)).toEqual([]);
   });
 
+  it("the Needs your OK badge is the page's own list count when the api sends it, else the content slice", () => {
+    const needs = { byPillar: { content: [1, 2, 3] }, alsoWaiting: { inbox: null, leads: null, comments: null } };
+    expect(navBadgeCount("content-needs-ok", { ...needs, needsOkCount: 7 })).toBe(7);
+    expect(navBadgeCount("content-needs-ok", { ...needs, needsOkCount: 0 })).toBeNull(); // the page lists none: no badge, even though fixes still count in the header
+    expect(navBadgeCount("content-needs-ok", { ...needs, needsOkCount: null })).toBe(3);
+  });
+
   it("counts: never a 0 and never a guess", () => {
     const needs = {
       byPillar: { content: [1, 2, 3], growth: [1, 2], studio: [1], commerce: [1] },
