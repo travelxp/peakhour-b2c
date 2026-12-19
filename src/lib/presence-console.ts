@@ -141,14 +141,15 @@ export function requestGroupLabel(g: RequestGroupId, label: string): string {
     case "live": return "Live";
     case "not_sent": return "Not sent";
     case "network_changed": return `${label} changed something`;
+    case "replaced": return "Replaced by a newer change";
   }
 }
 
-export const REQUEST_GROUP_TONE: Record<RequestGroupId, StatusTone> = { needs_you: "high", with_network: "info", live: "ok", not_sent: "med", network_changed: "med" };
+export const REQUEST_GROUP_TONE: Record<RequestGroupId, StatusTone> = { needs_you: "high", with_network: "info", live: "ok", not_sent: "med", network_changed: "med", replaced: "lock" };
 
 /** The group of one change: the api's own word when it sent one, else the old chip mapped across. */
 export function requestGroupOf(c: Pick<ChangeCardData, "group">, st: Pick<RequestStatus, "stage" | "next">): RequestGroupId {
-  if (c.group && c.group !== "network_changed") return c.group;
+  if (c.group && c.group !== "network_changed") return c.group;  // including "replaced": under All only, no chip
   const chip = requestChip(st);
   return chip === "waiting" ? "needs_you" : chip === "sent" ? "with_network" : chip === "applied" ? "live" : "not_sent";
 }

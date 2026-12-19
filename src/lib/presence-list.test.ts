@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { requestGroupLabel, requestGroupOf, requestRowStatus, requestWho } from "@/lib/presence-console";
+import { REQUEST_GROUP_ORDER, requestGroupLabel, requestGroupOf, requestRowStatus, requestWho } from "@/lib/presence-console";
 import { preparedWords, saveWords } from "@/lib/presence-extras";
 import { fixTitleWithPoints } from "@/lib/presence-score";
-import { heldValue, sentState, sentWords } from "@/lib/presence-edit";
+import { heldValue, holidayApprovedWords, putBackWords, sentState, sentWords } from "@/lib/presence-edit";
 import { batchSummary, outcomeOf } from "@/lib/presence-photos";
 
 describe("the Save button says what Save does, by role", () => {
@@ -87,5 +87,35 @@ describe("review round 1", () => {
 
   it("(superseded) a request group of not_sent for a replaced change reads in its own words", () => {
     expect(requestGroupOf({ group: "not_sent" }, { stage: "live", next: { kind: "none" } } as never)).toBe("not_sent");
+  });
+});
+
+describe("review round 2", () => {
+  it("(1) Put mine back says it was sent for an owner or admin, and keeps the approval wording for an editor", () => {
+    expect(putBackWords([{ status: "approved", held: null }], "Google")).toBe(sentWords("Google"));
+    expect(putBackWords([{ status: "approved", held: { reason: "off" } }], "Google")).toBe(sentWords("Google", true));
+    expect(putBackWords([{ status: "validated", held: null }], "Google")).toContain("then approve it");
+    expect(putBackWords([], "Google")).toContain("then approve it");
+  });
+
+  it("(2) approving a holiday set words held places as saved, not sent", () => {
+    expect(holidayApprovedWords([{ ok: true, held: true }, { ok: true, held: true }], "Google")).toBe("Saved for 2 places. They are sent as soon as sending to Google is switched on.");
+    const mixed = holidayApprovedWords([{ ok: true, held: false }, { ok: true, held: true }, { ok: false, message: "Expired." }], "Google");
+    expect(mixed).toContain("Sent to 1 place.");
+    expect(mixed).toContain("Saved for 1 place. It is sent as soon as");
+    expect(mixed).toContain("1 did not go: Expired.");
+    expect(holidayApprovedWords([{ ok: true }], "Google")).toContain("Sent to 1 place");
+  });
+
+  it("(nit) a replaced change has its own label, no chip, and is not filed as Not sent or Live", () => {
+    expect(requestGroupOf({ group: "replaced" }, { stage: "live", next: { kind: "none" } } as never)).toBe("replaced");
+    expect(requestGroupLabel("replaced", "Google")).toBe("Replaced by a newer change");
+    expect(REQUEST_GROUP_ORDER).not.toContain("replaced");
+  });
+
+  it("(4) a row that was approved in the same call is prepared and sent even if a stale not-checked entry names it", () => {
+    const out = outcomeOf({ items: [{ id: "c1", status: "approved" } as never], notChecked: [{ id: "c1", message: "stale" }] });
+    expect(out).toMatchObject({ kind: "prepared", sent: true });
+    expect(outcomeOf({ items: [{ id: "c1", status: "validated" } as never], notChecked: [{ id: "c1", message: "x" }] })).toMatchObject({ kind: "not_checked" });
   });
 });

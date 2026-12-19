@@ -88,9 +88,13 @@ function Body({ scope }: { scope: PresenceScope }) {
     <>
       <PublishingStatus location={location} network={network} />
       <Toolbar chips={FILTERS.map((f) => ({ key: f, label: f === "all" ? "All" : requestGroupLabel(f, label), count: counts(f) }))} value={filter} onChange={(k) => setFilter(k as Filter)} search={{ value: search, onChange: setSearch, placeholder: "Search requests…" }} />
-      {requestsQ.isError ? <p role="alert" className="text-sm text-destructive">We could not read what {label} changed by itself. The changes below are still right.</p> : null}
+      {requestsQ.isError && filter !== "network_changed" ? <p role="alert" className="text-sm text-destructive">We could not read what {label} changed by itself. The changes below are still right.</p> : null}
       {filter === "network_changed" ? (
-        changedByNetwork.length === 0 ? (
+        requestsQ.isPending ? (
+          <LoadingState shape="split" label={`Loading what ${label} changed`} />
+        ) : requestsQ.isError ? (
+          <ErrorState what={`what ${label} changed`} reason="This is a problem loading it, not an empty list." onRetry={() => void requestsQ.refetch()} />
+        ) : changedByNetwork.length === 0 ? (
           <EmptyState title={`${label} has not changed anything`} text="If it changes your name, hours or details by itself, you will see it here and can keep its version or put yours back." />
         ) : (
           <ul className="flex flex-col gap-2" aria-label={`What ${label} changed`}>
@@ -173,7 +177,7 @@ function Body({ scope }: { scope: PresenceScope }) {
                         <Button asChild variant="ghost"><Link href="/dashboard/presence/listing">Edit first</Link></Button>
                       </>
                     ) : null}
-                    {r.st.next.kind === "redo" ? <Button asChild variant="outline"><Link href="/dashboard/presence/listing">{groupOf(r) === "not_sent" ? "Edit and try again" : r.st.next.label}</Link></Button> : null}
+                    {r.st.next.kind === "redo" && groupOf(r) !== "replaced" ? <Button asChild variant="outline"><Link href="/dashboard/presence/listing">{groupOf(r) === "not_sent" ? "Edit and try again" : r.st.next.label}</Link></Button> : null}
                     {r.st.next.kind === "fix" ? (
                       <Button asChild variant="outline">
                         {r.st.next.external ? <a href={r.st.next.href} target="_blank" rel="noopener noreferrer">{r.st.next.label}</a> : <Link href={r.st.next.href}>{r.st.next.label}</Link>}

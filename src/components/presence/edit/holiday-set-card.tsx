@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useHolidayAutonomy, useHolidaySet } from "@/hooks/use-presence-edit";
-import { errorWords, type ChangeCardData, type HolidayMode } from "@/lib/presence-edit";
+import { errorWords, holidayApprovedWords, type ChangeCardData, type HolidayMode } from "@/lib/presence-edit";
 
 const MODE_LABEL: Record<HolidayMode, string> = { off: "Off", ask: "Ask me first", auto: "Send by itself" };
 const MODE_HELP: Record<HolidayMode, string> = {
@@ -100,8 +100,7 @@ export function HolidaySetCard({ listingId }: { listingId: string | undefined })
             onClick={() =>
               set.approve.mutate(chosen.map((i) => i.id), {
                 onSuccess: (r) => {
-                  const bad = r.results.filter((x) => !x.ok);
-                  setSentNote(bad.length === 0 ? `Sent to ${r.results.length} ${r.results.length === 1 ? "place" : "places"}. Each is checked on its own.` : `Sent to ${r.results.length - bad.length} of ${r.results.length}. ${bad.map((b) => b.message ?? b.code).join(" ")}`);
+                  setSentNote(holidayApprovedWords(r.results));
                   setItems(null);
                 },
               })

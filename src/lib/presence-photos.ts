@@ -253,11 +253,12 @@ export function outcomeOf(r: { items: Array<Pick<ChangeCardData, "id" | "status"
   const row = r.items[0];
   if (!row) return { kind: "blocked", message: "Nothing was prepared." };
   if (row.status === "blocked") return { kind: "blocked", message: row.reason?.message ?? "It was blocked." };
+  // The row's own status comes first: a change approved in the same call was checked on the way, whatever an older not-checked entry says.
+  const sent = ["approved", "applying", "submitted", "live"].includes(row.status as string);
+  if (sent) return { kind: "prepared", id: row.id, sent: true, held: !!(row as { held?: unknown }).held };
   const unchecked = r.notChecked.find((n) => n.id === row.id);
   if (unchecked) return { kind: "not_checked", message: unchecked.message };
-  // An owner or admin's Save approves in the same call: the row already says so.
-  const sent = ["approved", "applying", "submitted", "live"].includes(row.status as string);
-  return { kind: "prepared", id: row.id, sent, held: sent && !!(row as { held?: unknown }).held };
+  return { kind: "prepared", id: row.id, sent: false, held: false };
 }
 
 /** A photo change as lines for its before-and-after card. */

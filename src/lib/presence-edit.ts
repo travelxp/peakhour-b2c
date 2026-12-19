@@ -104,11 +104,11 @@ export type HolidayMode = "off" | "ask" | "auto";
 export interface HolidayAutonomyResponse { mode: HolidayMode; modes: HolidayMode[]; canSet: boolean }
 export interface HolidayPlaceResult { listingId: string; network: string; status: "prepared" | "skipped"; code?: string; message?: string; changeId?: string; sent?: boolean; held?: boolean; approvedBySystem?: boolean }
 export interface HolidayPrepareResponse { mode: HolidayMode; places: HolidayPlaceResult[]; items: ChangeCardData[] }
-export interface HolidayApproveResponse { results: Array<{ changeId: string; ok: boolean; code?: string; message?: string }> }
+export interface HolidayApproveResponse { results: Array<{ changeId: string; ok: boolean; held?: boolean; code?: string; message?: string }> }
 export interface DescriptionSuggestResponse { suggestion: string; rationale?: string; chargedCredits: number; searchWords: string[] }
 export interface UncoveredWordsResponse { state: "ready" | "no_answer" | "location_not_managed"; month?: string; terms?: Array<{ term: string; searches: number; missing: string[] }>; reason?: string }
 
-export type RequestGroupId = "needs_you" | "with_network" | "live" | "not_sent" | "network_changed";
+export type RequestGroupId = "needs_you" | "with_network" | "live" | "not_sent" | "network_changed" | "replaced";
 
 /** `GET /v1/presence/changes` item (the api's `view`). */
 export interface ChangeCardData {
@@ -308,6 +308,25 @@ export function sentWords(label: string, held = false): string {
  */
 export function heldValue(held: { value: unknown; sig: string } | undefined, sig: string): unknown {
   return held && held.sig === sig ? held.value : undefined;
+}
+
+/** What a person reads after "Put mine back": sent at once for an owner or admin (their press is the approval), prepared for an editor. */
+export function putBackWords(items: ReadonlyArray<Pick<ChangeCardData, "status" | "held">>, label: string): string {
+  const s = sentState(items);
+  return s.sent ? sentWords(label, s.held) : "Prepared. Review it under Change your listing, then approve it. Nothing is sent until then.";
+}
+
+/** What approving a holiday set says: each place that went, each that is saved until sending is switched on, and any that failed. */
+export function holidayApprovedWords(results: ReadonlyArray<{ ok: boolean; held?: boolean; message?: string; code?: string }>, label = "the network"): string {
+  const ok = results.filter((r) => r.ok);
+  const held = ok.filter((r) => r.held).length;
+  const sent = ok.length - held;
+  const bad = results.filter((r) => !r.ok);
+  const parts: string[] = [];
+  if (sent > 0) parts.push(`Sent to ${sent} ${sent === 1 ? "place" : "places"}. Each is checked on its own.`);
+  if (held > 0) parts.push(`Saved for ${held} ${held === 1 ? "place" : "places"}. ${held === 1 ? "It is" : "They are"} sent as soon as sending to ${label} is switched on.`);
+  if (bad.length > 0) parts.push(`${bad.length} did not go: ${bad.map((b) => b.message ?? b.code).join(" ")}`);
+  return parts.join(" ");
 }
 
 /** Whether every returned change was approved in the same call (an owner or admin's Save), and whether any of them is held because sending is off. */
