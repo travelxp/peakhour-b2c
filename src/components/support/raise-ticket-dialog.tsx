@@ -80,8 +80,6 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
   const [looking, setLooking] = useState(false);
   /** The question text Peakhour was last asked about (once, when the person moves on from the question; never while they type). */
   const [asked, setAsked] = useState("");
-  /** The text whose look-up failed or timed out: Continue tries again, and Send as is sends without waiting for it. */
-  const [failedFor, setFailedFor] = useState("");
   const [knownHidden, setKnownHidden] = useState(false);
   const [done, setDone] = useState<{ created: CreatedTicket; added?: string } | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
@@ -99,7 +97,7 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
   }, [kind]);
 
   /** The look-up in flight: its id (a reply for any other id is stale) and its controller (aborted on cancel and after LOOKUP_TIMEOUT_MS). */
-  const lookRef = useRef<{ id: number; ctrl: AbortController; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const lookRef = useRef<{ id: number; text: string; ctrl: AbortController; timer: ReturnType<typeof setTimeout> } | null>(null);
   const lookSeq = useRef(0);
   /** Cancels the look-up in flight, if any: its reply is ignored and the looking line goes. */
   const cancelLook = useCallback(() => {
@@ -108,6 +106,8 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
       clearTimeout(cur.timer);
       cur.ctrl.abort();
       lookRef.current = null;
+      // a dropped look-up never answered: Continue comes back for this text
+      setAsked("");
     }
     setLooking(false);
   }, []);
@@ -156,7 +156,7 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
   // A draft is written only when the person types, never because the dialog opened or a kind was picked.
   const edit = (nextText: string, nextBlocking: Blocking) => {
     // the text changed: a look-up for the old words is dropped (its reply would be for text that is no longer there)
-    if (lookRef.current) cancelLook();
+    if (lookRef.current && lookRef.current.text !== nextText.trim()) cancelLook();
     setText(nextText);
     setBlocking(nextBlocking);
     if (!fromError.current) saveDraft({ kind, text: nextText, blocking: nextBlocking }, scope);
@@ -194,13 +194,14 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
 
   /** Peakhour's free answer to the question, asked once for this text. It never blocks sending: Send stays on, and sends at once, while it runs. */
   const lookUp = (t: string) => {
+    // already being asked for these words (a double click that beat the re-render): ask once
+    if (lookRef.current?.text === t) return;
     cancelLook();
     const id = ++lookSeq.current;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), LOOKUP_TIMEOUT_MS);
-    lookRef.current = { id, ctrl, timer };
+    lookRef.current = { id, text: t, ctrl, timer };
     setAsked(t);
-    setFailedFor("");
     setLooking(true);
     const settle = () => {
       if (lookRef.current?.id !== id) return false; // cancelled, or a newer look-up has taken over: this reply is stale
@@ -220,7 +221,6 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
         if (!settle()) return;
         // a failed look-up leaves `asked` unset so Continue tries again
         setAsked("");
-        setFailedFor(t);
         setMatch(null);
       });
   };
@@ -400,9 +400,7 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
             className="flex flex-col gap-3.5"
             onSubmit={(e) => {
               e.preventDefault();
-              if (!canSend) return;
-              if (needsLook) lookUp(trimmed);
-              else send();
+              if (canSend) send();
             }}
           >
             <div className="grid gap-1.5">
@@ -549,15 +547,14 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
               >
                 Back
               </Button>
-              {needsLook && failedFor === trimmed && (
-                <Button type="button" variant="outline" disabled={!canSend} onClick={() => send()}>
-                  Send as is
+              {kind === "question" && trimmed.length >= MATCH_MIN_CHARS && (
+                // its own button, so a double click cannot turn Continue into Send; it stays in place (disabled) once the look-up has been asked
+                <Button type="button" variant="outline" disabled={!canSend || looking || !needsLook} onClick={() => lookUp(trimmed)}>
+                  Continue
                 </Button>
               )}
               <Button type="submit" disabled={!canSend}>
-                {needsLook ? (
-                  "Continue"
-                ) : create.isPending ? (
+                {create.isPending ? (
                   <>
                     <Loader2 aria-hidden className="mr-1.5 size-4 animate-spin" />
                     Sending…

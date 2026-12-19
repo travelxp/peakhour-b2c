@@ -267,8 +267,8 @@ describe("an improvement and a question", () => {
     await flush();
     expect(text()).not.toContain("Peakhour is looking");
     expect(text()).not.toContain("Peakhour's answer");
-    // the question can still be sent: the look-up failed, so Continue tries again and Send as is sends without it
-    await click(btn("Send as is"));
+    // the question can still be sent whatever the look-up did
+    await click(btn(/^Send\s*·\s*free/));
     expect(h.api.create).toHaveBeenCalledTimes(1);
   });
 
@@ -434,13 +434,62 @@ describe("the free answer never gets in the way", () => {
     await open({ kind: "question" });
     await type(Q);
     await click(btn("Continue"));
-    expect(btn("Continue")).toBeTruthy();
+    expect((btn("Continue") as HTMLButtonElement).disabled).toBe(false);
     expect(text()).not.toContain("No instant answer");
     h.api.match.mockResolvedValueOnce({ knownIssue: null, answer: null });
     await click(btn("Continue"));
     expect(h.api.match).toHaveBeenCalledTimes(2);
     expect(text()).toContain("No instant answer — send it to the team");
-    expect(btn(/^Send/)).toBeTruthy();
+    expect(btn(/^Send\s*·\s*free/)).toBeTruthy();
+  });
+
+  it("a trailing space while looking keeps the look-up and its answer; a real edit brings Continue back", async () => {
+    const p = pending();
+    await open({ kind: "question" });
+    await type(Q);
+    await click(btn("Continue"));
+    await type(`${Q} `);
+    expect(text()).toContain("Peakhour is looking…");
+    await act(async () => p.resolve({ knownIssue: null, answer: { text: "Kept answer." } }));
+    await flush();
+    expect(text()).toContain("Kept answer.");
+  });
+
+  it("Back, then the same kind again, brings Continue back", async () => {
+    pending();
+    await open({ kind: "question" });
+    await type(Q);
+    await click(btn("Continue"));
+    await click(btn("Back"));
+    await click(btn(/Ask a question/));
+    expect(text()).not.toContain("Peakhour is looking");
+    expect((btn("Continue") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("Continue is its own button: a double click asks once and never sends the ticket", async () => {
+    pending();
+    await open({ kind: "question" });
+    await type(Q);
+    const cont = btn("Continue")!;
+    await act(async () => {
+      cont.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      cont.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    await flush();
+    expect(h.api.match).toHaveBeenCalledTimes(1);
+    expect(h.api.create).not.toHaveBeenCalled();
+    expect((btn("Continue") as HTMLButtonElement).disabled).toBe(true);
+    expect((btn(/^Send\s*·\s*free/) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("Send to the team anyway shows the 3-day footer; the footer is the plain one before that", async () => {
+    h.api.match.mockResolvedValue({ knownIssue: null, answer: { text: "Yes." } });
+    await open({ kind: "question" });
+    await type(Q);
+    await click(btn("Continue"));
+    expect(text()).not.toContain("Usually answered within 3 working days");
+    await click(btn("Send to the team anyway"));
+    expect(text()).toContain("Usually answered within 3 working days");
   });
 
   it("plain Send while the answer panel is showing sends answerShown: true; the footer says 3 days only after it was hidden", async () => {
