@@ -116,9 +116,12 @@ describe("a Presence row whose date is within the hour", () => {
     expect(laterBlocked(job("2026-12-19T09:00:00.000Z"), now)).toBe(true);
     expect(laterBlocked(job("2026-12-19T12:00:00.000Z"), now)).toBe(false);
   });
-  it("says the date in the person's time zone", () => {
-    expect(laterWordOf(job("2026-12-24T00:00:00.000Z"), now, "Asia/Kolkata")).toBe("before 24 Dec");
-    expect(laterWordOf(job("2026-12-24T00:00:00.000Z"), now, "America/New_York")).toBe("before 23 Dec");
+  it("a date-only holiday is said as that calendar date, even where the machine is west of UTC", () => {
+    const due = "2026-12-24T00:00:00.000Z";
+    // what a western zone would have made of the same value: the day before
+    expect(new Date(due).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "America/New_York" })).toBe("23 Dec");
+    expect(laterWordOf(job(due), now)).toBe("before 24 Dec");
+    expect(laterToastOf(job(due), now)).toBe("Back before 24 Dec.");
   });
 });
 describe("an older api that sends no `change`", () => {

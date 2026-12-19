@@ -15,7 +15,7 @@ import { useAuth } from "@/providers/auth-provider";
  */
 export function useJobActions() {
   const qc = useQueryClient();
-  const { business, user } = useAuth();
+  const { business } = useAuth();
   const base = React.useMemo(() => doNextKey(business?._id), [business?._id]);
   return React.useCallback(
     async (job: DoNextJobWire, action: Exclude<JobAction, "clear">) => {
@@ -29,7 +29,7 @@ export function useJobActions() {
         toast.error("Couldn't save that. It is back in the list.");
         return;
       }
-      const words = action === "later" ? laterToastOf(job, new Date(), user?.preferences?.timezone || undefined) : ignoreToastOf(job);
+      const words = action === "later" ? laterToastOf(job) : ignoreToastOf(job);
       toast(words, {
         duration: 5000,
         action: {
@@ -48,6 +48,6 @@ export function useJobActions() {
       // the sidebar badges still read the per-pillar counts: refresh them so they agree with the header
       void qc.invalidateQueries({ queryKey: needsYouKey(business?._id) });
     },
-    [qc, base, business?._id, user?.preferences?.timezone],
+    [qc, base, business?._id],
   );
 }

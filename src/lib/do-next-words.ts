@@ -23,15 +23,15 @@ export const laterBlocked = (job: WordsJob, now: Date = new Date()): boolean => 
   const due = dueMs(job);
   return Number.isFinite(due) && due - now.getTime() <= HOUR_MS;
 };
-/** A Presence row with a date closer than 7 days comes back before that date, so the words say the date (in the person's time zone), not "in 7 days". */
-const dueWord = (job: WordsJob, now: Date, timeZone: string): string | null => {
+/** A Presence row with a date closer than 7 days comes back before that date, so the words say the date, not "in 7 days". `due` is a DATE (midnight UTC of the holiday day), never an instant: it is said as that calendar date in UTC, so it cannot slide to the day before in a western time zone. */
+const dueWord = (job: WordsJob, now: Date): string | null => {
   const due = dueMs(job);
   if (!Number.isFinite(due) || laterBlocked(job, now) || due - now.getTime() >= WEEK_MS) return null;
-  return `before ${new Date(due).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone })}`;
+  return `before ${new Date(due).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })}`;
 };
-export const laterWordOf = (job: WordsJob, now: Date = new Date(), timeZone = "UTC"): string => (laterBlocked(job, now) ? "due now" : (dueWord(job, now, timeZone) ?? LATER_WORD[wordsOf(job)]));
-export const laterToastOf = (job: WordsJob, now: Date = new Date(), timeZone = "UTC"): string => {
-  const w = dueWord(job, now, timeZone);
+export const laterWordOf = (job: WordsJob, now: Date = new Date()): string => (laterBlocked(job, now) ? "due now" : (dueWord(job, now) ?? LATER_WORD[wordsOf(job)]));
+export const laterToastOf = (job: WordsJob, now: Date = new Date()): string => {
+  const w = dueWord(job, now);
   return w ? `Back ${w}.` : LATER_TOAST[wordsOf(job)];
 };
 export const ignoreToastOf = (job: WordsJob): string => IGNORE_TOAST[wordsOf(job)] ?? "Ignored.";
