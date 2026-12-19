@@ -295,7 +295,11 @@ export function useSetAiPause() {
     onError: (_e, _v, ctx) => {
       if (ctx?.previous) qc.setQueryData(key, ctx.previous);
     },
-    onSettled: () => void qc.invalidateQueries({ queryKey: key }),
+    // the Shopper assistant's "Where it's on" card quotes the pause
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: key });
+      void qc.invalidateQueries({ queryKey: ["commerce-console", "assistant-where"] });
+    },
   });
 }
 
@@ -320,7 +324,11 @@ export function useSetWhatsappOrderOnly() {
       await qc.cancelQueries({ queryKey: ctx.key });
       qc.setQueryData<DeskSettingsResponse>(ctx.key, (old) => (old ? { ...old, whatsappOrderOnly: res.whatsappOrderOnly } : old));
     },
-    onSettled: (_r, _e, _v, ctx) => void qc.invalidateQueries({ queryKey: ctx?.key ?? deskKeys.settings(biz) }),
+    onSettled: (_r, _e, _v, ctx) => {
+      void qc.invalidateQueries({ queryKey: ctx?.key ?? deskKeys.settings(biz) });
+      // the Shopper assistant's "Where it's on" card quotes "Order messages only"
+      void qc.invalidateQueries({ queryKey: ["commerce-console", "assistant-where"] });
+    },
   });
 }
 

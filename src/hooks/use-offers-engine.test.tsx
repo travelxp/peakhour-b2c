@@ -29,4 +29,19 @@ describe("useSetOffersEngine", () => {
     expect(put).toHaveBeenCalledWith("/v1/commerce/settings/offers-engine", { value: "off" });
     act(() => root.unmount());
   });
+
+  it("saving also refreshes Offers and its composer check, so the composer unlocks", async () => {
+    put.mockResolvedValue({ offersEngine: "on", offLine: null, tasks: [] });
+    const qc = new QueryClient();
+    const spy = vi.spyOn(qc, "invalidateQueries");
+    const probe: { mutate?: ReturnType<typeof useSetOffersEngine>["mutateAsync"] } = {};
+    function Probe() { const m = useSetOffersEngine(); React.useEffect(() => { probe.mutate = m.mutateAsync; }); return null; }
+    const root = createRoot(document.createElement("div"));
+    act(() => root.render(<QueryClientProvider client={qc}><Probe /></QueryClientProvider>));
+    await act(async () => { await probe.mutate!("on"); });
+    const keys = spy.mock.calls.map((c) => JSON.stringify((c[0] as { queryKey: unknown[] }).queryKey));
+    expect(keys).toContain(JSON.stringify(["commerce-offers", "compose-blockers"]));
+    expect(keys).toContain(JSON.stringify(["commerce-offers"]));
+    act(() => root.unmount());
+  });
 });

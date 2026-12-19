@@ -14,6 +14,7 @@ import {
   type SalesWindow,
   type VendorTerm,
 } from "@/lib/api/commerce-console";
+import type { AssistantWhere } from "@/lib/assistant-where";
 
 /**
  * Hooks over the Commerce Console's phase-3 endpoints (adapter: `@/lib/api/commerce-console`). Each read is keyed by org, business and the active store,
@@ -47,6 +48,25 @@ export function useCartsDetail(w: Pick<ConsoleWindow, "from" | "to">) {
 export function useAssistantOutcomes(days: 7 | 28) {
   const { store, enabled, key } = useScope();
   return useQuery<AssistantOutcomes>({ queryKey: [CONSOLE_KEY, "assistant", days, ...key], queryFn: () => api.get<AssistantOutcomes>(store.path(consolePaths.assistantOutcomes(days))), enabled, ...READ });
+}
+
+/** Where the assistant is on: the api's one status plus the theme links (`GET /commerce/assistant/where`). */
+export function useAssistantWhere() {
+  const { store, enabled, key } = useScope();
+  return useQuery<AssistantWhere>({ queryKey: [CONSOLE_KEY, "assistant-where", ...key], queryFn: () => api.get<AssistantWhere>(store.path(consolePaths.assistantWhere)), enabled, staleTime: 60_000, retry: false });
+}
+
+/**
+ * The store chat's two switches. ★NOT OPTIMISTIC: a switch moves only once the api has answered (adding to the online store publishes to Shopify and can be refused);
+ * the card reads the status again once it settles.
+ */
+export function useSetStoreChat() {
+  const { store } = useScope();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (patch: { live?: boolean; membersOnly?: boolean }) => api.patch<{ live?: boolean; assistantMembersOnly?: boolean }>(store.path(consolePaths.assistantStoreChat), patch),
+    onSettled: () => void qc.invalidateQueries({ queryKey: [CONSOLE_KEY, "assistant-where"] }),
+  });
 }
 
 export function useResync() {
@@ -167,14 +187,19 @@ export function useSkipSuggestion() {
 
 export function usePublishReply() {
   const { store } = useScope();
-  return useMutation({ mutationFn: (reviewId: string) => api.post<unknown>(store.path(consolePaths.reviewPublish(reviewId)), {}) });
+  // `reply` is the text as edited on the page, so the api reads what would go out; `confirmPromises` is the merchant's "I allow this".
+  return useMutation({
+    mutationFn: (args: { reviewId: string; reply?: string; confirmPromises?: boolean }) =>
+      api.post<unknown>(store.path(consolePaths.reviewPublish(args.reviewId)), { ...(args.reply ? { reply: args.reply } : {}), ...(args.confirmPromises ? { confirmPromises: true } : {}) }),
+  });
 }
 
 export function useReviewDone() {
   const { store } = useScope();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (args: { reviewId: string; reply: string }) => api.post<{ status: string }>(store.path(consolePaths.reviewDone(args.reviewId)), { reply: args.reply }),
+    mutationFn: (args: { reviewId: string; reply: string; confirmPromises?: boolean }) =>
+      api.post<{ status: string }>(store.path(consolePaths.reviewDone(args.reviewId)), { reply: args.reply, ...(args.confirmPromises ? { confirmPromises: true } : {}) }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["commerce-reputation-summary"] });
       void qc.invalidateQueries({ queryKey: ["commerce-reputation-list"] });

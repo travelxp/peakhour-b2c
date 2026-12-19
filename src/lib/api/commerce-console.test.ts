@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentBudgetSentence, publishStance, refusalCode, assistantWindow, consolePaths, leadTimeWords, outcomeDelta, refusalSentence, sharePct, tileDeltaOf, weekLabel, weeksOfCurrency, windowWords } from "./commerce-console";
+import { agentBudgetSentence, promiseList, promisesOfRefusal, publishStance, reviewSourceName, reviewSourcesLine, refusalCode, assistantWindow, consolePaths, leadTimeWords, outcomeDelta, refusalSentence, sharePct, tileDeltaOf, weekLabel, weeksOfCurrency, windowWords } from "./commerce-console";
 
 describe("commerce console adapter", () => {
   it("builds the window query from the window, never from a literal", () => {
@@ -80,5 +80,28 @@ describe("review publish stance (C5, C6)", () => {
     expect(publishStance("editor", Object.assign(new Error("x"), { code: "REPLY_CHANNEL_UNSUPPORTED" })).cannotPost).toBe(true);
     expect(publishStance("editor", Object.assign(new Error("x"), { code: "NOT_FOUND" })).cannotPost).toBe(false);
     expect(publishStance("editor", null).cannotPost).toBe(false);
+  });
+});
+
+describe("the review promise guard and source words", () => {
+  it("reads the promises off a refused publish, and nothing off any other error", () => {
+    const refused = Object.assign(new Error("x"), { code: "REPLY_PROMISES_UNCONFIRMED", details: { promises: ["a refund", "a replacement"] } });
+    expect(promisesOfRefusal(refused)).toEqual(["a refund", "a replacement"]);
+    expect(promisesOfRefusal(Object.assign(new Error("x"), { code: "REPLY_CHANNEL_UNSUPPORTED" }))).toEqual([]);
+    expect(promisesOfRefusal(Object.assign(new Error("x"), { code: "REPLY_PROMISES_UNCONFIRMED", details: {} }))).toEqual([]);
+    expect(promisesOfRefusal(null)).toEqual([]);
+  });
+  it("lists promises in plain words", () => {
+    expect(promiseList(["a refund"])).toBe("a refund");
+    expect(promiseList(["a refund", "a replacement"])).toBe("a refund and a replacement");
+    expect(promiseList(["a refund", "a replacement", "compensation"])).toBe("a refund, a replacement and compensation");
+  });
+  it("names the review app or store, and shows an unknown source as it came", () => {
+    expect(reviewSourceName("woocommerce")).toBe("WooCommerce");
+    expect(reviewSourceName("judgeme")).toBe("Judge.me");
+    expect(reviewSourceName("some_app")).toBe("Some app");
+    expect(reviewSourcesLine([null, undefined, ""])).toBeNull();
+    expect(reviewSourcesLine(["woocommerce", "woocommerce"])).toBe("WooCommerce");
+    expect(reviewSourcesLine(["woocommerce", "judgeme"])).toBe("Judge.me and WooCommerce");
   });
 });

@@ -34,13 +34,31 @@ describe("Commerce pages follow the Console rules", () => {
   });
 });
 
+describe("the reviews page keeps replies honest", () => {
+  const src = read("components/commerce/reviews-page.tsx");
+  it("offers a free saved reply beside the priced draft, and flags a promise with Edit and I allow this", () => {
+    expect(src).toContain("Use a saved reply · free");
+    expect(src).toContain("useCommercePrice(\"reviewReply\")");
+    expect(src).toContain("I allow this");
+    expect(src).toContain('data-testid="promise-flag"');
+  });
+  it("sends the merchant's confirmation, and the edited words, with Publish", () => {
+    expect(src).toMatch(/publish\.mutate\(\{ reviewId: review\.id[\s\S]*confirmPromises: allowed/);
+    expect(src).toMatch(/done\.mutate\(\{ reviewId: review\.id, reply, confirmPromises: allowed/);
+    expect(src).toContain("promisesOfRefusal(done.error)");
+  });
+  it("names where the reviews were read from", () => {
+    expect(src).toContain("review-source-banner");
+  });
+});
+
 describe("old Commerce routes redirect", () => {
   const cases: Array<[string, string]> = [
     ["catalog", "/dashboard/commerce/products"],
     ["inventory", "/dashboard/commerce/stock"],
     ["win-back", "/dashboard/commerce/carts"],
     ["broadcasts", "/dashboard/commerce/promos"],
-    ["channels", "/dashboard/commerce"],
+    ["channels", "/dashboard/commerce/assistant"],
     ["autopilot", "/dashboard/settings/autonomy"],
     ["knowledge", "/dashboard/commerce/assistant?tab=answers"],
   ];

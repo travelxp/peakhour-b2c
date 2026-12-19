@@ -17,6 +17,8 @@ export const consolePaths = {
   reviewsWindow: (w: Pick<ConsoleWindow, "from" | "to">) => `${COMMERCE}/reviews/window?from=${w.from}&to=${w.to}`,
   cartsDetail: (w: Pick<ConsoleWindow, "from" | "to">) => `${COMMERCE}/carts/detail?from=${w.from}&to=${w.to}`,
   assistantOutcomes: (days: 7 | 28) => `${COMMERCE}/assistant/outcomes?window=${days}`,
+  assistantWhere: `${COMMERCE}/assistant/where`,
+  assistantStoreChat: `${COMMERCE}/assistant/store-chat`,
   resync: `${COMMERCE}/products/resync`,
   syncStatus: `${COMMERCE}/products/sync`,
   listingQuote: `${COMMERCE}/listing-fix/quote`,
@@ -205,6 +207,36 @@ export function agentBudgetSentence(err: unknown): string | null {
  */
 export function publishStance(role: string | null | undefined, publishError: unknown): { mayPublish: boolean; cannotPost: boolean } {
   return { mayPublish: mayAct(role, "editor"), cannotPost: refusalCode(publishError) === "REPLY_CHANNEL_UNSUPPORTED" };
+}
+
+/** What a refused publish says the reply promises (api 409 `REPLY_PROMISES_UNCONFIRMED`, details.promises), or [] for any other error. */
+export function promisesOfRefusal(err: unknown): string[] {
+  if (refusalCode(err) !== "REPLY_PROMISES_UNCONFIRMED") return [];
+  const p = (err as { details?: { promises?: unknown } } | null)?.details?.promises;
+  return Array.isArray(p) ? p.filter((x): x is string => typeof x === "string") : [];
+}
+
+/** "a refund", "a refund and a replacement", "a refund, a replacement and a discount or code". */
+export function promiseList(promises: string[]): string {
+  if (promises.length <= 1) return promises[0] ?? "";
+  return `${promises.slice(0, -1).join(", ")} and ${promises[promises.length - 1]}`;
+}
+
+const SOURCE_NAMES: Record<string, string> = { woocommerce: "WooCommerce", shopify: "Shopify", judgeme: "Judge.me", google_business: "Google" };
+
+/** A review row's source in words: the app or store it was read from. An unknown source is shown as it came, capitalised, never hidden. */
+export function reviewSourceName(source: string): string {
+  const known = SOURCE_NAMES[source.toLowerCase()];
+  if (known) return known;
+  const spaced = source.replace(/[_-]+/g, " ").trim();
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
+/** Where the reviews on the page came from: "WooCommerce", "Judge.me and WooCommerce", or null when no review names one. */
+export function reviewSourcesLine(sources: Array<string | null | undefined>): string | null {
+  const names = [...new Set(sources.filter((x): x is string => !!x && x.trim() !== "").map(reviewSourceName))].sort();
+  if (names.length === 0) return null;
+  return names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
 /** The reason a typed refusal carries, for a toast or a line: the api's own sentence. */
