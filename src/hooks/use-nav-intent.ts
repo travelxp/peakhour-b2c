@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/providers/auth-provider";
-import { createIntentScheduler, prefetchDestinationData, type PrefetchContext } from "@/lib/nav-prefetch";
+import { createIntentScheduler, type PrefetchContext } from "@/lib/nav-intent-scheduler";
 
 export interface NavIntentProps {
   onMouseEnter: () => void;
@@ -33,7 +33,8 @@ export function useNavIntent(): (href: string) => NavIntentProps {
     const ctx: PrefetchContext = { orgId, businessId, isAuthenticated };
     return createIntentScheduler((href) => {
       router.prefetch(href);
-      prefetchDestinationData(qc, href, ctx);
+      // The query table is fetched when a debounce fires, not with the shell; a prefetch failure stays silent.
+      void import("@/lib/nav-prefetch").then((m) => m.prefetchDestinationData(qc, href, ctx)).catch(() => {});
     });
   }, [router, qc, orgId, businessId, isAuthenticated]);
 

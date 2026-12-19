@@ -1064,11 +1064,16 @@ export function useGrowthV2Learning() {
   });
 }
 
+/** The rules fetch itself, so the dashboard shell (lib/growth-v2-rules-shell.ts) can run it without importing this whole module up front. */
+export function loadGrowthV2Rules(): Promise<V2Result<RulesResponse>> {
+  return loadOrPreview(growthV2Api.rules, async () => (await fixtures()).FIXTURE_RULES);
+}
+
 export function useGrowthV2Rules() {
   const { business } = useAuth();
   return useQuery<V2Result<RulesResponse>>({
     queryKey: key(business?._id, "rules"),
-    queryFn: () => loadOrPreview(growthV2Api.rules, async () => (await fixtures()).FIXTURE_RULES),
+    queryFn: loadGrowthV2Rules,
     enabled: !!business?._id,
     staleTime: 60_000,
     // The nav asks on every dashboard page; a 403 for a business without Growth is an answer, not a blip.
