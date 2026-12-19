@@ -1,3 +1,5 @@
+import { recordFailedRequest } from "@/lib/last-error";
+
 /**
  * Paths where a 401 must NOT trigger the auto-refresh retry.
  *
@@ -108,6 +110,16 @@ function stripCsrfHeader(headers: Record<string, string>): void {
   }
 }
 
+/** A fetch that never reached the server (offline, DNS, CORS) is a failed request too: noted for "Report this", then rethrown unchanged. */
+async function fetchRecorded(path: string, doFetch: () => Promise<Response>): Promise<Response> {
+  try {
+    return await doFetch();
+  } catch (e) {
+    recordFailedRequest({ path, status: 0, message: "Couldn't reach the server" });
+    throw e;
+  }
+}
+
 class ApiClient {
   private baseUrl: string;
 
@@ -171,17 +183,20 @@ class ApiClient {
       }
     }
 
-    const res = await fetch(url, {
-      credentials: "include",
-      ...fetchOptions,
-      ...(keepaliveDepth > 0 ? { keepalive: true } : {}),
-      headers,
-    });
+    const res = await fetchRecorded(path, () =>
+      fetch(url, {
+        credentials: "include",
+        ...fetchOptions,
+        ...(keepaliveDepth > 0 ? { keepalive: true } : {}),
+        headers,
+      }),
+    );
 
     let json: Record<string, unknown>;
     try {
       json = await res.json();
     } catch {
+      recordFailedRequest({ path, status: res.status, message: `Server returned non-JSON response (${res.status})` });
       throw new ApiError(
         "PARSE_ERROR",
         `Server returned non-JSON response (${res.status})`,
@@ -297,6 +312,12 @@ class ApiClient {
           details?: unknown;
         }) || error;
 
+      recordFailedRequest({
+        path,
+        status: finalRes.status,
+        message: errorEnvelope.message || "Request failed",
+        requestId: requestIdOf(finalJson),
+      });
       throw new ApiError(
         errorEnvelope.code || "UNKNOWN",
         errorEnvelope.message || "Request failed",

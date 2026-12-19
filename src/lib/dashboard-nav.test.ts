@@ -72,13 +72,14 @@ const MAP_A2: Array<{ group: string; item: [string, string]; subs?: Array<[strin
   { group: "Account", item: ["Connected accounts", "/dashboard/integrations"] },
   { group: "Account", item: ["Drive", "/dashboard/drive"] },
   { group: "Account", item: ["Peaks", "/dashboard/peaks"] },
+  { group: "Account", item: ["Support", "/dashboard/support"] },
   {
     group: "Account",
     item: ["Settings", "/dashboard/settings"],
-    // Preferences, WhatsApp and Tickets are not drawn but stay under Settings (MAP A2 note).
+    // Preferences and WhatsApp are not drawn but stay under Settings (MAP A2 note). Support tickets moved to Support (SU-UI).
     subs: [
       ["General", "/dashboard/settings"], ["Team", "/dashboard/settings/team"], ["Autonomy", "/dashboard/settings/autonomy"], ["Billing", "/dashboard/settings/billing"],
-      ["Preferences", "/dashboard/settings/preferences"], ["Peakhour on WhatsApp", "/dashboard/settings/whatsapp"], ["Support tickets", "/dashboard/settings/tickets"],
+      ["Preferences", "/dashboard/settings/preferences"], ["Peakhour on WhatsApp", "/dashboard/settings/whatsapp"],
     ],
   },
 ];

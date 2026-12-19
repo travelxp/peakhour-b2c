@@ -4,6 +4,7 @@ import * as React from "react";
 import { AlertTriangle, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ReportThisButton } from "@/components/support/report-this-button";
 import { cn } from "@/lib/utils";
 
 /**
@@ -73,10 +74,10 @@ export function LoadingState({ shape = "list", label = "Loading", className }: {
 
 /**
  * "Couldn't load X. <reason> [Try again]". Never reads as empty (rule E1). `what` is the noun ("your inbox"), `reason` optional.
- * Only pass `onRetry` when a retry really re-reads the data.
+ * Only pass `onRetry` when a retry really re-reads the data. Every Console error box carries "Report this" (pass `report={false}` outside the Console).
  * Example: `<ErrorState what="your orders" reason="Shopify did not answer." onRetry={refetch} />`
  */
-export function ErrorState({ what, reason, onRetry, className }: { what: string; reason?: string; onRetry?: () => void; className?: string }) {
+export function ErrorState({ what, reason, onRetry, className, report = true, requestId, path }: { what: string; reason?: string; onRetry?: () => void; className?: string; report?: boolean; requestId?: string; path?: string }) {
   return (
     <div role="alert" data-slot="error-state" className={cn("flex flex-wrap items-center gap-3 rounded-lg border border-destructive bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive-on-tint", className)}>
       <AlertTriangle aria-hidden className="size-4 shrink-0" />
@@ -90,6 +91,7 @@ export function ErrorState({ what, reason, onRetry, className }: { what: string;
           Try again
         </Button>
       )}
+      {report && <ReportThisButton message={`Couldn't load ${what}.${reason ? ` ${reason}` : ""}`} requestId={requestId} path={path} />}
     </div>
   );
 }

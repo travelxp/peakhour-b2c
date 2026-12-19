@@ -47,10 +47,6 @@ export const RETIRED: Record<string, RegExp> = {
  * reason. Add an entry only with a reason a reviewer can check.
  */
 export const ALLOWED: Record<string, { names: string[]; why: string }> = {
-  "src/components/support/contact-support-dialog.tsx": {
-    names: ["Integrations"],
-    why: "a support topic (problems with integrations), not the page name",
-  },
   "src/components/blocks/settings-integrations9.tsx": {
     names: ["Integrations"],
     why: "generic UI block (an unused template), not the Connected accounts page",

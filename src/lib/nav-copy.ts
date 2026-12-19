@@ -104,6 +104,11 @@ export const PILLAR_COPY: Record<string, NavCopy> = {
     label: "Peaks",
     description: "Your Peaks balance, top-ups and what each action costs.",
   },
+  "/dashboard/support": {
+    label: "Support",
+    description: "Report a problem, ask a question or suggest an improvement.",
+    aliases: ["Support tickets", "Tickets", "Help"],
+  },
   "/dashboard/settings": {
     label: "Settings",
     description: "Your account, team, billing and preferences.",
@@ -424,11 +429,6 @@ export const SUB_COPY: Record<string, NavCopy> = {
   "/dashboard/settings/whatsapp": {
     label: "Peakhour on WhatsApp",
     description: "Chat with Peakhour yourself on WhatsApp.",
-  },
-  "/dashboard/settings/tickets": {
-    label: "Support tickets",
-    description: "Questions and bug reports you sent us, and our replies.",
-    aliases: ["Tickets"],
   },
 };
 
