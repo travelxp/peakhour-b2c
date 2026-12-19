@@ -230,26 +230,36 @@ function RuleList({ rows }: { rows: RuleRow[] }) {
   );
 }
 
-/** "The rules behind each automatic action": the numbers the engine uses for THIS business, each with where it came from. */
+/** "The rules behind each automatic action": per active goal, the numbers the engine uses for THIS business, each with where it came from. */
 export function RulesCard({ rules, status, onRetry }: { rules: HomeRulesResponse | undefined; status: "ok" | "loading" | "error"; onRetry?: () => void }) {
-  const rows = rules ? ruleRows(rules) : undefined;
+  const goals = rules ? ruleRows(rules) : undefined;
   return (
     <section className="flex flex-col gap-2.5 rounded-lg border bg-card px-4 py-3.5" data-slot="rules-card">
       <h2 className="font-display text-[0.9375rem] font-semibold">The rules behind each automatic action</h2>
       {status === "loading" ? (
         <LoadingState shape="list" label="Loading the rules" />
-      ) : status === "error" || !rows ? (
+      ) : status === "error" || !goals ? (
         <ErrorState what="the rules behind each automatic action" onRetry={onRetry} />
       ) : (
-        <div className="flex flex-col gap-3 text-sm">
-          <div data-testid="pause-rule">
-            <h3 className="mb-1 font-semibold">Pausing an ad that costs too much</h3>
-            {"absent" in rows.pause ? <p className="text-muted-foreground">Not set for this goal: {rows.pause.absent}</p> : <RuleList rows={rows.pause} />}
-          </div>
-          <div data-testid="test-rule">
-            <h3 className="mb-1 font-semibold">Keeping the winner of a test</h3>
-            <RuleList rows={rows.test} />
-          </div>
+        <div className="flex flex-col gap-4 text-sm">
+          {goals.map((g) => (
+            <div key={g.goalId} className="flex flex-col gap-3" data-testid="goal-rules" data-goal={g.goalId}>
+              {goals.length > 1 ? (
+                <h3 className="font-semibold">
+                  {g.label} {g.primary ? <StatusPill tone="ok">Main goal</StatusPill> : null}
+                </h3>
+              ) : null}
+              <div data-testid="pause-rule">
+                <h4 className="mb-1 font-medium">Pausing an ad that costs too much</h4>
+                {"absent" in g.pause ? <p className="text-muted-foreground">Not set for this goal: {g.pause.absent}</p> : <RuleList rows={g.pause} />}
+                {g.basedOn ? <p className="mt-1 text-micro text-muted-foreground">{g.basedOn}</p> : null}
+              </div>
+              <div data-testid="test-rule">
+                <h4 className="mb-1 font-medium">Keeping the winner of a test</h4>
+                <RuleList rows={g.test} />
+              </div>
+            </div>
+          ))}
         </div>
       )}
     </section>

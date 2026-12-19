@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { FIXTURE_HOME, FIXTURE_RULES } from "@/lib/growth-v2-fixtures";
-import type { DoNextItem, HomeLimits, HomeResponse, HomeRulesResponse, OutcomeKind } from "@/lib/api/growth-v2";
+import type { DoNextItem, GoalRules, HomeLimits, HomeResponse, HomeRulesResponse, OutcomeKind } from "@/lib/api/growth-v2";
 import type { TrackingSummary } from "@/lib/api/growth";
-import { goalChips, goalTiles, doNextRows, isNewBusiness, limitsView, ruleRows, setupSteps, stepsLeft, trackingCard, howItRan, REACH_NOT_REPORTED, STARTING_PLAN, doNextHref } from "./growth-home";
+import { goalChips, goalTiles, doNextRows, isNewBusiness, limitsView, ruleRows, setupSteps, stepsLeft, trackingCard, RAN_MODE_WORDS, deadlineWords, REACH_NOT_REPORTED, STARTING_PLAN, doNextHref } from "./growth-home";
 import { growthNav } from "./growth-v2-nav";
 
 const fig = (value: number) => ({ value });
@@ -231,43 +231,73 @@ describe("isNewBusiness: nothing running yet", () => {
   });
 });
 
-describe("ruleRows: four very different businesses", () => {
-  const rules = (o: Partial<HomeRulesResponse>): HomeRulesResponse => ({
-    currency: "INR",
+describe("ruleRows: four very different businesses, one block per goal", () => {
+  const goal = (o: Partial<GoalRules> = {}): GoalRules => ({
+    goalId: "main",
+    label: "Main",
+    primary: true,
     goalKind: "sales",
-    pause: { minSpend: { value: 600, basis: ["3 times your 200 cost per order"], default: false }, lookbackDays: { value: 3, basis: ["10 results arrive in 3 days"], default: false }, tolerance: { value: 1.4, basis: ["ordinary volume"], default: false }, daysToMinSpend: 1 },
+    pause: { minSpend: { value: 600, basis: ["3 times your 200 cost per order"], default: false }, lookbackDays: { value: 3, basis: ["10 results arrive in 3 days"], default: false }, tolerance: { value: 1.4, basis: ["ordinary volume"], default: false }, daysToMinSpend: 1, basedOn: { campaignCount: 1, slowest: { name: "Spring sale", resultsPerDay: 40 } } },
     test: { minDays: { value: 7, basis: ["a week holds every weekday once"], default: true }, minResultsPerArm: { value: 20, basis: ["20 results"], default: true }, measure: { value: "results", basis: ["enough"], default: false }, nearerMeasure: false, daysToEnough: 7 },
     ...o,
   });
-  it("a high-volume store: short look-back, plain tolerance, read on results", () => {
-    const r = ruleRows(rules({}));
-    expect(r.pause).toEqual(expect.arrayContaining([expect.objectContaining({ label: "Judged over the last", value: "3 days" })]));
-    expect((r.pause as Array<{ value: string }>)[2]!.value).toBe("1.4 times your goal");
+  const rules = (goals: GoalRules[], o: Partial<HomeRulesResponse> = {}): HomeRulesResponse => ({ currency: "INR", level: 2, goals, ...o });
+  const pauseRows = (r: ReturnType<typeof ruleRows>[number]) => r.pause as Array<{ label: string; value: string; isDefault: boolean }>;
+
+  it("a high-volume store: short look-back, plain tolerance, read on results, based on its one campaign", () => {
+    const r = ruleRows(rules([goal()]))[0]!;
+    expect(pauseRows(r)[1]).toMatchObject({ label: "Judged over the last", value: "3 days" });
+    expect(pauseRows(r)[2]!.value).toBe("1.4 times your goal");
     expect(r.test[2]).toMatchObject({ value: "cost per result" });
+    expect(r.basedOn).toBe("Based on its one running campaign, Spring sale (40 orders a day).");
   });
-  it("a low-volume B2B lead form: long look-back, wide tolerance, the winner read on cost per click", () => {
-    const r = ruleRows(
-      rules({
-        goalKind: "leads",
-        currency: "GBP",
-        pause: { minSpend: { value: 450, basis: [], default: false }, lookbackDays: { value: 14, basis: [], default: false }, tolerance: { value: 2.2, basis: ["few results, so a wider tolerance"], default: false }, daysToMinSpend: 6 },
-        test: { minDays: { value: 7, basis: [], default: true }, minResultsPerArm: { value: 20, basis: [], default: true }, measure: { value: "clicks", basis: ["about 3 results expected in 28 days"], default: false }, nearerMeasure: true, daysToEnough: null },
-      }),
-    );
-    const pause = r.pause as Array<{ label: string; value: string }>;
-    expect(pause[0]!.value).toBe("£450");
-    expect(pause[1]!.value).toBe("14 days");
-    expect(pause[2]!.value).toBe("2.2 times your goal");
+  it("a low-volume B2B lead form (GBP): long look-back, wide tolerance, the winner read on cost per click, the slowest of three campaigns named", () => {
+    const g = goal({
+      goalKind: "leads",
+      pause: { minSpend: { value: 450, basis: [], default: false }, lookbackDays: { value: 14, basis: [], default: false }, tolerance: { value: 2.2, basis: [], default: false }, daysToMinSpend: 6, basedOn: { campaignCount: 3, slowest: { name: "Brochure form", resultsPerDay: 0.4 } } },
+      test: { minDays: { value: 7, basis: [], default: true }, minResultsPerArm: { value: 20, basis: [], default: true }, measure: { value: "clicks", basis: ["about 3 results expected in 28 days"], default: false }, nearerMeasure: true, daysToEnough: null },
+    });
+    const r = ruleRows(rules([g], { currency: "GBP" }))[0]!;
+    expect(pauseRows(r)[0]!.value).toBe("£450");
+    expect(pauseRows(r)[1]!.value).toBe("14 days");
+    expect(pauseRows(r)[2]!.value).toBe("2.2 times your goal");
     expect(r.test[2]!.value).toBe("cost per click");
+    expect(r.basedOn).toBe("Based on 3 running campaigns; the figures are those of the slowest, Brochure form (0.4 leads a day).");
   });
   it("local calls: a starting default is flagged as one", () => {
-    const r = ruleRows(rules({ pause: { minSpend: { value: 300, basis: ["no cost goal of its own yet"], default: true }, lookbackDays: { value: 7, basis: [], default: true }, tolerance: { value: 1.4, basis: [], default: true }, daysToMinSpend: null } }));
-    expect((r.pause as Array<{ isDefault: boolean }>).every((x) => x.isDefault)).toBe(true);
+    const g = goal({ goalKind: "calls", pause: { minSpend: { value: 300, basis: ["no cost goal of its own yet"], default: true }, lookbackDays: { value: 7, basis: [], default: true }, tolerance: { value: 1.4, basis: [], default: true }, daysToMinSpend: null, basedOn: { campaignCount: 1, slowest: { name: "Calls", resultsPerDay: 2 } } } });
+    expect(pauseRows(ruleRows(rules([g]))[0]!).every((x) => x.isDefault)).toBe(true);
   });
-  it("a new business with nothing to judge: the pause rule says why it is absent; the test rule still shows", () => {
-    const r = ruleRows(rules({ goalKind: "awareness", pause: { absent: "Reach is not reported, so there is no cost per result." } }));
-    expect(r.pause).toEqual({ absent: "Reach is not reported, so there is no cost per result." });
+  it("a new business with nothing to judge: the pause rule says why; the test rule still shows; no 'based on'", () => {
+    const g = goal({ pause: { absent: "No campaign is running for this goal yet, so there is nothing to judge." }, test: { ...goal().test } });
+    const r = ruleRows(rules([g]))[0]!;
+    expect(r.pause).toEqual({ absent: "No campaign is running for this goal yet, so there is nothing to judge." });
     expect(r.test).toHaveLength(3);
+    expect(r.basedOn).toBeUndefined();
+  });
+  it("several goals: one block each, in the api's order, the main goal marked", () => {
+    const r = ruleRows(rules([goal({ goalId: "a", label: "Sales" }), goal({ goalId: "b", label: "Leads", primary: false, goalKind: "leads" })]));
+    expect(r.map((x) => [x.goalId, x.label, x.primary])).toEqual([["a", "Sales", true], ["b", "Leads", false]]);
+  });
+});
+
+describe("feed words and deadlines", () => {
+  it("each ranMode has words; the api's silence (no ranMode) is silence", () => {
+    expect(RAN_MODE_WORDS).toEqual({ alone: "Ran on its own", approved: "You approved it", waiting: "Waiting for you" });
+  });
+  it("a deadline is shown on the business's own clock; with no readable clock it is left out, never guessed", () => {
+    // 20:30 UTC on 2 Jan is already 3 Jan in India, still 2 Jan in London.
+    expect(deadlineWords("2027-01-02T20:30:00Z", "Asia/Kolkata")).toBe("3 Jan");
+    expect(deadlineWords("2027-01-02T20:30:00Z", "Europe/London")).toBe("2 Jan");
+    expect(deadlineWords("2027-01-02T20:30:00Z", null)).toBeUndefined();
+    expect(deadlineWords("2027-01-02T20:30:00Z", "Not/AZone")).toBeUndefined();
+    expect(deadlineWords(null, "Asia/Kolkata")).toBeUndefined();
+    expect(deadlineWords("garbage", "Asia/Kolkata")).toBeUndefined();
+  });
+  it("Do next says 'By 3 Jan.' when it has a deadline and a clock", () => {
+    const i: DoNextItem = { id: "i", kind: "deadline", title: "t", why: "Stock runs out.", valueAtStake: null, deadline: "2027-01-02T20:30:00Z", target: { type: "stock" }, score: 1 };
+    expect(doNextRows([i], "Asia/Kolkata")[0]!.meta).toBe("Stock runs out. By 3 Jan.");
+    expect(doNextRows([i])[0]!.meta).toBe("Stock runs out.");
   });
 });
 
@@ -328,16 +358,6 @@ describe("setupSteps", () => {
   });
   it("accepting untracked is a choice", () => {
     expect(stepsLeft(setupSteps(rules({ signal: "untracked_accepted", mandate: true })))).toBe(0);
-  });
-});
-
-describe("howItRan", () => {
-  it("a decision applied with nobody deciding ran on its own; with a person it was asked; a waiting one is pending; a feed row with no decision says nothing", () => {
-    expect(howItRan({ status: "applied", needsPerson: false })).toBe("alone");
-    expect(howItRan({ status: "applied", needsPerson: true, decidedBy: { via: "whatsapp", at: "x" } })).toBe("asked");
-    expect(howItRan({ status: "proposed", needsPerson: true })).toBe("pending");
-    expect(howItRan({ status: "rejected", needsPerson: true })).toBeUndefined();
-    expect(howItRan(undefined)).toBeUndefined();
   });
 });
 

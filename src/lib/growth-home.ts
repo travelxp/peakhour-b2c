@@ -1,6 +1,6 @@
 import type { TileProps } from "@/components/console/tile";
 import type { NeedsYouRow } from "@/components/console/needs-you-list";
-import type { BusinessType, DecisionView, DoNextItem, HomeLimits, HomeResponse, HomeRulesResponse, Money, OutcomeKind, RuleFigure } from "@/lib/api/growth-v2";
+import type { BusinessType, DoNextItem, FeedRanMode, GoalRules, HomeLimits, HomeResponse, HomeRulesResponse, Money, OutcomeKind, RuleFigure } from "@/lib/api/growth-v2";
 import type { TrackingSummary } from "@/lib/api/growth";
 import { absentReason, figureValue, formatCount, formatMoney, unitFor } from "@/lib/growth-v2-figure";
 import { fractionDelta, homeTiles, moneyCurrency } from "@/lib/growth-console";
@@ -150,15 +150,29 @@ export function doNextHref(item: DoNextItem): string {
 }
 
 /** "About 12,000 at stake, by 3 Jan": the money behind the item and when it lapses, only from what the api sent. */
-export function doNextMeta(item: DoNextItem): string {
+export function doNextMeta(item: DoNextItem, timeZone?: string | null): string {
   const parts = [item.why];
   if (item.valueAtStake) parts.push(`About ${formatMoney(item.valueAtStake.amount, item.valueAtStake.currency)} at stake (${item.valueAtStake.basis}).`);
+  const by = deadlineWords(item.deadline, timeZone);
+  if (by) parts.push(`By ${by}.`);
   return parts.join(" ");
 }
 
+/** "3 Jan" for an ISO instant, on the BUSINESS clock; nothing when there is no deadline or no readable time zone (a day is never guessed on another clock). */
+export function deadlineWords(deadline: string | null, timeZone?: string | null): string | undefined {
+  if (!deadline || !timeZone) return undefined;
+  const at = new Date(deadline);
+  if (Number.isNaN(at.getTime())) return undefined;
+  try {
+    return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone }).format(at);
+  } catch {
+    return undefined;
+  }
+}
+
 /** The ranked "Do next" rows, in the api's order (it ranks by score; this never re-sorts). */
-export function doNextRows(items: readonly DoNextItem[] | undefined): NeedsYouRow[] {
-  return (items ?? []).map((i) => ({ id: i.id, title: i.title, meta: doNextMeta(i), verb: DO_NEXT_VERB[i.kind], href: doNextHref(i) }));
+export function doNextRows(items: readonly DoNextItem[] | undefined, timeZone?: string | null): NeedsYouRow[] {
+  return (items ?? []).map((i) => ({ id: i.id, title: i.title, meta: doNextMeta(i, timeZone), verb: DO_NEXT_VERB[i.kind], href: doNextHref(i) }));
 }
 
 // -- The plan's limits ----------------------------------------------------------------------------
@@ -257,17 +271,11 @@ export const WANT_MORE_OF: Array<{ kind: OutcomeKind; label: string }> = [
 
 // -- What Peakhour did: ran alone, or asked -----------------------------------------------------------------
 
-export type HowItRan = "alone" | "asked" | "pending";
-
-/** Whether a decision-backed feed row ran by itself or after a person said yes. A row with no decision says nothing. */
-export function howItRan(d: Pick<DecisionView, "status" | "decidedBy" | "needsPerson"> | undefined): HowItRan | undefined {
-  if (!d) return undefined;
-  if (d.status === "proposed" || d.status === "held") return "pending";
-  if (d.status === "applied" || d.status === "approved" || d.status === "reverted") return d.decidedBy ? "asked" : "alone";
-  return undefined;
-}
-
-export const HOW_IT_RAN_WORDS: Record<HowItRan, string> = { alone: "Ran on its own", asked: "You approved it", pending: "Waiting for you" };
+/**
+ * How the decision behind a feed row ran: the api's own word for it (`ranMode`, worked out from the decision's status, decider and whether it needed a person), never inferred
+ * here from a list of decisions. A row with none (no decision, or the api is unsure) says nothing.
+ */
+export const RAN_MODE_WORDS: Record<FeedRanMode, string> = { alone: "Ran on its own", approved: "You approved it", waiting: "Waiting for you" };
 
 /** The autonomy dial in the merchant's words ("Asks you first"), for the line above the feed. */
 export const AUTONOMY_WORDS: Record<0 | 1 | 2 | 3, string> = { 0: "Watching only", 1: "Suggests, you decide", 2: "Acts, then tells you", 3: "Runs on its own" };
@@ -285,24 +293,45 @@ export interface RuleRow {
 
 const fig = (label: string, f: RuleFigure, show: (n: number) => string): RuleRow => ({ label, value: show(f.value), basis: f.basis, isDefault: f.default });
 
-/** The rule rows for "The rules behind each automatic action": pause, then the test. A rule the api could not derive says why instead. */
-export function ruleRows(r: HomeRulesResponse): { pause: RuleRow[] | { absent: string }; test: RuleRow[] } {
+export interface GoalRuleRows {
+  goalId: string;
+  label: string;
+  primary: boolean;
+  /** "Based on 3 running campaigns; the figures are those of the slowest, Spring sale (0.4 results a day)." Absent when nothing is judged. */
+  basedOn?: string;
+  pause: RuleRow[] | { absent: string };
+  test: RuleRow[];
+}
+
+const basedOnWords = (b: { campaignCount: number; slowest: { name: string; resultsPerDay: number } } | undefined, unit: string): string | undefined => {
+  if (!b) return undefined;
+  const rate = Math.round(b.slowest.resultsPerDay * 100) / 100;
+  return b.campaignCount === 1
+    ? `Based on its one running campaign, ${b.slowest.name} (${formatCount(rate)} ${unit} a day).`
+    : `Based on ${b.campaignCount} running campaigns; the figures are those of the slowest, ${b.slowest.name} (${formatCount(rate)} ${unit} a day).`;
+};
+
+/** The rule rows for "The rules behind each automatic action", one block per active goal: pause, then the test. A rule the api could not derive says why instead. */
+export function ruleRows(r: HomeRulesResponse): GoalRuleRows[] {
   const days = (n: number) => `${formatCount(n)} ${n === 1 ? "day" : "days"}`;
-  const pause =
-    "absent" in r.pause
-      ? { absent: r.pause.absent }
-      : [
-          fig("Not judged before it has spent", r.pause.minSpend, (n) => formatMoney(n, r.currency)),
-          fig("Judged over the last", r.pause.lookbackDays, days),
-          fig("Paused when it costs more than", r.pause.tolerance, (n) => `${n.toFixed(2).replace(/\.?0+$/, "")} times your goal`),
-        ];
-  const t = r.test;
-  const test: RuleRow[] = [
-    fig("A test runs at least", t.minDays, days),
-    fig("Each version needs", t.minResultsPerArm, (n) => `${formatCount(n)} results`),
-    { label: "The winner is read on", value: t.measure.value === "clicks" ? "cost per click" : "cost per result", basis: t.measure.basis, isDefault: t.measure.default },
-  ];
-  return { pause, test };
+  return r.goals.map((g: GoalRules) => {
+    const pause =
+      "absent" in g.pause
+        ? { absent: g.pause.absent }
+        : [
+            fig("Not judged before it has spent", g.pause.minSpend, (n) => formatMoney(n, r.currency)),
+            fig("Judged over the last", g.pause.lookbackDays, days),
+            fig("Paused when it costs more than", g.pause.tolerance, (n) => `${n.toFixed(2).replace(/\.?0+$/, "")} times your goal`),
+          ];
+    const t = g.test;
+    const test: RuleRow[] = [
+      fig("A test runs at least", t.minDays, days),
+      fig("Each version needs", t.minResultsPerArm, (n) => `${formatCount(n)} results`),
+      { label: "The winner is read on", value: t.measure.value === "clicks" ? "cost per click" : "cost per result", basis: t.measure.basis, isDefault: t.measure.default },
+    ];
+    const based = "absent" in g.pause ? t.basedOn : g.pause.basedOn;
+    return { goalId: g.goalId, label: g.label, primary: g.primary, ...(based ? { basedOn: basedOnWords(based, unitFor(g.goalKind).many) } : {}), pause, test };
+  });
 }
 
 // -- How orders from ads are counted --------------------------------------------------------------------------

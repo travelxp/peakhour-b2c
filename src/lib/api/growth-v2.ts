@@ -152,11 +152,29 @@ export interface RuleFigure<T = number> {
  * `GET /v1/growth/v2/home/rules`: the numbers behind the automatic actions, for THIS business (GH-home-api). `pause` is absent with the reason when the goal has no cost per result to
  * judge (a goal on return, or one whose reach is not reported). Every amount is in `currency`, per one result.
  */
+export interface RulesBasis {
+  /** How many running campaigns of the goal the sweep judges. */
+  campaignCount: number;
+  /** The judged campaign with the lowest results per day; the figures are its own. */
+  slowest: { name: string; resultsPerDay: number };
+}
+
+/** One active goal's rules. `pause` is `{ absent }` with the reason when the sweep would not judge anything for it (level 0, a goal on return, awareness, nothing judged yet). */
+export interface GoalRules {
+  goalId: string;
+  label: string;
+  primary: boolean;
+  goalKind: OutcomeKind;
+  pause: { minSpend: RuleFigure; lookbackDays: RuleFigure; tolerance: RuleFigure; daysToMinSpend: number | null; basedOn: RulesBasis } | { absent: string };
+  test: { minDays: RuleFigure; minResultsPerArm: RuleFigure; measure: RuleFigure<"results" | "clicks">; nearerMeasure: boolean; daysToEnough: number | null; basedOn?: RulesBasis };
+}
+
 export interface HomeRulesResponse {
   currency: string;
-  goalKind: OutcomeKind;
-  pause: { minSpend: RuleFigure; lookbackDays: RuleFigure; tolerance: RuleFigure; daysToMinSpend: number | null } | { absent: string };
-  test: { minDays: RuleFigure; minResultsPerArm: RuleFigure; measure: RuleFigure<"results" | "clicks">; nearerMeasure: boolean; daysToEnough: number | null };
+  /** The autonomy level Peakhour runs at (0 watch only .. 3 on its own). */
+  level: AutonomyLevel;
+  /** One entry per active goal, in the plan's order. */
+  goals: GoalRules[];
 }
 
 export interface HomeKpi {
@@ -186,6 +204,7 @@ export interface HomeSpendPoint {
   spend: number;
 }
 
+export type FeedRanMode = "alone" | "approved" | "waiting";
 export type HomeFeedKind = "budget" | "pause" | "creative" | "blocked" | "change" | "check";
 
 /** One goal of the plan on Home (PL-2). */
@@ -287,7 +306,7 @@ export interface HomeResponse {
   /** What the drivers are, or why there are none. */
   waterfallBasis: { basis: string } | { absent: string };
   funnel: { stages: Array<{ key: string; label: string; figure: Figure }>; basis: string };
-  feed: Array<{ at: string; kind: HomeFeedKind; title: string; detail?: string; decisionId?: string }>;
+  feed: Array<{ at: string; kind: HomeFeedKind; title: string; detail?: string; decisionId?: string; /** How the decision behind the row ran, from its own fields; absent when there is none or the api is unsure. */ ranMode?: FeedRanMode }>;
   /** PL-2: every active or scheduled goal with this month's outcomes, and their total (absent with the reason when they count different things). */
   goals: { items: HomeGoal[]; monthSoFar: Figure };
   /** GH-D1: what to do first, ranked (at most 5). Optional so a page still reads an older api. */

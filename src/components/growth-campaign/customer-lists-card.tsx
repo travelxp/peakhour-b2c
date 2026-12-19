@@ -15,6 +15,12 @@ import { trackingChannelLabel } from "@/lib/tracking-copy";
 import { useOrgRole } from "@/hooks/use-autonomy-page";
 import { mayAct, ROLE_REASON } from "@/lib/autonomy";
 
+/** The words for a refresh that failed: the api's own sentence when it wrote one for the merchant, else one that says a channel may already have been updated (a refresh touches several). */
+export function refreshRefusal(err: unknown): string {
+  if (err instanceof ApiError && err.message) return err.message;
+  return "We could not refresh the list. Some channels may already have been updated.";
+}
+
 /** The words for a refused send; the api's own sentence when it wrote one for the merchant. */
 export function sendRefusal(err: unknown): string {
   if (err instanceof ApiError && err.message) return err.message;
@@ -25,13 +31,15 @@ export function sendRefusal(err: unknown): string {
  * What Refresh now did, one sentence per channel. A channel that cannot take a list says so (never dropped); a failure carries the api's reason; an empty list says nobody agrees any more.
  * Pure, so each status is a test.
  */
+const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
+
 export function refreshLines(r: CustomerListRefreshResult): string[] {
   const one = (c: CustomerListChannelRefresh): string => {
     const name = trackingChannelLabel(c.platform);
     if (!c.supported) return `${name}: not available yet. ${c.reason}`;
     switch (c.status) {
       case "refreshed":
-        return `${name}: ${c.created ? "list created" : "list updated"}, ${c.total} customers on it (${c.added} added, ${c.removed} removed). ${c.excludedForConsent} left out because they did not agree to marketing.`;
+        return `${name}: ${c.created ? "list created" : "list updated"}, ${plural(c.total, "customer")} on it (${c.added} added, ${c.removed} removed). ${c.excludedForConsent} left out because they did not agree to marketing.`;
       case "emptied":
         return `${name}: nobody agrees to marketing any more, so the list was taken off ${name}.`;
       case "nothing_to_send":
@@ -78,7 +86,7 @@ export function CustomerListsCard() {
               {preview.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Check who would be included
             </Button>
-            <Button size="sm" variant="outline" onClick={() => refresh.mutate(undefined, { onError: (e) => toast.error("The list was not refreshed.", { description: sendRefusal(e) }) })} disabled={!mayAdmin || refresh.isPending} title={mayAdmin ? undefined : ROLE_REASON.admin} data-testid="refresh-now">
+            <Button size="sm" variant="outline" onClick={() => refresh.mutate(undefined, { onError: (e) => toast.error("The list was not refreshed.", { description: refreshRefusal(e) }) })} disabled={!mayAdmin || refresh.isPending} title={mayAdmin ? undefined : ROLE_REASON.admin} data-testid="refresh-now">
               {refresh.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Refresh now
             </Button>

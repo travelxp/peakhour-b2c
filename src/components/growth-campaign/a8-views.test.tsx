@@ -29,7 +29,7 @@ vi.mock("@/hooks/use-customer-lists", () => ({
 }));
 
 const { TrackingView } = await import("./tracking-view");
-const { CustomerListsCard, sendRefusal, refreshLines } = await import("./customer-lists-card");
+const { CustomerListsCard, sendRefusal, refreshLines, refreshRefusal } = await import("./customer-lists-card");
 const { PlacementPreviews, TiredLine } = await import("./creative-insights-panels");
 const { ApiError } = await import("@/lib/api");
 
@@ -124,6 +124,13 @@ describe("CustomerListsCard", () => {
     expect(html).toContain("40 customers on it (3 added, 1 removed)");
     expect(html).toContain("not available yet. Not built yet.");
     h.refresh.data = undefined;
+  });
+  it("GH-C: a failed refresh says some channels may already have been updated, or uses the api's own sentence; one customer is singular", () => {
+    expect(refreshRefusal(new Error("x"))).toBe("We could not refresh the list. Some channels may already have been updated.");
+    expect(refreshRefusal(new ApiError("RATE_LIMITED", "A list was just refreshed. Give it a minute.", 429))).toBe("A list was just refreshed. Give it a minute.");
+    const one = refreshLines({ source: "store", channels: [{ platform: "meta", supported: true, status: "refreshed", created: true, added: 1, removed: 0, total: 1, excludedForConsent: 0 }] })[0];
+    expect(one).toContain("1 customer on it");
+    expect(refreshLines({ source: "store", channels: [{ platform: "meta", supported: true, status: "refreshed", created: false, added: 0, removed: 0, total: 2, excludedForConsent: 0 }] })[0]).toContain("2 customers on it");
   });
   it("GH-C: each refresh status is said in words; a channel that cannot take a list is never dropped", () => {
     const one = (c: unknown) => refreshLines({ source: "store", channels: [c as never] })[0];

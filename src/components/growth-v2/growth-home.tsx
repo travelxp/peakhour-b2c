@@ -24,7 +24,6 @@ import {
   useGrowthV2Rules,
   usePatchRules,
   type ChannelsResponse,
-  type DecisionView,
   type DoNextItem,
   type HomeResponse,
   type HomeScreenData,
@@ -34,7 +33,7 @@ import {
 import { DECISIONS_ROUTE, CAMPAIGNS_ROUTE, isNotSetUp, mandateStateOf } from "@/lib/growth-v2-nav";
 import { formatMoney, figureText, figureValue, formatCount, unitFor } from "@/lib/growth-v2-figure";
 import { PLATFORM_APPS, efficiencyText, growthWindow, moneyCurrency, spendPace, type SpendPace } from "@/lib/growth-console";
-import { AUTONOMY_WORDS, HOW_IT_RAN_WORDS, doNextRows, goalTiles, howItRan, isNewBusiness } from "@/lib/growth-home";
+import { AUTONOMY_WORDS, RAN_MODE_WORDS, doNextRows, goalTiles, isNewBusiness } from "@/lib/growth-home";
 import { useGrowthSetup } from "@/hooks/use-growth-setup";
 import { isAnswerable } from "@/lib/growth-v2-decisions";
 import { GetStarted } from "./get-started";
@@ -92,6 +91,8 @@ export function GrowthDoNext({ doNext, homeStatus }: { doNext: DoNextItem[] | un
   const decisions = useGrowthV2Decisions("open");
   const counts = useGrowthV2DecisionCounts();
   const needs = useNeedsYou();
+  const rulesRead = useGrowthV2Rules();
+  const timeZone = rulesRead.data && !rulesRead.data.preview ? rulesRead.data.data.guardrails.timeZone : null;
   // A reconnect or failure for Growth, counted by the shared hook; its approvals are the decisions (in `doNext`, or read here), so only fixes are added.
   const fixes = needs.byPillar.growth.filter((n) => n.kind === "fix").map(doNextFixRow);
   const n = counts.data?.data.open;
@@ -104,7 +105,7 @@ export function GrowthDoNext({ doNext, homeStatus }: { doNext: DoNextItem[] | un
     </>
   );
   if (homeStatus === "ok" && doNext !== undefined) {
-    return <DoNextCard rows={[...doNextRows(doNext), ...fixes]} status="ok" summary={summary} />;
+    return <DoNextCard rows={[...doNextRows(doNext, timeZone), ...fixes]} status="ok" summary={summary} />;
   }
   const status = decisions.isError && !decisions.data ? "error" : !decisions.data ? "loading" : "ok";
   const open = decisions.data?.data.decisions.filter((d) => isAnswerable(d)) ?? [];
@@ -177,16 +178,12 @@ function HomeRules() {
   return <RulesCard rules={q.data} status={q.isError && !q.data ? "error" : !q.data ? "loading" : "ok"} onRetry={() => void q.refetch()} />;
 }
 
-/** What Peakhour did, with each decision-backed row saying whether it ran on its own or after you said yes, and the autonomy level it ran under. */
+/** What Peakhour did, with each decision-backed row saying whether it ran on its own or after you said yes (the api's `ranMode`), and the autonomy level it ran under. */
 function HomeFeed({ feed, windowWords }: { feed: HomeResponse["feed"]; windowWords: string }) {
   const rules = useGrowthV2Rules();
-  const done = useGrowthV2Decisions("done");
-  const open = useGrowthV2Decisions("open");
-  const byId = new Map<string, DecisionView>([...(done.data?.data.decisions ?? []), ...(open.data?.data.decisions ?? [])].map((d) => [d.id, d]));
   const level = rules.data && !rules.data.preview ? rules.data.data.mandate?.autonomy.level : undefined;
   const rows: WorkLogRow[] = feed.map((f, i) => {
-    const how = f.decisionId ? howItRan(byId.get(f.decisionId)) : undefined;
-    const meta = [f.detail, how ? HOW_IT_RAN_WORDS[how] : undefined].filter(Boolean).join(" · ");
+    const meta = [f.detail, f.ranMode ? RAN_MODE_WORDS[f.ranMode] : undefined].filter(Boolean).join(" · ");
     return {
       id: `${f.at}-${i}`,
       title: f.title,

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { FIXTURE_HOME } from "@/lib/growth-v2-fixtures";
-import type { DecisionView, DoNextItem, HomeLimits, HomeResponse, HomeRulesResponse, HomeScreenData, OutcomeKind } from "@/lib/api/growth-v2";
+import type { DoNextItem, GoalRules, HomeLimits, HomeResponse, HomeRulesResponse, HomeScreenData, OutcomeKind } from "@/lib/api/growth-v2";
 import type { TrackingSummary } from "@/lib/api/growth";
 
 /** GH-home render tests: every block in every state, and the page body for every goal kind. Hooks are stubbed; the markup is what the merchant would read. */
@@ -206,25 +206,38 @@ describe("TrackingCard states", () => {
 });
 
 describe("RulesCard states", () => {
-  const rules: HomeRulesResponse = {
-    currency: "GBP",
+  const goal = (o: Partial<GoalRules> = {}): GoalRules => ({
+    goalId: "g1",
+    label: "Leads",
+    primary: true,
     goalKind: "leads",
-    pause: { minSpend: { value: 450, basis: ["3 times your cost per lead"], default: false }, lookbackDays: { value: 14, basis: ["few leads"], default: false }, tolerance: { value: 2, basis: [], default: true }, daysToMinSpend: 4 },
+    pause: { minSpend: { value: 450, basis: ["3 times your cost per lead"], default: false }, lookbackDays: { value: 14, basis: ["few leads"], default: false }, tolerance: { value: 2, basis: [], default: true }, daysToMinSpend: 4, basedOn: { campaignCount: 2, slowest: { name: "Brochure form", resultsPerDay: 0.5 } } },
     test: { minDays: { value: 7, basis: [], default: true }, minResultsPerArm: { value: 20, basis: [], default: true }, measure: { value: "clicks", basis: ["about 3 results expected"], default: false }, nearerMeasure: true, daysToEnough: null },
-  };
+    ...o,
+  });
+  const rules = (goals: GoalRules[]): HomeRulesResponse => ({ currency: "GBP", level: 2, goals });
   it("loading", () => expect(html(<RulesCard rules={undefined} status="loading" />)).toContain("aria-busy"));
   it("error", () => expect(html(<RulesCard rules={undefined} status="error" onRetry={() => {}} />)).toContain("Try again"));
-  it("loaded: each rule with its figure, its basis, and a starting-rule flag where it is a default", () => {
-    const out = html(<RulesCard rules={rules} status="ok" />);
+  it("loaded: each rule with its figure, its basis, a starting-rule flag where it is a default, and which campaigns it rests on", () => {
+    const out = html(<RulesCard rules={rules([goal()])} status="ok" />);
     expect(out).toContain("The rules behind each automatic action");
     expect(out).toContain("£450");
     expect(out).toContain("14 days");
     expect(out).toContain("3 times your cost per lead");
     expect(out).toContain("Starting rule");
     expect(out).toContain("cost per click");
+    expect(out).toContain("Based on 2 running campaigns; the figures are those of the slowest, Brochure form");
+    // one goal: no goal heading
+    expect(out).not.toContain("Main goal");
   });
-  it("a goal with no cost per result says why the pause rule is not set", () => {
-    expect(html(<RulesCard rules={{ ...rules, pause: { absent: "Reach is not reported." } }} status="ok" />)).toContain("Not set for this goal: Reach is not reported.");
+  it("several goals: one block per goal, each with its own figures, the main goal marked", () => {
+    const out = html(<RulesCard rules={rules([goal(), goal({ goalId: "g2", label: "Sales", primary: false, goalKind: "sales" })])} status="ok" />);
+    expect(out.match(/data-testid="goal-rules"/g)).toHaveLength(2);
+    expect(out).toContain("Main goal");
+    expect(out.indexOf("Leads")).toBeLessThan(out.indexOf("Sales"));
+  });
+  it("a goal with nothing to judge says why (level 0, return, awareness, none running)", () => {
+    expect(html(<RulesCard rules={rules([goal({ pause: { absent: "Peakhour is set to watch only, so it proposes nothing." } })])} status="ok" />)).toContain("Not set for this goal: Peakhour is set to watch only");
   });
 });
 
@@ -266,20 +279,19 @@ describe("Do next", () => {
 
 describe("What Peakhour did", () => {
   const feed = [
-    { at: "2026-12-10T10:00:00Z", kind: "pause" as const, title: "Paused a slow ad.", detail: "Cost 2 times the goal.", decisionId: "d-alone" },
-    { at: "2026-12-09T10:00:00Z", kind: "budget" as const, title: "Raised Meta by 500.", decisionId: "d-asked" },
-    { at: "2026-12-08T10:00:00Z", kind: "check" as const, title: "Checked all channels." },
+    { at: "2026-12-10T10:00:00Z", kind: "pause" as const, title: "Paused a slow ad.", detail: "Cost 2 times the goal.", decisionId: "d-alone", ranMode: "alone" as const },
+    { at: "2026-12-09T10:00:00Z", kind: "budget" as const, title: "Raised Meta by 500.", decisionId: "d-asked", ranMode: "approved" as const },
+    { at: "2026-12-08T10:00:00Z", kind: "change" as const, title: "Changed a target.", decisionId: "d-held", ranMode: "waiting" as const },
+    { at: "2026-12-07T10:00:00Z", kind: "change" as const, title: "Changed a bid.", decisionId: "d-unsure" },
+    { at: "2026-12-06T10:00:00Z", kind: "check" as const, title: "Checked all channels." },
   ];
-  const dec = (id: string, extra: Partial<DecisionView>) => ({ id, status: "applied", needsPerson: false, ...extra }) as DecisionView;
-  it("says which ran on its own and which you approved, and the autonomy level", () => {
-    h.decisions.data = { data: { decisions: [dec("d-alone", {}), dec("d-asked", { needsPerson: true, decidedBy: { via: "whatsapp", at: "x" } })] } };
+  it("says what the api says about each row (alone, approved, waiting), nothing for a row it is unsure of, and the autonomy level", () => {
     h.rules.data = { preview: false, data: { mandate: { autonomy: { level: 2 } } } };
     const out = body(home("sales", { count: 5, spend: 100, eff: 20, feed }));
-    expect(out).toContain("Ran on its own");
-    expect(out).toContain("You approved it");
-    expect(out).toContain("Acts, then tells you");
     expect(out.match(/Ran on its own/g)).toHaveLength(1);
-    h.decisions.data = undefined;
+    expect(out.match(/You approved it/g)).toHaveLength(1);
+    expect(out.match(/Waiting for you/g)).toHaveLength(1);
+    expect(out).toContain("Acts, then tells you");
     h.rules.data = undefined;
   });
   it("with no feed it says nothing changed", () => {
