@@ -18,7 +18,7 @@ export interface ReviewTriage {
 }
 
 export interface AutoReplyRecord {
-  state: "ready" | "held" | "sent";
+  state: "ready" | "held" | "sent" | "skipped";
   source: "written" | "saved";
   text?: string;
   heldReason?: string;
@@ -140,6 +140,8 @@ export function heldWords(reason: string | undefined): string {
       return "It does not mention anything from the review.";
     case "repeats_opening":
       return "It starts the way one of your last 20 replies did.";
+    case "missing_detail":
+      return "A saved reply needs a detail this review does not have, like the product.";
     case "reply_rejected":
       return "The network turned the reply down.";
     case "send_failed":
@@ -180,6 +182,7 @@ export function modeAllowed(mode: AutonomyMode, canChoose: boolean): boolean {
 /** The price line for the written source, from the rate card's number (nearest 5). Null when there is no price to say. */
 export function writtenPriceLine(peaks: number | null): string {
   if (peaks === null) return "The price is not available right now, so written replies cannot be switched on.";
+  if (peaks <= 0) return "Free.";
   const shown = Math.max(5, Math.round(peaks / 5) * 5);
   return `${shown} Peaks for each reply it writes.`;
 }
@@ -199,6 +202,6 @@ export const ALWAYS_ASKS: ReadonlyArray<string> = [
 /** The line under the mode, saying what it will do with the choice made. */
 export function modeSummary(mode: AutonomyMode, source: AutonomySource, writtenPeaks: number | null): string {
   if (mode === "off") return "Off. Every review waits for you.";
-  const how = source === "written" ? `written from the review (${writtenPeaks === null ? "price not available" : writtenPriceLine(writtenPeaks).replace(" for each reply it writes.", " each")})` : "taken from your saved replies (free)";
+  const how = source === "written" ? `written from the review (${writtenPeaks === null ? "price not available" : writtenPeaks <= 0 ? "free" : writtenPriceLine(writtenPeaks).replace(" for each reply it writes.", " each")})` : "taken from your saved replies (free)";
   return mode === "ask" ? `Peakhour will draft thank-yous ${how} and wait for you to send them.` : `Peakhour will send thank-yous ${how} once they pass its checks. Each one is in your work log, and you can edit it afterwards.`;
 }

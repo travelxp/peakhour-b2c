@@ -35,7 +35,7 @@ describe("lines", () => {
     expect(similarLine({ topic: "t", count: 4, ids: [] })).toBe("You answered 4 similar reviews this month.");
   });
   it("every hold reason has words and an unknown one does not invent a cause", () => {
-    for (const r of ["has_phone", "has_link", "has_email", "has_personal_detail", "offer", "promise", "too_long", "not_specific", "repeats_opening", "reply_rejected", "send_failed"]) expect(heldWords(r)).not.toMatch(/read it first/);
+    for (const r of ["has_phone", "has_link", "has_email", "has_personal_detail", "offer", "promise", "too_long", "not_specific", "repeats_opening", "missing_detail", "reply_rejected", "send_failed"]) expect(heldWords(r)).not.toMatch(/read it first/);
     expect(heldWords("something_new")).toBe("Peakhour held it for you to read first.");
   });
 });
@@ -51,6 +51,8 @@ describe("autonomy", () => {
     expect(writtenPriceLine(5)).toBe("5 Peaks for each reply it writes.");
     expect(writtenPriceLine(12)).toBe("10 Peaks for each reply it writes.");
     expect(writtenPriceLine(null)).toMatch(/not available/);
+    expect(writtenPriceLine(0)).toBe("Free.");
+    expect(modeSummary("ask", "written", 0)).toMatch(/\(free\)/);
     expect(writtenPriceLine(5)).not.toMatch(/[₹£$]/);
   });
   it("the summary says what will happen and what it costs", () => {

@@ -79,8 +79,12 @@ function RatingCard({ scope, items }: { scope: PresenceScope; items: QueueReview
       ) : (
         <LoadingState shape="list" label="Loading the rating" />
       )}
-      {rated > 0 ? (
-        <ul className="flex flex-col gap-1.5" aria-label={allTime ? "Stars across all your reviews" : `Stars across your latest ${items.length} reviews`}>
+      {summary && !allTime ? (
+        // ★NO ALL-TIME SPLIT, NO BARS: counting only the rows of the chip on screen would draw a wrong picture of the rating.
+        <p className="text-micro text-muted-foreground">The star breakdown is not available right now.</p>
+      ) : null}
+      {allTime && rated > 0 ? (
+        <ul className="flex flex-col gap-1.5" aria-label="Stars across all your reviews">
           {buckets.map((b) => (
             <li key={b.stars} className="flex items-center gap-2 text-sm">
               <span className="w-10 shrink-0">{b.stars} stars</span>
@@ -90,7 +94,6 @@ function RatingCard({ scope, items }: { scope: PresenceScope; items: QueueReview
               <span className="w-10 shrink-0 text-right text-muted-foreground tabular-nums">{b.count}</span>
             </li>
           ))}
-          {allTime ? null : <li className="text-micro text-muted-foreground">Counted over the {items.length} latest reviews loaded here, not all time.</li>}
         </ul>
       ) : null}
     </section>
@@ -185,7 +188,7 @@ export function ReviewsPage() {
   return (
     <PresenceFrame
       title="Reviews"
-      listingNote="The rating and review requests below are for this listing. The review list covers every place, and each review names its place."
+      listingNote="The rating and review requests below are for this listing. The review list follows the place switcher: pick a place to see only its reviews, and each review names its place."
       description="Your reviews, answered here. Publishing a reply is public, so it asks first."
       actions={
         <Button variant="outline" onClick={() => document.getElementById("get-more-reviews")?.scrollIntoView({ behavior: "smooth" })}>

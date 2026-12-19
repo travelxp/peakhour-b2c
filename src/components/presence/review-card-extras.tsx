@@ -41,7 +41,9 @@ export function ReviewBadges({ item }: { item: QueueReview }) {
 /** A thank-you Peakhour wrote (Ask me first), one it held, or one it sent. "Use it" puts the words in the box; the person still presses Publish. */
 export function AutoReplyNote({ item, onUse, disabled }: { item: QueueReview; onUse: (text: string) => void; disabled?: boolean }) {
   const a = item.review.autoReply;
-  if (!a || (a.state === "held" && a.heldReason === "working")) return null;
+  if (!a || a.state === "skipped" || (a.state === "held" && a.heldReason === "working")) return null;
+  // a reply is already on the listing: a thank-you that was waiting (ready or held) is moot, and only the record of one Peakhour sent is worth showing
+  if (a.state !== "sent" && item.review.replyPublished) return null;
   if (a.state === "sent") {
     return (
       <div className="mt-2 rounded-md border border-success/30 bg-success/5 p-2 text-xs">
