@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { cleanToken, judgemePaths, judgemeProblemSentence, judgemeStatusLine } from "./commerce-judgeme";
 
 describe("commerce-judgeme", () => {
-  it("names the api and the generic integrations routes", () => {
-    expect(judgemePaths).toEqual({ state: "/v1/commerce/reviews/judgeme", connect: "/v1/integrations/judgeme/connect", disconnect: "/v1/integrations/judgeme" });
+  it("names the api's per-store routes", () => {
+    expect(judgemePaths).toEqual({ state: "/v1/commerce/reviews/judgeme", connect: "/v1/commerce/reviews/judgeme/connect", disconnect: "/v1/commerce/reviews/judgeme" });
   });
   it("says each problem in a sentence and nothing when there is none", () => {
     expect(judgemeProblemSentence(null)).toBeNull();

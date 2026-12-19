@@ -20,15 +20,18 @@ export function JudgeMeCard() {
   const role = useOrgRole();
   const { formatDateTime } = useLocale();
   const s = state.data;
-  const connect = useConnectJudgeMe(s?.shopDomain ?? null);
+  const connect = useConnectJudgeMe();
   const disconnect = useDisconnectJudgeMe();
   const [token, setToken] = useState("");
   const [confirming, setConfirming] = useState(false);
+  if (state.isError) return <p role="alert" className="rounded-lg border bg-card px-4 py-3 text-sm text-muted-foreground">Couldn&apos;t read the Judge.me connection. Nothing was changed.</p>;
   if (!s || !s.available) return null;
 
   const isAdmin = mayAct(role, "admin");
   const when = (iso: string | null) => (iso ? formatDateTime(iso) : null);
-  const problem = judgemeProblemSentence(s.problem, when(s.pausedUntil));
+  // the api sends `pausedUntil` only while the pause lasts, and the state is read again when it ends (use-judgeme), so a finished pause is not shown
+  const shownProblem = s.problem;
+  const problem = judgemeProblemSentence(shownProblem, when(s.pausedUntil));
   const needsToken = !s.connected || s.problem === "token_rejected" || s.problem === "not_found";
   const clean = cleanToken(token);
 
@@ -47,10 +50,10 @@ export function JudgeMeCard() {
     <section aria-label="Judge.me" className="flex flex-col gap-2.5 rounded-lg border bg-card px-4 py-3.5">
       <div className="flex flex-wrap items-baseline gap-2">
         <h2 className="font-display text-[0.9375rem] font-semibold">Judge.me</h2>
-        {s.connected && !s.problem && <span className="text-sm text-muted-foreground">Connected</span>}
+        {s.connected && !shownProblem && <span className="text-sm text-muted-foreground">Connected</span>}
       </div>
       {problem && <p role="alert" className="rounded-lg bg-muted px-3 py-2 text-sm">{problem}</p>}
-      {s.connected && !s.problem && <p className="text-sm text-muted-foreground">{judgemeStatusLine(s, when(s.lastSyncAt))}</p>}
+      {s.connected && !shownProblem && <p className="text-sm text-muted-foreground">{judgemeStatusLine(s, when(s.lastSyncAt))}</p>}
       {!s.connected && <p className="text-sm text-muted-foreground">Read your Shopify store&apos;s reviews from Judge.me here, draft replies, and post them to Judge.me without leaving Peakhour. {JUDGEME_TOKEN_HELP}</p>}
       {needsToken && (
         <form

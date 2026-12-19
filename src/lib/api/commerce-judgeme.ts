@@ -18,8 +18,8 @@ export interface JudgeMeState {
 
 export const judgemePaths = {
   state: "/v1/commerce/reviews/judgeme",
-  connect: "/v1/integrations/judgeme/connect",
-  disconnect: "/v1/integrations/judgeme",
+  connect: "/v1/commerce/reviews/judgeme/connect",
+  disconnect: "/v1/commerce/reviews/judgeme",
 } as const;
 
 export const JUDGEME_TOKEN_HELP = "In Judge.me, open Settings, then Integrations, then View API tokens, and copy the Private API token.";
