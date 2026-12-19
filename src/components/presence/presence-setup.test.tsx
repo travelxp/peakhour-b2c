@@ -26,16 +26,17 @@ const DRAFT: NonNullable<SetupView["draft"]> = {
 };
 const VIEW: SetupView = {
   network: "net_a", label: "Acme", steps: { find: true, draft: true, create: true, verification: true },
-  connection: { state: "not_connected", managedCount: 0, managesPlace: false, connectHref: "/dashboard/integrations", pickerPath: "locations" },
-  canEdit: true, canCreate: true, writes: { released: true, reason: null }, find: null, draft: null, place: null, createStarted: false, verification: null,
+  connection: { state: "not_connected", managedCount: 0, managesPlace: false, managesChosen: false, manageUrl: "https://manage.example/claim", connectHref: "/dashboard/integrations", pickerPath: "locations" },
+  canEdit: true, canCreate: true, writes: { released: true, reason: null }, find: null, draft: null, verified: false, place: null, createStarted: false, verification: null,
 };
 const READ: VerificationRead = { state: "pending", method: "postcard", requestedAt: "2026-12-03T10:00:00.000Z", expectedBy: "2026-12-08T10:00:00.000Z", reminderDueAt: "2999-12-08T10:00:00.000Z", reminderSent: false, options: [{ method: "postcard", expectedDays: 5 }], manageUrl: "https://manage.example", start: true, complete: true };
 
 const scope = (network = "net_a") => ({ panelNetwork: network, panelsReady: true }) as never;
 
-function draw(view: SetupView | null, read: VerificationRead | null = null, scopeNet?: string) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+function draw(view: SetupView | null, read: VerificationRead | null = null, scopeNet?: string, readFails = false) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity, retryOnMount: false } } });
   if (view) qc.setQueryData(presenceSetupKey("net_a"), view);
+  if (readFails) qc.getQueryCache().build(qc, { queryKey: presenceSetupVerificationKey("net_a") }).setState({ status: "error", error: new Error("down"), fetchStatus: "idle", dataUpdatedAt: 0, errorUpdatedAt: Date.now(), fetchFailureCount: 1 } as never);
   if (read) qc.setQueryData(presenceSetupVerificationKey("net_a"), { verification: read });
   return renderToStaticMarkup(createElement(QueryClientProvider, { client: qc }, createElement(PresenceSetupGate as never, { scope: scope(scopeNet) } as never, createElement("p", null, "THE OVERVIEW"))));
 }
@@ -62,6 +63,41 @@ describe("the gate on the Overview", () => {
   it("draws the Overview when the network offers no step, or when nothing could be read", () => {
     expect(draw({ ...VIEW, steps: { find: false, draft: false, create: false, verification: false } })).toContain("THE OVERVIEW");
     expect(draw(null)).not.toContain("Is Acme already showing you?");
+  });
+});
+
+describe("a stored or unreadable check", () => {
+  const placed: SetupView = { ...VIEW, draft: { ...DRAFT, confirmedAt: "2026-12-01T00:00:00Z" }, place: { ref: "p/1", via: "created", linked: true }, connection: { ...VIEW.connection, state: "connected", managedCount: 1, managesPlace: true } };
+  it("a check that could not be read keeps the Overview, never hides it", () => {
+    const html = draw(placed, null, undefined, true);
+    expect(html).toContain("THE OVERVIEW");
+  });
+  it("a place stored as verified draws the Overview without reading the check", () => {
+    expect(draw({ ...placed, verified: true })).toContain("THE OVERVIEW");
+  });
+});
+
+describe("'This is mine' on a place the account does not manage", () => {
+  const found = (managesChosen: boolean, manageUrl: string | null = "https://manage.example/claim"): SetupView => ({
+    ...VIEW,
+    connection: { ...VIEW.connection, managesChosen, manageUrl },
+    find: { searchedAt: "2026-12-01T00:00:00Z", query: { name: "Acme" }, hits: [{ ref: "p/1", name: "Acme Bakes", address: "1 High St" }], decision: "mine", chosenRef: "p/1" },
+  });
+  it("sends the person to the network's own claim page, then back to connect again, and does not promise", () => {
+    const html = draw(found(false));
+    expect(html).toContain('href="https://manage.example/claim"');
+    expect(html).toContain("I have claimed it, connect again");
+    expect(html).not.toContain("we will use that place instead of making a new one.</span>");
+  });
+  it("without a claim page it still offers connecting again", () => {
+    const html = draw(found(false, null));
+    expect(html).not.toContain("manage.example");
+    expect(html).toContain("I have claimed it, connect again");
+  });
+  it("an account that already manages it needs no claim step", () => {
+    const html = draw(found(true));
+    expect(html).not.toContain("I have claimed it");
+    expect(html).toContain("Your account manages that place");
   });
 });
 

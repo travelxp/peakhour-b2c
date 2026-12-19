@@ -135,8 +135,34 @@ function FindCard({ view, network, refresh }: { view: SetupView; network: string
           <Button size="sm" variant={decided === "none" ? "default" : "outline"} disabled={press.busy} onClick={() => void press.run(() => presenceSetupApi.answer(network, { decision: "none" }))}>
             None of these
           </Button>
-          {decided === "mine" ? <span className="text-sm text-muted-foreground">Connect your account below and we will use that place instead of making a new one.</span> : null}
         </div>
+      ) : null}
+      {f && view.canEdit && decided === "mine" ? (
+        view.connection.managesChosen ? (
+          <p className="text-sm text-muted-foreground" role="status">
+            Your account manages that place, so we will use it instead of making a new one.
+          </p>
+        ) : (
+          <div className="flex flex-col gap-2 rounded-md border bg-muted/40 p-3 text-sm" role="status">
+            <p>
+              Your connected account does not manage that place yet, so it cannot be used here until it does. Claim it on {view.label}, then come back and connect again.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              {view.connection.manageUrl ? (
+                <Button size="sm" variant="outline" asChild>
+                  <a href={view.connection.manageUrl} target="_blank" rel="noreferrer">
+                    Claim it on {view.label}
+                  </a>
+                </Button>
+              ) : null}
+              {view.connection.connectHref ? (
+                <Button size="sm" asChild>
+                  <Link href={view.connection.connectHref}>I have claimed it, connect again</Link>
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        )
       ) : null}
     </Card>
   );
@@ -696,10 +722,11 @@ function WaitCard({ view, verified }: { view: SetupView; verified: boolean }) {
 
 export function PresenceSetup({ network, view }: { network: string | undefined; view: SetupView }) {
   const refresh = useRefreshSetup(network);
-  const wantsCheck = view.steps.verification && !!view.place;
+  // a place already stored as verified is not read again
+  const wantsCheck = view.steps.verification && !!view.place && !view.verified;
   const vQ = useSetupVerification(network, wantsCheck);
   const read = vQ.data?.verification ?? null;
-  const verified = wantsCheck ? (vQ.isSuccess ? read?.state === "verified" : null) : null;
+  const verified = view.verified ? true : wantsCheck ? (vQ.isSuccess ? read?.state === "verified" : null) : null;
   const phase = setupPhase(view, verified);
   const heading = { find: "Check first", prepare: "Prepare your listing", connect: "Connect your account", create: "Create your listing", verify: `${view.label} is checking it is yours`, done: "All set" }[phase];
   return (
@@ -723,11 +750,13 @@ export function PresenceSetup({ network, view }: { network: string | undefined; 
 export function PresenceSetupGate({ scope, children }: { scope: PresenceScope; children: ReactNode }) {
   const network = scope.panelNetwork;
   const viewQ = useSetupView(network, scope.panelsReady);
-  const wantsCheck = !!viewQ.data?.steps.verification && !!viewQ.data.place;
+  const wantsCheck = !!viewQ.data?.steps.verification && !!viewQ.data.place && !viewQ.data.verified;
   const vQ = useSetupVerification(network, wantsCheck);
   if (viewQ.isPending && scope.panelsReady) return <LoadingState shape="tiles" label="Loading Presence" />;
   if (wantsCheck && vQ.isPending) return <LoadingState shape="tiles" label="Loading Presence" />;
-  const verified = wantsCheck ? (vQ.isSuccess ? vQ.data.verification?.state === "verified" : null) : null;
+  // ★A CHECK THAT COULD NOT BE READ NEVER HIDES THE OVERVIEW: an unreadable answer is not "not verified yet", so the page draws as it always did.
+  if (wantsCheck && vQ.isError) return <>{children}</>;
+  const verified = viewQ.data?.verified ? true : wantsCheck ? (vQ.isSuccess ? vQ.data.verification?.state === "verified" : null) : null;
   if (!needsSetup(viewQ.data, verified)) return <>{children}</>;
   return <PresenceSetup network={network} view={viewQ.data!} />;
 }

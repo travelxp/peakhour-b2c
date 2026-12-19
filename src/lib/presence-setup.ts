@@ -30,12 +30,14 @@ export interface SetupView {
   network: string;
   label: string;
   steps: SetupSteps;
-  connection: { state: "not_connected" | "connected" | "needs_reconnect"; managedCount: number; managesPlace: boolean; connectHref: string | null; pickerPath: string | null };
+  connection: { state: "not_connected" | "connected" | "needs_reconnect"; managedCount: number; managesPlace: boolean; managesChosen: boolean; manageUrl: string | null; connectHref: string | null; pickerPath: string | null };
   canEdit: boolean;
   canCreate: boolean;
   writes: { released: boolean; reason: string | null };
   find: { searchedAt: string; query: { name: string; address?: string }; hits: SetupHit[]; decision: "mine" | "none" | null; chosenRef: string | null } | null;
   draft: SetupDraftView | null;
+  /** Stored once the place was seen verified: no screen asks the network again. */
+  verified: boolean;
   place: { ref: string; via: "created" | "linked" | null; linked: boolean } | null;
   createStarted: boolean;
   verification: { method: string; requestedAt: string; expectedBy: string | null; source: string; reminderDueAt: string | null; reminderSent: boolean } | null;
@@ -75,13 +77,13 @@ export function needsSetup(view: SetupView | undefined, verified: boolean | null
   // ★A LAPSED TOKEN IS NOT "NOT CONNECTED": the business has a listing, so it keeps the Overview (which carries the reconnect prompt).
   if (view.connection.state === "needs_reconnect") return false;
   if (view.connection.state === "not_connected" || view.connection.managedCount === 0) return true;
-  if (view.place && verified !== true) return true;
+  if (view.place && verified !== true && view.verified !== true) return true;
   return false;
 }
 
 /** Where the setup stands, in one word, for the header line. */
 export function setupPhase(view: SetupView, verified: boolean | null): "find" | "prepare" | "connect" | "create" | "verify" | "done" {
-  if (view.place && verified === true) return "done";
+  if (view.place && (verified === true || view.verified)) return "done";
   if (view.place) return "verify";
   if (view.connection.state !== "connected" || view.connection.managedCount === 0) return view.draft?.confirmedAt || !view.steps.draft ? "connect" : view.find?.decision || !view.steps.find ? "prepare" : "find";
   return view.draft?.confirmedAt ? "create" : "prepare";

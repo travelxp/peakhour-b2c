@@ -3,8 +3,8 @@ import { addressOf, methodWords, needsSetup, reminderNote, sentLine, setupPhase,
 
 const V: SetupView = {
   network: "n", label: "Acme", steps: { find: true, draft: true, create: true, verification: true },
-  connection: { state: "connected", managedCount: 1, managesPlace: false, connectHref: null, pickerPath: null },
-  canEdit: true, canCreate: true, writes: { released: true, reason: null }, find: null, draft: null, place: null, createStarted: false, verification: null,
+  connection: { state: "connected", managedCount: 1, managesPlace: false, managesChosen: false, manageUrl: null, connectHref: null, pickerPath: null },
+  canEdit: true, canCreate: true, writes: { released: true, reason: null }, find: null, draft: null, verified: false, place: null, createStarted: false, verification: null,
 };
 
 describe("needsSetup", () => {
@@ -25,6 +25,8 @@ describe("needsSetup", () => {
     expect(needsSetup(placed, false)).toBe(true);
     expect(needsSetup(placed, null)).toBe(true);
     expect(needsSetup(placed, true)).toBe(false);
+    // stored as verified: no live read needed
+    expect(needsSetup({ ...placed, verified: true }, null)).toBe(false);
   });
 });
 
