@@ -21,6 +21,9 @@ export interface GrowthNavSub {
   badge?: undefined;
 }
 
+/** GH-home: the steps before Growth runs properly (connect, time zone, result signal, plan). Listed right after Home; its badge counts the steps left and hides when none are. */
+export const GET_STARTED_ROUTE = `${GROWTH_HOME}/get-started`;
+
 /** The first-run wizard. Not in the nav any more (GM-2): Growth home starts it. */
 export const FIRST_RUN_ROUTE = `${GROWTH_HOME}/start`;
 
@@ -57,7 +60,7 @@ export const CAMPAIGNS_ROUTE = `${GROWTH_HOME}/campaigns`;
 export const WORKING_ROUTE = `${GROWTH_HOME}/working`;
 
 /**
- * GM-2: setup comes first. With a plan, the whole Growth nav: Home, Decisions, Campaigns, What's working, Goals (Console
+ * GM-2: setup comes first. With a plan, the whole Growth nav: Home, Get started (GH-home: its badge is the steps left), Decisions, Campaigns, What's working, Goals (Console
  * redesign, MAP A2). Without one (or while that is still being asked), only the two ways in: Get started (Growth home), and
  * Campaigns (a manual campaign needs no setup). First run is no entry of its own: Get started starts it.
  *
@@ -74,6 +77,7 @@ export function growthNav(state: MandateState): GrowthNavSub[] {
   }
   return [
     { href: GROWTH_HOME, label: "Home", matches: [FIRST_RUN_ROUTE] },
+    { href: GET_STARTED_ROUTE, label: "Get started" },
     { href: DECISIONS_ROUTE, label: "Decisions" },
     campaigns,
     { href: WORKING_ROUTE, label: "What's working" },
