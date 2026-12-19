@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { ChannelModes } from "@/components/content/channel-modes";
+import { ChannelModesView, useChannelConfirm } from "@/components/content/channel-modes";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -46,6 +46,7 @@ import {
   type AutoWriteInput,
   type AutoWriteJobKey,
   type AutoWriteStatus,
+  type ChannelMode,
 } from "@/lib/auto-write";
 
 export const AUTO_WRITE_KEY = ["content-auto-write"] as const;
@@ -81,6 +82,17 @@ interface ViewProps {
   onPlan: (change: Partial<AutoWriteStatus["weeklyPlan"]>) => void;
   onYes: () => void;
   onNo: () => void;
+  /** A channel's mode was chosen (Off and Ask me first save at once; Post by itself asks first, inside the channel control). Goes through the same save, so the same busy flag. */
+  onChannel: (channel: string, mode: ChannelMode) => void;
+}
+
+/** The per-channel rows inside the card: the confirm for Post by itself is local, every save is the card's own (one busy flag, one error line). */
+function ChannelModesSection({ status, busy, canChange, onChannel }: { status: AutoWriteStatus; busy: boolean; canChange: boolean; onChannel: (channel: string, mode: ChannelMode) => void }) {
+  const confirm = useChannelConfirm(onChannel);
+  const channels = status.channels ?? [];
+  if (channels.length === 0) return null;
+  // the card shows its own error line below, so the section shows none of its own
+  return <ChannelModesView channels={channels} allChannelsOff={status.allChannelsOff === true} busy={busy} canChange={canChange && status.canChange !== false} error={null} {...confirm} />;
 }
 
 /** The card, as a pure view of the api's status. */
@@ -194,7 +206,7 @@ export function AutoWriteCardView(p: ViewProps) {
             );
           })}
         </ul>
-        <ChannelModes status={status} />
+        <ChannelModesSection status={status} busy={p.busy} canChange={p.canChange} onChannel={p.onChannel} />
         {/* nothing is paused when no job is on (the api sends none then either); the link goes only to someone who can add Peaks */}
         {status.pause && status.jobs.some((j) => j.enabled) ? (
           <div role="status" className="rounded-lg border border-warning/40 bg-warning/15 p-3 text-sm text-warning-on-tint" data-testid="auto-write-paused">
@@ -356,6 +368,7 @@ export function AutoWriteCard() {
         void save({ monthlyCapPeaks: cap, jobs: { [job]: acceptanceFor(status, job) } });
       }}
       onNo={() => setConfirming(null)}
+      onChannel={(channel, mode) => void save({ channels: { [channel]: mode } })}
     />
   );
 }

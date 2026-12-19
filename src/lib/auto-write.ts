@@ -67,11 +67,15 @@ export interface AutoWriteChannelRow {
   connected: boolean;
   mode: ChannelMode;
   canSelf: boolean;
+  /** The connections could not be read just now: `connected` is a placeholder, say the connection is unknown. */
+  connectionUnknown?: boolean;
 }
 
 export interface AutoWriteStatus {
   /** One row per channel Peakhour can write for, from the api's channel registry. Absent from an older api. */
   channels?: AutoWriteChannelRow[];
+  /** May this person change anything on this card (owner or admin)? Absent from an older api: the host's own role check stands. */
+  canChange?: boolean;
   /** Every connected channel is Off: automatic writing skips with a reason and charges nothing. */
   allChannelsOff?: boolean;
   /** The one monthly limit for every job; null until they set one. */
@@ -167,15 +171,16 @@ export function suggestedCap(pricePeaks: number): number {
 }
 
 export const CHANNEL_MODE_OPTIONS: ReadonlyArray<{ key: ChannelMode; label: string; meaning: string }> = [
-  { key: "off", label: "Off", meaning: "Peakhour writes nothing for this channel by itself. Only a teammate's post can arrive here." },
-  { key: "ask", label: "Ask me first", meaning: "What Peakhour writes waits on this page. Nothing goes out without your OK." },
-  { key: "self", label: "Post by itself", meaning: "Goes straight to Calendar as Scheduled and never shows here. You can stop it until it goes out. Owners and admins only." },
+  { key: "off", label: "Off", meaning: "Peakhour writes nothing for this channel by itself. Only a teammate's post can reach Needs your OK." },
+  { key: "ask", label: "Ask me first", meaning: "What Peakhour writes waits in Needs your OK. Nothing goes out without your OK." },
+  { key: "self", label: "Post by itself", meaning: "Goes straight to Calendar as Scheduled and never shows in Needs your OK. You can stop it on Calendar until it goes out. Owners and admins only." },
 ];
 
 export const CHANNEL_COPY = {
   heading: "Per channel",
   ownersOnly: "Owners and admins only",
   notConnected: "Not connected yet. This is saved and starts when you connect it.",
+  connectionUnknown: "Could not check whether this is connected. Your choice is saved.",
   allOff: "Every connected channel is Off, so Peakhour writes nothing by itself and charges nothing.",
   confirmTitle: "Post by itself on this channel?",
   confirmYes: "Yes, post by itself",
