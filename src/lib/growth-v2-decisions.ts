@@ -53,6 +53,7 @@ export const KIND_LABEL: Record<DecisionKind, string> = {
   mandate_change: "Plan change",
   channel_add: "New channel",
   content_adjustment: "Content",
+  experiment_winner: "Test result",
 };
 
 export const STATUS_LABEL: Record<DecisionStatus, string> = {
@@ -286,6 +287,7 @@ export function whatsappPreview(d: DecisionView, businessName: string): WhatsApp
  */
 export function suggestionNote(kind: DecisionKind): string | undefined {
   if (kind === "channel_add") return "Approving this changes nothing on your ad accounts. Connect the channel from Needs you when you are ready, and Peakhour will start with a small test.";
+  if (kind === "experiment_winner") return "Approving keeps the winning version running and ends the other one. Nothing else changes.";
   if (kind === "bid_strategy") return "The platform learns again for a few days after a change like this, so Peakhour makes at most one a month for each campaign.";
   if (kind === "campaign_launch") return "Peakhour makes the campaign from an ad you have already approved. It starts paused and is switched on only once your goal owns it, and Undo pauses it: it is never deleted.";
   return undefined;

@@ -80,11 +80,11 @@ export function useCreative(id: string | undefined) {
  * The price of a press, fetched when the surface opens (`enabled`) and kept fresh every five minutes while open: ONE total to show and the
  * receipts to send back. A switched-off use case is `notReleased`, never an error and never a price.
  */
-export function usePressQuote(id: string | undefined, kind: PressKind, count: number | undefined, enabled: boolean): PressQuoteState & { refetch: () => Promise<unknown> } {
+export function usePressQuote(id: string | undefined, kind: PressKind, count: number | undefined, enabled: boolean, version?: string): PressQuoteState & { refetch: () => Promise<unknown> } {
   const s = useScope();
   const on = enabled && s.ready && !!id;
   const q = useQuery<PressQuote>({
-    queryKey: [FLOW_KEYS.pressQuote, s.org, s.business, id ?? null, kind, count ?? null],
+    queryKey: [FLOW_KEYS.pressQuote, s.org, s.business, id ?? null, kind, count ?? null, version ?? null],
     queryFn: () => studioApi.pressQuote(id!, kind, count),
     enabled: on,
     retry: false,

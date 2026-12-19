@@ -57,7 +57,27 @@ export interface WeeklyIdeasPrice {
   needsReaccept: boolean;
 }
 
+/** How Peakhour treats one channel when it writes by itself: Off (writes nothing), Ask me first (waits in Needs your OK), Post by itself (scheduled on Calendar). */
+export type ChannelMode = "off" | "ask" | "self";
+
+/** One channel's row from the api. `connected: false` is stored but does nothing yet. `canSelf`: this person may choose Post by itself (owner or admin). */
+export interface AutoWriteChannelRow {
+  channel: string;
+  name: string;
+  connected: boolean;
+  mode: ChannelMode;
+  canSelf: boolean;
+  /** The connections could not be read just now: `connected` is a placeholder, say the connection is unknown. */
+  connectionUnknown?: boolean;
+}
+
 export interface AutoWriteStatus {
+  /** One row per channel Peakhour can write for, from the api's channel registry. Absent from an older api. */
+  channels?: AutoWriteChannelRow[];
+  /** May this person change anything on this card (owner or admin)? Absent from an older api: the host's own role check stands. */
+  canChange?: boolean;
+  /** Every connected channel is Off: automatic writing skips with a reason and charges nothing. */
+  allChannelsOff?: boolean;
   /** The one monthly limit for every job; null until they set one. */
   monthlyCapPeaks: number | null;
   usedPeaks: number;
@@ -89,6 +109,8 @@ export interface AutoWriteInput {
   monthlyCapPeaks?: number | null;
   jobs?: Partial<Record<AutoWriteJobKey, { enabled: boolean; acceptedPricePeaks?: number; acceptedIdeasPricePeaks?: number }>>;
   weeklyPlan?: Partial<WeeklyPlanChoice>;
+  /** Channels to change; "ask" is the default. Post by itself is for an owner or admin. */
+  channels?: Record<string, ChannelMode>;
 }
 
 /** What to send for ONE job being turned on: the draft price from this read, and for the weekly plan the new-ideas price from this read too (the api refuses either if it moved). */
@@ -146,6 +168,33 @@ export function draftsCovered(capPeaks: number, pricePeaks: number): number {
 /** The limit offered first: five drafts' worth. */
 export function suggestedCap(pricePeaks: number): number {
   return Math.round(pricePeaks * 5);
+}
+
+export const CHANNEL_MODE_OPTIONS: ReadonlyArray<{ key: ChannelMode; label: string; meaning: string }> = [
+  { key: "off", label: "Off", meaning: "Peakhour writes nothing for this channel by itself. Only a teammate's post can reach Needs your OK." },
+  { key: "ask", label: "Ask me first", meaning: "What Peakhour writes waits in Needs your OK. Nothing goes out without your OK." },
+  { key: "self", label: "Post by itself", meaning: "Goes straight to Calendar as Scheduled and never shows in Needs your OK. You can stop it on Calendar until it goes out. Owners and admins only." },
+];
+
+export const CHANNEL_COPY = {
+  heading: "Per channel",
+  ownersOnly: "Owners and admins only",
+  notConnected: "Not connected yet. This is saved and starts when you connect it.",
+  connectionUnknown: "Could not check whether this is connected. Your choice is saved.",
+  allOff: "Every connected channel is Off, so Peakhour writes nothing by itself and charges nothing.",
+  confirmTitle: "Post by itself on this channel?",
+  confirmYes: "Yes, post by itself",
+  confirmKeep: "Keep asking me first",
+} as const;
+
+/** The sentence under a channel's control: what its current mode means. */
+export function channelMeaning(mode: ChannelMode): string {
+  return CHANNEL_MODE_OPTIONS.find((o) => o.key === mode)?.meaning ?? "";
+}
+
+/** The confirm when a channel goes to Post by itself: what happens, in plain words. */
+export function selfConfirmText(name: string): string {
+  return `What Peakhour writes for ${name} will be scheduled on Calendar at the best time, without asking you first. You can stop a post on Calendar until it goes out. The monthly limit still applies, and a sale or price claim it cannot back still waits for your OK.`;
 }
 
 export const AUTO_WRITE_COPY = {

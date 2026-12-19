@@ -36,6 +36,8 @@ export interface StudioBrief {
   ideaKind?: string;
   productIds: string[];
   line: string;
+  /** What the picture should show (the setting around a product, or the whole picture when there is none). Absent when not set. */
+  scene?: string;
   language: string;
   format: PostFormat;
   noAiPeople: boolean;
@@ -55,8 +57,11 @@ export interface BriefBody {
   kind?: "image" | "words";
   ideaId?: string;
   ideaKind?: string;
+  /** 0 to 3 products. The plan must still say something: a scene or a product (picture), a line or a product (words). */
   productIds: string[];
   line: string;
+  /** Picture only. Left off when empty on create; `""` on a patch clears it. */
+  scene?: string;
   language: string;
   format: PostFormat;
   noAiPeople?: boolean;

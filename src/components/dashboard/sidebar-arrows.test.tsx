@@ -8,7 +8,8 @@ window.matchMedia ??= ((q: string) => ({ matches: false, media: q, addEventListe
 vi.mock("next/link", () => ({ default: ({ href, children, prefetch, onClick, ...r }: { href: string; prefetch?: boolean; onClick?: () => void; children: React.ReactNode }) => <a href={href} data-prefetch={String(prefetch)} {...r} onClick={(e) => { e.preventDefault(); onClick?.(); }}>{children}</a> }));
 vi.mock("next/dynamic", () => ({ default: () => () => null }));
 vi.mock("@/hooks/use-needs-you", () => ({ useNeedsYou: () => ({ total: 8, status: "ok", byPillar: { content: [1, 2, 3], growth: [], studio: [] }, alsoWaiting: { inbox: 0, leads: 0, comments: 5, googleReviews: null }, refetch() {} }) }));
-vi.mock("@/hooks/use-feedback", () => ({ useMyTickets: () => ({ data: [] }) }));
+vi.mock("@/hooks/use-support-summary", () => ({ useSupportSummary: () => ({ data: { open: 0, waitingOnYou: 0 } }) }));
+vi.mock("@/hooks/use-growth-setup", () => ({ useGrowthSetupLeft: () => 2 }));
 vi.mock("@/hooks/use-jobs", () => ({ useRunningJobCount: () => 0 }));
 vi.mock("@/hooks/use-connected-providers", () => ({ useConnectedProviders: () => ({ providers: undefined, isLoading: true, error: false }) }));
 vi.mock("@/components/dashboard/locked-nav-item", () => ({ LockedNavItem: () => <li /> }));

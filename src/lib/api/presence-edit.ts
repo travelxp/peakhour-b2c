@@ -15,7 +15,7 @@ import type {
   RequestsResponse,
   UncoveredWordsResponse,
 } from "@/lib/presence-edit";
-import { mergeChanges } from "@/lib/presence-edit";
+import { approveInBatches, mergeChanges } from "@/lib/presence-edit";
 
 /**
  * The Presence edit forms' calls (PE-07). Every edit is a PROPOSAL: `propose` stores one and applies nothing, and only `approve`
@@ -36,6 +36,9 @@ export const presenceEditApi = {
     ]);
     return { items: mergeChanges(open.items, history.items) };
   },
+
+  /** Every open change of the business (every place), for the holiday set card. */
+  openChanges: () => api.get<{ items: ChangeCardData[] }>("/v1/presence/changes?status=open&field=specialHours&limit=200"),
 
   propose: (body: ProposeBody) =>
     api.post<{ items: ChangeCardData[]; notChecked: Array<{ id: string; code: string; message: string }> }>("/v1/presence/changes", body),
@@ -69,7 +72,7 @@ export const presenceEditApi = {
   holidayPrepare: (body: { places?: Array<{ listingId: string; network: string; edits?: Array<{ date: string; remove?: boolean; closed?: boolean; open?: string; close?: string; note?: string }> }> }) =>
     api.post<HolidayPrepareResponse>("/v1/presence/edit/holiday/prepare", body),
   /** One approval; each place is sent on its own. */
-  holidayApprove: (changeIds: string[]) => api.post<HolidayApproveResponse>("/v1/presence/edit/holiday/approve", { changeIds }),
+  holidayApprove: (changeIds: string[]) => approveInBatches(changeIds, (batch) => api.post<HolidayApproveResponse>("/v1/presence/edit/holiday/approve", { changeIds: batch })),
   suggestDescription: (listingId: string, network?: string) => api.post<DescriptionSuggestResponse>("/v1/presence/edit/description/suggest", { listingId, ...(network ? { network } : {}) }),
   words: (location?: string, network?: string) => api.get<UncoveredWordsResponse>(`/v1/presence/score/words${presenceQuery({ location, network })}`),
 

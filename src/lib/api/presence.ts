@@ -2,6 +2,7 @@ import { api } from "@/lib/api";
 import type { ReviewSummaryResponse } from "@/lib/review-summary";
 import type { PlaceReviewsResponse } from "@/lib/review-places";
 import type { ReviewKit } from "@/lib/review-kit";
+import type { ReviewAsk, ReviewAskInput } from "@/lib/presence-review-ask";
 import type { ReviewAutonomy, ReviewFilter, ReviewQueueResponse, AutonomyMode, AutonomySource } from "@/lib/presence-reviews";
 import type { FoundByResponse } from "@/lib/presence-found-by";
 import type { PresenceOverviewAnswer } from "@/lib/presence-overview";
@@ -44,6 +45,10 @@ export const presenceApi = {
   /** A saved reply filled in for one review ({first name}, {product}, {shop}). Free. It returns text for the box and sends nothing. */
   fillSavedReply: (id: string, savedReplyId: string) =>
     api.post<{ text: string; missing: string[]; savedReplyId: string }>(`/v1/presence/reviews/${id}/saved-reply`, { savedReplyId }),
+
+  /** Ask after delivery (Reviews page and Settings > Autonomy). The role, channels and delay are checked by the api. */
+  reviewAsk: () => api.get<ReviewAsk>("/v1/presence/reviews/ask"),
+  setReviewAsk: (input: ReviewAskInput) => api.put<ReviewAskInput>("/v1/presence/reviews/ask", input),
 
   /** Settings > Autonomy > Reviews. */
   reviewAutonomy: () => api.get<ReviewAutonomy>("/v1/presence/reviews/autonomy"),

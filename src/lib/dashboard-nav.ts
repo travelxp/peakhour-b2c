@@ -14,9 +14,10 @@ import {
   HardDrive,
   Palette,
   Users,
+  LifeBuoy,
   type LucideIcon,
 } from "lucide-react";
-import { GROWTH_HOME, activeSubHref, growthNav, type MandateState } from "@/lib/growth-v2-nav";
+import { GET_STARTED_ROUTE, GROWTH_HOME, activeSubHref, growthNav, type MandateState } from "@/lib/growth-v2-nav";
 import { PILLAR_COPY, SUB_COPY, pillarLabel, subLabel } from "@/lib/nav-copy";
 import {
   CONTENT_CALENDAR,
@@ -50,7 +51,7 @@ import {
  */
 export type NavBadgeKey =
   | "running-jobs"
-  | "open-tickets"
+  | "support-waiting"
   | "studio-shortlist"
   | "inbox"
   | "leads"
@@ -59,7 +60,8 @@ export type NavBadgeKey =
   | "content-comments"
   | "studio"
   | "growth"
-  | "growth-decisions";
+  | "growth-decisions"
+  | "growth-setup";
 
 export interface NavSub {
   href: string;
@@ -166,6 +168,7 @@ export function growthSubs(state: MandateState): NavSub[] {
       matches: g.matches,
       ...(state === "present" ? {} : g.href === GROWTH_HOME ? { label: g.label, description: SETUP_DESCRIPTIONS[g.href] } : {}),
       ...(g.href === `${GROWTH_HOME}/decisions` ? { badge: "growth-decisions" as const } : {}),
+      ...(g.href === GET_STARTED_ROUTE && state === "present" ? { badge: "growth-setup" as const } : {}),
     }),
   );
 }
@@ -261,6 +264,7 @@ export const PILLAR_NAV: NavGroup[] = [
       pillar("/dashboard/integrations", "Connected accounts", Plug),
       pillar("/dashboard/drive", "Drive", HardDrive),
       pillar("/dashboard/peaks", "Peaks", Zap),
+      pillar("/dashboard/support", "Support", LifeBuoy, { badge: "support-waiting" }),
       pillar("/dashboard/settings", "Settings", Settings, {
         subItems: [
           sub("/dashboard/settings", "General"),
@@ -270,7 +274,6 @@ export const PILLAR_NAV: NavGroup[] = [
           // Not drawn in the prototype; kept under Settings (Blueprint).
           sub("/dashboard/settings/preferences", "Preferences"),
           sub("/dashboard/settings/whatsapp", "Peakhour on WhatsApp"),
-          sub("/dashboard/settings/tickets", "Support tickets", { badge: "open-tickets" }),
         ],
       }),
     ],
@@ -365,6 +368,6 @@ export function navBadgeCount(
     case "growth-decisions":
       return n(len("growth"));
     default:
-      return null; // running-jobs, open-tickets and studio-shortlist have their own sources
+      return null; // running-jobs, support-waiting, studio-shortlist and growth-setup have their own sources
   }
 }

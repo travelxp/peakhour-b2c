@@ -6,13 +6,14 @@ import { activeSubHref, growthNav, isNotSetUp, mandateStateOf, type MandateState
 const labels = (s: MandateState) => growthNav(s).map((i) => i.label);
 
 describe("Growth nav", () => {
-  it("is the screens in order, in the words the merchant sees (Console redesign: Home, Decisions, Campaigns, What's working, Goals)", () => {
-    expect(labels("present")).toEqual(["Home", "Decisions", "Campaigns", "What's working", "Goals"]);
+  it("is the screens in order, in the words the merchant sees (Console redesign + GH-home: Home, Get started, Decisions, Campaigns, What's working, Goals)", () => {
+    expect(labels("present")).toEqual(["Home", "Get started", "Decisions", "Campaigns", "What's working", "Goals"]);
   });
 
   it("points each screen at its route", () => {
     expect(growthNav("present").map((i) => i.href)).toEqual([
       "/dashboard/growth",
+      "/dashboard/growth/get-started",
       "/dashboard/growth/decisions",
       "/dashboard/growth/campaigns",
       "/dashboard/growth/working",

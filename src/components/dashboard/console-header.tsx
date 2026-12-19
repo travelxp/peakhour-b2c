@@ -2,8 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import Link from "next/link";
-import dynamic from "next/dynamic";
-import { ArrowLeftRight, Bell, LogOut, MessageSquarePlus, Settings, Sparkles } from "lucide-react";
+import { ArrowLeftRight, Bell, CircleHelp, LogOut, Settings, Sparkles } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -14,6 +13,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { BalanceChip } from "@/components/dashboard/balance-chip";
+import { RaiseTicketHost } from "@/components/support/raise-ticket-host";
 import { WorkspaceSwitcher } from "@/components/dashboard/workspace-switcher";
 import { UserAvatar } from "@/components/dashboard/user-avatar";
 import { useDoNext } from "@/hooks/use-do-next";
@@ -24,12 +24,6 @@ import { needsYouAria, needsYouCount, needsYouLabel } from "@/lib/needs-you-labe
 import { openCommandMenu, openFeedback } from "@/lib/dashboard-events";
 import { activeBusiness, planDisplayName, planState, upgradeCta } from "@/lib/plan-status";
 import { cn } from "@/lib/utils";
-
-// The feedback dialog only opens on a click (openFeedback() is a window event), so its form and queries load after first paint.
-const FeedbackWidget = dynamic(
-  () => import("@/components/molecules/feedback-widget").then((m) => m.FeedbackWidget),
-  { ssr: false },
-);
 
 /**
  * Header crumb: `Pillar › Page`, the last part bold (MAP A3). One part is just the pillar. Text only: the page's own title is
@@ -97,6 +91,27 @@ export function AskBox({ compact = false, className }: { compact?: boolean; clas
 }
 
 /**
+ * "Help": opens Raise a ticket from any page (icon and word from md up, the icon alone below md). The dialog itself loads on the first press.
+ */
+export function HelpButton({ compact = false, className }: { compact?: boolean; className?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={() => openFeedback()}
+      aria-label="Help: raise a ticket or ask"
+      className={cn(
+        "inline-flex items-center justify-center gap-1.5 rounded-lg border bg-background text-sm font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring",
+        compact ? "size-9" : "h-9 px-2.5",
+        className,
+      )}
+    >
+      <CircleHelp className="size-4" aria-hidden />
+      {!compact && <span>Help</span>}
+    </button>
+  );
+}
+
+/**
  * "Needs you · N": a dark pill linking Home. Always visible, at every width: 0 reads "Needs you · 0", an unreadable count reads
  * "Needs you · ?" (a failed read is never a zero). `compact` is the phone bar's bell and number.
  */
@@ -158,7 +173,7 @@ function AccountSubscription() {
   );
 }
 
-/** The account chip: the avatar, and a menu holding the subscription and trial, Settings, feedback, CMS (staff) and sign out. */
+/** The account chip: the avatar, and a menu holding the subscription and trial, Settings, CMS (staff) and sign out. */
 export function AccountChip() {
   const { user, org, logout } = useAuth();
   return (
@@ -189,10 +204,6 @@ export function AccountChip() {
             Settings
           </Link>
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => openFeedback()}>
-          <MessageSquarePlus className="mr-2 size-4" aria-hidden />
-          Send feedback
-        </DropdownMenuItem>
         {user?.cmsUser && (
           <DropdownMenuItem asChild>
             <Link href="/cms/overview">
@@ -215,7 +226,7 @@ export function AccountChip() {
  * The Console header (MAP A3, A1).
  *
  * From md up, one row: sidebar toggle, crumb, then Ask or go to… (Cmd or Ctrl + K), Needs you · N, the Peaks balance, the
- * business switcher, feedback and the account chip. Below md, two rows: the page title and the account chip, then a bar with
+ * business switcher, Help and the account chip. Below md, two rows: the page title and the account chip, then a bar with
  * Ask, Needs you and the balance as icons with numbers, plus the business switcher. Needs you and the balance are on screen at
  * every width. `crumb` comes from `crumbFor`.
  */
@@ -229,6 +240,7 @@ export function ConsoleHeader({ crumb }: { crumb: string[] }) {
         {title && <p className="min-w-0 truncate font-display text-base font-semibold md:hidden">{title}</p>}
         <div className="ml-auto flex items-center gap-2">
           <AskBox className="hidden md:inline-flex" />
+          <HelpButton className="hidden md:inline-flex" />
           <NeedsYouPill className="hidden md:inline-flex" />
           <div className="hidden md:block">
             <BalanceChip />
@@ -236,15 +248,14 @@ export function ConsoleHeader({ crumb }: { crumb: string[] }) {
           <div className="hidden md:block">
             <WorkspaceSwitcher variant="header" />
           </div>
-          {/* Mounted once (it also opens from the account menu and from error screens). */}
-          <div className="hidden md:block">
-            <FeedbackWidget />
-          </div>
+          {/* Mounted once: it opens from Help, the Support page and every "Report this". */}
+          <RaiseTicketHost />
           <AccountChip />
         </div>
       </div>
       <div className="flex items-center gap-2 border-t px-4 py-2 md:hidden" data-slot="mobile-bar">
         <AskBox compact />
+        <HelpButton compact />
         <NeedsYouPill compact />
         <BalanceChip compact />
         <div className="ml-auto min-w-0">

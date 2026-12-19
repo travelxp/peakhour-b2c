@@ -9,6 +9,7 @@ import { StatusPill } from "@/components/console/status-pill";
 import { AiPauseView } from "@/components/inbox/ai-pause";
 import { WhatsappRepliesControl } from "@/components/inbox/whatsapp-replies";
 import { useAutoWrite } from "@/components/content/auto-write-card";
+import { ChannelModes } from "@/components/content/channel-modes";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -17,7 +18,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useCommerceAutonomy, useSetKillSwitch, type AutonomyEntry } from "@/hooks/use-commerce-autonomy";
 import { useDeskSettings, useSetAiPause } from "@/hooks/use-inbox-desk";
-import { useHaltAds, useOrgRole, useSaveAutoWrite, useSaveCommerceDial, type DialGuardrails } from "@/hooks/use-autonomy-page";
+import { useHaltAds, useOrgRole, useSaveAutoWrite, useSaveCommerceDial, useStopScheduledPosts, type DialGuardrails } from "@/hooks/use-autonomy-page";
 import { usePatchRules, useGrowthV2Rules, type RulesResponse } from "@/lib/api/growth-v2";
 import { AUTO_WRITE_COPY, acceptanceFor, confirmSentence, ideasPriceLine, needsReacceptFor, priceChangedMessage, peaksWord, type AutoWriteInput, type AutoWriteJobKey, type AutoWriteStatus } from "@/lib/auto-write";
 import { canPauseAssistant } from "@/lib/inbox-desk";
@@ -42,6 +43,7 @@ import {
 } from "@/lib/autonomy";
 import { AgentDial } from "./agent-dial";
 import { ReviewsAutonomyCard } from "./reviews-card";
+import { ReviewAskAutonomyCard } from "./review-ask-card";
 import { AdsLimitsFields, AgentBudgetField, AssistantBudgetField, GrowthDialControl, ReplyRulesField } from "./limits-panels";
 
 const COMMERCE_AGENT: Record<"pricing" | "merchandising" | "assistant", string> = { pricing: "pricer", merchandising: "merchandiser", assistant: "concierge" };
@@ -101,6 +103,7 @@ export function AutonomyScreen() {
   const setPause = useSetAiPause();
   const saveDial = useSaveCommerceDial();
   const saveWrite = useSaveAutoWrite();
+  const stopScheduled = useStopScheduledPosts();
 
   const [edits, setEdits] = useState<Edits>({ dial: {}, jobs: {} });
   const [stopOpen, setStopOpen] = useState(false);
@@ -144,15 +147,23 @@ export function AutonomyScreen() {
 
   async function stopEverything() {
     const jobs: Array<[StopOutcome["part"], Promise<unknown>]> = [["growth", haltAds.mutateAsync(true)]];
+    let cancelled = 0;
+    let channelsSetToAsk = 0;
     if (board) jobs.push(["commerce", killSwitch.mutateAsync(true)]);
     if (desk) jobs.push(["assistant", setPause.mutateAsync(true)]);
-    if (write && enabledJobs && enabledJobs.length > 0) {
+    // Content: the jobs go off AND every not-yet-sent post Peakhour scheduled by itself is cancelled (idempotent). Both must work for the part to count as stopped.
+    {
       const off: AutoWriteInput["jobs"] = {};
-      for (const j of write.jobs) if (j.enabled) off[j.job] = { enabled: false };
-      jobs.push(["content", saveWrite.mutateAsync({ jobs: off })]);
+      if (write) for (const j of write.jobs) if (j.enabled) off[j.job] = { enabled: false };
+      const turnOff = Object.keys(off).length > 0 ? saveWrite.mutateAsync({ jobs: off }) : Promise.resolve(null);
+      const cancel = stopScheduled.mutateAsync().then((r) => {
+        cancelled = r?.cancelled ?? 0;
+        channelsSetToAsk = r?.channelsSetToAsk?.length ?? 0;
+      });
+      jobs.push(["content", Promise.all([turnOff, cancel])]);
     }
     const settled = await Promise.allSettled(jobs.map(([, p]) => p));
-    const results: StopOutcome[] = jobs.map(([part], i) => ({ part, ok: settled[i].status === "fulfilled" }));
+    const results: StopOutcome[] = jobs.map(([part], i) => ({ part, ok: settled[i].status === "fulfilled", ...(part === "content" ? { cancelled, channelsSetToAsk } : {}) }));
     const s = stopSummary(results);
     (s.tone === "ok" ? toast.success : toast.error)(s.text);
     void rulesQ.refetch();
@@ -447,6 +458,7 @@ export function AutonomyScreen() {
                 />
               ))}
             </div>
+            <ChannelModes status={write} canChange={canRaise} busy={saving || saveWrite.isPending} save={(input) => saveWrite.mutateAsync(input)} />
             {!canRaise ? <p className="text-micro text-muted-foreground">{AUTO_WRITE_COPY.adminOnly}</p> : null}
           </>
         )}
@@ -474,6 +486,7 @@ export function AutonomyScreen() {
         )}
       </AgentCard>
       <ReviewsAutonomyCard />
+      <ReviewAskAutonomyCard />
       <ConfirmAction
         open={restart === "ads"}
         onOpenChange={(o) => { if (!o) setRestart(null); }}

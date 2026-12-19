@@ -25,6 +25,8 @@ export const MAX_BRIEF_PRODUCTS = 3;
 /** The most products one batch takes (api `MAX_BATCH_PRODUCTS`). */
 export const MAX_BATCH_PRODUCTS = 60;
 export const LINE_MAX = 140;
+/** The most a merchant can say about what the picture shows (api `brief.scene`). */
+export const SCENE_MAX = 280;
 /** The most finals one press makes (api `MAX_FINALS_PER_PRESS`). */
 export const MAX_FINALS_PER_PRESS = 24;
 /** The headline, offer and button limits of the wording fields (spec S8). */
@@ -62,7 +64,7 @@ const num = (v: unknown): number | undefined => (typeof v === "number" && Number
  * What a refused or failed call says. Unknown failures say "Something went wrong. You weren't charged." and offer Try again.
  * `what` names the thing for the not-available sentence: "Making previews".
  */
-export function studioRefusal(error: unknown, what = "That"): StudioRefusal {
+export function studioRefusal(error: unknown, what = "That", words = false): StudioRefusal {
   const C = STUDIO_COPY.refusal;
   if (!(error instanceof ApiError)) return { code: "NETWORK", tone: "error", text: C.wentWrong, action: "retry" };
   const details = (error.details ?? {}) as Record<string, unknown>;
@@ -130,7 +132,10 @@ export function studioRefusal(error: unknown, what = "That"): StudioRefusal {
     case "CUTOUT_MISSING":
     case "NEEDS_EXTEND":
     case "RENDER_FAILED":
+      return { code: error.code, tone: "error", text: error.message };
     case "VALIDATION_ERROR":
+      // The plan says nothing yet: the screen's own words, in the kind the merchant is making.
+      if (details.reason === "BRIEF_EMPTY") return { code: "BRIEF_EMPTY", tone: "error", text: words ? STUDIO_COPY.brief.needsLine : STUDIO_COPY.brief.needsScene };
       return { code: error.code, tone: "error", text: error.message };
     default:
       return { code: error.code, tone: "error", text: C.wentWrong, action: "retry" };
@@ -343,17 +348,28 @@ export function groupProducts(items: ProductImage[]): PickerProduct[] {
 }
 
 export interface PlanInput {
+  /** Words only needs no photo: a product, or a line, is all the plan asks for. */
+  words?: boolean;
   productIds: string[];
+  /** What the picture should show (picture) and what the post says (words): the plan must say one of them, or hold a product. */
+  scene?: string;
+  line?: string;
   /** Which products have a photo (the Library's, or one the merchant chose). */
   hasPhoto: (productId: string) => boolean;
   titleOf: (productId: string) => string;
 }
 
-export type PlanBlock = { kind: "no_product" } | { kind: "no_photo"; productId: string; title: string };
+/** "empty": nothing to make a picture or words from yet. "no_photo": a chosen product has no photo. */
+export type PlanBlock = { kind: "empty"; words: boolean } | { kind: "no_photo"; productId: string; title: string };
 
-/** Why "Make previews" cannot be pressed yet, or null. A product with no photo blocks: the picture shows the real one, never an invented one. */
+/**
+ * Why "Make previews" cannot be pressed yet, or null. The plan must say something: a picture needs a product OR a scene, words need a product OR a line
+ * (the api's BRIEF_EMPTY). A product with no photo blocks: the picture shows the real one, never an invented one.
+ */
 export function planBlock(p: PlanInput): PlanBlock | null {
-  if (p.productIds.length === 0) return { kind: "no_product" };
+  const words = !!p.words;
+  if (p.productIds.length === 0) return (words ? p.line : p.scene)?.trim() ? null : { kind: "empty", words };
+  if (words) return null;
   const missing = p.productIds.find((id) => !p.hasPhoto(id));
   return missing ? { kind: "no_photo", productId: missing, title: p.titleOf(missing) } : null;
 }
