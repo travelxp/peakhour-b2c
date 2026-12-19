@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { methodWords, needsSetup, reminderNote, sentLine, setupPhase, type SetupView } from "@/lib/presence-setup";
+import { addressOf, methodWords, needsSetup, reminderNote, sentLine, setupPhase, type SetupView } from "@/lib/presence-setup";
 
 const V: SetupView = {
   network: "n", label: "Acme", steps: { find: true, draft: true, create: true, verification: true },
@@ -12,6 +12,11 @@ describe("needsSetup", () => {
     expect(needsSetup(undefined, null)).toBe(false);
     expect(needsSetup({ ...V, steps: { find: false, draft: false, create: false, verification: false } }, null)).toBe(false);
     expect(needsSetup(V, null)).toBe(false);
+  });
+  it("keeps the Overview for a connection whose token lapsed, even with an unverified place", () => {
+    const lapsed = { ...V, connection: { ...V.connection, state: "needs_reconnect" as const } };
+    expect(needsSetup(lapsed, null)).toBe(false);
+    expect(needsSetup({ ...lapsed, place: { ref: "p", via: "created" as const, linked: true } }, null)).toBe(false);
   });
   it("is true with no connection, no managed place, or an unverified place", () => {
     expect(needsSetup({ ...V, connection: { ...V.connection, state: "not_connected" } }, null)).toBe(true);
@@ -45,5 +50,17 @@ describe("words", () => {
     expect(reminderNote({ reminderDueAt: null, reminderSent: false })).toBeNull();
     expect(reminderNote({ reminderDueAt: "2026-12-08T00:00:00Z", reminderSent: true })).toBeNull();
     expect(reminderNote({ reminderDueAt: "2026-12-08T00:00:00Z", reminderSent: false }, Date.parse("2026-12-01T00:00:00Z"))).toContain("8 Dec");
+  });
+});
+
+describe("addressOf", () => {
+  const blank = { delivery: true, line1: "", line2: "", city: "", region: "", postalCode: "", country: "" };
+  it("never sends an empty country, and a delivery-only form sends only what was typed", () => {
+    expect(addressOf(blank)).toEqual({});
+    expect(addressOf({ ...blank, country: "IN" })).toEqual({ country: "IN" });
+    expect(addressOf({ ...blank, city: "Pune", country: "IN" })).toEqual({ city: "Pune", country: "IN" });
+  });
+  it("a visiting form sends every field so a blank one clears it, but still not a blank country", () => {
+    expect(addressOf({ ...blank, delivery: false, line1: "1 High St" })).toEqual({ line1: "1 High St", line2: "", city: "", region: "", postalCode: "" });
   });
 });

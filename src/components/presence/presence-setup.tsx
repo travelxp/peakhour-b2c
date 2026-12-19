@@ -12,7 +12,7 @@ import { ErrorState, LoadingState } from "@/components/console/page-states";
 import { DrivePicker } from "@/components/drive/drive-picker";
 import { ApiError } from "@/lib/api";
 import { presenceSetupApi, type DraftEdit } from "@/lib/api/presence-setup";
-import { methodWords, needsSetup, reminderNote, sentLine, setupPhase, WEB_PAGES_HREF, type CreateAnswer, type SetupDraftView, type SetupView, type VerificationRead } from "@/lib/presence-setup";
+import { addressOf, methodWords, needsSetup, reminderNote, sentLine, setupPhase, WEB_PAGES_HREF, type CreateAnswer, type SetupDraftView, type SetupView, type VerificationRead } from "@/lib/presence-setup";
 import { useRefreshSetup, useSetupVerification, useSetupView } from "@/hooks/use-presence-setup";
 import type { PresenceScope } from "@/hooks/use-presence-scope";
 
@@ -171,7 +171,7 @@ function DraftCard({ view, network, refresh }: { view: SetupView; network: strin
       </Card>
     );
   }
-  return <DraftForm key={`${d.confirmedAt ?? ""}|${d.name}|${d.category?.id ?? ""}`} view={view} d={d} network={network} refresh={refresh} />;
+  return <DraftForm key={d.confirmedAt ?? "unconfirmed"} view={view} d={d} network={network} refresh={refresh} />;
 }
 
 function DraftForm({ view, d, network, refresh }: { view: SetupView; d: SetupDraftView; network: string | undefined; refresh: () => Promise<unknown> }) {
@@ -200,8 +200,9 @@ function DraftForm({ view, d, network, refresh }: { view: SetupView; d: SetupDra
     name: f.name,
     serviceAreaOnly: f.delivery,
     serviceAreas: f.delivery ? linesOf(f.areas) : [],
-    // A delivery-only business sends no street: only the country, which the network uses to read the areas.
-    address: f.delivery ? { country: f.country } : { line1: f.line1, line2: f.line2, city: f.city, region: f.region, postalCode: f.postalCode, country: f.country },
+    // ★NEVER AN EMPTY COUNTRY (it would erase the one held). A delivery-only business's address is kept private and only what was typed is sent: the api merges it
+    // into what it holds, so a street typed earlier is not wiped by a blank box.
+    address: addressOf(f),
     phone: f.phone,
     website: f.website,
     description: f.description,
@@ -290,10 +291,28 @@ function DraftForm({ view, d, network, refresh }: { view: SetupView; d: SetupDra
           </Label>
         </div>
         {f.delivery ? (
+          <>
           <div className="grid gap-1.5">
             <Label htmlFor="setup-areas">Areas you serve</Label>
             <Textarea id="setup-areas" rows={3} value={f.areas} onChange={set("areas")} disabled={!edit} placeholder="One area a line, up to 20" />
           </div>
+          <fieldset className="grid gap-3 rounded-md border p-3 sm:grid-cols-2" disabled={!edit}>
+            <legend className="px-1 text-sm font-medium">Where we can send the code (private)</legend>
+            <p className="text-micro text-muted-foreground sm:col-span-2">Your address is never shown to customers. It is only used to check the listing is yours. Anything you entered before is already saved; type here only to change it.</p>
+            <div className="grid gap-1.5 sm:col-span-2">
+              <Label htmlFor="setup-pline1">Street address</Label>
+              <Input id="setup-pline1" value={f.line1} onChange={set("line1")} />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="setup-pcity">Town or city</Label>
+              <Input id="setup-pcity" value={f.city} onChange={set("city")} />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="setup-ppostal">Postal code</Label>
+              <Input id="setup-ppostal" value={f.postalCode} onChange={set("postalCode")} />
+            </div>
+          </fieldset>
+          </>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="grid gap-1.5 sm:col-span-2">

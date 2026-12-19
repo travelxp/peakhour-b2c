@@ -72,7 +72,9 @@ export const offersSetup = (s: SetupSteps | undefined): boolean => !!s && (s.fin
  */
 export function needsSetup(view: SetupView | undefined, verified: boolean | null): boolean {
   if (!view || !offersSetup(view.steps)) return false;
-  if (view.connection.state !== "connected" || view.connection.managedCount === 0) return true;
+  // ★A LAPSED TOKEN IS NOT "NOT CONNECTED": the business has a listing, so it keeps the Overview (which carries the reconnect prompt).
+  if (view.connection.state === "needs_reconnect") return false;
+  if (view.connection.state === "not_connected" || view.connection.managedCount === 0) return true;
   if (view.place && verified !== true) return true;
   return false;
 }
@@ -112,3 +114,13 @@ export function reminderNote(r: Pick<VerificationRead, "reminderDueAt" | "remind
 }
 
 export const WEB_PAGES_HREF = "/dashboard/website/pages";
+
+/**
+ * The address keys to send with a draft edit. A visiting business sends every field (a blank one clears it); a delivery-only business sends only what was typed, because
+ * the api merges it into the address it holds and a blank box must not wipe a street entered earlier. ★The country is never sent blank: it would erase the one held.
+ */
+export function addressOf(f: { delivery: boolean; line1: string; line2: string; city: string; region: string; postalCode: string; country: string }): Record<string, string> {
+  const all: Record<string, string> = { line1: f.line1, line2: f.line2, city: f.city, region: f.region, postalCode: f.postalCode };
+  const kept = f.delivery ? Object.fromEntries(Object.entries(all).filter(([, v]) => v.trim() !== "")) : all;
+  return { ...kept, ...(f.country.trim() ? { country: f.country.trim() } : {}) };
+}

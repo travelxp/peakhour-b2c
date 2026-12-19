@@ -56,6 +56,9 @@ describe("the gate on the Overview", () => {
     expect(waiting).not.toContain("THE OVERVIEW");
     expect(draw(connected, { ...READ, state: "verified" })).toContain("THE OVERVIEW");
   });
+  it("a lapsed connection keeps the Overview", () => {
+    expect(draw({ ...VIEW, connection: { ...VIEW.connection, state: "needs_reconnect", managedCount: 1 } })).toContain("THE OVERVIEW");
+  });
   it("draws the Overview when the network offers no step, or when nothing could be read", () => {
     expect(draw({ ...VIEW, steps: { find: false, draft: false, create: false, verification: false } })).toContain("THE OVERVIEW");
     expect(draw(null)).not.toContain("Is Acme already showing you?");
@@ -70,9 +73,11 @@ describe("the steps", () => {
     expect(html).not.toContain("Create my listing");
   });
   it("a delivery-only draft shows areas and no address field", () => {
-    const html = draw({ ...VIEW, draft: { ...DRAFT, serviceAreaOnly: true, serviceAreas: ["Pune"], address: null } });
+    const html = draw({ ...VIEW, draft: { ...DRAFT, serviceAreaOnly: true, serviceAreas: ["Pune"], address: { country: "IN" } } });
     expect(html).toContain("Areas you serve");
-    expect(html).not.toContain("Street address");
+    // the address is not asked for as a public one: only a private box for the code, and the held street is never drawn
+    expect(html).toContain("Where we can send the code (private)");
+    expect(html).not.toContain("Building or area");
     expect(html).not.toContain("1 High St");
   });
   it("a visiting business shows the street address and the Drive picker", () => {
