@@ -143,7 +143,7 @@ function StockBody() {
                   <span className="block text-micro text-muted-foreground">{stockPhrase(i)} · selling {perDay(i.unitsSold, data.windowDays)} a day</span>
                 </span>
               )}
-              renderDetail={(i) => <StockDetail item={i} windowDays={data.windowDays} candidate={plan.data?.candidates.find((c) => c.sourceProductId === i.sourceProductId)} leadTimeDays={plan.data?.leadTimeDays} coverDays={plan.data?.targetCoverDays} />}
+              renderDetail={(i) => <StockDetail item={i} windowDays={data.windowDays} candidate={plan.data?.candidates.find((c) => c.sourceProductId === i.sourceProductId)} coveredOnOrder={plan.data?.coveredByOrders?.find((c) => c.sourceProductId === i.sourceProductId)?.onOrder} leadTimeDays={plan.data?.leadTimeDays} coverDays={plan.data?.targetCoverDays} />}
             />
           )}
         </>
@@ -154,7 +154,7 @@ function StockBody() {
   );
 }
 
-function StockDetail({ item, windowDays, candidate, leadTimeDays, coverDays }: { item: InventoryItem; windowDays: number; candidate: RestockCandidate | undefined; leadTimeDays: number | undefined; coverDays: number | undefined }) {
+function StockDetail({ item, windowDays, candidate, coveredOnOrder, leadTimeDays, coverDays }: { item: InventoryItem; windowDays: number; candidate: RestockCandidate | undefined; coveredOnOrder: number | undefined; leadTimeDays: number | undefined; coverDays: number | undefined }) {
   const propose = useProposeRestock();
   const { formatNumber } = useLocale();
   const formatInt = (n: number) => formatNumber(n);
@@ -177,16 +177,16 @@ function StockDetail({ item, windowDays, candidate, leadTimeDays, coverDays }: {
         <div className="flex flex-col gap-0.5 border-t pt-2.5 text-sm">
           <b className="font-semibold">Suggested order: {formatInt(candidate.recommendedRestockQty)}</b>
           {(candidate.onOrder ?? 0) > 0 && (
-            <span className="text-micro text-muted-foreground">Already on order: {formatInt(candidate.onOrder ?? 0)}, taken off this suggestion until you mark the order as arrived.</span>
+            <span className="text-micro text-muted-foreground">Already on order: {formatInt(candidate.onOrder ?? 0)}{(candidate.onOrderNumbers?.length ?? 0) > 0 ? ` (${candidate.onOrderNumbers?.join(", ")})` : ""}, taken off this suggestion until the stock arrives or you mark the order as arrived.</span>
           )}
           <span className="text-micro text-muted-foreground">
-            Aims for {coverDays ?? "?"} days of cover at the last {windowDays} days&apos; pace.
+            Aims for {candidate.coverDays ?? coverDays ?? "?"} days of cover at the last {windowDays} days&apos; pace{candidate.seasonFactor != null && candidate.seasonFactor !== 1 ? ", adjusted for season" : ""}.
             {candidate.seasonReason ? ` ${candidate.seasonReason}` : ""}
             {candidate.lostSalesAvoidedMinor !== null ? ` A stock-out would cost about ${money(candidate.lostSalesAvoidedMinor, candidate.currency)} in sales.` : ""}
           </span>
         </div>
       ) : (
-        <p className="border-t pt-2.5 text-micro text-muted-foreground">{notCounted ? "No restock is suggested for a product whose stock is not counted." : "No restock is suggested for this product right now."}</p>
+        <p className="border-t pt-2.5 text-micro text-muted-foreground">{(coveredOnOrder ?? 0) > 0 ? `Covered by ${formatInt(coveredOnOrder ?? 0)} already on order. No new order is needed until it arrives.` : notCounted ? "No restock is suggested for a product whose stock is not counted." : "No restock is suggested for this product right now."}</p>
       )}
       <div className="flex flex-wrap gap-1.5">
         {candidate && (
@@ -236,7 +236,8 @@ function RestockPlan() {
         { key: "stock", header: "In stock", numeric: true, render: (c: RestockCandidate) => formatInt(c.locationStock ?? c.currentStock), sortValue: (c: RestockCandidate) => c.locationStock ?? c.currentStock },
         { key: "velocity", header: "Selling per day", numeric: true, render: (c: RestockCandidate) => c.dailyVelocity, sortValue: (c: RestockCandidate) => c.dailyVelocity },
         { key: "cover", header: "Days of stock", numeric: true, render: (c: RestockCandidate) => (c.daysOfCover === null ? "Out of stock" : c.daysOfCover), sortValue: (c: RestockCandidate) => c.daysOfCover ?? -1 },
-        { key: "qty", header: "Suggested order", numeric: true, render: (c: RestockCandidate) => formatInt(c.recommendedRestockQty), sortValue: (c: RestockCandidate) => c.recommendedRestockQty },
+        { key: "onOrder", header: "On order", numeric: true, render: (c: RestockCandidate) => ((c.onOrder ?? 0) > 0 ? formatInt(c.onOrder ?? 0) : "None"), sortValue: (c: RestockCandidate) => c.onOrder ?? 0 },
+        { key: "qty", header: "Suggested order", numeric: true, render: (c: RestockCandidate) => formatInt(c.recommendedRestockQty) + (c.seasonFactor != null && c.seasonFactor !== 1 ? " *" : ""), sortValue: (c: RestockCandidate) => c.recommendedRestockQty },
         {
           key: "action",
           header: "",
@@ -261,6 +262,12 @@ function RestockPlan() {
         },
       ]}
     />
+    {rows.some((c) => c.seasonFactor != null && c.seasonFactor !== 1) && (
+      <p className="text-micro text-muted-foreground">* Adjusted for season: the selling pace is raised or lowered by how the same weeks sold last year. Open the product in the list above for the reason.</p>
+    )}
+    {(plan.data.coveredByOrders?.length ?? 0) > 0 && (
+      <p className="text-micro text-muted-foreground">{plan.data.coveredByOrders?.length} more {plan.data.coveredByOrders?.length === 1 ? "product is" : "products are"} covered by units already on order and left out of this table.</p>
+    )}
     </section>
   );
 }
