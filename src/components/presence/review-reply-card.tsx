@@ -300,7 +300,7 @@ export function PresenceReviewReply({ item, onChanged }: { item: InboxItem | Que
         )}
       </div>
 
-      {queued ? <AutoReplyNote item={queued} disabled={sending} onEdit={(words) => { if (!insert(words)) toast.error("The thank-you doesn't fit. Shorten your reply first."); }} onSend={(words) => { if (insert(words)) setConfirming(true); else toast.error("The thank-you doesn't fit. Shorten your reply first."); }} /> : null}
+      {queued ? <AutoReplyNote item={queued} disabled={sending} onEdit={(words) => { if (!insert(words)) toast.error("The thank-you doesn't fit. Shorten your reply first."); }} onSend={(words) => { if (limit != null && words.length > limit) { toast.error("The thank-you is longer than this place allows."); return; } /* Send means exactly these words: it REPLACES the box, so what was typed there is never sent along with them */ edit(words); setConfirming(true); }} /> : null}
 
       {/* The reply on the listing, or waiting for the network's check. */}
       {state.published && (
