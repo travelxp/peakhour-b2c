@@ -147,7 +147,6 @@ export interface ReadyAttachment {
 }
 
 export const supportApi = {
-  summary: () => api.get<TicketSummary>("/v1/feedback/summary"),
   list: (tab: MerchantTab, cursor?: string) => api.get<TicketList>("/v1/feedback", { tab, ...(cursor ? { cursor } : {}) }),
   detail: (id: string) => api.get<TicketDetail>(`/v1/feedback/${id}`),
   create: (body: CreateTicketBody) => api.post<CreatedTicket>("/v1/feedback", body),
@@ -159,7 +158,7 @@ export const supportApi = {
   attachmentUrl: (id: string) => api.get<{ url: string; expiresAt: string }>(`/v1/feedback/attachments/${id}/url`),
 };
 
-// ── Staff (CMS surface) ─────────────────────────────────────
+// ── Staff (CMS surface): the types; the client is in support-staff.ts so the Console shell does not carry it ──
 
 export interface StaffTicketItem {
   _id: string;
@@ -234,26 +233,3 @@ export interface StaffListParams {
   urgency?: TicketUrgency | "";
   cursor?: string;
 }
-
-const staffBase = "/v1/cms/support";
-
-export const staffSupportApi = {
-  list: (p: StaffListParams) => {
-    const params: Record<string, string> = { tab: p.tab };
-    if (p.q?.trim()) params.q = p.q.trim();
-    if (p.category) params.category = p.category;
-    if (p.urgency) params.urgency = p.urgency;
-    if (p.cursor) params.cursor = p.cursor;
-    return api.get<StaffTicketList>(`${staffBase}/tickets`, params);
-  },
-  detail: (id: string) => api.get<StaffTicketDetail>(`${staffBase}/tickets/${id}`),
-  staff: () => api.get<StaffMember[]>(`${staffBase}/staff`),
-  take: (id: string) => api.post<unknown>(`${staffBase}/tickets/${id}/take`, {}),
-  patch: (id: string, body: { assignedToId?: string | null; urgency?: TicketUrgency; status?: "working" | "waiting" }) => api.patch<unknown>(`${staffBase}/tickets/${id}`, body),
-  message: (id: string, body: { body: string; audience: "customer" | "team"; waitForCustomer?: boolean; attachmentIds?: string[] }) => api.post<unknown>(`${staffBase}/tickets/${id}/messages`, body),
-  done: (id: string, body: { outcome: TicketOutcome; note?: string; duplicateOfId?: string }) => api.post<unknown>(`${staffBase}/tickets/${id}/done`, body),
-  link: (id: string, duplicateOfId: string) => api.post<unknown>(`${staffBase}/tickets/${id}/link`, { duplicateOfId }),
-  setKnown: (id: string, body: { title: string; active: boolean }) => api.put<unknown>(`${staffBase}/tickets/${id}/known`, body),
-  analyze: (id: string) => api.post<unknown>(`${staffBase}/tickets/${id}/analyze`, {}),
-  attachmentUrl: (id: string) => api.get<{ url: string; expiresAt: string }>(`${staffBase}/attachments/${id}/url`),
-};

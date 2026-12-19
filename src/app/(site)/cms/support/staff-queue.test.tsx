@@ -25,7 +25,7 @@ const h = vi.hoisted(() => ({
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(h.search), usePathname: () => "/cms/support", useRouter: () => ({ replace: h.replace, push: vi.fn() }) }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...r }: { href: string; children: React.ReactNode }) => <a href={href} {...r}>{children}</a> }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ user: { _id: "u1", name: "Meera", email: "meera@peakhour.ai", preferences: null, cmsUser: true }, org: null, orgs: [] }) }));
-vi.mock("@/lib/api/support", async (orig) => ({ ...(await orig<typeof import("@/lib/api/support")>()), staffSupportApi: h.staff }));
+vi.mock("@/lib/api/support-staff", () => ({ staffSupportApi: h.staff }));
 
 const { default: Page } = await import("./page");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

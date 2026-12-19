@@ -1,8 +1,9 @@
 "use client";
 
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { SUPPORT_SUMMARY_KEY } from "./use-support-summary";
+import { staffSupportApi } from "@/lib/api/support-staff";
 import {
-  staffSupportApi,
   supportApi,
   type CreateTicketBody,
   type MerchantTab,
@@ -11,9 +12,11 @@ import {
   type TicketUrgency,
 } from "@/lib/api/support";
 
+export { useSupportSummary } from "./use-support-summary";
+
 export const supportKeys = {
   all: ["support"] as const,
-  summary: ["support", "summary"] as const,
+  summary: SUPPORT_SUMMARY_KEY,
   list: (tab: MerchantTab) => ["support", "list", tab] as const,
   detail: (id: string) => ["support", "detail", id] as const,
   attachment: (id: string, staff: boolean) => ["support", "attachment", staff ? "staff" : "merchant", id] as const,
@@ -22,17 +25,6 @@ export const supportKeys = {
   staffDetail: (id: string) => ["support", "staff", "detail", id] as const,
   staffPeople: ["support", "staff", "people"] as const,
 };
-
-/** How many tickets are open and how many wait on this person. One small read, shared by the sidebar dot, the page banner and the dialog. */
-export function useSupportSummary(options: { enabled?: boolean } = {}) {
-  return useQuery({
-    queryKey: supportKeys.summary,
-    queryFn: () => supportApi.summary(),
-    staleTime: 60_000,
-    refetchOnWindowFocus: true,
-    enabled: options.enabled ?? true,
-  });
-}
 
 /** The list for a tab. The first page carries the counts for every chip, so switching a chip never waits on a second call to know them. */
 export function useSupportList(tab: MerchantTab) {

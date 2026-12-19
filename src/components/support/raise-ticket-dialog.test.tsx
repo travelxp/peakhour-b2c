@@ -23,6 +23,13 @@ vi.mock("@/providers/auth-provider", () => ({
     return { user: { _id: "u1", name: "Tara Sebastian", email: "tara@tablestory.in", preferences: null }, org, orgs: [{ ...org, role: "owner" }], business: { _id: "b1", name: "Table Story · Kochi" } };
   },
 }));
+vi.mock("@/hooks/use-support-summary", async () => {
+  const { useQuery } = await import("@tanstack/react-query");
+  return {
+    SUPPORT_SUMMARY_KEY: ["support", "summary"],
+    useSupportSummary: (o: { enabled?: boolean } = {}) => useQuery({ queryKey: ["support", "summary"], queryFn: () => h.api.summary(), staleTime: 60_000, enabled: o.enabled ?? true }),
+  };
+});
 vi.mock("@/lib/api/support", async (orig) => ({ ...(await orig<typeof import("@/lib/api/support")>()), supportApi: h.api }));
 vi.mock("@/lib/support/upload", async (orig) => ({ ...(await orig<typeof import("@/lib/support/upload")>()), uploadAttachment: h.upload, readVideoDuration: (f: File) => h.duration(f) }));
 

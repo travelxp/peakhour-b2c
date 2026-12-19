@@ -9,7 +9,7 @@ const needs = { total: 17 as number | null, status: "ok" as "ok" | "error" | "lo
 vi.mock("@/hooks/use-needs-you", () => ({ useNeedsYou: () => needs }));
 vi.mock("@/hooks/use-do-next", () => ({ useDoNext: () => ({ total: needs.total, status: needs.status, jobs: [], failed: [], refetch: () => {} }) }));
 const support = { open: 0, waitingOnYou: 0 };
-vi.mock("@/hooks/use-support", () => ({ useSupportSummary: () => ({ data: support }) }));
+vi.mock("@/hooks/use-support-summary", () => ({ useSupportSummary: () => ({ data: support }) }));
 vi.mock("@/hooks/use-growth-setup", () => ({ useGrowthSetupLeft: () => 2 }));
 vi.mock("@/hooks/use-jobs", () => ({ useRunningJobCount: () => 0 }));
 vi.mock("@/hooks/use-connected-providers", () => ({ useConnectedProviders: () => ({ providers: undefined, isLoading: true, error: false }) }));

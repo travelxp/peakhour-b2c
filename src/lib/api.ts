@@ -233,11 +233,11 @@ class ApiClient {
           // as protection and mutation-tests as INERT. The invariant it
           // would restate is named here instead.
           headers["X-CSRF-Token"] = retryToken;
-          const retryRes = await fetchRecorded(path, () => fetch(url, {
+          const retryRes = await fetch(url, {
             credentials: "include",
             ...fetchOptions,
             headers,
-          }));
+          });
           try {
             const retryJson = (await retryRes.json()) as Record<string, unknown>;
             if (retryRes.ok && retryJson.ok) {
@@ -258,11 +258,11 @@ class ApiClient {
         const refreshed = await this.tryRefresh();
         if (refreshed) {
           // Retry the original request with fresh access_token cookie
-          const retryRes = await fetchRecorded(path, () => fetch(url, {
+          const retryRes = await fetch(url, {
             credentials: "include",
             ...fetchOptions,
             headers,
-          }));
+          });
           try {
             const retryJson = (await retryRes.json()) as Record<string, unknown>;
             if (retryRes.ok && retryJson.ok) {
@@ -287,11 +287,11 @@ class ApiClient {
       ) {
         const refreshed = await this.tryRefresh();
         if (refreshed) {
-          const retryRes = await fetchRecorded(path, () => fetch(url, {
+          const retryRes = await fetch(url, {
             credentials: "include",
             ...fetchOptions,
             headers,
-          }));
+          });
           try {
             const retryJson = (await retryRes.json()) as Record<string, unknown>;
             if (retryRes.ok && retryJson.ok) {

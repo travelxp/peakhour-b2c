@@ -22,7 +22,7 @@ import { activeSubHref } from "@/lib/growth-v2-nav";
 import { isPillarActive, navBadgeCount, pageSubs, type NavBadgeKey, type NavGroup, type NavSub } from "@/lib/dashboard-nav";
 import { useConnectedProviders } from "@/hooks/use-connected-providers";
 import { useNeedsYou } from "@/hooks/use-needs-you";
-import { useSupportSummary } from "@/hooks/use-support";
+import { useSupportSummary } from "@/hooks/use-support-summary";
 import { useGrowthSetupLeft } from "@/hooks/use-growth-setup";
 import { useRunningJobCount } from "@/hooks/use-jobs";
 import type { NavIntentProps } from "@/hooks/use-nav-intent";
