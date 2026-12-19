@@ -6,6 +6,7 @@ import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { PRICER_KEY, TESTS_KEY } from "@/hooks/use-commerce-pricer";
 import { ACTIVITY_KEY } from "@/hooks/use-commerce-activity";
+import { OFFERS_KEY } from "@/hooks/use-commerce-offers";
 
 /**
  * The Offers Engine switch (GET/PUT /v1/commerce/settings/offers-engine). ABSENT = ON: the api answers "on" for a business that never chose.
@@ -53,6 +54,9 @@ export function useSetOffersEngine() {
         qc.invalidateQueries({ queryKey: [PRICER_KEY, orgId] }),
         qc.invalidateQueries({ queryKey: [TESTS_KEY, orgId] }),
         qc.invalidateQueries({ queryKey: [ACTIVITY_KEY, orgId] }),
+        // Offers shows this switch too: the composer's "engine is off" check and the offers lists read what the engine does, so the composer unlocks on save
+        qc.invalidateQueries({ queryKey: [OFFERS_KEY, "compose-blockers"] }),
+        qc.invalidateQueries({ queryKey: [OFFERS_KEY] }),
       ]).then(() => undefined);
     },
   });

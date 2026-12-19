@@ -49,6 +49,7 @@ const pages = {
   "/dashboard/commerce/stock": (await import("./stock/page")).default,
   "/dashboard/commerce/pricing": (await import("./pricing/page")).default,
   "/dashboard/commerce/offers": (await import("./offers/page")).default,
+  "/dashboard/commerce/orders": (await import("./orders/page")).default,
   "/dashboard/commerce/rails": (await import("./rails/page")).default,
   "/dashboard/commerce/reviews": (await import("./reviews/page")).default,
   "/dashboard/commerce/assistant": (await import("./assistant/page")).default,
@@ -60,7 +61,7 @@ const redirects = {
   "/dashboard/commerce/inventory": { page: (await import("./inventory/page")).default, to: "/dashboard/commerce/stock" },
   "/dashboard/commerce/win-back": { page: (await import("./win-back/page")).default, to: "/dashboard/commerce/carts" },
   "/dashboard/commerce/broadcasts": { page: (await import("./broadcasts/page")).default, to: "/dashboard/commerce/promos" },
-  "/dashboard/commerce/channels": { page: (await import("./channels/page")).default, to: "/dashboard/commerce" },
+  "/dashboard/commerce/channels": { page: (await import("./channels/page")).default, to: "/dashboard/commerce/assistant" },
   "/dashboard/commerce/knowledge": { page: (await import("./knowledge/page")).default, to: "/dashboard/commerce/assistant?tab=answers" },
   "/dashboard/commerce/autopilot": { page: (await import("./autopilot/page")).default, to: "/dashboard/settings/autonomy" },
 } as const;
