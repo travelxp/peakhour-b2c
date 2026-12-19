@@ -2,7 +2,7 @@ import { describe, expect, it, beforeEach, vi } from "vitest";
 import { cleanRaiseRequest } from "@/lib/dashboard-events";
 import { clearFailedRequests, lastFailedRequest, recordFailedRequest } from "@/lib/last-error";
 import { contextFromPath } from "@/hooks/use-feedback-context";
-import { applyRemoved, checkFile, clearDraft, loadDraft, maskEmail, resolveLastError, saveDraft, browserLabel, lastErrorLine, type ContextRow } from "./raise";
+import { applyRemoved, checkFile, clearDraft, draftScope, loadDraft, maskEmail, resolveLastError, saveDraft, browserLabel, lastErrorLine, type ContextRow } from "./raise";
 import { staffRedirect, ticketsRedirect } from "./redirects";
 import { doneBlocker, dueLine, safePageUrl, staffThread, waitCell } from "./staff-view";
 import { hasRaisedByMe, parseMerchantTab, parseStaffTab, reopenWindow, replyLine, visibleThread, waitingBannerText } from "./view";
@@ -92,30 +92,38 @@ describe("what is sent with a ticket", () => {
   });
 });
 
+const S = draftScope("u1", "b1");
 describe("the draft", () => {
   beforeEach(() => {
     const store = new Map<string, string>();
     vi.stubGlobal("window", { sessionStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) } });
   });
   it("survives until it is cleared, and an empty text is not a draft", () => {
-    saveDraft({ kind: "bug", text: "Grey boxes", blocking: "partly" });
-    expect(loadDraft("bug")).toMatchObject({ kind: "bug", text: "Grey boxes", blocking: "partly" });
-    saveDraft({ kind: "bug", text: "  ", blocking: "no" });
-    expect(loadDraft()).toBeNull();
-    saveDraft({ kind: "question", text: "Can I?", blocking: "no" });
-    clearDraft();
-    expect(loadDraft()).toBeNull();
+    saveDraft({ kind: "bug", text: "Grey boxes", blocking: "partly" }, S);
+    expect(loadDraft("bug", S)).toMatchObject({ kind: "bug", text: "Grey boxes", blocking: "partly" });
+    saveDraft({ kind: "bug", text: "  ", blocking: "no" }, S);
+    expect(loadDraft(undefined, S)).toBeNull();
+    saveDraft({ kind: "question", text: "Can I?", blocking: "no" }, S);
+    clearDraft(undefined, S);
+    expect(loadDraft(undefined, S)).toBeNull();
+  });
+  it("a draft belongs to one person in one business: another user or business sees none", () => {
+    saveDraft({ kind: "bug", text: "Grey boxes", blocking: "no" }, S);
+    expect(loadDraft("bug", draftScope("u2", "b1"))).toBeNull();
+    expect(loadDraft("bug", draftScope("u1", "b2"))).toBeNull();
+    expect(loadDraft(undefined, draftScope("u2", "b1"))).toBeNull();
+    expect(loadDraft("bug", S)?.text).toBe("Grey boxes");
   });
   it("keeps one draft per kind: saving, emptying or clearing one kind leaves the others", () => {
-    saveDraft({ kind: "question", text: "Can I?", blocking: "no" });
-    saveDraft({ kind: "bug", text: "Grey boxes", blocking: "no" });
-    expect(loadDraft("question")?.text).toBe("Can I?");
-    expect(loadDraft("bug")?.text).toBe("Grey boxes");
-    expect(loadDraft("idea")).toBeNull();
-    saveDraft({ kind: "bug", text: "", blocking: "no" });
-    expect(loadDraft("question")?.text).toBe("Can I?");
-    clearDraft("question");
-    expect(loadDraft()).toBeNull();
+    saveDraft({ kind: "question", text: "Can I?", blocking: "no" }, S);
+    saveDraft({ kind: "bug", text: "Grey boxes", blocking: "no" }, S);
+    expect(loadDraft("question", S)?.text).toBe("Can I?");
+    expect(loadDraft("bug", S)?.text).toBe("Grey boxes");
+    expect(loadDraft("idea", S)).toBeNull();
+    saveDraft({ kind: "bug", text: "", blocking: "no" }, S);
+    expect(loadDraft("question", S)?.text).toBe("Can I?");
+    clearDraft("question", S);
+    expect(loadDraft(undefined, S)).toBeNull();
   });
 });
 
@@ -211,8 +219,8 @@ describe("staff view rules", () => {
   });
   it("due line", () => {
     const now = Date.parse("2026-12-19T10:00:00Z");
-    expect(dueLine({ status: "new", replyDueAt: "2026-12-19T12:00:00Z" }, now)).toBe("Reply due in 2 h");
-    expect(dueLine({ status: "new", replyDueAt: "2026-12-19T09:25:00Z" }, now)).toBe("Reply overdue by 35 min");
+    expect(dueLine({ status: "new", replyDueAt: "2026-12-19T12:00:00Z", firstReplyAt: null }, now)).toBe("Reply due in 2 h");
+    expect(dueLine({ status: "new", replyDueAt: "2026-12-19T09:25:00Z", firstReplyAt: null }, now)).toBe("Reply overdue by 35 min");
     expect(dueLine({ status: "working", replyDueAt: "2026-12-19T09:25:00Z", firstReplyAt: "2026-12-19T09:00:00Z" }, now)).toBeNull();
   });
   it("the staff thread keeps team notes and drops the analysis row", () => {

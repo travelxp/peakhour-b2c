@@ -69,7 +69,7 @@ const detail = (o: Partial<Record<string, unknown>> = {}) => ({
   comments: [
     { _id: "c1", type: "note", internal: true, body: "TEAM SECRET", createdAt: "2026-12-12T11:00:00Z" },
     { _id: "c2", type: "line", body: "Meera picked this up", createdAt: "2026-12-12T11:31:00Z" },
-    { _id: "c3", type: "reply", body: "We can see it. A link has expired.", createdByName: "Meera", createdAt: "2026-12-12T11:40:00Z" },
+    { _id: "c3", type: "reply", body: "We can see it. A link has expired.", author: "peakhour", authorName: "Meera from Peakhour", mine: false, createdAt: "2026-12-12T11:40:00Z" },
   ],
   ...o,
 });
@@ -241,11 +241,31 @@ describe("a ticket", () => {
   });
 
   it("a Peakhour message with no name is from Peakhour, not 'Peakhour from Peakhour'", async () => {
-    h.api.detail.mockResolvedValue(detail({ comments: [{ _id: "c9", type: "reply", body: "Fixed on our side.", createdAt: "2026-12-12T11:40:00Z" }] }));
+    h.api.detail.mockResolvedValue(detail({ comments: [{ _id: "c9", type: "reply", body: "Fixed on our side.", author: "peakhour", authorName: "", createdAt: "2026-12-12T11:40:00Z" }] }));
     await render();
     expect(text()).toContain("Fixed on our side.");
     expect(text()).toContain("Peakhour · ");
     expect(text()).not.toContain("Peakhour from Peakhour");
+  });
+
+  it("bylines: You for mine, the business's own person by name, Peakhour with or without a name", async () => {
+    h.api.detail.mockResolvedValue(
+      detail({
+        comments: [
+          { _id: "a", type: "customer", body: "mine one", author: "customer", authorName: "Tara Sebastian", mine: true, createdAt: "2026-12-12T11:40:00Z" },
+          { _id: "b", type: "customer", body: "colleague one", author: "customer", authorName: "Asha Thomas", mine: false, createdAt: "2026-12-12T11:41:00Z" },
+          { _id: "c", type: "reply", body: "named reply", author: "peakhour", authorName: "Vivek", mine: false, createdAt: "2026-12-12T11:42:00Z" },
+          { _id: "d", type: "reply", body: "nameless reply", author: "peakhour", authorName: "", mine: false, createdAt: "2026-12-12T11:43:00Z" },
+        ],
+      }),
+    );
+    await render();
+    const t = text();
+    expect(t).toContain("You · ");
+    expect(t).toContain("Asha Thomas · ");
+    expect(t).toContain("Vivek from Peakhour · ");
+    expect(t).toMatch(/Peakhour · /);
+    expect(t).not.toContain("Peakhour from Peakhour");
   });
 
   it("a waiting ticket says it is waiting for the person", async () => {
@@ -289,7 +309,7 @@ describe("a ticket", () => {
 
   it("a done ticket shows the reason and the date to open it again, no reply box, and Still a problem reopens it", async () => {
     const until = new Date(Date.now() + 5 * 86_400_000).toISOString();
-    h.api.detail.mockResolvedValue(detail({ status: "done", outcome: "fixed", reopenUntil: until, resolution: { notes: "We now refresh picture links daily." } }));
+    h.api.detail.mockResolvedValue(detail({ status: "done", outcome: "fixed", reopenUntil: until, doneNote: "We now refresh picture links daily." }));
     h.api.reopen.mockResolvedValue({});
     await render();
     expect(text()).toContain("Done · Fixed.");

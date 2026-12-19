@@ -60,12 +60,13 @@ const full = (o: Partial<Record<string, unknown>> = {}) => ({
   context: { pageLabel: "Commerce › Stock", url: "https://app.test/dashboard/commerce/stock", lastError: { message: "Couldn't load pictures", requestId: "7f3a-21c9" }, userAgent: "Chrome/131.0", viewport: "1440x900", timeZone: "Asia/Kolkata" },
   attachments: [],
   comments: [
-    { _id: "c1", type: "note", internal: true, body: "Links from Shopify run out after a day", createdByName: "Meera", createdAt: "2026-12-12T11:33:00Z" },
-    { _id: "c2", type: "reply", body: "We can see it.", createdByName: "Meera", createdAt: "2026-12-12T11:40:00Z" },
+    { _id: "c1", type: "note", internal: true, body: "Links from Shopify run out after a day", author: "peakhour", authorName: "Meera", createdAt: "2026-12-12T11:33:00Z" },
+    { _id: "c2", type: "reply", body: "We can see it.", author: "peakhour", authorName: "Meera", createdAt: "2026-12-12T11:40:00Z" },
   ],
   aiAnalysis: { rootCauseHypothesis: "Shopify picture links run out and Stock keeps the old ones", suggestedActions: [{ action: "Refresh the links when the page opens" }] },
   duplicates: { count: 0, items: [] },
   similar: [],
+  urgencySetBy: "peakhour",
   ...o,
 });
 
@@ -164,6 +165,20 @@ describe("the queue", () => {
     await render();
     expect(text()).toContain("This view is for Peakhour staff");
     expect(text()).not.toContain("Nothing open");
+  });
+
+  it("a Console session is told to sign in to the CMS, with a link; NO_CMS_ACCESS keeps the role text", async () => {
+    const { ApiError } = await import("@/lib/api");
+    h.staff.list.mockRejectedValue(new ApiError("CMS_AUTH_REQUIRED", "cms sign-in", 403));
+    await render();
+    expect(text()).toContain("Sign in to the CMS to see the queue");
+    expect(document.body.querySelector('a[href="/auth?next=/cms/support"]')).toBeTruthy();
+    expect(text()).not.toContain("This view is for Peakhour staff");
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    h.staff.list.mockRejectedValue(new ApiError("NO_CMS_ACCESS", "no", 403));
+    await render();
+    expect(text()).toContain("This view is for Peakhour staff");
   });
 
   it("an error is an error, with Try again and no Report this (the CMS has no dialog)", async () => {
@@ -303,6 +318,39 @@ describe("one ticket", () => {
     await setValue(document.body.querySelector('input[aria-label="Ticket number to join"]') as HTMLInputElement, "#0415");
     await click([...document.body.querySelectorAll("button")].find((b) => b.textContent === "Join them" && !b.hasAttribute("disabled")));
     expect(h.staff.link).toHaveBeenCalledWith("t1", "t5");
+  });
+
+  it.each(["0412", "#0412", "FBK-0412", "fbk-412"])("Join them matches %s to ticket FBK-0412", async (typed) => {
+    h.staff.list.mockImplementation(async (p: { q?: string }) => ({ items: p.q ? [row({ _id: "t9", ticketNumber: "FBK-0412" })] : [row()], counts }));
+    await render();
+    await setValue(document.body.querySelector('input[aria-label="Ticket number to join"]') as HTMLInputElement, typed);
+    await click([...document.body.querySelectorAll("button")].find((b) => b.textContent === "Join them" && !b.hasAttribute("disabled")));
+    expect(h.staff.link).toHaveBeenCalledWith("t1", "t9");
+  });
+
+  it("each similar ticket is offered once, and the one it is already joined to is not offered to join", async () => {
+    const s = (id: string, n: string) => ({ _id: id, ticketNumber: n, title: `title ${n}`, businessName: "B", status: "working" });
+    h.staff.detail.mockResolvedValue(full({ duplicateOf: s("p1", "0300"), similar: [s("p1", "0300"), s("s1", "0301"), s("s1", "0301"), s("s2", "0302")] }));
+    await render();
+    expect(text().match(/Same as #\d+/g)).toEqual(["Same as #0301", "Same as #0302"]);
+    expect(text()).not.toContain("Same as #0300");
+    expect(text()).toContain("title 0301");
+  });
+
+  it("the urgency caption follows who set it, and is absent when the api does not say", async () => {
+    h.staff.detail.mockResolvedValue(full({ urgencySetBy: "peakhour", urgencyReason: "Stops checking stock" }));
+    await render();
+    expect(text()).toContain("Set by Peakhour: Stops checking stock");
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    h.staff.detail.mockResolvedValue(full({ urgencySetBy: "staff", urgencySetByName: "Vivek" }));
+    await render();
+    expect(text()).toContain("Set by Vivek");
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    h.staff.detail.mockResolvedValue(full({ urgencySetBy: undefined }));
+    await render();
+    expect(text()).not.toContain("Set by ");
   });
 
   it("Join them says so when no ticket has the number", async () => {

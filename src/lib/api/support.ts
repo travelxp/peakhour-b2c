@@ -24,17 +24,17 @@ export interface AttachmentRef {
 
 export interface TicketListItem {
   _id: string;
-  ticketNumber: string;
+  ticketNumber: string | null;
   title: string;
   category: TicketCategory;
-  module?: string;
-  moduleLabel?: string;
+  module: string | null;
+  moduleLabel: string;
   status: TicketStatus;
   outcome?: TicketOutcome;
   createdAt: string;
   createdByName: string;
   mine: boolean;
-  lastActivityAt?: string;
+  lastActivityAt: string;
   replyTimeLabel?: string;
 }
 
@@ -49,14 +49,18 @@ export interface TicketComment {
   /** reply = from Peakhour, customer = from the business, line = a status line, status_change = older status line. */
   type: "reply" | "customer" | "line" | "status_change" | "note" | "ai_analysis";
   body: string;
+  /** Staff detail only: a team note the customer never sees. */
   internal?: boolean;
-  createdByName?: string;
   createdAt: string;
   attachments?: AttachmentRef[];
-  /** True when the signed-in person wrote it (a customer message). */
+  /** True when the signed-in person wrote it. */
   mine?: boolean;
-  /** Display name of whoever wrote it. */
-  author?: string;
+  /** The side that wrote it. */
+  author?: "customer" | "peakhour";
+  /** What to show: "Meera from Peakhour" / "Peakhour" / the business's own person (merchant side); the raw name (staff side). */
+  authorName?: string;
+  /** Merchant detail only. */
+  byPeakhour?: boolean;
 }
 
 export interface TicketContext {
@@ -75,13 +79,17 @@ export interface TicketContext {
 
 export interface TicketDetail {
   _id: string;
-  ticketNumber: string;
-  title?: string;
+  ticketNumber: string | null;
+  title: string;
   category: TicketCategory;
-  module?: string;
-  moduleLabel?: string;
+  module: string | null;
+  moduleLabel: string;
   status: TicketStatus;
   outcome?: TicketOutcome;
+  /** The note the customer reads when it is done. */
+  doneNote?: string;
+  lastActivityAt?: string;
+  canReopen?: boolean;
   description: string;
   blocking?: Blocking;
   attachments?: AttachmentRef[];
@@ -91,9 +99,9 @@ export interface TicketDetail {
   mine?: boolean;
   reopenUntil?: string;
   replyTimeLabel?: string;
-  /** "Meera from Peakhour" */
   assignedFirstName?: string;
-  resolution?: { notes?: string };
+  /** "Meera from Peakhour" */
+  assignedLabel?: string;
   comments?: TicketComment[];
 }
 
@@ -155,25 +163,27 @@ export const supportApi = {
 
 export interface StaffTicketItem {
   _id: string;
-  ticketNumber: string;
+  ticketNumber: string | null;
   title: string;
   category: TicketCategory;
-  module?: string;
-  moduleLabel?: string;
+  module: string | null;
+  moduleLabel: string;
   status: TicketStatus;
+  outcome?: TicketOutcome;
   urgency: TicketUrgency;
-  urgencyReason?: string;
-  replyDueAt?: string;
-  overdue?: boolean;
+  urgencyReason: string | null;
+  replyDueAt: string | null;
+  overdue: boolean;
   /** Milliseconds the ticket has been waiting (since it was raised, or since we asked the customer). */
   waitingFor: number;
   businessId: string;
   businessName: string;
-  orgName?: string;
+  orgName: string;
   createdByName: string;
-  assignedToId?: string;
-  assignedToName?: string;
-  duplicateOfId?: string;
+  createdAt: string;
+  assignedToId: string | null;
+  assignedToName: string | null;
+  duplicateOfId: string | null;
   knownIssue?: { title: string; active: boolean };
 }
 
@@ -191,24 +201,24 @@ export interface StaffAnalysis {
   analyzedAt?: string;
 }
 
-export interface StaffTicketDetail extends Omit<StaffTicketItem, "knownIssue"> {
+export interface StaffTicketDetail extends StaffTicketItem {
   description: string;
   blocking?: Blocking;
   attachments?: AttachmentRef[];
   context?: TicketContext;
-  createdAt: string;
-  outcome?: TicketOutcome;
-  doneAt?: string;
+  doneNote: string | null;
+  doneAt: string | null;
+  /** Who set the urgency; the api is adding these two. */
   urgencySetBy?: "peakhour" | "staff";
-  firstReplyAt?: string;
-  knownIssue?: { title: string; active: boolean };
-  raiser?: { name: string; role?: string };
-  aiAnalysis?: StaffAnalysis;
+  urgencySetByName?: string;
+  firstReplyAt: string | null;
+  raiser?: { name: string; role: string | null; id: string };
+  aiAnalysis?: StaffAnalysis | null;
   comments?: TicketComment[];
-  duplicates?: { count: number; items: Array<{ _id: string; ticketNumber: string; title: string; businessName?: string }> };
-  duplicateOf?: { _id: string; ticketNumber: string; title: string; businessName?: string } | null;
+  duplicates?: { count: number; items: Array<{ _id: string; ticketNumber: string | null; title: string; businessName: string; status: TicketStatus; createdAt?: string }> };
+  duplicateOf?: { _id: string; ticketNumber: string | null; title: string; businessName: string; status: TicketStatus; createdAt?: string } | null;
   /** Peakhour's own read of who else reported the same thing; staff join them with "Join them". */
-  similar?: Array<{ _id: string; ticketNumber: string; title: string; businessName?: string }>;
+  similar?: Array<{ _id: string; ticketNumber: string | null; title: string; businessName: string; status: TicketStatus; createdAt?: string }>;
 }
 
 export interface StaffMember {

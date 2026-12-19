@@ -20,6 +20,7 @@ import {
   applyRemoved,
   browserLabel,
   clearDraft,
+  draftScope,
   KIND_COPY,
   lastErrorLine,
   loadDraft,
@@ -78,6 +79,9 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
   const [ctx, setCtx] = useState(() => captureFeedbackContext(pathname));
   const lastMatched = useRef("");
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const scope = draftScope(user?._id, business?._id);
+  /** A dialog opened by Report this starts blank and keeps no draft: the stored problem draft is for a plain open. */
+  const fromError = useRef(false);
   const kindRef = useRef(kind);
   useEffect(() => {
     kindRef.current = kind;
@@ -87,7 +91,8 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
   useEffect(() => {
     const wanted = request.error ? "bug" : request.kind;
     // An explicit kind (or Report this) reads only that kind's draft; the other kinds' unsent drafts are left alone.
-    const draft = loadDraft(wanted);
+    fromError.current = !!request.error;
+    const draft = request.error ? null : loadDraft(wanted, scope);
     setOpen(true);
     setDone(null);
     setSendError(null);
@@ -124,7 +129,7 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
   const edit = (nextText: string, nextBlocking: Blocking) => {
     setText(nextText);
     setBlocking(nextBlocking);
-    saveDraft({ kind, text: nextText, blocking: nextBlocking });
+    if (!fromError.current) saveDraft({ kind, text: nextText, blocking: nextBlocking }, scope);
   };
 
   useEffect(() => {
@@ -226,7 +231,7 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
     setSendError(null);
     create.mutate(buildBody(joinKnownIssueId), {
       onSuccess: (created) => {
-        clearDraft(kind);
+        if (!fromError.current) clearDraft(kind, scope);
         filesState.clear();
         setDone({ created, added: addedTitle });
         setStep(3);
@@ -239,7 +244,7 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
   const pickKind = (k: RaiseKind) => {
     if (k !== kind) {
       filesState.clear();
-      const saved = loadDraft(k);
+      const saved = loadDraft(k, scope);
       setText(saved?.text ?? "");
       setBlocking(saved?.blocking ?? "no");
       lastMatched.current = "";
@@ -342,7 +347,7 @@ export default function RaiseTicketDialog({ request }: { request: RaiseDialogReq
                     type="button"
                     size="sm"
                     onClick={() => {
-                      clearDraft(kind);
+                      clearDraft(kind, scope);
                       close();
                     }}
                   >

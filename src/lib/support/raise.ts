@@ -81,7 +81,9 @@ export function browserLabel(ua: string): string {
 
 export const DRAFT_KEY = "ph:support-draft";
 const KINDS: readonly RaiseKind[] = ["bug", "question", "idea"];
-const draftKey = (k: RaiseKind): string => `${DRAFT_KEY}:${k}`;
+/** A draft belongs to one person in one business: another sign-in on the same browser tab never sees it. */
+export const draftScope = (userId: string | undefined, businessId: string | undefined): string => `${userId ?? "-"}:${businessId ?? "-"}`;
+const draftKey = (k: RaiseKind, scope: string): string => `${DRAFT_KEY}:${scope}:${k}`;
 
 export interface Draft {
   kind: RaiseKind;
@@ -98,8 +100,8 @@ function storage(): Storage | null {
   }
 }
 
-function readDraft(kind: RaiseKind): Draft | null {
-  const raw = storage()?.getItem(draftKey(kind));
+function readDraft(kind: RaiseKind, scope: string): Draft | null {
+  const raw = storage()?.getItem(draftKey(kind, scope));
   if (!raw) return null;
   try {
     const d = JSON.parse(raw) as Partial<Draft>;
@@ -111,27 +113,27 @@ function readDraft(kind: RaiseKind): Draft | null {
 }
 
 /** One draft per kind, so asking for one kind (or "Report this") never touches an unsent draft of another. With no kind: the newest one. */
-export function loadDraft(kind?: RaiseKind): Draft | null {
-  if (kind) return readDraft(kind);
-  const all = KINDS.map(readDraft).filter((d): d is Draft => d !== null);
+export function loadDraft(kind: RaiseKind | undefined, scope: string): Draft | null {
+  if (kind) return readDraft(kind, scope);
+  const all = KINDS.map((k) => readDraft(k, scope)).filter((d): d is Draft => d !== null);
   return all.sort((a, b) => (b.savedAt ?? 0) - (a.savedAt ?? 0))[0] ?? null;
 }
 
 /** Called only when the person types: an empty text removes that kind's draft, nothing else. */
-export function saveDraft(d: Draft): void {
+export function saveDraft(d: Draft, scope: string): void {
   const s = storage();
   if (!s) return;
   try {
-    if (!d.text.trim()) s.removeItem(draftKey(d.kind));
-    else s.setItem(draftKey(d.kind), JSON.stringify({ text: d.text, blocking: d.blocking, savedAt: Date.now() }));
+    if (!d.text.trim()) s.removeItem(draftKey(d.kind, scope));
+    else s.setItem(draftKey(d.kind, scope), JSON.stringify({ text: d.text, blocking: d.blocking, savedAt: Date.now() }));
   } catch {
     // storage full or blocked: the draft just does not survive a close
   }
 }
 
-export function clearDraft(kind?: RaiseKind): void {
+export function clearDraft(kind: RaiseKind | undefined, scope: string): void {
   try {
-    for (const k of kind ? [kind] : KINDS) storage()?.removeItem(draftKey(k));
+    for (const k of kind ? [kind] : KINDS) storage()?.removeItem(draftKey(k, scope));
   } catch {
     // nothing to clear
   }

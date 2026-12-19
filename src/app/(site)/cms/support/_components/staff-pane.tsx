@@ -105,7 +105,13 @@ export function StaffPane({ id, onBack }: { id: string; onBack: () => void }) {
     else send(false);
   };
   const blocker = doneBlocker(outcome, duplicateOf);
-  const candidates = [t.duplicateOf, ...(t.similar ?? [])].filter((x): x is NonNullable<typeof x> => !!x && x._id !== t._id);
+  const seen = new Set<string>();
+  const candidates = [t.duplicateOf, ...(t.similar ?? [])].filter((x): x is NonNullable<typeof x> => {
+    if (!x || x._id === t._id || seen.has(x._id)) return false;
+    seen.add(x._id);
+    return true;
+  });
+
 
   return (
     <div className="space-y-3.5">
@@ -166,7 +172,11 @@ export function StaffPane({ id, onBack }: { id: string; onBack: () => void }) {
                 <SelectItem value="normal">Normal</SelectItem>
               </SelectContent>
             </Select>
-            <span className="text-micro text-muted-foreground">{t.urgencySetBy === "staff" ? "Set by staff" : `Set by Peakhour${t.urgencyReason ? `: ${t.urgencyReason}` : ""}`}</span>
+            {t.urgencySetBy === "peakhour" ? (
+              <span className="text-micro text-muted-foreground">{`Set by Peakhour${t.urgencyReason ? `: ${t.urgencyReason}` : ""}`}</span>
+            ) : t.urgencySetBy === "staff" ? (
+              <span className="text-micro text-muted-foreground">{`Set by ${t.urgencySetByName || "staff"}`}</span>
+            ) : null}
           </label>
         </div>
 
@@ -202,7 +212,7 @@ export function StaffPane({ id, onBack }: { id: string; onBack: () => void }) {
                 <b>Team note · the customer can&apos;t see this</b>
                 <p className="whitespace-pre-wrap">{c.body}</p>
                 <small className="text-muted-foreground">
-                  {c.createdByName} · {formatDateTime(c.createdAt)}
+                  {c.authorName} · {formatDateTime(c.createdAt)}
                 </small>
               </li>
             ) : (
@@ -212,7 +222,7 @@ export function StaffPane({ id, onBack }: { id: string; onBack: () => void }) {
                   <AttachmentGallery items={c.attachments} staff />
                 </div>
                 <span className="text-micro text-muted-foreground">
-                  {c.createdByName} · {formatDateTime(c.createdAt)}
+                  {c.authorName} · {formatDateTime(c.createdAt)}
                   {c.type === "reply" ? " · the customer sees this" : ""}
                 </span>
               </li>
@@ -363,6 +373,15 @@ function SentWithIt({ t }: { t: StaffTicketDetail }) {
   );
 }
 
+/** The digits of a ticket number: "#0412", "FBK-0412" and "0412" are one ticket. */
+const numberKey = (n: string): string => n.trim().replace(/^#/, "").replace(/^FBK-/i, "").replace(/^0+/, "");
+
+/** The "Join them" rows: each ticket once, never this one, and never the ticket it is already joined to. */
+function joinRows(t: StaffTicketDetail) {
+  const seen = new Set<string>([t._id, ...(t.duplicateOf ? [t.duplicateOf._id] : [])]);
+  return (t.similar ?? []).filter((x) => (seen.has(x._id) ? false : (seen.add(x._id), true)));
+}
+
 function PeakhourThinks({ t, analyzing, onLook, onJoin, joining }: { t: StaffTicketDetail; analyzing: boolean; onLook: () => void; onJoin: (id: string) => void; joining: boolean }) {
   const ai = t.aiAnalysis;
   const [number, setNumber] = useState("");
@@ -373,7 +392,8 @@ function PeakhourThinks({ t, analyzing, onLook, onJoin, joining }: { t: StaffTic
     if (!wanted) return;
     try {
       const found = await staffSupportApi.list({ tab: "all", q: wanted });
-      const match = found.items.find((i) => i.ticketNumber.replace(/^#/, "") === wanted && i._id !== t._id);
+      const want = numberKey(wanted);
+      const match = found.items.find((i) => i.ticketNumber !== null && numberKey(i.ticketNumber) === want && i._id !== t._id);
       if (!match) setJoinError("No ticket has that number.");
       else onJoin(match._id);
     } catch {
@@ -420,7 +440,7 @@ function PeakhourThinks({ t, analyzing, onLook, onJoin, joining }: { t: StaffTic
           </ul>
         </div>
       )}
-      {(t.similar ?? []).map((s) => (
+      {joinRows(t).map((s) => (
         <div key={s._id} className="flex flex-wrap items-center gap-2 text-sm">
           <span className="min-w-0 flex-1">
             <b>Same as</b> {ticketLabel(s.ticketNumber)} · {s.title}

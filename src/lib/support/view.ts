@@ -46,6 +46,15 @@ export function reopenWindow(reopenUntil: string | undefined, now = Date.now()):
 }
 
 /** A row's second line: the kind and area, plus the raiser's first name when more than one person's tickets are listed. */
+/** Who wrote a comment, for the merchant: "You", the business's own person, "Meera from Peakhour", or "Peakhour" when no name came. */
+export function commentByline(c: Pick<TicketComment, "mine" | "author" | "authorName">): string {
+  if (c.mine) return "You";
+  const name = (c.authorName ?? "").trim();
+  if (c.author === "customer") return name || "Someone on your team";
+  if (!name) return "Peakhour";
+  return /peakhour$/i.test(name) ? name : `${name} from Peakhour`;
+}
+
 export function rowByline(t: Pick<TicketListItem, "mine" | "createdByName">, showRaiser: boolean): string | null {
   if (!showRaiser) return null;
   return t.mine ? "you" : firstName(t.createdByName, "someone");

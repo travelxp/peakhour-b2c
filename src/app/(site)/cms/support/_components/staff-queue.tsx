@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
@@ -61,8 +62,24 @@ export function StaffQueue() {
     [params, pathname, router],
   );
 
-  if (query.error instanceof ApiError && query.error.status === 403 && !query.data) {
-    return <EmptyState title="This view is for Peakhour staff" text="Your sign-in doesn't have the support role. Ask a CMS superadmin to give it to you." />;
+  if (query.error instanceof ApiError && !query.data) {
+    // A Console session reaching the CMS is told to sign in to the CMS; a CMS sign-in without the role is told to ask for it.
+    if (query.error.code === "CMS_AUTH_REQUIRED") {
+      return (
+        <EmptyState
+          title="Sign in to the CMS to see the queue"
+          text="This page needs a CMS sign-in, not a Console one."
+          action={
+            <Button asChild size="sm">
+              <Link href="/auth?next=/cms/support">Sign in to the CMS</Link>
+            </Button>
+          }
+        />
+      );
+    }
+    if (query.error.code === "NO_CMS_ACCESS" || query.error.code === "FORBIDDEN" || query.error.status === 403) {
+      return <EmptyState title="This view is for Peakhour staff" text="Your sign-in doesn't have the support role. Ask a CMS superadmin to give it to you." />;
+    }
   }
 
   const chips = [

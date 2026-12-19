@@ -11,9 +11,8 @@ import { useReopenTicket, useSupportDetail } from "@/hooks/use-support";
 import { useLocale } from "@/hooks/use-locale";
 import { ApiError } from "@/lib/api";
 import { openFeedback } from "@/lib/dashboard-events";
-import { isLine, reopenWindow, replyLine, visibleThread } from "@/lib/support/view";
+import { commentByline, isLine, reopenWindow, replyLine, visibleThread } from "@/lib/support/view";
 import { doneWords, firstName, kindAndArea, outcomeWords, statusWords, ticketLabel, titleOf } from "@/lib/support/words";
-import { useAuth } from "@/providers/auth-provider";
 import { ReplyBox } from "./reply-box";
 
 /**
@@ -22,7 +21,6 @@ import { ReplyBox } from "./reply-box";
  */
 export function TicketPane({ id, onBack }: { id: string; onBack: () => void }) {
   const q = useSupportDetail(id);
-  const { user } = useAuth();
   const { formatDateTime, formatDate } = useLocale();
   const reopen = useReopenTicket(id);
 
@@ -107,7 +105,7 @@ export function TicketPane({ id, onBack }: { id: string; onBack: () => void }) {
                     <AttachmentGallery items={c.attachments} />
                   </div>
                   <span className="text-micro text-muted-foreground">
-                    {c.type === "customer" ? (c.mine ?? (!!c.createdByName && c.createdByName === user?.name) ? "You" : c.author || c.createdByName || "Someone on your team") : c.createdByName ? `${c.createdByName} from Peakhour` : "Peakhour"} · {formatDateTime(c.createdAt)}
+                    {commentByline(c)} · {formatDateTime(c.createdAt)}
                   </span>
                 </li>
               ),
@@ -121,7 +119,7 @@ export function TicketPane({ id, onBack }: { id: string; onBack: () => void }) {
               <b>Done · {outcomeWords(t.outcome) || "finished"}.</b>{" "}
               {window_.open && window_.until ? `Still a problem? You can open it again until ${formatDate(window_.until)}.` : "If it's still a problem, raise a new ticket."}
             </p>
-            {t.resolution?.notes ? <p className="whitespace-pre-wrap text-muted-foreground">{t.resolution.notes}</p> : null}
+            {t.doneNote ? <p className="whitespace-pre-wrap text-muted-foreground">{t.doneNote}</p> : null}
             <div className="flex flex-wrap items-center gap-2">
               {window_.open ? (
                 <Button size="sm" variant="outline" disabled={reopen.isPending} onClick={() => reopen.mutate()}>

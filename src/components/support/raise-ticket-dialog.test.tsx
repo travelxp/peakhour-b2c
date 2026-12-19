@@ -188,7 +188,7 @@ describe("an improvement and a question", () => {
     await click(btn("That answers it"));
     expect(h.api.create).not.toHaveBeenCalled();
     expect(body().querySelector('[role="dialog"]')).toBeNull();
-    expect(window.sessionStorage.getItem("ph:support-draft:question")).toBeNull();
+    expect(window.sessionStorage.getItem("ph:support-draft:u1:b1:question")).toBeNull();
   });
 
   it("Send to the team anyway hides the answer and sends the question", async () => {
@@ -448,20 +448,46 @@ describe("the draft", () => {
     expect(text()).toContain("Report a problem");
     expect((body().querySelector("textarea") as HTMLTextAreaElement).value).toBe("Half a thought about grey boxes");
     await click(btn(/^Send/));
-    expect(window.sessionStorage.getItem("ph:support-draft:bug")).toBeNull();
+    expect(window.sessionStorage.getItem("ph:support-draft:u1:b1:bug")).toBeNull();
   });
 
   it("a question draft survives Report this and an explicit other kind; opening writes nothing", async () => {
     await open({ kind: "question" });
     await type("Can I post one reel twice?");
-    expect(window.sessionStorage.getItem("ph:support-draft:question")).toContain("Can I post one reel twice?");
+    expect(window.sessionStorage.getItem("ph:support-draft:u1:b1:question")).toContain("Can I post one reel twice?");
     await open({ error: { message: "Couldn't save", requestId: "r1" } });
-    expect(window.sessionStorage.getItem("ph:support-draft:question")).toContain("Can I post one reel twice?");
-    expect(window.sessionStorage.getItem("ph:support-draft:bug")).toBeNull();
+    expect(window.sessionStorage.getItem("ph:support-draft:u1:b1:question")).toContain("Can I post one reel twice?");
+    expect(window.sessionStorage.getItem("ph:support-draft:u1:b1:bug")).toBeNull();
     await open({ kind: "idea" });
-    expect(window.sessionStorage.getItem("ph:support-draft:question")).toContain("Can I post one reel twice?");
+    expect(window.sessionStorage.getItem("ph:support-draft:u1:b1:question")).toContain("Can I post one reel twice?");
     await open({ kind: "question" });
     expect((body().querySelector("textarea") as HTMLTextAreaElement).value).toBe("Can I post one reel twice?");
+  });
+});
+
+describe("Report this starts blank", () => {
+  it("does not load the stored problem draft, leaves it alone, and the plain open still has it", async () => {
+    window.sessionStorage.setItem("ph:support-draft:u1:b1:bug", JSON.stringify({ text: "Half written problem", blocking: "no", savedAt: 1 }));
+    h.upload.mockReturnValue({ promise: new Promise(() => {}), abort: vi.fn() });
+    await open({ kind: "bug" });
+    await pick([file("a.png", "image/png")]);
+    expect(text()).toContain("a.png");
+    await open({ error: { message: "Couldn't save", requestId: "r1" } });
+    const box = body().querySelector("textarea") as HTMLTextAreaElement;
+    expect(box.value).toBe("");
+    expect(text()).not.toContain("a.png");
+    await type("About this error");
+    expect(window.sessionStorage.getItem("ph:support-draft:u1:b1:bug")).toContain("Half written problem");
+    await open({ kind: "bug" });
+    expect((body().querySelector("textarea") as HTMLTextAreaElement).value).toBe("Half written problem");
+  });
+  it("a draft left by another person or business is ignored", async () => {
+    window.sessionStorage.setItem("ph:support-draft:u9:b1:bug", JSON.stringify({ text: "Someone else's", blocking: "no", savedAt: 1 }));
+    window.sessionStorage.setItem("ph:support-draft:u1:b9:bug", JSON.stringify({ text: "Other business", blocking: "no", savedAt: 1 }));
+    await open({ kind: "bug" });
+    expect((body().querySelector("textarea") as HTMLTextAreaElement).value).toBe("");
+    await open();
+    expect(text()).toContain("How can we help?");
   });
 });
 

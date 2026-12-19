@@ -110,6 +110,16 @@ function stripCsrfHeader(headers: Record<string, string>): void {
   }
 }
 
+/** A fetch that never reached the server (offline, DNS, CORS) is a failed request too: noted for "Report this", then rethrown unchanged. */
+async function fetchRecorded(path: string, doFetch: () => Promise<Response>): Promise<Response> {
+  try {
+    return await doFetch();
+  } catch (e) {
+    recordFailedRequest({ path, status: 0, message: "Couldn't reach the server" });
+    throw e;
+  }
+}
+
 class ApiClient {
   private baseUrl: string;
 
@@ -173,17 +183,20 @@ class ApiClient {
       }
     }
 
-    const res = await fetch(url, {
-      credentials: "include",
-      ...fetchOptions,
-      ...(keepaliveDepth > 0 ? { keepalive: true } : {}),
-      headers,
-    });
+    const res = await fetchRecorded(path, () =>
+      fetch(url, {
+        credentials: "include",
+        ...fetchOptions,
+        ...(keepaliveDepth > 0 ? { keepalive: true } : {}),
+        headers,
+      }),
+    );
 
     let json: Record<string, unknown>;
     try {
       json = await res.json();
     } catch {
+      recordFailedRequest({ path, status: res.status, message: `Server returned non-JSON response (${res.status})` });
       throw new ApiError(
         "PARSE_ERROR",
         `Server returned non-JSON response (${res.status})`,
@@ -220,11 +233,11 @@ class ApiClient {
           // as protection and mutation-tests as INERT. The invariant it
           // would restate is named here instead.
           headers["X-CSRF-Token"] = retryToken;
-          const retryRes = await fetch(url, {
+          const retryRes = await fetchRecorded(path, () => fetch(url, {
             credentials: "include",
             ...fetchOptions,
             headers,
-          });
+          }));
           try {
             const retryJson = (await retryRes.json()) as Record<string, unknown>;
             if (retryRes.ok && retryJson.ok) {
@@ -245,11 +258,11 @@ class ApiClient {
         const refreshed = await this.tryRefresh();
         if (refreshed) {
           // Retry the original request with fresh access_token cookie
-          const retryRes = await fetch(url, {
+          const retryRes = await fetchRecorded(path, () => fetch(url, {
             credentials: "include",
             ...fetchOptions,
             headers,
-          });
+          }));
           try {
             const retryJson = (await retryRes.json()) as Record<string, unknown>;
             if (retryRes.ok && retryJson.ok) {
@@ -274,11 +287,11 @@ class ApiClient {
       ) {
         const refreshed = await this.tryRefresh();
         if (refreshed) {
-          const retryRes = await fetch(url, {
+          const retryRes = await fetchRecorded(path, () => fetch(url, {
             credentials: "include",
             ...fetchOptions,
             headers,
-          });
+          }));
           try {
             const retryJson = (await retryRes.json()) as Record<string, unknown>;
             if (retryRes.ok && retryJson.ok) {

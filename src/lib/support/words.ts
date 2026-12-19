@@ -54,7 +54,7 @@ export function kindAndArea(category: string, moduleLabel?: string): string {
 }
 
 /** "#0412" from "0412" or "#0412"; any prefix the api uses (FB-0412) is kept. */
-export const ticketLabel = (n: string): string => `#${n.replace(/^#/, "")}`;
+export const ticketLabel = (n: string | null | undefined): string => (n ? `#${n.replace(/^#/, "")}` : "#");
 
 /** The first line of what they wrote, for a row's title when the api sent none. */
 export function titleOf(t: { title?: string; description?: string }): string {
