@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
-import { act } from "react";
+import { act, useState } from "react";
 import type { PostIdea } from "@/lib/api/creative";
 
 /**
@@ -19,15 +19,17 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
 }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...r }: { href: string; children: React.ReactNode }) => <a href={href} {...r}>{children}</a> }));
+// The brief is one stub that keeps its own typed text and a mount number, and hands its props to `last`, so a remount or a wrong prop shows.
+let mounts = 0;
+let last: Record<string, any> = {}; // eslint-disable-line @typescript-eslint/no-explicit-any
 vi.mock("next/dynamic", () => ({
-  default: (loader: () => Promise<unknown>) =>
-    String(loader).includes("brief-screen")
-      ? function BriefStub(p: Record<string, unknown>) {
-          return <div data-testid="brief" data-props={JSON.stringify(p)} />;
-        }
-      : function PickerStub(p: { open: boolean; onChange: (ids: string[]) => void }) {
-          return p.open ? <button type="button" data-testid="picker" onClick={() => p.onChange(["p1", "p2"])}>picker</button> : null;
-        },
+  default: () =>
+    function BriefStub(p: Record<string, any>) { // eslint-disable-line @typescript-eslint/no-explicit-any
+      const [id] = useState(() => ++mounts);
+      const [typed, setTyped] = useState("");
+      last = p;
+      return <input data-testid="brief" data-instance={id} data-props={JSON.stringify(p)} value={typed} onChange={(e) => setTyped(e.target.value)} />;
+    },
 }));
 vi.mock("@/hooks/use-jobs", () => ({
   useJobs: () => ({ data: { rows: jobRows }, isPending: false, isError: false }),
@@ -67,6 +69,8 @@ const radio = (name: RegExp) => [...host.querySelectorAll('[role="radio"]')].fin
 const click = (el: Element) => act(async () => void (el as HTMLElement).click());
 
 beforeEach(() => {
+  mounts = 0;
+  last = {};
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   window.localStorage.clear();
   search = "";
@@ -99,18 +103,57 @@ describe("Make page", () => {
   it("Start from scratch opens a blank brief and moves the strip to step 2", async () => {
     await mount();
     await click(radio(/Start from scratch/));
-    expect(JSON.parse(brief()!.getAttribute("data-props")!)).toEqual({ startBlank: true });
+    expect(JSON.parse(brief()!.getAttribute("data-props")!)).toMatchObject({ free: true, focusScene: 1 });
     expect(host.querySelector('[aria-current="step"]')?.textContent).toContain("Describe it, make previews");
     expect(window.localStorage.getItem(START_KEY)).toBe("scratch");
   });
 
-  it("A product opens the picker, then the brief holds the chosen products", async () => {
+  it("A product asks the one brief to open its own picker; step 1 reads the products the brief holds", async () => {
     await mount();
     await click(radio(/A product/));
-    expect(host.textContent).toContain("Choose a product above.");
-    await click(host.querySelector('[data-testid="picker"]')!);
-    expect(JSON.parse(brief()!.getAttribute("data-props")!)).toEqual({ startProductIds: ["p1", "p2"] });
+    expect(last.openProductPicker).toBe(1);
+    expect(last.focusScene).toBe(0);
+    expect(host.textContent).toContain("0 products chosen");
+    await act(async () => last.onProductsChange(["p1", "p2"]));
     expect(host.textContent).toContain("2 products chosen");
+    await act(async () => last.onProductsChange(["p2"])); // removed inside the brief
+    expect(host.textContent).toContain("1 product chosen");
+    await click([...host.querySelectorAll("button")].find((b) => b.textContent === "Change products")!);
+    expect(last.openProductPicker).toBe(2);
+  });
+
+  it("product and scratch share one brief: switching keeps the instance and what was typed", async () => {
+    await mount();
+    await click(radio(/Start from scratch/));
+    const input = brief() as HTMLInputElement;
+    await act(async () => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      set.call(input, "a wooden table");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const id = input.getAttribute("data-instance");
+    await click(radio(/A product/));
+    await act(async () => last.onProductsChange(["p1"]));
+    await act(async () => last.onProductsChange(["p1", "p2"])); // a toggle
+    expect((brief() as HTMLInputElement).value).toBe("a wooden table");
+    expect(brief()!.getAttribute("data-instance")).toBe(id);
+    await click(radio(/Start from scratch/));
+    expect(brief()!.getAttribute("data-instance")).toBe(id);
+    expect(mounts).toBe(1);
+  });
+
+  it("the description box is focused only by pressing Start from scratch, not by a restored pick or ?start=", async () => {
+    window.localStorage.setItem(START_KEY, "scratch");
+    await mount();
+    expect(last.focusScene).toBe(0);
+    await act(async () => root.unmount());
+    host.remove();
+    window.localStorage.clear();
+    search = "start=scratch";
+    await mount();
+    expect(last.focusScene).toBe(0);
+    await click(radio(/Start from scratch/));
+    expect(last.focusScene).toBe(1);
   });
 
   it("An idea lists the ideas in step 1 and the brief for the one picked fills step 2", async () => {
@@ -136,13 +179,23 @@ describe("Make page", () => {
     expect(host.textContent).toContain("Pick an idea above.");
   });
 
-  it("arrow keys move between the choices without picking", async () => {
+  it("arrow keys move the focus and pick, without opening the picker or the focus ask", async () => {
     await mount();
     const first = radio(/A product/);
+    expect(first.tabIndex).toBe(0);
+    expect(radio(/An idea/).tabIndex).toBe(-1);
     first.focus();
     await act(async () => void first.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })));
     expect(document.activeElement).toBe(radio(/An idea/));
-    expect(host.querySelectorAll('[role="radio"][aria-checked="true"]')).toHaveLength(0);
+    expect(radio(/An idea/).getAttribute("aria-checked")).toBe("true");
+    expect(radio(/An idea/).tabIndex).toBe(0);
+    expect(radio(/A product/).tabIndex).toBe(-1);
+    await act(async () => void radio(/An idea/).dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })));
+    expect(radio(/Start from scratch/).getAttribute("aria-checked")).toBe("true");
+    expect(last.focusScene).toBe(0);
+    await act(async () => void radio(/Start from scratch/).dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })));
+    await act(async () => void radio(/An idea/).dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })));
+    expect(radio(/A product/).getAttribute("aria-checked")).toBe("true");
   });
 
   it("Running now comes after every step card, and the running link shows only with Studio jobs", async () => {

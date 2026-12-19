@@ -197,6 +197,11 @@ function TweakContainer({
   );
 }
 
+/** The four steps are all done only when a final is READY: one still waiting, failed or blocked is not a final yet. */
+export function finalIsReady(view: { status: string; finals: Array<{ state: string }> }): boolean {
+  return view.status === "has_final" || view.finals.some((f) => f.state === "ready");
+}
+
 /**
  * The creative page (UX spec S6 to S8, S10): driven by the creative's status. A plan that has no previews yet goes back to the plan screen;
  * previews being made show progress and fill in tile by tile; failed and all-dropped sets say nothing was charged; ready previews show the
@@ -313,7 +318,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
   };
 
   // Words only (S20): option cards instead of previews, with the same heart, Shortlist and hand-off. Its own switch, never the picture maker's.
-  const steps = <StudioSteps current={3} allDone={view.status === "has_final" || view.finals.length > 0} />;
+  const steps = <StudioSteps current={3} allDone={finalIsReady(view)} />;
   if (view.kind === "words") {
     return (
       <div className="space-y-4">

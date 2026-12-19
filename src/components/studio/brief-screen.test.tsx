@@ -1,0 +1,195 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createRoot, type Root } from "react-dom/client";
+import { act } from "react";
+import { ApiError } from "@/lib/api";
+
+/**
+ * The plan screen's own rules (SM-B): a plan with no product saves on its own, a no-product refusal gets its own card, the price is asked of the plan as
+ * saved, and the description box takes the focus only when asked. The api hooks and the view are stubbed; the view hands its props to `last`.
+ */
+type Props = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+let last: Props = {};
+let pickerProps: Props = {};
+const create = vi.fn();
+const patch = vi.fn();
+const quoteCalls: unknown[][] = [];
+let quoteNotReleased = false;
+let images: Props = {};
+
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(""),
+  usePathname: () => "/dashboard/studio",
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+}));
+vi.mock("@tanstack/react-query", () => ({ useQuery: () => ({ data: undefined }) }));
+vi.mock("@/components/drive/drive-picker", () => ({ DrivePicker: () => null }));
+vi.mock("@/components/studio/studio-quote", () => ({ usePeaksLeft: () => 100 }));
+vi.mock("@/components/studio/product-picker", () => ({
+  ProductPicker: (p: Props) => {
+    pickerProps = p;
+    return null;
+  },
+}));
+vi.mock("@/components/studio/brief-view", () => ({
+  BriefView: (p: Props) => {
+    last = p;
+    return <textarea id="studio-scene" value={p.scene} onChange={(e) => p.onScene(e.target.value)} />;
+  },
+}));
+vi.mock("@/hooks/use-studio", () => ({
+  usePostIdeas: () => ({ data: undefined, errorUpdatedAt: 0 }),
+  useStudioAvailability: () => ({ loading: false, capabilities: { previews: "on", textAds: "on" } }),
+  useStudioPrefs: () => ({ proTools: false }),
+}));
+vi.mock("@/hooks/use-studio-flow", () => ({
+  useCreateBrief: () => ({ mutateAsync: create }),
+  usePatchBrief: () => ({ mutateAsync: patch }),
+  usePress: () => ({ mutate: vi.fn(), isPending: false }),
+  usePressQuote: (...a: unknown[]) => {
+    quoteCalls.push(a);
+    return { quote: undefined, loading: false, unavailable: true, notReleased: quoteNotReleased, refetch: vi.fn() };
+  },
+  useProductImages: () => images,
+  useStudioAbilities: () => ({ canMake: true }),
+  useCreative: () => ({ data: undefined, error: null, errorUpdatedAt: 0, refetch: vi.fn() }),
+  useConnectedChannels: () => ({ data: [], isError: false, refetch: vi.fn() }),
+}));
+
+const { BriefScreen } = await import("./brief-screen");
+
+let root: Root;
+let host: HTMLDivElement;
+const render = async (props: Props = {}) => {
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+  await act(async () => root.render(<BriefScreen free {...props} />));
+};
+const type = async (scene: string) => await act(async () => void last.onScene(scene));
+const settle = async () => await act(async () => void (await vi.advanceTimersByTimeAsync(900)));
+const created = { creativeId: "c1", brief: { productIds: [] }, warnings: [] };
+
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  vi.useFakeTimers();
+  last = {};
+  pickerProps = {};
+  quoteCalls.length = 0;
+  quoteNotReleased = false;
+  images = { products: [], data: { pages: [] }, hasNextPage: false, isFetchingNextPage: false, fetchNextPage: vi.fn() };
+  create.mockReset().mockResolvedValue(created);
+  patch.mockReset().mockResolvedValue({ brief: {}, warnings: [] });
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+  vi.useRealTimers();
+});
+
+describe("a plan with no product saves on its own", () => {
+  it("even when the Library has more pages of photos", async () => {
+    images = { ...images, hasNextPage: true };
+    await render();
+    await type("A wooden table in morning light");
+    await settle();
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create.mock.calls[0]![0]).toMatchObject({ productIds: [], scene: "A wooden table in morning light" });
+  });
+  it("even when the Library's photos could not be read", async () => {
+    images = { products: [], data: undefined, isError: true, hasNextPage: false, isFetchingNextPage: false, fetchNextPage: vi.fn() };
+    await render();
+    await type("A table");
+    await settle();
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+  it("a plan with a product still waits for the photo lookup", async () => {
+    images = { ...images, data: undefined };
+    await render();
+    await act(async () => pickerProps.onChange?.(["p1"], [{ id: "p1", title: "Saree" }]));
+    await type("A table");
+    await settle();
+    expect(create).not.toHaveBeenCalled();
+  });
+  it("says nothing is saved until it says something", async () => {
+    await render();
+    await settle();
+    expect(create).not.toHaveBeenCalled();
+  });
+});
+
+describe("a no-product press the api will not take yet", () => {
+  it("a refused save shows the whole-picture card, once, and adding a product clears it", async () => {
+    create.mockRejectedValue(new ApiError("CREATIVE_NOT_RELEASED", "off", 409));
+    await render();
+    await type("A table");
+    await settle();
+    expect(last.wholePictureSoon).toBe(true);
+    expect(last.previews).toBe("coming_soon");
+    await settle();
+    expect(create).toHaveBeenCalledTimes(1); // not retried in a loop
+    await act(async () => last.onChangeProducts());
+    await act(async () => pickerProps.onChange(["p1"], [{ id: "p1", title: "Saree" }]));
+    expect(last.wholePictureSoon).toBe(false);
+    expect(last.previews).toBe("on");
+  });
+  it("a refused quote for a plan with no product shows the same card", async () => {
+    quoteNotReleased = true;
+    await render();
+    expect(last.wholePictureSoon).toBe(true);
+    await act(async () => pickerProps.onChange(["p1"], [{ id: "p1", title: "Saree" }]));
+    expect(last.wholePictureSoon).toBe(false);
+  });
+});
+
+describe("the price is asked of the plan as saved", () => {
+  it("the quote's key changes with the saved content", async () => {
+    await render();
+    await type("A table");
+    await settle();
+    const first = quoteCalls.at(-1)![4];
+    expect(first).toEqual(expect.any(String));
+    patch.mockResolvedValue({ brief: {}, warnings: [] });
+    await type("A chair");
+    await settle();
+    const second = quoteCalls.at(-1)![4];
+    expect(second).toEqual(expect.any(String));
+    expect(second).not.toBe(first);
+  });
+});
+
+describe("the description box takes the focus only when asked", () => {
+  it("not on a plain open", async () => {
+    await render();
+    expect(document.activeElement).not.toBe(document.getElementById("studio-scene"));
+  });
+  it("when the page asks (the merchant pressed Start from scratch)", async () => {
+    await render({ focusScene: 1 });
+    expect(document.activeElement).toBe(document.getElementById("studio-scene"));
+  });
+  it("and again on a later ask", async () => {
+    await render({ focusScene: 1 });
+    (document.activeElement as HTMLElement).blur();
+    await act(async () => root.render(<BriefScreen free focusScene={2} />));
+    expect(document.activeElement).toBe(document.getElementById("studio-scene"));
+  });
+});
+
+describe("products and the picker", () => {
+  it("reports the products the plan holds, and a removal flows back", async () => {
+    const seen: string[][] = [];
+    await render({ onProductsChange: (ids: string[]) => seen.push(ids) });
+    await act(async () => pickerProps.onChange(["p1", "p2"], []));
+    expect(seen.at(-1)).toEqual(["p1", "p2"]);
+    await act(async () => last.onRemoveProduct("p1"));
+    expect(seen.at(-1)).toEqual(["p2"]);
+  });
+  it("opens its own picker when the page asks, and does not remount between asks", async () => {
+    await render({ openProductPicker: 0 });
+    expect(pickerProps.open).toBe(false);
+    await type("kept");
+    await act(async () => root.render(<BriefScreen free openProductPicker={1} />));
+    expect(pickerProps.open).toBe(true);
+    expect(last.scene).toBe("kept");
+  });
+});

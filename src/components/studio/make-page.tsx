@@ -21,9 +21,8 @@ import { STUDIO_PATHS } from "@/lib/studio-flow";
 import { channelLabel } from "@/lib/studio-publish";
 import { jobLine, studioJobs, workHref } from "@/lib/studio-strip";
 
-// The brief and the product picker load after the page paints.
+// The brief (and its product picker) loads after the page paints.
 const BriefScreen = dynamic(() => import("@/components/studio/brief-screen").then((m) => m.BriefScreen), { ssr: false });
-const ProductPicker = dynamic(() => import("@/components/studio/product-picker").then((m) => m.ProductPicker), { ssr: false });
 
 const M = STUDIO_COPY.make;
 
@@ -231,15 +230,20 @@ function IdeaSourceChips({ source, onPick, products, plan }: { source: "products
 /** One radio card of the start choice. */
 const CARD = "flex min-h-11 w-full flex-col items-start gap-0.5 rounded-lg border p-3 text-start outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring";
 
-/** Step 1: three choices as a radio group. Arrows move between them; Space or Enter picks. Nothing is picked for a first visit. */
-export function StartChoice({ value, onPick }: { value: MakeStart | null; onPick: (s: MakeStart) => void }) {
+/** Step 1: three choices as a radio group. Arrows move and pick; the tab stop is the picked card (the first while none is). Nothing is picked for a first visit. */
+export function StartChoice({ value, onPick }: { value: MakeStart | null; onPick: (s: MakeStart, viaArrow?: boolean) => void }) {
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
   const cards: Array<[MakeStart, { title: string; text: string }]> = [
     ["product", M.start.product],
     ["idea", M.start.idea],
     ["scratch", M.start.scratch],
   ];
-  const move = (from: number, step: number) => refs.current[(from + step + cards.length) % cards.length]?.focus();
+  // The standard radio pattern: an arrow moves the focus AND picks.
+  const move = (from: number, step: number) => {
+    const to = (from + step + cards.length) % cards.length;
+    refs.current[to]?.focus();
+    onPick(cards[to]![0], true);
+  };
   return (
     <div role="radiogroup" aria-label={M.start.label} className="grid gap-2 sm:grid-cols-3">
       {cards.map(([key, c], i) => (
@@ -428,16 +432,21 @@ export function MakePage() {
   const [userStart, setUserStart] = useState<MakeStart | null>(null);
   const start = userStart ?? initialStart(urlStart, stored);
   const [products, setProducts] = useState<string[]>([]);
-  const [pickerOpen, setPickerOpen] = useState(false);
   const [ideaId, setIdeaId] = useState<string | null>(null);
-  const pick = (s: MakeStart) => {
+  // Asks of the one brief that step 2 holds for "A product" and "Start from scratch": open its picker, or focus its description box. Only a press asks;
+  // a restored pick or `?start=` never does, and an arrow passing over a card only picks it.
+  const [pickerAsk, setPickerAsk] = useState(0);
+  const [focusAsk, setFocusAsk] = useState(0);
+  const pick = (s: MakeStart, viaArrow = false) => {
     setUserStart(s);
     try {
       window.localStorage.setItem(START_KEY, s);
     } catch {
       // not remembered
     }
-    if (s === "product" && products.length === 0) setPickerOpen(true);
+    if (viaArrow) return;
+    if (s === "product" && products.length === 0) setPickerAsk((n) => n + 1);
+    if (s === "scratch") setFocusAsk((n) => n + 1);
   };
 
   // Ideas: the products' list or the Content Plan's. The merchant's pick wins; until then the products', or the plan's when the products have none and the plan has some.
@@ -448,9 +457,9 @@ export function MakePage() {
 
   let describe: React.ReactNode;
   if (start === null) describe = <p className="text-sm text-muted-foreground">{M.start.pickStart}</p>;
-  else if (start === "scratch") describe = <BriefScreen key="scratch" startBlank />;
-  else if (start === "product") {
-    describe = products.length === 0 ? <p className="text-sm text-muted-foreground">{M.start.pickProduct}</p> : <BriefScreen key={`p:${products.join(",")}`} startProductIds={products} />;
+  else if (start === "scratch" || start === "product") {
+    // One brief for both: switching between them keeps the plan and what was typed. It chooses products in its own picker and reports them back.
+    describe = <BriefScreen key="free" free openProductPicker={pickerAsk} focusScene={focusAsk} onProductsChange={setProducts} />;
   } else if (productIdea) {
     describe = (
       <>
@@ -483,7 +492,7 @@ export function MakePage() {
         {start === "product" && (
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <span className="text-muted-foreground">{M.start.chosen(products.length)}</span>
-            <Button type="button" variant="outline" size="sm" className="h-11 sm:h-8" onClick={() => setPickerOpen(true)}>
+            <Button type="button" variant="outline" size="sm" className="h-11 sm:h-8" onClick={() => setPickerAsk((n) => n + 1)}>
               {products.length === 0 ? M.start.chooseProducts : M.start.changeProducts}
             </Button>
           </div>
@@ -499,15 +508,6 @@ export function MakePage() {
           </div>
         )}
       </section>
-      {pickerOpen && (
-        <ProductPicker
-          open={pickerOpen}
-          onOpenChange={setPickerOpen}
-          selected={products}
-          onChange={(ids) => setProducts(ids)}
-        />
-      )}
-
       <section aria-labelledby="studio-step-2" className={CARD_SECTION} data-slot="studio-step-2">
         <h2 id="studio-step-2" className="font-display text-base font-semibold">
           {M.describe.title}

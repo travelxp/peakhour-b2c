@@ -76,22 +76,28 @@ const emptyForm = (kind: Form["kind"] = "image"): Form => ({ kind, productIds: [
 export function BriefScreen({
   embeddedIdeaId,
   planIdea,
-  startProductIds,
-  startBlank,
+  free,
+  openProductPicker = 0,
+  focusScene = 0,
+  onProductsChange,
 }: {
   embeddedIdeaId?: string;
   planIdea?: PlanIdea;
-  /** Make's "A product" start: the products the merchant chose in step 1. */
-  startProductIds?: string[];
-  /** Make's "Start from scratch": a blank plan with the description box focused. */
-  startBlank?: boolean;
+  /** Make's "A product" and "Start from scratch": one blank plan the merchant fills in (products optional); switching between the two keeps it. */
+  free?: boolean;
+  /** A number that goes up each time the merchant asks to choose products: the brief opens its own picker. */
+  openProductPicker?: number;
+  /** A number that goes up each time the merchant presses "Start from scratch": the description box takes the focus (never on a restored pick). */
+  focusScene?: number;
+  /** Tells the page which products the plan holds, so step 1 reads the real list. */
+  onProductsChange?: (ids: string[]) => void;
 } = {}) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
   // Embedded in Make (the idea picked in the list): the idea is the prop, and the address holds none of the plan (no `?c=`), so picking
   // another idea never reopens the last one's saved plan.
-  const embedded = embeddedIdeaId !== undefined || planIdea !== undefined || startProductIds !== undefined || !!startBlank;
+  const embedded = embeddedIdeaId !== undefined || planIdea !== undefined || !!free;
   const ideaId = embedded ? embeddedIdeaId : params.get("idea");
   const productsParam = embedded ? null : params.get("products");
   const kindParam = embedded ? null : params.get("kind");
@@ -127,6 +133,13 @@ export function BriefScreen({
   /** The platform the api holds for the plan: a change is sent only when the form differs from it (a plan that never had one never sends null). */
   const [serverPlatform, setServerPlatform] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [seenPickerAsk, setSeenPickerAsk] = useState(openProductPicker);
+  if (openProductPicker !== seenPickerAsk) {
+    setSeenPickerAsk(openProductPicker);
+    if (openProductPicker > 0) setPickerOpen(true);
+  }
+  /** The api refused a press with no product as not released (the whole-picture step is off): its own card, separate from "previews are off". */
+  const [wholeOff, setWholeOff] = useState(false);
   const [refusal, setRefusal] = useState<StudioRefusal | undefined>(undefined);
   const [releasedOff, setReleasedOff] = useState(false);
 
@@ -192,14 +205,20 @@ export function BriefScreen({
       setInitialised(true);
       return;
     }
-    setForm({ ...emptyForm(kindParam === "words" ? "words" : "image"), productIds: (startProductIds ?? (productsParam ?? "").split(",")).filter(Boolean).slice(0, 3), ...(countParam === "2" || countParam === "6" ? { count: Number(countParam) as PreviewCount } : {}) });
+    setForm({ ...emptyForm(kindParam === "words" ? "words" : "image"), productIds: (productsParam ?? "").split(",").filter(Boolean).slice(0, 3), ...(countParam === "2" || countParam === "6" ? { count: Number(countParam) as PreviewCount } : {}) });
     setInitialised(true);
-  }, [initialised, savedId, saved.data, ideaId, ideas.data, productsParam, kindParam, countParam, planIdea, startProductIds]);
+  }, [initialised, savedId, saved.data, ideaId, ideas.data, productsParam, kindParam, countParam, planIdea]);
 
-  // "Start from scratch" on Make: the description box takes the focus once the blank plan is on screen.
+  // "Start from scratch" pressed on Make: the description box takes the focus once the blank plan is on screen.
   useEffect(() => {
-    if (startBlank && initialised) document.getElementById("studio-scene")?.focus();
-  }, [startBlank, initialised]);
+    if (focusScene > 0 && initialised) document.getElementById("studio-scene")?.focus();
+  }, [focusScene, initialised]);
+
+  // The page's step 1 reads the products the plan really holds.
+  useEffect(() => {
+    if (initialised) onProductsChange?.(form.productIds);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.productIds, initialised]);
 
   // A saved plan that has moved on (previews were made) belongs on the creative page.
   useEffect(() => {
@@ -250,7 +269,8 @@ export function BriefScreen({
   // Words only follows the text writer's own switch, not the picture maker's.
   const switchedOn = words ? availability.capabilities.textAds === "on" : availability.capabilities.previews === "on";
   const previewsOn = availability.loading ? "unknown" : switchedOn && !releasedOff ? "on" : "coming_soon";
-  const syncable = initialised && !hydrated && !ideaGone && previewsOn === "on" && canMake && saysSomething && (words || photoLookupDone || !!creativeId);
+  // A plan with no product has no photos to look up, so it never waits for the Library.
+  const syncable = initialised && !hydrated && !ideaGone && previewsOn === "on" && canMake && saysSomething && (words || form.productIds.length === 0 || photoLookupDone || !!creativeId);
   /** The form holds something the api has not seen (being saved, waiting for the timer, or a save that failed). */
   const dirty = syncable && synced !== snapshot;
 
@@ -295,7 +315,10 @@ export function BriefScreen({
           if (e instanceof ApiError && (e.code === "BRIEF_LOCKED" || e.code === "STATE_CONFLICT") && creativeId) {
             router.replace(STUDIO_PATHS.creative(creativeId));
           } else if (isNotReleased(e)) {
-            setReleasedOff(true);
+            if (!words && form.productIds.length === 0) {
+              setWholeOff(true);
+              setFailedSnapshot(snapshot);
+            } else setReleasedOff(true);
           } else if (e instanceof ApiError && (e.details as { reason?: string } | undefined)?.reason === "BRIEF_EMPTY") {
             // The api says the plan holds nothing to make from: the bar already says what to add, so no generic error; the save waits for a change.
             setFailedSnapshot(snapshot);
@@ -315,8 +338,11 @@ export function BriefScreen({
   }, [syncable, saving, snapshot, synced, failedSnapshot, creativeId]);
 
   const quoteOn = syncable && !!creativeId && !dirty && !saving && !block;
-  const quote = usePressQuote(creativeId ?? undefined, "previews", words ? undefined : form.count, quoteOn);
-  const comingSoon = previewsOn === "coming_soon" || quote.notReleased;
+  // The quote is of the plan as saved: its key carries the saved snapshot, so a price asked of one content is never shown for another.
+  const quote = usePressQuote(creativeId ?? undefined, "previews", words ? undefined : form.count, quoteOn, synced ?? undefined);
+  // A refusal of a no-product press holds only while the plan has no product: adding one clears it.
+  const wholeSoon = !words && form.productIds.length === 0 && (wholeOff || quote.notReleased);
+  const comingSoon = previewsOn === "coming_soon" || quote.notReleased || wholeSoon;
 
   const savePlan = async () => {
     setSaving(true);
@@ -372,8 +398,10 @@ export function BriefScreen({
         onError: (e) => {
           const r = studioRefusal(e, words ? "Writing text ads" : "Making previews", words);
           // Switched off while the merchant was here: the same designed card, no error and no toast.
-          if (r.tone === "not_released") setReleasedOff(true);
-          else setRefusal(r);
+          if (r.tone === "not_released") {
+            if (!words && form.productIds.length === 0) setWholeOff(true);
+            else setReleasedOff(true);
+          } else setRefusal(r);
         },
       },
     );
@@ -431,7 +459,7 @@ export function BriefScreen({
         products={products}
         line={form.line}
         scene={form.scene}
-        wholePictureSoon={comingSoon && previewsOn === "on" && form.productIds.length === 0}
+        wholePictureSoon={wholeSoon && previewsOn === "on"}
         linePlaceholder={linePlaceholder({ festival, productTitle: firstTitle })}
         language={form.language}
         format={form.format}
