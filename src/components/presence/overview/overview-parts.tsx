@@ -222,7 +222,7 @@ export function DidCard({ o, onRetry, windowLabel }: { o: PresenceOverviewRespon
       </div>
       {partFailed(o, "did", "reputation", "summary") && !o.did ? (
         <ErrorState what="what Peakhour did" onRetry={onRetry} />
-      ) : rows.length === 0 ? (
+      ) : rows.length === 0 && partFailed(o, "did", "summary") ? null : rows.length === 0 ? (
         <p className="text-sm text-muted-foreground">Nothing yet in this window. Replies, posts and holiday hours Peakhour handles show up here.</p>
       ) : (
         <ul className="flex flex-col">
@@ -235,6 +235,7 @@ export function DidCard({ o, onRetry, windowLabel }: { o: PresenceOverviewRespon
         </ul>
       )}
       {o.did && partFailed(o, "did") ? <p role="alert" className="text-micro text-destructive">Posts, holiday hours and spam counts could not be read, so they are left out.</p> : null}
+      {o.did && partFailed(o, "summary") ? <p role="alert" className="text-micro text-destructive">Review reply figures could not be read, so they are left out.</p> : null}
     </section>
   );
 }

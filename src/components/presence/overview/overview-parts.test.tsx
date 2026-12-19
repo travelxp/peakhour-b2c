@@ -120,3 +120,14 @@ describe("words you do not show up for", () => {
     expect(renderToStaticMarkup(<UncoveredWords o={base({ scope: "place", failed: ["words"] })} />)).toContain("could not be read");
   });
 });
+
+describe("what Peakhour did with a null source", () => {
+  const none = { repliesPublished: null, repliesDrafted: null, repliesByItself: null, repliesFromSaved: null, postsPublished: 2, holidayHoursPrepared: null, spamMarked: null, bestOutcome: null };
+  it("hides only the rows of the source that failed and says so, never a zero or Nothing yet", () => {
+    const h = renderToStaticMarkup(<DidCard o={base({ failed: ["summary", "did"], did: none })} onRetry={() => {}} windowLabel="x" />);
+    expect(h).toContain("Published 2 updates");
+    expect(h).not.toContain("review repl");
+    expect(h).not.toContain("Nothing yet");
+    expect(h).toContain("Review reply figures could not be read");
+  });
+});

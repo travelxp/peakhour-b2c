@@ -110,6 +110,27 @@ export interface UncoveredWordsResponse { state: "ready" | "no_answer" | "locati
 
 export type RequestGroupId = "needs_you" | "with_network" | "live" | "not_sent" | "network_changed" | "replaced";
 
+/** The most changes one holiday approval takes (the route's own limit). */
+export const HOLIDAY_APPROVE_BATCH = 25;
+
+/**
+ * Approve any number of holiday changes in batches of the route's maximum, one batch at a time, and merge the results. A batch that fails as a whole is
+ * reported against each of its places (so the others still go and the person sees which did not), never dropped.
+ */
+export async function approveInBatches(ids: readonly string[], send: (batch: string[]) => Promise<HolidayApproveResponse>): Promise<HolidayApproveResponse> {
+  const results: HolidayApproveResponse["results"] = [];
+  for (let i = 0; i < ids.length; i += HOLIDAY_APPROVE_BATCH) {
+    const batch = ids.slice(i, i + HOLIDAY_APPROVE_BATCH);
+    try {
+      results.push(...(await send(batch)).results);
+    } catch (e) {
+      const message = errorWords(e);
+      results.push(...batch.map((changeId) => ({ changeId, ok: false, message })));
+    }
+  }
+  return { results };
+}
+
 /** The holiday-hours changes still waiting for a person (nothing sent yet), across every place. */
 export const waitingHolidayChanges = (items: readonly ChangeCardData[]): ChangeCardData[] => items.filter((i) => i.field === "specialHours" && (i.status === "proposed" || i.status === "validated"));
 

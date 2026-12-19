@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { approveInBatches, HOLIDAY_APPROVE_BATCH } from "./presence-edit";
 import { answerScope, scopedHref, allShopsLabel, daysNote, didRows, pickedPlace, replySpeed, replyTimeWords, shopsBehind, tileDelta, type FigureTotal } from "./presence-overview";
 import { laterToastOf, laterWordOf } from "./do-next-words";
 
@@ -149,5 +150,36 @@ describe("links keep the shop and the network", () => {
     const place = { locationName: "locations/2", title: "B" } as never;
     expect(answerScope({ scope: "place", places: [place], network: { key: "net", label: "N" } })).toEqual({ location: "locations/2", network: "net" });
     expect(answerScope({ scope: "all", places: [place, place], network: { key: "net", label: "N" } })).toEqual({ location: undefined, network: "net" });
+  });
+});
+
+describe("a null count is a failed read, not zero", () => {
+  it("leaves the failed rows out and keeps the others", () => {
+    const rows = didRows({ repliesPublished: null, repliesDrafted: null, repliesByItself: null, repliesFromSaved: null, postsPublished: 3, holidayHoursPrepared: null, spamMarked: null, bestOutcome: null }, null);
+    expect(rows.map((r) => r.key)).toEqual(["posts"]);
+  });
+});
+
+describe("approving more places than the route takes", () => {
+  const ids = Array.from({ length: 60 }, (_, i) => "c" + i);
+  it("sends batches of 25 in order and merges every result", async () => {
+    const sent: string[][] = [];
+    const r = await approveInBatches(ids, async (b) => (sent.push(b), { results: b.map((changeId) => ({ changeId, ok: true })) }));
+    expect(HOLIDAY_APPROVE_BATCH).toBe(25);
+    expect(sent.map((b) => b.length)).toEqual([25, 25, 10]);
+    expect(r.results).toHaveLength(60);
+    expect(r.results.map((x) => x.changeId)).toEqual(ids);
+  });
+  it("a batch that fails is reported against its own places and the others still go", async () => {
+    let n = 0;
+    const r = await approveInBatches(ids, async (b) => {
+      n += 1;
+      if (n === 2) return Promise.resolve({ results: "bad" as never }).then(() => { throw { message: "Too slow" }; });
+      return { results: b.map((changeId) => ({ changeId, ok: true })) };
+    });
+    expect(n).toBe(3);
+    expect(r.results.filter((x) => x.ok)).toHaveLength(35);
+    expect(r.results.filter((x) => !x.ok)).toHaveLength(25);
+    expect(r.results.find((x) => !x.ok)!.message).toContain("Too slow");
   });
 });

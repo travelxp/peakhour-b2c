@@ -99,7 +99,14 @@ export function HolidaySetCard({ listingId }: { listingId: string | undefined })
       ) : null}
       {set.prepare.isError ? <p role="alert" className="text-sm text-destructive">{errorWords(set.prepare.error)}</p> : null}
 
-      {!canApprove ? (
+      {caps.isPending ? <p className="text-sm text-muted-foreground" aria-busy="true">Checking what you can approve...</p> : null}
+      {caps.isError ? (
+        <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+          We could not check what you can approve. This is a problem loading it, not a missing permission.
+          <Button size="sm" variant="outline" onClick={() => void caps.refetch()}>Try again</Button>
+        </p>
+      ) : null}
+      {caps.data && caps.data.can?.approve === false ? (
         <p className="text-sm text-muted-foreground">
           Only an owner or admin can approve holiday hours. See what is waiting in <Link className="underline" href="/dashboard/presence/requests">Requests</Link>.
         </p>
