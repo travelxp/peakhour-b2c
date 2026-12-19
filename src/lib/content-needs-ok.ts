@@ -162,6 +162,13 @@ export function errorWords(err: unknown, zone: string): string {
   }
 }
 
+/** What an approve says: how many went to Calendar, then each channel the api could not schedule, in its own words. */
+export function approvedMessage(n: number, notScheduled: ReadonlyArray<{ channel: string; reason: string }> | undefined): string {
+  const done = `${n} post${n === 1 ? "" : "s"} scheduled. ${n === 1 ? "It is" : "They are"} on Calendar now.`;
+  const missed = (notScheduled ?? []).map((m) => m.reason.trim()).filter(Boolean);
+  return missed.length ? `${done} Not scheduled: ${missed.join(" ")}` : done;
+}
+
 /** Whether an approve's undo window is still open: the api answers `undoUntil` = now when there is none (a newsletter batch). */
 export const undoWindowOpen = (undoUntil: string | null | undefined, now: number = Date.now()): boolean => {
   const t = undoUntil ? Date.parse(undoUntil) : NaN;

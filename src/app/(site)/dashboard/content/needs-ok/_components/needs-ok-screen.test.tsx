@@ -285,6 +285,16 @@ describe("approve", () => {
     expect([...toast.querySelectorAll("button")].some((b) => b.textContent === "Undo")).toBe(false);
   });
 
+  it("names a channel the api could not schedule, in its words", async () => {
+    serve(queue([hamper]));
+    h.post.mockResolvedValue({ scheduled: [{ channel: "instagram", at: "2099-12-03T13:30:00.000Z", itemId: "s1" }], undoUntil: "2099-12-03T00:00:15.000Z", notScheduled: [{ channel: "x", reason: "X is not connected, so it will not be published." }] });
+    await mount();
+    await click(button(/^Approve 1 post$/));
+    await click(button(/^Approve and schedule/));
+    await flush();
+    expect(document.querySelector('[data-slot="needs-ok-toast"]')!.textContent).toContain("1 post scheduled. It is on Calendar now. Not scheduled: X is not connected, so it will not be published.");
+  });
+
   it("closes the confirm on Escape and puts focus back on Approve", async () => {
     serve(queue([hamper]));
     await mount();

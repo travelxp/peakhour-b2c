@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { InfiniteData } from "@tanstack/react-query";
 import type { NeedsOkQueue } from "@/hooks/use-needs-ok";
-import { approveBlock, autoWriteSummary, channelChips, dropRow, effectiveAt, errorWords, goesOutLine, patchChannel, patchRow, queueRows, rowsForChannel, timeProblem, undoWindowOpen, whenLabel } from "./content-needs-ok";
+import { approvedMessage, approveBlock, autoWriteSummary, channelChips, dropRow, effectiveAt, errorWords, goesOutLine, patchChannel, patchRow, queueRows, rowsForChannel, timeProblem, undoWindowOpen, whenLabel } from "./content-needs-ok";
 import { channel, queue, row } from "./content-needs-ok.fixtures";
 
 const ZONE = "Asia/Kolkata";
@@ -124,5 +124,13 @@ describe("a restore that is too late", () => {
     expect(errorWords({ code: "TOO_LATE", message: "This story is more than a week old, so it can't come back." }, "Asia/Kolkata")).toBe("This story is more than a week old, so it can't come back.");
     expect(errorWords({ code: "TOO_LATE", message: "HTTP 409" }, "Asia/Kolkata")).toBe("The 30 days are over, so this can't be restored any more.");
     expect(errorWords({ code: "TOO_LATE" }, "Asia/Kolkata")).toBe("The 30 days are over, so this can't be restored any more.");
+  });
+});
+
+describe("what an approve says", () => {
+  it("counts what went to Calendar and names each channel that did not, in the api's words", () => {
+    expect(approvedMessage(1, undefined)).toBe("1 post scheduled. It is on Calendar now.");
+    expect(approvedMessage(2, [])).toBe("2 posts scheduled. They are on Calendar now.");
+    expect(approvedMessage(1, [{ channel: "x", reason: "X is not connected, so it will not be published." }])).toBe("1 post scheduled. It is on Calendar now. Not scheduled: X is not connected, so it will not be published.");
   });
 });
