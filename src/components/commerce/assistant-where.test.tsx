@@ -53,6 +53,13 @@ describe("AssistantWhereView", () => {
     expect(h).toContain("Only an owner or admin changes these.");
   });
 
+  it("the signed-in switch is not drawn from a value the api did not send", () => {
+    const unread = html(where(status()));
+    expect(unread).toContain("Not checked");
+    const known = html(where(status(), { assistantMembersOnly: false }));
+    expect(known).not.toContain("Not checked");
+  });
+
   it("an unread status is Not checked, never a verdict", () => {
     const h = html(where(null));
     expect(h).toContain("Not checked");

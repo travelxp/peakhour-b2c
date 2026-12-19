@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { addBlockedWhy, canChangeWhere, pressError, storeChatBadge, storeChatLine, whatsappBadge, WAITS_FOR_THEME, type AssistantStatusWire } from "./assistant-where";
-import { channelFromParam } from "./inbox-view";
+import { channelFromParam, statusFromParam } from "./inbox-view";
 import { ASSISTANT_CHATS_HREF, OUTCOME_LABELS } from "./assistant-outcomes";
 
 const status = (over: Partial<AssistantStatusWire> = {}): AssistantStatusWire => ({
@@ -25,6 +25,9 @@ describe("storeChatBadge", () => {
   it("names the reason instead of On store while shoppers cannot be answered", () => {
     expect(storeChatBadge(status({ blocked: { store: "out_of_credits", whatsapp: null } })).text).toBe("Out of Peaks");
     expect(storeChatBadge(status({ blocked: { store: "something_new", whatsapp: null } })).text).toBe("Not answering");
+  });
+  it("a pause beats a block, as the line does", () => {
+    expect(storeChatBadge(status({ status: "paused", blocked: { store: "out_of_credits", whatsapp: null } })).text).toBe("Paused");
   });
   it("covers the other states and never claims one it does not know", () => {
     expect(storeChatBadge(status({ status: "testing", live: false })).text).toBe("Testing");
@@ -81,8 +84,10 @@ describe("the switches", () => {
 describe("the outcome tiles", () => {
   it("use the app's three names and link to the website chats in the Inbox", () => {
     expect(Object.values(OUTCOME_LABELS)).toEqual(["Answered", "Handed to your team", "Left to confirm"]);
-    expect(ASSISTANT_CHATS_HREF).toBe("/dashboard/inbox?tab=conversations&channel=storefront");
+    expect(ASSISTANT_CHATS_HREF).toBe("/dashboard/inbox?tab=conversations&channel=storefront&status=open");
     expect(channelFromParam("storefront")).toBe("storefront");
+    expect(statusFromParam("needs_you")).toBe("needs_you")
+    expect(statusFromParam("zzz")).toBe("needs_you")
     expect(channelFromParam("nonsense")).toBe("all");
     expect(channelFromParam(null)).toBe("all");
   });

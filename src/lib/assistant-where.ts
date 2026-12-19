@@ -67,6 +67,8 @@ export const blockLine = (b: string): string => BLOCK_LINE[b] ?? OTHER_LINE;
 
 /** The store chat's badge: "On store", "Testing", "In your theme", "Off in your theme", "Paused" and the api's reasons; null status is "Not checked". */
 export function storeChatBadge(s: AssistantStatusWire | null): Badge {
+  // a pause comes first, as in the api and in `storeChatLine`: it answers no one on any channel
+  if (s?.status === "paused") return { text: "Paused", tone: "warning" };
   if (s?.status && s.blocked.store) return blockBadge(s.blocked.store);
   switch (s?.status) {
     case "on_store":
@@ -75,8 +77,6 @@ export function storeChatBadge(s: AssistantStatusWire | null): Badge {
       return { text: "Testing", tone: "warning" };
     case "in_theme":
       return { text: "In your theme", tone: "warning" };
-    case "paused":
-      return { text: "Paused", tone: "warning" };
     case "off":
       return { text: "Off in your theme", tone: "warning" };
     default:

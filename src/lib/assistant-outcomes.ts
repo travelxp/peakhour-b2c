@@ -14,5 +14,10 @@ export const OUTCOME_SOURCE = {
   leftToConfirm: "it said it would confirm and no person followed up",
 } as const;
 
-/** Website chats are the Inbox's "Website chat" filter; the Inbox opens on it from this address. */
-export const ASSISTANT_CHATS_HREF = "/dashboard/inbox?tab=conversations&channel=storefront";
+/**
+ * Website chats are the Inbox's "Website chat" filter; the Inbox opens on it from these addresses. Answered opens them all (Open); Handed to your team opens the ones still
+ * waiting on a person (Needs you). The Inbox has no "left to confirm" filter, so that tile opens the same website chats, all of them.
+ */
+export const ASSISTANT_CHATS_HREF = "/dashboard/inbox?tab=conversations&channel=storefront&status=open";
+export const ASSISTANT_HANDED_HREF = "/dashboard/inbox?tab=conversations&channel=storefront&status=needs_you";
+export const ASSISTANT_CONFIRM_HREF = ASSISTANT_CHATS_HREF;

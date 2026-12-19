@@ -121,6 +121,7 @@ import {
   waNotice,
   type ChannelFilter,
   channelFromParam,
+  statusFromParam,
   type InboxRow,
   type InboxState,
   type ReadMarks,
@@ -226,16 +227,15 @@ export function ConversationsPane({
 }) {
   const { user, business } = useAuth();
   const [expiringOnly, setExpiringOnly] = useState(false);
-  // ★ONLY THE FIRST RENDER READS THE ADDRESS (`?channel=storefront` from the Shopper assistant's tiles); the chips own it after that
-  const openParams = useSearchParams();
-  const [channel, setChannel] = useState<ChannelFilter>(() => channelFromParam(openParams?.get("channel")));
-  const [status, setStatus] = useState<StatusFilter>(DEFAULT_STATUS_FILTER);
+  // ★THE CHANNEL AND STATUS CHIPS START FROM THE ADDRESS (`?channel=storefront&status=open`, from the Shopper assistant's tiles) and are written back to it, like the desk filters below
+  const params = useSearchParams();
+  const [channel, setChannel] = useState<ChannelFilter>(() => channelFromParam(params?.get("channel")));
+  const [status, setStatus] = useState<StatusFilter>(() => statusFromParam(params?.get("status")));
   const [searchRaw, setSearchRaw] = useState("");
   const needs = useNeedsYou();
   const q = searchTerm(useDebounced(searchRaw, SEARCH_DEBOUNCE_MS));
   // ★TEAM DESK FILTERS LIVE IN THE URL (`?assignee=mine&tag=<id>`), like the lane does, so a reload, a bookmark or a shared link keeps them.
   //  Read once for the first render and written on every change; a new filter is a new query key, so the list starts from its first page.
-  const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
   const { assignee: urlAssignee, tag: urlTag, priority: urlPriority, topic } = deskViewFromParams(params);
@@ -253,7 +253,7 @@ export function ConversationsPane({
     setTag(urlTag);
     setPriority(urlPriority);
   }
-  function setDeskFilters(next: { assignee: AssigneeFilter; tag: string | null; priority?: PriorityFilter }, topicChange?: { topic: string | null }) {
+  function setDeskFilters(next: { assignee: AssigneeFilter; tag: string | null; priority?: PriorityFilter }, topicChange?: { topic: string | null }, chips?: { channel?: ChannelFilter; status?: StatusFilter }) {
     const nextPriority = next.priority ?? priority;
     setAssignee(next.assignee);
     setTag(next.tag);
@@ -266,7 +266,22 @@ export function ConversationsPane({
       if (topicChange.topic) written.set("topic", topicChange.topic);
       else written.delete("topic");
     }
+    // the chips go in the address too (the default is the absence of the field), so a reload keeps them; a value given now wins over the state a render behind
+    const ch = chips?.channel ?? channel;
+    const st = chips?.status ?? status;
+    if (ch === "all") written.delete("channel");
+    else written.set("channel", ch);
+    if (st === DEFAULT_STATUS_FILTER) written.delete("status");
+    else written.set("status", st);
     router.replace(`${pathname}?${written.toString()}`, { scroll: false });
+  }
+  function pickChannel(next: ChannelFilter) {
+    setChannel(next);
+    setDeskFilters({ assignee, tag, priority }, undefined, { channel: next });
+  }
+  function pickStatus(next: StatusFilter) {
+    setStatus(next);
+    setDeskFilters({ assignee, tag, priority }, undefined, { status: next });
   }
   const deskFiltered = assignee !== "all" || tag !== null || priority !== "all";
   const deskTags = useDeskTags().data?.tags;
@@ -283,7 +298,7 @@ export function ConversationsPane({
   function applyPage(next: PageFilters) {
     setStatus(next.status);
     setChannel(next.channel as ChannelFilter);
-    setDeskFilters({ assignee: next.assignee, tag: next.tag, priority: next.priority }, { topic: next.topic });
+    setDeskFilters({ assignee: next.assignee, tag: next.tag, priority: next.priority }, { topic: next.topic }, { channel: next.channel as ChannelFilter, status: next.status });
   }
   const team = useDeskTeam(canChange);
 
@@ -611,8 +626,9 @@ export function ConversationsPane({
   function pickChip(chip: ConversationChip) {
     const f = filtersOfChip(chip);
     setStatus(f.status);
-    if (chip === "mine") setDeskFilters({ assignee: "mine", tag });
-    else if (assignee === "mine") setDeskFilters({ assignee: "all", tag });
+    if (chip === "mine") setDeskFilters({ assignee: "mine", tag }, undefined, { status: f.status });
+    else if (assignee === "mine") setDeskFilters({ assignee: "all", tag }, undefined, { status: f.status });
+    else setDeskFilters({ assignee, tag }, undefined, { status: f.status });
   }
 
   // ── the header's line, the ⋯ menu's extras, full screen ──────────────────────────────────────────────────────────────
@@ -951,7 +967,7 @@ export function ConversationsPane({
               <PopoverContent align="start" className="w-72 space-y-3 text-sm">
                 <div role="group" aria-label="Channel" className="flex flex-wrap items-center gap-1.5">
                   {channelOptions.map((f) => (
-                    <Button key={f.value} size="xs" variant={channel === f.value ? "secondary" : "ghost"} aria-pressed={channel === f.value} onClick={() => setChannel(f.value)}>
+                    <Button key={f.value} size="xs" variant={channel === f.value ? "secondary" : "ghost"} aria-pressed={channel === f.value} onClick={() => pickChannel(f.value)}>
                       {f.value === "all" ? "All channels" : f.value === "storefront" ? CHANNEL_LABEL.storefront : <ChannelLogo channel={f.value} showName />}
                     </Button>
                   ))}
@@ -989,7 +1005,7 @@ export function ConversationsPane({
                     variant="ghost"
                     onClick={() => {
                       setChannel("all");
-                      setDeskFilters({ assignee: "all", tag: null, priority: "all" });
+                      setDeskFilters({ assignee: "all", tag: null, priority: "all" }, undefined, { channel: "all" });
                     }}
                   >
                     Clear filters
@@ -1023,7 +1039,7 @@ export function ConversationsPane({
                   key={t.key}
                   type="button"
                   aria-pressed={status === t.key}
-                  onClick={() => setStatus(t.key)}
+                  onClick={() => pickStatus(t.key)}
                   className={`whitespace-nowrap border-b-2 px-2 pt-1.5 pb-2 text-sm ${status === t.key ? "border-foreground font-semibold" : "border-transparent text-muted-foreground"}`}
                 >
                   {t.label}

@@ -57,6 +57,8 @@ export function AssistantWhereView({
   const wa = whatsappBadge(s);
   const why = addBlockedWhy(s);
   const live = s?.live === true;
+  // the switch is drawn only from a value the api sent: an unread one is "Not checked", never "off"
+  const membersKnown = s !== null && typeof where.assistantMembersOnly === "boolean";
   const editor = where.themeEditorAddBlockUrl ?? where.themeEditorUrl ?? null;
   const activate = where.assistantActivateUrl ?? null;
   return (
@@ -95,10 +97,13 @@ export function AssistantWhereView({
               />
             </li>
             <li className="flex items-center justify-between gap-3">
-              <span>Only signed-in customers</span>
+              <span className="flex flex-col">
+                <span>Only signed-in customers</span>
+                {membersKnown ? null : <span className="text-xs text-muted-foreground">Not checked</span>}
+              </span>
               <Switch
                 checked={where.assistantMembersOnly === true}
-                disabled={!canToggle || busy}
+                disabled={!canToggle || busy || !membersKnown}
                 aria-label="Only signed-in customers"
                 onCheckedChange={(next) => onSetStoreChat({ membersOnly: next })}
               />

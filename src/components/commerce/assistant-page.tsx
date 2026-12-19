@@ -9,7 +9,7 @@ import { TabsStrip, activeTabKey, type TabItem } from "@/components/console/tabs
 import { useWindow } from "@/components/console/window-picker";
 import { useAssistantOutcomes } from "@/hooks/use-commerce-console";
 import { assistantWindow, outcomeDelta, type OutcomeFigure } from "@/lib/api/commerce-console";
-import { OUTCOME_LABELS, OUTCOME_SOURCE, ASSISTANT_CHATS_HREF } from "@/lib/assistant-outcomes";
+import { OUTCOME_LABELS, OUTCOME_SOURCE, ASSISTANT_CHATS_HREF, ASSISTANT_HANDED_HREF, ASSISTANT_CONFIRM_HREF } from "@/lib/assistant-outcomes";
 import { useKbRequests, useKbSuggestions } from "@/hooks/use-kb-lists";
 
 // The policies list is a side panel that needs its own query and the policy builder, so it loads after the page paints.
@@ -63,8 +63,8 @@ function AssistantBody() {
       <TabsStrip tabs={tabs} pinnedTitle="Shopper assistant" label="Shopper assistant sections" />
       <TileGrid>
         {figure(outcomes.data?.answered, OUTCOME_LABELS.answered, OUTCOME_SOURCE.answered, ASSISTANT_CHATS_HREF)}
-        {figure(outcomes.data?.handedToTeam, OUTCOME_LABELS.handedToTeam, OUTCOME_SOURCE.handedToTeam, ASSISTANT_CHATS_HREF)}
-        {figure(outcomes.data?.leftToConfirm, OUTCOME_LABELS.leftToConfirm, OUTCOME_SOURCE.leftToConfirm, "/dashboard/commerce/assistant?tab=questions")}
+        {figure(outcomes.data?.handedToTeam, OUTCOME_LABELS.handedToTeam, OUTCOME_SOURCE.handedToTeam, ASSISTANT_HANDED_HREF)}
+        {figure(outcomes.data?.leftToConfirm, OUTCOME_LABELS.leftToConfirm, OUTCOME_SOURCE.leftToConfirm, ASSISTANT_CONFIRM_HREF)}
       </TileGrid>
       {active === "answers" ? (
         <AnswersTab />

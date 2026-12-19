@@ -35,6 +35,11 @@ export const CHANNEL_FILTERS: Array<{ value: ChannelFilter; label: string }> = [
   { value: "x", label: CHANNEL_LABEL.x },
 ];
 
+/** The status chip an address asks the list to open on (`?status=open`); anything else is the page's starting chip. */
+export function statusFromParam(v: string | null | undefined): StatusFilter {
+  return STATUS_FILTERS.some((f) => f.value === v) ? (v as StatusFilter) : DEFAULT_STATUS_FILTER;
+}
+
 /** The channel an address asks the list to open on (`?channel=storefront`, from the Shopper assistant's tiles); anything else is "all". Read once, for the first render. */
 export function channelFromParam(v: string | null | undefined): ChannelFilter {
   return CHANNEL_FILTERS.some((f) => f.value === v) ? (v as ChannelFilter) : "all";
