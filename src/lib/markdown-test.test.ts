@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   planFacts, headlineOf, headlineNote, waitingRows, ungroupedWaiting, showWaiting, proposalNotes, startOutcome, outcomeHeading,
-  acceptTests, chainsOf, decisionWords, testLine, decisionLine, START_UNCERTAIN, type TestRow, type StartAnswer,
+  acceptTests, chainsOf, decisionWords, unitsLine, testLine, decisionLine, START_UNCERTAIN, type TestRow, type StartAnswer,
 } from "./markdown-test";
 
 const api = (over: Record<string, unknown> = {}) => ({
@@ -196,7 +196,7 @@ describe("startOutcome", () => {
   });
 });
 
-const row = (over: Partial<TestRow> = {}): TestRow => ({ campaignId: "c1", rootCampaignId: "c1", parentCampaignId: null, step: 1, depthPct: 10, status: "active", daysRunning: 3, cohortSize: 8, holdoutSize: 8, decision: "running", decisionReason: null, ...over });
+const row = (over: Partial<TestRow> = {}): TestRow => ({ campaignId: "c1", rootCampaignId: "c1", parentCampaignId: null, step: 1, depthPct: 10, status: "active", daysRunning: 3, cohortSize: 8, holdoutSize: 8, decision: "running", decisionReason: null, stopReason: null, watchNote: null, cohortUnits: null, holdoutUnits: null, ...over });
 
 describe("acceptTests", () => {
   it("null when the answer is not a list (an older api or a failed read), a defensive list otherwise", () => {
@@ -249,5 +249,33 @@ describe("decisions", () => {
     expect(decisionLine(row({ decisionReason: "Sold 2x." }))).toBe("Sold 2x.");
     expect(decisionLine(row())).toContain("after the first week");
     expect(decisionLine(row({ status: "ended" }))).toBe("");
+  });
+});
+
+describe("CM-PRICING: a test Peakhour stopped itself, and the units column", () => {
+  it("acceptTests reads the stop reason, the watch note and the measured units, and refuses a reason it does not know", () => {
+    const l = acceptTests({ tests: [
+      { campaignId: "a", decision: "stop", status: "expired", stopReason: "margin_below_floor", decisionReason: "Stopped by Peakhour: a margin fell." },
+      { campaignId: "b", stopReason: "invented", watchNote: "no cost per item", result: { measurable: true, cohortUnits: 12, holdoutUnits: 7 } },
+      { campaignId: "c", result: { measurable: false, cohortUnits: 5, holdoutUnits: 5 } },
+    ] })!;
+    expect(l[0]).toMatchObject({ stopReason: "margin_below_floor", cohortUnits: null });
+    expect(l[1]).toMatchObject({ stopReason: null, watchNote: "no cost per item", cohortUnits: 12, holdoutUnits: 7 });
+    expect(l[2]).toMatchObject({ cohortUnits: null, holdoutUnits: null });
+  });
+  it("each stop reason has its own words and a caution tone, over the plain Stopped", () => {
+    expect(decisionWords(row({ decision: "stop", status: "expired", stopReason: "margin_below_floor" }))).toEqual({ label: "Stopped: margin under your floor", tone: "caution" });
+    expect(decisionWords(row({ decision: "stop", status: "expired", stopReason: "price_changed_by_merchant" })).label).toBe("Stopped: you changed a price");
+    expect(decisionWords(row({ decision: "stop", status: "expired" })).label).toBe("Stopped");
+  });
+  it("the line under a stopped test is the api's sentence; a running test that could not be fully checked says so", () => {
+    expect(decisionLine(row({ decision: "stop", status: "expired", stopReason: "margin_below_floor", decisionReason: "Stopped by Peakhour: a margin fell." }))).toBe("Stopped by Peakhour: a margin fell.");
+    expect(decisionLine(row({ watchNote: "a product of this test has no cost per item" }))).toBe("Not fully checked yet: a product of this test has no cost per item.");
+    expect(decisionLine(row({ status: "expired", decision: "stop", watchNote: "old" }))).toBe("");
+  });
+  it("the units column compares with similar products at full price, and never shows a 0 for not measured", () => {
+    expect(unitsLine(row({ cohortUnits: 12, holdoutUnits: 7 }))).toEqual({ value: "12 units", against: "vs 7 units for similar products at full price" });
+    expect(unitsLine(row({ cohortUnits: 1, holdoutUnits: 1 })).value).toBe("1 unit");
+    expect(unitsLine(row()).value).toBe("Not measured yet");
   });
 });

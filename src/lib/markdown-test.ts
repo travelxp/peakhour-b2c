@@ -302,7 +302,17 @@ export interface TestRow {
   holdoutSize: number;
   decision: string;
   decisionReason: string | null;
+  /** Why Peakhour stopped the test itself: a margin under the floor, or a price the merchant changed in their store. Null for every other end. */
+  stopReason: StopReason | null;
+  /** Why a running test was last not fully checked; null when it was. */
+  watchNote: string | null;
+  /** Units the marked-down products sold against similar products at full price, when the step was measured; null otherwise (never a 0 standing in for "not measured"). */
+  cohortUnits: number | null;
+  holdoutUnits: number | null;
 }
+
+export type StopReason = "margin_below_floor" | "price_changed_by_merchant";
+const STOP_REASONS: readonly string[] = ["margin_below_floor", "price_changed_by_merchant"];
 
 /** The api's tests list read defensively; null when the answer is not a list at all (an older api, a failed read). */
 export function acceptTests(data: unknown): TestRow[] | null {
@@ -323,6 +333,10 @@ export function acceptTests(data: unknown): TestRow[] | null {
       holdoutSize: num(t.holdoutSize) ?? 0,
       decision: str(t.decision) ?? "running",
       decisionReason: str(t.decisionReason),
+      stopReason: typeof t.stopReason === "string" && STOP_REASONS.includes(t.stopReason) ? (t.stopReason as StopReason) : null,
+      watchNote: str(t.watchNote),
+      cohortUnits: isObj(t.result) && t.result.measurable === true ? num(t.result.cohortUnits) : null,
+      holdoutUnits: isObj(t.result) && t.result.measurable === true ? num(t.result.holdoutUnits) : null,
     });
   }
   return out;
@@ -354,10 +368,23 @@ export const DECISION_WORDS: Record<string, { label: string; tone: DecisionTone 
   too_early: { label: "Too early to tell", tone: "neutral" },
 };
 
+export const STOPPED_BY_REASON: Record<StopReason, string> = {
+  margin_below_floor: "Stopped: margin under your floor",
+  price_changed_by_merchant: "Stopped: you changed a price",
+};
+
 export function decisionWords(t: TestRow): { label: string; tone: DecisionTone } {
+  // Peakhour ended it for safety, not for a verdict on the discount: its own words, and a caution tone
+  if (t.stopReason) return { label: STOPPED_BY_REASON[t.stopReason], tone: "caution" };
   // A step that has ended with no decision recorded is not "running".
   if (t.decision === "running" && t.status !== "active" && t.status !== "unknown") return { label: "Ended", tone: "neutral" };
   return own(DECISION_WORDS, t.decision) ?? { label: t.decision.replace(/_/g, " "), tone: "neutral" };
+}
+
+/** The units column: what the marked-down products sold, against similar products at full price. "Not measured yet" until the step has a measured result. */
+export function unitsLine(t: TestRow): { value: string; against: string } {
+  if (t.cohortUnits === null || t.holdoutUnits === null) return { value: "Not measured yet", against: "" };
+  return { value: plural(t.cohortUnits, "unit", "units"), against: `vs ${plural(t.holdoutUnits, "unit", "units")} for similar products at full price` };
 }
 
 /** One line a merchant can read: where this step is and what is being compared. */
@@ -370,6 +397,7 @@ export function testLine(t: TestRow): string {
 /** What the weekly review said, or why it has not said anything yet. */
 export function decisionLine(t: TestRow): string {
   if (t.decisionReason) return t.decisionReason;
+  if (t.watchNote && t.status === "active") return `Not fully checked yet: ${t.watchNote}.`;
   if (t.decision === "running" && t.status === "active") return "Peakhour judges this after the first week, then every week.";
   return "";
 }

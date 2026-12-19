@@ -27,7 +27,7 @@ import { DECIDER_REASON, ROLE_NOTICE, SAFETY_REASON } from "@/lib/commerce-decid
 import { agentBudgetSentence, refusalSentence } from "@/lib/api/commerce-console";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { emptyPlanCopy, partialPlanCopy } from "@/lib/pricing-empty-copy";
-import { acceptTests, chainsOf, COST_NOTE, leftOutLines, decisionLine, decisionWords, outcomeHeading, planFacts, proposalNotes, showWaiting, startOutcome, testLine, ungroupedWaiting, waitingRows, headlineNote, headlineOf, type StartOutcome, type TestRow } from "@/lib/markdown-test";
+import { acceptTests, chainsOf, COST_NOTE, leftOutLines, decisionLine, decisionWords, outcomeHeading, planFacts, proposalNotes, showWaiting, startOutcome, testLine, unitsLine, ungroupedWaiting, waitingRows, headlineNote, headlineOf, type StartOutcome, type TestRow } from "@/lib/markdown-test";
 
 type Brief = ReturnType<typeof usePricerBrief>;
 const BriefContext = createContext<Brief | null>(null);
@@ -124,7 +124,7 @@ function PricingBody() {
         </div>
         <TileGrid>
           <Tile label="Biggest discount" value={g.maxDiscountPct != null ? `${g.maxDiscountPct}%` : undefined} na={g.maxDiscountPct == null ? "Not set" : undefined} source="no test goes further" />
-          <Tile label="Margin floor" value={g.marginFloorPct != null ? `${g.marginFloorPct}%` : undefined} na={g.marginFloorPct == null ? "Not set" : undefined} source="a test stops before it would go below" />
+          <Tile label="Margin floor" value={g.marginFloorPct != null ? `${g.marginFloorPct}%` : undefined} na={g.marginFloorPct == null ? "Not set" : undefined} source="after discount, tax and channel fees; shipping not counted yet" />
           <Tile label="Products on markdown at once" value={g.maxOnMarkdown != null ? String(g.maxOnMarkdown) : undefined} na={g.maxOnMarkdown == null ? "No limit set" : undefined} source="a test never goes over this" />
           <Tile label="Tests running now" value={unread ? undefined : String(running.length)} na={tests.isPending ? "Loading" : unread ? "Couldn't read your tests" : undefined} source="one test covers a few slow products" />
         </TileGrid>
@@ -339,6 +339,20 @@ export function TestsTable({ chains, kind }: { chains: ReturnType<typeof chainsO
           { key: "cohort", header: "On markdown", numeric: true, render: (t: TestRow) => `${t.cohortSize} ${t.cohortSize === 1 ? "product" : "products"}` },
           { key: "holdout", header: "Kept at full price", numeric: true, render: (t: TestRow) => t.holdoutSize },
           { key: "day", header: "Where it is", render: (t: TestRow) => testLine(t).split(",")[0] },
+          {
+            key: "units",
+            header: "Units sold",
+            numeric: true,
+            render: (t: TestRow) => {
+              const u = unitsLine(t);
+              return (
+                <span className="flex flex-col gap-0.5">
+                  <span>{u.value}</span>
+                  {u.against && <span className="text-micro text-muted-foreground">{u.against}</span>}
+                </span>
+              );
+            },
+          },
           ...(kind === "running"
             ? [{ key: "stop", header: "", render: (t: TestRow) => <Button size="sm" variant="outline" disabled={stop.isPending || !canDecide} title={canDecide ? undefined : DECIDER_REASON} onClick={() => setStopping(t.campaignId)}>Stop test</Button> }]
             : []),
