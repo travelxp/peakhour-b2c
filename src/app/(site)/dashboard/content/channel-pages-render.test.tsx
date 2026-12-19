@@ -36,7 +36,7 @@ const { ChannelOverviewPage } = await import("@/components/content/channel-overv
 const fig = (over: Partial<PostFigures> = {}): PostFigures => ({ views: null, reach: null, saves: null, clicks: null, likes: null, comments: null, shares: null, ...over });
 const post = (over: Partial<ChannelPost> = {}): ChannelPost => ({
   id: "p1", title: "Hampers for your team", text: "Hampers for your team, order by 15 Dec", publishedAt: "2026-11-28T10:00:00.000Z", hasMedia: true, platformPostId: "urn:li:share:1",
-  measured: true, figures: fig({ views: 6900, likes: 100, comments: 20, shares: 8 }), tag: null, boostWhy: null, sales: null, ...over,
+  measured: true, figures: fig({ views: 6900, likes: 100, comments: 20, shares: 8 }), tag: null, boostWhy: null, sales: null, origin: "peakhour", ...over,
 });
 const data = (channel: ChannelPageKey, over: Partial<ChannelPageData> = {}): ChannelPageData => ({
   channel, window: { from: "2026-11-01", to: "2026-11-28" }, numbers: true,
@@ -48,7 +48,7 @@ const data = (channel: ChannelPageKey, over: Partial<ChannelPageData> = {}): Cha
   sales: { now: { orders: 0, money: [] }, prev: null, everCredited: false },
   followers: { latest: 4812, change: 132 },
   whatWorks: [{ kind: "best", text: "Sourcing stories", detail: "Did best of your last 24 posts" }],
-  boostSupported: true, boostFailed: false, nextScheduled: { id: "s1", at: "2026-12-03T09:30:00.000Z" }, ...over,
+  boostSupported: true, boostFailed: false, nextScheduled: { id: "s1", at: "2026-12-03T09:30:00.000Z" }, outside: null, ...over,
 });
 const connected = (provider: string, over: Record<string, unknown> = {}) => ({ integrations: [{ provider, connected: true, status: "active", ...over }] });
 
@@ -200,5 +200,61 @@ describe("states", () => {
     h.read.mockResolvedValue(data("linkedin", { posts: [], totalPosts: 0, postCount: 0, measuredCount: 0, nextScheduled: null }));
     await mount("linkedin");
     expect(text()).toContain("No LinkedIn posts were published in this window");
+  });
+});
+
+describe("posts made outside Peakhour (lane NP)", () => {
+  it("a native row ends its meta with Posted on <app>, and a failed read shows the failure line and not 'no posts'", async () => {
+    h.read.mockResolvedValue(data("instagram", { posts: [post({ origin: "native" })], outside: { state: "failed", reason: "throttled", lastOkAt: null } }));
+    h.integrations.mockResolvedValue(connected("instagram"));
+    await mount("instagram");
+    expect(text()).toContain("Posted on Instagram");
+    const f = host.querySelector('[data-testid="outside-failure"]')!;
+    expect(f.getAttribute("role")).toBe("alert");
+    expect(f.textContent).toContain("Couldn't read your Instagram posts.");
+  });
+  it("★a failed read with outside rows in the table says when it last read, never that they are not listed", async () => {
+    h.read.mockResolvedValue(data("instagram", { posts: [post({ origin: "native" })], outside: { state: "failed", reason: "throttled", lastOkAt: "2026-12-12T08:00:00.000Z" } }));
+    h.integrations.mockResolvedValue(connected("instagram"));
+    await mount("instagram");
+    expect(text()).toContain("Last read 12 Dec; newer posts you made yourself are not listed yet.");
+    expect(text()).not.toContain("Posts you made on Instagram yourself are not listed");
+  });
+  it("a failed read with no outside row in the table says the table holds none", async () => {
+    h.read.mockResolvedValue(data("instagram", { posts: [post()], outside: { state: "failed", reason: "throttled", lastOkAt: "2026-12-12T08:00:00.000Z" } }));
+    h.integrations.mockResolvedValue(connected("instagram"));
+    await mount("instagram");
+    expect(text()).toContain("Posts you made on Instagram yourself are not listed");
+  });
+  it("an empty list after a failed read does not claim there were no posts", async () => {
+    h.read.mockResolvedValue(data("x", { posts: [], totalPosts: 0, postCount: 0, measuredCount: 0, outside: { state: "failed", reason: "needs_reauth", lastOkAt: null } }));
+    h.integrations.mockResolvedValue(connected("x"));
+    await mount("x");
+    expect(text()).toContain("Couldn't read your X posts.");
+    expect(text()).not.toContain("No X posts were published");
+    // the failure line stands alone: no second "no posts" line under it
+    expect(text()).not.toContain("No posts made with Peakhour were published");
+  });
+  it("the empty state only says there are no X posts when the read of the outside ones worked", async () => {
+    const empty = { posts: [], totalPosts: 0, postCount: 0, measuredCount: 0 };
+    for (const [outside, saysPeakhour] of [[{ state: "ok" as const, reason: null, lastOkAt: null }, false], [{ state: "off" as const, reason: null, lastOkAt: null }, true], [{ state: "pending" as const, reason: null, lastOkAt: null }, true], [null, true]] as const) {
+      h.read.mockResolvedValue(data("x", { ...empty, outside }));
+      h.integrations.mockResolvedValue(connected("x"));
+      await mount("x");
+      expect(text().includes("No posts made with Peakhour were published in this window.")).toBe(saysPeakhour);
+      expect(text().includes("posts you made on X yourself")).toBe(!saysPeakhour);
+      await act(async () => root.unmount());
+      host.remove();
+      host = document.createElement("div");
+      document.body.appendChild(host);
+      root = createRoot(host);
+    }
+  });
+  it("no failure line when the read is fine", async () => {
+    h.read.mockResolvedValue(data("facebook", { outside: { state: "ok", reason: null, lastOkAt: "2026-12-18T11:00:00.000Z" } }));
+    h.integrations.mockResolvedValue(connected("facebook"));
+    await mount("facebook");
+    expect(host.querySelector('[data-testid="outside-failure"]')).toBeNull();
+    expect(text()).not.toContain("Posted on");
   });
 });

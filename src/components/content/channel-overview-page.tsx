@@ -26,8 +26,10 @@ import {
   commentsHref,
   newPostHref,
   orderPosts,
+  outsideFailure,
   pillOf,
   postMeta,
+  postsFootnote,
   reuseHref,
   weeklyPoints,
   whenLabel,
@@ -212,6 +214,7 @@ const SEG_BTN = "whitespace-nowrap border-r px-2.5 py-1 last:border-r-0 focus-vi
 
 function PostsCard({ channel, data }: { channel: ChannelPageKey; data: ChannelPageData }) {
   const view = CHANNEL_VIEWS[channel];
+  const failure = outsideFailure(view.name, data.outside);
   const w = useWindow();
   const [order, setOrder] = useState<PostOrder>(data.numbers ? "best" : "newest");
   const [all, setAll] = useState(false);
@@ -234,9 +237,16 @@ function PostsCard({ channel, data }: { channel: ChannelPageKey; data: ChannelPa
           <span className="text-micro text-muted-foreground">newest first</span>
         )}
       </div>
-      {rows.length === 0 ? (
-        <p className="px-4 pb-4 text-sm text-muted-foreground">No {view.name} posts were published in this window.</p>
-      ) : (
+      {failure ? (
+        <p role="alert" className="mx-4 rounded-lg border border-warning bg-warning/10 px-3 py-2 text-sm" data-testid="outside-failure">
+          <strong className="font-semibold">{failure.title}</strong> {failure.why}
+        </p>
+      ) : null}
+      {rows.length === 0 ? (failure ? null : (
+        <p className="px-4 pb-4 text-sm text-muted-foreground">
+          {channel === "linkedin" || data.outside?.state === "ok" ? `No ${view.name} posts were published in this window.` : "No posts made with Peakhour were published in this window."}
+        </p>
+      )) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[34rem] border-collapse text-sm">
             <caption className="sr-only">{view.name} posts published in the window, with their numbers</caption>
@@ -272,7 +282,7 @@ function PostsCard({ channel, data }: { channel: ChannelPageKey; data: ChannelPa
         ) : null}
       </div>
       <p className="px-4 pb-3.5 text-xs text-muted-foreground">
-        {channel === "linkedin" ? "Posts from your LinkedIn Pages." : `Posts made with Peakhour. Posts made outside it are not listed. Numbers are read once a day.`}
+        {postsFootnote(channel, view.name, data.outside, data.posts.some((p) => p.origin === "native"))}
       </p>
     </section>
   );
@@ -288,7 +298,7 @@ function PostRow({ channel, post, cols, days, numbers }: { channel: ChannelPageK
           <span className="line-clamp-2 font-medium">{post.title}</span>
           {pill ? <StatusPill tone={pill.tone}>{pill.text}</StatusPill> : null}
         </span>
-        <span className="block text-xs text-muted-foreground">{postMeta(post)}</span>
+        <span className="block text-xs text-muted-foreground">{postMeta(post, view.name)}</span>
         {post.boostWhy ? <span className="block text-xs text-brand-ink">{post.boostWhy}</span> : null}
         {!numbers ? <span className="block text-xs text-muted-foreground">Not shared yet</span> : !post.measured ? <span className="block text-xs text-muted-foreground">Numbers not read yet</span> : null}
       </td>
