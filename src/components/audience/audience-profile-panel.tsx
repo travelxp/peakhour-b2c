@@ -7,25 +7,18 @@ import { toastUnhandledApiError } from "@/lib/toast-errors";
 import {
   audiencesApi,
   type CorrectableFieldSpec,
-  type EvidenceTier,
   type ProfileResponse,
-  type ProfileSource,
 } from "@/lib/api/audiences";
 import {
   correctionBlockedReason,
   correctionIsNoop,
   dedupeLabels,
-  highestTier,
-  mergeSources,
-  topSource,
 } from "@/lib/audience-profile-rules";
 import {
   POSITIONING_FIELD_LABEL,
   basisLine,
   choicesFor,
   listedLabel,
-  positioningRows,
-  sourceWords,
   type Choice,
 } from "@/lib/positioning-ui";
 import { Badge } from "@/components/ui/badge";
@@ -42,13 +35,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
-import { AlertTriangle, ChevronDown, Pencil, RefreshCw, X } from "lucide-react";
+import { RefreshCw, X } from "lucide-react";
 import { MARKET_TYPE_LABEL } from "@/lib/market-type-labels";
+import { useAuth } from "@/providers/auth-provider";
+import { businessRows, groupRows, needsCount, needsYou, type BusinessRow, type NeedItem } from "@/lib/business-view";
+import { readKept, writeKept } from "@/lib/business-kept";
 
 /**
  * "Here's what we understand about your business" — the Audience Engine's
@@ -79,18 +70,6 @@ import { MARKET_TYPE_LABEL } from "@/lib/market-type-labels";
  * itself.
  */
 
-const TIER_LABEL: Record<EvidenceTier, string> = {
-  stated: "You told us",
-  observed: "We measured",
-  inferred: "We inferred",
-};
-
-const TIER_CLASS: Record<EvidenceTier, string> = {
-  stated: "border-success/30 bg-success/10 text-success-on-tint",
-  observed: "border-state-info/30 bg-state-info/10 text-state-info-on-tint",
-  inferred: "border-warning/40 bg-warning/10 text-warning-on-tint",
-};
-
 /** Human labels for the server's field ids. Anything the server sends that is
  *  not here still renders — under its raw id — because a missing label must
  *  never hide a control the server offers. */
@@ -105,75 +84,6 @@ const FIELD_LABEL: Record<string, string> = {
   painPoints: "Problems you solve",
   decisionMakers: "Who signs",
 };
-
-function EvidenceBadge({ sources }: { sources?: ProfileSource[] }) {
-  const tier: EvidenceTier | undefined = highestTier(sources);
-  if (!tier) return null;
-  return (
-    <span
-      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-micro font-medium ${TIER_CLASS[tier]}`}
-    >
-      {/* The tier is carried as TEXT, not colour alone — the badge has to mean
-          the same thing to a colour-blind reader and a screen reader. */}
-      {TIER_LABEL[tier]}
-    </span>
-  );
-}
-
-/** The evidence itself, rendered rather than hidden in a `title`.
- *
- *  ★NOT A TOOLTIP. A `title` is invisible to keyboard users and to touch, and
- *  this is the panel's whole argument — "here is what we think AND why". Copy
- *  a user cannot reach is copy that does not exist. */
-function EvidenceDetail({ sources }: { sources?: ProfileSource[] }) {
-  // From the WINNING tier's own source. "the first source with a detail" put a
-  // measurement's detail under a stated badge.
-  const detail = topSource(sources)?.detail;
-  if (!detail) return null;
-  return <p className="mt-0.5 text-xs text-muted-foreground">{detail}</p>;
-}
-
-/** A claim and its evidence, with an edit affordance when the server says the
- *  field is correctable. */
-function ClaimRow({
-  label,
-  value,
-  sources,
-  onEdit,
-}: {
-  label: string;
-  value?: string;
-  sources?: ProfileSource[];
-  onEdit?: (opener: HTMLElement) => void;
-}) {
-  return (
-    <div className="flex items-start justify-between gap-3 py-2">
-      <div className="min-w-0">
-        <div className="text-xs text-muted-foreground">{label}</div>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className={value ? "text-sm" : "text-sm text-muted-foreground italic"}>
-            {/* Absent is stated as absent. "Unknown" is a fact about our
-                understanding; a blank line reads as a rendering bug. */}
-            {value || "Not known yet"}
-          </span>
-          <EvidenceBadge sources={sources} />
-        </div>
-        <EvidenceDetail sources={sources} />
-      </div>
-      {onEdit && (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 shrink-0 px-2"
-          onClick={(e) => onEdit(e.currentTarget)}
-          aria-label={`Correct ${label}`}
-        >
-          <Pencil className="h-3.5 w-3.5" />
-        </Button>
-      )}
-    </div>
-  );
-}
 
 /** Editing state: one field at a time, so a half-finished correction can never
  *  be submitted alongside a finished one. */
@@ -205,9 +115,13 @@ type Editing = {
  * beside other things gets the old behaviour; the Ads hub now renders
  * `BusinessProfileSummary` instead.
  */
-export function AudienceProfilePanel({ defaultOpen = false }: { defaultOpen?: boolean }) {
+export function AudienceProfilePanel({ afterNeeds }: { afterNeeds?: React.ReactNode } = {}) {
   const queryClient = useQueryClient();
-  const [open, setOpen] = useState(defaultOpen);
+  const { business, org, orgs } = useAuth();
+  const role = orgs?.find((o) => o._id === org?._id)?.role;
+  // The correction routes are for editors and above; a viewer reads the page and is offered no control.
+  const canEdit = role === "owner" || role === "admin" || role === "editor";
+  const [kept, setKept] = useState<Set<string>>(() => readKept(business?._id));
   const [editing, setEditing] = useState<Editing>(null);
   /** The control that opened the editor, so focus can go back to it on close.
    *  Without this the editor unmounts and focus falls to `<body>` — the
@@ -220,7 +134,7 @@ export function AudienceProfilePanel({ defaultOpen = false }: { defaultOpen?: bo
     openerRef.current?.focus();
   }, []);
 
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["audience-profile"],
     queryFn: () => audiencesApi.getProfile(),
   });
@@ -377,12 +291,14 @@ export function AudienceProfilePanel({ defaultOpen = false }: { defaultOpen?: bo
 
   if (isLoading) {
     return (
-      <Card>
-        <CardContent className="space-y-2 py-4">
-          <Skeleton className="h-4 w-64" />
-          <Skeleton className="h-3 w-full max-w-md" />
-        </CardContent>
-      </Card>
+      <div role="status" aria-busy="true" aria-label="Loading what we know">
+        <Card>
+          <CardContent className="space-y-2 py-4">
+            <Skeleton className="h-4 w-64" />
+            <Skeleton className="h-3 w-full max-w-md" />
+          </CardContent>
+        </Card>
+      </div>
     );
   }
 
@@ -394,8 +310,9 @@ export function AudienceProfilePanel({ defaultOpen = false }: { defaultOpen?: bo
   if (isError && !data) {
     return (
       <Card>
-        <CardContent className="py-4 text-sm text-muted-foreground">
-          We couldn&apos;t load what we understand about your business just now.
+        <CardContent role="alert" className="flex flex-wrap items-center gap-3 py-4 text-sm">
+          <span className="min-w-0 flex-1"><b className="font-medium">We couldn&apos;t read your business.</b> Nothing was changed.</span>
+          <Button size="sm" variant="outline" onClick={() => void refetch()}>Try again</Button>
         </CardContent>
       </Card>
     );
@@ -403,451 +320,145 @@ export function AudienceProfilePanel({ defaultOpen = false }: { defaultOpen?: bo
 
   if (!profile) {
     return (
+      <div className="space-y-4">
       <Card>
         <CardContent className="flex flex-wrap items-center justify-between gap-3 py-4">
           <div>
-            <div className="text-sm font-medium">We haven&apos;t read your business yet</div>
-            <p className="text-sm text-muted-foreground">
-              Campaigns are targeted from what we understand about you. Build it once and every
-              campaign starts with a real audience.
-            </p>
+            <div className="text-sm font-medium">Peakhour hasn&apos;t read your business yet</div>
+            <p className="text-sm text-muted-foreground">It looks at your store, website and posts.</p>
           </div>
-          <Button onClick={() => refresh.mutate()} disabled={refresh.isPending}>
-            {refresh.isPending ? "Reading…" : "Read my business"}
-          </Button>
+          {canEdit ? (
+            <Button onClick={() => refresh.mutate()} disabled={refresh.isPending}>
+              {refresh.isPending ? "Reading…" : "Read my business"} <span className="ml-1 opacity-80">· free</span>
+            </Button>
+          ) : null}
         </CardContent>
       </Card>
+      {afterNeeds}
+      </div>
     );
   }
 
-  const conflicts = profile.conflicts ?? [];
-  // ★"NOTHING HERE YET" vs "WE COULDN'T WORK IT OUT" — the same empty list, two
-  // completely different facts, and rendering them identically is how an
-  // absence gets read as a finding. `GET /profile` does not return the refresh
-  // route's `classified` flag, but the profile itself records which classifier
-  // produced it, and its absence means the deeper read has never succeeded.
+  // ★"NOTHING HERE YET" vs "WE COULDN'T WORK IT OUT" — the same empty list, two completely different facts. `GET /profile` does not return the
+  // refresh route's `classified` flag, but the profile records which classifier produced it, and its absence means the deeper read never succeeded.
   const classified = Boolean(profile.skillVersions?.understand_business_for_ads);
+  const correctable = new Set(specs.map((x) => x.field));
+  const rows = businessRows(profile, data?.positioning, (field) => {
+    const c = profile.classification;
+    if (field === "classification.buyingPattern" && data?.positioning?.buyingPattern?.tier === "observed") return basisLine(field, c.buyingPattern?.basis);
+    if (field === "classification.priceTier") return basisLine(field, c.priceTier?.basis);
+    return undefined;
+  });
+  const needs = needsYou(profile, rows, correctable, kept);
+  const keep = (key: string) => {
+    const next = new Set(kept).add(key);
+    setKept(next);
+    writeKept(business?._id, next);
+  };
+  const act = (item: NeedItem, to: "change" | "add") => {
+    if (to === "change" && item.observed) correct.mutate([{ field: item.field, to: item.observed }]);
+    if (to === "add" && item.addList) correct.mutate([{ field: item.field, toList: dedupeLabels(item.addList) }]);
+  };
+  const busy = refresh.isPending || correct.isPending;
+  const sell = groupRows(rows, "sell");
+  const buys = groupRows(rows, "buys");
+
+  const FactRow = ({ row }: { row: BusinessRow }) => (
+    <div className="flex items-start justify-between gap-3 py-2.5">
+      <div className="min-w-0">
+        <div className="text-xs text-muted-foreground">{row.label}</div>
+        <div className={row.text ? "text-sm" : "text-sm italic text-muted-foreground"}>{row.text || "Not known yet"}</div>
+        {row.source ? <div className="text-xs text-muted-foreground">{row.source}</div> : null}
+        {row.basis ? <div className="text-xs text-muted-foreground">{row.basis}</div> : null}
+      </div>
+      {canEdit && correctable.has(row.field) ? (
+        <Button variant="ghost" size="sm" className="h-7 shrink-0 px-2" onClick={(e) => startEdit(row.field, row.current, e.currentTarget)} aria-label={`Correct ${row.label}`}>
+          Correct
+        </Button>
+      ) : null}
+    </div>
+  );
 
   return (
-    <Card>
-      <Collapsible open={open} onOpenChange={setOpen}>
-        <CardContent className="py-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="text-sm font-medium">What we understand about your business</div>
-              <p className="text-sm text-muted-foreground">
-                Every campaign is targeted from this. Tell us where we&apos;re wrong.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => refresh.mutate()}
-                // Also blocked while a correction is in flight: both writers
-                // $set the profile, so the loser is silently discarded.
-                disabled={refresh.isPending || correct.isPending}
-              >
-                <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${refresh.isPending ? "animate-spin" : ""}`} />
-                {refresh.isPending ? "Reading…" : "Re-read"}
-              </Button>
-              <CollapsibleTrigger asChild>
-                <Button variant="ghost" size="sm">
-                  {open ? "Hide" : "Show"}
-                  <ChevronDown
-                    className={`ml-1.5 h-3.5 w-3.5 transition-transform ${open ? "rotate-180" : ""}`}
-                  />
-                </Button>
-              </CollapsibleTrigger>
-            </div>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted-foreground">{profile.status === "building" ? "Reading…" : ""}</p>
+        {canEdit ? (
+          <Button variant="outline" onClick={() => refresh.mutate()} disabled={busy}>
+            <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${refresh.isPending ? "animate-spin" : ""}`} aria-hidden />
+            {refresh.isPending ? "Reading…" : "Read my business again"} <span className="ml-1 text-muted-foreground">· free</span>
+          </Button>
+        ) : null}
+      </div>
+
+      {refresh.isError ? (
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-destructive bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive-on-tint">
+          <span className="min-w-0 flex-1"><b className="font-semibold">We couldn&apos;t read your business.</b> What you see is the last good answer.</span>
+          <Button size="sm" variant="outline" onClick={() => refresh.mutate()}>Try again</Button>
+        </div>
+      ) : null}
+      {closedByRefresh && (
+        <p role="status" className="rounded-lg border bg-muted/40 px-3.5 py-2.5 text-sm">
+          <b className="font-medium">This changed while you were editing.</b> We closed your edit so nothing is overwritten. Open it again to see the new answer.
+        </p>
+      )}
+      {!classified && (
+        <p role="note" className="rounded-lg border bg-muted/40 px-3.5 py-2.5 text-sm">
+          <b className="font-medium">The closer read isn&apos;t available right now.</b> Style, price level and shopper details may be missing. The rest is up to date.
+        </p>
+      )}
+
+      {needs.length > 0 ? (
+        <section aria-labelledby="biz-needs-h" className="rounded-lg border bg-card">
+          <div className="flex items-baseline justify-between gap-2 px-4 py-3">
+            <h2 id="biz-needs-h" className="text-sm font-semibold">Needs you</h2>
+            <span className="text-xs text-muted-foreground">{needsCount(needs)}</span>
           </div>
-
-          {closedByRefresh && (
-            <p className="mt-3 rounded-md border border-dashed p-2.5 text-sm text-muted-foreground">
-              Your business profile changed while you were editing, so we closed the editor rather
-              than save something you couldn&apos;t see. Have another look.
-            </p>
-          )}
-
-          {/* ★CONFLICTS ARE ALWAYS VISIBLE, collapsed or not. They are the most
-              interesting thing the engine found and the thing a user is most
-              able to settle in one sentence. */}
-          {conflicts.length > 0 && (
-            <div className="mt-3 space-y-2">
-              {conflicts.map((conflict) => (
-                <div
-                  key={conflict.field}
-                  className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/5 p-2.5 text-sm"
-                >
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning-on-tint" />
-                  <div>
-                    <span className="font-medium">
-                      {FIELD_LABEL[conflict.field] ?? conflict.field}
-                    </span>
-                    :{" "}
-                    {conflict.note ??
-                      `you told us "${conflict.statedValue}", your content says "${conflict.observedValue}".`}
-                  </div>
-                </div>
-              ))}
+          {needs.map((n) => (
+            <div key={n.key} className="flex flex-wrap items-center gap-3 border-t px-4 py-3">
+              <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-full bg-muted text-sm">{n.kind === "clash" ? "?" : "+"}</span>
+              <span className="min-w-0 flex-1 basis-60">
+                <b className="block text-sm font-medium">{n.question}</b>
+                <span className="text-xs text-muted-foreground">{n.detail}</span>
+              </span>
+              {canEdit && n.kind === "clash" ? (
+                <span className="flex flex-wrap gap-2">
+                  <Button size="sm" disabled={busy} onClick={() => act(n, n.addList ? "add" : "change")}>{n.addList ? "Add them" : `Change to ${n.observed}`}</Button>
+                  <Button size="sm" variant="outline" disabled={busy} onClick={() => keep(n.key)}>{n.addList ? "Leave as is" : `Keep ${n.stated}`}</Button>
+                </span>
+              ) : canEdit && correctable.has(n.field) ? (
+                <Button size="sm" variant="outline" onClick={(e) => startEdit(n.field, rows.find((r) => r.field === n.field)?.current ?? "", e.currentTarget)}>Add</Button>
+              ) : null}
             </div>
-          )}
-        </CardContent>
+          ))}
+        </section>
+      ) : null}
 
-        <CollapsibleContent>
-          <CardContent className="space-y-5 border-t pt-4">
-            <section>
-              <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                The business
-              </h4>
-              <div className="divide-y">
-                <ClaimRow
-                  label={FIELD_LABEL["classification.industry"]!}
-                  value={profile.classification.industry?.value}
-                  sources={profile.classification.industry?.sources}
-                  onEdit={
-                    specFor("classification.industry")
-                      ? (opener) =>
-                          startEdit(
-                            "classification.industry",
-                            profile.classification.industry?.value ?? "",
-                            opener,
-                          )
-                      : undefined
-                  }
-                />
-                <ClaimRow
-                  label={FIELD_LABEL["classification.subIndustry"]!}
-                  value={profile.classification.subIndustry?.value}
-                  sources={profile.classification.subIndustry?.sources}
-                  onEdit={
-                    specFor("classification.subIndustry")
-                      ? (opener) =>
-                          startEdit(
-                            "classification.subIndustry",
-                            profile.classification.subIndustry?.value ?? "",
-                            opener,
-                          )
-                      : undefined
-                  }
-                />
-                <ClaimRow
-                  label={FIELD_LABEL["classification.marketType"]!}
-                  value={
-                    profile.classification.marketType
-                      ? (MARKET_TYPE_LABEL[profile.classification.marketType.value] ??
-                        profile.classification.marketType.value)
-                      : undefined
-                  }
-                  sources={profile.classification.marketType?.sources}
-                  onEdit={
-                    specFor("classification.marketType")
-                      ? (opener) =>
-                          startEdit(
-                            "classification.marketType",
-                            profile.classification.marketType?.value ?? "",
-                            opener,
-                          )
-                      : undefined
-                  }
-                />
-                <ClaimRow
-                  label={FIELD_LABEL["classification.lifecycleStage"]!}
-                  value={profile.classification.lifecycleStage?.value}
-                  sources={profile.classification.lifecycleStage?.sources}
-                  onEdit={
-                    specFor("classification.lifecycleStage")
-                      ? (opener) =>
-                          startEdit(
-                            "classification.lifecycleStage",
-                            profile.classification.lifecycleStage?.value ?? "",
-                            opener,
-                          )
-                      : undefined
-                  }
-                />
-                <ClaimRow
-                  label={FIELD_LABEL["classification.regionalPresence"]!}
-                  value={profile.classification.regionalPresence?.map((r) => r.value).join(", ")}
-                  // Every entry's evidence, not the first entry's: the line is
-                  // one sentence built from many claims, and badging it from
-                  // [0] calls the whole list "You told us" because one country
-                  // came from the business record.
-                  sources={mergeSources(
-                    (profile.classification.regionalPresence ?? []).map((r) => r.sources),
-                  )}
-                  onEdit={
-                    specFor("classification.regionalPresence")
-                      ? (opener) =>
-                          startEdit(
-                            "classification.regionalPresence",
-                            profile.classification.regionalPresence?.map((r) => r.value).join(", ") ??
-                              "",
-                            opener,
-                          )
-                      : undefined
-                  }
-                />
-              </div>
-            </section>
-
-            {data?.positioning && (
-              <PositioningSection
-                positioning={data.positioning}
-                profile={profile}
-                specFor={specFor}
-                startEdit={startEdit}
-                options={data.positioningOptions ?? null}
-              />
-            )}
-
-            <ListSection
-              title={FIELD_LABEL.icp!}
-              field="icp"
-              spec={specFor("icp")}
-              items={profile.icp.map((i) => ({
-                key: i.label,
-                primary: i.label,
-                secondary: i.description,
-                sources: i.sources,
-              }))}
-              onEdit={(opener) => startEdit("icp", profile.icp.map((i) => i.label), opener)}
-            />
-
-            <ListSection
-              title={FIELD_LABEL.decisionMakers!}
-              field="decisionMakers"
-              spec={specFor("decisionMakers")}
-              items={profile.decisionMakers.map((d) => ({
-                key: d.titleFamily,
-                primary: d.titleFamily,
-                secondary: d.seniority,
-                sources: d.sources,
-              }))}
-              onEdit={(opener) =>
-                startEdit(
-                  "decisionMakers",
-                  profile.decisionMakers.map((d) => d.titleFamily),
-                  opener,
-                )
-              }
-            />
-
-            <ListSection
-              title={FIELD_LABEL.painPoints!}
-              field="painPoints"
-              spec={specFor("painPoints")}
-              items={profile.painPoints.map((p) => ({
-                key: p.statement,
-                primary: p.statement,
-                sources: p.sources,
-              }))}
-              onEdit={(opener) =>
-                startEdit("painPoints", profile.painPoints.map((p) => p.statement), opener)
-              }
-            />
-
-            <ListSection
-              title={FIELD_LABEL.personas!}
-              field="personas"
-              spec={specFor("personas")}
-              items={profile.personas.map((p) => ({
-                key: p.label,
-                primary: p.label,
-                secondary: [p.role, p.seniority].filter(Boolean).join(" · ") || undefined,
-                sources: p.sources,
-              }))}
-              onEdit={(opener) => startEdit("personas", profile.personas.map((p) => p.label), opener)}
-            />
-
-            {!classified && (
-              <p className="rounded-md border border-dashed p-2.5 text-sm text-muted-foreground">
-                These are the facts we can measure. The deeper read — who buys, who signs, what
-                you solve — hasn&apos;t run for this business yet, so the lists above being empty
-                doesn&apos;t mean there&apos;s nothing there. Re-read to try it.
-              </p>
-            )}
-
-            <p className="text-xs text-muted-foreground">
-              Version {profile.profileVersion}
-              {profile.corrections.length > 0 &&
-                // "recent", because the server caps the log at 200 and trims
-                // the oldest — a bare count would quietly stop going up.
-                ` · ${profile.corrections.length} recent correction${profile.corrections.length === 1 ? "" : "s"} from you`}
-            </p>
-          </CardContent>
-        </CollapsibleContent>
-      </Collapsible>
+      {afterNeeds}
 
       {editing && (
-        <CardContent className="border-t pt-4">
-          <CorrectionEditor
-            key={editing.spec.field}
-            editing={editing}
-            setEditing={setEditing}
-            onClose={closeEditor}
-            onSubmit={submitEdit}
-            pending={correct.isPending}
-          />
-        </CardContent>
+        <Card>
+          <CardContent className="pt-4">
+            <CorrectionEditor key={editing.spec.field} editing={editing} setEditing={setEditing} onClose={closeEditor} onSubmit={submitEdit} pending={correct.isPending} />
+          </CardContent>
+        </Card>
       )}
-    </Card>
-  );
-}
 
-/**
- * "How you're positioned" (PL-0): what you sell, in what style, at what price, where, and to whom. Every value says where
- * it came from in plain words and can be corrected from the category's own list (or typed in when the list lacks it).
- * It is the same correction flow as the rest of the panel: the pencil opens the one editor below.
- */
-function PositioningSection({
-  positioning,
-  profile,
-  specFor,
-  startEdit,
-  options,
-}: {
-  positioning: NonNullable<ProfileResponse["positioning"]>;
-  profile: NonNullable<ProfileResponse["profile"]>;
-  specFor: (field: string) => CorrectableFieldSpec | undefined;
-  startEdit: (field: string, current: string | string[], opener?: HTMLElement | null) => void;
-  options: ProfileResponse["positioningOptions"];
-}) {
-  const c = profile.classification;
-  /** What the editor opens on: the values as stored (slugs for a list we name). */
-  const current = (field: string): string | string[] => {
-    switch (field) {
-      case "classification.subIndustry":
-        return c.subIndustry?.value ?? "";
-      case "classification.styles":
-        return (c.styles ?? []).map((x) => x.value);
-      case "classification.priceTier":
-        return c.priceTier?.value ?? "";
-      case "classification.buyingPattern":
-        return c.buyingPattern?.value ?? "";
-      case "classification.salesChannels":
-        return (c.salesChannels ?? []).map((x) => x.value);
-      case "classification.shopper.ageBands":
-        return (c.shopper?.ageBands ?? []).map((x) => x.value);
-      case "classification.shopper.genderLean":
-        return c.shopper?.genderLean?.value ?? "";
-      default:
-        return c.shopper?.spendingPower?.value ?? "";
-    }
-  };
-  const basis: Record<string, string | undefined> = {
-    // The order figures describe a measurement: not shown beside a value the merchant has since stated.
-    "classification.buyingPattern": positioning.buyingPattern?.tier === "observed" ? basisLine("classification.buyingPattern", c.buyingPattern?.basis) : undefined,
-    "classification.priceTier": basisLine("classification.priceTier", c.priceTier?.basis),
-  };
-  const unlisted = positioning.subCategory !== null && positioning.subCategory.slug === null;
-  return (
-    <section>
-      <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-        How you&apos;re positioned
-      </h4>
-      <p className="mb-1 text-xs text-muted-foreground">
-        Two shops can sell the same thing and need opposite plans. This is what sets yours apart.
+      <div className="grid gap-4 md:grid-cols-2">
+        <section aria-labelledby="biz-sell-h" className="rounded-lg border bg-card p-4">
+          <h2 id="biz-sell-h" className="text-sm font-semibold">What you sell</h2>
+          <div className="divide-y">{sell.map((r) => <FactRow key={r.field} row={r} />)}</div>
+        </section>
+        <section aria-labelledby="biz-buys-h" className="rounded-lg border bg-card p-4">
+          <h2 id="biz-buys-h" className="text-sm font-semibold">Who buys from you</h2>
+          <div className="divide-y">{buys.map((r) => <FactRow key={r.field} row={r} />)}</div>
+        </section>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        When you correct something, it shows as “You told us”. If your content later disagrees, we ask you instead of changing it.
+        {profile.corrections.length > 0 ? ` ${profile.corrections.length} recent correction${profile.corrections.length === 1 ? "" : "s"} from you.` : ""}
       </p>
-      <div className="divide-y">
-        {positioningRows(positioning).map((row) => {
-          const spec = specFor(row.field);
-          return (
-            <div key={row.field} className="flex items-start justify-between gap-3 py-2">
-              <div className="min-w-0">
-                <div className="text-xs text-muted-foreground">{row.label}</div>
-                {row.values.length === 0 ? (
-                  <div className="text-sm text-muted-foreground italic">Not known yet</div>
-                ) : (
-                  <ul className="space-y-1">
-                    {row.values.map((v, i) => (
-                      <li key={`${row.field}:${i}:${v.text}`} className="flex flex-wrap items-center gap-2 text-sm">
-                        <span>{v.text}</span>
-                        <span
-                          className={`inline-flex items-center rounded-full border px-2 py-0.5 text-micro font-medium ${TIER_CLASS[v.tier]}`}
-                        >
-                          {sourceWords(v.tier, row.field)}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {basis[row.field] && <p className="mt-0.5 text-xs text-muted-foreground">{basis[row.field]}</p>}
-                {row.field === "classification.subIndustry" && unlisted && options && (
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    That&apos;s in your own words. Pick the closest one from our list if there is one.
-                  </p>
-                )}
-              </div>
-              {spec && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-7 shrink-0 px-2"
-                  onClick={(e) => startEdit(row.field, current(row.field), e.currentTarget)}
-                  aria-label={`Correct ${row.label}`}
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                </Button>
-              )}
-            </div>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
-
-function ListSection({
-  title,
-  field,
-  spec,
-  items,
-  onEdit,
-}: {
-  title: string;
-  field: string;
-  spec?: CorrectableFieldSpec;
-  items: Array<{ key: string; primary: string; secondary?: string; sources?: ProfileSource[] }>;
-  onEdit: (opener: HTMLElement) => void;
-}) {
-  return (
-    <section>
-      <div className="mb-1 flex items-center justify-between gap-2">
-        <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-          {title}
-        </h4>
-        {spec && (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-7 px-2"
-            onClick={(e) => onEdit(e.currentTarget)}
-            aria-label={`Correct ${title}`}
-          >
-            <Pencil className="h-3.5 w-3.5" />
-          </Button>
-        )}
-      </div>
-      {items.length === 0 ? (
-        <p className="text-sm text-muted-foreground italic">
-          {/* Deliberately not "none" — we may simply not have worked it out. */}
-          Nothing here yet.
-        </p>
-      ) : (
-        <ul className="space-y-1.5">
-          {items.map((item, index) => (
-            <li key={`${field}:${index}:${item.key}`} className="flex flex-wrap items-center gap-2 text-sm">
-              <span>{item.primary}</span>
-              {item.secondary && (
-                <span className="text-muted-foreground">— {item.secondary}</span>
-              )}
-              <EvidenceBadge sources={item.sources} />
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
+    </div>
   );
 }
 
