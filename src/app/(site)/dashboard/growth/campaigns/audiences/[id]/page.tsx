@@ -3,41 +3,27 @@
 import { use } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Users } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
+import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
+import { StatusPill } from "@/components/console/status-pill";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
-import { EmptyState } from "@/components/molecules/empty-state";
 import { ApiError } from "@/lib/api";
 import { audienceLibraryApi } from "@/lib/api/audiences";
 import { useAuth } from "@/providers/auth-provider";
-import {
-  audienceShape,
-  critiqueTone,
-  detailChannels,
-  historyLine,
-  originIsOurs,
-  originLabel,
-  outcomeLine,
-} from "@/lib/audience-library-rules";
-import { editLines } from "@/lib/audience-learning-rules";
-import { ChannelCard } from "./_components/channel-card";
-import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
+import { originIsOurs, originLabel } from "@/lib/audience-library-rules";
+import { REACH_CHANNELS } from "@/lib/audience-channel-row";
+import { changeLog, doneLines, whoRows } from "@/lib/audience-detail";
+import { ChannelRow } from "./_components/channel-row";
+import { ChangeAudienceDialog } from "./_components/change-audience-dialog";
 
 /**
- * One audience, and what it looks like on each channel (G3).
+ * One audience: can each channel reach them, who they are, how it has done, what changed (Growth › Campaigns › Audiences).
  *
- * ★THIS IS WHERE THE SEAM STOPS BEING A CLAIM IN A DOCUMENT. The library row
- * can say "1 thing X can't express"; this page has to say WHICH thing and WHY,
- * because that is the difference between a customer who knows their audience is
- * narrower on X and one who finds out by spending against it.
- *
- * ★AND THE HYPOTHESIS IS THE AUDIENCE. What is shown at the top is the
- * business-language description — no URNs, no platform enums — and each channel
- * card below it is that description RESOLVED, which is a cache of it rather
- * than the thing itself. A channel resolving badly does not make the audience
- * worse; it makes that channel a worse fit, and the page is arranged to say so.
+ * ★ONE ANSWER FIRST: "where can I reach these people?". The channels are four lines to compare, each with its size and what it could not
+ * match, not four cards. Nothing the old page said is dropped: where it came from is the first line, the engine's objections sit beside the
+ * result, and corrections are in "What changed".
+ * ★THE HYPOTHESIS IS THE AUDIENCE; a channel's answer is a cache of it. A channel that matches badly is a worse fit, not a worse audience.
+ * ★LOADING, NOT FOUND, PICK A BUSINESS and FAILED are four different pages (never "nothing here"). A viewer reads all of it; Check and Change are hidden.
  */
 /** What to say when one audience will not load. Mirrors the list's own
  *  branching: the conditions are the route's, not this page's. */
@@ -45,6 +31,7 @@ function detailErrorState(error: unknown): {
   title: string;
   description: string;
   action?: { label: string; href: string };
+  retry?: boolean;
 } {
   const back = { label: "Back to your audiences", href: "/dashboard/growth/campaigns/audiences" };
   const code = error instanceof ApiError ? error.code : undefined;
@@ -55,7 +42,7 @@ function detailErrorState(error: unknown): {
     // them from "Pick a business first" to "Pick a business first".
     return {
       title: "Pick a business first",
-      description: "Audiences belong to one business at a time — choose one and this will load.",
+      description: "Audiences belong to one business.",
     };
   }
   if (code === "VALIDATION_ERROR") {
@@ -67,198 +54,152 @@ function detailErrorState(error: unknown): {
   }
   if (error instanceof ApiError && error.status === 404) {
     return {
-      title: "We couldn't find that audience",
-      description: "It may belong to another business, or have been removed.",
-      action: back,
+      title: "We couldn't find this audience",
+      description: "It may belong to another business, or the link is wrong.",
+      action: { label: "All audiences", href: back.href },
     };
   }
   return {
-    title: "We couldn't load that audience",
-    description: "That's on us. Nothing has been changed.",
-    action: back,
+    title: "We couldn't load this audience.",
+    description: "",
+    retry: true,
   };
 }
 
 export default function AudienceDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const { business } = useAuth();
+  const { business, user, org, orgs } = useAuth();
+  const role = orgs?.find((o) => o._id === org?._id)?.role;
+  const canEdit = role === "owner" || role === "admin" || role === "editor";
 
   const set = useQuery({
     queryKey: ["audience-set", business?._id ?? "none", id],
     queryFn: () => audienceLibraryApi.getSet(id),
     retry: false,
   });
-
   const row = set.data?.set;
+  const back = (
+    <Link href="/dashboard/growth/campaigns/audiences" className="text-sm text-muted-foreground underline-offset-4 hover:underline">
+      ‹ Audiences
+    </Link>
+  );
+
+  if (set.isPending) {
+    return (
+      <PageShell width="narrow">
+        {back}
+        <h1 className="sr-only">Audience</h1>
+        <LoadingState shape="list" label="Loading this audience" />
+      </PageShell>
+    );
+  }
+  if (set.isError || !row) {
+    const e = detailErrorState(set.error);
+    return (
+      <PageShell width="narrow">
+        {back}
+        <h1 className="sr-only">Audience</h1>
+        {e.retry ? (
+          <ErrorState what="this audience" onRetry={() => void set.refetch()} />
+        ) : (
+          <EmptyState title={e.title} text={e.description} action={e.action ? <Button asChild variant="outline"><Link href={e.action.href}>{e.action.label}</Link></Button> : undefined} />
+        )}
+      </PageShell>
+    );
+  }
+
+  const canCheck = canEdit;
+  const rows = whoRows(row);
+  const done = doneLines(row);
+  const log = changeLog(row, user?._id, row.createdAt);
+  const hasHypothesis = rows.length > 0;
+  // the channels the design lists, then any other a stored answer carries (a legacy row), so a known answer never vanishes
+  const platforms = [...REACH_CHANNELS, ...row.channels.map((c) => c.platform).filter((p) => !(REACH_CHANNELS as readonly string[]).includes(p))];
 
   return (
     <PageShell width="narrow">
-      <Button asChild variant="ghost" size="sm" className="-ml-2">
-        <Link href="/dashboard/growth/campaigns/audiences">
-          <ArrowLeft className="mr-1.5 size-3.5" aria-hidden="true" />
-          All audiences
-        </Link>
-      </Button>
+      <PageHeader
+        title={row.name}
+        description={row.explanation ?? row.description}
+        actions={
+          <span className="flex flex-wrap items-center gap-2">
+            <StatusPill tone={originIsOurs(row.source) ? "gold" : "info"}>{originLabel(row.source)}</StatusPill>
+            <Button asChild>
+              <Link href="/dashboard/growth/campaigns/new">Use in a campaign</Link>
+            </Button>
+          </span>
+        }
+      />
+      {back}
+      {row.source === "imported" ? (
+        <p role="note" className="rounded-lg border bg-muted/40 px-3.5 py-2.5 text-sm">
+          <b className="font-medium">Read from a campaign you ran.</b> We know who it was set to reach, but not why you chose them.
+        </p>
+      ) : null}
 
-      {set.isPending ? (
-        <div className="space-y-3">
-          <h1 className="sr-only">Audience</h1>
-          <Skeleton className="h-8 w-72" />
-          <Skeleton className="h-32 w-full" />
+      <section aria-labelledby="aud-reach-h" className="rounded-lg border bg-card">
+        <div className="flex items-baseline justify-between gap-2 px-4 py-3">
+          <h2 id="aud-reach-h" className="text-sm font-semibold">Can each channel reach them?</h2>
+          <span className="text-xs text-muted-foreground">checking spends no ad budget</span>
         </div>
-      ) : set.isError || !row ? (
-        // ★THE SAME VOCABULARY AS THE LIST, because they answer to the same
-        // conditions. A customer with no active business got "Pick a business
-        // first" one click away and "That's on us" here — two answers to one
-        // condition inside one feature — and a pasted bad id got an apology for
-        // something that is not our fault.
-        <>
-          <h1 className="sr-only">Audience</h1>
-          <EmptyState icon={Users} {...detailErrorState(set.error)} />
-        </>
-      ) : (
-        <>
-          <PageHeader
-            title={row.name}
-            actions={
-              <Badge variant={originIsOurs(row.source) ? "outline" : "secondary"}>
-                {originLabel(row.source)}
-              </Badge>
-            }
-          />
-          <div className="space-y-2">
-            {/* ★THE DEEPER SURFACE MUST NOT SHOW LESS THAN THE CARD THAT LINKS
-                TO IT. This page rendered `description` — the one-line label —
-                while the list card rendered `explanation`, §15's prose about
-                who these people actually are. So clicking through to "find out
-                more" lost the most informative sentence we have. `GET /sets/:id`
-                has always returned both. */}
-            {(row.explanation ?? row.description) && (
-              <p className="text-muted-foreground">{row.explanation ?? row.description}</p>
-            )}
-            {/* ★AND THE ENGINE'S OBJECTIONS TO ITS OWN SUGGESTION, for the same
-                reason. This is the screen somebody opens before putting an
-                audience on a campaign, which makes it the last place an
-                argument against it is still useful. */}
-            {row.critique?.length ? (
-              <ul className="space-y-0.5">
-                {row.critique.map((c, i) => {
-                  const tone = critiqueTone(c.severity);
-                  return (
-                    <li key={`${c.code}-${i}`} className={tone.className}>
-                      <span className="font-medium">{tone.lead}</span> {c.note}
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : null}
-            {(() => {
-              const history = historyLine(row);
-              const outcome = outcomeLine(row.outcome);
-              if (!history && !outcome) return null;
-              return (
-                <p className="text-sm text-muted-foreground">
-                  {[history, outcome].filter(Boolean).join(" · ")}
-                </p>
-              );
-            })()}
+        {platforms.map((p) => (
+          <ChannelRow key={p} set={row} platform={p} canCheck={canCheck} />
+        ))}
+      </section>
+
+      <div className="grid gap-4 md:grid-cols-2">
+        <section aria-labelledby="aud-who-h" className="rounded-lg border bg-card p-4">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h2 id="aud-who-h" className="text-sm font-semibold">Who they are</h2>
+            {canEdit ? <ChangeAudienceDialog set={row} /> : null}
           </div>
+          {hasHypothesis ? (
+            <dl className="divide-y text-sm">
+              {rows.map((r) => (
+                <div key={r.attribute} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2">
+                  <dt className="w-28 shrink-0 text-xs text-muted-foreground">{r.label}</dt>
+                  <dd className="min-w-0 flex-1">{r.value}</dd>
+                  {r.changed ? <StatusPill tone="gold">You changed this</StatusPill> : null}
+                </div>
+              ))}
+            </dl>
+          ) : (
+            <p className="text-sm text-muted-foreground">This one was read off a campaign as it ran, so there is no plain-language description of who it targets, only each channel&apos;s own targeting.</p>
+          )}
+          {row.hypothesis?.rationale ? (
+            <p className="mt-2 text-xs text-muted-foreground"><b className="font-medium text-foreground">Why these people:</b> {row.hypothesis.rationale}</p>
+          ) : null}
+        </section>
 
-          <Card>
-            <CardContent className="space-y-2 p-4">
-              <h3 className="text-sm font-medium">Who this audience is</h3>
-              {(() => {
-                const shape = audienceShape(row);
-                if (shape.length === 0) {
-                  // ★AN IMPORTED SET HAS NO HYPOTHESIS, AND SAYING SO IS THE
-                  // POINT. Its targeting is the platform's own, read off a
-                  // campaign that ran — there is no business-language
-                  // description, and inventing one out of URNs would be a
-                  // sentence we made up. The channel it came from still shows
-                  // exactly what it targets, below.
-                  return (
-                    <p className="text-sm text-muted-foreground">
-                      This one was read off a campaign as it ran, so we don&apos;t have a
-                      plain-language description of who it targets — only the channel&apos;s own
-                      targeting, below.
-                    </p>
-                  );
-                }
-                return (
-                  <ul className="space-y-1">
-                    {shape.map((r) => (
-                      <li key={r.attribute} className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                        <span className="text-xs text-muted-foreground">{r.label}</span>
-                        {r.values.map((v, i) => (
-                          <Badge
-                            key={`${r.attribute}:${i}:${v}`}
-                            variant="outline"
-                            className="font-normal whitespace-normal"
-                          >
-                            {v}
-                          </Badge>
-                        ))}
-                      </li>
-                    ))}
-                  </ul>
-                );
-              })()}
-              {row.hypothesis?.rationale && (
-                <p className="pt-1 text-sm text-muted-foreground">{row.hypothesis.rationale}</p>
-              )}
-            </CardContent>
-          </Card>
-
-          {/* ★WHAT WE PROPOSED, WHAT YOU CHANGED, WHAT HAPPENED (H1). The
-              corrections have been recorded on this row since B5 and shown to
-              nobody — and a proposal-then-correction pair is what the design
-              calls the single best signal this engine gets. A customer who
-              cannot see that we kept theirs has no reason to make another. */}
-          {(() => {
-            const edits = editLines(row);
-            if (edits.length === 0) return null;
-            return (
-              <Card>
-                <CardContent className="space-y-2 p-4">
-                  <h3 className="text-sm font-medium">What you changed</h3>
-                  <ul className="space-y-1">
-                    {edits.map((edit, i) => (
-                      <li key={`${edit.attribute}:${i}`} className="text-sm text-muted-foreground">
-                        {edit.text}
-                      </li>
-                    ))}
-                  </ul>
-                  <p className="text-xs text-muted-foreground">
-                    We use these to change what we suggest next — see{" "}
-                    <Link href="/dashboard/growth/campaigns/audiences/business" className="underline">
-                      what we&apos;ve learned
-                    </Link>
-                    .
-                  </p>
-                </CardContent>
-              </Card>
-            );
-          })()}
-
-          <div className="space-y-3">
-            <div>
-              <h3 className="text-lg font-semibold">On each channel</h3>
-              <p className="text-sm text-muted-foreground">
-                The same audience, expressed in each channel&apos;s own terms — including
-                what a channel can&apos;t say.
-              </p>
-            </div>
-            {/* ★THE UNION OF WHAT WE KNOW AND WHAT COULD BE ASKED. Rendering
-                the hardcoded list alone dropped any channel a set carries that
-                the constant does not name — a legacy row born on a third
-                platform showed a reach line on the library ROW and then
-                vanished from the page whose premise is that it knows more. */}
-            {detailChannels(row).map((platform) => (
-              <ChannelCard key={platform} set={row} platform={platform} />
+        <section aria-labelledby="aud-done-h" className="rounded-lg border bg-card p-4">
+          <h2 id="aud-done-h" className="mb-2 text-sm font-semibold">How it has done</h2>
+          {done.neverUsed ? <p className="text-sm text-muted-foreground">No campaign has used it yet.</p> : null}
+          <ul className="divide-y text-sm">
+            {done.lines.map((l) => (
+              <li key={l.key} className="py-2">
+                <b className="block font-medium">{l.title}</b>
+                {l.detail ? <span className="text-xs text-muted-foreground">{l.detail}</span> : null}
+              </li>
             ))}
-          </div>
-        </>
-      )}
+          </ul>
+        </section>
+      </div>
+
+      <details className="rounded-lg border bg-card">
+        <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">What changed, and when</summary>
+        <div className="space-y-1 border-t px-4 py-3 text-sm">
+          {log.map((l, i) => (
+            <p key={`${l.at}:${i}`} className="flex gap-3">
+              <span className="w-14 shrink-0 text-xs text-muted-foreground">{l.when}</span>
+              <span>{l.text}</span>
+            </p>
+          ))}
+          <p className="pt-1 text-xs text-muted-foreground">
+            Your changes teach Peakhour what to suggest next. See{" "}
+            <Link href="/dashboard/growth/campaigns/audiences/business" className="underline">what it has learned</Link>.
+          </p>
+        </div>
+      </details>
     </PageShell>
   );
 }
