@@ -34,7 +34,7 @@ export function OneMore({ id, canMake, count = 1 }: { id: string; canMake: boole
     onConfirm: () => {
       setRefusal(undefined);
       press.mutate(
-        { id, kind: "more", ...(count > 1 ? { count } : {}), receipts: receiptsOf(quote.quote) },
+        { id, kind: "more", moreCount: count, receipts: receiptsOf(quote.quote) },
         {
           onSuccess: () => {
             setOpen(false);

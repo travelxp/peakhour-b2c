@@ -9,7 +9,7 @@ import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitl
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useCreditsBalance, isNoPlan } from "@/hooks/use-credits";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { formatPeaks } from "@/lib/pricing";
+import { formatPeaks, shownPeaks } from "@/lib/pricing";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { cn } from "@/lib/utils";
 
@@ -69,10 +69,10 @@ export function QuoteBlock({ state, peaks = 0, kind = "total", units, free, left
   const headline = free
     ? Q.free
     : kind === "previews" && units
-      ? Q.upTo(formatPeaks(peaks), units)
+      ? Q.upTo(shownPeaks(peaks), units)
       : kind === "finals" && units
-        ? Q.usesFinals(formatPeaks(peaks), units)
-        : Q.uses(formatPeaks(peaks));
+        ? Q.usesFinals(shownPeaks(peaks), units)
+        : Q.uses(shownPeaks(peaks));
   const noPlan = useContext(NoPlanContext);
   return (
     <section aria-label={Q.region} data-slot="studio-quote" data-state={state} className={cn("space-y-0.5", className)}>

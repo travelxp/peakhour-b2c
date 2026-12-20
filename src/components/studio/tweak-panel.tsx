@@ -11,7 +11,7 @@ import { PreviewImage, ReadabilityHint } from "@/components/studio/preview-card"
 import { RefusalNote } from "@/components/studio/refusal-note";
 import { useIsMobile } from "@/hooks/use-mobile";
 import type { PreviewView, Swatch, TweakOp } from "@/lib/api/creative-studio";
-import { formatPeaks } from "@/lib/pricing";
+import { shownPeaks } from "@/lib/pricing";
 import { WORDING_MAX, wordingOp, type StudioRefusal } from "@/lib/studio-flow";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { cn } from "@/lib/utils";
@@ -146,7 +146,7 @@ export function QuotedStep({ title, hint, q }: { title: string; hint: string; q:
       {q.refusal && <RefusalNote refusal={q.refusal} onRetry={q.onConfirm} onRequote={q.onClearRefusal} />}
       <div className="flex gap-2">
         <Button type="button" className="h-11 flex-1" disabled={q.quote.state !== "quote" || q.pending || noPlan} onClick={q.onConfirm}>
-          {q.quote.peaks !== undefined && !noPlan ? T.confirm(formatPeaks(q.quote.peaks)) : title}
+          {q.quote.peaks !== undefined && !noPlan ? T.confirm(shownPeaks(q.quote.peaks)) : title}
         </Button>
         <Button type="button" variant="ghost" className="h-11" onClick={q.onCancel}>
           {T.cancel}

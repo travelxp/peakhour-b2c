@@ -452,7 +452,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
               <>
                 <PreviewDetail
                   preview={selected}
-                  number={view.previews.indexOf(selected) + 1}
+                  number={selectedIndex + 1}
                   alt={C.previewAlt(selectedIndex + 1, landed.length, selected.headline ?? "", selected.productTitle ?? "")}
                   canMake={canMake}
                   final={finalOn}

@@ -45,7 +45,7 @@ import {
   type BatchFilter,
   type GridKey,
 } from "@/lib/studio-batch";
-import { formatPeaks } from "@/lib/pricing";
+import { shownPeaks } from "@/lib/pricing";
 import { MAX_FINALS_PER_PRESS, receiptsOf, studioRefusal } from "@/lib/studio-flow";
 import { STUDIO_ROUTES } from "@/lib/studio";
 import { exportBatchApprovals } from "@/lib/studio-export";
@@ -118,7 +118,7 @@ export function BatchTile({ preview: p, selected, focusable, canMake, onSelect, 
 }
 
 /** The three numbers over the grid. */
-function SummaryTiles({ batch, peaks }: { batch: BatchView; peaks: number | undefined }) {
+function SummaryTiles({ batch, peaks, cap }: { batch: BatchView; peaks: number | undefined; cap: number }) {
   const s = batchSummary(batch);
   const T = B.tiles;
   const failedNames = (batch.failed ?? []).map((f) => f.productTitle ?? "").filter(Boolean);
@@ -136,7 +136,7 @@ function SummaryTiles({ batch, peaks }: { batch: BatchView; peaks: number | unde
         <dd className="text-2xl font-semibold tabular-nums">{s.approved}</dd>
         <dd className="text-xs text-muted-foreground">
           {T.approved.hint}
-          {peaks !== undefined && s.approved > 0 ? ` · ${T.approved.forAll(formatPeaks(peaks), s.approved)}` : ""}
+          {peaks !== undefined && s.approved > 0 ? ` · ${s.approved > cap ? T.approved.forFirst(shownPeaks(peaks), cap, s.approved) : T.approved.forAll(shownPeaks(peaks), s.approved)}` : ""}
         </dd>
       </div>
       <div className="rounded-lg border bg-card p-3">
@@ -198,11 +198,14 @@ export function BatchGridView(p: BatchGridViewProps) {
   // Only what is on screen: a tile hidden by the filter or the page is never changed by a press the person cannot see the effect of.
   const picked = actionableSelection(visible, selected);
   const approved = approvedForFinal(all);
+  // One press makes at most MAX_FINALS_PER_PRESS finals: the button, its price and its names are for those, and a longer list says so.
+  const batchOfFinals = approved.slice(0, MAX_FINALS_PER_PRESS);
   const columns = mobile ? 2 : 4;
   const makingMore = batch.status === "making";
   const pendingTiles = makingMore ? Math.max(0, batch.products - batch.done) : 0;
   const undoable = p.lastBulk ? undoOf(p.lastBulk.op) : null;
-  const allDone = !makingMore && all.length > 0 && counts.waiting === 0 && approved.length === 0 && batch.failedProducts === 0;
+  const finalizing = all.some((t) => t.state === "finalizing");
+  const allDone = !makingMore && all.length > 0 && counts.waiting === 0 && approved.length === 0 && !finalizing && batch.failedProducts === 0;
   const selectable = visible.filter(isGridActionable).length;
 
   const focusTile = (i: number) => {
@@ -267,9 +270,9 @@ export function BatchGridView(p: BatchGridViewProps) {
     );
   }
 
-  const approvedNames = nameList(approved.map(tileName));
+  const approvedNames = nameList(batchOfFinals.map(tileName));
   const finalPrice =
-    p.final !== "on" || p.finalQuote.state !== "quote" ? null : p.finalQuote.free ? STUDIO_COPY.quote.free.toLowerCase() : p.finalQuote.peaks !== undefined ? `${formatPeaks(p.finalQuote.peaks)} Peaks` : null;
+    p.final !== "on" || p.finalQuote.state !== "quote" ? null : p.finalQuote.free ? STUDIO_COPY.quote.free.toLowerCase() : p.finalQuote.peaks !== undefined ? `${shownPeaks(p.finalQuote.peaks)} Peaks` : null;
 
   return (
     <div className="space-y-4 pb-4" data-slot="studio-batch">
@@ -278,7 +281,7 @@ export function BatchGridView(p: BatchGridViewProps) {
           {B.viewerBanner}
         </p>
       )}
-      <SummaryTiles batch={batch} peaks={p.final === "on" && p.finalQuote.state === "quote" && !p.finalQuote.free ? p.finalQuote.peaks : undefined} />
+      <SummaryTiles batch={batch} cap={MAX_FINALS_PER_PRESS} peaks={p.final === "on" && p.finalQuote.state === "quote" && !p.finalQuote.free ? p.finalQuote.peaks : undefined} />
 
       {makingMore && (
         <section className="space-y-2 rounded-lg border bg-card p-4" aria-label={B.making(batch.done, batch.products)}>
@@ -345,7 +348,7 @@ export function BatchGridView(p: BatchGridViewProps) {
 
       {allDone && filter === "waiting" ? (
         <EmptyState icon={LayoutGrid} title={B.allDone.title} description={B.allDone.description} action={{ label: B.allDone.action, href: "/dashboard/drive?filter=studio" }} />
-      ) : matching.length === 0 && pendingTiles === 0 ? (
+      ) : matching.length === 0 && (pendingTiles === 0 || filter === "approved") ? (
         <p role="status" className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
           {B.nothingHere(B.filters[filter])}
         </p>
@@ -417,7 +420,7 @@ export function BatchGridView(p: BatchGridViewProps) {
           <div className="min-w-0 flex-1">
             {approved.length > 0 ? (
               <>
-                <p className="text-sm font-medium">{B.approvedCount(approved.length)}</p>
+                <p className="text-sm font-medium">{approved.length > batchOfFinals.length ? B.approvedCapped(batchOfFinals.length, approved.length) : B.approvedCount(approved.length)}</p>
                 <p className="truncate text-xs text-muted-foreground">{approvedNames}</p>
               </>
             ) : (
@@ -425,7 +428,7 @@ export function BatchGridView(p: BatchGridViewProps) {
             )}
           </div>
           <Button type="button" className="h-11" disabled={p.final !== "on" || !p.canMake || approved.length === 0 || p.finalQuote.state !== "quote"} onClick={p.onMakeFinal}>
-            {p.final === "coming_soon" ? B.soon : B.makeFinals(approved.length)}
+            {p.final === "coming_soon" ? B.soon : B.makeFinals(batchOfFinals.length)}
             {finalPrice && <span className="opacity-80"> · {finalPrice}</span>}
           </Button>
         </div>
@@ -434,7 +437,7 @@ export function BatchGridView(p: BatchGridViewProps) {
             state={p.finalQuote.state}
             peaks={p.finalQuote.peaks}
             kind="finals"
-            units={Math.min(approved.length, MAX_FINALS_PER_PRESS)}
+            units={batchOfFinals.length}
             free={p.finalQuote.free}
             left={p.left}
             help
@@ -472,16 +475,17 @@ function ExportDetails({ exporting, onExport }: { exporting: boolean; onExport: 
 }
 
 /** One product that did not work: its name, and Try it again with the price of that press (the same quoted press the plan uses). */
-export function FailedProductRow({ creativeId, name, canMake }: { creativeId: string; name: string; canMake: boolean }) {
+export function FailedProductRow({ creativeId, name, count, canMake }: { creativeId: string; name: string; count: number; canMake: boolean }) {
   const press = usePress();
-  const quote = usePressQuote(creativeId, "previews", undefined, canMake);
+  // The quote and the press carry the same count (the plan's own), so the receipt that was shown is the one that is honoured.
+  const quote = usePressQuote(creativeId, "previews", count, canMake);
   const [started, setStarted] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const peaks = quote.quote?.totalPeaks;
   const retry = () => {
     setError(undefined);
     press.mutate(
-      { id: creativeId, kind: "previews", receipts: receiptsOf(quote.quote) },
+      { id: creativeId, kind: "previews", count, receipts: receiptsOf(quote.quote) },
       {
         onSuccess: () => {
           setStarted(true);
@@ -498,7 +502,7 @@ export function FailedProductRow({ creativeId, name, canMake }: { creativeId: st
       </span>
       <Button type="button" size="sm" variant="outline" className="h-11 sm:h-8" disabled={!canMake || started || press.isPending || !quote.quote} aria-busy={press.isPending} onClick={retry}>
         {B.failedTry}
-        {peaks !== undefined && <span className="opacity-80"> · up to {formatPeaks(peaks)} Peaks</span>}
+        {peaks !== undefined && <span className="opacity-80"> · up to {shownPeaks(peaks)} Peaks</span>}
       </Button>
     </div>
   );
@@ -549,7 +553,7 @@ export function BatchScreen({ id }: { id: string }) {
   const left = usePeaksLeft();
   const [skipIds, setSkipIds] = useState<string[] | null>(null);
   const [lastBulk, setLastBulk] = useState<{ op: BatchOp; ids: string[] } | null>(null);
-  const [partial, setPartial] = useState<{ op: BatchOp; ids: string[]; count: number } | null>(null);
+  const [partial, setPartial] = useState<{ op: BatchOp; ids: string[]; count: number; reasons?: string[]; isUndo: boolean } | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [offNow, setOffNow] = useState(false);
@@ -611,7 +615,8 @@ export function BatchScreen({ id }: { id: string }) {
       { op, previewIds: ids, ...(reasons ? { reasons } : {}) },
       {
         onSuccess: (r) => {
-          if (r.skipped > 0) setPartial({ op, ids, count: r.skipped });
+          // Try again repeats only what did not change (the api names them), with the same reasons and the same meaning (an undo stays an undo).
+          if (r.skipped > 0) setPartial({ op, ids: r.unchanged && r.unchanged.length > 0 ? r.unchanged : ids, count: r.skipped, ...(reasons ? { reasons } : {}), isUndo });
           if (isUndo) {
             setLastBulk(null);
             toast(B.undone);
@@ -632,7 +637,7 @@ export function BatchScreen({ id }: { id: string }) {
     );
   };
 
-  const items: ShortlistItem[] = approved.map((t) => ({
+  const items: ShortlistItem[] = approved.slice(0, MAX_FINALS_PER_PRESS).map((t) => ({
     creativeId: t.creativeId,
     previewId: t.id,
     state: "shortlisted",
@@ -645,11 +650,20 @@ export function BatchScreen({ id }: { id: string }) {
   }));
 
   const failed = batch.failed ?? [];
+  const retryable = failed.filter((f) => f.canRetry);
+  const stuck = failed.filter((f) => !f.canRetry);
   const failedRows =
     failed.length > 0 ? (
       <div className="space-y-2">
-        {failed.slice(0, 5).map((f) => (f.canRetry ? <FailedProductRow key={f.creativeId} creativeId={f.creativeId} name={f.productTitle ?? "A product"} canMake={canMake} /> : null))}
-        {failed.length > 5 && <p className="text-sm text-muted-foreground">{B.failedMore(failed.length - 5)}</p>}
+        {retryable.slice(0, 5).map((f) => (
+          <FailedProductRow key={f.creativeId} creativeId={f.creativeId} name={f.productTitle ?? "A product"} count={f.count ?? 4} canMake={canMake} />
+        ))}
+        {retryable.length > 5 && <p className="text-sm text-muted-foreground">{B.failedMore(retryable.length - 5)}</p>}
+        {stuck.length > 0 && (
+          <p role="status" className="rounded-lg border p-3 text-sm" data-slot="studio-batch-failed-stuck">
+            {B.failedNoRetry(nameList(stuck.map((f) => f.productTitle ?? "A product")))}
+          </p>
+        )}
       </div>
     ) : null;
 
@@ -665,7 +679,7 @@ export function BatchScreen({ id }: { id: string }) {
         left={left}
         pending={bulk.isPending}
         lastBulk={lastBulk}
-        partialFail={partial ? { count: partial.count, onRetry: () => run(partial.op, partial.ids) } : null}
+        partialFail={partial ? { count: partial.count, onRetry: () => run(partial.op, partial.ids, partial.reasons, partial.isUndo) } : null}
         onAction={(op, ids) => run(op, ids)}
         onSkip={(ids) => setSkipIds(ids)}
         onExport={() => void exportNow()}

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Heart, History, Send } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -14,7 +15,9 @@ import { ApprovalSendSheet, type SendablePreview } from "@/components/studio/app
 import { MediaImage } from "@/components/shared/media-image";
 import { ApiError } from "@/lib/api";
 import { creativeApi } from "@/lib/api/creative";
+import { LIBRARY_KEYS } from "@/hooks/use-studio-library";
 import type { CreativeView, FinalRow, PreviewView } from "@/lib/api/creative-studio";
+import { shownPeaks } from "@/lib/pricing";
 import { STUDIO_ROUTES } from "@/lib/studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { isActionable } from "@/lib/studio-flow";
@@ -45,8 +48,11 @@ export interface CreativeListProps {
 
 /** The pictures of one post, newest first by the api's order: previews (with the ones still being made), finals, then what was put aside. Each is one button that opens it beside the list. */
 export function CreativeList({ previews, waiting, total, finals, earlier, selectedId, onSelect }: CreativeListProps) {
-  const ready = previews.filter((p) => p.state !== "rendering" && p.state !== "failed").length;
-  const numberOf = (p: PreviewView) => previews.indexOf(p) + 1;
+  // ONE numbering for the whole page (list, open picture, description, approval links, history): the pictures that have come through, in order.
+  // A tile still being made or that did not come through has no number yet, so "Preview 3" is always the same picture.
+  const opened = previews.filter((p) => p.state !== "rendering" && p.state !== "failed");
+  const ready = opened.length;
+  const numberOf = (p: PreviewView) => opened.indexOf(p) + 1;
   return (
     <nav aria-label={P.list.label} className="rounded-lg border bg-card" data-slot="studio-creative-list">
       <h2 className="flex items-center justify-between gap-2 border-b px-3 py-2 text-sm font-semibold">
@@ -71,7 +77,7 @@ export function CreativeList({ previews, waiting, total, finals, earlier, select
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium">
                     {p.liked && <span aria-label={P.list.kept}>♥ </span>}
-                    {open ? previewName(p, n) : P.list.previewN(n)}
+                    {open ? previewName(p, n) : p.state === "failed" ? P.list.failedTitle : P.list.makingTitle}
                   </span>
                   <span className="block truncate text-xs text-muted-foreground">{open ? P.list.sub(n, p.productTitle) : p.state === "failed" ? P.list.failed : P.list.making}</span>
                 </span>
@@ -83,7 +89,7 @@ export function CreativeList({ previews, waiting, total, finals, earlier, select
           <li key={`wait-${k}`} className="flex min-h-14 items-center gap-3 px-3 py-2" aria-busy="true">
             <span className="size-10 shrink-0 animate-pulse rounded bg-muted motion-reduce:animate-none" aria-hidden="true" />
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-medium">{P.list.previewN(previews.length + k + 1)}</span>
+              <span className="block truncate text-sm font-medium">{P.list.makingTitle}</span>
               <span className="block truncate text-xs text-muted-foreground">{P.list.making}</span>
             </span>
           </li>
@@ -104,7 +110,7 @@ export function CreativeList({ previews, waiting, total, finals, earlier, select
                     <Thumb src={src?.thumbUrl ?? null} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium">
-                        {src ? previewName(src, previews.indexOf(src) + 1) : P.list.final} {f.state === "ready" && <Badge variant="secondary">{P.list.finalReady}</Badge>}
+                        {src ? previewName(src, opened.indexOf(src) + 1) : P.list.final} {f.state === "ready" && <Badge variant="secondary">{P.list.finalReady}</Badge>}
                       </span>
                       <span className="block truncate text-xs text-muted-foreground">{P.list.finalState(f.state)}</span>
                     </span>
@@ -156,7 +162,7 @@ export interface PreviewDetailProps {
 export function PreviewDetail(p: PreviewDetailProps) {
   const { preview } = p;
   const actionable = isActionable(preview);
-  const price = p.final === "on" && p.finalQuote.state === "quote" ? (p.finalQuote.free ? STUDIO_COPY.quote.free.toLowerCase() : p.finalQuote.peaks !== undefined ? `${p.finalQuote.peaks.toLocaleString()} Peaks` : null) : null;
+  const price = p.final === "on" && p.finalQuote.state === "quote" ? (p.finalQuote.free ? STUDIO_COPY.quote.free.toLowerCase() : p.finalQuote.peaks !== undefined ? `${shownPeaks(p.finalQuote.peaks)} Peaks` : null) : null;
   return (
     <section className="space-y-3 rounded-lg border bg-card p-3 sm:p-4" aria-label={previewName(preview, p.number)} data-slot="studio-preview-detail">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -248,6 +254,7 @@ export function CreativeMore({
   onHistory: () => void;
 }) {
   const router = useRouter();
+  const qc = useQueryClient();
   const [sendOpen, setSendOpen] = useState(false);
   const [busy, setBusy] = useState<"new" | "away" | "delete" | null>(null);
   const [askDelete, setAskDelete] = useState(false);
@@ -259,6 +266,7 @@ export function CreativeMore({
     setBusy("new");
     try {
       const r = await creativeApi.newVersion(view.id);
+      void qc.invalidateQueries({ queryKey: [LIBRARY_KEYS.creatives] });
       router.push(`${STUDIO_ROUTES.new}?c=${encodeURIComponent(r.creativeId)}`);
     } catch {
       toast.error(M.newVersionFailed);
@@ -268,7 +276,10 @@ export function CreativeMore({
   const putAway = async () => {
     setBusy("away");
     try {
-      await creativeApi.bulk("archive", [view.id]);
+      const r = await creativeApi.bulk("archive", [view.id]);
+      // The api judges each post on its own: only a post named in `done` was put away, anything else is said as a failure.
+      if (!r.done.includes(view.id)) throw new Error("not put away");
+      void qc.invalidateQueries({ queryKey: [LIBRARY_KEYS.creatives] });
       toast(M.putAwayDone);
       router.push(STUDIO_ROUTES.home);
     } catch {
@@ -280,6 +291,7 @@ export function CreativeMore({
     setBusy("delete");
     try {
       await creativeApi.deleteCreative(view.id);
+      void qc.invalidateQueries({ queryKey: [LIBRARY_KEYS.creatives] });
       toast(M.deleted);
       router.push(STUDIO_ROUTES.home);
     } catch (e) {

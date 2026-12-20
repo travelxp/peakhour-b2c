@@ -9,6 +9,7 @@ vi.mock("next/link", () => ({
   ),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {} }) }));
+vi.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: () => {} }) }));
 vi.mock("@/components/studio/approval-send", () => ({ ApprovalSendSheet: () => null }));
 
 const { BriefSummary, CreativeList, CreativeMore, PreviewDetail, previewName, stepLabels } = await import("./creative-split");
@@ -65,18 +66,21 @@ describe("the creative page's parts (studio-creative)", () => {
     expect(html).toContain("Final ready");
     expect(html).toContain("1 earlier preview put aside");
     // the one still being made cannot be opened
-    expect(html).toMatch(/<button[^>]*disabled[^>]*>(?:(?!<\/button>).)*Preview 3/);
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>(?:(?!<\/button>).)*A new preview/);
+    // one numbering: the two that came through are 1 and 2, the tile still being made has no number
+    expect(html).toContain("Preview 2 · Christmas hamper");
+    expect(html).not.toContain("Preview 3");
   });
 
   const detail = (over: Partial<Parameters<typeof PreviewDetail>[0]> = {}) =>
     renderToStaticMarkup(
-      <PreviewDetail preview={preview("a")} number={5} alt="Preview 5" canMake final="on" finalQuote={{ state: "quote", peaks: 150 }} pending={false} onMakeFinal={noop} onHeart={noop} onSkip={noop} onLook={noop} {...over} />,
+      <PreviewDetail preview={preview("a")} number={5} alt="Preview 5" canMake final="on" finalQuote={{ state: "quote", peaks: 152 }} pending={false} onMakeFinal={noop} onHeart={noop} onSkip={noop} onLook={noop} {...over} />,
     );
 
   it("the open picture has Make this final with its price, Keep it free, Not for me free and Look closely", () => {
     const html = detail();
     expect(html).toContain("Make this final");
-    expect(html).toContain("150 Peaks");
+    expect(html).toContain("150 Peaks"); // 152 is shown to the nearest 5
     expect(html).toContain("Keep it");
     expect(html).toContain("Not for me");
     expect(html).toContain("Look closely");

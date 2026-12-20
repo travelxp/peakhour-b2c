@@ -438,7 +438,7 @@ export interface BatchView {
   /** Absent from an api that predates it. */
   createdAt?: string;
   /** The products that did not work, each with the plan that can be tried again. Absent from an api that predates it. */
-  failed?: Array<{ creativeId: string; productTitle: string | null; canRetry: boolean }>;
+  failed?: Array<{ creativeId: string; productTitle: string | null; canRetry: boolean; count?: number }>;
   creatives: string[];
   previews: BatchPreview[];
 }
@@ -457,6 +457,8 @@ export type BatchOp = "approve" | "reject" | "clear" | "restore";
 export interface BatchActionResult {
   updated: number;
   skipped: number;
+  /** The ids this press did not change, so Try again repeats only those. Absent from an api that predates it. */
+  unchanged?: string[];
   shortlistCount: number;
 }
 

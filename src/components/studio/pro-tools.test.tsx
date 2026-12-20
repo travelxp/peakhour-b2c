@@ -160,6 +160,26 @@ describe("the batch grid (S16)", () => {
     expect(html).toContain("Try again");
   });
 
+  it("shows every price to the nearest 5, whatever the quote says", () => {
+    const html = grid(batch([tile("a", { liked: true, state: "shortlisted" })]), { finalQuote: { state: "quote", peaks: 883 } });
+    expect(html).toContain("885 Peaks");
+    expect(html).not.toContain("883");
+  });
+
+  it("above 24 approved it says so: the button, the names and the price are for the 24 that go at a time", () => {
+    const many = Array.from({ length: 30 }, (_, i) => tile(`t${i}`, { index: i, liked: true, state: "shortlisted" }));
+    const html = grid(batch(many), { finalQuote: { state: "quote", peaks: 3600 } });
+    expect(html).toContain("Make 24 finals");
+    expect(html).toContain("30 approved · making 24 at a time");
+    expect(html).toContain("3,600 Peaks for 24 of 30");
+    expect(html).not.toContain("Make 30 finals");
+  });
+
+  it("not All done while a hearted one is still being made final; and the Approved filter never shows an empty grid of nothing while previews are coming", () => {
+    const html = grid(batch([tile("a", { liked: true, state: "finalizing" })]));
+    expect(html).not.toContain("All done here");
+  });
+
   it("24 to a page, then Show more", () => {
     const many = Array.from({ length: 30 }, (_, i) => tile(`t${i}`, { index: i }));
     const html = grid(batch(many));
