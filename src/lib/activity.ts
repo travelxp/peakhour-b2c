@@ -1,76 +1,168 @@
 /**
- * Activity (Console redesign): pure helpers for the page that shows what is running, what Peakhour did and what failed.
+ * Activity (Console redesign): pure helpers for the page that shows what is running, what happened and what it cost.
+ * No React here, so every sentence and rule is unit tested.
  */
 import type { Job } from "@/hooks/use-jobs";
-import type { Pillar } from "@/hooks/use-needs-you";
+import type { ActivityByWire, ActivityEntryWire, ActivityStatusWire, WirePillar } from "@/lib/api/console-home";
 
-/** The pillar chips of the work log: "All" plus the pillars that have a work source today. */
-export const ACTIVITY_PILLARS: ReadonlyArray<{ key: "all" | Pillar; label: string }> = [
+export type ActivityPillar = "all" | Extract<WirePillar, "content" | "inbox" | "growth" | "commerce" | "presence" | "studio">;
+export type StatusFilter = "any" | ActivityStatusWire | "running";
+export type ByFilter = "anyone" | ActivityByWire;
+
+/** The pillar chips of Activity: "All" plus the pillars that have work in this log. */
+export const ACTIVITY_PILLARS: ReadonlyArray<{ key: ActivityPillar; label: string }> = [
   { key: "all", label: "All" },
   { key: "content", label: "Content" },
+  { key: "inbox", label: "Inbox" },
   { key: "growth", label: "Growth" },
   { key: "commerce", label: "Commerce" },
   { key: "presence", label: "Presence" },
-  { key: "inbox", label: "Inbox" },
+  { key: "studio", label: "Studio" },
+];
+
+export const STATUS_CHIPS: ReadonlyArray<{ key: StatusFilter; label: string }> = [
+  { key: "any", label: "Any" },
+  { key: "done", label: "Completed" },
+  { key: "running", label: "Running" },
+  { key: "failed", label: "Failed" },
+  { key: "cancelled", label: "Cancelled" },
+];
+
+export const BY_CHIPS: ReadonlyArray<{ key: ByFilter; label: string }> = [
+  { key: "anyone", label: "Anyone" },
+  { key: "peakhour", label: "Peakhour" },
+  { key: "person", label: "Your team" },
 ];
 
 /** Read the `?pillar=` chip; anything unknown is All. */
-export function parsePillarParam(value: string | null | undefined): "all" | Pillar {
-  return ACTIVITY_PILLARS.some((p) => p.key === value) ? (value as "all" | Pillar) : "all";
+export function parsePillarParam(value: string | null | undefined): ActivityPillar {
+  return ACTIVITY_PILLARS.some((p) => p.key === value) ? (value as ActivityPillar) : "all";
 }
+export function parseStatusParam(value: string | null | undefined): StatusFilter {
+  return STATUS_CHIPS.some((s) => s.key === value) ? (value as StatusFilter) : "any";
+}
+export function parseByParam(value: string | null | undefined): ByFilter {
+  return BY_CHIPS.some((b) => b.key === value) ? (value as ByFilter) : "anyone";
+}
+
+const PILLAR_WORD: Record<string, string> = { content: "Content", inbox: "Inbox", growth: "Growth", commerce: "Commerce", presence: "Presence", studio: "Studio", leads: "Leads", website: "Website", account: "Account" };
+export const pillarWord = (p: string | undefined): string => (p ? (PILLAR_WORD[p] ?? p) : "");
 
 /** The job sentence the rows read: its own name, else the kind made readable. */
 export function jobTitle(job: Pick<Job, "displayName" | "kind">): string {
   if (job.displayName) return job.displayName;
-  switch (job.kind) {
-    case "content_analyse": return "Re-analysing content library";
-    case "tag_drafts": return "Tagging batch";
-    case "voice_card_refresh": return "Refreshing brand voice";
-    case "beehiiv_sync_full": return "Syncing Beehiiv";
-    default: return job.kind.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
-  }
+  return job.kind.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 export function isRunning(job: Pick<Job, "status">): boolean {
   return job.status === "running" || job.status === "pending";
 }
 
-/** Where the work that failed is started from, so "Try again" lands where the same work can be run. null when the kind has no known home. */
-export function retryHome(job: Pick<Job, "kind" | "creativeId">): { href: string; label: string } | null {
-  if (job.creativeId) return { href: "/dashboard/studio", label: "Open Studio" };
-  switch (job.kind) {
-    case "content_analyse":
-    case "tag_drafts":
-    case "voice_card_refresh":
-      return { href: "/dashboard/content", label: "Open Content" };
-    case "beehiiv_sync_full":
-      return { href: "/dashboard/content/beehiiv", label: "Open Beehiiv" };
-    default:
-      return null;
-  }
+// ── who, and what it cost ─────────────────────────────────────────────────────────────────────────────────────────
+
+/** "Peakhour", the person's name, or "Your team" when the name could not be read. A row whose author the api could not read says nothing (never a guess). */
+export function whoWord(by: ActivityByWire | undefined, byName: string | undefined): string | undefined {
+  if (by === "person") return byName ?? "Your team";
+  return by === "peakhour" ? "Peakhour" : undefined;
+}
+
+/** A Peaks figure as a person reads it: whole, grouped. The api sends it already rounded to the nearest 5. */
+export function peaksWord(n: number): string {
+  return `${n.toLocaleString("en-US")} Peaks`;
 }
 
 /**
- * The detail of a failed job: why (the api's own plain sentence), what it cost, and how to run it again.
- * `retryNow` is true when the api can run it again from here (a real button); otherwise "Try again" is a link to where the work is started.
- * A missing reason or charge (an older api) is said, never guessed.
+ * What it cost, in words, for one finished item. `undefined` = not known: nothing is said (never "free" by guess).
+ * Failed: never charged. Cancelled: the job's price is charged in full, as the Stop box said.
  */
-export function failedJobDetail(job: Pick<Job, "kind" | "creativeId" | "finishedAt" | "failureReason" | "chargedPeaks" | "retryable">): {
-  what: string;
-  charged: string;
-  retryNow: boolean;
-  retry: { href: string; label: string } | null;
-} {
-  const charged =
-    job.chargedPeaks === undefined
-      ? "Whether you were charged is not shown here yet. Peaks > Charges lists every charge."
-      : job.chargedPeaks === 0
-        ? "You were not charged."
-        : `You were charged ${job.chargedPeaks.toLocaleString("en-US")} Peaks.`;
+export function costWord(e: Pick<ActivityEntryWire, "outcome" | "peaks">): string | undefined {
+  if (e.outcome === "failed") return "not charged";
+  if (e.peaks === undefined) return undefined;
+  if (e.peaks === 0) return e.outcome === "cancelled" ? "not charged" : "free";
+  return e.outcome === "cancelled" ? `${peaksWord(e.peaks)}, charged in full as shown when stopping` : peaksWord(e.peaks);
+}
+
+const timeOf = (iso: string): string => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+
+/** The grey line under a row: "Content · Peakhour · 09:30 · free". */
+export function metaLine(e: ActivityEntryWire): string {
+  const parts: Array<string | undefined> = [pillarWord(e.pillar), e.outcome === "cancelled" && e.stoppedByName ? `stopped by ${e.stoppedByName}` : whoWord(e.by, e.byName), timeOf(e.at)];
+  const cost = costWord(e);
+  if (cost) parts.push(cost);
+  if (e.meta) parts.push(e.meta);
+  return parts.filter((p): p is string => !!p).join(" · ");
+}
+
+export const STATUS_WORD: Record<ActivityStatusWire, string> = { done: "Completed", failed: "Failed", cancelled: "Cancelled" };
+
+// ── days ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** "Today · Tue 1 Dec", "Yesterday · Mon 30 Nov", then "Sun 29 Nov". Local days; `now` is injectable for tests. */
+export function dayLabel(iso: string, now: Date = new Date()): string {
+  const d = new Date(iso);
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(now) - day(d)) / 86_400_000);
+  const text = d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }).replace(",", "");
+  return diff === 0 ? `Today · ${text}` : diff === 1 ? `Yesterday · ${text}` : text;
+}
+
+/** Entries (newest first) grouped under their day label, in order. */
+export function groupByDay<T extends { at: string }>(entries: readonly T[], now: Date = new Date()): Array<{ label: string; items: T[] }> {
+  const out: Array<{ label: string; items: T[] }> = [];
+  for (const e of entries) {
+    const label = dayLabel(e.at, now);
+    const last = out[out.length - 1];
+    if (last && last.label === label) last.items.push(e);
+    else out.push({ label, items: [e] });
+  }
+  return out;
+}
+
+/** Search over what is loaded: every word must appear in the title, the meta or the doer's name. */
+export function matchesSearch(e: Pick<ActivityEntryWire, "title" | "meta" | "byName" | "pillar">, query: string): boolean {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return true;
+  const hay = `${e.title} ${e.meta ?? ""} ${e.byName ?? ""} ${pillarWord(e.pillar)}`.toLowerCase();
+  return words.every((w) => hay.includes(w));
+}
+
+// ── running now ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+export type OrgRole = string | undefined;
+
+/** The running jobs the filters keep. Failed, completed and cancelled hide the card (nothing running matches them). */
+export function filterRunning(jobs: readonly Job[], f: { pillar: ActivityPillar; status: StatusFilter; by: ByFilter }): Job[] {
+  if (f.status === "done" || f.status === "failed" || f.status === "cancelled") return [];
+  return jobs.filter((j) => !j.routine && (f.pillar === "all" || j.pillar === f.pillar) && (f.by === "anyone" || j.by === (f.by === "person" ? "person" : "peakhour")));
+}
+
+/** Viewers see everything and press nothing. Editors stop their team's work; Peakhour's own jobs are stopped by owners and admins. */
+export function canStop(role: OrgRole, job: Pick<Job, "by">): boolean {
+  if (role === "owner" || role === "admin") return true;
+  return role === "editor" && job.by === "person";
+}
+
+/** Editors and above run a failed job again. */
+export function canRetry(role: OrgRole): boolean {
+  return role === "owner" || role === "admin" || role === "editor";
+}
+
+/** The Stop box: stopping costs nothing more, the job's Peaks are charged either way, and what is done is kept (owner, 18 Dec). */
+export function stopCopy(job: Pick<Job, "peaks">): { what: string; cost: string } {
   return {
-    what: job.failureReason ?? "This did not finish. The reason is not shown here yet.",
-    charged,
-    retryNow: job.retryable === true,
-    retry: job.retryable === true ? null : retryHome(job),
+    what: "What is already done is kept. The rest stops at the next safe point.",
+    cost: job.peaks !== undefined && job.peaks > 0 ? `No extra Peaks for stopping, but the ${peaksWord(job.peaks)} for this job are charged whether it is stopped or finishes.` : "No extra Peaks for stopping.",
   };
+}
+
+/** The line under a running row: "Studio · Meera Nair · started 10:40 · 1 of 4 done · 240 Peaks". */
+export function runningMeta(job: Job): string {
+  const total = job.progress?.totalUnits ?? 0;
+  const done = job.progress?.processedUnits ?? 0;
+  const parts = [pillarWord(job.pillar), whoWord(job.by, job.byName), `started ${timeOf(job.createdAt)}`];
+  if (job.cancelRequested) parts.push("stopping");
+  else if (total > 0) parts.push(`${done} of ${total} done`);
+  else if (job.progress?.currentLabel) parts.push(job.progress.currentLabel);
+  if (job.peaks) parts.push(peaksWord(job.peaks));
+  return parts.filter(Boolean).join(" · ");
 }

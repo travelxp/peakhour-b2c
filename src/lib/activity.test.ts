@@ -1,43 +1,134 @@
 import { describe, expect, it } from "vitest";
-import { failedJobDetail, isRunning, jobTitle, parsePillarParam, retryHome } from "./activity";
+import type { Job } from "@/hooks/use-jobs";
+import type { ActivityEntryWire } from "@/lib/api/console-home";
+import { canRetry, canStop, costWord, dayLabel, filterRunning, groupByDay, isRunning, jobTitle, matchesSearch, metaLine, parseByParam, parsePillarParam, parseStatusParam, stopCopy, whoWord } from "./activity";
+import { peaksInWindow, tileCounts } from "./activity-tiles";
 
-describe("activity helpers", () => {
-  it("unknown pillar chips read as All", () => {
+const entry = (over: Partial<ActivityEntryWire> = {}): ActivityEntryWire => ({ id: "job:1", kind: "job", pillar: "studio", title: "Finished making your previews", href: "/dashboard/studio", at: "2026-12-01T09:30:00.000Z", outcome: "done", by: "peakhour", ...over });
+const job = (over: Partial<Job> = {}): Job => ({ _id: "j1", kind: "creative_previews", status: "running", cancelRequested: false, createdAt: "2026-12-01T10:40:00.000Z", pillar: "studio", by: "person", byName: "Meera Nair", ...over });
+
+describe("filters read from the address", () => {
+  it("anything unknown is the default", () => {
     expect(parsePillarParam("growth")).toBe("growth");
     expect(parsePillarParam("nope")).toBe("all");
-    expect(parsePillarParam(null)).toBe("all");
+    expect(parseStatusParam("cancelled")).toBe("cancelled");
+    expect(parseStatusParam("zzz")).toBe("any");
+    expect(parseByParam("person")).toBe("person");
+    expect(parseByParam(null)).toBe("anyone");
   });
-  it("names a job by its own name, else its kind", () => {
-    expect(jobTitle({ displayName: "Sync", kind: "x" })).toBe("Sync");
-    expect(jobTitle({ kind: "tag_drafts" })).toBe("Tagging batch");
-    expect(jobTitle({ kind: "some_new_kind" })).toBe("Some New Kind");
+});
+
+describe("who and what it cost", () => {
+  it("names the person, else the team, else Peakhour", () => {
+    expect(whoWord("person", "Tara Sebastian")).toBe("Tara Sebastian");
+    expect(whoWord("person", undefined)).toBe("Your team");
+    expect(whoWord("peakhour", undefined)).toBe("Peakhour");
+    expect(whoWord(undefined, undefined)).toBeUndefined(); // an author the api could not read is never guessed
   });
-  it("running means pending or running", () => {
+  it("free, charged, not charged, and nothing when the api does not know", () => {
+    expect(costWord({ outcome: "done", peaks: 0 })).toBe("free");
+    expect(costWord({ outcome: "done", peaks: 120 })).toBe("120 Peaks");
+    expect(costWord({ outcome: "failed", peaks: undefined })).toBe("not charged");
+    expect(costWord({ outcome: "failed", peaks: 0 })).toBe("not charged");
+    expect(costWord({ outcome: "done", peaks: undefined })).toBeUndefined();
+  });
+  it("a stopped job says it was charged in full", () => {
+    expect(costWord({ outcome: "cancelled", peaks: 60 })).toBe("60 Peaks, charged in full as shown when stopping");
+  });
+  it("a row with no known author names nobody", () => {
+    expect(metaLine(entry({ by: undefined, peaks: 0 }))).toMatch(/^Studio · \d\d:\d\d · free$/);
+  });
+  it("the grey line reads pillar, who, time, cost", () => {
+    const line = metaLine(entry({ peaks: 150, by: "person", byName: "Meera Nair" }));
+    expect(line).toMatch(/^Studio · Meera Nair · \d\d:\d\d · 150 Peaks$/);
+    expect(metaLine(entry({ outcome: "cancelled", stoppedByName: "Tara Sebastian", peaks: 60 }))).toContain("stopped by Tara Sebastian");
+  });
+});
+
+describe("the Stop box", () => {
+  it("says stopping costs no extra Peaks but the job's Peaks are charged either way", () => {
+    expect(stopCopy({ peaks: 120 }).cost).toBe("No extra Peaks for stopping, but the 120 Peaks for this job are charged whether it is stopped or finishes.");
+    expect(stopCopy({ peaks: 120 }).what).toContain("already done is kept");
+  });
+  it("does not state a price it does not have", () => {
+    expect(stopCopy({}).cost).toBe("No extra Peaks for stopping.");
+    expect(stopCopy({ peaks: 0 }).cost).not.toMatch(/charged whether/);
+  });
+});
+
+describe("who may press what", () => {
+  it("viewers press nothing; editors stop their team's work; owners and admins stop anything", () => {
+    expect(canStop("viewer", { by: "person" })).toBe(false);
+    expect(canStop("editor", { by: "person" })).toBe(true);
+    expect(canStop("editor", { by: "peakhour" })).toBe(false);
+    expect(canStop("admin", { by: "peakhour" })).toBe(true);
+    expect(canStop("owner", { by: "peakhour" })).toBe(true);
+    expect(canStop(undefined, { by: "person" })).toBe(false);
+    expect([canRetry("viewer"), canRetry("editor"), canRetry("admin"), canRetry(undefined)]).toEqual([false, true, true, false]);
+  });
+});
+
+describe("running now follows the filters", () => {
+  const jobs = [job(), job({ _id: "j2", pillar: "content", by: "peakhour" })];
+  it("keeps every running job on the default filters", () => {
+    expect(filterRunning(jobs, { pillar: "all", status: "any", by: "anyone" })).toHaveLength(2);
+    expect(filterRunning(jobs, { pillar: "all", status: "running", by: "anyone" })).toHaveLength(2);
+  });
+  it("routine upkeep is never shown as work that is running", () => {
+    expect(filterRunning([job({ _id: "r", routine: true })], { pillar: "all", status: "any", by: "anyone" })).toEqual([]);
+  });
+  it("cuts by pillar and by who", () => {
+    expect(filterRunning(jobs, { pillar: "content", status: "any", by: "anyone" }).map((j) => j._id)).toEqual(["j2"]);
+    expect(filterRunning(jobs, { pillar: "all", status: "any", by: "person" }).map((j) => j._id)).toEqual(["j1"]);
+  });
+  it("a finished-work status hides the card", () => {
+    for (const s of ["done", "failed", "cancelled"] as const) expect(filterRunning(jobs, { pillar: "all", status: s, by: "anyone" })).toEqual([]);
+  });
+  it("running means pending or running; a job is named by its own name else its kind", () => {
     expect(isRunning({ status: "pending" })).toBe(true);
     expect(isRunning({ status: "done" })).toBe(false);
+    expect(jobTitle({ displayName: "Sync", kind: "x" })).toBe("Sync");
+    expect(jobTitle({ kind: "some_new_kind" })).toBe("Some New Kind");
   });
-  it("Try again points at where the work is run, and is absent for an unknown kind", () => {
-    expect(retryHome({ kind: "beehiiv_sync_full" })?.href).toBe("/dashboard/content/beehiiv");
-    expect(retryHome({ kind: "x", creativeId: "abc" })?.href).toBe("/dashboard/studio");
-    expect(retryHome({ kind: "mystery" })).toBeNull();
+});
+
+describe("days", () => {
+  const now = new Date(2026, 11, 1, 12, 0, 0);
+  it("Today, Yesterday, then the plain date", () => {
+    expect(dayLabel(new Date(2026, 11, 1, 9).toISOString(), now)).toMatch(/^Today · Tue 1 Dec$/);
+    expect(dayLabel(new Date(2026, 10, 30, 9).toISOString(), now)).toMatch(/^Yesterday · Mon 30 Nov$/);
+    expect(dayLabel(new Date(2026, 10, 29, 9).toISOString(), now)).toBe("Sun 29 Nov");
   });
-  it("an older api that gives no charge never has one claimed for it", () => {
-    const d = failedJobDetail({ kind: "mystery" });
-    expect(d.charged).toMatch(/not shown here yet/);
-    expect(d.retry).toBeNull();
-    expect(d.retryNow).toBe(false);
+  it("groups newest-first entries under their day, in order", () => {
+    const g = groupByDay([{ at: new Date(2026, 11, 1, 10).toISOString() }, { at: new Date(2026, 11, 1, 9).toISOString() }, { at: new Date(2026, 10, 30, 18).toISOString() }], now);
+    expect(g.map((d) => [d.label.split(" · ")[0], d.items.length])).toEqual([["Today", 2], ["Yesterday", 1]]);
   });
-  it("a failed job shows the api's reason and charge, and a real retry when the api can run it again", () => {
-    const d = failedJobDetail({ kind: "content_analyse", failureReason: "It took too long and was stopped.", chargedPeaks: 0, retryable: true });
-    expect(d.what).toBe("It took too long and was stopped.");
-    expect(d.charged).toBe("You were not charged.");
-    expect(d.retryNow).toBe(true);
-    expect(d.retry).toBeNull();
+});
+
+describe("search", () => {
+  it("every word must match the title, meta, name or pillar", () => {
+    const e = entry({ title: "Finished making your previews", byName: "Meera Nair" });
+    expect(matchesSearch(e, "")).toBe(true);
+    expect(matchesSearch(e, "previews meera")).toBe(true);
+    expect(matchesSearch(e, "studio")).toBe(true);
+    expect(matchesSearch(e, "previews tara")).toBe(false);
   });
-  it("a charge is stated in Peaks; a job the api cannot run again falls back to where it is started", () => {
-    const d = failedJobDetail({ kind: "beehiiv_sync_full", chargedPeaks: 1500, retryable: false });
-    expect(d.charged).toBe("You were charged 1,500 Peaks.");
-    expect(d.retryNow).toBe(false);
-    expect(d.retry?.href).toBe("/dashboard/content/beehiiv");
+});
+
+describe("the four tiles", () => {
+  it("count posts, chats, and prices and budgets changed from the summary rows", () => {
+    const rows = [
+      { id: "summary:content:published", count: 18, pillar: "content" as const },
+      { id: "summary:inbox:resolved", count: 255, pillar: "inbox" as const },
+      { id: "summary:commerce:action", count: 14, pillar: "commerce" as const },
+      { id: "summary:growth:rebalance", count: 4, pillar: "growth" as const },
+      { id: "summary:presence:review_reply", count: 9, pillar: "presence" as const },
+    ];
+    expect(tileCounts(rows)).toEqual({ posts: 18, chats: 255, changes: 18 });
+    expect(tileCounts([])).toEqual({ posts: 0, chats: 0, changes: 0 });
+  });
+  it("Peaks spent adds the days inside the window and rounds to the nearest 5", () => {
+    const days = [{ date: "2026-11-30", peaks: 100 }, { date: "2026-12-01", peaks: 62 }, { date: "2026-12-02", peaks: 31 }, { date: "2026-12-10", peaks: 999 }];
+    expect(peaksInWindow(days, "2026-11-30", "2026-12-02")).toBe(195);
   });
 });

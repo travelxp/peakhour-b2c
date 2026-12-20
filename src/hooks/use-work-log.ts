@@ -39,7 +39,7 @@ export interface WorkLog {
 /** Rows per page: Home and the pillar homes show one page; Activity pages on. */
 export const WORK_LOG_PAGE = 25;
 
-const SOURCE_WORDS: Record<WorkLogKindWire, string> = {
+const SOURCE_WORDS: Partial<Record<WorkLogKindWire, string>> = {
   job: "finished and failed jobs",
   ledger: "requests from your team",
   published: "published posts",
