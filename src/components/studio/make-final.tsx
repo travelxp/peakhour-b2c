@@ -16,7 +16,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useFinalQuote, useMakeFinals, useShortlist, useStudioAbilities } from "@/hooks/use-studio-flow";
 import { useStudioAvailability } from "@/hooks/use-studio";
 import type { ShortlistItem } from "@/lib/api/creative-studio";
-import { shownPeaks } from "@/lib/pricing";
+import { shownPeaks } from "@/lib/studio-peaks";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import {
   affordableUnits,

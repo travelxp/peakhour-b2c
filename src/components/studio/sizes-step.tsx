@@ -9,7 +9,7 @@ import { EmptyState } from "@/components/molecules/empty-state";
 import { Plug } from "lucide-react";
 import { QuoteBlock, type QuoteBlockState } from "@/components/studio/studio-quote";
 import { RefusalNote } from "@/components/studio/refusal-note";
-import { shownPeaks } from "@/lib/pricing";
+import { shownPeaks } from "@/lib/studio-peaks";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import type { StudioRefusal } from "@/lib/studio-flow";
 import { channelLabel, isTickable, type SizeRowModel, type StudioChannel } from "@/lib/studio-publish";

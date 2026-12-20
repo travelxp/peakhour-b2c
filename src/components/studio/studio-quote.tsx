@@ -9,7 +9,8 @@ import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitl
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useCreditsBalance, isNoPlan } from "@/hooks/use-credits";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { formatPeaks, shownPeaks } from "@/lib/pricing";
+import { formatPeaks } from "@/lib/pricing";
+import { shownPeaks } from "@/lib/studio-peaks";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { cn } from "@/lib/utils";
 

@@ -11,7 +11,7 @@ import { PreviewImage, ReadabilityHint } from "@/components/studio/preview-card"
 import { RefusalNote } from "@/components/studio/refusal-note";
 import { useIsMobile } from "@/hooks/use-mobile";
 import type { PreviewView, Swatch, TweakOp } from "@/lib/api/creative-studio";
-import { shownPeaks } from "@/lib/pricing";
+import { shownPeaks } from "@/lib/studio-peaks";
 import { WORDING_MAX, wordingOp, type StudioRefusal } from "@/lib/studio-flow";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { cn } from "@/lib/utils";

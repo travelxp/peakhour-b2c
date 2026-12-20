@@ -17,7 +17,7 @@ import { ApiError } from "@/lib/api";
 import { creativeApi } from "@/lib/api/creative";
 import { LIBRARY_KEYS } from "@/hooks/use-studio-library";
 import type { CreativeView, FinalRow, PreviewView } from "@/lib/api/creative-studio";
-import { shownPeaks } from "@/lib/pricing";
+import { shownPeaks } from "@/lib/studio-peaks";
 import { STUDIO_ROUTES } from "@/lib/studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { isActionable } from "@/lib/studio-flow";

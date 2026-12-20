@@ -45,7 +45,7 @@ import {
   type BatchFilter,
   type GridKey,
 } from "@/lib/studio-batch";
-import { shownPeaks } from "@/lib/pricing";
+import { shownPeaks } from "@/lib/studio-peaks";
 import { MAX_FINALS_PER_PRESS, receiptsOf, studioRefusal } from "@/lib/studio-flow";
 import { STUDIO_ROUTES } from "@/lib/studio";
 import { exportBatchApprovals } from "@/lib/studio-export";

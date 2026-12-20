@@ -1,6 +1,7 @@
 import { ApiError } from "@/lib/api";
 import { NO_PLAN_COPY } from "@/lib/no-plan";
-import { formatPeaks, shownPeaks } from "@/lib/pricing";
+import { formatPeaks } from "@/lib/pricing";
+import { shownPeaks } from "@/lib/studio-peaks";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import type { KitColor } from "@/lib/api/brand-kit";
 import type {
