@@ -96,7 +96,10 @@ export function xPostingErrorMessage(err: unknown): string {
 // price in front of them. The price is the api's (the rate card), never typed here.
 
 export interface XOutsidePostsStatus {
+  /** True only for an ACTIVE X login (the one the switch can be turned on for). */
   connected: boolean;
+  /** The only X login is expired or needs signing in again: show "Reconnect X" instead of the switch. */
+  needsReconnect?: boolean;
   enabled: boolean;
   /** Peaks for each `postsPerUnit` posts X returns; null = no price row, so it cannot be turned on. */
   peaksPerUnit: number | null;
@@ -111,6 +114,8 @@ export const X_OUTSIDE_COPY = {
   confirmTitle: "Turn on reading your X posts?",
   noPrice: "The price of reading your X posts is not set yet, so it cannot be turned on.",
   connectFirst: "Connect your X account first.",
+  reconnect: "Reconnect X",
+  reconnectHelp: "Your X login needs signing in again before this can be turned on.",
   loadFailed: "This setting could not be loaded.",
   refreshFailed: "Saved. We could not check it again just now; reload to confirm.",
   yes: "Yes",

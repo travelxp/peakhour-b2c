@@ -44,6 +44,26 @@ const dialog = () => document.body.querySelector<HTMLElement>('[data-testid="x-o
 const button = (label: string) => [...document.body.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === label);
 const click = async (el: HTMLElement | undefined) => { await act(async () => { el!.click(); }); await settle(); };
 
+describe("round 23: a stale X login is told to reconnect, not shown a switch that would be refused", () => {
+  it("needsReconnect shows the Reconnect X link and no switch; a stale login that is ON still shows the switch so it can be turned off", async () => {
+    await mount(status({ connected: false, needsReconnect: true }));
+    expect(host.querySelector('[data-testid="x-outside-reconnect"]')!.textContent).toContain("Reconnect X");
+    expect(host.querySelector('[data-testid="x-outside-reconnect"] a')!.getAttribute("href")).toBe("/dashboard/integrations");
+    expect(sw()).toBeNull();
+    expect(host.textContent).not.toContain("Connect your X account first.");
+    act(() => root.unmount());
+    host.remove();
+    await mount(status({ connected: false, needsReconnect: true, enabled: true }));
+    expect(host.querySelector('[data-testid="x-outside-reconnect"]')).not.toBeNull();
+    expect(sw().getAttribute("aria-checked")).toBe("true");
+  });
+  it("an active login shows no reconnect link", async () => {
+    await mount(status());
+    expect(host.querySelector('[data-testid="x-outside-reconnect"]')).toBeNull();
+    expect(sw()).not.toBeNull();
+  });
+});
+
 describe("the X outside-posts card", () => {
   it("starts off and shows the api's price", async () => {
     await mount(status());

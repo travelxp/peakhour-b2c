@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
@@ -46,7 +47,15 @@ export function XOutsidePostsCardView({ status, busy, error, confirming, onToggl
         <CardDescription>{X_OUTSIDE_COPY.intro}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
-        {!status.connected ? <p className="text-sm text-muted-foreground">{X_OUTSIDE_COPY.connectFirst}</p> : null}
+        {!status.connected && !status.needsReconnect ? <p className="text-sm text-muted-foreground">{X_OUTSIDE_COPY.connectFirst}</p> : null}
+        {status.needsReconnect ? (
+          <div className="flex flex-wrap items-center justify-between gap-2" data-testid="x-outside-reconnect">
+            <p className="text-sm text-muted-foreground">{X_OUTSIDE_COPY.reconnectHelp}</p>
+            <Button asChild size="sm" variant="outline">
+              <Link href="/dashboard/integrations">{X_OUTSIDE_COPY.reconnect}</Link>
+            </Button>
+          </div>
+        ) : null}
         {status.connected || status.enabled ? (
           <>
             {rate ? (
