@@ -125,8 +125,11 @@ export function NewCollectionButton() {
 export function FilesView({ abilities }: { abilities: { canEdit: boolean; isAdmin: boolean } }) {
   const qc = useQueryClient();
   // `?filter=studio` (the old Studio Library address, and "Made in Studio, in Drive") opens the list narrowed to what Peakhour made.
-  const startsInStudio = useSearchParams()?.get("filter") === "studio";
-  const [filters, setFilters] = useState<FilesFilters>(startsInStudio ? { ...NO_FILTERS, madeIn: "studio" } : NO_FILTERS);
+  // `?sort=largest` ("See them in Files" on Clean up's big-files tip) opens the list with the biggest files first.
+  const params = useSearchParams();
+  const startsInStudio = params?.get("filter") === "studio";
+  const startsLargest = params?.get("sort") === "largest";
+  const [filters, setFilters] = useState<FilesFilters>({ ...NO_FILTERS, ...(startsInStudio ? { madeIn: "studio" as const } : {}), ...(startsLargest ? { sort: "largest" as const } : {}) });
   const [typed, setTyped] = useState("");
   const q = useDebounced(typed, 300);
   const effective = useMemo(() => ({ ...filters, q }), [filters, q]);

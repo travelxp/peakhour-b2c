@@ -83,7 +83,7 @@ describe("the draft and what it saves", () => {
   it("a save carries every section, so a section the person emptied is cleared", () => {
     const saved = draftFromView(view({ colors: [{ hex: "#112233", role: "primary" }], logos: [logo("a")] }));
     const emptied = { ...saved, logos: [] };
-    expect(payloadFromDraft(emptied)).toEqual({ logos: [], colors: [{ hex: "#112233", role: "primary" }], fonts: [], guidelineMediaIds: [] });
+    expect(payloadFromDraft(emptied)).toEqual({ logos: [], colors: [{ hex: "#112233", role: "primary" }], fonts: [], guidelineMediaIds: [], rules: [] });
   });
 
   it("a save carries ids and roles only, never the urls the page drew from", () => {
@@ -93,6 +93,7 @@ describe("the draft and what it saves", () => {
       colors: [],
       fonts: [{ mediaId: "f", role: "heading", family: "Fraunces" }],
       guidelineMediaIds: ["g"],
+      rules: [],
     });
   });
 
@@ -413,5 +414,40 @@ describe("editing the Brand Voice", () => {
     expect(voiceChanges({ ...saved, vocabulary: "a\nb\nc" }, saved)).toEqual({ vocabulary: ["a", "b", "c"] });
     expect(voiceChanges({ ...saved, avoidTerms: "" }, saved)).toEqual({ avoidTerms: [] }); // emptied is a clear, and it is sent
     expect(voiceChanges({ ...saved, tone: "x".repeat(VOICE_LIMITS.tone + 1) }, saved)).toBeUndefined();
+  });
+});
+
+describe("Brand rules and the save confirm", () => {
+  it("a rule is trimmed, refused when short, long, repeated or past twelve", async () => {
+    const m = await import("./brand-kit");
+    const d = m.draftFromView(null);
+    const ok = m.addRule(d, "  Never   use   red  ");
+    expect(ok).toMatchObject({ ok: true });
+    if (!ok.ok) return;
+    expect(ok.draft.rules).toEqual(["Never use red"]);
+    expect(m.addRule(ok.draft, "never use RED").ok).toBe(false);
+    expect(m.addRule(d, "ab").ok).toBe(false);
+    expect(m.addRule(d, "x".repeat(201)).ok).toBe(false);
+    const full = { ...d, rules: Array.from({ length: 12 }, (_, i) => `rule number ${i}`) };
+    expect(m.addRule(full, "one more rule").ok).toBe(false);
+  });
+
+  it("a missing dark logo is only said when there is a logo and none is for dark", async () => {
+    const m = await import("./brand-kit");
+    expect(m.missingDarkLogo(m.draftFromView(null))).toBe(false);
+    expect(m.missingDarkLogo(m.draftFromView(view({ logos: [logo("a")] })))).toBe(true);
+    expect(m.missingDarkLogo(m.draftFromView(view({ logos: [logo("a"), logo("b", { form: "dark" })] })))).toBe(false);
+  });
+
+  it("the confirm lists what changed and who it reaches", async () => {
+    const m = await import("./brand-kit");
+    const saved = m.draftFromView(view({ logos: [logo("a")] }));
+    const draft = { ...saved, logos: [], rules: ["Never use red"] };
+    const changes = m.kitChanges(draft, saved);
+    expect(changes.join(" ")).toContain("1 logo removed");
+    expect(m.saveSummary(["a", "b"], "Kochi")).toBe("2 changes: a; b. It changes the kit for Kochi.");
+    expect(m.savedFor("business", "Kochi", [])).toBe("Kochi");
+    expect(m.savedFor("org", "", ["Kochi", "Pune", "Goa"])).toBe("every business, Kochi, Pune and Goa");
+    expect(m.savedFor("org", "", ["Kochi"])).toBe("every business");
   });
 });

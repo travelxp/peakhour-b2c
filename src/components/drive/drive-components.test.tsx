@@ -26,7 +26,7 @@ const { listState } = await import("./files-view");
 
 const NOW = new Date("2026-11-04T12:00:00.000Z");
 const minutesAgo = (m: number) => new Date(NOW.getTime() - m * 60_000).toISOString();
-const flat = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+const flat = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ");
 
 function file(over: Partial<MediaItem> = {}): MediaItem {
   return {
@@ -253,154 +253,258 @@ describe("the file panel", () => {
   });
 });
 
+const GB = 1024 ** 3;
 const groups = (over: Partial<CleanupGroup>[] = []): CleanupGroup[] => {
   const base: CleanupGroup[] = [
-    { kind: "duplicate_content_hash", count: 6, reclaimableBytes: 0.31 * 1024 ** 3, trashable: true },
-    { kind: "orphan_generated", count: 16, reclaimableBytes: 0.74 * 1024 ** 3, trashable: true },
-    { kind: "unused_90d", count: 9, reclaimableBytes: 0.62 * 1024 ** 3, trashable: true },
-    { kind: "large_5mb_plus", count: 2, reclaimableBytes: 0.23 * 1024 ** 3, trashable: false },
+    { kind: "duplicate_content_hash", count: 18, reclaimableBytes: 1.9 * GB, trashable: true },
+    { kind: "orphan_generated", count: 15, reclaimableBytes: 0.3 * GB, trashable: true },
+    { kind: "unused_90d", count: 9, reclaimableBytes: 0.9 * GB, trashable: true },
+    { kind: "large_5mb_plus", count: 12, reclaimableBytes: 2.4 * GB, trashable: false },
   ];
   return base.map((g, i) => ({ ...g, ...(over[i] ?? {}) }));
 };
-const panel = (g: CleanupGroup[], chosen: string[], over: Partial<Parameters<typeof CleanupPanel>[0]> = {}) =>
-  renderToStaticMarkup(<CleanupPanel groups={g} capped={false} chosen={new Set(chosen as never)} onToggle={() => {}} onMove={() => {}} moving={false} {...over} />);
+const usage = (over: Partial<StorageUsage> = {}): StorageUsage => ({
+  totalBytes: 34.2 * GB,
+  softDeletedBytes: 0.6 * GB,
+  fileCount: 1286,
+  limitBytes: 50 * GB,
+  limitGb: 50,
+  gbUsed: 34.2,
+  percentUsed: 68.4,
+  source: "plan",
+  pool: { planGb: 50, packGb: 0, overrideGb: null, holdings: [{ planKey: "suite", planName: "Suite", trial: false, gb: 50 }] },
+  perBusiness: [],
+  byKind: { video: { bytes: 21.6 * GB, fileCount: 88 }, image: { bytes: 9.8 * GB, fileCount: 914 }, document: { bytes: 2.1 * GB, fileCount: 284 }, font: { bytes: 0.7 * GB, fileCount: 4 } },
+  paused: false,
+  packs: [],
+  canBuyPacks: true,
+  catalog: [{ gb: 5, peaksPerMonth: 750 }, { gb: 10, peaksPerMonth: 1500 }, { gb: 25, peaksPerMonth: 3750 }],
+  ...over,
+});
+const all = ["duplicate_content_hash", "orphan_generated", "unused_90d"] as const;
+const panel = (g: CleanupGroup[], chosen: readonly string[], over: Partial<Parameters<typeof CleanupPanel>[0]> = {}) =>
+  renderToStaticMarkup(<CleanupPanel groups={g} capped={false} chosen={new Set(chosen as never)} canEdit moving={false} result={null} usage={usage()} onToggle={() => {}} {...over} />);
 
-describe("Smart Cleanup", () => {
-  const all = ["duplicate_content_hash", "orphan_generated", "unused_90d"];
-
-  it("totals only what is chosen and can be moved, and the button says Trash, never delete", () => {
-    const html = panel(groups(), all);
-    const text = flat(html);
-    expect(text).toContain("You can free 1.67 GB");
-    expect(text).toContain("Move 31 files to Trash");
+describe("Clean up", () => {
+  it("totals only what is chosen and can be moved, in Trash words, never delete", () => {
+    const text = flat(panel(groups(), all));
+    expect(text).toContain("You can free 3.1 GB");
+    expect(text).toContain("42 files nobody is using");
     expect(text).not.toMatch(/delet/i);
-    expect(text).toContain("Files in use, or ever published, are never listed here.");
-    expect(text).toContain("30 days");
-    // unchecking a group takes it out of the total
-    expect(flat(panel(groups(), ["orphan_generated"]))).toContain("Move 16 files to Trash");
-    expect(flat(panel(groups(), ["orphan_generated"]))).toContain("You can free 0.74 GB");
-    // large files are advice: even if somehow chosen they add nothing to the total
-    expect(flat(panel(groups(), [...all, "large_5mb_plus"]))).toContain("Move 31 files to Trash");
+    expect(text).toContain("Files in use, or ever published, are never listed.");
+    expect(text).toContain("Trash for 30 days");
+    // unchecking a group takes it out of the total; the big files add nothing even if chosen
+    expect(flat(panel(groups(), ["orphan_generated"]))).toContain("You can free 0.3 GB");
+    expect(flat(panel(groups(), [...all, "large_5mb_plus"]))).toContain("You can free 3.1 GB");
   });
 
-  it("shows each group with its size, and large files as advice with no box to tick", () => {
+  it("names each group as the design does, with its size, and the previews group is not called AI drafts", () => {
     const html = panel(groups(), all);
     const text = flat(html);
-    for (const t of ["Exact duplicates", "AI drafts never used", "Unused for 90 days", "Large files worth shrinking"]) expect(text).toContain(t);
-    expect(text).toContain("0.31 GB");
-    expect(text).toContain("0.23 GB");
-    expect(text).toContain("Nothing is removed for this");
-    // three boxes, none for the large files
+    for (const t of ["Exact copies", "Studio previews nobody picked", "Not used for 90 days", "1.9 GB", "Hearted ones are not here."]) expect(text).toContain(t);
+    expect(text).not.toContain("AI drafts");
     expect(html.match(/role="checkbox"/g)).toHaveLength(3);
-    expect(html).not.toContain('aria-label="Large files worth shrinking"');
   });
 
-  it("a group with nothing in it is not listed, and the button cannot be pressed with nothing chosen", () => {
-    const g = groups([{ count: 0, reclaimableBytes: 0 }]);
-    expect(flat(panel(g, all))).not.toContain("Exact duplicates");
-    expect(panel(groups(), [])).toMatch(/<button[^>]*\sdisabled=""[^>]*>\s*Move 0 files to Trash/);
+  it("the big files are a tip that moves nothing: no box, no count in the total, a link to Files with the biggest first", () => {
+    const html = panel(groups(), all);
+    const text = flat(html);
+    expect(text).toContain("Big files worth making smaller");
+    expect(text).toContain("only a tip");
+    expect(text).toContain("12 files over 5 MB");
+    expect(text).toContain("could save about 2.4 GB");
+    expect(text).toContain("We never remove these for you.");
+    expect(html).toContain('href="/dashboard/drive?sort=largest"');
+    expect(html).not.toContain('aria-label="Big files worth making smaller" role="checkbox"');
   });
 
-  it("with nothing to tidy up it says so, and never offers a move", () => {
+  it("says what the storage will be afterwards, and links to Storage", () => {
+    const html = panel(groups(), all);
+    const text = flat(html);
+    expect(text).toContain("After this clean up");
+    expect(text).toContain("31.1 GB of 50.0 GB");
+    expect(text).toContain("Now 34.2 GB. Enough room that you don't need to add space.");
+    expect(html).toContain('href="/dashboard/drive?tab=storage"');
+    // no storage figures: the rest of the page still draws, and says so
+    expect(flat(panel(groups(), all, { usage: null }))).toContain("Your storage figures are not available right now.");
+  });
+
+  it("a result stays on the page after moving, with the way to Trash; a partial move says what was left", () => {
+    const done = panel(groups(), all, { result: { kind: "done", text: "42 files moved to Trash. 3.1 GB freed." } });
+    expect(flat(done)).toContain("42 files moved to Trash. 3.1 GB freed.");
+    expect(done).toContain('href="/dashboard/drive?tab=trash"');
+    const part = flat(panel(groups(), all, { result: { kind: "partial", text: "40 files moved. 2 were left because they are in use now." } }));
+    expect(part).toContain("2 were left because they are in use now.");
+    const failed = panel(groups(), all, { result: { kind: "error", text: "Nothing was moved. Something went wrong on our side." } });
+    expect(failed).toContain('role="alert"');
+    expect(failed).not.toContain("Open Trash");
+  });
+
+  it("nothing to tidy up says so with a way back; it never offers a move", () => {
     const empty = groups().map((g) => ({ ...g, count: 0, reclaimableBytes: 0 }));
     const html = panel(empty, []);
-    expect(flat(html)).toContain("Nothing to tidy up right now");
+    expect(flat(html)).toContain("Nothing to tidy up");
+    expect(flat(html)).toContain("We look again every week");
+    expect(html).toContain('href="/dashboard/drive"');
     expect(flat(html)).not.toContain("to Trash");
   });
 
-  it("while moving, the button says so and is disabled", () => {
-    expect(panel(groups(), all, { moving: true })).toMatch(/<button[^>]*\sdisabled=""[^>]*>\s*Moving…/);
+  it("a viewer can look but not tick, and is told to ask an editor", () => {
+    const html = panel(groups(), all, { canEdit: false });
+    expect(flat(html)).toContain("You can look, not move files. Ask an editor to clean up.");
+    expect(html).toMatch(/role="checkbox"[^>]*disabled/);
   });
 
-  it("says when there are more files than it lists", () => {
-    expect(flat(panel(groups(), all, { capped: true }))).toContain("more files to review than this page lists");
+  it("says when there is more than one go can move", () => {
+    expect(flat(panel(groups(), all, { capped: true }))).toContain("There is more than one go can move. Move these first, then look again.");
   });
 });
 
 describe("Trash", () => {
-  const trashed = (over: Partial<MediaItem> = {}) => file({ id: "t1", name: "Old homepage banner.jpg", sizeBytes: 1_258_291, deletedAt: minutesAgo(60), hardDeleteAfter: new Date(NOW.getTime() + 24 * 86_400_000 - 3_600_000).toISOString(), ...over });
-  const list = (items: MediaItem[], canRestore: (i: MediaItem) => boolean = () => true) => renderToStaticMarkup(<TrashList items={items} now={NOW} canRestore={canRestore} restoringId={null} onRestore={() => {}} />);
+  const DAY = 86_400_000;
+  const trashed = (days: number, over: Partial<MediaItem> = {}) => file({ id: `t${days}${over.name ?? ""}`, name: `File ${days}.jpg`, sizeBytes: 5_452_595, deletedAt: minutesAgo(60), hardDeleteAfter: new Date(NOW.getTime() + days * DAY - 3_600_000).toISOString(), ...over });
+  const list = (items: MediaItem[], over: Partial<Parameters<typeof TrashList>[0]> = {}) =>
+    renderToStaticMarkup(<TrashList items={items} now={NOW} canRestore={() => true} restoringId={null} failures={{}} onRestore={() => {}} {...over} />);
 
-  it("says how many days are left, the size, and offers Restore", () => {
-    const text = flat(list([trashed()]));
-    expect(text).toContain("Old homepage banner.jpg");
-    expect(text).toContain("1.2 MB");
+  it("puts the files leaving within three days first, in their own group, and the rest under Everything else", () => {
+    const html = list([trashed(0, { name: "Last.jpg" }), trashed(2, { name: "Two.jpg" }), trashed(3, { name: "Three.jpg" }), trashed(19, { name: "Reel.mp4" })]);
+    const text = flat(html);
+    expect(text).toContain("Going soon");
+    expect(text).toContain("3 files leave within 3 days");
+    expect(text).toContain("Everything else");
+    expect(text.indexOf("Going soon")).toBeLessThan(text.indexOf("Last.jpg"));
+    expect(text.indexOf("Three.jpg")).toBeLessThan(text.indexOf("Everything else"));
+    expect(text.indexOf("Everything else")).toBeLessThan(text.indexOf("Reel.mp4"));
+  });
+
+  it("says Last day, then days left, and the kind and size; the button is Bring back", () => {
+    const text = flat(list([trashed(0), trashed(2), trashed(1, { name: "One.jpg" }), trashed(24, { name: "Far.jpg" })]));
+    expect(text).toContain("Last day");
+    expect(text).toContain("2 days left");
+    expect(text).toContain("1 day left");
     expect(text).toContain("24 days left");
-    expect(text).toContain("Restore");
-    expect(text).toContain("do not count against your storage");
-  });
-
-  it("counts the last day, and the day it goes", () => {
-    expect(flat(list([trashed({ hardDeleteAfter: new Date(NOW.getTime() + 3_600_000).toISOString() })]))).toContain("1 day left");
-    expect(flat(list([trashed({ hardDeleteAfter: new Date(NOW.getTime() - 1000).toISOString() })]))).toContain("Removed for good today");
-  });
-
-  it("offers no Restore to someone who cannot restore that file (a shared file for an editor)", () => {
-    const text = flat(list([trashed({ shared: true })], (i) => !i.shared));
+    expect(text).toContain("Image · 5.2 MB");
+    expect(text).toContain("Bring back");
     expect(text).not.toContain("Restore");
-    expect(text).toContain("Old homepage banner.jpg");
   });
 
-  it("an empty Trash says so", () => {
-    expect(flat(list([]))).toContain("Trash is empty.");
+  it("no one-group page: with nothing leaving soon there is no Going soon", () => {
+    const text = flat(list([trashed(10), trashed(20, { name: "B.jpg" })]));
+    expect(text).not.toContain("Going soon");
+    expect(text).toContain("In Trash");
+  });
+
+  it("a shared file is not offered to someone who cannot bring it back, and the page says an admin can", () => {
+    const html = list([trashed(10, { shared: true, name: "Diwali banner.png" })], { canRestore: () => false });
+    expect(html).not.toContain("Bring back");
+    expect(flat(html)).toContain("shared with your other businesses");
+    expect(flat(html)).toContain("An admin can bring it back");
+  });
+
+  it("each refused file says why and what to do, under that file", () => {
+    const item = trashed(10, { name: "Hamper reel.mp4", kind: "video", sizeBytes: 210 * 1024 ** 2 });
+    const space = list([item], { failures: { [item.id]: { kind: "space", needBytes: 210 * 1024 ** 2, text: "Not enough space to bring this back. It needs 210 MB more." } } });
+    expect(flat(space)).toContain("Not enough space to bring this back. It needs 210 MB more.");
+    expect(space).toContain('href="/dashboard/drive?tab=storage"');
+    expect(space).toContain('role="alert"');
+    const version = list([item], { failures: { [item.id]: { kind: "version", text: "This is an earlier version of another file. Bring it back from that file's history." } } });
+    expect(flat(version)).toContain("earlier version of another file");
+    expect(version).toContain("Open Files");
   });
 });
 
-const usage = (over: Partial<StorageUsage> = {}): StorageUsage => ({
-  totalBytes: 6.4 * 1024 ** 3,
-  softDeletedBytes: 0.6 * 1024 ** 3,
-  fileCount: 100,
-  limitBytes: 25 * 1024 ** 3,
-  limitGb: 25,
-  gbUsed: 6.4,
-  percentUsed: 25.6,
-  source: "plan",
-  pool: { planGb: 25, packGb: 0, overrideGb: null, holdings: [{ planKey: "suite", planName: "Suite", trial: false, gb: 25 }] },
-  perBusiness: [],
-  byKind: { video: { bytes: 3.6 * 1024 ** 3, fileCount: 4 }, image: { bytes: 2.1 * 1024 ** 3, fileCount: 80 }, document: { bytes: 0.4 * 1024 ** 3, fileCount: 12 }, font: { bytes: 0.3 * 1024 ** 3, fileCount: 4 } },
-  paused: false,
-  packs: [],
-  canBuyPacks: true,
-  catalog: [{ gb: 5, peaksPerMonth: 750 }, { gb: 25, peaksPerMonth: 3750 }],
-  ...over,
-});
-const storage = (u: StorageUsage, cleanupBytes = 1.9 * 1024 ** 3) => renderToStaticMarkup(<StoragePanel usage={u} cleanupBytes={cleanupBytes} />);
+const storage = (u: StorageUsage, over: Partial<Parameters<typeof StoragePanel>[0]> = {}) =>
+  renderToStaticMarkup(<StoragePanel usage={u} cleanup={{ count: 42, bytes: 3.1 * GB }} balance={18_420} noPlan={false} canEdit picked={null} onPick={() => {}} onAdd={() => {}} onRemove={() => {}} problem={null} {...over} />);
 
 describe("Storage", () => {
-  it("says what is used of what is included, by kind, with the Clean up line and its link", () => {
-    const html = storage(usage());
-    const text = flat(html);
-    expect(text).toContain("6.4 GB");
-    expect(text).toContain("of 25 GB");
-    for (const t of ["Videos", "3.60 GB", "Images", "2.10 GB", "Documents", "Fonts"]) expect(text).toContain(t);
-    expect(text).toContain("Clean up can free 1.90 GB");
-    expect(text).toContain("Trash holds 0.60 GB that does not count");
-    expect(html).toContain('href="/dashboard/drive?tab=cleanup"');
-  });
-
-  it("offers the packs and the one Add space button when space can be added", () => {
+  it("answers 'do I need more?': what is left, in photos and videos, and that more is not needed yet", () => {
     const text = flat(storage(usage()));
-    expect(text).toContain("+5 GB");
-    expect(text).toContain("750 Peaks a month");
-    expect(text).toContain("Add space");
+    expect(text).toContain("You have 15.8 GB left");
+    expect(text).toContain("34.2 GB of 50.0 GB used");
+    expect(text).toMatch(/Room for about [\d,]+ more photos or [\d,]+ more videos your usual size\./);
+    expect(text).toContain("You don't need more space yet.");
+    for (const t of ["Videos", "Images", "Documents and fonts"]) expect(text).toContain(t);
   });
 
-  it("offers no purchase while a pack is paused, and says what to do", () => {
-    const html = storage(usage({ paused: true }));
-    expect(html).not.toMatch(/<button[^>]*>\s*Add space/);
-    expect(flat(html)).toContain("Top up your Peaks to add space.");
+  it("offers the free way first: Clean up, with what it can free", () => {
+    const html = storage(usage());
+    expect(flat(html)).toContain("Free up space first");
+    expect(flat(html)).toContain("Clean up can free 3.1 GB: 42 files nobody is using.");
+    expect(html).toContain('href="/dashboard/drive?tab=cleanup"');
+    expect(flat(storage(usage(), { cleanup: { count: 0, bytes: 0 } }))).not.toContain("Free up space first");
   });
 
-  it("an empty Drive draws no bar and does not divide by zero", () => {
+  it("you choose the size before you press: no price button until one is picked, and the price is in Peaks on the button", () => {
+    expect(flat(storage(usage()))).toContain("Choose a size to see what it costs.");
+    expect(storage(usage())).not.toContain("Add 5 GB");
+    const html = storage(usage(), { picked: 10 });
+    const text = flat(html);
+    expect(text).toContain("10 GB more · 60 GB in all · 1,500 Peaks a month");
+    expect(text).toContain("Add 10 GB · 1,500 Peaks a month");
+    expect(text).not.toMatch(/[$₹£€]/);
+    expect(html).toContain('role="radiogroup"');
+    expect(html.match(/role="radio"/g)).toHaveLength(3);
+  });
+
+  it("too few Peaks: it says what is needed and that nothing was charged, and offers no buy button", () => {
+    const html = storage(usage(), { picked: 10, balance: 900 });
+    expect(flat(html)).toContain("You need 1,500 Peaks and have 900. Nothing was charged.");
+    expect(html).toContain('href="/dashboard/peaks"');
+    expect(flat(html)).not.toContain("Add 10 GB · 1,500");
+  });
+
+  it("lists the space added, with its renewal date and Remove…, and a removed one says how long it stays", () => {
+    const packs = [
+      { id: "p1", gb: 10, peaksPerMonth: 1500, boughtAt: "2026-12-02T00:00:00Z", nextChargeAt: "2027-01-02T00:00:00Z", cancelAtPeriodEnd: false, paused: false },
+      { id: "p2", gb: 5, peaksPerMonth: 750, boughtAt: "2026-11-19T00:00:00Z", nextChargeAt: "2026-12-19T00:00:00Z", cancelAtPeriodEnd: true, paused: false },
+    ];
+    const html = storage(usage({ packs }));
+    const text = flat(html);
+    expect(text).toContain("Space you added");
+    expect(text).toContain("1,500 Peaks a month · renews on January 2, 2027");
+    expect(text).toContain("Removed. You keep it until December 19, 2026.");
+    expect(html).toContain('aria-label="Remove 10 GB"');
+    expect(html).not.toContain('aria-label="Remove 5 GB"');
+  });
+
+  it("a pack that could not renew says the added space is paused and sends to Peaks", () => {
+    const packs = [{ id: "p1", gb: 10, peaksPerMonth: 1500, boughtAt: "2026-12-02T00:00:00Z", nextChargeAt: "2027-01-02T00:00:00Z", cancelAtPeriodEnd: false, paused: true }];
+    const html = storage(usage({ paused: true, packs }));
+    expect(flat(html)).toContain("Added space is paused: not enough Peaks to renew. New uploads are stopped; your files stay online.");
+    expect(html).toContain('href="/dashboard/peaks"');
+  });
+
+  it("almost full is said with the Free up space way out", () => {
+    const html = storage(usage({ totalBytes: 46.8 * GB, gbUsed: 46.8, percentUsed: 93.6 }));
+    expect(flat(html)).toContain("Almost full: 46.8 GB of 50.0 GB. New uploads stop at the limit. Your files stay online.");
+    expect(flat(html)).toContain("You are close to the limit.");
+    expect(html).toContain("Free up space");
+  });
+
+  it("no limit: shows what is used and hides Add space", () => {
+    const html = storage(usage({ limitBytes: null, limitGb: null, percentUsed: null, source: "unbounded" }));
+    expect(flat(html)).toContain("No limit on your account.");
+    expect(html).not.toContain('aria-label="Add space"');
+  });
+
+  it("a viewer can look, not add, and sees no Remove", () => {
+    const packs = [{ id: "p1", gb: 10, peaksPerMonth: 1500, boughtAt: "2026-12-02T00:00:00Z", nextChargeAt: "2027-01-02T00:00:00Z", cancelAtPeriodEnd: false, paused: false }];
+    const html = storage(usage({ packs }), { canEdit: false });
+    expect(flat(html)).toContain("You can look, not add space. Ask an editor, admin or the owner.");
+    expect(html).not.toContain("Remove 10 GB");
+  });
+
+  it("a refused add shows its sentence, and a Drive from before the breakdown still draws", () => {
+    expect(storage(usage(), { problem: "We could not confirm whether that went through." })).toContain('role="alert"');
+    const html = storage(usage({ byKind: undefined }));
+    expect(flat(html)).toContain("You have 15.8 GB left");
+    expect(html).not.toContain("NaN");
+  });
+
+  it("an empty Drive does not divide by zero", () => {
     const html = storage(usage({ totalBytes: 0, gbUsed: 0, percentUsed: 0 }));
     expect(html).not.toContain("NaN");
     expect(html).not.toContain('aria-label="Storage by kind of file"');
-  });
-
-  it("a Drive from before the breakdown existed still shows its storage", () => {
-    const html = storage(usage({ byKind: undefined }));
-    expect(flat(html)).toContain("6.4 GB");
-    expect(html).not.toContain("NaN");
   });
 });
 
