@@ -55,6 +55,8 @@ export interface TweakPanelViewProps {
   onOp: (op: TweakOp) => void;
   onColour: (swatch: Swatch) => void;
   announcement?: string;
+  /** The page already shows this picture beside the panel: leave the small copy of it out. */
+  hidePicture?: boolean;
 }
 
 function Group({ label, children }: { label: string; children: React.ReactNode }) {
@@ -165,9 +167,11 @@ export function TweakPanelView(p: TweakPanelViewProps) {
   const options = preview.wordingOptions;
   return (
     <div className="space-y-5" data-slot="studio-tweak">
-      <div className={cn("mx-auto w-40 overflow-hidden rounded-md border transition-opacity motion-reduce:transition-none", p.pending && "opacity-50")} aria-busy={p.pending}>
-        <PreviewImage preview={preview} alt={p.alt} />
-      </div>
+      {!p.hidePicture && (
+        <div className={cn("mx-auto w-40 overflow-hidden rounded-md border transition-opacity motion-reduce:transition-none", p.pending && "opacity-50")} aria-busy={p.pending}>
+          <PreviewImage preview={preview} alt={p.alt} />
+        </div>
+      )}
       <p role="status" aria-live="polite" className="text-center text-sm text-muted-foreground">
         {p.pending ? T.working : (p.announcement ?? "")}
       </p>

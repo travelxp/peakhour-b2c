@@ -435,11 +435,24 @@ export interface BatchView {
   products: number;
   done: number;
   failedProducts: number;
+  /** Absent from an api that predates it. */
+  createdAt?: string;
+  /** The products that did not work, each with the plan that can be tried again. Absent from an api that predates it. */
+  failed?: Array<{ creativeId: string; productTitle: string | null; canRetry: boolean }>;
   creatives: string[];
   previews: BatchPreview[];
 }
 
-export type BatchOp = "approve" | "reject" | "clear";
+/** One line of "Earlier batches". */
+export interface BatchListItem {
+  id: string;
+  status: BatchView["status"];
+  products: number;
+  createdAt: string;
+}
+
+/** "restore" takes a "Not for me" back (the preview comes back unhearted). */
+export type BatchOp = "approve" | "reject" | "clear" | "restore";
 
 export interface BatchActionResult {
   updated: number;
@@ -500,7 +513,7 @@ export const studioApi = {
 
   /**
    * The first press makes the brief's count of previews (3 or 4, sent as `count`); once previews exist one press asks for ONE more and sends
-   * no count (the api refuses a count under 3).
+   * no count (the api refuses a count under 3). For "one more" the count is 1 or 2 ("Make 2 more like this").
    */
   makePreviews: (id: string, count: number | undefined, receipts: PressReceipts) =>
     api.post<PressStarted>(`/v1/creative/${id}/previews`, count === undefined ? undefined : { count }, pressHeaders(receipts)),
@@ -582,6 +595,9 @@ export const studioApi = {
 
   /** S16: the grid's one read (Pro tools). */
   batch: (id: string) => api.get<BatchView>(`/v1/creative/batches/${id}`),
+
+  /** The newest batches of this business, newest first. Free. */
+  batches: (limit = 10) => api.get<{ batches: BatchListItem[] }>(`/v1/creative/batches?limit=${limit}`),
 
   /** S16: approve (the heart), reject ("Not for me") or clear, for many previews in ONE request. Free. */
   batchAction: (id: string, op: BatchOp, previewIds: string[], reasons?: string[]) =>

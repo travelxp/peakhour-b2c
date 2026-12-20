@@ -63,38 +63,55 @@ describe("the batch grid (S16)", () => {
       />,
     );
 
-  it("one tile per product with a heart, a skip and a select box named for the product", () => {
+  it("opens on Waiting: a tile has Approve, Not for me and Open, and a select box named for the product", () => {
     const html = grid(batch([tile("a"), tile("b")]));
     expect(html).toContain('aria-label="Approve Product a"');
     expect(html).toContain('aria-label="Select Product b"');
     expect(html).toContain('aria-label="Not for me: Product a"');
-    expect(html).toContain("Showing 2 of 2");
+    expect(html).toContain('aria-label="Open Product a"');
+    expect(html).toContain('href="/dashboard/studio/c/c-a"');
+    expect(html).toMatch(/aria-pressed="true"[^>]*>Waiting/);
+    expect(html).toContain("Showing 2 of 2 waiting");
   });
 
-  it("quotes the approved ones once, in Peaks, from the api's number, with the help", () => {
-    const html = grid(batch([tile("a", { liked: true, state: "shortlisted" }), tile("b", { liked: true, state: "shortlisted" })]));
+  it("the approved ones are not in Waiting, and the three numbers are over the grid", () => {
+    const html = grid(batch([tile("a"), tile("b", { liked: true, state: "shortlisted" }), tile("c", { lapsed: true })], { failedProducts: 1 }));
+    expect(html).toContain("Waiting for you");
+    expect(html).toContain("of 3 ready");
+    expect(html).toContain("Didn&#x27;t work");
+    expect(html).toContain("Showing 2 of 2 waiting");
+    // the changed one is waiting again, with its own words
+    expect(html).toContain("Changed, approve again");
+    expect(html).not.toContain('aria-label="Select Product b"');
+  });
+
+  it("approving and making finals are two lines: free approve, and a priced Make finals for the approved only", () => {
+    const html = grid(batch([tile("a"), tile("b", { liked: true, state: "shortlisted" }), tile("c", { liked: true, state: "shortlisted" })]));
+    expect(html).toContain("Nothing picked");
+    expect(html).not.toContain("Approving is free");
+    expect(html).toContain("2 approved");
+    expect(html).toContain("Make 2 finals");
+    expect(html).toContain("880 Peaks");
     expect(html).toContain("880 Peaks for 2 finals");
-    expect(html).toContain("Make final for 2 approved");
     expect(html).toContain("Why these sizes?");
     expect(html).not.toMatch(/[₹£$€]/);
   });
 
-  it("has an Export approvals (CSV) button that is free, open to a viewer, and busy while the file is made", () => {
+  it("has Download under Keep a record: free, open to a viewer, busy while the file is made", () => {
     const html = grid(batch([tile("a")]), { canMake: false });
-    expect(html).toContain("Export approvals (CSV)");
-    const button = /<button[^>]*>(?:(?!<\/button>).)*Export approvals \(CSV\)<\/button>/.exec(html)?.[0] ?? "";
-    // the button is there, is not disabled for a viewer, and carries no price
+    expect(html).toContain("Keep a record of who approved what");
+    const button = /<button[^>]*>(?:(?!<\/button>).)*Download(?:(?!<\/button>).)*<\/button>/.exec(html)?.[0] ?? "";
     expect(button).not.toBe("");
     expect(button).not.toMatch(/ disabled(=|>| )/);
-    expect(button).not.toContain("Peaks");
+    expect(button).toContain("free");
     const busy = grid(batch([tile("a")]), { exporting: true });
     expect(busy).toContain("Making your file");
     expect(busy).toContain('aria-busy="true"');
   });
 
-  it("with nothing approved it says so and Make final is off", () => {
+  it("with nothing approved it says so and Make finals is off", () => {
     const html = grid(batch([tile("a")]));
-    expect(html).toContain("Approve a preview to make it final");
+    expect(html).toContain("Approve a preview to make it final.");
     expect(html).not.toContain("Peaks for");
   });
 
@@ -104,32 +121,49 @@ describe("the batch grid (S16)", () => {
     expect(html).not.toContain("880");
   });
 
-  it("a viewer cannot spend: the buttons are off and the reason is said", () => {
+  it("a viewer cannot approve: the buttons are off, and the page says what they can do", () => {
     const html = grid(batch([tile("a")]), { canMake: false });
-    expect(html).toContain("Ask an editor to make this.");
+    expect(html).toContain("You can look and download, not approve.");
     expect(html).toMatch(/aria-label="Approve Product a"[^>]*disabled|disabled[^>]*aria-label="Approve Product a"/);
   });
 
-  it("a changed preview says so, and a batch still being made shows its progress", () => {
-    const html = grid(batch([tile("a", { lapsed: true })], { status: "making", products: 5, done: 1 }));
-    expect(html).toContain("Changed. Tap the heart again.");
+  it("a batch still being made shows its progress and the way to leave", () => {
+    const html = grid(batch([tile("a")], { status: "making", products: 5, done: 1 }));
     expect(html).toContain("1 of 5 products made");
+    expect(html).toContain("You can leave; we tell you when the rest are done.");
   });
 
   it("failed products are named once, not charged", () => {
-    expect(grid(batch([tile("a")], { failedProducts: 3 }))).toContain("3 products didn&#x27;t work. Not charged.");
+    const html = grid(batch([tile("a")], { failedProducts: 3 }));
+    expect(html).toContain("3 products didn&#x27;t work.");
+    expect(html).toContain("You weren&#x27;t charged.");
   });
 
   it("when every product failed it says so and that nothing was charged, not to wait", () => {
     const html = grid(batch([], { status: "failed", failedProducts: 2, products: 2, done: 2 }));
-    expect(html).toContain("2 products didn&#x27;t work. Not charged.");
+    expect(html).toContain("2 products didn&#x27;t work.");
     expect(html).not.toContain("No previews yet");
+  });
+
+  it("after a skip it says where they went and offers Undo; after nothing is waiting it says all done", () => {
+    const skipped = grid(batch([tile("a")]), { lastBulk: { op: "reject", ids: ["x", "y"] } });
+    expect(skipped).toContain("2 skipped. They are under “Put aside” on each post.");
+    expect(skipped).toContain(">Undo<");
+    const done = grid(batch([tile("a", { liked: false, state: "final_ready" as never })]));
+    expect(done).toContain("All done here");
+    expect(done).toContain("/dashboard/drive?filter=studio");
+  });
+
+  it("a press that could not change some says so and offers Try again", () => {
+    const html = grid(batch([tile("a")]), { partialFail: { count: 2, onRetry: noop } });
+    expect(html).toContain("2 couldn&#x27;t change just now. They were left as they were.");
+    expect(html).toContain("Try again");
   });
 
   it("24 to a page, then Show more", () => {
     const many = Array.from({ length: 30 }, (_, i) => tile(`t${i}`, { index: i }));
     const html = grid(batch(many));
-    expect(html).toContain("Showing 24 of 30");
+    expect(html).toContain("Showing 24 of 30 waiting");
     expect(html).toContain("Show 6 more");
   });
 });
