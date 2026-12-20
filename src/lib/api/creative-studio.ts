@@ -598,9 +598,6 @@ export const studioApi = {
   /** S16: the grid's one read (Pro tools). */
   batch: (id: string) => api.get<BatchView>(`/v1/creative/batches/${id}`),
 
-  /** The newest batches of this business, newest first. Free. */
-  batches: (limit = 10) => api.get<{ batches: BatchListItem[] }>(`/v1/creative/batches?limit=${limit}`),
-
   /** S16: approve (the heart), reject ("Not for me") or clear, for many previews in ONE request. Free. */
   batchAction: (id: string, op: BatchOp, previewIds: string[], reasons?: string[]) =>
     api.post<BatchActionResult>(`/v1/creative/batches/${id}/actions`, { op, previewIds, ...(reasons?.length ? { reasons } : {}) }),

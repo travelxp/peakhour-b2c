@@ -48,6 +48,7 @@ import { useStudioAvailability, useStudioPrefs } from "@/hooks/use-studio";
 import type { CreativeView, PreviewView, ShortlistItem, Swatch, TweakOp } from "@/lib/api/creative-studio";
 import { ideasFeedStatus, STUDIO_ROUTES } from "@/lib/studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
+import { CREATIVE_PAGE_COPY } from "@/lib/studio-creative-copy";
 import {
   creativePhase,
   finalsSummary,
@@ -62,7 +63,7 @@ import {
 
 const C = STUDIO_COPY.creative;
 const F = STUDIO_COPY.final;
-const P = STUDIO_COPY.creativePage;
+const P = CREATIVE_PAGE_COPY;
 
 const planHref = (id: string) => `${STUDIO_ROUTES.new}?c=${encodeURIComponent(id)}`;
 

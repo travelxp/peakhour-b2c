@@ -21,7 +21,7 @@ import { QuoteBlock, usePeaksLeft } from "@/components/studio/studio-quote";
 import { MediaImage } from "@/components/shared/media-image";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useBatch, useBatchAction, useRecentBatches } from "@/hooks/use-studio-pro";
-import { useFinalQuote, usePress, usePressQuote, useStudioAbilities } from "@/hooks/use-studio-flow";
+import { FLOW_KEYS, useFinalQuote, usePress, usePressQuote, useStudioAbilities } from "@/hooks/use-studio-flow";
 import { useStudioAvailability } from "@/hooks/use-studio";
 import type { BatchOp, BatchPreview, BatchView, ShortlistItem } from "@/lib/api/creative-studio";
 import {
@@ -50,9 +50,10 @@ import { MAX_FINALS_PER_PRESS, receiptsOf, studioRefusal } from "@/lib/studio-fl
 import { STUDIO_ROUTES } from "@/lib/studio";
 import { exportBatchApprovals } from "@/lib/studio-export";
 import { STUDIO_COPY } from "@/lib/studio-copy";
+import { BATCH_COPY } from "@/lib/studio-batch-copy";
 import { cn } from "@/lib/utils";
 
-const B = STUDIO_COPY.batch;
+const B = BATCH_COPY;
 
 const tileName = (p: BatchPreview) => p.productTitle ?? p.headline ?? `Preview ${p.index + 1}`;
 const creativeHref = (creativeId: string) => `${STUDIO_ROUTES.home}/c/${encodeURIComponent(creativeId)}`;
@@ -477,6 +478,7 @@ function ExportDetails({ exporting, onExport }: { exporting: boolean; onExport: 
 /** One product that did not work: its name, and Try it again with the price of that press (the same quoted press the plan uses). */
 export function FailedProductRow({ creativeId, name, count, canMake }: { creativeId: string; name: string; count: number; canMake: boolean }) {
   const press = usePress();
+  const qc = useQueryClient();
   // The quote and the press carry the same count (the plan's own), so the receipt that was shown is the one that is honoured.
   const quote = usePressQuote(creativeId, "previews", count, canMake);
   const [started, setStarted] = useState(false);
@@ -489,6 +491,7 @@ export function FailedProductRow({ creativeId, name, count, canMake }: { creativ
       {
         onSuccess: () => {
           setStarted(true);
+          void qc.invalidateQueries({ queryKey: [FLOW_KEYS.batch] });
           toast(B.failedStart);
         },
         onError: (e) => setError(studioRefusal(e, "Making previews").text),

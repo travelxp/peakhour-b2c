@@ -169,8 +169,6 @@ export interface PressVars {
   id: string;
   kind: PressKind;
   count?: number;
-  /** "More" only: 1 (sends nothing) or 2 ("Make 2 more like this"), the same count the quote was asked for. A words press sends no more-count: its set is the brief's. */
-  moreCount?: 1 | 2;
   previewId?: string;
   receipts: PressReceipts;
 }
@@ -185,13 +183,11 @@ export function usePress() {
     mutationFn: (v: PressVars) => {
       if (v.kind === "new_background") return studioApi.newBackground(v.id, v.previewId!, v.receipts);
       if (v.kind === "wording") return studioApi.newWording(v.id, v.receipts);
-      // "One more" (kind "more") sends no count (the api makes one); "2 more like this" sends 2, the same count the quote was asked for.
-      return studioApi.makePreviews(v.id, v.kind === "more" ? (v.moreCount && v.moreCount > 1 ? v.moreCount : undefined) : (v.count ?? 4), v.receipts);
+      // "One more" (kind "more") sends no count (the api makes one); "2 more like this" sends 2, the same count the quote was asked for (a words press sends none).
+      return studioApi.makePreviews(v.id, v.kind === "more" ? v.count : (v.count ?? 4), v.receipts);
     },
     onSettled: (_data, error, v) => {
       void qc.invalidateQueries({ queryKey: [FLOW_KEYS.creative] });
-      // A product tried again from the approve-many page leaves "Didn't work" once its previews are on the way.
-      void qc.invalidateQueries({ queryKey: [FLOW_KEYS.batch] });
       void qc.invalidateQueries({ queryKey: [CREDITS_KEY] });
       if (!error) {
         // The running-jobs strip should show this press at once.

@@ -10,7 +10,6 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { useCreditsBalance, isNoPlan } from "@/hooks/use-credits";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { formatPeaks } from "@/lib/pricing";
-import { shownPeaks } from "@/lib/studio-peaks";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { cn } from "@/lib/utils";
 
@@ -70,10 +69,10 @@ export function QuoteBlock({ state, peaks = 0, kind = "total", units, free, left
   const headline = free
     ? Q.free
     : kind === "previews" && units
-      ? Q.upTo(shownPeaks(peaks), units)
+      ? Q.upTo(formatPeaks(peaks > 0 ? Math.max(5, Math.round(peaks / 5) * 5) : 0), units)
       : kind === "finals" && units
-        ? Q.usesFinals(shownPeaks(peaks), units)
-        : Q.uses(shownPeaks(peaks));
+        ? Q.usesFinals(formatPeaks(peaks > 0 ? Math.max(5, Math.round(peaks / 5) * 5) : 0), units)
+        : Q.uses(formatPeaks(peaks > 0 ? Math.max(5, Math.round(peaks / 5) * 5) : 0));
   const noPlan = useContext(NoPlanContext);
   return (
     <section aria-label={Q.region} data-slot="studio-quote" data-state={state} className={cn("space-y-0.5", className)}>

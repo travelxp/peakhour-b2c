@@ -20,10 +20,12 @@ import type { CreativeView, FinalRow, PreviewView } from "@/lib/api/creative-stu
 import { shownPeaks } from "@/lib/studio-peaks";
 import { STUDIO_ROUTES } from "@/lib/studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
+import { BATCH_COPY } from "@/lib/studio-batch-copy";
+import { CREATIVE_PAGE_COPY } from "@/lib/studio-creative-copy";
 import { isActionable } from "@/lib/studio-flow";
 import { cn } from "@/lib/utils";
 
-const P = STUDIO_COPY.creativePage;
+const P = CREATIVE_PAGE_COPY;
 
 /** What a preview is called in the list: its headline, else its product, else its number. The number always follows, so "Preview 5" is the same picture everywhere. */
 export function previewName(p: PreviewView, number: number): string {
@@ -183,7 +185,7 @@ export function PreviewDetail(p: PreviewDetailProps) {
       </div>
       <div className="flex flex-wrap gap-2">
         <Button type="button" className="h-11" disabled={!actionable || !p.canMake || p.pending || p.final !== "on" || p.finalQuote.state !== "quote"} onClick={p.onMakeFinal}>
-          {p.final === "coming_soon" ? STUDIO_COPY.batch.soon : P.detail.makeFinal}
+          {p.final === "coming_soon" ? BATCH_COPY.soon : P.detail.makeFinal}
           {price && <span className="opacity-80"> · {price}</span>}
         </Button>
         <Button type="button" variant="outline" className="h-11" aria-pressed={preview.liked} disabled={!actionable || !p.canMake || p.pending} onClick={() => p.onHeart(!preview.liked)}>

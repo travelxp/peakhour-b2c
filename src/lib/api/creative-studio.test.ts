@@ -116,10 +116,6 @@ describe("platform versions, handoff and settings", () => {
 });
 
 describe("approve many and two more (ST)", () => {
-  it("the list of earlier batches is a free GET, newest first", async () => {
-    await studioApi.batches(5);
-    expect(get).toHaveBeenCalledWith("/v1/creative/batches?limit=5");
-  });
   it("a skip is taken back with the restore op, the same request shape as the others", async () => {
     await studioApi.batchAction("b1", "restore", ["p1", "p2"]);
     expect(post).toHaveBeenCalledWith("/v1/creative/batches/b1/actions", { op: "restore", previewIds: ["p1", "p2"] });
