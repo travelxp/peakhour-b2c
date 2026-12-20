@@ -10,6 +10,9 @@ import {
   engagementOf,
   newPostHref,
   orderPosts,
+  outsideFailure,
+  postMeta,
+  postsFootnote,
   pillOf,
   reactionsOf,
   reuseHref,
@@ -18,11 +21,11 @@ import {
 import { connectedProviders, channelHealth } from "./channels-nav";
 
 const fig = (o: Partial<PostFigures> = {}): PostFigures => ({ views: null, reach: null, saves: null, clicks: null, likes: null, comments: null, shares: null, ...o });
-const post = (o: Partial<ChannelPost> = {}): ChannelPost => ({ id: "a", title: "T", text: "words", publishedAt: "2026-11-10T10:00:00Z", hasMedia: false, platformPostId: "1", measured: true, figures: fig({ views: 10 }), tag: null, boostWhy: null, sales: null, ...o });
+const post = (o: Partial<ChannelPost> = {}): ChannelPost => ({ id: "a", title: "T", text: "words", publishedAt: "2026-11-10T10:00:00Z", hasMedia: false, platformPostId: "1", measured: true, figures: fig({ views: 10 }), tag: null, boostWhy: null, sales: null, origin: "peakhour", ...o });
 const W = { days: 28, compareLabel: "vs prior 28 days" } as ConsoleWindow;
 const data = (o: Partial<ChannelPageData> = {}): ChannelPageData => ({
   channel: "facebook", window: { from: "2026-11-01", to: "2026-11-28" }, numbers: true, totals: { now: fig(), prev: null }, postCount: 0, measuredCount: 0, weekly: [], posts: [], totalPosts: 0, mayBeCut: false,
-  sales: { now: { orders: 0, money: [] }, prev: null, everCredited: false }, followers: null, whatWorks: [], boostSupported: true, boostFailed: false, nextScheduled: null, ...o,
+  sales: { now: { orders: 0, money: [] }, prev: null, everCredited: false }, followers: null, whatWorks: [], boostSupported: true, boostFailed: false, nextScheduled: null, outside: null, ...o,
 });
 
 describe("what each channel shows", () => {
@@ -131,5 +134,47 @@ describe("which channels are connected", () => {
     expect(channelHealth(rows, "threads")).toBe("none");
     expect(channelHealth(rows, "instagram")).toBe("none");
     expect(channelHealth(undefined, "x")).toBe("none");
+  });
+});
+
+describe("posts made outside Peakhour (lane NP)", () => {
+  it("the row note says where the post was made, only for a native post", () => {
+    expect(postMeta(post({ origin: "native" }), "Instagram")).toMatch(/ · Posted on Instagram$/);
+    expect(postMeta(post({ origin: "peakhour" }), "Instagram")).not.toContain("Posted on");
+    expect(postMeta(post({ origin: "native" }))).not.toContain("Posted on");
+  });
+  it("Reuse of a native post without words sends no text, never its title", () => {
+    const u = new URL(`https://x.test${reuseHref("x", { text: "", title: "Post without text", origin: "native" }, "X")}`);
+    expect(u.searchParams.has("text")).toBe(false);
+    const p = new URL(`https://x.test${reuseHref("x", { text: "", title: "My title", origin: "peakhour" }, "X")}`);
+    expect(p.searchParams.get("text")).toBe("My title");
+  });
+  it("a failed read is a failure line naming the app, never an empty state", () => {
+    expect(outsideFailure("Instagram", { state: "ok", reason: null, lastOkAt: null })).toBeNull();
+    expect(outsideFailure("Instagram", null)).toBeNull();
+    // ★an X price row the team has to fix: the plain sentence, never the default of "tries again at the next read"
+    expect(outsideFailure("X", { state: "failed", reason: "price_unavailable", lastOkAt: null })!.why).toBe("X price isn't set up. We've told the team.");
+    const f = outsideFailure("Instagram", { state: "failed", reason: "needs_reauth", lastOkAt: null })!;
+    expect(f.title).toBe("Couldn't read your Instagram posts.");
+    expect(f.why).toContain("Log in to Instagram again");
+    expect(f.why).not.toContain("Last read");
+    expect(outsideFailure("Instagram", { state: "failed", reason: "throttled", lastOkAt: "2026-12-12T08:00:00.000Z" })!.why).toMatch(/Last read 12 Dec\.$/);
+    expect(outsideFailure("X", { state: "failed", reason: "something_new", lastOkAt: null })!.why).toBe("It tries again at the next read.");
+    expect(outsideFailure("Instagram", { state: "failed", reason: "internal_error", lastOkAt: null })!.why).toBe("Peakhour couldn't save your Instagram posts. We'll try again at the next read.");
+  });
+  it("the footnote follows the read: LinkedIn, off, waiting, normal", () => {
+    expect(postsFootnote("linkedin", "LinkedIn", null)).toBe("Posts from your LinkedIn Pages.");
+    expect(postsFootnote("facebook", "Facebook", { state: "ok", reason: null, lastOkAt: null })).toContain("you made on Facebook yourself");
+    // ★never promised unless the read worked: off, waiting, failed and "no connection can read it" all say what the table holds
+    for (const o of [{ state: "pending" as const, reason: null, lastOkAt: null }, { state: "failed" as const, reason: "throttled", lastOkAt: null }, null]) {
+      expect(postsFootnote("x", "X", o)).toBe("Posts made with Peakhour. Posts you made on X yourself are not listed. Numbers are read once a day for posts made with Peakhour.");
+    }
+    // the table holds outside posts read earlier: a failed read says when it last read, and that newer ones are not listed yet; never "not listed" for rows that are listed
+    expect(postsFootnote("x", "X", { state: "failed", reason: "throttled", lastOkAt: "2026-12-12T08:00:00.000Z" }, true)).toBe("Posts made with Peakhour and posts you made on X yourself. Last read 12 Dec; newer posts you made yourself are not listed yet. Numbers are read once a day for posts made with Peakhour.");
+    expect(postsFootnote("x", "X", { state: "failed", reason: "throttled", lastOkAt: null }, true)).toContain("Newer posts you made yourself are not listed yet.");
+    expect(postsFootnote("x", "X", { state: "off", reason: null, lastOkAt: null }, true)).toContain("posts you made on X yourself");
+    expect(postsFootnote("x", "X", { state: "off", reason: null, lastOkAt: null }, true)).not.toContain("Posts you made on X yourself are not listed");
+    // off names the switch
+    expect(postsFootnote("x", "X", { state: "off", reason: null, lastOkAt: null })).toContain('Turn on "Read my X posts"');
   });
 });

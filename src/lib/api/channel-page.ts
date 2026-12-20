@@ -37,9 +37,13 @@ export interface ChannelPost {
   publishedAt: string;
   hasMedia: boolean;
   platformPostId: string | null;
+  /** "native": made outside Peakhour, on the platform itself, and read from it. */
+  origin: "peakhour" | "native";
   /** Results were read for this post. False: every figure is null. */
   measured: boolean;
   figures: PostFigures;
+  /** "not_read_on_x": a post made on X outside Peakhour never has figures (they are not read), so the page says so instead of "not read yet". */
+  figuresNote?: "not_read_on_x" | null;
   tag: PostTag | null;
   boostWhy: string | null;
   sales: SalesCredit | null;
@@ -68,6 +72,15 @@ export interface ChannelPageData {
   boostSupported: boolean;
   boostFailed: boolean;
   nextScheduled: { id: string; at: string } | null;
+  /** How reading the posts made outside Peakhour stands for this channel; null on LinkedIn (its own sync lists every Page post). */
+  outside: OutsideRead | null;
+}
+
+/** ok | failed (`reason` says why) | pending (not read yet) | off (X only: the billed read is not turned on). */
+export interface OutsideRead {
+  state: "ok" | "failed" | "pending" | "off";
+  reason: string | null;
+  lastOkAt: string | null;
 }
 
 export interface ChannelPageQuery {
