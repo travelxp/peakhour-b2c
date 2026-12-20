@@ -1,7 +1,7 @@
 import type { AudienceProfile, EvidenceTier, Positioning } from "@/lib/api/audiences";
 import { highestTier, mergeSources } from "@/lib/audience-profile-rules";
 import { MARKET_TYPE_LABEL } from "@/lib/market-type-labels";
-import { positioningRows } from "@/lib/positioning-ui";
+import { positioningRows, valueLabel } from "@/lib/positioning-ui";
 
 /**
  * "Your business" (Growth › Campaigns › Audiences › Your business): what Peakhour believes about you, in two groups, each fact saying how
@@ -155,8 +155,41 @@ export interface NeedItem {
   /** A clash on one value: the value "Change to" writes. */
   observed?: string;
   stated?: string;
+  /** The same two values in the merchant's words, for the buttons and the sentence ("Business to consumers", not "b2c"). */
+  observedLabel?: string;
+  statedLabel?: string;
   /** A clash on a list: what "Add" writes (the list as it stands plus the observed ones). */
   addList?: string[];
+  /** A clash one press cannot settle (a list we cannot overwrite, a field the server will not correct): shown with its note, no buttons. */
+  readOnly?: boolean;
+}
+
+/** Each fact asks in its own words. */
+const QUESTION: Record<string, string> = {
+  "classification.subIndustry": "What do you mainly sell?",
+  "classification.industry": "Which trade are you?",
+  "classification.styles": "Which style fits you?",
+  "classification.buyingPattern": "How do people mostly buy?",
+  "classification.salesChannels": "Where do you sell?",
+  "classification.regionalPresence": "Where do you work?",
+  "classification.lifecycleStage": "Which stage are you at?",
+  "classification.priceTier": "Which price level are you?",
+  "classification.marketType": "Who pays you?",
+  "classification.shopper.genderLean": "Who mostly shops with you?",
+  "classification.shopper.spendingPower": "How much do your shoppers spend?",
+  "classification.shopper.ageBands": "How old are most of your shoppers?",
+  icp: "Which companies do you sell to?",
+  personas: "Who else do you write for?",
+  decisionMakers: "Who signs off a company order?",
+  painPoints: "What problems do you solve?",
+};
+/** The fields that hold a list: "Change to" writes one value, so it can never settle a clash on these. */
+const LIST_FIELDS = new Set(["classification.styles", "classification.salesChannels", "classification.regionalPresence", "classification.shopper.ageBands", "icp", "personas", "decisionMakers", "painPoints"]);
+
+/** A value as the merchant would say it: a slug through its field's words, a list one by one. */
+export function businessValueLabel(field: string, value: string): string {
+  const one = (v: string) => (field === "classification.marketType" ? (MARKET_TYPE_LABEL[v] ?? v) : valueLabel(field, v));
+  return value.split(",").map((v) => one(v.trim())).join(", ");
 }
 
 const GAPS: Array<{ field: string; question: string; detail: string }> = [
@@ -174,19 +207,30 @@ export function needsYou(profile: AudienceProfile, rows: BusinessRow[], correcta
   const out: NeedItem[] = [];
   for (const c of profile.conflicts ?? []) {
     const key = clashKey(c);
-    if (kept.has(key) || !correctable.has(c.field)) continue;
+    if (kept.has(key)) continue;
     const label = businessFieldLabel(c.field).toLowerCase();
+    const question = QUESTION[c.field] ?? `Which ${label} are you?`;
+    const stated = c.statedValue ? businessValueLabel(c.field, c.statedValue) : undefined;
+    const observed = c.observedValue ? businessValueLabel(c.field, c.observedValue) : undefined;
+    const said = stated && observed ? `You told us ${stated}. Your content says ${observed}.` : (c.note ?? "Your content and what you told us do not agree.");
+    // ★A CLASH IS NEVER DROPPED: one we cannot settle in a press is shown with its note and no buttons, so it can still be read.
+    const readOnly = (detail: string): NeedItem => ({ key, kind: "clash", question, detail: c.note && !detail.includes(c.note) ? `${detail} ${c.note}` : detail, field: c.field, readOnly: true });
     if (c.field === "personas" && c.observedValue) {
-      const observed = c.observedValue.split(",").map((s) => s.trim()).filter(Boolean);
+      const observedList = c.observedValue.split(",").map((s) => s.trim()).filter(Boolean);
       const have = profile.personas.map((p) => p.label);
-      const missing = observed.filter((o) => !have.some((h) => h.toLowerCase() === o.toLowerCase()));
-      if (missing.length === 0) continue;
-      out.push({ key, kind: "clash", question: "Who else do you write for?", detail: `You listed ${c.statedValue ?? "your people"}. Your content also speaks to ${missing.join(", ")}.`, field: c.field, addList: [...have, ...missing] });
+      const missing = observedList.filter((o) => !have.some((h) => h.toLowerCase() === o.toLowerCase()));
+      if (missing.length === 0 || !correctable.has(c.field)) {
+        out.push(readOnly(`You listed ${c.statedValue ?? "your people"}. Your content also speaks to ${observedList.join(", ")}.`));
+        continue;
+      }
+      out.push({ key, kind: "clash", question, detail: `You listed ${c.statedValue ?? "your people"}. Your content also speaks to ${missing.join(", ")}.`, field: c.field, addList: [...have, ...missing] });
       continue;
     }
-    if (c.statedValue && c.observedValue) {
-      out.push({ key, kind: "clash", question: `Which ${label} are you?`, detail: `You told us ${c.statedValue}. Your content says ${c.observedValue}.`, field: c.field, observed: c.observedValue, stated: c.statedValue });
+    if (c.statedValue && c.observedValue && correctable.has(c.field) && !LIST_FIELDS.has(c.field)) {
+      out.push({ key, kind: "clash", question, detail: said, field: c.field, observed: c.observedValue, stated: c.statedValue, observedLabel: observed, statedLabel: stated });
+      continue;
     }
+    out.push(readOnly(said));
   }
   for (const g of GAPS) {
     const row = rows.find((r) => r.field === g.field);

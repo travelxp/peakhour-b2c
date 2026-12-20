@@ -79,9 +79,9 @@ describe("the other answers a channel can give", () => {
     expect(v.title).toBe("Google · 48,000 people");
     expect(v.detail).toMatch(/may be out of date/);
   });
-  it("busy has no button: it asks again in a few minutes", () => {
+  it("busy offers Try again (see review below)", () => {
     const v = view("linkedin", known(), { state: "error", code: "RATE_LIMITED" });
-    expect(v).toMatchObject({ title: "LinkedIn · busy", action: null });
+    expect(v).toMatchObject({ title: "LinkedIn · busy", action: "try_again" });
   });
   it("no answer keeps the last answer and offers Try again; with none it says nothing was changed", () => {
     expect(view("meta", known({ platform: "meta" }), { state: "error" })).toMatchObject({ action: "try_again", detail: "No answer just now. The last answer still shows." });
@@ -100,5 +100,15 @@ describe("the other answers a channel can give", () => {
 describe("lostWords", () => {
   it("each thing once, in the merchant's words", () => {
     expect(lostWords([{ attribute: "company_size" }, { attribute: "company_size" }, { attribute: "job_title" }])).toEqual(["company size", "job title"]);
+  });
+});
+
+describe("review: a failure always leaves the person a way forward", () => {
+  it("RATE_LIMITED offers Try again", () => {
+    expect(view("linkedin", known(), { state: "error", code: "RATE_LIMITED" }).action).toBe("try_again");
+  });
+  it("a refresh that failed because the channel is not connected offers Connect, and for sign-in offers Reconnect", () => {
+    expect(view("linkedin", known(), { state: "answer", data: answer({ refreshFailed: { code: "NOT_CONNECTED", message: "x" } }) }).action).toBe("connect");
+    expect(view("linkedin", known(), { state: "answer", data: answer({ refreshFailed: { code: "NEEDS_REAUTH", message: "x" } }) }).action).toBe("reconnect");
   });
 });

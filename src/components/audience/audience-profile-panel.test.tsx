@@ -119,4 +119,33 @@ describe("Your business", () => {
     expect(button("Read my business")).toBeTruthy();
     expect(container.textContent).toContain("kind-of-business-slot");
   });
+
+  it("review: focus goes back to the Correct button that opened the editor (the row is not remounted by a re-render)", async () => {
+    await mount();
+    const correct = container.querySelector('button[aria-label="Correct Trade"]') as HTMLButtonElement;
+    expect(correct).toBeTruthy();
+    await act(async () => correct.click());
+    const cancel = [...container.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Cancel") as HTMLButtonElement;
+    await act(async () => cancel.click());
+    await settle();
+    const again = container.querySelector('button[aria-label="Correct Trade"]') as HTMLButtonElement;
+    expect(document.activeElement).toBe(again);
+    expect(again.isConnected).toBe(true);
+  });
+
+  it("review: a clash one press cannot settle is shown with its note and no buttons, never dropped", async () => {
+    h.getProfile.mockResolvedValue({ ...RESPONSE, profile: { ...PROFILE, conflicts: [{ field: "classification.styles", statedValue: "Classic", observedValue: "Modern", note: "Two of your last five posts say modern." }] } });
+    await mount();
+    expect(container.textContent).toContain("Two of your last five posts say modern.");
+    expect(button("Change to")).toBeUndefined();
+    expect(button("Keep ")).toBeUndefined();
+  });
+
+  it("review: values read in the merchant's words, and each fact asks in its own", async () => {
+    h.getProfile.mockResolvedValue({ ...RESPONSE, profile: { ...PROFILE, conflicts: [{ field: "classification.marketType", statedValue: "b2c", observedValue: "b2b" }] }, correctableFields: [...FIELDS, { field: "classification.marketType", shape: "scalar", maxLength: 100 }] });
+    await mount();
+    expect(container.textContent).toContain("Who pays you?");
+    expect(container.textContent).not.toContain("Which who pays");
+    expect(container.textContent).not.toMatch(/Change to b2b/);
+  });
 });

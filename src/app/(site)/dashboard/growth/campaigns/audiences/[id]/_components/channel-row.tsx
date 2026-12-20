@@ -74,9 +74,17 @@ export function ChannelRow({ set, platform, canCheck }: { set: AudienceSet; plat
       </span>
       {view.fit ? <StatusPill tone={view.fit.tone}>{view.fit.label}</StatusPill> : null}
       {view.action === "connect" || view.action === "reconnect" ? (
-        <Button asChild size="sm">
-          <Link href="/dashboard/integrations">{view.action === "connect" ? `Connect ${channelName(platform)}` : "Reconnect"}</Link>
-        </Button>
+        <span className="flex flex-wrap items-center gap-2">
+          <Button asChild size="sm">
+            <Link href="/dashboard/integrations">{view.action === "connect" ? `Connect ${channelName(platform)}` : "Reconnect"}</Link>
+          </Button>
+          {/* ★THE PERSON LEAVES TO CONNECT AND COMES BACK: nothing here would notice, so they say so. */}
+          {canCheck ? (
+            <Button size="sm" variant="outline" onClick={() => void check()} disabled={refreshing}>
+              I&apos;ve done that, check again
+            </Button>
+          ) : null}
+        </span>
       ) : view.action ? (
         <Button size="sm" variant={view.action === "check" ? "default" : "outline"} onClick={() => (view.action === "try_again" ? void resolution.refetch() : void check())} disabled={refreshing}>
           {view.action === "check" ? "Check" : view.action === "check_again" ? "Check again" : "Try again"}

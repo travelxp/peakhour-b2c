@@ -11,7 +11,7 @@ import { formatGoogleConversions, formatGoogleMicros, type GoogleReportColumn } 
  */
 export interface Standout {
   key: "waste" | "leader";
-  icon: "₹" | "↑";
+  icon: "!" | "↑";
   title: string;
   detail: string;
 }
@@ -39,7 +39,7 @@ export function keywordStandouts(rows: ReadonlyArray<GoogleKeywordReportRow>, cu
     const names = [...wasted].sort((a, b) => b.costMicros - a.costMicros).slice(0, 3).map((r) => r.text!);
     out.push({
       key: "waste",
-      icon: "₹",
+      icon: "!",
       title: `${formatGoogleMicros(wastedCost, currency)} went on ${wasted.length === 1 ? "one keyword" : `${wasted.length} keywords`} that brought no results`,
       detail: `${quoted(names)}${wasted.length > names.length ? ` and ${wasted.length - names.length} more` : ""}, ${pct(wastedCost, totalCost)} of the spend shown here`,
     });

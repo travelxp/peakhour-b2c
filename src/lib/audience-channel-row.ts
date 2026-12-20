@@ -100,7 +100,7 @@ export function channelRowView({ platform, known, asking, canCheck }: ChannelRow
 
   if (asking.state === "error") {
     const code = asking.code;
-    if (code === "RATE_LIMITED") return { title: `${name} · busy`, detail: "Too many checks just now. Try again in a few minutes.", fit: null, action: null, lost: [] };
+    if (code === "RATE_LIMITED") return { title: `${name} · busy`, detail: "Too many checks just now. Try again in a few minutes.", fit: null, action: "try_again", lost: [] };
     if (code === "PLATFORM_UNSUPPORTED") return { title: `${name} · can't be checked here`, detail: `We can't build audiences for ${name} yet.`, fit: null, action: null, lost: [] };
     return {
       title: known && last ? titleOf(platform, last) : `${name} · no answer`,
@@ -139,7 +139,10 @@ export function channelRowView({ platform, known, asking, canCheck }: ChannelRow
     if (when) parts.push(`checked ${when}`);
     if (a.refreshFailed) parts.push(`couldn't ask ${name} again, so this is what we had`);
     else if (a.stale && a.rematerialisable) parts.push("worked out by an older version of us");
-    return { title: titleOf(platform, size), detail: parts.join(" · "), fit: fitOf(size, lost.length), action: canCheck ? "check_again" : null, lost };
+    // ★A REFRESH THAT FAILED BECAUSE THE CHANNEL IS NOT CONNECTED (OR NEEDS SIGNING IN AGAIN) HAS ONE FIX, AND IT IS THE CONNECT BUTTON.
+    const failedCode = a.refreshFailed?.code;
+    const action: ChannelAction = failedCode === "NOT_CONNECTED" ? "connect" : failedCode === "NEEDS_REAUTH" ? "reconnect" : canCheck ? "check_again" : null;
+    return { title: titleOf(platform, size), detail: parts.join(" · "), fit: fitOf(size, lost.length), action, lost };
   }
 
   // idle: only what the library already carries

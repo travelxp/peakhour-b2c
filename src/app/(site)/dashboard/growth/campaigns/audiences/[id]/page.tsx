@@ -12,7 +12,7 @@ import { audienceLibraryApi } from "@/lib/api/audiences";
 import { useAuth } from "@/providers/auth-provider";
 import { originIsOurs, originLabel } from "@/lib/audience-library-rules";
 import { REACH_CHANNELS } from "@/lib/audience-channel-row";
-import { changeLog, doneLines, whoRows } from "@/lib/audience-detail";
+import { changeLog, doneLines, statusLine, whoRows } from "@/lib/audience-detail";
 import { ChannelRow } from "./_components/channel-row";
 import { ChangeAudienceDialog } from "./_components/change-audience-dialog";
 
@@ -124,13 +124,16 @@ export default function AudienceDetailPage({ params }: { params: Promise<{ id: s
         actions={
           <span className="flex flex-wrap items-center gap-2">
             <StatusPill tone={originIsOurs(row.source) ? "gold" : "info"}>{originLabel(row.source)}</StatusPill>
-            <Button asChild>
-              <Link href="/dashboard/growth/campaigns/new">Use in a campaign</Link>
-            </Button>
+            {row.status !== "discarded" ? (
+              <Button asChild>
+                <Link href="/dashboard/growth/campaigns/new">Use in a campaign</Link>
+              </Button>
+            ) : null}
           </span>
         }
       />
       {back}
+      {statusLine(row) ? <p role="note" className="rounded-lg border bg-muted/40 px-3.5 py-2.5 text-sm">{statusLine(row)}</p> : null}
       {row.source === "imported" ? (
         <p role="note" className="rounded-lg border bg-muted/40 px-3.5 py-2.5 text-sm">
           <b className="font-medium">Read from a campaign you ran.</b> We know who it was set to reach, but not why you chose them.

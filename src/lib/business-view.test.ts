@@ -77,6 +77,23 @@ describe("Needs you", () => {
     const moved = { ...c, observedValue: "Travel" };
     expect(needsYou(profile({ conflicts: [moved] }), rows, all, new Set([clashKey(c)])).some((i) => i.kind === "clash")).toBe(true);
   });
+  it("review: each clash asks in its own words and shows values the way the merchant says them", () => {
+    const p = profile({ conflicts: [{ field: "classification.marketType", statedValue: "b2c", observedValue: "b2b" }] });
+    const [item] = needsYou(p, rows, new Set(["classification.marketType"]), new Set());
+    expect(item!.question).toBe("Who pays you?");
+    expect(item!.detail).not.toMatch(/\bb2[bc]\b/);
+    expect(item).toMatchObject({ observed: "b2b" });
+  });
+  it("review: a clash one press cannot settle is kept, read-only with its note (a list field, a field the server will not correct, a people clash with nothing to add)", () => {
+    const styles = { field: "classification.styles", statedValue: "Classic", observedValue: "Modern", note: "Five posts say modern." };
+    const [a] = needsYou(profile({ conflicts: [styles] }), rows, all, new Set());
+    expect(a).toMatchObject({ kind: "clash", readOnly: true });
+    expect(a!.detail).toContain("Five posts say modern.");
+    const [b] = needsYou(profile({ conflicts: [{ field: "classification.industry", statedValue: "Food", observedValue: "Gifting" }] }), rows, new Set(), new Set());
+    expect(b).toMatchObject({ kind: "clash", readOnly: true });
+    const same = profile({ personas: [{ label: "HR managers", sources: src("stated") } as never], conflicts: [{ field: "personas", statedValue: "HR managers", observedValue: "hr managers", note: "n" }] });
+    expect(needsYou(same, rows, all, new Set())[0]).toMatchObject({ kind: "clash", readOnly: true });
+  });
   it("nothing to settle is no list", () => {
     const full = businessRows(profile({ decisionMakers: [{ titleFamily: "HR", confidence: 1, sources: src("stated") }] }), positioning({ priceTier: { value: "mid", tier: "stated" }, shopper: { ageBands: [{ value: "25_34", tier: "stated" }], genderLean: null, spendingPower: null } }));
     expect(needsYou(profile(), full, all, new Set())).toEqual([]);

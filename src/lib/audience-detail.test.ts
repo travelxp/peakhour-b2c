@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AudienceSet } from "@/lib/api/audiences";
-import { changeLog, changedAttributes, doneLines, whoRows } from "@/lib/audience-detail";
+import { changeLog, changedAttributes, doneLines, statusLine, whoRows } from "@/lib/audience-detail";
 
 const set = (over: Partial<AudienceSet> = {}) => ({ id: "s1", name: "HR", source: "generated", status: "proposed", channels: [], createdAt: "2026-11-08T09:00:00Z", hypothesis: { attributes: [{ attribute: "job_function", variant: "current", values: ["HR", "Admin"] }, { attribute: "company_size", variant: "any", values: ["50 people or more"] }, { attribute: "geo", variant: "current", values: ["Kochi", "Bengaluru"] }] }, ...over }) as AudienceSet;
 
@@ -40,5 +40,27 @@ describe("how it has done", () => {
     expect(d.neverUsed).toBe(false);
     expect(d.lines.map((l) => l.title)).toEqual([expect.stringContaining("1,000 impressions"), "Careful", "Worth knowing"]);
     expect(d.lines[1]!.detail).toBe("December is late for company gifts");
+  });
+});
+
+describe("review: applied is used, status is said, no-op edits are not changes", () => {
+  it("an applied audience is not 'never used', even with no figures yet", () => {
+    expect(doneLines(set({ status: "applied" })).neverUsed).toBe(false);
+  });
+  it("says discarded with the reason, replaced, and how often it was corrected", () => {
+    expect(statusLine(set({ status: "discarded", discardReason: "Too broad" }))).toBe("Discarded: Too broad");
+    expect(statusLine(set({ status: "superseded" }))).toBe("Replaced by a newer audience");
+    expect(statusLine(set({ userEdits: [{ at: "2026-11-10T09:00:00Z", attribute: "geo", from: ["a"], to: ["b"] }, { at: "2026-11-11T09:00:00Z", attribute: "geo", from: ["b"], to: ["c"] }] }))).toBe("Corrected 2 times");
+    expect(statusLine(set())).toBeNull();
+  });
+  it("an edit whose from and to are the same set (any order or case) is not listed or pilled", () => {
+    const s = set({ userEdits: [{ at: "2026-11-10T09:00:00Z", byUserId: "u1", attribute: "geo", from: ["Kochi", "Delhi"], to: ["delhi", "KOCHI"] }] });
+    expect(changeLog(s, "u1").map((l) => l.text)).toEqual([]);
+    expect(changedAttributes(s).size).toBe(0);
+    expect(statusLine(s)).toBeNull();
+  });
+  it("edits made on a campaign (no attribute) are one line", () => {
+    const s = set({ userEdits: [{ at: "2026-11-10T09:00:00Z", from: ["a"], to: ["b"] }, { at: "2026-11-12T09:00:00Z", from: ["b"], to: ["c"] }] });
+    expect(changeLog(s, "u1").map((l) => l.text)).toEqual(["Edited on a campaign"]);
   });
 });

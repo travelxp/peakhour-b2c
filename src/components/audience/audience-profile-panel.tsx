@@ -121,7 +121,9 @@ export function AudienceProfilePanel({ afterNeeds }: { afterNeeds?: React.ReactN
   const role = orgs?.find((o) => o._id === org?._id)?.role;
   // The correction routes are for editors and above; a viewer reads the page and is offered no control.
   const canEdit = role === "owner" || role === "admin" || role === "editor";
-  const [kept, setKept] = useState<Set<string>>(() => readKept(business?._id));
+  // ★KEPT BELONGS TO A BUSINESS: the answer is stored with the id it was read for, so a switch reads the new business's own answers.
+  const [keptState, setKeptState] = useState<{ id: string | undefined; set: Set<string> }>(() => ({ id: business?._id, set: readKept(business?._id) }));
+  const kept = useMemo(() => (keptState.id === business?._id ? keptState.set : readKept(business?._id)), [keptState, business?._id]);
   const [editing, setEditing] = useState<Editing>(null);
   /** The control that opened the editor, so focus can go back to it on close.
    *  Without this the editor unmounts and focus falls to `<body>` — the
@@ -352,7 +354,7 @@ export function AudienceProfilePanel({ afterNeeds }: { afterNeeds?: React.ReactN
   const needs = needsYou(profile, rows, correctable, kept);
   const keep = (key: string) => {
     const next = new Set(kept).add(key);
-    setKept(next);
+    setKeptState({ id: business?._id, set: next });
     writeKept(business?._id, next);
   };
   const act = (item: NeedItem, to: "change" | "add") => {
@@ -362,22 +364,6 @@ export function AudienceProfilePanel({ afterNeeds }: { afterNeeds?: React.ReactN
   const busy = refresh.isPending || correct.isPending;
   const sell = groupRows(rows, "sell");
   const buys = groupRows(rows, "buys");
-
-  const FactRow = ({ row }: { row: BusinessRow }) => (
-    <div className="flex items-start justify-between gap-3 py-2.5">
-      <div className="min-w-0">
-        <div className="text-xs text-muted-foreground">{row.label}</div>
-        <div className={row.text ? "text-sm" : "text-sm italic text-muted-foreground"}>{row.text || "Not known yet"}</div>
-        {row.source ? <div className="text-xs text-muted-foreground">{row.source}</div> : null}
-        {row.basis ? <div className="text-xs text-muted-foreground">{row.basis}</div> : null}
-      </div>
-      {canEdit && correctable.has(row.field) ? (
-        <Button variant="ghost" size="sm" className="h-7 shrink-0 px-2" onClick={(e) => startEdit(row.field, row.current, e.currentTarget)} aria-label={`Correct ${row.label}`}>
-          Correct
-        </Button>
-      ) : null}
-    </div>
-  );
 
   return (
     <div className="space-y-4">
@@ -421,12 +407,12 @@ export function AudienceProfilePanel({ afterNeeds }: { afterNeeds?: React.ReactN
                 <b className="block text-sm font-medium">{n.question}</b>
                 <span className="text-xs text-muted-foreground">{n.detail}</span>
               </span>
-              {canEdit && n.kind === "clash" ? (
+              {canEdit && n.kind === "clash" && !n.readOnly ? (
                 <span className="flex flex-wrap gap-2">
-                  <Button size="sm" disabled={busy} onClick={() => act(n, n.addList ? "add" : "change")}>{n.addList ? "Add them" : `Change to ${n.observed}`}</Button>
-                  <Button size="sm" variant="outline" disabled={busy} onClick={() => keep(n.key)}>{n.addList ? "Leave as is" : `Keep ${n.stated}`}</Button>
+                  <Button size="sm" disabled={busy} onClick={() => act(n, n.addList ? "add" : "change")}>{n.addList ? "Add them" : `Change to ${n.observedLabel ?? n.observed}`}</Button>
+                  <Button size="sm" variant="outline" disabled={busy} onClick={() => keep(n.key)}>{n.addList ? "Leave as is" : `Keep ${n.statedLabel ?? n.stated}`}</Button>
                 </span>
-              ) : canEdit && correctable.has(n.field) ? (
+              ) : canEdit && n.kind === "gap" && correctable.has(n.field) ? (
                 <Button size="sm" variant="outline" onClick={(e) => startEdit(n.field, rows.find((r) => r.field === n.field)?.current ?? "", e.currentTarget)}>Add</Button>
               ) : null}
             </div>
@@ -447,17 +433,39 @@ export function AudienceProfilePanel({ afterNeeds }: { afterNeeds?: React.ReactN
       <div className="grid gap-4 md:grid-cols-2">
         <section aria-labelledby="biz-sell-h" className="rounded-lg border bg-card p-4">
           <h2 id="biz-sell-h" className="text-sm font-semibold">What you sell</h2>
-          <div className="divide-y">{sell.map((r) => <FactRow key={r.field} row={r} />)}</div>
+          <div className="divide-y">{sell.map((r) => <FactRow key={r.field} row={r} canEdit={canEdit} correctable={correctable} onCorrect={startEdit} />)}</div>
         </section>
         <section aria-labelledby="biz-buys-h" className="rounded-lg border bg-card p-4">
           <h2 id="biz-buys-h" className="text-sm font-semibold">Who buys from you</h2>
-          <div className="divide-y">{buys.map((r) => <FactRow key={r.field} row={r} />)}</div>
+          <div className="divide-y">{buys.map((r) => <FactRow key={r.field} row={r} canEdit={canEdit} correctable={correctable} onCorrect={startEdit} />)}</div>
         </section>
       </div>
       <p className="text-xs text-muted-foreground">
         When you correct something, it shows as “You told us”. If your content later disagrees, we ask you instead of changing it.
         {profile.corrections.length > 0 ? ` ${profile.corrections.length} recent correction${profile.corrections.length === 1 ? "" : "s"} from you.` : ""}
       </p>
+    </div>
+  );
+}
+
+/**
+ * ★MODULE LEVEL ON PURPOSE. Defined inside the panel it was a NEW component type every render, so each re-render remounted every row and the
+ * Correct button focus is returned to (`openerRef`) was a detached node: a keyboard user was dropped at the top of the page on close.
+ */
+function FactRow({ row, canEdit, correctable, onCorrect }: { row: BusinessRow; canEdit: boolean; correctable: ReadonlySet<string>; onCorrect: (field: string, current: string | string[], opener: HTMLElement) => void }) {
+  return (
+    <div className="flex items-start justify-between gap-3 py-2.5">
+      <div className="min-w-0">
+        <div className="text-xs text-muted-foreground">{row.label}</div>
+        <div className={row.text ? "text-sm" : "text-sm italic text-muted-foreground"}>{row.text || "Not known yet"}</div>
+        {row.source ? <div className="text-xs text-muted-foreground">{row.source}</div> : null}
+        {row.basis ? <div className="text-xs text-muted-foreground">{row.basis}</div> : null}
+      </div>
+      {canEdit && correctable.has(row.field) ? (
+        <Button variant="ghost" size="sm" className="h-7 shrink-0 px-2" onClick={(e) => onCorrect(row.field, row.current, e.currentTarget)} aria-label={`Correct ${row.label}`}>
+          Correct
+        </Button>
+      ) : null}
     </div>
   );
 }

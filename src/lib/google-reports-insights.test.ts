@@ -62,3 +62,17 @@ describe("the tabs", () => {
     expect(GOOGLE_REPORT_TABS.map((t) => t.label)).toEqual(["Whole account", "Campaigns", "Ads", "Keywords", "What people searched", "Shared bidding"]);
   });
 });
+
+describe("review: no currency symbol is hard-coded", () => {
+  it("the waste icon is neutral, whatever the account's currency", () => {
+    const rows = [
+      { text: "gifts", costMicros: 5_000_000, conversions: 4 },
+      { text: "free pens", costMicros: 5_000_000, conversions: 0 },
+    ] as never;
+    for (const currency of ["INR", "USD", "GBP", undefined]) {
+      const waste = keywordStandouts(rows, currency).find((s) => s.key === "waste")!;
+      expect(waste.icon).toBe("!");
+      expect(waste.icon).not.toMatch(/[₹$£€]/);
+    }
+  });
+});
