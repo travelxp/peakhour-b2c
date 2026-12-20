@@ -276,14 +276,14 @@ export function postMeta(p: ChannelPost, channelName?: string): string {
 
 const OUTSIDE_WHY: Record<string, string> = {
   needs_reauth: "Log in to {app} again in Connected accounts.",
-  throttled: "{app} asked Peakhour to slow down. It tries again tomorrow.",
+  throttled: "{app} asked Peakhour to slow down. It tries again at the next read.",
   no_permission: "Peakhour is not allowed to read them. Reconnect {app} and allow it.",
   no_page: "Choose which account to use in Connected accounts.",
-  no_peaks: "You do not have enough Peaks to read them. Add Peaks, then it tries again tomorrow.",
-  price_missing: "The price of reading them is not set yet. It tries again tomorrow.",
+  no_peaks: "You do not have enough Peaks to read them. Add Peaks and it tries again at the next read.",
+  price_missing: "The price of reading them is not set yet. It tries again at the next read.",
   price_unavailable: "X price isn't set up. We've told the team.",
-  provider_error: "It tries again tomorrow.",
-  internal_error: "Peakhour couldn't save your {app} posts. We'll try again tomorrow.",
+  provider_error: "It tries again at the next read.",
+  internal_error: "Peakhour couldn't save your {app} posts. We'll try again at the next read.",
 };
 
 /** The line shown when reading the posts made outside Peakhour failed: never "no posts". Null when the read did not fail. */
@@ -306,20 +306,22 @@ function lastReadDay(lastOkAt: string | null | undefined): string | null {
  */
 export function postsFootnote(channel: ChannelPageKey, appName: string, outside: ChannelPageData["outside"], hasOutside = false): string {
   if (channel === "linkedin") return "Posts from your LinkedIn Pages.";
+  // X posts made outside Peakhour never have views (they are not read), so on X the numbers are only those of posts made with Peakhour
+  const numbers = channel === "x" ? " Numbers are read once a day for posts made with Peakhour." : " Numbers are read once a day.";
   const mine = `Posts made with Peakhour and posts you made on ${appName} yourself.`;
-  if (outside?.state === "ok") return `${mine} Numbers are read once a day.`;
+  if (outside?.state === "ok") return `${mine}${numbers}`;
   if (hasOutside) {
     // the table holds earlier outside posts: a failed read says how recent they are, never that nothing is there
     if (outside?.state === "failed") {
       const day = lastReadDay(outside.lastOkAt);
-      return `${mine} ${day ? `Last read ${day}; newer` : "Newer"} posts you made yourself are not listed yet. Numbers are read once a day.`;
+      return `${mine} ${day ? `Last read ${day}; newer` : "Newer"} posts you made yourself are not listed yet.${numbers}`;
     }
     const how = outside?.state === "off" ? ` Turn on "Read my ${appName} posts" in ${appName} settings to keep them up to date.` : "";
-    return `${mine} Newer posts you made yourself are not listed.${how} Numbers are read once a day.`;
+    return `${mine} Newer posts you made yourself are not listed.${how}${numbers}`;
   }
   // the table holds none: say so (off names the switch; a failed read has its own line above the table)
   const how = outside?.state === "off" ? ` Turn on "Read my ${appName} posts" in ${appName} settings.` : "";
-  return `Posts made with Peakhour. Posts you made on ${appName} yourself are not listed.${how} Numbers are read once a day.`;
+  return `Posts made with Peakhour. Posts you made on ${appName} yourself are not listed.${how}${numbers}`;
 }
 
 /** The link to Create for this channel (`?channel=`). Create (write once, then repurpose) does not read it yet; the link is harmless there and ticking the channel is a follow-up. */

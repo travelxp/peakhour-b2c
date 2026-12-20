@@ -152,25 +152,25 @@ describe("posts made outside Peakhour (lane NP)", () => {
   it("a failed read is a failure line naming the app, never an empty state", () => {
     expect(outsideFailure("Instagram", { state: "ok", reason: null, lastOkAt: null })).toBeNull();
     expect(outsideFailure("Instagram", null)).toBeNull();
-    // ★an X price row the team has to fix: the plain sentence, never the default of "tries again tomorrow"
+    // ★an X price row the team has to fix: the plain sentence, never the default of "tries again at the next read"
     expect(outsideFailure("X", { state: "failed", reason: "price_unavailable", lastOkAt: null })!.why).toBe("X price isn't set up. We've told the team.");
     const f = outsideFailure("Instagram", { state: "failed", reason: "needs_reauth", lastOkAt: null })!;
     expect(f.title).toBe("Couldn't read your Instagram posts.");
     expect(f.why).toContain("Log in to Instagram again");
     expect(f.why).not.toContain("Last read");
     expect(outsideFailure("Instagram", { state: "failed", reason: "throttled", lastOkAt: "2026-12-12T08:00:00.000Z" })!.why).toMatch(/Last read 12 Dec\.$/);
-    expect(outsideFailure("X", { state: "failed", reason: "something_new", lastOkAt: null })!.why).toBe("It tries again tomorrow.");
-    expect(outsideFailure("Instagram", { state: "failed", reason: "internal_error", lastOkAt: null })!.why).toBe("Peakhour couldn't save your Instagram posts. We'll try again tomorrow.");
+    expect(outsideFailure("X", { state: "failed", reason: "something_new", lastOkAt: null })!.why).toBe("It tries again at the next read.");
+    expect(outsideFailure("Instagram", { state: "failed", reason: "internal_error", lastOkAt: null })!.why).toBe("Peakhour couldn't save your Instagram posts. We'll try again at the next read.");
   });
   it("the footnote follows the read: LinkedIn, off, waiting, normal", () => {
     expect(postsFootnote("linkedin", "LinkedIn", null)).toBe("Posts from your LinkedIn Pages.");
     expect(postsFootnote("facebook", "Facebook", { state: "ok", reason: null, lastOkAt: null })).toContain("you made on Facebook yourself");
     // ★never promised unless the read worked: off, waiting, failed and "no connection can read it" all say what the table holds
     for (const o of [{ state: "pending" as const, reason: null, lastOkAt: null }, { state: "failed" as const, reason: "throttled", lastOkAt: null }, null]) {
-      expect(postsFootnote("x", "X", o)).toBe("Posts made with Peakhour. Posts you made on X yourself are not listed. Numbers are read once a day.");
+      expect(postsFootnote("x", "X", o)).toBe("Posts made with Peakhour. Posts you made on X yourself are not listed. Numbers are read once a day for posts made with Peakhour.");
     }
     // the table holds outside posts read earlier: a failed read says when it last read, and that newer ones are not listed yet; never "not listed" for rows that are listed
-    expect(postsFootnote("x", "X", { state: "failed", reason: "throttled", lastOkAt: "2026-12-12T08:00:00.000Z" }, true)).toBe("Posts made with Peakhour and posts you made on X yourself. Last read 12 Dec; newer posts you made yourself are not listed yet. Numbers are read once a day.");
+    expect(postsFootnote("x", "X", { state: "failed", reason: "throttled", lastOkAt: "2026-12-12T08:00:00.000Z" }, true)).toBe("Posts made with Peakhour and posts you made on X yourself. Last read 12 Dec; newer posts you made yourself are not listed yet. Numbers are read once a day for posts made with Peakhour.");
     expect(postsFootnote("x", "X", { state: "failed", reason: "throttled", lastOkAt: null }, true)).toContain("Newer posts you made yourself are not listed yet.");
     expect(postsFootnote("x", "X", { state: "off", reason: null, lastOkAt: null }, true)).toContain("posts you made on X yourself");
     expect(postsFootnote("x", "X", { state: "off", reason: null, lastOkAt: null }, true)).not.toContain("Posts you made on X yourself are not listed");

@@ -110,7 +110,7 @@ export const X_OUTSIDE_COPY = {
   title: "Posts you make on X yourself",
   intro: "Peakhour can read the posts you make on X directly, so they show in Posts and in your results. X charges for every post it returns, so this is off until you turn it on.",
   switchLabel: "Read my X posts",
-  switchHelp: "Reads your posts from the last 3 days once a day; figures stop updating after 3 days.",
+  switchHelp: "Peakhour reads the posts you make on X, once a day, and lists them here. It reads only new posts, and you pay in Peaks for every post X returns (the price is shown above). X doesn't share views for these posts.",
   confirmTitle: "Turn on reading your X posts?",
   noPrice: "The price of reading your X posts is not set yet, so it cannot be turned on.",
   connectFirst: "Connect your X account first.",

@@ -162,7 +162,7 @@ describe("the X outside-posts card", () => {
     expect(lib.outsideConfirmSentence({ peaksPerUnit: 60, postsPerUnit: 25 })).toContain("until 25 are reached");
     expect(lib.outsideConfirmSentence({ peaksPerUnit: 60, postsPerUnit: 25 })).not.toMatch(/\bten\b/i);
     expect(lib.outsideConfirmSentence({ peaksPerUnit: 5, postsPerUnit: 1 })).not.toContain("until");
-    expect(lib.X_OUTSIDE_COPY.switchHelp).toBe("Reads your posts from the last 3 days once a day; figures stop updating after 3 days.");
+    expect(lib.X_OUTSIDE_COPY.switchHelp).toBe("Peakhour reads the posts you make on X, once a day, and lists them here. It reads only new posts, and you pay in Peaks for every post X returns (the price is shown above). X doesn't share views for these posts.");
   });
   it("for one post it says each post", () => {
     expect(lib.outsideRateLine({ peaksPerUnit: 5, postsPerUnit: 1 })).toBe("5 Peaks for each post X returns.");
