@@ -32,7 +32,7 @@ import {
   type GenerateSegmentInput,
   type WebPageListRow,
 } from "@/hooks/use-web-pages";
-import { WEB_PAGES_BANNER, WEB_PAGES_TABS, clampSearch, effectiveSearch, flattenPages, sendBackMessage, webPageDetailLine, WEB_PAGES_SEARCH_MAX, expectedGainLine, parseWebPagesCheck, parseWebPagesTab, webPageAddress, webPageRowState, webPagesEmptyCopy, type WebPagesTabKey } from "@/lib/website-console";
+import { WEB_PAGES_BANNER, WEB_PAGES_TABS, clampSearch, effectiveSearch, flattenPages, freeRewriteLine, sendBackMessage, webPageDetailLine, WEB_PAGES_SEARCH_MAX, expectedGainLine, parseWebPagesCheck, parseWebPagesTab, webPageAddress, webPageRowState, webPagesEmptyCopy, type WebPagesTabKey } from "@/lib/website-console";
 
 /** Plain-language "send back" reasons, for a business owner. */
 const SEND_BACK_REASONS = ["Says something we don't actually offer", "Wrong tone for our brand", "Too thin / not specific to us", "Needs a different angle", "Other (use note below)"] as const;
@@ -345,6 +345,7 @@ export function WebPagesView() {
                     {d.updatedAt || d.createdAt ? <span className="ml-auto text-micro font-normal text-muted-foreground">{formatDate((d.publishedAt ?? d.updatedAt ?? d.createdAt)!)}</span> : null}
                   </span>
                   <span className="truncate text-muted-foreground">{webPageAddress(d.webPage.slug)}</span>
+                  {st === "sent-back" && d.sourceMetadata?.freeRewrite?.status === "failed" ? <span className="text-micro text-destructive">{freeRewriteLine(d.sourceMetadata.freeRewrite)}</span> : null}
                   <span>{st === "published" ? <StatusPill tone="ok">Published</StatusPill> : st === "sent-back" ? <StatusPill tone="med">Sent back</StatusPill> : st === "needs-you" ? <StatusPill tone="high">Waiting on you</StatusPill> : null}</span>
                 </span>
               );

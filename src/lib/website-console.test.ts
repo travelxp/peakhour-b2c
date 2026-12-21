@@ -186,6 +186,16 @@ describe("Web pages read-only line, send back message and paging", () => {
     expect(m.sendBackMessage("no_note")).toContain("Add a note");
     expect(m.sendBackMessage(undefined)).toBe("Sent back. This page won't be published.");
   });
+  it("a sent-back page says where the free rewrite stands, and a failure always says why", async () => {
+    const m = await import("@/lib/website-console");
+    expect(m.freeRewriteLine({ status: "failed", reason: "A newer version is already waiting." })).toBe("We couldn't rewrite it: A newer version is already waiting.");
+    expect(m.freeRewriteLine({ status: "failed" })).toContain("We couldn't rewrite it:");
+    expect(m.freeRewriteLine({ status: "queued" })).toContain("rewriting it for free");
+    expect(m.freeRewriteLine({ status: "done" })).toContain("Rewritten for free");
+    expect(m.freeRewriteLine(undefined)).toBe("");
+    expect(m.webPageDetailLine("sent-back", { sourceMetadata: { rejectedReason: "thin", freeRewrite: { status: "failed", reason: "no data" } } }, fmt)).toBe("Why: thin We couldn't rewrite it: no data");
+    expect(m.sendBackMessage("error")).toContain("could not start");
+  });
   it("loaded pages are flattened with each row once", async () => {
     const m = await import("@/lib/website-console");
     const rows = m.flattenPages([{ rows: [{ _id: "a" }, { _id: "b" }] }, { rows: [{ _id: "b" }, { _id: "c" }] }]);

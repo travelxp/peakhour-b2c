@@ -85,6 +85,10 @@ describe("Web pages tabs and rollup", () => {
   it("with everything loaded there is no Load more", () => {
     expect(render("", { counts, list: [row("a")] })).not.toContain("Load more");
   });
+  it("a sent-back row whose free rewrite failed shows why on the row itself", () => {
+    const html = render("sent-back", { counts, list: [row("s", { state: "sent-back", sourceMetadata: { rejectedReason: "thin", freeRewrite: { status: "failed", reason: "A newer version is already waiting." } } })] });
+    expect(html).toContain("We couldn&#x27;t rewrite it: A newer version is already waiting.");
+  });
   it("the Needs you tab keeps Approve and Send back", () => {
     const html = render("", { counts, list: [row("a")] });
     expect(html).toContain(">Approve<");

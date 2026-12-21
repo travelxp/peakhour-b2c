@@ -45,6 +45,8 @@ export interface WebPageDraft {
     lastPublishError?: WebPageLastPublishError;
     /** The reason a person gave when they sent the page back. */
     rejectedReason?: string;
+    /** The free rewrite after a send back: where it stands and, when it failed, why. */
+    freeRewrite?: { status?: "queued" | "done" | "failed"; reason?: string };
   };
   createdAt?: string;
   updatedAt?: string;

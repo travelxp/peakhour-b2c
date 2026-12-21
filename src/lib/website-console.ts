@@ -192,12 +192,21 @@ export function webPagesEmptyCopy(tab: WebPagesTabKey): { title: string; text: s
 }
 
 /** The line under a read-only page: visits for a published one (never a zero it cannot know), the reason for a sent-back one. Empty when there is nothing true to say. */
-export function webPageDetailLine(state: "published" | "sent-back" | null, row: { visits?: number | null; sourceMetadata?: { rejectedReason?: string } }, formatNumber: (n: number) => string): string {
+export function webPageDetailLine(state: "published" | "sent-back" | null, row: { visits?: number | null; sourceMetadata?: { rejectedReason?: string; freeRewrite?: { status?: string; reason?: string } } }, formatNumber: (n: number) => string): string {
   if (state === "published") return row.visits == null ? "Visits are not counted yet." : `${formatNumber(row.visits)} ${row.visits === 1 ? "visit" : "visits"}`;
   if (state === "sent-back") {
     const why = row.sourceMetadata?.rejectedReason?.trim();
-    return why ? `Why: ${why}` : "";
+    return [why ? `Why: ${why}` : "", freeRewriteLine(row.sourceMetadata?.freeRewrite)].filter(Boolean).join(" ");
   }
+  return "";
+}
+
+/** Where the free rewrite of a sent-back page stands. A failure always says why; nothing fails silently. Empty when no rewrite was asked for. */
+export function freeRewriteLine(fr: { status?: string; reason?: string } | undefined): string {
+  if (!fr?.status) return "";
+  if (fr.status === "failed") return `We couldn't rewrite it: ${fr.reason?.trim() || "the writer did not finish."}`;
+  if (fr.status === "queued") return "Peakhour is rewriting it for free. The new version lands in Needs you.";
+  if (fr.status === "done") return "Rewritten for free. The new version is in Needs you.";
   return "";
 }
 
@@ -205,6 +214,7 @@ export function webPageDetailLine(state: "published" | "sent-back" | null, row: 
 export function sendBackMessage(rewrite: string | undefined): string {
   if (rewrite === "queued") return "Sent back. Peakhour is rewriting it for free; the new version lands in Needs you in a few minutes.";
   if (rewrite === "limit_reached") return "Sent back. This page has already been rewritten twice for free, so it won't be rewritten again.";
+  if (rewrite === "error") return "Sent back. We could not start the free rewrite; it will not be rewritten.";
   if (rewrite === "no_note") return "Sent back. Add a note next time and Peakhour rewrites it for free.";
   return "Sent back. This page won't be published.";
 }
