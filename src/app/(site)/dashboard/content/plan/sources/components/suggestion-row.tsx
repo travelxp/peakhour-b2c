@@ -17,7 +17,7 @@ export function SuggestionRow({ source, canChange, highlighted, idPrefix }: { so
   const match = matchWords(source.trustScore);
   const name = source.displayName;
   return (
-    <div id={`${idPrefix}-${source._id}`} className={cn("border-t first:border-t-0", highlighted && "bg-primary/5 ring-2 ring-inset ring-primary")}>
+    <div id={`${idPrefix}-${source._id}`} data-highlighted={highlighted ? "true" : undefined} className={cn("border-t first:border-t-0", highlighted && "bg-primary/5 ring-2 ring-inset ring-primary")}>
       <div className="flex flex-wrap items-center gap-3 px-4 py-3">
         <span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-md border bg-muted/40 text-muted-foreground">
           <Sparkles className="size-4" />

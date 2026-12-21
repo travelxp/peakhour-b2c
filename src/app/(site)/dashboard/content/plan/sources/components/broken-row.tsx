@@ -14,7 +14,7 @@ export function BrokenRow({ card, canChange, highlighted }: { card: BrokenCard; 
   const { source } = card;
   const actions = useSourceActions(source);
   return (
-    <div id={`needs-${source._id}`} className={cn("flex flex-wrap items-center gap-3 border-t px-4 py-3 first:border-t-0", highlighted && "bg-primary/5 ring-2 ring-inset ring-primary")}>
+    <div id={`needs-${source._id}`} data-highlighted={highlighted ? "true" : undefined} className={cn("flex flex-wrap items-center gap-3 border-t px-4 py-3 first:border-t-0", highlighted && "bg-primary/5 ring-2 ring-inset ring-primary")}>
       <span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-md bg-warning/12 text-warning-on-tint">
         <AlertTriangle className="size-4" />
       </span>

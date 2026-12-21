@@ -9,7 +9,10 @@ const h = vi.hoisted(() => ({
   add: null as string | null,
   rows: [] as unknown[],
   fail: false,
+  status: 0,
   canEdit: true,
+  cost: { state: "priced", peaks: 22, upTo: false } as { state: string; peaks?: number; upTo?: boolean },
+  recommend: vi.fn(async () => ({ recommendations: [] as unknown[], competitorSummary: "" })),
   patch: vi.fn(async () => ({ _id: "x", updated: 1 })),
   fix: vi.fn(async () => ({})),
   create: vi.fn(async () => ({ _id: "n" })),
@@ -30,17 +33,17 @@ vi.mock("@/components/dashboard/page-intro", () => ({ PageIntro: () => null }));
 vi.mock("../_components/plan-tabs", () => ({ PlanTabs: () => <nav aria-label="Plan sections" /> }));
 vi.mock("@/components/upgrade/feature-gate", () => ({ FeatureGate: ({ children }: { children: unknown }) => <>{children as never}</> }));
 vi.mock("@/components/upgrade/upgrade-button", () => ({ UpgradeButton: () => null }));
-vi.mock("@/components/dashboard/action-cost", () => ({ useActionCost: () => ({ state: "priced", peaks: 20, upTo: false }), ActionCost: () => null }));
+vi.mock("@/components/dashboard/action-cost", () => ({ useActionCost: () => h.cost, ActionCost: () => null }));
 vi.mock("./api", () => ({
   listSources: async () => {
-    if (h.fail) throw new Error("down");
+    if (h.fail) throw h.status ? new (await import("@/lib/api")).ApiError("E", "no", h.status) : new Error("down");
     return { rows: h.rows, total: h.rows.length };
   },
   getCitations: async () => ({ count: 14, windowDays: 30, since: "", asOf: "" }),
   patchSource: (...a: unknown[]) => (h.patch as (...x: unknown[]) => unknown)(...a),
   applySourceFix: (...a: unknown[]) => (h.fix as (...x: unknown[]) => unknown)(...a),
   createSource: (...a: unknown[]) => (h.create as (...x: unknown[]) => unknown)(...a),
-  recommendSourcesFromCompetitor: async () => ({ recommendations: [], competitorSummary: "" }),
+  recommendSourcesFromCompetitor: (...a: unknown[]) => (h.recommend as (...x: unknown[]) => unknown)(...a),
 }));
 
 const Page = (await import("./page")).default;
@@ -70,6 +73,10 @@ beforeEach(() => {
   h.add = null;
   h.fail = false;
   h.canEdit = true;
+  h.cost = { state: "priced", peaks: 22, upTo: false };
+  h.recommend.mockClear();
+  h.fail = false;
+  h.status = 0;
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -109,7 +116,7 @@ describe("Plan > Sources", () => {
   it("★a failed load is an error with Try again, never 'no sources yet'", async () => {
     h.fail = true;
     await mount();
-    expect(container.querySelector("[role=alert]")?.textContent).toContain("Couldn't load your sources. They are still being read.");
+    expect(container.querySelector("[role=alert]")?.textContent).toContain("Couldn't load your sources. Check your connection and try again.");
     expect(text()).not.toContain("No sources of your own yet");
     expect(button("Try again")).toBeTruthy();
   });
@@ -234,25 +241,101 @@ describe("Plan > Sources", () => {
     expect(card.textContent).toContain("Times used since you added them, 14 in all. 14 were in the last 30 days.");
   });
 
-  it("★paste links and Peakhour works out each one, warns about a kind it cannot read yet, and adds them all free", async () => {
-    h.rows = [row("a")];
-    await mount();
+  const paste = async (value: string) => {
     const box = container.querySelector("#add-source-text") as HTMLTextAreaElement;
     await act(async () => {
-      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(box), "value")!.set!.call(box, "thespicepost.example/feed\n@keralakitchens\nnot a link");
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(box), "value")!.set!.call(box, value);
       box.dispatchEvent(new Event("input", { bubbles: true }));
     });
+  };
+
+  it("★paste links and Peakhour works out each one; a bare @name is asked (X or Instagram) and Add stays off until it is chosen", async () => {
+    h.rows = [row("a")];
+    await mount();
+    await paste("thespicepost.example/feed\n@keralakitchens\nnot a link");
     const list = container.querySelector("ul[aria-label='Sources ready to add']")!;
     expect(list.textContent).toContain("News feed · every day");
-    expect(list.textContent).toContain("Instagram · Peakhour can't read these yet");
+    expect(list.textContent).toContain("X or Instagram?");
     expect(text()).toContain("“not a link” isn't a link or an account name, so it will be skipped.");
-    expect(button("Add 2 sources· free")).toBeTruthy();
+    expect(text()).toContain("Choose X or Instagram for @keralakitchens before adding.");
+    expect(button("Add 2 sources· free")!.disabled).toBe(true);
+    await press("Instagram");
+    expect(list.textContent).toContain("Instagram · Peakhour can't read these yet");
+    expect(button("Add 2 sources· free")!.disabled).toBe(false);
     await press("Add 2 sources· free");
     expect(h.create.mock.calls.map((c) => (c as unknown[])[0])).toEqual([
       { type: "rss", identifier: "https://thespicepost.example/feed", displayName: "thespicepost.example", fetchFrequency: "daily" },
       { type: "instagram_handle", identifier: "@keralakitchens", displayName: "@keralakitchens", fetchFrequency: "daily" },
     ]);
     expect(text()).toContain("2 added");
+  });
+
+  it("choosing X makes it a readable account", async () => {
+    h.rows = [row("a")];
+    await mount();
+    await paste("@rossbaines");
+    await press("X");
+    expect(container.querySelector("ul[aria-label='Sources ready to add']")!.textContent).toContain("X · every day");
+    await press("Add 1 source· free");
+    expect((h.create.mock.calls[0] as unknown[])[0]).toMatchObject({ type: "x_handle", identifier: "@rossbaines" });
+  });
+
+  it("★the Name box shows what is typed (My feed keeps its space); the request is trimmed", async () => {
+    h.rows = [row("a")];
+    await mount();
+    await paste("a.example/feed");
+    await press("Change thespicepost.example".replace("thespicepost", "a"));
+    const name = container.querySelector("input[id^=add-name-]") as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(name), "value")!.set!.call(name, "My ");
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect((container.querySelector("input[id^=add-name-]") as HTMLInputElement).value).toBe("My ");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(name), "value")!.set!.call(name, "My feed ");
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await press("Add 1 source· free");
+    expect((h.create.mock.calls[0] as unknown[])[0]).toMatchObject({ displayName: "My feed" });
+  });
+
+  it("★Find sources: the button shows the price rounded to the nearest 5, the first press only asks, and only Confirm runs it", async () => {
+    h.rows = [row("a")];
+    await mount();
+    const site = container.querySelector("#competitor-site") as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(site), "value")!.set!.call(site, "rival.example");
+      site.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const find = Array.from(container.querySelectorAll("button")).find((b) => b.textContent?.startsWith("Find sources"))!;
+    expect(find.textContent).toBe("Find sources · 20 Peaks");
+    await act(async () => find.click());
+    expect(h.recommend).not.toHaveBeenCalled();
+    expect(container.querySelector("[aria-label='Confirm finding sources']")!.textContent).toContain("Find sources from rival.example · 20 Peaks");
+    await press("Cancel");
+    expect(h.recommend).not.toHaveBeenCalled();
+    await act(async () => find.click());
+    await press("Confirm");
+    expect(h.recommend).toHaveBeenCalledTimes(1);
+    expect(h.recommend).toHaveBeenCalledWith("rival.example");
+    expect(text()).toContain("No good matches for that website.");
+  });
+
+  it("★a price the rate card has not given still lets the person go on, with where the price is", async () => {
+    h.cost = { state: "unknown" };
+    h.rows = [row("a")];
+    await mount();
+    const site = container.querySelector("#competitor-site") as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(site), "value")!.set!.call(site, "rival.example");
+      site.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const find = Array.from(container.querySelectorAll("button")).find((b) => b.textContent?.startsWith("Find sources"))!;
+    expect(find.disabled).toBe(false);
+    await act(async () => find.click());
+    expect(container.querySelector("[aria-label='Confirm finding sources']")!.textContent).toContain("The price is on your Peaks page.");
+    await press("Confirm");
+    expect(h.recommend).toHaveBeenCalledTimes(1);
   });
 
   it("★a row that fails is named and can be tried again on its own", async () => {
@@ -272,5 +355,37 @@ describe("Plan > Sources", () => {
     await press("Try that one again");
     expect(h.create).toHaveBeenCalledTimes(3);
     expect((h.create.mock.calls[2] as unknown[])[0]).toMatchObject({ identifier: "https://b.example/old" });
+  });
+
+  it("★?add=1 lands the cursor in the add box", async () => {
+    h.add = "1";
+    h.rows = [row("a")];
+    await mount();
+    await act(async () => {});
+    expect(document.activeElement?.id).toBe("add-source-text");
+  });
+
+  it("★?source= on a stopped source scrolls to it in Needs you and marks it, without leaving In use", async () => {
+    h.source = "coorg";
+    h.rows = [row("a"), stopped];
+    await mount();
+    await act(async () => {});
+    expect(container.querySelector("#needs-coorg")?.getAttribute("data-highlighted")).toBe("true");
+    expect(scroll).toHaveBeenCalled();
+    expect(container.querySelector("#source-a")).not.toBeNull();
+  });
+
+  it.each([
+    [400, "Pick a business from the switcher to see its sources."],
+    [401, "Your session ended."],
+    [403, "You don't have access to this business's sources."],
+    [503, "Peakhour had a problem reading them just now."],
+    [0, "Check your connection and try again."],
+  ])("★a failed load (%i) says its own reason", async (status, words) => {
+    h.fail = true;
+    h.status = status;
+    await mount();
+    expect(container.querySelector("[role=alert]")?.textContent).toContain(words);
+    expect(container.querySelector("[role=alert]")?.textContent).not.toContain("still being read.They");
   });
 });

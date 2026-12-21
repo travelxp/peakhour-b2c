@@ -12,7 +12,6 @@ import { FeatureGate } from "@/components/upgrade/feature-gate";
 import { UpgradeButton } from "@/components/upgrade/upgrade-button";
 import { useUrlParam } from "@/hooks/use-url-param";
 import { useRoleAbilities } from "@/hooks/use-role-abilities";
-import { ApiError } from "@/lib/api";
 import { PlanTabs } from "../_components/plan-tabs";
 import { listSources } from "./api";
 import { AddSourceBox } from "./components/add-source-box";
@@ -20,6 +19,7 @@ import { NeedsYouCard } from "./components/needs-you-card";
 import { SourceRow } from "./components/source-row";
 import { SuggestionRow } from "./components/suggestion-row";
 import { UsedMostCard } from "./components/used-most-card";
+import { loadReason } from "./lib/load-reason";
 import { FILTERS, bucketOf, matchesQuery, needsYou, parseFilter, roleOf, type SourceFilter } from "./lib/source-view";
 import type { TrustedSource } from "./types";
 
@@ -100,7 +100,7 @@ function Sources() {
   const body = q.isPending ? (
     <LoadingState shape="list" label="Loading your sources" />
   ) : q.isError ? (
-    <ErrorState what="your sources" reason={q.error instanceof ApiError && q.error.status === 401 ? "Your session ended. Reload the page to sign in again." : "They are still being read."} onRetry={() => void q.refetch()} />
+    <ErrorState what="your sources" reason={loadReason(q.error)} onRetry={() => void q.refetch()} />
   ) : rows.length === 0 ? (
     <EmptyState title="No sources of your own yet" text="Peakhour is using its general sources. Add 5 to 10 that your customers trust, and drafts will sound more like your trade." action={canChange ? <PriceButton size="sm" price={0} onClick={focusAdd}>Add a source</PriceButton> : undefined} />
   ) : (

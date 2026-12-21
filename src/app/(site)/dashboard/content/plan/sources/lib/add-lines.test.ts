@@ -14,9 +14,8 @@ describe("cleanLine", () => {
 });
 
 describe("typeOf", () => {
-  it("★works out what each line is: a feed, an Instagram account (a bare @name), YouTube, a plain website", () => {
+  it("★works out what each line is: a feed, YouTube, X, a plain website (a bare @name is asked, see parseLines)", () => {
     expect(typeOf("https://thespicepost.example/feed")).toBe("rss");
-    expect(typeOf("@keralakitchens")).toBe("instagram_handle");
     expect(typeOf("https://www.youtube.com/@malabar")).toBe("youtube_channel");
     expect(typeOf("https://x.com/rossbaines")).toBe("x_handle");
     expect(typeOf("https://tablestory.in/blog")).toBe("website");
@@ -31,10 +30,10 @@ describe("typeOf", () => {
 describe("parseLines", () => {
   it("★one source a line, the same address once, and the lines that are not links reported", () => {
     const { candidates, bad } = parseLines("thespicepost.example/feed\n\n@keralakitchens\nTHESPICEPOST.example/feed\nnot a link\r\nhttps://a.example");
-    expect(candidates.map((c) => [c.identifier, c.type])).toEqual([
-      ["https://thespicepost.example/feed", "rss"],
-      ["@keralakitchens", "instagram_handle"],
-      ["https://a.example", "website"],
+    expect(candidates.map((c) => [c.identifier, c.type, Boolean(c.ambiguous)])).toEqual([
+      ["https://thespicepost.example/feed", "rss", false],
+      ["@keralakitchens", "x_handle", true],
+      ["https://a.example", "website", false],
     ]);
     expect(bad).toEqual([{ line: "not a link" }]);
     expect(candidates.every((c) => c.frequency === "daily")).toBe(true);
@@ -52,10 +51,24 @@ describe("withEdits", () => {
       [editKey("https://a.example/feed")]: { name: " My feed ", frequency: "weekly" },
       [editKey("@k")]: { leaveOut: true },
     });
-    expect(out.map((c) => [c.name, c.frequency, c.identifier])).toEqual([["My feed", "weekly", "https://a.example/feed"], ["B", "daily", "https://b.example/feed"]]);
+    expect(out.map((c) => [c.name, c.frequency, c.identifier])).toEqual([[" My feed ", "weekly", "https://a.example/feed"], ["B", "daily", "https://b.example/feed"]]);
   });
-  it("a change of kind carries to the request", () => {
-    const [c] = withEdits(pasted, [], { "@k": { type: "x_handle" } }).filter((x) => x.identifier === "@k");
-    expect(toCreate(c!)).toEqual({ type: "x_handle", identifier: "@k", displayName: "@k", fetchFrequency: "daily" });
+  it("★a bare @name is undecided until X or Instagram is chosen; choosing carries to the request", () => {
+    expect(withEdits(pasted, [], {}).find((x) => x.identifier === "@k")!.ambiguous).toBe(true);
+    const [c] = withEdits(pasted, [], { "@k": { type: "instagram_handle" } }).filter((x) => x.identifier === "@k");
+    expect(c!.ambiguous).toBe(false);
+    expect(toCreate(c!)).toEqual({ type: "instagram_handle", identifier: "@k", displayName: "@k", fetchFrequency: "daily" });
+  });
+  it("★the name is shown as typed (a trailing space stays while typing 'My feed') and trimmed only in the request", () => {
+    const typing = withEdits(pasted, [], { [editKey("https://a.example/feed")]: { name: "My " } }).find((x) => x.identifier === "https://a.example/feed")!;
+    expect(typing.name).toBe("My ");
+    expect(toCreate({ ...typing, name: " My feed " }).displayName).toBe("My feed");
+    expect(toCreate({ ...typing, name: "   " }).displayName).toBe("a.example");
+  });
+  it("★two links that differ only in the case of the path are two addresses; scheme and host case do not matter", () => {
+    expect(editKey("https://A.example/Feed")).toBe(editKey("HTTPS://a.EXAMPLE/Feed"));
+    expect(editKey("https://a.example/Feed")).not.toBe(editKey("https://a.example/feed"));
+    expect(parseLines("https://a.example/Feed\nhttps://a.example/feed").candidates).toHaveLength(2);
+    expect(editKey("@K")).toBe(editKey("@k"));
   });
 });

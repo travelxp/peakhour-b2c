@@ -3,7 +3,7 @@ import { defaultDisplayName, detectSourceType } from "./detect-type";
 
 /**
  * The add box: what a pasted line becomes. One line is one source; Peakhour works out what it is.
- * A bare @name is an Instagram account (the design's example); "Change" lets the person say X instead.
+ * A bare @name could be X or Instagram, so it is asked ("X or Instagram?") and never guessed: an Instagram account Peakhour cannot read must not be saved by default.
  */
 
 export interface Candidate {
@@ -12,6 +12,8 @@ export interface Candidate {
   type: SourceType;
   name: string;
   frequency: FetchFrequency;
+  /** A bare @name could be X or Instagram: nothing is assumed, and the person must pick before Add is on. `type` is a placeholder until then. */
+  ambiguous?: boolean;
   /** From an imported list: kept out of the text box. */
   fromFile?: boolean;
 }
@@ -40,8 +42,11 @@ export function cleanLine(raw: string): string | null {
   return null;
 }
 
+/** A bare @name is ambiguous (X or Instagram); a link says what it is. */
+export const isAmbiguous = (identifier: string): boolean => identifier.startsWith("@");
+
 export function typeOf(identifier: string): SourceType {
-  return identifier.startsWith("@") ? "instagram_handle" : detectSourceType(identifier);
+  return identifier.startsWith("@") ? "x_handle" : detectSourceType(identifier);
 }
 
 export function nameOf(identifier: string): string {
@@ -49,7 +54,16 @@ export function nameOf(identifier: string): string {
   return defaultDisplayName(identifier).replace(/^www\./i, "");
 }
 
-const keyOf = (identifier: string) => identifier.toLowerCase();
+/** The identity of a line: a handle ignores case; a link ignores the case of its scheme and host only (a path is case-sensitive: /Feed and /feed are two addresses). */
+function keyOf(identifier: string): string {
+  if (identifier.startsWith("@")) return identifier.toLowerCase();
+  try {
+    const u = new URL(identifier);
+    return `${u.protocol}//${u.host}${u.pathname}${u.search}${u.hash}`;
+  } catch {
+    return identifier;
+  }
+}
 
 /** Every line of the box: the sources it holds (first of each address) and the lines that are not links or names. */
 export function parseLines(text: string): { candidates: Candidate[]; bad: BadLine[] } {
@@ -65,7 +79,7 @@ export function parseLines(text: string): { candidates: Candidate[]; bad: BadLin
     }
     if (seen.has(keyOf(identifier))) continue;
     seen.add(keyOf(identifier));
-    candidates.push({ identifier, type: typeOf(identifier), name: nameOf(identifier), frequency: "daily" });
+    candidates.push({ identifier, type: typeOf(identifier), name: nameOf(identifier), frequency: "daily", ...(isAmbiguous(identifier) ? { ambiguous: true } : {}) });
   }
   return { candidates, bad };
 }
@@ -87,11 +101,12 @@ export function withEdits(pasted: Candidate[], imported: Candidate[], edits: Rec
     seen.add(key);
     const e = edits[key];
     if (e?.leaveOut) continue;
-    out.push({ ...c, ...(e?.name?.trim() ? { name: e.name.trim() } : {}), ...(e?.type ? { type: e.type } : {}), ...(e?.frequency ? { frequency: e.frequency } : {}) });
+    // the name is shown as typed (a trailing space is part of typing "My feed"); it is trimmed once, when the request is made
+    out.push({ ...c, ...(e?.name !== undefined ? { name: e.name } : {}), ...(e?.type ? { type: e.type, ambiguous: false } : {}), ...(e?.frequency ? { frequency: e.frequency } : {}) });
   }
   return out;
 }
 
 export const editKey = keyOf;
 
-export const toCreate = (c: Candidate): CreateSourceInput => ({ type: c.type, identifier: c.identifier, displayName: c.name, fetchFrequency: c.frequency });
+export const toCreate = (c: Candidate): CreateSourceInput => ({ type: c.type, identifier: c.identifier, displayName: c.name.trim() || nameOf(c.identifier), fetchFrequency: c.frequency });

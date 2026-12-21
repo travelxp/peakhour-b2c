@@ -9,8 +9,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { PriceButton } from "@/components/console";
-import { ActionCost, useActionCost } from "@/components/dashboard/action-cost";
-import { actionCostShort } from "@/lib/action-cost";
+import { useActionCost } from "@/components/dashboard/action-cost";
+import { findPriceWords } from "../lib/find-price";
 import { ApiError } from "@/lib/api";
 import { recommendSourcesFromCompetitor } from "../api";
 import { editKey, parseLines, toCreate, withEdits, type Candidate, type Edit } from "../lib/add-lines";
@@ -51,6 +51,7 @@ export function AddSourceBox({ inputRef, onSeeSuggested }: { inputRef: RefObject
   }, [text]);
   const rows = useMemo(() => withEdits(pasted, imported, edits), [pasted, imported, edits]);
   const refresh = () => qc.invalidateQueries({ queryKey: ["trusted-sources"] });
+  const undecided = rows.filter((c) => c.ambiguous);
 
   function patchEdit(c: Candidate, e: Edit) {
     setEdits((prev) => ({ ...prev, [editKey(c.identifier)]: { ...prev[editKey(c.identifier)], ...e } }));
@@ -126,13 +127,18 @@ export function AddSourceBox({ inputRef, onSeeSuggested }: { inputRef: RefObject
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-semibold">{c.name}</p>
                   <p className="truncate text-xs text-muted-foreground" title={c.identifier}>
-                    {kindWords(c.type)} · {UNREADABLE_TYPES.has(c.type) ? "Peakhour can't read these yet" : frequencyWords(c.frequency)}
+                    {c.ambiguous ? "X or Instagram?" : `${kindWords(c.type)} · ${UNREADABLE_TYPES.has(c.type) ? "Peakhour can't read these yet" : frequencyWords(c.frequency)}`}
                   </p>
                 </div>
                 <Button size="sm" variant="ghost" aria-label={`Change ${c.name}`} aria-expanded={changing === editKey(c.identifier)} disabled={adding} onClick={() => setChanging(changing === editKey(c.identifier) ? null : editKey(c.identifier))}>
                   Change
                 </Button>
               </div>
+              {c.ambiguous ? (
+                <div className="border-t bg-muted/30 px-3 py-2">
+                  <Segmented label={`Is ${c.identifier} on X or Instagram?`} value={"" as SourceType} onChange={(v) => patchEdit(c, { type: v })} options={[{ value: "x_handle", label: "X" }, { value: "instagram_handle", label: "Instagram" }]} disabled={adding} />
+                </div>
+              ) : null}
               {changing === editKey(c.identifier) ? (
                 <div className="flex flex-col gap-2 border-t bg-muted/30 px-3 py-2">
                   <div className="grid gap-1.5">
@@ -158,9 +164,14 @@ export function AddSourceBox({ inputRef, onSeeSuggested }: { inputRef: RefObject
         </ul>
       ) : null}
 
-      <PriceButton price={0} disabled={rows.length === 0 || adding} onClick={() => void addAll()}>
+      <PriceButton price={0} disabled={rows.length === 0 || adding || undecided.length > 0} onClick={() => void addAll()}>
         {adding ? "Adding…" : rows.length === 0 ? "Add" : `Add ${rows.length} ${rows.length === 1 ? "source" : "sources"}`}
       </PriceButton>
+      {undecided.length > 0 ? (
+        <p role="status" className="text-xs text-muted-foreground">
+          Choose X or Instagram for {undecided.length === 1 ? undecided[0]!.identifier : `${undecided.length} accounts`} before adding.
+        </p>
+      ) : null}
 
       <BannerView banner={banner} onRetry={(o, s) => void retry(o, s)} onSeeSuggested={onSeeSuggested} />
 
@@ -193,13 +204,19 @@ function FindFromCompetitor({ disabled, run, setBanner }: { disabled: boolean; r
   const [url, setUrl] = useState("");
   const [finding, setFinding] = useState(false);
   const cost = useActionCost("findSources");
-  const priced = cost.state === "priced" || cost.state === "free";
-  const short = actionCostShort(cost);
+  const price = findPriceWords(cost);
+  const [asking, setAsking] = useState(false);
 
-  async function find(e: React.FormEvent) {
+  /** The first press only opens the confirm; Confirm runs it (it spends Peaks). */
+  function ask(e: React.FormEvent) {
     e.preventDefault();
+    if (url.trim() && !finding) setAsking(true);
+  }
+
+  async function find() {
     const site = url.trim();
     if (!site || finding) return;
+    setAsking(false);
     setFinding(true);
     setBanner(null);
     try {
@@ -223,24 +240,36 @@ function FindFromCompetitor({ disabled, run, setBanner }: { disabled: boolean; r
   return (
     <details className="rounded-md border px-3 py-2">
       <summary className="cursor-pointer text-sm font-medium">Find sources from a competitor</summary>
-      <form className="mt-2 flex flex-col gap-2" onSubmit={find}>
+      <form className="mt-2 flex flex-col gap-2" onSubmit={ask}>
         <div className="grid gap-1.5">
           <Label htmlFor="competitor-site">Their website</Label>
-          <Input id="competitor-site" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" autoComplete="off" inputMode="url" disabled={finding || disabled} />
+          <Input id="competitor-site" value={url} onChange={(e) => { setUrl(e.target.value); setAsking(false); }} placeholder="https://" autoComplete="off" inputMode="url" disabled={finding || disabled} />
         </div>
         <p className="text-sm text-muted-foreground">Peakhour looks at what they do and suggests sources that suit your business. They wait under Suggested until you add them.</p>
-        <Button size="sm" type="submit" className="w-fit" disabled={!url.trim() || finding || disabled || !priced}>
+        <Button size="sm" type="submit" className="w-fit" disabled={!url.trim() || finding || disabled}>
           {finding ? (
             <>
               <Loader2 aria-hidden className="size-3.5 animate-spin" /> Looking…
             </>
           ) : (
             <>
-              Find sources{short ? <span className="font-normal opacity-75"> · {short}</span> : null}
+              Find sources{price ? <span className="font-normal opacity-75"> · {price}</span> : null}
             </>
           )}
         </Button>
-        {!priced ? <ActionCost action="findSources" className="text-xs" /> : null}
+        {asking ? (
+          <div role="group" aria-label="Confirm finding sources" className="flex flex-col gap-2 rounded-md border bg-muted/30 px-3 py-2">
+            <p className="text-sm font-medium">
+              Find sources from {url.trim()}
+              {price ? ` · ${price}` : ""}
+            </p>
+            {price ? null : <p className="text-sm text-muted-foreground">The price is on your Peaks page.</p>}
+            <div className="flex gap-2">
+              <Button size="sm" type="button" onClick={() => void find()}>Confirm</Button>
+              <Button size="sm" type="button" variant="ghost" onClick={() => setAsking(false)}>Cancel</Button>
+            </div>
+          </div>
+        ) : null}
       </form>
     </details>
   );

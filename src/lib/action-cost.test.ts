@@ -1,3 +1,4 @@
+import { findPriceWords } from "@/app/(site)/dashboard/content/plan/sources/lib/find-price";
 import { describe, it, expect, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
@@ -148,6 +149,11 @@ describe("the places that said 'Uses Peaks.'", () => {
     expect(read("components/website/web-pages-view.tsx")).toContain('<ActionCostShort action="webPages"');
     expect(read("components/website/generate-pages-dialog.tsx")).toContain('<ActionCost action="webPages" unit="for each page"');
     expect(read("app/(site)/dashboard/content/plan/sources/components/add-source-box.tsx")).toContain('useActionCost("findSources")');
+    // and the figure on its button is rounded to the nearest 5 (a ceiling rounds up), never the raw rate-card number
+    expect(findPriceWords({ state: "priced", peaks: 22, upTo: false })).toBe("20 Peaks");
+    expect(findPriceWords({ state: "priced", peaks: 22, upTo: true })).toBe("up to 25 Peaks");
+    expect(findPriceWords({ state: "free" })).toBe("free");
+    expect(findPriceWords({ state: "unknown" })).toBeNull();
     expect(read("app/(site)/dashboard/strategist/[id]/_components/brief-tab.tsx")).toContain('<ActionCost action="contentBrief"');
     expect(read("app/(site)/dashboard/strategist/[id]/_components/write-tab.tsx")).toContain('<ActionCost action="contentDraft"');
     expect(read("app/(site)/dashboard/content/linkedin/_components/composer-hook-score.tsx")).toContain('<ActionCost action="linkedinRewrite"');
