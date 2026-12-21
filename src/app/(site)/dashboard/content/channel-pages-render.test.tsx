@@ -21,7 +21,7 @@ const h = vi.hoisted(() => ({ read: vi.fn(), integrations: vi.fn() }));
 vi.mock("@/lib/api/channel-page", () => ({ channelPageApi: { read: h.read } }));
 vi.mock("@/lib/nav-queries", async (orig) => {
   const real = await orig<typeof import("@/lib/nav-queries")>();
-  return { ...real, contentHubIntegrationsQuery: { ...real.contentHubIntegrationsQuery, queryFn: h.integrations } };
+  return { ...real, contentHubIntegrationsQuery: (o: string | undefined, b: string | undefined) => ({ ...real.contentHubIntegrationsQuery(o, b), queryFn: h.integrations }) };
 });
 vi.mock("@/components/console/trend-chart", () => ({ TrendChart: ({ ariaLabel }: { ariaLabel: string }) => <div role="img" aria-label={ariaLabel} /> }));
 vi.mock("@/components/integrations/oauth-connect-result", () => ({ OAuthConnectResult: () => null }));
@@ -207,6 +207,19 @@ describe("states", () => {
     await mount("linkedin");
     expect(host.querySelector('[role="alert"]')?.textContent).toContain("LinkedIn needs you to log in again");
     expect(link(/Reconnect LinkedIn/)?.getAttribute("href")).toContain("returnFor=linkedin_content");
+    expect(text()).toContain("Posts");
+  });
+
+  it("a connected Instagram login that cannot post yet says why, in the words Create and Connected accounts use, and keeps the page", async () => {
+    h.integrations.mockResolvedValue({
+      integrations: [{ provider: "facebook", connected: true, status: "active", account: { extra: { pages: [{ pageId: "pa", pageName: "Page A" }, { pageId: "pb", instagramAccountId: "igb" }], selectedPageId: "pa" } } }],
+      metaPublish: { facebook: { canPublish: true }, instagram: { canPublish: false, why: "no_instagram_linked" } },
+    });
+    h.read.mockResolvedValue(data("instagram"));
+    await mount("instagram");
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("Link Instagram to your Page");
+    expect(text()).not.toContain("Instagram is not connected");
+    expect(link(/Open Connected accounts/)?.getAttribute("href")).toBe("/dashboard/integrations");
     expect(text()).toContain("Posts");
   });
 

@@ -22,6 +22,16 @@ export const offerPaths = {
   composeApprove: `${COMMERCE}/offers/compose/approve`,
   composeRequote: `${COMMERCE}/offers/compose/requote`,
   composeAbandon: `${COMMERCE}/offers/compose/abandon`,
+  /** What the money does at a depth, and which store discounts reach the same products. A read; `depth` is the one being tried (absent: the idea's own). */
+  check: (id: string, depth?: number, reach?: OfferReach, codeChannels?: string[]) => {
+    const q = new URLSearchParams();
+    if (depth !== undefined) q.set("depth", String(depth));
+    // always said, "automatic" included: the check judges the reach the approve will be asked for
+    if (reach !== undefined) q.set("reach", reach);
+    if (reach === "code" && codeChannels && codeChannels.length > 0) q.set("codeChannels", codeChannels.join(","));
+    const s = q.toString();
+    return `${COMMERCE}/offers/${encodeURIComponent(id)}/check${s ? `?${s}` : ""}`;
+  },
   reject: (id: string) => `${COMMERCE}/recommendations/${encodeURIComponent(id)}/reject`,
 } as const;
 
@@ -38,17 +48,50 @@ export interface WaitingOfferIdea {
   archetype: string;
   depthPercent: number | null;
   durationHours: number | null;
+  /** The planned start (ISO) when the idea carries one, else null (it starts when approved). */
+  startsAt?: string | null;
   reason: string | null;
   criticLine: string | null;
   /** Set when a review withdrew the idea: it cannot be approved. */
   withdrawn: string | null;
   productCount: number;
+  /** Why Approve would be refused for a reason the merchant cannot fix by a discount (the idea lapsed, a product is kept out of discounts). Null = nothing. */
+  cannotApprove?: string | null;
   /** False when the store's channel cannot make discount codes. */
   canCode: boolean;
   /** The Peaks the model call cost, for the whole set when `peaksUnits` > 1. Null = not recorded. */
   peaksCharged: number | null;
   peaksUnits: number | null;
   createdAt: string | null;
+  /** The offer's money as it was proposed. Null for an older idea with no plan. */
+  plan: WaitingIdeaPlan | null;
+}
+
+export interface WaitingIdeaPlan {
+  currency: string | null;
+  price: { fullMinor: number; offerMinor: number } | null;
+  margin: { leftPct: number; floorPct: number } | null;
+  /** The most the offer may give away in all (minor units). Null = not recorded. */
+  spendLimitMinor: number | null;
+  /** The highest discount the margin and the store's own limit allow, never above 50. Null = the plan records no allowance. */
+  maxDepthPercent: number | null;
+  /** True when no payment fee was taken out of the margin. */
+  beforePaymentFees: boolean;
+  /** True when no whole discount from 1 up fits the margin: there is no lower discount to try. */
+  noDepthFits?: boolean;
+}
+
+/** The api's `/offers/:id/check`: the money at a depth and the store's other discounts. */
+export interface IdeaCheck {
+  depthPercent: number;
+  money: { currency: string; priceMinor: number; offerPriceMinor: number; marginPct: number; floorPct: number; belowFloor: boolean; refusing?: { productId: string; title: string; reason: "below_floor" | "below_cost" } } | null;
+  spendLimitMinor: number | null;
+  /** Null when the offer could not be set up at this depth (`wouldRefuse` says why): the store was not asked. */
+  conflicts: null | { state: "checked"; items: Array<{ title: string; method: "automatic" | "code"; combines: boolean | null }>; more: number } | { state: "not_checked"; reason?: "rate_limited" };
+  /** What Approve would answer at this depth (the approval's own re-check, the margin, a lapse, the budget, an overlap). Null = it would go through. */
+  wouldRefuse?: string | null;
+  /** The combined-margin block's sentence: Approve would be refused until the other discount is stopped. */
+  blocked: string | null;
 }
 
 export interface OfferCode {
@@ -68,6 +111,8 @@ export interface OfferCodes {
   unallocated: number | null;
   /** "12 orders used WA15": counts only. */
   sentences: string[];
+  /** The next code worth adding: the first place with no code, its plain code and the most orders it could take. Null when there is none to offer. */
+  suggestion?: { channel: string; code: string; upToOrders: number } | null;
 }
 
 export interface RunningOffer {
@@ -125,6 +170,8 @@ export interface ApproveOfferInput {
   reach: OfferReach;
   /** 1 to 9 channels, only with reach "code". */
   codeChannels?: string[];
+  /** A changed discount, a whole percentage from 1 to 50. Absent: the idea's own. */
+  editedDiscount?: number;
 }
 
 export interface AddCodeInput {
@@ -162,6 +209,16 @@ export function listWords(items: string[]): string {
 
 export type OffersTab = "waiting" | "running" | "campaign" | "ended" | "describe";
 export const OFFER_TABS: OffersTab[] = ["waiting", "running", "campaign", "ended", "describe"];
+
+/** The last N days: the Ended tab starts with the last 30 days (COMMERCE_WINDOW_DAYS) and offers the rest on a press. An offer with no known end is kept in. */
+export function endedWithin(offers: RunningOffer[], days: number, now: Date = new Date()): RunningOffer[] {
+  const from = now.getTime() - days * 86_400_000;
+  return offers.filter((o) => {
+    if (!o.endsAt) return true;
+    const t = Date.parse(o.endsAt);
+    return Number.isNaN(t) ? true : t >= from;
+  });
+}
 
 const ENDED_STATES: ReadonlySet<string> = new Set<OfferState>(["ended", "stopped", "failed"]);
 
@@ -414,4 +471,66 @@ export function salesProfitWords(
     not_measured: "Not measured yet: some orders are not matched to this offer",
   };
   return { sales, profit: "Not known yet", profitNote: (o.profitUnknownReason && why[o.profitUnknownReason]) || null, ...overlap };
+}
+
+
+// -- a waiting idea's detail ---------------------------------------------------------------------------
+
+const trim1 = (n: number): string => String(Math.round(n * 10) / 10);
+
+/** The days a run covers, counting the start day and the last day, in the person's own locale and order ("9-15 Dec" or "Dec 9 - 15"). The store's own time zone when it has one the browser knows. */
+export function runDaysWords(start: Date, hours: number | null, timeZone: string | null, locale?: string): string | null {
+  if (hours === null || !Number.isFinite(hours) || hours <= 0) return null;
+  const last = new Date(start.getTime() + hours * 3_600_000 - 60_000);
+  const opts: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" };
+  const range = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale, o).formatRange(start, last);
+  try {
+    return range({ ...opts, ...(timeZone ? { timeZone } : {}) });
+  } catch {
+    // a zone (or locale) the browser does not know: the same words in the browser's own
+    return new Intl.DateTimeFormat(undefined, opts).formatRange(start, last);
+  }
+}
+
+/** "Margin after the discount 36%, above your 35% floor". A margin under the floor says so and that Approve will refuse. `null` figures say nothing: never a made-up margin. */
+export function marginWords(m: { marginPct: number; floorPct: number; belowFloor?: boolean; refusing?: { title: string } } | null, beforePaymentFees = false): string | null {
+  if (!m || !Number.isFinite(m.marginPct) || !Number.isFinite(m.floorPct)) return null;
+  const under = m.belowFloor ?? m.marginPct < m.floorPct;
+  const base = `${m.refusing ? `Margin on ${m.refusing.title} after the discount` : "Margin after the discount"} ${trim1(m.marginPct)}%, ${under ? "under" : "above"} your ${trim1(m.floorPct)}% floor`;
+  const tail = under ? ". Approve would refuse it" : beforePaymentFees ? ", before payment fees" : "";
+  return `${base}${tail}`;
+}
+
+export interface OtherDiscounts {
+  state: "checking" | "failed" | "not_checked" | "none" | "overlap" | "clash";
+  tone: "ok" | "info" | "med" | "crit" | null;
+  pill: string | null;
+  text: string;
+}
+
+export const NO_CLASH_TEXT = "None in your store covers this product. If one did and the two together went under your floor, Approve would wait until you stop one.";
+
+/** The "Other discounts" row, from the check: checking, failed, not checked, no clash, an overlap Shopify settles, or a clash that holds Approve back. */
+export function otherDiscounts(c: { isPending: boolean; isError: boolean; data: IdeaCheck | undefined }): OtherDiscounts {
+  if (c.data === undefined) {
+    if (c.isError) return { state: "failed", tone: "med", pill: "Not checked", text: "Peakhour could not check your store's discounts just now. Nothing was changed." };
+    return { state: "checking", tone: null, pill: null, text: "Checking your store's discounts…" };
+  }
+  const d = c.data;
+  if (d.blocked) return { state: "clash", tone: "crit", pill: "Clash", text: `${d.blocked.replace(/\s*Nothing was saved\.?$/, "")} Approve waits until you stop one of them.` };
+  if (d.conflicts === null) return { state: "not_checked", tone: "med", pill: "Not checked", text: "Your store's discounts were not read, because this offer cannot be set up as asked." };
+  if (d.conflicts.state === "not_checked") return { state: "not_checked", tone: "med", pill: "Not checked", text: (d.conflicts.reason === "rate_limited" ? "You have checked a lot just now. Wait a minute, then check again." : "Peakhour could not read your store's discounts just now, so it can't say if one clashes. Try again to check.") };
+  const items = d.conflicts.items;
+  if (items.length === 0) return { state: "none", tone: "ok", pill: "No clash", text: NO_CLASH_TEXT };
+  const names = listWords(items.map((i) => `"${i.title}"`));
+  const more = d.conflicts.more > 0 ? ` and ${d.conflicts.more} more` : "";
+  const together = items.some((i) => i.combines === true);
+  return {
+    state: "overlap",
+    tone: "info",
+    pill: "Overlaps",
+    text: together
+      ? `${names}${more} also covers this product and can stack with it. Peakhour checks the two together against your floor before it starts.`
+      : `${names}${more} also covers this product. Shopify applies the better of the two, so this offer may not show for those shoppers.`,
+  };
 }

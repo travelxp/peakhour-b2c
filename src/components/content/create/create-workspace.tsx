@@ -16,8 +16,11 @@ import { RepurposePicker } from "./repurpose-picker";
 import { VersionPanel } from "./version-panel";
 import { WhereCard } from "./where-card";
 import { useCreateSession } from "./use-create-session";
+import { CHANNEL_KEYS, type ConnectionState } from "@/lib/channel-connection";
 
 type Pop = "sch" | "pub" | null;
+/** Connected, but a post cannot be sent yet and Connected accounts can fix it. */
+const FIXABLE = new Set<ConnectionState>(["needs_page", "needs_instagram", "needs_login_choice", "needs_reconnect"]);
 const NOTICE_TONE = { good: "border-success bg-success/10", info: "border-state-info bg-state-info/10", warn: "border-warning bg-warning/10" } as const;
 
 export function CreateWorkspace({ seedText, seedLabel, batchParam, onBatch, channel }: { seedText: string; seedLabel?: string | undefined; batchParam: string | null; onBatch: (id: string | null) => void; channel?: string | null }) {
@@ -35,6 +38,17 @@ export function CreateWorkspace({ seedText, seedLabel, batchParam, onBatch, chan
   if (s.loading || s.integrationsPending) return <LoadingState shape="list" label="Loading Create" />;
   if (s.integrationsError) return <ErrorState what="your channels" reason="Create needs to know which channels are connected." />;
   if (s.connected.length === 0) {
+    // A channel that is connected but cannot post yet (a Page to choose, an Instagram account to link, a login to pick or renew) is a thing to fix, not a thing to connect.
+    const fixable = s.connections ? CHANNEL_KEYS.filter((c) => FIXABLE.has(s.connections![c].state)) : [];
+    if (fixable.length > 0) {
+      return (
+        <EmptyState
+          title="Finish setting up a channel to post"
+          text={`${fixable.map((c) => `${versionName(c)}: ${s.connections![c].words}`).join(". ")}. Fix it on Connected accounts and come back; your text is not lost.`}
+          action={<Button asChild><Link href="/dashboard/settings/integrations">Open Connected accounts</Link></Button>}
+        />
+      );
+    }
     return (
       <EmptyState
         title="Connect a channel to post"
@@ -51,7 +65,8 @@ export function CreateWorkspace({ seedText, seedLabel, batchParam, onBatch, chan
   const now = new Date();
   const schProblem = (v: PageVersion) => s.problems(v)[0] ?? timeProblem(v.time, now, s.zone.id);
   const pubProblem = (v: PageVersion) => s.problems(v)[0] ?? null;
-  const busy = s.busy !== "idle" || s.viewerNote !== null;
+  // a rewrite still running holds Schedule and Post: words that land after a send would be words that never went out
+  const busy = s.busy !== "idle" || s.viewerNote !== null || s.rewriting.length > 0;
   const hasLinkedIn = s.all.some((v) => v.platform === "linkedin");
 
   const openRepurpose = (channels: string[] = []) => {

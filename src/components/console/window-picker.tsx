@@ -4,11 +4,11 @@ import * as React from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { dayInZone } from "@/lib/orders-window";
-import { DEFAULT_WINDOW, WINDOW_PRESETS, resolveWindow, windowParams, type ConsoleWindow, type WindowKey } from "./window";
+import { DEFAULT_WINDOW, WINDOW_PRESETS, profileForPath, resolveWindow, windowParams, type ConsoleWindow, type WindowKey } from "./window";
 
 /**
  * The page's time window, read from the URL (`?window=7d|28d|90d|custom`, `?compare=off`, `&from=&to=` for custom).
- * Default 28d against the prior 28. Returns `{from,to,prevFrom,prevTo,label}` (+ `window`, `compare`, `compareLabel`, `days`) and `set`
+ * Default 28d against the prior 28; a page under /dashboard/commerce gets 7d | 30d | 90d and 30d against the prior 30. Returns `{from,to,prevFrom,prevTo,label}` (+ `window`, `compare`, `compareLabel`, `days`) and `set`
  * to change it. Dates are UTC "YYYY-MM-DD"; `prevFrom`/`prevTo` are null when compare is off.
  * Example: `const w = useWindow(); useThing({ from: w.from, to: w.to });`
  */
@@ -16,13 +16,14 @@ export function useWindow(): ConsoleWindow & { set: (next: Parameters<typeof win
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
-  const win = React.useMemo(() => resolveWindow(params ?? new URLSearchParams()), [params]);
+  const profile = profileForPath(pathname);
+  const win = React.useMemo(() => resolveWindow(params ?? new URLSearchParams(), new Date(), profile), [params, profile]);
   const set = React.useCallback(
     (next: Parameters<typeof windowParams>[0]) => {
-      const q = windowParams(next, new URLSearchParams(params?.toString() ?? "")).toString();
+      const q = windowParams(next, new URLSearchParams(params?.toString() ?? ""), profile).toString();
       router.replace(q ? `${pathname}?${q}` : pathname, { scroll: false });
     },
-    [params, pathname, router],
+    [params, pathname, router, profile],
   );
   return { ...win, set };
 }
@@ -32,7 +33,7 @@ const SEG_BTN = "whitespace-nowrap border-r px-2.5 py-1 last:border-r-0 focus-vi
 const SEG_ON = "bg-primary text-primary-foreground";
 
 /**
- * `7d | 28d | 90d | Custom` plus the compare switch ("vs prior 28 days" / "Off"), both kept in the URL. Put it in the PageHeader `actions`
+ * `7d | 28d | 90d | Custom` (`7d | 30d | 90d` on a Commerce page) plus the compare switch ("vs prior 28 days" / "Off"), both kept in the URL. Put it in the PageHeader `actions`
  * of every results or home page. A block that cannot follow the window must say its own window in its source line.
  * Custom shows two date inputs. `compare={false}` hides the compare switch for a page that has no prior window; `custom={false}` hides Custom for a page whose api reads only the presets; `noFuture` stops the custom dates at today in `timeZone` (UTC when none). Example: `<PageHeader title="Results" actions={<WindowPicker />} />`
  */
@@ -45,7 +46,7 @@ export function WindowPicker({ className, compare = true, custom = true, noFutur
   return (
     <div className={cn("flex flex-wrap items-center gap-2", className)} data-slot="window-picker">
       <div role="group" aria-label="Time window" className={SEG}>
-        {[...WINDOW_PRESETS, ...(custom ? (["custom"] as const) : [])].map((k) => (
+        {[...(w.presets ?? WINDOW_PRESETS), ...(custom ? (["custom"] as const) : [])].map((k) => (
           <button key={k} type="button" aria-pressed={w.window === k} className={cn(SEG_BTN, w.window === k && SEG_ON)} onClick={() => choose(k)}>
             {k === "custom" ? "Custom" : k}
           </button>

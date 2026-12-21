@@ -9,6 +9,10 @@ describe("the Orders page's window (the real resolveWindow, not a mock)", () => 
     expect(ordersWindowOf(q(""), NOW)).toEqual({ kind: "days", days: 30 });
     expect(ordersWindowOf(q("compare=off"), NOW)).toEqual({ kind: "days", days: 30 });
   });
+  it("30d is the default preset; an old 28d link reads as 30 (28 is not a Commerce choice)", () => {
+    expect(ordersWindowOf(q("window=30d"), NOW)).toEqual({ kind: "days", days: 30 });
+    expect(ordersWindowOf(q("window=28d"), NOW)).toEqual({ kind: "days", days: 30 });
+  });
   it("a preset in the URL is that preset", () => {
     expect(ordersWindowOf(q("window=7d"), NOW)).toEqual({ kind: "days", days: 7 });
     expect(ordersWindowOf(q("window=90d"), NOW)).toEqual({ kind: "days", days: 90 });

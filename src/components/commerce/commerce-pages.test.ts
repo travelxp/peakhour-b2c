@@ -60,7 +60,7 @@ describe("old Commerce routes redirect", () => {
     ["broadcasts", "/dashboard/commerce/promos"],
     ["channels", "/dashboard/commerce/assistant"],
     ["autopilot", "/dashboard/settings/autonomy"],
-    ["knowledge", "/dashboard/commerce/assistant?tab=answers"],
+    ["knowledge", "/dashboard/commerce/assistant?tab=knowledge"],
   ];
   it.each(cases)("%s -> %s", (route, target) => {
     const src = read(`app/(site)/dashboard/commerce/${route}/page.tsx`);

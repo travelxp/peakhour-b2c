@@ -3,10 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 
-const h = vi.hoisted(() => ({ replace: vi.fn(), query: "window=custom&from=2026-12-01&to=2026-12-10" }));
+const h = vi.hoisted(() => ({ path: "/x", replace: vi.fn(), query: "window=custom&from=2026-12-01&to=2026-12-10" }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: h.replace }),
-  usePathname: () => "/x",
+  usePathname: () => h.path,
   useSearchParams: () => new URLSearchParams(h.query),
 }));
 const { WindowPicker } = await import("./window-picker");
@@ -32,6 +32,20 @@ const type = (el: HTMLInputElement, v: string) =>
     el.dispatchEvent(new Event("input", { bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
   });
+
+describe("WindowPicker on the Orders page (Commerce profile)", () => {
+  it("offers 7d, 30d and 90d with 30d pressed by default; 28d is not a choice", async () => {
+    h.path = "/dashboard/commerce/orders";
+    h.query = "";
+    await act(async () => root.render(<WindowPicker compare={false} noFuture />));
+    const buttons = [...container.querySelectorAll("button")].map((b) => ({ t: b.textContent, on: b.getAttribute("aria-pressed") }));
+    expect(buttons.map((b) => b.t)).toEqual(expect.arrayContaining(["7d", "30d", "90d"]));
+    expect(buttons.map((b) => b.t)).not.toContain("28d");
+    expect(buttons.find((b) => b.t === "30d")?.on).toBe("true");
+    h.path = "/x";
+    h.query = "window=custom&from=2026-12-01&to=2026-12-10";
+  });
+});
 
 describe("WindowPicker noFuture", () => {
   it("stops both custom dates at today, and clamps a later `to` to today", async () => {

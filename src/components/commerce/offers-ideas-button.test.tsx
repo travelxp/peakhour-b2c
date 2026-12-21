@@ -41,6 +41,16 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => root.unmount()); container.remove(); document.body.innerHTML = ""; });
 
+describe("the Offers header", () => {
+  it("has Describe your own offer (opens the composer) beside Get campaign ideas, and no engine button", () => {
+    show();
+    const link = [...container.querySelectorAll("a")].find((a) => a.textContent === "Describe your own offer")!;
+    expect(link.getAttribute("href")).toBe("?tab=describe");
+    expect(btn("Get campaign ideas")!.textContent).toContain("· 5 Peaks");
+    expect(container.textContent).not.toContain("Offers Engine");
+  });
+});
+
 describe("Get campaign ideas", () => {
   it("shows the api's price on the button, asks first, then presses once", () => {
     show();

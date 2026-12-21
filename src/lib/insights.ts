@@ -222,7 +222,9 @@ export type InsightAction =
   | { kind: "conversations"; label: string; href: string }
   | { kind: "none" };
 
-export const KNOWLEDGE_HREF = "/dashboard/commerce/assistant?tab=answers";
+export const KNOWLEDGE_HREF = "/dashboard/commerce/assistant?tab=knowledge";
+/** The questions the assistant told shoppers it would check: the Shopper assistant's Left to confirm tab. */
+export const LEFT_TO_CONFIRM_HREF = "/dashboard/commerce/assistant?tab=confirm";
 
 /**
  * What the primary button does, from `nextStep.kind`. A KIND THAT CANNOT BE HONOURED IS NO BUTTON, never a dead one: a product kind
@@ -286,7 +288,7 @@ export function conversationsLinkable(item: Pick<Insight, "conversations">): { l
 export function knowledgeGapsRow(data: Pick<InsightsResponse, "knowledgeGaps">): { label: string; href: string } | null {
   const n = data.knowledgeGaps?.count;
   if (!Number.isInteger(n) || (n as number) <= 0) return null;
-  return { label: n === 1 ? "1 question to answer" : `${n} questions to answer`, href: KNOWLEDGE_HREF };
+  return { label: n === 1 ? "1 question to answer" : `${n} questions to answer`, href: LEFT_TO_CONFIRM_HREF };
 }
 
 /**
