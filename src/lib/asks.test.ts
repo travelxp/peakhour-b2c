@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Insight } from "@/lib/insights";
-import { askChipCount, askChipFromParam, topicMatches, topicsForChip, trendPill } from "./asks";
+import { answeredHeadline, answeredStrip, askChipCount, askChipFromParam, topicMatches, topicsForChip, trendPill, whereLine } from "./asks";
+import { knowledgeGapsRow } from "@/lib/insights";
 
 const t = (over: Partial<Insight>): Insight =>
   ({ key: "k", type: "product_demand", title: "Delivery before Christmas", count: 4, shopperDays: 3, trend: "flat", why: "", nextStep: { label: "Add an answer", kind: "knowledge" }, dismissible: true, status: "open", evidence: { available: 1, expired: 0 }, surfaces: [], lastAskedAt: "", ...over }) as Insight;
@@ -20,10 +21,40 @@ describe("topic chips", () => {
     expect(keys("answered")).toEqual(["d"]);
     expect(keys("not_now")).toEqual(["e"]);
   });
-  it("the needs count is the api's own number when it gives one", () => {
-    expect(askChipCount(items, "needs", 7)).toBe(7);
+  it("a chip's number is the topics listed under it, never another number", () => {
     expect(askChipCount(items, "needs")).toBe(1);
-    expect(askChipCount(items, "rising", 7)).toBe(2);
+    expect(askChipCount(items, "rising")).toBe(2);
+    expect(askChipCount(items, "answered")).toBe(1);
+  });
+  it("a store-information topic needs an answer only while it has an open Knowledge request", () => {
+    const more = [...items, t({ key: "s1", type: "missing_store_info", knowledgeRequestId: "r1" }), t({ key: "s2", type: "missing_store_info" })];
+    expect(keysOf(more, "needs")).toEqual(["a", "s1"]);
+  });
+});
+const keysOf = (items: Insight[], chip: Parameters<typeof topicsForChip>[1]) => topicsForChip(items, chip).map((i) => i.key);
+
+describe("answered of asked, where, the strip", () => {
+  it("says only, all and none; nothing when the api measured nothing", () => {
+    expect(answeredHeadline({ count: 12, of: 41 })).toEqual({ text: "The assistant answered only 12 of 41", full: false });
+    expect(answeredHeadline({ count: 23, of: 23 })).toEqual({ text: "The assistant answered all 23", full: true });
+    expect(answeredHeadline({ count: 0, of: 18 })?.text).toBe("The assistant answered none of 18");
+    expect(answeredHeadline({ count: 30, of: 20 })?.text).toBe("The assistant answered all 20");
+    expect(answeredHeadline(undefined)).toBeNull();
+    expect(answeredHeadline({ count: 0, of: 0 })).toBeNull();
+  });
+  it("where: most first, only surfaces it has a name for", () => {
+    const names = { whatsapp: "WhatsApp", storefront: "Website chat" };
+    expect(whereLine({ storefront: 6, whatsapp: 24, evil: 9, other: 0 }, names)).toBe("WhatsApp 24 · Website chat 6");
+    expect(whereLine(undefined, names)).toBe("");
+  });
+  it("the strip is the closed topics, newest first, five at most", () => {
+    const closed = Array.from({ length: 7 }, (_, i) => t({ key: `c${i}`, status: "closed", lastAskedAt: `2026-11-0${i + 1}` }));
+    expect(answeredStrip([...closed, t({ key: "open" })]).map((i) => i.key)).toEqual(["c6", "c5", "c4", "c3", "c2"]);
+  });
+  it("the Knowledge row says 'more' once topics are listed for some of the questions", () => {
+    expect(knowledgeGapsRow({ knowledgeGaps: { count: 3, dismissible: false } }, true)?.label).toBe("3 more questions to answer");
+    expect(knowledgeGapsRow({ knowledgeGaps: { count: 1, dismissible: false } }, true)?.label).toBe("1 more question to answer");
+    expect(knowledgeGapsRow({ knowledgeGaps: { count: 1, dismissible: false } })?.label).toBe("1 question to answer");
   });
 });
 

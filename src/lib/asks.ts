@@ -1,4 +1,4 @@
-import { ACTIONABLE_TYPES, itemsForFilter, type Insight } from "@/lib/insights";
+import { ACTIONABLE_TYPES, type Insight } from "@/lib/insights";
 
 /**
  * What customers ask about (Console redesign, Inbox › asks): the topic queue's chips, built from the api's insights. The api decides what
@@ -23,7 +23,8 @@ export function askChipFromParam(v: string | null | undefined): AskChip {
 export function topicsForChip(items: readonly Insight[], chip: AskChip): Insight[] {
   switch (chip) {
     case "needs":
-      return itemsForFilter(items, "needs_action");
+      // the api's actionable types, and a store-information topic that still has an open Knowledge request (it is answered there)
+      return items.filter((i) => i.status === "open" && (ACTIONABLE_TYPES.includes(i.type) || (i.type === "missing_store_info" && Boolean(i.knowledgeRequestId))));
     case "rising":
       return items.filter((i) => i.status === "open" && (i.trend === "up" || i.trend === "new"));
     case "answered":
@@ -33,8 +34,8 @@ export function topicsForChip(items: readonly Insight[], chip: AskChip): Insight
   }
 }
 
-export function askChipCount(items: readonly Insight[], chip: AskChip, needsAction?: number): number {
-  if (chip === "needs" && typeof needsAction === "number" && Number.isFinite(needsAction)) return needsAction;
+/** Each chip's number is the topics the page lists under it, so a chip never counts what it does not show. */
+export function askChipCount(items: readonly Insight[], chip: AskChip): number {
   return topicsForChip(items, chip).length;
 }
 
@@ -60,3 +61,26 @@ export function trendPill(trend: Insight["trend"]): { tone: "high" | "info" | "m
 }
 
 export { ACTIONABLE_TYPES };
+
+/** "WhatsApp 24 · Website chat 6": where the asks came from, most first. A surface the page has no name for is left out. */
+export function whereLine(where: Record<string, number> | undefined, names: Record<string, string>): string {
+  return Object.entries(where ?? {})
+    .filter(([s, n]) => names[s] && Number.isFinite(n) && n > 0)
+    .sort((a, b) => b[1] - a[1])
+    .map(([s, n]) => `${names[s]} ${n.toLocaleString()}`)
+    .join(" · ");
+}
+
+/** "The assistant answered only 12 of 41", "all 23", or null when the api measured nothing for the topic. */
+export function answeredHeadline(a: Insight["answered"]): { text: string; full: boolean } | null {
+  if (!a || !Number.isFinite(a.of) || a.of <= 0) return null;
+  const count = Math.min(Math.max(0, a.count), a.of);
+  if (count >= a.of) return { text: `The assistant answered all ${a.of.toLocaleString()}`, full: true };
+  if (count === 0) return { text: `The assistant answered none of ${a.of.toLocaleString()}`, full: false };
+  return { text: `The assistant answered only ${count.toLocaleString()} of ${a.of.toLocaleString()}`, full: false };
+}
+
+/** The "Answered last month" strip: topics that were open and are now closed, newest asked first. */
+export function answeredStrip(items: readonly Insight[]): Insight[] {
+  return items.filter((i) => i.status === "closed").sort((a, b) => b.lastAskedAt.localeCompare(a.lastAskedAt)).slice(0, 5);
+}

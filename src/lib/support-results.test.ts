@@ -270,7 +270,7 @@ describe("G4: first replies within your target, and sales by who handled it", ()
     const s = salesSplit(revenue({ byHandler: { assistant: side(1, null), person: side(2, 50, "USD"), unsplit: side(3, 10) } }))!;
     expect(s.assistant).toBe("1 order");
     expect(s.person).toMatch(/^2 orders, .*50/);
-    expect(s.unsplit).toMatch(/^3 orders, .* could not be matched to a conversation\.$/);
+    expect(s.unsplit).toMatch(/^Not split: 3 orders, .* could not be matched to a conversation\.$/);
   });
 
   it("is hidden with no orders, or on an older api", async () => {
@@ -284,5 +284,31 @@ describe("G4: first replies within your target, and sales by who handled it", ()
     const terms = DEFINITIONS.map((d) => d.term);
     expect(terms).toContain("First replies within your target");
     expect(terms).toContain("Sales from conversations");
+  });
+});
+
+describe("INBOXR: orders helped on every channel", () => {
+  const side = (orders: number) => ({ orders, value: null, currency: null });
+  const rev = (byChannel: Record<string, unknown>, orders: number) => ({ basis: "estimated", orders, value: null, currency: null, mixedCurrency: false, truncated: false, byChannel }) as unknown as import("./support-results").ChatRevenue;
+
+  it("the tile counts the orders of every channel, labelled estimated, never money", async () => {
+    const { ordersHelpedTile } = await import("./support-results");
+    const t = ordersHelpedTile(rev({ whatsapp: side(29), storefront: side(7), instagram: side(9), messenger: null, x: side(2) }, 47));
+    expect(t.value).toBe("47");
+    expect(t.source).toContain("every channel");
+    expect(t.source).toContain("Estimated");
+    expect(t.value).not.toMatch(/[₹$£]/);
+  });
+  it("a channel the api did not read is null, not 0; one it read with no orders is 0", async () => {
+    const { channelOrders } = await import("./support-results");
+    const r = rev({ whatsapp: side(0), storefront: null }, 0);
+    expect(channelOrders(r, "whatsapp")).toBe(0);
+    expect(channelOrders(r, "storefront")).toBeNull();
+    // an older api sends no DM keys at all
+    expect(channelOrders(r, "instagram")).toBeNull();
+  });
+  it("no order at all says so", async () => {
+    const { ordersHelpedTile } = await import("./support-results");
+    expect(ordersHelpedTile(rev({}, 0)).source).toMatch(/No order/);
   });
 });
