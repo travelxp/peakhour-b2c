@@ -164,23 +164,63 @@ describe("Win back carts", () => {
     expect(render(detail(), d)).toContain("On since 12 Nov");
   });
 
-  it("a saved offer outside the shown list that is running is an ordinary option; one not running is marked with the reason; while offers load it is neither", () => {
+  it("a saved offer outside the shown list is always an option, in every read state; only the api's answer about that same offer names it or marks it not running", () => {
     const d = overview();
     d.settings.cartRecovery = { ...d.settings.cartRecovery, secondReminder: true, secondOfferCampaignId: "far" };
-    const withSelected = (ok: boolean, why: string | null) => ({ isPending: false, isError: false, data: { offers: [], zone: "Asia/Kolkata", selected: { campaignId: "far", title: "Far offer", depthPercent: 12, ok, why } } });
-    optionsState.value = withSelected(true, null);
-    const running = renderToStaticMarkup(<WinBackView data={d} />);
-    optionsState.value = withSelected(false, "It ended on 2 Dec.");
-    const ended = renderToStaticMarkup(<WinBackView data={d} />);
-    optionsState.value = { isPending: true, isError: false, data: undefined };
-    const loading = renderToStaticMarkup(<WinBackView data={d} />);
-    optionsState.value = { isPending: false, isError: false, data: { offers: [{ campaignId: "c1", title: "Winter 10", depthPercent: 10, endsAt: "2027-01-01", allowed: true, why: null }], zone: "Asia/Kolkata", selected: null } };
+    // the api's real shape for a stopped selected offer: id, title, depth, ok false, why
+    const withSelected = (ok: boolean, why: string | null, id = "far") => ({ isPending: false, isError: false, data: { offers: [], zone: "Asia/Kolkata", selected: ok ? { campaignId: id, title: "Far offer", depthPercent: 12, ok, why } : { campaignId: id, title: "Far offer", depthPercent: 12, ok: false, why } } });
+    const html = (v: unknown) => {
+      optionsState.value = v;
+      const out = renderToStaticMarkup(<WinBackView data={d} />);
+      optionsState.value = { isPending: false, isError: false, data: { offers: [{ campaignId: "c1", title: "Winter 10", depthPercent: 10, endsAt: "2027-01-01", allowed: true, why: null }], zone: "Asia/Kolkata", selected: null } };
+      return out;
+    };
+    const running = html(withSelected(true, null));
+    const ended = html(withSelected(false, "It ended on 2 Dec."));
+    const loading = html({ isPending: true, isError: false, data: undefined });
+    const failed = html({ isPending: false, isError: true, data: undefined, refetch: vi.fn() });
+    const nullSel = html({ isPending: false, isError: false, data: { offers: [], zone: "Asia/Kolkata", selected: null } });
+    const other = html(withSelected(false, "It ended.", "different"));
     expect(running).toContain("Far offer, 12% off");
     expect(running).not.toContain("(not running)");
     expect(ended).toContain("Far offer, 12% off (not running)");
     expect(ended).toContain("It ended on 2 Dec.");
-    expect(loading).toContain("Loading your offers");
-    expect(loading).not.toContain("(not running)");
+    for (const out of [loading, failed, nullSel, other]) {
+      expect(out).toContain('<option value="far"');
+      expect(out).toContain("Saved offer");
+      expect(out).not.toContain("(not running)");
+      expect(out).not.toContain("Far offer");
+    }
+  });
+
+  it("a zone the browser cannot read does not crash On since, and the date is not cut in the wrong zone", () => {
+    const d = overview();
+    d.settings.cartRecovery = { ...d.settings.cartRecovery, enabled: true, enabledAt: "2026-11-11T20:00:00.000Z" };
+    optionsState.value = { isPending: false, isError: false, data: { offers: [], zone: "Not/AZone", selected: null } };
+    let out = "";
+    try {
+      out = render(detail(), d);
+    } finally {
+      optionsState.value = { isPending: false, isError: false, data: { offers: [{ campaignId: "c1", title: "Winter 10", depthPercent: 10, endsAt: "2027-01-01", allowed: true, why: null }], zone: "Asia/Kolkata", selected: null } };
+    }
+    expect(out).toContain("On since 11 Nov");
+  });
+
+  it("quiet hours can be turned off: the control is there when hours are set, not when none are", () => {
+    const set = render(detail());
+    expect(set).toContain("Turn off quiet hours");
+    const none = overview();
+    none.settings.cartRecovery = { ...none.settings.cartRecovery, sendWindow: null };
+    expect(render(detail(), none)).not.toContain("Turn off quiet hours");
+  });
+
+  it("the weekly chart draws and totals from the weeks when an older api sent no list of week starts, and the note names only the current weeks' other currencies", () => {
+    const weeks = [{ weekStart: "2026-11-30", currency: "INR", carts: 2, minor: 90000 }, { weekStart: "2026-11-30", currency: "USD", carts: 1, minor: 100 }];
+    const out = render(detail({ weeks, weekStarts: [], priorWeeks: [{ weekStart: "2026-11-02", currency: "GBP", carts: 1, minor: 50 }], priorWeekStarts: ["2026-11-02"], priorOfWeek: [] }));
+    expect(out).not.toContain("No cart was recovered");
+    expect(out).toContain("₹900.00 in total");
+    expect(out).toContain("Sales in USD are not added in.");
+    expect(out).not.toContain("GBP");
   });
 
   it("a failed detail read is an error with Try again, never None yet", () => {

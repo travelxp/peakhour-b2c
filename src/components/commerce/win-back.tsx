@@ -19,7 +19,7 @@ import { CartMessagePreview, CartsList } from "@/components/commerce/carts-list"
 import { CommerceGate } from "@/components/commerce/commerce-states";
 import { StoreRequired } from "@/components/commerce/store-required";
 import { useCartOptions, useSaveWaSettings, useWaOverview } from "@/hooks/use-wa-marketing";
-import { DEFAULT_CART_HOURS, FEES_NOTE, cartHoursOf, delayLabel, feesLine, hourWords, moneyMinor, quietHoursWords, readRateWords, readinessCopy, reminderLabel, winBackPatch, type WaOverview } from "@/lib/wa-marketing";
+import { DEFAULT_CART_HOURS, FEES_NOTE, cartHoursOf, delayLabel, feesLine, hourWords, moneyMinor, quietHoursWords, readRateWords, readinessCopy, reminderLabel, safeZone, winBackPatch, type WaOverview } from "@/lib/wa-marketing";
 import { rateOf } from "@/lib/commerce-console";
 import { useLocale } from "@/hooks/use-locale";
 
@@ -86,10 +86,10 @@ export function WinBackView({ data }: { data: WaOverview }) {
   const offers = options.data?.offers ?? [];
   const chosen = offers.find((o) => o.campaignId === offerId);
   const selected = options.data?.selected ?? null;
-  // A saved offer that is not in the list of up to 25 shown: once the offers have loaded, the api says whether it can still go out. Running (ok) it is an ordinary option under its own name; not running (ok false) it stays, marked, with the reason.
-  const extra = options.data && offerId !== "" && !chosen && selected?.campaignId === offerId ? { campaignId: offerId, title: selected.title ?? "Chosen offer", depthPercent: selected.depthPercent ?? null, running: selected.ok } : null;
-  const keptOffer = extra && !extra.running ? extra : null;
-  const runningExtra = extra && extra.running ? extra : null;
+  // A saved offer is always an option, in every read state, so the select never says "No offer" while the old offer is still saved and sent. Its name and "(not running)" come only from the api's answer about that same offer; loading, a failed read, or a different campaign leaves a plain "Saved offer".
+  const known = options.data && offerId !== "" && !chosen && selected?.campaignId === offerId ? selected : null;
+  const keptOffer = known && !known.ok ? known : null;
+  const savedLabel = known ? `${known.title ?? "Saved offer"}${known.depthPercent != null ? `, ${known.depthPercent}% off` : ""}${known.ok ? "" : " (not running)"}` : "Saved offer";
 
   return (
     <div className="flex flex-col gap-4" data-win-back="ready">
@@ -130,7 +130,7 @@ export function WinBackView({ data }: { data: WaOverview }) {
           <Label htmlFor="wb-enabled" className="flex flex-col items-start gap-px">
             <span className="font-semibold">Send cart reminders</span>
             <span className="text-micro font-normal text-muted-foreground">
-              {c.enabled && c.enabledAt ? `On since ${formatDate(c.enabledAt, { day: "numeric", month: "short", ...(options.data?.zone ? { timeZone: options.data.zone } : {}) })}. ` : c.enabled ? "On. " : "Off until you turn them on. "}
+              {c.enabled && c.enabledAt ? `On since ${formatDate(c.enabledAt, { day: "numeric", month: "short", ...(safeZone(options.data?.zone) ? { timeZone: options.data?.zone ?? undefined } : {}) })}. ` : c.enabled ? "On. " : "Off until you turn them on. "}
               Only to shoppers who agreed to WhatsApp messages at checkout.
             </span>
           </Label>
@@ -152,9 +152,7 @@ export function WinBackView({ data }: { data: WaOverview }) {
             <Label htmlFor="wb-offer">Offer in the second reminder</Label>
             <select id="wb-offer" className="block h-9 rounded-md border bg-background px-3 text-sm" value={offerId} disabled={save.isPending || !second || options.isPending || options.isError} onChange={(e) => { touch(); setOfferId(e.target.value); }}>
               <option value="">No offer</option>
-              {options.isPending && offerId !== "" && <option value={offerId}>Loading your offers…</option>}
-              {runningExtra && <option value={runningExtra.campaignId}>{runningExtra.title}{runningExtra.depthPercent !== null ? `, ${runningExtra.depthPercent}% off` : ""}</option>}
-              {keptOffer && <option value={keptOffer.campaignId}>{keptOffer.title}{keptOffer.depthPercent !== null ? `, ${keptOffer.depthPercent}% off` : ""} (not running)</option>}
+              {offerId !== "" && !chosen && <option value={offerId}>{savedLabel}</option>}
               {offers.map((o) => (
                 <option key={o.campaignId} value={o.campaignId} disabled={!o.allowed}>{o.title}, {o.depthPercent}% off{o.allowed ? "" : " (not available)"}</option>
               ))}
@@ -191,6 +189,7 @@ export function WinBackView({ data }: { data: WaOverview }) {
                     <option key={h} value={h}>{hourWords(h)}</option>
                   ))}
                 </select>
+                <Button type="button" variant="outline" size="sm" disabled={save.isPending} onClick={() => { touch(); setHours(null); }}>Turn off quiet hours</Button>
               </div>
             ) : (
               <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -320,7 +319,9 @@ function WeeklyRecovered() {
   const d = cartsReadOf(q.data);
   // a partial read has no honest prior (its older rows are the ones the cap cut), so no prior line; otherwise the currency is the one of either period, so a drop to nothing still draws against the prior
   const withPrior = w.compare && d.coverage.prior && !d.partial;
-  const { currency, others } = weeksOfCurrency(withPrior ? [...d.weeks, ...d.priorWeeks] : d.weeks);
+  // the drawn currency may come from the merged list, but the "others" note counts only the weeks shown now
+  const { currency } = weeksOfCurrency(withPrior ? [...d.weeks, ...d.priorWeeks] : d.weeks);
+  const { others } = weeksOfCurrency(d.weeks);
   if (!currency) return <>{head()}<p className="text-sm text-muted-foreground">No cart was recovered in {windowWords(w)}.</p></>;
   const points = cartWeekPoints(d, currency, withPrior);
   const fmt = (v: number) => moneyMinor(v, currency, formatNumber);

@@ -35,7 +35,8 @@ describe("the carts list", () => {
     list.value = pages({ carts: [row({ outcome: "not_sent", outcomeLabel: "Not sent", reason: "The cart had no phone number.", reminders: [], phone: null, items: null }) as never], nextCursor: "abc" });
     const out = renderToStaticMarkup(<CartsList delayMinutes={60} window={{ from: "2026-11-07", to: "2026-12-04" }} />);
     expect(out).toContain("Show more");
-        expect(out).toContain("The cart had no phone number.");
+    expect(out).toContain("None sent");
+    expect(out).toContain("The cart had no phone number.");
   });
 
   it("an empty store says when a cart will appear; a failed read says so with Try again, never an empty list", () => {

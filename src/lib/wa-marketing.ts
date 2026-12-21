@@ -280,6 +280,8 @@ export function winBackPatch(current: WaSettings, form: WinBackForm): { ok: true
   if (form.enabled !== c.enabled) cartRecovery.enabled = form.enabled;
   if (form.delayMinutes !== c.delayMinutes) cartRecovery.delayMinutes = form.delayMinutes;
   if (form.secondReminder !== c.secondReminder) cartRecovery.secondReminder = form.secondReminder;
+  // hours taken off (they were set, and are now none): the key is removed and reminders go out at any hour
+  if (form.hours === null && cartHoursOf(c) !== null) cartRecovery.sendWindow = null;
   if (form.hours) {
     if (form.hours.endHour - form.hours.startHour < 2) return { ok: false, error: "Keep at least 2 hours open for cart reminders. Nothing was changed." };
     const saved = cartHoursOf(c);
@@ -454,8 +456,21 @@ export function feesLine(fees: { currency: string; totalMinor: number } | null, 
  * When a waiting cart's next reminder can go out, as a day word in the STORE's calendar: "due now" (its time has come and it goes on the next run), "today", "tomorrow", a short weekday within the week, then the date.
  * With no zone the caller shows the date and time itself (a day word in the browser's zone could be the wrong day).
  */
+/** A time zone name this browser can read, or null. Intl throws a RangeError on one it cannot (an api that sends "Not/AZone"), so every formatter asks first. */
+export function safeZone(zone: string | null | undefined): string | null {
+  if (!zone) return null;
+  try {
+    new Intl.DateTimeFormat("en-GB", { timeZone: zone });
+    return zone;
+  } catch {
+    return null;
+  }
+}
+
 export function whenWord(atIso: string, now: Date, zone: string): string {
   try {
+    // an unreadable zone is the fallback, never a day word cut in the wrong zone
+    if (!safeZone(zone)) throw new Error("zone");
     return whenWordIn(atIso, now, zone);
   } catch {
     // an unreadable zone or date: the moment itself, in UTC, never a thrown page

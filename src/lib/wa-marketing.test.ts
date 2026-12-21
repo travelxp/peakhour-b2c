@@ -9,6 +9,7 @@ import {
   reminderShort,
   nowWords,
   whenWord,
+  safeZone,
   AUDIENCE_OPTIONS,
   BROADCAST_INTRO,
   CART_INTRO,
@@ -156,6 +157,11 @@ describe("winBackPatch sends only what changed", () => {
     expect(winBackPatch({ ...current, cartRecovery: { ...current.cartRecovery, secondOfferCampaignId: "abc" } }, same)).toEqual({ ok: true, patch: { cartRecovery: { secondOfferCampaignId: null } } });
     expect(winBackPatch(current, { ...same, hours: { startHour: 12, endHour: 13 } })).toMatchObject({ ok: false });
   });
+  it("taking quiet hours off sends sendWindow null; a store with none saved sends nothing", () => {
+    expect(winBackPatch(current, { ...same, hours: null })).toEqual({ ok: true, patch: { cartRecovery: { sendWindow: null } } });
+    const old = { ...current, cartRecovery: { ...current.cartRecovery, sendWindow: null } };
+    expect(winBackPatch(old, { ...same, hours: null })).toEqual({ ok: false, error: "Nothing has changed, so nothing was saved." });
+  });
   it("a store with no quiet hours sends none until the merchant sets some, then sends them whole", () => {
     const old = { ...current, cartRecovery: { enabled: false, delayMinutes: 60, secondReminder: false } };
     expect(winBackPatch(old, { ...same, enabled: true, hours: null })).toEqual({ ok: true, patch: { cartRecovery: { enabled: true } } });
@@ -226,6 +232,13 @@ describe("cart page words", () => {
     expect(whenWord("2026-12-01T17:00:00Z", now, "Asia/Kolkata")).toBe("due now");
     expect(whenWord("2026-12-01T20:00:00Z", now, "Asia/Kolkata")).toBe("tomorrow");
     expect(whenWord("2026-12-01T20:00:00Z", now, "America/New_York")).toBe("today");
+  });
+  it("safeZone returns a zone the browser can read and null for any other", () => {
+    expect(safeZone("Asia/Kolkata")).toBe("Asia/Kolkata");
+    expect(safeZone("Not/AZone")).toBeNull();
+    expect(safeZone(null)).toBeNull();
+    expect(safeZone(undefined)).toBeNull();
+    expect(safeZone("")).toBeNull();
   });
   it("whenWord never throws: an unreadable zone or date falls back to the moment in UTC, or 'soon'", () => {
     const now = new Date("2026-12-01T18:00:00Z");

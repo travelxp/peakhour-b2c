@@ -270,7 +270,8 @@ export function cartsReadOf(d: Partial<CartsDetail>): CartsRead {
     window: d.window as CartsDetail["window"],
     weeks: d.weeks ?? [],
     priorWeeks: d.priorWeeks ?? [],
-    weekStarts: d.weekStarts ?? [],
+    // an older api sends no list of weeks: the weeks that have sales stand in for it, oldest first
+    weekStarts: d.weekStarts && d.weekStarts.length > 0 ? d.weekStarts : [...new Set((d.weeks ?? []).map((w) => w.weekStart))].sort(),
     priorWeekStarts: d.priorWeekStarts ?? [],
     priorOfWeek: d.priorOfWeek ?? [],
     byReminder: d.byReminder ?? [],
