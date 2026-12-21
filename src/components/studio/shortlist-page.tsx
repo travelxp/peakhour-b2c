@@ -22,7 +22,7 @@ import type { LibraryItem } from "@/lib/api/creative";
 import { channelChips, ceilToFive, filterShortlist, isShortlistTab, keptLine, NO_FILTERS, postCount, postMeta, postsLabel, isForNoPost, finalLands, heartDay, previewKicker, previewTag, rowNote, shapeLine, type ShortlistFilters, type ShortlistTab } from "@/lib/studio-shortlist";
 import { channelLabel } from "@/lib/studio-publish";
 import { useMemory } from "@/hooks/use-studio-memory";
-import { useTeamTimeZone } from "@/hooks/use-inbox-desk";
+import { useTeamClock } from "@/hooks/use-inbox-desk";
 import type { MemoryRead } from "@/lib/api/creative";
 import type { ShortlistItem, WhyLine } from "@/lib/api/creative-studio";
 import { ideasFeedStatus, STUDIO_ROUTES } from "@/lib/studio";
@@ -220,11 +220,11 @@ function Detail({ item, groupSize, memory }: { item: ShortlistItem; groupSize: n
           )}
           <StatusPill tone={item.lapsed ? "med" : "ok"}>{item.lapsed ? S.chip.changed : S.chip[shortlistChip(item)]}</StatusPill>
         </div>
-        {item.kind !== "words" && (
-          <p className="text-sm text-muted-foreground">
-            Each final is made from the exact preview you picked. {finalLands(item)}
-            {groupSize > 1 ? ` The other ${groupSize - 1} kept ${groupSize - 1 === 1 ? "preview stays" : "previews stay"} here until you remove ${groupSize - 1 === 1 ? "it" : "them"}.` : ""}
-          </p>
+        {(item.kind !== "words" || groupSize > 1) && (
+        <p className="text-sm text-muted-foreground">
+          {item.kind !== "words" && `Each final is made from the exact preview you picked. ${finalLands(item)}`}
+          {groupSize > 1 ? `${item.kind !== "words" ? " " : ""}The other ${groupSize - 1} kept ${groupSize - 1 === 1 ? "preview stays" : "previews stay"} here until you remove ${groupSize - 1 === 1 ? "it" : "them"}.` : ""}
+        </p>
         )}
         {!canMake && <p className="text-sm text-muted-foreground">{STUDIO_COPY.refusal.askAnEditorToMake}</p>}
       </section>
@@ -292,7 +292,9 @@ function ShortlistBody() {
         return { ...r, first };
       });
   }, [items, filters, tab]);
-  const zone = useTeamTimeZone();
+  // the day a heart was given is shown only once the business time zone is known; a failed read leaves the day out, never the browser's zone
+  const clock = useTeamClock();
+  const zone = clock.ready ? clock.zone : null;
   const channels = useMemo(() => channelChips(waiting), [waiting]);
   const ready = status === "ready";
   const chips = [

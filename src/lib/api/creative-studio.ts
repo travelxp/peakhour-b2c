@@ -310,8 +310,8 @@ export interface ShortlistItem {
   /** Where the merchant said the picture will be used (Make, start from scratch). */
   use?: BriefUse | null;
   /** "Preview 2 of 4": its place among the previews of its plan that made a picture, and how many there are. Absent from an api that predates it. */
-  position?: number;
-  total?: number;
+  position?: number | null;
+  total?: number | null;
   /** The shape the plan asked for. */
   format?: PostFormat;
   /** The line under the name (the preview's own offer line), or null. */

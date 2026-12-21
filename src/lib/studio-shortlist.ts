@@ -73,15 +73,15 @@ export const ceilToFive = (peaks: number): number => (peaks <= 0 ? 0 : Math.max(
 /** "P2": the preview's number in its plan. Nothing from an api that predates the position. */
 export const previewTag = (i: ShortlistItem): string | null => (i.position ? `P${i.position}` : null);
 
-/** The day a heart was given, as "28 Nov" in the business's own time zone (never the browser's). Empty when it has none. */
-export function heartDay(iso: string | null, zone: string): string {
-  if (!iso) return "";
+/** The day a heart was given, as "28 Nov" in the business's own time zone. Empty until that zone is known (never the browser's, never a guess) and when it has none. */
+export function heartDay(iso: string | null, zone: string | null): string {
+  if (!iso || !zone) return "";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
   try {
     return d.toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: zone });
   } catch {
-    return d.toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" });
+    return "";
   }
 }
 
@@ -97,16 +97,17 @@ export const shapeLine = (i: ShortlistItem): string => {
   return shape ? `Preview · ${shape}` : "Preview";
 };
 
-/** The second line of a list row: the preview's own note, else its product. */
-export const rowNote = (i: ShortlistItem): string => i.note || i.productTitle || "";
+/** The second line of a list row: the preview's note and its product, the parts it has. */
+export const rowNote = (i: ShortlistItem): string => [i.note, i.productTitle].filter(Boolean).join(" · ");
 
-/** Where the final goes, in the words of the plan: a post with a day names it. */
+/**
+ * What happens to the final. The api only LINKS a plan's previews to its Content Plan post (brief.ideaId); nothing is attached or posted by Studio, so no sentence here says
+ * "attached". A preview for no post names Drive only; a planned post is named with its day whatever the use; an ad adds the offer-as-an-ad line.
+ */
 export function finalLands(i: ShortlistItem): string {
-  // no post to attach to (a preview for none yet): only the Drive sentence, whatever the use says
-  if (i.post === null) return i.use === "ad" ? "It is saved in Drive under Made in Studio. From the final you can offer it as an ad." : "It is saved in Drive under Made in Studio.";
+  const drive = "It is saved in Drive under Made in Studio";
   const day = i.post?.day ? new Date(i.post.day).toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" }) : "";
-  if (i.use === "ad") return "It is saved in Drive under Made in Studio. From the final you can offer it as an ad.";
-  if (i.use === "drive") return "It is saved in Drive under Made in Studio.";
-  if (i.post?.planned) return `It is saved in Drive under Made in Studio and attached to the post${day ? ` planned for ${day}` : ""}.`;
-  return "It is saved in Drive under Made in Studio and attached to the post.";
+  const linked = i.post?.planned ? ` and linked to the post planned for ${day || "your Content Plan"}` : "";
+  const next = i.use === "ad" ? " From the final you can offer it as an ad." : i.post && i.use !== "drive" ? " From the final you choose where to post it." : "";
+  return `${drive}${linked}.${next}`;
 }
