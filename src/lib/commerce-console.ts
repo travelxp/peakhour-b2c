@@ -68,6 +68,21 @@ export function stockFilterOf(item: InventoryItem): Exclude<StockFilter, "all">[
   return out;
 }
 
+/** "More filters": how a product sells, whatever its band. */
+export type StockExtra = "any" | "selling" | "not_selling" | "not_counted";
+export const STOCK_EXTRAS: ReadonlyArray<{ key: StockExtra; label: string }> = [
+  { key: "any", label: "Any" },
+  { key: "selling", label: `Sold in the last ${COMMERCE_WINDOW_DAYS} days` },
+  { key: "not_selling", label: `Not sold in the last ${COMMERCE_WINDOW_DAYS} days` },
+  { key: "not_counted", label: "Stock not counted" },
+];
+export function matchesStockExtra(item: InventoryItem, extra: StockExtra): boolean {
+  if (extra === "selling") return item.unitsSold > 0;
+  if (extra === "not_selling") return item.unitsSold === 0;
+  if (extra === "not_counted") return item.stockKnown === false;
+  return true;
+}
+
 export function stockCounts(items: readonly InventoryItem[]): Record<StockFilter, number> {
   const c: Record<StockFilter, number> = { at_risk: 0, sold_out: 0, too_much: 0, all: items.length };
   for (const i of items) for (const f of stockFilterOf(i)) c[f] += 1;

@@ -69,6 +69,8 @@ export interface UseDraftSaverResult {
   /** Trigger an immediate save (bypass debounce). Returns the save
    *  Promise so hosts can await it before navigating away. */
   saveNow: () => Promise<void>;
+  /** Forget the last error and any save still waiting or in flight (its answer is ignored): the host has taken in a newer draft, so the old failure is no longer about what is in the box. */
+  reset: () => void;
 }
 
 export function useDraftSaver<T>({
@@ -159,7 +161,15 @@ export function useDraftSaver<T>({
     await runSave(value);
   }, [value, status, runSave]);
 
-  return { status, lastSavedAt, lastError, saveNow };
+  const reset = useCallback(() => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    abortRef.current?.abort();
+    serialRef.current++;
+    setStatus("idle");
+    setLastError(null);
+  }, []);
+
+  return { status, lastSavedAt, lastError, saveNow, reset };
 }
 
 // ── Rendered pill ────────────────────────────────────────

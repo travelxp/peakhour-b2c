@@ -9,7 +9,7 @@ describe("renamed Commerce addresses", () => {
     expect(redirectTarget("/dashboard/commerce/products", { filter: "needs_work", x: undefined, y: ["a", "b"] })).toBe("/dashboard/commerce/products?filter=needs_work");
   });
   it("keep the tab the redirect itself chooses (Knowledge base lands on Answers)", () => {
-    expect(redirectTarget("/dashboard/commerce/assistant?tab=answers", { tab: "questions" })).toBe("/dashboard/commerce/assistant?tab=answers");
-    expect(redirectTarget("/dashboard/commerce/assistant?tab=answers", { item: "e1" })).toBe("/dashboard/commerce/assistant?tab=answers&item=e1");
+    expect(redirectTarget("/dashboard/commerce/assistant?tab=knowledge", { tab: "questions" })).toBe("/dashboard/commerce/assistant?tab=knowledge");
+    expect(redirectTarget("/dashboard/commerce/assistant?tab=knowledge", { item: "e1" })).toBe("/dashboard/commerce/assistant?tab=knowledge&item=e1");
   });
 });

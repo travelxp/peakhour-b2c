@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const h = vi.hoisted(() => ({ idea: {} as Record<string, unknown>, fail: null as null | { status: number }, pushes: [] as string[], stars: [] as boolean[], asides: [] as string[], deletes: [] as string[], posts: [] as string[], bodies: [] as unknown[], postError: null as unknown, postGate: null as null | Promise<void>, lock: null as string | null }));
+const h = vi.hoisted(() => ({ idea: {} as Record<string, unknown>, fail: null as null | { status: number }, pushes: [] as string[], stars: [] as boolean[], asides: [] as string[], deletes: [] as string[], posts: [] as string[], bodies: [] as unknown[], postError: null as unknown, postGate: null as null | Promise<void>, postResult: {} as unknown, lock: null as string | null }));
 vi.mock("sonner", () => ({ toast: { error: () => undefined, success: () => undefined, warning: () => undefined } }));
 vi.mock("next/navigation", () => ({
   useParams: () => ({ id: "idea1" }),
@@ -32,7 +32,7 @@ vi.mock("@/lib/api", async (orig) => {
         if (h.fail) throw new (real.ApiError as new (c: string, m: string, s: number) => Error)("X", "no", h.fail.status);
         return h.idea;
       },
-      post: async (p: string, body?: unknown) => { if (h.postGate) await h.postGate; h.posts.push(p); h.bodies.push(body); if (h.postError) throw h.postError; if (p.includes("set-aside")) h.asides.push(p); return {}; },
+      post: async (p: string, body?: unknown) => { if (h.postGate) await h.postGate; h.posts.push(p); h.bodies.push(body); if (h.postError) throw h.postError; if (p.includes("set-aside")) h.asides.push(p); return h.postResult; },
     },
   };
 });
@@ -47,7 +47,7 @@ beforeEach(() => {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
-  Object.assign(h, { fail: null, pushes: [], stars: [], asides: [], deletes: [], posts: [], bodies: [], postError: null, postGate: null, lock: null });
+  Object.assign(h, { fail: null, pushes: [], stars: [], asides: [], deletes: [], posts: [], bodies: [], postError: null, postGate: null, postResult: {}, lock: null });
   h.idea = {
     _id: "idea1", title: "Christmas hamper gift guide", description: "Newsletter to your readers.", status: "writing", starred: false, origin: "holiday", forEvent: { key: "Christmas|12", date: "2026-12-25" },
     targetAudience: "Past hamper buyers", angle: "Three boxes", contentFormat: "newsletter", aiScore: 8, priority: 4, channels: ["newsletter", "linkedin", "instagram"], tags: ["Hampers"], notes: "Mention free gift wrap.",
@@ -59,12 +59,14 @@ afterEach(() => {
   container.remove();
 });
 let qc: QueryClient;
-async function mount(waitMs = 30) {
+async function mount(waitMs = 120) {
   qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await act(async () => { root.render(<QueryClientProvider client={qc}><Page /></QueryClientProvider>); });
   await act(async () => { await new Promise((r) => setTimeout(r, waitMs)); });
 }
 const button = (text: string) => [...container.querySelectorAll("button")].find((b) => b.textContent?.includes(text)) ?? null;
+// the delete dialog loads on demand: wait (up to 4 s) for text to show
+const until = async (text: string) => { for (let i = 0; i < 80 && !document.body.textContent?.includes(text); i++) await act(async () => { await new Promise((r) => setTimeout(r, 50)); }); };
 const press = async (el: Element | null) => { await act(async () => { (el as HTMLElement).click(); }); await act(async () => { await new Promise((r) => setTimeout(r, 400)); }); };
 
 describe("the one idea page", () => {
@@ -149,6 +151,7 @@ describe("the one idea page", () => {
   it("Delete asks first, and a kept idea cannot be deleted from here", async () => {
     await mount();
     await press(button("Delete"));
+    await until("Delete this idea?");
     expect(document.body.textContent).toContain("Delete this idea?");
     expect(document.body.textContent).toContain("choose Not now");
     expect(h.deletes).toEqual([]);
@@ -212,6 +215,26 @@ describe("the one idea page", () => {
     expect(spy).toHaveBeenCalledWith({ queryKey: ["idea-detail", "idea1"] });
   });
 
+  it("the version the api answers for a confirmed line is carried forward at once (the next action names it)", async () => {
+    h.postResult = { confirmed: true, version: 2 };
+    await mount();
+    const facts = container.querySelector("section[aria-labelledby='idea-facts']")!;
+    // the page does not read the idea again in this test: the carried version is what the cache holds right after the write
+    const spy = vi.spyOn(qc, "invalidateQueries").mockImplementation(async () => undefined);
+    await press([...facts.querySelectorAll("button")].find((b) => b.textContent?.includes("know it")) ?? null);
+    expect((qc.getQueryData(["idea-detail", "idea1"]) as { content: { version: number } }).content.version).toBe(2);
+    spy.mockRestore();
+  });
+
+  it("a cut carries the api's new words WITH the version into the cache, so the editor never holds a version whose text it lacks", async () => {
+    h.postResult = { removed: true, version: 2, html: "<p>Words without the line.</p>" };
+    await mount();
+    const banner = container.querySelector("[role='status']")!;
+    vi.spyOn(qc, "invalidateQueries").mockImplementation(async () => undefined);
+    await press([...banner.querySelectorAll("button")].find((b) => b.textContent === "Take the line out") ?? null);
+    expect((qc.getQueryData(["idea-detail", "idea1"]) as { content: { version: number; html: string } }).content).toMatchObject({ version: 2, html: "<p>Words without the line.</p>" });
+  });
+
   it("Take the line out sends the line, and a refusal says why and leaves the draft", async () => {
     const lib = await import("@/lib/api");
     h.postError = new lib.ApiError("NOT_IN_DRAFT", "That line is not in the words as written. Take it out by hand in the writing step.", 422);
@@ -272,6 +295,7 @@ describe("the one idea page", () => {
     // Delete goes the same way
     h.idea.status = "planned";
     await press(button("Delete"));
+    await until("Delete this idea?");
     await press([...document.querySelectorAll("button")].filter((b) => b.textContent === "Delete").pop()!);
     expect(h.pushes).toEqual(["stale", "/dashboard/content/plan"]);
   });

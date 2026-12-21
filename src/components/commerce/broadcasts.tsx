@@ -107,6 +107,28 @@ export function PromosBody() {
   const item = params?.get("item") ?? "";
   const composing = params?.get("new") ?? "";
   const oldDraft = params?.get("draft") ?? "";
+  // a name handed in by a link (Offers > Campaign ideas > Make a promo): read once, it only names a NEW promo; then it is taken out of the address so a reload or a shared link does not name the next one
+  const nameInLink = params?.get("name") ?? "";
+  // the composer reads it as it opens and then says so (`onNameRead`), which takes it out of the address: a promo opened later is never named from it
+  const dropName = () => {
+    const p = new URLSearchParams(params?.toString() ?? "");
+    p.delete("name");
+    const qs = p.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  };
+  // a name that no composer will read (another promo is open, or promos are off) does not stay in the address either
+  const promosReady = !overview.isPending && !!overview.data;
+  const promosOn = overview.data?.settings.broadcasts.enabled === true;
+  const opensNew = (params?.get("item") ?? "") === "new" || (!params?.get("item") && !params?.get("draft") && !!params?.get("new"));
+  useEffect(() => {
+    if (!nameInLink || !promosReady) return;
+    if (!opensNew || !promosOn) {
+      const p = new URLSearchParams(params?.toString() ?? "");
+      p.delete("name");
+      const qs = p.toString();
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    }
+  }, [nameInLink, promosReady, opensNew, promosOn, params, router, pathname]);
   const [filter, setFilter] = useState<PromoFilter>("all");
   const [audience, setAudience] = useState("");
   const [q, setQ] = useState("");
@@ -147,19 +169,22 @@ export function PromosBody() {
     p.delete("draft");
     if (fromSuggestion) p.set("from", "suggestion");
     else p.delete("from");
+    p.delete("name");
     if (key) p.set("item", key);
     else p.delete("item");
     const qs = p.toString();
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
   };
   // The composer a new promo starts in keeps its instance when its first save turns it into a draft (`adopted`): the same key in the same slot, so nothing the merchant typed or is reading is lost.
-  const composer = (key: string, initial: PromoDraft | null) => (
+  const composer = (key: string, initial: PromoDraft | null, seedName = "") => (
     <Composer
       key={key}
       prefill={initial ? null : prefill}
       ratesAsOf={d.ratesAsOf}
       blocked={blocked}
       initial={initial}
+      startName={seedName}
+      onNameRead={dropName}
       onSaved={(id) => {
         if (key.startsWith("new-")) {
           setAdopted({ id, key });
@@ -179,7 +204,7 @@ export function PromosBody() {
     ) : (
       <PromoDetail key={it.key} b={it.b} currency={d.currency} />
     );
-  const fresh = enabled ? composer(prefill ? `new-${gen}-from-${prefill.suggestion.id}` : `new-${gen}`, null) : <TurnOnNote />;
+  const fresh = enabled ? composer(prefill ? `new-${gen}-from-${prefill.suggestion.id}` : `new-${gen}`, null, gen === 0 ? nameInLink : "") : <TurnOnNote />;
   // A key the list does not show: a blank composer, the draft a blank composer just became (not listed until the drafts are read again), an item the filter hides (kept mounted, whatever the filter is), or a loader / note.
   const unlisted = (key: string) => {
     if (key === "new") return fresh;
@@ -411,7 +436,7 @@ function SwitchCard({ on }: { on: boolean }) {
   );
 }
 
-export function Composer({ ratesAsOf, blocked, initial, prefill = null, onSaved, onDeleted, onSent }: { ratesAsOf: string; blocked: string | null; initial: PromoDraft | null; prefill?: PromoPrefill | null; onSaved: (id: string) => void; onDeleted: () => void; onSent: (id: string) => void }) {
+export function Composer({ ratesAsOf, blocked, initial, prefill = null, startName = "", onNameRead, onSaved, onDeleted, onSent }: { ratesAsOf: string; blocked: string | null; initial: PromoDraft | null; prefill?: PromoPrefill | null; startName?: string; onNameRead?: () => void; onSaved: (id: string) => void; onDeleted: () => void; onSent: (id: string) => void }) {
   const { formatNumber, formatDateTime } = useLocale();
   const templates = useWaTemplates(true);
   // What the composer starts from: a saved draft, or a suggestion handed over (never both).
@@ -420,7 +445,12 @@ export function Composer({ ratesAsOf, blocked, initial, prefill = null, onSaved,
   const [suggestion] = useState<{ id: string; kind: string; angle: string } | null>(() => prefill?.suggestion ?? (initial?.promo?.suggestionId ? { id: initial.promo.suggestionId, kind: initial.promo.kind, angle: initial.promo.angle } : null));
   const [offerCampaignId] = useState<string | undefined>(() => prefill?.offerCampaignId ?? initial?.offerCampaignId ?? undefined);
   const [storeZone] = useState<string | null>(() => prefill?.zone ?? null);
-  const [name, setName] = useState(seed?.name ?? "");
+  const [name, setName] = useState(seed?.name ?? startName);
+  // the name from a link is read once, as the composer opens
+  useEffect(() => {
+    if (startName && !seed) onNameRead?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [tpl, setTpl] = useState(seed && seed.templateName ? `${seed.templateName}|${seed.language}` : "");
   const [params, setParams] = useState<string[]>(seed?.bodyParams ?? []);
   const [kind, setKind] = useState<AudienceKind>((seed?.audience.kind as AudienceKind | undefined) ?? "all_opted_in");

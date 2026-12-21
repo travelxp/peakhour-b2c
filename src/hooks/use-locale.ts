@@ -8,6 +8,7 @@ import {
   formatCurrency as _formatCurrency,
   formatNumber as _formatNumber,
   formatRelativeTime as _formatRelativeTime,
+  localeOf,
 } from "@/lib/locale";
 
 /**
@@ -49,5 +50,7 @@ export function useLocale() {
     [prefs],
   );
 
-  return { formatDate, formatDateTime, formatCurrency, formatNumber, formatRelativeTime };
+  const locale = localeOf(prefs);
+
+  return { formatDate, formatDateTime, formatCurrency, formatNumber, formatRelativeTime, locale };
 }
