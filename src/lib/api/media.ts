@@ -394,6 +394,8 @@ export interface CleanupFile {
   createdAt?: string;
   /** For an exact copy, the file we keep instead (name null when it cannot be read). */
   copyOf: { id: string; name: string | null } | null;
+  /** A copy whose kept file is no longer live (in the Trash): it may be the only copy left. */
+  keptGone?: boolean;
 }
 
 /** One page of one group's files. `nextCursor` is null on the last page. */

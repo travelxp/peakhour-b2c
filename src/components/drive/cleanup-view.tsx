@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FileText, Film, Image as ImageIcon } from "lucide-react";
 import Link from "next/link";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -10,7 +10,7 @@ import { Progress } from "@/components/ui/progress";
 import { ConfirmAction, EmptyState, ErrorState, LoadingState } from "@/components/console";
 import { formatBytes, getCleanup, getCleanupFiles, getStorageUsage, trashCleanup, type CleanupFile, type CleanupGroup, type CleanupKind, type StorageUsage } from "@/lib/api/media";
 import { cleanupTotals, type UntickedFile } from "@/lib/drive/copy";
-import { GATHER_PAGE, gatherIds, pruneUnticked } from "@/lib/drive/cleanup-pick";
+import { GATHER_PAGE, gatherIds, needsList, pruneUnticked, readGroups } from "@/lib/drive/cleanup-pick";
 import { invalidateDrive } from "@/lib/drive/invalidate";
 import { CLEANUP_PER_CALL, afterCleanup, bigFilesTip, cleanupRow, fileCountText, fileWhere, gbShort, moveButtonText, movedLine } from "@/lib/drive/tab-copy";
 
@@ -43,22 +43,51 @@ export function useCleanup() {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [result, setResult] = useState<MoveResult | null>(null);
 
+  const listPage = (kind: CleanupKind, cursor: string | null) => getCleanupFiles(kind, cursor, GATHER_PAGE);
+
+  // Forget turned-off files that have left their group (moved, put to use, trashed elsewhere): on every fresh summary, and so after a move too.
+  // Only the groups that hold a turned-off file are read, and only once a refresh has settled.
+  const kindsOff = useMemo(() => new Set([...unticked.values()].map((f) => f.kind)), [unticked]);
+  const reconcileFor = useRef(0);
+  useEffect(() => {
+    if (!q.isSuccess || q.isFetching || kindsOff.size === 0) return;
+    const ticket = ++reconcileFor.current;
+    void readGroups(groups, kindsOff, listPage)
+      .then((seen) => {
+        // a later refresh started another read: this answer may be older than the page
+        if (ticket === reconcileFor.current) setUnticked((prev) => pruneUnticked(prev, seen));
+      })
+      .catch(() => undefined); // keep what is turned off; the move re-reads anyway and the api re-checks every file
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs on a fresh summary only, not on every tick of a box
+  }, [q.dataUpdatedAt, q.isFetching]);
+
+  // A copy whose kept file is in the Trash starts turned off, once: if the person turns it on, a later page does not turn it off again.
+  const seeded = useRef(new Set<string>());
+  const seedOff = useCallback((kind: CleanupKind, files: ReadonlyArray<Pick<CleanupFile, "id" | "sizeBytes" | "keptGone">>) => {
+    const fresh = files.filter((f) => f.keptGone && !seeded.current.has(f.id));
+    if (fresh.length === 0) return;
+    for (const f of fresh) seeded.current.add(f.id);
+    setUnticked((prev) => {
+      const next = new Map(prev);
+      for (const f of fresh) if (!next.has(f.id)) next.set(f.id, { kind, bytes: f.sizeBytes });
+      return next;
+    });
+  }, []);
+
   const move = useMutation({
     mutationFn: async () => {
       const kinds = [...chosen].filter((k) => groups.find((g) => g.kind === k)?.trashable);
-      if (unticked.size === 0) return { r: await trashCleanup(kinds), sent: null, seen: null, wanted: totals.count };
-      // Some files were turned off: send exactly the ones to move. The api checks each again (in use since, gone) and counts what it skipped.
-      const { ids, seen } = await gatherIds(groups, chosen, unticked, (kind, cursor) => getCleanupFiles(kind, cursor, GATHER_PAGE));
-      if (ids.length === 0) return { r: { deletedCount: 0, freedBytes: 0, blocked: 0, remaining: 0, skipped: 0 }, sent: 0, seen, wanted: totals.count };
-      return { r: await trashCleanup({ ids }), sent: ids.length, seen, wanted: totals.count };
+      // A list is needed only when a file turned off sits in a group that is being moved; otherwise the group call does it.
+      if (!needsList(unticked, chosen)) return { r: await trashCleanup(kinds), list: null as { more: boolean; seen: Map<CleanupKind, Set<string>> } | null };
+      // Send exactly the files to move. The api checks each again (in use since, gone) and counts every one it did not move.
+      const { ids, seen, more } = await gatherIds(groups, chosen, unticked, listPage);
+      if (ids.length === 0) return { r: { deletedCount: 0, freedBytes: 0, blocked: 0, remaining: 0, skipped: 0 }, list: { more, seen } };
+      return { r: await trashCleanup({ ids }), list: { more, seen } };
     },
     onMutate: () => setResult(null),
-    onSuccess: ({ r, sent, seen, wanted }) => {
-      const left = (r.blocked ?? 0) + (r.skipped ?? 0);
-      // A list names its own files, so what is still to move is what was wanted and not sent; a group move reports it itself.
-      const remaining = sent === null ? (r.remaining ?? 0) : Math.max(0, wanted - sent) + left;
-      const line = movedLine({ deletedCount: r.deletedCount, freedBytes: r.freedBytes, blocked: left, remaining });
-      if (seen) setUnticked((prev) => pruneUnticked(prev, seen));
+    onSuccess: ({ r, list }) => {
+      const line = movedLine({ deletedCount: r.deletedCount, freedBytes: r.freedBytes, blocked: r.blocked ?? 0, skipped: r.skipped ?? 0, remaining: r.remaining ?? 0, more: list ? list.more : undefined });
+      if (list) setUnticked((prev) => pruneUnticked(prev, list.seen));
       setResult({ kind: line.kind, text: line.text });
       invalidateDrive(qc);
     },
@@ -72,6 +101,7 @@ export function useCleanup() {
     totals,
     capped: q.data?.capped ?? false,
     unticked,
+    seedOff,
     toggle: (k: CleanupKind) => {
       const turningOn = off.has(k) || !groups.find((g) => g.kind === k)?.count || cleanupTotals(groups, new Set([k]), unticked).count === 0;
       setOff((prev) => {
@@ -111,6 +141,7 @@ export function CleanupPanel({
   onToggle,
   unticked = NO_FILES_OFF,
   onToggleFile,
+  onSeedOff,
 }: {
   groups: CleanupGroup[];
   capped: boolean;
@@ -124,6 +155,8 @@ export function CleanupPanel({
   /** Files turned off inside a group, and the handler that turns one off or on. Without a handler the rows show no file list. */
   unticked?: ReadonlyMap<string, UntickedFile>;
   onToggleFile?: (kind: CleanupKind, f: CleanupFile) => void;
+  /** Called with each page of a group's files once it is read, so copies whose kept file is in the Trash can start turned off. */
+  onSeedOff?: (kind: CleanupKind, files: ReadonlyArray<CleanupFile>) => void;
 }) {
   const rows = ORDER.map((k) => groups.find((g) => g.kind === k)).filter((g): g is CleanupGroup => !!g && g.count > 0);
   const big = groups.find((g) => g.kind === BIG && g.count > 0);
@@ -173,7 +206,7 @@ export function CleanupPanel({
             </div>
             <ul>
               {rows.map((g) => (
-                <GroupRow key={g.kind} g={g} chosen={chosen} unticked={unticked} canEdit={canEdit} moving={moving} onToggle={onToggle} onToggleFile={onToggleFile} />
+                <GroupRow key={g.kind} g={g} chosen={chosen} unticked={unticked} canEdit={canEdit} moving={moving} onToggle={onToggle} onToggleFile={onToggleFile} onSeedOff={onSeedOff} />
               ))}
             </ul>
           </section>
@@ -214,6 +247,7 @@ function GroupRow({
   moving,
   onToggle,
   onToggleFile,
+  onSeedOff,
 }: {
   g: CleanupGroup;
   chosen: ReadonlySet<CleanupKind>;
@@ -222,6 +256,7 @@ function GroupRow({
   moving: boolean;
   onToggle: (kind: CleanupKind) => void;
   onToggleFile?: (kind: CleanupKind, f: CleanupFile) => void;
+  onSeedOff?: (kind: CleanupKind, files: ReadonlyArray<CleanupFile>) => void;
 }) {
   const [open, setOpen] = useState(false);
   const copy = cleanupRow(g.kind, g.count);
@@ -249,7 +284,7 @@ function GroupRow({
         )}
       </div>
       {open && onToggleFile && (
-        <GroupFiles id={`${id}-files`} kind={g.kind} title={copy.title} groupOn={groupOn} unticked={unticked} canEdit={canEdit} moving={moving} onToggleFile={onToggleFile} />
+        <GroupFiles id={`${id}-files`} kind={g.kind} title={copy.title} groupOn={groupOn} unticked={unticked} canEdit={canEdit} moving={moving} onToggleFile={onToggleFile} onSeedOff={onSeedOff} />
       )}
     </li>
   );
@@ -271,6 +306,7 @@ function GroupFiles({
   canEdit,
   moving,
   onToggleFile,
+  onSeedOff,
 }: {
   id: string;
   kind: CleanupKind;
@@ -280,6 +316,7 @@ function GroupFiles({
   canEdit: boolean;
   moving: boolean;
   onToggleFile: (kind: CleanupKind, f: CleanupFile) => void;
+  onSeedOff?: (kind: CleanupKind, files: ReadonlyArray<CleanupFile>) => void;
 }) {
   const q = useInfiniteQuery({
     queryKey: ["drive", "cleanup", "files", kind],
@@ -288,7 +325,10 @@ function GroupFiles({
     getNextPageParam: (last) => last.nextCursor,
     staleTime: 120_000,
   });
-  const files = q.data?.pages.flatMap((p) => p.files) ?? [];
+  const files = useMemo(() => q.data?.pages.flatMap((p) => p.files) ?? [], [q.data]);
+  useEffect(() => {
+    if (files.length > 0) onSeedOff?.(kind, files);
+  }, [files, kind, onSeedOff]);
   return (
     <div id={id} role="region" aria-label={`Files in ${title}`} className="border-t bg-muted/30 px-4 py-3">
       {q.isPending ? (
@@ -401,7 +441,7 @@ export function CleanupView({ c, canEdit }: { c: CleanupController; canEdit: boo
   if (q.isError) return <ErrorState what="Clean up" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
   return (
     <>
-      <CleanupPanel groups={c.groups} capped={c.capped} chosen={c.chosen} canEdit={canEdit} moving={c.move.isPending} result={c.result} usage={usage.data ?? null} onToggle={c.toggle} unticked={c.unticked} onToggleFile={c.toggleFile} />
+      <CleanupPanel groups={c.groups} capped={c.capped} chosen={c.chosen} canEdit={canEdit} moving={c.move.isPending} result={c.result} usage={usage.data ?? null} onToggle={c.toggle} unticked={c.unticked} onToggleFile={c.toggleFile} onSeedOff={c.seedOff} />
       {c.move.isError && (
         <div className="mt-3">
           <Button type="button" variant="outline" size="sm" onClick={() => c.setConfirmOpen(true)}>
