@@ -33,7 +33,7 @@ export function useInPostHref(item: Pick<MediaItem, "name" | "publicUrl">): stri
 export function makeVariationsHref(item: Pick<MediaItem, "id" | "name" | "kind">): string | null {
   if (item.kind !== "image") return null;
   const q = new URLSearchParams({ start: "scratch", reference: item.id, referenceName: item.name });
-  return `${STUDIO_PATHS.home}?${q.toString()}`;
+  return `${STUDIO_HOME}?${q.toString()}`;
 }
 
 /** What the button says at most: the previews a plan starts with at the reference row's price, rounded UP to the next 5. Undefined while the price is not known. */

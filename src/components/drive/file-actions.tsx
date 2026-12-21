@@ -6,12 +6,11 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { priceLabel } from "@/components/console/price";
 import { useCreditsRateCard } from "@/hooks/use-credits";
-import { useTeamTimeZone } from "@/hooks/use-inbox-desk";
+import { teamTimeZone } from "@/lib/team-time-zone";
 import { getMediaUrl, type MediaItem } from "@/lib/api/media";
 import { priceUseCases } from "@/lib/action-cost";
 import { PRIVATE_NEEDS_PUBLIC } from "@/lib/drive/fit";
 import { canUseInPost, makeVariationsHref, useInPostBlocked, useInPostHref, VARIATION_USE_CASE, variationsCeiling } from "@/lib/drive/file-actions";
-import { dayLabel } from "@/lib/content-needs-ok";
 
 /**
  * Use in a post, Make variations, Download (the drawn file panel). "Make variations" shows the most it can cost and only OPENS Studio's plan with this photo as the
@@ -87,8 +86,14 @@ export function FileActions({ item }: { item: MediaItem }) {
 }
 
 /** "Made Sat 28 Nov" on a file Studio made, in the business's own time zone (never the browser's). */
+/** "Sun 29 Nov" on the business clock (kept local so Drive does not load the Needs your OK module). */
+function dayLabel(iso: string, zone: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : new Intl.DateTimeFormat("en-GB", { timeZone: zone, weekday: "short", day: "numeric", month: "short" }).format(d).replace(",", "");
+}
+
 export function MadeLine({ item }: { item: Pick<MediaItem, "madeIn" | "createdAt"> }) {
-  const zone = useTeamTimeZone();
+  const zone = teamTimeZone();
   if (item.madeIn !== "studio") return null;
   return <p className="text-[13px] text-muted-foreground">Made {dayLabel(item.createdAt, zone)}</p>;
 }

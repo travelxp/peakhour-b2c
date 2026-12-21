@@ -8,7 +8,6 @@ import type { UploadRow } from "@/lib/drive/upload-engine";
 
 vi.mock("@/lib/api", () => ({ api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn(), getWithMeta: vi.fn() }, ApiError: class extends Error {}, API_BASE_URL: "https://api.example" }));
 vi.mock("@/hooks/use-credits", () => ({ useCreditsBalance: vi.fn(), useCreditsRateCard: () => ({ data: { useCases: [{ useCase: "creative.image_reference", free: false, creditMultiplier: 58 }] }, isError: false }) }));
-vi.mock("@/hooks/use-inbox-desk", () => ({ useTeamTimeZone: () => "Asia/Kolkata" }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const { FileTile } = await import("./file-tile");
