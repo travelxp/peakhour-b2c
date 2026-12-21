@@ -136,7 +136,7 @@ const fontProps = (fonts: unknown[]) =>
     scope: "org",
     scopes: ["org", "business"],
     businessName: "Monsoon Tea Co.",
-    draft: draftFromView({ logos: [], colors: [], fonts: fonts as never, guidelines: [], from: { logos: "none", colors: "none", fonts: "org", guidelineMediaIds: "none" } }),
+    draft: draftFromView({ logos: [], colors: [], fonts: fonts as never, guidelines: [], from: { logos: "none", colors: "none", fonts: "org", guidelineMediaIds: "none", rules: "none" } }),
     effective: null,
     voice: null,
     canEditVoice: true,
@@ -166,6 +166,9 @@ const fontProps = (fonts: unknown[]) =>
     onAddGuideline() {},
     onRemoveGuideline() {},
     onOpenGuideline() {},
+    onColorName() {},
+    onAddRule: () => null,
+    onRemoveRule() {},
   }) as Parameters<typeof BrandKitView>[0];
 
 describe("Font sample: the face a refreshed link replaces is dropped", () => {

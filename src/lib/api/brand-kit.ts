@@ -11,7 +11,7 @@ import { api } from "@/lib/api";
 export type LogoForm = "primary" | "icon" | "wordmark" | "stacked" | "light" | "dark" | "monochrome";
 export type ColorRole = "primary" | "secondary" | "accent" | "neutral" | "background" | "text";
 export type FontRole = "heading" | "body" | "accent";
-export type KitSection = "logos" | "colors" | "fonts" | "guidelineMediaIds";
+export type KitSection = "logos" | "colors" | "fonts" | "guidelineMediaIds" | "rules";
 export type KitScope = "org" | "business";
 
 export interface KitLogo {
@@ -50,6 +50,8 @@ export interface KitView {
   colors: KitColor[];
   fonts: KitFont[];
   guidelines: KitGuideline[];
+  /** The written rules every picture follows, in the order the merchant put them. Absent from an api that predates them. */
+  rules?: string[];
   from: Record<KitSection, "business" | "org" | "none">;
 }
 
@@ -74,6 +76,7 @@ export interface KitPayload {
   colors: { hex: string; role?: ColorRole; name?: string }[];
   fonts: { mediaId: string; role: FontRole; family?: string }[];
   guidelineMediaIds: string[];
+  rules: string[];
 }
 
 export interface PrefillColor {
