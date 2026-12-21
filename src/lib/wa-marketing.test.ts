@@ -64,10 +64,12 @@ describe("the sentences", () => {
     expect(leftOutLine(0)).toBe("");
     expect(leftOutLine(undefined)).toBe("");
   });
-  it("hides the left-out line when the group is refused for its size, and keeps it otherwise", () => {
-    expect(previewLeftOutLine({ leftOut: 86, problems: ["A broadcast can reach up to 50,000 shoppers. Choose a smaller group."] })).toBe("");
-    expect(previewLeftOutLine({ leftOut: 86, problems: [] })).toBe("86 shoppers who said no to offers are left out.");
-    expect(previewLeftOutLine({ leftOut: 86, problems: ["Nobody in this group has opted in, so nothing would be sent."] })).toContain("86 shoppers");
+  it("hides the left-out line when the api flags the group as refused for its size, and keeps it otherwise", () => {
+    expect(previewLeftOutLine({ leftOut: 86, tooLarge: true })).toBe("");
+    expect(previewLeftOutLine({ leftOut: 86, tooLarge: false })).toBe("86 shoppers who said no to offers are left out.");
+    expect(previewLeftOutLine({ leftOut: 86 })).toContain("86 shoppers");
+    // the words of a problem never decide it
+    expect(previewLeftOutLine({ leftOut: 86, tooLarge: false, problems: ["Choose a smaller group."] } as never)).toContain("86 shoppers");
   });
   it("the confirmation states how many, when, the estimate and that it cannot be undone", () => {
     const s = confirmSentence(120, "About 95 rupees. This is an estimate, billed by Meta to you directly. Peakhour adds nothing.", null);

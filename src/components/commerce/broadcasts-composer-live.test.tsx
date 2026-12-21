@@ -32,7 +32,7 @@ vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatNumber: (n: num
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
 
-const { Composer } = await import("./broadcasts");
+const { Composer, SentTable } = await import("./broadcasts");
 
 const draft = (audience: PromoDraft["audience"]): PromoDraft => ({ id: "d1", name: "Hampers", templateName: "hampers", language: "en", bodyParams: ["Table Story", "17 Dec"], audience, scheduledFor: null, createdAt: "2026-12-01T00:00:00Z", updatedAt: "2026-12-02T00:00:00Z" });
 const okPreview = { audienceSize: 3, leftOut: 1, estimate: null, estimateLine: "x", message: "m", problems: [] };
@@ -90,5 +90,32 @@ describe("saving a draft keeps the group as chosen", () => {
     await act(() => btn("Save as draft")!.click());
     expect(h.save.mutate).toHaveBeenCalledTimes(1);
     expect(h.save.mutate.mock.calls[0]![0].audience).toEqual({ kind: "bought_product", sourceProductId: "P1" });
+  });
+});
+
+describe("the heading and the sent window", () => {
+  it("names the promo as it is being typed, and falls back to the saved name when the box is emptied", async () => {
+    await show(draft({ kind: "all_opted_in" }));
+    const heading = () => document.querySelector('[data-slot="card-title"]')?.textContent ?? "";
+    expect(heading()).toContain("Hampers");
+    await type("bc-name", "Zed promo");
+    expect(heading()).toContain("Zed promo");
+    await type("bc-name", "   ");
+    expect(heading()).toContain("Hampers");
+  });
+
+  it("reads the clock again when the rows change, so a promo that has aged out leaves the table", async () => {
+    const row = (id: string) => ({ id, name: `Promo ${id}`, templateName: "t", message: "m", audience: { kind: "all_opted_in" as const }, audienceSize: 5, estimate: null, status: "sent" as const, scheduledFor: "2026-12-10T10:00:00.000Z", startedAt: "2026-12-10T10:00:00.000Z", finishedAt: null, counts: { queued: 0, sent: 5, delivered: 5, read: 1, replied: 0, failed: 0, skipped: 0, attributedOrders: 0, attributedMinor: 0 }, canCancel: false });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-21T00:00:00Z"));
+      await act(() => root.render(<SentTable rows={[row("a")]} currency="INR" />));
+      expect(document.body.textContent).toContain("Promo a");
+      vi.setSystemTime(new Date("2027-02-01T00:00:00Z"));
+      await act(() => root.render(<SentTable rows={[row("a")]} currency="INR" />));
+      expect(document.body.textContent).toContain("Nothing was sent in the last 30 days");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

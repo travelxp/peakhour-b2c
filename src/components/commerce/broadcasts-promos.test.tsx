@@ -22,7 +22,8 @@ vi.mock("@/hooks/use-commerce-console", () => ({
   useSavePromoDraft: () => idle,
   useSendPromoTest: () => idle,
 }));
-vi.mock("@/hooks/use-commerce-price", () => ({ useCommercePrice: () => 40 }));
+const price = vi.hoisted(() => ({ v: 40 as number | undefined }));
+vi.mock("@/hooks/use-commerce-price", () => ({ useCommercePrice: () => price.v }));
 vi.mock("@/hooks/use-locale", () => ({
   useLocale: () => ({
     formatNumber: (n: number, o?: Intl.NumberFormatOptions) => new Intl.NumberFormat("en-US", o).format(n),
@@ -149,5 +150,26 @@ describe("the approval badge and the fee marker", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("a sending promo and an unknown rewrite price", () => {
+  it("a promo being sent says Sending, with its start", () => {
+    const out = renderToStaticMarkup(<PromoRow it={{ kind: "promo", key: "promo:b1", b: sent({ status: "sending" }) }} />);
+    expect(out).toContain("Sending · ");
+  });
+  it("Rewrite is off, and says why, when the price could not be read; with a price it is on", () => {
+    const mk = () => renderToStaticMarkup(<Composer ratesAsOf="2026-11-03" blocked={null} initial={draft} onSaved={() => undefined} onDeleted={() => undefined} onSent={() => undefined} />);
+    price.v = undefined;
+    try {
+      const off = mk();
+      expect(off).toContain("Price could not be read");
+      expect(off).toMatch(/<button[^>]*disabled=""[^>]*>Rewrite with Peakhour/);
+    } finally {
+      price.v = 40;
+    }
+    const on = mk();
+    expect(on).not.toContain("Price could not be read");
+    expect(on).not.toMatch(/<button[^>]*disabled=""[^>]*>Rewrite with Peakhour/);
   });
 });

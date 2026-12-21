@@ -87,7 +87,7 @@ export function PromosPage() {
   );
 }
 
-function PromosBody() {
+export function PromosBody() {
   const overview = useWaOverview();
   const list = useBroadcasts();
   const drafts = usePromoDrafts();
@@ -100,7 +100,9 @@ function PromosBody() {
   const [filter, setFilter] = useState<PromoFilter>("all");
   const [audience, setAudience] = useState("");
   const [q, setQ] = useState("");
-  const [adopted, setAdopted] = useState<string | null>(null);
+  // `gen` numbers the blank composers: each "New promo" after a first save gets its own instance, so it can never write over the draft the last one became.
+  const [gen, setGen] = useState(0);
+  const [adopted, setAdopted] = useState<{ id: string; key: string } | null>(null);
   const rows = list.data;
   const items = useMemo(() => promoItems(drafts.data, rows), [drafts.data, rows]);
   const counts = useMemo(() => promoCounts(items), [items]);
@@ -133,7 +135,10 @@ function PromosBody() {
       blocked={blocked}
       initial={initial}
       onSaved={(id) => {
-        if (key === "new") setAdopted(id);
+        if (key.startsWith("new-")) {
+          setAdopted({ id, key });
+          setGen((g) => g + 1);
+        }
         goTo(promoKey("draft", id));
       }}
       onDeleted={() => goTo("")}
@@ -142,12 +147,18 @@ function PromosBody() {
   );
   const detail = (it: PromoItem) =>
     it.kind === "draft" ? (
-      enabled ? composer(it.draft.id === adopted ? "new" : it.key, it.draft) : <DraftOffNote key={it.key} draft={it.draft} onDeleted={() => goTo("")} />
+      enabled ? composer(adopted && it.draft.id === adopted.id ? adopted.key : it.key, it.draft) : <DraftOffNote key={it.key} draft={it.draft} onDeleted={() => goTo("")} />
     ) : (
       <PromoDetail key={it.key} b={it.b} currency={d.currency} />
     );
-  const fresh = enabled ? composer("new", null) : <TurnOnNote />;
-  const unlisted = (key: string) => (key === "new" || (adopted !== null && key === promoKey("draft", adopted)) ? fresh : <UnlistedPromo fetching={drafts.isFetching || list.isFetching} />);
+  const fresh = enabled ? composer(`new-${gen}`, null) : <TurnOnNote />;
+  // A key the list does not show: a blank composer, the draft a blank composer just became (not listed until the drafts are read again), an item the filter hides (kept mounted, whatever the filter is), or a loader / note.
+  const unlisted = (key: string) => {
+    if (key === "new") return fresh;
+    if (adopted && key === promoKey("draft", adopted.id)) return enabled ? composer(adopted.key, null) : <TurnOnNote />;
+    const hidden = items.find((x) => x.key === key);
+    return hidden ? detail(hidden) : <UnlistedPromo fetching={drafts.isFetching || list.isFetching} />;
+  };
   const listNote = list.isPending ? (
     <LoadingState shape="list" label="Loading your promos" />
   ) : list.isError || !rows ? (
@@ -186,12 +197,14 @@ function PromosBody() {
         }
       />
       {listNote}
-      {items.length === 0 && wanted !== "new" ? (
-        listNote ? null : <EmptyState title="No promos yet" text="When you send or schedule one, its results appear here." action={enabled ? <Button size="sm" onClick={() => goTo("new")}>New promo</Button> : undefined} />
-      ) : shown.length === 0 && wanted !== "new" ? (
+      {!wanted && items.length === 0 ? (
+        listNote ? null : drafts.isPending ? (
+          <LoadingState shape="list" label="Loading your drafts" />
+        ) : drafts.isError ? null : (
+          <EmptyState title="No promos yet" text="When you send or schedule one, its results appear here." action={enabled ? <Button size="sm" onClick={() => goTo("new")}>New promo</Button> : undefined} />
+        )
+      ) : !wanted && shown.length === 0 ? (
         <EmptyState title="No promos in this view" text="Change the filter or the search to see more." />
-      ) : items.length === 0 ? (
-        fresh
       ) : (
         <PromoSplit items={shown} wanted={wanted} detail={detail} unlisted={unlisted} />
       )}
@@ -266,7 +279,7 @@ export function PromoRow({ it }: { it: PromoItem }) {
   const when = b.status === "scheduled" ? formatDate(b.scheduledFor, { day: "numeric", month: "short" }) : b.startedAt ? formatDate(b.startedAt, { day: "numeric", month: "short" }) : STATUS_LABEL[b.status];
   return (
     <span className="min-w-0 flex-1">
-      <span className="flex items-baseline gap-2"><b className="line-clamp-1 font-semibold">{b.name}</b><span className="ml-auto whitespace-nowrap text-micro text-muted-foreground">{b.status === "scheduled" ? `Scheduled · ${when}` : b.status === "cancelled" ? "Cancelled" : when}</span></span>
+      <span className="flex items-baseline gap-2"><b className="line-clamp-1 font-semibold">{b.name}</b><span className="ml-auto whitespace-nowrap text-micro text-muted-foreground">{b.status === "scheduled" ? `Scheduled · ${when}` : b.status === "sending" ? `Sending · ${when}` : b.status === "cancelled" ? "Cancelled" : when}</span></span>
       <span className="block text-micro text-muted-foreground">
         {b.counts.sent > 0
           ? `Sent to ${formatNumber(b.counts.sent)} · ${b.counts.attributedOrders} ${b.counts.attributedOrders === 1 ? "order" : "orders"} within 7 days`
@@ -290,10 +303,12 @@ function PromoDetail({ b, currency }: { b: Broadcast; currency: string | null })
 
 export function SentTable({ rows, currency }: { rows: Broadcast[]; currency: string | null }) {
   const { formatNumber, formatDate } = useLocale();
-  // Read once per render of the data; the window is days, so a re-render a minute later changes nothing.
-  const now = useMemo(() => new Date(), []);
   const everSent = rows.some((b) => b.status === "sending" || b.status === "sent");
-  const sent = rows.filter((b) => sentInWindow(b, now));
+  // The clock is read again whenever the rows change (they refresh while a promo is going out), so a promo that has aged out of the window leaves the table.
+  const sent = useMemo(() => {
+    const now = new Date();
+    return rows.filter((b) => sentInWindow(b, now));
+  }, [rows]);
   if (!everSent) return null;
   return (
     <section className="flex flex-col gap-2">
@@ -453,7 +468,8 @@ export function Composer({ ratesAsOf, blocked, initial, onSaved, onDeleted, onSe
 
   function onRewrite() {
     setNotice(null);
-    if (!chosen || chosen.slots === 0) return;
+    // never asks, or charges, without a price on the screen
+    if (!chosen || chosen.slots === 0 || rewritePrice === undefined) return;
     rewrite.mutate(
       { templateBody: chosen.body, bodyParams: params },
       {
@@ -505,12 +521,11 @@ export function Composer({ ratesAsOf, blocked, initial, onSaved, onDeleted, onSe
       return;
     }
     try {
-      const r = await createM.mutateAsync({ draft: preview.draft, expectedAudienceSize: preview.value.audienceSize });
+      const r = await createM.mutateAsync({ draft: preview.draft, expectedAudienceSize: preview.value.audienceSize, ...(draftId ? { draftId } : {}) });
       // The detail moves to the new promo below, so the answer is a toast: this form is gone by the time it would be read.
       toast.success(r.duplicate ? "That promo was already set up. Nothing new was sent." : `Done. The promo is set up for ${r.audienceSize} ${r.audienceSize === 1 ? "shopper" : "shoppers"} and will start ${preview.draft.scheduledFor ? "at the time you chose" : "shortly"}.`);
       setPreview(null);
-      // The promo now lives in the list; the detail moves to it. A draft this was written from is gone once it is set up.
-      if (draftId) deleteDraft.mutate(draftId);
+      // The promo now lives in the list; the detail moves to it. The api removed the draft this was written from in the same call.
       onSent(r.id);
     } catch (err) {
       // A 409 (the group changed) and any other refusal both say nothing was sent; show the group again.
@@ -528,7 +543,7 @@ export function Composer({ ratesAsOf, blocked, initial, onSaved, onDeleted, onSe
     <Card>
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center gap-2">
-          {initial?.name || name.trim() || "New promo"}
+          {name.trim() || initial?.name || "New promo"}
           {chosen && <Badge variant="secondary" data-approved="meta">Message approved by Meta</Badge>}
         </CardTitle>
         <CardDescription>Nothing is sent until you press Send and confirm.</CardDescription>
@@ -624,9 +639,12 @@ export function Composer({ ratesAsOf, blocked, initial, onSaved, onDeleted, onSe
         {blocked && <p role="status" className="text-sm text-muted-foreground">{blocked}</p>}
         <div className="flex flex-wrap items-center gap-2">
           {chosen && chosen.slots > 0 && (
-            <PriceButton type="button" size="sm" variant="outline" price={rewritePrice} disabled={rewrite.isPending || params.every((p) => !p.trim())} onClick={() => setRewriting(true)}>
+            <PriceButton type="button" size="sm" variant="outline" price={rewritePrice} disabled={rewrite.isPending || rewritePrice === undefined || params.every((p) => !p.trim())} onClick={() => setRewriting(true)}>
               {rewrite.isPending ? "Rewriting…" : "Rewrite with Peakhour"}
             </PriceButton>
+          )}
+          {chosen && chosen.slots > 0 && rewritePrice === undefined && (
+            <span role="status" className="text-micro text-muted-foreground">Price could not be read</span>
           )}
           <Button variant="outline" size="sm" onClick={onTest} disabled={sendTest.isPending || !!blocked}>{sendTest.isPending ? "Sending…" : "Send a test to me"} <span className="font-normal opacity-75">· free</span></Button>
           <Button variant="ghost" size="sm" onClick={() => void onReview()} disabled={previewM.isPending || !!blocked}>{previewM.isPending ? "Checking…" : "Check who it reaches"}</Button>
@@ -646,7 +664,7 @@ export function Composer({ ratesAsOf, blocked, initial, onSaved, onDeleted, onSe
           <Button disabled={createM.isPending || previewM.isPending || !!blocked || !sendReady} onClick={() => void onSendPressed()}>{createM.isPending ? "Setting up…" : whenPrimary}</Button>
         </div>
         <ConfirmAction
-          open={rewriting}
+          open={rewriting && rewritePrice !== undefined}
           onOpenChange={setRewriting}
           title="Rewrite the values with Peakhour?"
           what="Peakhour rewrites the values you filled in, in your brand's voice. The message Meta approved is not changed, and nothing is sent to shoppers."
