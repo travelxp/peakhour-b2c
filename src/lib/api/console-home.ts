@@ -76,6 +76,8 @@ export interface WorkLogEntryWire {
   outcome: "done" | "failed";
   /** A collapsed row ("Checked your sources · 12 times today"): the runs it stands for. */
   count?: number;
+  /** True only where an AI draft was actually charged for this item (a post Peakhour wrote by itself). Absent for a hand-written post. */
+  writingCharged?: boolean;
 }
 
 export interface WorkLogSummaryRowWire {
