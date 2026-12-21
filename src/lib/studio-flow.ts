@@ -39,6 +39,7 @@ export const STUDIO_PATHS = {
   creative: (id: string) => `/dashboard/studio/c/${encodeURIComponent(id)}`,
   buyPeaks: "/dashboard/peaks",
   brandKit: "/dashboard/drive?tab=brand",
+  library: "/dashboard/studio/library",
 } as const;
 
 // ── Errors: one function for every charged or changing call (spec 4.2) ────────────────────────────────────────

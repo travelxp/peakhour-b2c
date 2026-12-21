@@ -29,6 +29,13 @@ describe("parseAvailability (read defensively)", () => {
     expect(a.known).toBe(true);
   });
 
+  it("reference is read like the others: only the exact 'on', and a missing key is off", () => {
+    expect(parseAvailability({ capabilities: { previews: "on", reference: "on" } }).capabilities.reference).toBe("on");
+    expect(parseAvailability({ capabilities: { previews: "on" } }).capabilities.reference).toBe("coming_soon");
+    expect(parseAvailability({ capabilities: { reference: true } }).capabilities.reference).toBe("coming_soon");
+    expect(UNAVAILABLE.capabilities.reference).toBe("coming_soon");
+  });
+
   it("accepts the map at the top level as well as under 'capabilities'", () => {
     expect(parseAvailability({ previews: "on", proTools: true }).capabilities.previews).toBe("on");
   });
