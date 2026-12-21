@@ -29,7 +29,7 @@ describe("activityNote", () => {
 
 import { QueryClient } from "@tanstack/react-query";
 import { ApiError } from "@/lib/api";
-import { groupGone, msToNextLocalDay, refreshActivityLists } from "./use-activity";
+import { groupGone, msUntilShift, refreshActivityLists } from "./use-activity";
 
 describe("when the window moves", () => {
   it("a group the api answers 404 for is 'gone' (a fact to say), any other failure is not", () => {
@@ -48,9 +48,11 @@ describe("when the window moves", () => {
     expect(stale(["activity", "b1", "group", "resolved_day:2026-12-01:peakhour", 28])).toBe(false);
     expect(stale(["jobs", "active"])).toBe(false);
   });
-  it("waits until just after the next local midnight, never less than a second", () => {
-    expect(msToNextLocalDay(new Date(2026, 11, 21, 23, 59, 0))).toBe(61_000);
-    expect(msToNextLocalDay(new Date(2026, 11, 21, 0, 0, 0))).toBe(24 * 3600_000 + 1_000);
-    expect(msToNextLocalDay(new Date(2026, 11, 21, 23, 59, 59, 999))).toBeGreaterThanOrEqual(1_000);
+  it("waits exactly until the api's own shift time (the business's midnight), never negative, and nothing for a time it was not given", () => {
+    const at = "2026-12-21T18:30:00.000Z";
+    expect(msUntilShift(at, Date.parse("2026-12-21T18:29:00.000Z"))).toBe(60_000);
+    expect(msUntilShift(at, Date.parse("2026-12-21T19:00:00.000Z"))).toBe(0);
+    expect(msUntilShift(undefined, 0)).toBeNull();
+    expect(msUntilShift("soon", 0)).toBeNull();
   });
 });

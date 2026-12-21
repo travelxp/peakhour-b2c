@@ -40,40 +40,52 @@ export function HappenedRow({ entry, role, focused, days = 28 }: { entry: Activi
 /** "Show the 14": the conversations behind a grouped row, read only when it is opened. Each opens Inbox. */
 function GroupItems({ id, days, count }: { id: string; days: number; count: number }) {
   const [open, setOpen] = useState(false);
+  const [openedAt, setOpenedAt] = useState(0);
   const q = useGroupDetail(id, days, open);
   const qc = useQueryClient();
-  const gone = q.isError && groupGone(q.error);
-  // A day that has left the window is a fact, not a failure: say so and reload the list (it no longer holds that row)
+  // A day that has left the window is a fact, not a failure. It counts only while the row is open and the 404 came AFTER it was opened (an old cached 404, or one met on a page load, reloads nothing).
+  const gone = open && q.isError && groupGone(q.error) && q.errorUpdatedAt >= openedAt;
   useEffect(() => {
     if (gone) void refreshActivityLists(qc);
   }, [gone, qc]);
+  // The error stands in for the list only when there is no list to show: a failed refetch keeps what was loaded.
+  const failed = q.isError && !q.data && !q.isFetching;
+  const loading = !q.data && (q.isLoading || q.isFetching);
   return (
-    <details className="rounded-md border bg-muted/40 px-3 py-2 text-sm" onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+    <details
+      className="rounded-md border bg-muted/40 px-3 py-2 text-sm"
+      onToggle={(e) => {
+        const isOpen = (e.currentTarget as HTMLDetailsElement).open;
+        if (isOpen) setOpenedAt(Date.now());
+        setOpen(isOpen);
+      }}
+    >
       <summary className="cursor-pointer font-medium">Show the {count.toLocaleString("en-US")}</summary>
       <div className="mt-2 grid gap-1.5">
         {gone ? (
           <p role="status" className="text-micro text-muted-foreground">This day is no longer in the window.</p>
-        ) : q.isError ? (
+        ) : failed ? (
           <p role="alert" className="text-micro text-muted-foreground">We couldn&apos;t load these. <button type="button" className="underline" onClick={() => void q.refetch()}>Try again</button></p>
-        ) : q.isLoading ? (
+        ) : loading ? (
           <p role="status" className="text-micro text-muted-foreground">Loading…</p>
-        ) : (
-          q.data && q.data.items.length === 0 ? (
+        ) : q.data ? (
+          // the message follows the TOTAL: nothing in the day at all, or items the list could not show that Inbox still holds
+          q.data.total === 0 ? (
             <p role="status" className="text-micro text-muted-foreground">These conversations are no longer marked answered, so there is nothing to list here.</p>
           ) : (
           <>
-            <ul className="divide-y">
-              {(q.data?.items ?? []).map((i) => (
+            {q.data.items.length > 0 ? <ul className="divide-y">
+              {q.data.items.map((i) => (
                 <li key={i.id} className="flex items-center gap-2 py-1.5">
                   <span className="min-w-44 flex-1">{i.title}</span>
                   <Button asChild size="sm" variant="ghost"><Link href={i.href} aria-label={`Open ${i.title}`}>Open</Link></Button>
                 </li>
               ))}
-            </ul>
-            {q.data && q.data.total > q.data.items.length ? <p className="text-micro text-muted-foreground">and {(q.data.total - q.data.items.length).toLocaleString("en-US")} more in Inbox.</p> : null}
+            </ul> : null}
+            {q.data.total > q.data.items.length ? <p className="text-micro text-muted-foreground">{q.data.items.length === 0 ? "" : "and "}{(q.data.total - q.data.items.length).toLocaleString("en-US")} more in Inbox.</p> : null}
           </>
           )
-        )}
+        ) : null}
       </div>
     </details>
   );

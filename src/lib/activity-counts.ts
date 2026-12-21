@@ -1,5 +1,5 @@
 /** Pure: the numbers on the Activity filter chips. Faceted: a chip's number is what pressing it would list GIVEN the other two groups' chips, so the chips never promise a list that is empty. */
-import type { ActivityPillar, ByFilter, StatusFilter } from "@/lib/activity";
+import { ACTIVITY_PILLARS, type ActivityPillar, type ByFilter, type StatusFilter } from "@/lib/activity";
 
 export interface CountCell {
   pillar: string;
@@ -23,7 +23,7 @@ export interface ChipCounts {
 const STATUSES = ["done", "failed", "cancelled", "running"] as const;
 
 /** `finished`: the api's cells (finished work). `running`: what runs now, one cell per running job, counted by the page itself. */
-export function chipCounts(finished: readonly CountCell[], running: ReadonlyArray<{ pillar?: string; by?: "peakhour" | "person" }>, sel: Selection): ChipCounts {
+export function chipCounts(finished: readonly CountCell[], running: ReadonlyArray<{ pillar?: string; by?: "peakhour" | "person" }>, sel: Selection, seedPillars: readonly string[] = []): ChipCounts {
   const cells: CountCell[] = [
     ...finished,
     ...running.map((j): CountCell => ({ pillar: j.pillar ?? "", status: "running", by: j.by === "person" ? "person" : "peakhour", n: 1 })),
@@ -35,7 +35,7 @@ export function chipCounts(finished: readonly CountCell[], running: ReadonlyArra
   };
   const sum = (keep: (c: CountCell) => boolean): number => cells.filter(keep).reduce((t, c) => t + c.n, 0);
   const out: ChipCounts = { pillar: {}, status: {}, by: {} };
-  const pillars = new Set(cells.map((c) => c.pillar));
+  const pillars = new Set([...seedPillars, ...cells.map((c) => c.pillar)]);
   out.pillar.all = sum((c) => ok.status(c) && ok.by(c));
   for (const p of pillars) out.pillar[p] = sum((c) => c.pillar === p && ok.status(c) && ok.by(c));
   out.status.any = sum((c) => ok.pillar(c) && ok.by(c));
@@ -62,7 +62,7 @@ export function uniqueRunning<T extends { _id: string }>(running: readonly T[], 
 }
 
 /** "186", or "186+" when the api could not count everything ("at least"). Never shown for a chip with nothing to count behind it unknown. */
-export const countWord = (n: number | undefined, partial: boolean): string | undefined => (n === undefined ? undefined : `${n.toLocaleString("en-US")}${partial ? "+" : ""}`);
+export const countWord = (n: number | undefined, partial: boolean): string | undefined => (n === undefined ? undefined : `${n.toLocaleString("en-US")}${partial && n > 0 ? "+" : ""}`);
 
 export interface ChipWords {
   pillar: Record<string, string>;
@@ -73,19 +73,19 @@ export interface ChipWords {
 /**
  * The words on the chips: each chip's number, with "+" only where the number includes the api's counts AND the api said they are partial.
  *  - Typing in the search box hides every number: the numbers count the list WITHOUT the search, so they would promise rows the search takes away.
- *  - A running job counts once: by its id, and not at all when it is already in the list as finished.
+ *  - A running job counts once: by its id, and not at all when the counts answer already holds it as finished (its `recentJobIds`).
+ *  - A complete answer seeds every pillar at 0 (a pillar with no work says "0", not nothing); a "0" never carries a "+".
  *  - "Any" and "Anyone" carry none (as drawn).
  */
 export function chipWords(
-  api: { cells: readonly CountCell[]; partial: boolean } | undefined,
+  api: { cells: readonly CountCell[]; partial: boolean; recentJobIds?: readonly string[] } | undefined,
   running: ReadonlyArray<{ _id: string; pillar?: string; by?: "peakhour" | "person"; routine?: boolean }>,
-  finishedJobIds: ReadonlySet<string>,
   sel: Selection,
   searching: boolean,
 ): ChipWords {
   const out: ChipWords = { pillar: {}, status: {}, by: {} };
   if (!api || searching) return out;
-  const counts = chipCounts(api.cells, uniqueRunning(running.filter((j) => !j.routine), finishedJobIds), sel);
+  const counts = chipCounts(api.cells, uniqueRunning(running.filter((j) => !j.routine), new Set(api.recentJobIds ?? [])), sel, api.partial ? [] : ACTIVITY_PILLARS.map((p) => p.key).filter((k) => k !== "all"));
   for (const group of ["pillar", "status", "by"] as const) {
     for (const [key, n] of Object.entries(counts[group])) {
       if (key === "any" || key === "anyone") continue;

@@ -58,29 +58,51 @@ describe("a running job counts once", () => {
   });
   it("so a job both polled as running and counted as finished is in the chips once", () => {
     const one = [{ pillar: "studio", status: "done", by: "person", n: 1 }] as const;
-    const twice = chipWords({ cells: [...one], partial: false }, [{ _id: "j1", pillar: "studio", by: "person" }], new Set(), sel0, false);
+    const twice = chipWords({ cells: [...one], partial: false }, [{ _id: "j1", pillar: "studio", by: "person" }], sel0, false);
     expect(twice.pillar.studio).toBe("2");
-    const once = chipWords({ cells: [...one], partial: false }, [{ _id: "j1", pillar: "studio", by: "person" }], new Set(["j1"]), sel0, false);
+    const once = chipWords({ cells: [...one], partial: false, recentJobIds: ["j1"] }, [{ _id: "j1", pillar: "studio", by: "person" }], sel0, false);
     expect(once.pillar.studio).toBe("1");
+  });
+});
+
+describe("a complete answer, a zero, and the counts' own recent jobs", () => {
+  it("drops a running card the COUNTS answer already holds as finished (not whatever the filtered list happens to hold)", () => {
+    const one = [{ pillar: "studio", status: "done", by: "person", n: 1 }] as const;
+    const words = (ids: string[]) => chipWords({ cells: [...one], partial: false, recentJobIds: ids }, [{ _id: "j1", pillar: "studio", by: "person" }, { _id: "j2", pillar: "studio", by: "person" }], sel0, false);
+    expect(words(["j1"]).pillar.studio).toBe("2");
+    expect(words([]).pillar.studio).toBe("3");
+  });
+  it("a complete answer shows every pillar at 0, a partial one invents none", () => {
+    const done = chipWords({ cells: [{ pillar: "content", status: "done", by: "peakhour", n: 3 }], partial: false }, [], sel0, false);
+    expect(done.pillar).toMatchObject({ all: "3", content: "3", inbox: "0", growth: "0", commerce: "0", presence: "0", studio: "0" });
+    const part = chipWords({ cells: [{ pillar: "content", status: "done", by: "peakhour", n: 3 }], partial: true }, [], sel0, false);
+    expect(part.pillar.inbox).toBeUndefined();
+  });
+  it("never adds a + to a 0", () => {
+    expect(countWord(0, true)).toBe("0");
+    expect(countWord(1, true)).toBe("1+");
+    const w = chipWords({ cells: [{ pillar: "content", status: "done", by: "peakhour", n: 3 }], partial: true }, [], sel0, false);
+    expect(w.status.failed).toBe("0");
+    expect(w.by.person).toBe("0");
   });
 });
 
 describe("the + on a chip", () => {
   it("shows only where the number includes the api's partial counts: never under the Running filter, never on the Running chip", () => {
     const run = [{ _id: "r1", pillar: "content", by: "peakhour" as const }];
-    const finished = chipWords(api, run, new Set(), sel0, false);
+    const finished = chipWords(api, run, sel0, false);
     expect(finished.pillar.content).toBe("65+");
     expect(finished.status.done).toBe("90+");
     expect(finished.status.running).toBe("1");
     expect(finished.by.person).toMatch(/\+$/);
-    const underRunning = chipWords(api, run, new Set(), { ...sel0, status: "running" }, false);
+    const underRunning = chipWords(api, run, { ...sel0, status: "running" }, false);
     expect(underRunning.pillar.content).toBe("1");
     expect(underRunning.by.peakhour).toBe("1");
     expect(Object.values(underRunning.pillar).some((w) => w.endsWith("+"))).toBe(false);
     expect(Object.values(underRunning.by).some((w) => w.endsWith("+"))).toBe(false);
   });
   it("a complete api answer shows no + anywhere", () => {
-    const words = chipWords({ cells, partial: false }, [], new Set(), sel0, false);
+    const words = chipWords({ cells, partial: false }, [], sel0, false);
     expect(Object.values({ ...words.pillar, ...words.status, ...words.by }).some((w) => w.endsWith("+"))).toBe(false);
   });
   it("includesApi: the Running chip is exact, every other number reads the api unless the Running filter is on", () => {
@@ -94,11 +116,11 @@ describe("the + on a chip", () => {
 
 describe("with a search typed, or nothing read yet", () => {
   it("no chip carries a number while a search is typed (they would promise rows the search takes away), nor before the api answers", () => {
-    expect(chipWords(api, [], new Set(), sel0, true)).toEqual({ pillar: {}, status: {}, by: {} });
-    expect(chipWords(undefined, [], new Set(), sel0, false)).toEqual({ pillar: {}, status: {}, by: {} });
+    expect(chipWords(api, [], sel0, true)).toEqual({ pillar: {}, status: {}, by: {} });
+    expect(chipWords(undefined, [], sel0, false)).toEqual({ pillar: {}, status: {}, by: {} });
   });
   it("Any and Anyone carry none, All does", () => {
-    const w = chipWords(api, [], new Set(), sel0, false);
+    const w = chipWords(api, [], sel0, false);
     expect(w.pillar.all).toBeDefined();
     expect(w.status.any).toBeUndefined();
     expect(w.by.anyone).toBeUndefined();

@@ -48,12 +48,13 @@ export function ActivityScreen() {
   const [search, setSearch] = useState("");
 
   const active = useJobs("active");
-  useRefreshOnNewDay();
   const runningAll = (active.data?.rows ?? []).filter(isRunning);
   useRefreshWhenJobsEnd(runningAll.filter((j) => !j.routine));
   const running = filterRunning(runningAll, { pillar, status, by });
   // The chip numbers: the api counts what finished, this page adds what runs now. A failed read leaves the chips bare (the list still works).
   const counted = useActivityCounts(days);
+  // the window moves when the BUSINESS's day turns: the api says exactly when
+  useRefreshOnNewDay(counted.data?.nextDayAt);
 
   // "Running" is the card above; the list below holds what has finished, so that chip asks it for nothing.
   const log = useActivity(
@@ -70,7 +71,7 @@ export function ActivityScreen() {
   }
 
   // The numbers on the chips: none while a search is typed (they count the list without it)
-  const words = chipWords(counted.data, runningAll, new Set(log.entries.flatMap((e) => (e.jobId ? [e.jobId] : []))), { pillar, status, by }, search.trim() !== "");
+  const words = chipWords(counted.data, runningAll, { pillar, status, by }, search.trim() !== "");
   const shown = log.entries.filter((e) => matchesSearch(e, search));
   const dayGroups = groupByDay(shown);
   const filtered = pillar !== "all" || status !== "any" || by !== "anyone" || search.trim() !== "";

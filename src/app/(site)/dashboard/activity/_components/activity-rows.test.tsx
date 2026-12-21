@@ -21,12 +21,12 @@ vi.mock("@/hooks/use-jobs", async (orig) => ({
   useRetryJob: () => ({ mutate: retry, isPending: false, isSuccess: retrySuccess }),
   useCancelJob: () => ({ mutate: cancel, isPending: false }),
 }));
-let groupState: { isError?: boolean; error?: unknown; isLoading?: boolean; data?: { items: Array<{ id: string; title: string; at: string; href: string }>; total: number } } = {};
+let groupState: { isError?: boolean; error?: unknown; isLoading?: boolean; isFetching?: boolean; errorUpdatedAt?: number; data?: { items: Array<{ id: string; title: string; at: string; href: string }>; total: number } } = {};
 const groupAsked: boolean[] = [];
 const groupDays: number[] = [];
 vi.mock("@/hooks/use-activity", async (orig) => ({
   ...(await orig<typeof import("@/hooks/use-activity")>()),
-  useGroupDetail: (_id: string, days: number, enabled: boolean) => (groupAsked.push(enabled), groupDays.push(days), { ...groupState, refetch: vi.fn() }),
+  useGroupDetail: (_id: string, days: number, enabled: boolean) => (groupAsked.push(enabled), groupDays.push(days), { isFetching: false, errorUpdatedAt: 0, ...groupState, refetch: vi.fn() }),
 }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: string; children: React.ReactNode; "aria-label"?: string }) => <a href={href} aria-label={rest["aria-label"]}>{children}</a> }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -101,6 +101,7 @@ describe("a grouped row", () => {
   const grouped = (over: Partial<ActivityEntryWire> = {}): ActivityEntryWire =>
     done({ id: "resolved_day:2026-12-01:peakhour", jobId: undefined, kind: "resolved", pillar: "inbox", title: "Answered 14 customer conversations", href: "/dashboard/inbox", linkLabel: "Open Inbox", count: 14, by: "peakhour", byName: undefined, peaks: 15, ...over });
   const summary = () => host.querySelector("details > summary");
+  const openRow = () => act(() => { const d = host.querySelector("details") as HTMLDetailsElement; d.open = true; d.dispatchEvent(new Event("toggle")); });
   it("says 'Show the 14' and reads nothing until it is opened", () => {
     render(<HappenedRow entry={grouped()} role="viewer" focused={false} />);
     expect(summary()!.textContent).toBe("Show the 14");
@@ -127,15 +128,44 @@ describe("a grouped row", () => {
     expect(host.querySelectorAll("details li")).toHaveLength(0);
   });
   it("a day that has left the window says so, offers no Try again, and reloads the list (not the open groups)", () => {
-    groupState = { isError: true, error: new ApiError("NOT_FOUND", "gone", 404) };
+    groupState = { isError: true, error: new ApiError("NOT_FOUND", "gone", 404), errorUpdatedAt: Date.now() + 5_000 };
     const spy = vi.spyOn(qc, "invalidateQueries");
     render(<HappenedRow entry={grouped()} role="viewer" focused={false} />);
+    openRow();
     expect(host.querySelector("details")!.textContent).toContain("This day is no longer in the window.");
     expect(host.querySelector("details")!.textContent).not.toContain("Try again");
     expect(spy).toHaveBeenCalled();
     const opts = spy.mock.calls[0]![0] as unknown as { predicate: (q: { queryKey: unknown[] }) => boolean };
     expect(opts.predicate({ queryKey: ["activity", "b", "all"] })).toBe(true);
     expect(opts.predicate({ queryKey: ["activity", "b", "group", "x"] })).toBe(false);
+  });
+  it("a 404 met while the row is closed (a page load) says nothing and reloads nothing: no mount-triggered reloads", () => {
+    groupState = { isError: true, error: new ApiError("NOT_FOUND", "gone", 404), errorUpdatedAt: Date.now() + 5_000 };
+    const spy = vi.spyOn(qc, "invalidateQueries");
+    render(<HappenedRow entry={grouped()} role="viewer" focused={false} />);
+    expect(host.textContent).not.toContain("no longer in the window");
+    expect(spy).not.toHaveBeenCalled();
+  });
+  it("a 404 that is older than the moment the row was opened (a cached one) is not a fresh fact: no message, no reload", () => {
+    groupState = { isError: true, error: new ApiError("NOT_FOUND", "gone", 404), errorUpdatedAt: 1 };
+    const spy = vi.spyOn(qc, "invalidateQueries");
+    render(<HappenedRow entry={grouped()} role="viewer" focused={false} />);
+    openRow();
+    expect(host.textContent).not.toContain("no longer in the window");
+    expect(spy).not.toHaveBeenCalled();
+  });
+  it("a failed background refetch keeps the list that was loaded (the error shows only when there is nothing to show)", () => {
+    groupState = { isError: true, error: new ApiError("SERVER", "boom", 500), errorUpdatedAt: Date.now() + 5_000, data: { items: [{ id: "a", title: "Lakshmi R. · delivery date", at: "x", href: "/dashboard/inbox" }], total: 1 } };
+    render(<HappenedRow entry={grouped()} role="viewer" focused={false} />);
+    openRow();
+    expect(host.textContent).toContain("Lakshmi R. · delivery date");
+    expect(host.textContent).not.toContain("We couldn't load these");
+  });
+  it("items the list could not show but Inbox still holds say 'N more in Inbox', never 'no longer marked answered'", () => {
+    groupState = { data: { items: [], total: 5 } };
+    render(<HappenedRow entry={grouped()} role="viewer" focused={false} />);
+    expect(host.querySelector("details")!.textContent).toContain("5 more in Inbox.");
+    expect(host.querySelector("details")!.textContent).not.toContain("no longer marked answered");
   });
   it("any OTHER failure still offers Try again and reloads nothing", () => {
     groupState = { isError: true, error: new ApiError("SERVER", "boom", 500) };

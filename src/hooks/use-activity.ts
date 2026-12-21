@@ -89,26 +89,44 @@ export function refreshActivityLists(qc: ReturnType<typeof useQueryClient>): Pro
   return qc.invalidateQueries({ predicate: (q) => q.queryKey[0] === "activity" && q.queryKey[2] !== "group" });
 }
 
-/** The next local midnight after `now`, in ms from `now` (plus a second, so the new day has begun). */
-export function msToNextLocalDay(now: Date): number {
-  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1);
-  return Math.max(1_000, next.getTime() - now.getTime());
+/** ms from `now` to the api's own next window shift (`nextDayAt`, the BUSINESS's next local midnight: no browser zone, no UTC guess). null when the api has not said (or said something that is not a time). Never negative. */
+export function msUntilShift(nextDayAt: string | undefined, now: number): number | null {
+  if (!nextDayAt) return null;
+  const at = Date.parse(nextDayAt);
+  return Number.isFinite(at) ? Math.max(0, at - now) : null;
 }
 
-/** When the day turns, the window moves a day: reload the list and counts so nothing shown is for a day that has left it. */
-export function useRefreshOnNewDay(): void {
+/** A shift this page has already reloaded for is not reloaded again within this long (a browser clock a little ahead of the api's would otherwise reload in a loop). */
+export const SHIFT_RELOAD_GAP_MS = 60_000;
+/** setTimeout cannot wait longer than this; the api's shift is never more than a day away, but a bad value must not fire at once. */
+const MAX_TIMER_MS = 2_000_000_000;
+
+/**
+ * When the business's day turns the window moves a day: reload the list, counts and tiles so nothing shown is for a day that has left it. Armed to the api's exact `nextDayAt`; re-armed whenever it changes; and checked again when the tab
+ * comes back into view (a sleeping laptop or a throttled background tab does not fire its timer on time).
+ */
+export function useRefreshOnNewDay(nextDayAt: string | undefined): void {
   const qc = useQueryClient();
+  const last = useRef({ at: 0, key: "" });
   useEffect(() => {
-    let t: ReturnType<typeof setTimeout>;
-    const arm = (): void => {
-      t = setTimeout(() => {
-        void refreshActivityLists(qc);
-        arm();
-      }, msToNextLocalDay(new Date()));
+    if (msUntilShift(nextDayAt, Date.now()) === null) return;
+    const fire = (): void => {
+      const t = Date.now();
+      if (last.current.key === nextDayAt && t - last.current.at < SHIFT_RELOAD_GAP_MS) return;
+      last.current = { at: t, key: nextDayAt! };
+      void refreshActivityLists(qc);
     };
-    arm();
-    return () => clearTimeout(t);
-  }, [qc]);
+    const wait = msUntilShift(nextDayAt, Date.now())!;
+    const timer = wait <= MAX_TIMER_MS ? setTimeout(fire, wait) : undefined;
+    const onVisible = (): void => {
+      if (document.visibilityState === "visible" && (msUntilShift(nextDayAt, Date.now()) ?? 1) === 0) fire();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      if (timer) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [nextDayAt, qc]);
 }
 
 export function useGroupDetail(id: string, days: number, enabled: boolean) {

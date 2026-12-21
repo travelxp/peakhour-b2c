@@ -28,6 +28,10 @@ export interface ActivityCountsWire {
   days: number;
   /** The api could not count everything: the chips say "at least". */
   partial: boolean;
+  /** ISO instant the window next moves (the business's own next local midnight). The page re-reads at exactly this time. */
+  nextDayAt: string;
+  /** Jobs that finished in the last few minutes which the cells already count: a "running" card for one of them is dropped. */
+  recentJobIds: string[];
 }
 /** The numbers on the filter chips: the window's finished items by pillar, status and doer. */
 export const getActivityCounts = (days: number) => api.get<ActivityCountsWire>("/v1/work-log", { mode: "counts", days: String(days) });
