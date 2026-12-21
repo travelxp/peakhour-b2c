@@ -36,6 +36,9 @@ vi.mock("./use-plan-drafts", () => ({
   usePlanWords: () => ({ mutateAsync: async () => ({ fields: {}, restatement: "" }), isPending: false }),
 }));
 
+const gs = vi.hoisted(() => ({ getSet: vi.fn(), listSets: vi.fn() }));
+vi.mock("@/lib/api/audiences", async (orig) => ({ ...(await orig<typeof import("@/lib/api/audiences")>()), audienceLibraryApi: { getSet: gs.getSet, listSets: gs.listSets } }));
+
 const { NewCampaignScreen, STANDARD_DRAFT_LINE, TIME_ZONE_DRAFT_LINE } = await import("./new-campaign-screen");
 const { ApiError } = await import("@/lib/api");
 const { readDraftBasis } = await import("./draft-basis");
@@ -58,6 +61,7 @@ async function mount() {
   root = createRoot(host);
   await act(async () => { root!.render(<QueryClientProvider client={new QueryClient()}><NewCampaignScreen /></QueryClientProvider>); });
 }
+const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 30)); });
 const buttonWith = (text: string) => [...host!.querySelectorAll("button")].find((b) => b.textContent?.includes(text)) as HTMLButtonElement;
 
 beforeEach(() => {
@@ -70,6 +74,74 @@ beforeEach(() => {
   vi.stubGlobal("sessionStorage", { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) });
 });
 afterEach(() => { act(() => root?.unmount()); host?.remove(); document.body.replaceChildren(); root = undefined; host = undefined; vi.unstubAllGlobals(); });
+
+const AID = "a".repeat(24);
+const aset = (over: Record<string, unknown> = {}) => ({ set: { id: AID, name: "HR managers", status: "applied", channels: [{ platform: "meta", stale: false, rematerialisable: true, reachSupported: false, belowFloor: false, droppedAttributes: 0 }], ...over } });
+
+describe("an audience chosen on its own page (?audience=)", () => {
+  beforeEach(() => { gs.getSet.mockReset(); gs.listSets.mockReset().mockResolvedValue({ sets: [aset().set, { ...aset().set, id: "b".repeat(24), name: "Gift buyers" }], total: 2, limit: 50, offset: 0 }); });
+  it("shows it as chosen and puts it in the plan's Who sees it", async () => {
+    h.search = `audience=${AID}`;
+    gs.getSet.mockResolvedValue(aset());
+    h.fromData.mockResolvedValue({ plan: serverDraft("p"), basis: { split: "", budget: "", gaps: [] } });
+    await mount();
+    await settle();
+    expect(host!.querySelector('[data-testid="audience-chosen"]')?.textContent).toContain("HR managers");
+    expect(host!.textContent).toContain("Not checked yet on Google and LinkedIn");
+    await act(async () => { buttonWith("Draft the plan").click(); });
+    expect(gs.getSet).toHaveBeenCalledWith(AID);
+    expect((h.created[0] as { audienceIds: string[] }).audienceIds).toEqual([AID]);
+  });
+  it("lets the person change it to another audience, or to none", async () => {
+    h.search = `audience=${AID}`;
+    gs.getSet.mockImplementation(async (id: string) => aset({ id, name: id === AID ? "HR managers" : "Gift buyers" }));
+    h.fromData.mockResolvedValue({ plan: serverDraft("p"), basis: { split: "", budget: "", gaps: [] } });
+    await mount();
+    await settle();
+    await act(async () => { (host!.querySelector('[aria-label="Change the audience"]') as HTMLElement).click(); });
+    await settle();
+    await act(async () => { (host!.querySelector('[aria-label="Audience: Gift buyers"]') as HTMLElement).click(); });
+    await settle();
+    expect(host!.querySelector('[data-testid="audience-chosen"]')?.textContent).toContain("Gift buyers");
+    await act(async () => { buttonWith("Draft the plan").click(); });
+    expect((h.created[0] as { audienceIds: string[] }).audienceIds).toEqual(["b".repeat(24)]);
+  });
+  it("ignores another business's audience (404) with a plain note, and still drafts", async () => {
+    h.search = `audience=${AID}`;
+    gs.getSet.mockRejectedValue(new ApiError("NOT_FOUND", "no", 404));
+    h.fromData.mockResolvedValue({ plan: serverDraft("p"), basis: { split: "", budget: "", gaps: [] } });
+    await mount();
+    await settle();
+    expect(host!.textContent).toContain("not in this business's library");
+    await act(async () => { buttonWith("Draft the plan").click(); });
+    expect((h.created[0] as { audienceIds: string[] }).audienceIds).toEqual([]);
+  });
+  it("says a failed read is a failed read, not a missing audience", async () => {
+    h.search = `audience=${AID}`;
+    gs.getSet.mockRejectedValue(new ApiError("INTERNAL", "boom", 500));
+    await mount();
+    await settle();
+    expect(host!.textContent).toContain("could not read that audience just now");
+    expect(host!.textContent).not.toContain("not in this business's library");
+    expect(buttonWith("Try again")).toBeTruthy();
+  });
+  it("does not add a discarded audience", async () => {
+    h.search = `audience=${AID}`;
+    gs.getSet.mockResolvedValue(aset({ status: "discarded" }));
+    h.fromData.mockResolvedValue({ plan: serverDraft("p"), basis: { split: "", budget: "", gaps: [] } });
+    await mount();
+    await settle();
+    expect(host!.textContent).toContain("was discarded");
+    await act(async () => { buttonWith("Draft the plan").click(); });
+    expect((h.created[0] as { audienceIds: string[] }).audienceIds).toEqual([]);
+  });
+  it("says nothing about audiences when the link has none", async () => {
+    await mount();
+    await settle();
+    expect(host!.querySelector('[data-testid="audience-chosen"]')).toBeNull();
+    expect(gs.getSet).not.toHaveBeenCalled();
+  });
+});
 
 describe("suggestions from the store's data", () => {
   it("shows four cards, each with its fact and where it came from", async () => {
