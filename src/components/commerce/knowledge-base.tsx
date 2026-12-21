@@ -83,23 +83,20 @@ import { EXPIRED_EMPTY, EXPIRED_NOTE, lapsedState, expiredLine, usedUntilLine } 
 import { Highlighted } from "@/components/commerce/highlighted";
 
 /**
- * Commerce -> Knowledge base. What your assistant knows beyond the catalog: the
- * answers it gives on your storefront, and on WhatsApp unless "Order messages
- * only" is on. "Questions to answer" are
- * the things shoppers asked that it could not answer; answering one writes an
- * entry. Imported store policies are shown read-only (they refresh from
- * Shopify); take one over to write your own version.
- */
-/**
- * The Shopper assistant page's Answers tab: what your assistant knows beyond the catalog. Suggested answers to approve come first, then
- * coverage, your policies, conversation starters, the policy check and the entries. (The questions it could not answer have their own tab.)
- * The answers are given on your storefront, and on WhatsApp unless "Order messages only" is on (then WhatsApp answers only order requests). Imported store policies are shown read-only
- * (they refresh from Shopify); take one over to write your own version.
+ * The Shopper assistant page's tabs that live in this file.
+ *   - Answers: the suggested answers to approve (edit any first, "Not now" dismisses). Written only from your policies and products.
+ *   - Left to confirm: what shoppers asked that the assistant told them it would check. Adding an answer writes an entry it uses from then on.
+ *   - Knowledge base: everything it knows beyond the catalog: coverage, your policies, conversation starters, the policy check and the entries
+ *     (list, search, add, edit, archive). The answers are given on your storefront, and on WhatsApp unless "Order messages only" is on.
+ *     Imported store policies are shown read-only (they refresh from Shopify); take one over to write your own version.
  */
 export function AnswersTab() {
+  return <Suggestions />;
+}
+
+export function KnowledgeBaseTab() {
   return (
     <div className="space-y-8">
-      <Suggestions />
       <CoverageMap />
       <PolicyBuilder />
       <ConversationStarters />
@@ -109,14 +106,17 @@ export function AnswersTab() {
   );
 }
 
-/** The "Questions it couldn't answer" tab: what shoppers asked that the assistant could not answer. Answering one writes an entry it uses from then on. */
+/** Content > Plan turns a question asked this many times in a week into an idea (the api's `QUESTION_SIGNAL_MIN`, said here in words). */
+export const PLAN_IDEAS_LINE = "Questions asked again and again also reach Content \u203a Plan as ideas, so you can answer them in a post.";
+
+/** The "Left to confirm" tab: what shoppers asked that the assistant told them it would check. Adding an answer writes an entry it uses from then on. */
 export function UnansweredTab() {
   const { data, isLoading, isError, refetch } = useKbRequests();
   if (isLoading) return <Skeleton className="h-24 w-full" />;
   if (isError) {
     return (
       <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
-        Couldn&apos;t load the questions it couldn&apos;t answer. This is a problem reading them, not an empty list.
+        Couldn&apos;t load the questions left to confirm. This is a problem reading them, not an empty list.
         <Button size="sm" variant="outline" onClick={() => void refetch()}>Try again</Button>
       </div>
     );
@@ -125,23 +125,38 @@ export function UnansweredTab() {
   const open = data.requests.filter((r) => r.status === "open");
   if (open.length === 0) {
     return (
-      <p data-kb-questions className="flex flex-wrap items-center gap-2 text-sm">
-        <MessageCircleQuestion className="size-4" aria-hidden="true" />
-        No questions are waiting for an answer.
-      </p>
+      <div className="space-y-2">
+        <p data-kb-questions className="flex flex-wrap items-center gap-2 text-sm">
+          <MessageCircleQuestion className="size-4" aria-hidden="true" />
+          Nothing is left to confirm. Every question it said it would check has an answer.
+        </p>
+        <PlanIdeasLine />
+      </div>
     );
   }
   return (
-    <section aria-label="Questions it couldn't answer" className="space-y-3">
+    <section aria-label="Left to confirm" className="space-y-3">
       <p data-kb-questions className="text-sm text-muted-foreground">
-        Add an answer so your assistant can give it next time.
+        The assistant told these shoppers it would check. Add an answer so it can give it next time.
       </p>
+      <PlanIdeasLine />
       <ul className="space-y-3">
         {open.map((r) => (
-          <QuestionCard key={r.id} request={r} answerLabel="Add answer" dismissLabel="Not now" />
+          <QuestionCard key={r.id} request={r} answerLabel="Add an answer" dismissLabel="Not now" />
         ))}
       </ul>
     </section>
+  );
+}
+
+function PlanIdeasLine() {
+  return (
+    <p className="text-sm text-muted-foreground">
+      {PLAN_IDEAS_LINE}{" "}
+      <Link href="/dashboard/content/plan" className="text-foreground underline underline-offset-2">
+        Open Plan
+      </Link>
+    </p>
   );
 }
 

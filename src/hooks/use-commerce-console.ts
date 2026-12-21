@@ -45,7 +45,7 @@ export function useCartsDetail(w: Pick<ConsoleWindow, "from" | "to">) {
   return useQuery<CartsDetail>({ queryKey: [CONSOLE_KEY, "carts", w.from, w.to, ...key], queryFn: () => api.get<CartsDetail>(store.path(consolePaths.cartsDetail(w))), enabled, ...READ });
 }
 
-export function useAssistantOutcomes(days: 7 | 28) {
+export function useAssistantOutcomes(days: 7 | 28 | 30) {
   const { store, enabled, key } = useScope();
   return useQuery<AssistantOutcomes>({ queryKey: [CONSOLE_KEY, "assistant", days, ...key], queryFn: () => api.get<AssistantOutcomes>(store.path(consolePaths.assistantOutcomes(days))), enabled, ...READ });
 }

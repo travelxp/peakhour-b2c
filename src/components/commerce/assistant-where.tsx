@@ -129,7 +129,16 @@ export function AssistantWhereView({
         </div>
       </div>
       {children}
-      <p className="text-xs text-muted-foreground">Instagram and Facebook messages are not answered by the assistant yet.</p>
+      <div className="flex flex-col gap-1 border-t pt-3" data-testid="where-instagram">
+        <div className="flex flex-wrap items-center gap-2">
+          <b className="text-sm font-semibold">Instagram messages</b>
+          <BadgePill badge={{ text: "Your team answers these", tone: "neutral" }} />
+          <Link href="/dashboard/inbox" className="ml-auto text-sm underline-offset-2 hover:underline">
+            Open conversations
+          </Link>
+        </div>
+        <p className="text-xs text-muted-foreground">Your team answers these today. The assistant does not reply on Instagram or Facebook yet.</p>
+      </div>
     </section>
   );
 }

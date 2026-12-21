@@ -73,4 +73,13 @@ describe("AssistantWhereView", () => {
     expect(h).toContain("Not connected");
     expect(h).toContain("/dashboard/settings/whatsapp");
   });
+
+  it("Instagram messages say the team answers them today, with no switch that does nothing", () => {
+    const h = html(where(status()));
+    expect(h).toContain("Instagram messages");
+    expect(h).toContain("Your team answers these");
+    expect(h).not.toContain('aria-label="Instagram messages"');
+    // a store with no theme still names it
+    expect(html(where(status(), { storeChat: false, platform: "woocommerce" }))).toContain("Instagram messages");
+  });
 });

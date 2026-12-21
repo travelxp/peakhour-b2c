@@ -16,7 +16,7 @@ export const consolePaths = {
   salesWindow: (w: Pick<ConsoleWindow, "from" | "to">) => `${COMMERCE}/summary/window?from=${w.from}&to=${w.to}`,
   reviewsWindow: (w: Pick<ConsoleWindow, "from" | "to">) => `${COMMERCE}/reviews/window?from=${w.from}&to=${w.to}`,
   cartsDetail: (w: Pick<ConsoleWindow, "from" | "to">) => `${COMMERCE}/carts/detail?from=${w.from}&to=${w.to}`,
-  assistantOutcomes: (days: 7 | 28) => `${COMMERCE}/assistant/outcomes?window=${days}`,
+  assistantOutcomes: (days: 7 | 28 | 30) => `${COMMERCE}/assistant/outcomes?window=${days}`,
   assistantWhere: `${COMMERCE}/assistant/where`,
   assistantStoreChat: `${COMMERCE}/assistant/store-chat`,
   resync: `${COMMERCE}/products/resync`,
@@ -108,7 +108,7 @@ export interface AssistantOutcomes {
   answered: OutcomeFigure;
   handedToTeam: OutcomeFigure & { whatsapp?: OutcomeFigure };
   leftToConfirm: OutcomeFigure;
-  window: { days: 7 | 28 };
+  window: { days: 7 | 28 | 30 };
 }
 
 export interface PromoDraft {

@@ -57,6 +57,7 @@ export function CommerceAssistantPreview() {
           <div key={i} className={m.role === "user" ? "max-w-[85%] self-end whitespace-pre-wrap rounded-lg bg-primary px-3 py-2 text-sm text-primary-foreground" : "max-w-[85%] self-start whitespace-pre-wrap rounded-lg bg-muted px-3 py-2 text-sm"}>
             <span className="sr-only">{m.role === "user" ? "Shopper: " : "Assistant: "}</span>
             {m.content}
+            {m.role === "assistant" && m.used?.length ? <small className="mt-1 block text-micro text-muted-foreground">Used: {m.used.join(" \u00b7 ")}</small> : null}
           </div>
         ))}
         {isLoading && <div className="self-start rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">Typing…</div>}
