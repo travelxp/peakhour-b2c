@@ -1,6 +1,8 @@
 import type { MediaItem } from "@/lib/api/media";
-import { STUDIO_PATHS } from "@/lib/studio-flow";
-import { ceilToFive } from "@/lib/studio-shortlist";
+
+// Kept local: importing studio-flow / studio-shortlist drags the Studio bundle into Drive.
+const STUDIO_HOME = "/dashboard/studio";
+const ceilToFive = (peaks: number): number => (peaks <= 0 ? 0 : Math.max(5, Math.ceil(peaks / 5) * 5));
 
 /**
  * The file panel's three doors out of Drive (Console prototype, Drive file detail): Use in a post, Make variations, Download. Free of React so a test reads exactly
