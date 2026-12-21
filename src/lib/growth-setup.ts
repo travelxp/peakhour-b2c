@@ -1,6 +1,5 @@
 import type { RulesResponse } from "@/lib/api/growth-v2";
-import { CAMPAIGNS_ROUTE, FIRST_RUN_ROUTE } from "@/lib/growth-v2-nav";
-import { CONNECT_AD_ACCOUNT_HREF } from "@/lib/growth-v2-setup";
+import { CAMPAIGNS_ROUTE, CONNECT_AD_ACCOUNT_HREF, FIRST_RUN_ROUTE } from "@/lib/growth-v2-nav";
 
 /**
  * The Get started steps (GH-home), in a module of their own: the sidebar badge reads them on EVERY dashboard page, so this file must stay small and import

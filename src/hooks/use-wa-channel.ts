@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
-import type { MessageList, WaResults } from "@/lib/wa-channel";
+import type { MessageList, NumberHealth, WaResults } from "@/lib/wa-channel";
 
 /** `GET /v1/meta/whatsapp/connection`: what the page needs to say who is connected. */
 export interface WaConnection {
@@ -43,6 +43,25 @@ export function useMessageList() {
 export function useWaResults(days = 28) {
   const s = useScope();
   return useQuery<WaResults>({ queryKey: ["wa-channel", "results", s.org, s.biz, days], queryFn: () => api.get<WaResults>(`${META}/results`, { days: String(days) }), enabled: s.enabled, staleTime: 5 * 60_000 });
+}
+
+/**
+ * The health of the number: served from the connection's cache, so a page open costs Meta a call once every 6 hours at most.
+ * "checking" (another request is reading Meta) is looked at again in a few seconds. A refusal is an error to show, never "no rating".
+ */
+export function useNumberHealth() {
+  const s = useScope();
+  return useQuery<NumberHealth | null>({
+    queryKey: ["wa-channel", "number-health", s.org, s.biz],
+    queryFn: async () => {
+      const r = await api.get<NumberHealth | { connected: false }>(`${META}/number-health`);
+      return r.connected ? r : null;
+    },
+    enabled: s.enabled,
+    staleTime: 5 * 60_000,
+    retry: false,
+    refetchInterval: (q) => (q.state.data?.state === "checking" ? 3_000 : false),
+  });
 }
 
 export interface StudioMessage {

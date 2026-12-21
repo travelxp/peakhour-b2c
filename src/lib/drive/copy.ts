@@ -210,10 +210,25 @@ export function cleanupCopy(kind: CleanupKind, count: number): { title: string; 
 }
 
 /** What Smart Cleanup can move to the Trash: the groups that are not advice only, with the files and bytes they hold. */
-export function cleanupTotals(groups: CleanupGroup[], chosen: ReadonlySet<CleanupKind>): { count: number; bytes: number } {
-  return groups
-    .filter((g) => g.trashable && chosen.has(g.kind))
-    .reduce((t, g) => ({ count: t.count + g.count, bytes: t.bytes + g.reclaimableBytes }), { count: 0, bytes: 0 });
+export function cleanupTotals(groups: CleanupGroup[], chosen: ReadonlySet<CleanupKind>, unticked: ReadonlyMap<string, UntickedFile> = new Map()): { count: number; bytes: number } {
+  let count = 0;
+  let bytes = 0;
+  for (const g of groups) {
+    if (!g.trashable || !chosen.has(g.kind)) continue;
+    // A file turned off inside a chosen group is not moved; never take a group below nothing if a listed file has since gone.
+    let offCount = 0;
+    let offBytes = 0;
+    for (const f of unticked.values()) if (f.kind === g.kind) { offCount += 1; offBytes += f.bytes; }
+    count += Math.max(0, g.count - offCount);
+    bytes += Math.max(0, g.reclaimableBytes - offBytes);
+  }
+  return { count, bytes };
+}
+
+/** A file the person turned off inside a group: what it was and how big, so the totals can come down without asking again. */
+export interface UntickedFile {
+  kind: CleanupKind;
+  bytes: number;
 }
 
 // ── Replace everywhere, version history and Save to Drive (D8) ──────────────────────────────
