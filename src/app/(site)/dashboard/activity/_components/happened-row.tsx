@@ -7,7 +7,7 @@ import { ConfirmAction } from "@/components/console/confirm-action";
 import { StatusPill, type StatusTone } from "@/components/console/status-pill";
 import { Button } from "@/components/ui/button";
 import { useRetryJob } from "@/hooks/use-jobs";
-import { canRetry, metaLine, STATUS_WORD, type OrgRole } from "@/lib/activity";
+import { canRetry, metaLine, peaksWord, STATUS_WORD, type OrgRole } from "@/lib/activity";
 import type { ActivityEntryWire } from "@/lib/api/console-home";
 import { cn } from "@/lib/utils";
 
@@ -38,6 +38,8 @@ function FailureCard({ entry, role }: { entry: ActivityEntryWire; role: OrgRole 
   const f = entry.failure!;
   const retry = useRetryJob();
   const [open, setOpen] = useState(false);
+  // The api says the failed try was not charged (0). If it ever sends a figure above 0, the box says it was, and never promises "not charged".
+  const charged = entry.peaks !== undefined && entry.peaks > 0;
   const fix = f.fix.kind !== "none" && f.fix.href ? { label: FIX_LABEL[f.fix.kind], href: f.fix.href } : null;
   // The api is the truth once it no longer says "available"; until it catches up, a press that worked reads as running.
   const state = f.retry.state === "available" && retry.isSuccess ? "running" : f.retry.state;
@@ -58,8 +60,8 @@ function FailureCard({ entry, role }: { entry: ActivityEntryWire; role: OrgRole 
           open
           onOpenChange={setOpen}
           title={`Try “${entry.title.replace(/^Could not finish /, "")}” again?`}
-          what="Peakhour runs it again. The failed try was not charged, and pressing twice still runs it once."
-          cost="Try again once. You are only charged if it works."
+          what={charged ? `Peakhour runs it again. The failed try was charged ${peaksWord(entry.peaks!)}, and pressing twice still runs it once.` : "Peakhour runs it again. The failed try was not charged, and pressing twice still runs it once."}
+          cost={charged ? "Trying again is a new run, charged again if it works." : "Try again once. You are only charged if it works."}
           confirmLabel="Try again"
           pending={retry.isPending}
           onConfirm={() => {

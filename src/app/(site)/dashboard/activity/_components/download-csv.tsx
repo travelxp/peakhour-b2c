@@ -8,7 +8,8 @@ import { useWindow } from "@/components/console/window-picker";
 import { Button } from "@/components/ui/button";
 import { API_BASE_URL } from "@/lib/api";
 import { ACTIVITY_CSV_PATH, activityCsvQuery } from "@/lib/api/activity-wire";
-import { parseByParam, parsePillarParam, parseStatusParam } from "@/lib/activity";
+import { activityDays, parseByParam, parsePillarParam, parseStatusParam } from "@/lib/activity";
+import { fetchWithOneRefresh } from "@/lib/activity-csv";
 import { downloadBlob } from "@/lib/download";
 
 /** The list as a file, with the same window and filters as the page. Fetched with the session cookie, so an expired session is a message and not a dead tab. */
@@ -20,10 +21,10 @@ export function DownloadCsv() {
   async function download() {
     const pillar = parsePillarParam(params.get("pillar"));
     const by = parseByParam(params.get("by"));
-    const q = activityCsvQuery({ days: Math.min(Math.max(Math.floor(w.days), 1), 90), ...(pillar !== "all" ? { pillar } : {}), ...(status === "done" || status === "failed" || status === "cancelled" ? { status } : {}), ...(by !== "anyone" ? { by } : {}) });
+    const q = activityCsvQuery({ days: activityDays(w), ...(pillar !== "all" ? { pillar } : {}), ...(status === "done" || status === "failed" || status === "cancelled" ? { status } : {}), ...(by !== "anyone" ? { by } : {}) });
     setBusy(true);
     try {
-      const res = await fetch(`${API_BASE_URL}${ACTIVITY_CSV_PATH}?${q}`, { credentials: "include" });
+      const res = await fetchWithOneRefresh(fetch, API_BASE_URL, `${ACTIVITY_CSV_PATH}?${q}`);
       if (!res.ok) {
         toast.error(res.status === 401 ? "Your session expired. Refresh the page and try again." : "We could not make that file. Try again in a moment.");
         return;

@@ -3,8 +3,9 @@
 import { useEffect, useRef } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getActivity, getPeaksSpent, getUpkeep } from "@/lib/api/activity-wire";
-import type { ActivityEntryWire, ActivityPageWire, ActivityQuery, WorkLogKindWire } from "@/lib/api/console-home";
+import type { ActivityEntryWire, ActivityPageWire, ActivityQuery } from "@/lib/api/console-home";
 import type { Job } from "@/hooks/use-jobs";
+import { failedSourcesNote } from "@/hooks/use-work-log";
 import { useAuth } from "@/providers/auth-provider";
 
 /**
@@ -13,24 +14,9 @@ import { useAuth } from "@/providers/auth-provider";
  */
 export const ACTIVITY_PAGE = 25;
 
-const SOURCE_WORDS: Partial<Record<WorkLogKindWire, string>> = {
-  job: "finished and failed work",
-  published: "published posts",
-  scheduled: "posts Peakhour scheduled by itself",
-  drafted: "drafts",
-  lead: "captured leads",
-  resolved: "answered conversations",
-  review_reply: "answered reviews",
-  action: "store changes",
-  review_ask: "review requests",
-  plan_change: "budget changes",
-  presence_change: "listing changes",
-};
-
-/** "Some of this could not be read: published posts." Empty when every source answered. Exported for tests. */
+/** "Some of this could not be read: published posts." Empty when every source answered. The words are the work log's (one map for every page that reads it). Exported for tests. */
 export function activityNote(pages: readonly Pick<ActivityPageWire, "failedSources">[]): string | undefined {
-  const failed = [...new Set(pages.flatMap((p) => p.failedSources))];
-  return failed.length === 0 ? undefined : `Some of this could not be read: ${failed.map((k) => SOURCE_WORDS[k] ?? k).join(", ")}.`;
+  return failedSourcesNote(pages);
 }
 
 /** Pure: the pages as one list (an entry seen on two pages is listed once). Exported for tests. */
@@ -66,6 +52,8 @@ export function useActivity(q: ActivityQuery, enabled = true) {
     ...mapActivity(query.data?.pages, query.isError && !query.data),
     loadMore: () => void query.fetchNextPage(),
     loadingMore: query.isFetchingNextPage,
+    /** Loading the NEXT page failed: the list stays, and says so (never a silent end of the list). */
+    loadMoreFailed: query.isFetchNextPageError,
     refetch: () => void query.refetch(),
   };
 }

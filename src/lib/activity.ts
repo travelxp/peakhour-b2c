@@ -74,9 +74,9 @@ export function whoWord(by: ActivityByWire | undefined, byName: string | undefin
   return by === "peakhour" ? "Peakhour" : undefined;
 }
 
-/** A Peaks figure as a person reads it: whole, grouped. The api sends it already rounded to the nearest 5. */
+/** A Peaks figure as a person reads it: the nearest 5, whole, grouped. The ONE helper every Peaks figure on this page goes through (rows, running rows, the Stop box). */
 export function peaksWord(n: number): string {
-  return `${n.toLocaleString("en-US")} Peaks`;
+  return `${(Math.round(n / 5) * 5).toLocaleString("en-US")} Peaks`;
 }
 
 /**
@@ -84,7 +84,8 @@ export function peaksWord(n: number): string {
  * Failed: never charged. Cancelled: the job's price is charged in full, as the Stop box said.
  */
 export function costWord(e: Pick<ActivityEntryWire, "outcome" | "peaks">): string | undefined {
-  if (e.outcome === "failed") return "not charged";
+  // A failed run is not charged. If the api says it was (a figure above 0), say so: never "not charged" over a charge.
+  if (e.outcome === "failed") return e.peaks !== undefined && e.peaks > 0 ? `${peaksWord(e.peaks)} charged` : "not charged";
   if (e.peaks === undefined) return undefined;
   if (e.peaks === 0) return e.outcome === "cancelled" ? "not charged" : "free";
   return e.outcome === "cancelled" ? `${peaksWord(e.peaks)}, charged in full as shown when stopping` : peaksWord(e.peaks);
@@ -126,11 +127,11 @@ export function groupByDay<T extends { at: string }>(entries: readonly T[], now:
   return out;
 }
 
-/** Search over what is loaded: every word must appear in the title, the meta or the doer's name. */
-export function matchesSearch(e: Pick<ActivityEntryWire, "title" | "meta" | "byName" | "pillar">, query: string): boolean {
+/** Search over what is loaded: every word must appear in the title, the meta, the pillar, who did it, who stopped it or the status word ("failed", "completed"). */
+export function matchesSearch(e: Pick<ActivityEntryWire, "title" | "meta" | "byName" | "pillar"> & Partial<Pick<ActivityEntryWire, "by" | "stoppedByName" | "outcome">>, query: string): boolean {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return true;
-  const hay = `${e.title} ${e.meta ?? ""} ${e.byName ?? ""} ${pillarWord(e.pillar)}`.toLowerCase();
+  const hay = `${e.title} ${e.meta ?? ""} ${e.byName ?? ""} ${pillarWord(e.pillar)} ${whoWord(e.by, e.byName) ?? ""} ${e.stoppedByName ?? ""} ${e.outcome ? STATUS_WORD[e.outcome] : ""}`.toLowerCase();
   return words.every((w) => hay.includes(w));
 }
 
@@ -159,11 +160,12 @@ export function canRetry(role: OrgRole): boolean {
  * The Stop box (owner, 18 Dec): a running job is charged its full price whether it is stopped or finishes, and what is done is kept. A job still queued never started: stopping it charges nothing.
  * `peaks` is the hold price and the api sends it only for queued and running jobs.
  */
-export function stopCopy(job: Pick<Job, "peaks" | "status">): { what: string; cost: string } {
+export function stopCopy(job: Pick<Job, "peaks" | "status" | "stopCharges">): { what: string; cost: string } {
   const what = "What is already done is kept. The rest stops at the next safe point.";
-  if (job.status === "pending") return { what: "It has not started, so nothing is lost. It is taken off the queue.", cost: "Stopping it now costs nothing: it has not started, so no Peaks are charged." };
-  const n = job.peaks !== undefined && job.peaks > 0 ? Math.round(job.peaks / 5) * 5 : 0;
-  return { what, cost: n > 0 ? `Stopping costs nothing extra, but the ${n.toLocaleString("en-US")} Peaks for this job are charged whether you stop it or it finishes.` : "Stopping costs nothing extra." };
+  // `stopCharges` is the api's own answer to "what does Stop charge now". Without it: a queued job charges nothing, a running one its price.
+  const charged = job.stopCharges ?? (job.status === "pending" ? 0 : job.peaks ?? 0);
+  if (charged <= 0 && (job.status === "pending" || job.stopCharges === 0)) return { what: "It has not started, so nothing is lost. It is taken off the queue.", cost: "Stopping it now costs nothing: it has not started, so no Peaks are charged." };
+  return { what, cost: charged > 0 ? `Stopping costs nothing extra, but the ${peaksWord(charged)} for this job are charged whether you stop it or it finishes.` : "Stopping costs nothing extra." };
 }
 
 /** Progress of a running job: its own units, else how many of its parts are done. */
@@ -183,4 +185,10 @@ export function runningMeta(job: Job): string {
   else if (job.progress?.currentLabel) parts.push(job.progress.currentLabel);
   if (job.peaks) parts.push(peaksWord(job.peaks));
   return parts.filter(Boolean).join(" · ");
+}
+
+/** The window Activity reads: a preset, 1 to 90 days. A custom range in the URL (the picker offers none here) falls back to the default 28 days, never an unbounded read. */
+export function activityDays(w: { window: string; days: number }): number {
+  if (w.window === "custom") return 28;
+  return Math.min(Math.max(Math.floor(w.days) || 28, 1), 90);
 }

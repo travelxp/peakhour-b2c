@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Job } from "@/hooks/use-jobs";
 import type { ActivityEntryWire } from "@/lib/api/console-home";
-import { canRetry, canStop, costWord, dayLabel, filterRunning, groupByDay, isRunning, jobProgress, jobTitle, matchesSearch, metaLine, parseByParam, parsePillarParam, parseStatusParam, stopCopy, whoWord } from "./activity";
-import { peaksInWindow, tileCounts } from "./activity-tiles";
+import { activityDays, canRetry, canStop, costWord, dayLabel, filterRunning, groupByDay, isRunning, jobProgress, jobTitle, matchesSearch, metaLine, parseByParam, parsePillarParam, parseStatusParam, peaksWord, stopCopy, whoWord } from "./activity";
+import { tileCounts } from "./activity-tiles";
 
 const entry = (over: Partial<ActivityEntryWire> = {}): ActivityEntryWire => ({ id: "job:1", kind: "job", pillar: "studio", title: "Finished making your previews", href: "/dashboard/studio", at: "2026-12-01T09:30:00.000Z", outcome: "done", by: "peakhour", ...over });
 const job = (over: Partial<Job> = {}): Job => ({ _id: "j1", kind: "creative_previews", status: "running", cancelRequested: false, createdAt: "2026-12-01T10:40:00.000Z", pillar: "studio", by: "person", byName: "Meera Nair", ...over });
@@ -58,6 +58,34 @@ describe("the Stop box", () => {
   it("does not state a price it does not have", () => {
     expect(stopCopy({ status: "running" }).cost).toBe("Stopping costs nothing extra.");
     expect(stopCopy({ status: "running", peaks: 0 }).cost).not.toMatch(/charged whether/);
+  });
+});
+
+describe("Peaks words, search and the window", () => {
+  it("every Peaks figure is the nearest 5, in the Stop box and on a running row alike", () => {
+    expect(peaksWord(122)).toBe("120 Peaks");
+    expect(peaksWord(123)).toBe("125 Peaks");
+    expect(stopCopy({ status: "running", peaks: 123, stopCharges: 123 }).cost).toContain("the 125 Peaks");
+  });
+  it("the Stop box follows the api's stopCharges: 0 for a queued job, the price for one that already ran", () => {
+    expect(stopCopy({ status: "pending", peaks: 120, stopCharges: 0 }).cost).toMatch(/no Peaks are charged/);
+    expect(stopCopy({ status: "pending", peaks: 120, stopCharges: 120 }).cost).toContain("the 120 Peaks");
+  });
+  it("search also finds the who-word, the stopper and the status word", () => {
+    const e = { title: "Stopped making your previews", pillar: "studio" as const, by: "peakhour" as const, stoppedByName: "Tara Sebastian", outcome: "cancelled" as const };
+    expect(matchesSearch(e, "peakhour")).toBe(true);
+    expect(matchesSearch(e, "tara")).toBe(true);
+    expect(matchesSearch(e, "cancelled")).toBe(true);
+    expect(matchesSearch(e, "failed")).toBe(false);
+  });
+  it("a failed row with a charge says so", () => {
+    expect(costWord({ outcome: "failed", peaks: 120 })).toBe("120 Peaks charged");
+    expect(costWord({ outcome: "failed", peaks: 0 })).toBe("not charged");
+  });
+  it("a custom window falls back to 28 days, and days stay within 1 to 90", () => {
+    expect(activityDays({ window: "custom", days: 400 })).toBe(28);
+    expect(activityDays({ window: "90d", days: 90 })).toBe(90);
+    expect(activityDays({ window: "28d", days: 0 })).toBe(28);
   });
 });
 
@@ -149,9 +177,5 @@ describe("the four tiles", () => {
     ];
     expect(tileCounts(rows)).toEqual({ posts: 18, chats: 255, changes: 18 });
     expect(tileCounts([])).toEqual({ posts: 0, chats: 0, changes: 0 });
-  });
-  it("Peaks spent adds the days inside the window and rounds to the nearest 5", () => {
-    const days = [{ date: "2026-11-30", peaks: 100 }, { date: "2026-12-01", peaks: 62 }, { date: "2026-12-02", peaks: 31 }, { date: "2026-12-10", peaks: 999 }];
-    expect(peaksInWindow(days, "2026-11-30", "2026-12-02")).toBe(195);
   });
 });

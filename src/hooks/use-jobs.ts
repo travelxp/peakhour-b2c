@@ -51,6 +51,8 @@ export interface Job {
   byName?: string;
   /** The job's price in Peaks (nearest 5), when a Peaks hold carries it. A stopped job is still charged this. */
   peaks?: number;
+  /** What pressing Stop charges now (nearest 5): the full price once the job has started, 0 while it has not. Only for queued and running jobs. */
+  stopCharges?: number;
 }
 
 export interface JobChild {

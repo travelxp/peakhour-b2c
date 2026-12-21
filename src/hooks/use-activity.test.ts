@@ -22,7 +22,7 @@ describe("mapActivity", () => {
 
 describe("activityNote", () => {
   it("names a source the api could not read, so a missing row never looks calm", () => {
-    expect(activityNote([page([], { failedSources: ["job"] })])).toBe("Some of this could not be read: finished and failed work.");
+    expect(activityNote([page([], { failedSources: ["job"] })])).toBe("Some of this could not be read: finished and failed jobs.");
     expect(activityNote([page([])])).toBeUndefined();
   });
 });

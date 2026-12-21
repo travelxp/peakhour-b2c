@@ -10,10 +10,3 @@ export function tileCounts(rows: readonly Pick<WorkLogSummaryRowWire, "id" | "co
   const changes = n("summary:commerce:action") + CHANGE_IDS.reduce((t, id) => t + n(id), 0);
   return { posts: n("summary:content:published"), chats: n("summary:inbox:resolved"), changes };
 }
-
-/** Peaks charged in [from, to] (UTC "YYYY-MM-DD", inclusive) from the daily history. The history keeps 30 days. */
-export function peaksInWindow(days: readonly { date: string; peaks: number }[], from: string, to: string): number {
-  const total = days.filter((d) => d.date >= from && d.date <= to).reduce((t, d) => t + d.peaks, 0);
-  // Every Peaks figure a person reads is the nearest 5.
-  return Math.round(total / 5) * 5;
-}

@@ -99,6 +99,15 @@ describe("a failure", () => {
     expect(host.textContent).not.toContain("Trying again");
     retrySuccess = false;
   });
+  it("a failed run the api says WAS charged is shown as charged, and the box does not promise 'not charged'", () => {
+    const e = failed("busy", { kind: "none", href: null });
+    render(<HappenedRow entry={{ ...e, peaks: 120 }} role="editor" focused={false} />);
+    expect(host.textContent).toContain("120 Peaks charged");
+    expect(host.textContent).not.toContain("not charged");
+    press("Try again");
+    expect(host.textContent).toContain("The failed try was charged 120 Peaks");
+    expect(host.textContent).not.toContain("only charged if it works");
+  });
   it("a viewer sees no Try again", () => {
     render(<HappenedRow entry={failed("busy", { kind: "none", href: null })} role="viewer" focused={false} />);
     expect(has("Try again")).toBe(false);
