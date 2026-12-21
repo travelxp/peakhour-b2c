@@ -470,3 +470,27 @@ describe("round 2", () => {
     expect(text()).toContain("Peakhour will send it");
   });
 });
+
+describe("a button link with a gold word", () => {
+  const LINK = STORED({ status: "draft", components: { body: { text: "Your order is late, sorry for the wait." }, buttons: [{ type: "URL", text: "Track", url: "https://tablestory.in/o/{{1}}", example: "https://tablestory.in/o/TS-1042" }] } });
+  it("shows the example link, and a body edit keeps it", async () => {
+    serve({ "/studio/templates/t2": LINK });
+    h.post.mockImplementation(() => Promise.resolve({ template: { _id: "t2" } }));
+    await mount(<MessageEditorPage id="t2" />);
+    await click(host.querySelector("details summary") ?? undefined);
+    expect((host.querySelector("#wa-btn-example") as HTMLInputElement).value).toBe("https://tablestory.in/o/TS-1042");
+    await type(host.querySelector("#wa-body") as HTMLTextAreaElement, "Your order is running late. Sorry about the wait.");
+    await click(btn(/^Save draft/));
+    expect(h.post.mock.calls[0]![1].components.buttons).toEqual([{ type: "URL", text: "Track", url: "https://tablestory.in/o/{{1}}", example: "https://tablestory.in/o/TS-1042" }]);
+  });
+  it("with no example link it is a thing to fix, and Send stays shut; a link with no gold word has no such box", async () => {
+    serve({ "/studio/templates/t2": STORED({ status: "draft", components: { body: { text: "Your order is late, sorry for the wait." }, buttons: [{ type: "URL", text: "Track", url: "https://tablestory.in/o/{{1}}" }] } }) });
+    await mount(<MessageEditorPage id="t2" />);
+    expect(text()).toContain("Add an example link for the button");
+    expect(btn("Send to Meta…")!.disabled).toBe(true);
+    await click(host.querySelector("details summary") ?? undefined);
+    await type(host.querySelector("#wa-btn-url") as HTMLInputElement, "https://tablestory.in/orders");
+    expect(host.querySelector("#wa-btn-example")).toBeNull();
+    expect(text()).not.toContain("Add an example link");
+  });
+});

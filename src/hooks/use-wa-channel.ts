@@ -51,7 +51,7 @@ export interface StudioMessage {
   language: string;
   category: "UTILITY" | "MARKETING" | "AUTHENTICATION";
   status: "draft" | "submitted" | "approved" | "rejected" | "paused" | "disabled";
-  components?: { header?: { format: string; text?: string }; body?: { text: string }; footer?: { text: string }; buttons?: Array<{ type: string; text: string; url?: string }>; variables?: Array<{ label: string; example: string }> };
+  components?: { header?: { format: string; text?: string }; body?: { text: string }; footer?: { text: string }; buttons?: Array<{ type: string; text: string; url?: string; example?: string }>; variables?: Array<{ label: string; example: string }> };
   rejectionReason?: string;
   updatedAt?: string;
   updatedByName?: string;

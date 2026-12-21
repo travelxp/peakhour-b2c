@@ -39,6 +39,7 @@ import {
   START_FROM,
   blanksOf,
   fromStored,
+  hasLinkBlank,
   languageNameOf,
   localChecks,
   nameFor,
@@ -83,16 +84,18 @@ export interface Draft {
   footer: string;
   buttonText: string;
   buttonUrl: string;
+  /** Example link for a button whose link has {{1}} */
+  buttonExample: string;
   variables: Blank[];
   reason: string | null;
   changedBy: string | null;
   changedAt: string | null;
 }
 
-export const EMPTY_DRAFT: Draft = { name: null, original: null, status: "new", language: "en", kind: "service", title: "", body: "", header: "", footer: "", buttonText: "", buttonUrl: "", variables: [], reason: null, changedBy: null, changedAt: null };
+export const EMPTY_DRAFT: Draft = { name: null, original: null, status: "new", language: "en", kind: "service", title: "", body: "", header: "", footer: "", buttonText: "", buttonUrl: "", buttonExample: "", variables: [], reason: null, changedBy: null, changedAt: null };
 
 /** The words the editor shows from a set of stored components. */
-export function fieldsOf(c: Components | null | undefined): Pick<Draft, "body" | "header" | "footer" | "buttonText" | "buttonUrl" | "variables"> {
+export function fieldsOf(c: Components | null | undefined): Pick<Draft, "body" | "header" | "footer" | "buttonText" | "buttonUrl" | "buttonExample" | "variables"> {
   const btn = c?.buttons?.find((b) => b.type === "URL");
   return {
     body: fromStored(c?.body?.text ?? "", c?.variables),
@@ -100,6 +103,7 @@ export function fieldsOf(c: Components | null | undefined): Pick<Draft, "body" |
     footer: c?.footer?.text ?? "",
     buttonText: btn?.text ?? "",
     buttonUrl: btn?.url ?? "",
+    buttonExample: btn?.example ?? "",
     variables: variablesFromStored(c?.body?.text ?? "", c?.variables),
   };
 }
@@ -137,7 +141,7 @@ export function componentsOf(d: Draft): Components {
   else delete out.footer;
   const others = o.buttons ?? [];
   const at = others.findIndex((b) => b.type === "URL");
-  const edited = d.buttonText.trim() && d.buttonUrl.trim() ? { ...(at >= 0 ? others[at]! : {}), type: "URL", text: d.buttonText.trim(), url: d.buttonUrl.trim() } : null;
+  const edited = d.buttonText.trim() && d.buttonUrl.trim() ? { ...(at >= 0 ? others[at]! : {}), type: "URL", text: d.buttonText.trim(), url: d.buttonUrl.trim(), example: hasLinkBlank(d.buttonUrl) && d.buttonExample.trim() ? d.buttonExample.trim() : undefined } : null;
   const buttons = edited ? (at >= 0 ? others.map((b, i) => (i === at ? edited : b)) : [...others, edited]) : at >= 0 ? others.filter((_b, i) => i !== at) : others;
   if (buttons.length) out.buttons = buttons;
   else delete out.buttons;
@@ -181,7 +185,7 @@ export function MessageEditorPage({ id }: { id?: string }) {
       ? base
       : {
           ...EMPTY_DRAFT,
-          ...(m ? { kind: base.kind, body: base.body, header: base.header, footer: base.footer, variables: base.variables, buttonText: base.buttonText, buttonUrl: base.buttonUrl, original: base.original } : {}),
+          ...(m ? { kind: base.kind, body: base.body, header: base.header, footer: base.footer, variables: base.variables, buttonText: base.buttonText, buttonUrl: base.buttonUrl, buttonExample: base.buttonExample, original: base.original } : {}),
           // another language of a saved message keeps its stored name; a new message or a "write a new one" gets its name from its title at save
           name: seedName && !fresh ? seedName : null,
           title: fresh && m ? `${base.title} new` : seedName ? titleFromName(seedName) : "",
@@ -236,7 +240,7 @@ function EditorBody({ initial, startScreen, lockedName }: { initial: Draft; star
 
   const labels = blanksOf(d.body);
   const checks: CheckLine[] = useMemo(() => {
-    const base = localChecks({ name: effName, kind: d.kind, body: d.body, header: d.header, footer: d.footer, variables: d.variables, buttonText: d.buttonText, buttonUrl: d.buttonUrl });
+    const base = localChecks({ name: effName, kind: d.kind, body: d.body, header: d.header, footer: d.footer, variables: d.variables, buttonText: d.buttonText, buttonUrl: d.buttonUrl, buttonExample: d.buttonExample });
     if (!lint) return base;
     const extra: CheckLine[] = lint.map((i) => ({ tone: i.severity === "error" ? "fix" : "warn", title: i.message, detail: i.field }));
     const withoutOk = base.filter((c) => c.tone !== "ok");
@@ -485,6 +489,9 @@ function EditorBody({ initial, startScreen, lockedName }: { initial: Draft; star
                 <Field id="wa-footer" label="Small print (optional)" value={d.footer} onChange={(v) => change({ footer: v })} placeholder="Table Story, Kochi" />
                 <Field id="wa-btn-text" label="Button (optional)" value={d.buttonText} onChange={(v) => change({ buttonText: v })} placeholder="Track my order" />
                 <Field id="wa-btn-url" label="Button opens" value={d.buttonUrl} onChange={(v) => change({ buttonUrl: v })} placeholder="https://your-tracking-page" />
+                {hasLinkBlank(d.buttonUrl) ? (
+                  <Field id="wa-btn-example" label="Example link" value={d.buttonExample} onChange={(v) => change({ buttonExample: v })} placeholder="https://tablestory.in/o/TS-1042" help="A real-looking link, e.g. https://tablestory.in/o/TS-1042. Meta checks it; customers never see it." />
+                ) : null}
                 <Field id="wa-name" label="Name in your list" value={d.title} onChange={(v) => change({ title: v })} placeholder="Order delayed" help={d.name !== null ? "Customers never see it. It can't be changed once saved." : "Customers never see it."} disabled={d.name !== null} />
               </div>
               <div className="mt-4 flex flex-col gap-2">

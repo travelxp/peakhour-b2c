@@ -68,6 +68,9 @@ export function renderPreview(friendly: string, variables: ReadonlyArray<Blank>)
   });
 }
 
+/** True when a button link has a blank ({{1}}) in it. */
+export const hasLinkBlank = (url: string | undefined): boolean => /\{\{\s*1\s*\}\}/.test(url ?? "");
+
 /** The three blanks the editor offers with one press. */
 export const BLANK_SUGGESTIONS = ["customer name", "order number", "other detail"] as const;
 
@@ -89,6 +92,8 @@ export interface EditorState {
   /** The button's words and where it opens: one without the other is half a button. */
   buttonText?: string;
   buttonUrl?: string;
+  /** The example link Meta needs when the button's link ends in {{1}}. */
+  buttonExample?: string;
 }
 
 export const LIMITS = { body: 1024, header: 60, footer: 60 } as const;
@@ -105,6 +110,9 @@ export function localChecks(s: EditorState): CheckLine[] {
   if (s.footer.length > LIMITS.footer) out.push({ tone: "fix", title: "The small print is too long", detail: `Meta allows ${LIMITS.footer} letters.` });
   if (Boolean((s.buttonText ?? "").trim()) !== Boolean((s.buttonUrl ?? "").trim())) {
     out.push({ tone: "fix", title: "Finish the button", detail: "A button needs both its words and where it opens. Fill in both, or clear both." });
+  }
+  if (hasLinkBlank(s.buttonUrl) && !(s.buttonExample ?? "").trim()) {
+    out.push({ tone: "fix", title: "Add an example link for the button", detail: "The button's link has a gold word, so Meta needs a real-looking link to check, for example https://tablestory.in/o/TS-1042." });
   }
   const labels = blanksOf(s.body);
   if (labels.length && (/^\s*\{[^{}\n]+\}/.test(body) || /\{[^{}\n]+\}[\s.!?,]*$/.test(body))) {
