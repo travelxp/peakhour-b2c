@@ -166,9 +166,11 @@ function HeadlineCard({ item, d, blocked, onOpenComposer, onScheduled }: { item:
 
   const prefill = (over: Partial<PromoPrefill> & { bodyParams?: string[] }): PromoPrefill => ({
     name: item.title.slice(0, 120),
-    templateName: starter?.name ?? "",
+    // a starter Meta has not approved is not handed over: the composer's list has only approved messages, and would call it "no longer approved"
+    templateName: approved ? (starter?.name ?? "") : "",
     language: starter?.language ?? "en",
-    bodyParams: Array.from({ length: starter?.slots ?? 0 }, () => ""),
+    bodyParams: approved ? Array.from({ length: starter?.slots ?? 0 }, () => "") : [],
+    ...(approved ? {} : { notice: "The starter message for this idea is waiting on Meta's approval, usually within a few hours. Choose another message, or come back when it is approved. Nothing was sent." }),
     audience: item.audience,
     scheduledFor: suggestedFuture ? item.suggestedAt : null,
     suggestion: { id: item.id, kind: item.kind, angle: item.angle },
@@ -199,7 +201,7 @@ function HeadlineCard({ item, d, blocked, onOpenComposer, onScheduled }: { item:
       promo: promoTag({ suggestion: item, sendHour: when ? used.sendHour : hourInZone(new Date().toISOString(), d.zone ?? "UTC") }),
       ...(used.offerCampaignId ? { offerCampaignId: used.offerCampaignId } : {}),
     };
-    const handBack = (why: string) => onOpenComposer(prefill({ name: used.name, templateName: used.templateName, language: used.language, bodyParams: used.bodyParams, notice: `${why} The message is written, so review it here and schedule it. Nothing was sent.` }));
+    const handBack = (why: string) => onOpenComposer(prefill({ name: used.name, templateName: used.templateName, language: used.language, bodyParams: used.bodyParams, scheduledFor: when, audience: used.audience, ...(used.offerCampaignId ? { offerCampaignId: used.offerCampaignId } : {}), notice: `${why} The message is written, so review it here and schedule it. Nothing was sent.` }));
     try {
       const p = await previewM.mutateAsync(draft);
       if (p.problems.length > 0) return handBack(p.problems[0]!);
@@ -368,7 +370,7 @@ export function HowPeakhourSuggests() {
       <CardHeader><CardTitle className="text-sm">How Peakhour suggests promos</CardTitle></CardHeader>
       <CardContent className="space-y-3 text-sm">
         <div className="flex flex-wrap items-center gap-3">
-          <Switch id="promo-suggest-on" checked={d.suggestions} disabled={save.isPending} onCheckedChange={(v) => save.mutate({ suggestions: v })} aria-label="Weekly suggestions" />
+          <Switch id="promo-suggest-on" checked={d.suggestions} disabled={save.isPending} onCheckedChange={(v) => save.mutate({ suggestions: v }, { onError: (e) => toast.error(`${refusalSentence(e, "We could not change that.")} Nothing was changed.`) })} aria-label="Weekly suggestions" />
           <Label htmlFor="promo-suggest-on">Weekly suggestions</Label>
           <span className="text-muted-foreground">A few a week at most, only when there is a reason: a holiday ahead, stock back, slow stock with an offer, or a product that earned before. The first ideas each week are free.</span>
         </div>

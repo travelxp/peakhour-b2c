@@ -220,7 +220,7 @@ export function usePromoDrafts() {
   });
 }
 
-export type PromoDraftInput = Omit<PromoDraft, "createdAt" | "updatedAt" | "id" | "scheduledFor"> & { id?: string; scheduledFor?: string | null };
+export type PromoDraftInput = Omit<PromoDraft, "createdAt" | "updatedAt" | "id" | "scheduledFor" | "promo" | "offerCampaignId"> & { id?: string; scheduledFor?: string | null; promo?: { suggestionId?: string; kind: string; angle: string }; offerCampaignId?: string };
 
 export function useSavePromoDraft() {
   const { store } = useScope();
