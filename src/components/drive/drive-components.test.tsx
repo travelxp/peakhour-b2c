@@ -306,6 +306,34 @@ describe("Clean up", () => {
     expect(html.match(/role="checkbox"/g)).toHaveLength(3);
   });
 
+  it("each group offers its files only when asked: a button now, no file list and no request until it is pressed", () => {
+    const html = panel(groups(), all, { onToggleFile: () => {} });
+    expect(html.match(/aria-expanded="false"/g)).toHaveLength(3);
+    expect(flat(html)).toContain("See files");
+    expect(html).not.toContain('role="region"');
+    // without the handler (the old callers) nothing new is drawn
+    expect(panel(groups(), all)).not.toContain("See files");
+  });
+
+  it("says how many copies are held because the file they copy is in the Trash, also when nothing else is left", () => {
+    const g = groups([{ held: 3 }]);
+    expect(flat(panel(g, all))).toContain("3 copies are held because the file they copy is in the Trash.");
+    expect(flat(panel(groups([{ held: 1 }]), all))).toContain("1 copy is held because the file it copies is in the Trash.");
+    expect(flat(panel(groups(), all))).not.toContain("held because");
+    const empty = groups([{ count: 0, reclaimableBytes: 0, held: 2 }, { count: 0, reclaimableBytes: 0 }, { count: 0, reclaimableBytes: 0 }, { count: 0 }]);
+    const text = flat(panel(empty, all));
+    expect(text).toContain("Nothing to tidy up");
+    expect(text).toContain("2 copies are held");
+  });
+
+  it("shows how many files of a group are chosen once some are turned off, and counts them out of the total", () => {
+    const off = new Map([["f1", { kind: "duplicate_content_hash" as const, bytes: 0.4 * GB }], ["f2", { kind: "duplicate_content_hash" as const, bytes: 0.1 * GB }]]);
+    const text = flat(panel(groups(), all, { unticked: off, onToggleFile: () => {} }));
+    expect(text).toContain("16 files of 18 chosen");
+    expect(text).toContain("40 files nobody is using");
+    expect(text).toContain("You can free 2.6 GB");
+  });
+
   it("the big files are a tip that moves nothing: no box, no count in the total, a link to Files with the biggest first", () => {
     const html = panel(groups(), all);
     const text = flat(html);
