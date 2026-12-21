@@ -91,10 +91,15 @@ function moneyLine(o: DialogOrder): string {
   }
 }
 
+/** The one sentence about the cancel email, shared by the Inbox cancel and the Orders page's: Shopify emails the customer when ticked, nobody is told when not. */
+export function cancelNotifyLine(notify: boolean): string {
+  return notify ? "Shopify emails the customer that the order was cancelled." : "The customer is not emailed. Tell them in this chat.";
+}
+
 export function cancelDialog(o: DialogOrder, notify: boolean): { title: string; lines: string[]; confirm: string; keep: string } {
   const lines = ["Shopify cancels the order and puts its items back in stock."];
   lines.push(moneyLine(o));
-  lines.push(notify ? "Shopify emails the customer that the order was cancelled." : "The customer is not emailed. Tell them in this chat.");
+  lines.push(cancelNotifyLine(notify));
   lines.push("This can’t be undone.");
   return { title: `Cancel order ${o.name}?`, lines, confirm: "Cancel order", keep: "Keep the order" };
 }
