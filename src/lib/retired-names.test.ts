@@ -135,7 +135,8 @@ describe("retired destination names", () => {
       }
     }
     expect(hits, "use the current label from src/lib/nav-copy.ts (navLabel), or add a reasoned ALLOWED entry").toEqual([]);
-  });
+    // parsing every source file of three trees takes longer than the default 5 s on a loaded runner
+  }, 60_000);
 
   it("every ALLOWED entry still matches something, so the list cannot rot", () => {
     for (const [rel, { names }] of Object.entries(ALLOWED)) {
