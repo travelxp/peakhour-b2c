@@ -20,9 +20,10 @@ function useScope() {
   return { store, enabled: isAuthenticated && !!org?._id && !!business?._id, base: [COD_ORDERS_KEY, org?._id ?? null, business?._id ?? null, store.merchantId ?? null] as const };
 }
 
-export function useCodOrdersPage(windowDays: 7 | 28 = 28) {
+/** The page's first paint; `days` is the report's window (the picker's 7, 30, 90 or a custom length). */
+export function useCodOrdersPage(days: number) {
   const { store, enabled, base } = useScope();
-  return useQuery<CodOrdersPage>({ queryKey: [...base, "page", windowDays], queryFn: () => api.get<CodOrdersPage>(store.path(codOrdersPaths.page(windowDays))), enabled, staleTime: 30_000, retry: false });
+  return useQuery<CodOrdersPage>({ queryKey: [...base, "page", days], queryFn: () => api.get<CodOrdersPage>(store.path(codOrdersPaths.page(days))), enabled, staleTime: 30_000, retry: false });
 }
 
 export function useCodOnHold(enabled = true) {
@@ -87,7 +88,7 @@ export function useMakePayOnlineLink() {
 export function useSaveCodSettings() {
   const store = useActiveStore();
   const refresh = useRefresh();
-  return useMutation<CodWritesStatus, Error, { rtoCostPerParcel?: number | null; askToConfirm?: boolean }>({
+  return useMutation<CodWritesStatus, Error, { rtoCostPerParcel?: number | null; askToConfirm?: boolean; holdRisky?: boolean; offerPayOnline?: boolean }>({
     mutationFn: (body) => api.patch<CodWritesStatus>(store.path(codOrdersPaths.writes), body),
     onSettled: refresh,
   });

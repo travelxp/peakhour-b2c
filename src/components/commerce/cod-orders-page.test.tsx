@@ -5,6 +5,8 @@ import { act } from "react";
 import type { CodOrderRow, CodOrdersPage } from "@/lib/api/commerce-cod-orders";
 
 const h = vi.hoisted(() => ({
+  days: 30,
+  askedDays: [] as number[],
   access: { known: true, canDecide: true, canAct: true },
   page: {} as { data?: unknown; isPending?: boolean; isError?: boolean; error?: unknown; refetch: () => void },
   onHold: {} as { data?: unknown; isPending?: boolean; isError?: boolean; refetch: () => void },
@@ -19,8 +21,9 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/hooks/use-can-decide-prices", () => ({ useCommerceAccess: () => h.access }));
 vi.mock("@/components/commerce/commerce-states", () => ({ CommerceGate: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock("@/components/commerce/store-required", () => ({ StoreRequired: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
+vi.mock("@/components/console/window-picker", () => ({ useWindow: () => ({ days: h.days }) }));
 vi.mock("@/hooks/use-commerce-cod-orders", () => ({
-  useCodOrdersPage: () => h.page,
+  useCodOrdersPage: (days: number) => { h.askedDays.push(days); return h.page; },
   useCodOnHold: () => h.onHold,
   useCodOrdersTable: (f: string | null) => h.tables[f ?? ""] ?? { isPending: true, refetch: vi.fn() },
   useCodWritesStatus: () => h.writes,
@@ -37,7 +40,7 @@ const row = (o: Partial<CodOrderRow> = {}): CodOrderRow => ({
   actions: { releaseHold: true, cancel: true, sendPayOnlineLink: true }, payOnlineQuote: { pct: 5, amountDue: "1424.05", currency: "INR" }, payOnlineQuoteWhy: null, holdNote: { state: "held", why: "Shopper declined" }, customerName: "Asha", ...o,
 });
 const page = (o: Partial<CodOrdersPage> = {}): CodOrdersPage => ({
-  connected: true, whatsapp: { state: "live" }, table: { filters: ["waiting", "declined", "all"] }, report: { days: 28, received: 40, confirmed: 25, cancelled: { total: 4, afterDecline: 3 }, prepaid: { orders: 6 } }, failed: {}, ...o,
+  connected: true, whatsapp: { state: "live" }, table: { filters: ["waiting", "declined", "all"] }, report: { days: 30, received: 40, allOrders: 100, confirmed: 25, cancelled: { total: 4, afterDecline: 3 }, prepaid: { orders: 6, collected: { amount: 11200, currency: "INR", atLeast: false } } }, failed: {}, ...o,
 });
 
 let container: HTMLDivElement;
@@ -51,7 +54,8 @@ beforeEach(() => {
   h.onHold = { data: { connected: true, rows: [row()], atLeast: false }, refetch: vi.fn() };
   // Recent carries rows with actions too: a held order that was confirmed (Release hold) and a waiting one (pay-online link only)
   h.tables = { all: { data: pages([row({ id: "o2", label: "#1043", status: { kind: "confirmed", how: "whatsapp" }, actions: { releaseHold: true, cancel: false, sendPayOnlineLink: false } }), row({ id: "o4", label: "#1045", status: { kind: "waiting", worthChecking: null }, actions: { releaseHold: false, cancel: false, sendPayOnlineLink: true } })]), refetch: vi.fn() } };
-  h.writes = { data: { state: "on", message: null, rtoCostPerParcel: 90, currency: "INR", askToConfirm: true }, refetch: vi.fn() };
+  h.writes = { data: { state: "on", message: null, rtoCostPerParcel: 90, currency: "INR", askToConfirm: true, holdRisky: true, offerPayOnline: false, payOnlinePct: 10 }, refetch: vi.fn() };
+  h.askedDays = [];
   h.action.mutate = vi.fn();
   h.link.mutate = vi.fn();
   h.save.mutate = vi.fn();
@@ -65,8 +69,8 @@ describe("Commerce > Orders (cash on delivery)", () => {
   it("draws the four tiles, the held order with its three buttons, the recent table and the settings", () => {
     show();
     const t = container.textContent ?? "";
-    for (const w of ["Cash-on-delivery orders", "Confirmed", "Cancelled before shipping", "Switched to paying online", "On hold", "Recent cash-on-delivery orders", "#1042", "#1043"]) expect(t).toContain(w);
-    for (const b of ["Release hold", "Send pay-online link", "Cancel order"]) expect(btn(b)).toBeTruthy();
+    for (const w of ["Cash-on-delivery orders", "Confirmed by the shopper", "Cancelled before shipping", "Switched to paying online", "On hold", "Recent cash-on-delivery orders", "#1042", "#1043"]) expect(t).toContain(w);
+    for (const b of ["Release hold", "Send pay-online link", "Cancel order…"]) expect(btn(b)).toBeTruthy();
     expect((container.querySelector("#cod-cost") as HTMLInputElement).value).toBe("90");
   });
 
@@ -80,19 +84,22 @@ describe("Commerce > Orders (cash on delivery)", () => {
     h.page = { data: page({ whatsapp: { state: "not_connected" }, table: { filters: ["cod", "attention"] } }), refetch: vi.fn() };
     h.tables = { cod: { data: pages([row({ id: "o3", label: "#1044", actions: { releaseHold: false, cancel: false, sendPayOnlineLink: false } })]), refetch: vi.fn() } };
     show();
-    expect(container.textContent).toContain("WhatsApp isn't connected");
+    expect(container.textContent).toContain("Connect WhatsApp to confirm cash-on-delivery orders");
     expect(container.querySelector('a[href="/dashboard/integrations"]')).toBeTruthy();
     expect(container.textContent).toContain("#1044");
     expect(container.querySelector('[aria-label="On hold"]')).toBeNull();
   });
 
-  it("the buttons the api offers show in Recent too", () => {
+  it("Recent is a table (Order, Amount, Placed, Status) and offers only the pay-online link; holds are decided under On hold", () => {
     show();
     const recent = container.querySelector('[aria-label="Recent cash-on-delivery orders"]')!;
+    expect([...recent.querySelectorAll("th")].map((c) => c.textContent)).toEqual(["Order", "Amount", "Placed", "Status"]);
     const names = [...recent.querySelectorAll("button")].map((b) => b.textContent);
-    expect(names).toContain("Release hold");
     expect(names).toContain("Send pay-online link");
-    expect(names).not.toContain("Cancel order");
+    expect(names).not.toContain("Release hold");
+    expect(names).not.toContain("Cancel order…");
+    expect(recent.textContent).toContain("Confirmed");
+    expect(recent.textContent).toContain("Waiting for a reply");
   });
 
   it("Show more follows the api's cursor", () => {
@@ -107,7 +114,7 @@ describe("Commerce > Orders (cash on delivery)", () => {
     h.page = { data: page(), isError: true, refetch: vi.fn() };
     show();
     expect(container.textContent).toContain("Couldn't refresh your orders");
-    expect(container.textContent).toContain("Save settings");
+    expect(btn("Save")).toBeTruthy();
   });
 
   it("WhatsApp not offered is an explanation, not an error", () => {
@@ -127,7 +134,7 @@ describe("Commerce > Orders (cash on delivery)", () => {
     h.access = { known: true, canDecide: false, canAct: true };
     show();
     expect(btn("Release hold")!.disabled).toBe(false);
-    expect(btn("Cancel order")!.disabled).toBe(true);
+    expect(btn("Cancel order…")!.disabled).toBe(true);
   });
 
   it("saving sends only the field that changed", () => {
@@ -135,16 +142,16 @@ describe("Commerce > Orders (cash on delivery)", () => {
     const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
     const input = container.querySelector("#cod-cost") as HTMLInputElement;
     act(() => { set.call(input, "120"); input.dispatchEvent(new Event("input", { bubbles: true })); });
-    act(() => btn("Save settings")!.click());
+    act(() => btn("Save")!.click());
     expect(h.save.mutate).toHaveBeenCalledWith({ rtoCostPerParcel: 120 }, expect.anything());
   });
 
   it("Cancel order asks first, and only the confirm sends it", () => {
     show();
-    act(() => btn("Cancel order")!.click());
+    act(() => btn("Cancel order…")!.click());
     expect(h.action.mutate).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain("This can't be undone");
-    act(() => (document.body.querySelector('[role="alertdialog"]') ? [...document.body.querySelectorAll('[role="alertdialog"] button')].find((b) => b.textContent === "Cancel order")! : btn("Cancel order")!).dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    act(() => (document.body.querySelector('[role="alertdialog"]') ? [...document.body.querySelectorAll('[role="alertdialog"] button')].find((b) => b.textContent === "Cancel order")! : btn("Cancel order…")!).dispatchEvent(new MouseEvent("click", { bubbles: true })));
     expect(h.action.mutate).toHaveBeenCalledWith({ id: "o1" }, expect.anything());
   });
 
@@ -154,7 +161,7 @@ describe("Commerce > Orders (cash on delivery)", () => {
     for (const b of ["Release hold", "Send pay-online link"]) expect(btn(b)!.disabled).toBe(true);
     expect(container.textContent).toContain("Only an editor, admin or owner can do this.");
     expect((container.querySelector("#cod-cost") as HTMLInputElement).disabled).toBe(true);
-    expect(btn("Save settings")!.disabled).toBe(true);
+    expect(btn("Save")!.disabled).toBe(true);
   });
 
   it("a bad return cost is refused on the page and nothing is sent", () => {
@@ -162,7 +169,7 @@ describe("Commerce > Orders (cash on delivery)", () => {
     const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
     const input = container.querySelector("#cod-cost") as HTMLInputElement;
     act(() => { set.call(input, "-4"); input.dispatchEvent(new Event("input", { bubbles: true })); });
-    act(() => btn("Save settings")!.click());
+    act(() => btn("Save")!.click());
     expect(container.textContent).toContain("Enter the cost as a number");
     expect(h.save.mutate).not.toHaveBeenCalled();
   });
@@ -171,5 +178,73 @@ describe("Commerce > Orders (cash on delivery)", () => {
     h.page = { isError: true, refetch: vi.fn() };
     show();
     expect(container.textContent).toContain("Try again");
+  });
+  it("the report's window is the picker's: the page asks the api for those days", () => {
+    h.days = 90;
+    show();
+    expect(h.askedDays).toContain(90);
+    h.days = 30;
+  });
+
+  it("the tiles say their figures: share of all orders, share confirmed, and the money that came in online", () => {
+    show();
+    const t = container.textContent ?? "";
+    expect(t).toContain("40% of 100 orders · last 30 days");
+    expect(t).toContain("63% · on WhatsApp or by paying online");
+    expect(t).toContain("no parcel sent out and back");
+    expect(t).toMatch(/11,200\.00 · after the pay-online link/);
+  });
+
+  it("a total the api could not count is not drawn as a share", () => {
+    h.page = { data: page({ report: { days: 30, received: 40, allOrders: null, confirmed: 0, cancelled: { total: 0, afterDecline: 0 }, prepaid: { orders: 0 } } }), refetch: vi.fn() };
+    show();
+    const t = container.textContent ?? "";
+    expect(t).not.toMatch(/\d+% of \d+ orders/);
+    expect(t).toContain("last 30 days");
+    expect(t).toContain("after the pay-online link");
+  });
+
+  it("an On hold row says why it is held, and Open chat appears only when the shopper asked something and there is a chat", () => {
+    h.onHold = { data: { connected: true, atLeast: false, rows: [
+      row({ id: "a", label: "#1", holdWhy: "No reply yet. This shopper didn't reply to 2 of 3 recent cash-on-delivery orders", status: { kind: "waiting", worthChecking: null }, actions: { releaseHold: true, cancel: false, sendPayOnlineLink: true } }),
+      row({ id: "b", label: "#2", holdWhy: "Wants a new delivery address", request: { title: "Wants a new delivery address" }, conversationId: "whatsapp:1:c", status: { kind: "waiting", worthChecking: null }, actions: { releaseHold: true, cancel: false, sendPayOnlineLink: false } }),
+      row({ id: "c", label: "#3", holdWhy: "Waiting", conversationId: "whatsapp:1:d", status: { kind: "waiting", worthChecking: null }, actions: { releaseHold: true, cancel: false, sendPayOnlineLink: false } }),
+    ] }, refetch: vi.fn() };
+    show();
+    const hold = container.querySelector('[aria-label="On hold"]')!;
+    expect(hold.textContent).toContain("3 · not shipped until you decide or the shopper confirms");
+    expect(hold.textContent).toContain("No reply yet. This shopper didn't reply to 2 of 3");
+    const chats = [...hold.querySelectorAll("a")].filter((a) => a.textContent === "Open chat");
+    expect(chats.map((a) => a.getAttribute("href"))).toEqual(["/dashboard/inbox?tab=conversations&thread=whatsapp%3A1%3Ac"]);
+    // no Cancel on an order the api did not offer it for
+    expect([...hold.querySelectorAll("button")].map((b) => b.textContent)).not.toContain("Cancel order…");
+  });
+
+  it("nothing on hold says what waits there, without claiming every order was settled", () => {
+    h.onHold = { data: { connected: true, rows: [], atLeast: false }, refetch: vi.fn() };
+    show();
+    const hold = container.querySelector('[aria-label="On hold"]')!;
+    expect(hold.textContent).toContain("Nothing on hold");
+    expect(hold.textContent).toContain("wait here until you decide");
+  });
+
+  it("the three switches are the settings; saving sends only the ones that changed", () => {
+    show();
+    for (const id of ["cod-ask", "cod-hold", "cod-pay"]) expect(container.querySelector(`#${id}`)).toBeTruthy();
+    expect(container.textContent).toContain("Hold risky orders until confirmed");
+    expect(container.textContent).toContain("Offer to pay online instead");
+    expect(container.textContent).toContain("The shopper gets 10% off if they pay online.");
+    expect(container.textContent).toContain("Message fees are billed by Meta");
+    act(() => (container.querySelector("#cod-hold") as HTMLButtonElement).click());
+    act(() => (container.querySelector("#cod-pay") as HTMLButtonElement).click());
+    act(() => btn("Save")!.click());
+    expect(h.save.mutate).toHaveBeenCalledWith({ holdRisky: false, offerPayOnline: true }, expect.anything());
+  });
+
+  it("an older api that does not send the new switches reads hold-risky as on and pay-online as off", () => {
+    h.writes = { data: { state: "on", message: null, rtoCostPerParcel: null, currency: "INR", askToConfirm: true }, refetch: vi.fn() };
+    show();
+    expect(container.querySelector("#cod-hold")!.getAttribute("aria-checked")).toBe("true");
+    expect(container.querySelector("#cod-pay")!.getAttribute("aria-checked")).toBe("false");
   });
 });
