@@ -52,6 +52,10 @@ describe("the sentences", () => {
     expect(audienceChipLabel(o, "180")).toBe("Bought in the last 180 days");
     expect(audienceChipLabel(o, "")).toBe("Bought in the last N days");
     expect(audienceChipLabel(o, "1e3")).toBe("Bought in the last N days");
+    expect(audienceChipLabel(o, "0")).toBe("Bought in the last N days");
+    expect(audienceChipLabel(o, "366")).toBe("Bought in the last N days");
+    expect(audienceChipLabel(o, "365")).toBe("Bought in the last 365 days");
+    expect(audienceChipLabel(o, 7)).toBe("Bought in the last 7 days");
     expect(audienceChipLabel(AUDIENCE_OPTIONS[0]!, "180")).toBe("Everyone who agreed");
   });
   it("says how many said no, and says nothing when the api did not say or nobody did", () => {

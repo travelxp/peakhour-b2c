@@ -95,9 +95,10 @@ export const AUDIENCE_OPTIONS: ReadonlyArray<{ kind: AudienceKind; label: string
 ];
 
 /** The chip's words: the days the merchant chose replace N ("Bought in the last 180 days"). */
-export function audienceChipLabel(o: { kind: AudienceKind; label: string }, days: number | string): string {
-  const n = String(days).trim();
-  return o.kind === "purchased_recent" && /^\d+$/.test(n) ? `Bought in the last ${n} days` : o.label;
+export function audienceChipLabel(o: { kind: AudienceKind; label: string }, chosen: number | string): string {
+  const n = String(chosen).trim();
+  const days = /^\d+$/.test(n) ? Number(n) : NaN;
+  return o.kind === "purchased_recent" && days >= 1 && days <= 365 ? `Bought in the last ${days} days` : o.label;
 }
 
 /** The left-out line for a preview: nothing when the group was refused for its size (the figure would describe a group that is not being sent to). */

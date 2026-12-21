@@ -33,7 +33,7 @@ vi.mock("@/hooks/use-locale", () => ({
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard/commerce/promos", useRouter: () => ({ replace: vi.fn() }), useSearchParams: () => new URLSearchParams() }));
 
-const { Composer, PromoRow, SentTable } = await import("./broadcasts");
+const { Composer, PromoRow, SentTable, PromoSplit, UnlistedPromo, BroadcastRow } = await import("./broadcasts");
 
 const draft: PromoDraft = { id: "d1", name: "Christmas hampers", templateName: "hampers", language: "en", bodyParams: ["Table Story", "17 Dec"], audience: { kind: "purchased_recent", days: 180 }, scheduledFor: null, createdAt: "2026-12-01T00:00:00Z", updatedAt: "2026-12-02T00:00:00Z" };
 const counts = { queued: 0, sent: 1180, delivered: 1146, read: 800, replied: 47, failed: 35, skipped: 0, attributedOrders: 9, attributedMinor: 680000, optedOut: 4 };
@@ -108,5 +108,46 @@ describe("the list row and the results table", () => {
   });
   it("shows no table at all when nothing was ever sent", () => {
     expect(renderToStaticMarkup(<SentTable rows={[sent({ status: "scheduled", startedAt: null })]} currency="INR" />)).toBe("");
+  });
+});
+
+describe("the list and its detail", () => {
+  const items = [{ kind: "draft" as const, key: "draft:x", draft }];
+  const detail = (it: { key: string }) => <p>COMPOSER {it.key}</p>;
+  it("shows the first row when nothing is chosen", () => {
+    const out = renderToStaticMarkup(<PromoSplit items={items} wanted={null} detail={detail} unlisted={() => <p>UNLISTED</p>} />);
+    expect(out).toContain("COMPOSER draft:x");
+  });
+  it("a promo just set up that is not listed yet never shows another row's composer", () => {
+    const out = renderToStaticMarkup(<PromoSplit items={items} wanted="promo:new1" detail={detail} unlisted={() => <p>UNLISTED</p>} />);
+    expect(out).not.toContain("COMPOSER");
+    expect(out).toContain("UNLISTED");
+  });
+  it("says Opening while the lists are read again, and a plain note otherwise", () => {
+    expect(renderToStaticMarkup(<UnlistedPromo fetching />)).toContain("Opening your promo");
+    expect(renderToStaticMarkup(<UnlistedPromo fetching={false} />)).toContain("not in this view");
+  });
+});
+
+describe("the approval badge and the fee marker", () => {
+  const promo = (over: Partial<Broadcast>) => sent({ templateName: "hampers", ...over });
+  it("shows on a scheduled promo whose template is approved now, never on a sent or cancelled one", () => {
+    const f = () => undefined;
+    expect(renderToStaticMarkup(<BroadcastRow b={promo({ status: "scheduled", canCancel: true })} currency="INR" onCancel={f} />)).toContain("Message approved by Meta");
+    expect(renderToStaticMarkup(<BroadcastRow b={promo({ status: "sent" })} currency="INR" onCancel={f} />)).not.toContain("Message approved by Meta");
+    expect(renderToStaticMarkup(<BroadcastRow b={promo({ status: "cancelled", canCancel: false })} currency="INR" onCancel={f} />)).not.toContain("Message approved by Meta");
+    expect(renderToStaticMarkup(<BroadcastRow b={promo({ status: "scheduled", templateName: "gone", canCancel: true })} currency="INR" onCancel={f} />)).not.toContain("Message approved by Meta");
+  });
+  it("marks a fee as an estimate only when there is a figure, and says 'to' on the Sent column", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-21T00:00:00Z"));
+    try {
+      const none = renderToStaticMarkup(<SentTable rows={[sent({ feeEstimate: null, estimate: null })]} currency="INR" />);
+      expect(none).not.toMatch(/>\s*estimate</);
+      expect(none).toContain("to 1,180");
+      expect(renderToStaticMarkup(<SentTable rows={[sent()]} currency="INR" />)).toContain("estimate");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
