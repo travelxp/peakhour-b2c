@@ -53,6 +53,7 @@ import {
   creativePhase,
   finalsSummary,
   isActionable,
+  isLandedTile,
   isShownTile,
   makingProgress,
   receiptsOf,
@@ -281,7 +282,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
   const failedQuote = usePressQuote(id, "previews", view?.brief.count, phase === "failed" && canMake && view?.kind !== "words");
   const status = ideasFeedStatus(q);
   const shown = useMemo(() => (view ? view.previews.filter(isShownTile) : []), [view]);
-  const landed = shown.filter((p) => p.state !== "rendering" && p.state !== "failed");
+  const landed = shown.filter(isLandedTile);
   const byId = (pid: string | null) => (pid ? view?.previews.find((p) => p.id === pid) : undefined);
   // The open picture: the one chosen in the list, else the first that has come through. Its Make final price is the api's quote for one final.
   const selectedPreview = landed.find((p) => p.id === selectedId) ?? landed[0];
