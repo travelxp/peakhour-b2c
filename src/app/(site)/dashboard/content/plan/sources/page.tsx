@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Sparkles } from "lucide-react";
 import { EmptyState, ErrorState, LoadingState, PriceButton, Toolbar } from "@/components/console";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
+import { PageIntro } from "@/components/dashboard/page-intro";
 import { FeatureGate } from "@/components/upgrade/feature-gate";
 import { UpgradeButton } from "@/components/upgrade/upgrade-button";
 import { useUrlParam } from "@/hooks/use-url-param";
@@ -124,6 +125,7 @@ function Sources() {
         actions={canChange ? <PriceButton price={0} onClick={focusAdd}>Add a source</PriceButton> : undefined}
       />
       <PlanTabs />
+      <PageIntro id="sources" />
       {!canChange ? (
         <p role="status" className="rounded-md border bg-muted/40 px-3 py-2 text-sm">
           <b>You can see sources, not change them.</b> Ask an editor, admin or owner.

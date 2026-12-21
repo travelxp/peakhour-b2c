@@ -26,6 +26,7 @@ vi.mock("@/hooks/use-url-param", async () => {
   return { useUrlParam: (_n: string, fallback: string) => useState(fallback) };
 });
 vi.mock("@/hooks/use-role-abilities", () => ({ useRoleAbilities: () => ({ canEdit: h.canEdit, canManage: h.canEdit }), useRoleNote: () => null }));
+vi.mock("@/components/dashboard/page-intro", () => ({ PageIntro: () => null }));
 vi.mock("../_components/plan-tabs", () => ({ PlanTabs: () => <nav aria-label="Plan sections" /> }));
 vi.mock("@/components/upgrade/feature-gate", () => ({ FeatureGate: ({ children }: { children: unknown }) => <>{children as never}</> }));
 vi.mock("@/components/upgrade/upgrade-button", () => ({ UpgradeButton: () => null }));
