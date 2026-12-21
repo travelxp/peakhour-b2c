@@ -266,6 +266,13 @@ export const isActionable = (p: PreviewView): boolean => p.state === "ready" || 
 /** Previews that came through: shown as tiles (still being made, ready, hearted, on the way to final, final). */
 export const isShownTile = (p: PreviewView): boolean => p.state !== "skipped" && p.state !== "dropped";
 
+/**
+ * The previews the creative page numbers ("Preview 2 of 4"): shown tiles that have come through (not still rendering, not failed). The api numbers the Shortlist with the same
+ * list (`LANDED` in api `shortlist.ts`); a test on each side pins these states so the two cannot drift.
+ */
+export const LANDED_PREVIEW_STATES: PreviewView["state"][] = ["ready", "shortlisted", "finalizing", "final_ready", "final_blocked", "final_failed"];
+export const isLandedTile = (p: PreviewView): boolean => isShownTile(p) && p.state !== "rendering" && p.state !== "failed";
+
 // ── Finals ───────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** A shortlist row the Make final bar can make final: hearted, and not already on its way or made. */
