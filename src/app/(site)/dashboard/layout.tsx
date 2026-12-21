@@ -28,6 +28,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { chunkOrNothing } from "@/lib/lazy-chunk";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { HOME_ROUTE } from "@/lib/nav-home";
 import { mandateStateOf } from "@/lib/growth-v2-nav";
 import { forgetPendingPlan } from "@/lib/growth-v2-pending";
@@ -151,14 +152,16 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   const planBusinessId = business?._id;
   // Same key and function as the sidebar storage meter's query, started now so it is not waiting on the meter's chunk.
   const queryClient = useQueryClient();
+  const isMobile = useIsMobile();
   useEffect(() => {
-    if (!isAuthenticated) return;
+    // The meter shows on desktop only (on a phone it sits inside the drawer), so a phone does not ask for it up front.
+    if (!isAuthenticated || isMobile || !planBusinessId) return;
     void queryClient.prefetchQuery({
       queryKey: ["storage-usage"],
       queryFn: async () => (await import("@/lib/api/media")).getStorageUsage(),
       staleTime: 60_000,
     });
-  }, [isAuthenticated, planBusinessId, queryClient]);
+  }, [isAuthenticated, isMobile, planBusinessId, queryClient]);
   useEffect(() => {
     if (mandateState === "present") forgetPendingPlan(planBusinessId);
   }, [mandateState, planBusinessId]);

@@ -58,12 +58,12 @@ describe("dashboard shell keeps heavy modules out of the first load", () => {
     const s = read("src/components/ui/sidebar.tsx");
     expect(importsStatically(s, "@/components/ui/sheet")).toBe(false);
     expect(importsStatically(s, "@/components/ui/sidebar-mobile-sheet")).toBe(false);
-    expect(s).toContain("chunkOrNothing(loadMobileSheet)");
+    expect(s).toContain("chunkOr(loadMobileSheet, MobileSidebarFallback)");
   });
-  it("the workspace switcher and the layout load their widgets on demand, guarded by chunkOrNothing", () => {
+  it("the workspace switcher and the layout load their widgets on demand, guarded against a failed chunk", () => {
     const w = read("src/components/dashboard/workspace-switcher.tsx");
     expect(importsStatically(w, "@/components/upgrade/plan-limit-dialog")).toBe(false);
-    expect(w).toContain("chunkOrNothing(loadPlanLimitDialog)");
+    expect(w).toContain("chunkOr(loadPlanLimitDialog, ChunkFailedDialog)");
     const l = read("src/app/(site)/dashboard/layout.tsx");
     expect(importsStatically(l, "@/components/dashboard/sidebar-storage-meter")).toBe(false);
     expect(l).toContain("chunkOrNothing(() => import(\"@/components/dashboard/sidebar-storage-meter\")");

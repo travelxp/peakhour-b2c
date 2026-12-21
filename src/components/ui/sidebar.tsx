@@ -8,7 +8,8 @@ import { Slot } from "radix-ui"
 
 import { useIsMobile } from "@/hooks/use-mobile"
 import { cn } from "@/lib/utils"
-import { chunkOrNothing, warmChunk } from "@/lib/lazy-chunk"
+import { chunkOr } from "@/lib/lazy-chunk"
+import { MobileSidebarFallback } from "@/components/ui/sidebar-mobile-fallback"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Separator } from "@/components/ui/separator"
@@ -23,8 +24,8 @@ import {
 // A closed Sheet draws nothing, so the drawer's code (the dialog machinery) is fetched only once a phone mounts the sidebar, and kept
 // from then on so the close animation plays. Desktop never downloads it.
 const loadMobileSheet = () => import("@/components/ui/sidebar-mobile-sheet").then((m) => m.MobileSidebarSheet)
-// A chunk that cannot load (deploy under an open tab) renders nothing instead of throwing into error.tsx; a reload brings the drawer back.
-const MobileSidebarSheet = dynamic(chunkOrNothing(loadMobileSheet), { ssr: false })
+// A chunk that cannot load (deploy under an open tab) shows a plain fallback panel with a Reload link instead of a dead menu button.
+const MobileSidebarSheet = dynamic(chunkOr(loadMobileSheet, MobileSidebarFallback), { ssr: false })
 
 const SIDEBAR_COOKIE_NAME = "sidebar_state"
 const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7
@@ -164,11 +165,6 @@ function Sidebar({
   collapsible?: "offcanvas" | "icon" | "none"
 }) {
   const { isMobile, state, openMobile, setOpenMobile } = useSidebar()
-
-  // Warm the drawer's chunk as soon as the sidebar is known to be on a phone, so the first tap on the menu button opens at once.
-  React.useEffect(() => {
-    if (isMobile) warmChunk(loadMobileSheet)
-  }, [isMobile])
 
   if (collapsible === "none") {
     return (

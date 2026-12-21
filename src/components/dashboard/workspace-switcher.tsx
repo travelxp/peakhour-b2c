@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import dynamic from "next/dynamic";
-import { chunkOrNothing, warmChunk } from "@/lib/lazy-chunk";
+import { ChunkFailedDialog, chunkOr, warmChunk } from "@/lib/lazy-chunk";
 import { toast } from "sonner";
 import { Building2, Check, ChevronsUpDown, Loader2, Lock, Plus } from "lucide-react";
 import {
@@ -22,10 +22,10 @@ import { cn } from "@/lib/utils";
 // shell otherwise). The chunks are requested when the menu opens, which is before a click can land on them.
 const loadAddBusinessDialog = () => import("@/components/upgrade/add-business-dialog").then((m) => m.AddBusinessDialog);
 const loadPlanLimitDialog = () => import("@/components/upgrade/plan-limit-dialog").then((m) => m.PlanLimitDialog);
-const PlanLimitDialog = dynamic(chunkOrNothing(loadPlanLimitDialog), { ssr: false });
+const PlanLimitDialog = dynamic(chunkOr(loadPlanLimitDialog, ChunkFailedDialog), { ssr: false });
 const loadUpgradePlanDialog = () => import("@/components/upgrade/upgrade-plan-dialog").then((m) => m.UpgradePlanDialog);
-const AddBusinessDialog = dynamic(chunkOrNothing(loadAddBusinessDialog), { ssr: false });
-const UpgradePlanDialog = dynamic(chunkOrNothing(loadUpgradePlanDialog), { ssr: false });
+const AddBusinessDialog = dynamic(chunkOr(loadAddBusinessDialog, ChunkFailedDialog), { ssr: false });
+const UpgradePlanDialog = dynamic(chunkOr(loadUpgradePlanDialog, ChunkFailedDialog), { ssr: false });
 
 /**
  * WorkspaceSwitcher — ONE business name with a dropdown, in the sidebar header.
@@ -80,7 +80,7 @@ export function WorkspaceSwitcher({ variant = "sidebar" }: { variant?: "sidebar"
   const limitMounted = useEverOpened(locked !== null);
   async function chooseLockedPlan() {
     if (!locked || unlocking) return;
-    void loadUpgradePlanDialog();
+    warmChunk(loadUpgradePlanDialog);
     setUnlocking(true);
     try {
       await switchBusiness(locked.id);
