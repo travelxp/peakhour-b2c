@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -8,7 +9,7 @@ import { useAuth } from "@/providers/auth-provider";
 import {
   mandateFor,
   useDecideV2,
-  useGrowthV2DecisionCounts,
+  useGrowthV2Decision,
   useGrowthV2Decisions,
   useGrowthV2Rules,
   useRecheckReviewV2,
@@ -21,7 +22,7 @@ import {
   type WaitingReviewView,
 } from "@/lib/api/growth-v2";
 import { PREVIEW_BUSINESS_NAME, PREVIEW_NOW } from "@/lib/growth-v2-fixtures";
-import { decisionNotice, decisionStatusLine, DECISIONS_TAB_QUEUE, DECISIONS_TABS, isAnswerable, KIND_LABEL, moreFiltered, recheckNotice, type DecisionNotice, type DecisionsTab } from "@/lib/growth-v2-decisions";
+import { decisionNotice, decisionStatusLine, decisionTab, DECISIONS_TAB_QUEUE, DECISIONS_TABS, isAnswerable, KIND_LABEL, moreFiltered, recheckNotice, type DecisionNotice, type DecisionsTab } from "@/lib/growth-v2-decisions";
 import { formatDay, unitFor } from "@/lib/growth-v2-figure";
 import { goalUnit } from "@/lib/growth-v2-goals";
 import { cn } from "@/lib/utils";
@@ -67,16 +68,26 @@ function doneToast(action: DecisionAction, r: DecideResponse): string {
 
 /** Decisions (T2 work queue): every proposal, block and finished experiment in one queue, the detail beside it. */
 export function DecisionsScreen() {
-  const [tab, setTab] = useState<DecisionsTab>("waiting");
+  const params = useSearchParams();
+  const linkedItem = params?.get("item") ?? null;
+  const urlTab = params?.get("tab") ?? null;
+  const urlTabId = DECISIONS_TABS.find((t) => t.id === urlTab)?.id ?? null;
+  // The tab a link opens: `?tab=` when it names one, else the tab the linked decision sits in (read by its id); a click on a chip always wins.
+  const linkedDecision = useGrowthV2Decision(urlTabId ? null : linkedItem);
+  const [picked, setPicked] = useState<DecisionsTab | null>(null);
+  const tab: DecisionsTab = picked ?? urlTabId ?? (linkedDecision.data ? decisionTab(linkedDecision.data) : "waiting");
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<MoreFilters>({ platform: null, kind: null });
   const query = useGrowthV2Decisions(DECISIONS_TAB_QUEUE[tab]);
-  const counts = useGrowthV2DecisionCounts();
+  // The four counts come with the tab's own page, so the chips cannot disagree with the list; the last ones read stay while another tab loads.
+  const read = query.data?.data.counts;
+  const [counts, setCounts] = useState(read);
+  if (read && read !== counts) setCounts(read);
   const rules = useGrowthV2Rules();
   const { business } = useAuth();
   const review = useAdsReview();
   const chips = DECISIONS_TABS.map((t) => {
-    const n = counts.data?.data[DECISIONS_TAB_QUEUE[t.id]];
+    const n = counts?.[DECISIONS_TAB_QUEUE[t.id] as "waiting" | "approved" | "not_now" | "by_peakhour" | "blocked"];
     return { key: t.id, label: t.label, count: n };
   });
   return (
@@ -97,7 +108,7 @@ export function DecisionsScreen() {
       <Toolbar
         chips={chips}
         value={tab}
-        onChange={(k) => setTab(k as DecisionsTab)}
+        onChange={(k) => setPicked(k as DecisionsTab)}
         search={{ value: search, onChange: setSearch, placeholder: "Search decisions" }}
         moreFilters={tab === "blocked" ? undefined : <MoreFiltersPanel value={filters} onChange={setFilters} />}
       />
@@ -217,6 +228,8 @@ export function Inbox({
   }, []);
   const now = preview ? PREVIEW_NOW : liveNow;
   const decide = useDecideV2();
+  // A link to one decision (`?item=`): when it is not among the rows read, it is fetched by its id and drawn on its own.
+  const linked = useSearchParams()?.get("item") ?? null;
 
   const waiting = tab === "waiting" ? (result.data.waiting ?? []) : [];
   const isBlocked = tab === "blocked";
@@ -240,10 +253,38 @@ export function Inbox({
   };
 
   // The Blocked tab has no More filters: only the search can have emptied it.
+  const detail = (d: DecisionView) => (
+      <>
+        <div className="rounded-lg border bg-card p-4">
+          <DecisionCard
+            key={d.id}
+            decision={d}
+            currency={currency}
+            unit={mandate ? goalUnit(mandate, d.goalId) : unit}
+            now={now}
+            onAction={preview ? undefined : (action, adAccountId) => act(d, action, adAccountId)}
+            actionsDisabled={preview ? PREVIEW_NOTE : undefined}
+            pending={decide.isPending}
+            notice={liveNotice(notice, d)}
+          />
+        </div>
+        <DecisionAsk key={d.id} decisionId={d.id} disabled={preview ? PREVIEW_NOTE : undefined} />
+        {isAnswerable(d) ? (
+          <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-card px-4 py-3.5">
+            <div className="min-w-48 flex-1">
+              <h3 className="font-display text-[0.9375rem] font-semibold">Want a second opinion?</h3>
+              <p className="text-sm text-muted-foreground">Peakhour Summit reviews your question against your recent ads and writes up what it would change.</p>
+            </div>
+            <AskSummit />
+          </div>
+        ) : null}
+      </>
+  );
+
   const filtered = search.trim() !== "" || (!isBlocked && (filters.platform !== null || filters.kind !== null));
   const empty = (
     <EmptyState
-      title={EMPTY[tab].title}
+      title={filtered ? "Nothing matches" : EMPTY[tab].title}
       text={filtered ? "No decision here matches the filters. Clear them to see the rest." : EMPTY[tab].text}
     />
   );
@@ -301,33 +342,9 @@ export function Inbox({
               </span>
             </>
           )}
-          renderDetail={(d) => (
-            <>
-              <div className="rounded-lg border bg-card p-4">
-                <DecisionCard
-                  key={d.id}
-                  decision={d}
-                  currency={currency}
-                  unit={mandate ? goalUnit(mandate, d.goalId) : unit}
-                  now={now}
-                  onAction={preview ? undefined : (action, adAccountId) => act(d, action, adAccountId)}
-                  actionsDisabled={preview ? PREVIEW_NOTE : undefined}
-                  pending={decide.isPending}
-                  notice={liveNotice(notice, d)}
-                />
-              </div>
-              <DecisionAsk key={d.id} decisionId={d.id} disabled={preview ? PREVIEW_NOTE : undefined} />
-              {isAnswerable(d) ? (
-                <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-card px-4 py-3.5">
-                  <div className="min-w-48 flex-1">
-                    <h3 className="font-display text-[0.9375rem] font-semibold">Want a second opinion?</h3>
-                    <p className="text-sm text-muted-foreground">Peakhour Summit reviews your question against your recent ads and writes up what it would change.</p>
-                  </div>
-                  <AskSummit />
-                </div>
-              ) : null}
-            </>
-          )}
+          renderDetail={detail}
+          selectFirst={!linked || decisions.some((d) => d.id === linked)}
+          renderUnlisted={(id) => <UnlistedDecision id={id} detail={detail} />}
         />
       )}
       {more}
@@ -427,4 +444,12 @@ function BlockDetail({ block }: { block: GuardrailBlockView }) {
       </div>
     </article>
   );
+}
+
+/** A linked decision that is not among the rows read (another page, another tab, a filter): fetched by its id and drawn with the same detail, so a link never lands on the wrong decision. */
+function UnlistedDecision({ id, detail }: { id: string; detail: (d: DecisionView) => React.ReactNode }) {
+  const q = useGrowthV2Decision(id);
+  if (q.data) return <>{detail(q.data)}</>;
+  if (q.isError) return <EmptyState title="That decision can't be found" text="It may have been removed. Pick one from the list." />;
+  return <div aria-busy="true" className="h-40 animate-pulse rounded-lg border bg-muted/40" />;
 }

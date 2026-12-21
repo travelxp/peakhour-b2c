@@ -76,6 +76,9 @@ export function decisionTab(d: Pick<DecisionView, "status" | "decidedBy">): Excl
     case "expired":
     case "superseded":
       return "by_peakhour";
+    default:
+      // A status the api adds later is nobody's to answer here: it sits with what Peakhour handled, never offered as something waiting on the person.
+      return "by_peakhour";
   }
 }
 
@@ -92,7 +95,23 @@ export function decisionStatusLine(d: Pick<DecisionView, "status" | "decidedBy" 
   }
   // A held decision is "Not now" only when a person parked it; one the engine sent back (it could not be applied) says so.
   if (tab === "not_now") return d.status === "rejected" ? "Not now, rejected" : d.sentBack === true ? "Sent back: it did not go through" : "Not now";
-  return d.status === "applied" ? "Done by Peakhour" : d.status === "failed" ? "Peakhour could not do it" : d.status === "reverted" ? "Peakhour undid it" : d.status === "superseded" ? "Replaced by a newer one" : "Ran out of time";
+  switch (d.status) {
+    case "applied":
+      return "Done by Peakhour";
+    case "failed":
+      return "Peakhour could not do it";
+    case "reverted":
+      return "Peakhour undid it";
+    case "superseded":
+      return "Replaced by a newer one";
+    case "expired":
+      return "Ran out of time";
+    case "approved":
+      // claimed by the engine itself and not settled yet: it is under way, not "out of time"
+      return "Peakhour is doing it";
+    default:
+      return "Handled by Peakhour";
+  }
 }
 
 /**

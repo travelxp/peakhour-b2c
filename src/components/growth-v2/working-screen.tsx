@@ -1,6 +1,5 @@
 "use client";
 
-import { useConnectedProviders } from "@/hooks/use-connected-providers";
 import Link from "next/link";
 import { Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -16,6 +15,7 @@ import {
   mandateFor,
   useGrowthV2DecisionCounts,
   useGrowthV2HomeWithPrior,
+  useGrowthV2Channels,
   useGrowthV2Learning,
   useGrowthV2Rules,
   type HomeScreenData,
@@ -25,7 +25,7 @@ import {
 import { CAMPAIGNS_ROUTE, DECISIONS_ROUTE, isNotSetUp, mandateStateOf } from "@/lib/growth-v2-nav";
 import { formatCount, formatDay, unitFor } from "@/lib/growth-v2-figure";
 import { growthWindow, moneyCurrency, weeklyOutcomePoints, whatChangedLines, workingTiles } from "@/lib/growth-console";
-import { downloadWorkingCsv, testChannel, testVersion, workingCsv } from "@/lib/growth-working";
+import { csvWindow, downloadWorkingCsv, testChannel, testVersion, workingCsv } from "@/lib/growth-working";
 import { CreativeLeaderboard } from "./creative-leaderboard";
 import { EnquiryHeatmap } from "./enquiry-heatmap";
 import { LiftLine, experimentLook } from "./experiment-timeline";
@@ -46,8 +46,9 @@ export function WorkingScreen() {
   const home = useGrowthV2HomeWithPrior(gw.key, "last_period", gw.range, w.compare);
   const learning = useGrowthV2Learning();
   const counts = useGrowthV2DecisionCounts();
-  // The shared connection list (the sidebar reads it too), so naming the apps costs no request of its own.
-  const connected = useConnectedProviders();
+  // The ad platforms in use (the Channels read, shared with that page at its default window), so the tile names the apps whose ADS run here, never the organic pages.
+  const channels = useGrowthV2Channels();
+  const adPlatforms = new Set(channels.data && "data" in channels.data ? channels.data.data.health.filter((h) => h.state !== "not_connected").map((h) => h.platform) : []);
   if (isNotSetUp(mandateStateOf(rules.data)) || (home.data && "refusal" in home.data && home.data.refusal === "NO_MANDATE")) return <GetStarted />;
   if (home.data && "refusal" in home.data) return <NotSetUp code={home.data.refusal} />;
   if (learning.data && "refusal" in learning.data) return <NotSetUp code={learning.data.refusal} />;
@@ -56,8 +57,8 @@ export function WorkingScreen() {
   const learned = learning.data && "data" in learning.data ? (learning.data as V2Result<LearningResponse>).data : undefined;
   const download = () => {
     if (!homeResult) return;
-    const csv = workingCsv({ home: homeResult.data, learning: learned, unit: unitFor(homeResult.data.outcome.kind), windowFrom: w.from, windowTo: w.to });
-    downloadWorkingCsv(csv, w.from, w.to);
+    const csv = workingCsv({ home: homeResult.data, learning: learned, unit: unitFor(homeResult.data.outcome.kind)});
+    downloadWorkingCsv(csv, csvWindow(homeResult.data));
   };
   return (
     <PageShell width="wide">
@@ -77,7 +78,7 @@ export function WorkingScreen() {
         {(r) => (
           <>
             <TileGrid>
-              {workingTiles(r.data, compareVs, gw.words, connected.providers).map((t) => (
+              {workingTiles(r.data, compareVs, gw.words, adPlatforms).map((t) => (
                 <Tile key={t.label} {...t} />
               ))}
             </TileGrid>
@@ -92,7 +93,7 @@ export function WorkingScreen() {
       ) : "data" in learning.data ? (
         <LearningBlocks result={learning.data as V2Result<LearningResponse>} currency={mandateFor(rules.data, learning.data.preview)?.currency ?? moneyCurrency(homeResult?.data.pacing.spentThisMonth)} unitPlural={unitFor(homeResult?.data.outcome.kind ?? mandateFor(rules.data, learning.data.preview)?.outcome.kind).many} unitObj={unitFor(homeResult?.data.outcome.kind ?? mandateFor(rules.data, learning.data.preview)?.outcome.kind)} />
       ) : null}
-      {homeResult ? <WhatChanged lines={whatChangedLines(homeResult.data, counts.data?.data.waiting ?? counts.data?.data.open, gw.words)} /> : null}
+      {homeResult ? <WhatChanged lines={whatChangedLines(homeResult.data, counts.data?.data.open, gw.words)} /> : null}
     </PageShell>
   );
 }
@@ -128,7 +129,7 @@ function WeeklyChart({ home, priorLabel }: { home: HomeScreenData["data"]; prior
   );
 }
 
-function LearningBlocks({ result, currency, unitPlural, unitObj }: { result: V2Result<LearningResponse>; currency: string; unitPlural: string; unitObj: { one: string; many: string } }) {
+export function LearningBlocks({ result, currency, unitPlural, unitObj }: { result: V2Result<LearningResponse>; currency: string; unitPlural: string; unitObj: { one: string; many: string } }) {
   const l = result.data;
   const columns: BreakdownColumn<Experiment>[] = [
     {
@@ -145,6 +146,7 @@ function LearningBlocks({ result, currency, unitPlural, unitObj }: { result: V2R
     { key: "channel", header: "Channel", sortValue: (e) => testChannel(e), render: (e) => testChannel(e) },
     { key: "a", header: "Version A", render: (e) => <VersionCell e={e} side="a" unit={unitObj} /> },
     { key: "b", header: "Version B", render: (e) => <VersionCell e={e} side="b" unit={unitObj} /> },
+    { key: "started", header: "Started", sortValue: (e) => e.startedAt ?? "", render: (e) => (e.startedAt ? formatDay(e.startedAt) : "–") },
     {
       key: "result",
       header: "Result",

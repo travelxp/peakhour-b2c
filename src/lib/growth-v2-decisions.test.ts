@@ -287,6 +287,11 @@ describe("the four tabs (GROWTHW): each decision is in exactly one", () => {
     // sentBack only speaks for a held row: a stale flag on a rejected one is still a Not now
     expect(decisionStatusLine({ status: "rejected", decidedBy: person, sentBack: true })).toBe("Not now, rejected");
     expect(decisionStatusLine({ status: "applied" })).toBe("Done by Peakhour");
+    // ★an engine-claimed approval is under way, never "Ran out of time"; that is for expired only; and a status the api adds later is not offered as waiting
+    expect(decisionStatusLine({ status: "approved" })).toBe("Peakhour is doing it");
+    expect(decisionStatusLine({ status: "expired" })).toBe("Ran out of time");
+    expect(decisionStatusLine({ status: "paused" as never })).toBe("Handled by Peakhour");
+    expect(decisionTab({ status: "paused" as never })).toBe("by_peakhour");
     expect(decisionStatusLine({ status: "proposed" })).toBeUndefined();
   });
 

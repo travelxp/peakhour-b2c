@@ -11,7 +11,8 @@ import type { MemoryTrends } from "@/lib/api/creative";
 
 const h = vi.hoisted(() => ({ memory: vi.fn(), memoryLines: vi.fn() }));
 vi.mock("@/lib/api/creative", async (orig) => ({ ...(await orig<typeof import("@/lib/api/creative")>()), creativeApi: { memory: h.memory, memoryLines: h.memoryLines } }));
-vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ isAuthenticated: true, org: { _id: "o1" }, business: { _id: "b1" } }) }));
+const who = vi.hoisted(() => ({ org: "o1", business: "b1" }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ isAuthenticated: true, org: { _id: who.org }, business: { _id: who.business } }) }));
 
 const { useMemory, useMemoryTrends } = await import("./use-studio-memory");
 
@@ -55,6 +56,8 @@ async function mount(qc: QueryClient, from: string, to: string) {
   };
 }
 afterEach(() => {
+  who.org = "o1";
+  who.business = "b1";
   act(() => root.unmount());
   h.memory.mockReset();
   h.memoryLines.mockReset();
@@ -99,5 +102,23 @@ describe("the Learned page reads", () => {
     h.memory.mockResolvedValue(read(trendsFor(5)));
     await mount(new QueryClient(), "2026-11-01", "2026-11-28");
     expect(h.memory).toHaveBeenCalledWith({ from: "2026-11-01", to: "2026-11-28", limit: 1 });
+  });
+
+  it("★another business's tiles are never kept while this one's load: the placeholder is for the same org and business only", async () => {
+    let release: (v: unknown) => void = () => {};
+    h.memory.mockImplementation(async (q?: { from?: string }) => {
+      if (!q?.from) return read(trendsFor(1));
+      if (who.business === "b1") return read(trendsFor(11));
+      return new Promise((r) => (release = r));
+    });
+    const qc = new QueryClient();
+    const rerender = await mount(qc, "2026-11-01", "2026-11-28");
+    expect((seen.trends as MemoryTrends).approvedPosts).toBe(11);
+    who.business = "b2";
+    await rerender("2026-11-01", "2026-11-28");
+    expect(seen.trends).toBeUndefined();
+    await act(async () => release(read(trendsFor(5))));
+    await flush();
+    expect((seen.trends as MemoryTrends).approvedPosts).toBe(5);
   });
 });

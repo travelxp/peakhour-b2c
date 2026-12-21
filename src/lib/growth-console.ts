@@ -272,22 +272,22 @@ export function campaignsCsv(rows: readonly CampaignRow[], metric: ChannelsRespo
 
 // -- What's working ----------------------------------------------------------------------------------------
 
-/** The apps that report orders after only a view, by the name a merchant knows, keyed by the provider the business connects them as. */
-const VIEW_REPORTING: ReadonlyArray<readonly [provider: string, name: string]> = [["instagram", "Instagram"], ["facebook", "Facebook"], ["linkedin", "LinkedIn"]];
+/** The apps that report orders after only a view, by the name a merchant knows, keyed by the AD platform their ads run through (Instagram and Facebook ads are one Meta account). */
+const VIEW_REPORTING: ReadonlyArray<readonly [platform: string, names: readonly string[]]> = [["meta", ["Instagram", "Facebook"]], ["linkedin", ["LinkedIn"]]];
 
 /**
- * The words under "Orders after seeing an ad: Not counted". It names the apps THIS business has connected that report such orders; with none known (the list is still loading, failed, or
- * holds none of them) it says the general thing and names nobody, never an app the business does not use.
+ * The words under "Orders after seeing an ad: Not counted". It names the apps whose ADS this business has connected or runs (`adPlatforms`: the ad platforms that are not "not connected"),
+ * never the organic pages it posts to. With none known (the read is loading or failed, or none of them runs ads) it says the general thing and names nobody.
  */
-export function viewOnlySource(connected?: ReadonlySet<string>): string {
-  const names = VIEW_REPORTING.filter(([provider]) => connected?.has(provider)).map(([, name]) => name);
+export function viewOnlySource(adPlatforms?: ReadonlySet<string>): string {
+  const names = VIEW_REPORTING.filter(([platform]) => adPlatforms?.has(platform)).flatMap(([, n]) => n);
   if (names.length === 0) return "Some channels also report orders after only a view; we count clicks only";
   const list = names.length === 1 ? names[0]! : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
   return `${list} also ${names.length === 1 ? "reports" : "report"} orders after only a view; we count clicks only`;
 }
 
 /** The five tiles of What's working: Sales, Orders, Return, Cost per order, and the view-only orders we do not count (never a 0). */
-export function workingTiles(home: HomeResponse, compareVs: string, windowWords: string, connected?: ReadonlySet<string>): TileProps[] {
+export function workingTiles(home: HomeResponse, compareVs: string, windowWords: string, adPlatforms?: ReadonlySet<string>): TileProps[] {
   const [sales, , ret, cost] = homeTiles(home, compareVs, windowWords);
   const unit = unitFor(home.outcome.kind);
   const outcomes = kpiOf(home, "outcomes");
@@ -299,7 +299,7 @@ export function workingTiles(home: HomeResponse, compareVs: string, windowWords:
   const viewOnly: TileProps = {
     label: `${unit.many.charAt(0).toUpperCase()}${unit.many.slice(1)} after seeing an ad`,
     na: "Not counted",
-    source: viewOnlySource(connected),
+    source: viewOnlySource(adPlatforms),
   };
   return [sales, orders, ret, cost, viewOnly];
 }

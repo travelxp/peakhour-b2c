@@ -958,6 +958,8 @@ export const growthV2Api = {
     if (opts.limit) q.set("limit", String(opts.limit));
     return api.get<DecisionsResponse>(`${BASE}/decisions?${q.toString()}`);
   },
+  /** One decision by id, in any state: a linked `?item=` that is not on the page being read. */
+  decision: (id: string) => api.get<{ decision: DecisionView }>(`${BASE}/decisions/${encodeURIComponent(id)}`),
   decide: (id: string, action: DecisionAction, adAccountId?: string) => {
     const url = `${BASE}/decisions/${encodeURIComponent(id)}/${action}`;
     return adAccountId ? api.post<DecideResponse>(url, { adAccountId }) : api.post<DecideResponse>(url);
@@ -1150,14 +1152,29 @@ export function useGrowthV2Decisions(queue: DecisionQueue = "open") {
   });
 }
 
-/** The three tabs' counts, from the cheapest page there is. They do not move when the person changes tab. */
+/** The decision a link names (`?item=`), by its own id; only for a well-formed id. */
+export function useGrowthV2Decision(id: string | null) {
+  const { business } = useAuth();
+  const valid = id !== null && /^[a-f0-9]{24}$/i.test(id);
+  return useQuery({
+    queryKey: key(business?._id, "decision", id),
+    queryFn: async () => (await growthV2Api.decision(id!)).decision,
+    enabled: !!business?._id && valid,
+    staleTime: 15_000,
+    retry: false,
+  });
+}
+
+/**
+ * ONE number for the readers that need one (the Do next line, What changed): the `open` queue's count, the same set the Do next rows are made from. The Decisions screen's four tab
+ * counts do NOT come from here: they are read with the tab's own page (`counts` of that read), so they are never a second request that can disagree with it.
+ */
 export function useGrowthV2DecisionCounts() {
   const { business } = useAuth();
   return useQuery<V2Result<DecisionsResponse["counts"]>>({
     queryKey: key(business?._id, "decision-counts"),
     queryFn: async () => {
-      // `not_now` is the cheapest of the four tab queues (no changes waiting for review ride it), and a tab queue is the one that carries every tab's count.
-      const r = await loadOrPreview(() => growthV2Api.decisions("not_now", { limit: 1 }), async () => (await fixtures()).previewDecisions("not_now"));
+      const r = await loadOrPreview(() => growthV2Api.decisions("open", { limit: 1 }), async () => (await fixtures()).previewDecisions("open"));
       return { data: r.data.counts, preview: r.preview, ...(r.row !== undefined ? { row: r.row } : {}) };
     },
     enabled: !!business?._id,

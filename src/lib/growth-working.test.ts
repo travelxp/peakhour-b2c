@@ -4,7 +4,7 @@ import { billedBy, weeklyOutcomePoints, workingTiles } from "./growth-console";
 const dl = vi.hoisted(() => ({ downloadText: vi.fn() }));
 vi.mock("@/lib/download", () => dl);
 
-import { downloadWorkingCsv, testChannel, testVersion, workingCsv } from "./growth-working";
+import { csvWindow, downloadWorkingCsv, testChannel, testVersion, workingCsv } from "./growth-working";
 
 const unit = { one: "order", many: "orders" };
 
@@ -59,13 +59,15 @@ describe("the tile that says why view-only orders are not counted", () => {
     expect(tile().na).toBe("Not counted");
     expect(tile().value).toBeUndefined();
   });
-  it("★names only the apps this business has connected", () => {
-    expect(tile(new Set(["instagram", "facebook", "linkedin", "x"])).source).toBe("Instagram, Facebook and LinkedIn also report orders after only a view; we count clicks only");
-    expect(tile(new Set(["instagram", "facebook"])).source).toBe("Instagram and Facebook also report orders after only a view; we count clicks only");
+  it("★names only the apps whose ads this business runs (a Meta ad account is Instagram and Facebook)", () => {
+    expect(tile(new Set(["meta", "linkedin", "x"])).source).toBe("Instagram, Facebook and LinkedIn also report orders after only a view; we count clicks only");
+    expect(tile(new Set(["meta"])).source).toBe("Instagram and Facebook also report orders after only a view; we count clicks only");
     expect(tile(new Set(["linkedin"])).source).toBe("LinkedIn also reports orders after only a view; we count clicks only");
     expect(tile(new Set(["linkedin"])).source).not.toContain("Instagram");
+    // organic pages are not ad platforms: a store that only posts to Instagram and Facebook runs no ads there
+    expect(tile(new Set(["instagram", "facebook"])).source).toBe("Some channels also report orders after only a view; we count clicks only");
   });
-  it("★names nobody when no such app is connected or the list is not known: the general words", () => {
+  it("★names nobody when no such ad platform is connected or the list is not known: the general words", () => {
     const general = "Some channels also report orders after only a view; we count clicks only";
     expect(tile().source).toBe(general);
     expect(tile(new Set()).source).toBe(general);
@@ -108,12 +110,13 @@ describe("Download CSV", () => {
     }) as unknown as LearningResponse;
 
   it("★is the weekly line with its prior, the tests with their versions, the patterns and the heatmap; an absent figure is an empty cell", () => {
-    const csv = workingCsv({ home: home(), learning: learning(), unit, windowFrom: "2026-10-27", windowTo: "2026-11-23" });
+    const csv = workingCsv({ home: home(), learning: learning(), unit });
     const lines = csv.split("\n");
     expect(lines[0]).toBe("Window,2026-10-27 to 2026-11-23");
-    expect(lines[2]).toBe("Week starting,orders from ads,Prior");
-    expect(lines[3]).toMatch(/^\d{4}-\d{2}-\d{2},10,8$/);
-    expect(lines[4]).toMatch(/^\d{4}-\d{2}-\d{2},12,$/);
+    expect(lines[1]).toMatch(/^Weeks shown,\d{4}-\d{2}-\d{2} to 2026-11-23$/);
+    expect(lines[3]).toBe("Week starting,orders from ads,Prior");
+    expect(lines[4]).toMatch(/^\d{4}-\d{2}-\d{2},10,8$/);
+    expect(lines[5]).toMatch(/^\d{4}-\d{2}-\d{2},12,$/);
     expect(csv).toContain("Hamper video vs photo carousel,Instagram and Facebook,Video,38 orders,\"Photo, carousel\",21 orders,,winner");
     expect(csv).toContain("Ads held out of some areas,,,,,,");
     expect(csv).toContain("\"Hands, first 2 seconds\",video,Your ads,4.2,398,38");
@@ -122,10 +125,33 @@ describe("Download CSV", () => {
   it("with compare off there is no Prior column, and with no learning only the weekly line is saved", () => {
     const h = home();
     delete (h.kpis[0] as { priorSpark?: unknown }).priorSpark;
-    const csv = workingCsv({ home: h, learning: undefined, unit, windowFrom: "a", windowTo: "b" });
+    const csv = workingCsv({ home: h, learning: undefined, unit });
     expect(csv).toContain("Week starting,orders from ads\n");
     expect(csv).not.toContain("Prior");
     expect(csv).not.toContain("Test,");
+  });
+});
+
+describe("the CSV's window and its cells", () => {
+  it("★the window row and the file name are the window the api answered (whole months on a month view), not the picker's", () => {
+    const h = home({ window: { key: "month", from: "2026-10-01", to: "2026-11-01", days: 31, compare: "last_period" } });
+    expect(csvWindow(h)).toEqual({ from: "2026-10-01", to: "2026-10-31" });
+    expect(workingCsv({ home: h, learning: undefined, unit }).split("\n")[0]).toBe("Window,2026-10-01 to 2026-10-31");
+  });
+  it("★a text cell that starts like a formula is saved as text; numbers and plain text are untouched", () => {
+    const l = {
+      experiments: [{ ...experiments()[0]!, title: "=HYPERLINK(\"http://x\")" }, { ...experiments()[0]!, title: "+1 and -2" }, { ...experiments()[0]!, title: "@sum" }, { ...experiments()[0]!, title: "-5% test" }],
+      creativePatterns: [{ key: "k", label: "Plain label", hookFormat: "video", source: "yours", liftPer1k: { value: -4.2 }, costPerOutcome: { value: 398 }, n: { value: 38 } }],
+      benchmarks: [],
+      heatmap: { rows: [], columns: [], cells: [] },
+      basis: { experiments: "", creativePatterns: "", benchmarks: "", heatmap: "" },
+    } as unknown as LearningResponse;
+    const csv = workingCsv({ home: home(), learning: l, unit });
+    expect(csv).toContain("\"'=HYPERLINK(\"\"http://x\"\")\"");
+    expect(csv).toContain("'+1 and -2,");
+    expect(csv).toContain("'@sum,");
+    expect(csv).toContain("'-5% test,");
+    expect(csv).toContain("Plain label,video,Your ads,-4.2,398,38");
   });
 });
 
@@ -141,7 +167,7 @@ describe("who bills the ad spend", () => {
 
 describe("saving the CSV", () => {
   it("★goes through the shared download helper, with a byte-order mark first and the window in the name", () => {
-    downloadWorkingCsv("Window,a to b\n", "2026-10-27", "2026-11-23");
+    downloadWorkingCsv("Window,a to b\n", { from: "2026-10-27", to: "2026-11-23" });
     expect(dl.downloadText).toHaveBeenCalledWith("\uFEFFWindow,a to b\n", "whats-working-2026-10-27-to-2026-11-23.csv", "text/csv;charset=utf-8");
   });
 });

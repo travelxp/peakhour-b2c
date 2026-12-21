@@ -31,13 +31,24 @@ export function testVersion(e: Pick<Experiment, "test">, side: "a" | "b", unit: 
   return { name: v.label, figure: `${formatCount(n)} ${t.measure === "clicks" ? (n === 1 ? "click" : "clicks") : n === 1 ? unit.one : unit.many}`, won: side === "a" };
 }
 
+/**
+ * One CSV cell. A TEXT cell that starts with =, +, - or @ (or a tab or return) would be run as a formula by a spreadsheet (a test or pattern name is the merchant's or the
+ * model's words), so it is prefixed with an apostrophe and shows as text. A number is a number: a negative one stays unmarked.
+ */
 const cell = (v: string | number | null | undefined): string => {
   if (v === null || v === undefined) return "";
-  const s = String(v);
+  const s = typeof v === "string" && /^[=+\-@\t\r]/.test(v) ? `'${v}` : String(v);
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
 const line = (cells: Array<string | number | null | undefined>) => cells.map(cell).join(",");
+
+/** The days the home read covers, both inclusive (`home.window.to` is exclusive): the same words the file's window row and its name use. */
+export function csvWindow(home: Pick<HomeResponse, "window">): { from: string; to: string } {
+  const from = home.window.from.slice(0, 10);
+  const end = Date.parse(`${home.window.to.slice(0, 10)}T00:00:00.000Z`);
+  return { from, to: Number.isNaN(end) ? home.window.to.slice(0, 10) : new Date(end - 86_400_000).toISOString().slice(0, 10) };
+}
 
 /**
  * What "Download CSV" saves on What's working: the weekly line (with the prior line when compare is on), the tests, and what ads have in common, as
@@ -48,15 +59,17 @@ export function workingCsv(args: {
   home: HomeResponse;
   learning: LearningResponse | undefined;
   unit: { one: string; many: string };
-  windowFrom: string;
-  windowTo: string;
 }): string {
   const { home, learning, unit } = args;
   const unitMany = unit.many;
   const out: string[] = [];
   const points = weeklyOutcomePoints(home);
   const hasPrior = points.some((p) => p.prior !== undefined);
-  out.push(line(["Window", `${args.windowFrom} to ${args.windowTo}`]));
+  // The window row and the file name are the window the api answered (`home.window`, whole months for the ads figures on a month view), not the one the picker shows;
+  // the weekly table is its own eight weeks ending where that window ends, so it says its own range.
+  const w = csvWindow(home);
+  out.push(line(["Window", `${w.from} to ${w.to}`]));
+  if (points.length > 0) out.push(line(["Weeks shown", `${points[0]!.date} to ${w.to}`]));
   out.push("");
   out.push(line(["Week starting", `${unitMany} from ads`, ...(hasPrior ? ["Prior"] : [])]));
   for (const p of points) out.push(line([p.date, p.value, ...(hasPrior ? [p.prior] : [])]));
@@ -83,6 +96,6 @@ export function workingCsv(args: {
  * Saves the CSV through the shared download helper (the anchor is in the page for the click and the object URL is released after a delay, so a slow browser still starts the download).
  * A byte-order mark leads the file so Excel reads the rupee sign and accents as UTF-8, not as its legacy code page.
  */
-export function downloadWorkingCsv(csv: string, windowFrom: string, windowTo: string): void {
-  downloadText(`\uFEFF${csv}`, `whats-working-${windowFrom}-to-${windowTo}.csv`, "text/csv;charset=utf-8");
+export function downloadWorkingCsv(csv: string, window: { from: string; to: string }): void {
+  downloadText(`\uFEFF${csv}`, `whats-working-${window.from}-to-${window.to}.csv`, "text/csv;charset=utf-8");
 }

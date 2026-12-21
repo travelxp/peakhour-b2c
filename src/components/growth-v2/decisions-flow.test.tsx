@@ -16,6 +16,8 @@ const h = vi.hoisted(() => ({
   get: vi.fn<(path: string) => Promise<unknown>>(),
   post: vi.fn<(path: string, body?: unknown) => Promise<unknown>>(),
   toast: vi.fn<(msg: string) => void>(),
+  search: "",
+  decisionById: {} as Record<string, unknown>,
 }));
 vi.mock("@/lib/api", async (orig) => ({ ...(await orig<typeof import("@/lib/api")>()), api: { get: h.get, post: h.post } }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "biz-1", name: "Acme Tea" } }) }));
@@ -27,7 +29,7 @@ vi.mock("next/link", () => ({
     </a>
   ),
 }));
-vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard/growth/decisions", useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), useSearchParams: () => new URLSearchParams() }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard/growth/decisions", useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), useSearchParams: () => new URLSearchParams(h.search) }));
 
 const { ApiError } = await import("@/lib/api");
 const { DecisionsScreen } = await import("./decisions-screen");
@@ -76,6 +78,11 @@ function serve() {
   h.get.mockImplementation(async (path: string) => {
     if (path.includes("rate-card")) return { useCases: [] };
     if (path.includes("/rules")) throw new ApiError("NOT_FOUND", "no rules", 404);
+    const one = /\/decisions\/([a-f0-9]{24})$/.exec(path)?.[1];
+    if (one) {
+      if (!h.decisionById[one]) throw new ApiError("NOT_FOUND", "no such decision", 404);
+      return { decision: h.decisionById[one] };
+    }
     const q = (/status=(\w+)/.exec(path)?.[1] ?? "open") as DecisionQueue;
     // The four tabs read their own queues; these specs plan the older two-way split, so Waiting on you is the open route and Done by Peakhour the done one.
     const r = routes[q] ?? routes[q === "waiting" || q === "not_now" ? "open" : q === "by_peakhour" ? "done" : q];
@@ -125,6 +132,8 @@ beforeEach(() => {
   h.post.mockReset();
   h.toast.mockReset();
   routes = {};
+  h.search = "";
+  h.decisionById = {};
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -399,6 +408,33 @@ describe("the four tabs and More filters (GROWTHW)", () => {
     await click(/^Blocked/);
     expect(text()).toContain("Nothing is blocked");
     expect(text()).not.toContain("matches the filters");
+  });
+
+  it("★a link to a held decision opens Not now, with that decision selected, not Waiting on you", async () => {
+    const held = decision({ id: "0123456789abcdef01234567", title: "Parked hampers raise", status: "held", decidedBy: { via: "inapp", at: ago(5) } });
+    h.decisionById[held.id] = held;
+    h.search = `item=${held.id}`;
+    routes.open = page("open", [decision({ title: "Something waiting" })]);
+    routes.not_now = page("not_now", [decision({ title: "Another parked one", status: "held" }), held]);
+    serve();
+    await mount();
+    expect(h.get.mock.calls.some((c) => c[0].includes("status=not_now"))).toBe(true);
+    const pressed = [...document.body.querySelectorAll('[role="toolbar"] button[aria-pressed="true"]')].map((b) => b.textContent?.replace(/\d+$/, ""));
+    expect(pressed).toEqual(["Not now"]);
+    expect(document.body.querySelector('[aria-current="true"]')?.textContent).toContain("Parked hampers raise");
+  });
+
+  it("?tab= is taken as it is, and a linked decision outside the rows read is fetched and drawn", async () => {
+    const old = decision({ id: "0123456789abcdef01234568", title: "An old one on another page", status: "held", decidedBy: { via: "inapp", at: ago(5) } });
+    h.decisionById[old.id] = old;
+    h.search = `tab=not_now&item=${old.id}`;
+    routes.open = page("open", [decision()]);
+    routes.not_now = page("not_now", [decision({ title: "A recent parked one", status: "held" })]);
+    serve();
+    await mount();
+    expect(h.get.mock.calls.some((c) => /decisions\/0123456789abcdef01234568$/.test(c[0]))).toBe(true);
+    expect(text()).toContain("An old one on another page");
+    expect(text()).toContain("A recent parked one");
   });
 
   it("★More filters narrows the list by channel and says when nothing matches, without hiding the rest for good", async () => {

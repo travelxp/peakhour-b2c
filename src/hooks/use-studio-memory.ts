@@ -1,6 +1,6 @@
 "use client";
 
-import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { creativeApi, type MemoryPage, type MemoryTrends } from "@/lib/api/creative";
 import { useAuth } from "@/providers/auth-provider";
 
@@ -35,7 +35,8 @@ export function useMemoryTrends(window: { from: string; to: string }) {
   return useQuery<MemoryTrends>({
     queryKey: [MEMORY_TRENDS_KEY, org?._id ?? null, business?._id ?? null, window.from, window.to],
     queryFn: async () => (await creativeApi.memory({ from: window.from, to: window.to, limit: 1 })).trends,
-    placeholderData: keepPreviousData,
+    // The last window's tiles stay while the next loads, but only for the SAME org and business: another business's figures are never shown under this one's name.
+    placeholderData: (previous, previousQuery) => (previousQuery?.queryKey[1] === (org?._id ?? null) && previousQuery?.queryKey[2] === (business?._id ?? null) ? previous : undefined),
     enabled: isAuthenticated && !!org?._id && !!business?._id,
     staleTime: 30_000,
     retry: false,

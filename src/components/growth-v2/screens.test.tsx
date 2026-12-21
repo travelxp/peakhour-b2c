@@ -10,6 +10,7 @@ import { QueryBoundary } from "./query-boundary";
 import { GoalsBody } from "./goals-screen";
 import { KIND_LABEL, STATUS_LABEL } from "@/lib/growth-v2-decisions";
 import { Inbox } from "./decisions-screen";
+import { LearningBlocks } from "./working-screen";
 import { DecisionCard } from "./decision-card";
 
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "biz-1" } }) }));
@@ -564,5 +565,25 @@ describe("PL-3: no merchant-visible \"mandate\"", () => {
     for (const [name, out] of Object.entries(pages)) expect(visibleText(out), name).not.toMatch(/mandate/i);
     // the words a decision's kind and status are shown in
     expect([...Object.values(KIND_LABEL), ...Object.values(STATUS_LABEL)].filter((w) => /mandate/i.test(w))).toEqual([]);
+  });
+});
+
+describe("What's working: the Tests table", () => {
+  it("★keeps its Started column beside Version A and Version B", () => {
+    const result = {
+      preview: false,
+      data: {
+        experiments: [{ id: "e2", title: "Ads held out of some areas", status: "running", startedAt: "2026-11-01T00:00:00Z", lift: { absent: "no_holdout_reading_yet" }, kind: "holdout" }],
+        creativePatterns: [],
+        benchmarks: [],
+        heatmap: { rows: [], columns: [], cells: [] },
+        basis: { experiments: "", creativePatterns: "", benchmarks: "", heatmap: "" },
+      },
+    };
+    const out = html(withClient(<LearningBlocks result={result as never} currency="INR" unitPlural="orders" unitObj={{ one: "order", many: "orders" }} />));
+    const heads = [...out.matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)].map((m) => m[1]!.replace(/<[^>]+>/g, "").trim());
+    expect(heads).toEqual(expect.arrayContaining(["Test", "Channel", "Version A", "Version B", "Started", "Result"]));
+    expect(heads.indexOf("Started")).toBe(heads.indexOf("Version B") + 1);
+    expect(out).toContain("Nov");
   });
 });

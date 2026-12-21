@@ -93,7 +93,7 @@ export function GrowthDoNext({ doNext, homeStatus }: { doNext: DoNextItem[] | un
 
 function useDoNextSummary() {
   const counts = useGrowthV2DecisionCounts();
-  const n = counts.data?.data.waiting ?? counts.data?.data.open;
+  const n = counts.data?.data.open;
   const summary = (
     <>
       {n === undefined ? "Decisions" : `${n} ${n === 1 ? "decision" : "decisions"}`} ·{" "}
