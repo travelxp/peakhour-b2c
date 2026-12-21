@@ -4,11 +4,11 @@ import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const h = vi.hoisted(() => ({ puts: [] as unknown[], putResult: undefined as unknown, holidayReads: 0, after: null as null | (() => unknown), holidays: (() => ({ events: [] })) as () => unknown, streamBodies: [] as unknown[], streamFail: null as string | null, toasts: [] as string[] }));
+const h = vi.hoisted(() => ({ puts: [] as unknown[], putResult: undefined as unknown, holidayReads: 0, after: null as null | (() => unknown), holidays: (() => ({ events: [] })) as () => unknown, streamBodies: [] as unknown[], streamFail: null as string | null, toasts: [] as string[], lock: null as string | null, orgFail: false, failReadAfterPut: false }));
 vi.mock("sonner", () => ({ toast: { error: (m: string) => h.toasts.push(m), success: (m: string) => h.toasts.push(`ok: ${m}`), warning: (m: string) => h.toasts.push(`warn: ${m}`) } }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard/content/plan/holidays", useRouter: () => ({ replace: () => undefined }), useSearchParams: () => new URLSearchParams() }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...r }: { href: string; children: React.ReactNode }) => <a href={href} {...r}>{children}</a> }));
-vi.mock("@/hooks/use-role-abilities", () => ({ useRoleNote: () => null }));
+vi.mock("@/hooks/use-role-abilities", () => ({ useRoleNote: () => h.lock }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "o" }, business: { _id: "b" } }) }));
 vi.mock("@/components/dashboard/action-cost", () => ({ ActionCostShort: ({ prefix = "" }: { prefix?: string }) => <>{prefix}40 Peaks</>, ActionCost: () => null }));
 vi.mock("@/components/console/tabs-strip", () => ({ TabsStrip: () => <nav aria-label="Plan sections" /> }));
@@ -22,11 +22,12 @@ vi.mock("@/lib/api", async (orig) => {
       get: async (path: string) => {
         if (path.startsWith("/v1/content/plan/holidays")) { h.holidayReads++; return h.holidays(); }
         if (path.startsWith("/v1/dashboard/org")) {
+          if (h.orgFail) throw new Error("down");
           return { taxonomy: { seasonalEvents: [{ name: "Christmas", month: 12, relevance: "hamper orders must ship early", dates: { [year]: `${year}-12-25` } }, { name: "New Year", month: 1, dates: { [year]: `${year}-01-01` } }, { name: "Eid", month: 4, status: "tentative", dates: { [year]: `${year}-04-10` } }, { name: "Onam", month: 8, dates: { [year]: `${year}-08-26` } }, { name: "Boyne", month: 7, region: "IE-NI", dates: { [year]: `${year}-07-12` } }] } };
         }
         throw new Error(`no route ${path}`);
       },
-      put: async (_p: string, body: unknown) => { h.puts.push(body); return h.putResult; },
+      put: async (_p: string, body: unknown) => { h.puts.push(body); if (h.failReadAfterPut) h.orgFail = true; return h.putResult; },
       streamPost: async (_p: string, body: unknown) => {
         h.streamBodies.push(body);
         if (h.streamFail) throw new Error(h.streamFail);
@@ -53,6 +54,9 @@ beforeEach(() => {
   h.putResult = undefined;
   h.holidayReads = 0;
   h.toasts = [];
+  h.lock = null;
+  h.orgFail = false;
+  h.failReadAfterPut = false;
   h.holidays = () => ({ events: [{ key: "Christmas|12", date: "x", ideaCount: 2, firstIdeaId: "abc123" }, { key: "New Year|1", date: "x", ideaCount: 0, firstIdeaId: null }] });
 });
 afterEach(() => {
@@ -68,7 +72,7 @@ async function mount() {
 const press = async (el: Element | null) => { await act(async () => { (el as HTMLElement).click(); }); await act(async () => { await new Promise((r) => setTimeout(r, 20)); }); };
 const button = (text: string) => [...container.querySelectorAll("button")].find((b) => b.textContent?.includes(text)) ?? null;
 const confirmBtn = () => container.querySelector("[data-testid='get-ideas-confirm']");
-const rowOf = (name: string) => [...container.querySelectorAll("h3")].find((e) => e.textContent === name)?.closest("div.rounded-lg") as HTMLElement;
+const rowOf = (name: string) => [...container.querySelectorAll("h3")].find((e) => e.textContent === name)?.closest("[data-holiday-row]") as HTMLElement;
 
 describe("Content > Plan > Holidays: ideas per date", () => {
   it("a date with ideas says how many and opens the best one; a date without says No idea yet and offers Get ideas", async () => {
@@ -214,7 +218,7 @@ describe("Content > Plan > Holidays: ideas per date", () => {
     expect(document.activeElement).toBe(rowOf("Christmas").querySelector("a"));
   });
 
-  it("with no idea link either, focus falls to the row's menu button", async () => {
+  it("with no idea link either, focus falls to the row's Edit button", async () => {
     h.holidays = () => ({ events: [{ key: "New Year|1", date: "x", ideaCount: 0, firstIdeaId: null, canGetIdeas: true }] });
     h.after = () => ({ events: [{ key: "New Year|1", date: "x", ideaCount: 0, firstIdeaId: null, canGetIdeas: false }] });
     await mount();
@@ -222,13 +226,13 @@ describe("Content > Plan > Holidays: ideas per date", () => {
     await press(confirmBtn());
     await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
     await press(button("Done"));
-    expect(document.activeElement).toBe(rowOf("New Year").querySelector("button[aria-label='Actions for New Year']"));
+    expect(document.activeElement).toBe(rowOf("New Year").querySelector("button[aria-label='Edit New Year']"));
   });
 
   it("narrow screens: the row and its actions wrap instead of overflowing", async () => {
     await mount();
     const row = rowOf("Christmas");
-    expect(row.className).toContain("flex-wrap");
+    expect(row.firstElementChild?.className).toContain("flex-wrap");
     expect(row.querySelector("button[aria-label='Get more ideas for Christmas']")?.parentElement?.className).toContain("flex-wrap");
   });
 
@@ -279,21 +283,17 @@ describe("Content > Plan > Holidays: ideas per date", () => {
     expect(planKeys.holidays).toEqual(["pipeline-ideas", "plan", "holidays"]);
   });
 
-  /** Radix opens a menu on pointerdown; jsdom has no PointerEvent, so a MouseEvent of that name does it. */
-  async function editRow(name: string, newName: string) {
-    const trigger = container.querySelector(`button[aria-label='Actions for ${name}']`) as HTMLElement;
-    await act(async () => { trigger.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0, ctrlKey: false })); });
-    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
-    const edit = [...document.querySelectorAll("[role='menuitem']")].find((e) => e.textContent?.includes("Edit")) as HTMLElement;
-    await act(async () => { edit.click(); });
-    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
-    const input = document.getElementById("event-name") as HTMLInputElement;
+  const panel = () => container.querySelector("section[aria-label^='Edit']") as HTMLElement | null;
+  const typeInto = async (input: HTMLInputElement, value: string) => {
     await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, newName);
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    const save = [...document.querySelectorAll("button[type='submit']")].find((b) => b.textContent === "Save") as HTMLElement;
-    await act(async () => { save.click(); });
+  };
+  async function editRow(name: string, newName: string) {
+    await press(container.querySelector(`button[aria-label='Edit ${name}']`));
+    await typeInto(panel()!.querySelector("input") as HTMLInputElement, newName);
+    await press([...panel()!.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Save")) ?? null);
     await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
   }
 
@@ -335,5 +335,129 @@ describe("Content > Plan > Holidays: ideas per date", () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
     expect(rowOf("New Year").querySelector("a")?.getAttribute("href")).toBe("/dashboard/strategist/late");
     expect(document.activeElement).toBe(rowOf("New Year").querySelector("button[aria-label='Get more ideas for New Year']"));
+  });
+});
+
+describe("Content > Plan > Holidays: the one question, is each day covered", () => {
+  const panel = () => container.querySelector("section[aria-label^='Edit']") as HTMLElement | null;
+  const typeInto = async (input: HTMLInputElement, value: string) => {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+
+  it("says how many of the next four holidays have no idea, and names the first", async () => {
+    await mount();
+    expect(container.textContent).toMatch(/Nothing is planned for 2 of the next 4 holidays/);
+  });
+
+  it("never says it when the idea counts could not be read", async () => {
+    h.holidays = () => { throw new Error("down"); };
+    await mount();
+    expect(container.textContent).not.toContain("Nothing is planned for");
+  });
+
+  it("a date that is not sure shows Date not sure and The date is sure, which saves it without a status", async () => {
+    await mount();
+    const eid = rowOf("Eid");
+    expect(eid.textContent).toContain("Date not sure");
+    expect(eid.textContent).toContain("No ideas are made until you say the date is sure");
+    await press(button("The date is sure"));
+    const body = h.puts[0] as { taxonomy: { seasonalEvents: Array<{ name: string; status?: string }> } };
+    expect(body.taxonomy.seasonalEvents.find((e) => e.name === "Eid")).not.toHaveProperty("status");
+    // nothing else changed
+    expect(body.taxonomy.seasonalEvents).toHaveLength(5);
+  });
+
+  it("the edit panel does not exist until Edit is pressed, and Cancel closes it with focus back on Edit", async () => {
+    await mount();
+    expect(panel()).toBeNull();
+    const edit = container.querySelector("button[aria-label='Edit Onam']") as HTMLElement;
+    edit.focus();
+    await press(edit);
+    expect(panel()).not.toBeNull();
+    await press([...panel()!.querySelectorAll("button")].find((b) => b.textContent === "Cancel") ?? null);
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(edit);
+  });
+
+  it("two dates for one year block the save and say so", async () => {
+    await mount();
+    await press(container.querySelector("button[aria-label='Edit Onam']"));
+    await press([...panel()!.querySelectorAll("button")].find((b) => b.textContent === "Add another year") ?? null);
+    const dates = [...panel()!.querySelectorAll("input[type='date']")] as HTMLInputElement[];
+    const first = dates[0].value.slice(0, 4);
+    await typeInto(dates[1], `${first}-09-01`);
+    expect(panel()!.textContent).toContain(`${first} is in the list twice. Keep one date for each year, then save.`);
+    expect(([...panel()!.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Save")) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("Remove asks first; Keep it leaves the list alone, Remove sends the list without it", async () => {
+    await mount();
+    await press(container.querySelector("button[aria-label='Edit Onam']"));
+    await press([...panel()!.querySelectorAll("button")].find((b) => b.textContent === "Remove") ?? null);
+    expect(panel()!.textContent).toContain("Remove Onam?");
+    expect(panel()!.textContent).toContain("Ideas you already have stay");
+    await press([...panel()!.querySelectorAll("button")].find((b) => b.textContent === "Keep it") ?? null);
+    expect(h.puts).toHaveLength(0);
+    await press([...panel()!.querySelectorAll("button")].find((b) => b.textContent === "Remove") ?? null);
+    const confirm = [...panel()!.querySelectorAll("button")].filter((b) => b.textContent === "Remove");
+    await press(confirm[0]);
+    const body = h.puts[0] as { taxonomy: { seasonalEvents: Array<{ name: string }> } };
+    expect(body.taxonomy.seasonalEvents.map((e) => e.name)).not.toContain("Onam");
+    expect(body.taxonomy.seasonalEvents).toHaveLength(4);
+  });
+
+  it("a save the api refuses keeps the panel open with the words still in it", async () => {
+    await mount();
+    await press(container.querySelector("button[aria-label='Edit Onam']"));
+    await typeInto(panel()!.querySelector("input") as HTMLInputElement, "Onam day");
+    const real = h.putResult;
+    h.putResult = undefined;
+    const lib = await import("@/lib/api");
+    const api = lib.api as unknown as { put: (p: string, b: unknown) => Promise<unknown> };
+    const orig = api.put;
+    api.put = async () => { throw new lib.ApiError("CONFLICT", "Saved by someone else. Open the list again.", 409); };
+    await press([...panel()!.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Save")) ?? null);
+    api.put = orig;
+    h.putResult = real;
+    expect(panel()).not.toBeNull();
+    expect((panel()!.querySelector("input") as HTMLInputElement).value).toBe("Onam day");
+    expect(panel()!.textContent).toContain("Saved by someone else");
+  });
+
+  it("a person who can look but not change sees why, and Add a date and Edit are off", async () => {
+    h.lock = "Only editors can do this.";
+    await mount();
+    expect(container.textContent).toContain("You can look, not change.");
+    expect((button("Add a date") as HTMLButtonElement).disabled).toBe(true);
+    expect((container.querySelector("button[aria-label='Edit Onam']") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("a list that failed to load is an error with Try again, and Add a date is off so a save can never erase the list", async () => {
+    h.orgFail = true;
+    await mount();
+    expect(container.textContent).toContain("Couldn't load your dates");
+    expect(button("Try again")).not.toBeNull();
+    expect((button("Add a date") as HTMLButtonElement).disabled).toBe(true);
+    expect(h.puts).toHaveLength(0);
+  });
+
+  it("a save that went through is a success even if reading the list back fails", async () => {
+    await mount();
+    h.failReadAfterPut = true;
+    await press(button("The date is sure"));
+    expect(h.toasts).toContain("ok: Eid is on: ideas can be made for it");
+    expect(h.toasts.some((t) => t.startsWith("Save failed"))).toBe(false);
+  });
+
+  it("closing the panel after the opener row moved puts focus on the first list, not on the page", async () => {
+    await mount();
+    await press(container.querySelector("button[aria-label='Edit Onam']"));
+    // the opening button leaves the page (its row is gone) before Cancel
+    (container.querySelector("button[aria-label='Edit Onam']") as HTMLElement).remove();
+    await press([...panel()!.querySelectorAll("button")].find((b) => b.textContent === "Cancel") ?? null);
+    expect(document.activeElement?.id).toBe("hol-next");
   });
 });

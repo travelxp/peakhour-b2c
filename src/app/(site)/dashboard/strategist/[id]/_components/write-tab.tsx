@@ -284,12 +284,14 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
     try {
       const r = await scoreIdea(ideaId);
       setQuality({ score: r.qualityScore, notes: r.qualityNotes });
+      // the page's Writing check card reads the saved score, so the page reads the idea again
+      onRefresh();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Couldn't score the article");
     } finally {
       setScoring(false);
     }
-  }, [ideaId, scoring]);
+  }, [ideaId, scoring, onRefresh]);
   const scoreTone = (s: number) =>
     s >= 9 ? "bg-success/15 text-success-on-tint"
       : s >= 7 ? "bg-warning/15 text-warning-on-tint"
@@ -615,14 +617,14 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
                 onClick={() => setPreview(false)}
                 className={`text-xs font-medium px-2 py-1 rounded transition-colors ${!preview ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:text-foreground"}`}
               >
-                <Pen className="mr-1 inline h-3 w-3" />Edit
+                <Pen className="mr-1 inline h-3 w-3" />Write
               </button>
               <button
                 type="button"
                 onClick={() => setPreview(true)}
                 className={`text-xs font-medium px-2 py-1 rounded transition-colors ${preview ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:text-foreground"}`}
               >
-                <Eye className="mr-1 inline h-3 w-3" />Preview
+                <Eye className="mr-1 inline h-3 w-3" />As readers see it
               </button>
             </div>
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -640,17 +642,17 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
                 type="button"
                 onClick={runScore}
                 disabled={scoring}
-                title={quality?.notes || "Score this article 0–10 against a 10-point quality rubric"}
+                title={quality?.notes || "Score the writing out of 10 and get a short note"}
                 className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
               >
                 {scoring ? <Loader2 className="size-3 animate-spin" /> : <Gauge className="size-3" />}
-                {quality ? "Re-check" : "Check quality"}
+                {quality ? "Check again" : "Check the writing"}
               </button>
             </div>
           </div>
           {quality?.notes && (
             <p className="mt-1.5 text-xs italic text-muted-foreground">
-              Editor note: {quality.notes}
+              Editor&apos;s note: {quality.notes}
             </p>
           )}
           {preview ? (
