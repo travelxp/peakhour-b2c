@@ -17,12 +17,11 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { channelName } from "@/lib/channel-catalogue";
 import { BUCKET_LABEL, KIND_LABEL, STAYS_USEFUL, bucketOf, cannotReadReason } from "@/lib/newsletter-view";
+import { KindSelect, type ContentFormat } from "./_components/kind-select";
 import { adRatingText } from "./_components/old-issues";
 import { ReadAgain } from "./_components/read-again";
 import { WhyWord } from "./_components/why-word";
 
-const FORMAT_OPTIONS = ["newsletter", "article", "advertorial", "pr"] as const;
-type ContentFormat = (typeof FORMAT_OPTIONS)[number];
 
 export interface Draft {
   _id: string;
@@ -112,43 +111,6 @@ export interface Draft {
     topRationale: string;
     breakdown: { channel: string; band: "green" | "amber" | "grey"; fitScore: number }[];
   };
-}
-
-/** Kind: the first thing a person can change on an issue. It saves at once, and reading the issue again keeps the choice. */
-export function KindSelect({ draftId, title, current, pinned }: { draftId: string; title: string; current?: ContentFormat; pinned?: boolean }) {
-  const queryClient = useQueryClient();
-  const [optimistic, setOptimistic] = useState<ContentFormat | undefined>(undefined);
-  const value = optimistic ?? current;
-  const mutation = useMutation({
-    mutationFn: (next: ContentFormat) => api.patch(`/v1/content/library/${draftId}/format`, { contentFormat: next }),
-    onMutate: (next) => setOptimistic(next),
-    onError: () => toast.error("Couldn't change the kind. Nothing was changed."),
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: ["content-library-all"] });
-      void queryClient.invalidateQueries({ queryKey: ["newsletter-issue", draftId] });
-      setOptimistic(undefined);
-    },
-  });
-  const note = pinned ? "You chose this kind. Reading the issue again keeps it." : "Changing Kind saves at once. Reading the issue again keeps your choice.";
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <div onClick={(e) => e.stopPropagation()}>
-          <Select value={value ?? ""} onValueChange={(v) => mutation.mutate(v as ContentFormat)}>
-            <SelectTrigger aria-label={`Kind of ${title}`} className={`h-7 w-36 text-xs ${value ? "" : "text-muted-foreground italic"}`}>
-              <SelectValue placeholder="Choose…" />
-            </SelectTrigger>
-            <SelectContent>
-              {FORMAT_OPTIONS.map((f) => (
-                <SelectItem key={f} value={f} className="text-xs">{KIND_LABEL[f]}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      </TooltipTrigger>
-      <TooltipContent side="top" className="max-w-xs"><p>{note}</p></TooltipContent>
-    </Tooltip>
-  );
 }
 
 const FIT_WORD = { green: "Good fit", amber: "Could work", grey: "Not a fit" } as const;

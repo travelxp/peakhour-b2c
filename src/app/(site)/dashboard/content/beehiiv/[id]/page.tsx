@@ -15,14 +15,17 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryError } from "@/components/dashboard/query-error";
 import { Tile, TileGrid } from "@/components/console/tile";
 import { EmptyState } from "@/components/console/page-states";
-import { RepurposeSheet } from "@/components/repurpose/repurpose-sheet";
+import dynamic from "next/dynamic";
 import { queryViewState } from "@/lib/query-view-state";
 import { channelName } from "@/lib/channel-catalogue";
 import { countText, openRateText, percent, STAYS_USEFUL, cannotReadReason } from "@/lib/newsletter-view";
 import { useIssueResults } from "@/lib/api/newsletter-page";
-import { KindSelect } from "../columns";
+import { KindSelect } from "../_components/kind-select";
 import { ReadAgain } from "../_components/read-again";
 import { ReuseNext } from "./_components/reuse-next";
+
+// the writing sheet is heavy and only opens on a press: its own chunk keeps this page light
+const RepurposeSheet = dynamic(() => import("@/components/repurpose/repurpose-sheet").then((m) => m.RepurposeSheet), { ssr: false });
 
 interface FullArticle {
   _id: string;
