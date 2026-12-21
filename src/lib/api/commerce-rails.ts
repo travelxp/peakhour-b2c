@@ -37,6 +37,8 @@ export interface RailArm {
   impressions: number;
   clicks: number;
   ctr: number | null;
+  /** Adds to cart per view of the shelf; null with no views. */
+  addToCartRate?: number | null;
   orders: number;
   conversion: number | null;
 }
@@ -47,7 +49,7 @@ export interface RailTest {
   splitPct: number;
   daysRunning: number;
   arms: { a: RailArm; b: RailArm };
-  result: { verdict: "b_ahead" | "a_ahead" | "not_enough_data"; label: string; note: string };
+  result: { verdict: "b_ahead" | "a_ahead" | "not_enough_data"; label: string; note: string; /** Sessions each arm needs before the api calls a result. */ minSessionsPerArm?: number };
 }
 
 export interface RailRow {
@@ -73,12 +75,29 @@ export interface RailSuggestion {
   rail?: { zoneId: string; title: string; status: { kind: RailStatusKind; label: string; tone: RailTone; published: boolean } };
 }
 
+/** The four tiles, for all rails at once (the api counts an order and a product line once however many rails it is credited to). */
+export interface RailTotals {
+  days: number;
+  clicks: number;
+  previousClicks: number;
+  /** Null when the read was cut short: never a short count passed off as the total. */
+  orders: number | null;
+  /** Null when an order had no price, the currencies were mixed, or the read was cut short. */
+  sales: number | null;
+  currency: string | null;
+  truncated: boolean;
+}
+
 export interface RailsData {
   supported: boolean;
   canDecide: boolean;
   currency: string | null;
   shopDomain: string | null;
   rails: RailRow[];
+  /** Null when the api could not read the tiles (the list is still good). */
+  totals?: RailTotals | null;
+  /** The Shopify app's own Add a Smart Rail screen in the merchant's admin; null when it cannot be built. */
+  newRailUrl?: string | null;
 }
 
 export interface RailSuggestionsData {
@@ -153,6 +172,66 @@ export function whereWords(r: Pick<RailRow, "context" | "zoneId" | "status">, pl
   const pages = [...new Set((z?.placements ?? []).filter((p) => p.state === "rendering" || p.state === "placed_no_impressions").map((p) => pageWords(p.template)))];
   if (pages.length > 0) return pages.join(", ");
   return r.status.published ? "Not on a page yet" : "Not on your store";
+}
+
+/** Money in the store's currency, two decimals (owner rule: amounts 2 dp), in the person's own number format (`format` is `useLocale().formatNumber`). */
+export function moneyWords(n: number, currency: string | null, format: (v: number, o?: Intl.NumberFormatOptions) => string): string {
+  try {
+    return format(n, currency ? { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  } catch {
+    return n.toFixed(2);
+  }
+}
+
+const REAL_PAGES: Record<string, string> = { index: "home", product: "product", collection: "collection", cart: "cart" };
+/** The order pages are named in, as the theme banner lists them (home, product, collection, cart). */
+const PAGE_SEQ = ["home", "product", "collection", "cart"];
+
+/**
+ * Where the live rails are, for the tile's line: "on home, cart and product pages". Mirrors `whereWords`: nothing is named until the theme has been
+ * read; a product-page rail counts only when a product-context block is on the theme; only the four real page templates are named (a header, a
+ * site-wide section or the theme settings are not pages). Null when there is nothing true to say.
+ */
+export function livePagesWords(rails: readonly RailRow[], placements: PlacementsData | null | undefined): string | null {
+  if (!placements || !placements.checked) return null;
+  const pages = new Set<string>();
+  for (const r of rails) {
+    if (r.status.kind !== "live") continue;
+    if (r.context === "product") {
+      if (placements.productContextBlocks.length > 0) pages.add("product");
+      continue;
+    }
+    const z = placements.zones.find((x) => x.zoneId === r.zoneId);
+    for (const p of z?.placements ?? []) {
+      if (p.state !== "rendering" && p.state !== "placed_no_impressions") continue;
+      const bare = p.template.replace(/^templates\//, "").replace(/\.(json|liquid)$/, "");
+      const word = REAL_PAGES[bare.split(".")[0] ?? bare];
+      if (word) pages.add(word);
+    }
+  }
+  const list = PAGE_SEQ.filter((p) => pages.has(p));
+  if (list.length === 0) return null;
+  const last = list.pop()!;
+  return `on ${list.length ? `${list.join(", ")} and ${last}` : last} pages`;
+}
+
+/**
+ * What a running test says in a sentence. ★ONE CLAIM, NEVER TWO: once the api has a verdict the sentence is that verdict alone (it is judged on orders per
+ * session, so an add-to-cart figure beside it could point the other way). Before a verdict, add to cart so far is shown only when BOTH arms have the
+ * sessions the api's own bar asks for (`minSessionsPerArm`), so a handful of shoppers never reads as "6% higher".
+ */
+export function testWords(t: Pick<RailTest, "splitPct" | "arms" | "result">): string {
+  const split = `${100 - t.splitPct}% of shoppers see the current shelf, ${t.splitPct}% the new one.`;
+  if (t.result.verdict !== "not_enough_data") return `${split} ${t.result.verdict === "b_ahead" ? "The new shelf is ahead." : "The current shelf is ahead."}`;
+  const a = t.arms.a.addToCartRate;
+  const b = t.arms.b.addToCartRate;
+  const bar = t.result.minSessionsPerArm;
+  if (typeof bar === "number" && t.arms.a.sessions >= bar && t.arms.b.sessions >= bar && typeof a === "number" && typeof b === "number" && a > 0 && t.arms.a.impressions > 0 && t.arms.b.impressions > 0) {
+    const pct = Math.round(((b - a) / a) * 100);
+    const cart = pct === 0 ? "Add to cart is about the same on both shelves so far" : `Add to cart is ${Math.abs(pct)}% ${pct > 0 ? "higher" : "lower"} on the new shelf so far`;
+    return `${split} ${cart}; too early to call.`;
+  }
+  return `${split} Too early to call.`;
 }
 
 export function percent(v: number | null | undefined): string {
