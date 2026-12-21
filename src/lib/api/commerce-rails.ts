@@ -10,7 +10,6 @@ const COMMERCE = "/v1/commerce";
 
 export const railPaths = {
   list: `${COMMERCE}/rails`,
-  create: `${COMMERCE}/rails`,
   suggestions: `${COMMERCE}/rails/suggestions`,
   placements: `${COMMERCE}/rails/placements`,
   fromSuggestion: `${COMMERCE}/rails/from-suggestion`,
@@ -97,6 +96,8 @@ export interface RailsData {
   rails: RailRow[];
   /** Null when the api could not read the tiles (the list is still good). */
   totals?: RailTotals | null;
+  /** The Shopify app's own Add a Smart Rail screen in the merchant's admin; null when it cannot be built. */
+  newRailUrl?: string | null;
 }
 
 export interface RailSuggestionsData {
@@ -109,25 +110,6 @@ export interface AddRailAnswer {
   title: string;
   active: boolean;
   reused: boolean;
-}
-
-/** The kinds "New rail" offers (api NEW_RAIL_TYPES): each is filled and kept fresh by Peakhour. Your own rules and pinned products stay in the Shopify app. */
-export const NEW_RAIL_KINDS = [
-  { railType: "bestsellers", name: "Best sellers", about: "What sold the most lately." },
-  { railType: "trending", name: "Trending now", about: "What more shoppers are looking at and buying lately." },
-  { railType: "new_arrivals", name: "New arrivals", about: "Your newest products." },
-  { railType: "price_drops", name: "Price drops", about: "Products that cost less than they did." },
-  { railType: "back_in_stock", name: "Back in stock", about: "Products that have just come back." },
-  { railType: "low_inventory", name: "Selling out soon", about: "Products with only a few left." },
-  { railType: "dead_stock", name: "Slow-moving stock", about: "Products that have not sold for a while." },
-  { railType: "frequently_bought_together", name: "Bought together", about: "On product pages: what shoppers buy with that product." },
-] as const;
-
-export interface NewRailAnswer {
-  zoneId: string;
-  title: string;
-  active: boolean;
-  productCount: number;
 }
 
 export type InstallPageKey = "index" | "product" | "collection" | "cart";
@@ -248,7 +230,7 @@ export function themeBlockMissing(rails: readonly RailRow[], placements: Placeme
 }
 
 /** The sentence under a refused press: the api's own where it wrote one for the merchant, a plain one otherwise. Always says nothing changed when nothing did. */
-export function railFailure(e: unknown, what: "publish" | "unpublish" | "add" | "end" | "create"): string {
+export function railFailure(e: unknown, what: "publish" | "unpublish" | "add" | "end"): string {
   const err = (e ?? {}) as { status?: unknown; code?: unknown; message?: unknown };
   const status = typeof err.status === "number" ? err.status : null;
   const code = typeof err.code === "string" ? err.code : null;
@@ -257,6 +239,6 @@ export function railFailure(e: unknown, what: "publish" | "unpublish" | "add" | 
   if (status === 401) return "You have been signed out. Sign in again, then try once more.";
   if ((status === 409 || status === 400 || code === "CONFLICT" || code === "BAD_REQUEST") && message) return message;
   if (status === 404) return "That rail was not found. The list will refresh.";
-  const verb = { publish: "publish this rail", unpublish: "switch this rail off", add: "add this rail", end: "end this test", create: "add this rail" }[what];
+  const verb = { publish: "publish this rail", unpublish: "switch this rail off", add: "add this rail", end: "end this test" }[what];
   return `We could not ${verb} just now. Nothing was changed. Try again.`;
 }

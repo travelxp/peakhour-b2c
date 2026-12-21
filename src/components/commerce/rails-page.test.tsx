@@ -13,7 +13,6 @@ const h = vi.hoisted(() => ({
   unpublish: { mutate: vi.fn(), isPending: false },
   end: { mutate: vi.fn(), isPending: false },
   add: { mutate: vi.fn(), isPending: false },
-  create: { mutate: vi.fn(), isPending: false },
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock("@/hooks/use-can-decide-prices", () => ({ useCommerceAccess: () => h.access }));
@@ -25,7 +24,6 @@ vi.mock("@/hooks/use-commerce-rails", () => ({
   useUnpublishRail: () => h.unpublish,
   useEndRailTest: () => h.end,
   useAddRailFromSuggestion: () => h.add,
-  useCreateRail: () => h.create,
 }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "b1" } }) }));
 vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ merchantId: "m1" }) }));
@@ -58,7 +56,7 @@ beforeEach(() => {
   h.list = { data: data(), isPending: false, isError: false, error: null, refetch: vi.fn() };
   h.placements = { data: placed, isError: false };
   h.suggestions = { data: { suggestions: [] }, isPending: false, isError: false, refetch: () => {} };
-  for (const m of [h.publish, h.unpublish, h.end, h.add, h.create]) m.mutate = vi.fn();
+  for (const m of [h.publish, h.unpublish, h.end, h.add]) m.mutate = vi.fn();
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);

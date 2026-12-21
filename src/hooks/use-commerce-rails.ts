@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
-import { railPaths, type AddRailAnswer, type NewRailAnswer, type PlacementsData, type RailsData, type RailSuggestionsData } from "@/lib/api/commerce-rails";
+import { railPaths, type AddRailAnswer, type PlacementsData, type RailsData, type RailSuggestionsData } from "@/lib/api/commerce-rails";
 
 /**
  * Commerce > Smart rails (GET /v1/commerce/rails and its writes). ★EVERY KEY NAMES THE ORG, THE BUSINESS AND THE STORE (as use-commerce-offers does).
@@ -97,16 +97,6 @@ export function useEndRailTest() {
   const refresh = useRefresh();
   return useMutation<unknown, Error, { zoneId: string; winner: "a" | "b" }>({
     mutationFn: ({ zoneId, winner }) => api.post(store.path(railPaths.endTest(zoneId)), { winner }),
-    onSettled: refresh,
-  });
-}
-
-/** "New rail": a free Draft of one of the kinds on offer. It never reaches shoppers until Publish. */
-export function useCreateRail() {
-  const store = useActiveStore();
-  const refresh = useRefresh();
-  return useMutation<NewRailAnswer, Error, { railType: string; title?: string }>({
-    mutationFn: (body) => api.post<NewRailAnswer>(store.path(railPaths.create), body),
     onSettled: refresh,
   });
 }
