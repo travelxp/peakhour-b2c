@@ -5,6 +5,8 @@ import type { CatalogItem } from "@/hooks/use-commerce-catalog";
 import type { InventoryItem } from "@/hooks/use-inventory";
 import type { ReviewListItem } from "@/hooks/use-commerce-reputation";
 import type { Broadcast } from "@/lib/wa-marketing";
+import type { PromoDraft } from "@/lib/api/commerce-console";
+import { COMMERCE_WINDOW_DAYS } from "@/lib/commerce-window";
 
 /**
  * Pure helpers for the Commerce pages of the Console redesign: what a button says it costs, how a product's listing health and
@@ -141,22 +143,45 @@ export function initialsOf(name: string | null): string {
   return (parts[0]![0]! + (parts.length > 1 ? parts[parts.length - 1]![0]! : "")).toUpperCase();
 }
 
-export type PromoFilter = "all" | "scheduled" | "sent";
+export type PromoFilter = "all" | "drafts" | "scheduled" | "sent";
 
-/** The sent promos are everything that is not waiting to go out: sending, sent and cancelled stay in History. */
-export function promoFilterOf(b: Broadcast): Exclude<PromoFilter, "all"> {
-  return b.status === "scheduled" ? "scheduled" : "sent";
+/** One row of the Promo messages list: a saved draft or a promo that was set up (scheduled, sending, sent or cancelled). `key` is the address value `?item=` holds. */
+export type PromoItem = { kind: "draft"; key: string; draft: PromoDraft } | { kind: "promo"; key: string; b: Broadcast };
+
+export const promoKey = (kind: PromoItem["kind"], id: string): string => `${kind}:${id}`;
+
+/** Drafts first (newest save first), then the promos as the api listed them (newest first). */
+export function promoItems(drafts: readonly PromoDraft[] | undefined, rows: readonly Broadcast[] | undefined): PromoItem[] {
+  const d = [...(drafts ?? [])].sort((x, y) => y.updatedAt.localeCompare(x.updatedAt)).map((draft): PromoItem => ({ kind: "draft", key: promoKey("draft", draft.id), draft }));
+  return [...d, ...(rows ?? []).map((b): PromoItem => ({ kind: "promo", key: promoKey("promo", b.id), b }))];
 }
 
-export function promoCounts(items: readonly Broadcast[]): Record<PromoFilter, number> {
-  const c: Record<PromoFilter, number> = { all: items.length, scheduled: 0, sent: 0 };
-  for (const b of items) c[promoFilterOf(b)] += 1;
+/** The sent promos are everything that is neither a draft nor waiting to go out: sending, sent and cancelled stay under Sent. */
+export function promoFilterOf(item: PromoItem): Exclude<PromoFilter, "all"> {
+  if (item.kind === "draft") return "drafts";
+  return item.b.status === "scheduled" ? "scheduled" : "sent";
+}
+
+export function promoCounts(items: readonly PromoItem[]): Record<PromoFilter, number> {
+  const c: Record<PromoFilter, number> = { all: items.length, drafts: 0, scheduled: 0, sent: 0 };
+  for (const it of items) c[promoFilterOf(it)] += 1;
   return c;
 }
 
-export function filterPromos(items: readonly Broadcast[], filter: PromoFilter, query: string): Broadcast[] {
+const nameOf = (it: PromoItem) => (it.kind === "draft" ? it.draft.name : it.b.name);
+const audienceOf = (it: PromoItem) => (it.kind === "draft" ? it.draft.audience.kind : it.b.audience.kind);
+
+/** The chip, the search (by name) and the "More filters" group (an audience kind, or "" for any). */
+export function filterPromos(items: readonly PromoItem[], filter: PromoFilter, query: string, audience = ""): PromoItem[] {
   const q = query.trim().toLowerCase();
-  return items.filter((b) => (filter === "all" || promoFilterOf(b) === filter) && (!q || b.name.toLowerCase().includes(q)));
+  return items.filter((it) => (filter === "all" || promoFilterOf(it) === filter) && (!audience || audienceOf(it) === audience) && (!q || nameOf(it).toLowerCase().includes(q)));
+}
+
+/** A sent promo belongs in the results table while it falls inside the Commerce window (the last 30 days by default). A promo with no start time is not "sent" yet. */
+export function sentInWindow(b: Pick<Broadcast, "status" | "startedAt">, now: Date, days = COMMERCE_WINDOW_DAYS): boolean {
+  if (b.status !== "sending" && b.status !== "sent") return false;
+  const at = b.startedAt ? new Date(b.startedAt).getTime() : NaN;
+  return Number.isFinite(at) && at >= now.getTime() - days * 86_400_000;
 }
 
 /** A rate of the messages sent as a whole percent ("97%"); "?" when nothing was sent, never 0%. */

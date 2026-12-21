@@ -94,7 +94,7 @@ describe("Today and Activity pages open", () => {
     expect(picker).not.toBeNull();
     // it sits beside the title, not down in the body
     const h1 = host.querySelector("h1")!;
-    const running = [...host.querySelectorAll("h2")].find((h) => /running now/i.test(h.textContent ?? ""))!;
+    const running = [...host.querySelectorAll("h2")].find((h) => /what happened/i.test(h.textContent ?? ""))!;
     expect(h1.compareDocumentPosition(picker!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(picker!.compareDocumentPosition(running) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(running.closest("section")!.contains(picker)).toBe(false);

@@ -16,8 +16,8 @@ import { createKeyKeeper } from "@/lib/scheduler/idempotency-key";
 import { sourceTextHash } from "@/lib/scheduler/source-hash";
 import { useRoleNote } from "@/hooks/use-role-abilities";
 import { buildAuthorOptions } from "@/lib/linkedin-composer";
-import { metaComposeTargets } from "@/lib/meta-compose";
-import { contentHubIntegrationsQuery } from "@/lib/nav-queries";
+import { channelConnections, postableChannels, type ChannelConnection, type ChannelKey } from "@/lib/channel-connection";
+import { useContentHubIntegrations } from "@/hooks/use-content-hub-integrations";
 import { postTitle, fitRows, type FitRow } from "@/lib/content-create";
 import {
   asComposeChannel,
@@ -39,7 +39,7 @@ import {
   type PageVersion,
   versionName,
 } from "@/lib/content-create-versions";
-import { BLOG_CHANNELS } from "@/lib/content-create-versions";
+import { BLOG_CHANNELS, CREATE_ORDER } from "@/lib/content-create-versions";
 import { useLinkedInIdentity } from "@/app/(site)/dashboard/content/linkedin/_components/composer-identity";
 import type { ComposeChannel } from "@/lib/compose-channel";
 import type { CommitPlanRequest } from "@/lib/scheduler/types";
@@ -55,12 +55,16 @@ import type { CommitPlanRequest } from "@/lib/scheduler/types";
 /** `reload`: the versions were written (and charged) but could not be read back: the notice offers to read them again. `reconnect`: the fix is on Connected accounts. */
 export type Notice = { tone: "good" | "info" | "warn"; bold: string; rest: string; retry?: string[]; reload?: boolean; reconnect?: boolean } | null;
 
+export type LiveText = { kind: "text"; text: string } | { kind: "left" } | { kind: "gone" } | { kind: "locked" };
+
 export interface Session {
   text: string;
   versions: PageVersion[];
   original: PageVersion | null;
   all: PageVersion[];
   connected: ComposeChannel[];
+  /** Every text channel's connection, one answer shared with Connected accounts and every other page (`lib/channel-connection.ts`); undefined while the list loads. */
+  connections: Record<ChannelKey, ChannelConnection> | undefined;
   integrationsError: boolean;
   integrationsPending: boolean;
   batchId: string | null;
@@ -82,6 +86,14 @@ export interface Session {
   xPeaks: number | null | undefined;
   setText: (t: string) => void;
   setVersionText: (platform: string, t: string) => void;
+  /**
+   * What the box for this channel holds right now: its words, or why there is no box to put words in ("left": the page was left; "gone": the version was removed; "locked": it was scheduled
+   * or published meanwhile). A rewrite that finishes late reads this, never a copy it kept, and applies only to "text".
+   */
+  liveTextOf: (platform: string) => LiveText;
+  /** Channels with a rewrite running: Schedule and Post wait for them (a rewrite that lands after a send would be words that never went out). */
+  rewriting: string[];
+  markRewriting: (platform: string, on: boolean) => void;
   setVersionThread: (platform: string, parts: string[]) => void;
   setVersionTitle: (platform: string, title: string) => void;
   setVersionMedia: (platform: string, urls: string[]) => void;
@@ -194,20 +206,16 @@ export function useCreateSession({ seedText, batchParam, onBatch, channel }: { s
   }, [seedText, batchParam]);
 
   // ── connections, who LinkedIn posts as ──
-  const integrations = useQuery(contentHubIntegrationsQuery);
+  const integrations = useContentHubIntegrations();
   const identity = useLinkedInIdentity();
+  // ★ONE ANSWER TO "CONNECTED", shared with Connected accounts and every other page (`lib/channel-connection.ts`): a channel is offered when a post can be sent to it.
+  // LinkedIn's own identity read counts too: it is the proof the account answers.
   const connected = useMemo<ComposeChannel[]>(() => {
-    const rows = integrations.data?.integrations ?? [];
-    const has = (p: string) => rows.some((r) => r.provider === p && r.connected === true);
-    const out: ComposeChannel[] = [];
-    if (has("linkedin_content") || identity.data) out.push("linkedin");
-    const meta = metaComposeTargets(rows).map((t) => t.channel);
-    if (meta.includes("instagram")) out.push("instagram");
-    if (meta.includes("facebook")) out.push("facebook");
-    if (has("x")) out.push("x");
-    if (meta.includes("threads")) out.push("threads");
-    return out;
+    const can = new Set<string>(postableChannels(integrations.data));
+    if (identity.data) can.add("linkedin");
+    return CREATE_ORDER.filter((c) => can.has(c));
   }, [integrations.data, identity.data]);
+  const connections = useMemo(() => channelConnections(integrations.data), [integrations.data]);
   const blogConnected = useMemo(() => BLOG_CHANNELS.filter((c) => (integrations.data?.integrations ?? []).some((r) => r.provider === c && r.connected === true)), [integrations.data]);
   const liIdentity = identity.data;
   const authorOptions = useMemo(() => (liIdentity ? buildAuthorOptions(liIdentity) : []), [liIdentity]);
@@ -370,6 +378,24 @@ export function useCreateSession({ seedText, batchParam, onBatch, channel }: { s
   useEffect(() => {
     live.current = { orig, versions, text };
   });
+  /** False once the session's page is left: late results then have nowhere to land. */
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const liveTextOf = (platform: string): LiveText => {
+    if (!alive.current) return { kind: "left" };
+    const { orig: o, versions: vs, text: t } = live.current;
+    if (o && o.platform === platform) return isLocked(o.state) ? { kind: "locked" } : { kind: "text", text: t };
+    const v = vs.find((x) => x.platform === platform);
+    if (!v) return { kind: "gone" };
+    return isLocked(v.state) ? { kind: "locked" } : { kind: "text", text: v.text };
+  };
+  const [rewriting, setRewriting] = useState<string[]>([]);
+  const markRewriting = (platform: string, on: boolean) => setRewriting((p) => (on ? [...p.filter((x) => x !== platform), platform] : p.filter((x) => x !== platform)));
   const batchRef = useRef<string | null>(null);
   /** The time the draft was last written, as the api last said: every save is made against it. */
   const loadedAt = useRef<string | null>(null);
@@ -952,6 +978,7 @@ export function useCreateSession({ seedText, batchParam, onBatch, channel }: { s
     original,
     all,
     connected,
+    connections,
     integrationsError: !integrations.isPending && integrations.isError,
     integrationsPending: integrations.isPending,
     batchId,
@@ -970,6 +997,9 @@ export function useCreateSession({ seedText, batchParam, onBatch, channel }: { s
     blogConnected,
     setText,
     setVersionText,
+    liveTextOf,
+    rewriting,
+    markRewriting,
     setVersionThread,
     setVersionTitle,
     setVersionMedia,

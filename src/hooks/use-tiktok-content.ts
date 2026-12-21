@@ -1,14 +1,14 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { contentHubIntegrationsQuery } from "@/lib/nav-queries";
+import { useContentHubIntegrations } from "@/hooks/use-content-hub-integrations";
 import { tiktokContentApi } from "@/lib/api/tiktok-content";
 import { scheduler } from "@/lib/scheduler/client";
 import { TIKTOK_CHANNEL, tiktokAvailable, tiktokItemsInMotion } from "@/lib/tiktok-content-view";
 
 /** Whether the Content engine shows TikTok to this org: the api's `tiktok` row says `available` (a preview org). Everyone else keeps the coming-soon card. */
 export function useTikTokAvailable(): { available: boolean; loading: boolean; error: boolean; refetch: () => void } {
-  const q = useQuery(contentHubIntegrationsQuery);
+  const q = useContentHubIntegrations();
   return { available: tiktokAvailable(q.data?.integrations), loading: q.isLoading, error: q.isError && !q.data, refetch: () => void q.refetch() };
 }
 

@@ -1,202 +1,130 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ChevronDown, ChevronRight } from "lucide-react";
-import { toast } from "sonner";
-import { ConfirmAction } from "@/components/console/confirm-action";
 import { ErrorState, EmptyState, LoadingState } from "@/components/console/page-states";
-import { StatusPill } from "@/components/console/status-pill";
-import { Toolbar } from "@/components/console/toolbar";
 import { useWindow } from "@/components/console/window-picker";
-import { WorkLog } from "@/components/console/work-log";
 import { Button } from "@/components/ui/button";
-import { Progress } from "@/components/ui/progress";
-import { useCancelJob, useJobDetail, useJobs, useRetryJob, type Job } from "@/hooks/use-jobs";
-import { useWorkLog } from "@/hooks/use-work-log";
-import { ACTIVITY_PILLARS, failedJobDetail, isRunning, jobTitle, parsePillarParam } from "@/lib/activity";
-import { formatDate } from "@/lib/locale";
-import { cn } from "@/lib/utils";
+import { useActivity, useRefreshWhenJobsEnd } from "@/hooks/use-activity";
+import { useJobs } from "@/hooks/use-jobs";
+import { useAuth } from "@/providers/auth-provider";
+import {
+  ACTIVITY_PILLARS,
+  activityDays,
+  BY_CHIPS,
+  STATUS_CHIPS,
+  filterRunning,
+  groupByDay,
+  isRunning,
+  matchesSearch,
+  parseByParam,
+  parsePillarParam,
+  parseStatusParam,
+  type ByFilter,
+  type ActivityPillar,
+  type StatusFilter,
+} from "@/lib/activity";
+import { ActivityTiles } from "./activity-tiles";
+import { BehindTheScenes } from "./behind-the-scenes";
+import { ChipGroup } from "./activity-filters";
+import { HappenedRow } from "./happened-row";
+import { RunningCard } from "./running-card";
 
-/** Activity (T2): Running now with a stop confirm, the Work log filtered by pillar chips, and what did not finish with a way to try again. */
+/** Activity: four counts, the filters, Running now (only while something runs), What happened (grouped by day, who, status, Peaks), and Behind the scenes. */
 export function ActivityScreen() {
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
+  const w = useWindow();
+  // A custom range in the URL falls back to a preset; every read and the header use the same clamped days.
+  const days = activityDays(w);
+  const { orgs, org } = useAuth();
+  const role = orgs?.find((o) => o._id === org?._id)?.role;
   const focusJobId = params.get("jobId");
   const pillar = parsePillarParam(params.get("pillar"));
-  const w = useWindow();
+  const status = parseStatusParam(params.get("status"));
+  const by = parseByParam(params.get("by"));
+  const [search, setSearch] = useState("");
 
   const active = useJobs("active");
-  const recent = useJobs("recent");
-  const log = useWorkLog({ pillar: pillar === "all" ? undefined : pillar, window: w });
-  const cancel = useCancelJob();
-  const [stopping, setStopping] = useState<Job | null>(null);
+  const runningAll = (active.data?.rows ?? []).filter(isRunning);
+  useRefreshWhenJobsEnd(runningAll.filter((j) => !j.routine));
+  const running = filterRunning(runningAll, { pillar, status, by });
 
-  const running = (active.data?.rows ?? []).filter(isRunning);
-  const failed = (recent.data?.rows ?? []).filter((j) => j.status === "failed");
+  // "Running" is the card above; the list below holds what has finished, so that chip asks it for nothing.
+  const log = useActivity(
+    { days, ...(pillar !== "all" ? { pillar } : {}), ...(status === "done" || status === "failed" || status === "cancelled" ? { status } : {}), ...(by !== "anyone" ? { by } : {}) },
+    status !== "running",
+  );
 
-  function setPillar(key: string) {
+  function setParam(key: string, value: string, empty: string) {
     const q = new URLSearchParams(params.toString());
-    if (key === "all") q.delete("pillar");
-    else q.set("pillar", key);
+    if (value === empty) q.delete(key);
+    else q.set(key, value);
     const s = q.toString();
     router.replace(`${pathname}${s ? `?${s}` : ""}`, { scroll: false });
   }
 
+  const shown = log.entries.filter((e) => matchesSearch(e, search));
+  const dayGroups = groupByDay(shown);
+  const filtered = pillar !== "all" || status !== "any" || by !== "anyone" || search.trim() !== "";
+
   return (
     <div className="grid gap-4">
-      <section className="grid gap-2 rounded-lg border bg-card px-4 py-3.5" aria-labelledby="running-now">
-        <h2 id="running-now" className="font-display text-[0.9375rem] font-semibold">Running now</h2>
-        {active.isError ? (
-          <ErrorState what="running work" onRetry={() => void active.refetch()} />
-        ) : active.isLoading ? (
-          <LoadingState shape="list" label="Loading running work" />
-        ) : running.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Nothing is running right now. Analyses and syncs you start show up here while they work.</p>
-        ) : (
-          <ul className="divide-y">
-            {running.map((job) => (
-              <RunningRow key={job._id} job={job} focused={focusJobId === job._id} onStop={() => setStopping(job)} />
-            ))}
-          </ul>
-        )}
-      </section>
-      <ConfirmAction
-        open={stopping !== null}
-        onOpenChange={(o) => { if (!o) setStopping(null); }}
-        title="Stop this work?"
-        what={stopping ? `${jobTitle(stopping)} stops. Work already in flight finishes, then everything else stops.` : ""}
-        stops="You can start it again later from the page that began it."
-        cost="free"
-        confirmLabel="Yes, stop it"
-        cancelLabel="Keep it running"
-        destructive
-        onConfirm={() => {
-          if (!stopping) return;
-          cancel.mutate(stopping._id, {
-            onSuccess: () => toast.success("Stopping. It ends at the next safe point."),
-            onError: (e: Error) => toast.error(e.message || "Could not stop it. Try again."),
-          });
-        }}
-      />
+      <ActivityTiles days={days} />
 
-      <Toolbar chips={ACTIVITY_PILLARS.map((p) => ({ key: p.key, label: p.label }))} value={pillar} onChange={setPillar} />
-      <WorkLog
-        rows={log.rows}
-        status={log.status}
-        onRetry={log.refetch}
-        windowLabel={w.label}
-        activityHref={null}
-        emptyText={pillar === "all" ? "Nothing to show for this window yet." : "Nothing to show for this pillar in this window yet."}
-      />
-      {log.note ? <p className="text-micro text-muted-foreground">{log.note}</p> : null}
-      {log.status === "ok" && log.hasMore ? (
-        <div className="flex justify-center">
-          <Button variant="outline" size="sm" onClick={log.loadMore} disabled={log.loadingMore}>
-            {log.loadingMore ? "Loading…" : "Show more"}
-          </Button>
+      <div role="group" aria-label="Filter the activity" className="grid gap-2 rounded-lg border bg-card px-4 py-3">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          <ChipGroup<ActivityPillar> label="Pillar" chips={ACTIVITY_PILLARS} value={pillar} onChange={(k) => setParam("pillar", k, "all")} />
+          <ChipGroup<StatusFilter> label="Status" chips={STATUS_CHIPS} value={status} onChange={(k) => setParam("status", k, "any")} />
+          <ChipGroup<ByFilter> label="Done by" chips={BY_CHIPS} value={by} onChange={(k) => setParam("by", k, "anyone")} />
         </div>
+        <input type="search" aria-label="Search the activity" placeholder="Search the activity…" value={search} onChange={(e) => setSearch(e.target.value)} className="min-w-44 rounded-lg border bg-background px-2.5 py-1.5 text-sm" />
+      </div>
+
+      {active.isError ? (
+        <ErrorState what="what is running" onRetry={() => void active.refetch()} />
+      ) : running.length > 0 ? (
+        <RunningCard jobs={running} role={role} focusJobId={focusJobId} />
       ) : null}
 
-      <section className="grid gap-2 rounded-lg border bg-card px-4 py-3.5" aria-labelledby="did-not-finish">
-        <h2 id="did-not-finish" className="font-display text-[0.9375rem] font-semibold">Did not finish</h2>
-        {recent.isError ? (
-          <ErrorState what="finished work" onRetry={() => void recent.refetch()} />
-        ) : recent.isLoading ? (
-          <LoadingState shape="list" label="Loading finished work" />
-        ) : failed.length === 0 ? (
-          <EmptyState title="Nothing failed in the last 24 hours" />
+      <section className="grid gap-1 rounded-lg border bg-card px-4 py-3.5" aria-labelledby="what-happened">
+        <div className="flex flex-wrap items-baseline gap-2">
+          <h2 id="what-happened" className="font-display text-[0.9375rem] font-semibold">What happened</h2>
+          <span className="ml-auto text-sm text-muted-foreground">newest first · last {days} days</span>
+        </div>
+        {status === "running" ? (
+          active.isLoading ? (
+            <LoadingState shape="list" label="Loading what is running" className="[&>div]:border-0 [&>div]:p-0" />
+          ) : active.isError ? (
+            <ErrorState what="what is running" onRetry={() => void active.refetch()} />
+          ) : <EmptyState title={running.length === 0 ? "Nothing is running right now" : "Running work is shown above"} text="Pick another status to see finished work." />
+        ) : log.status === "error" ? (
+          <ErrorState what="the activity" reason="Running now still updates." onRetry={log.refetch} />
+        ) : log.status === "loading" ? (
+          <LoadingState shape="list" label="Loading activity" className="[&>div]:border-0 [&>div]:p-0" />
+        ) : log.entries.length === 0 ? (
+          <EmptyState title={filtered ? "Nothing matches these filters" : "No activity in this window yet"} text={filtered ? "Try another pillar or status, or a longer time window." : "When Peakhour or your team does something, it shows here."} />
+        ) : shown.length === 0 ? (
+          <EmptyState title="Nothing matches this search" text={log.hasMore ? "Only what is loaded is searched. Show older to search further back." : "Try other words."} />
         ) : (
-          <ul className="divide-y">
-            {failed.map((job) => <FailedRow key={job._id} job={job} focused={focusJobId === job._id} />)}
-          </ul>
+          dayGroups.map((d) => (
+            <div key={d.label}>
+              <h3 className="mt-2 border-b pb-1 text-sm font-semibold text-muted-foreground">{d.label}</h3>
+              <ul>{d.items.map((e) => <HappenedRow key={e.id} entry={e} role={role} focused={focusJobId !== null && e.jobId === focusJobId} />)}</ul>
+            </div>
+          ))
         )}
+        {status !== "running" && log.status === "ok" && log.note ? <p className="text-micro text-muted-foreground" role="status">{log.note}</p> : null}
+        {status !== "running" && log.status === "ok" && log.loadMoreFailed ? <p className="text-micro text-muted-foreground" role="status">Older items could not be loaded. What is shown above is still right.</p> : null}
+        {status !== "running" && log.status === "ok" && log.hasMore ? (
+          <div className="flex justify-center pt-2">
+            <Button variant="outline" size="sm" onClick={log.loadMore} disabled={log.loadingMore}>{log.loadingMore ? "Loading…" : log.loadMoreFailed ? "Try again" : "Show older"}</Button>
+          </div>
+        ) : null}
       </section>
+
+      <BehindTheScenes days={days} />
     </div>
-  );
-}
-
-function RunningRow({ job, focused, onStop }: { job: Job; focused: boolean; onStop: () => void }) {
-  const [open, setOpen] = useState(false);
-  const total = job.progress?.totalUnits ?? 0;
-  const done = job.progress?.processedUnits ?? 0;
-  const pct = total > 0 ? Math.round((done / total) * 100) : 0;
-  const hasChildren = (job.childrenTotal ?? 0) > 0;
-  return (
-    <li className={cn("grid gap-1.5 py-2.5", focused && "rounded-md bg-primary/5 ring-1 ring-primary")}>
-      <div className="flex flex-wrap items-center gap-2">
-        {hasChildren ? (
-          <button type="button" aria-expanded={open} aria-label={open ? "Hide batches" : "Show batches"} className="text-muted-foreground" onClick={() => setOpen((v) => !v)}>
-            {open ? <ChevronDown className="size-4" aria-hidden="true" /> : <ChevronRight className="size-4" aria-hidden="true" />}
-          </button>
-        ) : null}
-        <div className="min-w-0 grow">
-          <b className="text-sm">{jobTitle(job)}</b>
-          <p className="text-micro text-muted-foreground">
-            {job.progress?.currentLabel || (job.displayHint ?? "Working")} · started {formatDate(job.createdAt, null)}
-            {hasChildren ? ` · ${job.childrenDone ?? 0} of ${job.childrenTotal} batches` : ""}
-          </p>
-        </div>
-        <StatusPill tone={job.cancelRequested ? "med" : "info"}>{job.cancelRequested ? "Stopping" : job.status === "pending" ? "Queued" : "Running"}</StatusPill>
-        {!job.cancelRequested ? <Button size="sm" variant="outline" onClick={onStop}>Stop</Button> : null}
-      </div>
-      {total > 0 ? (
-        <div className="flex items-center gap-2">
-          <Progress value={pct} aria-label={`${jobTitle(job)} progress`} className="h-1.5 w-40" />
-          <span className="text-micro tabular-nums text-muted-foreground">{pct}% · {done} of {total}</span>
-        </div>
-      ) : null}
-      {open && hasChildren ? <Children jobId={job._id} /> : null}
-    </li>
-  );
-}
-
-function Children({ jobId }: { jobId: string }) {
-  const { data, isLoading, isError, refetch } = useJobDetail(jobId);
-  if (isLoading) return <LoadingState shape="list" />;
-  if (isError) return <ErrorState what="the batches" onRetry={() => void refetch()} />;
-  return (
-    <ul className="grid gap-1 pl-6 text-micro">
-      {(data?.children ?? []).map((c) => (
-        <li key={c._id} className="flex items-center gap-2">
-          <StatusPill tone={c.status === "failed" ? "crit" : c.status === "done" ? "ok" : "info"}>{c.status === "done" ? "Done" : c.status === "failed" ? "Failed" : c.status === "cancelled" ? "Stopped" : "Running"}</StatusPill>
-          <span className="min-w-0 grow truncate">{c.displayName || `Batch ${c._id.slice(-6)}`}</span>
-          <span className="tabular-nums text-muted-foreground">{c.progress?.processedUnits ?? 0} of {c.progress?.totalUnits ?? 0}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function FailedRow({ job, focused }: { job: Job; focused: boolean }) {
-  const d = failedJobDetail(job);
-  const retry = useRetryJob();
-  return (
-    <li className={cn("grid gap-1 py-2.5", focused && "rounded-md bg-primary/5 ring-1 ring-primary")}>
-      <div className="flex flex-wrap items-center gap-2">
-        <b className="min-w-0 grow text-sm">{jobTitle(job)}</b>
-        <StatusPill tone="crit">Failed</StatusPill>
-        {d.retryNow ? (
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={retry.isPending}
-            onClick={() =>
-              retry.mutate(job._id, {
-                onSuccess: () => toast.success("Started again as a new task."),
-                onError: (e) => toast.error(e instanceof Error ? e.message : "Could not start it again."),
-              })
-            }
-          >
-            {retry.isPending ? "Starting…" : "Run again"}
-          </Button>
-        ) : d.retry ? (
-          <Button asChild size="sm" variant="outline"><Link href={d.retry.href}>Try again: {d.retry.label}</Link></Button>
-        ) : null}
-      </div>
-      <p className="text-micro text-muted-foreground">{d.what} {d.charged} <Link href="/dashboard/peaks" className="underline">Open Peaks</Link></p>
-    </li>
   );
 }
