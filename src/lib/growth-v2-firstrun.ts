@@ -199,7 +199,7 @@ export function resolveTarget(offer: DraftOffer | undefined, answers: FirstRunAn
 /** The three ceiling suggestions, with the words the screen puts on them. */
 export function ceilingChips(draft: FirstRunDraftResponse): Array<{ key: "starter" | "steady" | "growth"; label: string; amount: number }> {
   if ("absent" in draft.ceilingBands) return [];
-  const label = { starter: "Starter", steady: "Steady", growth: "Growth" } as const;
+  const label = { starter: "Starter", steady: "Steady", growth: "Faster" } as const;
   return draft.ceilingBands.bands.map((b) => ({ key: b.key, label: label[b.key], amount: b.amount }));
 }
 

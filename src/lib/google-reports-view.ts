@@ -41,36 +41,39 @@ export interface GoogleReportTab {
 }
 
 export const GOOGLE_REPORT_TABS: readonly GoogleReportTab[] = [
-  { key: "account", label: "Account", rmf: "R.10", note: "This Google Ads account's totals for the dates chosen." },
+  { key: "account", label: "Whole account", rmf: "R.10", note: "This Google Ads account's totals for the dates chosen." },
   { key: "campaigns", label: "Campaigns", rmf: "R.20", note: "Every campaign in this account, paused and removed ones included, costliest first." },
   { key: "ads", label: "Ads", rmf: "R.40", note: "Every ad in this account, paused and removed ones included, costliest first." },
   {
     key: "keywords",
     label: "Keywords",
     rmf: "R.50",
-    note: "Every keyword in this account, costliest first. The bid estimates are Google's: what it expects a click to cost to show on the first page, and in the first position.",
+    note: "Every keyword in this account, costliest first. The bid estimates are Google's: what it expects a click to cost to reach page 1, and to be first.",
   },
   {
     key: "search-terms",
-    label: "Search terms",
+    label: "What people searched",
     rmf: "R.70",
     note: "What people searched when your ads showed, and the match type that triggered them. Google does not include Performance Max campaigns here.",
   },
   {
     key: "bidding-strategies",
-    label: "Bidding strategies",
+    label: "Shared bidding",
     rmf: "R.130",
     note: "Portfolio bidding strategies: ones shared across campaigns. A campaign's own strategy is in the Campaigns table's Bidding column.",
   },
 ];
 
 /** The two conversion columns' headers: Google's, said so. */
-export const GOOGLE_ADS_CONVERSIONS_LABEL = "Google Ads conversions";
-export const GOOGLE_ADS_ALL_CONVERSIONS_LABEL = "Google Ads all conversions";
+export const GOOGLE_ADS_CONVERSIONS_LABEL = "Results, by Google";
+export const GOOGLE_ADS_ALL_CONVERSIONS_LABEL = "Everything Google counts";
+
+/** The table the page opens on: where the money goes by the words people bought. */
+export const GOOGLE_REPORT_DEFAULT_TAB: GoogleReportKey = "keywords";
 
 /** Said above every table. */
 export const GOOGLE_REPORTS_MEASUREMENT_NOTE =
-  "These numbers come straight from Google Ads. Conversions are Google Ads conversions, counted by Google. Outcomes PeakHour verifies are on Growth → Channels, and are never added to these columns.";
+  "These figures are Google's own. Results are what Google counts, not what your store confirms. Your store's figure is on Campaigns, and the two are never added together.";
 
 export const GOOGLE_REPORT_DEFAULT_RANGE_LABEL = "Last 30 days";
 
@@ -172,7 +175,7 @@ const col = <R>(key: string, header: string, rmfRequired: boolean, numeric: bool
 function metricColumns<R extends { clicks: number; impressions: number; costMicros: number }>(): GoogleReportColumn<R>[] {
   return [
     col<R>("clicks", "Clicks", true, true, (r) => formatGoogleCount(r.clicks)),
-    col<R>("impressions", "Impressions", true, true, (r) => formatGoogleCount(r.impressions)),
+    col<R>("impressions", "Times shown", true, true, (r) => formatGoogleCount(r.impressions)),
     col<R>("costMicros", "Cost", true, true, (r, cur) => formatGoogleMicros(r.costMicros, cur)),
   ];
 }
@@ -213,21 +216,21 @@ export const GOOGLE_REPORT_COLUMNS: Columns = {
   ],
   keywords: [
     col<GoogleKeywordReportRow>("text", "Keyword", false, false, (r) => r.text ?? "—"),
-    col<GoogleKeywordReportRow>("matchType", "Match type", false, false, (r) => googleMatchTypeLabel(r.matchType)),
+    col<GoogleKeywordReportRow>("matchType", "Matches", false, false, (r) => googleMatchTypeLabel(r.matchType)),
     col<GoogleKeywordReportRow>("adGroupName", "Ad group", false, false, (r) => r.adGroupName ?? "—"),
     col<GoogleKeywordReportRow>("campaignName", "Campaign", false, false, (r) => r.campaignName ?? "—"),
     status<GoogleKeywordReportRow>(),
     ...metricColumns<GoogleKeywordReportRow>(),
     conversions<GoogleKeywordReportRow>(),
-    col<GoogleKeywordReportRow>("firstPageCpcMicros", "First-page bid estimate", true, true, (r, cur) => formatGoogleMicros(r.firstPageCpcMicros, cur)),
-    col<GoogleKeywordReportRow>("firstPositionCpcMicros", "First-position bid estimate", true, true, (r, cur) =>
+    col<GoogleKeywordReportRow>("firstPageCpcMicros", "Bid to reach page 1", true, true, (r, cur) => formatGoogleMicros(r.firstPageCpcMicros, cur)),
+    col<GoogleKeywordReportRow>("firstPositionCpcMicros", "Bid to be first", true, true, (r, cur) =>
       formatGoogleMicros(r.firstPositionCpcMicros, cur),
     ),
   ],
   "search-terms": [
-    col<GoogleSearchTermReportRow>("searchTerm", "Search term", true, false, (r) => r.searchTerm ?? "—"),
-    col<GoogleSearchTermReportRow>("matchType", "Match type", true, false, (r) => googleMatchTypeLabel(r.matchType)),
-    col<GoogleSearchTermReportRow>("termStatus", "Keyword", false, false, (r) => googleSearchTermStatusLabel(r.termStatus)),
+    col<GoogleSearchTermReportRow>("searchTerm", "Search", true, false, (r) => r.searchTerm ?? "—"),
+    col<GoogleSearchTermReportRow>("matchType", "How it matched", true, false, (r) => googleMatchTypeLabel(r.matchType)),
+    col<GoogleSearchTermReportRow>("termStatus", "Already a keyword", false, false, (r) => googleSearchTermStatusLabel(r.termStatus)),
     col<GoogleSearchTermReportRow>("adGroupName", "Ad group", false, false, (r) => r.adGroupName ?? "—"),
     col<GoogleSearchTermReportRow>("campaignName", "Campaign", false, false, (r) => r.campaignName ?? "—"),
     ...metricColumns<GoogleSearchTermReportRow>(),
@@ -240,11 +243,11 @@ export const GOOGLE_REPORT_COLUMNS: Columns = {
     // ★NO CLICKS, NO AVERAGE; NO CONVERSIONS, NO COST PER ONE (review round 1):
     //  Google omits both then and the api reads absent as 0, which would print
     //  "$0.00" — free conversions that never happened. A dash says none.
-    col<GoogleBiddingStrategyReportRow>("averageCpcMicros", "Average CPC", true, true, (r, cur) =>
+    col<GoogleBiddingStrategyReportRow>("averageCpcMicros", "Cost per click", true, true, (r, cur) =>
       r.clicks > 0 ? formatGoogleMicros(r.averageCpcMicros, cur) : "—",
     ),
     conversions<GoogleBiddingStrategyReportRow>(),
-    col<GoogleBiddingStrategyReportRow>("costPerConversionMicros", "Cost per Google Ads conversion", true, true, (r, cur) =>
+    col<GoogleBiddingStrategyReportRow>("costPerConversionMicros", "Cost per result, by Google", true, true, (r, cur) =>
       r.conversions > 0 ? formatGoogleMicros(r.costPerConversionMicros, cur) : "—",
     ),
   ],
@@ -278,7 +281,7 @@ export function googleReportEmptySentence(report: GoogleReportKey, account: { te
     case "keywords":
       return "This Google Ads account has no keywords yet. Keywords belong to Search campaigns.";
     case "search-terms":
-      return `No searches showed your ads in these dates. Search terms appear once a Search campaign has served.${test}`;
+      return `No searches showed your ads in these dates. They appear once a Search campaign has run.${test}`;
     case "bidding-strategies":
       return "This account has no portfolio bidding strategies. Campaigns using their own strategy are in the Campaigns table.";
   }

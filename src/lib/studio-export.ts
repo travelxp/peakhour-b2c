@@ -1,10 +1,11 @@
 import { downloadConversationExport } from "@/lib/wa-conversation-export";
 import { STUDIO_COPY } from "@/lib/studio-copy";
+import { BATCH_COPY } from "@/lib/studio-batch-copy";
 
 /** The api's file of one batch's approvals (S16, Pro tools). Free: it reads decisions, it makes nothing. */
 export const batchApprovalsCsvPath = (batchId: string): string => `/v1/creative/batches/${encodeURIComponent(batchId)}/approvals.csv`;
 
-const E = STUDIO_COPY.batch.exportApprovals;
+const E = BATCH_COPY.exportApprovals;
 
 /** The sentence for a refusal: what a person can do about it, not a status code. `copy` is the file's own sentences (a batch's by default). */
 function failureLine(status: number, copy: { forbidden: string; missing: string }): string {

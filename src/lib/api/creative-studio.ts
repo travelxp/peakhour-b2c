@@ -435,16 +435,35 @@ export interface BatchView {
   products: number;
   done: number;
   failedProducts: number;
+  /** Absent from an api that predates it. */
+  createdAt?: string;
+  /** The products that did not work, each with the plan that can be tried again. Absent from an api that predates it. */
+  failed?: Array<{ creativeId: string; productTitle: string | null; canRetry: boolean; count?: number }>;
+  /** Previews put aside with "Not for me" (their ids), so the page can offer to put them back after a reload. */
+  skipped?: Array<{ id: string; creativeId: string }>;
   creatives: string[];
   previews: BatchPreview[];
 }
 
-export type BatchOp = "approve" | "reject" | "clear";
+/** One line of "Earlier batches". */
+export interface BatchListItem {
+  id: string;
+  status: BatchView["status"];
+  products: number;
+  createdAt: string;
+  /** How many of its posts are still in Studio (absent from an api that predates it). */
+  creatives?: number;
+}
+
+/** "restore" takes a "Not for me" back (the preview comes back unhearted). */
+export type BatchOp = "approve" | "reject" | "clear" | "restore";
 
 export interface BatchActionResult {
   updated: number;
   skipped: number;
-  shortlistCount: number;
+  /** The ids this press did not change, so Try again repeats only those. Absent from an api that predates it. */
+  unchanged?: string[];
+  shortlistCount?: number;
 }
 
 /** One line of a creative's look history (S17). Versions are per preview: `version` counts that preview's looks. */
@@ -500,7 +519,7 @@ export const studioApi = {
 
   /**
    * The first press makes the brief's count of previews (3 or 4, sent as `count`); once previews exist one press asks for ONE more and sends
-   * no count (the api refuses a count under 3).
+   * no count (the api refuses a count under 3). For "one more" the count is 1 or 2 ("Make 2 more like this").
    */
   makePreviews: (id: string, count: number | undefined, receipts: PressReceipts) =>
     api.post<PressStarted>(`/v1/creative/${id}/previews`, count === undefined ? undefined : { count }, pressHeaders(receipts)),

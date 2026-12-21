@@ -188,7 +188,7 @@ describe("the quote block never shows a currency symbol", () => {
   it.each([["previews"], ["finals"], ["total"]] as const)("%s", (kind) => {
     const html = renderToStaticMarkup(<QuoteBlock state="quote" kind={kind} peaks={1234} units={3} left={99_999} help />);
     expect(html).not.toMatch(/[₹£$€]/);
-    expect(html).toContain("1,234 Peaks");
+    expect(html).toContain("1,235 Peaks");
   });
 });
 

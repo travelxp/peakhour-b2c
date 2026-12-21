@@ -183,8 +183,8 @@ export function usePress() {
     mutationFn: (v: PressVars) => {
       if (v.kind === "new_background") return studioApi.newBackground(v.id, v.previewId!, v.receipts);
       if (v.kind === "wording") return studioApi.newWording(v.id, v.receipts);
-      // "One more" (kind "more") sends no count: the api makes one.
-      return studioApi.makePreviews(v.id, v.kind === "more" ? undefined : (v.count ?? 4), v.receipts);
+      // "One more" (kind "more") sends no count (the api makes one); "2 more like this" sends 2, the same count the quote was asked for (a words press sends none).
+      return studioApi.makePreviews(v.id, v.kind === "more" ? v.count : (v.count ?? 4), v.receipts);
     },
     onSettled: (_data, error, v) => {
       void qc.invalidateQueries({ queryKey: [FLOW_KEYS.creative] });

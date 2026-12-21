@@ -9,7 +9,7 @@ import { EmptyState } from "@/components/molecules/empty-state";
 import { Plug } from "lucide-react";
 import { QuoteBlock, type QuoteBlockState } from "@/components/studio/studio-quote";
 import { RefusalNote } from "@/components/studio/refusal-note";
-import { formatPeaks } from "@/lib/pricing";
+import { shownPeaks } from "@/lib/studio-peaks";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import type { StudioRefusal } from "@/lib/studio-flow";
 import { channelLabel, isTickable, type SizeRowModel, type StudioChannel } from "@/lib/studio-publish";
@@ -138,7 +138,7 @@ export function SizesStepView(p: SizesStepViewProps) {
                         const key = r.placement.key;
                         const needsMore = r.state === "needs_extend" || r.state === "extend_failed";
                         const off = !isTickable(r) || (needsMore && !p.extendOn);
-                        const price = needsMore && p.unitPeaks !== undefined ? Z.uses(formatPeaks(p.unitPeaks)) : undefined;
+                        const price = needsMore && p.unitPeaks !== undefined ? Z.uses(shownPeaks(p.unitPeaks)) : undefined;
                         const label = r.placement.label;
                         const id = `studio-size-${key}`;
                         const described = r.state === "extending" ? Z.extending : needsMore ? Z.needsMore(label) : Z.ready;
@@ -195,7 +195,7 @@ export function SizesStepView(p: SizesStepViewProps) {
               {p.working
                 ? Z.working
                 : p.extendTicked > 0 && p.quote.state === "quote" && p.quote.peaks !== undefined
-                  ? Z.continueMake(p.extendTicked, formatPeaks(p.quote.peaks))
+                  ? Z.continueMake(p.extendTicked, shownPeaks(p.quote.peaks))
                   : Z.continue}
             </Button>
           </div>

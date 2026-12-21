@@ -10,17 +10,17 @@ import { STUDIO_COPY } from "@/lib/studio-copy";
 import { receiptsOf, studioRefusal, type StudioRefusal } from "@/lib/studio-flow";
 
 /**
- * "Make one more preview" (UX spec S7): a quoted press of one unit, so it shows its own price and waits for a confirm. Off (with "Coming
+ * "Make one more preview" (UX spec S7), or "Make 2 more like this" (`count` 2: the api quotes and charges two at the same per-preview price): a quoted press of one unit, so it shows its own price and waits for a confirm. Off (with "Coming
  * soon") while previews are not available; a refusal is written inside the step and nothing is charged.
  */
-export function OneMore({ id, canMake }: { id: string; canMake: boolean }) {
+export function OneMore({ id, canMake, count = 1 }: { id: string; canMake: boolean; count?: 1 | 2 }) {
   const [open, setOpen] = useState(false);
   const [off, setOff] = useState(false);
   const [refusal, setRefusal] = useState<StudioRefusal | undefined>();
   const availability = useStudioAvailability();
   const left = usePeaksLeft();
   const press = usePress();
-  const quote = usePressQuote(id, "more", undefined, open);
+  const quote = usePressQuote(id, "more", count === 1 ? undefined : count, open);
   if (!canMake) return null;
   const q: QuotedTweak = {
     available: availability.capabilities.previews === "on" && !off && !quote.notReleased,
@@ -34,7 +34,7 @@ export function OneMore({ id, canMake }: { id: string; canMake: boolean }) {
     onConfirm: () => {
       setRefusal(undefined);
       press.mutate(
-        { id, kind: "more", receipts: receiptsOf(quote.quote) },
+        { id, kind: "more", ...(count > 1 ? { count } : {}), receipts: receiptsOf(quote.quote) },
         {
           onSuccess: () => {
             setOpen(false);
@@ -59,7 +59,7 @@ export function OneMore({ id, canMake }: { id: string; canMake: boolean }) {
   };
   return (
     <div className="max-w-sm">
-      <QuotedStep title={STUDIO_COPY.creative.makeOneMore} hint={STUDIO_COPY.quote.chargedOnlyIfItWorks} q={q} />
+      <QuotedStep title={count === 1 ? STUDIO_COPY.creative.makeOneMore : STUDIO_COPY.creative.makeTwoMore} hint={STUDIO_COPY.quote.chargedOnlyIfItWorks} q={q} />
     </div>
   );
 }
