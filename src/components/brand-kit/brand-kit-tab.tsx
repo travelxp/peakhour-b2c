@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ConfirmAction } from "@/components/console";
 import { listMedia } from "@/lib/api/media";
-import { READ_WEBSITE_EVENT, setReadWebsiteReady } from "@/lib/drive/brand-events";
+import { READ_WEBSITE_EVENT, setReadWebsiteState, type ReadWebsiteState } from "@/lib/drive/brand-events";
 import { useAuth } from "@/providers/auth-provider";
 import {
   BRAND_KIT_QUERY_KEY,
@@ -116,13 +116,13 @@ export function BrandKitTab({ onUpload }: { onUpload?: () => void }) {
     window.addEventListener(READ_WEBSITE_EVENT, onAsk);
     return () => window.removeEventListener(READ_WEBSITE_EVENT, onAsk);
   }, [canRead, scope, startPrefill]);
-  // The header button is on only when the kit is loaded and the website can be read now: not while it is being read, and not while its review is open.
+  // What the header's "Read my website" button does: off while the kit loads or the website is read or reviewed, gone when there is no website or the person may only look.
   const prefillStatus = prefill.state.status;
-  const askable = !!data && canRead && (prefillStatus === "idle" || prefillStatus === "error");
+  const readState: ReadWebsiteState = !data ? "loading" : !scope ? "view-only" : !data.websiteUrl ? "no-website" : prefillStatus === "idle" || prefillStatus === "error" ? "ready" : "busy";
   useEffect(() => {
-    setReadWebsiteReady(askable);
-    return () => setReadWebsiteReady(false);
-  }, [askable]);
+    setReadWebsiteState(readState);
+    return () => setReadWebsiteState("loading");
+  }, [readState]);
 
   const save = useMutation({
     mutationFn: async () => {

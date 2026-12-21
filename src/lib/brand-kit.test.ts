@@ -451,3 +451,32 @@ describe("Brand rules and the save confirm", () => {
     expect(m.savedFor("org", "", ["Kochi"])).toBe("every business");
   });
 });
+
+describe("round 2 words", () => {
+  it("a rule that the api or the database would refuse never gets into the draft, and the api's own words say why", async () => {
+    const m = await import("./brand-kit");
+    const d = m.draftFromView(null);
+    for (const bad of ['say "hi" often', "curly \u201cquote\u201d rule", "line one\nline two", "a\u2028b rule", "next\u0085line rule", "tab\there"]) {
+      const r = m.addRule(d, bad);
+      expect(r.ok, bad).toBe(false);
+      if (!r.ok) expect(r.reason).toBe(m.RULE_PLAIN);
+    }
+    expect(m.addRule(d, "  Logo,  bottom right ").ok).toBe(true);
+  });
+
+  it("a logo form is one noun phrase that reads in a sentence", async () => {
+    const m = await import("./brand-kit");
+    const saved = m.draftFromView(view({ logos: [logo("a", { name: "Mark", form: "primary" })] }));
+    const draft = { ...saved, logos: [{ ...saved.logos[0]!, form: "dark" as const }] };
+    expect(m.kitChanges(draft, saved)).toEqual(["Mark is now the logo for dark backgrounds"]);
+    for (const f of ["primary", "icon", "light", "dark", "wordmark", "stacked", "monochrome"] as const) expect(m.logoFormPhrase(f)).toMatch(/^the /);
+  });
+
+  it("a save that only reorders says the order changed", async () => {
+    const m = await import("./brand-kit");
+    const saved = m.draftFromView(view({ logos: [logo("a"), logo("b", { form: "icon" })] }));
+    const draft = { ...saved, logos: [...saved.logos].reverse() };
+    expect(m.kitChanges(draft, saved)).toEqual(["The order changed"]);
+    expect(m.kitChanges(saved, saved)).toEqual([]);
+  });
+});

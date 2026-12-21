@@ -163,7 +163,7 @@ export function CleanupPanel({
 
       <aside aria-label="After this clean up" className="flex flex-col gap-3 rounded-xl border bg-card p-4 lg:sticky lg:top-20">
         <h2 className="text-[15px] font-semibold">After this clean up</h2>
-        {after && usage?.limitBytes ? (
+        {after && usage && usage.limitBytes !== null ? (
           <>
             <div className="text-2xl font-semibold tabular-nums">
               {gbShort(after.afterBytes)} <span className="text-[15px] font-normal text-muted-foreground">of {gbShort(usage.limitBytes)}</span>
@@ -172,7 +172,7 @@ export function CleanupPanel({
             <p className="text-sm text-muted-foreground">{after.line}</p>
           </>
         ) : (
-          <p className="text-sm text-muted-foreground">{usage ? "There is no limit on your account." : "Your storage figures are not available right now."}</p>
+          <p className="text-sm text-muted-foreground">{usage && usage.limitBytes === null ? "There is no limit on your account." : "Your storage figures are not available right now."}</p>
         )}
         <Button asChild variant="outline" size="sm" className="self-start">
           <Link href="/dashboard/drive?tab=storage">Open Storage</Link>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterCleanup, almostFullLine, cleanupRow, gbShort, moveButtonText, movedLine, peaksNear5, restoreFailure, roomLeft, roomLine, roundCount, trashLeft, trashSummaryLine } from "./tab-copy";
+import { afterCleanup, almostFullLine, cleanupRow, gbShort, moveButtonText, movedLine, notEnoughPeaks, peaksNear5, removeConfirm, restoreFailure, roomLeft, roomLine, roundCount, trashLeft, trashSummaryLine } from "./tab-copy";
 
 const GB = 1024 ** 3;
 const now = new Date("2026-12-20T00:00:00Z");
@@ -80,5 +80,24 @@ describe("Drive tab words", () => {
     expect(almostFullLine({ ...base, totalBytes: 8.5 * GB })).toContain("Almost full");
     expect(almostFullLine({ ...base, totalBytes: 10 * GB })).toContain("Full:");
     expect(almostFullLine({ ...base, totalBytes: 10 * GB, paused: true })).toBeNull();
+  });
+});
+
+describe("Storage words, round 2", () => {
+  it("says the exact shortfall, never a rounded balance", () => {
+    expect(notEnoughPeaks({ peaksPerMonth: 1500 }, 1496)).toBe("You need 4 more Peaks. Nothing was charged.");
+    expect(notEnoughPeaks({ peaksPerMonth: 1500 }, 1499)).toBe("You need 1 more Peak. Nothing was charged.");
+  });
+
+  it("removing a paused pack says it ends now", () => {
+    const base = { gb: 50, peaksPerMonth: 1500, nextChargeAt: "2027-01-20T00:00:00Z", cancelAtPeriodEnd: false } as never;
+    expect(removeConfirm({ ...(base as object), paused: true } as never).what).toContain("Cancelling ends it now, so its space goes at once");
+    expect(removeConfirm({ ...(base as object), paused: false } as never).what).toContain("You keep it until");
+  });
+
+  it("a limit of 0 is full, not no limit", () => {
+    const u = { totalBytes: 5 * GB, limitBytes: 0, limitGb: 0, gbUsed: 5 };
+    expect(afterCleanup(u, 1 * GB)).toMatchObject({ pct: 100 });
+    expect(afterCleanup({ ...u, limitBytes: null as unknown as number }, 1)).toBeNull();
   });
 });

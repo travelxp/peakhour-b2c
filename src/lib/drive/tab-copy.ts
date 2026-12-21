@@ -73,9 +73,10 @@ export function movedLine(r: { deletedCount: number; freedBytes: number; blocked
 
 /** "After this clean up": what the storage bar reads once the chosen files are in Trash, and the one sentence under it. */
 export function afterCleanup(u: Pick<StorageUsage, "totalBytes" | "limitBytes" | "limitGb" | "gbUsed">, freeBytes: number): { afterBytes: number; pct: number | null; line: string } | null {
-  if (u.limitBytes === null || u.limitBytes <= 0) return null;
+  if (u.limitBytes === null) return null;
   const afterBytes = Math.max(0, u.totalBytes - freeBytes);
-  const pct = Math.min(100, (afterBytes / u.limitBytes) * 100);
+  // a limit of 0 is full, not "no limit"
+  const pct = u.limitBytes <= 0 ? 100 : Math.min(100, (afterBytes / u.limitBytes) * 100);
   const now = gbShort(u.totalBytes);
   const line = pct < 80 ? `Now ${now}. Enough room that you don't need to add space.` : pct < 100 ? `Now ${now}. Still close to the limit, so you may want to add space.` : `Now ${now}. Still full, so you will need to add space.`;
   return { afterBytes, pct, line };
@@ -187,8 +188,10 @@ export function addConfirm(c: Pick<PackChoice, "gb" | "peaksPerMonth">, balance:
   };
 }
 
+/** The exact shortfall (never a rounded balance that could hide it): "You need 5 more Peaks. Nothing was charged." */
 export function notEnoughPeaks(c: Pick<PackChoice, "peaksPerMonth">, balance: number): string {
-  return `You need ${peaksNear5(c.peaksPerMonth)} Peaks and have ${peaksNear5(balance)}. Nothing was charged.`;
+  const short = Math.max(1, Math.ceil(c.peaksPerMonth - balance));
+  return `You need ${short.toLocaleString("en-US")} more ${short === 1 ? "Peak" : "Peaks"}. Nothing was charged.`;
 }
 
 /** One pack the business holds, in a sentence. A removed one says how long the space stays. */
@@ -198,6 +201,10 @@ export function packState(p: StoragePackView): { line: string; removed: boolean;
   return { removed: false, paused: false, line: `${peaksNear5(p.peaksPerMonth)} Peaks a month · renews on ${longDate(p.nextChargeAt)}` };
 }
 export function removeConfirm(p: StoragePackView): { title: string; what: string } {
+  // A pack that could not renew is already paused: cancelling it takes effect now, there is no paid month left to keep.
+  if (p.paused && !p.cancelAtPeriodEnd) {
+    return { title: `Remove ${p.gb} GB?`, what: "Cancelling ends it now, so its space goes at once. Your files stay. If you are over your limit, new uploads stop until you free some space." };
+  }
   return {
     title: `Remove ${p.gb} GB?`,
     what: `You keep it until ${longDate(p.nextChargeAt)} and pay nothing more. Your files stay. If you are over your limit then, new uploads stop until you free some space.`,

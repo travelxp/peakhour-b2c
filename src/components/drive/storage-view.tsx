@@ -161,6 +161,13 @@ export function StoragePanel({ usage, cleanup, balance, noPlan, canEdit, picked,
               </p>
             ) : !canEdit ? (
               <p className="text-sm text-muted-foreground">You can look, not add space. Ask an editor, admin or the owner.</p>
+            ) : usage.paused && usage.canBuyPacks ? (
+              <p className="text-sm">
+                Top up your Peaks to add space.{" "}
+                <Link href="/dashboard/peaks" className="underline underline-offset-2">
+                  Add Peaks
+                </Link>
+              </p>
             ) : !canAdd ? (
               <p className="text-sm text-muted-foreground">{usage.source === "trial" ? "More space comes with a subscription." : "More space is not on offer for your account."}</p>
             ) : (

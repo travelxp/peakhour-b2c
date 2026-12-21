@@ -22,6 +22,7 @@ export function DashboardNotFoundBody() {
   const { business, businesses, switchBusiness } = useAuth();
   const guess = guessDestination(path);
   const [switching, setSwitching] = useState(false);
+  const [switchFailed, setSwitchFailed] = useState(false);
 
   // Asked only for the links that name one thing by id, and never blocks the page: until it answers (or if it cannot) the page reads as an ordinary 404.
   const owner = useQuery({ queryKey: ["link-owner", path, business?._id], queryFn: () => getLinkOwner(path), enabled: OWNER_LOOKUP_PATH.test(path) && !!business?._id, staleTime: 60_000, retry: false });
@@ -45,16 +46,23 @@ export function DashboardNotFoundBody() {
             disabled={switching}
             onClick={async () => {
               setSwitching(true);
+              setSwitchFailed(false);
               try {
                 await switchBusiness(other.businessId, { announce: true });
                 window.location.assign(path);
               } catch {
                 setSwitching(false);
+                setSwitchFailed(true);
               }
             }}
           >
             {switching ? "Switching…" : `Switch to ${other.businessName}`} <span className="font-normal opacity-75">· free</span>
           </Button>
+          {switchFailed && (
+            <p role="alert" className="basis-full text-sm text-destructive-on-tint">
+              We couldn&apos;t switch to {other.businessName}. Nothing was changed. Try again.
+            </p>
+          )}
         </section>
       ) : (
         guess && (

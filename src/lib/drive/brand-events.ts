@@ -10,24 +10,25 @@ export function askReadWebsite(): void {
   if (typeof window !== "undefined") window.dispatchEvent(new Event(READ_WEBSITE_EVENT));
 }
 
-// Whether the tab can take the ask right now. The tab (which knows the kit and the pre-fill) says; the header button listens, so it is off while the kit has not
-// loaded, while the website is being read, and while its review is open or being applied.
-let ready = false;
+// What the tab can do with the ask right now. The tab (which knows the kit and the pre-fill) says; the header button listens: it is off while the kit loads or
+// the website is being read or reviewed, and it is not drawn at all when there is nothing to read (no website on file) or the person may only look.
+export type ReadWebsiteState = "loading" | "busy" | "ready" | "no-website" | "view-only";
+let state: ReadWebsiteState = "loading";
 const listeners = new Set<() => void>();
 
-export function setReadWebsiteReady(next: boolean): void {
-  if (ready === next) return;
-  ready = next;
+export function setReadWebsiteState(next: ReadWebsiteState): void {
+  if (state === next) return;
+  state = next;
   for (const l of listeners) l();
 }
 
-export function useReadWebsiteReady(): boolean {
+export function useReadWebsiteState(): ReadWebsiteState {
   return useSyncExternalStore(
     (cb) => {
       listeners.add(cb);
       return () => listeners.delete(cb);
     },
-    () => ready,
-    () => false,
+    () => state,
+    () => "loading" as ReadWebsiteState,
   );
 }

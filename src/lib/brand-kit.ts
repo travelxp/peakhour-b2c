@@ -31,6 +31,18 @@ export const LOGO_FORMS: readonly { form: LogoForm; label: string }[] = [
   { form: "monochrome", label: "One colour" },
 ];
 
+/** One noun phrase per logo form, for a sentence: "Mark is now the logo for dark backgrounds". */
+const LOGO_PHRASE: Record<LogoForm, string> = {
+  primary: "the main logo",
+  icon: "the icon",
+  light: "the logo for light backgrounds",
+  dark: "the logo for dark backgrounds",
+  wordmark: "the wordmark",
+  stacked: "the stacked logo",
+  monochrome: "the one-colour logo",
+};
+export const logoFormPhrase = (form: LogoForm): string => LOGO_PHRASE[form];
+
 export const COLOR_ROLES: readonly { role: ColorRole; label: string }[] = [
   { role: "primary", label: "Main colour" },
   { role: "secondary", label: "Second colour" },
@@ -189,9 +201,22 @@ export function removeAt<T>(list: readonly T[], index: number): T[] {
 
 // ── Rules every picture follows ───────────────────────────────────────────────
 
-/** Add one written rule. Trimmed; 3 to 200 characters; no twin of one already there (case aside); at most 12. */
+/**
+ * A written rule is one plain sentence: not blank or padded, no double quote (straight or curly), no line break, tab or other vertical whitespace. The same classes
+ * the api and the database check, spelt out (JavaScript and PCRE read \\s and \\v differently), so a rule that would be refused never reaches Save.
+ */
+const RULE_SPACES = "\\x20\\t\\n\\x0b\\f\\r\\u00a0\\u0085\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff";
+const RULE_QUOTES = '"\\u201c\\u201d';
+const RULE_BREAKS = "\\t\\n\\x0b\\f\\r\\u0085\\u2028\\u2029";
+export const RULE_PATTERN = new RegExp(`^[^${RULE_SPACES}${RULE_QUOTES}](?:[^${RULE_QUOTES}${RULE_BREAKS}]*[^${RULE_SPACES}${RULE_QUOTES}])?$`);
+/** The api's own words for a refused rule. */
+export const RULE_PLAIN = "A rule is one plain sentence: no line breaks and no double quotes.";
+
+/** Add one written rule. Trimmed; 3 to 200 characters; one plain sentence; no twin of one already there (case aside); at most 12. */
 export function addRule(draft: KitDraft, text: string): AddResult<KitDraft> {
-  const rule = text.trim().replace(/\s+/g, " ");
+  const typed = text.trim();
+  if (typed.length >= RULE_MIN && !RULE_PATTERN.test(typed)) return { ok: false, reason: RULE_PLAIN };
+  const rule = typed.replace(/ {2,}/g, " ");
   if (rule.length < RULE_MIN) return { ok: false, reason: `A rule needs at least ${RULE_MIN} characters.` };
   if (rule.length > RULE_MAX) return { ok: false, reason: `A rule can be up to ${RULE_MAX} characters. This one is ${rule.length}.` };
   if (draft.rules.some((r) => r.toLowerCase() === rule.toLowerCase())) return { ok: false, reason: "That rule is already in the list." };
@@ -228,7 +253,7 @@ export function kitChanges(draft: KitDraft, saved: KitDraft): string[] {
   if (removedLogos.length) out.push(`${plural(removedLogos.length, "logo", "logos")} removed`);
   for (const l of draft.logos) {
     const was = savedLogos.get(l.mediaId);
-    if (was && was.form !== l.form) out.push(`${l.name} is now the ${lower(logoFormLabel(l.form))} logo`);
+    if (was && was.form !== l.form) out.push(`${l.name} is now ${logoFormPhrase(l.form)}`);
   }
   // colours
   const savedColours = new Map(saved.colors.map((c) => [c.hex, c]));
@@ -264,6 +289,8 @@ export function kitChanges(draft: KitDraft, saved: KitDraft): string[] {
   const rr = saved.rules.filter((r) => !ruleSet.has(r)).length;
   if (ra) out.push(`${plural(ra, "rule", "rules")} added`);
   if (rr) out.push(`${plural(rr, "rule", "rules")} removed`);
+  // Something differs but nothing above says what: the lists were put in another order.
+  if (out.length === 0 && !draftIsSaved(draft, saved)) out.push("The order changed");
   return out;
 }
 

@@ -448,7 +448,7 @@ describe("Storage", () => {
 
   it("too few Peaks: it says what is needed and that nothing was charged, and offers no buy button", () => {
     const html = storage(usage(), { picked: 10, balance: 900 });
-    expect(flat(html)).toContain("You need 1,500 Peaks and have 900. Nothing was charged.");
+    expect(flat(html)).toContain("You need 600 more Peaks. Nothing was charged.");
     expect(html).toContain('href="/dashboard/peaks"');
     expect(flat(html)).not.toContain("Add 10 GB · 1,500");
   });

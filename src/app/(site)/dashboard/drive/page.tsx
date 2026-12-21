@@ -14,7 +14,7 @@ import { LoadingState } from "@/components/console";
 import { CleanupConfirm, CleanupView, useCleanup } from "@/components/drive/cleanup-view";
 import { FilesView, NewCollectionButton } from "@/components/drive/files-view";
 import { getDriveSummary } from "@/lib/api/media";
-import { askReadWebsite, useReadWebsiteReady } from "@/lib/drive/brand-events";
+import { askReadWebsite, useReadWebsiteState } from "@/lib/drive/brand-events";
 import { invalidateDrive } from "@/lib/drive/invalidate";
 import { moveButtonText } from "@/lib/drive/tab-copy";
 import { driveAbilities } from "@/lib/drive/files-state";
@@ -56,7 +56,7 @@ function DriveHome() {
   // The tab counts and the header's Move button read what the tabs read ("drive", "summary" and "drive", "cleanup"), so each is asked once.
   const summary = useQuery({ queryKey: ["drive", "summary"], queryFn: getDriveSummary, staleTime: 30_000 });
   const cleanup = useCleanup();
-  const readReady = useReadWebsiteReady();
+  const readState = useReadWebsiteState();
 
   const addFiles = useCallback(
     (list: FileList | File[] | null | undefined) => {
@@ -123,8 +123,8 @@ function DriveHome() {
           abilities.canEdit ? (
             <>
             {tab === "files" && <NewCollectionButton />}
-            {tab === "brand" && (
-              <PriceButton type="button" variant="outline" price={0} disabled={!readReady} onClick={askReadWebsite}>
+            {tab === "brand" && readState !== "no-website" && readState !== "view-only" && (
+              <PriceButton type="button" variant="outline" price={0} disabled={readState !== "ready"} onClick={askReadWebsite}>
                 Read my website
               </PriceButton>
             )}
