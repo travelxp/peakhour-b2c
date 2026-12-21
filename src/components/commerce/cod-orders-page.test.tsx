@@ -200,6 +200,17 @@ describe("Commerce > Orders (cash on delivery)", () => {
     expect(t).toContain("Linen shirt +2 more");
     expect(t).toContain("Tote bag");
   });
+  it("Cancelling a held order the shopper paid online says the shopper is refunded to how they paid; an unpaid one does not", () => {
+    h.onHold = { data: { connected: true, rows: [row({ status: { kind: "confirmed", how: "paid_online" } })], atLeast: false }, refetch: vi.fn() };
+    show();
+    act(() => btn("Cancel order…")!.click());
+    expect(document.body.textContent).toContain("The shopper is refunded to how they paid");
+  });
+  it("an unpaid held order's Cancel confirm says nothing about a refund", () => {
+    show();
+    act(() => btn("Cancel order…")!.click());
+    expect(document.body.textContent).not.toContain("refunded");
+  });
   it("Cancel is offered on a held order that is only waiting for a reply, and says the shopper isn't messaged", () => {
     h.onHold = { data: { connected: true, rows: [row({ status: { kind: "waiting", worthChecking: null }, holdWhy: "Waiting for the shopper to confirm" })], atLeast: false }, refetch: vi.fn() };
     show();

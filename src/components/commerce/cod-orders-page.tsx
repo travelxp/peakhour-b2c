@@ -178,6 +178,8 @@ function RowActions({ row, show, chat }: { row: CodOrderRow; show: ReadonlyArray
   const { links, keep } = useContext(LinksContext);
   const [confirming, setConfirming] = useState<"release" | "cancel" | "link" | null>(null);
   const made = links[row.id] ?? null;
+  // an order the shopper paid online: the api refunds it to how they paid, and the confirm says so
+  const paidOnline = row.status.kind === "confirmed" && row.status.how === "paid_online";
   // an editor may release a hold; money is owner or admin (the api is the authority)
   const moneyLocked = !access.canDecide;
   const releaseLocked = !access.canAct;
@@ -214,7 +216,7 @@ function RowActions({ row, show, chat }: { row: CodOrderRow; show: ReadonlyArray
         open={confirming === "cancel"}
         onOpenChange={(o) => !o && setConfirming(null)}
         title={`Cancel order ${row.label}?`}
-        what={`${row.label} is cancelled in your store. The stock goes back on the shelf and your shopper isn't messaged.`}
+        what={`${row.label} is cancelled in your store. The stock goes back on the shelf and your shopper isn't messaged.${paidOnline ? " The shopper is refunded to how they paid." : ""}`}
         where="In your store"
         stops="This can't be undone here."
         confirmLabel="Cancel order"
