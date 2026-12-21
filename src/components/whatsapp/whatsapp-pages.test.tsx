@@ -54,9 +54,12 @@ const LIST = {
 };
 const RESULTS = { window: { from: "2026-11-03T00:00:00Z", to: "2026-11-30T00:00:00Z" }, carts: { sent: 512, cameBack: 29 }, promos: { count: 4, sent: 4685, orders: 51 }, fee: { state: "ok", minor: 397000, perMessageMinor: 85, currency: "INR" } };
 
+const HEALTH = { connected: true, state: "ok", quality: "GREEN", tier: "TIER_1K", dailyLimit: 1000, unlimited: false, nameStatus: "APPROVED", flagged: false, checkedAt: "2026-12-21T08:00:00Z", refreshFailed: false };
+const STORES = { stores: [{ merchantId: "m1", platform: "shopify", name: "Table Story", shopDomain: "tablestory.in", currency: "INR", primary: true }] };
+
 function serve(over: Record<string, unknown> = {}) {
   h.get.mockImplementation((path: string) => {
-    const hit = Object.entries({ "/connection": { connected: true, phoneNumber: "+91 484 000 210" }, "/message-list": LIST, "/results": RESULTS, ...over }).find(([k]) => String(path).endsWith(k));
+    const hit = Object.entries({ "/connection": { connected: true, phoneNumber: "+91 484 000 210" }, "/message-list": LIST, "/results": RESULTS, "/number-health": HEALTH, "/v1/commerce/stores": STORES, ...over }).find(([k]) => String(path).endsWith(k));
     if (!hit) return new Promise(() => {});
     const v = hit[1];
     return v instanceof Error ? Promise.reject(v) : Promise.resolve(v);
@@ -79,7 +82,7 @@ const type = async (el: HTMLInputElement | HTMLTextAreaElement, value: string) =
 };
 
 describe("WhatsApp page", () => {
-  it("connected: what is blocked comes first, then the figures, with the health tile saying it is not available", async () => {
+  it("connected: what is blocked comes first, then the figures, with the health of the number", async () => {
     serve();
     await mount(<WhatsAppOverview source="peakhour" />);
     expect(text()).toContain("Meta refused “Order delayed”");
@@ -89,7 +92,8 @@ describe("WhatsApp page", () => {
     expect(text()).toContain("29 carts came back");
     expect(text()).toContain("₹3,970");
     expect(text()).toContain("billed by Meta for each message delivered, not by Peakhour");
-    expect(text()).toContain("Not available");
+    expect(text()).toContain("Health of your number");
+    expect(text()).not.toContain("Not available");
     expect(text()).toContain("1 of 1 ready");
     expect(host.querySelector('[data-testid="replies"]')).not.toBeNull();
     expect(host.querySelector("details")?.hasAttribute("open")).toBe(false);
@@ -350,6 +354,66 @@ describe("sending, refused and retried", () => {
     await mount(<MessageEditorPage id="t2" />);
     const add = btn("+ Add a language")!;
     expect(add.closest("fieldset[disabled]")).toBeNull();
+  });
+});
+
+describe("health of your number and the store row (WA2)", () => {
+  it("the health tile says the rating and the sending limit in plain words", async () => {
+    serve();
+    await mount(<WhatsAppOverview source="peakhour" />);
+    const tile = [...host.querySelectorAll('[data-slot="tile"]')].find((t) => t.textContent?.includes("Health of your number"))!;
+    expect(tile.textContent).toContain("High");
+    expect(tile.textContent).toContain("Up to 1,000 customers a day");
+    expect(tile.textContent).toContain("Name approved by Meta");
+  });
+  it("a low rating, a flag and an unknown limit are each said, never hidden", async () => {
+    serve({ "/number-health": { ...HEALTH, quality: "RED", flagged: true, tier: null, dailyLimit: null } });
+    await mount(<WhatsAppOverview source="peakhour" />);
+    const t = host.textContent ?? "";
+    expect(t).toContain("Low");
+    expect(t).toContain("Meta has flagged this number.");
+    expect(t).toContain("Meta does not show the daily limit.");
+  });
+  it("Meta could not be asked: an error with Try again, not 'Not available' and not a rating", async () => {
+    serve({ "/number-health": new ApiError("META_UNAVAILABLE", "x", 502) });
+    await mount(<WhatsAppOverview source="peakhour" />);
+    const tile = [...host.querySelectorAll('[data-slot="tile"]')].find((t) => t.textContent?.includes("Health of your number"))!;
+    expect(tile.textContent).toContain("Couldn't ask Meta just now.");
+    expect(tile.textContent).not.toContain("High");
+    const before = h.get.mock.calls.filter(([p]) => String(p).endsWith("/number-health")).length;
+    await click([...tile.querySelectorAll("button")].find((b) => b.textContent === "Try again"));
+    expect(h.get.mock.calls.filter(([p]) => String(p).endsWith("/number-health")).length).toBeGreaterThan(before);
+  });
+  it("lost access says Waiting for Meta in the tile", async () => {
+    serve({ "/number-health": new ApiError("NEEDS_REAUTH", "x", 409) });
+    await mount(<WhatsAppOverview source="peakhour" />);
+    const tile = [...host.querySelectorAll('[data-slot="tile"]')].find((t) => t.textContent?.includes("Health of your number"))!;
+    expect(tile.textContent).toContain("Waiting for Meta");
+  });
+  it("the last answer is shown as the last answer when Meta could not be asked to refresh it", async () => {
+    serve({ "/number-health": { ...HEALTH, refreshFailed: true } });
+    await mount(<WhatsAppOverview source="peakhour" />);
+    expect(text()).toContain("Meta could not be asked just now. Last checked");
+  });
+  it("Connection settings names the store, the platform and the way to its settings", async () => {
+    serve();
+    await mount(<WhatsAppOverview source="peakhour" />);
+    const d = host.querySelector("details")!;
+    expect(d.textContent).toContain("tablestory.in, on Shopify.");
+    expect(d.textContent).toContain("Belongs to this business.");
+    expect((d.querySelector('a[href="/dashboard/integrations"]') as HTMLAnchorElement | null)?.textContent).toBe("Store settings");
+  });
+  it("no store, and a store that could not be read, are different sentences", async () => {
+    serve({ "/v1/commerce/stores": { stores: [] } });
+    await mount(<WhatsAppOverview source="peakhour" />);
+    expect(host.querySelector("details")!.textContent).toContain("none linked to this business");
+    act(() => root!.unmount());
+    root = null;
+    document.body.innerHTML = "";
+    serve({ "/v1/commerce/stores": new ApiError("X", "boom", 500) });
+    await mount(<WhatsAppOverview source="peakhour" />);
+    expect(host.querySelector("details")!.textContent).toContain("Couldn't load your store.");
+    expect(host.querySelector("details")!.textContent).not.toContain("none linked");
   });
 });
 

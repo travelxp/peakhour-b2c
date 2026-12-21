@@ -56,10 +56,6 @@ export const ALLOWED: Record<string, { names: string[]; why: string }> = {
     why: "the WhatsApp settings activity feed, a different feature from the Results page",
   },
   "src/components/inbox/team-desk-card.tsx": { names: ["Insights"], why: "Inbox insights, not the Reports pillar" },
-  "src/app/(site)/dashboard/content/plan/sources/components/insights-panel.tsx": {
-    names: ["Insights"],
-    why: "the same sources Insights tab",
-  },
 };
 
 const PATHLIKE = /\S*[/@_]\S*|[A-Za-z]+(?:-[A-Za-z]+)+/g;

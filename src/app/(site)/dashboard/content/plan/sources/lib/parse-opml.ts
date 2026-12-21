@@ -34,7 +34,23 @@ export interface ParsedOpmlRow extends CreateSourceInput {
 
 export class OpmlParseError extends Error {}
 
+/** A feed list is a few hundred KB at most; a larger file is refused before it is parsed. */
+const MAX_OPML_CHARS = 2_000_000;
+
+/** Only web addresses become sources: never javascript:, data:, file: or any other scheme a file could carry. */
+function isWebUrl(value: string): boolean {
+  try {
+    const u = new URL(value);
+    return u.protocol === "http:" || u.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 export function parseOpml(xml: string): ParsedOpmlRow[] {
+  if (xml.length > MAX_OPML_CHARS) throw new OpmlParseError("That file is too large to be a list of feeds");
+  // an OPML export never declares entities; a file that does (entity expansion) is refused before the parser sees it
+  if (/<!ENTITY/i.test(xml)) throw new OpmlParseError("File doesn't look like valid XML/OPML");
   if (typeof window === "undefined" || typeof DOMParser === "undefined") {
     // Defensive: this util is intended for client use (file upload
     // handlers). If it ever gets wired to a server route, the
@@ -84,8 +100,9 @@ function walk(node: Element, breadcrumbs: string[], seen: Map<string, ParsedOpml
     // A leaf with at least one URL → emit a row. We favour xmlUrl
     // because feed-reader exports lean on it; htmlUrl is used as
     // the fallback when xmlUrl is absent.
-    const url = xmlUrl || htmlUrl;
+    const url = (xmlUrl || htmlUrl || "").trim();
     if (url) {
+      if (!isWebUrl(url)) continue; // not a web address: skipped, never added
       const identifier = url.trim();
       if (!seen.has(identifier)) {
         const displayName = text.trim() || defaultDisplayName(url);
