@@ -8,7 +8,7 @@
 const BASE = "/v1/commerce/cod-orders";
 
 export const codOrdersPaths = {
-  page: (windowDays: 7 | 28) => `${BASE}/page?window=${windowDays}`,
+  page: (windowDays: 7 | 30) => `${BASE}/page?window=${windowDays}`,
   table: (filter: CodOrdersFilter, cursor?: string | null) => `${BASE}/table?filter=${encodeURIComponent(filter)}&limit=20${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
   onHold: `${BASE}/on-hold`,
   writes: `${BASE}/writes`,

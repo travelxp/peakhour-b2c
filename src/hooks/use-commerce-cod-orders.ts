@@ -20,7 +20,7 @@ function useScope() {
   return { store, enabled: isAuthenticated && !!org?._id && !!business?._id, base: [COD_ORDERS_KEY, org?._id ?? null, business?._id ?? null, store.merchantId ?? null] as const };
 }
 
-export function useCodOrdersPage(windowDays: 7 | 28 = 28) {
+export function useCodOrdersPage(windowDays: 7 | 30 = 30) {
   const { store, enabled, base } = useScope();
   return useQuery<CodOrdersPage>({ queryKey: [...base, "page", windowDays], queryFn: () => api.get<CodOrdersPage>(store.path(codOrdersPaths.page(windowDays))), enabled, staleTime: 30_000, retry: false });
 }

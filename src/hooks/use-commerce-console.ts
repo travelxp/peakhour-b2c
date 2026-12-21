@@ -212,6 +212,29 @@ export function useSkipSuggestion() {
   });
 }
 
+// -- Stock: "Not now" on a restock suggestion (kept for 30 days) ---------------------------------------------------------
+
+export interface StockNotNow {
+  days: number;
+  items: Array<{ sourceProductId: string; until: string }>;
+}
+
+export function useStockNotNow() {
+  const { store, enabled, key } = useScope();
+  return useQuery<StockNotNow>({ queryKey: [CONSOLE_KEY, "stock-not-now", ...key], queryFn: () => api.get<StockNotNow>(store.path(consolePaths.stockNotNow)), enabled, staleTime: 60_000, retry: false });
+}
+
+/** Set a product aside (`undo: false`) or bring it back (`undo: true`). */
+export function useSetStockNotNow() {
+  const { store } = useScope();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (args: { sourceProductId: string; undo?: boolean }) =>
+      api.post<unknown>(store.path(args.undo ? consolePaths.stockNotNowUndo : consolePaths.stockNotNow), { sourceProductId: args.sourceProductId }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: [CONSOLE_KEY, "stock-not-now"] }),
+  });
+}
+
 // -- Reviews --------------------------------------------------------------------------------------------------------
 
 export function usePublishReply() {

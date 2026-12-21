@@ -34,6 +34,8 @@ export const consolePaths = {
   skipped: `${COMMERCE}/pricer/skipped`,
   skip: `${COMMERCE}/pricer/skip`,
   unskip: `${COMMERCE}/pricer/unskip`,
+  stockNotNow: `${COMMERCE}/stock/not-now`,
+  stockNotNowUndo: `${COMMERCE}/stock/not-now/undo`,
   reviewPublish: (id: string) => `${COMMERCE}/reviews/${encodeURIComponent(id)}/publish`,
   reviewDone: (id: string) => `${COMMERCE}/reviews/${encodeURIComponent(id)}/done`,
   drafts: `${COMMERCE}/wa-marketing/drafts`,
@@ -194,13 +196,13 @@ export function sharePct(part: number, whole: number): number | null {
   return whole > 0 ? Math.round((part / whole) * 100) : null;
 }
 
-/** The assistant's api window: it reads 7 or 28 days only. Any other console window reads 28, and the page says so. */
-export function assistantWindow(w: Pick<ConsoleWindow, "window">): { days: 7 | 28; follows: boolean } {
+/** The assistant's api window: it reads 7 or 30 days only. Any other console window reads 30, and the page says so. */
+export function assistantWindow(w: Pick<ConsoleWindow, "window">): { days: 7 | 30; follows: boolean } {
   if (w.window === "7d") return { days: 7, follows: true };
-  return { days: 28, follows: w.window === "28d" };
+  return { days: 30, follows: w.window === "30d" };
 }
 
-/** An outcome figure's delta against the 28 or 7 days before, from the api's own `comparable` rule. */
+/** An outcome figure's delta against the 30 or 7 days before, from the api's own `comparable` rule. */
 export function outcomeDelta(f: OutcomeFigure, vs: string, opts: { lowerIsBetter?: boolean } = {}): TileDelta | undefined {
   return tileDeltaOf(f.comparable, f.previous, vs, opts);
 }
