@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
   tab: null as string | null,
   replace: vi.fn(),
   outcomesDays: [] as number[],
+  leftDays: [] as number[],
   suggestions: { data: { suggestions: [{}, {}, {}] } } as Record<string, unknown>,
   left: { data: { total: 11, toAnswer: 2, items: [] } } as Record<string, unknown>,
   count: { data: 46 } as Record<string, unknown>,
@@ -36,7 +37,7 @@ vi.mock("@/hooks/use-commerce-console", () => ({
     h.outcomesDays.push(days);
     return h.outcomes;
   },
-  useLeftToConfirm: () => h.left,
+  useLeftToConfirm: (days: number) => ((h.leftDays.push(days)), h.left),
 }));
 vi.mock("@/hooks/use-kb-lists", () => ({ useKbSuggestions: () => h.suggestions, useKbEntryCount: () => h.count }));
 
@@ -53,6 +54,7 @@ beforeEach(() => {
   h.tab = null;
   h.replace.mockClear();
   h.outcomesDays = [];
+  h.leftDays = [];
   h.suggestions = { data: { suggestions: [{}, {}, {}] } };
   h.left = { data: { total: 11, toAnswer: 2, items: [] } };
   h.count = { data: 46 };
@@ -116,6 +118,9 @@ describe("the Shopper assistant page", () => {
   });
 
   it("the Left to confirm tab's number is the tile's number: one total", () => {
+    show();
+    // the tab and the tile are asked for the same window
+    expect(h.leftDays.at(-1)).toBe(h.outcomesDays.at(-1));
     h.outcomes = { isPending: false, isError: false, data: { answered: fig(212), handedToTeam: fig(18), leftToConfirm: fig(11), window: { days: 30 } } };
     show();
     expect(tabs()).toContain("Left to confirm 11");

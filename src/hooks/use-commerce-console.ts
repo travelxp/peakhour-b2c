@@ -52,9 +52,32 @@ export function useAssistantOutcomes(days: 7 | 28 | 30) {
 }
 
 /** The chats behind the "Left to confirm" tile: ONE list for the tile and the tab (`GET /commerce/assistant/left-to-confirm`). */
-export function useLeftToConfirm() {
+export function useLeftToConfirm(days: 7 | 28 | 30) {
   const { store, enabled, key } = useScope();
-  return useQuery<LeftToConfirm>({ queryKey: [CONSOLE_KEY, "left-to-confirm", ...key], queryFn: () => api.get<LeftToConfirm>(store.path(consolePaths.assistantLeftToConfirm)), enabled, staleTime: 60_000, retry: false });
+  return useQuery<LeftToConfirm>({ queryKey: [CONSOLE_KEY, "left-to-confirm", days, ...key], queryFn: () => api.get<LeftToConfirm>(store.path(consolePaths.assistantLeftToConfirm(days))), enabled, staleTime: 60_000, retry: false });
+}
+
+/** "Not now" on a chat: kept on the chat (and the open request it raised is closed), so it holds on the next visit. */
+export function useSetChatAside() {
+  const { store } = useScope();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (threadId: string) => api.post<{ state: string }>(store.path(consolePaths.assistantChatSetAside), { threadId }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: [CONSOLE_KEY, "left-to-confirm"] }),
+  });
+}
+
+/** "Add an answer" on a chat: writes the entry and marks the chat answered. The knowledge lists and the tile are read again. */
+export function useAnswerChat() {
+  const { store } = useScope();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ threadId, content }: { threadId: string; content: string }) => api.post<{ entry: unknown }>(store.path(consolePaths.assistantChatAnswer), { threadId, content }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: [CONSOLE_KEY, "left-to-confirm"] });
+      for (const k of ["kb-entries", "kb-requests", "kb-suggestions"]) void qc.invalidateQueries({ queryKey: [k] });
+    },
+  });
 }
 
 /** Where the assistant is on: the api's one status plus the theme links (`GET /commerce/assistant/where`). */

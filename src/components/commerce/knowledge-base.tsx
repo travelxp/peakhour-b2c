@@ -28,7 +28,7 @@ import {
   type EntryFilter,
 } from "@/hooks/use-knowledge-base";
 import { useCommerceStores } from "@/hooks/use-commerce-stores";
-import { useLeftToConfirm } from "@/hooks/use-commerce-console";
+import { useAnswerChat, useLeftToConfirm, useSetChatAside } from "@/hooks/use-commerce-console";
 import type { LeftToConfirmItem } from "@/lib/api/commerce-console";
 import {
   APPROVED_LINE,
@@ -81,6 +81,7 @@ import {
   type CardWords,
 } from "@/lib/knowledge-base";
 import { shopOf } from "@/lib/insights";
+import { COMMERCE_WINDOW_DAYS } from "@/lib/commerce-window";
 import { EntryPublish, PolicyBuilder } from "@/components/commerce/policy-builder";
 import { ConversationStarters, CoverageMap } from "@/components/commerce/knowledge-phase3";
 import { EXPIRED_EMPTY, EXPIRED_NOTE, lapsedState, expiredLine, usedUntilLine } from "@/lib/knowledge-phase3";
@@ -118,7 +119,7 @@ export const PLAN_IDEAS_LINE = "Questions asked again and again also reach Conte
  * tab's are one. Each chat still to answer has "Add an answer" and "Not now"; one answered or set aside stays in the list, marked, because the tile still counts it.
  */
 export function UnansweredTab() {
-  const { data, isLoading, isError, refetch } = useLeftToConfirm();
+  const { data, isLoading, isError, refetch } = useLeftToConfirm(COMMERCE_WINDOW_DAYS);
   if (isLoading) return <Skeleton className="h-24 w-full" />;
   if (isError) {
     return (
@@ -155,18 +156,16 @@ export function UnansweredTab() {
   );
 }
 
-/** One chat the assistant said it would check. A chat that raised a knowledge request is answered or set aside through it; one that raised none is answered by adding an entry titled by its question. */
+/** One chat the assistant said it would check. "Add an answer" writes the entry and marks the chat answered; "Not now" sets it aside. Both are KEPT on the chat by the api, so they hold on the next visit. */
 function ChatCard({ chat }: { chat: LeftToConfirmItem }) {
   const [answer, setAnswer] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [aside, setAside] = useState(false);
-  const answerMut = useAnswerKbRequest();
-  const createMut = useCreateKbEntry();
-  const dismissMut = useDismissKbRequest();
-  const busy = answerMut.isPending || createMut.isPending || dismissMut.isPending;
+  const answerMut = useAnswerChat();
+  const asideMut = useSetChatAside();
+  const busy = answerMut.isPending || asideMut.isPending;
   const question = chat.question ?? "A question the assistant said it would check";
 
-  if (chat.state !== "open" || aside) {
+  if (chat.state !== "open") {
     return (
       <li>
         <Card>
@@ -183,9 +182,10 @@ function ChatCard({ chat }: { chat: LeftToConfirmItem }) {
     const p = answerToPayload(answer);
     if (!p.ok) return setError(p.error);
     setError(null);
-    const done = { onSuccess: () => toast.success("Saved - your assistant will use this answer."), onError: (e: unknown) => setError(kbErrorMessage(e)) };
-    if (chat.requestId) answerMut.mutate({ id: chat.requestId, content: p.payload.content }, done);
-    else createMut.mutate({ title: question.slice(0, KB_TITLE_MAX), content: p.payload.content, tags: [], channels: [], handOver: false }, done);
+    answerMut.mutate(
+      { threadId: chat.threadId, content: p.payload.content },
+      { onSuccess: () => toast.success("Saved - your assistant will use this answer."), onError: (e: unknown) => setError(kbErrorMessage(e)) },
+    );
   };
 
   return (
@@ -207,15 +207,10 @@ function ChatCard({ chat }: { chat: LeftToConfirmItem }) {
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <div className="flex gap-2">
             <Button size="sm" onClick={submit} disabled={busy}>
-              {(answerMut.isPending || createMut.isPending) && <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />}
+              {answerMut.isPending && <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />}
               Add an answer
             </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy}
-              onClick={() => (chat.requestId ? dismissMut.mutate(chat.requestId, { onError: (e) => setError(kbErrorMessage(e)) }) : setAside(true))}
-            >
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => asideMut.mutate(chat.threadId, { onError: (e: unknown) => setError(kbErrorMessage(e)) })}>
               Not now
             </Button>
           </div>

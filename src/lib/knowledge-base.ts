@@ -457,8 +457,8 @@ export function chatAskedLine(askedAt: string): string {
 }
 
 /** The tab's first line: the tile's count, and how many are still to answer among the ones listed. */
-export function leftToConfirmLine(d: { total: number; toAnswer: number; items: unknown[] }): string {
-  const chats = `${d.total} ${d.total === 1 ? "chat" : "chats"} in the last 30 days where the assistant told the shopper it would check.`;
+export function leftToConfirmLine(d: { total: number; toAnswer: number; items: unknown[]; window: { days: number } }): string {
+  const chats = `${d.total} ${d.total === 1 ? "chat" : "chats"} in the last ${d.window.days} days where the assistant told the shopper it would check.`;
   if (d.items.length < d.total) return `${chats} The newest ${d.items.length} are listed.`;
   return d.toAnswer === 0 ? `${chats} All are answered or set aside.` : `${chats} ${d.toAnswer} still to answer.`;
 }

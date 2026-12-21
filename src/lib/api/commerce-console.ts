@@ -18,7 +18,10 @@ export const consolePaths = {
   cartsDetail: (w: Pick<ConsoleWindow, "from" | "to">) => `${COMMERCE}/carts/detail?from=${w.from}&to=${w.to}`,
   assistantOutcomes: (days: 7 | 28 | 30) => `${COMMERCE}/assistant/outcomes?window=${days}`,
   assistantWhere: `${COMMERCE}/assistant/where`,
-  assistantLeftToConfirm: `${COMMERCE}/assistant/left-to-confirm`,
+  /** The same `window` the outcomes tile reads, so the tab and the tile are one number. */
+  assistantLeftToConfirm: (days: 7 | 28 | 30) => `${COMMERCE}/assistant/left-to-confirm?window=${days}`,
+  assistantChatSetAside: `${COMMERCE}/assistant/left-to-confirm/set-aside`,
+  assistantChatAnswer: `${COMMERCE}/assistant/left-to-confirm/answer`,
   assistantStoreChat: `${COMMERCE}/assistant/store-chat`,
   resync: `${COMMERCE}/products/resync`,
   syncStatus: `${COMMERCE}/products/sync`,

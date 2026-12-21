@@ -43,7 +43,7 @@ function AssistantBody() {
   const params = useSearchParams();
   const router = useRouter();
   const suggestions = useKbSuggestions();
-  const left = useLeftToConfirm();
+  const left = useLeftToConfirm(COMMERCE_WINDOW_DAYS);
   const answers = useKbEntryCount();
   const outcomes = useAssistantOutcomes(COMMERCE_WINDOW_DAYS);
   const raw = params?.get("tab") ?? null;

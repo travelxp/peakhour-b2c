@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 
-const h = vi.hoisted(() => ({ left: {} as Record<string, unknown> }));
+const h = vi.hoisted(() => ({ left: {} as Record<string, unknown>, asked: [] as number[] }));
 const mutation = { mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false };
 vi.mock("@/hooks/use-knowledge-base", () => ({
   useAnswerKbRequest: () => mutation,
@@ -17,7 +17,7 @@ vi.mock("@/hooks/use-knowledge-base", () => ({
   useSaveSuggestion: () => mutation,
   useUpdateKbEntry: () => mutation,
 }));
-vi.mock("@/hooks/use-commerce-console", () => ({ useLeftToConfirm: () => h.left }));
+vi.mock("@/hooks/use-commerce-console", () => ({ useLeftToConfirm: (days: number) => ((h.asked.push(days), h.left)), useAnswerChat: () => mutation, useSetChatAside: () => mutation }));
 vi.mock("@/hooks/use-commerce-stores", () => ({ useCommerceStores: () => ({}) }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
 
@@ -32,7 +32,9 @@ const view = (items: ReturnType<typeof chat>[], total = items.length) => ({
 });
 const html = () => renderToStaticMarkup(<UnansweredTab />);
 
+
 beforeEach(() => {
+  h.asked = [];
   h.left = { isLoading: false, isError: false, data: view([chat("t1", "Do you ship outside India?", "open", "r1"), chat("t2", "Is the cardamom organic?"), chat("t3", "Old one", "answered", "r3"), chat("t4", "Skip me", "set_aside", "r4")]) };
 });
 
@@ -54,6 +56,12 @@ describe("Left to confirm", () => {
     const out = html();
     expect(out).toContain("4 chats in the last 30 days where the assistant told the shopper it would check.");
     expect(out).toContain("2 still to answer.");
+  });
+
+  it("reads the same window the tile reads (30 days), and the line says it", () => {
+    html();
+    expect(h.asked).toEqual([30]);
+    expect(html()).toContain("in the last 30 days");
   });
 
   it("a total larger than the list says how many are listed, never hiding the rest", () => {
