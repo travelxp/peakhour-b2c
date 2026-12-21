@@ -78,3 +78,10 @@ describe("headings and the price ceiling", () => {
     for (const n of [7, 53, 117, 119]) expect(ceilToFive(n)).toBeGreaterThanOrEqual(n);
   });
 });
+
+describe("MAKE3 round 2: the channel filter belongs to the waiting tab", () => {
+  it("is ignored on the scratch tab", () => {
+    const rows = [{ creativeId: "c9", previewId: "p9", headline: "x", productTitle: null, post: null, lapsed: false, waitingLong: false } as never];
+    expect(filterShortlist(rows, { ...NO_FILTERS, tab: "scratch", channel: "linkedin" }).map((i) => i.previewId)).toEqual(["p9"]);
+  });
+});

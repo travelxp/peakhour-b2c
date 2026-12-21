@@ -149,9 +149,8 @@ export function MoreLikeThis({ creativeId, canMake }: { creativeId: string; canM
         open={open}
         onOpenChange={setOpen}
         title={S.moreConfirm.title}
-        what={S.moreConfirm.what}
+        what={`${S.moreConfirm.what} ${S.moreConfirm.charged}`}
         cost={upTo !== undefined ? { upTo } : undefined}
-        stops={S.moreConfirm.charged}
         confirmLabel={S.moreConfirm.go}
         pending={press.isPending}
         onConfirm={() =>
@@ -265,11 +264,26 @@ function ShortlistBody() {
     const next = new URLSearchParams(params.toString());
     next.set("tab", key);
     next.delete("item");
+    // a channel chosen on one tab is not carried to the other
+    setFilters((f) => (f.channel === null ? f : { ...f, channel: null }));
     router.replace(`${pathname}?${next.toString()}`, { scroll: false });
   };
   const waiting = useMemo(() => items.filter((i) => !isForNoPost(i)), [items]);
   const scratch = useMemo(() => items.filter(isForNoPost), [items]);
-  const rows = useMemo(() => shortlistRows(filterShortlist(items, { ...filters, tab: tab === "scratch" ? "scratch" : "waiting" })), [items, filters, tab]);
+  // A post's group is made from ALL of its kept previews in the tab; the filters then choose which rows show. So the heading and the detail always say the true kept count.
+  const rows = useMemo(() => {
+    const which = tab === "scratch" ? "scratch" : "waiting";
+    const grouped = shortlistRows(filterShortlist(items, { ...NO_FILTERS, tab: which }));
+    const shown = new Set(filterShortlist(items, { ...filters, tab: which }).map((i) => i.previewId));
+    const seen = new Set<string>();
+    return grouped
+      .filter((r) => shown.has(r.item.previewId))
+      .map((r) => {
+        const first = !seen.has(r.item.creativeId);
+        seen.add(r.item.creativeId);
+        return { ...r, first };
+      });
+  }, [items, filters, tab]);
   const channels = useMemo(() => channelChips(waiting), [waiting]);
   const ready = status === "ready";
   const chips = [
@@ -277,7 +291,7 @@ function ShortlistBody() {
     { key: "finals", label: S.tabs.finals, ...(finals.data ? { count: finals.data.total } : {}) },
     { key: "scratch", label: S.tabs.scratch, ...(ready ? { count: scratch.length } : {}) },
   ];
-  const filtered = filters.channel !== null || filters.query.trim() !== "" || filters.waitingLongOnly || filters.changedOnly;
+  const filtered = (tab === "waiting" && filters.channel !== null) || filters.query.trim() !== "" || filters.waitingLongOnly || filters.changedOnly;
   const clear = () => setFilters(NO_FILTERS);
 
   const toolbar = (
@@ -414,7 +428,9 @@ function FinalsMade({ q }: { q: ReturnType<typeof useLibrary> }) {
   if (q.isError) return <ErrorState what={S.finals.what} onRetry={() => void q.refetch()} />;
   const rows: LibraryItem[] = q.data?.items ?? [];
   if (rows.length === 0) return <EmptyState title={S.finals.emptyTitle} text={S.finals.emptyText} />;
+  const total = q.data?.total ?? rows.length;
   return (
+    <div className="space-y-2">
     <ul aria-label={S.tabs.finals} className="divide-y rounded-lg border bg-card">
       {rows.map((r) => (
         <li key={r.id} className="flex flex-wrap items-center gap-3 p-3 text-sm">
@@ -432,5 +448,14 @@ function FinalsMade({ q }: { q: ReturnType<typeof useLibrary> }) {
         </li>
       ))}
     </ul>
+    {total > rows.length && (
+      <p className="text-sm text-muted-foreground">
+        {S.finals.showing(rows.length, total)}{" "}
+        <Link href={STUDIO_PATHS.library} className="underline underline-offset-2">
+          {S.finals.seeAll}
+        </Link>
+      </p>
+    )}
+    </div>
   );
 }

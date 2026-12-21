@@ -224,3 +224,52 @@ describe("Make 2 more like this", () => {
     expect(host.textContent).toContain("Make 2 more like this");
   });
 });
+
+describe("MAKE3 round 2: groups, channel and finals", () => {
+  it("a search that keeps one of a post's previews still says the post's true kept count", async () => {
+    await mount(<ShortlistPage />);
+    const search = host.querySelector('input[type="search"]') as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "above");
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect([...host.querySelectorAll("h3")].map((h) => h.textContent)).toEqual([`Christmas hamper teaser · Instagram · ${DAY} · 2 kept · pick 1 for the final`]);
+    expect(host.textContent).toContain("Hamper from above");
+    expect(host.textContent).not.toContain("Hamper on banana leaf");
+  });
+
+  it("a channel chosen on Waiting on you does not empty Not for a post yet, and is cleared when the tab changes", async () => {
+    await mount(<ShortlistPage />);
+    const chips = [...host.querySelectorAll('[role="group"][aria-label="Channel"] button')];
+    await click(chips[1]!);
+    await click(button(/^Not for a post yet/));
+    expect(replaceMock).toHaveBeenCalledWith("/dashboard/studio/shortlist?tab=scratch", { scroll: false });
+    await act(async () => root.unmount());
+    host.remove();
+    search = "tab=scratch";
+    await mount(<ShortlistPage />);
+    expect(host.textContent).toContain("A bowl of rasam");
+  });
+
+  it("Finals made: when there are more finals than the page shows, it says so and links to the whole Library", async () => {
+    search = "tab=finals";
+    finals = { isPending: false, isError: false, data: { total: 11, items: [{ id: "f1", headline: "Malabar cardamom", updatedAt: "2026-12-02T00:00:00.000Z", thumbUrl: null, publish: { channels: [] } }] } };
+    await mount(<ShortlistPage />);
+    expect(host.textContent).toContain("Showing the newest 1 of 11.");
+    expect([...host.querySelectorAll("a")].find((a) => a.textContent === "See all in your Library")?.getAttribute("href")).toBe("/dashboard/studio/library");
+    await act(async () => root.unmount());
+    host.remove();
+    finals = { isPending: false, isError: false, data: { total: 1, items: finals.data ? (finals.data as { items: unknown[] }).items : [] } };
+    await mount(<ShortlistPage />);
+    expect(host.textContent).not.toContain("See all in your Library");
+  });
+
+  it("the confirm for 2 more says what is made and the charge in one sentence block, not as a stop", async () => {
+    await mount(<MoreLikeThis creativeId="c1" canMake />);
+    await click(button(/^Make 2 more like this/));
+    const dialog = document.body.querySelector('[data-slot="confirm-action"]')!;
+    expect(dialog.textContent).toContain("Studio makes 2 new previews with the same look.");
+    expect(dialog.textContent).toContain("You are charged only for the previews that come through.");
+    expect(dialog.textContent).not.toMatch(/Stops|Can't be undone|stops/i);
+  });
+});

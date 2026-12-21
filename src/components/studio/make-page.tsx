@@ -8,7 +8,7 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
 import { StudioSteps } from "@/components/studio/studio-steps";
-import { HeartStepNote } from "@/components/studio/make-heart-step";
+import { HeartStepNote } from "@/components/studio/make-heart-note";
 import type { BriefAction } from "@/components/studio/brief-screen";
 import { useIdeaNotNow } from "@/hooks/use-idea-not-now";
 import { useCancelJob, useJobs } from "@/hooks/use-jobs";

@@ -62,3 +62,19 @@ describe("Make step 3: the previews of the picked idea", () => {
   });
   it("the label", () => expect(openAllLabel(4)).toBe("Open all 4"));
 });
+
+describe("MAKE3 round 2: Open all counts every preview that was made", () => {
+  it("counts the finished and the still-rendering ones, never the dropped", () => {
+    query = { isPending: false, isError: false, data: { previews: [pv({ id: "1", liked: true }), pv({ id: "2" }), pv({ id: "3", state: "rendering", thumbUrl: null, imageUrl: null }), pv({ id: "4", state: "dropped", thumbUrl: null, imageUrl: null })] } };
+    show("c1");
+    expect([...host.querySelectorAll("a")].map((a) => a.textContent)).toContain("Open all 3");
+    expect(host.textContent).toContain("1 of 2 kept");
+  });
+  it("the note is its own module, so the previews step loads apart from it", async () => {
+    const { readFileSync } = await import("node:fs");
+    const page = readFileSync("src/components/studio/make-page.tsx", "utf8");
+    expect(page).not.toMatch(/import \{[^}]*\} from "@\/components\/studio\/make-heart-step"/);
+    expect(page).toContain("make-heart-note");
+    expect(readFileSync("src/components/studio/make-heart-step.tsx", "utf8")).not.toContain("HeartStepNote");
+  });
+});

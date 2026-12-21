@@ -7,17 +7,14 @@ import { StatusPill } from "@/components/console/status-pill";
 import { MediaImage } from "@/components/shared/media-image";
 import { useCreative } from "@/hooks/use-studio-flow";
 import type { PreviewView } from "@/lib/api/creative-studio";
-import { STUDIO_COPY } from "@/lib/studio-copy";
 import { STUDIO_PATHS } from "@/lib/studio-flow";
-
-const M = STUDIO_COPY.make;
 
 /** The previews a person can heart: finished ones (a heart on one moves it to the Shortlist). Still-rendering, dropped and skipped ones are not tiles. */
 export function heartable(previews: PreviewView[]): PreviewView[] {
   return previews.filter((p) => (p.state === "ready" || p.state === "shortlisted") && (p.thumbUrl || p.imageUrl));
 }
 
-/** "Open all 4" while there are more previews than tiles shown. */
+/** "Open all 4": every preview of the plan that was made (not the ones the safety check dropped), finished or not. */
 export const openAllLabel = (n: number): string => `Open all ${n}`;
 
 /**
@@ -47,7 +44,7 @@ export function HeartStepPreviews({ creativeId }: { creativeId: string }) {
           {kept} of {tiles.length} kept
         </span>
         <Link href={STUDIO_PATHS.creative(creativeId)} className="underline underline-offset-2">
-          {openAllLabel(tiles.length)}
+          {openAllLabel((q.data?.previews ?? []).filter((p) => p.state !== "dropped").length)}
         </Link>
       </div>
       <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -68,9 +65,4 @@ export function HeartStepPreviews({ creativeId }: { creativeId: string }) {
       </ul>
     </div>
   );
-}
-
-/** What step 3 says when no previews are shown: where hearts happen (the previews page opens by itself after the press). */
-export function HeartStepNote() {
-  return <p className="text-sm text-muted-foreground">{M.heart.text}</p>;
 }

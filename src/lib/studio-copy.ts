@@ -298,6 +298,7 @@ export const STUDIO_COPY = {
       referenceChange: "Change reference",
       referenceRemove: "Remove reference",
       referenceNone: "No reference chosen.",
+      referenceGone: "The reference photo isn't in your Drive any more. Choose another, or make it without one.",
     },
     language: { label: "Language" },
     shape: {
@@ -513,7 +514,7 @@ export const STUDIO_COPY = {
     noMatch: { title: "Nothing matches", text: "Try another word, or clear the filters.", action: "Clear filters" },
     scratchEmpty: { title: "Nothing here", text: "Previews you make without a post or a plan item wait here." },
     waitingEmpty: { title: "Nothing waiting for a post", text: "Heart a preview and it waits here under its post." },
-    finals: { loading: "Loading your finals", what: "your finals", emptyTitle: "No finals yet", emptyText: "Make a final from a hearted preview and it shows up here.", open: "Open", inDrive: "Open in Drive" },
+    finals: { loading: "Loading your finals", what: "your finals", emptyTitle: "No finals yet", emptyText: "Make a final from a hearted preview and it shows up here.", open: "Open", inDrive: "Open in Drive", showing: (n: number, total: number) => `Showing the newest ${n} of ${total}.`, seeAll: "See all in your Library" },
     remove: "Remove from shortlist",
     open: "Open",
     tweak: "Tweak",

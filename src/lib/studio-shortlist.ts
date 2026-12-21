@@ -33,7 +33,8 @@ export function filterShortlist(items: ShortlistItem[], f: ShortlistFilters): Sh
   const q = norm(f.query);
   return items.filter((i) => {
     if (f.tab === "scratch" ? !isForNoPost(i) : isForNoPost(i)) return false;
-    if (f.channel && !(i.post?.channels ?? []).includes(f.channel)) return false;
+    // the channel chips belong to the waiting tab only: a channel left over from it never empties "Not for a post yet"
+    if (f.tab === "waiting" && f.channel && !(i.post?.channels ?? []).includes(f.channel)) return false;
     if (q && !haystack(i).includes(q)) return false;
     if (f.waitingLongOnly && !i.waitingLong) return false;
     if (f.changedOnly && !i.lapsed) return false;

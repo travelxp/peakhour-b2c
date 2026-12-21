@@ -202,6 +202,8 @@ export interface CreativeView {
   kind: "image" | "words";
   status: CreativeStatus;
   brief: StudioBrief;
+  /** The reference photo a saved plan takes its look from: its name and a small picture, or `gone` when the file has left the Drive. Absent when the plan has none (or an api that predates it). */
+  reference?: { mediaId: string; name: string | null; thumbUrl: string | null; gone: boolean };
   /** The language(s) the wording is written in. */
   languages: string[];
   /** The colours the colour tweak accepts, by key. Absent only from an api that predates it: the page then falls back to the brand kit's. */

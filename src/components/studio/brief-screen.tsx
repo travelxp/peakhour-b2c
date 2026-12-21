@@ -197,10 +197,12 @@ export function BriefScreen({
         noAiPeople: undefined,
         platform: v.brief.platform ?? null,
         use: v.brief.use ?? null,
-        reference: v.brief.referenceMediaId ? { mediaId: v.brief.referenceMediaId } : null,
+        // a reference whose file has left the Drive is not shown as chosen: the plan says so and the merchant picks another
+        reference: v.brief.referenceMediaId && !v.reference?.gone ? { mediaId: v.brief.referenceMediaId, ...(v.reference?.name ? { name: v.reference.name } : {}), ...(v.reference?.thumbUrl ? { url: v.reference.thumbUrl } : {}) } : null,
       });
       setServerNoAi(v.brief.noAiPeople);
       setServerPlatform(v.brief.platform ?? null);
+      if (v.reference?.gone) setReferenceNote(STUDIO_COPY.brief.scratch.referenceGone);
       setWarnings(v.warnings);
       setHydrated(true);
       setInitialised(true);
@@ -263,6 +265,19 @@ export function BriefScreen({
   const photoOf = (id: string) => form.photos[id]?.mediaId ?? libraryPhoto.get(id)?.photo?.mediaId;
   const hasPhoto = (id: string) => !!photoOf(id);
   const words = form.kind === "words";
+  // The scratch fields (where it will be used, a reference) exist only on Make's "Start from scratch": nothing of them is sent from any other start.
+  const scratchOn = !words && !!scratchFields;
+  const [scratchCleared, setScratchCleared] = useState(false);
+  const wasScratch = useRef(scratchOn);
+  useEffect(() => {
+    // Leaving "Start from scratch" lets both go (and the plan is told once); coming back starts from nothing.
+    if (wasScratch.current && !scratchOn) {
+      setForm((f) => ({ ...f, use: null, reference: null }));
+      setReferenceNote(null);
+      setScratchCleared(true);
+    } else if (!wasScratch.current && scratchOn) setScratchCleared(false);
+    wasScratch.current = scratchOn;
+  }, [scratchOn]);
   // The plan must say something: a picture needs a product or a scene, words a product or a line. Words only never needs a photo. While the Library's photos are
   // still being found, a plan with products waits (no block yet), as before.
   const block =
@@ -286,8 +301,9 @@ export function BriefScreen({
     count: form.count,
     ...(words && form.platform ? { platform: form.platform } : {}),
     // Picture only: where it will be used, and (with no product) the photo it takes its look from.
-    ...(!words && form.use ? { use: form.use } : {}),
-    ...(!words && form.reference && form.productIds.length === 0 ? { referenceMediaId: form.reference.mediaId } : {}),
+    // (only while the scratch fields are on screen: a plan that switched to a product start sends neither)
+    ...(scratchOn && form.use ? { use: form.use } : {}),
+    ...(scratchOn && form.reference && form.productIds.length === 0 ? { referenceMediaId: form.reference.mediaId } : {}),
   };
   const snapshot = JSON.stringify(body);
   // The platform goes to a saved plan only when it differs from what the api holds (so an unrelated edit never re-sends it); taking it back to "Not sure yet" is sent as
@@ -295,7 +311,14 @@ export function BriefScreen({
   const scenePatch = words ? {} : { scene: form.scene.trim() };
   const platformPatch = words && form.platform !== serverPlatform ? { platform: form.platform } : {};
   // A saved plan is told what it holds now: `use` and the reference are taken away with null (a product on the plan takes the reference away, as the api requires).
-  const scratchPatch: Pick<BriefPatch, "use" | "referenceMediaId"> = words ? {} : { use: form.use, referenceMediaId: form.reference && form.productIds.length === 0 ? form.reference.mediaId : null };
+  // Only while the scratch fields are on: after the switch to a product start the plan is told once to let both go (the api refuses a product beside a reference); before it, nothing is sent.
+  const scratchPatch: Pick<BriefPatch, "use" | "referenceMediaId"> = words
+    ? {}
+    : scratchOn
+      ? { use: form.use, referenceMediaId: form.reference && form.productIds.length === 0 ? form.reference.mediaId : null }
+      : scratchCleared
+        ? { use: null, referenceMediaId: null }
+        : {};
   // The platforms the words can be written for: the channels the business has connected.
   const connected = useConnectedChannels(words);
   const platforms = {
@@ -409,8 +432,12 @@ export function BriefScreen({
         setServerPlatform(r.brief.platform ?? null);
       }
       setPlanSaved(true);
-    } catch {
-      setSaveFailed(true);
+    } catch (e) {
+      if (refusedReference(e, scratchOn && form.productIds.length === 0 && !!form.reference)) {
+        // the same plain words as the autosave: the reference is left off and the merchant saves again
+        setReferenceNote((e as ApiError).message);
+        setForm((f) => ({ ...f, reference: null }));
+      } else setSaveFailed(true);
     } finally {
       setSaving(false);
     }
@@ -542,7 +569,7 @@ export function BriefScreen({
         alsoUsing={alsoUsing}
         embedded={embedded}
         scratch={
-          free && scratchFields
+          scratchFields
             ? {
                 use: form.use,
                 onUse: (use) => setForm((f) => ({ ...f, use })),
