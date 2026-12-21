@@ -16,8 +16,8 @@ export const OUTCOME_SOURCE = {
 
 /**
  * Website chats are the Inbox's "Website chat" filter; the Inbox opens on it from these addresses. Answered opens them all (Open); Handed to your team opens the ones still
- * waiting on a person (Needs you). The Inbox has no "left to confirm" filter, so that tile opens the same website chats, all of them.
+ * waiting on a person (Needs you). Left to confirm opens its own tab on this page, where each question can be given an answer.
  */
 export const ASSISTANT_CHATS_HREF = "/dashboard/inbox?tab=conversations&channel=storefront&status=open";
 export const ASSISTANT_HANDED_HREF = "/dashboard/inbox?tab=conversations&channel=storefront&status=needs_you";
-export const ASSISTANT_CONFIRM_HREF = ASSISTANT_CHATS_HREF;
+export const ASSISTANT_CONFIRM_HREF = "/dashboard/commerce/assistant?tab=confirm";
