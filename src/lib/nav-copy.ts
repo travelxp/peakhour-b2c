@@ -331,9 +331,9 @@ export const SUB_COPY: Record<string, NavCopy> = {
     aliases: ["Smart offers", "Discount codes"],
   },
   "/dashboard/commerce/orders": {
-    label: "Orders (cash on delivery)",
-    description: "COD orders on hold, recent ones and settings.",
-    aliases: ["COD"],
+    label: "Orders",
+    description: "Cash-on-delivery orders on hold, recent ones and settings.",
+    aliases: ["COD", "Cash on delivery"],
   },
   "/dashboard/commerce/rails": {
     label: "Smart rails",
