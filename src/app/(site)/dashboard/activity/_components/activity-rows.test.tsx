@@ -8,6 +8,8 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { ActivityEntryWire } from "@/lib/api/console-home";
 import type { Job } from "@/hooks/use-jobs";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ApiError } from "@/lib/api";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -19,11 +21,19 @@ vi.mock("@/hooks/use-jobs", async (orig) => ({
   useRetryJob: () => ({ mutate: retry, isPending: false, isSuccess: retrySuccess }),
   useCancelJob: () => ({ mutate: cancel, isPending: false }),
 }));
-vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
+let groupState: { isError?: boolean; error?: unknown; isLoading?: boolean; isFetching?: boolean; errorUpdatedAt?: number; data?: { items: Array<{ id: string; title: string; at: string; href: string }>; total: number } } = {};
+const groupAsked: boolean[] = [];
+const groupDays: number[] = [];
+vi.mock("@/hooks/use-activity", async (orig) => ({
+  ...(await orig<typeof import("@/hooks/use-activity")>()),
+  useGroupDetail: (_id: string, days: number, enabled: boolean) => (groupAsked.push(enabled), groupDays.push(days), { isFetching: false, errorUpdatedAt: 0, ...groupState, refetch: vi.fn() }),
+}));
+vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: string; children: React.ReactNode; "aria-label"?: string }) => <a href={href} aria-label={rest["aria-label"]}>{children}</a> }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const { HappenedRow } = await import("./happened-row");
 const { RunningCard } = await import("./running-card");
+const { ChipGroup } = await import("./activity-filters");
 
 let root: Root;
 let host: HTMLElement;
@@ -31,6 +41,10 @@ beforeEach(() => {
   retry.mockReset();
   cancel.mockReset();
   retrySuccess = false;
+  groupState = {};
+  qc = new QueryClient();
+  groupAsked.length = 0;
+  groupDays.length = 0;
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -40,7 +54,8 @@ afterEach(() => {
   host.remove();
 });
 
-const render = (el: React.ReactElement) => act(() => root.render(el));
+let qc: QueryClient;
+const render = (el: React.ReactElement) => act(() => root.render(<QueryClientProvider client={qc}>{el}</QueryClientProvider>));
 const press = (label: string) => act(() => { [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === label || b.getAttribute("aria-label") === label)!.click(); });
 const has = (label: string) => [...host.querySelectorAll("button, a")].some((b) => b.textContent?.trim() === label || b.getAttribute("aria-label") === label);
 
@@ -62,6 +77,119 @@ describe("a finished item", () => {
     expect(host.textContent).toContain("Cancelled");
     expect(host.textContent).toContain("stopped by Tara Sebastian");
     expect(host.textContent).toContain("60 Peaks, charged in full as shown when stopping");
+  });
+});
+
+describe("filter chips", () => {
+  const chips = [{ key: "all", label: "All" }, { key: "content", label: "Content" }, { key: "inbox", label: "Inbox" }] as const;
+  it("shows a number on the chips that have one, and none on the rest (never a made-up 0)", () => {
+    render(<ChipGroup label="Pillar" chips={chips} value="all" onChange={() => {}} counts={{ all: "186", content: "64+" }} />);
+    const text = (label: string) => [...host.querySelectorAll("button")].find((b) => b.textContent!.startsWith(label))!.textContent;
+    expect(text("All")).toBe("All186");
+    expect(text("Content")).toBe("Content64+");
+    expect(text("Inbox")).toBe("Inbox");
+    // the name a screen reader reads: the label, a separator, the number ("or more" for a +), and no bare run-together "Content64"
+    const name = (l: string) => [...host.querySelectorAll("button")].find((b) => b.textContent!.startsWith(l))!.getAttribute("aria-label");
+    expect(name("All")).toBe("All, 186");
+    expect(name("Content")).toBe("Content, 64 or more");
+    expect(name("Inbox")).toBeNull();
+    expect(host.querySelector('button[aria-pressed="true"]')!.textContent).toContain("All");
+  });
+});
+
+describe("a grouped row", () => {
+  const grouped = (over: Partial<ActivityEntryWire> = {}): ActivityEntryWire =>
+    done({ id: "resolved_day:2026-12-01:peakhour", jobId: undefined, kind: "resolved", pillar: "inbox", title: "Answered 14 customer conversations", href: "/dashboard/inbox", linkLabel: "Open Inbox", count: 14, by: "peakhour", byName: undefined, peaks: 15, ...over });
+  const summary = () => host.querySelector("details > summary");
+  const openRow = () => act(() => { const d = host.querySelector("details") as HTMLDetailsElement; d.open = true; d.dispatchEvent(new Event("toggle")); });
+  it("says 'Show the 14' and reads nothing until it is opened", () => {
+    render(<HappenedRow entry={grouped()} role="viewer" focused={false} />);
+    expect(summary()!.textContent).toBe("Show the 14");
+    expect(groupAsked.every((a) => a === false)).toBe(true);
+    const d = host.querySelector("details") as HTMLDetailsElement;
+    act(() => { d.open = true; d.dispatchEvent(new Event("toggle")); });
+    expect(groupAsked.at(-1)).toBe(true);
+  });
+  it("asks for the group in the same window the list is read in", () => {
+    render(<HappenedRow entry={grouped()} role="viewer" focused={false} days={7} />);
+    expect(groupDays.every((d) => d === 7)).toBe(true);
+  });
+  it("lists each conversation with its own Open to Inbox, and says how many more there are", () => {
+    groupState = { data: { items: [{ id: "a", title: "Lakshmi R. · delivery date", at: "x", href: "/dashboard/inbox" }, { id: "b", title: "Arun K. · is it eggless?", at: "x", href: "/dashboard/inbox" }], total: 14 } };
+    render(<HappenedRow entry={grouped()} role="viewer" focused={false} />);
+    expect(host.textContent).toContain("Lakshmi R. · delivery date");
+    expect(host.textContent).toContain("and 12 more in Inbox.");
+    expect(host.querySelectorAll('details a[href="/dashboard/inbox"]')).toHaveLength(2);
+  });
+  it("an empty answer says so in a sentence, never a blank box", () => {
+    groupState = { data: { items: [], total: 0 } };
+    render(<HappenedRow entry={grouped()} role="viewer" focused={false} />);
+    expect(host.querySelector("details")!.textContent).toContain("These conversations are no longer marked answered");
+    expect(host.querySelectorAll("details li")).toHaveLength(0);
+  });
+  it("a day that has left the window says so, offers no Try again, and reloads the list (not the open groups)", () => {
+    groupState = { isError: true, error: new ApiError("NOT_FOUND", "gone", 404), errorUpdatedAt: Date.now() + 5_000 };
+    const spy = vi.spyOn(qc, "invalidateQueries");
+    render(<HappenedRow entry={grouped()} role="viewer" focused={false} />);
+    openRow();
+    expect(host.querySelector("details")!.textContent).toContain("This day is no longer in the window.");
+    expect(host.querySelector("details")!.textContent).not.toContain("Try again");
+    expect(spy).toHaveBeenCalled();
+    const opts = spy.mock.calls[0]![0] as unknown as { predicate: (q: { queryKey: unknown[] }) => boolean };
+    expect(opts.predicate({ queryKey: ["activity", "b", "all"] })).toBe(true);
+    expect(opts.predicate({ queryKey: ["activity", "b", "group", "x"] })).toBe(false);
+  });
+  it("a 404 met while the row is closed (a page load) says nothing and reloads nothing: no mount-triggered reloads", () => {
+    groupState = { isError: true, error: new ApiError("NOT_FOUND", "gone", 404), errorUpdatedAt: Date.now() + 5_000 };
+    const spy = vi.spyOn(qc, "invalidateQueries");
+    render(<HappenedRow entry={grouped()} role="viewer" focused={false} />);
+    expect(host.textContent).not.toContain("no longer in the window");
+    expect(spy).not.toHaveBeenCalled();
+  });
+  it("a 404 that is older than the moment the row was opened (a cached one) is not a fresh fact: no message, no reload", () => {
+    groupState = { isError: true, error: new ApiError("NOT_FOUND", "gone", 404), errorUpdatedAt: 1 };
+    const spy = vi.spyOn(qc, "invalidateQueries");
+    render(<HappenedRow entry={grouped()} role="viewer" focused={false} />);
+    openRow();
+    expect(host.textContent).not.toContain("no longer in the window");
+    expect(spy).not.toHaveBeenCalled();
+  });
+  it("a failed background refetch keeps the list that was loaded (the error shows only when there is nothing to show)", () => {
+    groupState = { isError: true, error: new ApiError("SERVER", "boom", 500), errorUpdatedAt: Date.now() + 5_000, data: { items: [{ id: "a", title: "Lakshmi R. · delivery date", at: "x", href: "/dashboard/inbox" }], total: 1 } };
+    render(<HappenedRow entry={grouped()} role="viewer" focused={false} />);
+    openRow();
+    expect(host.textContent).toContain("Lakshmi R. · delivery date");
+    expect(host.textContent).not.toContain("We couldn't load these");
+  });
+  it("items the list could not show but Inbox still holds say 'N more in Inbox', never 'no longer marked answered'", () => {
+    groupState = { data: { items: [], total: 5 } };
+    render(<HappenedRow entry={grouped()} role="viewer" focused={false} />);
+    expect(host.querySelector("details")!.textContent).toContain("5 more in Inbox.");
+    expect(host.querySelector("details")!.textContent).not.toContain("no longer marked answered");
+  });
+  it("any OTHER failure still offers Try again and reloads nothing", () => {
+    groupState = { isError: true, error: new ApiError("SERVER", "boom", 500) };
+    const spy = vi.spyOn(qc, "invalidateQueries");
+    render(<HappenedRow entry={grouped()} role="viewer" focused={false} />);
+    expect(host.querySelector("details")!.textContent).toContain("Try again");
+    expect(spy).not.toHaveBeenCalled();
+  });
+  it("each Open names its conversation for a screen reader", () => {
+    groupState = { data: { items: [{ id: "a", title: "Lakshmi R. · delivery date", at: "x", href: "/dashboard/inbox" }], total: 1 } };
+    render(<HappenedRow entry={grouped()} role="viewer" focused={false} />);
+    expect(host.querySelector('details a[aria-label="Open Lakshmi R. · delivery date"]')).not.toBeNull();
+  });
+  it("a failed read says so with a Try again; it is never an empty list", () => {
+    groupState = { isError: true };
+    render(<HappenedRow entry={grouped()} role="viewer" focused={false} />);
+    expect(host.textContent).toContain("We couldn't load these.");
+    expect(has("Try again")).toBe(true);
+  });
+  it("a single answered conversation, or a job, has no list to open", () => {
+    render(<HappenedRow entry={grouped({ count: 1 })} role="viewer" focused={false} />);
+    expect(host.querySelector("details")).toBeNull();
+    act(() => root.render(<HappenedRow entry={done()} role="viewer" focused={false} />));
+    expect(host.querySelector("details")).toBeNull();
   });
 });
 

@@ -99,9 +99,11 @@ export function ConfirmAction(props: ConfirmActionProps) {
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription asChild>
-            <div><Facts what={what} where={where} stops={stops} cost={cost} />{typing}{props.extra}</div>
+            <div><Facts what={what} where={where} stops={stops} cost={cost} />{typing}</div>
           </AlertDialogDescription>
         </AlertDialogHeader>
+        {/* a choice is a control with its own label, not part of the description a screen reader reads as one sentence */}
+        {props.extra}
         <AlertDialogFooter>
           <AlertDialogCancel>{cancelLabel}</AlertDialogCancel>
           <AlertDialogAction disabled={pending || unconfirmed} className={cn(destructive && "bg-destructive text-white hover:bg-destructive/90")} onClick={() => onConfirm(needsTyping ? typed.trim() : undefined)}>{confirmLabel}</AlertDialogAction>
