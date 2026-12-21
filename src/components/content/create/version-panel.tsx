@@ -11,6 +11,7 @@ import { useRepurposeQuote } from "@/hooks/use-repurpose-quote";
 import { hasOwnEdits, isLocked, isStale, type PageVersion, versionName } from "@/lib/content-create-versions";
 import { OneVersionConfirm, RetryButton } from "./confirm-box";
 import { PhotosRow } from "./photos-row";
+import { PostCheckCard } from "./post-check-card";
 import type { Session } from "./use-create-session";
 
 const X_LIMIT = PLATFORM_LIMITS.x.maxChars;
@@ -130,6 +131,8 @@ function PostPanel({ s, v, bestTime }: { s: Session; v: PageVersion; bestTime: s
   const limit = limitOf(v.platform);
   const count = v.text.trim().length;
   const busy = s.busy !== "idle" || s.viewerNote !== null;
+  // The non-empty parts of an X thread (the first post is `v.text`).
+  const threadParts = v.platform === "x" && !v.original && v.thread ? v.thread.filter((t) => t.trim()) : [];
   const problems = s.problems(v);
 
   return (
@@ -229,6 +232,24 @@ function PostPanel({ s, v, bestTime }: { s: Session; v: PageVersion; bestTime: s
       </div>
 
       {!locked && problems.length > 0 && count > 0 && <p role="alert" className="text-sm text-destructive-on-tint">{problems.join(" ")}</p>}
+
+      {/* The post check: a free score for the hook, body and call to action, and the rewrites (Improve, Shorten, Expand, Change tone), under the box it is about. */}
+      {!locked && (
+        <div hidden={mode !== "edit"}>
+          <PostCheckCard
+            platform={v.platform}
+            name={name}
+            text={v.original ? s.text : v.text}
+            // An X thread is one post to the reader: checked as a whole (the parts joined). Its rewrites are off, because a rewrite of the first post alone would reshape a thread it does not see.
+            checkText={threadParts.length > 0 ? [v.text, ...threadParts].join("\n\n") : undefined}
+            rewriteBlocked={threadParts.length > 0 ? "This is a thread of several posts. Edit each part yourself; rewrites work on a single post." : undefined}
+            liveText={() => s.liveTextOf(v.platform)}
+            onRunning={(on) => s.markRewriting(v.platform, on)}
+            disabled={busy}
+            onApply={(next) => (v.original ? s.setText(next) : s.setVersionText(v.platform, next))}
+          />
+        </div>
+      )}
 
       {!locked && (
         <div className="space-y-1">

@@ -59,7 +59,7 @@ export interface PlanIdea {
   channels: string[];
   /** The day the idea is for (ISO), or null. */
   targetDate: string | null;
-  made: { plans: number; keptPreviews: number; hasFinal: boolean };
+  made: { plans: number; keptPreviews: number; hasFinal: boolean; /** The newest plan of this idea that made previews, or null. Absent from an api that predates it. */ latestCreativeId?: string | null };
 }
 
 export interface PlanIdeasResponse {
@@ -81,7 +81,7 @@ export interface UndismissResponse {
 
 // ── Availability (NEW, read defensively) ─────────────────────
 
-export const STUDIO_CAPABILITIES = ["previews", "final", "extend", "wordOptions", "aiIdeas", "video", "textAds"] as const;
+export const STUDIO_CAPABILITIES = ["previews", "final", "extend", "wordOptions", "aiIdeas", "video", "textAds", "reference"] as const;
 export type StudioCapability = (typeof STUDIO_CAPABILITIES)[number];
 export type CapabilityState = "on" | "coming_soon";
 

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
 import { act, useState } from "react";
-import type { PostIdea } from "@/lib/api/creative";
+import type { PlanIdea, PostIdea } from "@/lib/api/creative";
 
 /**
  * Make is four steps on one page. The network, the hooks and the two lazy children (the brief and the product picker) are stubbed: what is
@@ -11,6 +11,9 @@ import type { PostIdea } from "@/lib/api/creative";
 let search = "";
 const replaceMock = vi.fn();
 let jobRows: Array<{ id: string }> = [];
+let planList: PlanIdea[] = [];
+/** The store's product count: a number once read, null while it is not (or the read failed). */
+let storeCount: number | null = null;
 const ideaList: PostIdea[] = [
   { id: "i1", kind: "restock", format: "feed", reason: "Back in stock this week", products: [{ id: "p1", title: "Silk saree" }], productIds: ["p1"], facts: {} } as unknown as PostIdea,
 ];
@@ -39,16 +42,17 @@ vi.mock("@/hooks/use-jobs", () => ({
 vi.mock("@/hooks/use-studio-flow", () => ({
   useStudioAbilities: () => ({ canMake: true }),
   useShortlistCount: () => ({ data: 3 }),
+  useStoreProductCount: () => ({ data: storeCount === null ? undefined : { count: storeCount } }),
 }));
 vi.mock("@/hooks/use-studio-library", () => ({ useLibrary: () => ({ isPending: false, isError: false, data: { items: [] } }) }));
 vi.mock("@/hooks/use-idea-not-now", () => ({ useIdeaNotNow: () => ({ hidden: new Set<string>(), announcement: "", onNotNow: vi.fn() }) }));
 vi.mock("@/hooks/use-studio", () => ({
   usePostIdeas: () => ({ data: { ideas: ideaList, coolingDays: 7 }, isPending: false, isError: false, isFetching: false, refetch: vi.fn() }),
-  usePlanIdeas: () => ({ data: { ideas: [] }, isPending: false, isError: false, isFetching: false, refetch: vi.fn() }),
+  usePlanIdeas: () => ({ data: { ideas: planList }, isPending: false, isError: false, isFetching: false, refetch: vi.fn() }),
 }));
 vi.mock("@/lib/studio", async (orig) => ({ ...(await orig<typeof import("@/lib/studio")>()), ideasFeedStatus: () => "ready", goodUntil: () => null }));
 
-const { MakePage, START_KEY, initialStart } = await import("./make-page");
+const { MakePage, START_KEY, initialStart, pickedLine } = await import("./make-page");
 
 // A plain in-memory storage: the same on every runner.
 const store = new Map<string, string>();
@@ -82,6 +86,8 @@ beforeEach(() => {
   window.localStorage.clear();
   search = "";
   jobRows = [];
+  planList = [];
+  storeCount = null;
 });
 afterEach(async () => {
   if (root) await act(async () => root.unmount());
@@ -285,5 +291,64 @@ describe("Make page", () => {
   it("step 4 links to the Shortlist with the count waiting", async () => {
     await mount();
     expect(host.querySelector('[data-slot="studio-step-4"] a')?.textContent).toBe("Go to Shortlist · 3 waiting");
+  });
+});
+
+const DAY = new Date("2026-12-12T00:00:00.000Z").toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" });
+const planIdea = (over: Partial<PlanIdea> = {}): PlanIdea => ({ id: "x1", title: "Christmas hamper teaser", summary: "", channels: ["instagram"], targetDate: "2026-12-12T00:00:00.000Z", made: { plans: 1, keptPreviews: 3, hasFinal: false, latestCreativeId: null }, ...over });
+
+describe("MAKE3: scratch fields and the picked line", () => {
+  it("only Start from scratch asks the brief for 'Where will you use it?' and a reference; a product start does not", async () => {
+    await mount();
+    await click(radio(/A product/));
+    expect(last.scratchFields).toBe(false);
+    await click(radio(/Start from scratch/));
+    expect(last.scratchFields).toBe(true);
+  });
+
+  it("pickedLine: the idea, its channels, its day and the previews already kept; parts it lacks are left out", () => {
+    expect(pickedLine(planIdea())).toEqual({ text: `Christmas hamper teaser · Instagram · post on ${DAY}`, kept: "3 previews already kept" });
+    expect(pickedLine(planIdea({ channels: [], targetDate: null, made: { plans: 0, keptPreviews: 1, hasFinal: false } }))).toEqual({ text: "Christmas hamper teaser", kept: "1 preview already kept" });
+    expect(pickedLine(planIdea({ made: { plans: 0, keptPreviews: 0, hasFinal: false } })).kept).toBeNull();
+  });
+
+  it("picking a Content Plan idea writes the Picked line with a link to Content Plan", async () => {
+    planList = [planIdea()];
+    await mount();
+    await click(radio(/An idea/));
+    await click([...host.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Ideas from Content Plan"))!);
+    const pick = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("Christmas hamper teaser"));
+    await click(pick!);
+    const line = host.querySelector('[data-slot="studio-picked"]');
+    expect(line?.textContent).toContain(`Picked: Christmas hamper teaser · Instagram · post on ${DAY} · 3 previews already kept`);
+    expect(line?.querySelector("a")?.getAttribute("href")).toBe("/dashboard/content/plan");
+  });
+});
+
+describe("the start cards say what the store holds", () => {
+  const facts = () => [...host.querySelectorAll('[role="radio"]')].map((r) => r.textContent ?? "");
+  it("a product count and the planned posts read on their cards", async () => {
+    storeCount = 142;
+    planList = [planIdea(), planIdea({ id: "x2", title: "Second" })];
+    await mount();
+    const [product, idea, scratch] = facts();
+    expect(product).toContain("142 in your store. Uses the real pack, never a made-up label.");
+    expect(idea).toContain("2 posts planned in Content Plan, each with its date and channel.");
+    expect(scratch).toContain("Describe any picture. No product or idea needed.");
+  });
+  it("one post reads in the singular", async () => {
+    planList = [planIdea()];
+    await mount();
+    expect(facts()[1]).toContain("1 post planned in Content Plan, with its date and channel.");
+  });
+  it("a count that is not known or is none keeps the plain line (never '0 in your store')", async () => {
+    storeCount = null;
+    planList = [];
+    await mount();
+    const [product, idea] = facts();
+    expect(product).toContain("Uses your real product photo.");
+    expect(idea).toContain("Ideas from your products and your Content Plan.");
+    expect(product).not.toMatch(/\b0\b/);
+    expect(idea).not.toMatch(/\b0\b/);
   });
 });
