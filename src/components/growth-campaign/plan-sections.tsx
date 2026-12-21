@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import { ChannelLogo, ChannelLogoStack } from "@/components/console/channel-logo";
 import { EmptyState, ErrorState, LoadingState, NotAvailableYet } from "@/components/console/page-states";
@@ -15,6 +15,8 @@ import { growthApi } from "@/lib/api/growth";
 import { linkedInContentApi } from "@/lib/api/linkedin-content";
 import { useAuth } from "@/providers/auth-provider";
 import { useAudienceSets } from "@/hooks/use-audience-library";
+import { audienceLibraryApi } from "@/lib/api/audiences";
+import { isChoosable } from "@/lib/campaign-audience-preset";
 import { cn } from "@/lib/utils";
 import {
   PLAN_APPS, PLAN_GOALS, activeApps, dailySpend, goalByKey, planDays, profitGuardReason, sharePercents, splitBudget, toggleApp, withoutStrandedBoostPost,
@@ -206,23 +208,34 @@ export function WhereCard({ plan, update, money, connections }: SectionProps & {
   );
 }
 
-/** 4. Who sees it: the audience sets the library already holds. */
+/** 4. Who sees it: the audience sets the library already holds. The ones already on the plan are always shown as chosen, wherever they sit in the library. */
 export function WhoCard({ plan, update }: Pick<SectionProps, "plan" | "update">) {
+  const { business } = useAuth();
   const sets = useAudienceSets({});
   const chosen = new Set(plan.audienceIds);
   const flip = (id: string) => update({ audienceIds: chosen.has(id) ? plan.audienceIds.filter((x) => x !== id) : [...plan.audienceIds, id] });
+  const listed = sets.data?.sets ?? [];
+  // A chosen set the list did not return (another page, or since discarded) is read by its id, so it is still shown and can be taken off.
+  const missing = sets.data ? plan.audienceIds.filter((id) => !listed.some((s) => s.id === id)) : [];
+  const extra = useQueries({ queries: missing.map((id) => ({ queryKey: ["audience-set", business?._id ?? "none", id], queryFn: () => audienceLibraryApi.getSet(id), retry: false, staleTime: 60_000 })) });
+  const extraPills = missing.map((id, i) => ({ id, name: extra[i]?.data?.set.name ?? "An audience" }));
+  // Discarded and replaced sets are left out BEFORE the cap, so they cannot crowd a usable one out of the twelve; a chosen one stays.
+  const pills = [...listed.filter((s) => chosen.has(s.id) || isChoosable(s)).map((s) => ({ id: s.id, name: s.name })), ...extraPills]
+    .sort((a, b) => Number(chosen.has(b.id)) - Number(chosen.has(a.id)))
+    .slice(0, Math.max(12, plan.audienceIds.length));
   return (
     <PlanCard num={4} title="Who sees it" right={<Link className="underline" href="/dashboard/growth/campaigns/audiences">Audiences</Link>}>
       <div className="space-y-2 px-4 py-3">
-        {sets.isError ? <ErrorState what="your audiences" onRetry={() => void sets.refetch()} /> : !sets.data ? <p className="text-sm text-muted-foreground">Loading your audiences</p> : sets.data.sets.length === 0 ? (
+        {sets.isError ? <ErrorState what="your audiences" onRetry={() => void sets.refetch()} /> : !sets.data ? <p className="text-sm text-muted-foreground">Loading your audiences</p> : pills.length === 0 ? (
           <EmptyState title="No audiences yet" text="Peakhour describes who sees the ads from your business profile. Add one in Audiences, or start without one." action={<Button asChild size="sm" variant="outline"><Link href="/dashboard/growth/campaigns/audiences">Open Audiences</Link></Button>} />
         ) : (
           <div role="group" aria-label="Audiences" className="flex flex-wrap gap-2">
-            {sets.data.sets.slice(0, 12).map((s) => (
+            {pills.map((s) => (
               <PillButton key={s.id} aria-label={`Audience: ${s.name}`} pressed={chosen.has(s.id)} onPressedChange={() => flip(s.id)}>{s.name}</PillButton>
             ))}
           </div>
         )}
+        {sets.data && sets.data.total > listed.length && <p className="text-micro text-muted-foreground">{sets.data.total - listed.length} more in Audiences.</p>}
         <p className="text-sm text-muted-foreground">One description, turned into each channel&rsquo;s own audience. Customer lists are used only for customers who agreed to marketing, and are scrambled before they leave Peakhour.</p>
       </div>
     </PlanCard>

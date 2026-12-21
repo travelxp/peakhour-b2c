@@ -87,9 +87,9 @@ describe("an audience chosen on its own page (?audience=)", () => {
     await mount();
     await settle();
     expect(host!.querySelector('[data-testid="audience-chosen"]')?.textContent).toContain("HR managers");
-    expect(host!.textContent).toContain("Not checked yet on Google and LinkedIn");
+    expect(host!.textContent).toContain("Not checked yet on Google, so that channel");
     await act(async () => { buttonWith("Draft the plan").click(); });
-    expect(gs.getSet).toHaveBeenCalledWith(AID);
+    expect(gs.getSet).toHaveBeenCalledWith(AID, expect.anything());
     expect((h.created[0] as { audienceIds: string[] }).audienceIds).toEqual([AID]);
   });
   it("lets the person change it to another audience, or to none", async () => {
@@ -134,6 +134,49 @@ describe("an audience chosen on its own page (?audience=)", () => {
     expect(host!.textContent).toContain("was discarded");
     await act(async () => { buttonWith("Draft the plan").click(); });
     expect((h.created[0] as { audienceIds: string[] }).audienceIds).toEqual([]);
+  });
+  it("never holds up drafting: Skip is offered while the read is pending", async () => {
+    h.search = `audience=${AID}`;
+    gs.getSet.mockReturnValue(new Promise(() => {}));
+    h.fromData.mockResolvedValue({ plan: serverDraft("p"), basis: { split: "", budget: "", gaps: [] } });
+    await mount();
+    await settle();
+    expect(host!.textContent).toContain("Reading your audience");
+    await act(async () => { buttonWith("Skip, no audience").click(); });
+    await act(async () => { buttonWith("Draft the plan").click(); });
+    expect((h.created[0] as { audienceIds: string[] }).audienceIds).toEqual([]);
+  });
+  it("cuts a slow read off after a few seconds and says so", async () => {
+    h.search = `audience=${AID}`;
+    gs.getSet.mockImplementation((_id: string, signal: AbortSignal) => new Promise((_r, rej) => signal.addEventListener("abort", () => rej(new ApiError("ABORTED", "x", 0)))));
+    vi.useFakeTimers();
+    await mount();
+    await act(async () => { await vi.advanceTimersByTimeAsync(5100); });
+    vi.useRealTimers();
+    expect(host!.textContent).toContain("could not read that audience just now");
+    expect(buttonWith("Draft the plan").disabled).toBe(false);
+  });
+  it("ignores a link that names more than one audience, with a note", async () => {
+    h.search = `audience=${AID}&audience=${"b".repeat(24)}`;
+    await mount();
+    await settle();
+    expect(host!.textContent).toContain("did not name one audience");
+    expect(gs.getSet).not.toHaveBeenCalled();
+  });
+  it("in the Change list, offers a set no connected channel has as disabled, and keeps the current one even when the library page does not list it", async () => {
+    h.search = `audience=${AID}`;
+    gs.getSet.mockResolvedValue(aset());
+    gs.listSets.mockResolvedValue({ sets: [{ ...aset().set, id: "c".repeat(24), name: "Unchecked", channels: [] }, { ...aset().set, id: "d".repeat(24), name: "Old", status: "discarded" }], total: 30, limit: 12, offset: 0 });
+    await mount();
+    await settle();
+    await act(async () => { (host!.querySelector('[aria-label="Change the audience"]') as HTMLElement).click(); });
+    await settle();
+    const un = host!.querySelector('[aria-label="Audience: Unchecked, not checked yet"]') as HTMLButtonElement;
+    expect(un.hasAttribute("disabled") || un.getAttribute("aria-disabled") === "true" || un.hasAttribute("data-disabled")).toBe(true);
+    expect(host!.querySelector('[aria-label="Audience: HR managers"]')).toBeTruthy();
+    expect(host!.querySelector('[aria-label^="Audience: Old"]')).toBeNull();
+    expect(host!.textContent).toContain("28 more audiences");
+    expect(host!.querySelector('[aria-label="No audience"]')?.getAttribute("aria-pressed")).toBe("false");
   });
   it("says nothing about audiences when the link has none", async () => {
     await mount();

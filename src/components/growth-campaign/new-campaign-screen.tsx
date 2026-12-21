@@ -72,7 +72,7 @@ export function NewCampaignScreen() {
   const { drafts: allDrafts, ready: draftsReady, isError: draftsError, refetch: refetchDrafts } = usePlanDrafts();
   const planCtx = usePlanContext();
   /** "Use in a campaign" from an audience page: `?audience=<id>` puts that set in the plan's Who sees it. The api uses it per channel. */
-  const audience = useCampaignAudience(params?.get("audience"), planCtx.connections?.x === "connected");
+  const audience = useCampaignAudience(params?.getAll("audience") ?? [], planCtx.connections ? connectedChannels(planCtx.connections) : undefined);
   const create = useCreatePlan();
   const words = usePlanWords();
   const fromData = usePlanDraftFromData();

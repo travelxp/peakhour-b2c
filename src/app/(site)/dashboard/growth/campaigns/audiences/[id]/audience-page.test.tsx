@@ -101,6 +101,14 @@ describe("the audience page", () => {
     expect(container.textContent).toContain("LinkedIn · 48,000 people");
   });
 
+  it("disables Use in a campaign, with a hint, while no channel has the audience", async () => {
+    h.getSet.mockResolvedValue({ set: { ...SET, channels: [] } });
+    await mount();
+    expect(container.querySelector('a[href^="/dashboard/growth/campaigns/new"]')).toBeNull();
+    expect(button("Use in a campaign")?.hasAttribute("disabled")).toBe(true);
+    expect(container.textContent).toContain("Check it on a channel first.");
+  });
+
   it("not found, pick a business and failed are three different pages, none of them 'nothing here'", async () => {
     h.getSet.mockRejectedValue(new ApiError("NOT_FOUND", "x", 404));
     await mount();

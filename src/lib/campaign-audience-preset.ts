@@ -7,16 +7,17 @@ import type { AudienceSet } from "@/lib/api/audiences";
  */
 export const AUDIENCE_ID = /^[a-f0-9]{24}$/i;
 
-/** A usable id from the link, or undefined (absent, malformed, or a list: the first of a repeated parameter is not trusted). */
-export function audienceIdFromParam(raw: string | null | undefined): string | undefined {
-  return raw && AUDIENCE_ID.test(raw) ? raw : undefined;
+/** The one id in the link, or undefined (absent, malformed, or repeated: with more than one value there is no telling which was meant). */
+export function audienceIdFromParams(all: readonly string[] | null | undefined): string | undefined {
+  return all && all.length === 1 && AUDIENCE_ID.test(all[0]!) ? all[0] : undefined;
 }
 
 export const AUDIENCE_NOT_FOUND_NOTE = "That audience is not in this business's library, so it was not added. You can pick another below.";
 export const AUDIENCE_UNREADABLE_NOTE = "We could not read that audience just now, so it was not added.";
+export const AUDIENCE_BAD_LINK_NOTE = "That link did not name one audience, so none was added.";
 
-/** The channels that take a saved audience, by the api's name for them, and how the merchant knows them. */
-const TAKES_SAVED: ReadonlyArray<readonly [string, string]> = [["meta", "Instagram and Facebook"], ["google_ads", "Google"], ["linkedin", "LinkedIn"]];
+/** The channels that take a saved audience: the api's name, the settings channel it is connected as, and how the merchant knows it. */
+const TAKES_SAVED: ReadonlyArray<readonly [string, string, string]> = [["meta", "meta", "Instagram and Facebook"], ["google_ads", "google", "Google"], ["linkedin", "linkedin", "LinkedIn"]];
 
 export type AudiencePreset =
   | { kind: "use"; id: string; name: string; /** Plain lines about the channels that will not use it. */ notes: string[] }
@@ -24,16 +25,21 @@ export type AudiencePreset =
 
 const joinWords = (w: string[]): string => (w.length <= 1 ? (w[0] ?? "") : `${w.slice(0, -1).join(", ")} and ${w[w.length - 1]}`);
 
-/** What to do with the set the api returned. `xConnected`: X takes no saved audience, which is only worth saying when X is in play. */
-export function presetFromSet(set: Pick<AudienceSet, "id" | "name" | "status" | "channels">, xConnected = false): AudiencePreset {
+/**
+ * What to do with the set the api returned. `connected`: the settings channels that are connected; only those are worth a note, and a set is
+ * unusable when none of them has a resolution. Omitted (the audience page, before any plan), every channel counts. X and TikTok take no saved audience.
+ */
+export function presetFromSet(set: Pick<AudienceSet, "id" | "name" | "status" | "channels">, connected?: readonly string[]): AudiencePreset {
   if (set.status === "discarded") return { kind: "ignore", note: `“${set.name}” was discarded, so it was not added. You can pick another below.` };
   if (set.status === "superseded") return { kind: "ignore", note: `“${set.name}” was replaced by a newer audience, so it was not added. You can pick another below.` };
   const have = new Set(set.channels.map((c) => c.platform));
-  const missing = TAKES_SAVED.filter(([p]) => !have.has(p)).map(([, name]) => name);
-  if (missing.length === TAKES_SAVED.length) return { kind: "ignore", note: `“${set.name}” has not been checked on any channel yet, so no ad could use it. Check it in Audiences, then use it here.` };
+  const relevant = TAKES_SAVED.filter(([, key]) => !connected || connected.includes(key));
+  const missing = relevant.filter(([p]) => !have.has(p)).map(([, , name]) => name);
+  if (relevant.length > 0 && missing.length === relevant.length) return { kind: "ignore", note: `“${set.name}” has not been checked on ${connected ? "a channel you have connected" : "any channel"} yet, so no ad could use it. Check it in Audiences, then use it here.` };
   const notes: string[] = [];
   if (missing.length) notes.push(`Not checked yet on ${joinWords(missing)}, so ${missing.length === 1 ? "that channel" : "those channels"} will not use it.`);
-  if (xConnected) notes.push("X does not take saved audiences.");
+  if (connected?.includes("x")) notes.push("X does not take saved audiences.");
+  if (connected?.includes("tiktok")) notes.push("TikTok does not take saved audiences.");
   return { kind: "use", id: set.id, name: set.name, notes };
 }
 
