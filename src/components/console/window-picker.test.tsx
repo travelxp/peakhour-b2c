@@ -62,3 +62,33 @@ describe("WindowPicker noFuture", () => {
     expect((container.querySelector("#window-to") as HTMLInputElement).max).toBe("");
   });
 });
+
+describe("WindowPicker with a longest window (maxDays)", () => {
+  const picker = async (query: string) => {
+    h.path = "/dashboard/studio/learned";
+    h.query = query;
+    await act(async () => root.render(<WindowPicker compare={false} maxDays={366} />));
+    return { from: container.querySelector<HTMLInputElement>("#window-from")!, to: container.querySelector<HTMLInputElement>("#window-to")!, url: () => h.replace.mock.calls.at(-1)?.[0] as string };
+  };
+  it("★a start date more than 366 days back moves the end date, so the page never asks for a window the api refuses", async () => {
+    const p = await picker("window=custom&from=2026-11-01&to=2026-12-10");
+    type(p.from, "2025-01-01");
+    // 2025-01-01 + 365 days = 2026-01-01
+    expect(p.url()).toContain("from=2025-01-01");
+    expect(p.url()).toContain("to=2026-01-01");
+  });
+  it("★an end date more than 366 days after the start moves the start date", async () => {
+    const p = await picker("window=custom&from=2025-01-01&to=2025-02-01");
+    type(p.to, "2026-12-10");
+    expect(p.url()).toContain("to=2026-12-10");
+    expect(p.url()).toContain("from=2025-12-10");
+  });
+  it("a window inside the cap is left as typed, and the date inputs carry the cap", async () => {
+    const p = await picker("window=custom&from=2026-11-01&to=2026-12-10");
+    type(p.from, "2026-10-01");
+    expect(p.url()).toContain("from=2026-10-01");
+    expect(p.url()).toContain("to=2026-12-10");
+    expect(p.to.max).toBe("2027-11-01");
+    expect(p.from.min).toBe("2025-12-10");
+  });
+});

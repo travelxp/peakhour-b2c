@@ -22,7 +22,7 @@ import {
 } from "@/lib/growth-v2-decisions";
 import { formatDay, formatMoney, hoursUntil } from "@/lib/growth-v2-figure";
 import { SUMMIT } from "@/lib/growth-v2-copy";
-import { PLATFORM_APPS, spendCommitment, spendConfirmLabel } from "@/lib/growth-console";
+import { billedBy, PLATFORM_APPS, spendCommitment, spendConfirmLabel } from "@/lib/growth-console";
 import { cn } from "@/lib/utils";
 import { ToneBadge, TONE_CLASS, type Tone } from "./tone";
 
@@ -264,7 +264,7 @@ export function DecisionCard({ decision: d, currency, unit, now, onAction, actio
         what={commitment ? `Peakhour will spend ${formatMoney(commitment.amount, commitment.currency)} a day in ad spend: ${d.ops.map(opLine).join("; ")}.` : `${d.ops.map(opLine).join("; ")}.`}
         where={confirmAccount ? `Runs in ${confirmAccount}` : [...new Set(d.ops.map((op) => PLATFORM_APPS[op.platform].label))].join(", ")}
         stops="You can undo it for 24 hours afterwards"
-        cost={commitment ? `${formatMoney(commitment.amount, commitment.currency)} ad spend a day, billed by the ad platform` : "No extra ad spend"}
+        cost={commitment ? `${formatMoney(commitment.amount, commitment.currency)} ad spend a day, billed by ${billedBy(d.ops)}` : "No extra ad spend"}
         confirmLabel={spendConfirmLabel(commitment)}
         pending={needsPick}
         onConfirm={() => onAction?.("approve", pickedAccount)}

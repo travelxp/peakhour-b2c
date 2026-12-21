@@ -57,6 +57,30 @@ const actions = { onStop: () => {}, onSave: async () => true, onAdd: async () =>
 const render = (over: Partial<Parameters<typeof MemoryView>[0]> = {}) =>
   renderToStaticMarkup(<MemoryView status="ready" data={data()} proTools={false} canChange onRetry={() => {}} actions={actions} {...over} />);
 
+describe("the trends' own read", () => {
+  const read = (over: Partial<NonNullable<Parameters<typeof MemoryView>[0]["trendsRead"]>>) => render({ trendsRead: { error: false, stale: false, onRetry: () => {}, ...over } });
+  it("★a refused window is an error inside the trends section only: the taste lines and the rules are still drawn", () => {
+    const html = read({ error: true });
+    expect(html).toContain("We couldn&#x27;t read how it is doing for these dates.");
+    expect(html).toContain("You prefer deep reds and gold borders");
+    expect(html).toContain("Your logo and legal text stay as they are.");
+  });
+  it("while the trends load there is a skeleton for them and the rest is drawn", () => {
+    const html = read({});
+    expect(html).toContain('aria-label="Is it getting better?"');
+    expect(html).toContain("You prefer deep reds and gold borders");
+  });
+  it("the last window's tiles stay, dimmed and busy, while the next one loads", () => {
+    const html = read({ trends: trends(), stale: true });
+    expect(html).toContain("opacity-60");
+    expect(html).toContain('aria-busy="true"');
+    expect(html).toContain("Liked on the first try");
+  });
+  it("a loaded window is drawn plain", () => {
+    expect(read({ trends: trends() })).not.toContain("opacity-60");
+  });
+});
+
 describe("memory page states", () => {
   it("loading: skeletons only", () => {
     const html = render({ status: "loading", data: undefined });
@@ -181,6 +205,72 @@ describe("trend and privacy", () => {
     expect(html).toContain("Better than your first month");
     expect(html).toContain('data-direction="better"');
     expect(html).not.toContain("Needs about 10 posts");
+  });
+  describe("a window against the one before it (GROWTHW)", () => {
+    const windowTrends = (over: Partial<MemoryTrends> = {}) =>
+      trends({
+        basis: "window",
+        firstMonth: null,
+        prior: { from: "2026-10-26T00:00:00.000Z", to: "2026-11-23T00:00:00.000Z", posts: 9 },
+        lines: [
+          { key: "liked_first_try", now: 58, first: 44, unit: "percent", direction: "better", evidence: { now: 10, first: 9 } },
+          { key: "changes_per_post", now: 1.4, first: 2.1, unit: "count", direction: "better", evidence: { now: 10, first: 9 } },
+          { key: "peaks_per_post", now: 412, first: 558, unit: "peaks", direction: "better", evidence: { now: 10, first: 9 } },
+        ],
+        ...over,
+      });
+    const win = { days: 28, from: "2026-11-23", to: "2026-12-20", custom: false };
+    it("★says the window, reads each tile as a change from the window before it, and rounds Peaks to the nearest 5", () => {
+      const html = render({ data: data({ trends: windowTrends() }), trendWindow: win });
+      expect(html).toContain("last 28 days vs the 28 before");
+      expect(html).not.toContain("your first month");
+      expect(html).toContain("14 more in every 100");
+      expect(html).toContain("from 2.1, fewer is better");
+      expect(html).toContain("from 560, fewer is better");
+      expect(html).toContain("410 Peaks");
+      expect(html).toContain("10 posts in this window, 9 in the one before");
+      expect(html).toContain("Peaks per approved post: 410 Peaks in this window, 560 Peaks in the window before");
+    });
+    it("a fall that is better keeps the down arrow and the good tone; a rise in a share shows the up arrow", () => {
+      const html = render({ data: data({ trends: windowTrends() }), trendWindow: win });
+      const changes = html.slice(html.indexOf('data-trend="changes_per_post"'), html.indexOf('data-trend="peaks_per_post"'));
+      expect(changes).toContain("▼");
+      expect(changes).toContain('data-tone="good"');
+      const liked = html.slice(html.indexOf('data-trend="liked_first_try"'), html.indexOf('data-trend="changes_per_post"'));
+      expect(liked).toContain("▲");
+    });
+    it("worse is worse, and an unchanged number says no change", () => {
+      const html = render({
+        data: data({ trends: windowTrends({ lines: [{ key: "liked_first_try", now: 10, first: 30, unit: "percent", direction: "worse", evidence: { now: 5, first: 5 } }, { key: "peaks_per_post", now: 100, first: 100, unit: "peaks", direction: "same", evidence: { now: 5, first: 5 } }] }) }),
+        trendWindow: win,
+      });
+      expect(html).toContain("20 fewer in every 100");
+      expect(html).toContain('data-tone="bad"');
+      expect(html).toContain("no change");
+    });
+    it("★Peaks are compared after rounding to the nearest 5: 101 against 102 is flat with no tone, and a real move reads 'from 1,205' with an arrow", () => {
+      const peaks = (now: number, first: number) => render({ data: data({ trends: windowTrends({ lines: [{ key: "peaks_per_post", now, first, unit: "peaks", direction: "worse", evidence: { now: 5, first: 5 } }] }) }), trendWindow: win });
+      const flat = peaks(101, 102);
+      expect(flat).toContain("no change");
+      expect(flat).not.toContain("▲");
+      expect(flat).not.toContain("▼");
+      expect(flat).not.toContain('data-tone="bad"');
+      expect(flat).not.toContain('data-tone="good"');
+      const flatBig = peaks(1201, 1202);
+      expect(flatBig).toContain("no change");
+      const moved = peaks(1400, 1203);
+      expect(moved).toContain("▲");
+      expect(moved).toContain("from 1,205");
+    });
+    it("a custom window says its own length; a window too thin to compare says so in its words", () => {
+      const html = render({ data: data({ trends: windowTrends({ comparable: false, lines: [] }) }), trendWindow: { ...win, days: 9, custom: true } });
+      expect(html).toContain("these 9 days vs the 9 before");
+      expect(html).toContain("Still comparing with the 9 days before.");
+      expect(html).not.toContain("your first month");
+    });
+    it("an older api that answers the first month keeps its words even when a window was picked", () => {
+      expect(render({ data: data({ trends: trends() }), trendWindow: win })).toContain("now against your first month");
+    });
   });
   it("says worse and same as they are, never as proof", () => {
     const html = render({ data: data({ trends: trends({ lines: [{ key: "liked_first_try", now: 10, first: 30, unit: "percent", direction: "worse", evidence: { now: 5, first: 5 } }, { key: "peaks_per_post", now: 5, first: 5, unit: "peaks", direction: "same", evidence: { now: 5, first: 5 } }] }) }) });

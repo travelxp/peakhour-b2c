@@ -158,6 +158,15 @@ export function campaignPageHref(row: Pick<CampaignRow, "platform" | "id" | "pla
   return `/dashboard/growth/campaigns/${encodeURIComponent(campaignPageId(row))}?channel=${PLATFORM_PANEL[row.platform]}${row.outside ? `&account=${encodeURIComponent(row.outside.account)}` : ""}`;
 }
 
+/** Who bills the ad spend on each platform, as the merchant knows them: Instagram and Facebook ads are billed by Meta. */
+export const PLATFORM_BILLER: Record<AdPlatform, string> = { meta: "Meta", google_ads: "Google", linkedin: "LinkedIn", x: "X", tiktok: "TikTok" };
+
+/** "Meta", "Google and LinkedIn": who bills the ad spend of the platforms these operations touch (each once, in the order met). */
+export function billedBy(ops: ReadonlyArray<{ platform: AdPlatform }>): string {
+  const names = [...new Set(ops.map((o) => PLATFORM_BILLER[o.platform]))];
+  return names.length <= 1 ? (names[0] ?? "the ad platform") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
 export type CampaignFilter = "all" | "running" | AdPlatform;
 
 /** What a status word says, as a pill tone and the word itself (colour is never the only signal). */
@@ -263,8 +272,22 @@ export function campaignsCsv(rows: readonly CampaignRow[], metric: ChannelsRespo
 
 // -- What's working ----------------------------------------------------------------------------------------
 
+/** The apps that report orders after only a view, by the name a merchant knows, keyed by the AD platform their ads run through (Instagram and Facebook ads are one Meta account). */
+const VIEW_REPORTING: ReadonlyArray<readonly [platform: string, names: readonly string[]]> = [["meta", ["Instagram", "Facebook"]], ["linkedin", ["LinkedIn"]]];
+
+/**
+ * The words under "Orders after seeing an ad: Not counted". It names the apps whose ADS this business has connected or runs (`adPlatforms`: the ad platforms that are not "not connected"),
+ * never the organic pages it posts to. With none known (the read is loading or failed, or none of them runs ads) it says the general thing and names nobody.
+ */
+export function viewOnlySource(adPlatforms?: ReadonlySet<string>): string {
+  const names = VIEW_REPORTING.filter(([platform]) => adPlatforms?.has(platform)).flatMap(([, n]) => n);
+  if (names.length === 0) return "Some channels also report orders after only a view; we count clicks only";
+  const list = names.length === 1 ? names[0]! : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return `${list} also ${names.length === 1 ? "reports" : "report"} orders after only a view; we count clicks only`;
+}
+
 /** The five tiles of What's working: Sales, Orders, Return, Cost per order, and the view-only orders we do not count (never a 0). */
-export function workingTiles(home: HomeResponse, compareVs: string, windowWords: string): TileProps[] {
+export function workingTiles(home: HomeResponse, compareVs: string, windowWords: string, adPlatforms?: ReadonlySet<string>): TileProps[] {
   const [sales, , ret, cost] = homeTiles(home, compareVs, windowWords);
   const unit = unitFor(home.outcome.kind);
   const outcomes = kpiOf(home, "outcomes");
@@ -276,7 +299,7 @@ export function workingTiles(home: HomeResponse, compareVs: string, windowWords:
   const viewOnly: TileProps = {
     label: `${unit.many.charAt(0).toUpperCase()}${unit.many.slice(1)} after seeing an ad`,
     na: "Not counted",
-    source: "Some channels also report orders after only a view; we count clicks only",
+    source: viewOnlySource(adPlatforms),
   };
   return [sales, orders, ret, cost, viewOnly];
 }
@@ -288,13 +311,20 @@ export function sparkWeekStarts(windowTo: string, buckets: number): string[] {
   return Array.from({ length: buckets }, (_, i) => new Date(end - (buckets - i) * 7 * 86_400_000).toISOString().slice(0, 10));
 }
 
-/** The weekly outcomes as chart points; weeks the api could not read are left out, never drawn as zero. */
-export function weeklyOutcomePoints(home: HomeResponse): Array<{ date: string; value: number }> {
-  const spark = kpiOf(home, "outcomes")?.spark ?? [];
+/**
+ * The weekly outcomes as chart points; weeks the api could not read are left out, never drawn as zero. With `priorSpark` (asked with `series=prior`),
+ * each point also carries the same week one window length earlier as `prior`, by position; a prior week the api could not read has no `prior`.
+ */
+export function weeklyOutcomePoints(home: HomeResponse): Array<{ date: string; value: number; prior?: number }> {
+  const kpi = kpiOf(home, "outcomes");
+  const spark = kpi?.spark ?? [];
+  const prior = kpi?.priorSpark;
   const dates = sparkWeekStarts(home.window.to, spark.length);
   return spark.flatMap((f, i) => {
     const v = figureValue(f);
-    return v === undefined || !dates[i] ? [] : [{ date: dates[i], value: v }];
+    if (v === undefined || !dates[i]) return [];
+    const p = prior ? figureValue(prior[i]) : undefined;
+    return [{ date: dates[i], value: v, ...(p !== undefined ? { prior: p } : {}) }];
   });
 }
 
