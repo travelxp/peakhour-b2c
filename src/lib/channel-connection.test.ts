@@ -95,7 +95,7 @@ describe("the other channels, and the states", () => {
   });
 
   it("one set of words", () => {
-    expect(CONNECTION_WORDS).toEqual({ connected: "Connected", needs_reconnect: "Needs reconnecting", needs_page: "Choose a Page", needs_instagram: "Link Instagram to your Page", not_connected: "Not connected" });
+    expect(CONNECTION_WORDS).toEqual({ connected: "Connected", needs_reconnect: "Needs reconnecting", needs_page: "Choose a Page", needs_instagram: "Link Instagram to your Page", needs_login_choice: "Choose which login posts", not_connected: "Not connected" });
     expect(CHANNEL_KEYS).toEqual(["linkedin", "instagram", "facebook", "x", "threads"]);
   });
 });
@@ -123,6 +123,8 @@ describe("any refusal from the api is 'not postable', with the right words", () 
     expect(metaRefusal({ canPublish: false, why: "no_instagram_linked" })).toBe("needs_instagram");
     expect(metaRefusal({ canPublish: false, why: "no_pages_login" })).toBe("needs_reconnect");
     expect(metaRefusal({ canPublish: false, why: "no_login" })).toBe("not_connected");
+    expect(metaRefusal({ canPublish: false, why: "several_logins" })).toBe("needs_login_choice");
+    expect(metaRefusal({ canPublish: false, why: "needs_reconnect" })).toBe("needs_reconnect");
     expect(metaRefusal({ canPublish: false, why: "something_new" })).toBe("needs_reconnect");
     expect(metaRefusal({ canPublish: false })).toBe("needs_reconnect");
     expect(metaRefusal({ canPublish: true })).toBeNull();
@@ -139,6 +141,15 @@ describe("any refusal from the api is 'not postable', with the right words", () 
     expect(rowStatus(row, l.metaPublish)).toEqual({ tone: "high", label: "Link Instagram to your Page" });
     expect(rowStatus(row, { instagram: { canPublish: true } })).toEqual({ tone: "ok", label: "Connected" });
     expect(rowStatus(row)).toEqual({ tone: "ok", label: "Connected" });
+  });
+
+  it("several logins that could post: 'Choose which login posts', not postable, and the pill says it", () => {
+    const l2 = list([meta()], { facebook: { canPublish: false, why: "several_logins" }, instagram: { canPublish: false, why: "several_logins" } });
+    expect(channelConnection(l2, "facebook")).toMatchObject({ state: "needs_login_choice", words: "Choose which login posts", canPost: false });
+    expect(postableChannels(l2)).toEqual([]);
+    expect(metaComposeTargets(l2.integrations as never, l2.metaPublish)).toEqual([]);
+    const row = { provider: "facebook_pages", name: "Facebook", availability: "available", connected: true, status: "active", account: { name: "x", extra: {} } };
+    expect(rowStatus(row, l2.metaPublish)).toEqual({ tone: "high", label: "Choose which login posts" });
   });
 
   it("other providers are judged by their own login", () => {

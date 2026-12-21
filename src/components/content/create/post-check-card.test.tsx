@@ -100,6 +100,12 @@ describe("the post check on Create", () => {
     for (const label of ["Improve", "Shorten", "Expand", "Change tone"]) expect(button(new RegExp(`^${label}$`)), label).toBeTruthy();
   });
 
+  it("says when only the first part of a long post was checked", async () => {
+    h.check.mockResolvedValue({ ...RESULT, note: "Checked the first 20,000 characters." });
+    await mount();
+    expect(host.textContent).toContain("Checked the first 20,000 characters.");
+  });
+
   it("a post too short to check says what to do, and checks nothing", async () => {
     await mount("Short post");
     expect(host.textContent).toMatch(/Write a few more words/);

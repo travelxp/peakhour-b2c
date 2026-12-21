@@ -175,6 +175,8 @@ export interface PostCheckResult {
   suggestions: string[];
   chars: number;
   maxChars: number | null;
+  /** Said when the post was longer than the check reads ("Checked the first 20,000 characters."). */
+  note?: string | null;
 }
 
 /** Score a post's hook, body and call to action for one channel. Free: no Peaks, no model. */

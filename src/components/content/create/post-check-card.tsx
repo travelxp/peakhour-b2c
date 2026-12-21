@@ -219,6 +219,7 @@ export function PostCheckCard({
         )}
       </div>
 
+      {result?.note && <p className="text-xs text-muted-foreground">{result.note}</p>}
       {!enough && <p role="status" className="text-sm text-muted-foreground">Write a few more words and Peakhour checks the hook, the body and the call to action.</p>}
       {enough && check.isPending && <p role="status" className="text-sm text-muted-foreground">Checking the post.</p>}
       {enough && check.isError && (

@@ -34,7 +34,7 @@ export const CHANNEL_PROVIDER: Record<ChannelKey, string> = {
   threads: "threads",
 };
 
-export type ConnectionState = "connected" | "needs_reconnect" | "needs_page" | "needs_instagram" | "not_connected";
+export type ConnectionState = "connected" | "needs_reconnect" | "needs_page" | "needs_instagram" | "needs_login_choice" | "not_connected";
 
 /** The words for each state: the only ones a page may use for a channel's connection. */
 export const CONNECTION_WORDS: Record<ConnectionState, string> = {
@@ -42,6 +42,7 @@ export const CONNECTION_WORDS: Record<ConnectionState, string> = {
   needs_reconnect: "Needs reconnecting",
   needs_page: "Choose a Page",
   needs_instagram: "Link Instagram to your Page",
+  needs_login_choice: "Choose which login posts",
   not_connected: "Not connected",
 };
 
@@ -80,10 +81,14 @@ export function metaRefusal(answer: { canPublish: boolean; why?: string } | unde
       return "needs_page";
     case "no_instagram_linked":
       return "needs_instagram";
+    case "several_logins":
+      // more than one login could post and none is the Content one: the scheduler would refuse it as ambiguous
+      return "needs_login_choice";
     case "no_login":
       return "not_connected";
+    case "needs_reconnect":
     default:
-      // no_pages_login (the login has no Pages permission) and any reason this build does not know
+      // needs_reconnect (the login expired), no_pages_login (the login has no Pages permission) and any reason this build does not know
       return "needs_reconnect";
   }
 }
