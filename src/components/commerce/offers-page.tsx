@@ -168,7 +168,7 @@ function Loaded({ data }: { data: OffersData }) {
     { key: "running", label: "Running", count: running.length },
     // a failed read of the ideas is "?", never 0
     { key: "campaign", label: "Campaign ideas", count: recs.isError ? "?" : recs.isPending ? "…" : campaignIdeas.length },
-    { key: "ended", label: "Ended", count: ended.length },
+    { key: "ended", label: showAllEnded ? "Ended" : `Ended, last ${COMMERCE_WINDOW_DAYS} days`, count: ended.length },
     { key: "describe", label: "Describe your own" },
   ];
 

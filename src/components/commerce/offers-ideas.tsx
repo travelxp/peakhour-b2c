@@ -92,21 +92,24 @@ function IdeaDetail({ idea, codeWriting, canDecide, timezone }: { idea: WaitingO
   const [draft, setDraft] = useState("");
   const [start] = useState(() => new Date());
   const changed = depth !== null && depth !== idea.depthPercent;
-  const check = useOfferIdeaCheck(idea.id, changed ? depth : undefined);
+  const withdrawn = idea.withdrawn !== null;
+  // a withdrawn idea is never checked: it cannot be approved, so there is nothing to ask the store
+  const check = useOfferIdeaCheck(idea.id, changed ? depth : undefined, !withdrawn, reach === "code" ? "code" : undefined, channels);
   const money = useCommerceMoney();
   const others = otherDiscounts(check);
 
   const codeOff = codeOffReason(idea, codeWriting);
-  const withdrawn = idea.withdrawn !== null;
   const needsChannel = reach === "code" && channels.length === 0;
   const busy = approve.isPending || dismiss.isPending;
   const duration = durationWords(idea.durationHours);
   const placeNames = listWords(CODE_CHANNELS.filter((c) => channels.includes(c.key)).map((c) => c.label));
   const where = store.store?.shopDomain ? `On ${store.store.shopDomain}` : "On your store";
   const discount = depth === null ? "The discount" : `${depth}% off`;
-  const maxDepth = idea.plan?.maxDepthPercent ?? 50;
+  // the most the margin and the store allow; null when the idea records no allowance (then only 1 to 50 is asked)
+  const maxDepth = Math.min(50, idea.plan?.maxDepthPercent ?? 50);
+  const maxKnown = idea.plan?.maxDepthPercent != null;
   const draftNum = draft.trim() === "" ? null : Number(draft);
-  const draftBad = draftNum === null || !Number.isInteger(draftNum) || draftNum < 1 || draftNum > 50;
+  const draftBad = draftNum === null || !Number.isInteger(draftNum) || draftNum < 1 || draftNum > maxDepth;
   const days = runDaysWords(start, idea.durationHours, timezone);
   // the money: the fresh check when it has one, else the idea as it was proposed (only while the discount is unchanged)
   const fresh = check.data?.money ?? null;
@@ -116,14 +119,22 @@ function IdeaDetail({ idea, codeWriting, canDecide, timezone }: { idea: WaitingO
     : !changed && plan?.price
       ? { full: plan.price.fullMinor, offer: plan.price.offerMinor, currency: plan.currency }
       : null;
-  const marginLine = fresh ? marginWords(fresh) : !changed && plan?.margin ? marginWords({ marginPct: plan.margin.leftPct, floorPct: plan.margin.floorPct }, plan.beforePaymentFees) : null;
+  const marginLine = fresh ? marginWords(fresh, plan?.beforePaymentFees ?? false) : !changed && plan?.margin ? marginWords({ marginPct: plan.margin.leftPct, floorPct: plan.margin.floorPct }, plan.beforePaymentFees) : null;
+  // the fresh figures keep the proposal's caveat: when the plan took no payment fee out, so has the check
   const spend = check.data?.spendLimitMinor ?? plan?.spendLimitMinor ?? null;
   const spendCurrency = fresh?.currency ?? plan?.currency ?? null;
   const detailLine = [marginLine, spend !== null && spendCurrency ? `discounts stop at ${money(spend, spendCurrency)} in all` : null].filter(Boolean).join(" · ");
   const headline = priceLine && priceLine.currency
     ? `${money(priceLine.full, priceLine.currency)} → ${money(priceLine.offer, priceLine.currency)}${duration ? ` for ${duration}` : ""}${days ? `, ${days}` : ""}`
     : ideaFacts({ ...idea, depthPercent: depth });
-  const wontPass = fresh?.belowFloor === true || check.data?.blocked != null;
+  const wouldRefuse = check.data?.wouldRefuse ?? null;
+  // a changed discount is held until its own check has answered in full: pending, failed or unread is "not yet", never "fine"
+  const checkUnsettled = changed && (check.isPending || check.isFetching || check.isError || !check.data?.money || check.data.conflicts.state === "not_checked");
+  const unappliedDraft = editing && draft.trim() !== (depth === null ? "" : String(depth));
+  const cannotApprove = idea.cannotApprove ?? null;
+  const wontPass = fresh?.belowFloor === true || check.data?.blocked != null || wouldRefuse !== null || cannotApprove !== null;
+  const held = wontPass || checkUnsettled || unappliedDraft;
+  const heldWhy = cannotApprove ?? wouldRefuse ?? (check.data?.blocked ? "Change the discount or stop the other one first." : unappliedDraft ? "Check the discount you typed, or cancel, first." : checkUnsettled ? "Wait for the new discount to be checked." : fresh?.belowFloor ? "Change the discount first." : undefined);
   const applyDepth = () => {
     if (draftBad || draftNum === null) return;
     setDepth(draftNum);
@@ -166,6 +177,11 @@ function IdeaDetail({ idea, codeWriting, canDecide, timezone }: { idea: WaitingO
         </div>
       )}
       {idea.criticLine && <Row label="A reviewer's note" text={idea.criticLine} />}
+      {!withdrawn && (cannotApprove ?? wouldRefuse) && (cannotApprove ?? wouldRefuse) !== check.data?.blocked && (
+        <p role="status" data-slot="cannot-approve" className="rounded-md border bg-muted/40 px-3 py-2 text-sm">
+          This can&apos;t be approved as it stands. {cannotApprove ?? wouldRefuse}
+        </p>
+      )}
       {withdrawn && (
         <p role="status" className="rounded-md border bg-muted/40 px-3 py-2 text-sm">
           This idea was withdrawn, so it can&apos;t be approved. {idea.withdrawn}
@@ -219,7 +235,7 @@ function IdeaDetail({ idea, codeWriting, canDecide, timezone }: { idea: WaitingO
           )}
 
           <div className="flex flex-wrap items-center gap-1.5">
-            <PriceButton size="sm" price={0} disabled={!canDecide || busy || needsChannel || wontPass || depth === null} title={canDecide ? (wontPass ? "Change the discount or stop the other one first." : undefined) : DECIDER_REASON} onClick={() => setConfirming(true)}>
+            <PriceButton size="sm" price={0} disabled={!canDecide || busy || needsChannel || held} title={canDecide ? heldWhy : DECIDER_REASON} onClick={() => setConfirming(true)}>
               {approve.isPending ? "Approving…" : "Approve"}
             </PriceButton>
             <Button size="sm" variant="outline" disabled={!canAct || busy} title={canAct ? undefined : SAFETY_REASON} onClick={() => dismiss.mutate({ id: idea.id }, { onSuccess: () => toast.success("Not now. It won't be suggested again."), onError: () => toast.error("Couldn't update that.", { description: "Nothing was changed. Try again." }) })}>
@@ -238,7 +254,7 @@ function IdeaDetail({ idea, codeWriting, canDecide, timezone }: { idea: WaitingO
                 <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>Cancel</Button>
               </div>
               <span className={draft !== "" && draftBad ? "text-micro text-destructive-on-tint" : "text-micro text-muted-foreground"}>
-                A whole number from 1 to 50. Your margin allows up to {maxDepth}%. Peakhour works out the margin and checks your store&apos;s other discounts again before you can approve.
+                A whole number from 1 to {maxDepth}. {maxKnown ? `Your margin allows up to ${maxDepth}%. ` : ""}Peakhour works out the margin and checks your store&apos;s other discounts again before you can approve.
               </span>
             </div>
           )}

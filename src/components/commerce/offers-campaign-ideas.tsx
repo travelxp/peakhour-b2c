@@ -16,7 +16,7 @@ export const NO_CAMPAIGN_TEXT = "Peakhour writes a set of campaign ideas every n
 
 /** The promo composer, opened with the idea's title as the promo's name (the composer reads `name`; the merchant still picks the message and the shoppers). */
 export function makePromoHref(title: string): string {
-  return `/dashboard/commerce/promos?new=1&name=${encodeURIComponent(title.slice(0, 80))}`;
+  return `/dashboard/commerce/promos?new=1&name=${encodeURIComponent(Array.from(title).slice(0, 80).join(""))}`;
 }
 
 /** Campaign ideas: written by Peakhour. "Make a promo" opens a WhatsApp promo message in Promo messages with the idea as its name; "Plan a campaign" opens Growth for ads. Not now is a safety action, so an editor may press it. */

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -86,7 +86,12 @@ function PromosBody() {
   const [composing, setComposing] = useUrlParam("new", "");
   const [draftId, setDraftId] = useUrlParam("draft", "");
   // a name handed in by a link (Offers › Campaign ideas › Make a promo): it only names the new promo, the merchant picks everything else
-  const [startName] = useUrlParam("name", "");
+  const [nameInLink, setNameInLink] = useUrlParam("name", "");
+  const [startName] = useState(nameInLink);
+  // read once, then taken out of the address, so a reload or a shared link does not name the next promo
+  useEffect(() => {
+    if (nameInLink) setNameInLink("");
+  }, [nameInLink, setNameInLink]);
   const drafts = usePromoDrafts();
   const [filter, setFilter] = useState<PromoFilter>("all");
   const [q, setQ] = useState("");

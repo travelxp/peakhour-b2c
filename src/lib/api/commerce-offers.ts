@@ -23,7 +23,14 @@ export const offerPaths = {
   composeRequote: `${COMMERCE}/offers/compose/requote`,
   composeAbandon: `${COMMERCE}/offers/compose/abandon`,
   /** What the money does at a depth, and which store discounts reach the same products. A read; `depth` is the one being tried (absent: the idea's own). */
-  check: (id: string, depth?: number) => `${COMMERCE}/offers/${encodeURIComponent(id)}/check${depth === undefined ? "" : `?depth=${depth}`}`,
+  check: (id: string, depth?: number, reach?: OfferReach, codeChannels?: string[]) => {
+    const q = new URLSearchParams();
+    if (depth !== undefined) q.set("depth", String(depth));
+    if (reach !== undefined) q.set("reach", reach);
+    if (reach === "code" && codeChannels && codeChannels.length > 0) q.set("codeChannels", codeChannels.join(","));
+    const s = q.toString();
+    return `${COMMERCE}/offers/${encodeURIComponent(id)}/check${s ? `?${s}` : ""}`;
+  },
   reject: (id: string) => `${COMMERCE}/recommendations/${encodeURIComponent(id)}/reject`,
 } as const;
 
@@ -45,6 +52,8 @@ export interface WaitingOfferIdea {
   /** Set when a review withdrew the idea: it cannot be approved. */
   withdrawn: string | null;
   productCount: number;
+  /** Why Approve would be refused for a reason the merchant cannot fix by a discount (the idea lapsed, a product is kept out of discounts). Null = nothing. */
+  cannotApprove?: string | null;
   /** False when the store's channel cannot make discount codes. */
   canCode: boolean;
   /** The Peaks the model call cost, for the whole set when `peaksUnits` > 1. Null = not recorded. */
@@ -61,8 +70,8 @@ export interface WaitingIdeaPlan {
   margin: { leftPct: number; floorPct: number } | null;
   /** The most the offer may give away in all (minor units). Null = not recorded. */
   spendLimitMinor: number | null;
-  /** The highest discount the margin allows, never above 50. */
-  maxDepthPercent: number;
+  /** The highest discount the margin and the store's own limit allow, never above 50. Null = the plan records no allowance. */
+  maxDepthPercent: number | null;
   /** True when no payment fee was taken out of the margin. */
   beforePaymentFees: boolean;
 }
@@ -70,9 +79,11 @@ export interface WaitingIdeaPlan {
 /** The api's `/offers/:id/check`: the money at a depth and the store's other discounts. */
 export interface IdeaCheck {
   depthPercent: number;
-  money: { currency: string; priceMinor: number; offerPriceMinor: number; marginPct: number; floorPct: number; belowFloor: boolean } | null;
+  money: { currency: string; priceMinor: number; offerPriceMinor: number; marginPct: number; floorPct: number; belowFloor: boolean; refusing?: { productId: string; title: string; reason: "below_floor" | "below_cost" } } | null;
   spendLimitMinor: number | null;
-  conflicts: { state: "checked"; items: Array<{ title: string; method: "automatic" | "code"; combines: boolean | null }>; more: number } | { state: "not_checked" };
+  conflicts: { state: "checked"; items: Array<{ title: string; method: "automatic" | "code"; combines: boolean | null }>; more: number } | { state: "not_checked"; reason?: "rate_limited" };
+  /** What Approve would answer at this depth (the approval's own re-check, the margin, a lapse, the budget, an overlap). Null = it would go through. */
+  wouldRefuse?: string | null;
   /** The combined-margin block's sentence: Approve would be refused until the other discount is stopped. */
   blocked: string | null;
 }
@@ -485,10 +496,10 @@ export function runDaysWords(start: Date, hours: number | null, timeZone: string
 }
 
 /** "Margin after the discount 36%, above your 35% floor". A margin under the floor says so and that Approve will refuse. `null` figures say nothing: never a made-up margin. */
-export function marginWords(m: { marginPct: number; floorPct: number; belowFloor?: boolean } | null, beforePaymentFees = false): string | null {
+export function marginWords(m: { marginPct: number; floorPct: number; belowFloor?: boolean; refusing?: { title: string } } | null, beforePaymentFees = false): string | null {
   if (!m || !Number.isFinite(m.marginPct) || !Number.isFinite(m.floorPct)) return null;
   const under = m.belowFloor ?? m.marginPct < m.floorPct;
-  const base = `Margin after the discount ${trim1(m.marginPct)}%, ${under ? "under" : "above"} your ${trim1(m.floorPct)}% floor`;
+  const base = `${m.refusing ? `Margin on ${m.refusing.title} after the discount` : "Margin after the discount"} ${trim1(m.marginPct)}%, ${under ? "under" : "above"} your ${trim1(m.floorPct)}% floor`;
   const tail = under ? ". Approve would refuse it" : beforePaymentFees ? ", before payment fees" : "";
   return `${base}${tail}`;
 }
@@ -510,7 +521,7 @@ export function otherDiscounts(c: { isPending: boolean; isError: boolean; data: 
   }
   const d = c.data;
   if (d.blocked) return { state: "clash", tone: "crit", pill: "Clash", text: `${d.blocked.replace(/\s*Nothing was saved\.?$/, "")} Approve waits until you stop one of them.` };
-  if (d.conflicts.state === "not_checked") return { state: "not_checked", tone: "med", pill: "Not checked", text: "Peakhour could not read your store's discounts just now, so it can't say if one clashes. Try again to check." };
+  if (d.conflicts.state === "not_checked") return { state: "not_checked", tone: "med", pill: "Not checked", text: (d.conflicts.reason === "rate_limited" ? "You have checked a lot just now. Wait a minute, then check again." : "Peakhour could not read your store's discounts just now, so it can't say if one clashes. Try again to check.") };
   const items = d.conflicts.items;
   if (items.length === 0) return { state: "none", tone: "ok", pill: "No clash", text: NO_CLASH_TEXT };
   const names = listWords(items.map((i) => `"${i.title}"`));

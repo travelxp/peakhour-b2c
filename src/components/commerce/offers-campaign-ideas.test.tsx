@@ -43,3 +43,13 @@ describe("campaign ideas", () => {
     expect(h.dismiss.mutate.mock.calls[0]![0]).toEqual({ id: "c1" });
   });
 });
+
+describe("makePromoHref cuts by whole characters", () => {
+  it("never splits an emoji at the 80 mark", () => {
+    const title = "a".repeat(79) + "🎉🎉";
+    const name = decodeURIComponent(makePromoHref(title).split("name=")[1]!);
+    expect(Array.from(name)).toHaveLength(80);
+    expect(name.endsWith("🎉")).toBe(true);
+    expect(name).not.toMatch(/[\uD800-\uDBFF]$/);
+  });
+});

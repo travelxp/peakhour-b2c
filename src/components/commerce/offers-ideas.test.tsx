@@ -180,20 +180,20 @@ describe("the detail checks the discount against the store", () => {
     const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
     act(() => { set.call(input, "10"); input.dispatchEvent(new Event("input", { bubbles: true })); });
     act(() => btn("Check this discount")!.click());
-    expect(h.checkArgs.at(-1)).toEqual(["r1", 10]);
+    expect(h.checkArgs.at(-1)).toEqual(["r1", 10, true, undefined, ["whatsapp", "email"]]);
     expect(container.textContent).toContain("You changed the discount from 15% to 10%");
     act(() => btn("Approve")!.click());
     act(() => btn("Start offer")!.click());
     expect(h.approve.mutate.mock.calls[0]![0]).toEqual({ id: "r1", reach: "automatic", codeChannels: undefined, editedDiscount: 10 });
   });
 
-  it("only a whole number from 1 to 50 can be tried", () => {
+  it("only a whole number up to what the margin allows can be tried", () => {
     ready(checkOf());
     show([idea()]);
     act(() => btn("Change the discount")!.click());
     const input = container.querySelector("input#depth-r1") as HTMLInputElement;
     const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-    for (const bad of ["0", "51", "12.5", "abc", ""]) {
+    for (const bad of ["0", "21", "51", "12.5", "abc", ""]) {
       act(() => { set.call(input, bad); input.dispatchEvent(new Event("input", { bubbles: true })); });
       expect(btn("Check this discount")!.disabled).toBe(true);
     }
@@ -217,5 +217,114 @@ describe("the detail checks the discount against the store", () => {
     h.access = { known: true, canDecide: false, canAct: false };
     show([idea()], "on", false);
     expect(btn("Change the discount")!.disabled).toBe(true);
+  });
+});
+
+describe("Approve is held until the discount has been judged", () => {
+  const checkOf = (over: Record<string, unknown> = {}) => ({ depthPercent: 10, money: { currency: "INR", priceMinor: 42000, offerPriceMinor: 37800, marginPct: 40, floorPct: 35, belowFloor: false }, spendLimitMinor: 600000, conflicts: { state: "checked", items: [], more: 0 }, blocked: null, wouldRefuse: null, ...over });
+  const setInput = (v: string) => {
+    const input = container.querySelector("input#depth-r1") as HTMLInputElement;
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    act(() => { set.call(input, v); input.dispatchEvent(new Event("input", { bubbles: true })); });
+  };
+  const change = (to: string) => { act(() => btn("Change the discount")!.click()); setInput(to); act(() => btn("Check this discount")!.click()); };
+
+  it("an idea with no discount recorded stays approvable, and sends no edit", () => {
+    h.check = { ...h.check, data: checkOf(), isPending: false };
+    show([idea({ depthPercent: null })]);
+    expect(btn("Approve")!.disabled).toBe(false);
+    act(() => btn("Approve")!.click());
+    act(() => btn("Start offer")!.click());
+    expect(h.approve.mutate.mock.calls[0]![0]).not.toHaveProperty("editedDiscount");
+  });
+
+  it("a changed discount whose check is still running holds Approve", () => {
+    h.check = { ...h.check, data: undefined, isPending: true };
+    show([idea()]);
+    change("10");
+    expect(btn("Approve")!.disabled).toBe(true);
+  });
+
+  it("a changed discount whose check failed holds Approve", () => {
+    h.check = { ...h.check, data: undefined, isPending: false, isError: true };
+    show([idea()]);
+    change("10");
+    expect(btn("Approve")!.disabled).toBe(true);
+  });
+
+  it("a changed discount whose store read came back not_checked holds Approve", () => {
+    h.check = { ...h.check, data: checkOf({ conflicts: { state: "not_checked" } }), isPending: false };
+    show([idea()]);
+    change("10");
+    expect(btn("Approve")!.disabled).toBe(true);
+  });
+
+  it("a changed discount that was judged and passed can be approved", () => {
+    h.check = { ...h.check, data: checkOf(), isPending: false };
+    show([idea()]);
+    change("10");
+    expect(btn("Approve")!.disabled).toBe(false);
+  });
+
+  it("an open editor with a draft that was not applied holds Approve", () => {
+    h.check = { ...h.check, data: checkOf(), isPending: false };
+    show([idea()]);
+    act(() => btn("Change the discount")!.click());
+    setInput("12");
+    expect(btn("Approve")!.disabled).toBe(true);
+  });
+
+  it("what the check says Approve would refuse is shown and holds Approve", () => {
+    h.check = { ...h.check, data: checkOf({ wouldRefuse: "This offer would take sales from your other products." }), isPending: false };
+    show([idea()]);
+    expect(container.textContent).toContain("This offer would take sales from your other products.");
+    expect(btn("Approve")!.disabled).toBe(true);
+  });
+
+  it("a lapsed idea or a product kept out of discounts says so and cannot be approved", () => {
+    h.check = { ...h.check, data: checkOf(), isPending: false };
+    show([idea({ cannotApprove: "This idea has lapsed." })]);
+    expect(container.textContent).toContain("This idea has lapsed.");
+    expect(btn("Approve")!.disabled).toBe(true);
+  });
+
+  it("a fresh margin keeps the caveat when no payment fee was taken out", () => {
+    h.check = { ...h.check, data: checkOf(), isPending: false };
+    show([idea({ plan: { currency: "INR", price: { fullMinor: 42000, offerMinor: 35700 }, margin: { leftPct: 36, floorPct: 35 }, spendLimitMinor: 600000, maxDepthPercent: 20, beforePaymentFees: true } })]);
+    expect(container.textContent).toContain("above your 35% floor, before payment fees");
+  });
+
+  it("the draft is held to what the margin allows, and says so", () => {
+    h.check = { ...h.check, data: checkOf(), isPending: false };
+    show([idea()]);
+    act(() => btn("Change the discount")!.click());
+    setInput("25");
+    expect(btn("Check this discount")!.disabled).toBe(true);
+    expect(container.textContent).toContain("Your margin allows up to 20%");
+    setInput("20");
+    expect(btn("Check this discount")!.disabled).toBe(false);
+  });
+
+  it("a plan with no allowance asks only for 1 to 50, and does not claim one", () => {
+    h.check = { ...h.check, data: checkOf(), isPending: false };
+    show([idea({ plan: { currency: "INR", price: null, margin: null, spendLimitMinor: null, maxDepthPercent: null, beforePaymentFees: false } })]);
+    act(() => btn("Change the discount")!.click());
+    setInput("50");
+    expect(btn("Check this discount")!.disabled).toBe(false);
+    expect(container.textContent).not.toContain("Your margin allows");
+  });
+
+  it("a withdrawn idea is never checked", () => {
+    show([idea({ withdrawn: "Withdrawn after review." })]);
+    expect(h.checkArgs.at(-1)![2]).toBe(false);
+  });
+
+  it("the check is asked about codes only when codes are picked", () => {
+    h.check = { ...h.check, data: checkOf(), isPending: false };
+    show([idea()]);
+    expect(h.checkArgs.at(-1)![3]).toBeUndefined();
+    act(() => radio("code").click());
+    expect(h.checkArgs.at(-1)![3]).toBe("code");
+    expect(h.checkArgs.at(-1)![4]).toEqual(["whatsapp", "email"]);
   });
 });
