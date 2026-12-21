@@ -72,3 +72,22 @@ describe("withEdits", () => {
     expect(editKey("@K")).toBe(editKey("@k"));
   });
 });
+
+describe("hostile pasted text", () => {
+  it("★a long run of commas or semicolons is handled in linear time", () => {
+    const start = Date.now();
+    expect(cleanLine("a.example/feed" + ",".repeat(4000) + "x")).toBeNull();
+    expect(cleanLine("a.example/feed" + ";,".repeat(1000))).toBe("https://a.example/feed");
+    expect(parseLines(("," .repeat(100_000) + "x\n").repeat(3)).bad).toHaveLength(3);
+    expect(Date.now() - start).toBeLessThan(500);
+  });
+
+  it("★a very long line is refused before any pattern runs on it", () => {
+    expect(cleanLine("https://a.example/" + "a".repeat(5000))).toBeNull();
+    expect(cleanLine("@" + "a".repeat(5000))).toBeNull();
+  });
+
+  it("★a javascript:, data: or file: line is never a source", () => {
+    for (const line of ["javascript:alert(1)", "data:text/html,<script>alert(1)</script>", "file:///etc/passwd", "vbscript:x", "JaVaScRiPt://a.b/%0aalert(1)"]) expect(cleanLine(line), line).toBeNull();
+  });
+});

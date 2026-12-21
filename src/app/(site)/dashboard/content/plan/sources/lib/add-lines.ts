@@ -25,10 +25,16 @@ export interface BadLine {
 const DOMAIN = /^[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?(\/\S*)?$/i;
 const HANDLE = /^@[A-Za-z0-9_.]{1,60}$/;
 
+/** No real link or name is longer; a longer line is refused before any pattern runs on it (pasted text is untrusted input). */
+export const MAX_LINE = 2048;
+
 /** A link with its scheme, a handle, or null when the line is neither (a sentence, a number). */
 export function cleanLine(raw: string): string | null {
-  const line = raw.trim().replace(/[,;]+$/, "");
-  if (!line) return null;
+  if (raw.length > MAX_LINE * 2) return null;
+  // trailing commas and semicolons are dropped with a plain loop (a `/[,;]+$/` regex is quadratic on a long run of commas)
+  let line = raw.trim();
+  while (line.length > 0 && (line.endsWith(",") || line.endsWith(";"))) line = line.slice(0, -1);
+  if (!line || line.length > MAX_LINE) return null;
   if (HANDLE.test(line)) return line.toLowerCase();
   if (/^https?:\/\/\S+$/i.test(line)) {
     try {
