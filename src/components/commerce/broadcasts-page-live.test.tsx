@@ -204,3 +204,20 @@ describe("a name handed in by a link (Make a promo)", () => {
     expect(nameBox()!.value).toBe("");
   });
 });
+
+describe("a name that no composer reads is dropped", () => {
+  it("another promo open: the name leaves the address and names nothing", async () => {
+    h.go("?item=promo%3Aother&name=Spring");
+    await show();
+    expect(h.nav.search).not.toContain("name=");
+  });
+  it("opening another item drops it too", async () => {
+    h.drafts = [draftRow("d9", "Christmas hampers")];
+    h.shownDrafts = [...h.drafts];
+    h.go("?item=new&name=Spring");
+    await show();
+    expect(nameBox()!.value).toBe("Spring");
+    await act(() => h.go("?item=draft%3Ad9&name=Late"));
+    expect(h.nav.search).not.toContain("name=");
+  });
+});

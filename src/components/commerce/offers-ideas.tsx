@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -49,6 +49,22 @@ export function ideaFacts(idea: Pick<WaitingOfferIdea, "depthPercent" | "duratio
   return parts.join(" ");
 }
 
+/** A value that follows `value` only after it has stopped changing for `ms`: a run of radio and checkbox presses asks the api once. */
+function useDebounced<T>(value: T, ms: number): T {
+  const [v, setV] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setV(value), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return v;
+}
+
+/** The api's own sentences end "Nothing was saved."; the screen says that once, in its own words. */
+const plain = (s: string | null | undefined): string | null => (s ? s.replace(/\s*Nothing was saved\.?\s*$/, "") : null);
+
+/** How long a reach or place press waits before the check is asked again. */
+export const REACH_DEBOUNCE_MS = 600;
+
 /** The offers waiting on a yes (T2): the list on the left, the decision on the right. */
 export function WaitingIdeas({ ideas, codeWriting, canDecide, timezone = null }: { ideas: WaitingOfferIdea[]; codeWriting: "on" | "stage"; canDecide: boolean; timezone?: string | null }) {
   const { formatNumber, formatRelativeTime } = useLocale();
@@ -78,7 +94,7 @@ export function WaitingIdeas({ ideas, codeWriting, canDecide, timezone = null }:
 }
 
 function IdeaDetail({ idea, codeWriting, canDecide, timezone }: { idea: WaitingOfferIdea; codeWriting: "on" | "stage"; canDecide: boolean; timezone: string | null }) {
-  const { formatNumber, formatDateTime } = useLocale();
+  const { formatNumber, formatDateTime, locale } = useLocale();
   const { canAct } = useCommerceAccess();
   const store = useActiveStore();
   const approve = useApproveOffer();
@@ -90,11 +106,20 @@ function IdeaDetail({ idea, codeWriting, canDecide, timezone }: { idea: WaitingO
   const [depth, setDepth] = useState<number | null>(idea.depthPercent);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
-  const [start] = useState(() => new Date());
+  const [now] = useState(() => new Date());
+  // the run dates start at the idea's planned start while that is still ahead; otherwise it starts when it is approved, which is now
+  const planned = idea.startsAt ? new Date(idea.startsAt) : null;
+  const start = planned && !Number.isNaN(planned.getTime()) && planned.getTime() > now.getTime() ? planned : now;
   const changed = depth !== null && depth !== idea.depthPercent;
   const withdrawn = idea.withdrawn !== null;
   // a withdrawn idea is never checked: it cannot be approved, so there is nothing to ask the store
-  const check = useOfferIdeaCheck(idea.id, changed ? depth : undefined, !withdrawn, reach === "code" ? "code" : undefined, channels);
+  // the reach and places are asked about once the merchant has stopped pressing (the api answers from its kept read of the store's discounts, so only the arithmetic is redone)
+  const reachKey = `${reach}|${[...channels].sort().join(",")}`;
+  const askedKey = useDebounced(reachKey, REACH_DEBOUNCE_MS);
+  const settling = askedKey !== reachKey;
+  const askedReach = (askedKey.split("|")[0] ?? "automatic") as OfferReach;
+  const askedChannels = (askedKey.split("|")[1] ?? "").split(",").filter(Boolean);
+  const check = useOfferIdeaCheck(idea.id, changed ? depth : undefined, !withdrawn, askedReach, askedChannels);
   const money = useCommerceMoney();
   const others = otherDiscounts(check);
 
@@ -108,9 +133,11 @@ function IdeaDetail({ idea, codeWriting, canDecide, timezone }: { idea: WaitingO
   // the most the margin and the store allow; null when the idea records no allowance (then only 1 to 50 is asked)
   const maxDepth = Math.min(50, idea.plan?.maxDepthPercent ?? 50);
   const maxKnown = idea.plan?.maxDepthPercent != null;
+  // nothing from 1 up fits the margin: there is no discount to try
+  const noLower = idea.plan?.noDepthFits === true || (maxKnown && maxDepth < 1);
   const draftNum = draft.trim() === "" ? null : Number(draft);
   const draftBad = draftNum === null || !Number.isInteger(draftNum) || draftNum < 1 || draftNum > maxDepth;
-  const days = runDaysWords(start, idea.durationHours, timezone);
+  const days = runDaysWords(start, idea.durationHours, timezone, locale);
   // the money: the fresh check when it has one, else the idea as it was proposed (only while the discount is unchanged)
   const fresh = check.data?.money ?? null;
   const plan = idea.plan;
@@ -127,14 +154,18 @@ function IdeaDetail({ idea, codeWriting, canDecide, timezone }: { idea: WaitingO
   const headline = priceLine && priceLine.currency
     ? `${money(priceLine.full, priceLine.currency)} → ${money(priceLine.offer, priceLine.currency)}${duration ? ` for ${duration}` : ""}${days ? `, ${days}` : ""}`
     : ideaFacts({ ...idea, depthPercent: depth });
-  const wouldRefuse = check.data?.wouldRefuse ?? null;
+  const wouldRefuse = plain(check.data?.wouldRefuse);
   // a changed discount is held until its own check has answered in full: pending, failed or unread is "not yet", never "fine"
-  const checkUnsettled = changed && (check.isPending || check.isFetching || check.isError || !check.data?.money || check.data.conflicts === null || check.data.conflicts.state === "not_checked");
+  // (no money with no refusal is an answer too: nothing to hold on). A changed discount also waits for the store read; a code offer waits for the codes to be judged.
+  const checkRunning = check.isPending || check.isFetching;
+  const checkFailed = check.isError && !check.isFetching;
+  const storeUnread = check.data?.conflicts === null || check.data?.conflicts?.state === "not_checked";
+  const checkUnsettled = settling || ((changed || reach === "code") && (checkRunning || checkFailed)) || (changed && !checkRunning && storeUnread);
   const unappliedDraft = editing && draft.trim() !== (depth === null ? "" : String(depth));
   const cannotApprove = idea.cannotApprove ?? null;
   const wontPass = fresh?.belowFloor === true || check.data?.blocked != null || wouldRefuse !== null || cannotApprove !== null;
   const held = wontPass || checkUnsettled || unappliedDraft;
-  const heldWhy = cannotApprove ?? wouldRefuse ?? (check.data?.blocked ? "Change the discount or stop the other one first." : unappliedDraft ? "Check the discount you typed, or cancel, first." : checkUnsettled ? "Wait for the new discount to be checked." : fresh?.belowFloor ? "Change the discount first." : undefined);
+  const heldWhy = cannotApprove ?? wouldRefuse ?? (check.data?.blocked ? "Change the discount or stop the other one first." : checkFailed ? "The check did not finish. Use Check again." : unappliedDraft ? "Check the discount you typed, or cancel, first." : settling ? "Waiting a moment while you choose." : checkUnsettled ? (checkRunning ? "Checking this offer. Approve opens when it is done." : "Wait for the new discount to be checked.") : fresh?.belowFloor ? "Change the discount first." : undefined);
   const applyDepth = () => {
     if (draftBad || draftNum === null) return;
     setDepth(draftNum);
@@ -177,9 +208,10 @@ function IdeaDetail({ idea, codeWriting, canDecide, timezone }: { idea: WaitingO
         </div>
       )}
       {idea.criticLine && <Row label="A reviewer's note" text={idea.criticLine} />}
-      {!withdrawn && (cannotApprove ?? wouldRefuse) && (cannotApprove ?? wouldRefuse) !== check.data?.blocked && (
+      {!withdrawn && (cannotApprove ?? wouldRefuse) && (cannotApprove ?? wouldRefuse) !== plain(check.data?.blocked) && (
         <p role="status" data-slot="cannot-approve" className="rounded-md border bg-muted/40 px-3 py-2 text-sm">
-          This can&apos;t be approved as it stands. {cannotApprove ?? wouldRefuse}
+          This can&apos;t be approved as it stands. {cannotApprove ?? wouldRefuse}{" "}
+          {!cannotApprove && <Button size="sm" variant="outline" disabled={check.isFetching} onClick={() => void check.refetch()}>{check.isFetching ? "Checking…" : "Check again"}</Button>}
         </p>
       )}
       {withdrawn && (
@@ -241,9 +273,13 @@ function IdeaDetail({ idea, codeWriting, canDecide, timezone }: { idea: WaitingO
             <Button size="sm" variant="outline" disabled={!canAct || busy} title={canAct ? undefined : SAFETY_REASON} onClick={() => dismiss.mutate({ id: idea.id }, { onSuccess: () => toast.success("Not now. It won't be suggested again."), onError: () => toast.error("Couldn't update that.", { description: "Nothing was changed. Try again." }) })}>
               Not now
             </Button>
+            {noLower ? (
+              <span role="note" className="text-micro text-muted-foreground">No lower discount fits your margin</span>
+            ) : (
             <Button size="sm" variant="ghost" aria-expanded={editing} disabled={!canDecide || busy} title={canDecide ? undefined : DECIDER_REASON} onClick={() => { setDraft(depth === null ? "" : String(depth)); setEditing((v) => !v); }}>
               Change the discount
             </Button>
+            )}
           </div>
           {editing && (
             <div data-slot="change-discount" className="flex flex-col gap-1.5 rounded-md border bg-muted/30 px-3 py-2.5">

@@ -30,6 +30,12 @@ function getSettings(prefs: UserPreferences | null | undefined) {
   };
 }
 
+/** The locale a person's date settings ask for: their date format's own, else their number format, else the browser's (undefined). */
+export function localeOf(prefs: UserPreferences | null | undefined): string | undefined {
+  const s = getSettings(prefs);
+  return s.dateFormat ? DATE_FORMAT_LOCALE[s.dateFormat] : s.numberLocale;
+}
+
 // ── Public API ──────────────────────────────────────────────────
 
 /**

@@ -53,13 +53,18 @@ describe("otherDiscounts", () => {
 describe("runDaysWords", () => {
   it("names the day it starts and the day it ends: 7 days from 8:00 on the 9th end 8:00 on the 16th", () => {
     const en = runDaysWords(new Date("2026-12-09T08:00:00Z"), 168, "UTC");
-    expect(en).toMatch(/9.*to.*16/);
+    expect(en).toMatch(/9.*16/);
     expect(en).toMatch(/Dec|12/);
   });
   it("names both months across a month end, and is null for an unknown length", () => {
-    expect(runDaysWords(new Date("2026-12-29T08:00:00Z"), 168, "UTC")).toMatch(/29.*to.*5/);
+    expect(runDaysWords(new Date("2026-12-29T08:00:00Z"), 168, "UTC")).toMatch(/29.*5/);
     expect(runDaysWords(new Date(), null, null)).toBeNull();
     expect(runDaysWords(new Date(), 0, null)).toBeNull();
+  });
+  it("follows the person's locale: day first in en-GB, month first in en-US", () => {
+    const d = new Date("2026-12-09T08:00:00Z");
+    expect(runDaysWords(d, 168, "UTC", "en-GB")).toMatch(/^9.*16 Dec/);
+    expect(runDaysWords(d, 168, "UTC", "en-US")).toMatch(/^Dec 9.*16/);
   });
   it("a zone the browser does not know falls back instead of throwing", () => {
     expect(runDaysWords(new Date("2026-12-09T08:00:00Z"), 24, "Not/AZone")).toBeTruthy();

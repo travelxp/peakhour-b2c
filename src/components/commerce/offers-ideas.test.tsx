@@ -19,7 +19,7 @@ vi.mock("@/hooks/use-commerce-offers", () => ({
   useOfferIdeaCheck: (...a: unknown[]) => { h.checkArgs.push(a); return h.check; },
 }));
 vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ store: { shopDomain: "shop.example" }, path: (p: string) => p }) }));
-vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatNumber: (n: number) => String(n), formatRelativeTime: () => "yesterday", formatDateTime: () => "8 Dec" }) }));
+vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatNumber: (n: number) => String(n), formatRelativeTime: () => "yesterday", formatDateTime: () => "8 Dec", locale: "en-GB" }) }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(), useRouter: () => ({ replace: vi.fn() }), usePathname: () => "/dashboard/commerce/offers" }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), info: vi.fn(), error: vi.fn() } }));
 
@@ -47,7 +47,7 @@ beforeEach(() => {
   document.body.appendChild(container);
   root = createRoot(container);
 });
-afterEach(() => { act(() => root.unmount()); container.remove(); document.body.innerHTML = ""; });
+afterEach(() => { vi.useRealTimers(); act(() => root.unmount()); container.remove(); document.body.innerHTML = ""; });
 
 describe("waiting offer ideas", () => {
   it("empty list says so", () => {
@@ -72,9 +72,15 @@ describe("waiting offer ideas", () => {
   });
 
   it("With a code sends the picked places", () => {
+    h.check = { ...h.check, isPending: false, data: { depthPercent: 15, money: null, spendLimitMinor: null, conflicts: { state: "checked", items: [], more: 0 }, blocked: null, wouldRefuse: null } };
+    vi.useFakeTimers();
     show([idea()]);
     act(() => radio("code").click());
     expect(container.textContent).toContain("Where each code is used");
+    // Approve waits for the reach to settle before it asks the api
+    expect(btn("Approve")!.disabled).toBe(true);
+    act(() => { vi.advanceTimersByTime(700); });
+    vi.useRealTimers();
     act(() => btn("Approve")!.click());
     expect(document.body.textContent).toContain("Start this offer with 2 codes?");
     act(() => btn("Start offer")!.click());
@@ -180,7 +186,7 @@ describe("the detail checks the discount against the store", () => {
     const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
     act(() => { set.call(input, "10"); input.dispatchEvent(new Event("input", { bubbles: true })); });
     act(() => btn("Check this discount")!.click());
-    expect(h.checkArgs.at(-1)).toEqual(["r1", 10, true, undefined, ["whatsapp", "email"]]);
+    expect(h.checkArgs.at(-1)).toEqual(["r1", 10, true, "automatic", ["email", "whatsapp"]]);
     expect(container.textContent).toContain("You changed the discount from 15% to 10%");
     act(() => btn("Approve")!.click());
     act(() => btn("Start offer")!.click());
@@ -322,10 +328,14 @@ describe("Approve is held until the discount has been judged", () => {
   it("the check is asked about codes only when codes are picked", () => {
     h.check = { ...h.check, data: checkOf(), isPending: false };
     show([idea()]);
-    expect(h.checkArgs.at(-1)![3]).toBeUndefined();
+    // the reach is always said, "automatic" included
+    expect(h.checkArgs.at(-1)![3]).toBe("automatic");
+    vi.useFakeTimers();
     act(() => radio("code").click());
+    act(() => { vi.advanceTimersByTime(700); });
+    vi.useRealTimers();
     expect(h.checkArgs.at(-1)![3]).toBe("code");
-    expect(h.checkArgs.at(-1)![4]).toEqual(["whatsapp", "email"]);
+    expect(h.checkArgs.at(-1)![4]).toEqual(["email", "whatsapp"]);
   });
 });
 
@@ -337,5 +347,90 @@ describe("a depth the approval cannot set up", () => {
     expect(container.textContent).toContain("too few for 2 codes");
     expect(container.textContent).toContain("were not read");
     expect(btn("Approve")!.disabled).toBe(true);
+  });
+});
+
+describe("the detail, round 2", () => {
+  const checkOf = (over: Record<string, unknown> = {}) => ({ depthPercent: 10, money: { currency: "INR", priceMinor: 42000, offerPriceMinor: 37800, marginPct: 40, floorPct: 35, belowFloor: false }, spendLimitMinor: 600000, conflicts: { state: "checked", items: [], more: 0 }, blocked: null, wouldRefuse: null, ...over });
+  const setInput = (v: string) => {
+    const input = container.querySelector("input#depth-r1") as HTMLInputElement;
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    act(() => { set.call(input, v); input.dispatchEvent(new Event("input", { bubbles: true })); });
+  };
+
+  it("a changed discount with no money and no refusal is settled: Approve opens", () => {
+    h.check = { ...h.check, data: checkOf({ money: null }), isPending: false };
+    show([idea()]);
+    act(() => btn("Change the discount")!.click());
+    setInput("10");
+    act(() => btn("Check this discount")!.click());
+    expect(btn("Approve")!.disabled).toBe(false);
+  });
+
+  it("a press on the reach holds Approve until it has settled, and asks the api only once it has", () => {
+    h.check = { ...h.check, data: checkOf(), isPending: false };
+    vi.useFakeTimers();
+    try {
+      show([idea()]);
+      const before = h.checkArgs.length;
+      act(() => radio("code").click());
+      expect(btn("Approve")!.disabled).toBe(true);
+      expect(h.checkArgs.slice(before).every((a) => a[3] === "automatic")).toBe(true);
+      act(() => { vi.advanceTimersByTime(700); });
+      expect(h.checkArgs.at(-1)![3]).toBe("code");
+      expect(btn("Approve")!.disabled).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("run dates start at the idea's planned start while it is ahead, and at now when it has passed", () => {
+    h.check = { ...h.check, data: checkOf(), isPending: false };
+    show([idea({ startsAt: "2099-03-05T00:00:00.000Z" })]);
+    expect(container.textContent).toMatch(/Mar/);
+    expect(container.textContent).toMatch(/\b5\b/);
+    act(() => root.unmount());
+    root = createRoot(container);
+    show([idea({ startsAt: "2001-03-05T00:00:00.000Z" })]);
+    expect(container.textContent).not.toMatch(/2001/);
+    expect(container.textContent).not.toMatch(/\b5\b.*Mar/);
+  });
+
+  it("a refusal offers Check again, which asks the api again; a lapse does not", () => {
+    h.check = { ...h.check, data: checkOf({ wouldRefuse: "We could not check this offer just now. Try again in a moment." }), isPending: false };
+    show([idea()]);
+    act(() => btn("Check again")!.click());
+    expect(h.check.refetch).toHaveBeenCalled();
+    act(() => root.unmount());
+    root = createRoot(container);
+    h.check = { ...h.check, data: checkOf(), isPending: false };
+    show([idea({ cannotApprove: "This idea has lapsed." })]);
+    expect(btn("Check again")).toBeUndefined();
+  });
+
+  it("a failed check and a running one say different things on Approve, and the api's 'Nothing was saved.' is not repeated", () => {
+    h.check = { ...h.check, data: undefined, isPending: false, isError: true };
+    vi.useFakeTimers();
+    try {
+      show([idea()]);
+      act(() => radio("code").click());
+      act(() => { vi.advanceTimersByTime(700); });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(btn("Approve")!.title).toContain("did not finish");
+    act(() => root.unmount());
+    root = createRoot(container);
+    h.check = { ...h.check, data: checkOf({ wouldRefuse: "It is under your floor. Nothing was saved." }), isPending: false, isError: false };
+    show([idea()]);
+    expect(btn("Approve")!.title).toBe("It is under your floor.");
+    expect(container.textContent).not.toContain("Nothing was saved");
+  });
+
+  it("when no discount fits the margin the editor is not offered, and the sentence says so", () => {
+    h.check = { ...h.check, data: checkOf(), isPending: false };
+    show([idea({ plan: { currency: "INR", price: null, margin: null, spendLimitMinor: null, maxDepthPercent: null, beforePaymentFees: false, noDepthFits: true } })]);
+    expect(btn("Change the discount")).toBeUndefined();
+    expect(container.textContent).toContain("No lower discount fits your margin");
   });
 });

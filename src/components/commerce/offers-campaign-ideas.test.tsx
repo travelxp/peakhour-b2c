@@ -11,7 +11,7 @@ vi.mock("@/hooks/use-commerce-offers", () => ({ useDismissOfferIdea: () => h.dis
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatNumber: (n: number) => String(n) }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-const { CampaignIdeas, makePromoHref } = await import("./offers-campaign-ideas");
+const { CampaignIdeas, makePromoHref, cutGraphemes } = await import("./offers-campaign-ideas");
 
 const rec = (o: Partial<Recommendation> = {}): Recommendation => ({ id: "c1", type: "trending_boost", title: "Last week to order Christmas hampers", subtitle: null, suggestedDiscount: 0, suggestedDurationHours: 0, expectedRevenueRange: null, confidenceScore: 1, reasonSummary: "Past hamper buyers", approvalStatus: "pending", productCount: 1, productsPreview: [], peaksCharged: 5, peaksUnits: 1, createdAt: null, ...o });
 
@@ -51,5 +51,17 @@ describe("makePromoHref cuts by whole characters", () => {
     expect(Array.from(name)).toHaveLength(80);
     expect(name.endsWith("🎉")).toBe(true);
     expect(name).not.toMatch(/[\uD800-\uDBFF]$/);
+  });
+});
+
+describe("cutGraphemes", () => {
+  it("never splits a flag, a family emoji or a letter with its accent", () => {
+    const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
+    const flag = "\u{1F1EE}\u{1F1F3}";
+    const accent = "e\u0301";
+    expect(cutGraphemes(`ab${family}cd`, 3)).toBe(`ab${family}`);
+    expect(cutGraphemes(`a${flag}b`, 2)).toBe(`a${flag}`);
+    expect(cutGraphemes(`${accent}${accent}`, 1)).toBe(accent);
+    expect(cutGraphemes("short", 80)).toBe("short");
   });
 });

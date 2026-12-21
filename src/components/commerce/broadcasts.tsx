@@ -106,6 +106,19 @@ export function PromosBody() {
     const qs = p.toString();
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
   };
+  // a name that no composer will read (another promo is open, or promos are off) does not stay in the address either
+  const promosReady = !overview.isPending && !!overview.data;
+  const promosOn = overview.data?.settings.broadcasts.enabled === true;
+  const opensNew = (params?.get("item") ?? "") === "new" || (!params?.get("item") && !params?.get("draft") && !!params?.get("new"));
+  useEffect(() => {
+    if (!nameInLink || !promosReady) return;
+    if (!opensNew || !promosOn) {
+      const p = new URLSearchParams(params?.toString() ?? "");
+      p.delete("name");
+      const qs = p.toString();
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    }
+  }, [nameInLink, promosReady, opensNew, promosOn, params, router, pathname]);
   const [filter, setFilter] = useState<PromoFilter>("all");
   const [audience, setAudience] = useState("");
   const [q, setQ] = useState("");
@@ -131,6 +144,7 @@ export function PromosBody() {
     const p = new URLSearchParams(params?.toString() ?? "");
     p.delete("new");
     p.delete("draft");
+    p.delete("name");
     if (key) p.set("item", key);
     else p.delete("item");
     const qs = p.toString();

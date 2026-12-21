@@ -26,6 +26,7 @@ export const offerPaths = {
   check: (id: string, depth?: number, reach?: OfferReach, codeChannels?: string[]) => {
     const q = new URLSearchParams();
     if (depth !== undefined) q.set("depth", String(depth));
+    // always said, "automatic" included: the check judges the reach the approve will be asked for
     if (reach !== undefined) q.set("reach", reach);
     if (reach === "code" && codeChannels && codeChannels.length > 0) q.set("codeChannels", codeChannels.join(","));
     const s = q.toString();
@@ -47,6 +48,8 @@ export interface WaitingOfferIdea {
   archetype: string;
   depthPercent: number | null;
   durationHours: number | null;
+  /** The planned start (ISO) when the idea carries one, else null (it starts when approved). */
+  startsAt?: string | null;
   reason: string | null;
   criticLine: string | null;
   /** Set when a review withdrew the idea: it cannot be approved. */
@@ -74,6 +77,8 @@ export interface WaitingIdeaPlan {
   maxDepthPercent: number | null;
   /** True when no payment fee was taken out of the margin. */
   beforePaymentFees: boolean;
+  /** True when no whole discount from 1 up fits the margin: there is no lower discount to try. */
+  noDepthFits?: boolean;
 }
 
 /** The api's `/offers/:id/check`: the money at a depth and the store's other discounts. */
@@ -473,27 +478,18 @@ export function salesProfitWords(
 
 const trim1 = (n: number): string => String(Math.round(n * 10) / 10);
 
-/** "9 to 15 Dec" or "30 Dec to 5 Jan": the days a run covers, counting the start day and the last day. The store's own time zone when it has one the browser knows. */
-export function runDaysWords(start: Date, hours: number | null, timeZone: string | null): string | null {
+/** The days a run covers, counting the start day and the last day, in the person's own locale and order ("9-15 Dec" or "Dec 9 - 15"). The store's own time zone when it has one the browser knows. */
+export function runDaysWords(start: Date, hours: number | null, timeZone: string | null, locale?: string): string | null {
   if (hours === null || !Number.isFinite(hours) || hours <= 0) return null;
   const last = new Date(start.getTime() + hours * 3_600_000 - 60_000);
-  const fmt = (d: Date, withMonth: boolean) => {
-    const opts: Intl.DateTimeFormatOptions = withMonth ? { day: "numeric", month: "short" } : { day: "numeric" };
-    try {
-      return new Intl.DateTimeFormat(undefined, { ...opts, ...(timeZone ? { timeZone } : {}) }).format(d);
-    } catch {
-      return new Intl.DateTimeFormat(undefined, opts).format(d);
-    }
-  };
-  const month = (d: Date) => {
-    try {
-      return new Intl.DateTimeFormat(undefined, { month: "numeric", year: "numeric", ...(timeZone ? { timeZone } : {}) }).format(d);
-    } catch {
-      return new Intl.DateTimeFormat(undefined, { month: "numeric", year: "numeric" }).format(d);
-    }
-  };
-  if (fmt(start, true) === fmt(last, true)) return fmt(start, true);
-  return month(start) === month(last) ? `${fmt(start, false)} to ${fmt(last, true)}` : `${fmt(start, true)} to ${fmt(last, true)}`;
+  const opts: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" };
+  const range = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale, o).formatRange(start, last);
+  try {
+    return range({ ...opts, ...(timeZone ? { timeZone } : {}) });
+  } catch {
+    // a zone (or locale) the browser does not know: the same words in the browser's own
+    return new Intl.DateTimeFormat(undefined, opts).formatRange(start, last);
+  }
 }
 
 /** "Margin after the discount 36%, above your 35% floor". A margin under the floor says so and that Approve will refuse. `null` figures say nothing: never a made-up margin. */
