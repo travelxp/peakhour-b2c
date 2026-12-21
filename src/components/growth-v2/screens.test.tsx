@@ -172,7 +172,7 @@ describe("First run", () => {
   it("asks the three questions, with only the offered outcomes, the focus picker and the playbook's target", () => {
     const out = html(<FirstRunView {...firstRun()} />);
     expect(out).toContain("What do you want more of?");
-    expect(out).toContain("Your monthly ceiling");
+    expect(out).toContain("What is the most you&#x27;d spend in a month?");
     expect(out).toContain("What return do you need on your ad spend?");
     expect(out).toContain(">Sales<");
     expect(out).toContain(">Leads<");
@@ -335,7 +335,10 @@ describe("First run", () => {
     const out = html(<FirstRunView {...firstRun()} />);
     expect(out).not.toContain("Send to WhatsApp to confirm");
     expect(out).not.toContain("confirm on WhatsApp");
-    expect(out).toContain("Nothing spends until you press Start plan");
+    expect(out).toContain("nothing spends until you say so");
+    // the plan starts only from Start plan…, then its confirm box (closed until pressed)
+    expect(out).toContain("Start plan…");
+    expect(out).not.toContain("Start this plan?");
   });
 
   it("GM-3: a user without the spend role sees Start plan off, with 'Only an owner or admin can start the plan.'", () => {
@@ -518,7 +521,7 @@ describe("PL-3: First run asks what the business sells first", () => {
   it("★pre-ticks the matched lines, drafts one goal each, suggests the split and asks each target, then gives the campaigns their goals", () => {
     const out = html(<FirstRunView {...firstRun({ draft: LINES_DRAFT })} />);
     const text = visibleText(out);
-    expect(text).toContain("What do you sell?");
+    expect(text).toContain("What do you want more of?");
     expect(out.match(/type="checkbox"[^>]*checked=""/g)).toHaveLength(2);
     expect(text).toContain("One goal for each");
     // the suggested split: 30,000 : 10,000 of the minimums
@@ -526,11 +529,11 @@ describe("PL-3: First run asks what the business sells first", () => {
     expect(out).toMatch(/id="first-run-share-flights"[^>]*value="75"/);
     expect(out).toMatch(/id="first-run-share-holidays"[^>]*value="25"/);
     expect(text).toContain("₹45,000");
-    expect(text).toContain("Each goal's target");
+    expect(text).toContain("What is one result worth paying for?");
     expect(out).toContain('id="first-run-target-flights"');
     expect(out).not.toContain('id="first-run-target-hotels"');
-    // the three-question form is not shown beside it
-    expect(text).not.toContain("What do you want more of?");
+    // the one-goal form (its single ceiling-and-target boxes) is not shown beside it
+    expect(out).not.toContain('id="first-run-target"');
     expect(text).toContain("Which goal does each campaign serve?");
     expect(out).toMatch(/<option value="flights" selected="">Flights<\/option>/);
   });

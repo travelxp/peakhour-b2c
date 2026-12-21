@@ -139,6 +139,6 @@ describe("first run: where the starting numbers came from (PL-7)", () => {
     await mount();
     const plan = document.getElementById("first-run-plan")!.textContent!;
     expect(plan).toContain("Starting from the Local playbook.");
-    expect(plan).toContain("Your own data takes over from about week 4.");
+    expect(plan).toContain("Your own results take over from about week 4.");
   });
 });
