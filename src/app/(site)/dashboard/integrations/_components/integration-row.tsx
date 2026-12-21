@@ -16,6 +16,7 @@ import { Plug, AlertCircle, CheckCircle, ChevronDown, ExternalLink, Unplug, Refr
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { resolveProvider, isMetaVirtual, metaDisconnectCopy, metaAdsCardServed } from "@/lib/integrations-meta";
 import { isRecoverableStatus } from "@/lib/integration-card-state";
+import type { MetaPublishAnswer } from "@/lib/channel-connection";
 import { needsPageChoice, rowAction, rowDetail, rowName, rowStatus } from "@/lib/integrations-row";
 import { Integration, PROVIDER_ICONS, PROVIDER_TILES } from "./shared";
 import { ChannelLogo } from "@/components/console/channel-logo";
@@ -52,6 +53,7 @@ export function IntegrationRow({
   backfilling,
   repairingWebhook,
   manageExtras,
+  metaPublish,
 }: {
   integration: Integration;
   onConnect: () => void;
@@ -73,6 +75,8 @@ export function IntegrationRow({
   repairingWebhook: boolean;
   /** Cards that belong under this row's Manage (connected rows only). */
   manageExtras?: React.ReactNode;
+  /** The api's answer to "can a post be sent" for Facebook and Instagram, served beside the list: the pill says why a working login still cannot post. */
+  metaPublish?: MetaPublishAnswer;
 }) {
   const { formatDate, formatDateTime } = useLocale();
   // FX-ROLES (S2-03): the api asks an owner or admin to disconnect; the button says so instead of failing after the press.
@@ -103,7 +107,7 @@ export function IntegrationRow({
   // A connection that already holds a token the provider no longer accepts. Reconnecting it starts a fresh OAuth, which makes the
   // provider issue a NEW token and invalidate the current one, so it sits behind a confirm (the LinkedIn reconnect loop).
   const isRecoverable = isRecoverableStatus(integration.status);
-  const status = rowStatus(integration);
+  const status = rowStatus(integration, metaPublish);
   const action = rowAction(integration);
   const detail = rowDetail(integration, (iso) => formatDate(iso, { month: "short", day: "numeric" }));
   const isShopify = resolveProvider(integration.provider) === "shopify";

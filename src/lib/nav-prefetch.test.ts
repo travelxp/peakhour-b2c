@@ -257,3 +257,12 @@ describe("one parser, and the filtered links use it", () => {
     expect(src).toContain("{...intent(");
   });
 });
+
+describe("Create's connections list is warmed only for a known org and business", () => {
+  it("warms under the org+business key; with either id missing it warms nothing (never a key a page does not read)", () => {
+    const q = INTENT_QUERIES["/dashboard/content/create"]!;
+    expect(q({ orgId: "o1", businessId: "b1", isAuthenticated: true }, none).map((x) => x.queryKey)).toEqual([["content-hub-integrations", "o1", "b1"]]);
+    expect(q({ orgId: undefined, businessId: "b1", isAuthenticated: true }, none)).toEqual([]);
+    expect(q({ orgId: "o1", businessId: undefined, isAuthenticated: true }, none)).toEqual([]);
+  });
+});

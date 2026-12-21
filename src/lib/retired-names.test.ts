@@ -64,10 +64,6 @@ export const ALLOWED: Record<string, { names: string[]; why: string }> = {
   "src/lib/content-ledger.ts": { names: ["Ledger"], why: "the content ledger's own sentence about how far back it reaches: a different feature from the Results page" },
   "src/lib/inbox-desk.ts": { names: ["Insights"], why: "Inbox insights topics, not the Reports pillar" },
   "src/lib/pricing.ts": { names: ["Insights"], why: "\"Content Insights\" is a plan feature's own name" },
-  "src/app/(site)/dashboard/content/plan/sources/components/insights-panel.tsx": {
-    names: ["Insights"],
-    why: "the same sources Insights tab",
-  },
 };
 
 const PATHLIKE = /\S*[/@_]\S*|[A-Za-z]+(?:-[A-Za-z]+)+/g;
