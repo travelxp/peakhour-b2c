@@ -7,6 +7,7 @@ import type { CodOrderRow, CodOrdersPage } from "@/lib/api/commerce-cod-orders";
 const h = vi.hoisted(() => ({
   params: new URLSearchParams(),
   zone: "UTC",
+  bizZone: null as string | null,
   askedDays: [] as unknown[],
   access: { known: true, canDecide: true, canAct: true },
   page: {} as { data?: unknown; isPending?: boolean; isError?: boolean; error?: unknown; refetch: () => void },
@@ -23,7 +24,8 @@ vi.mock("@/hooks/use-can-decide-prices", () => ({ useCommerceAccess: () => h.acc
 vi.mock("@/components/commerce/commerce-states", () => ({ CommerceGate: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock("@/components/commerce/store-required", () => ({ StoreRequired: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => h.params }));
-vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ user: { preferences: { timezone: h.zone } } }) }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ user: { preferences: { timezone: h.zone } }, business: { _id: "b1" } }) }));
+vi.mock("@tanstack/react-query", () => ({ useQuery: () => ({ data: h.bizZone ? { hoursTimeZone: null, businessTimeZone: h.bizZone } : undefined }) }));
 vi.mock("@/hooks/use-commerce-cod-orders", () => ({
   useCodOrdersPage: (win: unknown) => { h.askedDays.push(win); return h.page; },
   useCodOnHold: () => h.onHold,
@@ -60,6 +62,7 @@ beforeEach(() => {
   h.askedDays = [];
   h.params = new URLSearchParams();
   h.zone = "UTC";
+  h.bizZone = null;
   h.action.mutate = vi.fn();
   h.link.mutate = vi.fn();
   h.save.mutate = vi.fn();
@@ -286,6 +289,27 @@ describe("Commerce > Orders (cash on delivery)", () => {
     const asked = h.askedDays.at(-1) as { from: string; to: string };
     expect(asked.from).toBe("2026-12-01");
     expect(asked.to <= new Date(Date.now() + 86_400_000 * 1.5).toISOString().slice(0, 10)).toBe(true);
+  });
+  it("the business's zone, not the person's, decides today: person in UTC, business in Kiritimati (a day ahead)", () => {
+    h.zone = "UTC";
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-21T12:00:00Z")); // UTC is Dec 21, Kiritimati already Dec 22
+    h.bizZone = "Pacific/Kiritimati";
+    h.params = new URLSearchParams("window=custom&from=2026-12-01&to=2999-01-01");
+    show();
+    const asked = h.askedDays.at(-1) as { to: string };
+    const bizToday = new Intl.DateTimeFormat("en-CA", { timeZone: "Pacific/Kiritimati" }).format(new Date());
+    vi.useRealTimers();
+    expect(asked.to).toBe(bizToday);
+    expect(asked.to).toBe("2026-12-22");
+  });
+  it("while the business zone is unknown the person's zone stands in", () => {
+    h.zone = "Pacific/Kiritimati";
+    h.bizZone = null;
+    h.params = new URLSearchParams("window=custom&from=2026-12-01&to=2999-01-01");
+    show();
+    const asked = h.askedDays.at(-1) as { to: string };
+    expect(asked.to).toBe(new Intl.DateTimeFormat("en-CA", { timeZone: "Pacific/Kiritimati" }).format(new Date()));
   });
   it("product names show on a held order and in the recent table", () => {
     h.onHold = { data: { connected: true, rows: [row({ items: "Linen shirt +2 more" })], atLeast: false }, refetch: vi.fn() };
