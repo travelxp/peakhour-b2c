@@ -579,7 +579,7 @@ export interface AudienceSet {
   /** Every hand-correction to this audience's targeting. The count is the
    *  interesting figure on a list: an audience corrected four times is one we
    *  keep getting wrong. */
-  userEdits?: Array<{ at: string; attribute?: string; from?: string[]; to?: string[] }>;
+  userEdits?: Array<{ at: string; byUserId?: string; attribute?: string; from?: string[]; to?: string[] }>;
   /** Copied from the campaigns that ran it, never independently measured. */
   outcome?: {
     campaignIds: string[];
@@ -785,7 +785,14 @@ export const audienceLibraryApi = {
   },
 
   /** One audience, with the channels it is already known to work on. */
-  getSet: (id: string) => api.get<AudienceSetResponse>(`/v1/audiences/sets/${id}`),
+  getSet: (id: string, signal?: AbortSignal) => (signal ? api.request<AudienceSetResponse>(`/v1/audiences/sets/${id}`, { method: "GET", signal }) : api.get<AudienceSetResponse>(`/v1/audiences/sets/${id}`)),
+
+  /**
+   * Change what one audience targets (GR). ★IT MAKES A NEW AUDIENCE, the original is never rewritten (a set records what was resolved at
+   * a moment): the answer is the new one, with the correction recorded as the person's own. Editors and above.
+   */
+  reviseSet: (id: string, body: { attribute: string; values: string[]; name?: string }) =>
+    api.post<AudienceSetResponse & { rematched?: boolean; alreadySaved?: boolean }>(`/v1/audiences/sets/${id}/revise`, body),
 
   /** What the engine has learned about this business's audiences (H1). */
   getLearning: () => api.get<AudienceLearningResponse>("/v1/audiences/learning"),

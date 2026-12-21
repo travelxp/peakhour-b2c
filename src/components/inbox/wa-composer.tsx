@@ -426,7 +426,7 @@ export function WaComposer({
               ? `None of your ${STUDIO_LIST_CAP} most recently updated templates is approved. `
               : "You have no approved templates yet. "}
           <Link href="/dashboard/content/whatsapp/templates" className="underline underline-offset-2">
-            Open Template Studio
+            Open Message templates
           </Link>
         </p>
       )}

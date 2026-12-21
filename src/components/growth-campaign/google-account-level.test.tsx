@@ -205,7 +205,8 @@ describe("Google reports", () => {
     h.getReport.mockResolvedValue(report);
     await mount(<GoogleReportsView />);
     expect(h.getReport).toHaveBeenCalledTimes(1);
-    expect(h.getReport).toHaveBeenCalledWith("account", INDIA.id, { from: expect.any(String), to: expect.any(String) });
+    // the page opens on Keywords, where the money goes
+    expect(h.getReport).toHaveBeenCalledWith("keywords", INDIA.id, { from: expect.any(String), to: expect.any(String) });
     expect(container.textContent).toContain("Google Ads reports");
     expect(container.textContent).toContain("Clicks");
   });
@@ -213,8 +214,8 @@ describe("Google reports", () => {
   it("offers every report the old panel did and reads the one chosen", async () => {
     h.getReport.mockResolvedValue({ ...report, rows: [] });
     await mount(<GoogleReportsView />);
-    for (const label of ["Account", "Campaigns", "Ads", "Keywords", "Search terms", "Bidding strategies"]) expect(button(label), label).toBeTruthy();
-    await act(async () => button("Search terms")!.click());
+    for (const label of ["Whole account", "Campaigns", "Ads", "Keywords", "What people searched", "Shared bidding"]) expect(button(label), label).toBeTruthy();
+    await act(async () => button("What people searched")!.click());
     await settle();
     expect(h.getReport).toHaveBeenLastCalledWith("search-terms", INDIA.id, expect.anything());
   });
@@ -237,7 +238,7 @@ describe("Google reports", () => {
     h.search.value = "window=custom&from=2026-11-01&to=2026-11-20";
     h.getReport.mockResolvedValue(report);
     await mount(<GoogleReportsView />);
-    expect(h.getReport).toHaveBeenCalledWith("account", INDIA.id, { from: "2026-11-01", to: "2026-11-20" });
+    expect(h.getReport).toHaveBeenCalledWith("keywords", INDIA.id, { from: "2026-11-01", to: "2026-11-20" });
   });
 
   it("with two enabled accounts, switching accounts changes the address and the request", async () => {
@@ -260,7 +261,7 @@ describe("Google reports", () => {
     root = createRoot(container);
     h.search.value = `customer=${UK.id}`;
     await mount(<GoogleReportsView />);
-    expect(h.getReport).toHaveBeenLastCalledWith("account", UK.id, expect.anything());
+    expect(h.getReport).toHaveBeenLastCalledWith("keywords", UK.id, expect.anything());
     expect(h.getReport).not.toHaveBeenCalledWith(expect.anything(), OTHER.id, expect.anything());
   });
 });

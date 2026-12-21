@@ -61,12 +61,12 @@ async function flush() {
     await new Promise((r) => setTimeout(r, 0));
   });
 }
-async function mount() {
+async function mount(initialChannels?: readonly string[]) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await act(async () => {
     root.render(
       <QueryClientProvider client={client}>
-        <RepurposeSheet open onOpenChange={() => {}} source={SOURCE} />
+        <RepurposeSheet open onOpenChange={() => {}} source={SOURCE} initialChannels={initialChannels} />
       </QueryClientProvider>,
     );
   });
@@ -115,6 +115,20 @@ describe("the price comes before the press", () => {
     await tick("threads");
     expect(api.repurposeQuote).toHaveBeenLastCalledWith(["linkedin", "threads", "x"]);
     expect(footer()!.textContent).toContain("300 Peaks");
+  });
+
+  it("★a caller's own channels are the only ones ticked, so the sheet's price is the caller's (a used channel is never pre-ticked)", async () => {
+    await mount(["x"]);
+    expect(api.repurposeQuote).toHaveBeenCalledWith(["x"]);
+    expect((host.querySelector("#repurpose-linkedin") as HTMLInputElement).checked).toBe(false);
+    expect((host.querySelector("#repurpose-x") as HTMLInputElement).checked).toBe(true);
+    expect(footer()!.textContent).toContain("150 Peaks");
+  });
+
+  it("an empty list from the caller ticks nothing", async () => {
+    await mount([]);
+    expect((host.querySelector("#repurpose-linkedin") as HTMLInputElement).checked).toBe(false);
+    expect((host.querySelector("#repurpose-x") as HTMLInputElement).checked).toBe(false);
   });
 
   it("never types money: Peaks only", async () => {

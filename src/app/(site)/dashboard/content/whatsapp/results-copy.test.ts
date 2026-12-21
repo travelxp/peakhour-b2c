@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 
 const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8").replace(/\s+/g, " ");
 const ANALYTICS = read("../../../../../components/inbox/results-view.tsx");
-const HUB = read("./page.tsx");
+const HUB = read("../../../../../components/whatsapp/whatsapp-overview.tsx");
 const HOOK = read("../../../../../hooks/use-wa-analytics.ts");
 const PEAKS = read("../../peaks/page.tsx");
 
@@ -46,11 +46,11 @@ describe("the WhatsApp results page", () => {
   });
 });
 
-describe("the WhatsApp hub card", () => {
-  it("is called Results and describes figures, not a bill", () => {
-    expect(HUB).toContain('<h2 className="text-sm font-medium">Results</h2>');
-    expect(HUB).toContain("Support results, resolved conversations, and orders your assistant helped with. These are figures for your information.");
+describe("the WhatsApp page", () => {
+  it("links Support results as figures for information, not a bill", () => {
+    expect(HUB).toContain('title: "Support results", text: "Chats answered and orders helped", href: "/dashboard/inbox/results"');
     expect(HUB).not.toContain("Peaks spent");
+    expect(HUB).not.toMatch(/\bPeaks?\b.*billed/);
   });
 });
 

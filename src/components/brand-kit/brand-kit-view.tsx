@@ -2,7 +2,8 @@
 
 import { MediaImage } from "@/components/shared/media-image";
 import { useEffect, useState, type ReactNode } from "react";
-import { FileText, Loader2, Plus, Sparkles, X } from "lucide-react";
+import { Check, FileText, Loader2, Plus, X } from "lucide-react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,6 +14,10 @@ import type { ColorRole, FontRole, KitFont, KitGuideline, KitScope, KitView, Kit
 import {
   COLOR_ROLES,
   FONT_ROLES,
+  MAX_RULES,
+  RULE_MAX,
+  missingDarkLogo,
+  openSuggestions,
   LOGO_FORMS,
   colorRoleLabel,
   fontRoleLabel,
@@ -74,6 +79,15 @@ export interface BrandKitViewProps {
   onRemoveLogo: (index: number) => void;
   /** Returns why the colour was refused, or null when it was added. */
   onAddColor: (hex: string, role?: ColorRole) => string | null;
+  /** What to call a colour ("Turmeric gold"); empty clears the name. */
+  onColorName: (index: number, name: string) => void;
+  /** Adds a written rule; returns why it was refused, or null when it was added. */
+  onAddRule: (text: string) => string | null;
+  onRemoveRule: (index: number) => void;
+  /** The last picture Studio made, for "What it looks like": undefined while it loads, null when there is none or it could not be read. */
+  lastMade?: { url: string; name: string; madeAt: string } | null;
+  /** Every business of the organisation, by name, for "Who uses this kit". */
+  businessNames?: string[];
   onColorRole: (index: number, role: ColorRole | undefined) => void;
   onRemoveColor: (index: number) => void;
   onAddFont: () => void;
@@ -131,6 +145,108 @@ function RemoveButton({ label, onClick }: { label: string; onClick: () => void }
     <Button type="button" variant="ghost" size="icon-xs" onClick={onClick} aria-label={label} className="shrink-0">
       <X aria-hidden="true" />
     </Button>
+  );
+}
+
+/** "Kochi and Bengaluru", or the fallback when the list is not known. */
+function listNames(names: string[] | undefined, fallback: string): string {
+  const list = (names ?? []).filter(Boolean);
+  if (list.length === 0) return fallback;
+  return list.length === 1 ? list[0]! : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
+}
+
+/**
+ * Rules every picture follows: plain sentences the merchant writes, kept in order, and told to every generator as rules that win over taste.
+ * Nothing is saved until the kit is (the Save bar); a rule that is too short, too long or twice is refused under the box, with the reason.
+ */
+function RulesCard({
+  rules,
+  editing,
+  note,
+  openSuggestions,
+  onAdd,
+  onRemove,
+}: {
+  rules: string[];
+  editing: boolean;
+  note: string | null;
+  openSuggestions: string[];
+  onAdd: (text: string) => string | null;
+  onRemove: (index: number) => void;
+}) {
+  const [value, setValue] = useState("");
+  const [problem, setProblem] = useState<string | null>(null);
+  const add = (text: string) => {
+    const why = onAdd(text);
+    setProblem(why);
+    if (!why) setValue("");
+  };
+  return (
+    <section aria-label="Rules every picture follows" className="rounded-xl border bg-card">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b px-4 py-3">
+        <h2 className="text-[15px] font-semibold">Rules every picture follows</h2>
+        <span className="text-xs text-muted-foreground">
+          {rules.length} {rules.length === 1 ? "rule" : "rules"} · they always win over taste
+        </span>
+      </div>
+      <div className="flex flex-col gap-3 p-4">
+        <Inherit text={note} />
+        {rules.length > 0 ? (
+          <ul className="flex flex-col gap-1.5">
+            {rules.map((r, i) => (
+              <li key={r} className="flex items-start gap-2.5 text-sm">
+                <Check className="mt-0.5 size-4 shrink-0 text-success" aria-hidden="true" />
+                <span className="min-w-0 flex-1 font-medium">{r}</span>
+                {editing && <RemoveButton label={`Remove the rule: ${r}`} onClick={() => onRemove(i)} />}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          !note && <p className="text-sm text-muted-foreground">{editing ? "No rules yet. Write the few things every picture must do, or start from one below." : "No rules yet."}</p>
+        )}
+        {editing && rules.length < MAX_RULES && (
+          <>
+            {openSuggestions.length > 0 && (
+              <div className="flex flex-wrap gap-1.5" aria-label="Rules to start from">
+                {openSuggestions.map((sug) => (
+                  <button
+                    key={sug}
+                    type="button"
+                    onClick={() => add(sug)}
+                    className="min-h-8 rounded-full border bg-card px-3 text-xs hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+                  >
+                    <Plus className="mr-1 inline size-3" aria-hidden="true" />
+                    {sug}
+                  </button>
+                ))}
+              </div>
+            )}
+            <form
+              className="flex flex-col gap-1"
+              onSubmit={(e) => {
+                e.preventDefault();
+                add(value);
+              }}
+            >
+              <div className="flex gap-2">
+                <label className="flex-1">
+                  <span className="sr-only">Write a rule</span>
+                  <Input value={value} maxLength={RULE_MAX + 20} onChange={(e) => setValue(e.target.value)} placeholder="Write a rule, like: No text inside the image" aria-invalid={problem ? true : undefined} />
+                </label>
+                <Button type="submit" variant="outline">
+                  <Plus aria-hidden="true" /> Add rule
+                </Button>
+              </div>
+              {problem && (
+                <p role="alert" className="text-xs text-destructive">
+                  {problem}
+                </p>
+              )}
+            </form>
+          </>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -343,7 +459,7 @@ export function BrandKitView(p: BrandKitViewProps) {
   const voice = voiceSummary(p.voice);
   const adWarning = logoAdWarning(draft);
   const note = (s: SectionKey) => (p.scope ? inheritNote(p.scope, s, draft, p.effective) : null);
-  const kitIsEmpty = draft.logos.length + draft.colors.length + draft.fonts.length + draft.guidelines.length === 0;
+  const kitIsEmpty = draft.logos.length + draft.colors.length + draft.fonts.length + draft.guidelines.length + draft.rules.length === 0;
   const pill = p.scope ? scopePill(p.scope, p.businessName) : "Read only";
 
   return (
@@ -352,60 +468,48 @@ export function BrandKitView(p: BrandKitViewProps) {
         <p className="max-w-2xl text-sm text-muted-foreground">Every creative and ad Peakhour makes reads from here. Change it once and new work follows.</p>
         <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 text-xs text-muted-foreground">{pill}</span>
-          {editing && (
-            <Button variant="outline" onClick={p.onPrefill} disabled={p.prefillBusy || !p.websiteUrl} title={p.websiteUrl ? undefined : "This business has no website address on file."}>
-              {p.prefillBusy ? <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Sparkles aria-hidden="true" />}
-              Read my website
-            </Button>
+          {p.prefillBusy && (
+            <span role="status" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
+              <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> Reading your website…
+            </span>
           )}
         </div>
       </div>
 
-      {p.scopes.length > 1 && p.scope && (
-        <div role="group" aria-label="Who this kit is for" className="flex flex-wrap items-center gap-2">
-          {p.scopes.map((s) => (
-            <button
-              key={s}
-              type="button"
-              aria-pressed={p.scope === s}
-              disabled={p.dirty && p.scope !== s}
-              title={p.dirty && p.scope !== s ? "Save or discard your changes first." : undefined}
-              onClick={() => p.onScope(s)}
-              className={cn(
-                "min-h-9 rounded-full border px-3.5 text-sm transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50",
-                p.scope === s ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-accent",
-              )}
-            >
-              {scopeLabel(s, p.businessName)}
-            </button>
-          ))}
-          {p.scope === "business" && p.hasOverride && (
-            <Button variant="ghost" size="sm" onClick={p.onRevert} disabled={p.saving || p.dirty}>
-              Use the organisation&apos;s kit instead
-            </Button>
-          )}
-        </div>
-      )}
       {!editing && <p className="rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">You can look at the Brand Kit. An editor or admin can change it.</p>}
 
       {p.review}
+
+      {editing && missingDarkLogo(draft) && (
+        <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl border bg-card px-4 py-3 text-sm">
+          <span className="min-w-52 flex-1">
+            <b className="font-semibold">One thing is missing: a logo for dark backgrounds.</b> Without it, pictures with a dark scene use your main logo, which is hard to see.
+          </span>
+          <Button size="sm" onClick={p.onAddLogo}>
+            Add a logo
+          </Button>
+        </div>
+      )}
 
       {editing && kitIsEmpty && !p.review && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed bg-card p-4">
           <div>
             <div className="text-[15px] font-semibold">Your Brand Kit is empty</div>
             <p className="mt-1 text-sm text-muted-foreground">
-              {p.websiteUrl ? "Peakhour can read your website for colours and a logo. You review them before anything is saved." : "Add a logo and your colours below."}
+              {p.websiteUrl ? "We can read your website for colours and a logo. You check them before anything is saved." : "Add a logo and your colours below."}
             </p>
           </div>
           {p.websiteUrl && (
             <Button onClick={p.onPrefill} disabled={p.prefillBusy}>
-              Start from my website
+              Start from my website <span className="font-normal opacity-75">· free</span>
             </Button>
           )}
         </div>
       )}
 
+      <RulesCard rules={draft.rules} editing={editing} note={note("rules")} onAdd={p.onAddRule} onRemove={p.onRemoveRule} openSuggestions={openSuggestions(draft)} />
+
+      <div className="grid items-start gap-3.5 lg:grid-cols-[minmax(0,1fr)_18rem]">
       <div className="grid grid-cols-[repeat(auto-fit,minmax(280px,1fr))] gap-3.5">
         <Card
           title="Logos"
@@ -463,6 +567,19 @@ export function BrandKitView(p: BrandKitViewProps) {
                       </span>
                     )}
                   </div>
+                  {editing ? (
+                    <input
+                      type="text"
+                      value={c.name ?? ""}
+                      maxLength={64}
+                      onChange={(e) => p.onColorName(i, e.target.value)}
+                      placeholder="Name, like Turmeric gold"
+                      aria-label={`Name for ${c.hex}`}
+                      className="h-8 w-full rounded-md border bg-transparent px-2 text-xs focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+                    />
+                  ) : (
+                    c.name && <span className="text-xs font-medium">{c.name}</span>
+                  )}
                   <span className="font-mono text-micro text-muted-foreground">{c.hex}</span>
                   {editing ? (
                     <RoleSelect<ColorRole>
@@ -545,6 +662,60 @@ export function BrandKitView(p: BrandKitViewProps) {
             </Button>
           )}
         </Card>
+      </div>
+      <aside aria-label="About this kit" className="flex flex-col gap-3.5">
+        <Card title="What it looks like" note="Change the kit and new work follows. Pictures already made stay as they are.">
+          {p.lastMade === undefined ? (
+            <div role="status" aria-label="Loading a picture" className="h-40 animate-pulse rounded-lg bg-muted motion-reduce:animate-none" />
+          ) : p.lastMade ? (
+            <figure className="flex flex-col gap-1.5">
+              <MediaImage src={p.lastMade.url} alt={p.lastMade.name} width={320} height={320} sizes="288px" className="max-h-56 w-full rounded-lg border object-cover" />
+              <figcaption className="text-xs text-muted-foreground">Last made in Studio, {p.lastMade.madeAt}</figcaption>
+            </figure>
+          ) : (
+            <p className="text-sm text-muted-foreground">Nothing made in Studio yet. Your first picture will show here.</p>
+          )}
+          <Button asChild variant="outline" size="sm" className="self-start">
+            <Link href="/dashboard/studio">Try it in Studio</Link>
+          </Button>
+        </Card>
+        <Card title="Who uses this kit">
+          {p.scopes.length > 1 && p.scope ? (
+            <div role="group" aria-label="Who this kit is for" className="flex flex-col gap-1.5">
+              {p.scopes.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  aria-pressed={p.scope === s}
+                  disabled={p.dirty && p.scope !== s}
+                  title={p.dirty && p.scope !== s ? "Save or discard your changes first." : undefined}
+                  onClick={() => p.onScope(s)}
+                  className={cn(
+                    "min-h-9 rounded-lg border px-3 text-left text-sm transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50",
+                    p.scope === s ? "border-primary bg-primary/10 font-medium" : "bg-card hover:bg-accent",
+                  )}
+                >
+                  {scopeLabel(s, p.businessName)}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm">{p.scope ? scopeLabel(p.scope, p.businessName) : "Every business"}</p>
+          )}
+          <p className="text-sm text-muted-foreground">
+            {p.scope === "org"
+              ? `You are changing the kit for ${listNames(p.businessNames, "every business")}. Give one business its own only if it must look different; anything left empty keeps following this one.`
+              : p.scope === "business"
+                ? `You are changing the kit for ${p.businessName || "this business"} only. Anything left empty keeps following the shared kit.`
+                : "You can look, not change. Editors can change one business's kit; admins and the owner can change the shared one."}
+          </p>
+          {p.scope === "business" && p.hasOverride && (
+            <Button variant="ghost" size="sm" className="self-start" onClick={p.onRevert} disabled={p.saving || p.dirty}>
+              {p.businessName || "This business"} has its own kit. Go back to the shared kit
+            </Button>
+          )}
+        </Card>
+      </aside>
       </div>
 
       {p.error && (

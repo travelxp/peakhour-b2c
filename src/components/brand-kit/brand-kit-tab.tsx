@@ -3,6 +3,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { ConfirmAction } from "@/components/console";
+import { listMedia } from "@/lib/api/media";
+import { READ_WEBSITE_EVENT, setReadWebsiteState, type ReadWebsiteState } from "@/lib/drive/brand-events";
 import { useAuth } from "@/providers/auth-provider";
 import {
   BRAND_KIT_QUERY_KEY,
@@ -22,6 +25,10 @@ import {
   addFont,
   addGuideline,
   addLogo,
+  addRule,
+  kitChanges,
+  saveSummary,
+  savedFor,
   draftFromView,
   draftIsSaved,
   fontHint,
@@ -48,7 +55,7 @@ import { useWebsitePrefill } from "./use-website-prefill";
  * up) and writes it with PUT /org or PUT /business. A viewer sees the kit and cannot change it.
  */
 export function BrandKitTab({ onUpload }: { onUpload?: () => void }) {
-  const { org, orgs, business } = useAuth();
+  const { org, orgs, business, businesses } = useAuth();
   const queryClient = useQueryClient();
   const role = orgs.find((o) => o._id === org?._id)?.role;
   const perms = useMemo(() => kitPermissions(role), [role]);
@@ -84,7 +91,38 @@ export function BrandKitTab({ onUpload }: { onUpload?: () => void }) {
 
   const [problem, setProblem] = useState<string | null>(null);
   const [picking, setPicking] = useState<KitPickKind | null>(null);
+  const [confirmSave, setConfirmSave] = useState(false);
   const prefill = useWebsitePrefill();
+
+  // "What it looks like": the last picture Studio made for this business. Secondary: the tab does not wait for it, and when it cannot be read the card says there is none.
+  const lastMade = useQuery({
+    queryKey: ["drive", "files", "last-made", businessId],
+    queryFn: async () => (await listMedia({ madeIn: "studio", kind: "image", sort: "newest", limit: 5, status: "active" })).items.find((i) => !!i.publicUrl) ?? null,
+    enabled: !!businessId,
+    staleTime: 5 * 60_000,
+  });
+
+  // The Drive page's "Read my website" button asks; this tab, which holds the pre-fill and its review, answers.
+  const startPrefill = prefill.start;
+  const canRead = !!scope && !!data?.websiteUrl;
+  useEffect(() => {
+    const onAsk = () => {
+      if (!canRead) {
+        setProblem(scope ? "This business has no website address on file." : "You can look, not change the Brand Kit.");
+        return;
+      }
+      void startPrefill();
+    };
+    window.addEventListener(READ_WEBSITE_EVENT, onAsk);
+    return () => window.removeEventListener(READ_WEBSITE_EVENT, onAsk);
+  }, [canRead, scope, startPrefill]);
+  // What the header's "Read my website" button does: off while the kit loads or the website is read or reviewed, gone when there is no website or the person may only look.
+  const prefillStatus = prefill.state.status;
+  const readState: ReadWebsiteState = !data ? "loading" : !scope ? "view-only" : !data.websiteUrl ? "no-website" : prefillStatus === "idle" || prefillStatus === "error" ? "ready" : "busy";
+  useEffect(() => {
+    setReadWebsiteState(readState);
+    return () => setReadWebsiteState("loading");
+  }, [readState]);
 
   const save = useMutation({
     mutationFn: async () => {
@@ -213,7 +251,7 @@ export function BrandKitTab({ onUpload }: { onUpload?: () => void }) {
           prefill.dismiss();
           setChosenScope(s);
         }}
-        onSave={() => save.mutate()}
+        onSave={() => setConfirmSave(true)}
         onDiscard={() => {
           setEdit(null);
           setProblem(null);
@@ -223,6 +261,29 @@ export function BrandKitTab({ onUpload }: { onUpload?: () => void }) {
         onAddLogo={() => pick("image")}
         onLogoForm={(i, form) => change({ ...draft, logos: draft.logos.map((l, j) => (j === i ? { ...l, form } : l)) })}
         onRemoveLogo={(i) => change({ ...draft, logos: removeAt(draft.logos, i) })}
+        businessNames={businesses.map((b) => b.name)}
+        lastMade={lastMade.isPending ? undefined : lastMade.data ? { url: lastMade.data.publicUrl ?? "", name: lastMade.data.name, madeAt: new Date(lastMade.data.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" }) } : null}
+        onAddRule={(text) => {
+          const r = addRule(draft, text);
+          if (r.ok) {
+            change(r.draft);
+            setProblem(null);
+            return null;
+          }
+          return r.reason;
+        }}
+        onRemoveRule={(i) => change({ ...draft, rules: removeAt(draft.rules, i) })}
+        onColorName={(i, name) =>
+          change({
+            ...draft,
+            colors: draft.colors.map((c, j) => {
+              if (j !== i) return c;
+              const { name: _drop, ...rest } = c;
+              void _drop;
+              return name.trim() ? { ...rest, name } : rest;
+            }),
+          })
+        }
         onAddColor={(hex, role) => {
           const r = addColor(draft, hex, role);
           if (r.ok) {
@@ -250,6 +311,19 @@ export function BrandKitTab({ onUpload }: { onUpload?: () => void }) {
         onRemoveGuideline={(i) => change({ ...draft, guidelines: removeAt(draft.guidelines, i) })}
         onOpenGuideline={(g) => void openGuideline(g)}
       />
+      {scope && (
+        <ConfirmAction
+          open={confirmSave}
+          onOpenChange={setConfirmSave}
+          title="Save the Brand Kit?"
+          what={saveSummary(kitChanges(draft, saved), savedFor(scope, businessName, businesses.map((b) => b.name)))}
+          cost={0}
+          confirmLabel="Save Brand Kit"
+          cancelLabel="Keep editing"
+          pending={save.isPending}
+          onConfirm={() => save.mutate()}
+        />
+      )}
       {scope && picking && (
         <KitFilePicker kind={picking} scope={scope} open onClose={() => setPicking(null)} onPick={onPicked} onUpload={onUpload} />
       )}

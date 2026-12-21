@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import dynamic from "next/dynamic";
+import { ChunkFailedDialog, chunkOr, warmChunk } from "@/lib/lazy-chunk";
 import { toast } from "sonner";
 import { Building2, Check, ChevronsUpDown, Loader2, Lock, Plus } from "lucide-react";
 import {
@@ -13,17 +14,18 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
-import { PlanLimitDialog } from "@/components/upgrade/plan-limit-dialog";
 import { useEverOpened } from "@/hooks/use-ever-opened";
 import { useAuth } from "@/providers/auth-provider";
 import { cn } from "@/lib/utils";
 
-// Both dialogs open only from this menu, so they are their own chunks (they are ~15 KB of the dashboard
+// The three dialogs (add business, plan picker, plan limit) open only from this menu, so they are their own chunks (they are ~15 KB of the dashboard
 // shell otherwise). The chunks are requested when the menu opens, which is before a click can land on them.
 const loadAddBusinessDialog = () => import("@/components/upgrade/add-business-dialog").then((m) => m.AddBusinessDialog);
+const loadPlanLimitDialog = () => import("@/components/upgrade/plan-limit-dialog").then((m) => m.PlanLimitDialog);
+const PlanLimitDialog = dynamic(chunkOr(loadPlanLimitDialog, ChunkFailedDialog), { ssr: false });
 const loadUpgradePlanDialog = () => import("@/components/upgrade/upgrade-plan-dialog").then((m) => m.UpgradePlanDialog);
-const AddBusinessDialog = dynamic(loadAddBusinessDialog, { ssr: false });
-const UpgradePlanDialog = dynamic(loadUpgradePlanDialog, { ssr: false });
+const AddBusinessDialog = dynamic(chunkOr(loadAddBusinessDialog, ChunkFailedDialog), { ssr: false });
+const UpgradePlanDialog = dynamic(chunkOr(loadUpgradePlanDialog, ChunkFailedDialog), { ssr: false });
 
 /**
  * WorkspaceSwitcher — ONE business name with a dropdown, in the sidebar header.
@@ -75,9 +77,10 @@ export function WorkspaceSwitcher({ variant = "sidebar" }: { variant?: "sidebar"
   const [unlocking, setUnlocking] = useState(false);
   const addingMounted = useEverOpened(adding);
   const planMounted = useEverOpened(choosingPlan);
+  const limitMounted = useEverOpened(locked !== null);
   async function chooseLockedPlan() {
     if (!locked || unlocking) return;
-    void loadUpgradePlanDialog();
+    warmChunk(loadUpgradePlanDialog);
     setUnlocking(true);
     try {
       await switchBusiness(locked.id);
@@ -180,8 +183,9 @@ export function WorkspaceSwitcher({ variant = "sidebar" }: { variant?: "sidebar"
         <DropdownMenu
           onOpenChange={(next) => {
             if (!next) return;
-            void loadAddBusinessDialog();
-            void loadUpgradePlanDialog();
+            warmChunk(loadAddBusinessDialog);
+            warmChunk(loadUpgradePlanDialog);
+            warmChunk(loadPlanLimitDialog);
           }}
         >
           <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
@@ -259,18 +263,21 @@ export function WorkspaceSwitcher({ variant = "sidebar" }: { variant?: "sidebar"
         </DropdownMenu>
       </Item>
 
-      <PlanLimitDialog
-        open={locked !== null}
-        // Not while the switch is in flight: it would land after the user
-        // said "Not now" and open the picker uninvited (review R1).
-        onOpenChange={(next) => !next && !unlocking && setLocked(null)}
-        title={`${locked?.name ?? "That workspace"} has no plan`}
-        description={`Each business has its own plan, chosen from inside it. This switches you to ${locked?.name ?? "it"} and opens its plans; you can switch back from this menu any time.`}
-        benefit="Each business gets its own content library, calendar, audiences, connected channels and reporting. Nothing is shared between them."
-        ctaLabel={unlocking ? "Switching…" : "Switch and choose a plan"}
-        onCta={() => void chooseLockedPlan()}
-        ctaBusy={unlocking}
-      />
+      {limitMounted && (
+        <PlanLimitDialog
+          open={locked !== null}
+          // Not while the switch is in flight: it would land after the user
+          // said "Not now" and open the picker uninvited (review R1).
+          onOpenChange={(next) => !next && !unlocking && setLocked(null)}
+          title={`${locked?.name ?? "That workspace"} has no plan`}
+          description={`Each business has its own plan, chosen from inside it. This switches you to ${locked?.name ?? "it"} and opens its plans; you can switch back from this menu any time.`}
+          benefit="Each business gets its own content library, calendar, audiences, connected channels and reporting. Nothing is shared between them."
+          ctaLabel={unlocking ? "Switching…" : "Switch and choose a plan"}
+          onCta={() => void chooseLockedPlan()}
+          ctaBusy={unlocking}
+        />
+
+      )}
 
       {planMounted && <UpgradePlanDialog open={choosingPlan} onOpenChange={setChoosingPlan} />}
 

@@ -1,3 +1,4 @@
+import { findPriceWords } from "@/app/(site)/dashboard/content/plan/sources/lib/find-price";
 import { describe, it, expect, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
@@ -147,7 +148,12 @@ describe("the places that said 'Uses Peaks.'", () => {
   it("Generate pages, Find sources, the Strategist and the LinkedIn composer show a price", () => {
     expect(read("components/website/web-pages-view.tsx")).toContain('<ActionCostShort action="webPages"');
     expect(read("components/website/generate-pages-dialog.tsx")).toContain('<ActionCost action="webPages" unit="for each page"');
-    expect(read("app/(site)/dashboard/content/plan/sources/components/add-source-drawer.tsx")).toContain('<ActionCost action="findSources" />');
+    expect(read("app/(site)/dashboard/content/plan/sources/components/add-source-box.tsx")).toContain('useActionCost("findSources")');
+    // and the figure on its button is rounded to the nearest 5 (a ceiling rounds up), never the raw rate-card number
+    expect(findPriceWords({ state: "priced", peaks: 22, upTo: false })).toBe("20 Peaks");
+    expect(findPriceWords({ state: "priced", peaks: 22, upTo: true })).toBe("up to 25 Peaks");
+    expect(findPriceWords({ state: "free" })).toBe("free");
+    expect(findPriceWords({ state: "unknown" })).toBeNull();
     expect(read("app/(site)/dashboard/strategist/[id]/_components/brief-tab.tsx")).toContain('<ActionCost action="contentBrief"');
     expect(read("app/(site)/dashboard/strategist/[id]/_components/write-tab.tsx")).toContain('<ActionCost action="contentDraft"');
     expect(read("app/(site)/dashboard/content/linkedin/_components/composer-hook-score.tsx")).toContain('<ActionCost action="linkedinRewrite"');
@@ -156,8 +162,10 @@ describe("the places that said 'Uses Peaks.'", () => {
     expect(read("app/(site)/dashboard/content/linkedin/_components/composer-actions.tsx")).toContain('<ActionCost action="linkedinCarousel"');
     // The Repurpose sheet shows the api's binding quote per channel, not a rate-card line (W2-F): see repurpose-sheet.test.tsx.
     expect(read("components/repurpose/repurpose-sheet.tsx")).toContain("useRepurposeQuote(");
-    const studio = read("app/(site)/dashboard/content/whatsapp/templates/page.tsx");
-    expect(studio.match(/<ActionCost action="waTemplateStudio"/g)).toHaveLength(3);
+    // one rate-card read prices Draft, Check and Suggest a fix: each button carries the price beside it
+    const studio = read("components/whatsapp/message-editor.tsx");
+    expect(studio.match(/useActionCost\("waTemplateStudio"\)/g)).toHaveLength(1);
+    expect(studio.match(/<PriceButton[^>]*price=\{peaks\}/g)).toHaveLength(3);
     expect(read("app/(site)/dashboard/content/comments/_components/comment-detail.tsx")).toContain('useActionCost("xReply")');
   });
 });

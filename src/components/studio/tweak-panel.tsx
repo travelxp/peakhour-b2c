@@ -11,7 +11,7 @@ import { PreviewImage, ReadabilityHint } from "@/components/studio/preview-card"
 import { RefusalNote } from "@/components/studio/refusal-note";
 import { useIsMobile } from "@/hooks/use-mobile";
 import type { PreviewView, Swatch, TweakOp } from "@/lib/api/creative-studio";
-import { formatPeaks } from "@/lib/pricing";
+import { shownPeaks } from "@/lib/studio-peaks";
 import { WORDING_MAX, wordingOp, type StudioRefusal } from "@/lib/studio-flow";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { cn } from "@/lib/utils";
@@ -55,6 +55,8 @@ export interface TweakPanelViewProps {
   onOp: (op: TweakOp) => void;
   onColour: (swatch: Swatch) => void;
   announcement?: string;
+  /** The page already shows this picture beside the panel: leave the small copy of it out. */
+  hidePicture?: boolean;
 }
 
 function Group({ label, children }: { label: string; children: React.ReactNode }) {
@@ -144,7 +146,7 @@ export function QuotedStep({ title, hint, q }: { title: string; hint: string; q:
       {q.refusal && <RefusalNote refusal={q.refusal} onRetry={q.onConfirm} onRequote={q.onClearRefusal} />}
       <div className="flex gap-2">
         <Button type="button" className="h-11 flex-1" disabled={q.quote.state !== "quote" || q.pending || noPlan} onClick={q.onConfirm}>
-          {q.quote.peaks !== undefined && !noPlan ? T.confirm(formatPeaks(q.quote.peaks)) : title}
+          {q.quote.peaks !== undefined && !noPlan ? T.confirm(shownPeaks(q.quote.peaks)) : title}
         </Button>
         <Button type="button" variant="ghost" className="h-11" onClick={q.onCancel}>
           {T.cancel}
@@ -165,9 +167,11 @@ export function TweakPanelView(p: TweakPanelViewProps) {
   const options = preview.wordingOptions;
   return (
     <div className="space-y-5" data-slot="studio-tweak">
-      <div className={cn("mx-auto w-40 overflow-hidden rounded-md border transition-opacity motion-reduce:transition-none", p.pending && "opacity-50")} aria-busy={p.pending}>
-        <PreviewImage preview={preview} alt={p.alt} />
-      </div>
+      {!p.hidePicture && (
+        <div className={cn("mx-auto w-40 overflow-hidden rounded-md border transition-opacity motion-reduce:transition-none", p.pending && "opacity-50")} aria-busy={p.pending}>
+          <PreviewImage preview={preview} alt={p.alt} />
+        </div>
+      )}
       <p role="status" aria-live="polite" className="text-center text-sm text-muted-foreground">
         {p.pending ? T.working : (p.announcement ?? "")}
       </p>
