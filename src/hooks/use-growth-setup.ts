@@ -1,6 +1,6 @@
 "use client";
 
-import { useGrowthV2Rules } from "@/lib/api/growth-v2";
+import { useGrowthV2RulesForShell } from "@/lib/growth-v2-rules-shell";
 import { setupSteps, stepsLeft, type SetupStep } from "@/lib/growth-setup";
 
 /**
@@ -8,7 +8,8 @@ import { setupSteps, stepsLeft, type SetupStep } from "@/lib/growth-setup";
  * fail, or are only a preview sample: a count is never guessed.
  */
 export function useGrowthSetup(): { steps: SetupStep[] | undefined; left: number | undefined } {
-  const rules = useGrowthV2Rules();
+  // The shell's read of the same query (same key and options as useGrowthV2Rules), so the sidebar badge does not bundle the Growth api module.
+  const rules = useGrowthV2RulesForShell();
   const steps = setupSteps(rules.data && !rules.data.preview ? rules.data.data : undefined);
   return { steps, left: stepsLeft(steps) };
 }

@@ -18,10 +18,11 @@ import { movedFromNotice, type MovedFields } from "@/components/integrations/wha
 import { WhatsAppTabs } from "@/components/whatsapp/whatsapp-tabs";
 import { useDeskSettings } from "@/hooks/use-inbox-desk";
 import { useOrgRole } from "@/hooks/use-autonomy-page";
-import { useMessageList, useWaConnection, useWaResults } from "@/hooks/use-wa-channel";
+import { useMessageList, useNumberHealth, useWaConnection, useWaResults } from "@/hooks/use-wa-channel";
+import { useCommerceStores } from "@/hooks/use-commerce-stores";
 import { useAuth } from "@/providers/auth-provider";
 import { CONTENT_HOME } from "@/lib/content-nav";
-import { WA_NEW_MESSAGE, WA_TEMPLATES, countText, feeText, needsHeadline, needsRows, nothingBlockedText, windowText, STATE_WORD, type MessageList, type MessageRow, type WaResults } from "@/lib/wa-channel";
+import { WA_NEW_MESSAGE, WA_TEMPLATES, countText, feeText, healthText, storeRows, needsHeadline, needsRows, nothingBlockedText, windowText, STATE_WORD, type MessageList, type MessageRow, type WaResults } from "@/lib/wa-channel";
 
 type Source = "peakhour" | "shopify" | "wordpress";
 
@@ -144,9 +145,28 @@ function Figures({ results }: { results: ReturnType<typeof useWaResults> }) {
       ) : (
         <Tile label="Meta's fee for promos" na={r.fee.state === "mixed_currency" ? "Promos went out in more than one currency, so there is no single total." : "No promo messages sent in this period."} />
       )}
-      <Tile label="Health of your number" na="Not available. Meta's quality rating and daily sending limit will show here." />
+      <HealthTile />
     </TileGrid>
   );
+}
+
+/** Meta's quality rating and daily limit for this number. Loading, "could not ask" and "lost access" are each their own state, never an empty tile. */
+function HealthTile() {
+  const health = useNumberHealth();
+  const label = "Health of your number";
+  if (health.isPending) return <Tile label={label} value="…" source="Checking your number with Meta…" />;
+  if (health.isError) {
+    const lost = (health.error as { status?: number } | null)?.status === 409;
+    return lost ? (
+      <Tile label={label} na="Waiting for Meta. Reconnect WhatsApp under Connection settings to see it." />
+    ) : (
+      <Tile label={label} na="Couldn't ask Meta just now." source={<Button size="sm" variant="outline" onClick={() => void health.refetch()}>Try again</Button>} />
+    );
+  }
+  if (!health.data) return <Tile label={label} na="WhatsApp is not connected." />;
+  if (health.data.state === "checking") return <Tile label={label} value="…" source="Checking your number with Meta…" />;
+  const t = healthText(health.data);
+  return <Tile label={label} value={t.value} source={t.source} />;
 }
 
 function ReadyBlock({ list, loading, error, onRetry }: { list: MessageList | undefined; loading: boolean; error: boolean; onRetry: () => void }) {
@@ -230,6 +250,37 @@ function OrderRequests() {
   );
 }
 
+/** The store(s) linked to this business, with the way to their settings. Loading, error and none are different things. */
+function StoreRow() {
+  const stores = useCommerceStores();
+  if (stores.isPending) return <p className="text-sm text-muted-foreground">Checking your store…</p>;
+  if (stores.isError) {
+    return (
+      <p className="text-sm">
+        Couldn&apos;t load your store. <Button size="sm" variant="outline" onClick={() => void stores.refetch()}>Try again</Button>
+      </p>
+    );
+  }
+  const rows = storeRows(stores.data ?? []);
+  if (rows.length === 0) {
+    return (
+      <p className="text-sm">
+        Store: <span className="text-muted-foreground">none linked to this business.</span> <Link href="/dashboard/integrations" className="underline underline-offset-2">Connect a store</Link>
+      </p>
+    );
+  }
+  return (
+    <>
+      {rows.map((r) => (
+        <p key={r.id} className="text-sm">
+          Store: <strong className="font-semibold">{r.domain}</strong>, on {r.platformName}. <span className="text-muted-foreground">Belongs to this business.</span>{" "}
+          <Link href="/dashboard/integrations" className="underline underline-offset-2">Store settings</Link>
+        </p>
+      ))}
+    </>
+  );
+}
+
 function ConnectionSettings({ shop, source, onChanged }: { shop?: string; source: Source; onChanged: () => void }) {
   const { business } = useAuth();
   return (
@@ -237,6 +288,7 @@ function ConnectionSettings({ shop, source, onChanged }: { shop?: string; source
       <summary className="cursor-pointer font-display text-[0.9375rem] font-semibold">Connection settings</summary>
       <div className="mt-3 flex flex-col gap-3">
         {business?.name ? <p className="text-sm">Business: <strong className="font-semibold">{business.name}</strong></p> : null}
+        <StoreRow />
         <RoleFence needs="manage" what="reconnect or disconnect WhatsApp">
           <WhatsAppEmbeddedSignup shop={shop} source={source} onConnected={onChanged} onDisconnected={onChanged} />
         </RoleFence>

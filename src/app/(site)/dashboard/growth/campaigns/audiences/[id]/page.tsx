@@ -12,6 +12,7 @@ import { audienceLibraryApi } from "@/lib/api/audiences";
 import { useAuth } from "@/providers/auth-provider";
 import { originIsOurs, originLabel } from "@/lib/audience-library-rules";
 import { REACH_CHANNELS } from "@/lib/audience-channel-row";
+import { presetFromSet } from "@/lib/campaign-audience-preset";
 import { changeLog, doneLines, statusLine, whoRows } from "@/lib/audience-detail";
 import { ChannelRow } from "./_components/channel-row";
 import { ChangeAudienceDialog } from "./_components/change-audience-dialog";
@@ -124,11 +125,18 @@ export default function AudienceDetailPage({ params }: { params: Promise<{ id: s
         actions={
           <span className="flex flex-wrap items-center gap-2">
             <StatusPill tone={originIsOurs(row.source) ? "gold" : "info"}>{originLabel(row.source)}</StatusPill>
-            {/* ★NOT "Use in a campaign": the new-campaign flow does not take an audience yet, so the button says what it does. Hidden for a discarded or replaced audience, and for a viewer. */}
+            {/* The new-campaign flow takes `?audience=<id>` and puts it in Who sees it. Hidden for a discarded or replaced audience, and for a viewer. */}
             {canEdit && row.status !== "discarded" && row.status !== "superseded" ? (
-              <Button asChild>
-                <Link href="/dashboard/growth/campaigns/new">New campaign</Link>
-              </Button>
+              presetFromSet(row).kind === "use" ? (
+                <Button asChild>
+                  <Link href={`/dashboard/growth/campaigns/new?audience=${encodeURIComponent(row.id)}`}>Use in a campaign</Link>
+                </Button>
+              ) : (
+                <span className="flex flex-wrap items-center gap-2">
+                  <Button disabled aria-describedby="aud-use-hint">Use in a campaign</Button>
+                  <span id="aud-use-hint" className="text-xs text-muted-foreground">Check it on a channel first.</span>
+                </span>
+              )
             ) : null}
           </span>
         }
