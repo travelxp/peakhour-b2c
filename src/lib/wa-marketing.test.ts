@@ -43,9 +43,9 @@ describe("the sentences", () => {
   it("name each audience", () => {
     expect(audienceSentence({ kind: "purchased_recent", days: 30 })).toBe("Bought in the last 30 days");
     expect(audienceSentence({ kind: "bought_product", sourceProductId: "1" }, "Linen shirt")).toBe("Bought Linen shirt");
-    expect(AUDIENCE_OPTIONS.map((o) => o.kind)).toEqual(["all_opted_in", "purchased_recent", "bought_product", "cod_buyers", "never_purchased"]);
+    expect(AUDIENCE_OPTIONS.map((o) => o.kind)).toEqual(["all_opted_in", "purchased_recent", "bought_product", "cod_buyers", "never_purchased", "lapsed_buyers", "not_bought_product"]);
     // the five audiences, in the words the design draws
-    expect(AUDIENCE_OPTIONS.map((o) => o.label)).toEqual(["Everyone who agreed", "Bought in the last N days", "Bought a product", "Paid cash on delivery", "Never bought"]);
+    expect(AUDIENCE_OPTIONS.map((o) => o.label)).toEqual(["Everyone who agreed", "Bought in the last N days", "Bought a product", "Paid cash on delivery", "Never bought", "Bought before, not in N days", "Never bought a product"]);
   });
   it("puts the chosen days into the chip, and nothing odd when the box is empty or not a number", () => {
     const o = AUDIENCE_OPTIONS[1]!;

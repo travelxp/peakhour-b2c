@@ -85,6 +85,10 @@ export interface BroadcastDraft {
   bodyParams: string[];
   audience: Audience;
   scheduledFor: string | null;
+  /** PROMOAI: what produced the promo (a suggestion's kind and angle, and the hour it goes), so the learning card can compare. */
+  promo?: { suggestionId?: string; kind: string; angle: string; sendHour: number };
+  /** PROMOAI: also send, later, to shoppers the limit or a cart reminder leaves out now. */
+  sendLater?: boolean;
 }
 
 export function useSaveWaSettings() {

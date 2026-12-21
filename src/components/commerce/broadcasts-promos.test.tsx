@@ -15,6 +15,7 @@ vi.mock("@/hooks/use-wa-marketing", () => ({
   useWaProducts: () => ({ data: [] }),
   useWaTemplates: () => ({ isPending: false, isError: false, data: { templates: [{ name: "hampers", language: "en", body: "Hi, {{1}} ships until {{2}}.", slots: 2 }] } }),
 }));
+vi.mock("@/hooks/use-promo-ai", () => ({ usePromoPreview: () => idle }));
 vi.mock("@/hooks/use-commerce-console", () => ({
   useDeletePromoDraft: () => idle,
   usePromoDrafts: () => ({ data: [], isError: false }),
@@ -44,8 +45,8 @@ const sent = (over: Partial<Broadcast> = {}): Broadcast => ({
 
 describe("the composer, as the detail of a promo", () => {
   const out = renderToStaticMarkup(<Composer ratesAsOf="2026-11-03" blocked={null} initial={draft} onSaved={() => undefined} onDeleted={() => undefined} onSent={() => undefined} />);
-  it("shows the five audiences as drawn, with the chosen days in the chip", () => {
-    for (const w of ["Everyone who agreed", "Bought in the last 180 days", "Bought a product", "Paid cash on delivery", "Never bought"]) expect(out).toContain(w);
+  it("shows the audiences as drawn (the five, and the two PROMOAI adds), with the chosen days in the chip", () => {
+    for (const w of ["Everyone who agreed", "Bought in the last 180 days", "Bought a product", "Paid cash on delivery", "Never bought", "Bought before, not in 180 days", "Never bought a product"]) expect(out).toContain(w);
   });
   it("shows the approved message with the values dropped in, and the approval badge", () => {
     expect(out).toContain("Hi, Table Story ships until 17 Dec.");

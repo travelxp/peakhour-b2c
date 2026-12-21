@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useState } from "react";
 import { toast } from "sonner";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -28,6 +29,9 @@ import { StoreRequired } from "@/components/commerce/store-required";
 import { useLocale } from "@/hooks/use-locale";
 import { filterPromos, promoCounts, promoItems, promoKey, rateOf, sentInWindow, type PromoFilter, type PromoItem } from "@/lib/commerce-console";
 import { COMMERCE_WINDOW_DAYS } from "@/lib/commerce-window";
+import { usePromoPreview } from "@/hooks/use-promo-ai";
+import { hourInZone, promoTag, type PromoPreviewAnswer } from "@/lib/promo-ai";
+import type { PromoPrefill } from "@/components/commerce/promo-suggestions";
 import {
   useBroadcasts,
   useCancelBroadcast,
@@ -60,6 +64,12 @@ import {
   audienceChipLabel,
   previewLeftOutLine,
 } from "@/lib/wa-marketing";
+
+// The smart parts load on their own: the page itself stays as light as it was (PROMOAI).
+const PromoSuggestions = dynamic(() => import("@/components/commerce/promo-suggestions").then((m) => m.PromoSuggestions), { ssr: false, loading: () => <LoadingState shape="list" label="Looking for this week's promo ideas" /> });
+const PromoInsights = dynamic(() => import("@/components/commerce/promo-suggestions").then((m) => m.PromoInsights), { ssr: false });
+const PromoLearning = dynamic(() => import("@/components/commerce/promo-suggestions").then((m) => m.PromoLearning), { ssr: false });
+const HowPeakhourSuggests = dynamic(() => import("@/components/commerce/promo-suggestions").then((m) => m.HowPeakhourSuggests), { ssr: false });
 
 /** An ISO time as the `datetime-local` input's value, in the browser's own zone. */
 function toLocalInput(iso: string): string {
@@ -100,6 +110,8 @@ function PromosBody() {
   const [filter, setFilter] = useState<PromoFilter>("all");
   const [audience, setAudience] = useState("");
   const [q, setQ] = useState("");
+  // A suggestion handed to the composer ("Change something", or a "Use this" that stopped half way): the composer opens with it, nothing is sent.
+  const [prefill, setPrefill] = useState<PromoPrefill | null>(null);
   const rows = list.data;
   const items = useMemo(() => promoItems(drafts.data, rows), [drafts.data, rows]);
   const counts = useMemo(() => promoCounts(items), [items]);
@@ -130,7 +142,7 @@ function PromosBody() {
     ) : (
       <PromoDetail key={it.key} b={it.b} currency={d.currency} />
     );
-  const fresh = enabled ? <Composer key="new" ratesAsOf={d.ratesAsOf} blocked={blocked} initial={null} onSaved={(id) => goTo(promoKey("draft", id))} onDeleted={() => goTo("")} onSent={(id) => goTo(promoKey("promo", id))} /> : <TurnOnNote />;
+  const fresh = enabled ? <Composer key={prefill ? `from-${prefill.suggestion.id}` : "new"} prefill={prefill} ratesAsOf={d.ratesAsOf} blocked={blocked} initial={null} onSaved={(id) => goTo(promoKey("draft", id))} onDeleted={() => goTo("")} onSent={(id) => goTo(promoKey("promo", id))} /> : <TurnOnNote />;
 
   return (
     <div className="flex flex-col gap-4" data-broadcasts="ready">
@@ -142,6 +154,13 @@ function PromosBody() {
         </div>
       )}
       <SwitchCard on={enabled} />
+      {enabled && !blocked && (
+        <PromoSuggestions
+          blocked={blocked}
+          onOpenComposer={(p) => { setPrefill(p); goTo("new"); }}
+          onScheduled={(id) => { setPrefill(null); goTo(promoKey("promo", id)); }}
+        />
+      )}
       {drafts.isError && <p role="status" className="text-micro text-muted-foreground">We couldn&apos;t read your saved drafts just now, so they are not listed. Reload to try again.</p>}
       <Toolbar
         chips={[
@@ -184,6 +203,12 @@ function PromosBody() {
         />
       )}
       <SentTable rows={rows ?? []} currency={d.currency} />
+      {enabled && (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <PromoLearning />
+          <HowPeakhourSuggests />
+        </div>
+      )}
       {rows && counts.scheduled === 0 && (
         <EmptyState title="Nothing scheduled" text='Promos you schedule appear here with their send time and reach. Pick "Schedule" on a draft to add one.' />
       )}
@@ -296,18 +321,23 @@ function SwitchCard({ on }: { on: boolean }) {
   );
 }
 
-export function Composer({ ratesAsOf, blocked, initial, onSaved, onDeleted, onSent }: { ratesAsOf: string; blocked: string | null; initial: PromoDraft | null; onSaved: (id: string) => void; onDeleted: () => void; onSent: (id: string) => void }) {
+export function Composer({ ratesAsOf, blocked, initial, prefill = null, onSaved, onDeleted, onSent }: { ratesAsOf: string; blocked: string | null; initial: PromoDraft | null; prefill?: PromoPrefill | null; onSaved: (id: string) => void; onDeleted: () => void; onSent: (id: string) => void }) {
   const { formatNumber, formatDateTime } = useLocale();
   const templates = useWaTemplates(true);
-  const [name, setName] = useState(initial?.name ?? "");
-  const [tpl, setTpl] = useState(initial ? `${initial.templateName}|${initial.language}` : "");
-  const [params, setParams] = useState<string[]>(initial?.bodyParams ?? []);
-  const [kind, setKind] = useState<AudienceKind>((initial?.audience.kind as AudienceKind | undefined) ?? "all_opted_in");
-  const [daysText, setDaysText] = useState(String(initial?.audience.days ?? 30));
+  // What the composer starts from: a saved draft, or a suggestion handed over (never both).
+  const seed = initial ?? prefill;
+  const [name, setName] = useState(seed?.name ?? "");
+  const [tpl, setTpl] = useState(seed ? `${seed.templateName}|${seed.language}` : "");
+  const [params, setParams] = useState<string[]>(seed?.bodyParams ?? []);
+  const [kind, setKind] = useState<AudienceKind>((seed?.audience.kind as AudienceKind | undefined) ?? "all_opted_in");
+  const [daysText, setDaysText] = useState(String(seed?.audience.days ?? 30));
   const [productQ, setProductQ] = useState("");
-  const [productId, setProductId] = useState(initial?.audience.sourceProductId ?? "");
-  const [when, setWhen] = useState<"now" | "later">(initial?.scheduledFor ? "later" : "now");
-  const [at, setAt] = useState(initial?.scheduledFor ? toLocalInput(initial.scheduledFor) : "");
+  const [productId, setProductId] = useState(seed?.audience.sourceProductId ?? "");
+  const [when, setWhen] = useState<"now" | "later">(seed?.scheduledFor ? "later" : "now");
+  const [at, setAt] = useState(seed?.scheduledFor ? toLocalInput(seed.scheduledFor) : "");
+  const [sendLater, setSendLater] = useState(false);
+  const [insights, setInsights] = useState<PromoPreviewAnswer | null>(null);
+  const insightsM = usePromoPreview();
   const [draftId, setDraftId] = useState(initial?.id ?? "");
   const saveDraft = useSavePromoDraft();
   const deleteDraft = useDeletePromoDraft();
@@ -318,13 +348,15 @@ export function Composer({ ratesAsOf, blocked, initial, onSaved, onDeleted, onSe
   const [preview, setPreview] = useState<{ draft: BroadcastDraft; value: Preview } | null>(null);
   const [notice, setNotice] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
   const [confirming, setConfirming] = useState(false);
-  const products = useWaProducts(productQ, kind === "bought_product");
+  const products = useWaProducts(productQ, kind === "bought_product" || kind === "not_bought_product");
   const previewM = usePreviewBroadcast();
   const createM = useCreateBroadcast();
 
   const list = templates.data?.templates ?? [];
   const chosen = list.find((t) => `${t.name}|${t.language}` === tpl);
   // Only a list that loaded WITHOUT error and lacks the template means it is no longer approved. A failed or empty read (a refetch, a soft error) says nothing about approval: the read-error lines above show, and, as before, the server re-checks the template when the promo is created.
+  // A suggestion hands over the starter message with empty blanks: the blanks are as many as the message has.
+  if (chosen && params.length !== chosen.slots) setParams(Array.from({ length: chosen.slots }, (_, i) => params[i] ?? ""));
   const noLongerApproved = !!templates.data && !templates.data.error && !!tpl && !chosen;
   const sendReady = !noLongerApproved;
 
@@ -339,9 +371,9 @@ export function Composer({ ratesAsOf, blocked, initial, onSaved, onDeleted, onSe
     if (!name.trim()) return "Give the promo a name.";
     if (!chosen) return "Choose a template.";
     const audience: BroadcastDraft["audience"] =
-      kind === "purchased_recent" ? { kind, days: Number(daysText) } : kind === "bought_product" ? { kind, sourceProductId: productId } : { kind };
-    if (kind === "purchased_recent" && (!Number.isInteger(audience.days) || audience.days! < 1 || audience.days! > 365)) return "Choose how many days back, from 1 to 365.";
-    if (kind === "bought_product" && !productId) return "Choose the product.";
+      kind === "purchased_recent" || kind === "lapsed_buyers" ? { kind, days: Number(daysText) } : kind === "bought_product" || kind === "not_bought_product" ? { kind, sourceProductId: productId } : { kind };
+    if ((kind === "purchased_recent" || kind === "lapsed_buyers") && (!Number.isInteger(audience.days) || audience.days! < 1 || audience.days! > 365)) return "Choose how many days back, from 1 to 365.";
+    if ((kind === "bought_product" || kind === "not_bought_product") && !productId) return "Choose the product.";
     let scheduledFor: string | null = null;
     if (when === "later") {
       const d = new Date(at);
@@ -349,14 +381,16 @@ export function Composer({ ratesAsOf, blocked, initial, onSaved, onDeleted, onSe
       if (d.getTime() < nowMs()) return "Choose a time that has not passed.";
       scheduledFor = d.toISOString();
     }
-    return { name: name.trim(), templateName: chosen.name, language: chosen.language, bodyParams: params, audience, scheduledFor };
+    // PROMOAI: the promo is tagged with what produced it and the hour it is set to go, so the learning card can compare promos. A promo written from nothing is "own".
+    const sendHour = hourInZone(scheduledFor ?? new Date().toISOString(), prefill?.zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
+    return { name: name.trim(), templateName: chosen.name, language: chosen.language, bodyParams: params, audience, scheduledFor, promo: promoTag({ suggestion: prefill?.suggestion ?? null, sendHour }), ...(sendLater ? { sendLater: true } : {}) };
   }
 
   /** Saves what is on screen as a draft. A draft needs only a name and a template; it is never sent from here. */
   function onSaveDraft() {
     setNotice(null);
     if (!name.trim() || !chosen) return setNotice({ tone: "bad", text: "Give the promo a name and choose a template to save a draft. Nothing was sent." });
-    const audience: PromoDraft["audience"] = kind === "purchased_recent" ? { kind, days: Number(daysText) } : kind === "bought_product" && productId ? { kind, sourceProductId: productId } : { kind: kind === "bought_product" ? "all_opted_in" : kind };
+    const audience: PromoDraft["audience"] = kind === "purchased_recent" || kind === "lapsed_buyers" ? { kind, days: Number(daysText) } : (kind === "bought_product" || kind === "not_bought_product") && productId ? { kind, sourceProductId: productId } : { kind: kind === "bought_product" || kind === "not_bought_product" ? "all_opted_in" : kind };
     saveDraft.mutate(
       { ...(draftId ? { id: draftId } : {}), name: name.trim(), templateName: chosen.name, language: chosen.language, bodyParams: params, audience, scheduledFor: when === "later" && at ? new Date(at).toISOString() : null },
       {
@@ -409,6 +443,8 @@ export function Composer({ ratesAsOf, blocked, initial, onSaved, onDeleted, onSe
     try {
       const value = await previewM.mutateAsync(d);
       setPreview({ draft: d, value });
+      // The insights are a second, free read (reach per group, when shoppers read, who is left out). If it fails the review still stands; the page says so.
+      insightsM.mutate({ audiences: [d.audience], kind: d.promo?.kind ?? "own", sendAt: d.scheduledFor }, { onSuccess: setInsights, onError: () => setInsights(null) });
       return value;
     } catch (err) {
       setPreview(null);
@@ -448,7 +484,7 @@ export function Composer({ ratesAsOf, blocked, initial, onSaved, onDeleted, onSe
   }
 
   // The message as the shopper will read it: the template's own words with the values dropped in.
-  const readable = chosen ? chosen.body.replace(/\{\{(\d+)\}\}/g, (m, n: string) => (params[Number(n) - 1]?.trim() ? params[Number(n) - 1]! : m)) : "";
+  const readable = chosen ? chosen.body.replace(/\{\{(\d+)\}\}/g, (m, n: string) => (params[Number(n) - 1]?.trim() ? params[Number(n) - 1]! : m)).split("{{first_name}}").join("{first name}") : "";
   const whenPrimary = when === "later" ? "Schedule…" : "Send…";
   const priceWords = preview?.value.estimate ? ` · about ${moneyMinor(preview.value.estimate.totalMinor, preview.value.estimate.currency, formatNumber)} billed by Meta` : "";
 
@@ -482,18 +518,19 @@ export function Composer({ ratesAsOf, blocked, initial, onSaved, onDeleted, onSe
           <p className="text-xs text-muted-foreground">{AUDIENCE_OPTIONS.find((o) => o.kind === kind)?.help}</p>
           <p className="text-xs text-muted-foreground">{AUDIENCE_CONSENT_LINE}</p>
         </div>
-        {kind === "purchased_recent" && (
+        {(kind === "purchased_recent" || kind === "lapsed_buyers") && (
           <div className="space-y-1">
-            <Label htmlFor="bc-days">Days back</Label>
+            <Label htmlFor="bc-days">{kind === "lapsed_buyers" ? "Not bought in the last (days)" : "Days back"}</Label>
             <Input id="bc-days" className="w-28" inputMode="numeric" value={daysText} onChange={(e) => { setPreview(null); setDaysText(e.target.value); }} />
           </div>
         )}
-        {kind === "bought_product" && (
+        {(kind === "bought_product" || kind === "not_bought_product") && (
           <div className="space-y-1">
             <Label htmlFor="bc-product-q">Find the product</Label>
             <Input id="bc-product-q" className="max-w-md" value={productQ} onChange={(e) => { setProductQ(e.target.value); setProductId(""); setPreview(null); }} />
             <select aria-label="Product" className={field} value={productId} onChange={(e) => { setPreview(null); setProductId(e.target.value); }}>
               <option value="">Choose a product</option>
+              {productId && !(products.data ?? []).some((p) => p.sourceProductId === productId) && <option value={productId}>The suggested product</option>}
               {(products.data ?? []).map((p) => (
                 <option key={p.sourceProductId} value={p.sourceProductId}>{p.title}</option>
               ))}
@@ -512,7 +549,7 @@ export function Composer({ ratesAsOf, blocked, initial, onSaved, onDeleted, onSe
         </div>
         {chosen && chosen.slots > 0 && (
           <div className="space-y-2">
-            <p className="text-sm text-muted-foreground">Fill in the values. Everyone gets the same text, so do not use a name.</p>
+            <p className="text-sm text-muted-foreground">{'Fill in the values. Everyone gets the same text, except {{first_name}}, which becomes each shopper\'s first name (or "there" when it is not known).'}</p>
             {params.map((p, i) => (
               <div key={i} className="space-y-1">
                 <Label htmlFor={`bc-p${i}`}>{`Value for {{${i + 1}}}`}</Label>
@@ -541,6 +578,8 @@ export function Composer({ ratesAsOf, blocked, initial, onSaved, onDeleted, onSe
         ) : (
           <p className="text-sm text-muted-foreground">Press &ldquo;Check who it reaches&rdquo; to see how many shoppers get it and what Meta would bill. Nothing is sent.</p>
         )}
+        {preview && insights && <PromoInsights preview={insights} sendLater={sendLater} onSendLater={(v) => { setSendLater(v); setPreview(null); setInsights(null); }} />}
+        {preview && !insights && insightsM.isError && <p role="status" className="text-sm text-muted-foreground">We could not read when your shoppers read or who is left out just now. The count above still stands.</p>}
         <div className="space-y-0.5 text-sm" data-rewrite-note>
           <p className="font-medium">Rewriting sends it back to Meta</p>
           <p className="text-muted-foreground">
@@ -548,6 +587,7 @@ export function Composer({ ratesAsOf, blocked, initial, onSaved, onDeleted, onSe
             <Link className="underline" href="/dashboard/content/whatsapp/templates">WhatsApp templates</Link>
           </p>
         </div>
+        {prefill?.notice && <p role="status" className="text-sm">{prefill.notice}</p>}
         {notice && <p role={notice.tone === "bad" ? "alert" : "status"} className={notice.tone === "bad" ? "text-sm text-destructive" : "text-sm"}>{notice.text}</p>}
         {blocked && <p role="status" className="text-sm text-muted-foreground">{blocked}</p>}
         <div className="flex flex-wrap items-center gap-2">

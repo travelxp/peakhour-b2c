@@ -29,7 +29,7 @@ export interface WaOverview {
   currency: string | null;
 }
 
-export type AudienceKind = "all_opted_in" | "purchased_recent" | "bought_product" | "cod_buyers" | "never_purchased";
+export type AudienceKind = "all_opted_in" | "purchased_recent" | "bought_product" | "cod_buyers" | "never_purchased" | "lapsed_buyers" | "not_bought_product";
 
 export interface Audience {
   kind: AudienceKind;
@@ -92,12 +92,15 @@ export const AUDIENCE_OPTIONS: ReadonlyArray<{ kind: AudienceKind; label: string
   { kind: "bought_product", label: "Bought a product", help: "Opted-in shoppers with a paid order that included the product you choose." },
   { kind: "cod_buyers", label: "Paid cash on delivery", help: "Opted-in shoppers with a cash on delivery order that was not cancelled." },
   { kind: "never_purchased", label: "Never bought", help: "Opted-in shoppers with no order at all." },
+  { kind: "lapsed_buyers", label: "Bought before, not in N days", help: "Opted-in shoppers who bought before but not in the last number of days you choose. Good for a win-back message." },
+  { kind: "not_bought_product", label: "Never bought a product", help: "Opted-in shoppers who have bought from you but never the product you choose." },
 ];
 
 /** The chip's words: the days the merchant chose replace N ("Bought in the last 180 days"). */
 export function audienceChipLabel(o: { kind: AudienceKind; label: string }, days: number | string): string {
   const n = String(days).trim();
-  return o.kind === "purchased_recent" && /^\d+$/.test(n) ? `Bought in the last ${n} days` : o.label;
+  if (!/^\d+$/.test(n)) return o.label;
+  return o.kind === "purchased_recent" ? `Bought in the last ${n} days` : o.kind === "lapsed_buyers" ? `Bought before, not in ${n} days` : o.label;
 }
 
 /** The left-out line for a preview: nothing when the group was refused for its size (the figure would describe a group that is not being sent to). */
@@ -141,6 +144,10 @@ export function audienceSentence(a: Audience, productTitle?: string): string {
       return "Paid cash on delivery";
     case "never_purchased":
       return "Never bought";
+    case "lapsed_buyers":
+      return `Bought before, not in the last ${a.days ?? 0} days`;
+    case "not_bought_product":
+      return `Bought before, never ${productTitle ?? "the product you chose"}`;
   }
 }
 
