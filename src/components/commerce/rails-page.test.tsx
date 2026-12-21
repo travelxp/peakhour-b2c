@@ -138,6 +138,12 @@ describe("Smart rails page", () => {
     await act(async () => btn("End test")!.click());
     expect(h.end.mutate).not.toHaveBeenCalled();
     // the safe choice (nothing changes) is the default; choose the new shelf, then confirm
+    // the choice is a control with its own label, not read as part of the dialog's description
+    const dialog = document.querySelector("[role=alertdialog]")!;
+    const described = document.getElementById(dialog.getAttribute("aria-describedby") ?? "");
+    expect(described).not.toBeNull();
+    expect(described!.querySelector("[role=radiogroup]")).toBeNull();
+    expect(dialog.querySelector("[role=radiogroup][aria-label='Which shelf to keep']")).not.toBeNull();
     const keepNew = document.querySelector("[role=alertdialog] #keep-b-z1") as HTMLButtonElement;
     await act(async () => keepNew.click());
     const confirm = [...document.querySelectorAll("[role=alertdialog] button")].find((b) => b.textContent === "End test");
@@ -224,6 +230,16 @@ describe("Smart rails page", () => {
     expect(container.textContent).toContain("Clicks on rail products");
     expect(container.textContent).toContain("70");
     expect(container.textContent).toContain("Not counted yet");
+  });
+
+  it("an api with no totals yet adds the rails up and says so, never 'Not counted yet' beside counts in the table", async () => {
+    h.list = { ...h.list, data: data({ totals: undefined }) };
+    await show();
+    const text = container.textContent!;
+    expect(text).toContain("added up from the rails below");
+    expect(text).toContain("an order on two rails counts twice");
+    // sales are not in the rows, so only that tile waits
+    expect(text.match(/Not counted yet/g)).toHaveLength(1);
   });
 
   it("a totals read that failed is said, not shown as zero; the table still shows", async () => {

@@ -12,6 +12,7 @@ import { Tile, TileGrid, deltaOf } from "@/components/console/tile";
 import { CommerceGate, ConnectStore, isNoStore } from "@/components/commerce/commerce-states";
 import { StoreRequired } from "@/components/commerce/store-required";
 import { useAddRailFromSuggestion, useEndRailTest, usePublishRail, useRailPlacements, useRailSuggestions, useRails, useUnpublishRail } from "@/hooks/use-commerce-rails";
+import { useLocale } from "@/hooks/use-locale";
 import { useCommerceAccess } from "@/hooks/use-can-decide-prices";
 import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
@@ -136,6 +137,7 @@ function RailsTable({ rails, placements, canDecide, hasSuggestions }: { rails: R
 }
 
 function RailLine({ rail, placements, canDecide }: { rail: RailRow; placements: PlacementsData | null | undefined; canDecide: boolean }) {
+  const { formatNumber } = useLocale();
   const publish = usePublishRail();
   const unpublish = useUnpublishRail();
   const [confirming, setConfirming] = useState<"publish" | "off" | null>(null);
@@ -163,8 +165,8 @@ function RailLine({ rail, placements, canDecide }: { rail: RailRow; placements: 
       </td>
       <td className="px-3 py-2">{whereWords(rail, placements)}</td>
       <td className="px-3 py-2">{howPicked(rail)}</td>
-      <td className="px-3 py-2 text-right tabular-nums">{p ? p.clicks.toLocaleString() : "—"}{p && p.ctr !== null && <div className="text-micro text-muted-foreground">{percent(p.ctr)} of views</div>}</td>
-      <td className="px-3 py-2 text-right tabular-nums">{p ? p.orders.toLocaleString() : "—"}</td>
+      <td className="px-3 py-2 text-right tabular-nums">{p ? formatNumber(p.clicks) : "—"}{p && p.ctr !== null && <div className="text-micro text-muted-foreground">{percent(p.ctr)} of views</div>}</td>
+      <td className="px-3 py-2 text-right tabular-nums">{p ? formatNumber(p.orders) : "—"}</td>
       <td className="px-3 py-2"><StatusPill tone={TONE[rail.status.tone]}>{rail.status.label}</StatusPill></td>
       <td className="px-3 py-2 text-right">
         {canDecide && (rail.status.published && rail.status.kind !== "paused" ? (
@@ -201,22 +203,24 @@ function RailLine({ rail, placements, canDecide }: { rail: RailRow; placements: 
 
 /** The four numbers across all rails. The api counts an order, and a product line in it, once however many rails it is credited to; it is the storefront's own credit, so the line says so. */
 function RailTiles({ data, live, placements }: { data: RailsData; live: number; placements: PlacementsData | undefined }) {
+  const { formatNumber } = useLocale();
+  const num = (n: number) => formatNumber(n);
   const t: RailTotals | null | undefined = data.totals;
   const currency = t?.currency ?? data.currency;
   const days = t?.days ?? 30;
   const unread = "Could not be read just now";
   const liveTile = <Tile label="Rails live" value={String(live)} source={livePagesWords(data.rails, placements) ?? `${data.rails.length} in all`} />;
-  // ★undefined is an api that does not send totals yet (not deployed): clicks are the sum of the rails' own (no click is on two rails) and the two
-  // figures that need the store-wide count (orders, sales) say so. Only null is a failed read.
+  // ★undefined is an api that does not send totals yet (not deployed): clicks and orders are added up from the rails below and SAY so (an order credited to
+  // two rails is counted in both), and sales, which the rows do not carry, wait. Only null is a failed read.
   if (t === undefined) {
     const perf = data.rails.filter((r) => r.performance);
-    const clicks = perf.reduce((n, r) => n + r.performance!.clicks, 0);
+    const sum = (pick: (p: NonNullable<RailRow["performance"]>) => number) => perf.reduce((n, r) => n + pick(r.performance!), 0);
     const d = perf[0]?.performance?.days ?? 30;
     return (
       <TileGrid>
         {liveTile}
-        {perf.length > 0 ? <Tile label="Clicks on rail products" value={clicks.toLocaleString()} source={`last ${d} days`} /> : <Tile label="Clicks on rail products" na="Not counted yet" />}
-        <Tile label="Orders with a rail product" na="Not counted yet" />
+        {perf.length > 0 ? <Tile label="Clicks on rail products" value={num(sum((p) => p.clicks))} source={`last ${d} days · added up from the rails below`} /> : <Tile label="Clicks on rail products" na="Not counted yet" />}
+        {perf.length > 0 ? <Tile label="Orders with a rail product" value={num(sum((p) => p.orders))} source="added up from the rails below · an order on two rails counts twice" /> : <Tile label="Orders with a rail product" na="Not counted yet" />}
         <Tile label="Sales from rail products" na="Not counted yet" />
       </TileGrid>
     );
@@ -225,9 +229,9 @@ function RailTiles({ data, live, placements }: { data: RailsData; live: number; 
     <>
       <TileGrid>
         {liveTile}
-        {t ? <Tile label="Clicks on rail products" value={t.clicks.toLocaleString()} delta={deltaOf(t.clicks, t.previousClicks, { vs: `vs the ${days} days before` })} source={`last ${days} days`} /> : <Tile label="Clicks on rail products" na={unread} />}
-        {t ? (t.orders === null ? <Tile label="Orders with a rail product" na="Too many orders to count in one read" /> : <Tile label="Orders with a rail product" value={t.orders.toLocaleString()} source="clicked in a rail, then bought · the storefront's own count" />) : <Tile label="Orders with a rail product" na={unread} />}
-        {t ? (t.sales === null ? <Tile label="Sales from rail products" na={t.truncated ? "Too many orders to count in one read" : "Not shown: some orders have no price or mix currencies"} /> : <Tile label="Sales from rail products" value={moneyWords(t.sales, currency)} source="counted in store sales" />) : <Tile label="Sales from rail products" na={unread} />}
+        {t ? <Tile label="Clicks on rail products" value={num(t.clicks)} delta={deltaOf(t.clicks, t.previousClicks, { vs: `vs the ${days} days before` })} source={`last ${days} days`} /> : <Tile label="Clicks on rail products" na={unread} />}
+        {t ? (t.orders === null ? <Tile label="Orders with a rail product" na="Too many orders to count in one read" /> : <Tile label="Orders with a rail product" value={num(t.orders)} source="clicked in a rail, then bought · the storefront's own count" />) : <Tile label="Orders with a rail product" na={unread} />}
+        {t ? (t.sales === null ? <Tile label="Sales from rail products" na={t.truncated ? "Too many orders to count in one read" : "Not shown: some orders have no price or mix currencies"} /> : <Tile label="Sales from rail products" value={moneyWords(t.sales, currency, formatNumber)} source="counted in store sales" />) : <Tile label="Sales from rail products" na={unread} />}
       </TileGrid>
       {!t && <p role="status" className="text-sm text-muted-foreground" data-slot="rails-totals-unread">We could not read the totals for your rails just now. The table below is not affected. Reload to try again.</p>}
     </>
@@ -248,6 +252,7 @@ function TestsCard({ rails, canDecide }: { rails: RailRow[]; canDecide: boolean 
 
 function TestRow({ rail, canDecide }: { rail: RailRow; canDecide: boolean }) {
   const t = rail.performance!.experiment!;
+  const { formatNumber } = useLocale();
   const end = useEndRailTest();
   const [open, setOpen] = useState(false);
   const [winner, setWinner] = useState<"a" | "b">("a");
@@ -259,7 +264,7 @@ function TestRow({ rail, canDecide }: { rail: RailRow; canDecide: boolean }) {
       onError: (e) => setError(railFailure(e, "end")),
     });
   };
-  const arm = (name: string, a: RailTest["arms"]["a"]) => `${name}: ${a.sessions.toLocaleString()} shoppers, ${a.clicks.toLocaleString()} clicks, ${a.orders.toLocaleString()} orders`;
+  const arm = (name: string, a: RailTest["arms"]["a"]) => `${name}: ${formatNumber(a.sessions)} shoppers, ${formatNumber(a.clicks)} clicks, ${formatNumber(a.orders)} orders`;
   return (
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0 flex-1">

@@ -7,12 +7,15 @@ const URL = "https://s.myshopify.com/admin/apps/c1/merchandising/rails/new";
 const h = vi.hoisted(() => ({
   access: { known: true, canDecide: true, canAct: true },
   feature: true,
+  noStore: false,
+  enabledArgs: [] as Array<boolean | undefined>,
   list: {} as { data?: { supported: boolean; canDecide: boolean; newRailUrl?: string | null } },
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock("@/hooks/use-can-decide-prices", () => ({ useCommerceAccess: () => h.access }));
 vi.mock("@/hooks/use-feature", () => ({ useFeature: () => ({ allowed: h.feature }) }));
-vi.mock("@/hooks/use-commerce-rails", () => ({ useRails: () => h.list }));
+vi.mock("@/hooks/use-commerce-rails", () => ({ useRails: (enabled?: boolean) => { h.enabledArgs.push(enabled); return h.list; } }));
+vi.mock("@/components/commerce/store-required", () => ({ useNoStore: () => h.noStore }));
 
 const { NewRailButton } = await import("./rails-new");
 
@@ -23,6 +26,8 @@ const show = () => act(() => root.render(<NewRailButton />));
 beforeEach(() => {
   h.access = { known: true, canDecide: true, canAct: true };
   h.feature = true;
+  h.noStore = false;
+  h.enabledArgs = [];
   h.list = { data: { supported: true, canDecide: true, newRailUrl: URL } };
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -40,6 +45,20 @@ describe("New rail", () => {
     expect(a.getAttribute("href")).toBe(URL);
     expect(a.getAttribute("target")).toBe("_blank");
     expect(a.textContent).toContain("New rail");
+  });
+
+  it("sends no read where the page would not: not without Commerce on the plan, not for a business with no store", async () => {
+    h.feature = false;
+    await show();
+    h.feature = true;
+    h.noStore = true;
+    await show();
+    expect(h.enabledArgs.length).toBeGreaterThan(0);
+    expect(h.enabledArgs.every((e) => e === false)).toBe(true);
+    h.noStore = false;
+    h.enabledArgs = [];
+    await show();
+    expect(h.enabledArgs.every((e) => e === true)).toBe(true);
   });
 
   it("is not drawn on a plan without Commerce (the page's own gate)", async () => {

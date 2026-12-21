@@ -174,16 +174,18 @@ export function whereWords(r: Pick<RailRow, "context" | "zoneId" | "status">, pl
   return r.status.published ? "Not on a page yet" : "Not on your store";
 }
 
-/** Money in the store's currency, two decimals (owner rule: amounts 2 dp). */
-export function moneyWords(n: number, currency: string | null): string {
+/** Money in the store's currency, two decimals (owner rule: amounts 2 dp), in the person's own number format (`format` is `useLocale().formatNumber`). */
+export function moneyWords(n: number, currency: string | null, format: (v: number, o?: Intl.NumberFormatOptions) => string): string {
   try {
-    return new Intl.NumberFormat("en-US", currency ? { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
+    return format(n, currency ? { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   } catch {
     return n.toFixed(2);
   }
 }
 
 const REAL_PAGES: Record<string, string> = { index: "home", product: "product", collection: "collection", cart: "cart" };
+/** The order pages are named in, as the theme banner lists them (home, product, collection, cart). */
+const PAGE_SEQ = ["home", "product", "collection", "cart"];
 
 /**
  * Where the live rails are, for the tile's line: "on home, cart and product pages". Mirrors `whereWords`: nothing is named until the theme has been
@@ -207,7 +209,7 @@ export function livePagesWords(rails: readonly RailRow[], placements: Placements
       if (word) pages.add(word);
     }
   }
-  const list = [...pages];
+  const list = PAGE_SEQ.filter((p) => pages.has(p));
   if (list.length === 0) return null;
   const last = list.pop()!;
   return `on ${list.length ? `${list.join(", ")} and ${last}` : last} pages`;
@@ -226,7 +228,7 @@ export function testWords(t: Pick<RailTest, "splitPct" | "arms" | "result">): st
   const bar = t.result.minSessionsPerArm;
   if (typeof bar === "number" && t.arms.a.sessions >= bar && t.arms.b.sessions >= bar && typeof a === "number" && typeof b === "number" && a > 0 && t.arms.a.impressions > 0 && t.arms.b.impressions > 0) {
     const pct = Math.round(((b - a) / a) * 100);
-    const cart = pct === 0 ? "Add to cart is the same on both shelves so far" : `Add to cart is ${Math.abs(pct)}% ${pct > 0 ? "higher" : "lower"} on the new shelf so far`;
+    const cart = pct === 0 ? "Add to cart is about the same on both shelves so far" : `Add to cart is ${Math.abs(pct)}% ${pct > 0 ? "higher" : "lower"} on the new shelf so far`;
     return `${split} ${cart}; too early to call.`;
   }
   return `${split} Too early to call.`;
