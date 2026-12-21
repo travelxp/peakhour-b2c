@@ -18,6 +18,7 @@ export const consolePaths = {
   cartsDetail: (w: Pick<ConsoleWindow, "from" | "to">) => `${COMMERCE}/carts/detail?from=${w.from}&to=${w.to}`,
   assistantOutcomes: (days: 7 | 28 | 30) => `${COMMERCE}/assistant/outcomes?window=${days}`,
   assistantWhere: `${COMMERCE}/assistant/where`,
+  assistantLeftToConfirm: `${COMMERCE}/assistant/left-to-confirm`,
   assistantStoreChat: `${COMMERCE}/assistant/store-chat`,
   resync: `${COMMERCE}/products/resync`,
   syncStatus: `${COMMERCE}/products/sync`,
@@ -104,6 +105,25 @@ export interface OutcomeFigure {
   comparable: number | null;
   reason?: string;
 }
+/** One chat the assistant promised to check (`GET /commerce/assistant/left-to-confirm`): the tile's own list. */
+export interface LeftToConfirmItem {
+  threadId: string;
+  askedAt: string;
+  question: string | null;
+  /** The knowledge request this chat raised; null when it raised none. */
+  requestId: string | null;
+  state: "open" | "answered" | "set_aside";
+}
+
+export interface LeftToConfirm {
+  window: { days: number; start: string; end: string };
+  /** Every chat in the window: the "Left to confirm" tile's count. */
+  total: number;
+  /** Of the items listed (the newest 100), those still to answer. */
+  toAnswer: number;
+  items: LeftToConfirmItem[];
+}
+
 export interface AssistantOutcomes {
   answered: OutcomeFigure;
   handedToTeam: OutcomeFigure & { whatsapp?: OutcomeFigure };

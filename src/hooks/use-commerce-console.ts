@@ -9,6 +9,7 @@ import {
   consolePaths,
   type AssistantOutcomes,
   type CartsDetail,
+  type LeftToConfirm,
   type PromoDraft,
   type ReviewsWindow,
   type SalesWindow,
@@ -48,6 +49,12 @@ export function useCartsDetail(w: Pick<ConsoleWindow, "from" | "to">) {
 export function useAssistantOutcomes(days: 7 | 28 | 30) {
   const { store, enabled, key } = useScope();
   return useQuery<AssistantOutcomes>({ queryKey: [CONSOLE_KEY, "assistant", days, ...key], queryFn: () => api.get<AssistantOutcomes>(store.path(consolePaths.assistantOutcomes(days))), enabled, ...READ });
+}
+
+/** The chats behind the "Left to confirm" tile: ONE list for the tile and the tab (`GET /commerce/assistant/left-to-confirm`). */
+export function useLeftToConfirm() {
+  const { store, enabled, key } = useScope();
+  return useQuery<LeftToConfirm>({ queryKey: [CONSOLE_KEY, "left-to-confirm", ...key], queryFn: () => api.get<LeftToConfirm>(store.path(consolePaths.assistantLeftToConfirm)), enabled, staleTime: 60_000, retry: false });
 }
 
 /** Where the assistant is on: the api's one status plus the theme links (`GET /commerce/assistant/where`). */

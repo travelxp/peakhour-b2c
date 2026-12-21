@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { answersCountLine, excerptOf, onForShoppers, tabFromParam } from "./assistant-tabs";
+import { answersCountLine, excerptOf, onForShoppers, pickPolicyRow, tabFromParam } from "./assistant-tabs";
 import type { AssistantStatusWire, AssistantWhere } from "./assistant-where";
 
 const status = (over: Partial<AssistantStatusWire> = {}): AssistantStatusWire => ({
@@ -48,6 +48,15 @@ describe("onForShoppers", () => {
     expect(onForShoppers(where(status({ status: null })))).toBeNull();
     expect(onForShoppers(where(status({ status: "in_theme", live: false, blockUnread: { store: true, whatsapp: false } })))).toBeNull();
   });
+  it("claims nothing when WhatsApp's own state was not read, even if the store chat is off", () => {
+    expect(onForShoppers(where(status({ status: "in_theme", live: false, whatsappConnected: null })))).toBeNull();
+    expect(onForShoppers(where(status({ whatsappConnected: null, status: "off", embed: "off", live: false })))).toBeNull();
+  });
+  it("claims nothing while any channel is Not checked and none is answering; an answering one still wins", () => {
+    // the store chat's own status unread, WhatsApp connected but not replying (a block): store is "Not checked", nothing answers
+    expect(onForShoppers(where(status({ status: null, whatsappConnected: true, blocked: { store: null, whatsapp: "out_of_credits" } })))).toBeNull();
+    expect(onForShoppers(where(status({ status: "on_store", whatsappConnected: null })))).toEqual({ tone: "ok", text: "On for shoppers" });
+  });
   it("a store with no theme is judged on WhatsApp alone", () => {
     expect(onForShoppers(where(status({ whatsappConnected: false }), { storeChat: false }))).toEqual({ tone: "high", text: "Not answering shoppers" });
   });
@@ -55,9 +64,9 @@ describe("onForShoppers", () => {
 
 describe("the knowledge base count and an answer's start", () => {
   it("counts in words", () => {
-    expect(answersCountLine(46)).toBe("46 answers in the knowledge base");
-    expect(answersCountLine(1)).toBe("1 answer in the knowledge base");
-    expect(answersCountLine(0)).toBe("0 answers in the knowledge base");
+    expect(answersCountLine(46)).toBe("46 saved answers");
+    expect(answersCountLine(1)).toBe("1 saved answer");
+    expect(answersCountLine(0)).toBe("0 saved answers");
   });
   it("keeps a short answer whole, folds whitespace and cuts a long one at a word", () => {
     expect(excerptOf("Free over\n  999.")).toBe("Free over 999.");
@@ -66,5 +75,19 @@ describe("the knowledge base count and an answer's start", () => {
     expect(out.endsWith("\u2026")).toBe(true);
     expect(out.length).toBeLessThanOrEqual(61);
     expect(long.startsWith(out.slice(0, -1))).toBe(true);
+  });
+});
+
+describe("pickPolicyRow", () => {
+  const row = (id: string, over: Record<string, unknown> = {}) => ({ status: "active", markets: [] as string[], activeEntryId: id, ...over });
+  it("prefers the every-market row over one for a few markets, even when it comes later", () => {
+    expect(pickPolicyRow([row("in", { markets: ["IN"] }), row("all")])?.activeEntryId).toBe("all");
+  });
+  it("takes the first active row with an entry when none is for every market", () => {
+    expect(pickPolicyRow([row("a", { markets: ["IN"], activeEntryId: null }), row("b", { markets: ["UK"] }), row("c", { markets: ["US"] })])?.activeEntryId).toBe("b");
+  });
+  it("skips a draft, an archived row, a row with no active entry and an empty id", () => {
+    expect(pickPolicyRow([row("d", { status: "draft" }), row("x", { status: "archived" }), row("n", { activeEntryId: null }), row("e", { activeEntryId: "" })])).toBeNull();
+    expect(pickPolicyRow(undefined)).toBeNull();
   });
 });

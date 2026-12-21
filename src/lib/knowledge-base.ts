@@ -33,6 +33,8 @@ export interface KbEntry {
   status: "active" | "archived";
   /** Empty = every channel. */
   channels: string[];
+  /** "Hand to my team": answering from this entry uses its words and passes the conversation to the team's Inbox. */
+  handOver?: boolean;
   readOnly: boolean;
   managedIn: string | null;
   url: string | null;
@@ -65,6 +67,7 @@ export interface KbForm {
   /** Comma- or newline-separated. */
   tags: string;
   channels: string[];
+  handOver: boolean;
 }
 
 export interface KbPayload {
@@ -72,9 +75,11 @@ export interface KbPayload {
   content: string;
   tags: string[];
   channels: string[];
+  /** Always sent, so un-ticking the switch clears it. */
+  handOver: boolean;
 }
 
-export const EMPTY_FORM: KbForm = { title: "", content: "", tags: "", channels: [] };
+export const EMPTY_FORM: KbForm = { title: "", content: "", tags: "", channels: [], handOver: false };
 
 /** "a, b\nc" -> ["a","b","c"], trimmed, no blanks, no repeats. */
 export function parseTags(raw: string): string[] {
@@ -82,7 +87,7 @@ export function parseTags(raw: string): string[] {
 }
 
 export function entryToForm(e: KbEntry): KbForm {
-  return { title: e.title, content: e.content, tags: e.tags.join(", "), channels: [...e.channels] };
+  return { title: e.title, content: e.content, tags: e.tags.join(", "), channels: [...e.channels], handOver: e.handOver === true };
 }
 
 /** The form as the api wants it, or the sentence to show beside the field. */
@@ -96,7 +101,7 @@ export function formToPayload(f: KbForm): { ok: true; payload: KbPayload } | { o
   if (content.length > KB_CONTENT_MAX) return { ok: false, field: "content", error: `The answer can be at most ${KB_CONTENT_MAX} characters.` };
   if (tags.length > KB_TAGS_MAX) return { ok: false, field: "tags", error: `Use at most ${KB_TAGS_MAX} tags.` };
   if (tags.some((t) => t.length > KB_TAG_MAX)) return { ok: false, field: "tags", error: `A tag can be at most ${KB_TAG_MAX} characters.` };
-  return { ok: true, payload: { title, content, tags, channels: f.channels } };
+  return { ok: true, payload: { title, content, tags, channels: f.channels, handOver: f.handOver } };
 }
 
 /** An answer to a question: only the answer is required; the title defaults to the question. */
@@ -167,6 +172,8 @@ export interface KbSuggestion {
   evidence: KbEvidence[];
   needsFacts: string[];
   hasPlaceholders: boolean;
+  /** A call or quote question: the answer proposed hands the conversation to the team. */
+  handOver?: boolean;
   timesAsked: number;
   lastAskedAt: string | null;
   requestCount: number;
@@ -438,4 +445,20 @@ export function otherEntryLine(f: Pick<KbFinding, "evidence">): string | null {
   if (!t) return null;
   const q = typeof f.evidence?.otherQuote === "string" ? f.evidence.otherQuote.trim() : "";
   return q ? `Also in "${t}": "${q}"` : `Also in "${t}"`;
+}
+
+/** The note under the switch: what "Hand to my team" does. */
+export const HAND_OVER_HELP = "When a shopper's question is answered from this entry, the assistant sends these words and passes the conversation to your team in the Inbox.";
+
+/** "Asked on 10 Dec" for a chat the assistant said it would check. */
+export function chatAskedLine(askedAt: string): string {
+  const d = new Date(askedAt);
+  return Number.isNaN(d.getTime()) ? "Asked recently" : `Asked on ${d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`;
+}
+
+/** The tab's first line: the tile's count, and how many are still to answer among the ones listed. */
+export function leftToConfirmLine(d: { total: number; toAnswer: number; items: unknown[] }): string {
+  const chats = `${d.total} ${d.total === 1 ? "chat" : "chats"} in the last 30 days where the assistant told the shopper it would check.`;
+  if (d.items.length < d.total) return `${chats} The newest ${d.items.length} are listed.`;
+  return d.toAnswer === 0 ? `${chats} All are answered or set aside.` : `${chats} ${d.toAnswer} still to answer.`;
 }

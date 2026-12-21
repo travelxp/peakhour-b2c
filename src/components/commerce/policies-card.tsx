@@ -3,22 +3,14 @@
 import Link from "next/link";
 import { ErrorState } from "@/components/console/page-states";
 import { useKbEntryCount } from "@/hooks/use-kb-lists";
-import { useKbEntries, useKbPolicies } from "@/hooks/use-knowledge-base";
+import { useKbEntry, useKbPolicies } from "@/hooks/use-knowledge-base";
 import { policyLabel, policyStatus, policyStatusLine, type PolicyRow, type PolicyType } from "@/lib/policy-builder";
-import { answersCountLine, excerptOf } from "@/lib/assistant-tabs";
-
-const ACTIVE: { source: ""; status: "active"; q: string } = { source: "", status: "active", q: "" };
+import { answersCountLine, excerptOf, pickPolicyRow } from "@/lib/assistant-tabs";
 
 /** "What it knows" on Commerce › Shopper assistant: each policy, whether it is live, and the start of what it says; the count of answers in the knowledge base. */
 export function PoliciesCard() {
   const q = useKbPolicies();
-  const entries = useKbEntries(ACTIVE);
   const count = useKbEntryCount();
-  const text = new Map((entries.data?.entries ?? []).map((e) => [e.id, e.content] as const));
-  const said = (rows: PolicyRow[] | undefined): string | null => {
-    const id = rows?.find((r) => r.status === "active")?.activeEntryId;
-    return id && text.has(id) ? excerptOf(text.get(id) ?? "") : null;
-  };
   return (
     <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5">
       <div className="flex flex-wrap items-baseline gap-2">
@@ -40,7 +32,7 @@ export function PoliciesCard() {
             return (
               <li key={type} className="flex flex-col gap-px border-t py-2 text-sm first:border-t-0">
                 <b className="font-semibold">{policyLabel(type)}</b>
-                <span className="text-micro text-muted-foreground">{status === "live" ? (said(rows) ?? policyStatusLine(status)) : policyStatusLine(status)}</span>
+                {status === "live" ? <PolicyWords rows={rows} fallback={policyStatusLine(status)} /> : <span className="text-micro text-muted-foreground">{policyStatusLine(status)}</span>}
               </li>
             );
           })}
@@ -48,4 +40,12 @@ export function PoliciesCard() {
       )}
     </section>
   );
+}
+
+/** The start of what a live policy says: the active entry of its first active row (the every-market one first), read BY ID, so it never depends on the list's first page. */
+function PolicyWords({ rows, fallback }: { rows: PolicyRow[] | undefined; fallback: string }) {
+  const id = pickPolicyRow(rows)?.activeEntryId ?? null;
+  const entry = useKbEntry(id);
+  const words = entry.data?.entry.content;
+  return <span className="text-micro text-muted-foreground">{words ? excerptOf(words) : fallback}</span>;
 }

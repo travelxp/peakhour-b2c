@@ -59,6 +59,17 @@ export function useKbEntries(filter: EntryFilter) {
   });
 }
 
+/** GET /v1/kb/entries/:id: one entry by id (a policy's active words are read this way, never from the list's first page). Not asked while `id` is null. */
+export function useKbEntry(id: string | null) {
+  const { isAuthenticated, org, business } = useAuth();
+  return useQuery<{ entry: KbEntry }>({
+    queryKey: [ENTRIES_KEY, "one", org?._id ?? null, business?._id ?? null, id],
+    queryFn: () => api.get(`/v1/kb/entries/${id}`),
+    enabled: isAuthenticated && !!org?._id && !!id,
+    retry: false,
+  });
+}
+
 function useRefresh() {
   const qc = useQueryClient();
   return () => {
@@ -69,6 +80,8 @@ function useRefresh() {
     void qc.invalidateQueries({ queryKey: [FINDINGS_KEY] });
     // an answered question changes what Insights says is still open
     void qc.invalidateQueries({ queryKey: [INSIGHTS_KEY] });
+    // the Shopper assistant's "Left to confirm" list is made of the chats behind these requests
+    void qc.invalidateQueries({ queryKey: ["commerce-console", "left-to-confirm"] });
   };
 }
 

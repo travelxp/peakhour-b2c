@@ -18,8 +18,8 @@ export function tabFromParam(raw: string | null): AssistantTab | null {
   return LEGACY_TAB[raw] ?? null;
 }
 
-/** "46 answers in the knowledge base", "1 answer in the knowledge base". */
-export const answersCountLine = (n: number): string => `${n} ${n === 1 ? "answer" : "answers"} in the knowledge base`;
+/** "46 saved answers", "1 saved answer" (the tab itself is "Knowledge base"; the old name is retired in sentences). */
+export const answersCountLine = (n: number): string => `${n} saved ${n === 1 ? "answer" : "answers"}`;
 
 /** The start of an answer's words for a one-line summary: whitespace folded, cut at a word, "…" when cut. */
 export function excerptOf(text: string, max = 110): string {
@@ -28,6 +28,15 @@ export function excerptOf(text: string, max = 110): string {
   const cut = flat.slice(0, max);
   const at = cut.lastIndexOf(" ");
   return `${(at > max * 0.6 ? cut.slice(0, at) : cut).replace(/[\s,;:.-]+$/, "")}\u2026`;
+}
+
+/**
+ * The policy row whose words "What it knows" shows: the first ACTIVE row that names an active entry, preferring the row that applies to every market (no markets)
+ * over one for a few. Null when no row qualifies (the card then says only the policy's status).
+ */
+export function pickPolicyRow<R extends { status: string; markets: string[]; activeEntryId?: string | null }>(rows: readonly R[] | undefined): (R & { activeEntryId: string }) | null {
+  const live = (rows ?? []).filter((r): r is R & { activeEntryId: string } => r.status === "active" && typeof r.activeEntryId === "string" && r.activeEntryId !== "");
+  return live.find((r) => r.markets.length === 0) ?? live[0] ?? null;
 }
 
 export interface OnForShoppers {
@@ -46,7 +55,10 @@ export function onForShoppers(where: AssistantWhere | undefined): OnForShoppers 
   const store = where?.storeChat === true ? storeChatBadge(s) : null;
   const wa = whatsappBadge(s);
   if (store?.tone === "success" || wa.tone === "success") return { tone: "ok", text: "On for shoppers" };
-  // a channel that could not be read is not a verdict: nothing is claimed either way
+  // a channel that could not be read is not a verdict: nothing is claimed either way. WhatsApp's own state not read (`whatsappConnected` null), or any channel drawn as "Not checked" with none
+  // answering, says nothing: never "Not answering shoppers"
+  if (s.whatsappConnected === null) return null;
   if (s.blockUnread.store || s.blockUnread.whatsapp) return null;
+  if (wa.text === "Not checked" || store?.text === "Not checked") return null;
   return { tone: "high", text: "Not answering shoppers" };
 }

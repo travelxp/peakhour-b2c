@@ -10,7 +10,7 @@ const h = vi.hoisted(() => ({
   replace: vi.fn(),
   outcomesDays: [] as number[],
   suggestions: { data: { suggestions: [{}, {}, {}] } } as Record<string, unknown>,
-  requests: { data: { requests: [{ status: "open" }, { status: "open" }, { status: "answered" }] } } as Record<string, unknown>,
+  left: { data: { total: 11, toAnswer: 2, items: [] } } as Record<string, unknown>,
   count: { data: 46 } as Record<string, unknown>,
   outcomes: {} as Record<string, unknown>,
 }));
@@ -36,8 +36,9 @@ vi.mock("@/hooks/use-commerce-console", () => ({
     h.outcomesDays.push(days);
     return h.outcomes;
   },
+  useLeftToConfirm: () => h.left,
 }));
-vi.mock("@/hooks/use-kb-lists", () => ({ useKbSuggestions: () => h.suggestions, useKbRequests: () => h.requests, useKbEntryCount: () => h.count }));
+vi.mock("@/hooks/use-kb-lists", () => ({ useKbSuggestions: () => h.suggestions, useKbEntryCount: () => h.count }));
 
 const { AssistantPage } = await import("./assistant-page");
 
@@ -53,7 +54,7 @@ beforeEach(() => {
   h.replace.mockClear();
   h.outcomesDays = [];
   h.suggestions = { data: { suggestions: [{}, {}, {}] } };
-  h.requests = { data: { requests: [{ status: "open" }, { status: "open" }, { status: "answered" }] } };
+  h.left = { data: { total: 11, toAnswer: 2, items: [] } };
   h.count = { data: 46 };
   h.outcomes = { isPending: false, isError: false, data: { answered: fig(212), handedToTeam: fig(18), leftToConfirm: fig(11), window: { days: 30 } } };
   host = document.createElement("div");
@@ -70,7 +71,7 @@ afterEach(() => {
 describe("the Shopper assistant page", () => {
   it("has the five tabs, with the counts the design draws", () => {
     show();
-    expect(tabs()).toEqual(["Try it", "Answers 3 to approve", "Left to confirm 2", "Knowledge base 46", "Where it's on"]);
+    expect(tabs()).toEqual(["Try it", "Answers 3 to approve", "Left to confirm 11", "Knowledge base 46", "Where it's on"]);
   });
 
   it("reads the last 30 days and nothing else", () => {
@@ -106,8 +107,23 @@ describe("the Shopper assistant page", () => {
     expect(h.replace).toHaveBeenCalledWith("/dashboard/commerce/assistant?tab=confirm", { scroll: false });
   });
 
+  it("an old ?tab=questions address draws Left to confirm as the open tab on the first render", () => {
+    h.tab = "questions";
+    act(() => root.render(<AssistantPage />));
+    const on = host.querySelector("[data-slot='tabs-strip'] [aria-current='page'], [data-slot='tabs-strip'] [aria-selected='true']");
+    expect(on?.textContent).toContain("Left to confirm");
+    expect(stubs()).toEqual(["UnansweredTab"]);
+  });
+
+  it("the Left to confirm tab's number is the tile's number: one total", () => {
+    h.outcomes = { isPending: false, isError: false, data: { answered: fig(212), handedToTeam: fig(18), leftToConfirm: fig(11), window: { days: 30 } } };
+    show();
+    expect(tabs()).toContain("Left to confirm 11");
+    expect(host.textContent).toContain("11");
+  });
+
   it("a count that could not be read says so, and one not yet read says nothing", () => {
-    h.requests = { isError: true };
+    h.left = { isError: true };
     h.count = {};
     h.suggestions = {};
     show();

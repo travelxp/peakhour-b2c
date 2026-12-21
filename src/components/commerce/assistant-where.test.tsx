@@ -74,12 +74,25 @@ describe("AssistantWhereView", () => {
     expect(h).toContain("/dashboard/settings/whatsapp");
   });
 
-  it("Instagram messages say the team answers them today, with no switch that does nothing", () => {
-    const h = html(where(status()));
+  it("Instagram messages are drawn only when Instagram is connected, and say the team answers them, with no switch that does nothing", () => {
+    const h = html(where(status(), { instagramConnected: true }));
     expect(h).toContain("Instagram messages");
     expect(h).toContain("Your team answers these");
     expect(h).not.toContain('aria-label="Instagram messages"');
-    // a store with no theme still names it
-    expect(html(where(status(), { storeChat: false, platform: "woocommerce" }))).toContain("Instagram messages");
+    // a store with no theme still names it when Instagram is connected
+    expect(html(where(status(), { storeChat: false, platform: "woocommerce", instagramConnected: true }))).toContain("Instagram messages");
+  });
+
+  it.each([[false], [null], [undefined]])("draws no Instagram row when it is %s (not connected, not read, or an older api)", (v) => {
+    const h = html(where(status(), { instagramConnected: v as boolean | null | undefined }));
+    expect(h).not.toContain("Instagram messages");
+    expect(h).not.toContain("where-instagram");
+  });
+
+  it("names the WhatsApp number and its last health check when the api sent them", () => {
+    const h = html(where(status(), { whatsappNumber: { maskedNumber: "\u2022\u2022\u2022\u20223210", checkedAt: "2026-12-21T10:50:00Z" } }));
+    expect(h).toContain("Answers from \u2022\u2022\u2022\u20223210");
+    expect(h).toContain("health checked");
+    expect(html(where(status(), { whatsappNumber: null }))).not.toContain("where-whatsapp-number");
   });
 });

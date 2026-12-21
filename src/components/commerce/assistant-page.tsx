@@ -7,12 +7,12 @@ import { CommerceGate } from "@/components/commerce/commerce-states";
 import { CommerceAssistantPreview } from "@/components/commerce/assistant-preview";
 import { Tile, TileGrid } from "@/components/console/tile";
 import { TabsStrip, activeTabKey, type TabItem } from "@/components/console/tabs-strip";
-import { useAssistantOutcomes } from "@/hooks/use-commerce-console";
+import { useAssistantOutcomes, useLeftToConfirm } from "@/hooks/use-commerce-console";
 import { outcomeDelta, type OutcomeFigure } from "@/lib/api/commerce-console";
 import { OUTCOME_LABELS, OUTCOME_SOURCE, ASSISTANT_CHATS_HREF, ASSISTANT_HANDED_HREF, ASSISTANT_CONFIRM_HREF } from "@/lib/assistant-outcomes";
 import { tabFromParam } from "@/lib/assistant-tabs";
 import { COMMERCE_WINDOW_DAYS } from "@/lib/commerce-window";
-import { useKbEntryCount, useKbRequests, useKbSuggestions } from "@/hooks/use-kb-lists";
+import { useKbEntryCount, useKbSuggestions } from "@/hooks/use-kb-lists";
 
 // The "What it knows" panel needs its own queries, so it loads after the page paints.
 const PoliciesCard = dynamic(() => import("@/components/commerce/policies-card").then((m) => m.PoliciesCard), { ssr: false });
@@ -43,7 +43,7 @@ function AssistantBody() {
   const params = useSearchParams();
   const router = useRouter();
   const suggestions = useKbSuggestions();
-  const requests = useKbRequests();
+  const left = useLeftToConfirm();
   const answers = useKbEntryCount();
   const outcomes = useAssistantOutcomes(COMMERCE_WINDOW_DAYS);
   const raw = params?.get("tab") ?? null;
@@ -64,12 +64,12 @@ function AssistantBody() {
     return <Tile {...base} value={String(f.value)} delta={outcomeDelta(f, VS)} source={`${definition} · ${WINDOW_WORDS}`} />;
   };
   const toApprove = suggestions.data?.suggestions.length;
-  const open = requests.data ? requests.data.requests.filter((r) => r.status === "open").length : undefined;
+  // the tab's number is the tile's: both are the total of the one list
 
   const tabs: TabItem[] = [
     { key: "try", label: "Try it" },
     { key: "answers", label: "Answers", count: toApprove === undefined ? (suggestions.isError ? "?" : undefined) : toApprove > 0 ? `${toApprove} to approve` : undefined },
-    { key: "confirm", label: "Left to confirm", count: open === undefined ? (requests.isError ? "?" : undefined) : open },
+    { key: "confirm", label: "Left to confirm", count: left.data === undefined ? (left.isError ? "?" : undefined) : left.data.total },
     { key: "knowledge", label: "Knowledge base", count: answers.data === undefined ? (answers.isError ? "?" : undefined) : answers.data },
     { key: "where", label: "Where it's on" },
   ];
@@ -77,7 +77,7 @@ function AssistantBody() {
 
   return (
     <>
-      <TabsStrip tabs={tabs} pinnedTitle="Shopper assistant" label="Shopper assistant sections" />
+      <TabsStrip tabs={tabs} activeKey={active} pinnedTitle="Shopper assistant" label="Shopper assistant sections" />
       <TileGrid>
         {figure(outcomes.data?.answered, OUTCOME_LABELS.answered, OUTCOME_SOURCE.answered, ASSISTANT_CHATS_HREF)}
         {figure(outcomes.data?.handedToTeam, OUTCOME_LABELS.handedToTeam, OUTCOME_SOURCE.handedToTeam, ASSISTANT_HANDED_HREF)}

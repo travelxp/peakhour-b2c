@@ -11,13 +11,13 @@ import ts from "typescript";
  *
  * Read from the TypeScript AST (string, template and JSX text pieces), same
  * as type-floor.test.ts, so a comment that explains the rule is not mistaken
- * for a use of it. Scope: src/app/(site)/dashboard and src/components.
+ * for a use of it. Scope: src/app/(site)/dashboard, src/components and src/lib (the words a lib helper hands to a screen).
  * Route paths, import specifiers, identifiers and analytics keys never match:
  * path-like and hyphenated tokens are dropped before matching, and a string
  * that is a single lowercase word (a key) is skipped.
  */
 const ROOT = resolve(__dirname, "..", "..");
-const SCOPES = [join(ROOT, "src", "app", "(site)", "dashboard"), join(ROOT, "src", "components")];
+const SCOPES = [join(ROOT, "src", "app", "(site)", "dashboard"), join(ROOT, "src", "components"), join(ROOT, "src", "lib")];
 
 /** Retired name -> pattern. The common words are case-sensitive Title Case so
  *  "task" or a lower-case "insights" in ordinary prose is not flagged. */
@@ -60,6 +60,10 @@ export const ALLOWED: Record<string, { names: string[]; why: string }> = {
     names: ["Knowledge base"],
     why: "the owner-approved Shopper assistant design (2026-12-21) names its fourth tab \"Knowledge base\": the tab inside the page, not a sidebar destination",
   },
+  "src/lib/api/commerce-judgeme.ts": { names: ["Integrations"], why: "Judge.me's own menu path (Settings, then Integrations), named in the words that tell a merchant where to find the token" },
+  "src/lib/content-ledger.ts": { names: ["Ledger"], why: "the content ledger's own sentence about how far back it reaches: a different feature from the Results page" },
+  "src/lib/inbox-desk.ts": { names: ["Insights"], why: "Inbox insights topics, not the Reports pillar" },
+  "src/lib/pricing.ts": { names: ["Insights"], why: "\"Content Insights\" is a plan feature's own name" },
   "src/app/(site)/dashboard/content/plan/sources/components/insights-panel.tsx": {
     names: ["Insights"],
     why: "the same sources Insights tab",
@@ -117,10 +121,12 @@ describe("retired destination names", () => {
     expect(retiredIn("a task finished")).toEqual([]);
   });
 
-  it("no merchant-visible string in the dashboard or components uses a retired name", () => {
+  it("no merchant-visible string in the dashboard, components or lib uses a retired name", () => {
     const hits: string[] = [];
     for (const file of SCOPES.flatMap(sourceFiles)) {
       const rel = relative(ROOT, file).replace(/\\/g, "/");
+      // nav-copy.ts is where the retired names are DEFINED (the table this test matches against), so it cannot also be scanned
+      if (rel === "src/lib/nav-copy.ts") continue;
       const allowed = ALLOWED[rel]?.names ?? [];
       for (const t of texts(file, readFileSync(file, "utf8"))) {
         for (const name of retiredIn(t)) {

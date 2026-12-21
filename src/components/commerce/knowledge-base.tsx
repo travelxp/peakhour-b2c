@@ -22,21 +22,25 @@ import {
   useKbEntries,
   useKbEntryAction,
   useKbFindings,
-  useKbRequests,
   useKbSuggestions,
   useSaveSuggestion,
   useUpdateKbEntry,
   type EntryFilter,
 } from "@/hooks/use-knowledge-base";
 import { useCommerceStores } from "@/hooks/use-commerce-stores";
+import { useLeftToConfirm } from "@/hooks/use-commerce-console";
+import type { LeftToConfirmItem } from "@/lib/api/commerce-console";
 import {
   APPROVED_LINE,
   EMPTY_FORM,
+  HAND_OVER_HELP,
   KB_CHANNELS,
   KB_CONTENT_MAX,
   KB_TITLE_MAX,
   askedLine,
   answerToPayload,
+  chatAskedLine,
+  leftToConfirmLine,
   approveState,
   basedOnLine,
   channelLabel,
@@ -109,9 +113,12 @@ export function KnowledgeBaseTab() {
 /** Content > Plan turns a question asked this many times in a week into an idea (the api's `QUESTION_SIGNAL_MIN`, said here in words). */
 export const PLAN_IDEAS_LINE = "Questions asked again and again also reach Content \u203a Plan as ideas, so you can answer them in a post.";
 
-/** The "Left to confirm" tab: what shoppers asked that the assistant told them it would check. Adding an answer writes an entry it uses from then on. */
+/**
+ * The "Left to confirm" tab: the chats the assistant told shoppers it would check, the SAME list the tile above counts (`GET /commerce/assistant/left-to-confirm`), so the tile's number and the
+ * tab's are one. Each chat still to answer has "Add an answer" and "Not now"; one answered or set aside stays in the list, marked, because the tile still counts it.
+ */
 export function UnansweredTab() {
-  const { data, isLoading, isError, refetch } = useKbRequests();
+  const { data, isLoading, isError, refetch } = useLeftToConfirm();
   if (isLoading) return <Skeleton className="h-24 w-full" />;
   if (isError) {
     return (
@@ -122,8 +129,7 @@ export function UnansweredTab() {
     );
   }
   if (!data) return null;
-  const open = data.requests.filter((r) => r.status === "open");
-  if (open.length === 0) {
+  if (data.total === 0) {
     return (
       <div className="space-y-2">
         <p data-kb-questions className="flex flex-wrap items-center gap-2 text-sm">
@@ -137,15 +143,85 @@ export function UnansweredTab() {
   return (
     <section aria-label="Left to confirm" className="space-y-3">
       <p data-kb-questions className="text-sm text-muted-foreground">
-        The assistant told these shoppers it would check. Add an answer so it can give it next time.
+        {leftToConfirmLine(data)} Add an answer so it can give it next time.
       </p>
       <PlanIdeasLine />
       <ul className="space-y-3">
-        {open.map((r) => (
-          <QuestionCard key={r.id} request={r} answerLabel="Add an answer" dismissLabel="Not now" />
+        {data.items.map((c) => (
+          <ChatCard key={c.threadId} chat={c} />
         ))}
       </ul>
     </section>
+  );
+}
+
+/** One chat the assistant said it would check. A chat that raised a knowledge request is answered or set aside through it; one that raised none is answered by adding an entry titled by its question. */
+function ChatCard({ chat }: { chat: LeftToConfirmItem }) {
+  const [answer, setAnswer] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [aside, setAside] = useState(false);
+  const answerMut = useAnswerKbRequest();
+  const createMut = useCreateKbEntry();
+  const dismissMut = useDismissKbRequest();
+  const busy = answerMut.isPending || createMut.isPending || dismissMut.isPending;
+  const question = chat.question ?? "A question the assistant said it would check";
+
+  if (chat.state !== "open" || aside) {
+    return (
+      <li>
+        <Card>
+          <CardContent className="space-y-1 p-4">
+            <p className="font-medium">{question}</p>
+            <p className="text-xs text-muted-foreground">{chat.state === "answered" ? "Answered. Your assistant uses it from now on." : "Set aside for now."}</p>
+          </CardContent>
+        </Card>
+      </li>
+    );
+  }
+
+  const submit = () => {
+    const p = answerToPayload(answer);
+    if (!p.ok) return setError(p.error);
+    setError(null);
+    const done = { onSuccess: () => toast.success("Saved - your assistant will use this answer."), onError: (e: unknown) => setError(kbErrorMessage(e)) };
+    if (chat.requestId) answerMut.mutate({ id: chat.requestId, content: p.payload.content }, done);
+    else createMut.mutate({ title: question.slice(0, KB_TITLE_MAX), content: p.payload.content, tags: [], channels: [], handOver: false }, done);
+  };
+
+  return (
+    <li>
+      <Card>
+        <CardContent className="space-y-3 p-4">
+          <div>
+            <p className="font-medium">{question}</p>
+            <p className="text-xs text-muted-foreground">{chatAskedLine(chat.askedAt)}</p>
+          </div>
+          <Textarea
+            aria-label={`Your answer to: ${question}`}
+            value={answer}
+            maxLength={KB_CONTENT_MAX}
+            onChange={(e) => setAnswer(e.target.value)}
+            placeholder="Write the answer your assistant should give"
+            rows={3}
+          />
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          <div className="flex gap-2">
+            <Button size="sm" onClick={submit} disabled={busy}>
+              {(answerMut.isPending || createMut.isPending) && <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />}
+              Add an answer
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => (chat.requestId ? dismissMut.mutate(chat.requestId, { onError: (e) => setError(kbErrorMessage(e)) }) : setAside(true))}
+            >
+              Not now
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+    </li>
   );
 }
 
@@ -349,6 +425,7 @@ function SuggestionCard({ suggestion, now, onApproved, onFailed }: { suggestion:
           <p className="text-xs text-muted-foreground">
             {suggestionAskedLine(suggestion, now)}
             {seasonalLine ? ` · ${seasonalLine}` : ""}
+            {suggestion.handOver === true ? " · Hands the conversation to your team" : ""}
           </p>
           {stale && (
             <p role="status" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
@@ -705,6 +782,7 @@ function EntryCard({ entry, onEdit }: { entry: KbEntry; onEdit: () => void }) {
             <p className="font-medium">{entry.title}</p>
             <Badge variant="outline">{sourceLabel(entry)}</Badge>
             <Badge variant="secondary">{channelsLine(entry.channels)}</Badge>
+            {entry.handOver === true && <Badge variant="secondary" data-kb-hand-over>Hands to your team</Badge>}
             {entry.status === "archived" && <Badge variant="outline">Archived</Badge>}
             {expired && <Badge variant="outline">{expiredLine(entry)}</Badge>}
             {!expired && usedUntil && <Badge variant="secondary">{usedUntil}</Badge>}
@@ -771,6 +849,13 @@ function EntryEditor({ entry, onDone }: { entry: KbEntry | null; onDone: () => v
         <label className="block space-y-1 text-sm">
           <span className="font-medium">Tags (optional, comma separated)</span>
           <Input value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} placeholder="delivery, shipping" />
+        </label>
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-1" checked={form.handOver} onChange={(e) => setForm({ ...form, handOver: e.target.checked })} />
+          <span>
+            <span className="font-medium">Hand to my team</span>
+            <span className="block text-xs text-muted-foreground">{HAND_OVER_HELP}</span>
+          </span>
         </label>
         <fieldset className="space-y-1 text-sm">
           <legend className="font-medium">Applies to</legend>
