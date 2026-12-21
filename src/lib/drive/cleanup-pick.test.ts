@@ -105,6 +105,5 @@ describe("Clean up: choosing single files", () => {
     expect(fileWhere({ copyOf: null })).toBe("Not used anywhere");
     expect(fileWhere({ copyOf: { name: "Gold tin" } })).toBe("Not used anywhere. A copy of Gold tin, which we keep.");
     expect(fileWhere({ copyOf: { name: null } })).toContain("A copy of another file");
-    expect(fileWhere({ copyOf: null, keptGone: true })).toBe("Not used anywhere. The kept copy is in the Trash.");
   });
 });

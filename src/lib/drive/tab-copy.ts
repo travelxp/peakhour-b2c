@@ -41,8 +41,7 @@ export function cleanupRow(kind: CleanupKind, count: number): { title: string; w
 }
 
 /** The "where used" line of a file in a group. Everything listed is used nowhere, so say that; a copy also says which file is kept. */
-export function fileWhere(f: { copyOf: { name: string | null } | null; keptGone?: boolean }): string {
-  if (f.keptGone) return "Not used anywhere. The kept copy is in the Trash.";
+export function fileWhere(f: { copyOf: { name: string | null } | null}): string {
   if (f.copyOf) return f.copyOf.name ? `Not used anywhere. A copy of ${f.copyOf.name}, which we keep.` : "Not used anywhere. A copy of another file, which we keep.";
   return "Not used anywhere";
 }

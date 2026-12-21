@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { FileText, Film, Image as ImageIcon } from "lucide-react";
 import Link from "next/link";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -61,19 +61,6 @@ export function useCleanup() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs on a fresh summary only, not on every tick of a box
   }, [q.dataUpdatedAt, q.isFetching]);
 
-  // A copy whose kept file is in the Trash starts turned off, once: if the person turns it on, a later page does not turn it off again.
-  const seeded = useRef(new Set<string>());
-  const seedOff = useCallback((kind: CleanupKind, files: ReadonlyArray<Pick<CleanupFile, "id" | "sizeBytes" | "keptGone">>) => {
-    const fresh = files.filter((f) => f.keptGone && !seeded.current.has(f.id));
-    if (fresh.length === 0) return;
-    for (const f of fresh) seeded.current.add(f.id);
-    setUnticked((prev) => {
-      const next = new Map(prev);
-      for (const f of fresh) if (!next.has(f.id)) next.set(f.id, { kind, bytes: f.sizeBytes });
-      return next;
-    });
-  }, []);
-
   const move = useMutation({
     mutationFn: async () => {
       const kinds = [...chosen].filter((k) => groups.find((g) => g.kind === k)?.trashable);
@@ -101,7 +88,6 @@ export function useCleanup() {
     totals,
     capped: q.data?.capped ?? false,
     unticked,
-    seedOff,
     toggle: (k: CleanupKind) => {
       const turningOn = off.has(k) || !groups.find((g) => g.kind === k)?.count || cleanupTotals(groups, new Set([k]), unticked).count === 0;
       setOff((prev) => {
@@ -141,7 +127,6 @@ export function CleanupPanel({
   onToggle,
   unticked = NO_FILES_OFF,
   onToggleFile,
-  onSeedOff,
 }: {
   groups: CleanupGroup[];
   capped: boolean;
@@ -155,8 +140,6 @@ export function CleanupPanel({
   /** Files turned off inside a group, and the handler that turns one off or on. Without a handler the rows show no file list. */
   unticked?: ReadonlyMap<string, UntickedFile>;
   onToggleFile?: (kind: CleanupKind, f: CleanupFile) => void;
-  /** Called with each page of a group's files once it is read, so copies whose kept file is in the Trash can start turned off. */
-  onSeedOff?: (kind: CleanupKind, files: ReadonlyArray<CleanupFile>) => void;
 }) {
   const rows = ORDER.map((k) => groups.find((g) => g.kind === k)).filter((g): g is CleanupGroup => !!g && g.count > 0);
   const big = groups.find((g) => g.kind === BIG && g.count > 0);
@@ -206,7 +189,7 @@ export function CleanupPanel({
             </div>
             <ul>
               {rows.map((g) => (
-                <GroupRow key={g.kind} g={g} chosen={chosen} unticked={unticked} canEdit={canEdit} moving={moving} onToggle={onToggle} onToggleFile={onToggleFile} onSeedOff={onSeedOff} />
+                <GroupRow key={g.kind} g={g} chosen={chosen} unticked={unticked} canEdit={canEdit} moving={moving} onToggle={onToggle} onToggleFile={onToggleFile} />
               ))}
             </ul>
           </section>
@@ -247,7 +230,6 @@ function GroupRow({
   moving,
   onToggle,
   onToggleFile,
-  onSeedOff,
 }: {
   g: CleanupGroup;
   chosen: ReadonlySet<CleanupKind>;
@@ -256,7 +238,6 @@ function GroupRow({
   moving: boolean;
   onToggle: (kind: CleanupKind) => void;
   onToggleFile?: (kind: CleanupKind, f: CleanupFile) => void;
-  onSeedOff?: (kind: CleanupKind, files: ReadonlyArray<CleanupFile>) => void;
 }) {
   const [open, setOpen] = useState(false);
   const copy = cleanupRow(g.kind, g.count);
@@ -284,7 +265,7 @@ function GroupRow({
         )}
       </div>
       {open && onToggleFile && (
-        <GroupFiles id={`${id}-files`} kind={g.kind} title={copy.title} groupOn={groupOn} unticked={unticked} canEdit={canEdit} moving={moving} onToggleFile={onToggleFile} onSeedOff={onSeedOff} />
+        <GroupFiles id={`${id}-files`} kind={g.kind} title={copy.title} groupOn={groupOn} unticked={unticked} canEdit={canEdit} moving={moving} onToggleFile={onToggleFile} />
       )}
     </li>
   );
@@ -306,7 +287,6 @@ function GroupFiles({
   canEdit,
   moving,
   onToggleFile,
-  onSeedOff,
 }: {
   id: string;
   kind: CleanupKind;
@@ -316,7 +296,6 @@ function GroupFiles({
   canEdit: boolean;
   moving: boolean;
   onToggleFile: (kind: CleanupKind, f: CleanupFile) => void;
-  onSeedOff?: (kind: CleanupKind, files: ReadonlyArray<CleanupFile>) => void;
 }) {
   const q = useInfiniteQuery({
     queryKey: ["drive", "cleanup", "files", kind],
@@ -326,9 +305,6 @@ function GroupFiles({
     staleTime: 120_000,
   });
   const files = useMemo(() => q.data?.pages.flatMap((p) => p.files) ?? [], [q.data]);
-  useEffect(() => {
-    if (files.length > 0) onSeedOff?.(kind, files);
-  }, [files, kind, onSeedOff]);
   return (
     <div id={id} role="region" aria-label={`Files in ${title}`} className="border-t bg-muted/30 px-4 py-3">
       {q.isPending ? (
@@ -441,7 +417,7 @@ export function CleanupView({ c, canEdit }: { c: CleanupController; canEdit: boo
   if (q.isError) return <ErrorState what="Clean up" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
   return (
     <>
-      <CleanupPanel groups={c.groups} capped={c.capped} chosen={c.chosen} canEdit={canEdit} moving={c.move.isPending} result={c.result} usage={usage.data ?? null} onToggle={c.toggle} unticked={c.unticked} onToggleFile={c.toggleFile} onSeedOff={c.seedOff} />
+      <CleanupPanel groups={c.groups} capped={c.capped} chosen={c.chosen} canEdit={canEdit} moving={c.move.isPending} result={c.result} usage={usage.data ?? null} onToggle={c.toggle} unticked={c.unticked} onToggleFile={c.toggleFile} />
       {c.move.isError && (
         <div className="mt-3">
           <Button type="button" variant="outline" size="sm" onClick={() => c.setConfirmOpen(true)}>
