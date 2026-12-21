@@ -144,7 +144,7 @@ export function placedWords(iso: string | null, now: Date = new Date()): string 
   if (Number.isNaN(d.getTime())) return "-";
   const day = (x: Date) => Date.UTC(x.getFullYear(), x.getMonth(), x.getDate());
   const gap = Math.round((day(now) - day(d)) / 86_400_000);
-  if (gap === 0) return `today ${d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })}`;
+  if (gap === 0) return `today ${d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}`;
   if (gap === 1) return "yesterday";
   return d.toLocaleDateString([], { day: "numeric", month: "short" });
 }

@@ -6,6 +6,7 @@ import type { CodOrderRow, CodOrdersPage } from "@/lib/api/commerce-cod-orders";
 
 const h = vi.hoisted(() => ({
   params: new URLSearchParams(),
+  zone: "UTC",
   askedDays: [] as unknown[],
   access: { known: true, canDecide: true, canAct: true },
   page: {} as { data?: unknown; isPending?: boolean; isError?: boolean; error?: unknown; refetch: () => void },
@@ -22,6 +23,7 @@ vi.mock("@/hooks/use-can-decide-prices", () => ({ useCommerceAccess: () => h.acc
 vi.mock("@/components/commerce/commerce-states", () => ({ CommerceGate: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock("@/components/commerce/store-required", () => ({ StoreRequired: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => h.params }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ user: { preferences: { timezone: h.zone } } }) }));
 vi.mock("@/hooks/use-commerce-cod-orders", () => ({
   useCodOrdersPage: (win: unknown) => { h.askedDays.push(win); return h.page; },
   useCodOnHold: () => h.onHold,
@@ -57,6 +59,7 @@ beforeEach(() => {
   h.writes = { data: { state: "on", message: null, rtoCostPerParcel: 90, currency: "INR", askToConfirm: true, holdRisky: true, offerPayOnline: false, payOnlinePct: 10 }, refetch: vi.fn() };
   h.askedDays = [];
   h.params = new URLSearchParams();
+  h.zone = "UTC";
   h.action.mutate = vi.fn();
   h.link.mutate = vi.fn();
   h.save.mutate = vi.fn();
@@ -154,7 +157,7 @@ describe("Commerce > Orders (cash on delivery)", () => {
     expect(h.action.mutate).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain("This can't be undone");
     act(() => (document.body.querySelector('[role="alertdialog"]') ? [...document.body.querySelectorAll('[role="alertdialog"] button')].find((b) => b.textContent === "Cancel order")! : btn("Cancel order…")!).dispatchEvent(new MouseEvent("click", { bubbles: true })));
-    expect(h.action.mutate).toHaveBeenCalledWith({ id: "o1" }, expect.anything());
+    expect(h.action.mutate).toHaveBeenCalledWith({ id: "o1", notifyCustomer: false }, expect.anything());
   });
 
   it("a member (not owner or admin) sees the money buttons off and the reason, and the settings form locked", () => {
@@ -190,6 +193,7 @@ describe("Commerce > Orders (cash on delivery)", () => {
   });
   it("a custom window asks the api for the two dates, not a number of days, and the tiles say the dates", () => {
     h.params = new URLSearchParams("window=custom&from=2026-12-01&to=2026-12-10");
+    h.page = { data: page({ report: { days: 10, received: 40, allOrders: 100, confirmed: 25, cancelled: { total: 4, afterDecline: 3 }, prepaid: { orders: 6 } } }), refetch: vi.fn() };
     show();
     expect(h.askedDays).toContainEqual({ from: "2026-12-01", to: "2026-12-10" });
     expect(container.textContent).toContain("2026-12-01 to 2026-12-10");
@@ -231,6 +235,58 @@ describe("Commerce > Orders (cash on delivery)", () => {
     expect(btn("Release hold")).toBeTruthy();
     expect(btn("Cancel order…")).toBeTruthy();
   });
+  it("a window change keeps the settings form and what was typed in it (the previous page stays on screen)", () => {
+    show();
+    const input = () => container.querySelector("#cod-cost") as HTMLInputElement;
+    act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input(), "77"); input().dispatchEvent(new Event("input", { bubbles: true })); });
+    h.params = new URLSearchParams("window=90d");
+    show();
+    expect(input().value).toBe("77");
+    expect(h.askedDays).toContain(90);
+  });
+  it("a custom range the api refuses is said in the tiles only: the rest of the page stays", () => {
+    h.params = new URLSearchParams("window=custom&from=2026-12-01&to=2026-12-10");
+    show();
+    h.page = { isError: true, error: new Error("from not in the future"), refetch: vi.fn() };
+    show();
+    const t = container.textContent ?? "";
+    expect(t).toContain("That range couldn't be read: from not in the future");
+    expect(t).toContain("On hold");
+    expect(t).toContain("Cash-on-delivery settings");
+    expect(t).not.toContain("Try again");
+  });
+  it("when the api read fewer days than asked, the caption says what it read", () => {
+    h.params = new URLSearchParams("window=custom&from=2026-12-01&to=2026-12-10");
+    h.page = { data: page({ report: { days: 7, received: 40, allOrders: 100, confirmed: 25, cancelled: { total: 4, afterDecline: 3 }, prepaid: { orders: 6 } } }), refetch: vi.fn() };
+    show();
+    expect(container.textContent).toContain("last 7 days");
+    expect(container.textContent).not.toContain("2026-12-01 to 2026-12-10");
+  });
+  it("the prepaid tile has no 'after the pay-online link' line when the store measures none", () => {
+    h.page = { data: page({ report: { days: 30, received: 40, allOrders: 100, confirmed: 25, cancelled: { total: 4, afterDecline: 3 }, prepaid: null } }), refetch: vi.fn() };
+    show();
+    expect(container.textContent).toContain("Not measured for this store");
+    expect(container.textContent).not.toContain("after the pay-online link");
+  });
+  it("Recent shows the hold reason of a held row; On hold shows each row's status and placed date", () => {
+    h.onHold = { data: { connected: true, rows: [row({ id: "oh", label: "#1111", status: { kind: "waiting", worthChecking: null }, holdWhy: "Waiting", placedAt: new Date().toISOString() })], atLeast: false }, refetch: vi.fn() };
+    h.tables = { all: { data: pages([row({ id: "o7", label: "#1077", holdNote: { state: "held", why: "Held until the shopper answers" } }), row({ id: "o6", label: "#1076", holdNote: { state: "released", why: "Hold released" } })]), refetch: vi.fn() } };
+    show();
+    const hold = container.querySelector('[aria-label="On hold"]')!.textContent ?? "";
+    expect(hold).toContain("Waiting for a reply");
+    expect(hold).toContain("today");
+    const recent = container.querySelector('[aria-label="Recent cash-on-delivery orders"]')!.textContent ?? "";
+    expect(recent).toContain("Held until the shopper answers");
+    expect(recent).not.toContain("Hold released");
+  });
+  it("a custom range's `to` stops at today in the person's zone (Kiritimati is a day ahead of UTC)", () => {
+    h.zone = "Pacific/Kiritimati";
+    h.params = new URLSearchParams("window=custom&from=2026-12-01&to=2999-01-01");
+    show();
+    const asked = h.askedDays.at(-1) as { from: string; to: string };
+    expect(asked.from).toBe("2026-12-01");
+    expect(asked.to <= new Date(Date.now() + 86_400_000 * 1.5).toISOString().slice(0, 10)).toBe(true);
+  });
   it("product names show on a held order and in the recent table", () => {
     h.onHold = { data: { connected: true, rows: [row({ items: "Linen shirt +2 more" })], atLeast: false }, refetch: vi.fn() };
     h.tables = { ...h.tables, all: { data: pages([row({ id: "o2", label: "#1043", items: "Tote bag" })]), refetch: vi.fn() } };
@@ -250,11 +306,24 @@ describe("Commerce > Orders (cash on delivery)", () => {
     act(() => btn("Cancel order…")!.click());
     expect(document.body.textContent).not.toContain("refunded");
   });
-  it("Cancel is offered on a held order that is only waiting for a reply, and says the shopper isn't messaged", () => {
+  it("Cancel has the Inbox's Email-the-customer choice: off by default (nobody told), ticked says Shopify emails and sends notifyCustomer", () => {
+    show();
+    act(() => btn("Cancel order…")!.click());
+    const box = document.body.querySelector('[role="alertdialog"] input[type="checkbox"]') as HTMLInputElement;
+    expect(box).toBeTruthy();
+    expect(box.checked).toBe(false);
+    expect(document.body.textContent).toContain("Email the customer that it was cancelled");
+    expect(document.body.textContent).toContain("The customer is not emailed");
+    act(() => box.click());
+    expect(document.body.textContent).toContain("Shopify emails the customer that the order was cancelled");
+    act(() => [...document.body.querySelectorAll('[role="alertdialog"] button')].find((b) => b.textContent === "Cancel order")!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    expect(h.action.mutate).toHaveBeenCalledWith({ id: "o1", notifyCustomer: true }, expect.anything());
+  });
+  it("Cancel is offered on a held order that is only waiting for a reply, and says the customer is not emailed unless ticked", () => {
     h.onHold = { data: { connected: true, rows: [row({ status: { kind: "waiting", worthChecking: null }, holdWhy: "Waiting for the shopper to confirm" })], atLeast: false }, refetch: vi.fn() };
     show();
     act(() => btn("Cancel order…")!.click());
-    expect(document.body.textContent).toContain("isn't messaged");
+    expect(document.body.textContent).toContain("is not emailed");
   });
 
   it("the tiles say their figures: share of all orders, share confirmed, and the money that came in online", () => {

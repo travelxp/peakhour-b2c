@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { WindowPicker } from "@/components/console/window-picker";
+import { OrdersWindowPicker } from "@/components/commerce/orders-window-picker";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { CodOrdersPage } from "@/components/commerce/cod-orders-page";
 import { WhenStore } from "@/components/commerce/store-required";
@@ -18,7 +18,7 @@ export default function Page() {
       <PageHeader
         title="Orders"
         description="Cash-on-delivery orders Peakhour confirms with the shopper on WhatsApp before you ship. The same orders and settings as the Shopify app."
-        actions={<WhenStore><Suspense fallback={null}><WindowPicker compare={false} noFuture /></Suspense></WhenStore>}
+        actions={<WhenStore><Suspense fallback={null}><OrdersWindowPicker /></Suspense></WhenStore>}
       />
       <Suspense fallback={null}>
         <CodOrdersPage />

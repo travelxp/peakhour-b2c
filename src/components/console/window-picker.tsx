@@ -3,6 +3,7 @@
 import * as React from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
+import { dayInZone } from "@/lib/orders-window";
 import { DEFAULT_WINDOW, WINDOW_PRESETS, resolveWindow, windowParams, type ConsoleWindow, type WindowKey } from "./window";
 
 /**
@@ -33,12 +34,12 @@ const SEG_ON = "bg-primary text-primary-foreground";
 /**
  * `7d | 28d | 90d | Custom` plus the compare switch ("vs prior 28 days" / "Off"), both kept in the URL. Put it in the PageHeader `actions`
  * of every results or home page. A block that cannot follow the window must say its own window in its source line.
- * Custom shows two date inputs. `compare={false}` hides the compare switch for a page that has no prior window; `custom={false}` hides Custom for a page whose api reads only the presets; `noFuture` stops the custom dates at today. Example: `<PageHeader title="Results" actions={<WindowPicker />} />`
+ * Custom shows two date inputs. `compare={false}` hides the compare switch for a page that has no prior window; `custom={false}` hides Custom for a page whose api reads only the presets; `noFuture` stops the custom dates at today in `timeZone` (UTC when none). Example: `<PageHeader title="Results" actions={<WindowPicker />} />`
  */
-export function WindowPicker({ className, compare = true, custom = true, noFuture = false }: { className?: string; compare?: boolean; custom?: boolean; noFuture?: boolean }) {
+export function WindowPicker({ className, compare = true, custom = true, noFuture = false, timeZone = null }: { className?: string; compare?: boolean; custom?: boolean; noFuture?: boolean; timeZone?: string | null }) {
   const w = useWindow();
   // `noFuture`: a page whose data cannot exist after today (orders) stops both dates at today, and a typed later date is clamped to it
-  const today = new Date().toISOString().slice(0, 10);
+  const today = dayInZone(new Date(), timeZone);
   const cap = (d: string) => (noFuture && d > today ? today : d);
   const choose = (k: WindowKey) => w.set(k === "custom" ? { window: "custom", from: w.from, to: w.to } : { window: k });
   return (

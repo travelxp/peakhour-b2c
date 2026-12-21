@@ -1,6 +1,6 @@
 "use client";
 
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
@@ -23,8 +23,14 @@ function useScope() {
 /** The page's first paint; `win` is the report's window (the picker's days, or a custom from/to). */
 export function useCodOrdersPage(win: number | { from: string; to: string }) {
   const { store, enabled, base } = useScope();
-  return useQuery<CodOrdersPage>({ queryKey: [...base, "page", typeof win === "number" ? win : `${win.from}..${win.to}`], queryFn: () => api.get<CodOrdersPage>(store.path(codOrdersPaths.page(win))), enabled, staleTime: 30_000, retry: false });
+  return useQuery<CodOrdersPage>({ queryKey: [...base, "page", typeof win === "number" ? win : `${win.from}..${win.to}`], queryFn: () => api.get<CodOrdersPage>(store.path(codOrdersPaths.page(win))), enabled, ...COD_ORDERS_PAGE_OPTIONS });
 }
+
+/**
+ * ★THE PREVIOUS WINDOW'S PAGE STAYS ON SCREEN WHILE THE NEXT ONE LOADS (`keepPreviousData`), so a window change redraws the tiles and nothing else: the settings form (and what was typed in it), the pay-online
+ * links made this visit, On hold and Recent all stay mounted. Exported for the test that holds it.
+ */
+export const COD_ORDERS_PAGE_OPTIONS = { staleTime: 30_000, retry: false, placeholderData: keepPreviousData } as const;
 
 export function useCodOnHold(enabled = true) {
   const { store, enabled: on, base } = useScope();
@@ -65,8 +71,9 @@ const failedWords = (e: Error) => e.message || "We couldn't do that just now. No
 export function useCodOrderAction(kind: "releaseHold" | "cancel") {
   const store = useActiveStore();
   const refresh = useRefresh();
-  return useMutation<CodWriteAnswer, Error, { id: string }>({
-    mutationFn: ({ id }) => api.post<CodWriteAnswer>(store.path(kind === "cancel" ? codOrdersPaths.cancel(id) : codOrdersPaths.releaseHold(id))),
+  return useMutation<CodWriteAnswer, Error, { id: string; notifyCustomer?: boolean }>({
+    // `notifyCustomer` is the cancel's "Email the shopper" tick (Shopify sends the email); nothing is sent unless it is true
+    mutationFn: ({ id, notifyCustomer }) => api.post<CodWriteAnswer>(store.path(kind === "cancel" ? codOrdersPaths.cancel(id) : codOrdersPaths.releaseHold(id)), kind === "cancel" && notifyCustomer === true ? { notifyCustomer: true } : undefined),
     onSuccess: (a) => toast.success(a.message),
     onError: (e) => toast.error(failedWords(e)),
     onSettled: refresh,

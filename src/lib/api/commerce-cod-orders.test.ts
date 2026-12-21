@@ -31,6 +31,8 @@ describe("Commerce > Orders words and paths", () => {
     const now = new Date(2026, 11, 21, 15, 0);
     expect(placedWords(new Date(2026, 11, 21, 11, 2).toISOString(), now)).toMatch(/^today \d\d:\d\d$/);
     expect(placedWords(new Date(2026, 11, 20, 23, 0).toISOString(), now)).toBe("yesterday");
+    // midnight reads 00:05, never 24:05
+    expect(placedWords(new Date(2026, 11, 21, 0, 5).toISOString(), now)).toBe("today 00:05");
     expect(placedWords(new Date(2026, 11, 3, 9, 0).toISOString(), now)).toMatch(/3/);
     expect(placedWords(null, now)).toBe("-");
     expect(placedWords("nonsense", now)).toBe("-");

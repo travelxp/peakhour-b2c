@@ -18,6 +18,13 @@ describe("the Orders page's window (the real resolveWindow, not a mock)", () => 
     expect(ordersWindowOf(q("window=custom&from=2026-12-15&to=2027-01-30"), NOW)).toEqual({ kind: "range", from: "2026-12-15", to: "2026-12-21", days: 7 });
     expect(ordersWindowOf(q("window=custom&from=2027-02-01&to=2027-02-05"), NOW)).toEqual({ kind: "range", from: "2026-12-21", to: "2026-12-21", days: 1 });
   });
+  it("a custom range is at most 365 days: `from` moves up", () => {
+    expect(ordersWindowOf(q("window=custom&from=2020-01-01&to=2026-12-10"), NOW)).toEqual({ kind: "range", from: "2025-12-11", to: "2026-12-10", days: 365 });
+  });
+  it("today is the given zone's day: in Kiritimati it is already the 22nd", () => {
+    expect(ordersWindowOf(q("window=custom&from=2026-12-15&to=2027-03-01"), NOW, "Pacific/Kiritimati")).toEqual({ kind: "range", from: "2026-12-15", to: "2026-12-22", days: 8 });
+    expect(ordersWindowOf(q("window=custom&from=2026-12-15&to=2027-03-01"), NOW, "UTC")).toEqual({ kind: "range", from: "2026-12-15", to: "2026-12-21", days: 7 });
+  });
   it("a bad or reversed custom range, or an unknown window, is the default again", () => {
     expect(ordersWindowOf(q("window=custom&from=2026-12-10&to=2026-12-01"), NOW)).toEqual({ kind: "days", days: 30 });
     expect(ordersWindowOf(q("window=custom"), NOW)).toEqual({ kind: "days", days: 30 });
