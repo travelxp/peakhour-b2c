@@ -68,3 +68,23 @@ describe("salesReadNote (STOCK30)", () => {
     expect(salesReadNote({ ...base, sales: { paidOrders: 3, unitsUnmatched: 1, unitsElsewhere: 2, read: "partial" }, unitsSold: 5 })?.text).toMatch(/3 units on your 3 paid orders/);
   });
 });
+
+describe("salesReadNote: round 1 (STOCK30)", () => {
+  const s = (over: object) => ({ paidOrders: 3, unitsUnmatched: 0, unitsElsewhere: 0, ordersWithoutLines: 0, read: "partial" as const, ...over });
+  it("a cut catalogue with every sale matched says how many were scanned, never '0 units'", () => {
+    const t = salesReadNote({ windowDays: 30, sales: s({}), truncated: true, scanned: 2000, unitsSold: 4 }, (n) => n.toLocaleString("en-US"))?.text ?? "";
+    expect(t).toContain("Only the first 2,000 products were scanned");
+    expect(t).not.toMatch(/\b0 units?\b/);
+  });
+  it("orders waiting for payment are said on a complete read and a partial one too", () => {
+    expect(salesReadNote({ windowDays: 30, sales: s({ read: "complete" }), awaitingPaymentOrders: 8, unitsSold: 3 })?.text).toMatch(/8 orders are waiting for payment/);
+    expect(salesReadNote({ windowDays: 30, sales: s({ unitsUnmatched: 2 }), awaitingPaymentOrders: 1, unitsSold: 3 })?.text).toMatch(/1 order is waiting for payment/);
+    expect(salesReadNote({ windowDays: 30, sales: s({ read: "complete" }), unitsSold: 3 })).toBeNull();
+  });
+  it("paid orders with no lines are named", () => {
+    expect(salesReadNote({ windowDays: 30, sales: s({ ordersWithoutLines: 3 }), unitsSold: 2 })?.text).toMatch(/3 paid orders have no product lines/);
+  });
+  it("numbers follow the page's formatter", () => {
+    expect(salesReadNote({ windowDays: 30, sales: s({ unitsUnmatched: 1500 }), unitsSold: 2 }, (n) => n.toLocaleString("en-US"))?.text).toContain("1,500 units");
+  });
+});

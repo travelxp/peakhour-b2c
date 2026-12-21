@@ -17,8 +17,8 @@ import { useInventory, useInventoryDiagnosis, type InventoryItem } from "@/hooks
 import { useProposeRestock, useReplenisher, useReplenisherBrief, type PlanVendor, type RestockCandidate } from "@/hooks/use-commerce-replenisher";
 import { useCommerceMoney } from "@/hooks/use-commerce-money";
 import { useLocale } from "@/hooks/use-locale";
-import { coverWords, filterStock, perDay, stockCounts, type StockFilter } from "@/lib/commerce-console";
-import { useSaveVendorTerms } from "@/hooks/use-commerce-console";
+import { STOCK_EXTRAS, coverWords, filterStock, matchesStockExtra, perDay, stockCounts, type StockExtra, type StockFilter } from "@/lib/commerce-console";
+import { useSaveVendorTerms, useSetStockNotNow, useStockNotNow } from "@/hooks/use-commerce-console";
 import { leadTimeWords, refusalSentence } from "@/lib/api/commerce-console";
 import { Input } from "@/components/ui/input";
 import { salesReadNote, stockNotCountedNote, stockPhrase } from "@/lib/stock-count";
@@ -74,13 +74,23 @@ function StockBody() {
   const { diagnose, brief } = useStockActions();
   const [filter, setFilter] = useState<StockFilter>("at_risk");
   const [q, setQ] = useState("");
+  const [extra, setExtra] = useState<StockExtra>("any");
+  const notNow = useStockNotNow();
+  const setAside = useMemo(() => new Map((notNow.data?.items ?? []).map((n) => [n.sourceProductId, n.until])), [notNow.data]);
   const { formatNumber } = useLocale();
 
   const items = inv.data?.items;
+  const apiCounts = inv.data?.counts;
+  const inStock = inv.data?.inStock;
   const scanned = inv.data?.scanned ?? 0;
-  // "All" is the catalogue, not the rows that came back: the api returns the most urgent rows first and may cut the rest.
-  const counts = useMemo(() => { const c = stockCounts(items ?? []); return { ...c, all: Math.max(c.all, scanned) }; }, [items, scanned]);
-  const list = useMemo(() => [...filterStock(items ?? [], filter, q)].sort(byCover), [items, filter, q]);
+  // The chips come from the api's own totals, not from the rows that came back: it returns the most urgent rows first and may cut the rest. Sold out is read off the rows.
+  const counts = useMemo(() => {
+    const c = stockCounts(items ?? []);
+    if (!apiCounts) return c;
+    const soldOut = inStock !== undefined && (items?.length ?? 0) < scanned ? Math.max(0, scanned - inStock) : c.sold_out;
+    return { ...c, all: scanned, at_risk: apiCounts.at_risk, too_much: apiCounts.slow, sold_out: soldOut };
+  }, [items, scanned, apiCounts, inStock]);
+  const list = useMemo(() => [...filterStock(items ?? [], filter, q)].filter((i) => matchesStockExtra(i, extra)).sort(byCover), [items, filter, q, extra]);
 
   if (inv.isPending) return <LoadingState shape="split" label="Loading your stock" />;
   if (!inv.data) {
@@ -89,7 +99,7 @@ function StockBody() {
   }
   const data = inv.data;
   const note = stockNotCountedNote(data.stockUnknown);
-  const salesNote = salesReadNote(data);
+  const salesNote = salesReadNote(data, formatNumber);
   const capped = items !== undefined && items.length < data.scanned;
   const answers = [
     diagnose.data ? { id: "check", title: "Explain my stock", text: diagnose.data.diagnosis } : null,
@@ -126,7 +136,7 @@ function StockBody() {
             <p role="status" className={`rounded-lg border px-3 py-2 text-sm ${salesNote.tone === "warn" ? "border-warning/30 bg-warning/10 text-warning-on-tint" : "bg-muted/40 text-muted-foreground"}`}>{salesNote.text}</p>
           )}
           {note && <p className="text-micro text-muted-foreground">{note}</p>}
-          {capped && <p className="text-micro text-muted-foreground">Showing the {formatNumber(items.length)} products that need attention first, of {formatNumber(data.scanned)}{data.truncated ? "+" : ""}.</p>}
+          {capped && <p className="text-micro text-muted-foreground">Showing {formatNumber(items.length)} of {formatNumber(data.scanned)}{data.truncated ? "+" : ""} products, the most urgent first. Search and the filters cover these {formatNumber(items.length)}; the counts above are for the whole catalogue.</p>}
           <Toolbar
             chips={[
               { key: "at_risk", label: "At risk", count: counts.at_risk },
@@ -137,6 +147,17 @@ function StockBody() {
             value={filter}
             onChange={(k) => setFilter(k as StockFilter)}
             search={{ value: q, onChange: setQ, placeholder: "Search products…" }}
+            moreFilters={
+              <fieldset className="flex flex-col gap-1.5">
+                <legend className="mb-1 text-sm font-semibold">How it sells</legend>
+                {STOCK_EXTRAS.map((e) => (
+                  <label key={e.key} className="flex items-center gap-2 text-sm">
+                    <input type="radio" name="stock-extra" checked={extra === e.key} onChange={() => setExtra(e.key)} />
+                    {e.label}
+                  </label>
+                ))}
+              </fieldset>
+            }
           />
           {list.length === 0 ? (
             <EmptyState title="No products in this view" text={filter === "at_risk" ? "Nothing is at risk of selling out at the last sales pace." : "Change the filter or the search to see more."} />
@@ -151,19 +172,20 @@ function StockBody() {
                   <span className="block text-micro text-muted-foreground">{stockPhrase(i)} · selling {perDay(i.unitsSold, data.windowDays)} a day</span>
                 </span>
               )}
-              renderDetail={(i) => <StockDetail item={i} windowDays={data.windowDays} candidate={plan.data?.candidates.find((c) => c.sourceProductId === i.sourceProductId)} coveredOnOrder={plan.data?.coveredByOrders?.find((c) => c.sourceProductId === i.sourceProductId)?.onOrder} leadTimeDays={plan.data?.leadTimeDays} coverDays={plan.data?.targetCoverDays} />}
+              renderDetail={(i) => <StockDetail item={i} until={setAside.get(i.sourceProductId)} windowDays={data.windowDays} candidate={plan.data?.candidates.find((c) => c.sourceProductId === i.sourceProductId)} coveredOnOrder={plan.data?.coveredByOrders?.find((c) => c.sourceProductId === i.sourceProductId)?.onOrder} leadTimeDays={plan.data?.leadTimeDays} coverDays={plan.data?.targetCoverDays} />}
             />
           )}
         </>
       )}
-      <RestockPlan />
+      <RestockPlan setAside={setAside} />
       <VendorLeadTimes vendors={plan.data?.vendors ?? []} />
     </div>
   );
 }
 
-function StockDetail({ item, windowDays, candidate, coveredOnOrder, leadTimeDays, coverDays }: { item: InventoryItem; windowDays: number; candidate: RestockCandidate | undefined; coveredOnOrder: number | undefined; leadTimeDays: number | undefined; coverDays: number | undefined }) {
+function StockDetail({ item, until, windowDays, candidate, coveredOnOrder, leadTimeDays, coverDays }: { item: InventoryItem; until: string | undefined; windowDays: number; candidate: RestockCandidate | undefined; coveredOnOrder: number | undefined; leadTimeDays: number | undefined; coverDays: number | undefined }) {
   const propose = useProposeRestock();
+  const aside = useSetStockNotNow();
   const { formatNumber } = useLocale();
   const formatInt = (n: number) => formatNumber(n);
   const [done, setDone] = useState(false);
@@ -215,25 +237,35 @@ function StockDetail({ item, windowDays, candidate, coveredOnOrder, leadTimeDays
             {done ? "Proposed" : "Propose restock"}
           </PriceButton>
         )}
+        {candidate && (until ? (
+          <Button variant="ghost" disabled={aside.isPending} onClick={() => aside.mutate({ sourceProductId: item.sourceProductId, undo: true }, { onError: () => toast.error("Couldn't bring it back", { description: "Nothing was changed. Try again." }) })}>Show again</Button>
+        ) : (
+          <Button variant="ghost" disabled={aside.isPending} onClick={() => aside.mutate({ sourceProductId: item.sourceProductId }, { onSuccess: () => toast.success("Set aside for 30 days", { description: "It comes back in the restock plan then, or when you press Show again." }), onError: (e) => toast.error("Couldn't set it aside", { description: refusalSentence(e, "Nothing was changed. Try again.") }) })}>Not now</Button>
+        ))}
         <Button asChild variant="ghost"><Link href="/dashboard/commerce/products">Open product</Link></Button>
       </div>
+      {candidate && until && <span className="text-micro text-muted-foreground">Set aside until {new Date(until).toLocaleDateString(undefined, { day: "numeric", month: "short" })}. It stays out of the restock plan until then.</span>}
       {candidate && <span className="text-micro text-muted-foreground">A proposal goes to Needs you for approval. Peakhour never orders from your supplier.</span>}
     </section>
   );
 }
 
-function RestockPlan() {
+function RestockPlan({ setAside }: { setAside: Map<string, string> }) {
   const { formatNumber } = useLocale();
   const formatInt = (n: number) => formatNumber(n);
   const plan = useReplenisher();
   const propose = useProposeRestock();
   const [proposed, setProposed] = useState<Set<string>>(new Set());
+  const [showAside, setShowAside] = useState(false);
   if (plan.isPending) return <LoadingState shape="table" label="Loading the restock plan" />;
   if (!plan.data) return null; // the error row above already says it
-  const rows = plan.data.candidates;
+  const all = plan.data.candidates;
+  const asideCount = all.filter((c) => setAside.has(c.sourceProductId)).length;
+  const rows = showAside ? all : all.filter((c) => !setAside.has(c.sourceProductId));
   return (
     <section className="flex flex-col gap-2">
     <div className="flex flex-wrap items-baseline gap-2"><h2 className="font-display text-[0.9375rem] font-semibold">Restock plan</h2><span className="ml-auto text-sm text-muted-foreground">{rows.length} {rows.length === 1 ? "product" : "products"} at risk</span></div>
+    {asideCount > 0 && <Button size="sm" variant="ghost" className="self-start" aria-pressed={showAside} onClick={() => setShowAside((v) => !v)}>{showAside ? "Hide" : "Show"} {asideCount} set aside with Not now</Button>}
     <BreakdownTable
       caption="Restock plan"
       rowKey={(c: RestockCandidate) => c.sourceProductId}

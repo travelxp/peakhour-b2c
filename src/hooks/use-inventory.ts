@@ -32,9 +32,11 @@ export interface InventorySummary {
   /** CF-7: how many of the products scanned have stock that is not counted. They are judged on sales alone and are already inside `counts`. Optional for the same reason. */
   stockUnknown?: number;
   /** STOCK30: what the sales read covered. Optional: an api that predates it sends none, and the page then says nothing about it. */
-  sales?: { paidOrders: number; unitsUnmatched: number; unitsElsewhere: number; read: "none" | "partial" | "complete" };
+  sales?: { paidOrders: number; unitsUnmatched: number; unitsElsewhere: number; ordersWithoutLines?: number; read: "none" | "partial" | "complete" };
   /** Orders waiting for payment in the window (cash on delivery, card holds): not counted as sold. */
   awaitingPaymentOrders?: number;
+  /** Products in stock (or marked available) of the scanned: with `scanned`, the sold-out total of the whole catalogue. */
+  inStock?: number;
   /** Units sold of the products scored. */
   unitsSold?: number;
   items: InventoryItem[];

@@ -49,34 +49,42 @@ export function stockNotCountedNote(stockUnknown: number | undefined): string | 
 
 /** What the api says its sales read covered (`InventorySummary.sales`). */
 export interface StockSalesFacts {
-  sales?: { paidOrders: number; unitsUnmatched: number; unitsElsewhere: number; read: "none" | "partial" | "complete" };
+  sales?: { paidOrders: number; unitsUnmatched: number; unitsElsewhere: number; ordersWithoutLines?: number; read: "none" | "partial" | "complete" };
   awaitingPaymentOrders?: number;
   unitsSold?: number;
+  truncated?: boolean;
+  /** Products the scan covered (the catalogue is cut at the scan cap when `truncated`). */
+  scanned?: number;
   windowDays: number;
 }
 
 /**
  * The one line that keeps Stock honest about sales (STOCK30). A product with real sales is never left reading as "no sales" without saying why:
- * nothing paid yet, orders waiting for payment, or paid orders the read could not tie to these products. Null when the read was complete
- * (or the api sent nothing), so a healthy store sees no extra text.
+ * nothing paid yet, orders waiting for payment, paid orders with no product lines, orders the read could not tie to these products, or a catalogue
+ * too large to read whole. Null when the read was complete and nothing waits for payment (or the api sent nothing), so a healthy store sees no extra text.
+ * `fmt` formats every number the way the page does (`useLocale().formatNumber`).
  */
-export function salesReadNote(d: StockSalesFacts): { tone: "info" | "warn"; text: string } | null {
+export function salesReadNote(d: StockSalesFacts, fmt: (n: number) => string = String): { tone: "info" | "warn"; text: string } | null {
   const s = d.sales;
   if (!s) return null;
   const days = d.windowDays;
-  if (s.read === "none") {
-    const waiting = d.awaitingPaymentOrders ?? 0;
-    return waiting > 0
-      ? { tone: "info", text: `No paid orders in the last ${days} days. ${waiting} ${waiting === 1 ? "order is" : "orders are"} waiting for payment, such as cash on delivery, and not counted as sold yet, so selling paces read low.` }
-      : { tone: "info", text: `No paid orders in the last ${days} days, so no product has a selling pace yet.` };
+  const waiting = d.awaitingPaymentOrders ?? 0;
+  const waitingText = waiting > 0 ? `${fmt(waiting)} ${waiting === 1 ? "order is" : "orders are"} waiting for payment, such as cash on delivery, and not counted as sold yet, so selling paces read low.` : "";
+  if (s.read === "none") return { tone: "info", text: waiting > 0 ? `No paid orders in the last ${days} days. ${waitingText}` : `No paid orders in the last ${days} days, so no product has a selling pace yet.` };
+  if (s.read === "complete") return waiting > 0 ? { tone: "info", text: waitingText } : null;
+  const orders = `${fmt(s.paidOrders)} paid ${s.paidOrders === 1 ? "order" : "orders"}`;
+  const loose = s.unitsUnmatched + s.unitsElsewhere;
+  const empty = s.ordersWithoutLines ?? 0;
+  const tail = waitingText ? ` ${waitingText}` : "";
+  if (loose === 0 && empty === 0) {
+    // only the catalogue was cut: every sale is matched, but products past the cut were not scored (never "0 units")
+    return d.truncated ? { tone: "info", text: `Only the first ${fmt(d.scanned ?? 0)} products were scanned, so the rest of your catalogue is not scored here. The ones shown are counted correctly.${tail}` } : waitingText ? { tone: "info", text: waitingText } : null;
   }
-  if (s.read === "partial") {
-    const orders = `${s.paidOrders} paid ${s.paidOrders === 1 ? "order" : "orders"}`;
-    if ((d.unitsSold ?? 0) === 0) return { tone: "warn", text: `Your store has ${orders} in the last ${days} days, but none could be matched to the products below. Selling paces and days of stock here are not reliable.` };
-    const loose = s.unitsUnmatched + s.unitsElsewhere;
-    return { tone: "warn", text: `Sales are only partly matched: ${loose} ${loose === 1 ? "unit" : "units"} on your ${orders} could not be tied to a product below, so some products may sell faster than shown.` };
-  }
-  return null;
+  if ((d.unitsSold ?? 0) === 0) return { tone: "warn", text: `Your store has ${orders} in the last ${days} days, but none could be matched to the products below. Selling paces and days of stock here are not reliable.${tail}` };
+  const parts: string[] = [];
+  if (loose > 0) parts.push(`${fmt(loose)} ${loose === 1 ? "unit" : "units"} on your ${orders} could not be tied to a product below`);
+  if (empty > 0) parts.push(`${fmt(empty)} paid ${empty === 1 ? "order has" : "orders have"} no product lines`);
+  return { tone: "warn", text: `Sales are only partly matched: ${parts.join(", and ")}, so some products may sell faster than shown.${tail}` };
 }
 
 /** How an attention row reads. `neutral` is the chip tone for a product whose stock is not counted: its band is not a stock verdict. */

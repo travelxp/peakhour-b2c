@@ -70,3 +70,9 @@ describe("the Commerce profile (STOCK30): 30 days, compared with the 30 before",
     expect(resolveWindow(p(""), NOW).days).toBe(28);
   });
 });
+
+import { COMMERCE_WINDOW_PRESETS } from "./window";
+import { COMMERCE_WINDOW_DAYS } from "@/lib/commerce-window";
+describe("the Commerce middle preset is the constant", () => {
+  it("is built from COMMERCE_WINDOW_DAYS", () => expect(COMMERCE_WINDOW_PRESETS[1]).toBe(`${COMMERCE_WINDOW_DAYS}d`));
+});

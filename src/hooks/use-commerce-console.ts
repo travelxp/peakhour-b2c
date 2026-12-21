@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, newActionKey } from "@/lib/api";
+import { ApiError, api, newActionKey } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
 import type { ConsoleWindow } from "@/components/console/window";
@@ -45,9 +45,21 @@ export function useCartsDetail(w: Pick<ConsoleWindow, "from" | "to">) {
   return useQuery<CartsDetail>({ queryKey: [CONSOLE_KEY, "carts", w.from, w.to, ...key], queryFn: () => api.get<CartsDetail>(store.path(consolePaths.cartsDetail(w))), enabled, ...READ });
 }
 
-export function useAssistantOutcomes(days: 7 | 28) {
+/** Ask for `days`; an api that refuses 30 (400) is asked for 28, and the answer says its own `window.days`. Any other failure stays a failure. */
+export async function outcomesWithFallback<T>(read: (d: 7 | 28 | 30) => Promise<T>, days: 7 | 30): Promise<T> {
+  try {
+    return await read(days);
+  } catch (e) {
+    if (days === 30 && e instanceof ApiError && e.status === 400) return read(28);
+    throw e;
+  }
+}
+
+export function useAssistantOutcomes(days: 7 | 30) {
   const { store, enabled, key } = useScope();
-  return useQuery<AssistantOutcomes>({ queryKey: [CONSOLE_KEY, "assistant", days, ...key], queryFn: () => api.get<AssistantOutcomes>(store.path(consolePaths.assistantOutcomes(days))), enabled, ...READ });
+  const read = (d: 7 | 28 | 30) => api.get<AssistantOutcomes>(store.path(consolePaths.assistantOutcomes(d)));
+  // ★AN api THAT STILL READS 7 OR 28 REFUSES 30 WITH A 400: ask it for 28 then, and the page says the days it answered (`window.days`), never "30".
+  return useQuery<AssistantOutcomes>({ queryKey: [CONSOLE_KEY, "assistant", days, ...key], queryFn: () => outcomesWithFallback(read, days), enabled, ...READ });
 }
 
 /** Where the assistant is on: the api's one status plus the theme links (`GET /commerce/assistant/where`). */
@@ -180,6 +192,29 @@ export function useSkipSuggestion() {
   return useMutation({
     mutationFn: (sourceProductId: string) => api.post<{ skipped: boolean }>(store.path(consolePaths.skip), { sourceProductId }),
     onSuccess: () => PRICER_KEYS.forEach((k) => void qc.invalidateQueries({ queryKey: [k] })),
+  });
+}
+
+// -- Stock: "Not now" on a restock suggestion (kept for 30 days) ---------------------------------------------------------
+
+export interface StockNotNow {
+  days: number;
+  items: Array<{ sourceProductId: string; until: string }>;
+}
+
+export function useStockNotNow() {
+  const { store, enabled, key } = useScope();
+  return useQuery<StockNotNow>({ queryKey: [CONSOLE_KEY, "stock-not-now", ...key], queryFn: () => api.get<StockNotNow>(store.path(consolePaths.stockNotNow)), enabled, staleTime: 60_000, retry: false });
+}
+
+/** Set a product aside (`undo: false`) or bring it back (`undo: true`). */
+export function useSetStockNotNow() {
+  const { store } = useScope();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (args: { sourceProductId: string; undo?: boolean }) =>
+      api.post<unknown>(store.path(args.undo ? consolePaths.stockNotNowUndo : consolePaths.stockNotNow), { sourceProductId: args.sourceProductId }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: [CONSOLE_KEY, "stock-not-now"] }),
   });
 }
 

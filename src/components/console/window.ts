@@ -4,7 +4,7 @@ import { COMMERCE_WINDOW_DAYS } from "@/lib/commerce-window";
 
 export const WINDOW_PRESETS = ["7d", "28d", "90d"] as const;
 /** Commerce pages report the last 30 days (owner 2026-12-21), so their middle preset is 30d. Every other page keeps 28d. */
-export const COMMERCE_WINDOW_PRESETS = ["7d", "30d", "90d"] as const;
+export const COMMERCE_WINDOW_PRESETS = ["7d", `${COMMERCE_WINDOW_DAYS}d` as "30d", "90d"] as const;
 export type WindowKey = (typeof WINDOW_PRESETS)[number] | (typeof COMMERCE_WINDOW_PRESETS)[number] | "custom";
 export const DEFAULT_WINDOW: WindowKey = "28d";
 export const COMMERCE_DEFAULT_WINDOW: WindowKey = `${COMMERCE_WINDOW_DAYS}d` as WindowKey;
