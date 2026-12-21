@@ -161,3 +161,35 @@ describe("Web pages search text", () => {
     expect(m.effectiveSearch("")).toBe("");
   });
 });
+
+describe("Web pages read-only line, send back message and paging", () => {
+  const fmt = (n: number) => String(n);
+  it("a published page: not counted yet, one visit, many visits", async () => {
+    const m = await import("@/lib/website-console");
+    expect(m.webPageDetailLine("published", { visits: null }, fmt)).toBe("Visits are not counted yet.");
+    expect(m.webPageDetailLine("published", {}, fmt)).toBe("Visits are not counted yet.");
+    expect(m.webPageDetailLine("published", { visits: 1 }, fmt)).toBe("1 visit");
+    expect(m.webPageDetailLine("published", { visits: 12 }, fmt)).toBe("12 visits");
+    expect(m.webPageDetailLine("published", { visits: 0 }, fmt)).toBe("0 visits");
+  });
+  it("a sent-back page shows the reason only when one was given; an unknown state shows nothing", async () => {
+    const m = await import("@/lib/website-console");
+    expect(m.webPageDetailLine("sent-back", { sourceMetadata: { rejectedReason: " Wrong tone " } }, fmt)).toBe("Why: Wrong tone");
+    expect(m.webPageDetailLine("sent-back", {}, fmt)).toBe("");
+    expect(m.webPageDetailLine("sent-back", { sourceMetadata: { rejectedReason: "  " } }, fmt)).toBe("");
+    expect(m.webPageDetailLine(null, { visits: 3 }, fmt)).toBe("");
+  });
+  it("the Send back message promises the free rewrite only when it was queued", async () => {
+    const m = await import("@/lib/website-console");
+    expect(m.sendBackMessage("queued")).toContain("rewriting it for free");
+    expect(m.sendBackMessage("limit_reached")).not.toContain("is rewriting");
+    expect(m.sendBackMessage("no_note")).toContain("Add a note");
+    expect(m.sendBackMessage(undefined)).toBe("Sent back. This page won't be published.");
+  });
+  it("loaded pages are flattened with each row once", async () => {
+    const m = await import("@/lib/website-console");
+    const rows = m.flattenPages([{ rows: [{ _id: "a" }, { _id: "b" }] }, { rows: [{ _id: "b" }, { _id: "c" }] }]);
+    expect(rows.map((r) => r._id)).toEqual(["a", "b", "c"]);
+    expect(m.flattenPages(undefined)).toEqual([]);
+  });
+});

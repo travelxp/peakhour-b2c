@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
@@ -32,7 +32,7 @@ import {
   type GenerateSegmentInput,
   type WebPageListRow,
 } from "@/hooks/use-web-pages";
-import { WEB_PAGES_BANNER, WEB_PAGES_TABS, clampSearch, effectiveSearch, WEB_PAGES_SEARCH_MAX, expectedGainLine, parseWebPagesCheck, parseWebPagesTab, webPageAddress, webPageRowState, webPagesEmptyCopy, type WebPagesTabKey } from "@/lib/website-console";
+import { WEB_PAGES_BANNER, WEB_PAGES_TABS, clampSearch, effectiveSearch, flattenPages, sendBackMessage, webPageDetailLine, WEB_PAGES_SEARCH_MAX, expectedGainLine, parseWebPagesCheck, parseWebPagesTab, webPageAddress, webPageRowState, webPagesEmptyCopy, type WebPagesTabKey } from "@/lib/website-console";
 
 /** Plain-language "send back" reasons, for a business owner. */
 const SEND_BACK_REASONS = ["Says something we don't actually offer", "Wrong tone for our brand", "Too thin / not specific to us", "Needs a different angle", "Other (use note below)"] as const;
@@ -102,8 +102,8 @@ function PageDetail({ draft }: { draft: WebPageListRow }) {
   }
   async function doSendBack(reason: string) {
     try {
-      await reject.mutateAsync({ id: draft._id, reason });
-      toast.success("Sent back. This page won't be published.");
+      const res = await reject.mutateAsync({ id: draft._id, reason });
+      toast.success(sendBackMessage(res?.rewrite));
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : "Couldn't send this page back. Please try again.");
       throw e; // keeps the reason dialog open
@@ -152,7 +152,7 @@ function ReadOnlyDetail({ row, state }: { row: WebPageListRow; state: "published
   const { formatDate, formatNumber } = useLocale();
   const name = row.webPage.name || row.title || row.webPage.slug;
   const when = state === "published" ? (row.publishedAt ?? row.updatedAt) : row.updatedAt;
-  const why = row.sourceMetadata?.rejectedReason?.trim();
+  const detailLine = webPageDetailLine(state, row, formatNumber);
   return (
     <section aria-label={name} className="flex flex-col gap-3 rounded-lg border bg-card p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -160,7 +160,7 @@ function ReadOnlyDetail({ row, state }: { row: WebPageListRow; state: "published
         {when ? <span className="text-micro text-muted-foreground">{state === "sent-back" ? "Sent back " : state === "published" ? "Published " : "Changed "}{formatDate(when)}</span> : null}
       </div>
       <p className="flex flex-wrap items-center gap-2">{state ? <StatusPill tone={state === "published" ? "ok" : "med"}>{state === "published" ? "Published" : "Sent back"}</StatusPill> : null}<span className="font-mono text-xs text-muted-foreground">{webPageAddress(row.webPage.slug)}</span></p>
-      {state === "published" ? <p className="text-sm text-muted-foreground">{row.visits == null ? "Visits are not counted yet." : `${formatNumber(row.visits)} ${row.visits === 1 ? "visit" : "visits"}`}</p> : why ? <p className="text-sm text-muted-foreground">Why: {why}</p> : null}
+      {detailLine ? <p className="text-sm text-muted-foreground">{detailLine}</p> : null}
       <p className="text-micro text-muted-foreground">{expectedGainLine(row.expectedClicks, formatNumber)}</p>
       <PagePreviewToggle id={row._id} />
     </section>
@@ -220,7 +220,8 @@ export function WebPagesView() {
   const generate = useGenerateWebPages();
   const [generateOpen, setGenerateOpen] = useState(false);
   const [seed, setSeed] = useState<TopicSeed | undefined>(undefined);
-  const rows = list.data?.rows ?? [];
+  const rows = flattenPages(list.data?.pages);
+  const total = list.data?.pages.at(-1)?.total ?? rows.length;
   const busy = generate.isPending || !business;
   const filtered = q !== "" || check !== "";
 
@@ -234,10 +235,21 @@ export function WebPagesView() {
   }
 
   // the settled search lives in the address (?q=) and is read back on load; a search that is no search (under 2 characters) leaves the address clean
+  const wroteQ = useRef(q);
   useEffect(() => {
-    if ((params?.get("q") ?? "") !== q) setParam("q", q || null);
+    if ((params?.get("q") ?? "") !== q) {
+      wroteQ.current = q;
+      setParam("q", q || null);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a change of the settled search writes the address
   }, [q]);
+  // the address changed from OUTSIDE the page (Back, a link, a pasted address): the box follows it. The page's own writes are skipped.
+  const addressQ = effectiveSearch(params?.get("q") ?? "");
+  useEffect(() => {
+    if (addressQ === wroteQ.current) return;
+    wroteQ.current = addressQ;
+    setText(addressQ);
+  }, [addressQ]);
 
   function openWithSeed(next: TopicSeed | undefined) {
     setSeed(next);
@@ -279,8 +291,14 @@ export function WebPagesView() {
         <b>{WEB_PAGES_BANNER.split(":")[0]}:</b>{WEB_PAGES_BANNER.slice(WEB_PAGES_BANNER.indexOf(":") + 1)}
       </p>
 
+      {counts.isError ? (
+        <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          The numbers on the tabs did not load.
+          <Button variant="outline" size="sm" onClick={() => void counts.refetch()}>Try again</Button>
+        </p>
+      ) : null}
       <Toolbar
-        chips={WEB_PAGES_TABS.map((t) => ({ key: t.key, label: t.label, count: chipCount(t.key) }))}
+        chips={WEB_PAGES_TABS.map((t) => ({ key: t.key, label: t.label, count: counts.isError ? "?" : chipCount(t.key) }))}
         value={tab}
         onChange={(k) => setParam("tab", k === "needs-you" ? null : k)}
         search={{ value: text, onChange: (v) => setText(clampSearch(v)), placeholder: "Search pages…", maxLength: WEB_PAGES_SEARCH_MAX }}
@@ -336,7 +354,12 @@ export function WebPagesView() {
               return st === "needs-you" ? <PageDetail key={d._id} draft={d} /> : <ReadOnlyDetail key={d._id} row={d} state={st === "published" ? "published" : st === "sent-back" ? "sent-back" : null} />;
             }}
           />
-          {list.data && list.data.total > rows.length ? <p className="text-micro text-muted-foreground">Showing the first {rows.length} of {list.data.total}. Search or filter to find the rest.</p> : null}
+          {total > rows.length ? (
+            <div className="flex flex-wrap items-center gap-2 text-micro text-muted-foreground">
+              <span>Showing {rows.length} of {total}.</span>
+              {list.hasNextPage ? <Button variant="outline" size="sm" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>{list.isFetchingNextPage ? "Loading…" : "Load more"}</Button> : null}
+            </div>
+          ) : null}
           {galleryUseful ? <TemplateGallery onUseTemplate={(t) => openWithSeed(t.example)} onStartBlank={() => openWithSeed(undefined)} disabled={busy} /> : null}
         </>
       )}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, newActionKey } from "@/lib/api";
 import type { PageBlock, MarketingPageSeo } from "@/lib/marketing-pages";
 
@@ -153,11 +153,16 @@ export function keepForSameTab<T>(tab: WebPageTab, prevKey: readonly unknown[] |
 
 const TAB_PATH: Record<WebPageTab, string> = { "needs-you": "pending", published: "published", "sent-back": "sent-back", all: "all" };
 
-/** One tab's pages, filtered by the search box and the check filter, on the server (so the page count stays right past one page). */
-export function useWebPageList(tab: WebPageTab, q: string, check: WebPageCheck | "", limit = 50) {
-  return useQuery({
+/** One tab's pages, filtered by the search box and the check filter, on the server. Loads a page at a time (`fetchNextPage` is Load more). */
+export function useWebPageList(tab: WebPageTab, q: string, check: WebPageCheck | "", limit = 20) {
+  return useInfiniteQuery({
     queryKey: webPagesKeys.list(tab, q, check),
-    queryFn: () => api.get<WebPageList>(`/v1/content/web-pages/${TAB_PATH[tab]}`, { limit: String(limit), ...(q ? { q } : {}), ...(check ? { check } : {}) }),
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => api.get<WebPageList>(`/v1/content/web-pages/${TAB_PATH[tab]}`, { limit: String(limit), skip: String(pageParam), ...(q ? { q } : {}), ...(check ? { check } : {}) }),
+    getNextPageParam: (last, all) => {
+      const loaded = all.reduce((n, p) => n + p.rows.length, 0);
+      return last.rows.length > 0 && loaded < last.total ? loaded : undefined;
+    },
     // old rows stay while a search or filter refetches on the SAME tab; a tab switch shows loading, never the old tab's rows under the new label
     placeholderData: (prev, prevQuery) => keepForSameTab(tab, prevQuery?.queryKey, prev),
   });
@@ -197,7 +202,7 @@ export function useRejectWebPage() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, reason }: { id: string; reason?: string }) =>
-      api.post(`/v1/content/web-pages/${id}/reject`, reason ? { reason } : {}),
+      api.post<{ draftId: string; rewrite?: string }>(`/v1/content/web-pages/${id}/reject`, reason ? { reason } : {}),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: webPagesKeys.all }),
   });
 }

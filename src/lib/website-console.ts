@@ -191,6 +191,32 @@ export function webPagesEmptyCopy(tab: WebPagesTabKey): { title: string; text: s
   return { title: "Nothing is waiting on you", text: "Pick a template below and your first page lands here for review." };
 }
 
+/** The line under a read-only page: visits for a published one (never a zero it cannot know), the reason for a sent-back one. Empty when there is nothing true to say. */
+export function webPageDetailLine(state: "published" | "sent-back" | null, row: { visits?: number | null; sourceMetadata?: { rejectedReason?: string } }, formatNumber: (n: number) => string): string {
+  if (state === "published") return row.visits == null ? "Visits are not counted yet." : `${formatNumber(row.visits)} ${row.visits === 1 ? "visit" : "visits"}`;
+  if (state === "sent-back") {
+    const why = row.sourceMetadata?.rejectedReason?.trim();
+    return why ? `Why: ${why}` : "";
+  }
+  return "";
+}
+
+/** What the toast says after Send back, from the api's `rewrite` answer: the free rewrite is only promised when it was queued. */
+export function sendBackMessage(rewrite: string | undefined): string {
+  if (rewrite === "queued") return "Sent back. Peakhour is rewriting it for free; the new version lands in Needs you in a few minutes.";
+  if (rewrite === "limit_reached") return "Sent back. This page has already been rewritten twice for free, so it won't be rewritten again.";
+  if (rewrite === "no_note") return "Sent back. Add a note next time and Peakhour rewrites it for free.";
+  return "Sent back. This page won't be published.";
+}
+
+/** Rows of every loaded page, in order, each page once (a row that moved between pages is not drawn twice). */
+export function flattenPages<T extends { _id: string }>(pages: ReadonlyArray<{ rows: T[] }> | undefined): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const p of pages ?? []) for (const r of p.rows) if (!seen.has(r._id)) { seen.add(r._id); out.push(r); }
+  return out;
+}
+
 /** Longest search text, the api's own cap. */
 export const WEB_PAGES_SEARCH_MAX = 100;
 /** Shortest search text the api runs (MIN_SEARCH_CHARS); shorter is no search at all, here and there. */

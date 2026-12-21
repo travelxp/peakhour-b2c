@@ -23,12 +23,12 @@ const { keepForSameTab } = await import("@/hooks/use-web-pages");
 
 const row = (id: string, extra: Record<string, unknown> = {}) => ({ _id: id, title: `Page ${id}`, webPage: { slug: `for/x/${id}`, locale: "en", kind: "sector", name: `Page ${id}`, ai: { groundingVerified: true } }, updatedAt: "2026-12-20T10:00:00Z", expectedClicks: null, ...extra });
 
-function render(tab: string, data: { counts?: unknown; list?: unknown[] | "error"; check?: string }) {
+function render(tab: string, data: { counts?: unknown; list?: unknown[] | "error"; check?: string; total?: number }) {
   search = tab ? `tab=${tab}` : "";
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   const t = (tab || "needs-you") as "needs-you";
   if (data.counts) qc.setQueryData(["web-pages", "counts", "", ""], data.counts);
-  if (Array.isArray(data.list)) qc.setQueryData(["web-pages", "list", t, "", data.check ?? ""], { rows: data.list, total: data.list.length, skip: 0, limit: 50 });
+  if (Array.isArray(data.list)) qc.setQueryData(["web-pages", "list", t, "", data.check ?? ""], { pages: [{ rows: data.list, total: data.total ?? data.list.length, skip: 0, limit: 20 }], pageParams: [0] });
   return renderToStaticMarkup(createElement(QueryClientProvider, { client: qc }, createElement(WebPagesView)));
 }
 
@@ -76,6 +76,14 @@ describe("Web pages tabs and rollup", () => {
     const html = renderToStaticMarkup(createElement(PublishedRollup, { live: undefined, error: true, onRetry: () => undefined }));
     expect(html).toContain("Try again");
     expect(html).not.toContain("pages live");
+  });
+  it("with more pages than loaded it says how many are shown and offers Load more", () => {
+    const html = render("", { counts, list: [row("a")], total: 45 });
+    expect(html).toContain("Showing 1 of 45.");
+    expect(html).toContain("Load more");
+  });
+  it("with everything loaded there is no Load more", () => {
+    expect(render("", { counts, list: [row("a")] })).not.toContain("Load more");
   });
   it("the Needs you tab keeps Approve and Send back", () => {
     const html = render("", { counts, list: [row("a")] });
