@@ -359,6 +359,23 @@ describe("MAKE3: a reference the api will not take", () => {
   });
 });
 
+describe("SMALLS: Drive's Make variations starts the plan with that photo as its reference", () => {
+  it("the reference is on the plan from the start and goes with the first save; nothing is made", async () => {
+    await render({ scratchFields: true, startReference: { mediaId: "m7", name: "Hamper.jpg" } });
+    expect(last.scratch.reference).toMatchObject({ mediaId: "m7", name: "Hamper.jpg" });
+    await type("The hamper on a banana leaf");
+    await settle();
+    expect(create.mock.calls[0]![0]).toMatchObject({ referenceMediaId: "m7" });
+  });
+  it("another start never takes it", async () => {
+    await render({ scratchFields: false, startReference: { mediaId: "m7" } });
+    expect(last.scratch).toBeUndefined();
+    await type("A bowl");
+    await settle();
+    expect(create.mock.calls[0]?.[0].referenceMediaId).toBeUndefined();
+  });
+});
+
 describe("MAKE3: Also using", () => {
   it("the lines Studio learned and the Brand Kit's rules are handed to the view; unread or none stay out", async () => {
     memoryData = { pages: [{ totalLines: 6, rules: [] }] };
