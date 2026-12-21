@@ -94,7 +94,7 @@ describe("pack-checkout refusals shown as written", () => {
 
 describe("the Buy confirm (as drawn)", () => {
   it("names the pack and price, what the balance becomes, and the Pay button", () => {
-    expect(buyConfirmCopy({ credits: 15_000 }, "₹1,299.00", 18_420)).toEqual({
+    expect(buyConfirmCopy({ credits: 15_000 }, "₹1,299.00", { remaining: 18_420, used: 1_580, cap: 20_000 })).toEqual({
       title: "Buy 15,000 Peaks for ₹1,299.00?",
       what: "₹1,299.00 is charged now. Your balance goes from 18,420 to 33,420 Peaks. The invoice appears in Billing.",
       confirm: "Pay ₹1,299.00",
@@ -102,5 +102,9 @@ describe("the Buy confirm (as drawn)", () => {
   });
   it("leaves the balance sentence out when there is no balance to say it from", () => {
     expect(buyConfirmCopy({ credits: 5_000 }, "₹499.00", undefined).what).toBe("₹499.00 is charged now. The invoice appears in Billing.");
+  });
+  it("leaves it out when the Peaks used are past what can be spent (overdrawn): the pack first covers them", () => {
+    expect(buyConfirmCopy({ credits: 5_000 }, "₹499.00", { remaining: 0, used: 21_000, cap: 20_000 }).what).toBe("₹499.00 is charged now. The invoice appears in Billing.");
+    expect(buyConfirmCopy({ credits: 5_000 }, "₹499.00", { remaining: 0, used: 20_000, cap: 20_000 }).what).toContain("goes from 0 to 5,000");
   });
 });

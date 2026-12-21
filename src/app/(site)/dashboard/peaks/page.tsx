@@ -28,6 +28,7 @@ import {
   useCreditsRateCard,
   getCapStatus,
   capRecoveryCta,
+  spendableCap,
 } from "@/hooks/use-credits";
 import { peaksPrice } from "@/lib/peaks-price-label";
 import {
@@ -79,7 +80,7 @@ function fmtPrice(amount: string, currency: string): string {
 
 // ── Buy more Peaks ─────────────────────────────────────────────────────────
 
-function BuyPeaks({ noPlan = false, balanceLoading = false, remaining }: { noPlan?: boolean; /** The balance is not known yet: buying waits, so a no-plan business never sees a live Buy that turns off a moment later. */ balanceLoading?: boolean; /** Peaks left now: the confirm says what the balance becomes. Undefined when there is no metered balance to say it from. */ remaining?: number }) {
+function BuyPeaks({ noPlan = false, balanceLoading = false, remaining }: { noPlan?: boolean; /** The balance is not known yet: buying waits, so a no-plan business never sees a live Buy that turns off a moment later. */ balanceLoading?: boolean; /** Peaks left now: the confirm says what the balance becomes. Undefined when there is no metered balance to say it from. */ remaining?: { remaining: number; used: number; cap: number } }) {
   const qc = useQueryClient();
   const search = useSearchParams();
   const { data, isLoading, isError } = usePeaksPacks();
@@ -429,7 +430,7 @@ export default function PeaksPage() {
       {/* ── Buy packs ─────────────────────────────────────────────── */}
       {/* Suspense: BuyPeaks reads useSearchParams (the ?pack= deep link and Stripe's ?session_id= return), which Next requires a boundary for. */}
       <Suspense fallback={null}>
-        <BuyPeaks noPlan={noPlan} balanceLoading={balanceLoading} remaining={balance && !balance.unlimited && balance.state !== "no_plan" ? balance.remaining : undefined} />
+        <BuyPeaks noPlan={noPlan} balanceLoading={balanceLoading} remaining={balance && !balance.unlimited && balance.state !== "no_plan" ? { remaining: balance.remaining, used: balance.used, cap: spendableCap(balance) } : undefined} />
       </Suspense>
 
         {/* ── Rate card ─────────────────────────────────────────────── */}

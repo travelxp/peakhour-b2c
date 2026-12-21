@@ -88,6 +88,8 @@ type ConnectSource = "peakhour" | "shopify" | "wordpress";
 interface TargetBusinessResult {
   shop: string;
   isMember?: boolean;
+  /** The org the store's business belongs to: a business of another org needs the org switched first. */
+  orgId?: string;
   businessId?: string;
   businessName?: string | null;
   matchesActive?: boolean;
@@ -98,6 +100,7 @@ type TargetPhase = "na" | "resolving" | "ok" | "not_linked" | "error";
 
 interface TargetState {
   phase: TargetPhase;
+  orgId?: string;
   businessId?: string;
   businessName?: string | null;
   matchesActive?: boolean;
@@ -253,7 +256,10 @@ function WhatsAppEmbeddedSignupForBusiness({
 }) {
   const sdkState = useFacebookSdk(APP_ID);
   const connectTarget = useConnectTarget();
-  const authSwitch = useOptionalAuth()?.switchBusiness;
+  const auth = useOptionalAuth();
+  const authSwitch = auth?.switchBusiness;
+  const authSwitchOrg = auth?.switchOrg;
+  const activeOrgId = auth?.org?._id;
   const [pickingBusiness, setPickingBusiness] = useState(false);
   const configured = Boolean(APP_ID && CONFIG_ID);
 
@@ -341,6 +347,7 @@ function WhatsAppEmbeddedSignupForBusiness({
         } else {
           setTarget({
             phase: "ok",
+            orgId: t.orgId,
             businessId: t.businessId,
             businessName: t.businessName ?? null,
             matchesActive: t.matchesActive,
@@ -877,14 +884,25 @@ function WhatsAppEmbeddedSignupForBusiness({
         {target.phase === "ok" && target.matchesActive === false && (
           <div role="alert" data-testid="wrong-business" className="space-y-2 rounded-md border border-warning/40 bg-warning/5 p-3 text-sm text-warning-on-tint">
             <p>{wrongBusinessText(shop ?? "This store", target.businessName)}</p>
-            {authSwitch && target.businessId && (
+            {target.businessId && (
               <Button
                 size="sm"
                 variant="outline"
                 disabled={switching}
                 onClick={() => {
+                  // Without the session's own switch, the workspace picker is the way (never a Connect that stays off for good).
+                  if (!authSwitch) {
+                    if (onSwitchBusiness) onSwitchBusiness();
+                    else setPickingBusiness(true);
+                    return;
+                  }
                   setSwitching(true);
-                  authSwitch(target.businessId!, { announce: true })
+                  void (async () => {
+                    // A business of another org: the org first, then the business (the org's own pick is not the one the store is under).
+                    if (target.orgId && activeOrgId && target.orgId !== activeOrgId && authSwitchOrg) await authSwitchOrg(target.orgId);
+                    await authSwitch(target.businessId!, { announce: true });
+                    setResolveTick((n) => n + 1);
+                  })()
                     .catch(() => setError("We couldn’t switch business. Nothing changed. Try again."))
                     .finally(() => setSwitching(false));
                 }}

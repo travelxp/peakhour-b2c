@@ -116,13 +116,15 @@ export function packRefusalShownAsIs(code: string): boolean {
 
 /**
  * What the Buy confirm says (prototype, Account > Peaks): the question names the pack and its price, then what happens now and what the balance becomes.
- * `remaining` is undefined when there is no metered balance to say it from; the balance sentence is left out then, never guessed.
+ * `balance` is undefined when there is no metered balance to say it from. The balance sentence is said only while the Peaks used are within what can be spent
+ * (`used <= cap`): past that the window is overdrawn, the new pack first covers what was already used, and "from X to X + pack" would be a number the balance never shows.
  */
-export function buyConfirmCopy(pack: { credits: number }, price: string, remaining: number | undefined): { title: string; what: string; confirm: string } {
+export function buyConfirmCopy(pack: { credits: number }, price: string, balance: { remaining: number; used: number; cap: number } | undefined): { title: string; what: string; confirm: string } {
   const n = (v: number) => v.toLocaleString("en-US");
+  const says = balance !== undefined && balance.used <= balance.cap;
   return {
     title: `Buy ${n(pack.credits)} Peaks for ${price}?`,
-    what: `${price} is charged now. ${remaining !== undefined ? `Your balance goes from ${n(remaining)} to ${n(remaining + pack.credits)} Peaks. ` : ""}The invoice appears in Billing.`,
+    what: `${price} is charged now. ${says ? `Your balance goes from ${n(balance.remaining)} to ${n(balance.remaining + pack.credits)} Peaks. ` : ""}The invoice appears in Billing.`,
     confirm: `Pay ${price}`,
   };
 }

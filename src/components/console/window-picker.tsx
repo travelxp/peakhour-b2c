@@ -11,13 +11,18 @@ import { DEFAULT_WINDOW, WINDOW_PRESETS, profileForPath, resolveWindow, windowPa
  * Default 28d against the prior 28; a page under /dashboard/commerce gets 7d | 30d | 90d and 30d against the prior 30. Returns `{from,to,prevFrom,prevTo,label}` (+ `window`, `compare`, `compareLabel`, `days`) and `set`
  * to change it. Dates are UTC "YYYY-MM-DD"; `prevFrom`/`prevTo` are null when compare is off.
  * Example: `const w = useWindow(); useThing({ from: w.from, to: w.to });`
+ * With `timeZone`, "today" is that zone's calendar day (a business ahead of UTC at 02:00 is already on the next day), so Custom keeps today.
  */
-export function useWindow(): ConsoleWindow & { set: (next: Parameters<typeof windowParams>[0]) => void } {
+export function useWindow(timeZone: string | null = null): ConsoleWindow & { set: (next: Parameters<typeof windowParams>[0]) => void } {
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
   const profile = profileForPath(pathname);
-  const win = React.useMemo(() => resolveWindow(params ?? new URLSearchParams(), new Date(), profile), [params, profile]);
+  const win = React.useMemo(() => {
+    const now = new Date();
+    // noon on the zone's date: resolveWindow reads the UTC date of what it is given
+    return resolveWindow(params ?? new URLSearchParams(), timeZone ? new Date(`${dayInZone(now, timeZone)}T12:00:00.000Z`) : now, profile);
+  }, [params, profile, timeZone]);
   const set = React.useCallback(
     (next: Parameters<typeof windowParams>[0]) => {
       const q = windowParams(next, new URLSearchParams(params?.toString() ?? ""), profile).toString();
@@ -38,7 +43,7 @@ const SEG_ON = "bg-primary text-primary-foreground";
  * Custom shows two date inputs. `compare={false}` hides the compare switch for a page that has no prior window; `custom={false}` hides Custom for a page whose api reads only the presets; `noFuture` stops the custom dates at today in `timeZone` (UTC when none). Example: `<PageHeader title="Results" actions={<WindowPicker />} />`
  */
 export function WindowPicker({ className, compare = true, custom = true, noFuture = false, timeZone = null }: { className?: string; compare?: boolean; custom?: boolean; noFuture?: boolean; timeZone?: string | null }) {
-  const w = useWindow();
+  const w = useWindow(timeZone);
   // `noFuture`: a page whose data cannot exist after today (orders) stops both dates at today, and a typed later date is clamped to it
   const today = dayInZone(new Date(), timeZone);
   const cap = (d: string) => (noFuture && d > today ? today : d);

@@ -8,6 +8,7 @@ import type { UploadRow } from "@/lib/drive/upload-engine";
 
 vi.mock("@/lib/api", () => ({ api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn(), getWithMeta: vi.fn() }, ApiError: class extends Error {}, API_BASE_URL: "https://api.example" }));
 vi.mock("@/hooks/use-credits", () => ({ useCreditsBalance: vi.fn(), useCreditsRateCard: () => ({ data: { useCases: [{ useCase: "creative.image_reference", free: false, creditMultiplier: 58 }] }, isError: false }) }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "b1" }, org: { _id: "o1" } }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const { FileTile } = await import("./file-tile");
@@ -121,8 +122,9 @@ describe("a settled tile", () => {
   });
 });
 
-function detail(item: MediaItem, over: Partial<Parameters<typeof FileDetail>[0]> = {}) {
+function detail(item: MediaItem, over: Partial<Parameters<typeof FileDetail>[0]> = {}, zone?: { hoursTimeZone: string | null; businessTimeZone: string | null }) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  if (zone) qc.setQueryData(["inbox-desk", "team-zone", "b1"], zone);
   return renderToStaticMarkup(
     <QueryClientProvider client={qc}>
       <FileDetail item={item} now={NOW} canEdit onPatch={async () => {}} onTrash={() => {}} trashing={false} onReplaced={() => {}} {...over} />
@@ -206,9 +208,22 @@ describe("the file panel", () => {
     expect(flat(doc)).toContain("Download");
   });
 
+  it("a published picture with no public link gives its own reason, not 'publish the file'", () => {
+    const html = flat(detail(file({ visibility: "published", publicUrl: undefined })));
+    expect(html).toContain("This file has no public link yet.");
+    expect(html).not.toContain("Publish the file in Drive");
+  });
+
   it("a file Studio made says when, in the business's zone", () => {
     expect(flat(detail(file({ madeIn: "studio", createdAt: "2026-11-28T20:00:00.000Z" })))).toContain("Made Sun 29 Nov");
     expect(flat(detail(file()))).not.toContain("Made Sun");
+  });
+
+  it("dates it in the zone the business's own team-zone answer names, not the default", () => {
+    // 05:00 UTC on 29 Nov is 10:30 on the 29th in Kolkata and 21:00 on the 28th in Los Angeles
+    const made = file({ madeIn: "studio", createdAt: "2026-11-29T05:00:00.000Z" });
+    expect(flat(detail(made))).toContain("Made Sun 29 Nov"); // India time by default
+    expect(flat(detail(made, {}, { hoursTimeZone: null, businessTimeZone: "America/Los_Angeles" }))).toContain("Made Sat 28 Nov");
   });
 
   it("says Published or Private in words", () => {

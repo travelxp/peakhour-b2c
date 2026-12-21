@@ -34,7 +34,7 @@ export function PeaksOverview() {
   const clock = useTeamClock();
   const w = peaksWindowOf(params ?? new URLSearchParams(), new Date(now), clock.zone);
   const balance = useCreditsBalance();
-  const win = useCreditsWindow({ from: w.from, to: w.to, compare: w.compare, zone: clock.zone, ready: clock.ready });
+  const win = useCreditsWindow({ from: w.from, to: w.to, compare: w.compare, zone: clock.zone, ready: clock.state === "ready" || clock.state === "no-business" });
 
   const b = balance.data;
   const metered = b && !b.unlimited && b.state !== "no_plan" ? b : null;
@@ -48,6 +48,8 @@ export function PeaksOverview() {
   const noRecord = !!data?.prior && !priorHasRecord(data);
   const priorName = w.compareLabel.replace(/^vs /, "");
 
+  // The business's zone decides where a day starts: when it could not be read, say so and offer a retry rather than read the days in a guessed zone (or wait for ever).
+  if (clock.state === "failed") return <ErrorState what="your business's time zone" onRetry={clock.retry} />;
   if (balance.isError) return <ErrorState what="your Peaks" onRetry={() => void balance.refetch()} />;
   if (balance.isLoading) return <LoadingState shape="tiles" label="Loading Peaks" />;
 

@@ -83,3 +83,17 @@ describe("the channel table's Leads and Sales cells", () => {
     expect(salesCell(undefined, true, "x")).toEqual({ kind: "error" });
   });
 });
+
+describe("a channel's sales under its alias", () => {
+  it("reads twitter as x and adds the two, per currency, exactly", () => {
+    const r = {
+      sales: { now: { orders: 3, money: [] }, prev: null } as never,
+      salesByChannel: {
+        twitter: { orders: 1, money: [{ currency: "INR", amount: "0.10" }] },
+        x: { orders: 2, money: [{ currency: "INR", amount: "0.20" }, { currency: "USD", amount: "5.00" }] },
+      },
+    };
+    expect(salesCell(r, false, "x")).toEqual({ kind: "money", sales: { orders: 3, money: [{ currency: "INR", amount: "0.30" }, { currency: "USD", amount: "5.00" }] } });
+    expect(salesCell(r, false, "linkedin")).toEqual({ kind: "number", value: 0 });
+  });
+});

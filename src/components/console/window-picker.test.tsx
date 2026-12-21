@@ -62,3 +62,18 @@ describe("WindowPicker noFuture", () => {
     expect((container.querySelector("#window-to") as HTMLInputElement).max).toBe("");
   });
 });
+
+describe("WindowPicker in a business's zone", () => {
+  afterEach(() => vi.useRealTimers());
+  it("Custom keeps the business's today when the business is already on the next UTC day", async () => {
+    // 12:00 UTC on 10 Dec is 02:00 on 11 Dec in Kiritimati (UTC+14)
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-10T12:00:00Z"));
+    h.query = "";
+    await act(async () => root.render(<WindowPicker noFuture timeZone="Pacific/Kiritimati" />));
+    const custom = [...container.querySelectorAll("button")].find((b) => b.textContent === "Custom")!;
+    act(() => custom.click());
+    expect(String(h.replace.mock.calls.at(-1)?.[0])).toContain("to=2026-12-11");
+    h.query = "window=custom&from=2026-12-01&to=2026-12-10";
+  });
+});

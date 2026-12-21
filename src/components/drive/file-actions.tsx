@@ -6,11 +6,10 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { priceLabel } from "@/components/console/price";
 import { useCreditsRateCard } from "@/hooks/use-credits";
-import { teamTimeZone } from "@/lib/team-time-zone";
+import { useBusinessZone } from "@/hooks/use-business-zone";
 import { getMediaUrl, type MediaItem } from "@/lib/api/media";
 import { priceUseCases } from "@/lib/action-cost";
-import { PRIVATE_NEEDS_PUBLIC } from "@/lib/drive/fit";
-import { canUseInPost, makeVariationsHref, useInPostBlocked, useInPostHref, VARIATION_USE_CASE, variationsCeiling } from "@/lib/drive/file-actions";
+import { canUseInPost, makeVariationsHref, useInPost, VARIATION_USE_CASE, variationsCeiling } from "@/lib/drive/file-actions";
 
 /**
  * Use in a post, Make variations, Download (the drawn file panel). "Make variations" shows the most it can cost and only OPENS Studio's plan with this photo as the
@@ -36,8 +35,7 @@ function VariationsButton({ item }: { item: MediaItem }) {
 
 export function FileActions({ item }: { item: MediaItem }) {
   const [busy, setBusy] = useState(false);
-  const post = useInPostHref(item);
-  const blocked = useInPostBlocked(item);
+  const post = useInPost(item);
 
   const download = async () => {
     setBusy(true);
@@ -62,13 +60,13 @@ export function FileActions({ item }: { item: MediaItem }) {
     <div className="col-span-2 flex flex-col gap-2" data-slot="file-actions">
       <div className="flex flex-wrap gap-2">
         {canUseInPost(item) &&
-          (blocked || !post ? (
-            <Button type="button" disabled aria-describedby={`post-note-${item.id}`}>
-              Use in a post
+          (post.ok ? (
+            <Button asChild>
+              <Link href={post.href}>Use in a post</Link>
             </Button>
           ) : (
-            <Button asChild>
-              <Link href={post}>Use in a post</Link>
+            <Button type="button" disabled aria-describedby={`post-note-${item.id}`}>
+              Use in a post
             </Button>
           ))}
         <VariationsButton item={item} />
@@ -76,24 +74,24 @@ export function FileActions({ item }: { item: MediaItem }) {
           {busy ? "Downloading…" : "Download"}
         </Button>
       </div>
-      {canUseInPost(item) && blocked && (
+      {canUseInPost(item) && post.note && (
         <p id={`post-note-${item.id}`} className="text-xs text-muted-foreground">
-          {PRIVATE_NEEDS_PUBLIC}
+          {post.note}
         </p>
       )}
     </div>
   );
 }
 
-/** "Made Sat 28 Nov" on a file Studio made, in the business's own time zone (never the browser's). */
 /** "Sun 29 Nov" on the business clock (kept local so Drive does not load the Needs your OK module). */
 function dayLabel(iso: string, zone: string): string {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? "" : new Intl.DateTimeFormat("en-GB", { timeZone: zone, weekday: "short", day: "numeric", month: "short" }).format(d).replace(",", "");
 }
 
+/** "Made Sat 28 Nov" on a file Studio made, in the business's own time zone (never the browser's). */
 export function MadeLine({ item }: { item: Pick<MediaItem, "madeIn" | "createdAt"> }) {
-  const zone = teamTimeZone();
+  const zone = useBusinessZone();
   if (item.madeIn !== "studio") return null;
   return <p className="text-[13px] text-muted-foreground">Made {dayLabel(item.createdAt, zone)}</p>;
 }

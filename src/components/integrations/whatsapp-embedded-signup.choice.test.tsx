@@ -10,7 +10,7 @@ import { act } from "react";
 const h = vi.hoisted(() => {
   process.env.NEXT_PUBLIC_META_APP_ID = "1";
   process.env.NEXT_PUBLIC_META_ES_CONFIG_ID = "2";
-  return { get: vi.fn(), sw: vi.fn() };
+  return { get: vi.fn(), sw: vi.fn(), swOrg: vi.fn() };
 });
 vi.mock("@/lib/api", () => ({
   api: { get: h.get, post: vi.fn() },
@@ -24,7 +24,7 @@ vi.mock("@/lib/api", () => ({
 }));
 vi.mock("@/hooks/use-facebook-sdk", () => ({ useFacebookSdk: () => "ready" }));
 vi.mock("@/providers/auth-provider", () => ({
-  useOptionalAuth: () => ({ business: { _id: "b1", name: "Table Story · Delhi" }, org: { _id: "o1", name: "Table Story" }, switchBusiness: h.sw }),
+  useOptionalAuth: () => ({ business: { _id: "b1", name: "Table Story · Delhi" }, org: { _id: "o1", name: "Table Story" }, switchBusiness: h.sw, switchOrg: h.swOrg }),
 }));
 
 const { WhatsAppEmbeddedSignup } = await import("./whatsapp-embedded-signup");
@@ -53,6 +53,7 @@ beforeEach(() => {
   root = createRoot(host);
   h.get.mockReset();
   h.sw.mockReset().mockResolvedValue(undefined);
+  h.swOrg.mockReset().mockResolvedValue(undefined);
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -83,6 +84,25 @@ describe("a store under another business", () => {
     expect(connect?.disabled).toBe(true);
     await act(async () => byText(/Switch to Table Story · Kochi/)!.click());
     expect(h.sw).toHaveBeenCalledWith("b9", { announce: true });
+  });
+  it("a business in the same org switches the business only", async () => {
+    h.get.mockImplementation(async (path: string) => (path.includes("target-business") ? { ...other, orgId: "o1" } : { connected: false }));
+    await mount("tablestory.in");
+    await act(async () => byText(/Switch to Table Story · Kochi/)!.click());
+    expect(h.swOrg).not.toHaveBeenCalled();
+    expect(h.sw).toHaveBeenCalledWith("b9", { announce: true });
+  });
+  it("a business in another org switches the org first, then the business, and asks the api again", async () => {
+    h.get.mockImplementation(async (path: string) => (path.includes("target-business") ? { ...other, orgId: "o2" } : { connected: false }));
+    await mount("tablestory.in");
+    const targetReads = () => h.get.mock.calls.filter((c) => String(c[0]).includes("target-business")).length;
+    const before = targetReads();
+    await act(async () => byText(/Switch to Table Story · Kochi/)!.click());
+    await flush();
+    expect(h.swOrg).toHaveBeenCalledWith("o2");
+    expect(h.sw).toHaveBeenCalledWith("b9", { announce: true });
+    expect(h.swOrg.mock.invocationCallOrder[0]!).toBeLessThan(h.sw.mock.invocationCallOrder[0]!);
+    expect(targetReads()).toBeGreaterThan(before);
   });
   it("a store that belongs to the open business shows no warning and Connect is on", async () => {
     h.get.mockImplementation(async (path: string) => (path.includes("target-business") ? { ...other, matchesActive: true } : { connected: false }));
