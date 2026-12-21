@@ -132,7 +132,10 @@ export const LANGUAGES: ReadonlyArray<{ code: string; name: string }> = [
   ["ko", "Korean"], ["ru", "Russian"], ["tr", "Turkish"], ["zh_CN", "Chinese"], ["th", "Thai"], ["vi", "Vietnamese"], ["pl", "Polish"], ["sw", "Swahili"],
 ].map(([code, name]) => ({ code: code!, name: name! }));
 
-export const languageNameOf = (code: string): string => LANGUAGES.find((l) => l.code.toLowerCase() === code.replace(/-/g, "_").toLowerCase())?.name ?? code;
+export const languageNameOf = (code: string | null | undefined): string => {
+  const c = code || "en";
+  return LANGUAGES.find((l) => l.code.toLowerCase() === c.replace(/-/g, "_").toLowerCase())?.name ?? c;
+};
 
 /** Languages the merchant can still add to a message: not one it already has (compared the way the api does: case and dash blind). */
 export function addableLanguages(held: ReadonlyArray<string>): Array<{ code: string; name: string }> {

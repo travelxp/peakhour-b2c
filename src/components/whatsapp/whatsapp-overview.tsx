@@ -19,7 +19,7 @@ import { useOrgRole } from "@/hooks/use-autonomy-page";
 import { useMessageList, useWaConnection, useWaResults } from "@/hooks/use-wa-channel";
 import { useAuth } from "@/providers/auth-provider";
 import { CONTENT_HOME } from "@/lib/content-nav";
-import { WA_NEW_MESSAGE, WA_TEMPLATES, countText, feeText, needsHeadline, needsRows, windowText, STATE_WORD, type MessageList, type MessageRow, type WaResults } from "@/lib/wa-channel";
+import { WA_NEW_MESSAGE, WA_TEMPLATES, countText, feeText, needsHeadline, needsRows, nothingBlockedText, windowText, STATE_WORD, type MessageList, type MessageRow, type WaResults } from "@/lib/wa-channel";
 
 type Source = "peakhour" | "shopify" | "wordpress";
 
@@ -61,7 +61,7 @@ export function WhatsAppOverview({ shop, source }: { shop?: string; source: Sour
         <ErrorState what="your WhatsApp number" reason="Peakhour could not check it just now. Nothing has changed." onRetry={() => void conn.refetch()} />
       ) : !connected ? (
         <RoleFence needs="manage" what="connect WhatsApp">
-          <WhatsAppEmbeddedSignup shop={shop} source={source} onConnected={refresh} />
+          <WhatsAppEmbeddedSignup shop={shop} source={source} onConnected={refresh} onDisconnected={refresh} />
         </RoleFence>
       ) : (
         <Connected shop={shop} source={source} onChanged={refresh} />
@@ -103,7 +103,7 @@ function NeedsBlock({ list }: { list: ReturnType<typeof useMessageList> }) {
       status={list.isError ? "error" : list.isPending ? "loading" : "ok"}
       onRetry={() => void list.refetch()}
       summary={rows.length ? needsHeadline(list.data!.rows) : undefined}
-      emptyText={list.data ? `All ${list.data.total} messages are ready to send.` : "Nothing is waiting on you."}
+      emptyText={list.data ? nothingBlockedText(list.data) : "Nothing is waiting on you."}
     />
   );
 }
@@ -117,8 +117,8 @@ function Figures({ results }: { results: ReturnType<typeof useWaResults> }) {
     <TileGrid>
       <Tile label="Cart reminders sent" value={countText(r.carts.sent)} source={`${countText(r.carts.cameBack)} carts came back · Abandoned carts · ${when}`} href="/dashboard/commerce/carts" />
       <Tile label="Promo messages sent" value={countText(r.promos.sent)} source={`${countText(r.promos.orders)} orders within 7 days · ${r.promos.count} ${r.promos.count === 1 ? "promo" : "promos"} · ${when}`} href="/dashboard/commerce/broadcasts" />
-      {r.fee.state === "ok" ? (
-        <Tile label="Meta's fee for promos" value={feeText(r.fee.minor, r.fee.currency)} source={`${r.fee.perMessageMinor !== null ? `${feeText(r.fee.perMessageMinor, r.fee.currency)} a message, ` : ""}billed by Meta, not by Peakhour`} />
+      {r.fee.state === "ok" || r.fee.state === "partial" ? (
+        <Tile label="Meta's fee for promos" value={feeText(r.fee.minor, r.fee.currency)} source={`${r.fee.state === "partial" ? `Not counting ${r.fee.unpriced} ${r.fee.unpriced === 1 ? "promo" : "promos"} with no quoted rate. ` : ""}${r.fee.perMessageMinor !== null ? `${feeText(r.fee.perMessageMinor, r.fee.currency)} a message, ` : ""}billed by Meta, not by Peakhour`} />
       ) : (
         <Tile label="Meta's fee for promos" na={r.fee.state === "mixed_currency" ? "Promos went out in more than one currency, so there is no single total." : "No promo messages sent in this period."} />
       )}
@@ -144,15 +144,15 @@ function ReadyBlock({ list, loading, error, onRetry }: { list: MessageList | und
       ) : (
         <ul className="flex flex-col">
           {own.map((r) => {
-            const worst = r.languages.find((l) => l.state !== "approved") ?? r.languages[0]!;
-            const s = STATE_WORD[worst.state];
+            const worst = r.languages.find((l) => l.state !== "approved") ?? r.languages[0];
+            const s = worst ? STATE_WORD[worst.state] : STATE_WORD.not_sent;
             return (
               <li key={r.key} className="flex flex-wrap items-center gap-2.5 border-t py-2 first:border-t-0 text-sm">
                 <span className="flex min-w-44 flex-1 flex-col gap-px">
                   <span className="font-semibold">{r.title}</span>
                   <span className="text-micro text-muted-foreground">{r.usedIn ? `Needed for ${r.usedIn.toLowerCase()}` : "Sent by Peakhour"}</span>
                 </span>
-                <StatusPill tone={s.tone}>{worst.state === "waiting" ? "Waiting for Meta" : s.word}</StatusPill>
+                <StatusPill tone={s.tone}>{worst?.state === "waiting" ? "Waiting for Meta" : s.word}</StatusPill>
               </li>
             );
           })}
@@ -216,7 +216,7 @@ function ConnectionSettings({ shop, source, onChanged }: { shop?: string; source
       <div className="mt-3 flex flex-col gap-3">
         {business?.name ? <p className="text-sm">Business: <strong className="font-semibold">{business.name}</strong></p> : null}
         <RoleFence needs="manage" what="reconnect or disconnect WhatsApp">
-          <WhatsAppEmbeddedSignup shop={shop} source={source} onConnected={onChanged} />
+          <WhatsAppEmbeddedSignup shop={shop} source={source} onConnected={onChanged} onDisconnected={onChanged} />
         </RoleFence>
         <p className="text-sm text-muted-foreground">
           Your own chat with Peakhour is separate: <Link href="/dashboard/settings/whatsapp" className="underline underline-offset-2">Peakhour on WhatsApp</Link>.

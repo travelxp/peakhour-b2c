@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addableLanguages, blanksOf, fromStored, localChecks, nameFromTitle, renderPreview, titleFromName, toStored, type EditorState } from "./wa-template-editor";
+import { languageNameOf, addableLanguages, blanksOf, fromStored, localChecks, nameFromTitle, renderPreview, titleFromName, toStored, type EditorState } from "./wa-template-editor";
 
 describe("blanks", () => {
   it("numbers blanks by first appearance, once each, and keeps examples by name", () => {
@@ -56,5 +56,13 @@ describe("names and languages", () => {
     expect(left).not.toContain("en");
     expect(left).not.toContain("pt_BR");
     expect(left).toContain("ml");
+  });
+});
+
+describe("language names", () => {
+  it("a missing language reads as English instead of crashing", () => {
+    expect(languageNameOf(undefined)).toBe("English");
+    expect(languageNameOf("")).toBe("English");
+    expect(languageNameOf("pt-br")).toBe("Portuguese (Brazil)");
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { feeText, filterChips, filterRows, languageLine, listFootnote, needsHeadline, needsRows, windowText, type MessageList, type MessageRow } from "./wa-channel";
+import { feeText, filterChips, filterRows, languageLine, listFootnote, needsHeadline, needsRows, nothingBlockedText, windowText, type MessageList, type MessageRow } from "./wa-channel";
 
 const row = (over: Partial<MessageRow> & { key: string }): MessageRow => ({
   source: "yours", name: over.key, title: over.key, kind: "offer", snippet: null, languages: [{ language: "en", languageName: "English", state: "approved", reason: null, id: "i1" }], usedIn: null,
@@ -55,5 +55,25 @@ describe("figures", () => {
   });
   it("the window reads as one range", () => {
     expect(windowText({ from: "2026-11-03T00:00:00Z", to: "2026-11-30T00:00:00Z" })).toBe("3 to 30 Nov");
+  });
+});
+
+describe("an empty Needs you", () => {
+  const base = { ...list, rows: [], total: 10, counts: { needs: 0, meta: 0, ready: 10, draft: 0 } };
+  it("says all ready only when every message is", () => {
+    expect(nothingBlockedText(base)).toBe("All 10 messages are ready to send.");
+  });
+  it("names what is still with Meta or a draft", () => {
+    expect(nothingBlockedText({ ...base, counts: { needs: 0, meta: 2, ready: 7, draft: 1 } })).toBe("Nothing is blocked. 7 of 10 messages are ready to send: 2 are with Meta, 1 is a draft.");
+  });
+});
+
+describe("Peakhour's own messages in Needs you", () => {
+  const mk = (next: MessageRow["next"], state: "not_sent" | "stuck") => row({ key: "peakhour:x", source: "peakhour", title: "Cart reminder", editable: false, flags: { needs: true, meta: false, ready: false, draft: false }, bucket: "needs", problem: "words", languages: [{ language: "en", languageName: "English", state, reason: "words" }], next });
+  it("a lost connection asks for a reconnect", () => {
+    expect(needsRows([mk({ kind: "reconnect", label: "Reconnect WhatsApp" }, "not_sent")])[0]).toMatchObject({ title: "Peakhour can't send “Cart reminder” until you reconnect WhatsApp", verb: "Reconnect WhatsApp", href: "/dashboard/content/whatsapp" });
+  });
+  it("a message Peakhour cannot send points at support", () => {
+    expect(needsRows([mk({ kind: "support", label: "Contact support" }, "stuck")])[0]).toMatchObject({ title: "Peakhour could not send “Cart reminder” to Meta", verb: "Contact support", href: "/dashboard/support" });
   });
 });

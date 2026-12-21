@@ -50,6 +50,7 @@ import {
 } from "@/lib/wa-template-editor";
 
 const STUDIO = "/v1/meta/whatsapp/studio";
+const noticeKey = (id: string) => ["wa-channel", "notice", id] as const;
 
 type Status = StudioMessage["status"] | "new";
 type Components = NonNullable<StudioMessage["components"]>;
@@ -68,6 +69,10 @@ const STATUS_PILL: Record<Status, { word: string; tone: StatusTone }> = {
 /** What the editor holds: the message in the words a merchant uses (blanks as {name}), apart from how Meta stores it. */
 export interface Draft {
   id?: string;
+  /** The api's name for a saved message or another language of one: never changed from here. Null for a brand-new message (derived from the title at save). */
+  name: string | null;
+  /** The stored components, kept whole: what the editor does not show (media heading, quick replies, phone and extra buttons) is saved back untouched. */
+  original: Components | null;
   status: Status;
   language: string;
   kind: MessageKind;
@@ -83,40 +88,68 @@ export interface Draft {
   changedAt: string | null;
 }
 
-export const EMPTY_DRAFT: Draft = { status: "new", language: "en", kind: "service", title: "", body: "", header: "", footer: "", buttonText: "", buttonUrl: "", variables: [], reason: null, changedBy: null, changedAt: null };
+export const EMPTY_DRAFT: Draft = { name: null, original: null, status: "new", language: "en", kind: "service", title: "", body: "", header: "", footer: "", buttonText: "", buttonUrl: "", variables: [], reason: null, changedBy: null, changedAt: null };
+
+/** The words the editor shows from a set of stored components. */
+export function fieldsOf(c: Components | null | undefined): Pick<Draft, "body" | "header" | "footer" | "buttonText" | "buttonUrl" | "variables"> {
+  const btn = c?.buttons?.find((b) => b.type === "URL");
+  return {
+    body: fromStored(c?.body?.text ?? "", c?.variables),
+    header: c?.header && c.header.format !== "TEXT" ? "" : (c?.header?.text ?? ""),
+    footer: c?.footer?.text ?? "",
+    buttonText: btn?.text ?? "",
+    buttonUrl: btn?.url ?? "",
+    variables: c?.variables ?? [],
+  };
+}
 
 /** A stored message -> the editor's words. */
 export function draftOf(m: StudioMessage): Draft {
-  const c = m.components ?? { body: { text: "" } };
-  const btn = c.buttons?.find((b) => b.type === "URL");
   return {
+    ...EMPTY_DRAFT,
+    ...fieldsOf(m.components),
     id: m._id,
+    name: m.name,
+    original: m.components ?? null,
     status: m.status,
-    language: m.language,
+    language: m.language || "en",
     kind: KIND_OF_CATEGORY[m.category] ?? "service",
     title: titleFromName(m.name),
-    body: fromStored(c.body?.text ?? "", c.variables),
-    header: c.header?.text ?? "",
-    footer: c.footer?.text ?? "",
-    buttonText: btn?.text ?? "",
-    buttonUrl: btn?.url ?? "",
-    variables: c.variables ?? [],
     reason: m.rejectionReason ?? null,
     changedBy: m.updatedByName ?? m.createdByName ?? null,
     changedAt: m.updatedAt ?? null,
   };
 }
 
-/** The editor's words -> what the api stores (blanks numbered, examples beside them). */
+/** True when the stored heading is a picture, video or document: the editor keeps it as it is. */
+export const hasMediaHeader = (d: Pick<Draft, "original">): boolean => Boolean(d.original?.header && d.original.header.format !== "TEXT");
+
+/** The editor's words -> what the api stores: the stored components with only the edited fields changed (blanks numbered, examples beside them). */
 export function componentsOf(d: Draft): Components {
+  const o: Components = d.original ?? { body: { text: "" } };
   const { text, variables } = toStored(d.body, d.variables);
-  return {
-    ...(d.header.trim() ? { header: { format: "TEXT", text: d.header.trim() } } : {}),
-    body: { text },
-    ...(d.footer.trim() ? { footer: { text: d.footer.trim() } } : {}),
-    ...(d.buttonText.trim() && d.buttonUrl.trim() ? { buttons: [{ type: "URL", text: d.buttonText.trim(), url: d.buttonUrl.trim() }] } : {}),
-    ...(variables.length ? { variables } : {}),
-  };
+  const out: Components = { ...o, body: { ...o.body, text } };
+  if (hasMediaHeader(d)) out.header = o.header;
+  else if (d.header.trim()) out.header = { ...(o.header ?? {}), format: "TEXT", text: d.header.trim() };
+  else delete out.header;
+  if (d.footer.trim()) out.footer = { ...(o.footer ?? {}), text: d.footer.trim() };
+  else delete out.footer;
+  const others = o.buttons ?? [];
+  const at = others.findIndex((b) => b.type === "URL");
+  const edited = d.buttonText.trim() && d.buttonUrl.trim() ? { ...(at >= 0 ? others[at]! : {}), type: "URL", text: d.buttonText.trim(), url: d.buttonUrl.trim() } : null;
+  const buttons = edited ? (at >= 0 ? others.map((b, i) => (i === at ? edited : b)) : [...others, edited]) : at >= 0 ? others.filter((_b, i) => i !== at) : others;
+  if (buttons.length) out.buttons = buttons;
+  else delete out.buttons;
+  if (variables.length) out.variables = variables;
+  else delete out.variables;
+  return out;
+}
+
+/** What an AI draft or repair changes in the editor: its words only, matched to the blanks the merchant already named; nothing the editor does not show is dropped. */
+export function applyWords(d: Draft, c: Components): Partial<Draft> {
+  const body = fromStored(c.body?.text ?? "", d.variables);
+  const variables = blanksOf(body).map((label) => d.variables.find((v) => v.label.toLowerCase() === label.toLowerCase()) ?? { label, example: "" });
+  return { body, variables, ...(hasMediaHeader(d) ? {} : { header: c.header?.text ?? "" }), footer: c.footer?.text ?? "" };
 }
 
 const dayText = (iso: string | null): string => {
@@ -147,9 +180,11 @@ export function MessageEditorPage({ id }: { id?: string }) {
       ? base
       : {
           ...EMPTY_DRAFT,
-          ...(m ? { kind: base.kind, body: base.body, header: base.header, footer: base.footer, variables: base.variables, buttonText: base.buttonText, buttonUrl: base.buttonUrl } : {}),
+          ...(m ? { kind: base.kind, body: base.body, header: base.header, footer: base.footer, variables: base.variables, buttonText: base.buttonText, buttonUrl: base.buttonUrl, original: base.original } : {}),
+          // another language of a saved message keeps its stored name; a new message or a "write a new one" gets its name from its title at save
+          name: seedName && !fresh ? seedName : null,
           title: fresh && m ? `${base.title} new` : seedName ? titleFromName(seedName) : "",
-          language: seedLanguage ?? (m ? m.language : "en"),
+          language: seedLanguage ?? (m ? m.language || "en" : "en"),
         };
     // a new message with nothing to start from opens on the question; everything else opens on the editor
     const startScreen = !id && !from && !seedName;
@@ -180,10 +215,11 @@ function EditorBody({ initial, startScreen, lockedName }: { initial: Draft; star
   const [lint, setLint] = useState<LintIssue[] | null>(null);
   const [sendOpen, setSendOpen] = useState(false);
   const [replace, setReplace] = useState<{ id: string; message: string } | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(() => (initial.id ? (qc.getQueryData<string | null>(noticeKey(initial.id)) ?? null) : null));
   const [failure, setFailure] = useState<{ text: string; peaks?: boolean } | null>(null);
   const [adding, setAdding] = useState(false);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
+  const savedId = useRef<string | undefined>(initial.id);
 
   const readOnly = d.status === "submitted" || d.status === "approved" || d.status === "paused" || d.status === "disabled";
   const change = (patch: Partial<Draft>) => { setD((x) => ({ ...x, ...patch })); setLint(null); setFailure(null); };
@@ -195,7 +231,7 @@ function EditorBody({ initial, startScreen, lockedName }: { initial: Draft; star
 
   const labels = blanksOf(d.body);
   const checks: CheckLine[] = useMemo(() => {
-    const base = localChecks({ name: nameFromTitle(d.title), kind: d.kind, body: d.body, header: d.header, footer: d.footer, variables: d.variables });
+    const base = localChecks({ name: d.name ?? nameFromTitle(d.title), kind: d.kind, body: d.body, header: d.header, footer: d.footer, variables: d.variables });
     if (!lint) return base;
     const extra: CheckLine[] = lint.map((i) => ({ tone: i.severity === "error" ? "fix" : "warn", title: i.message, detail: i.field }));
     const withoutOk = base.filter((c) => c.tone !== "ok");
@@ -205,7 +241,7 @@ function EditorBody({ initial, startScreen, lockedName }: { initial: Draft; star
   const toFix = checks.filter((c) => c.tone === "fix");
   const connected = conn.data?.connected === true;
 
-  const payload = () => ({ id: d.id, name: nameFromTitle(d.title), language: d.language, category: CATEGORY_OF_KIND[d.kind], components: componentsOf(d) });
+  const payload = () => ({ id: savedId.current, name: d.name ?? nameFromTitle(d.title), language: d.language, category: CATEGORY_OF_KIND[d.kind], components: componentsOf(d) });
   const refreshLists = () => void qc.invalidateQueries({ queryKey: ["wa-channel"] });
 
   const explain = (e: unknown, doing: string): { text: string; peaks?: boolean } => {
@@ -219,14 +255,15 @@ function EditorBody({ initial, startScreen, lockedName }: { initial: Draft; star
     mutationFn: () => api.post<{ template: { _id: string } }>(`${STUDIO}/templates/draft`, payload()),
     onSuccess: (r) => {
       refreshLists();
+      savedId.current = r.template._id;
       setD((x) => ({ ...x, id: r.template._id, status: x.status === "new" ? "draft" : x.status }));
     },
   });
   const draftIt = useMutation({
     mutationFn: () => api.post<{ suggestion: { name: string; category: keyof typeof KIND_OF_CATEGORY; components: Components } }>(`${STUDIO}/templates/suggest`, { goal, language: d.language }),
     onSuccess: ({ suggestion: s }) => {
-      const c = s.components;
-      setD((x) => ({ ...x, title: x.title || titleFromName(s.name), kind: KIND_OF_CATEGORY[s.category] ?? x.kind, body: fromStored(c.body?.text ?? "", c.variables), header: c.header?.text ?? "", footer: c.footer?.text ?? "", variables: c.variables ?? [] }));
+      // the model's whole structure is kept (its buttons too); its words fill the editor and none of its examples are taken
+      setD((x) => { const f = fieldsOf(s.components); return { ...x, ...f, variables: blanksOf(f.body).map((label) => ({ label, example: "" })), original: s.components, title: x.title || titleFromName(s.name), kind: KIND_OF_CATEGORY[s.category] ?? x.kind }; });
       setStarted(true);
       setFailure(null);
     },
@@ -243,8 +280,7 @@ function EditorBody({ initial, startScreen, lockedName }: { initial: Draft; star
   const suggestFix = useMutation({
     mutationFn: (rowId: string) => api.post<{ repair: { components: Components; category: keyof typeof KIND_OF_CATEGORY; explanation: string } }>(`${STUDIO}/templates/${rowId}/repair`),
     onSuccess: ({ repair }) => {
-      const c = repair.components;
-      setD((x) => ({ ...x, kind: KIND_OF_CATEGORY[repair.category] ?? x.kind, body: fromStored(c.body?.text ?? "", c.variables), header: c.header?.text ?? "", footer: c.footer?.text ?? "", variables: c.variables ?? [] }));
+      setD((x) => ({ ...x, ...applyWords(x, repair.components), kind: KIND_OF_CATEGORY[repair.category] ?? x.kind }));
       setLint(null);
       toast.success(repair.explanation || "Suggested a fix. Read it, then send it to Meta.");
     },
@@ -254,6 +290,9 @@ function EditorBody({ initial, startScreen, lockedName }: { initial: Draft; star
     mutationFn: async (confirmReplaceApproved: boolean) => {
       const saved = await api.post<{ template: { _id: string } }>(`${STUDIO}/templates/draft`, payload());
       const rowId = saved.template._id;
+      // the editor is on this row from here on, so a refused send leaves it there and a retry saves over it
+      savedId.current = rowId;
+      setD((x) => ({ ...x, id: rowId, status: x.status === "new" ? "draft" : x.status }));
       const res = await api.post<{ template: { _id: string }; notice?: string }>(`${STUDIO}/templates/${rowId}/submit`, confirmReplaceApproved ? { confirmReplaceApproved: true } : undefined);
       return { rowId, notice: res.notice };
     },
@@ -262,24 +301,28 @@ function EditorBody({ initial, startScreen, lockedName }: { initial: Draft; star
       void qc.invalidateQueries({ queryKey: ["wa-channel", "message"] });
       setSendOpen(false);
       setReplace(null);
+      // kept in the query cache under the row, so it is still there when the page moves to /templates/<id>
+      qc.setQueryData(noticeKey(rowId), n ?? null);
       setNotice(n ?? null);
       setD((x) => ({ ...x, id: rowId, status: "submitted" }));
-      if (!d.id) router.replace(waMessageHref(rowId));
+      if (!initial.id) router.replace(waMessageHref(rowId));
       toast.success("Sent to Meta. It usually answers within a day.");
     },
-    onError: (e) => {
+    onError: (e, confirmed) => {
       refreshLists();
       setSendOpen(false);
       if (e instanceof ApiError && e.code === "SUBMIT_WOULD_UNPUBLISH") {
-        const rowId = d.id;
-        if (rowId) setReplace({ id: rowId, message: e.message });
+        if (confirmed) {
+          setReplace(null);
+          setFailure({ text: "WhatsApp refused it again, so nothing was changed and the approved one is still live. Try again in a moment, or send this under a new name." });
+        } else if (savedId.current) setReplace({ id: savedId.current, message: e.message });
         return;
       }
       setFailure(explain(e, "Sending to Meta"));
     },
   });
 
-  const peersOf = list.data?.rows.find((r) => r.source === "yours" && r.name === nameFromTitle(d.title));
+  const peersOf = list.data?.rows.find((r) => r.source === "yours" && r.name === (d.name ?? nameFromTitle(d.title)));
   const duplicateOf = useMemo(() => {
     const row = peersOf;
     const mine = d.language.replace(/-/g, "_").toLowerCase();
@@ -351,7 +394,7 @@ function EditorBody({ initial, startScreen, lockedName }: { initial: Draft; star
       {notice ? (
         <p role="status" className="flex flex-wrap items-center gap-3 rounded-lg border border-warning bg-warning/10 px-3.5 py-2.5 text-sm">
           <span className="min-w-0 flex-1">{notice}</span>
-          <Button size="sm" variant="outline" onClick={() => setNotice(null)}>Got it</Button>
+          <Button size="sm" variant="outline" onClick={() => { setNotice(null); if (d.id) qc.setQueryData(noticeKey(d.id), null); }}>Got it</Button>
         </p>
       ) : null}
       {duplicateOf ? (
@@ -363,7 +406,7 @@ function EditorBody({ initial, startScreen, lockedName }: { initial: Draft; star
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <RoleFence needs="edit" what="change messages">
-          <fieldset disabled={readOnly} className="m-0 flex min-w-0 flex-col gap-5 border-0 p-0">
+          <div className="flex min-w-0 flex-col gap-5">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               <span className="text-sm font-medium">Language</span>
               {d.id ? (
@@ -383,6 +426,7 @@ function EditorBody({ initial, startScreen, lockedName }: { initial: Draft; star
               )}
             </div>
 
+            <fieldset disabled={readOnly} className="m-0 flex min-w-0 flex-col gap-5 border-0 p-0">
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="wa-body">Message</Label>
               <Textarea id="wa-body" ref={bodyRef} rows={7} value={d.body} onChange={(e) => withBody(e.target.value)} placeholder="Write it as you would say it. Press a gold word below to put one in." aria-describedby="wa-body-help" />
@@ -409,11 +453,11 @@ function EditorBody({ initial, startScreen, lockedName }: { initial: Draft; star
             <details className="rounded-lg border bg-card px-4 py-3">
               <summary className="cursor-pointer text-sm font-semibold">Heading, small print, button and samples</summary>
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                <Field id="wa-header" label="Heading (optional)" value={d.header} onChange={(v) => change({ header: v })} placeholder="A change to your delivery" />
+                <Field id="wa-header" label="Heading (optional)" value={d.header} onChange={(v) => change({ header: v })} placeholder="A change to your delivery" disabled={hasMediaHeader(d)} help={hasMediaHeader(d) ? "This message has a picture, video or document heading. It is kept as it is." : undefined} />
                 <Field id="wa-footer" label="Small print (optional)" value={d.footer} onChange={(v) => change({ footer: v })} placeholder="Table Story, Kochi" />
                 <Field id="wa-btn-text" label="Button (optional)" value={d.buttonText} onChange={(v) => change({ buttonText: v })} placeholder="Track my order" />
                 <Field id="wa-btn-url" label="Button opens" value={d.buttonUrl} onChange={(v) => change({ buttonUrl: v })} placeholder="https://your-tracking-page" />
-                <Field id="wa-name" label="Name in your list" value={d.title} onChange={(v) => change({ title: v })} placeholder="Order delayed" help="Customers never see it." disabled={lockedName || Boolean(d.id && d.status !== "draft" && d.status !== "rejected")} />
+                <Field id="wa-name" label="Name in your list" value={d.title} onChange={(v) => change({ title: v })} placeholder="Order delayed" help={d.name !== null ? "Customers never see it. It can't be changed once saved." : "Customers never see it."} disabled={d.name !== null} />
               </div>
               <div className="mt-4 flex flex-col gap-2">
                 <h3 className="text-sm font-semibold">Samples Meta sees</h3>
@@ -468,7 +512,8 @@ function EditorBody({ initial, startScreen, lockedName }: { initial: Draft; star
                 {!connected ? "Connect WhatsApp first: Meta can only approve this once your number is connected." : "Send to Meta opens when nothing is left to fix."}
               </p>
             </section>
-          </fieldset>
+            </fieldset>
+          </div>
         </RoleFence>
 
         <aside className="flex flex-col gap-4">

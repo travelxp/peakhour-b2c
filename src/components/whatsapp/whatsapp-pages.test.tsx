@@ -12,7 +12,7 @@ vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(h
 vi.mock("@/lib/api", async (orig) => ({ ...(await orig<typeof import("@/lib/api")>()), api: { get: h.get, post: h.post } }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ isAuthenticated: true, user: { _id: "u1" }, org: { _id: "o1" }, orgs: [{ _id: "o1", role: "owner" }], business: { _id: "b1", name: "Table Story" } }), useOptionalAuth: () => null }));
 vi.mock("@/components/dashboard/action-cost", () => ({ useActionCost: () => ({ state: "priced", peaks: 45, upTo: false }) }));
-vi.mock("@/components/integrations/whatsapp-embedded-signup", () => ({ WhatsAppEmbeddedSignup: () => <div data-testid="signup">signup</div> }));
+vi.mock("@/components/integrations/whatsapp-embedded-signup", () => ({ WhatsAppEmbeddedSignup: (p: { onDisconnected?: () => void }) => <button data-testid="signup" onClick={() => p.onDisconnected?.()}>signup</button> }));
 vi.mock("@/components/inbox/whatsapp-replies", () => ({ WhatsappRepliesControl: () => <div data-testid="replies">replies</div> }));
 vi.mock("@/hooks/use-inbox-desk", () => ({ useDeskSettings: () => ({ isError: false, isPending: false, data: {}, refetch: vi.fn() }) }));
 vi.mock("@/hooks/use-autonomy-page", () => ({ useOrgRole: () => "owner" }));
@@ -62,8 +62,7 @@ function serve(over: Record<string, unknown> = {}) {
     return v instanceof Error ? Promise.reject(v) : Promise.resolve(v);
   });
 }
-async function mount(el: React.ReactElement) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+async function mount(el: React.ReactElement, client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })) {
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -248,3 +247,136 @@ describe("one message", () => {
     expect(host.querySelector('a[href="/dashboard/settings/billing"]')).not.toBeNull();
   });
 });
+
+describe("what the editor does not show is kept", () => {
+  const RICH = STORED({
+    status: "draft",
+    components: {
+      header: { format: "IMAGE" },
+      body: { text: "Your order is late, sorry for the wait." },
+      buttons: [{ type: "QUICK_REPLY", text: "Track" }, { type: "QUICK_REPLY", text: "Cancel" }, { type: "PHONE_NUMBER", text: "Call", phone_number: "+911234567890" }, { type: "URL", text: "Open", url: "https://a.example" }, { type: "URL", text: "Second", url: "https://b.example" }],
+    },
+  });
+  it("a body edit saves the picture heading, the quick replies, the phone button and the extra links untouched", async () => {
+    serve({ "/studio/templates/t2": RICH });
+    h.post.mockImplementation(() => Promise.resolve({ template: { _id: "t2" } }));
+    await mount(<MessageEditorPage id="t2" />);
+    await type(host.querySelector("#wa-body") as HTMLTextAreaElement, "Your order is running late. Sorry about the wait.");
+    await click(btn(/^Save draft/));
+    const sent = h.post.mock.calls[0]![1].components;
+    expect(sent.header).toEqual({ format: "IMAGE" });
+    expect(sent.buttons).toEqual((RICH.template.components as unknown as { buttons: unknown }).buttons);
+    expect(sent.body.text).toBe("Your order is running late. Sorry about the wait.");
+  });
+  it("changing the one link the editor shows changes only that button", async () => {
+    serve({ "/studio/templates/t2": RICH });
+    h.post.mockImplementation(() => Promise.resolve({ template: { _id: "t2" } }));
+    await mount(<MessageEditorPage id="t2" />);
+    await type(host.querySelector("#wa-btn-text") as HTMLInputElement, "Track my order");
+    await click(btn(/^Save draft/));
+    const b = h.post.mock.calls[0]![1].components.buttons;
+    expect(b.map((x: { text: string }) => x.text)).toEqual(["Track", "Cancel", "Call", "Track my order", "Second"]);
+  });
+  it("Suggest a fix changes the words and keeps the rest", async () => {
+    serve({ "/studio/templates/t2": STORED({ components: RICH.template.components }) });
+    h.post.mockImplementation((path: string) => (String(path).endsWith("/repair") ? Promise.resolve({ repair: { category: "UTILITY", explanation: "ok", components: { body: { text: "Your order is late." }, buttons: [{ type: "QUICK_REPLY", text: "Model" }] } } }) : Promise.resolve({ template: { _id: "t2" } })));
+    await mount(<MessageEditorPage id="t2" />);
+    await click(btn(/^Suggest a fix/));
+    expect((host.querySelector("#wa-body") as HTMLTextAreaElement).value).toBe("Your order is late.");
+    await click(btn(/^Save draft/));
+    const c = h.post.mock.calls.at(-1)![1].components;
+    expect(c.header).toEqual({ format: "IMAGE" });
+    expect(c.buttons).toHaveLength(5);
+  });
+});
+
+describe("sending, refused and retried", () => {
+  const DRAFT = STORED({ status: "draft", components: { body: { text: "Your order is late, sorry for the wait." } } });
+  it("a confirmed replace that is refused again says so and does not ask again", async () => {
+    serve({ "/studio/templates/t2": DRAFT });
+    h.post.mockImplementation((path: string) => (String(path).endsWith("/draft") ? Promise.resolve({ template: { _id: "t2" } }) : Promise.reject(new ApiError("SUBMIT_WOULD_UNPUBLISH", "Meta has this APPROVED.", 409))));
+    await mount(<MessageEditorPage id="t2" />);
+    await click(btn("Send to Meta…"));
+    await click(btn("Send to Meta"));
+    await click(btn("Replace it and send to Meta"));
+    expect(text() + document.body.textContent).toContain("refused it again");
+    expect(document.body.textContent).not.toContain("takes a live message off the air");
+  });
+  it("a new message that was saved but refused stays on that row: the retry saves over it", async () => {
+    h.query = "name=late&language=en";
+    serve({});
+    let submits = 0;
+    h.post.mockImplementation((path: string) => {
+      if (String(path).endsWith("/draft")) return Promise.resolve({ template: { _id: "n1" } });
+      submits += 1;
+      return submits === 1 ? Promise.reject(new ApiError("X", "Meta is busy. Try again.", 502)) : Promise.resolve({ template: { _id: "n1" } });
+    });
+    await mount(<MessageEditorPage />);
+    await type(host.querySelector("#wa-body") as HTMLTextAreaElement, "Your order is late, sorry for the wait.");
+    await click(btn("Send to Meta…"));
+    await click(btn("Send to Meta"));
+    await click(btn("Send to Meta…"));
+    await click(btn("Send to Meta"));
+    const drafts = h.post.mock.calls.filter(([p]) => String(p).endsWith("/draft"));
+    expect(drafts[0]![1].id).toBeUndefined();
+    expect(drafts[1]![1].id).toBe("n1");
+  });
+  it("an existing message keeps its stored name; another language of it too", async () => {
+    serve({ "/studio/templates/t2": STORED({ status: "draft", name: "order_delayed_v2", components: { body: { text: "Your order is late, sorry for the wait." } } }) });
+    h.post.mockImplementation(() => Promise.resolve({ template: { _id: "t2" } }));
+    await mount(<MessageEditorPage id="t2" />);
+    await click(host.querySelector("details summary") ?? undefined);
+    expect((host.querySelector("#wa-name") as HTMLInputElement).disabled).toBe(true);
+    await click(btn(/^Save draft/));
+    expect(h.post.mock.calls[0]![1].name).toBe("order_delayed_v2");
+  });
+  it("the category notice is still there after the page moves to the saved message", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    serve({ "/studio/templates/t2": DRAFT });
+    h.post.mockImplementation((path: string) => Promise.resolve(String(path).endsWith("/submit") ? { template: { _id: "t2" }, notice: "Meta filed this as an Offer." } : { template: { _id: "t2" } }));
+    await mount(<MessageEditorPage id="t2" />, client);
+    await click(btn("Send to Meta…"));
+    await click(btn("Send to Meta"));
+    expect(text()).toContain("Meta filed this as an Offer.");
+    await act(async () => root!.unmount());
+    root = null;
+    document.body.innerHTML = "";
+    serve({ "/studio/templates/t2": { template: { ...DRAFT.template, status: "submitted" } } });
+    await mount(<MessageEditorPage id="t2" />, client);
+    expect(text()).toContain("Meta filed this as an Offer.");
+  });
+  it("the language row stays usable while the message is with Meta", async () => {
+    serve({ "/studio/templates/t2": STORED({ status: "submitted", rejectionReason: undefined }), "/message-list": { ...LIST, rows: [...LIST.rows, row({ key: "yours:order_delayed", name: "order_delayed", title: "Order delayed", languages: [{ language: "en", languageName: "English", state: "waiting", reason: null, id: "t2" }] })] } });
+    await mount(<MessageEditorPage id="t2" />);
+    const add = btn("+ Add a language")!;
+    expect(add.closest("fieldset[disabled]")).toBeNull();
+  });
+});
+
+describe("the page around the connection", () => {
+  it("a disconnect reads the connection again", async () => {
+    serve();
+    await mount(<WhatsAppOverview source="peakhour" />);
+    const before = h.get.mock.calls.filter(([p]) => String(p).endsWith("/connection")).length;
+    serve({ "/connection": { connected: false } });
+    await click(host.querySelector('[data-testid="signup"]') ?? undefined);
+    expect(h.get.mock.calls.filter(([p]) => String(p).endsWith("/connection")).length).toBeGreaterThan(before);
+    await flush();
+    expect(text()).not.toContain("Needs you");
+  });
+  it("Needs you names what is waiting when nothing is blocked, and a message with no languages does not crash the page", async () => {
+    serve({ "/message-list": { ...LIST, total: 3, counts: { needs: 0, meta: 1, ready: 1, draft: 1 }, rows: [row({ key: "peakhour:z", source: "peakhour", title: "Order on its way", editable: false, languages: [], flags: { needs: false, meta: false, ready: false, draft: false } }), ...LIST.rows.slice(1)] } });
+    await mount(<WhatsAppOverview source="peakhour" />);
+    expect(text()).toContain("Nothing is blocked.");
+    expect(text()).toContain("1 is with Meta, 1 is a draft");
+    expect(text()).toContain("Order on its way");
+    expect(text()).toContain("Not sent yet");
+  });
+  it("a lost connection puts Peakhour's waiting messages in Needs you with a reconnect step", async () => {
+    serve({ "/message-list": { ...LIST, counts: { needs: 1, meta: 0, ready: 0, draft: 0 }, rows: [row({ key: "peakhour:c", source: "peakhour", title: "Cart reminder", editable: false, problem: "Peakhour can't see Meta's answer until you reconnect WhatsApp.", flags: { needs: true, meta: false, ready: false, draft: false }, bucket: "needs", languages: [{ language: "en", languageName: "English", state: "not_sent", reason: "x" }], next: { kind: "reconnect", label: "Reconnect WhatsApp" } })] } });
+    await mount(<WhatsAppOverview source="peakhour" />);
+    expect(text()).toContain("until you reconnect WhatsApp");
+    expect(host.textContent).toContain("Reconnect WhatsApp");
+  });
+});
+

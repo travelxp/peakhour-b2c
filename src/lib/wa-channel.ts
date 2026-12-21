@@ -4,8 +4,8 @@
  */
 
 export type MessageKind = "service" | "offer" | "sign_in";
-export type LanguageState = "approved" | "waiting" | "refused" | "paused" | "disabled" | "draft" | "not_sent";
-export type NextKind = "fix" | "write_new" | "waiting" | "add_language" | "finish" | "peakhour";
+export type LanguageState = "approved" | "waiting" | "refused" | "paused" | "disabled" | "draft" | "not_sent" | "stuck";
+export type NextKind = "fix" | "write_new" | "waiting" | "add_language" | "finish" | "peakhour" | "reconnect" | "support";
 
 export interface LanguageVersion {
   language: string;
@@ -40,6 +40,7 @@ export interface MessageList {
   languageVersions: number;
   counts: { needs: number; meta: number; ready: number; draft: number };
   peakhour: { ready: number; total: number };
+  hold?: "needs_reauth" | null;
   truncated: boolean;
 }
 
@@ -47,7 +48,11 @@ export interface WaResults {
   window: { from: string; to: string };
   carts: { sent: number; cameBack: number };
   promos: { count: number; sent: number; orders: number };
-  fee: { state: "ok"; minor: number; perMessageMinor: number | null; currency: string } | { state: "mixed_currency" } | { state: "none" };
+  fee:
+    | { state: "ok"; minor: number; perMessageMinor: number | null; currency: string }
+    | { state: "partial"; minor: number; perMessageMinor: number | null; currency: string; unpriced: number }
+    | { state: "mixed_currency" }
+    | { state: "none" };
 }
 
 export const WA_HOME = "/dashboard/content/whatsapp";
@@ -73,13 +78,14 @@ export const STATE_WORD: Record<LanguageState, { word: string; tone: "ok" | "inf
   paused: { word: "Paused", tone: "high" },
   disabled: { word: "Disabled", tone: "crit" },
   draft: { word: "Draft", tone: "med" },
-  not_sent: { word: "Not sent", tone: "med" },
+  not_sent: { word: "Not sent yet", tone: "high" },
+  stuck: { word: "Can't send", tone: "crit" },
 };
 
 /** "English · not approved", "Malayalam · with Meta": one line per language on the list. */
 export function languageLine(l: LanguageVersion): string {
   if (l.state === "approved") return l.languageName;
-  const word = l.state === "refused" ? "not approved" : l.state === "waiting" ? "with Meta" : l.state === "draft" ? "draft" : l.state === "not_sent" ? "not sent" : l.state;
+  const word = l.state === "refused" ? "not approved" : l.state === "waiting" ? "with Meta" : l.state === "draft" ? "draft" : l.state === "not_sent" ? "not sent yet" : l.state === "stuck" ? "can't send" : l.state;
   return `${l.languageName} · ${word}`;
 }
 
@@ -123,24 +129,44 @@ export function needsRows(rows: MessageRow[]): Array<{ id: string; title: string
   return rows
     .filter((r) => r.flags.needs)
     .map((r) => {
-      const bad = r.languages.find((l) => l.state === "refused" || l.state === "paused" || l.state === "disabled" || l.state === "not_sent");
+      const bad = r.languages.find((l) => l.state === "refused" || l.state === "paused" || l.state === "disabled" || l.state === "not_sent" || l.state === "stuck");
+      const t = r.title;
       const what =
-        bad?.state === "paused"
-          ? `Meta paused “${r.title}”`
-          : bad?.state === "disabled"
-            ? `Meta turned off “${r.title}”`
-            : r.source === "peakhour"
-              ? `Meta did not approve “${r.title}”`
-              : `Meta refused “${r.title}”`;
+        r.next.kind === "reconnect"
+          ? `Peakhour can't send “${t}” until you reconnect WhatsApp`
+          : bad?.state === "paused"
+            ? `Meta paused “${t}”`
+            : bad?.state === "disabled"
+              ? `Meta turned off “${t}”`
+              : bad?.state === "stuck"
+                ? `Peakhour could not send “${t}” to Meta`
+                : bad?.state === "not_sent"
+                  ? `“${t}” has not gone to Meta yet`
+                  : r.source === "peakhour"
+                    ? `Meta did not approve “${t}”`
+                    : `Meta refused “${t}”`;
       const own = r.source === "yours" && r.next.id;
-      return {
-        id: r.key,
-        title: what,
-        meta: r.problem ? `Meta said: ${r.problem}` : r.source === "peakhour" ? "Peakhour fixes and sends this again by itself." : "Open it to see why.",
-        verb: own ? (bad?.state === "refused" ? "Fix the message" : "See the message") : "See the list",
-        href: own ? waMessageHref(r.next.id!) : WA_TEMPLATES,
-      };
+      const meta = r.source === "yours" ? (r.problem ? `Meta said: ${r.problem}` : "Open it to see why.") : (r.problem ?? "Peakhour is working on it.");
+      const way =
+        r.next.kind === "reconnect"
+          ? { verb: "Reconnect WhatsApp", href: WA_HOME }
+          : r.next.kind === "support"
+            ? { verb: "Contact support", href: "/dashboard/support" }
+            : own
+              ? { verb: bad?.state === "refused" ? "Fix the message" : "See the message", href: waMessageHref(r.next.id!) }
+              : { verb: "See the list", href: WA_TEMPLATES };
+      return { id: r.key, title: what, meta, ...way };
     });
+}
+
+/** The line in an empty "Needs you": all ready only when they all are; otherwise what is still waiting, by name. */
+export function nothingBlockedText(list: MessageList): string {
+  if (list.total > 0 && list.counts.ready === list.total && list.counts.meta === 0 && list.counts.draft === 0) return `All ${list.total} messages are ready to send.`;
+  const rest: string[] = [];
+  if (list.counts.meta > 0) rest.push(`${list.counts.meta} ${list.counts.meta === 1 ? "is" : "are"} with Meta`);
+  if (list.counts.draft > 0) rest.push(`${list.counts.draft} ${list.counts.draft === 1 ? "is a draft" : "are drafts"}`);
+  const ready = `${list.counts.ready} of ${list.total} messages ${list.counts.ready === 1 ? "is" : "are"} ready to send`;
+  return rest.length ? `Nothing is blocked. ${ready}: ${rest.join(", ")}.` : list.total === 0 ? "You have no messages yet." : `Nothing is blocked. ${ready}.`;
 }
 
 /** "₹3,970" from minor units, in the currency Meta bills in. */
