@@ -33,7 +33,7 @@ function Banner({ children, action }: { children: React.ReactNode; action?: Reac
  * One news draft: the post as it will go out, where it comes from (Main source, Says the same, Checked against), the checks it passed, and the decision.
  * The scheduling box opens only after Approve and schedule is pressed.
  */
-export function NewsCard({ story, zone, disconnected, skipSaved }: { story: NewsStory; zone: string; disconnected: string[]; skipSaved: boolean }) {
+export function NewsCard({ story, zone, disconnected }: { story: NewsStory; zone: string; disconnected: string[] }) {
   const { row, proof } = story;
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -53,8 +53,8 @@ export function NewsCard({ story, zone, disconnected, skipSaved }: { story: News
     onError: (e) => toast.error(errorWords(e, zone)),
   });
 
-  // Peakhour's own words for who may not decide: a viewer reads, an editor who changed the draft asks another editor
-  const cannot = !row.canDecide ? (roleNote ? "viewer" : "edited") : null;
+  // WHY THIS PERSON CANNOT DECIDE is the api's own sentence (`cannotDecideWhy`, the one Needs your OK shows); only when it sent none does the page say it from the role.
+  const cannot = !row.canDecide ? (row.cannotDecideWhy ?? (roleNote ? "You can read drafts, not approve them." : "You changed this draft, so someone else has to approve it.")) : null;
   const missingChannels = channels.filter((c) => disconnected.includes(c.channel));
 
   return (
@@ -108,8 +108,7 @@ export function NewsCard({ story, zone, disconnected, skipSaved }: { story: News
           </ul>
         </details>
 
-        {cannot === "viewer" ? <Banner><b>You can read drafts, not approve them.</b> Editors, admins and owners can approve.</Banner> : null}
-        {cannot === "edited" ? <Banner><b>You changed this draft, so someone else has to approve it.</b> Ask another editor. Owners and admins can always approve.</Banner> : null}
+        {cannot ? <Banner><b>{cannot}</b></Banner> : null}
         {missingChannels.length > 0 ? (
           <Banner action={<Button asChild size="sm" variant="outline"><Link href={ACCOUNTS}>Connect</Link></Button>}>
             <b>{missingChannels.map((c) => c.name).join(" and ")} {missingChannels.length === 1 ? "is" : "are"} not connected.</b> Connect {missingChannels.length === 1 ? "it" : "them"}, or choose another channel.
@@ -128,7 +127,7 @@ export function NewsCard({ story, zone, disconnected, skipSaved }: { story: News
         </RoleFence>
       </article>
 
-      <ApproveBox story={story} zone={zone} skipSaved={skipSaved} open={open} onClose={() => setOpen(false)} returnFocusTo={approveRef} onDone={(w) => { setOpen(false); if (w.calendar) setTaken(w); }} />
+      <ApproveBox story={story} zone={zone} open={open} onClose={() => setOpen(false)} returnFocusTo={approveRef} onDone={(w) => { setOpen(false); if (w.calendar) setTaken(w); }} />
     </div>
   );
 }

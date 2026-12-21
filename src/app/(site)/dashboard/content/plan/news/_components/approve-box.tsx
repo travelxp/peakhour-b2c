@@ -12,8 +12,6 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { ChannelIconCompact } from "@/components/brand/channel-icon";
-import { schedulerFeatureEnabled, useSchedulerEntitlements } from "@/components/scheduler/use-scheduler-entitlements";
-import { useRoleNote } from "@/hooks/use-role-abilities";
 import { homeSummaryKey } from "@/hooks/use-home-summary";
 import { needsOkApi, needsOkKeys, type NeedsOkChannel } from "@/hooks/use-needs-ok";
 import { approvedMessage, errorCode, errorWords, inputValue, maxInput, minInput, undoWindowOpen, whenLabel } from "@/lib/content-needs-ok";
@@ -22,28 +20,26 @@ import { PressBox } from "../../_components/press-box";
 import type { NewsStory } from "../_lib/news-api";
 import { approveWhen, planTimes, publicLine, timesProblem, type Spread } from "../_lib/news-view";
 
+const APPROVED_KEYS = [needsOkKeys.all, ["pipeline-ideas"], ["needs-you"], ["scheduler:items"], ["linkedin-scheduled-items"], homeSummaryKey] as const;
+
 /**
  * "When should this go out?": the box that exists only after Approve and schedule is pressed. Your best time or a day and time you pick, one row per channel (Change time, Add another,
- * Remove), and under More choices how several channels go out, the reminder, and skipping the last look. Approving is Needs your OK's own approve, so a post approved here leaves that page too.
+ * Remove), and under More choices how several channels go out, the reminder, and the reminder. Approving is Needs your OK's own approve, so a post approved here leaves that page too.
  * Free: the Peaks were spent when it was written.
  */
-export function ApproveBox({ story, zone, skipSaved, open, onClose, returnFocusTo, onDone }: { story: NewsStory; zone: string; skipSaved: boolean; open: boolean; onClose: () => void; returnFocusTo: React.RefObject<HTMLElement | null>; onDone: (words: { calendar?: boolean }) => void }) {
+export function ApproveBox({ story, zone, open, onClose, returnFocusTo, onDone }: { story: NewsStory; zone: string; open: boolean; onClose: () => void; returnFocusTo: React.RefObject<HTMLElement | null>; onDone: (words: { calendar?: boolean }) => void }) {
   return (
     <PressBox open={open} onClose={onClose} label={`Approve and schedule: ${story.row.title}`} returnFocusTo={returnFocusTo} className="border-primary shadow-lg">
       {/* mounted only while open, so its state starts fresh each time and nothing runs while it is closed */}
-      <Body story={story} zone={zone} skipSaved={skipSaved} onClose={onClose} onDone={onDone} />
+      <Body story={story} zone={zone} onClose={onClose} onDone={onDone} />
     </PressBox>
   );
 }
 
-function Body({ story, zone, skipSaved, onClose, onDone }: { story: NewsStory; zone: string; skipSaved: boolean; onClose: () => void; onDone: (w: { calendar?: boolean }) => void }) {
+function Body({ story, zone, onClose, onDone }: { story: NewsStory; zone: string; onClose: () => void; onDone: (w: { calendar?: boolean }) => void }) {
   const { row } = story;
   const qc = useQueryClient();
   const now = useMemo(() => new Date(), []);
-  const ent = useSchedulerEntitlements();
-  // the saved choice is the business's, so only an owner or admin changes it; turning an already saved choice OFF is always allowed, turning it ON needs a plan that includes it
-  const skipNote = useRoleNote("manage", "change this");
-  const planAllowsSkip = schedulerFeatureEnabled(ent.data, "autoApprove");
   const [chosen, setChosen] = useState<string[]>(() => row.channels.filter((c) => c.chosen).map((c) => c.channel));
   const [mode, setMode] = useState<"best" | "pick">("best");
   const [pick, setPick] = useState(() => inputValue({ at: null, suggestedAt: row.channels.find((c) => c.chosen)?.suggestedAt ?? null }, zone, now));
@@ -51,7 +47,6 @@ function Body({ story, zone, skipSaved, onClose, onDone }: { story: NewsStory; z
   const [editing, setEditing] = useState<string | null>(null);
   const [spread, setSpread] = useState<Spread>("best");
   const [remind, setRemind] = useState(false);
-  const [skipLook, setSkipLook] = useState(skipSaved);
   const [error, setError] = useState<string | null>(null);
 
   const chosenRows = row.channels.filter((c) => chosen.includes(c.channel));
@@ -59,34 +54,50 @@ function Body({ story, zone, skipSaved, onClose, onDone }: { story: NewsStory; z
   const input = { channels: chosenRows, now, zone, mode, pick, overrides, spread } as const;
   const times = planTimes(input); // cheap and pure: the React Compiler keeps it from running again when nothing it reads changed
   const problem = timesProblem(input, row.usefulUntil);
-  const missing = chosen.length === 0 ? "Choose a channel to post on." : times.some((t) => !t.at) ? "Pick a time: there is no suggested time yet." : problem;
+  // a time that is wrong is said first (in "pick" mode an empty or past time is the problem, not "no suggested time")
+  const missing = chosen.length === 0 ? "Choose a channel to post on." : problem ?? (times.some((t) => !t.at) ? "Pick a time: there is no suggested time yet." : null);
   const when = approveWhen(times, zone, now);
 
+  // the same rows are shown on Needs your OK, Plan, Calendar and Home: every way out of this box refreshes all of them
+  const refreshAll = () => { for (const key of APPROVED_KEYS) void qc.invalidateQueries({ queryKey: key }); };
+
   const approve = useMutation({
-    mutationFn: () => needsOkApi.approve(row, times.map((t) => ({ channel: t.channel, at: t.at! })), { remindMe: remind, ...(skipLook !== skipSaved ? { skipLastLookNext: skipLook } : {}) }),
+    mutationFn: (chosenTimes: Array<{ channel: string; at: string }>) => needsOkApi.approve(row, chosenTimes, { remindMe: remind }),
     onSuccess: (done) => {
       const n = done.scheduled.length;
-      // the same rows are shown on Needs your OK, Plan, Calendar and Home
-      for (const key of [needsOkKeys.all, ["pipeline-ideas"], ["needs-you"], ["scheduler:items"], ["linkedin-scheduled-items"], homeSummaryKey]) void qc.invalidateQueries({ queryKey: key });
+      refreshAll();
       if (n === 0) {
         setError(approvedMessage(0, done.notScheduled));
         return;
       }
-      if (done.skipLastLookSaved === false) toast.error("Your post is scheduled, but the choice about the last look could not be saved. Set it again on the News page.");
       const undo = undoWindowOpen(done.undoUntil);
-      toast.success(approvedMessage(n, done.notScheduled), undo ? { action: { label: "Undo", onClick: () => void needsOkApi.undoApprove(row).then(() => { for (const key of [needsOkKeys.all, ["pipeline-ideas"], ["needs-you"]]) void qc.invalidateQueries({ queryKey: key }); }).catch((e) => toast.error(errorWords(e, zone))) } } : undefined);
+      toast.success(approvedMessage(n, done.notScheduled), undo ? { action: { label: "Undo", onClick: () => void needsOkApi.undoApprove(row).then(refreshAll).catch((e) => toast.error(errorWords(e, zone))) } } : undefined);
       onDone({});
     },
     onError: (e) => {
       const code = errorCode(e);
       if (code === "ALREADY_DECIDED" || code === "NOT_PENDING") {
-        void qc.invalidateQueries({ queryKey: ["pipeline-ideas"] });
+        refreshAll();
         onDone({ calendar: true });
         return;
       }
       setError(code === null || code === "INTERNAL" ? "Couldn't schedule this post. It is still waiting here for your OK." : errorWords(e, zone));
     },
   });
+
+  // ★THE CLOCK MOVES WHILE THE BOX IS OPEN: at the press the times are worked out again against the time NOW, so a "best time" that has just passed (or a picked time gone stale) is refused here, in words, never sent.
+  const press = () => {
+    setError(null);
+    const at = new Date();
+    const fresh = { ...input, now: at };
+    const stale = timesProblem(fresh, row.usefulUntil);
+    const again = planTimes(fresh);
+    if (stale || again.some((t) => !t.at)) {
+      setError(stale ?? "Pick a time: there is no suggested time yet.");
+      return;
+    }
+    approve.mutate(again.map((t) => ({ channel: t.channel, at: t.at! })));
+  };
 
   const change = (channel: string, local: string) => setOverrides((o) => ({ ...o, [channel]: local }));
 
@@ -142,22 +153,13 @@ function Body({ story, zone, skipSaved, onClose, onDone }: { story: NewsStory; z
             <span className="min-w-0 flex-1"><label htmlFor="news-remind" className="font-medium">Remind me, and I&apos;ll post it myself</label><span className="block text-micro text-muted-foreground">You get the text and a reminder at that time</span></span>
             <Switch id="news-remind" checked={remind} onCheckedChange={setRemind} />
           </div>
-          <div className="flex items-center gap-2">
-            <span className="min-w-0 flex-1">
-              <label htmlFor="news-skip" className="font-medium">Skip the last look on news from now on</label>
-              <span className="block text-micro text-muted-foreground">
-                {skipNote ?? (!planAllowsSkip && !skipSaved ? "Not in your plan: you always get one last look." : skipLook ? "Saved for your business. News written from now on goes out as soon as you approve it, with no extra look. This post still waits for your OK. Turn it off any time." : "Off: you get one last look.")}
-              </span>
-            </span>
-            <Switch id="news-skip" checked={skipLook} disabled={!!skipNote || (!planAllowsSkip && !skipSaved)} onCheckedChange={setSkipLook} />
-          </div>
         </div>
       </details>
 
       <p className="text-sm text-muted-foreground">{publicLine(chosenRows.map((c) => c.name), remind)} You can stop it in <Link className="underline" href={CONTENT_CALENDAR}>Calendar</Link> until then. No more Peaks are used.</p>
       {error ? <p role="alert" className="text-sm text-destructive-on-tint">{error}</p> : missing ? <p className="text-micro text-muted-foreground">{missing}</p> : null}
       <div className="flex flex-wrap gap-2">
-        <Button type="button" disabled={approve.isPending || !!missing} onClick={() => { setError(null); approve.mutate(); }}>
+        <Button type="button" disabled={approve.isPending || !!missing} onClick={press}>
           {approve.isPending ? "Scheduling…" : <>Approve{when ? ` for ${when}` : ""} <span className="font-normal opacity-80">· free</span></>}
         </Button>
         <Button type="button" variant="ghost" disabled={approve.isPending} onClick={onClose}>Back</Button>

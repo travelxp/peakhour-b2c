@@ -35,13 +35,16 @@ export default function PlanNewsPage() {
 
       {news.isPending && !data ? (
         <LoadingState shape="split" label="Loading news" />
-      ) : news.isError || !data ? (
+      ) : !data ? (
+        // nothing to show: the full error. (With data on screen a failed refresh is only a notice below, never a blank page.)
         <ErrorState what="your news" reason="Your drafts are safe." onRetry={() => void news.refetch()} />
       ) : (
+        <>
+        {news.isError ? <ErrorState what="the latest news" reason="This is what was loaded a moment ago." onRetry={() => void news.refetch()} className="mb-3.5" /> : null}
         <div className="grid items-start gap-3.5 lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="flex min-w-0 flex-col gap-3.5">
             {data.ready.length > 0 ? (
-              data.ready.map((s) => <NewsCard key={s.row.id} story={s} zone={data.zone} disconnected={disconnected} skipSaved={data.skipLastLook} />)
+              data.ready.map((s) => <NewsCard key={s.row.id} story={s} zone={data.zone} disconnected={disconnected} />)
             ) : data.sourceCount === 0 ? (
               <EmptyState title="Add a news source to start" text="Pick two or more news sites you trust. Peakhour compares them and writes a post when they agree." action={<Button asChild><Link href={SOURCES}>Add your first source</Link></Button>} />
             ) : !data.writeNewsForMe ? (
@@ -56,6 +59,7 @@ export default function PlanNewsPage() {
             <WriteNewsSwitch data={data} />
           </div>
         </div>
+        </>
       )}
     </PageShell>
   );

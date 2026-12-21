@@ -31,8 +31,12 @@ export interface NewsStory {
 export interface PlanNews {
   zone: string;
   writeNewsForMe: boolean;
-  /** The saved "skip the last look" choice: news written from now on is committed without an extra look when it is approved. */
+  /** The saved "Post news without asking me" choice. */
   skipLastLook: boolean;
+  /** The plan includes auto-approve publishing: when false the choice cannot be turned on. */
+  skipAllowed: boolean;
+  /** The news channels Autonomy lets Peakhour post on by itself right now. */
+  selfChannels: string[];
   mayPostBySelf: boolean;
   sourceCount: number;
   ready: NewsStory[];
