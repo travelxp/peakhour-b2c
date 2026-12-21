@@ -188,6 +188,8 @@ export interface HomeKpi {
   change?: Figure;
   /** Eight weekly points ending at the window's close, oldest first. A week that could not be read is absent. */
   spark?: Figure[];
+  /** `outcomes` only, and only when asked (`series: "prior"`): the same eight weeks one window length earlier, to draw the dashed prior line by position. */
+  priorSpark?: Figure[];
 }
 
 /** One week of the lift chart. */
@@ -408,7 +410,7 @@ export interface DecisionView {
   needsPerson: boolean;
   status: DecisionStatus;
   expiresAt?: string;
-  decidedBy?: { via: "inapp" | "whatsapp"; at: string };
+  decidedBy?: { via: "inapp" | "whatsapp"; at: string; /** The person who answered, when they have a name on record. */ name?: string };
   /** The end of the undo window; absent unless the decision is applied with an action still undoable. */
   undoUntil?: string;
   /** `whatsapp` is set only when a message went out. */
@@ -446,7 +448,11 @@ export interface GuardrailBlockView {
   lastAt: string;
 }
 
-export type DecisionQueue = "open" | "done" | "blocked";
+/**
+ * `waiting`, `approved`, `not_now` and `by_peakhour` are the four tabs of the Decisions screen (one queue model: every decision sits in exactly one);
+ * `open` and `done` are the older two-way split, kept for the readers that count them.
+ */
+export type DecisionQueue = "open" | "done" | "blocked" | "waiting" | "approved" | "not_now" | "by_peakhour";
 
 /** A change Peakhour Summit has not been able to review yet: it waits, is retried hourly for 48 hours, and has one action. */
 export interface WaitingReviewView {
@@ -586,6 +592,14 @@ export interface LearningResponse {
     liftHigh?: Figure;
     /** Why it stopped, for an abandoned holdout. */
     note?: string;
+    /** A test of two versions, once it was called: `a` is the version that won, `b` the one it beat. Absent on a holdout and on a bet that is not a test. */
+    test?: {
+      channel: AdPlatform;
+      days: number;
+      measure: "results" | "clicks";
+      a: { label: string; results: number; clicks: number };
+      b: { label: string; results: number; clicks: number };
+    };
   }>;
   /**
    * `source: "yours"` rows are this business's own angle and format groups: `liftPer1k` is OUTCOMES per 1,000 views (not lift) and `n` its
@@ -932,8 +946,8 @@ export function rangeQuery(window: HomeWindowKey, range?: WindowRange): string {
 
 export const growthV2Api = {
   homeRules: () => api.get<HomeRulesResponse>(`${BASE}/home/rules`),
-  home: (window: HomeWindowKey = "7d", compare: HomeCompare = "last_period", range?: WindowRange) =>
-    api.get<HomeResponse>(`${BASE}/home?window=${window}&compare=${compare}${rangeQuery(window, range)}`),
+  home: (window: HomeWindowKey = "7d", compare: HomeCompare = "last_period", range?: WindowRange, series?: "prior") =>
+    api.get<HomeResponse>(`${BASE}/home?window=${window}&compare=${compare}${rangeQuery(window, range)}${series ? `&series=${series}` : ""}`),
   decisions: (queue: DecisionQueue, opts: { cursor?: string; limit?: number } = {}) => {
     const q = new URLSearchParams({ status: queue });
     if (opts.cursor) q.set("cursor", opts.cursor);
@@ -1051,10 +1065,10 @@ export function sameBusiness(businessId: string | undefined) {
     previousQuery?.queryKey[1] === (businessId ?? "none") ? previous : undefined;
 }
 
-export function growthV2HomeQuery(businessId: string | undefined, window: HomeWindowKey = "7d", compare: HomeCompare = "last_period", range?: WindowRange) {
+export function growthV2HomeQuery(businessId: string | undefined, window: HomeWindowKey = "7d", compare: HomeCompare = "last_period", range?: WindowRange, series?: "prior") {
   return queryOptions({
-    queryKey: window === "custom" && range ? key(businessId, "home", window, compare, range.from, range.to) : key(businessId, "home", window, compare),
-    queryFn: (): Promise<HomeScreenData | HomeRefusal> => loadHome(() => growthV2Api.home(window, compare, range)),
+    queryKey: [...(window === "custom" && range ? key(businessId, "home", window, compare, range.from, range.to) : key(businessId, "home", window, compare)), ...(series ? [series] : [])],
+    queryFn: (): Promise<HomeScreenData | HomeRefusal> => loadHome(() => growthV2Api.home(window, compare, range, series)),
     enabled: !!businessId,
     staleTime: 30_000,
     // Changing the window keeps the last one on screen until the next arrives, instead of collapsing to a skeleton.
@@ -1076,9 +1090,9 @@ export function useGrowthV2HomeRules() {
   });
 }
 
-export function useGrowthV2Home(window: HomeWindowKey = "7d", compare: HomeCompare = "last_period", range?: WindowRange) {
+export function useGrowthV2Home(window: HomeWindowKey = "7d", compare: HomeCompare = "last_period", range?: WindowRange, series?: "prior") {
   const { business } = useAuth();
-  return useQuery(growthV2HomeQuery(business?._id, window, compare, range));
+  return useQuery(growthV2HomeQuery(business?._id, window, compare, range, series));
 }
 
 /** The decisions a screen reads: every page so far, merged, and whether there is another. */

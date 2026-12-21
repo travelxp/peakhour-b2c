@@ -731,7 +731,17 @@ export const STUDIO_COPY = {
     trendsReady: (n: number) => `Based on ${n.toLocaleString()} approved posts.`,
     trendsBuilding: "Still comparing with your first month. Each part needs a few approved posts of its own.",
     trendTitles: { liked_first_try: "Liked on the first try", changes_per_post: "Changes per approved post", peaks_per_post: "Peaks per approved post" },
-    trendValue: (unit: "percent" | "count" | "peaks", n: number) => (unit === "percent" ? `${n}%` : unit === "peaks" ? `${n.toLocaleString()} Peaks` : n.toLocaleString(undefined, { maximumFractionDigits: 1 })),
+    // Peaks are shown to the nearest 5, like every Peaks figure.
+    trendValue: (unit: "percent" | "count" | "peaks", n: number) => (unit === "percent" ? `${n}%` : unit === "peaks" ? `${(Math.round(n / 5) * 5).toLocaleString()} Peaks` : n.toLocaleString(undefined, { maximumFractionDigits: 1 })),
+    // The window mode (GROWTHW): the picked window against the window of the same length before it.
+    trendsSubtitle: (days: number, custom: boolean) => (custom ? `these ${days} days vs the ${days} before` : `last ${days} days vs the ${days} before`),
+    trendsStillComparing: (days: number) => `Still comparing with the ${days} days before. Each window needs a few approved posts of its own.`,
+    trendSource: { liked_first_try: "posts where you hearted a preview from the first batch", changes_per_post: "\u201cmake more like this\u201d and edits before the final", peaks_per_post: "previews plus the final" } as const,
+    trendWindowEvidence: (now: number, before: number) => `${now.toLocaleString()} ${now === 1 ? "post" : "posts"} in this window, ${before.toLocaleString()} in the one before`,
+    trendWindowSummary: (title: string, now: string, before: string) => `${title}: ${now} in this window, ${before} in the window before`,
+    trendPoints: (n: number) => `${n.toLocaleString(undefined, { maximumFractionDigits: 1 })} ${n === 1 ? "point" : "points"}`,
+    trendFrom: (from: string) => `from ${from}`,
+    trendFewerBetter: ", fewer is better",
     trendSummary: (title: string, now: string, first: string) => `${title}: ${now} now, ${first} in your first month`,
     trendFirst: (first: string) => `${first} in your first month`,
     trendEvidence: (now: number, first: number) => `Based on ${now.toLocaleString()} recent ${now === 1 ? "post" : "posts"} and ${first.toLocaleString()} from your first month.`,

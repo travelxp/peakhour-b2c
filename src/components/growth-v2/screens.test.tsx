@@ -58,7 +58,7 @@ describe("QueryBoundary", () => {
 describe("the screens render their preview sample", () => {
   it("Decisions lists the queue, shows the council and keeps the preview's buttons off", () => {
     const result: DecisionsScreenData = { data: previewDecisions("open"), preview: true, hasMore: false };
-    const out = html(withClient(<Inbox tab="needs_you" result={result} currency="INR" unit={{ one: "booking", many: "bookings" }} businessName="Himalayan Trails" />));
+    const out = html(withClient(<Inbox tab="waiting" result={result} currency="INR" unit={{ one: "booking", many: "bookings" }} businessName="Himalayan Trails" />));
     expect(out).toContain("Move ₹700 a week from X to Meta Advantage+ Leads");
     expect(out).toContain("The case for");
     expect(out).toContain("The case against");

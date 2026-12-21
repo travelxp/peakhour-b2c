@@ -13,6 +13,7 @@ import { ideasFeedStatus } from "@/lib/studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { assembleMemory, exportBody, patchPages, runChange } from "@/lib/studio-memory";
 import { useAuth } from "@/providers/auth-provider";
+import { useWindow } from "@/components/console/window-picker";
 import { MemoryView, type MemoryActions } from "./memory-view";
 
 const C = STUDIO_COPY.learned;
@@ -23,7 +24,9 @@ const C = STUDIO_COPY.learned;
  */
 export function Memory() {
   const qc = useQueryClient();
-  const memory = useMemory();
+  // "Is it getting better?" reads the picked window against the one before it; the lines, rules and privacy do not depend on it.
+  const win = useWindow();
+  const memory = useMemory({ from: win.from, to: win.to });
   const { proTools } = useStudioPrefs();
   const { org, orgs } = useAuth();
   const canChange = driveAbilities(orgs?.find((o) => o._id === org?._id)?.role).canEdit;
@@ -156,6 +159,7 @@ export function Memory() {
             if (r.isError) toast.error(C.moreLinesFailed);
           })
         }
+        trendWindow={{ days: win.days, from: win.from, to: win.to, custom: win.window === "custom" }}
         proTools={proTools}
         canChange={canChange}
         busyIds={busyIds}

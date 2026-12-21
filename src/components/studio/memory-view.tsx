@@ -12,7 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { EmptyState } from "@/components/molecules/empty-state";
 import { ErrorState } from "@/components/console/page-states";
-import { Tile, TileGrid } from "@/components/console/tile";
+import { Tile, TileGrid, type TileDelta } from "@/components/console/tile";
 import { checkDraft, lineNote, tasteLines } from "@/lib/studio-memory";
 import { STUDIO_ROUTES, type IdeasFeedStatus } from "@/lib/studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
@@ -151,14 +151,16 @@ function AddLine({ actions }: { actions: MemoryActions }) {
  * number), or "still comparing" while the first month or the latest stretch has too few posts of its own. Never a before/after claim as proof: the
  * words say "now" and "in your first month", and the badge says how many posts it is read from.
  */
-export function TrendsSection({ trends }: { trends: MemoryTrends }) {
+export function TrendsSection({ trends, trendWindow }: { trends: MemoryTrends; trendWindow?: TrendWindow }) {
+  // The window mode: the window the person picked against the one of the same length before it. Without a window (or with an older api) it is the first-month comparison.
+  const inWindow = trends.basis === "window" && trendWindow !== undefined;
   return (
     <section aria-labelledby="studio-trends-title" className="space-y-3 rounded-lg border bg-card p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 id="studio-trends-title" className="font-display text-base font-semibold">
           {C.trendsTitle}
         </h2>
-        <span className="text-sm text-muted-foreground">now against your first month</span>
+        <span className="text-sm text-muted-foreground">{inWindow ? C.trendsSubtitle(trendWindow.days, trendWindow.custom) : "now against your first month"}</span>
       </div>
       {!trends.enough ? (
         <>
@@ -168,7 +170,7 @@ export function TrendsSection({ trends }: { trends: MemoryTrends }) {
       ) : trends.lines.length === 0 ? (
         <>
           <p className="text-sm text-muted-foreground">{C.trendsReady(trends.approvedPosts)}</p>
-          <p className="text-sm text-muted-foreground">{C.trendsBuilding}</p>
+          <p className="text-sm text-muted-foreground">{inWindow ? C.trendsStillComparing(trendWindow.days) : C.trendsBuilding}</p>
         </>
       ) : (
         <>
@@ -179,6 +181,21 @@ export function TrendsSection({ trends }: { trends: MemoryTrends }) {
               const now = C.trendValue(t.unit, t.now);
               const first = C.trendValue(t.unit, t.first);
               const tone = t.direction === "better" ? "good" : t.direction === "worse" ? "bad" : "flat";
+              if (inWindow) {
+                const lowerIsBetter = t.key !== "liked_first_try";
+                const moved = t.now === t.first ? "same" : t.now > t.first ? "up" : "down";
+                // "▲ 14 points" for a share; "▼ from 2.1, fewer is better" for a count or Peaks. The arrow follows the number, the colour follows better or worse.
+                const delta: TileDelta =
+                  t.unit === "percent"
+                    ? { value: moved === "same" ? "no change" : C.trendPoints(Math.abs(t.now - t.first)), tone, arrow: moved === "up" ? "▲" : moved === "down" ? "▼" : "–" }
+                    : { value: moved === "same" ? "no change" : `${C.trendFrom(t.unit === "peaks" ? String(Math.round(t.first / 5) * 5) : first)}${lowerIsBetter ? C.trendFewerBetter : ""}`, tone, arrow: moved === "up" ? "▲" : moved === "down" ? "▼" : "–" };
+                return (
+                  <div key={t.key} data-trend={t.key} data-direction={t.direction} className="min-w-0">
+                    <Tile label={title} value={now} delta={delta} source={`${C.trendSource[t.key]} · ${C.trendWindowEvidence(t.evidence.now, t.evidence.first)}`} />
+                    <p className="sr-only">{C.trendWindowSummary(title, now, first)}</p>
+                  </div>
+                );
+              }
               return (
                 <div key={t.key} data-trend={t.key} data-direction={t.direction} className="min-w-0">
                   <Tile label={title} value={now} delta={{ value: C.trendDirection[t.direction], tone }} source={`${C.trendFirst(first)}. ${C.trendEvidence(t.evidence.now, t.evidence.first)}`} />
@@ -198,12 +215,21 @@ export function TrendsSection({ trends }: { trends: MemoryTrends }) {
  * Sections in order: Your taste (each line with its evidence and "Stop using this"), Rules that always win (read only, never editable
  * here), Is it getting better, Privacy. Edit and Add are Pro tools. A viewer reads everything and changes nothing.
  */
+/** The window the "Is it getting better?" tiles read: its length in days, and whether the person typed it. */
+export interface TrendWindow {
+  days: number;
+  from: string;
+  to: string;
+  custom: boolean;
+}
+
 export function MemoryView({
   status,
   data,
   hasMore = false,
   loadingMore = false,
   onMore = () => {},
+  trendWindow,
   proTools,
   canChange,
   busyIds,
@@ -220,6 +246,8 @@ export function MemoryView({
   hasMore?: boolean;
   loadingMore?: boolean;
   onMore?: () => void;
+  /** The picked window for "Is it getting better?"; absent keeps the first-month comparison. */
+  trendWindow?: TrendWindow;
   proTools: boolean;
   /** Editor or above. The api refuses a viewer's change; the buttons say so up front. */
   canChange: boolean;
@@ -251,7 +279,7 @@ export function MemoryView({
   const showAdd = proTools && canChange;
   return (
     <div className="space-y-4">
-      <TrendsSection trends={data.trends} />
+      <TrendsSection trends={data.trends} trendWindow={trendWindow} />
       <section aria-labelledby="studio-taste-title" className="space-y-3 rounded-lg border bg-card p-4">
         <h2 id="studio-taste-title" className="font-display text-base font-semibold">
           {C.tasteTitle}

@@ -21,7 +21,7 @@ import {
   type WaitingReviewView,
 } from "@/lib/api/growth-v2";
 import { PREVIEW_BUSINESS_NAME, PREVIEW_NOW } from "@/lib/growth-v2-fixtures";
-import { decisionNotice, isAnswerable, QUEUE_TABS, recheckNotice, TAB_QUEUE, type DecisionNotice, type QueueTab } from "@/lib/growth-v2-decisions";
+import { decisionNotice, decisionStatusLine, DECISIONS_TAB_QUEUE, DECISIONS_TABS, isAnswerable, KIND_LABEL, moreFiltered, recheckNotice, type DecisionNotice, type DecisionsTab } from "@/lib/growth-v2-decisions";
 import { formatDay, unitFor } from "@/lib/growth-v2-figure";
 import { goalUnit } from "@/lib/growth-v2-goals";
 import { cn } from "@/lib/utils";
@@ -42,6 +42,14 @@ import { ToneBadge } from "./tone";
 
 const PREVIEW_NOTE = "Preview data: nothing is sent.";
 
+const EMPTY: Record<DecisionsTab, { title: string; text: string }> = {
+  waiting: { title: "Nothing is waiting on you", text: "Peakhour will list a proposal here the moment it has one." },
+  approved: { title: "Nothing approved yet", text: "Changes you approve show here, with who approved them." },
+  not_now: { title: "Nothing is parked", text: "A change you answer with Not now waits here, and nothing changes until you approve it." },
+  by_peakhour: { title: "Nothing done by Peakhour yet", text: "What Peakhour did on its own, or closed because it ran out of time, shows here." },
+  blocked: { title: "Nothing is blocked", text: "If a limit stops Peakhour from doing something, it shows here." },
+};
+
 /** What the person is told when an answer went through, from what the api said happened. */
 function doneToast(action: DecisionAction, r: DecideResponse): string {
   switch (action) {
@@ -59,15 +67,16 @@ function doneToast(action: DecisionAction, r: DecideResponse): string {
 
 /** Decisions (T2 work queue): every proposal, block and finished experiment in one queue, the detail beside it. */
 export function DecisionsScreen() {
-  const [tab, setTab] = useState<QueueTab>("needs_you");
+  const [tab, setTab] = useState<DecisionsTab>("waiting");
   const [search, setSearch] = useState("");
-  const query = useGrowthV2Decisions(TAB_QUEUE[tab]);
+  const [filters, setFilters] = useState<MoreFilters>({ platform: null, kind: null });
+  const query = useGrowthV2Decisions(DECISIONS_TAB_QUEUE[tab]);
   const counts = useGrowthV2DecisionCounts();
   const rules = useGrowthV2Rules();
   const { business } = useAuth();
   const review = useAdsReview();
-  const chips = QUEUE_TABS.map((t) => {
-    const n = counts.data?.data[TAB_QUEUE[t.id]];
+  const chips = DECISIONS_TABS.map((t) => {
+    const n = counts.data?.data[DECISIONS_TAB_QUEUE[t.id]];
     return { key: t.id, label: t.label, count: n };
   });
   return (
@@ -85,13 +94,20 @@ export function DecisionsScreen() {
         }
       />
       <ReviewAdsNotice review={review} />
-      <Toolbar chips={chips} value={tab} onChange={(k) => setTab(k as QueueTab)} search={{ value: search, onChange: setSearch, placeholder: "Search decisions" }} />
+      <Toolbar
+        chips={chips}
+        value={tab}
+        onChange={(k) => setTab(k as DecisionsTab)}
+        search={{ value: search, onChange: setSearch, placeholder: "Search decisions" }}
+        moreFilters={tab === "blocked" ? undefined : <MoreFiltersPanel value={filters} onChange={setFilters} />}
+      />
       <QueryBoundary query={query} what="your decisions" shape="split">
         {(r) => (
           <Inbox
             key={tab}
             tab={tab}
             search={search}
+            filters={filters}
             result={r}
             currency={mandateFor(rules.data, r.preview)?.currency ?? ""}
             unit={unitFor(mandateFor(rules.data, r.preview)?.outcome.kind)}
@@ -104,6 +120,48 @@ export function DecisionsScreen() {
         )}
       </QueryBoundary>
     </PageShell>
+  );
+}
+
+/** The "More filters" choices: the channel a decision touches and its kind. `null` is any. */
+export interface MoreFilters {
+  platform: string | null;
+  kind: string | null;
+}
+
+const SELECT = "w-full rounded-lg border bg-card px-2.5 py-1.5 text-sm";
+
+function MoreFiltersPanel({ value, onChange }: { value: MoreFilters; onChange: (f: MoreFilters) => void }) {
+  const set = (patch: Partial<MoreFilters>) => onChange({ ...value, ...patch });
+  const on = value.platform !== null || value.kind !== null;
+  return (
+    <div className="grid gap-3">
+      <label className="grid gap-1 text-sm">
+        <span className="font-medium">Channel</span>
+        <select className={SELECT} value={value.platform ?? ""} onChange={(e) => set({ platform: e.target.value || null })}>
+          <option value="">Any channel</option>
+          {(Object.keys(PLATFORM_APPS) as Array<keyof typeof PLATFORM_APPS>).map((p) => (
+            <option key={p} value={p}>
+              {PLATFORM_APPS[p].label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="grid gap-1 text-sm">
+        <span className="font-medium">Kind of change</span>
+        <select className={SELECT} value={value.kind ?? ""} onChange={(e) => set({ kind: e.target.value || null })}>
+          <option value="">Any kind</option>
+          {[...new Set(Object.values(KIND_LABEL))].map((label) => (
+            <option key={label} value={label}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <Button variant="ghost" size="sm" className="justify-self-start" disabled={!on} onClick={() => onChange({ platform: null, kind: null })}>
+        Clear filters
+      </Button>
+    </div>
   );
 }
 
@@ -123,6 +181,7 @@ export function searchDecisions<T extends { title: string }>(items: T[], query: 
 export function Inbox({
   tab,
   search = "",
+  filters = { platform: null, kind: null },
   result,
   currency,
   unit,
@@ -132,8 +191,9 @@ export function Inbox({
   loadingMore,
   loadMoreFailed,
 }: {
-  tab: QueueTab;
+  tab: DecisionsTab;
   search?: string;
+  filters?: MoreFilters;
   result: DecisionsScreenData;
   currency: string;
   unit: { one: string; many: string };
@@ -146,7 +206,7 @@ export function Inbox({
 }) {
   void _businessName;
   const preview = result.preview;
-  const decisions = searchDecisions(result.data.decisions, search, (d) => `${d.summary} ${decisionLogos(d).join(" ")}`);
+  const decisions = searchDecisions(moreFiltered(result.data.decisions, filters), search, (d) => `${d.summary} ${decisionLogos(d).join(" ")}`);
   const blocks = searchDecisions(result.data.blocks, search);
   const [notice, setNotice] = useState<{ id: string; action: DecisionAction; notice: DecisionNotice } | null>(null);
   // A lazy initial value, so the clock is not read during render, then a tick so "expires in" does not freeze on an open page.
@@ -158,7 +218,7 @@ export function Inbox({
   const now = preview ? PREVIEW_NOW : liveNow;
   const decide = useDecideV2();
 
-  const waiting = tab === "needs_you" ? (result.data.waiting ?? []) : [];
+  const waiting = tab === "waiting" ? (result.data.waiting ?? []) : [];
   const isBlocked = tab === "blocked";
 
   const act = (d: DecisionView, action: DecisionAction, adAccountId?: string) => {
@@ -179,16 +239,11 @@ export function Inbox({
     );
   };
 
+  const filtered = search.trim() !== "" || filters.platform !== null || filters.kind !== null;
   const empty = (
     <EmptyState
-      title={tab === "needs_you" ? "Nothing needs you" : tab === "blocked" ? "Nothing is blocked" : "Nothing here yet"}
-      text={
-        tab === "needs_you"
-          ? "Peakhour will list a proposal here the moment it has one."
-          : tab === "blocked"
-            ? "If a limit stops Peakhour from doing something, it shows here."
-            : "Decisions you and Peakhour have settled show here."
-      }
+      title={EMPTY[tab].title}
+      text={filtered ? "No decision here matches the filters. Clear them to see the rest." : EMPTY[tab].text}
     />
   );
 
@@ -241,7 +296,7 @@ export function Inbox({
                   <span className="font-semibold">{d.title}</span>
                   <span className="whitespace-nowrap text-micro text-muted-foreground">{formatDay(d.createdAt)}</span>
                 </span>
-                <span className="line-clamp-2 text-micro text-muted-foreground">{decisionLogos(d).map((l) => channelName(l)).join(" and ")}{decisionLogos(d).length > 0 ? " · " : ""}{d.summary}</span>
+                <span className="line-clamp-2 text-micro text-muted-foreground">{decisionLogos(d).map((l) => channelName(l)).join(" and ")}{decisionLogos(d).length > 0 ? " · " : ""}{decisionStatusLine(d) ?? d.summary}</span>
               </span>
             </>
           )}

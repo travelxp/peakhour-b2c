@@ -67,7 +67,7 @@ const page = (queue: DecisionQueue, decisions: DecisionView[], over: Partial<Dec
   decisions,
   blocks: [],
   waiting: [],
-  counts: { open: 2, done: 1, blocked: 1 },
+  counts: { open: 2, done: 1, blocked: 1, waiting: 2, approved: 0, not_now: 0, by_peakhour: 1 },
   ...over,
 });
 
@@ -77,7 +77,8 @@ function serve() {
     if (path.includes("rate-card")) return { useCases: [] };
     if (path.includes("/rules")) throw new ApiError("NOT_FOUND", "no rules", 404);
     const q = (/status=(\w+)/.exec(path)?.[1] ?? "open") as DecisionQueue;
-    const r = routes[q];
+    // The four tabs read their own queues; these specs plan the older two-way split, so Waiting on you is the open route and Done by Peakhour the done one.
+    const r = routes[q] ?? routes[q === "waiting" ? "open" : q === "by_peakhour" ? "done" : q];
     if (r instanceof Error) throw r;
     if (!r) throw new Error(`unplanned GET ${path}`);
     return r;
@@ -138,8 +139,8 @@ describe("live data", () => {
     await mount();
     expect(text()).toContain("Move budget to Spring sale");
     expect(text()).not.toContain("Preview data");
-    expect(text()).toContain("Needs you2");
-    expect(text()).toContain("Done1");
+    expect(text()).toContain("Waiting on you2");
+    expect(text()).toContain("Done by Peakhour1");
     expect(text()).toContain("Blocked1");
     expect(h.get.mock.calls.some((c) => c[0].includes("status=open"))).toBe(true);
   });
@@ -184,7 +185,7 @@ describe("live data", () => {
     expect(text()).toContain("Newest decision");
     expect(text()).not.toContain("Older decision");
     await click("Show older");
-    expect(h.get.mock.calls.some((c) => c[0].includes("status=open") && c[0].includes("cursor=c1"))).toBe(true);
+    expect(h.get.mock.calls.some((c) => c[0].includes("status=waiting") && c[0].includes("cursor=c1"))).toBe(true);
     expect(text()).toContain("Newest decision");
     expect(text()).toContain("Older decision");
     expect(button("Show older")).toBeUndefined();
@@ -341,6 +342,49 @@ describe("answering", () => {
     for (const label of ["Approve", "Not now", "Reject"]) expect(button(label)!.disabled, label).toBe(true);
     await click("Approve");
     expect(h.post).not.toHaveBeenCalled();
+  });
+});
+
+describe("the four tabs and More filters (GROWTHW)", () => {
+  it("★the tabs are Waiting on you, Approved, Not now and Done by Peakhour (then Blocked), each reading its own queue", async () => {
+    routes.open = page("open", [decision({ title: "Boost the cardamom post" })]);
+    routes.approved = page("approved", [decision({ id: "ap1", title: "Add a keyword", status: "applied", decidedBy: { via: "inapp", at: ago(5), name: "Tara" } })]);
+    routes.not_now = page("not_now", [decision({ id: "nn1", title: "Raise hampers to 900 a day", status: "held" })]);
+    serve();
+    await mount();
+    const chips = [...document.body.querySelectorAll('[role="toolbar"] button[aria-pressed]')].map((b) => b.textContent?.replace(/\d+$/, ""));
+    expect(chips).toEqual(["Waiting on you", "Approved", "Not now", "Done by Peakhour", "Blocked"]);
+    await click(/^Approved/);
+    expect(h.get.mock.calls.some((c) => c[0].includes("status=approved"))).toBe(true);
+    expect(text()).toContain("Add a keyword");
+    expect(text()).toContain("Approved by Tara");
+    expect(text()).not.toContain("Boost the cardamom post");
+    await click(/^Not now/);
+    expect(h.get.mock.calls.some((c) => c[0].includes("status=not_now"))).toBe(true);
+    expect(text()).toContain("Raise hampers to 900 a day");
+  });
+
+  it("★More filters narrows the list by channel and says when nothing matches, without hiding the rest for good", async () => {
+    const meta = decision({ id: "m1", title: "Move budget on Meta", ops: [{ platform: "meta", campaignRef: "c1", op: "set_daily_budget", from: 10, to: 8, description: "x" }] });
+    const google = decision({ id: "g1", title: "Raise a Google budget", ops: [{ platform: "google_ads", campaignRef: "c2", op: "set_daily_budget", from: 10, to: 12, description: "x" }] });
+    routes.open = page("open", [meta, google]);
+    serve();
+    await mount();
+    expect(text()).toContain("Move budget on Meta");
+    expect(text()).toContain("Raise a Google budget");
+    await click("More filters");
+    const channel = document.body.querySelector("select") as HTMLSelectElement;
+    expect(channel).not.toBeNull();
+    await act(async () => {
+      const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!;
+      set.call(channel, "google_ads");
+      channel.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await flush();
+    expect(text()).toContain("Raise a Google budget");
+    expect(text()).not.toContain("Move budget on Meta");
+    await click("Clear filters");
+    expect(text()).toContain("Move budget on Meta");
   });
 });
 

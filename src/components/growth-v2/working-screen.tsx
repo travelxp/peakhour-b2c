@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { Download } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { BreakdownTable, type BreakdownColumn } from "@/components/console/breakdown-table";
@@ -22,6 +24,7 @@ import {
 import { CAMPAIGNS_ROUTE, DECISIONS_ROUTE, isNotSetUp, mandateStateOf } from "@/lib/growth-v2-nav";
 import { formatCount, formatDay, unitFor } from "@/lib/growth-v2-figure";
 import { growthWindow, moneyCurrency, weeklyOutcomePoints, whatChangedLines, workingTiles } from "@/lib/growth-console";
+import { testChannel, testVersion, workingCsv } from "@/lib/growth-working";
 import { CreativeLeaderboard } from "./creative-leaderboard";
 import { EnquiryHeatmap } from "./enquiry-heatmap";
 import { LiftLine, experimentLook } from "./experiment-timeline";
@@ -38,7 +41,8 @@ export function WorkingScreen() {
   const w = useWindow();
   const gw = growthWindow(w);
   const rules = useGrowthV2Rules();
-  const home = useGrowthV2Home(gw.key, "last_period", gw.range);
+  // One read: with compare on it also carries the weekly line one window earlier (`series=prior`), so the dashed line is not a second request.
+  const home = useGrowthV2Home(gw.key, "last_period", gw.range, w.compare ? "prior" : undefined);
   const learning = useGrowthV2Learning();
   const counts = useGrowthV2DecisionCounts();
   if (isNotSetUp(mandateStateOf(rules.data)) || (home.data && "refusal" in home.data && home.data.refusal === "NO_MANDATE")) return <GetStarted />;
@@ -46,12 +50,30 @@ export function WorkingScreen() {
   if (learning.data && "refusal" in learning.data) return <NotSetUp code={learning.data.refusal} />;
   const compareVs = w.compare ? "vs the period before" : "";
   const homeResult = home.data && "data" in home.data ? (home.data as HomeScreenData) : undefined;
+  const learned = learning.data && "data" in learning.data ? (learning.data as V2Result<LearningResponse>).data : undefined;
+  const download = () => {
+    if (!homeResult) return;
+    const csv = workingCsv({ home: homeResult.data, learning: learned, unit: unitFor(homeResult.data.outcome.kind), windowFrom: w.from, windowTo: w.to });
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `whats-working-${w.from}-to-${w.to}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
   return (
     <PageShell width="wide">
       <PageHeader
         title="What's working"
         description={`Which tests, kinds of ad and times of day bring ${unitFor(homeResult?.data.outcome.kind).many} from ads, and at what cost. ${gw.follows ? w.label : `Showing ${gw.words}: the ads figures read whole months.`}`}
-        actions={<WindowPicker />}
+        actions={
+          <>
+            <WindowPicker />
+            <Button type="button" variant="outline" onClick={download} disabled={!homeResult}>
+              <Download aria-hidden /> Download CSV
+            </Button>
+          </>
+        }
       />
       <QueryBoundary query={home as unknown as UseQueryResult<HomeScreenData>} what="your ads results" shape="tiles">
         {(r) => (
@@ -61,7 +83,7 @@ export function WorkingScreen() {
                 <Tile key={t.label} {...t} />
               ))}
             </TileGrid>
-            <WeeklyChart home={r.data} />
+            <WeeklyChart home={r.data} priorLabel={w.compare ? `prior ${w.days} days` : undefined} />
           </>
         )}
       </QueryBoundary>
@@ -70,21 +92,25 @@ export function WorkingScreen() {
       ) : !learning.data ? (
         <LoadingState shape="table" label="Loading your tests and patterns" />
       ) : "data" in learning.data ? (
-        <LearningBlocks result={learning.data as V2Result<LearningResponse>} currency={mandateFor(rules.data, learning.data.preview)?.currency ?? moneyCurrency(homeResult?.data.pacing.spentThisMonth)} unitPlural={unitFor(homeResult?.data.outcome.kind ?? mandateFor(rules.data, learning.data.preview)?.outcome.kind).many} />
+        <LearningBlocks result={learning.data as V2Result<LearningResponse>} currency={mandateFor(rules.data, learning.data.preview)?.currency ?? moneyCurrency(homeResult?.data.pacing.spentThisMonth)} unitPlural={unitFor(homeResult?.data.outcome.kind ?? mandateFor(rules.data, learning.data.preview)?.outcome.kind).many} unitObj={unitFor(homeResult?.data.outcome.kind ?? mandateFor(rules.data, learning.data.preview)?.outcome.kind)} />
       ) : null}
       {homeResult ? <WhatChanged lines={whatChangedLines(homeResult.data, counts.data?.data.open, gw.words)} /> : null}
     </PageShell>
   );
 }
 
-function WeeklyChart({ home }: { home: HomeScreenData["data"] }) {
+function WeeklyChart({ home, priorLabel }: { home: HomeScreenData["data"]; priorLabel?: string }) {
   const points = weeklyOutcomePoints(home);
   const unit = unitFor(home.outcome.kind);
+  const hasPrior = points.some((p) => p.prior !== undefined);
   return (
     <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5" data-slot="weekly-chart">
       <div className="flex flex-wrap items-baseline gap-2">
         <h2 className="font-display text-[0.9375rem] font-semibold">{unit.many.charAt(0).toUpperCase() + unit.many.slice(1)} from ads by week</h2>
-        <span className="ml-auto text-sm text-muted-foreground">the 8 weeks ending {formatDay(home.window.to)}</span>
+        <span className="ml-auto text-sm text-muted-foreground">
+          the 8 weeks ending {formatDay(home.window.to)}
+          {hasPrior && priorLabel ? <span data-slot="prior-key"> · dashed: {priorLabel}</span> : null}
+        </span>
       </div>
       {points.length < 2 ? (
         <p className="text-sm text-muted-foreground" data-absent="">
@@ -97,25 +123,45 @@ function WeeklyChart({ home }: { home: HomeScreenData["data"] }) {
           label={`${unit.many} from ads`}
           ariaLabel={`${unit.many} from ads by week, from ${formatCount(points[0].value)} to ${formatCount(points[points.length - 1].value)} over ${points.length} weeks`}
           valueFormatter={(v) => formatCount(v)}
+          {...(priorLabel ? { priorLabel: `Prior ${priorLabel.replace(/^prior /, "")}` } : {})}
         />
       )}
     </section>
   );
 }
 
-function LearningBlocks({ result, currency, unitPlural }: { result: V2Result<LearningResponse>; currency: string; unitPlural: string }) {
+function LearningBlocks({ result, currency, unitPlural, unitObj }: { result: V2Result<LearningResponse>; currency: string; unitPlural: string; unitObj: { one: string; many: string } }) {
   const l = result.data;
   const columns: BreakdownColumn<Experiment>[] = [
-    { key: "title", header: "Test", sortValue: (e) => e.title.toLowerCase(), render: (e) => <span className="font-semibold">{e.title}</span> },
-    { key: "kind", header: "Kind", render: (e) => (e.kind === "holdout" ? "Ads vs no ads" : "Peakhour Summit bet") },
-    { key: "started", header: "Started", sortValue: (e) => e.startedAt ?? "", render: (e) => (e.startedAt ? formatDay(e.startedAt) : "–") },
-    { key: "lift", header: "Result", render: (e) => <span className="text-sm"><LiftLine e={e} /></span> },
     {
-      key: "status",
-      header: "Status",
+      key: "title",
+      header: "Test",
+      sortValue: (e) => e.title.toLowerCase(),
+      render: (e) => (
+        <span className="grid gap-0.5">
+          <span className="font-semibold">{e.title}</span>
+          <span className="text-micro text-muted-foreground">{e.test ? "Two versions compared" : e.kind === "holdout" ? "Ads vs no ads" : "Peakhour Summit bet"}</span>
+        </span>
+      ),
+    },
+    { key: "channel", header: "Channel", sortValue: (e) => testChannel(e), render: (e) => testChannel(e) },
+    { key: "a", header: "Version A", render: (e) => <VersionCell e={e} side="a" unit={unitObj} /> },
+    { key: "b", header: "Version B", render: (e) => <VersionCell e={e} side="b" unit={unitObj} /> },
+    {
+      key: "result",
+      header: "Result",
       render: (e) => {
         const look = experimentLook(e);
-        return <StatusPill tone={look.tone === "good" ? "ok" : look.tone === "bad" ? "crit" : look.tone === "warn" || look.tone === "info" ? "info" : "med"}>{look.label}</StatusPill>;
+        return (
+          <span className="grid gap-1">
+            <StatusPill tone={look.tone === "good" ? "ok" : look.tone === "bad" ? "crit" : look.tone === "warn" || look.tone === "info" ? "info" : "med"}>{look.label}</StatusPill>
+            {e.test ? null : (
+              <span className="text-micro text-muted-foreground">
+                <LiftLine e={e} />
+              </span>
+            )}
+          </span>
+        );
       },
     },
   ];
@@ -160,6 +206,21 @@ function LearningBlocks({ result, currency, unitPlural }: { result: V2Result<Lea
         <BenchmarkRows benchmarks={l.benchmarks} currency={currency} />
       </section>
     </>
+  );
+}
+
+/** One version of a test: its name, what it had, and that it won. A row that is not a test of two versions has none. */
+function VersionCell({ e, side, unit }: { e: Experiment; side: "a" | "b"; unit: { one: string; many: string } }) {
+  const v = testVersion(e, side, unit);
+  if (!v) return <span className="text-muted-foreground">–</span>;
+  return (
+    <span className="grid gap-0.5">
+      <span className="font-medium">{v.name}</span>
+      <span className="text-micro text-muted-foreground">
+        {v.figure}
+        {v.won ? " · won" : ""}
+      </span>
+    </span>
   );
 }
 
