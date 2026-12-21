@@ -56,6 +56,10 @@ export const ALLOWED: Record<string, { names: string[]; why: string }> = {
     why: "the WhatsApp settings activity feed, a different feature from the Results page",
   },
   "src/components/inbox/team-desk-card.tsx": { names: ["Insights"], why: "Inbox insights, not the Reports pillar" },
+  "src/components/commerce/assistant-page.tsx": {
+    names: ["Knowledge base"],
+    why: "the owner-approved Shopper assistant design (2026-12-21) names its fourth tab \"Knowledge base\": the tab inside the page, not a sidebar destination",
+  },
   "src/app/(site)/dashboard/content/plan/sources/components/insights-panel.tsx": {
     names: ["Insights"],
     why: "the same sources Insights tab",
