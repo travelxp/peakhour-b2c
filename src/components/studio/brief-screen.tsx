@@ -24,6 +24,7 @@ import {
   useStudioAbilities,
 } from "@/hooks/use-studio-flow";
 import { usePostIdeas, useStudioAvailability, useStudioPrefs } from "@/hooks/use-studio";
+import { useMemory } from "@/hooks/use-studio-memory";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { STUDIO_CHANNELS } from "@/lib/studio-publish";
 import {
@@ -67,6 +68,13 @@ interface Form {
   use: BriefUse | null;
   /** Picture with no product only: the Drive photo it takes its look from. */
   reference: { mediaId: string; name?: string; url?: string } | null;
+}
+
+/** The api refused the reference in plain words (404 gone, 422 not a photo or too big, 409 not offered yet): the words are the merchant's to read, the rest of the plan stands. */
+export function refusedReference(e: unknown, hasReference: boolean): boolean {
+  if (!hasReference || !(e instanceof ApiError)) return false;
+  if ((e.details as { reason?: string } | undefined)?.reason === "REFERENCE_COMING_SOON") return true;
+  return (e.status === 404 || e.status === 422) && /reference/i.test(e.message);
 }
 
 const emptyForm = (kind: Form["kind"] = "image"): Form => ({ kind, productIds: [], titles: {}, photos: {}, line: "", scene: "", language: "en", format: "feed", count: 4, noAiPeople: undefined, platform: null, use: null, reference: null });
@@ -123,6 +131,10 @@ export function BriefScreen({
   const images = useProductImages();
   const left = usePeaksLeft();
   const brandKit = useQuery({ queryKey: BRAND_KIT_QUERY_KEY, queryFn: getBrandKit, staleTime: 5 * 60 * 1000, retry: false });
+  // What already shapes the pictures (free reads Studio already makes elsewhere): a failed read leaves the chips out, never a "0".
+  const memory = useMemory();
+  const memoryFirst = memory.data?.pages[0];
+  const alsoUsing = { taste: memoryFirst ? (memoryFirst.totalLines ?? null) : null, rules: brandKit.data ? (brandKit.data.effective.rules?.length ?? 0) : null };
   const brandEmpty = !!brandKit.data && brandKit.data.effective.colors.length === 0 && brandKit.data.effective.logos.length === 0;
 
   const idea: PostIdea | undefined = ideaId ? ideas.data?.ideas.find((i) => i.id === ideaId) : undefined;
@@ -135,6 +147,7 @@ export function BriefScreen({
   /** A saved plan was just read into the form: what the api holds is that form, so it is adopted as saved before anything is sent. */
   const [hydrated, setHydrated] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
+  const [referenceNote, setReferenceNote] = useState<string | null>(null);
   /** The plan a save failed for: not sent again on a loop, and the price and the button wait until a save works. */
   const [failedSnapshot, setFailedSnapshot] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -339,7 +352,13 @@ export function BriefScreen({
           setSaveFailed(false);
           setFailedSnapshot(null);
         } catch (e) {
-          if (e instanceof ApiError && (e.code === "BRIEF_LOCKED" || e.code === "STATE_CONFLICT") && creativeId) {
+          if (refusedReference(e, !words && form.productIds.length === 0 && !!form.reference)) {
+            // The api's own plain words about the reference (not a photo, too big, gone, or not offered yet): the plan goes on without it and says so.
+            setReferenceNote((e as ApiError).message);
+            setForm((f) => ({ ...f, reference: null }));
+            setSaveFailed(false);
+            setFailedSnapshot(null);
+          } else if (e instanceof ApiError && (e.code === "BRIEF_LOCKED" || e.code === "STATE_CONFLICT") && creativeId) {
             router.replace(STUDIO_PATHS.creative(creativeId));
           } else if (isNotReleased(e)) {
             if (!words && form.productIds.length === 0) {
@@ -520,6 +539,7 @@ export function BriefScreen({
         refusal={refusal}
         makeInstead={makeInstead}
         brandNudge={brandEmpty}
+        alsoUsing={alsoUsing}
         embedded={embedded}
         scratch={
           free && scratchFields
@@ -527,7 +547,11 @@ export function BriefScreen({
                 use: form.use,
                 onUse: (use) => setForm((f) => ({ ...f, use })),
                 reference: form.reference,
-                onClearReference: () => setForm((f) => ({ ...f, reference: null })),
+                onClearReference: () => {
+                  setReferenceNote(null);
+                  setForm((f) => ({ ...f, reference: null }));
+                },
+                referenceNote,
                 pickReference: (label) => (
                   <DrivePicker
                     destination={{ kind: "page", use: "photo" }}
@@ -542,7 +566,10 @@ export function BriefScreen({
                     }
                     onSelect={(assets) => {
                       const a = assets[0];
-                      if (a) setForm((f) => ({ ...f, reference: { mediaId: a.id, name: a.name || undefined, url: a.url || undefined } }));
+                      if (a) {
+                        setReferenceNote(null);
+                        setForm((f) => ({ ...f, reference: { mediaId: a.id, name: a.name || undefined, url: a.url || undefined } }));
+                      }
                     }}
                   />
                 ),

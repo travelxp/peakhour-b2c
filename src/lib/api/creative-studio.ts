@@ -645,6 +645,9 @@ export const studioApi = {
   revokeApprovalLink: (creativeId: string, linkId: string) =>
     api.delete<{ ok: true }>(`/v1/creative/${creativeId}/approval-links/${linkId}`),
 
+  /** How many products the store has (Make's first step). Free. */
+  storeProducts: () => api.get<{ count: number }>("/v1/creative/studio/store-products"),
+
   /** The business's product photos with the product each belongs to. Pages by `next`. */
   productImages: (q: { productId?: string; after?: string; limit?: number } = {}) => {
     const p = new URLSearchParams();

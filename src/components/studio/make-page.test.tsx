@@ -12,6 +12,8 @@ let search = "";
 const replaceMock = vi.fn();
 let jobRows: Array<{ id: string }> = [];
 let planList: PlanIdea[] = [];
+/** The store's product count: a number once read, null while it is not (or the read failed). */
+let storeCount: number | null = null;
 const ideaList: PostIdea[] = [
   { id: "i1", kind: "restock", format: "feed", reason: "Back in stock this week", products: [{ id: "p1", title: "Silk saree" }], productIds: ["p1"], facts: {} } as unknown as PostIdea,
 ];
@@ -40,6 +42,7 @@ vi.mock("@/hooks/use-jobs", () => ({
 vi.mock("@/hooks/use-studio-flow", () => ({
   useStudioAbilities: () => ({ canMake: true }),
   useShortlistCount: () => ({ data: 3 }),
+  useStoreProductCount: () => ({ data: storeCount === null ? undefined : { count: storeCount } }),
 }));
 vi.mock("@/hooks/use-studio-library", () => ({ useLibrary: () => ({ isPending: false, isError: false, data: { items: [] } }) }));
 vi.mock("@/hooks/use-idea-not-now", () => ({ useIdeaNotNow: () => ({ hidden: new Set<string>(), announcement: "", onNotNow: vi.fn() }) }));
@@ -84,6 +87,7 @@ beforeEach(() => {
   search = "";
   jobRows = [];
   planList = [];
+  storeCount = null;
 });
 afterEach(async () => {
   if (root) await act(async () => root.unmount());
@@ -318,5 +322,33 @@ describe("MAKE3: scratch fields and the picked line", () => {
     const line = host.querySelector('[data-slot="studio-picked"]');
     expect(line?.textContent).toContain(`Picked: Christmas hamper teaser · Instagram · post on ${DAY} · 3 previews already kept`);
     expect(line?.querySelector("a")?.getAttribute("href")).toBe("/dashboard/content/plan");
+  });
+});
+
+describe("the start cards say what the store holds", () => {
+  const facts = () => [...host.querySelectorAll('[role="radio"]')].map((r) => r.textContent ?? "");
+  it("a product count and the planned posts read on their cards", async () => {
+    storeCount = 142;
+    planList = [planIdea(), planIdea({ id: "x2", title: "Second" })];
+    await mount();
+    const [product, idea, scratch] = facts();
+    expect(product).toContain("142 in your store. Uses the real pack, never a made-up label.");
+    expect(idea).toContain("2 posts planned in Content Plan, each with its date and channel.");
+    expect(scratch).toContain("Describe any picture. No product or idea needed.");
+  });
+  it("one post reads in the singular", async () => {
+    planList = [planIdea()];
+    await mount();
+    expect(facts()[1]).toContain("1 post planned in Content Plan, with its date and channel.");
+  });
+  it("a count that is not known or is none keeps the plain line (never '0 in your store')", async () => {
+    storeCount = null;
+    planList = [];
+    await mount();
+    const [product, idea] = facts();
+    expect(product).toContain("Uses your real product photo.");
+    expect(idea).toContain("Ideas from your products and your Content Plan.");
+    expect(product).not.toMatch(/\b0\b/);
+    expect(idea).not.toMatch(/\b0\b/);
   });
 });

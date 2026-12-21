@@ -24,8 +24,17 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/studio",
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
 }));
-vi.mock("@tanstack/react-query", () => ({ useQuery: () => ({ data: undefined }) }));
-vi.mock("@/components/drive/drive-picker", () => ({ DrivePicker: () => null }));
+vi.mock("@tanstack/react-query", () => ({ useQuery: () => ({ data: brandKitData }) }));
+let drive: Props = {};
+vi.mock("@/components/drive/drive-picker", () => ({
+  DrivePicker: (p: Props) => {
+    drive = p;
+    return null;
+  },
+}));
+let memoryData: Props | undefined;
+let brandKitData: Props | undefined;
+vi.mock("@/hooks/use-studio-memory", () => ({ useMemory: () => ({ data: memoryData }) }));
 vi.mock("@/components/studio/studio-quote", () => ({ usePeaksLeft: () => 100 }));
 vi.mock("@/components/studio/product-picker", () => ({
   ProductPicker: (p: Props) => {
@@ -36,7 +45,12 @@ vi.mock("@/components/studio/product-picker", () => ({
 vi.mock("@/components/studio/brief-view", () => ({
   BriefView: (p: Props) => {
     last = p;
-    return <textarea data-field="scene" value={p.scene} onChange={(e) => p.onScene(e.target.value)} />;
+    return (
+      <>
+        <textarea data-field="scene" value={p.scene} onChange={(e) => p.onScene(e.target.value)} />
+        {p.scratch?.pickReference("pick")}
+      </>
+    );
   },
 }));
 vi.mock("@/hooks/use-studio", () => ({
@@ -58,7 +72,7 @@ vi.mock("@/hooks/use-studio-flow", () => ({
   useConnectedChannels: () => ({ data: [], isError: false, refetch: vi.fn() }),
 }));
 
-const { BriefScreen } = await import("./brief-screen");
+const { BriefScreen, refusedReference } = await import("./brief-screen");
 
 let root: Root;
 let host: HTMLDivElement;
@@ -77,6 +91,9 @@ beforeEach(() => {
   vi.useFakeTimers();
   last = {};
   pickerProps = {};
+  drive = {};
+  memoryData = undefined;
+  brandKitData = undefined;
   quoteCalls.length = 0;
   quoteNotReleased = false;
   quoteValue = undefined;
@@ -282,5 +299,54 @@ describe("products and the picker", () => {
     expect(seen.at(-1)).toEqual(["p1", "p2"]);
     await act(async () => last.onRemoveProduct("p1"));
     expect(seen.at(-1)).toEqual(["p2"]);
+  });
+});
+
+describe("MAKE3: a reference the api will not take", () => {
+  const withReference = async () => {
+    await render({ scratchFields: true });
+    await act(async () => drive.onSelect?.([{ id: "m1", name: "Rasam.jpg", url: "https://x/m1.jpg" }]));
+    await type("A bowl of rasam");
+  };
+  it("the api's plain words are shown, the reference is left off, and the plan saves again without it", async () => {
+    create.mockRejectedValueOnce(new ApiError("CREATIVE_NOT_RELEASED", "Using a reference photo isn't available yet. Describe the look in words for now.", 409, undefined, { reason: "REFERENCE_COMING_SOON" }));
+    await withReference();
+    await settle();
+    expect(create.mock.calls[0]![0]).toMatchObject({ referenceMediaId: "m1" });
+    expect(last.scratch.referenceNote).toBe("Using a reference photo isn't available yet. Describe the look in words for now.");
+    expect(last.scratch.reference).toBeNull();
+    // never read as "pictures from words are coming soon" or as a failed save
+    expect(last.saveFailed).toBe(false);
+    expect(last.wholePictureSoon).toBeFalsy();
+    await settle();
+    expect(create.mock.calls.at(-1)![0].referenceMediaId).toBeUndefined();
+  });
+  it("choosing another photo clears the note", async () => {
+    create.mockRejectedValueOnce(new ApiError("VALIDATION_ERROR", "That reference photo is too big to use. Choose a smaller one.", 422));
+    await withReference();
+    await settle();
+    expect(last.scratch.referenceNote).toMatch(/too big/);
+    await act(async () => drive.onSelect?.([{ id: "m2", name: "Small.jpg", url: "" }]));
+    expect(last.scratch.referenceNote).toBeNull();
+    expect(last.scratch.reference).toMatchObject({ name: "Small.jpg" });
+  });
+  it("only a refusal about the reference counts (not another failure, not a plan without one)", () => {
+    expect(refusedReference(new ApiError("NOT_FOUND", "That reference photo isn't in your Drive any more. Choose another.", 404), true)).toBe(true);
+    expect(refusedReference(new ApiError("NOT_FOUND", "That product was not found.", 404), true)).toBe(false);
+    expect(refusedReference(new ApiError("INTERNAL", "reference", 500), true)).toBe(false);
+    expect(refusedReference(new ApiError("NOT_FOUND", "That reference photo isn't in your Drive any more.", 404), false)).toBe(false);
+  });
+});
+
+describe("MAKE3: Also using", () => {
+  it("the lines Studio learned and the Brand Kit's rules are handed to the view; unread or none stay out", async () => {
+    memoryData = { pages: [{ totalLines: 6, rules: [] }] };
+    brandKitData = { effective: { colors: [{}], logos: [], rules: ["a", "b", "c", "d"] } };
+    await render();
+    expect(last.alsoUsing).toEqual({ taste: 6, rules: 4 });
+  });
+  it("a failed read is not a zero", async () => {
+    await render();
+    expect(last.alsoUsing).toEqual({ taste: null, rules: null });
   });
 });

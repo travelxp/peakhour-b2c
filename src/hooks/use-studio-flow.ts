@@ -33,6 +33,7 @@ export const FLOW_KEYS = {
   pressQuote: "studio-press-quote",
   shortlist: "studio-shortlist",
   productImages: "studio-product-images",
+  storeProducts: "studio-store-products",
   placements: "studio-placements",
   /** The batch grid's read (S16): a heart, a skip or a final anywhere changes what it shows. */
   batch: "studio-batch",
@@ -43,6 +44,18 @@ export function useStudioAbilities(): { canMake: boolean } {
   const { org, orgs } = useAuth();
   const role = orgs?.find((o) => o._id === org?._id)?.role;
   return { canMake: driveAbilities(role).canEdit };
+}
+
+/** How many products the store has, for "142 in your store" on Make. A failed read says nothing (the card keeps its plain line), never "0". */
+export function useStoreProductCount() {
+  const s = useScope();
+  return useQuery({
+    queryKey: [FLOW_KEYS.storeProducts, s.org, s.business],
+    queryFn: () => studioApi.storeProducts(),
+    enabled: s.ready,
+    staleTime: 60_000,
+    retry: false,
+  });
 }
 
 function useScope() {

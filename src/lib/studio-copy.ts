@@ -35,6 +35,9 @@ export const STUDIO_COPY = {
       product: { title: "A product", text: "Uses your real product photo." },
       idea: { title: "An idea", text: "Ideas from your products and your Content Plan." },
       scratch: { title: "Start from scratch", text: "Describe any picture. No product or idea needed." },
+      /** The card lines once the counts are known (the plain lines above stay while they are not, or are none). */
+      productFact: { rest: " in your store. Uses the real pack, never a made-up label." },
+      ideaFact: { rest: (n: number) => (n === 1 ? " post planned in Content Plan, with its date and channel." : " posts planned in Content Plan, each with its date and channel.") },
       pickStart: "Choose a way to start above.",
       pickIdea: "Pick an idea above.",
       pickProduct: "Choose a product above.",
@@ -310,6 +313,12 @@ export const STUDIO_COPY = {
     },
     brandNudge: "Add your logo and colours for better previews.",
     brandNudgeLink: "Open Brand Kit",
+    /** "Also using": what already shapes the pictures, each a link to where it is changed. A count that is not known, or none, is not shown. */
+    alsoUsing: {
+      label: "Also using:",
+      taste: (n: number) => `Your taste · ${n === 1 ? "1 line" : `${n} lines`}`,
+      rules: (n: number) => `Brand Kit rules · ${n}`,
+    },
     quoteNote: "You'll see the previews before anything is final.",
     make: (k: number) => `Make ${k} previews`,
     starting: "Starting…",

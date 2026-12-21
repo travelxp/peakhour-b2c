@@ -455,3 +455,30 @@ describe("MAKE3: start from scratch fields", () => {
     expect(render({ products: [] })).not.toContain("Where will you use it?");
   });
 });
+
+describe("MAKE3: Also using", () => {
+  it("names what shapes the pictures, each linking to where it is changed", () => {
+    const html = render({ alsoUsing: { taste: 6, rules: 4 } });
+    expect(html).toContain("Also using:");
+    expect(/<a href="\/dashboard\/studio\/learned"[^>]*>Your taste · 6 lines<\/a>/.test(html)).toBe(true);
+    expect(/<a href="\/dashboard\/drive\?tab=brand"[^>]*>Brand Kit rules · 4<\/a>/.test(html)).toBe(true);
+    expect(render({ alsoUsing: { taste: 1, rules: null } })).toContain("Your taste · 1 line<");
+  });
+  it("leaves out a count that is unknown or none, and the whole line when neither is shown; words has none", () => {
+    expect(render({ alsoUsing: { taste: null, rules: 4 } })).not.toContain("Your taste");
+    expect(render({ alsoUsing: { taste: 0, rules: 0 } })).not.toContain("Also using");
+    expect(render({ alsoUsing: { taste: null, rules: null } })).not.toContain("Also using");
+    expect(render({})).not.toContain("Also using");
+    expect(render({ kind: "words", alsoUsing: { taste: 6, rules: 4 } })).not.toContain("Also using");
+  });
+});
+
+describe("MAKE3: the reference note", () => {
+  const scratch = (over: Partial<NonNullable<BriefViewProps["scratch"]>> = {}) => ({ use: null, onUse: noop, reference: null, pickReference: (label: string) => <button data-pick>{label}</button>, onClearReference: noop, ...over });
+  it("shows the api's plain words beside the picker, and nothing without a note", () => {
+    const html = render({ products: [], scratch: scratch({ referenceNote: "That reference photo is too big to use. Choose a smaller one." }) });
+    expect(html).toContain("That reference photo is too big to use.");
+    expect(html).toContain('data-slot="studio-reference-note"');
+    expect(render({ products: [], scratch: scratch() })).not.toContain("studio-reference-note");
+  });
+});

@@ -40,9 +40,13 @@ export interface BriefScratch {
   /** The Drive picker, drawn by the caller (one media picker). */
   pickReference: (label: string) => React.ReactNode;
   onClearReference: () => void;
+  /** The api's plain words when it would not take the reference (a type, a size, or no model that takes a picture is on yet). The reference is left off the plan. */
+  referenceNote?: string | null;
 }
 
 export interface BriefViewProps {
+  /** What already shapes the pictures: the lines Studio learned and the Brand Kit's rules. A count that is unknown (still reading, or failed) or none is left out. */
+  alsoUsing?: { taste: number | null; rules: number | null };
   /** Start from scratch: shown while the plan is a picture with no product. */
   scratch?: BriefScratch;
   /** loading: the idea or the plan is still being read. */
@@ -156,6 +160,11 @@ function ScratchFields({ uid, s }: { uid: string; s: BriefScratch }) {
             {s.pickReference(C.referenceChoose)}
             <span className="text-sm text-muted-foreground">{C.referenceNone}</span>
           </div>
+        )}
+        {s.referenceNote && (
+          <p role="status" className="text-sm text-foreground" data-slot="studio-reference-note">
+            {s.referenceNote}
+          </p>
         )}
         <p className="text-xs text-muted-foreground">{C.referenceHint}</p>
       </section>
@@ -508,6 +517,22 @@ export function BriefView(p: BriefViewProps) {
             {B.brandNudgeLink}
           </Link>
         </p>
+      )}
+
+      {!words && p.alsoUsing && ((p.alsoUsing.taste ?? 0) > 0 || (p.alsoUsing.rules ?? 0) > 0) && (
+        <div data-slot="studio-brief-also-using" className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-muted-foreground">{B.alsoUsing.label}</span>
+          {(p.alsoUsing.taste ?? 0) > 0 && (
+            <Link href="/dashboard/studio/learned" className="rounded-full border bg-card px-3 py-1 hover:bg-accent">
+              {B.alsoUsing.taste(p.alsoUsing.taste!)}
+            </Link>
+          )}
+          {(p.alsoUsing.rules ?? 0) > 0 && (
+            <Link href={STUDIO_PATHS.brandKit} className="rounded-full border bg-card px-3 py-1 hover:bg-accent">
+              {B.alsoUsing.rules(p.alsoUsing.rules!)}
+            </Link>
+          )}
+        </div>
       )}
 
       {/* The price and the button: a sticky bar above the tab bar. Previews not available yet: the designed coming-soon card instead. */}

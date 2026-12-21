@@ -12,7 +12,7 @@ import { HeartStepNote } from "@/components/studio/make-heart-step";
 import type { BriefAction } from "@/components/studio/brief-screen";
 import { useIdeaNotNow } from "@/hooks/use-idea-not-now";
 import { useCancelJob, useJobs } from "@/hooks/use-jobs";
-import { useStudioAbilities, useShortlistCount } from "@/hooks/use-studio-flow";
+import { useStudioAbilities, useShortlistCount, useStoreProductCount } from "@/hooks/use-studio-flow";
 import { useLibrary } from "@/hooks/use-studio-library";
 import { usePlanIdeas, usePostIdeas } from "@/hooks/use-studio";
 import type { PlanIdea, PostIdea } from "@/lib/api/creative";
@@ -256,7 +256,7 @@ function PickedLine({ idea }: { idea: PlanIdea }) {
 const CARD = "flex min-h-11 w-full flex-col items-start gap-0.5 rounded-lg border p-3 text-start outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring";
 
 /** Step 1: three choices as a radio group. Arrows move and pick; the tab stop is the picked card (the first while none is). Nothing is picked for a first visit. */
-export function StartChoice({ value, onPick }: { value: MakeStart | null; onPick: (s: MakeStart, viaArrow?: boolean) => void }) {
+export function StartChoice({ value, onPick, counts }: { value: MakeStart | null; onPick: (s: MakeStart, viaArrow?: boolean) => void; /** What the store holds, once read: a card says its count only when it is known and above none (an unread or failed count never shows as 0). */ counts?: { products: number | null; plan: number | null } }) {
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
   const cards: Array<[MakeStart, { title: string; text: string }]> = [
     ["product", M.start.product],
@@ -295,7 +295,21 @@ export function StartChoice({ value, onPick }: { value: MakeStart | null; onPick
           className={`${CARD} ${value === key ? "border-primary bg-primary/10" : "bg-background hover:bg-accent"}`}
         >
           <span className="font-medium">{c.title}</span>
-          <span className="text-sm text-muted-foreground">{c.text}</span>
+          <span className="text-sm text-muted-foreground">
+            {key === "product" && counts?.products ? (
+              <>
+                <strong className="font-semibold text-foreground">{counts.products}</strong>
+                {M.start.productFact.rest}
+              </>
+            ) : key === "idea" && counts?.plan ? (
+              <>
+                <strong className="font-semibold text-foreground">{counts.plan}</strong>
+                {M.start.ideaFact.rest(counts.plan)}
+              </>
+            ) : (
+              c.text
+            )}
+          </span>
         </button>
       ))}
     </div>
@@ -451,6 +465,7 @@ export function MakePage() {
   const plan = usePlanIdeas();
   const planStatus = ideasFeedStatus(plan);
   const { data: shortlistCount } = useShortlistCount();
+  const storeProducts = useStoreProductCount();
   const running = useJobs("active");
   const runningCount = useMemo(() => studioJobs(running.data?.rows ?? []).length, [running.data]);
 
@@ -529,7 +544,7 @@ export function MakePage() {
         <h2 id="studio-step-1" className="font-display text-base font-semibold">
           {M.start.title}
         </h2>
-        <StartChoice value={start} onPick={pick} />
+        <StartChoice value={start} onPick={pick} counts={{ products: storeProducts.data?.count ?? null, plan: planStatus === "ready" ? (plan.data?.ideas.length ?? 0) : null }} />
         {start === "product" && (
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <span className="text-muted-foreground">{M.start.chosen(products.length)}</span>
