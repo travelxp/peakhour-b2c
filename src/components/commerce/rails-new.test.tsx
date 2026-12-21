@@ -6,10 +6,12 @@ import { act } from "react";
 const URL = "https://s.myshopify.com/admin/apps/c1/merchandising/rails/new";
 const h = vi.hoisted(() => ({
   access: { known: true, canDecide: true, canAct: true },
+  feature: true,
   list: {} as { data?: { supported: boolean; canDecide: boolean; newRailUrl?: string | null } },
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock("@/hooks/use-can-decide-prices", () => ({ useCommerceAccess: () => h.access }));
+vi.mock("@/hooks/use-feature", () => ({ useFeature: () => ({ allowed: h.feature }) }));
 vi.mock("@/hooks/use-commerce-rails", () => ({ useRails: () => h.list }));
 
 const { NewRailButton } = await import("./rails-new");
@@ -20,6 +22,7 @@ const show = () => act(() => root.render(<NewRailButton />));
 
 beforeEach(() => {
   h.access = { known: true, canDecide: true, canAct: true };
+  h.feature = true;
   h.list = { data: { supported: true, canDecide: true, newRailUrl: URL } };
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -37,6 +40,12 @@ describe("New rail", () => {
     expect(a.getAttribute("href")).toBe(URL);
     expect(a.getAttribute("target")).toBe("_blank");
     expect(a.textContent).toContain("New rail");
+  });
+
+  it("is not drawn on a plan without Commerce (the page's own gate)", async () => {
+    h.feature = false;
+    await show();
+    expect(container.textContent).toBe("");
   });
 
   it("is drawn only for an owner or admin on a Shopify store, and only with a link", async () => {

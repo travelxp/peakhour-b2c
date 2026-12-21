@@ -8,14 +8,14 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { ConfirmAction } from "@/components/console/confirm-action";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
 import { StatusPill, type StatusTone } from "@/components/console/status-pill";
-import { Tile, TileGrid } from "@/components/console/tile";
+import { Tile, TileGrid, deltaOf } from "@/components/console/tile";
 import { CommerceGate, ConnectStore, isNoStore } from "@/components/commerce/commerce-states";
 import { StoreRequired } from "@/components/commerce/store-required";
 import { useAddRailFromSuggestion, useEndRailTest, usePublishRail, useRailPlacements, useRailSuggestions, useRails, useUnpublishRail } from "@/hooks/use-commerce-rails";
 import { useCommerceAccess } from "@/hooks/use-can-decide-prices";
 import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
-import { clicksDelta, howPicked, livePagesWords, moneyWords, pageWords, percent, railFailure, testWords, themeBlockMissing, whereWords, type InstallPageKey, type PlacementsData, type RailRow, type RailsData, type RailTest, type RailTone, type RailTotals } from "@/lib/api/commerce-rails";
+import { howPicked, livePagesWords, moneyWords, pageWords, percent, railFailure, testWords, themeBlockMissing, whereWords, type InstallPageKey, type PlacementsData, type RailRow, type RailsData, type RailTest, type RailTone, type RailTotals } from "@/lib/api/commerce-rails";
 
 export const READ_ONLY_NOTE = "Only an owner or admin can add, publish or switch off a rail. You can look at everything here.";
 export const NO_RAILS_TITLE = "No Smart rails yet";
@@ -205,12 +205,27 @@ function RailTiles({ data, live, placements }: { data: RailsData; live: number; 
   const currency = t?.currency ?? data.currency;
   const days = t?.days ?? 30;
   const unread = "Could not be read just now";
-  const delta = t ? clicksDelta(t.clicks, t.previousClicks) : null;
+  const liveTile = <Tile label="Rails live" value={String(live)} source={livePagesWords(data.rails, placements) ?? `${data.rails.length} in all`} />;
+  // ★undefined is an api that does not send totals yet (not deployed): clicks are the sum of the rails' own (no click is on two rails) and the two
+  // figures that need the store-wide count (orders, sales) say so. Only null is a failed read.
+  if (t === undefined) {
+    const perf = data.rails.filter((r) => r.performance);
+    const clicks = perf.reduce((n, r) => n + r.performance!.clicks, 0);
+    const d = perf[0]?.performance?.days ?? 30;
+    return (
+      <TileGrid>
+        {liveTile}
+        {perf.length > 0 ? <Tile label="Clicks on rail products" value={clicks.toLocaleString()} source={`last ${d} days`} /> : <Tile label="Clicks on rail products" na="Not counted yet" />}
+        <Tile label="Orders with a rail product" na="Not counted yet" />
+        <Tile label="Sales from rail products" na="Not counted yet" />
+      </TileGrid>
+    );
+  }
   return (
     <>
       <TileGrid>
-        <Tile label="Rails live" value={String(live)} source={livePagesWords(data.rails, placements) ?? `${data.rails.length} in all`} />
-        {t ? <Tile label="Clicks on rail products" value={t.clicks.toLocaleString()} {...(delta ? { delta: { value: delta.value, tone: delta.tone, vs: `vs the ${days} days before` } } : {})} source={`last ${days} days`} /> : <Tile label="Clicks on rail products" na={unread} />}
+        {liveTile}
+        {t ? <Tile label="Clicks on rail products" value={t.clicks.toLocaleString()} delta={deltaOf(t.clicks, t.previousClicks, { vs: `vs the ${days} days before` })} source={`last ${days} days`} /> : <Tile label="Clicks on rail products" na={unread} />}
         {t ? (t.orders === null ? <Tile label="Orders with a rail product" na="Too many orders to count in one read" /> : <Tile label="Orders with a rail product" value={t.orders.toLocaleString()} source="clicked in a rail, then bought · the storefront's own count" />) : <Tile label="Orders with a rail product" na={unread} />}
         {t ? (t.sales === null ? <Tile label="Sales from rail products" na={t.truncated ? "Too many orders to count in one read" : "Not shown: some orders have no price or mix currencies"} /> : <Tile label="Sales from rail products" value={moneyWords(t.sales, currency)} source="counted in store sales" />) : <Tile label="Sales from rail products" na={unread} />}
       </TileGrid>
@@ -309,7 +324,7 @@ function Suggestions({ query, canDecide }: { query: ReturnType<typeof useRailSug
             {s.rail ? (
               <StatusPill tone={TONE[s.rail.status.tone]}>{s.rail.status.label}</StatusPill>
             ) : canDecide ? (
-              <Button size="sm" disabled={busy !== null} onClick={() => run(s.railType)}>{busy === s.railType ? "Adding…" : <>Add rail <span className="text-muted-foreground">· free</span></>}</Button>
+              <Button size="sm" disabled={busy !== null} onClick={() => run(s.railType)}>{busy === s.railType ? "Adding…" : <>Add as draft <span className="text-muted-foreground">· free</span></>}</Button>
             ) : null}
           </li>
         ))}

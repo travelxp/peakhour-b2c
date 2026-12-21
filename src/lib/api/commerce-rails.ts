@@ -49,7 +49,7 @@ export interface RailTest {
   splitPct: number;
   daysRunning: number;
   arms: { a: RailArm; b: RailArm };
-  result: { verdict: "b_ahead" | "a_ahead" | "not_enough_data"; label: string; note: string };
+  result: { verdict: "b_ahead" | "a_ahead" | "not_enough_data"; label: string; note: string; /** Sessions each arm needs before the api calls a result. */ minSessionsPerArm?: number };
 }
 
 export interface RailRow {
@@ -174,13 +174,6 @@ export function whereWords(r: Pick<RailRow, "context" | "zoneId" | "status">, pl
   return r.status.published ? "Not on a page yet" : "Not on your store";
 }
 
-/** The change of the tile's number against the window before: whole percent, null when there is nothing before to compare with. */
-export function clicksDelta(now: number, before: number): { value: string; tone: "good" | "bad" | "flat" } | null {
-  if (before <= 0) return null;
-  const pct = Math.round(((now - before) / before) * 100);
-  return pct === 0 ? { value: "0%", tone: "flat" } : { value: `${Math.abs(pct)}%`, tone: pct > 0 ? "good" : "bad" };
-}
-
 /** Money in the store's currency, two decimals (owner rule: amounts 2 dp). */
 export function moneyWords(n: number, currency: string | null): string {
   try {
@@ -190,15 +183,29 @@ export function moneyWords(n: number, currency: string | null): string {
   }
 }
 
-/** Where the live rails are, for the tile's line: "on product, cart and home pages". Null when no live rail has a page we can name. */
+const REAL_PAGES: Record<string, string> = { index: "home", product: "product", collection: "collection", cart: "cart" };
+
+/**
+ * Where the live rails are, for the tile's line: "on home, cart and product pages". Mirrors `whereWords`: nothing is named until the theme has been
+ * read; a product-page rail counts only when a product-context block is on the theme; only the four real page templates are named (a header, a
+ * site-wide section or the theme settings are not pages). Null when there is nothing true to say.
+ */
 export function livePagesWords(rails: readonly RailRow[], placements: PlacementsData | null | undefined): string | null {
+  if (!placements || !placements.checked) return null;
   const pages = new Set<string>();
   for (const r of rails) {
     if (r.status.kind !== "live") continue;
-    if (r.context === "product") { pages.add("product"); continue; }
-    if (!placements || !placements.checked) continue;
+    if (r.context === "product") {
+      if (placements.productContextBlocks.length > 0) pages.add("product");
+      continue;
+    }
     const z = placements.zones.find((x) => x.zoneId === r.zoneId);
-    for (const p of z?.placements ?? []) if (p.state === "rendering" || p.state === "placed_no_impressions") pages.add(pageWords(p.template).replace(/ page$/i, "").toLowerCase());
+    for (const p of z?.placements ?? []) {
+      if (p.state !== "rendering" && p.state !== "placed_no_impressions") continue;
+      const bare = p.template.replace(/^templates\//, "").replace(/\.(json|liquid)$/, "");
+      const word = REAL_PAGES[bare.split(".")[0] ?? bare];
+      if (word) pages.add(word);
+    }
   }
   const list = [...pages];
   if (list.length === 0) return null;
@@ -206,17 +213,23 @@ export function livePagesWords(rails: readonly RailRow[], placements: Placements
   return `on ${list.length ? `${list.join(", ")} and ${last}` : last} pages`;
 }
 
-/** What a running test says in a sentence: add to cart on the new shelf against the current one, and whether the test can say yet. */
+/**
+ * What a running test says in a sentence. ★ONE CLAIM, NEVER TWO: once the api has a verdict the sentence is that verdict alone (it is judged on orders per
+ * session, so an add-to-cart figure beside it could point the other way). Before a verdict, add to cart so far is shown only when BOTH arms have the
+ * sessions the api's own bar asks for (`minSessionsPerArm`), so a handful of shoppers never reads as "6% higher".
+ */
 export function testWords(t: Pick<RailTest, "splitPct" | "arms" | "result">): string {
+  const split = `${100 - t.splitPct}% of shoppers see the current shelf, ${t.splitPct}% the new one.`;
+  if (t.result.verdict !== "not_enough_data") return `${split} ${t.result.verdict === "b_ahead" ? "The new shelf is ahead." : "The current shelf is ahead."}`;
   const a = t.arms.a.addToCartRate;
   const b = t.arms.b.addToCartRate;
-  let cart = "";
-  if (typeof a === "number" && typeof b === "number" && a > 0 && t.arms.a.impressions > 0 && t.arms.b.impressions > 0) {
+  const bar = t.result.minSessionsPerArm;
+  if (typeof bar === "number" && t.arms.a.sessions >= bar && t.arms.b.sessions >= bar && typeof a === "number" && typeof b === "number" && a > 0 && t.arms.a.impressions > 0 && t.arms.b.impressions > 0) {
     const pct = Math.round(((b - a) / a) * 100);
-    cart = pct === 0 ? "Add to cart is the same on both shelves so far" : `Add to cart is ${Math.abs(pct)}% ${pct > 0 ? "higher" : "lower"} on the new shelf so far`;
+    const cart = pct === 0 ? "Add to cart is the same on both shelves so far" : `Add to cart is ${Math.abs(pct)}% ${pct > 0 ? "higher" : "lower"} on the new shelf so far`;
+    return `${split} ${cart}; too early to call.`;
   }
-  const verdict = t.result.verdict === "b_ahead" ? "the new shelf is ahead" : t.result.verdict === "a_ahead" ? "the current shelf is ahead" : "too early to call";
-  return `${100 - t.splitPct}% of shoppers see the current shelf, ${t.splitPct}% the new one. ${cart ? `${cart}; ${verdict}.` : `${verdict[0]!.toUpperCase()}${verdict.slice(1)}.`}`;
+  return `${split} Too early to call.`;
 }
 
 export function percent(v: number | null | undefined): string {

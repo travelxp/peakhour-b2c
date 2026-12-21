@@ -100,14 +100,14 @@ describe("Smart rails page", () => {
     await show();
     expect(container.textContent).toContain(READ_ONLY_NOTE);
     expect(btn("Publish")).toBeUndefined();
-    expect(btn("Add rail · free")).toBeUndefined();
+    expect(btn("Add as draft · free")).toBeUndefined();
   });
 
   it("an owner adds a suggestion as a draft and publishes a draft only after the confirm", async () => {
     h.list = { ...h.list, data: data({ rails: [rail({ status: { kind: "draft", label: "Draft", tone: "info", published: false } })] }) };
     h.suggestions = { ...h.suggestions, data: { suggestions: [{ railType: "trending", title: "Trending", why: "w", evidenceLine: "e" }] } };
     await show();
-    await act(async () => btn("Add rail · free")!.click());
+    await act(async () => btn("Add as draft · free")!.click());
     expect(h.add.mutate).toHaveBeenCalledWith({ railType: "trending" }, expect.anything());
     await act(async () => btn("Publish")!.click());
     expect(h.publish.mutate).not.toHaveBeenCalled();
@@ -122,7 +122,7 @@ describe("Smart rails page", () => {
       a: { sessions: 100, impressions: 1000, clicks: 5, ctr: 0.1, addToCartRate: 0.05, orders: 1, conversion: null },
       b: { sessions: 100, impressions: 1000, clicks: 9, ctr: 0.1, addToCartRate: 0.053, orders: 2, conversion: null },
     },
-    result: { verdict: "not_enough_data" as const, label: "Not enough data yet", note: "Needs more shoppers." }, ...over,
+    result: { verdict: "not_enough_data" as const, label: "Not enough data yet", note: "Needs more shoppers.", minSessionsPerArm: 100 }, ...over,
   });
   const withTest = (e: ReturnType<typeof runningTest>) => {
     h.list = { ...h.list, data: data({ rails: [rail({ performance: { days: 30, impressions: 1, clicks: 1, ctr: null, orders: 0, liftStatus: "off", experiment: e } })] }) };
@@ -184,7 +184,7 @@ describe("Smart rails page", () => {
   it("an Add that finds the rail already live says so", async () => {
     h.suggestions = { ...h.suggestions, data: { suggestions: [{ railType: "trending", title: "Trending", why: "w", evidenceLine: "e" }] } };
     await show();
-    await act(async () => btn("Add rail · free")!.click());
+    await act(async () => btn("Add as draft · free")!.click());
     const { toast } = await import("sonner");
     (h.add.mutate.mock.calls[0]![1] as { onSuccess: (r: unknown) => void }).onSuccess({ reused: true, active: true });
     expect(toast.success).toHaveBeenCalledWith("This rail is already on your store.");
@@ -214,6 +214,16 @@ describe("Smart rails page", () => {
     expect(tiles).toContain("Sales from rail products");
     expect(tiles).toContain("61,200.00");
     expect(tiles).toContain("counted in store sales");
+  });
+
+  it("an api that sends no totals yet is not a failed read: clicks add up, the store-wide figures wait, nothing says it failed", async () => {
+    h.list = { ...h.list, data: data({ totals: undefined }) };
+    await show();
+    expect(container.querySelector("[data-slot=rails-totals-unread]")).toBeNull();
+    expect(container.textContent).not.toContain("Could not be read just now");
+    expect(container.textContent).toContain("Clicks on rail products");
+    expect(container.textContent).toContain("70");
+    expect(container.textContent).toContain("Not counted yet");
   });
 
   it("a totals read that failed is said, not shown as zero; the table still shows", async () => {

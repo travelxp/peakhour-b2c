@@ -1,20 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { clicksDelta, livePagesWords, moneyWords, testWords, type RailRow, type PlacementsData } from "./commerce-rails";
+import { livePagesWords, moneyWords, testWords, type RailRow, type PlacementsData } from "./commerce-rails";
 
 const rail = (zoneId: string, over: Partial<RailRow> = {}): RailRow => ({
   zoneId, title: zoneId, railType: "bestsellers", context: "global",
   status: { kind: "live", label: "Live", tone: "success", published: true },
   rankingStrategy: null, refresh: { mode: "auto", lastRefreshedAt: null, nextRefreshAt: null }, productCount: 1, servingCount: 1, mirror: { state: "current", reason: null }, performance: null, ...over,
-});
-const placed = (zones: PlacementsData extends infer P ? P : never): PlacementsData => zones;
-
-describe("clicksDelta", () => {
-  it("compares with the window before, and says nothing when there is none", () => {
-    expect(clicksDelta(2140, 1910)).toEqual({ value: "12%", tone: "good" });
-    expect(clicksDelta(80, 100)).toEqual({ value: "20%", tone: "bad" });
-    expect(clicksDelta(100, 100)).toEqual({ value: "0%", tone: "flat" });
-    expect(clicksDelta(50, 0)).toBeNull();
-  });
 });
 
 describe("moneyWords", () => {
@@ -26,28 +16,62 @@ describe("moneyWords", () => {
 });
 
 describe("livePagesWords", () => {
-  const p = placed({ checked: true, zones: [{ zoneId: "a", placements: [{ template: "index", state: "rendering" }, { template: "cart", state: "placed_no_impressions" }] }, { zoneId: "d", placements: [{ template: "product", state: "rendering" }] }], unboundBlocks: [], unresolvedBlocks: [], productContextBlocks: [], editorLinks: { index: "", product: "", collection: "", cart: "" } });
+  const links = { index: "", product: "", collection: "", cart: "" };
+  const checked = (zones: Array<{ zoneId: string; placements: Array<{ template: string; state: string }> }>, productContextBlocks: unknown[] = []): PlacementsData => ({ checked: true, zones, unboundBlocks: [], unresolvedBlocks: [], productContextBlocks, editorLinks: links });
+  const p = checked([{ zoneId: "a", placements: [{ template: "index", state: "rendering" }, { template: "templates/cart.json", state: "placed_no_impressions" }] }]);
+  const prod = (id: string) => rail(id, { context: "product" });
+
   it("names only the pages live rails are on", () => {
     expect(livePagesWords([rail("a")], p)).toBe("on home and cart pages");
-    expect(livePagesWords([rail("a"), rail("pctx", { context: "product" })], p)).toBe("on home, cart and product pages");
-    // a draft is on no page; another rail's page is not named
+    expect(livePagesWords([rail("a")], checked(p.checked ? p.zones : [], [{}]))).toBe("on home and cart pages");
+    // a draft is on no page
     expect(livePagesWords([rail("a", { status: { kind: "draft", label: "Draft", tone: "info", published: false } })], p)).toBeNull();
+  });
+
+  it("names nothing until the theme has been read (a product rail included), as the Where column does", () => {
+    expect(livePagesWords([prod("pctx")], undefined)).toBeNull();
+    expect(livePagesWords([prod("pctx")], { checked: false })).toBeNull();
     expect(livePagesWords([rail("a")], { checked: false })).toBeNull();
     expect(livePagesWords([rail("a")], undefined)).toBeNull();
+  });
+
+  it("a product rail counts as the product page only when a product-context block is on the theme", () => {
+    expect(livePagesWords([prod("pctx")], checked([]))).toBeNull();
+    expect(livePagesWords([prod("pctx"), rail("a")], checked(p.checked ? p.zones : [], [{}]))).toBe("on product, home and cart pages");
+  });
+
+  it("a header, a site-wide section or the theme settings are not pages", () => {
+    const odd = checked([{ zoneId: "a", placements: [{ template: "sections/header-group", state: "rendering" }, { template: "sections/footer-group", state: "rendering" }, { template: "config/settings_data.json", state: "rendering" }, { template: "customers/account", state: "rendering" }, { template: "collection", state: "rendering" }] }]);
+    expect(livePagesWords([rail("a")], odd)).toBe("on collection pages");
+    expect(livePagesWords([rail("a")], checked([{ zoneId: "a", placements: [{ template: "sections/header-group", state: "rendering" }] }]))).toBeNull();
   });
 });
 
 describe("testWords", () => {
-  const arm = (rate: number | null, impressions = 1000) => ({ sessions: 100, impressions, clicks: 1, ctr: null, addToCartRate: rate, orders: 0, conversion: null });
-  const t = (a: number | null, b: number | null, verdict: "b_ahead" | "a_ahead" | "not_enough_data", split = 50, ia = 1000) => ({ splitPct: split, arms: { a: arm(a, ia), b: arm(b) }, result: { verdict, label: "", note: "" } });
-  it("says add to cart so far and whether it can call it", () => {
-    expect(testWords(t(0.05, 0.053, "not_enough_data"))).toBe("50% of shoppers see the current shelf, 50% the new one. Add to cart is 6% higher on the new shelf so far; too early to call.");
-    expect(testWords(t(0.05, 0.04, "a_ahead", 30))).toContain("Add to cart is 20% lower on the new shelf so far; the current shelf is ahead.");
-    expect(testWords(t(0.05, 0.05, "b_ahead"))).toContain("the same on both shelves so far; the new shelf is ahead.");
+  const arm = (rate: number | null, sessions = 400, impressions = 1000) => ({ sessions, impressions, clicks: 1, ctr: null, addToCartRate: rate, orders: 0, conversion: null });
+  const t = (a: number | null, b: number | null, verdict: "b_ahead" | "a_ahead" | "not_enough_data", o: { split?: number; sa?: number; sb?: number; bar?: number | undefined } = {}) => ({
+    splitPct: o.split ?? 50, arms: { a: arm(a, o.sa ?? 400), b: arm(b, o.sb ?? 400) }, result: { verdict, label: "", note: "", minSessionsPerArm: "bar" in o ? o.bar : 300 },
   });
-  it("shows no add-to-cart figure without views to base it on", () => {
-    expect(testWords(t(null, null, "not_enough_data"))).toBe("50% of shoppers see the current shelf, 50% the new one. Too early to call.");
-    expect(testWords(t(0.05, 0.06, "not_enough_data", 50, 0))).toContain("Too early to call.");
-    expect(testWords(t(0.05, 0.06, "not_enough_data", 50, 0))).not.toContain("Add to cart");
+  const SPLIT = "50% of shoppers see the current shelf, 50% the new one.";
+
+  it("before a verdict: add to cart so far, once both arms meet the api's own bar", () => {
+    expect(testWords(t(0.05, 0.053, "not_enough_data"))).toBe(`${SPLIT} Add to cart is 6% higher on the new shelf so far; too early to call.`);
+    expect(testWords(t(0.05, 0.04, "not_enough_data"))).toContain("20% lower on the new shelf so far; too early to call.");
+    expect(testWords(t(0.05, 0.05, "not_enough_data"))).toContain("the same on both shelves so far; too early to call.");
+  });
+
+  it("below the bar, or with no bar known, there is no figure at all", () => {
+    expect(testWords(t(0.05, 0.06, "not_enough_data", { sb: 299 }))).toBe(`${SPLIT} Too early to call.`);
+    expect(testWords(t(0.05, 0.06, "not_enough_data", { sa: 10 }))).toBe(`${SPLIT} Too early to call.`);
+    expect(testWords(t(0.05, 0.06, "not_enough_data", { bar: undefined }))).toBe(`${SPLIT} Too early to call.`);
+    expect(testWords(t(null, null, "not_enough_data"))).toBe(`${SPLIT} Too early to call.`);
+  });
+
+  it("once the api has a verdict the sentence is that verdict alone, so it can never contradict itself", () => {
+    // add to cart is LOWER on the new shelf while the verdict (orders per session) says it is ahead
+    const s = testWords(t(0.05, 0.04, "b_ahead"));
+    expect(s).toBe(`${SPLIT} The new shelf is ahead.`);
+    expect(s).not.toContain("Add to cart");
+    expect(testWords(t(0.05, 0.06, "a_ahead"))).toBe(`${SPLIT} The current shelf is ahead.`);
   });
 });
