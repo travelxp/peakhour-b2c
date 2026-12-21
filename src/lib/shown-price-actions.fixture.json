@@ -20,6 +20,7 @@
     "contentBrief": ["content_editor"],
     "contentDraft": ["content_editor"],
     "composerRewrite": ["content_editor"],
+    "newsWrite": ["news.compose"],
     "xReply": ["skill_execution"],
     "waTemplateStudio": ["whatsapp.template_studio"]
   },
