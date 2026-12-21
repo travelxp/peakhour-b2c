@@ -24,6 +24,7 @@ import { localDay, useCreatePlan, usePlanDraftFromData, usePlanDrafts, usePlanSu
 import { storeDraftBasis } from "./draft-basis";
 import { boostPostFromParams, metaPostKind } from "@/lib/boost-link";
 import { useMetaPostChoices } from "./meta-post-row";
+import { useCampaignAudience } from "./new-campaign-audience";
 
 /** Starters that fill the box and spend nothing. They are phrasings, not facts. */
 export const STARTERS: ReadonlyArray<{ goal: PlanGoalKey; text: string; why: string }> = [
@@ -70,6 +71,8 @@ export function NewCampaignScreen() {
   const [boostPost, setBoostPost] = React.useState(linkedPost);
   const { drafts: allDrafts, ready: draftsReady, isError: draftsError, refetch: refetchDrafts } = usePlanDrafts();
   const planCtx = usePlanContext();
+  /** "Use in a campaign" from an audience page: `?audience=<id>` puts that set in the plan's Who sees it. The api uses it per channel. */
+  const audience = useCampaignAudience(params?.getAll("audience") ?? [], planCtx.connections ? connectedChannels(planCtx.connections) : undefined);
   const create = useCreatePlan();
   const words = usePlanWords();
   const fromData = usePlanDraftFromData();
@@ -136,6 +139,7 @@ export function NewCampaignScreen() {
       const drafted = await draftFromData({ ...brief, goal: fields?.goal ?? goal, budget: fields?.budget ?? brief.budget, offer: fields?.offer ?? brief.offer }, now);
       let plan = fields ? applyWords(drafted.plan, fields) : drafted.plan;
       plan = withMetaBoostPost(applyChips(withFocusChannel(plan, focus, planCtx.connections), chips), boostPost);
+      if (audience.id) plan = { ...plan, audienceIds: [audience.id] };
       // A split that no longer fits the apps now on (a tapped chip or a sentence changed them) is dropped, and the sentence that described it with it: the page never says "split by cost per result" over a split Start would not use.
       let basis = drafted.basis;
       if (plan.channelShares && !channelSharesFor(plan.channelShares, activeApps(plan))) {
@@ -216,6 +220,7 @@ export function NewCampaignScreen() {
             <Button aria-label="Pick the post later" onClick={() => setBoostPost(null)} className="rounded-md border px-2 py-0.5 text-xs outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring">Pick the post later</Button>
           </p>
         )}
+        {audience.node}
         {focus && !boostPost && <p className="text-sm text-muted-foreground">Starting from {CHANNEL_WORDS[focus]}. Pick a post to put money behind on the next step.</p>}
         <div role="group" aria-label="Goal" className="flex flex-wrap gap-2">
           {PLAN_GOALS.map((g) => (
@@ -245,7 +250,7 @@ export function NewCampaignScreen() {
         </div>
         <div className="flex flex-wrap items-center gap-3 border-t pt-3">
           <p className="min-w-0 flex-1 text-sm text-muted-foreground">Peakhour recommends the channels and ads. You choose on the next step.</p>
-          <ActionButton price={useWords ? price.quote?.peaks : 0} onClick={() => void draft()} disabled={!planCtx.connections || !planCtx.currency || busy || (useWords && price.quote === undefined)} data-agent-confirm={useWords ? (price.quote ? `Reads your sentence and drafts a plan. Costs ${price.quote.peaks} Peaks.` : "Reads your sentence and drafts a plan. Uses Peaks.") : "Drafts a plan from your store's data and saves it. Nothing is spent until you start it."}>{busy ? "Drafting" : "Draft the plan"}</ActionButton>
+          <ActionButton price={useWords ? price.quote?.peaks : 0} onClick={() => void draft()} disabled={!planCtx.connections || !planCtx.currency || busy || audience.pending || (useWords && price.quote === undefined)} data-agent-confirm={useWords ? (price.quote ? `Reads your sentence and drafts a plan. Costs ${price.quote.peaks} Peaks.` : "Reads your sentence and drafts a plan. Uses Peaks.") : "Drafts a plan from your store's data and saves it. Nothing is spent until you start it."}>{busy ? "Drafting" : "Draft the plan"}</ActionButton>
         </div>
         {useWords && price.quote === undefined && !price.loading && price.unavailable && <p role="status" className="text-sm text-muted-foreground">The price could not be read just now, so nothing can be drafted from your words. Clear the box to draft from the goal alone, or try again in a moment.</p>}
         {question && <p role="status" className="rounded-lg border p-3 text-sm">{question} <span className="text-muted-foreground">You were not charged. Add to your sentence and try again.</span></p>}

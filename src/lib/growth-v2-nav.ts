@@ -56,6 +56,9 @@ export function isNotSetUp(state: MandateState): boolean {
 
 /** Console redesign: the Growth routes. The pre-v2 routes (ads, channels, rules, learning) only redirect to these. */
 export const DECISIONS_ROUTE = `${GROWTH_HOME}/decisions`;
+/** Where a person connects an ad account. Here (not in growth-v2-setup) so the sidebar's setup badge does not bundle the ads channel helpers. */
+export const CONNECT_AD_ACCOUNT_HREF = "/dashboard/integrations";
+
 export const CAMPAIGNS_ROUTE = `${GROWTH_HOME}/campaigns`;
 export const WORKING_ROUTE = `${GROWTH_HOME}/working`;
 
