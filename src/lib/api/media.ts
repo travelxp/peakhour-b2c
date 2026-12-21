@@ -152,7 +152,7 @@ export interface ListMediaParams {
   collectionId?: string;
   suggestedAction?: SuggestedActionKind;
   status?: "active" | "deleted";
-  sort?: "newest" | "oldest" | "name" | "largest";
+  sort?: "newest" | "oldest" | "name" | "largest" | "expiring";
   page?: number;
   limit?: number;
 }
@@ -224,6 +224,18 @@ export function listProductImages(params: { after?: string; limit?: number; prod
 
 export function getMedia(id: string): Promise<MediaItem> {
   return api.get<MediaItem>(`/v1/media/${id}`);
+}
+
+/** The Drive tabs' counts and the size of THIS business's Trash (the storage figures add every business's Trash together). */
+export interface DriveSummary {
+  fileCount: number;
+  trashCount: number;
+  trashBytes: number;
+  /** The Trash size is a floor: the business has more files in Trash than are summed. */
+}
+
+export function getDriveSummary(): Promise<DriveSummary> {
+  return api.get<DriveSummary>(`/v1/media/summary`);
 }
 
 export function getStorageUsage(): Promise<StorageUsage> {

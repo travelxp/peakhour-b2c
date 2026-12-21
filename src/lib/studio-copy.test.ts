@@ -3,6 +3,8 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import ts from "typescript";
 import { STUDIO_COPY } from "@/lib/studio-copy";
+import { CREATIVE_PAGE_COPY } from "@/lib/studio-creative-copy";
+import { BATCH_COPY } from "@/lib/studio-batch-copy";
 import { PILLAR_COPY, SUB_COPY } from "@/lib/nav-copy";
 
 /**
@@ -83,7 +85,7 @@ describe("the guard itself catches what it should", () => {
 });
 
 describe("studio-copy.ts", () => {
-  const all = stringsOf(STUDIO_COPY);
+  const all = [...stringsOf(STUDIO_COPY), ...stringsOf(CREATIVE_PAGE_COPY), ...stringsOf(BATCH_COPY)];
   it("has strings to judge", () => expect(all.length).toBeGreaterThan(40));
   for (const [path, text] of all) {
     it(`${path} is plain and in Peaks`, () => {

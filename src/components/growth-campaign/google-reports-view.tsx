@@ -11,16 +11,20 @@
  * ★THE CONSOLE WINDOW (7d, 28d, 90d or custom, in the address). Days are the account's: Google reads a range in the account's time zone.
  */
 import * as React from "react";
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
+import { Download } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { BreakdownTable, type BreakdownColumn } from "@/components/console/breakdown-table";
 import { ChannelLogo } from "@/components/console/channel-logo";
 import { ErrorState, LoadingState } from "@/components/console/page-states";
 import { Toolbar } from "@/components/console/toolbar";
 import { useWindow } from "@/components/console/window-picker";
 import { useAuth } from "@/providers/auth-provider";
-import { googleAdsApi, type GoogleAdAccount, type GoogleAccountReportRow, type GoogleReport, type GoogleReportKey } from "@/lib/api/google-ads";
+import { googleAdsApi, type GoogleAdAccount, type GoogleAccountReportRow, type GoogleKeywordReportRow, type GoogleReport, type GoogleReportKey } from "@/lib/api/google-ads";
 import {
   GOOGLE_REPORT_COLUMNS,
+  GOOGLE_REPORT_DEFAULT_TAB,
   GOOGLE_REPORT_TABS,
   GOOGLE_REPORTS_MEASUREMENT_NOTE,
   googleAccountHasNotServed,
@@ -33,6 +37,8 @@ import {
   googleReportTruncatedNote,
   type GoogleReportColumn,
 } from "@/lib/google-reports-view";
+import { keywordStandouts, reportCsv } from "@/lib/google-reports-insights";
+import { CAMPAIGNS_ROUTE } from "@/lib/growth-v2-nav";
 import { GoogleAccountScope } from "./google-account-scope";
 
 const REPORT_STALE_MS = 5 * 60_000;
@@ -43,7 +49,7 @@ export function GoogleReportsView() {
 }
 
 function Reports({ account }: { account: GoogleAdAccount }) {
-  const [tab, setTab] = React.useState<GoogleReportKey>("account");
+  const [tab, setTab] = React.useState<GoogleReportKey>(GOOGLE_REPORT_DEFAULT_TAB);
   // The window is the page's (kept in the address, as on the Campaigns tab); its picker sits in the page header.
   const w = useWindow();
   const problem = googleReportRangeProblem(w.from, w.to, googleReportLatestDay(new Date()));
@@ -106,8 +112,32 @@ function ReportTable({ account, report, range }: { account: GoogleAdAccount; rep
   // A read-only table: the position is the key.
   const indexed: Indexed[] = rows.map((row, i) => ({ i, row }));
 
+  const standouts = report === "keywords" ? keywordStandouts(rows as GoogleKeywordReportRow[], currency) : [];
+
   return (
     <div className="space-y-2">
+      {standouts.length > 0 ? (
+        <section aria-labelledby="google-standout-h" className="divide-y rounded-lg border bg-card" data-slot="google-standouts">
+          <div className="flex items-baseline justify-between gap-2 px-4 py-2.5">
+            <h3 id="google-standout-h" className="text-sm font-semibold">What stands out</h3>
+            <span className="text-xs text-muted-foreground">{data ? googleReportRangeSentence(data.range) : ""} Google only</span>
+          </div>
+          {standouts.map((s) => (
+            <div key={s.key} className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
+              <span aria-hidden className="grid size-7 place-items-center rounded-full bg-muted">{s.icon}</span>
+              <span className="min-w-0 flex-1">
+                <b className="block font-medium">{s.title}</b>
+                <span className="text-xs text-muted-foreground">{s.detail}</span>
+              </span>
+              {s.key === "waste" ? (
+                <Button asChild size="sm">
+                  <Link href={CAMPAIGNS_ROUTE}>Open the campaigns</Link>
+                </Button>
+              ) : null}
+            </div>
+          ))}
+        </section>
+      ) : null}
       {/* Which days these are, from the api's own answer: the inputs above may hold days not yet shown. */}
       {data ? <p className="text-sm font-medium">{googleReportRangeSentence(data.range)}</p> : null}
       <p className="text-xs text-muted-foreground">{meta.note}</p>
@@ -116,10 +146,28 @@ function ReportTable({ account, report, range }: { account: GoogleAdAccount; rep
       ) : (
         <>
           {notServed ? <p className="text-sm text-muted-foreground">{googleAccountNotServedNote(account)}</p> : null}
+          <div className="flex justify-end">
+            <Button type="button" variant="outline" size="sm" onClick={() => downloadCsv(`google-${report}-${data?.range && "from" in data.range ? data.range.from : "last-30-days"}.csv`, reportCsv(columns, rows, currency))}>
+              <Download aria-hidden className="mr-1.5 size-3.5" />
+              Download this table
+            </Button>
+          </div>
           <BreakdownTable caption={`${meta.label} report`} columns={tableColumns} rows={indexed} rowKey={(r) => String(r.i)} />
           {data?.truncated ? <p className="text-xs text-muted-foreground">{googleReportTruncatedNote(rows.length)}</p> : null}
         </>
       )}
     </div>
   );
+}
+
+/** The rows already on screen, saved as a file: made here, so no api read and nothing Google was not already asked. */
+function downloadCsv(filename: string, text: string) {
+  // ★A BYTE-ORDER MARK, so Excel reads "₹" and every non-Latin search term as UTF-8 instead of mangling it.
+  const url = URL.createObjectURL(new Blob(["\uFEFF", text], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  // ★NOT AT ONCE: some browsers start the download after the click returns, and a revoked URL is an empty file.
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }

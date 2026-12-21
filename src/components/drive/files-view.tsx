@@ -1,5 +1,6 @@
 "use client";
 
+import { invalidateDrive } from "@/lib/drive/invalidate";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
@@ -125,8 +126,11 @@ export function NewCollectionButton() {
 export function FilesView({ abilities }: { abilities: { canEdit: boolean; isAdmin: boolean } }) {
   const qc = useQueryClient();
   // `?filter=studio` (the old Studio Library address, and "Made in Studio, in Drive") opens the list narrowed to what Peakhour made.
-  const startsInStudio = useSearchParams()?.get("filter") === "studio";
-  const [filters, setFilters] = useState<FilesFilters>(startsInStudio ? { ...NO_FILTERS, madeIn: "studio" } : NO_FILTERS);
+  // `?sort=largest` ("See them in Files" on Clean up's big-files tip) opens the list with the biggest files first.
+  const params = useSearchParams();
+  const startsInStudio = params?.get("filter") === "studio";
+  const startsLargest = params?.get("sort") === "largest";
+  const [filters, setFilters] = useState<FilesFilters>({ ...NO_FILTERS, ...(startsInStudio ? { madeIn: "studio" as const } : {}), ...(startsLargest ? { sort: "largest" as const } : {}) });
   const [typed, setTyped] = useState("");
   const q = useDebounced(typed, 300);
   const effective = useMemo(() => ({ ...filters, q }), [filters, q]);
@@ -185,9 +189,7 @@ export function FilesView({ abilities }: { abilities: { canEdit: boolean; isAdmi
   const refresh = (): Promise<void> => {
     const files = qc.invalidateQueries({ queryKey: FILES_KEY });
     void qc.invalidateQueries({ queryKey: COLLECTIONS_KEY });
-    void qc.invalidateQueries({ queryKey: ["storage-usage"] });
-    void qc.invalidateQueries({ queryKey: ["drive", "cleanup"] });
-    void qc.invalidateQueries({ queryKey: ["drive", "trash"] });
+    invalidateDrive(qc); // storage, Clean up, Trash and the summary the tab counts read
     return files;
   };
 

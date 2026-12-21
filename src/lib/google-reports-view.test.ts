@@ -65,14 +65,14 @@ describe("★★every RMF-required column is a column, shown by default", () => 
 });
 
 describe("★★Google's conversions are labelled Google's, and never share a column with ours (§6.4)", () => {
-  it("every conversion column says Google Ads", () => {
+  it("every conversion column says Google counts it", () => {
     for (const k of KEYS) {
       for (const c of GOOGLE_REPORT_COLUMNS[k]) {
-        if (/conversion/i.test(c.key) || /conversion/i.test(c.header)) expect(c.header, `${k}.${c.key}`).toMatch(/Google Ads/);
+        if (/conversion/i.test(c.key) || /conversion/i.test(c.header)) expect(c.header, `${k}.${c.key}`).toMatch(/by Google|Google counts/);
       }
     }
-    expect(GOOGLE_ADS_CONVERSIONS_LABEL).toBe("Google Ads conversions");
-    expect(GOOGLE_ADS_ALL_CONVERSIONS_LABEL).toBe("Google Ads all conversions");
+    expect(GOOGLE_ADS_CONVERSIONS_LABEL).toBe("Results, by Google");
+    expect(GOOGLE_ADS_ALL_CONVERSIONS_LABEL).toBe("Everything Google counts");
   });
   it("★no column header or field is one of Peakhour's outcomes", () => {
     for (const k of KEYS) {
@@ -85,8 +85,8 @@ describe("★★Google's conversions are labelled Google's, and never share a co
     expect("creditedOutcomes Credited outcomes").toMatch(/outcome|verified|credited|peak|attributed/i);
   });
   it("the note says whose numbers they are, and where ours are", () => {
-    expect(GOOGLE_REPORTS_MEASUREMENT_NOTE).toMatch(/Google Ads conversions, counted by Google/);
-    expect(GOOGLE_REPORTS_MEASUREMENT_NOTE).toMatch(/never added to these columns/);
+    expect(GOOGLE_REPORTS_MEASUREMENT_NOTE).toMatch(/Results are what Google counts, not what your store confirms/);
+    expect(GOOGLE_REPORTS_MEASUREMENT_NOTE).toMatch(/never added together/);
   });
 });
 

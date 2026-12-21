@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { LoadingState } from "@/components/console/page-states";
-import { BatchStartEntry } from "@/components/studio/batch-start";
+import { BatchStartEntry, LatestBatchLink } from "@/components/studio/batch-start";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import { MakeHeaderActions, MakePage } from "@/components/studio/make-page";
 
@@ -18,6 +18,7 @@ export default function StudioPage() {
         actions={
           <>
             <MakeHeaderActions />
+            <LatestBatchLink />
             <BatchStartEntry />
           </>
         }

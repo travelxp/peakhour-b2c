@@ -40,7 +40,7 @@ const view = (over: Partial<KitView> = {}): KitView => ({
   colors: [],
   fonts: [],
   guidelines: [],
-  from: { logos: "none", colors: "none", fonts: "none", guidelineMediaIds: "none" },
+  from: { logos: "none", colors: "none", fonts: "none", guidelineMediaIds: "none", rules: "none" },
   ...over,
 });
 
@@ -83,7 +83,7 @@ describe("the draft and what it saves", () => {
   it("a save carries every section, so a section the person emptied is cleared", () => {
     const saved = draftFromView(view({ colors: [{ hex: "#112233", role: "primary" }], logos: [logo("a")] }));
     const emptied = { ...saved, logos: [] };
-    expect(payloadFromDraft(emptied)).toEqual({ logos: [], colors: [{ hex: "#112233", role: "primary" }], fonts: [], guidelineMediaIds: [] });
+    expect(payloadFromDraft(emptied)).toEqual({ logos: [], colors: [{ hex: "#112233", role: "primary" }], fonts: [], guidelineMediaIds: [], rules: [] });
   });
 
   it("a save carries ids and roles only, never the urls the page drew from", () => {
@@ -93,6 +93,7 @@ describe("the draft and what it saves", () => {
       colors: [],
       fonts: [{ mediaId: "f", role: "heading", family: "Fraunces" }],
       guidelineMediaIds: ["g"],
+      rules: [],
     });
   });
 
@@ -172,7 +173,7 @@ describe("logos, fonts and guidelines", () => {
 });
 
 describe("a business section left empty", () => {
-  const effective = view({ from: { logos: "org", colors: "business", fonts: "none", guidelineMediaIds: "none" } });
+  const effective = view({ from: { logos: "org", colors: "business", fonts: "none", guidelineMediaIds: "none", rules: "none" } });
 
   it("says it follows the organisation's kit, only where it does", () => {
     expect(inheritNote("business", "logos", empty(), effective)).toBe("Following the organisation's kit. Add your own to replace it.");
@@ -413,5 +414,69 @@ describe("editing the Brand Voice", () => {
     expect(voiceChanges({ ...saved, vocabulary: "a\nb\nc" }, saved)).toEqual({ vocabulary: ["a", "b", "c"] });
     expect(voiceChanges({ ...saved, avoidTerms: "" }, saved)).toEqual({ avoidTerms: [] }); // emptied is a clear, and it is sent
     expect(voiceChanges({ ...saved, tone: "x".repeat(VOICE_LIMITS.tone + 1) }, saved)).toBeUndefined();
+  });
+});
+
+describe("Brand rules and the save confirm", () => {
+  it("a rule is trimmed, refused when short, long, repeated or past twelve", async () => {
+    const m = await import("./brand-kit");
+    const d = m.draftFromView(null);
+    const ok = m.addRule(d, "  Never   use   red  ");
+    expect(ok).toMatchObject({ ok: true });
+    if (!ok.ok) return;
+    expect(ok.draft.rules).toEqual(["Never use red"]);
+    expect(m.addRule(ok.draft, "never use RED").ok).toBe(false);
+    expect(m.addRule(d, "ab").ok).toBe(false);
+    expect(m.addRule(d, "x".repeat(201)).ok).toBe(false);
+    const full = { ...d, rules: Array.from({ length: 12 }, (_, i) => `rule number ${i}`) };
+    expect(m.addRule(full, "one more rule").ok).toBe(false);
+  });
+
+  it("a missing dark logo is only said when there is a logo and none is for dark", async () => {
+    const m = await import("./brand-kit");
+    expect(m.missingDarkLogo(m.draftFromView(null))).toBe(false);
+    expect(m.missingDarkLogo(m.draftFromView(view({ logos: [logo("a")] })))).toBe(true);
+    expect(m.missingDarkLogo(m.draftFromView(view({ logos: [logo("a"), logo("b", { form: "dark" })] })))).toBe(false);
+  });
+
+  it("the confirm lists what changed and who it reaches", async () => {
+    const m = await import("./brand-kit");
+    const saved = m.draftFromView(view({ logos: [logo("a")] }));
+    const draft = { ...saved, logos: [], rules: ["Never use red"] };
+    const changes = m.kitChanges(draft, saved);
+    expect(changes.join(" ")).toContain("1 logo removed");
+    expect(m.saveSummary(["a", "b"], "Kochi")).toBe("2 changes: a; b. It changes the kit for Kochi.");
+    expect(m.savedFor("business", "Kochi", [])).toBe("Kochi");
+    expect(m.savedFor("org", "", ["Kochi", "Pune", "Goa"])).toBe("every business, Kochi, Pune and Goa");
+    expect(m.savedFor("org", "", ["Kochi"])).toBe("every business");
+  });
+});
+
+describe("round 2 words", () => {
+  it("a rule that the api or the database would refuse never gets into the draft, and the api's own words say why", async () => {
+    const m = await import("./brand-kit");
+    const d = m.draftFromView(null);
+    for (const bad of ['say "hi" often', "curly \u201cquote\u201d rule", "line one\nline two", "a\u2028b rule", "next\u0085line rule", "tab\there"]) {
+      const r = m.addRule(d, bad);
+      expect(r.ok, bad).toBe(false);
+      if (!r.ok) expect(r.reason).toBe(m.RULE_PLAIN);
+    }
+    expect(m.addRule(d, "  Logo,  bottom right ").ok).toBe(true);
+  });
+
+  it("a logo form is one noun phrase that reads in a sentence", async () => {
+    const m = await import("./brand-kit");
+    const saved = m.draftFromView(view({ logos: [logo("a", { name: "Mark", form: "primary" })] }));
+    const draft = { ...saved, logos: [{ ...saved.logos[0]!, form: "dark" as const }] };
+    expect(m.kitChanges(draft, saved)).toEqual(["Mark is now the logo for dark backgrounds"]);
+    for (const f of ["primary", "icon", "light", "dark", "wordmark", "stacked", "monochrome"] as const) expect(m.logoFormPhrase(f)).toMatch(/^the /);
+  });
+
+  it("a save that only reorders says the order changed", async () => {
+    const m = await import("./brand-kit");
+    const saved = m.draftFromView(view({ logos: [logo("a"), logo("b", { form: "icon" })] }));
+    const draft = { ...saved, logos: [...saved.logos].reverse() };
+    expect(m.kitChanges(draft, saved)).toEqual(["The order changed"]);
+    expect(m.kitChanges(saved, saved)).toEqual([]);
   });
 });

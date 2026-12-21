@@ -4,10 +4,11 @@ import { RoleFence } from "@/components/role-fence";
 import { PageShell, PageHeader } from "@/components/dashboard/page-shell";
 import { useState, useCallback } from "react";
 import dynamic from "next/dynamic";
-import { useParams, useRouter } from "next/navigation";
+import { notFound, useParams, useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
+import { ErrorState } from "@/components/console";
 import { Badge } from "@/components/ui/badge";
 import { PipelineStatusBadge } from "../components/status-badge";
 import { PipelineStepper, STAGE_PANEL_MAP } from "../components/pipeline-stepper";
@@ -38,9 +39,11 @@ export default function IdeaDetailPage() {
   const [activePanel, setActivePanel] = useState<Panel>("overview");
   const [loading, setLoading] = useState<string | null>(null);
 
-  const { data: idea, isLoading } = useQuery({
+  const { data: idea, isLoading, error, refetch } = useQuery({
     queryKey: ["idea-detail", ideaId],
     queryFn: () => api.get<IdeaDetail>(`/v1/content/ideas/${ideaId}`),
+    // A missing idea is an answer, not a hiccup: no retries, and the page below hands over to the 404 (which can say "it belongs to another business").
+    retry: (count, err) => !(err instanceof ApiError && err.status === 404) && count < 2,
   });
 
   // Sync activePanel with idea.status when status changes (without setState-in-effect).
@@ -79,6 +82,15 @@ export default function IdeaDetailPage() {
     }
   }
 
+  // The idea is not in this business: the Console's 404, whose "it belongs to another business" card looks the link up. Never an endless spinner.
+  if (error instanceof ApiError && error.status === 404) notFound();
+  if (error && !idea) {
+    return (
+      <PageShell width="wide">
+        <ErrorState what="This idea" reason="Nothing was changed." onRetry={() => void refetch()} />
+      </PageShell>
+    );
+  }
   if (isLoading || !idea) {
     return (
       <PageShell width="wide">
