@@ -35,6 +35,15 @@ const set = (id: string, name: string) => ({ id, name, status: "active", dailyBu
 const buttons = () => [...document.querySelectorAll("button")];
 const byLabel = (re: RegExp) => buttons().find((b) => re.test(b.getAttribute("aria-label") ?? b.textContent ?? "")) as HTMLButtonElement | undefined;
 async function click(re: RegExp) { await act(async () => { byLabel(re)!.click(); }); await flush(); }
+/** Waits for something a lazy chunk draws, instead of guessing how many ticks it takes: a fixed number of ticks failed on a slow CI runner. */
+async function until<T>(find: () => T | null | undefined, what: string): Promise<T> {
+  for (let i = 0; i < 200; i++) {
+    const hit = find();
+    if (hit) return hit;
+    await act(async () => { await new Promise((r) => setTimeout(r, 25)); });
+  }
+  throw new Error(`timed out waiting for ${what}`);
+}
 async function typeInto(input: HTMLInputElement, value: string) {
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
@@ -92,7 +101,7 @@ describe("spec-row settings on several ad sets", () => {
     const second = sections[1]!;
     await act(async () => { ([...second.querySelectorAll("button")].find((b) => /change bid amount/i.test(b.getAttribute("aria-label") ?? "")) as HTMLButtonElement).click(); });
     await flush();
-    await typeInto(second.querySelector("input") as HTMLInputElement, "12");
+    await typeInto(await until(() => second.querySelector("input"), "the bid amount field"), "12");
     await click(/^Review and save/i);
     const sent = h.save.mock.calls.map((c) => c[2] as { adSetId?: string; changes: Array<{ setting: string }> });
     expect(sent).toHaveLength(1);

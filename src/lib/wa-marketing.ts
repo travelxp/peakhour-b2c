@@ -47,7 +47,9 @@ export interface WaTemplate {
 export interface Preview {
   audienceSize: number;
   /** Shoppers in this group who said no to offers and are left out. An older api does not send it: the page then says nothing about it rather than "0". */
-  leftOut?: number;
+  leftOut?: number | null;
+  /** The group was refused for its size (the api's flag; never read from the wording of `problems`). */
+  tooLarge?: boolean;
   estimate: { currency: string; perMessageMinor: number; totalMinor: number } | null;
   estimateLine: string;
   message: string;
@@ -97,19 +99,20 @@ export const AUDIENCE_OPTIONS: ReadonlyArray<{ kind: AudienceKind; label: string
 ];
 
 /** The chip's words: the days the merchant chose replace N ("Bought in the last 180 days"). */
-export function audienceChipLabel(o: { kind: AudienceKind; label: string }, days: number | string): string {
-  const n = String(days).trim();
-  if (!/^\d+$/.test(n)) return o.label;
-  return o.kind === "purchased_recent" ? `Bought in the last ${n} days` : o.kind === "lapsed_buyers" ? `Bought before, not in ${n} days` : o.label;
+export function audienceChipLabel(o: { kind: AudienceKind; label: string }, chosen: number | string): string {
+  const n = String(chosen).trim();
+  const days = /^\d+$/.test(n) ? Number(n) : NaN;
+  if (!(days >= 1 && days <= 365)) return o.label;
+  return o.kind === "purchased_recent" ? `Bought in the last ${days} days` : o.kind === "lapsed_buyers" ? `Bought before, not in ${days} days` : o.label;
 }
 
 /** The left-out line for a preview: nothing when the group was refused for its size (the figure would describe a group that is not being sent to). */
-export function previewLeftOutLine(p: Pick<Preview, "leftOut" | "problems">): string {
-  return p.problems.some((x) => /smaller group/i.test(x)) ? "" : leftOutLine(p.leftOut);
+export function previewLeftOutLine(p: Pick<Preview, "leftOut" | "tooLarge">): string {
+  return p.tooLarge ? "" : leftOutLine(p.leftOut);
 }
 
 /** "86 shoppers who said no to offers are left out." Nothing when the api did not say (an older api), never a made-up 0. */
-export function leftOutLine(n: number | undefined): string {
+export function leftOutLine(n: number | null | undefined): string {
   if (typeof n !== "number" || n <= 0) return "";
   return `${n} ${n === 1 ? "shopper who said no to offers is" : "shoppers who said no to offers are"} left out.`;
 }

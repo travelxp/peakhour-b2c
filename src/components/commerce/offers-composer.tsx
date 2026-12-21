@@ -16,12 +16,33 @@ import { api, whileKeepalive } from "@/lib/api";
 import { offerPaths } from "@/lib/api/commerce-offers";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { DECIDER_REASON } from "@/lib/commerce-decide";
-import { blockersFailure, composeFailure, conflictLine, offerSentences, previewFromError, quoteLapsed, quoteNotHonoured, quoteNotHonouredSentence, seenConflictIds, type ComposeAnswer, type ComposePreview, type ComposeRefine } from "@/lib/api/commerce-offers-compose";
+import { blockersFailure, composeFailure, conflictLine, offerSentences, previewFromError, quoteLapsed, quoteNotHonoured, quoteNotHonouredSentence, seenConflictIds, type ComposeAnswer, type ComposeApproved, type ComposePreview, type ComposeRefine } from "@/lib/api/commerce-offers-compose";
 
 export const COMPOSER_INTRO = "Say what to discount, by how much and for how long. For example: 20% off winter coats this weekend, keep a 25% margin.";
 export const COMPOSER_FREE_LINE = "Showing you the offer is free. You pay only when you approve it, and the price is shown first.";
 
 /** Offers › Describe your own: type an offer, see it checked against your margin and your store's other discounts, then approve it. */
+/**
+ * SO1: what the toast says after the one press. ★"Offer approved" ONLY WHEN THE API SAYS THE OFFER STARTED (`start.approved === true`; an older api with no `start` reads top-level `approved`).
+ * Otherwise the words follow where the offer stands, and the charge is said once: what was paid is not asked again.
+ */
+function announceApproval(r: ComposeApproved, quotedPeaks: number | null): void {
+  const peaks = r.peaks ?? quotedPeaks;
+  const paid = r.alreadySaved ? "This offer was saved earlier; nothing more was charged." : r.charged ? `${peaks} Peaks for writing it.` : "";
+  const started = r.start ? r.start.approved === true : r.approved !== false;
+  if (started) {
+    const note = [r.start?.message, r.start?.codesPending ? "The discount codes are still being created." : ""].filter(Boolean).join(" ");
+    const used = r.alreadySaved ? paid : r.charged ? `${peaks} Peaks used.` : "";
+    toast.success(["Offer approved.", used, note].filter(Boolean).join(" "));
+    return;
+  }
+  const why = r.start?.message ?? "Open Waiting for your OK to finish it.";
+  const status = r.start?.status ?? "pending";
+  const head = status === "approved" ? "Approved, but not set up." : status === "rejected" || status === "expired" ? "Not started." : "Saved, but not started.";
+  const later = !r.alreadySaved && r.charged && status === "pending" ? " Finishing it later costs nothing more." : "";
+  toast.warning([head, why, paid ? `${paid}${later}` : ""].filter(Boolean).join(" "));
+}
+
 export function OfferComposer() {
   const blockers = useComposeBlockers();
   // a disabled query (no business yet) stays pending forever, so loading is shown only while it is really fetching
@@ -231,7 +252,7 @@ function PreviewCard({ preview, refine, notes, busy, requoting, onRequote, onRef
       { sessionId: preview.sessionId, quoteToken: price.token, seenConflictIds: seenConflictIds(conflicts) },
       {
         onSuccess: (r) => {
-          toast.success(r.charged ? `Offer approved. ${r.peaks ?? price.peaks} Peaks used.` : "Offer approved.");
+          announceApproval(r, price.peaks);
           setConfirming(false);
           onDone();
         },

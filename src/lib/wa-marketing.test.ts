@@ -52,6 +52,10 @@ describe("the sentences", () => {
     expect(audienceChipLabel(o, "180")).toBe("Bought in the last 180 days");
     expect(audienceChipLabel(o, "")).toBe("Bought in the last N days");
     expect(audienceChipLabel(o, "1e3")).toBe("Bought in the last N days");
+    expect(audienceChipLabel(o, "0")).toBe("Bought in the last N days");
+    expect(audienceChipLabel(o, "366")).toBe("Bought in the last N days");
+    expect(audienceChipLabel(o, "365")).toBe("Bought in the last 365 days");
+    expect(audienceChipLabel(o, 7)).toBe("Bought in the last 7 days");
     expect(audienceChipLabel(AUDIENCE_OPTIONS[0]!, "180")).toBe("Everyone who agreed");
   });
   it("says how many said no, and says nothing when the api did not say or nobody did", () => {
@@ -59,11 +63,14 @@ describe("the sentences", () => {
     expect(leftOutLine(1)).toBe("1 shopper who said no to offers is left out.");
     expect(leftOutLine(0)).toBe("");
     expect(leftOutLine(undefined)).toBe("");
+    expect(leftOutLine(null)).toBe("");
   });
-  it("hides the left-out line when the group is refused for its size, and keeps it otherwise", () => {
-    expect(previewLeftOutLine({ leftOut: 86, problems: ["A broadcast can reach up to 50,000 shoppers. Choose a smaller group."] })).toBe("");
-    expect(previewLeftOutLine({ leftOut: 86, problems: [] })).toBe("86 shoppers who said no to offers are left out.");
-    expect(previewLeftOutLine({ leftOut: 86, problems: ["Nobody in this group has opted in, so nothing would be sent."] })).toContain("86 shoppers");
+  it("hides the left-out line when the api flags the group as refused for its size, and keeps it otherwise", () => {
+    expect(previewLeftOutLine({ leftOut: 86, tooLarge: true })).toBe("");
+    expect(previewLeftOutLine({ leftOut: 86, tooLarge: false })).toBe("86 shoppers who said no to offers are left out.");
+    expect(previewLeftOutLine({ leftOut: 86 })).toContain("86 shoppers");
+    // the words of a problem never decide it
+    expect(previewLeftOutLine({ leftOut: 86, tooLarge: false, problems: ["Choose a smaller group."] } as never)).toContain("86 shoppers");
   });
   it("the confirmation states how many, when, the estimate and that it cannot be undone", () => {
     const s = confirmSentence(120, "About 95 rupees. This is an estimate, billed by Meta to you directly. Peakhour adds nothing.", null);
