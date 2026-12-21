@@ -1,0 +1,28 @@
+"use client";
+
+import { Tile, TileGrid } from "@/components/console/tile";
+import { usePeaksSpent } from "@/hooks/use-activity";
+import { useWorkLogSummary } from "@/hooks/use-work-log";
+import { tileCounts } from "@/lib/activity-tiles";
+
+/** The four counts at the top. Each links to where its results live; none compares with an earlier period (Activity is a record). */
+export function ActivityTiles({ days }: { days: number }) {
+  const log = useWorkLogSummary({ window: { days } });
+  const spent = usePeaksSpent(days);
+  const c = log.raw ? tileCounts(log.raw.rows) : null;
+  const na = log.status === "error" ? "Could not load" : undefined;
+  return (
+    <TileGrid>
+      <Tile label="Posts published" value={c?.posts.toLocaleString("en-US")} na={na} source="see results" href="/dashboard/content/results" />
+      <Tile label="Customer chats answered" value={c?.chats.toLocaleString("en-US")} na={na} source="open Inbox" href="/dashboard/inbox" />
+      <Tile label="Prices and budgets changed" value={c?.changes.toLocaleString("en-US")} na={na} source="see each change" href="/dashboard/commerce/pricing" />
+      <Tile
+        label="Peaks spent"
+        value={spent.data ? `${spent.data.partial ? "at least " : ""}${spent.data.peaks.toLocaleString("en-US")}` : undefined}
+        na={spent.isError ? "Could not load" : undefined}
+        source="on this business's jobs · see Peaks"
+        href="/dashboard/peaks"
+      />
+    </TileGrid>
+  );
+}
