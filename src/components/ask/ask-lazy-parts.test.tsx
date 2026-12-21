@@ -80,6 +80,11 @@ afterEach(() => {
 });
 
 const menuOpen = () => document.querySelector("[role=menu]") !== null;
+/** Waits for a control the lazy menu or dialog draws, instead of a fixed pause: a fixed pause lost the race on a slow CI runner (run 50589974961). */
+async function untilFound(d: Dom, name: string) {
+  for (let i = 0; i < 200 && !d.byName(name); i++) await d.settle(25);
+  if (!d.byName(name)) throw new Error(`timed out waiting for "${name}"`);
+}
 const row = (d: Dom, title: string) => d.byName(`Actions for ${title}`)!;
 
 describe("the row menu", () => {
@@ -295,8 +300,10 @@ describe("the rename and delete dialogs", () => {
     expect(h.del).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(row(d, "Why views fell"));
     await d.click(row(d, "Why views fell"));
+    await untilFound(d, "Delete");
     await d.click(d.byName("Delete"));
     await d.settle(60);
+    await untilFound(d, "Delete forever");
     await d.click(d.byName("Delete forever"));
     await d.settle(60);
     expect(h.del).toHaveBeenCalledTimes(1);

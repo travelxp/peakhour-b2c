@@ -26,6 +26,8 @@ const BOOSTABLE: readonly string[] = ["linkedin", "facebook", "instagram", "x", 
 export interface ChannelSection {
   key: string;
   label: string;
+  /** A count beside the label ("Issues 26"). */
+  count?: number | string;
 }
 
 /** The section a `?tab=` value opens, or null when it names none (Overview, or an old link such as `?tab=boost`). */
@@ -41,13 +43,15 @@ const COMMENT_CHANNELS: readonly string[] = ["linkedin", "instagram", "facebook"
  * channel's own tab (its posts and tools). It holds the page's one New post sheet, above the header, because `headerActions` carries a
  * New post button too. `channel` is a catalogue key; channels without numbers (Threads, WhatsApp) get the frame and the links only.
  */
-export function ChannelPage({ channel, description, headerActions, manageLabel = "Posts", sections, overviewExtra, children, width = "wide" }: {
+export function ChannelPage({ channel, description, headerActions, manageLabel = "Posts", sections, overviewExtra, overview, children, width = "wide" }: {
   channel: string;
   description: string;
   headerActions?: React.ReactNode;
   manageLabel?: string;
   /** Channel-specific blocks under the tiles (a views chart, top posts). */
   overviewExtra?: React.ReactNode;
+  /** The whole Overview tab, for a channel whose Overview is not the frame's tiles (the newsletter's own readers, opens and waiting list). Replaces the tiles and `overviewExtra`. */
+  overview?: React.ReactNode;
   /**
    * The channel's own sections, one tab each next to Overview (the URL's `?tab=` holds the key). One strip per page (E7): a channel with
    * several tools lists them here instead of drawing a second strip inside. Default: one "Posts" section labelled `manageLabel`.
@@ -61,19 +65,20 @@ export function ChannelPage({ channel, description, headerActions, manageLabel =
     <PageShell width={width}>
       <ComposeSheetProvider>
         <Suspense fallback={null}>
-          <Frame channel={channel} description={description} headerActions={headerActions} sections={sections ?? [{ key: "posts", label: manageLabel }]} overviewExtra={overviewExtra}>{children}</Frame>
+          <Frame channel={channel} description={description} headerActions={headerActions} sections={sections ?? [{ key: "posts", label: manageLabel }]} overviewExtra={overviewExtra} overview={overview}>{children}</Frame>
         </Suspense>
       </ComposeSheetProvider>
     </PageShell>
   );
 }
 
-function Frame({ channel, description, headerActions, sections, overviewExtra, children }: {
+function Frame({ channel, description, headerActions, sections, overviewExtra, overview, children }: {
   channel: string;
   description: string;
   headerActions?: React.ReactNode;
   sections: readonly ChannelSection[];
   overviewExtra?: React.ReactNode;
+  overview?: React.ReactNode;
   children: React.ReactNode | ((section: string) => React.ReactNode);
 }) {
   const params = useSearchParams();
@@ -89,7 +94,7 @@ function Frame({ channel, description, headerActions, sections, overviewExtra, c
         actions={<>{headerActions}<WindowPicker /></>}
       />
       <TabsStrip pinnedTitle={channelName(channel)} tabs={[{ key: "overview", label: "Overview" }, ...sections]} />
-      {section ? (typeof children === "function" ? children(section) : children) : <Overview channel={channel} extra={overviewExtra} />}
+      {section ? (typeof children === "function" ? children(section) : children) : overview ?? <Overview channel={channel} extra={overviewExtra} />}
     </>
   );
 }
