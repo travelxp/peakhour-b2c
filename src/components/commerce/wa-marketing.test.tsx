@@ -3,12 +3,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { Broadcast, WaOverview } from "@/lib/wa-marketing";
 
 // The views are pure given their data; the hook module is replaced so nothing here reaches the api or the auth provider.
+const detailState: { value: unknown } = { value: { isPending: true, isError: false, data: undefined } };
 const save = { mutate: vi.fn(), isPending: false, isError: false, isSuccess: false, error: null };
 vi.mock("@/hooks/use-wa-marketing", () => ({
   useSaveWaSettings: () => save,
   useWaOverview: () => ({}),
   useBroadcasts: () => ({}),
   useCartList: () => ({ isPending: true }),
+  useCartOptions: () => ({ isPending: false, isError: false, data: { offers: [{ campaignId: "c1", title: "Winter 10", depthPercent: 10, allowed: true, why: null }], zone: "Asia/Kolkata", selected: null } }),
   useCartPreview: () => ({ isPending: true }),
   useCancelBroadcast: () => ({}),
   useCreateBroadcast: () => ({}),
@@ -18,7 +20,7 @@ vi.mock("@/hooks/use-wa-marketing", () => ({
 }));
 // The cart reminders view reads the window and the weekly detail; here the detail is "still loading" so the static markup holds only what this test is about.
 vi.mock("@/hooks/use-commerce-console", () => ({
-  useCartsDetail: () => ({ isPending: true, isError: false, data: undefined }),
+  useCartsDetail: () => detailState.value,
   useDeletePromoDraft: () => ({ mutate: vi.fn(), isPending: false, isError: false }),
   usePromoDrafts: () => ({ data: [], isError: false }),
   useRewritePromo: () => ({}),
@@ -44,7 +46,7 @@ const { BroadcastRow } = await import("./broadcasts");
 const overview = (over: Partial<WaOverview> = {}, ready: WaOverview["recovery"]["ready"] = "ready"): WaOverview => ({
   supported: true,
   stopped: false,
-  settings: { cartRecovery: { enabled: false, delayMinutes: 60, secondReminder: false }, broadcasts: { enabled: false }, frequencyCap: { max: 1, perDays: 3 } },
+  settings: { cartRecovery: { enabled: false, delayMinutes: 60, secondReminder: false, sendWindow: { startHour: 9, endHour: 21 }, secondOfferCampaignId: null, enabledAt: null }, broadcasts: { enabled: false }, frequencyCap: { max: 1, perDays: 3 } },
   recovery: { ready, counts: { watching: 2, reminded: 5, recovered: 1 }, recoveredRevenue: [{ currency: "INR", minor: 149900 }], windowDays: 30 },
   ratesAsOf: "2026-11-03",
   currency: "INR",
@@ -52,12 +54,13 @@ const overview = (over: Partial<WaOverview> = {}, ready: WaOverview["recovery"][
 });
 
 describe("Win back carts", () => {
-  it("is OFF by default, says Measured, and shows the recovered revenue", () => {
+  it("is OFF by default and offers the second-reminder offer and quiet hours", () => {
     const out = renderToStaticMarkup(<WinBackView data={overview()} />);
     expect(out).toMatch(/role="switch" aria-checked="false"[^>]*id="wb-enabled"/);
     expect(out).toContain("Off until you turn them on.");
-    expect(out).toContain("Measured");
-    expect(out).toContain("1,499.00");
+    expect(out).toContain("Offer in the second reminder");
+    expect(out).toContain("Quiet hours");
+    expect(out).toContain("A reminder that comes due then goes out when they end");
     expect(out).toContain('href="/dashboard/commerce/promos"');
     expect(out).not.toContain("role=\"status\" data-tone");
   });
@@ -73,10 +76,63 @@ describe("Win back carts", () => {
     expect(out).toContain("Your emergency stop is on");
   });
 
-  it("None yet when nothing is recovered", () => {
+  it("the offer is disabled while the second reminder is off, and says why", () => {
+    const out = renderToStaticMarkup(<WinBackView data={overview()} />);
+    expect(out).toMatch(/<select id="wb-offer"[^>]*disabled/);
+    expect(out).toContain("Turn on the second reminder to add an offer.");
+  });
+
+  it("a saved offer that is no longer running stays visible, marked, instead of being dropped", () => {
     const d = overview();
-    d.recovery.recoveredRevenue = [];
-    expect(renderToStaticMarkup(<WinBackView data={d} />)).toContain("None yet");
+    d.settings.cartRecovery = { ...d.settings.cartRecovery, secondReminder: true, secondOfferCampaignId: "gone" };
+    const out = renderToStaticMarkup(<WinBackView data={d} />);
+    expect(out).toContain("(not running)");
+  });
+
+  it("shows On since from the stamped date", () => {
+    const d = overview();
+    d.settings.cartRecovery = { ...d.settings.cartRecovery, enabled: true, enabledAt: "2026-11-12T08:00:00.000Z" };
+    expect(renderToStaticMarkup(<WinBackView data={d} />)).toContain("On since 12 Nov");
+  });
+
+  it("while the weekly detail loads, the tiles are a loading state and not zeros", () => {
+    const out = renderToStaticMarkup(<WinBackView data={overview()} />);
+    expect(out).not.toContain("Carts recovered");
+  });
+
+  it("a failed detail read is an error with Try again, never None yet", () => {
+    detailState.value = { isPending: false, isError: true, data: undefined, refetch: vi.fn() };
+    const out = renderToStaticMarkup(<WinBackView data={overview()} />);
+    detailState.value = { isPending: true, isError: false, data: undefined };
+    expect(out).toContain("Try again");
+    expect(out).not.toContain("None yet");
+  });
+
+  it("with a detail, the tiles carry the window's numbers and What changed lists the insights", () => {
+    const t = (n: number) => ({ watched: n, reminded: n, recovered: 1, recoveredByCurrency: [{ currency: "INR", minor: 149900 }] });
+    detailState.value = {
+      isPending: false,
+      isError: false,
+      data: {
+        weeks: [],
+        priorWeeks: [],
+        weekStarts: [],
+        priorWeekStarts: [],
+        byReminder: [{ step: 1, sent: 10, read: 5, readRate: 0.5, cartsBack: 1, salesByCurrency: [{ currency: "INR", minor: 149900 }] }],
+        tiles: { current: t(40), prior: t(20) },
+        fees: { currency: "INR", totalMinor: 1200 },
+        insights: [{ key: "evening", text: "Evening reminders are read more." }],
+        timeZone: "Asia/Kolkata",
+        coverage: { current: true, prior: true, keptDays: 60, keptSince: "2026-10-23" },
+      },
+    };
+    const out = renderToStaticMarkup(<WinBackView data={overview()} />);
+    detailState.value = { isPending: true, isError: false, data: undefined };
+    expect(out).toContain("Carts recovered");
+    expect(out).toContain("1,499.00");
+    expect(out).toContain("Evening reminders are read more.");
+    expect(out).toContain("billed by Meta");
+    expect(out).toContain("1 hour after");
   });
 });
 

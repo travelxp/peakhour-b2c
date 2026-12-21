@@ -94,13 +94,38 @@ export interface ReminderRow {
   step: 1 | 2;
   sent: number;
   read: number | null;
+  /** The share of the kept reminders that were opened (0 to 1), or null with no kept record. */
+  readRate: number | null;
   cartsBack: number;
   salesByCurrency: Array<{ currency: string; minor: number }>;
+}
+export interface CartTiles {
+  watched: number;
+  reminded: number;
+  recovered: number;
+  recoveredByCurrency: Array<{ currency: string; minor: number }>;
+}
+export interface CartInsight {
+  key: "kind" | "evening" | "second";
+  text: string;
 }
 export interface CartsDetail {
   window: WindowView;
   weeks: CartWeek[];
+  /** The weeks of the window before. */
+  priorWeeks: CartWeek[];
+  /** Every Monday the window touches, and the Monday of the same week of the window before (the page lines the two up by position). */
+  weekStarts: string[];
+  priorWeekStarts: string[];
   byReminder: ReminderRow[];
+  tiles: { current: CartTiles; prior: CartTiles };
+  /** An estimate of Meta's message fees for the reminders sent, in the store's currency; null with no rate. */
+  fees: { currency: string; totalMinor: number; perMessageMinor: number; messages: number; ratesAsOf: string } | null;
+  insights: CartInsight[];
+  /** The store's time zone the days and weeks were cut in; null = UTC days. */
+  timeZone: string | null;
+  /** Cart records are kept 60 days: whether each window lies wholly inside them, and the first day that does. */
+  coverage: { keptDays: number; keptSince: string; current: boolean; prior: boolean };
 }
 
 /** One figure of the assistant's outcomes: the api's `AreaFigure`, the parts a tile reads. */
@@ -214,6 +239,24 @@ export function outcomeDelta(f: OutcomeFigure, vs: string, opts: { lowerIsBetter
 export function weekLabel(weekStart: string): string {
   const [y, m, d] = weekStart.split("-").map(Number);
   return new Date(Date.UTC(y!, m! - 1, d!)).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+}
+
+export interface CartWeekPoint {
+  /** The Monday the week starts on. */
+  date: string;
+  value: number;
+  /** The same week of the window before, or undefined when compare is off or the window before is not wholly in the kept records. */
+  prior?: number;
+}
+
+/**
+ * The chart's points: EVERY week of the window (a week with nothing back is a zero, not a gap that joins its neighbours), in the one currency drawn, each with the same week of the window before when
+ * `withPrior`. Pure.
+ */
+export function cartWeekPoints(d: Pick<CartsDetail, "weeks" | "priorWeeks" | "weekStarts" | "priorWeekStarts">, currency: string, withPrior: boolean): CartWeekPoint[] {
+  const cur = new Map(d.weeks.filter((w) => w.currency === currency).map((w) => [w.weekStart, w.minor]));
+  const prior = new Map(d.priorWeeks.filter((w) => w.currency === currency).map((w) => [w.weekStart, w.minor]));
+  return d.weekStarts.map((date, i) => ({ date, value: cur.get(date) ?? 0, ...(withPrior ? { prior: prior.get(d.priorWeekStarts[i] ?? "") ?? 0 } : {}) }));
 }
 
 /** The weeks of one currency (the chart draws one money unit; a second currency is listed in the note, never added in). */

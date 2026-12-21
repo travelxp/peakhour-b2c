@@ -6,10 +6,22 @@
  * results row.
  */
 
+import { dayInZone } from "@/lib/orders-window";
+
 export type Ready = "ready" | "no_whatsapp" | "template_not_approved" | "no_template";
 
 export interface WaSettings {
-  cartRecovery: { enabled: boolean; delayMinutes: number; secondReminder: boolean };
+  cartRecovery: {
+    enabled: boolean;
+    delayMinutes: number;
+    secondReminder: boolean;
+    /** The hours a cart reminder may go out, store time (default 9 to 21: "no messages 9 pm to 9 am"). */
+    sendWindow: { startHour: number; endHour: number };
+    /** The store's own offer carried in the second reminder, or null. */
+    secondOfferCampaignId: string | null;
+    /** When reminders were last switched on (ISO), or null. */
+    enabledAt: string | null;
+  };
   broadcasts: { enabled: boolean };
   frequencyCap: { max: number; perDays: number };
 }
@@ -241,6 +253,11 @@ export interface WinBackForm {
   secondReminder: boolean;
   max: string;
   perDays: string;
+  /** The first and last hour a reminder may go out (the quiet hours are the rest of the day). */
+  startHour: number;
+  endHour: number;
+  /** The offer in the second reminder: an offer id, or "" for none. */
+  offerId: string;
 }
 
 /**
@@ -258,6 +275,9 @@ export function winBackPatch(current: WaSettings, form: WinBackForm): { ok: true
   if (form.enabled !== c.enabled) cartRecovery.enabled = form.enabled;
   if (form.delayMinutes !== c.delayMinutes) cartRecovery.delayMinutes = form.delayMinutes;
   if (form.secondReminder !== c.secondReminder) cartRecovery.secondReminder = form.secondReminder;
+  if (form.endHour - form.startHour < 2) return { ok: false, error: "Keep at least 2 hours open for cart reminders. Nothing was changed." };
+  if (form.startHour !== c.sendWindow.startHour || form.endHour !== c.sendWindow.endHour) cartRecovery.sendWindow = { startHour: form.startHour, endHour: form.endHour };
+  if (form.offerId !== (c.secondOfferCampaignId ?? "")) cartRecovery.secondOfferCampaignId = form.offerId === "" ? null : form.offerId;
   const frequencyCap: Partial<WaSettings["frequencyCap"]> = {};
   if (max !== f.max) frequencyCap.max = max;
   if (perDays !== f.perDays) frequencyCap.perDays = perDays;
@@ -280,6 +300,8 @@ export interface CartReminder {
 }
 
 export interface CartRow {
+  /** The reminder a waiting cart gets next and when it can go out (moved to when the store's reminder hours open); null for any other cart. */
+  next: { step: 1 | 2; at: string } | null;
   id: string;
   /** Last 3 digits only, or null for a cart recorded before the list existed. */
   phone: string | null;
@@ -308,6 +330,24 @@ export interface CartPreview {
   note: string;
 }
 
+/** One of the store's running offers a second reminder could carry. `allowed` false = it cannot go right now and `why` says so. */
+export interface CartOfferChoice {
+  campaignId: string;
+  title: string;
+  depthPercent: number;
+  endsAt: string;
+  allowed: boolean;
+  why: string | null;
+}
+
+export interface CartOptions {
+  offers: CartOfferChoice[];
+  /** The store's time zone, or null when it is not known (quiet hours cannot be applied). */
+  zone: string | null;
+  /** The offer now chosen and whether it can still go out. */
+  selected: { campaignId: string | null; title?: string; depthPercent?: number; ok: boolean; why: string | null } | null;
+}
+
 export const CART_STOP_NOTE = "Reminders stop as soon as the shopper orders or sends STOP.";
 
 export const OUTCOME_TONE: Record<CartOutcome, "ok" | "info" | "med" | "high"> = {
@@ -332,4 +372,73 @@ export function reminderPhrase(r: CartReminder): string {
     : r.status === "sent" || r.status === null ? "sent"
     : "not sent";
   return `${which} reminder ${state}`;
+}
+
+// -- CARTS: the page's words ---------------------------------------------------------------------------------------------------------
+
+/** "30 minutes", "1 hour", "2 hours", "24 hours": the wait before a reminder. */
+export const delayLabel = (m: number): string => (m === 1440 ? "24 hours" : m % 60 === 0 ? (m === 60 ? "1 hour" : `${m / 60} hours`) : `${m} minutes`);
+
+/** "9 am", "12 pm", "9 pm": a whole hour of the day. */
+export function hourWords(h: number): string {
+  const x = ((h % 24) + 24) % 24;
+  return `${x % 12 === 0 ? 12 : x % 12} ${x < 12 ? "am" : "pm"}`;
+}
+
+/** "No messages 9 pm – 9 am": the quiet hours are the rest of the day around the hours a reminder may go out. */
+export const quietHoursWords = (w: { startHour: number; endHour: number }): string => `No messages ${hourWords(w.endHour)} – ${hourWords(w.startHour)}`;
+
+/** The row label of a reminder in "By reminder": "1 hour after", "24 hours after". */
+export const reminderLabel = (step: 1 | 2, delayMinutes: number): string => (step === 1 ? `${delayLabel(delayMinutes)} after` : "24 hours after");
+
+/** A reminder in the Carts list: "1 hour: read", "24 hours: sent". */
+export function reminderShort(r: CartReminder, delayMinutes: number): string {
+  const state = r.status === "read" ? "read" : r.status === "delivered" ? "delivered" : r.status === "failed" ? "not delivered" : r.status === "queued" ? "sending" : r.status === "skipped" ? "not sent" : "sent";
+  return `${r.step === 1 ? delayLabel(delayMinutes) : "24 hours"}: ${state}`;
+}
+
+/** "1-hour", "2-hour", "30-minute", "24-hour": the wait before a reminder, as an adjective. */
+export const delayAdjective = (m: number): string => (m % 60 === 0 ? `${m / 60}-hour` : `${m}-minute`);
+
+/**
+ * What a cart is now, in the words of the design: "24-hour reminder tomorrow", "Ordered · recovered", "Ordered before a reminder · not counted", "Replied STOP · no more messages".
+ * `when` is the day word for a waiting cart's next reminder ("today", "tomorrow", "Thu"), given by the caller from the store's calendar.
+ */
+export function nowWords(r: Pick<CartRow, "outcome" | "outcomeLabel" | "next">, delayMinutes: number, when: string | null): string {
+  switch (r.outcome) {
+    case "ordered_after_reminder":
+      return "Ordered · recovered";
+    case "ordered_before_reminder":
+      return "Ordered before a reminder · not counted";
+    case "stopped_by_shopper":
+      return "Replied STOP · no more messages";
+    case "waiting":
+      return r.next ? `${r.next.step === 1 ? delayAdjective(delayMinutes) : "24-hour"} reminder${when ? ` ${when}` : ""}` : r.outcomeLabel;
+    default:
+      return r.outcomeLabel;
+  }
+}
+
+/** The share of kept reminders that were read, as a whole percent, or a dash when none were kept (never 0%). */
+export const readRateWords = (rate: number | null): string => (rate === null ? "—" : `${Math.round(rate * 100)}%`);
+
+/** Message fees in the store's currency, to the whole unit and marked as an estimate Meta bills. No total = no rate for the currency. */
+export function feesLine(fees: { currency: string; totalMinor: number } | null, formatNumber?: (n: number, o?: Intl.NumberFormatOptions) => string): string {
+  if (!fees) return "Message fees are billed by Meta to your WhatsApp account. We cannot estimate them for your currency. No Peaks are used.";
+  const whole = (n: number, o?: Intl.NumberFormatOptions) => (formatNumber ?? ((x: number, op?: Intl.NumberFormatOptions) => new Intl.NumberFormat(undefined, op).format(x)))(n, { ...o, maximumFractionDigits: 0, minimumFractionDigits: 0 });
+  return `Message fees: about ${moneyMinor(fees.totalMinor, fees.currency, whole)}, billed by Meta to your WhatsApp account. No Peaks are used.`;
+}
+
+/**
+ * When a waiting cart's next reminder can go out, as a day word in the STORE's calendar: "due now" (its time has come and it goes on the next run), "today", "tomorrow", a short weekday within the week, then the date.
+ * With no zone the caller shows the date and time itself (a day word in the browser's zone could be the wrong day).
+ */
+export function whenWord(atIso: string, now: Date, zone: string): string {
+  const at = new Date(atIso);
+  if (at.getTime() <= now.getTime()) return "due now";
+  const n = Math.round((Date.parse(`${dayInZone(at, zone)}T00:00:00Z`) - Date.parse(`${dayInZone(now, zone)}T00:00:00Z`)) / 86_400_000);
+  if (n <= 0) return "today";
+  if (n === 1) return "tomorrow";
+  if (n < 7) return new Intl.DateTimeFormat("en-GB", { timeZone: zone, weekday: "short" }).format(at);
+  return new Intl.DateTimeFormat("en-GB", { timeZone: zone, day: "numeric", month: "short" }).format(at);
 }

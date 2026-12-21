@@ -1,5 +1,13 @@
 import { describe, it, expect } from "vitest";
 import {
+  hourWords,
+  quietHoursWords,
+  readRateWords,
+  feesLine,
+  reminderLabel,
+  reminderShort,
+  nowWords,
+  whenWord,
   AUDIENCE_OPTIONS,
   BROADCAST_INTRO,
   CART_INTRO,
@@ -127,8 +135,8 @@ describe("results", () => {
 });
 
 describe("winBackPatch sends only what changed", () => {
-  const current: WaSettings = { cartRecovery: { enabled: false, delayMinutes: 60, secondReminder: false }, broadcasts: { enabled: true }, frequencyCap: { max: 1, perDays: 3 } };
-  const same = { enabled: false, delayMinutes: 60, secondReminder: false, max: "1", perDays: "3" };
+  const current: WaSettings = { cartRecovery: { enabled: false, delayMinutes: 60, secondReminder: false, sendWindow: { startHour: 9, endHour: 21 }, secondOfferCampaignId: null, enabledAt: null }, broadcasts: { enabled: true }, frequencyCap: { max: 1, perDays: 3 } };
+  const same = { enabled: false, delayMinutes: 60, secondReminder: false, max: "1", perDays: "3", startHour: 9, endHour: 21, offerId: "" };
   it("one changed field is one leaf; the rest is left to whoever else edited it", () => {
     expect(winBackPatch(current, { ...same, enabled: true })).toEqual({ ok: true, patch: { cartRecovery: { enabled: true } } });
     expect(winBackPatch(current, { ...same, max: "2", delayMinutes: 120 })).toEqual({ ok: true, patch: { cartRecovery: { delayMinutes: 120 }, frequencyCap: { max: 2 } } });
@@ -140,6 +148,12 @@ describe("winBackPatch sends only what changed", () => {
     expect(winBackPatch(current, { ...same, max: "11" })).toEqual({ ok: false, error: "Send each shopper between 1 and 10 messages in the period. Nothing was changed." });
     expect(winBackPatch(current, { ...same, perDays: "0" })).toMatchObject({ ok: false });
     expect(winBackPatch(current, { ...same, max: "1.5" })).toMatchObject({ ok: false });
+  });
+  it("hours and the offer are leaves too; a window under 2 hours is refused", () => {
+    expect(winBackPatch(current, { ...same, endHour: 22 })).toEqual({ ok: true, patch: { cartRecovery: { sendWindow: { startHour: 9, endHour: 22 } } } });
+    expect(winBackPatch(current, { ...same, offerId: "abc" })).toEqual({ ok: true, patch: { cartRecovery: { secondOfferCampaignId: "abc" } } });
+    expect(winBackPatch({ ...current, cartRecovery: { ...current.cartRecovery, secondOfferCampaignId: "abc" } }, same)).toEqual({ ok: true, patch: { cartRecovery: { secondOfferCampaignId: null } } });
+    expect(winBackPatch(current, { ...same, startHour: 12, endHour: 13 })).toMatchObject({ ok: false });
   });
   it("never touches the broadcasts switch", () => {
     const r = winBackPatch(current, { ...same, enabled: true });
@@ -160,5 +174,39 @@ describe("money and dates follow the merchant, not India", () => {
   });
   it("confirmSentence uses the date formatter it is given", () => {
     expect(confirmSentence(2, "", new Date("2026-12-05T10:00:00Z"), () => "WHEN")).toContain("at WHEN");
+  });
+});
+
+describe("cart page words", () => {
+  it("hours and quiet hours", () => {
+    expect(hourWords(9)).toBe("9 am");
+    expect(hourWords(12)).toBe("12 pm");
+    expect(hourWords(21)).toBe("9 pm");
+    expect(quietHoursWords({ startHour: 9, endHour: 21 })).toBe("No messages 9 pm – 9 am");
+  });
+  it("read rate is a dash, never 0%, when none was kept", () => {
+    expect(readRateWords(null)).toBe("—");
+    expect(readRateWords(0.456)).toBe("46%");
+  });
+  it("fees are an estimate billed by Meta, or say they cannot be estimated", () => {
+    expect(feesLine({ currency: "INR", totalMinor: 120000 })).toContain("billed by Meta");
+    expect(feesLine(null)).toContain("cannot estimate");
+  });
+  it("labels the reminders", () => {
+    expect(reminderLabel(1, 60)).toBe("1 hour after");
+    expect(reminderLabel(2, 60)).toBe("24 hours after");
+    expect(reminderShort({ step: 1, sentAt: "x", status: "read" }, 30)).toBe("30 minutes: read");
+  });
+  it("now words per outcome", () => {
+    const base = { outcomeLabel: "Reminded" };
+    expect(nowWords({ ...base, outcome: "ordered_after_reminder", next: null }, 60, null)).toBe("Ordered · recovered");
+    expect(nowWords({ ...base, outcome: "waiting", next: { step: 2, at: "x" } }, 60, "tomorrow")).toBe("24-hour reminder tomorrow");
+    expect(nowWords({ ...base, outcome: "waiting", next: { step: 1, at: "x" } }, 60, "today")).toBe("1-hour reminder today");
+  });
+  it("whenWord uses the store's calendar", () => {
+    const now = new Date("2026-12-01T18:00:00Z");
+    expect(whenWord("2026-12-01T17:00:00Z", now, "Asia/Kolkata")).toBe("due now");
+    expect(whenWord("2026-12-01T20:00:00Z", now, "Asia/Kolkata")).toBe("tomorrow");
+    expect(whenWord("2026-12-01T20:00:00Z", now, "America/New_York")).toBe("today");
   });
 });
