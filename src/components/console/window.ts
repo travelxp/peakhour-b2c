@@ -1,8 +1,19 @@
 /** Pure maths behind WindowPicker / useWindow: no React, so it is unit tested. Dates are UTC "YYYY-MM-DD". */
 
+import { COMMERCE_WINDOW_DAYS } from "@/lib/commerce-window";
+
 export const WINDOW_PRESETS = ["7d", "28d", "90d"] as const;
-export type WindowKey = (typeof WINDOW_PRESETS)[number] | "custom";
+/** Commerce pages report the last 30 days (owner 2026-12-21), so their middle preset is 30d. Every other page keeps 28d. */
+export const COMMERCE_WINDOW_PRESETS = ["7d", "30d", "90d"] as const;
+export type WindowKey = (typeof WINDOW_PRESETS)[number] | (typeof COMMERCE_WINDOW_PRESETS)[number] | "custom";
 export const DEFAULT_WINDOW: WindowKey = "28d";
+export const COMMERCE_DEFAULT_WINDOW: WindowKey = `${COMMERCE_WINDOW_DAYS}d` as WindowKey;
+export type WindowProfile = "console" | "commerce";
+/** Commerce lives under /dashboard/commerce; its pages read the commerce profile with no change of their own. */
+export const profileForPath = (pathname: string | null | undefined): WindowProfile => (pathname === "/dashboard/commerce" || pathname?.startsWith("/dashboard/commerce/") ? "commerce" : "console");
+const presetsOf = (profile: WindowProfile): readonly WindowKey[] => (profile === "commerce" ? COMMERCE_WINDOW_PRESETS : WINDOW_PRESETS);
+const defaultOf = (profile: WindowProfile): WindowKey => (profile === "commerce" ? COMMERCE_DEFAULT_WINDOW : DEFAULT_WINDOW);
+const middleDays = (profile: WindowProfile): number => (profile === "commerce" ? COMMERCE_WINDOW_DAYS : 28);
 
 export interface ConsoleWindow {
   window: WindowKey;
@@ -20,6 +31,8 @@ export interface ConsoleWindow {
   compareLabel: string;
   /** Number of days in the window. */
   days: number;
+  /** The preset keys this page offers, in order (Custom is added by the picker). */
+  presets?: readonly WindowKey[];
 }
 
 const DAY = 86_400_000;
@@ -31,16 +44,18 @@ export type ParamReader = { get(name: string): string | null };
 
 /**
  * Resolve `?window=7d|28d|90d|custom` (+ `&from=&to=` for custom) and `?compare=0|off` into concrete dates.
- * Default is 28 days against the prior 28. A custom range with a bad or reversed pair falls back to the default.
+ * Default is 28 days against the prior 28 (30 on a Commerce page, `profile: "commerce"`). A custom range with a bad or reversed pair falls back to the default.
  * `now` is injectable for tests.
  */
-export function resolveWindow(params: ParamReader, now: Date = new Date()): ConsoleWindow {
+export function resolveWindow(params: ParamReader, now: Date = new Date(), profile: WindowProfile = "console"): ConsoleWindow {
   const raw = params.get("window");
   const compareRaw = params.get("compare");
   const compare = !(compareRaw === "0" || compareRaw === "off" || compareRaw === "false");
   const today = ms(iso(now.getTime()));
 
-  let key: WindowKey = (WINDOW_PRESETS as readonly string[]).includes(raw ?? "") ? (raw as WindowKey) : DEFAULT_WINDOW;
+  const presets = presetsOf(profile);
+  const fallback = defaultOf(profile);
+  let key: WindowKey = (presets as readonly string[]).includes(raw ?? "") ? (raw as WindowKey) : fallback;
   let days: number;
   let to = today;
   let from: number;
@@ -50,8 +65,8 @@ export function resolveWindow(params: ParamReader, now: Date = new Date()): Cons
     to = ms(params.get("to")!);
     days = Math.round((to - from) / DAY) + 1;
   } else {
-    if (key === "custom") key = DEFAULT_WINDOW;
-    days = key === "7d" ? 7 : key === "90d" ? 90 : 28;
+    if (key === "custom") key = fallback;
+    days = key === "7d" ? 7 : key === "90d" ? 90 : middleDays(profile);
     from = to - (days - 1) * DAY;
   }
   const prevTo = from - DAY;
@@ -67,14 +82,15 @@ export function resolveWindow(params: ParamReader, now: Date = new Date()): Cons
     label: compare ? `${span} compared with the ${days} before` : span,
     compareLabel: compare ? `vs prior ${days} days` : "",
     days,
+    presets,
   };
 }
 
 /** Query string for a window choice; defaults are left out so the plain URL stays clean. */
-export function windowParams(next: { window?: WindowKey; compare?: boolean; from?: string; to?: string }, current: URLSearchParams): URLSearchParams {
+export function windowParams(next: { window?: WindowKey; compare?: boolean; from?: string; to?: string }, current: URLSearchParams, profile: WindowProfile = "console"): URLSearchParams {
   const p = new URLSearchParams(current.toString());
   if (next.window !== undefined) {
-    if (next.window === DEFAULT_WINDOW) p.delete("window");
+    if (next.window === defaultOf(profile)) p.delete("window");
     else p.set("window", next.window);
     if (next.window !== "custom") {
       p.delete("from");

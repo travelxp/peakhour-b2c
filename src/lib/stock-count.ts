@@ -47,6 +47,38 @@ export function stockNotCountedNote(stockUnknown: number | undefined): string | 
     : `${n.toLocaleString("en-US")} products don't track stock, so they are counted on sales alone.`;
 }
 
+/** What the api says its sales read covered (`InventorySummary.sales`). */
+export interface StockSalesFacts {
+  sales?: { paidOrders: number; unitsUnmatched: number; unitsElsewhere: number; read: "none" | "partial" | "complete" };
+  awaitingPaymentOrders?: number;
+  unitsSold?: number;
+  windowDays: number;
+}
+
+/**
+ * The one line that keeps Stock honest about sales (STOCK30). A product with real sales is never left reading as "no sales" without saying why:
+ * nothing paid yet, orders waiting for payment, or paid orders the read could not tie to these products. Null when the read was complete
+ * (or the api sent nothing), so a healthy store sees no extra text.
+ */
+export function salesReadNote(d: StockSalesFacts): { tone: "info" | "warn"; text: string } | null {
+  const s = d.sales;
+  if (!s) return null;
+  const days = d.windowDays;
+  if (s.read === "none") {
+    const waiting = d.awaitingPaymentOrders ?? 0;
+    return waiting > 0
+      ? { tone: "info", text: `No paid orders in the last ${days} days. ${waiting} ${waiting === 1 ? "order is" : "orders are"} waiting for payment, such as cash on delivery, and not counted as sold yet, so selling paces read low.` }
+      : { tone: "info", text: `No paid orders in the last ${days} days, so no product has a selling pace yet.` };
+  }
+  if (s.read === "partial") {
+    const orders = `${s.paidOrders} paid ${s.paidOrders === 1 ? "order" : "orders"}`;
+    if ((d.unitsSold ?? 0) === 0) return { tone: "warn", text: `Your store has ${orders} in the last ${days} days, but none could be matched to the products below. Selling paces and days of stock here are not reliable.` };
+    const loose = s.unitsUnmatched + s.unitsElsewhere;
+    return { tone: "warn", text: `Sales are only partly matched: ${loose} ${loose === 1 ? "unit" : "units"} on your ${orders} could not be tied to a product below, so some products may sell faster than shown.` };
+  }
+  return null;
+}
+
 /** How an attention row reads. `neutral` is the chip tone for a product whose stock is not counted: its band is not a stock verdict. */
 export interface AttentionRowFacts {
   chip: string;

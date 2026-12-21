@@ -46,3 +46,25 @@ describe("stock not counted (CF-7)", () => {
     expect(nc.detail).not.toMatch(/in stock|out of stock|cover|restock/i);
   });
 });
+
+import { salesReadNote } from "./stock-count";
+
+describe("salesReadNote (STOCK30)", () => {
+  const base = { windowDays: 30 };
+  it("says nothing on an old api or a complete read", () => {
+    expect(salesReadNote({ ...base })).toBeNull();
+    expect(salesReadNote({ ...base, sales: { paidOrders: 3, unitsUnmatched: 0, unitsElsewhere: 0, read: "complete" }, unitsSold: 5 })).toBeNull();
+  });
+  it("no paid orders: says so, and names orders waiting for payment", () => {
+    expect(salesReadNote({ ...base, sales: { paidOrders: 0, unitsUnmatched: 0, unitsElsewhere: 0, read: "none" }, awaitingPaymentOrders: 2 })?.text).toMatch(/2 orders are waiting for payment/);
+    expect(salesReadNote({ ...base, sales: { paidOrders: 0, unitsUnmatched: 0, unitsElsewhere: 0, read: "none" } })?.text).toBe("No paid orders in the last 30 days, so no product has a selling pace yet.");
+  });
+  it("paid orders but nothing matched: never reads as zero sales", () => {
+    const n = salesReadNote({ ...base, sales: { paidOrders: 3, unitsUnmatched: 4, unitsElsewhere: 0, read: "partial" }, unitsSold: 0 });
+    expect(n?.tone).toBe("warn");
+    expect(n?.text).toMatch(/3 paid orders .* none could be matched/);
+  });
+  it("partly matched: counts the loose units", () => {
+    expect(salesReadNote({ ...base, sales: { paidOrders: 3, unitsUnmatched: 1, unitsElsewhere: 2, read: "partial" }, unitsSold: 5 })?.text).toMatch(/3 units on your 3 paid orders/);
+  });
+});

@@ -31,6 +31,12 @@ export interface InventorySummary {
   counts: Record<StockHealth, number>;
   /** CF-7: how many of the products scanned have stock that is not counted. They are judged on sales alone and are already inside `counts`. Optional for the same reason. */
   stockUnknown?: number;
+  /** STOCK30: what the sales read covered. Optional: an api that predates it sends none, and the page then says nothing about it. */
+  sales?: { paidOrders: number; unitsUnmatched: number; unitsElsewhere: number; read: "none" | "partial" | "complete" };
+  /** Orders waiting for payment in the window (cash on delivery, card holds): not counted as sold. */
+  awaitingPaymentOrders?: number;
+  /** Units sold of the products scored. */
+  unitsSold?: number;
   items: InventoryItem[];
 }
 
@@ -41,7 +47,7 @@ export function useInventory() {
   const { isAuthenticated, org } = useAuth();
   return useQuery<InventorySummary>({
     queryKey: [INVENTORY_KEY, org?._id ?? null, store.merchantId ?? null],
-    queryFn: () => api.get<InventorySummary>(store.path("/v1/commerce/inventory")),
+    queryFn: () => api.get<InventorySummary>(store.path("/v1/commerce/inventory?limit=200")),
     enabled: isAuthenticated && !!org?._id,
     staleTime: 5 * 60_000,
     // A missing store / unsynced catalog returns a 4xx — don't hammer it.

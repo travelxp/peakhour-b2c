@@ -21,7 +21,7 @@ import { coverWords, filterStock, perDay, stockCounts, type StockFilter } from "
 import { useSaveVendorTerms } from "@/hooks/use-commerce-console";
 import { leadTimeWords, refusalSentence } from "@/lib/api/commerce-console";
 import { Input } from "@/components/ui/input";
-import { stockNotCountedNote, stockPhrase } from "@/lib/stock-count";
+import { salesReadNote, stockNotCountedNote, stockPhrase } from "@/lib/stock-count";
 
 type Diagnose = ReturnType<typeof useInventoryDiagnosis>;
 type Brief = ReturnType<typeof useReplenisherBrief>;
@@ -77,7 +77,9 @@ function StockBody() {
   const { formatNumber } = useLocale();
 
   const items = inv.data?.items;
-  const counts = useMemo(() => stockCounts(items ?? []), [items]);
+  const scanned = inv.data?.scanned ?? 0;
+  // "All" is the catalogue, not the rows that came back: the api returns the most urgent rows first and may cut the rest.
+  const counts = useMemo(() => { const c = stockCounts(items ?? []); return { ...c, all: Math.max(c.all, scanned) }; }, [items, scanned]);
   const list = useMemo(() => [...filterStock(items ?? [], filter, q)].sort(byCover), [items, filter, q]);
 
   if (inv.isPending) return <LoadingState shape="split" label="Loading your stock" />;
@@ -87,6 +89,8 @@ function StockBody() {
   }
   const data = inv.data;
   const note = stockNotCountedNote(data.stockUnknown);
+  const salesNote = salesReadNote(data);
+  const capped = items !== undefined && items.length < data.scanned;
   const answers = [
     diagnose.data ? { id: "check", title: "Explain my stock", text: diagnose.data.diagnosis } : null,
     brief.data ? { id: "brief", title: "Restock brief", text: brief.data.brief } : null,
@@ -118,7 +122,11 @@ function StockBody() {
             <Tile label="Sold out" value={formatNumber(counts.sold_out)} />
             <Tile label="Too much stock" value={formatNumber(counts.too_much)} source="slow or tying up capital" />
           </TileGrid>
+          {salesNote && (
+            <p role="status" className={`rounded-lg border px-3 py-2 text-sm ${salesNote.tone === "warn" ? "border-warning/30 bg-warning/10 text-warning-on-tint" : "bg-muted/40 text-muted-foreground"}`}>{salesNote.text}</p>
+          )}
           {note && <p className="text-micro text-muted-foreground">{note}</p>}
+          {capped && <p className="text-micro text-muted-foreground">Showing the {formatNumber(items.length)} products that need attention first, of {formatNumber(data.scanned)}{data.truncated ? "+" : ""}.</p>}
           <Toolbar
             chips={[
               { key: "at_risk", label: "At risk", count: counts.at_risk },
