@@ -12,6 +12,8 @@ const h = vi.hoisted(() => ({
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const idle = { mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false, isError: false, error: null, reset: vi.fn() };
+vi.mock("@/hooks/use-promo-ai", () => ({ usePromoPreview: () => idle, usePromoCollections: () => ({ isPending: false, isError: false, data: { collections: [], synced: false } }) }));
+vi.mock("@/components/commerce/promo-suggestions", () => ({ PromoSuggestions: () => null, PromoInsights: () => null, PromoLearning: () => null, HowPeakhourSuggests: () => null }));
 vi.mock("@/hooks/use-wa-marketing", () => ({
   useSaveWaSettings: () => idle,
   useWaOverview: () => ({}),

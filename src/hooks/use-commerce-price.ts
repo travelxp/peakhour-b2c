@@ -13,6 +13,10 @@ const LOCAL_USE_CASES = {
   assistantPreview: ["commerce.assistant"],
   /** Rewrite a promo message's values in the merchant's brand voice. */
   promoRewrite: ["commerce.promo.rewrite"],
+  /** PROMOAI: write a suggested promo in the store's voice ("Use this"). */
+  promoWrite: ["commerce.promo.write"],
+  /** PROMOAI: "More ideas". */
+  promoIdeas: ["commerce.promo.ideas"],
 } as const;
 
 export type CommercePriceKey = ActionCostKey | keyof typeof LOCAL_USE_CASES;
