@@ -2,7 +2,8 @@
 
 import { useEffect, useRef } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getActivity, getPeaksSpent, getUpkeep, type ActivityEntryWire, type ActivityPageWire, type ActivityQuery, type WorkLogKindWire } from "@/lib/api/console-home";
+import { getActivity, getPeaksSpent, getUpkeep } from "@/lib/api/activity-wire";
+import type { ActivityEntryWire, ActivityPageWire, ActivityQuery, WorkLogKindWire } from "@/lib/api/console-home";
 import type { Job } from "@/hooks/use-jobs";
 import { useAuth } from "@/providers/auth-provider";
 

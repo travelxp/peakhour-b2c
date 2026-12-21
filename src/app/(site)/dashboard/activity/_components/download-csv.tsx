@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { useWindow } from "@/components/console/window-picker";
 import { Button } from "@/components/ui/button";
 import { API_BASE_URL } from "@/lib/api";
-import { ACTIVITY_CSV_PATH, activityCsvQuery } from "@/lib/api/console-home";
+import { ACTIVITY_CSV_PATH, activityCsvQuery } from "@/lib/api/activity-wire";
 import { parseByParam, parsePillarParam, parseStatusParam } from "@/lib/activity";
 import { downloadBlob } from "@/lib/download";
 
