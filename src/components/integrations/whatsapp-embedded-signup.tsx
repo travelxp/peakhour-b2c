@@ -225,6 +225,8 @@ export function WhatsAppEmbeddedSignup(props: WhatsAppEmbeddedSignupProps) {
 
 export interface WhatsAppEmbeddedSignupProps {
   onConnected?: (result: ConnectResult) => void;
+  /** Runs once a disconnect has succeeded, so the page around the card can read the new state. */
+  onDisconnected?: () => void;
   /** Set by a host that is a modal: it closes itself and shows the business picker (CX-1). */
   onSwitchBusiness?: () => void;
   shop?: string;
@@ -233,11 +235,13 @@ export interface WhatsAppEmbeddedSignupProps {
 
 function WhatsAppEmbeddedSignupForBusiness({
   onConnected,
+  onDisconnected,
   onSwitchBusiness,
   shop,
   source = "peakhour",
 }: {
   onConnected?: (result: ConnectResult) => void;
+  onDisconnected?: () => void;
   /** Set by a host that is a modal: it closes itself and shows the business picker (CX-1). */
   onSwitchBusiness?: () => void;
   /** When launched from a Shopify store (deep link carries ?shop=…): the store
@@ -706,6 +710,7 @@ function WhatsAppEmbeddedSignupForBusiness({
       setConnection(null);
       setNeedsReauth(false);
       setPhase("idle");
+      onDisconnected?.();
     } catch (err) {
       setPhase("connected"); // stay connected on failure
       setError(
@@ -714,7 +719,7 @@ function WhatsAppEmbeddedSignupForBusiness({
           : "We couldn’t disconnect WhatsApp. Please try again.",
       );
     }
-  }, []);
+  }, [onDisconnected]);
 
   // ── Checking (status-on-mount) ───────────────────────────────
   if (phase === "checking") {

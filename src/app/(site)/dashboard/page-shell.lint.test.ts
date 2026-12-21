@@ -47,9 +47,12 @@ export const DELEGATES: Record<string, string> = {
   "growth/goals/page.tsx": "components/growth-v2/goals-screen.tsx",
   "growth/get-started/page.tsx": "components/growth-v2/setup-steps-screen.tsx",
   "growth/start/page.tsx": "components/growth-v2/first-run-screen.tsx",
-  // Content channel pages (T4): ChannelPage owns the shell, the header and the Overview tab (Newsletter and WhatsApp still).
+  // Content channel pages (T4): ChannelPage owns the shell, the header and the Overview tab (Newsletter still).
   "content/beehiiv/page.tsx": "components/content/channel-page.tsx",
-  "content/whatsapp/page.tsx": "components/content/channel-page.tsx",
+  "content/whatsapp/page.tsx": "components/whatsapp/whatsapp-overview.tsx",
+  "content/whatsapp/templates/page.tsx": "components/whatsapp/message-templates-page.tsx",
+  "content/whatsapp/templates/new/page.tsx": "components/whatsapp/message-editor.tsx",
+  "content/whatsapp/templates/[id]/page.tsx": "components/whatsapp/message-editor.tsx",
   // Content > Channels: one shared page for LinkedIn, Instagram, Facebook, Threads and X (TikTok opens its own shell).
   "content/facebook/page.tsx": "components/content/channel-overview-page.tsx",
   "content/instagram/page.tsx": "components/content/channel-overview-page.tsx",

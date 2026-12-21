@@ -156,8 +156,10 @@ describe("the places that said 'Uses Peaks.'", () => {
     expect(read("app/(site)/dashboard/content/linkedin/_components/composer-actions.tsx")).toContain('<ActionCost action="linkedinCarousel"');
     // The Repurpose sheet shows the api's binding quote per channel, not a rate-card line (W2-F): see repurpose-sheet.test.tsx.
     expect(read("components/repurpose/repurpose-sheet.tsx")).toContain("useRepurposeQuote(");
-    const studio = read("app/(site)/dashboard/content/whatsapp/templates/page.tsx");
-    expect(studio.match(/<ActionCost action="waTemplateStudio"/g)).toHaveLength(3);
+    // one rate-card read prices Draft, Check and Suggest a fix: each button carries the price beside it
+    const studio = read("components/whatsapp/message-editor.tsx");
+    expect(studio.match(/useActionCost\("waTemplateStudio"\)/g)).toHaveLength(1);
+    expect(studio.match(/<PriceButton[^>]*price=\{peaks\}/g)).toHaveLength(3);
     expect(read("app/(site)/dashboard/content/comments/_components/comment-detail.tsx")).toContain('useActionCost("xReply")');
   });
 });
