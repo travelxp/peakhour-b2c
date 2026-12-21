@@ -89,6 +89,8 @@ export interface BroadcastDraft {
   promo?: { suggestionId?: string; kind: string; angle: string; sendHour: number };
   /** PROMOAI: also send, later, to shoppers the limit or a cart reminder leaves out now. */
   sendLater?: boolean;
+  /** PROMOAI: the offer a promo is about; the create checks that it is live. */
+  offerCampaignId?: string;
 }
 
 export function useSaveWaSettings() {

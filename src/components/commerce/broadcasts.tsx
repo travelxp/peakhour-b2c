@@ -30,7 +30,7 @@ import { useLocale } from "@/hooks/use-locale";
 import { filterPromos, promoCounts, promoItems, promoKey, rateOf, sentInWindow, type PromoFilter, type PromoItem } from "@/lib/commerce-console";
 import { COMMERCE_WINDOW_DAYS } from "@/lib/commerce-window";
 import { usePromoPreview } from "@/hooks/use-promo-ai";
-import { hourInZone, promoTag, type PromoPreviewAnswer } from "@/lib/promo-ai";
+import { alternativeGroups, hourInZone, promoTag, type PromoPreviewAnswer } from "@/lib/promo-ai";
 import type { PromoPrefill } from "@/components/commerce/promo-suggestions";
 import {
   useBroadcasts,
@@ -464,7 +464,7 @@ export function Composer({ ratesAsOf, blocked, initial, prefill = null, onSaved,
     }
     // PROMOAI: tagged with what produced it and the hour it is set to go, so the learning card can compare promos. A promo written from nothing is "own".
     const sendHour = hourInZone(scheduledFor ?? new Date().toISOString(), prefill?.zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
-    return { name: name.trim(), templateName: chosen.name, language: chosen.language, bodyParams: params, audience, scheduledFor, promo: promoTag({ suggestion: prefill?.suggestion ?? null, sendHour }), ...(sendLater ? { sendLater: true } : {}) };
+    return { name: name.trim(), templateName: chosen.name, language: chosen.language, bodyParams: params, audience, scheduledFor, promo: promoTag({ suggestion: prefill?.suggestion ?? null, sendHour }), ...(sendLater ? { sendLater: true } : {}), ...(prefill?.offerCampaignId ? { offerCampaignId: prefill.offerCampaignId } : {}) };
   }
 
   /** Saves what is on screen as a draft. A draft needs only a name and a template; it is never sent from here. */
@@ -532,7 +532,7 @@ export function Composer({ ratesAsOf, blocked, initial, prefill = null, onSaved,
       if (sigRef.current !== before) return null;
       setPreview({ draft: d, value });
       // The insights are a second, free read (reach per group, when shoppers read, who is left out). If it fails the review still stands; the page says so.
-      insightsM.mutate({ audiences: [d.audience], kind: d.promo?.kind ?? "own", sendAt: d.scheduledFor }, { onSuccess: (a) => { if (sigRef.current === before) setInsights(a); }, onError: () => setInsights(null) });
+      insightsM.mutate({ audiences: [d.audience, ...alternativeGroups(d.audience)], kind: d.promo?.kind ?? "own", sendAt: d.scheduledFor }, { onSuccess: (a) => { if (sigRef.current === before) setInsights(a); }, onError: () => setInsights(null) });
       return value;
     } catch (err) {
       if (sigRef.current !== before) return null;

@@ -23,6 +23,8 @@ export interface SuggestionItem {
   title: string;
   reason: string;
   audience: PromoAudienceRule;
+  /** What the suggestion is about (an event, a product, the offer's id). */
+  about?: Record<string, unknown>;
   suggestedAt: string;
   /** null when the group could not be counted just now. */
   reach: number | null;
@@ -40,11 +42,17 @@ export interface StarterStatus {
   slots: number;
   /** Meta's status for it (APPROVED, PENDING, REJECTED...), null when Meta has none or WhatsApp is not connected. */
   status: string | null;
+  /** Why Meta refused it, in Meta's words, when it did and said. */
+  reason?: string | null;
 }
 
 export interface SuggestionsAnswer {
-  weekKey: string;
-  zone: string;
+  weekKey: string | null;
+  /** The store's own time zone. null with needsZone: Peakhour does not know it, so it picks no hour and writes no dates. */
+  zone: string | null;
+  needsZone?: boolean;
+  /** The next holiday whose ideas have not opened yet (from the store's own holiday table), or null. */
+  next: { name: string; date: string; opensOn: string; daysUntil: number } | null;
   items: SuggestionItem[];
   lastRun: { weekKey: string; at: string; heldBack: boolean; reason?: string } | null;
   moreAvailable: boolean;
@@ -70,7 +78,7 @@ export interface PromoPreviewAnswer {
   zone: string;
   window: { startHour: number; endHour: number };
   windowLabel: string;
-  groups: Array<{ rule: PromoAudienceRule; reach: number; failedLeftOut: number; tooLarge: boolean; expected: { low: number; high: number } | null; expectedText: string }>;
+  groups: Array<{ rule: PromoAudienceRule; reach: number; failedLeftOut: number; leftOut: number | null; tooLarge: boolean; expected: { low: number; high: number } | null; expectedText: string }>;
   clash: { overLimit: number; cartReminder: number; freeAt: string | null; reach: number; otherPromos: Array<{ name: string; at: string }> };
   estimate: { value: { currency: string; totalMinor: number } | null; line: string };
   readTimes: { total: number; inWindowReads: number; bands: ReadBand[]; best: ReadBand | null; suggestedHour: number; basis: "reads" | "default"; suggestedLabel: string; reads: number };
@@ -91,8 +99,12 @@ export interface UsedAnswer {
   language: string;
   bodyParams: string[];
   audience: PromoAudienceRule;
-  promo: { suggestionId: string; kind: string; angle: string };
+  promo: { suggestionId: string; kind: string; angle: string; sendHour: number };
   suggestedAt: string;
+  /** The store-local hour of the suggested time (what the create validates the promo with). */
+  sendHour: number;
+  /** The offer the promo is about: the create runs its live check on it. */
+  offerCampaignId?: string;
   alreadyWritten: boolean;
 }
 
@@ -102,6 +114,17 @@ export interface PromoTag {
   kind: PromoKind;
   angle: "news" | "discount" | "deadline" | "win_back";
   sendHour: number;
+}
+
+/** The groups shown beside the chosen one, so the merchant can compare reach and expected orders: up to three, never the chosen kind again. */
+export function alternativeGroups(chosen: PromoAudienceRule): PromoAudienceRule[] {
+  const all: PromoAudienceRule[] = [{ kind: "all_opted_in" }, { kind: "purchased_recent", days: 180 }, { kind: "lapsed_buyers", days: 180 }];
+  return all.filter((a) => a.kind !== chosen.kind).slice(0, 3);
+}
+
+/** "Next: Pongal (14 Jan). Ideas for it open on 31 Dec." */
+export function nextLine(n: SuggestionsAnswer["next"], format: (ymd: string) => string): string {
+  return n ? `Next: ${n.name} (${format(n.date)}). Ideas for it open on ${format(n.opensOn)}.` : "";
 }
 
 export const NOT_ENOUGH_HISTORY = "Not enough history yet to estimate orders";

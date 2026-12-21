@@ -15,12 +15,12 @@ vi.mock("@/hooks/use-promo-ai", () => ({
 }));
 vi.mock("@/hooks/use-wa-marketing", () => ({ useCreateBroadcast: () => idle, usePreviewBroadcast: () => idle, useWaOverview: () => ({ data: { settings: { frequencyCap: { max: 1, perDays: 3 } } } }) }));
 vi.mock("@/hooks/use-commerce-price", () => ({ useCommercePrice: () => 25 }));
-vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatNumber: (n: number) => String(n), formatDateTime: (d: string) => d }) }));
+vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatNumber: (n: number) => String(n), formatDateTime: (d: string) => d, formatDate: (d: string) => d }) }));
 
 const { PromoSuggestions, PromoInsights, HowPeakhourSuggests } = await import("./promo-suggestions");
 
 const answer = (over: Partial<SuggestionsAnswer> = {}): SuggestionsAnswer => ({
-  weekKey: "2026-12-08", zone: "Asia/Kolkata", lastRun: null, moreAvailable: true, enabled: true, suggestions: true, window: { startHour: 9, endHour: 21 }, windowLabel: "9 am to 9 pm", frequencyCap: { max: 1, perDays: 3 },
+  weekKey: "2026-12-08", zone: "Asia/Kolkata", next: null, lastRun: null, moreAvailable: true, enabled: true, suggestions: true, window: { startHour: 9, endHour: 21 }, windowLabel: "9 am to 9 pm", frequencyCap: { max: 1, perDays: 3 },
   starters: [{ kind: "order_by_date", label: "Order-by date", name: "n", language: "en", slots: 5, status: "APPROVED" }], startersApproved: 1, prices: { use: 25, more: 10 },
   items: [{ id: "s1", kind: "holiday", angle: "deadline", starter: "order_by_date", source: "weekly", title: "Christmas hampers: last order date", reason: "Christmas is in 17 days.", audience: { kind: "purchased_recent", days: 180 }, suggestedAt: "2999-12-11T14:00:00.000Z", reach: 1060, expected: null, expectedText: "Not enough history yet to estimate orders" }],
   ...over,
@@ -58,6 +58,12 @@ describe("Peakhour suggests", () => {
     expect(empty).toContain("Nothing worth sending this week");
     expect(empty).toContain("Your last promo went 2 days ago.");
   });
+  it("says why when the store's time zone is not known, never an empty week", () => {
+    h.q = { isPending: false, isError: false, data: answer({ zone: null, weekKey: null, needsZone: true, items: [] }) };
+    const out = view();
+    expect(out).toContain("needs your store&#x27;s time zone");
+    expect(out).not.toContain("Nothing worth sending this week");
+  });
   it("holds Use this back while Meta has not approved the starter message", () => {
     h.q = { isPending: false, isError: false, data: answer({ starters: [{ kind: "order_by_date", label: "Order-by date", name: "n", language: "en", slots: 5, status: "PENDING" }] }) };
     const out = view();
@@ -67,6 +73,13 @@ describe("Peakhour suggests", () => {
 });
 
 describe("How Peakhour suggests", () => {
+  it("says why Meta refused a starter message and what to do", () => {
+    h.q = { isPending: false, isError: false, data: answer({ starters: [{ kind: "order_by_date", label: "Order-by date", name: "n", language: "en", slots: 5, status: "REJECTED", reason: "It reads like a promotion without an opt-out" }] }) };
+    const out = renderToStaticMarkup(<HowPeakhourSuggests />);
+    expect(out).toContain("Meta did not approve it");
+    expect(out).toContain("Meta says: It reads like a promotion without an opt-out.");
+    expect(out).toContain("Change its wording in WhatsApp templates");
+  });
   it("shows the hours, the limit and the starters' status", () => {
     h.q = { isPending: false, isError: false, data: answer() };
     const out = renderToStaticMarkup(<HowPeakhourSuggests />);
@@ -78,7 +91,7 @@ describe("How Peakhour suggests", () => {
 
 const preview: PromoPreviewAnswer = {
   zone: "Asia/Kolkata", window: { startHour: 9, endHour: 21 }, windowLabel: "9 am to 9 pm",
-  groups: [{ rule: { kind: "purchased_recent", days: 180 }, reach: 1060, failedLeftOut: 0, tooLarge: false, expected: null, expectedText: "Not enough history yet to estimate orders" }],
+  groups: [{ rule: { kind: "purchased_recent", days: 180 }, reach: 1060, failedLeftOut: 0, leftOut: 4, tooLarge: false, expected: null, expectedText: "Not enough history yet to estimate orders" }],
   clash: { overLimit: 2, cartReminder: 31, freeAt: "2026-12-13T10:00:00Z", reach: 1027, otherPromos: [] },
   estimate: { value: null, line: "" },
   readTimes: { total: 4685, inWindowReads: 4000, bands: [{ from: 9, to: 12, reads: 560, pct: 14 }, { from: 18, to: 21, reads: 2160, pct: 54 }], best: null, suggestedHour: 19.5, basis: "reads", suggestedLabel: "7:30 pm", reads: 4685 },

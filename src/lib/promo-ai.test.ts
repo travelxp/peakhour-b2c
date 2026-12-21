@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NOT_ENOUGH_HISTORY, barWidths, clashHeadline, expectedLine, hourInZone, hourLabel, promoTag, starterStateLabel, startersLine, windowProblem } from "./promo-ai";
+import { alternativeGroups, nextLine, NOT_ENOUGH_HISTORY, barWidths, clashHeadline, expectedLine, hourInZone, hourLabel, promoTag, starterStateLabel, startersLine, windowProblem } from "./promo-ai";
 
 describe("expected orders", () => {
   it("shows the api's range, and its own words when the history is too thin; never a number it did not give", () => {
@@ -57,5 +57,16 @@ describe("tags and starters", () => {
     expect(starterStateLabel("REJECTED").tone).toBe("bad");
     expect(starterStateLabel(null).tone).toBe("none");
     expect(startersLine([{ status: "APPROVED" }, { status: "PENDING" }, { status: null }, { status: "APPROVED" }])).toBe("2 of 4 approved by Meta");
+  });
+});
+
+describe("alternatives and the next holiday", () => {
+  it("offers up to three other groups, never the chosen kind again", () => {
+    expect(alternativeGroups({ kind: "purchased_recent", days: 90 }).map((a) => a.kind)).toEqual(["all_opted_in", "lapsed_buyers"]);
+    expect(alternativeGroups({ kind: "bought_product", sourceProductId: "1" })).toHaveLength(3);
+  });
+  it("says when the next holiday's ideas open, or nothing", () => {
+    expect(nextLine({ name: "Pongal", date: "2027-01-14", opensOn: "2026-12-31", daysUntil: 44 }, (d) => d)).toBe("Next: Pongal (2027-01-14). Ideas for it open on 2026-12-31.");
+    expect(nextLine(null, (d) => d)).toBe("");
   });
 });

@@ -25,6 +25,7 @@ import {
   expectedLine,
   hourInZone,
   hourLabel,
+  nextLine,
   promoTag,
   starterStateLabel,
   startersLine,
@@ -34,7 +35,7 @@ import {
   type SuggestionItem,
   type SuggestionsAnswer,
 } from "@/lib/promo-ai";
-import { audienceSentence, type Audience } from "@/lib/wa-marketing";
+import { audienceSentence, leftOutLine, type Audience } from "@/lib/wa-marketing";
 
 /** What "Change something" or a half-finished "Use this" hands to the composer so nothing the merchant (or Peakhour) already wrote is lost. */
 export interface PromoPrefill {
@@ -45,7 +46,9 @@ export interface PromoPrefill {
   audience: PromoAudienceRule;
   scheduledFor: string | null;
   suggestion: Pick<SuggestionItem, "id" | "kind" | "angle">;
-  zone: string;
+  zone: string | null;
+  /** The offer a promo is about: the create checks it is live. */
+  offerCampaignId?: string;
   notice?: string;
 }
 
@@ -67,6 +70,7 @@ function audienceWords(a: PromoAudienceRule): string {
 /** Commerce › Promo messages, "Peakhour suggests": ONE suggested promo with its reason, reach, time and expected orders, three more ideas, and what past promos taught. Nothing is sent from here without the merchant's confirm. */
 export function PromoSuggestions({ blocked, onOpenComposer, onScheduled }: { blocked: string | null; onOpenComposer: (p: PromoPrefill) => void; onScheduled: (id: string) => void }) {
   const q = usePromoSuggestions(true);
+  const { formatDate } = useLocale();
   const [openId, setOpenId] = useState<string | null>(null);
   const [moreConfirm, setMoreConfirm] = useState(false);
   const more = useMoreIdeas();
@@ -92,7 +96,9 @@ export function PromoSuggestions({ blocked, onOpenComposer, onScheduled }: { blo
         <h2 id="peakhour-suggests" className="text-base font-semibold">Peakhour suggests</h2>
         <span className="text-sm text-muted-foreground">{items.length === 0 ? "Nothing this week" : `${items.length} ${items.length === 1 ? "idea" : "ideas"} this week`}</span>
       </div>
-      {!head ? (
+      {d.needsZone ? (
+        <EmptyState title="Peakhour needs your store's time zone" text="Peakhour does not know your store's time zone yet, so it cannot pick a send time or write dates. Set it in your store settings and this page will fill in." />
+      ) : !head ? (
         <EmptyState
           title="Nothing worth sending this week"
           text={d.lastRun?.reason ?? "No holiday is close, no stock is back and no offer is running that is worth a message. Peakhour looks again next week. You can still write your own."}
@@ -121,6 +127,7 @@ export function PromoSuggestions({ blocked, onOpenComposer, onScheduled }: { blo
           </CardContent>
         </Card>
       )}
+      {d.next && <p className="text-sm text-muted-foreground" data-next-moment>{nextLine(d.next, (ymd) => formatDate(`${ymd}T12:00:00`))}</p>}
       {head && d.moreAvailable && (
         <div>
           <PriceButton size="sm" variant="outline" price={morePrice} disabled={more.isPending || !!blocked} onClick={() => setMoreConfirm(true)}>{more.isPending ? "Looking…" : "More ideas"}</PriceButton>
@@ -166,6 +173,7 @@ function HeadlineCard({ item, d, blocked, onOpenComposer, onScheduled }: { item:
     scheduledFor: suggestedFuture ? item.suggestedAt : null,
     suggestion: { id: item.id, kind: item.kind, angle: item.angle },
     zone: d.zone,
+    ...(typeof item.about?.offerCampaignId === "string" ? { offerCampaignId: item.about.offerCampaignId } : {}),
     ...over,
   });
 
@@ -186,7 +194,9 @@ function HeadlineCard({ item, d, blocked, onOpenComposer, onScheduled }: { item:
       bodyParams: used.bodyParams,
       audience: used.audience as BroadcastDraft["audience"],
       scheduledFor: when,
-      promo: promoTag({ suggestion: item, sendHour: hourInZone(when ?? new Date().toISOString(), d.zone) }),
+      // the hour the api worked out for the store (never the browser's); sending now uses the store's hour now
+      promo: promoTag({ suggestion: item, sendHour: when ? used.sendHour : hourInZone(new Date().toISOString(), d.zone ?? "UTC") }),
+      ...(used.offerCampaignId ? { offerCampaignId: used.offerCampaignId } : {}),
     };
     const handBack = (why: string) => onOpenComposer(prefill({ name: used.name, templateName: used.templateName, language: used.language, bodyParams: used.bodyParams, notice: `${why} The message is written, so review it here and schedule it. Nothing was sent.` }));
     try {
@@ -258,7 +268,7 @@ export function PromoInsights({ preview, sendLater, onSendLater }: { preview: Pr
       {preview.groups.length > 1 && (
         <ul className="space-y-1 text-sm">
           {preview.groups.map((g, i) => (
-            <li key={i} className="flex flex-wrap gap-2"><span className="font-medium">{formatNumber(g.reach)}</span><span>{audienceWords(g.rule)}</span><span className="text-muted-foreground">{g.expected ? `${expectedLine(g.expected, g.expectedText)} orders` : g.expectedText}</span></li>
+            <li key={i} className="flex flex-wrap gap-2"><span className="font-medium">{formatNumber(g.reach)}</span><span>{audienceWords(g.rule)}{i === 0 ? " (your choice)" : ""}</span><span className="text-muted-foreground">{g.expected ? `${expectedLine(g.expected, g.expectedText)} orders` : g.expectedText}</span>{g.leftOut ? <span className="text-muted-foreground">{leftOutLine(g.leftOut)}</span> : null}</li>
           ))}
         </ul>
       )}
@@ -387,7 +397,13 @@ export function HowPeakhourSuggests() {
           <ul className="mt-1 space-y-0.5">
             {d.starters.map((s) => {
               const st = starterStateLabel(s.status);
-              return <li key={s.kind} className="flex flex-wrap gap-2"><span>{s.label}</span><span className={st.tone === "bad" ? "text-destructive" : "text-muted-foreground"}>{st.label}</span></li>;
+              return (
+                <li key={s.kind} className="flex flex-wrap gap-x-2">
+                  <span>{s.label}</span>
+                  <span className={st.tone === "bad" ? "text-destructive" : "text-muted-foreground"}>{st.label}</span>
+                  {st.tone === "bad" && <span className="w-full text-muted-foreground">{s.reason ? `Meta says: ${s.reason}. ` : ""}Change its wording in WhatsApp templates, or ask Meta to review it. Peakhour reads the new status.</span>}
+                </li>
+              );
             })}
           </ul>
           <p className="text-muted-foreground">Peakhour fills their blanks, so most promos need no new Meta review.</p>
