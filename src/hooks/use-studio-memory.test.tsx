@@ -5,7 +5,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
-import { act } from "react";
+import { act, useEffect } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { MemoryTrends } from "@/lib/api/creative";
 
@@ -27,10 +27,13 @@ const seen: { lines?: unknown; trends?: unknown; trendsError?: boolean; stale?: 
 function Probe({ from, to }: { from: string; to: string }) {
   const lines = useMemory();
   const trends = useMemoryTrends({ from, to });
-  seen.lines = lines.data?.pages[0]?.lines;
-  seen.trends = trends.data;
-  seen.trendsError = trends.isError;
-  seen.stale = trends.isPlaceholderData;
+  // an effect, not the render body: the lint rule on render purity refuses a write to a module value there
+  useEffect(() => {
+    seen.lines = lines.data?.pages[0]?.lines;
+    seen.trends = trends.data;
+    seen.trendsError = trends.isError;
+    seen.stale = trends.isPlaceholderData;
+  });
   return null;
 }
 const flush = async () => {
