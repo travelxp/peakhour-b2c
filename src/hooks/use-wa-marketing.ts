@@ -107,7 +107,7 @@ export function useCreateBroadcast() {
   return useMutation({
     // `draftId`: the saved draft this promo was written from. The api removes it in the same call, so a second sendable copy never stays behind.
     mutationFn: (args: { draft: BroadcastDraft; expectedAudienceSize: number; draftId?: string }) =>
-      api.post<{ id: string; audienceSize: number; duplicate: boolean }>(store.path(`${BASE}/broadcasts`), { ...args.draft, confirm: true, expectedAudienceSize: args.expectedAudienceSize, ...(args.draftId ? { draftId: args.draftId } : {}) }),
+      api.post<{ id: string; audienceSize: number; duplicate: boolean; draftRemoved?: boolean }>(store.path(`${BASE}/broadcasts`), { ...args.draft, confirm: true, expectedAudienceSize: args.expectedAudienceSize, ...(args.draftId ? { draftId: args.draftId } : {}) }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: [WA_KEY] });
       // the drafts list lives under the Commerce console's key (use-commerce-console CONSOLE_KEY)

@@ -63,6 +63,7 @@ describe("the sentences", () => {
     expect(leftOutLine(1)).toBe("1 shopper who said no to offers is left out.");
     expect(leftOutLine(0)).toBe("");
     expect(leftOutLine(undefined)).toBe("");
+    expect(leftOutLine(null)).toBe("");
   });
   it("hides the left-out line when the api flags the group as refused for its size, and keeps it otherwise", () => {
     expect(previewLeftOutLine({ leftOut: 86, tooLarge: true })).toBe("");

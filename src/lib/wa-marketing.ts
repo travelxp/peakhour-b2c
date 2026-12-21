@@ -47,7 +47,7 @@ export interface WaTemplate {
 export interface Preview {
   audienceSize: number;
   /** Shoppers in this group who said no to offers and are left out. An older api does not send it: the page then says nothing about it rather than "0". */
-  leftOut?: number;
+  leftOut?: number | null;
   /** The group was refused for its size (the api's flag; never read from the wording of `problems`). */
   tooLarge?: boolean;
   estimate: { currency: string; perMessageMinor: number; totalMinor: number } | null;
@@ -109,7 +109,7 @@ export function previewLeftOutLine(p: Pick<Preview, "leftOut" | "tooLarge">): st
 }
 
 /** "86 shoppers who said no to offers are left out." Nothing when the api did not say (an older api), never a made-up 0. */
-export function leftOutLine(n: number | undefined): string {
+export function leftOutLine(n: number | null | undefined): string {
   if (typeof n !== "number" || n <= 0) return "";
   return `${n} ${n === 1 ? "shopper who said no to offers is" : "shoppers who said no to offers are"} left out.`;
 }

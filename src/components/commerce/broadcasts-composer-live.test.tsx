@@ -7,6 +7,8 @@ import type { PromoDraft } from "@/lib/api/commerce-console";
 const h = vi.hoisted(() => ({
   previewResolve: null as null | ((v: unknown) => void),
   save: { mutate: vi.fn(), isPending: false },
+  create: vi.fn(),
+  toast: { success: vi.fn(), warning: vi.fn() },
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const idle = { mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false, isError: false, error: null, reset: vi.fn() };
@@ -15,7 +17,7 @@ vi.mock("@/hooks/use-wa-marketing", () => ({
   useWaOverview: () => ({}),
   useBroadcasts: () => ({}),
   useCancelBroadcast: () => idle,
-  useCreateBroadcast: () => idle,
+  useCreateBroadcast: () => ({ ...idle, mutateAsync: h.create }),
   usePreviewBroadcast: () => ({ ...idle, mutateAsync: () => new Promise((r) => { h.previewResolve = r; }) }),
   useWaProducts: () => ({ data: [] }),
   useWaTemplates: () => ({ isPending: false, isError: false, data: { templates: [{ name: "hampers", language: "en", body: "Hi, {{1}} ships until {{2}}.", slots: 2 }] } }),
@@ -30,7 +32,7 @@ vi.mock("@/hooks/use-commerce-console", () => ({
 vi.mock("@/hooks/use-commerce-price", () => ({ useCommercePrice: () => 5 }));
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatNumber: (n: number) => String(n), formatDate: (d: string) => d, formatDateTime: (d: string) => d }) }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
-vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: h.toast }));
 
 const { Composer, SentTable } = await import("./broadcasts");
 
@@ -45,6 +47,8 @@ beforeEach(() => {
   root = createRoot(host);
   h.previewResolve = null;
   h.save.mutate.mockClear();
+  h.create.mockReset();
+  h.toast.warning.mockClear();
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -74,6 +78,26 @@ describe("Send… reads the reach, then asks", () => {
     await act(async () => { h.previewResolve!(okPreview); });
     expect(document.body.textContent).not.toContain("Send to 3 shoppers now?");
     expect(document.body.textContent).not.toContain("Reaches 3 shoppers");
+  });
+});
+
+describe("setting a promo up from a draft", () => {
+  const send = async (answer: Record<string, unknown>) => {
+    h.create.mockResolvedValueOnce({ id: "b1", audienceSize: 3, duplicate: false, ...answer });
+    await show(draft({ kind: "all_opted_in" }));
+    await act(() => btn("Send…")!.click());
+    await act(async () => { h.previewResolve!(okPreview); });
+    await act(() => btn("Send now")!.click());
+  };
+  it("sends the draft's id with the promo, so the api can remove it", async () => {
+    await send({ draftRemoved: true });
+    expect(h.create.mock.calls[0]![0]).toMatchObject({ draftId: "d1" });
+    expect(h.toast.warning).not.toHaveBeenCalled();
+  });
+  it("warns when the api could not remove the draft, because it is still sendable", async () => {
+    await send({ draftRemoved: false });
+    expect(h.toast.warning).toHaveBeenCalledTimes(1);
+    expect(String(h.toast.warning.mock.calls[0]![0])).toContain("draft could not be removed");
   });
 });
 

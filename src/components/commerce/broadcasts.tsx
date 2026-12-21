@@ -524,6 +524,8 @@ export function Composer({ ratesAsOf, blocked, initial, onSaved, onDeleted, onSe
       const r = await createM.mutateAsync({ draft: preview.draft, expectedAudienceSize: preview.value.audienceSize, ...(draftId ? { draftId } : {}) });
       // The detail moves to the new promo below, so the answer is a toast: this form is gone by the time it would be read.
       toast.success(r.duplicate ? "That promo was already set up. Nothing new was sent." : `Done. The promo is set up for ${r.audienceSize} ${r.audienceSize === 1 ? "shopper" : "shoppers"} and will start ${preview.draft.scheduledFor ? "at the time you chose" : "shortly"}.`);
+      // The api says whether it removed the draft this was written from. When it could not, the draft is still sendable: say so (the lists are read again either way).
+      if (r.draftRemoved === false) toast.warning("The promo is set up, but its draft could not be removed. Delete the draft so it is not sent a second time.");
       setPreview(null);
       // The promo now lives in the list; the detail moves to it. The api removed the draft this was written from in the same call.
       onSent(r.id);
