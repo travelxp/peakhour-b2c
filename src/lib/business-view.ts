@@ -1,5 +1,5 @@
 import type { AudienceProfile, EvidenceTier, Positioning } from "@/lib/api/audiences";
-import { highestTier, mergeSources } from "@/lib/audience-profile-rules";
+import { highestTier, mergeSources, topSource } from "@/lib/audience-profile-rules";
 import { MARKET_TYPE_LABEL } from "@/lib/market-type-labels";
 import { positioningRows, valueLabel } from "@/lib/positioning-ui";
 
@@ -28,6 +28,8 @@ export interface BusinessRow {
   current: string | string[];
   /** One line of what a measurement rests on, when the api sent one. */
   basis?: string;
+  /** The winning source's own pointer ("your About page", "3 orders"), when the api sent one: where this fact was read from. */
+  evidence?: string;
 }
 
 const MEASURED_FROM: Record<string, string> = {
@@ -99,7 +101,7 @@ const bestTier = (tiers: EvidenceTier[]): EvidenceTier | undefined => BEST.find(
 export function businessRows(profile: AudienceProfile, positioning: Positioning | undefined, basisFor: (field: string) => string | undefined = () => undefined): BusinessRow[] {
   const c = profile.classification;
   const pos = new Map((positioning ? positioningRows(positioning) : []).map((r) => [r.field, r]));
-  const make = (field: string, text: string, tier: EvidenceTier | undefined): BusinessRow => ({
+  const make = (field: string, text: string, tier: EvidenceTier | undefined, evidence?: string): BusinessRow => ({
     field,
     group: SELL.includes(field) ? "sell" : "buys",
     label: businessFieldLabel(field),
@@ -108,14 +110,15 @@ export function businessRows(profile: AudienceProfile, positioning: Positioning 
     source: text ? sourceLine(tier, field) : "",
     current: currentOf(field, profile),
     ...(basisFor(field) ? { basis: basisFor(field) } : {}),
+    ...(text && evidence ? { evidence } : {}),
   });
   const fromPos = (field: string): BusinessRow => {
     const r = pos.get(field);
     return make(field, r?.values.map((v) => v.text).join(", ") ?? "", bestTier(r?.values.map((v) => v.tier) ?? []));
   };
-  const claim = (field: string, v: { value: string; sources?: Parameters<typeof highestTier>[0] } | undefined, text = v?.value ?? "") => make(field, text, highestTier(v?.sources));
+  const claim = (field: string, v: { value: string; sources?: Parameters<typeof highestTier>[0] } | undefined, text = v?.value ?? "") => make(field, text, highestTier(v?.sources), topSource(v?.sources)?.detail);
   const list = (field: string, items: Array<{ text: string; sources?: Parameters<typeof highestTier>[0] }>) =>
-    make(field, items.map((i) => i.text).join(", "), highestTier(mergeSources(items.map((i) => i.sources))));
+    make(field, items.map((i) => i.text).join(", "), highestTier(mergeSources(items.map((i) => i.sources))), topSource(mergeSources(items.map((i) => i.sources)))?.detail);
 
   const byField: Record<string, BusinessRow> = {
     "classification.subIndustry": positioning ? fromPos("classification.subIndustry") : claim("classification.subIndustry", c.subIndustry),

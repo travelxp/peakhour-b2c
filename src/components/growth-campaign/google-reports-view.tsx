@@ -162,10 +162,12 @@ function ReportTable({ account, report, range }: { account: GoogleAdAccount; rep
 
 /** The rows already on screen, saved as a file: made here, so no api read and nothing Google was not already asked. */
 function downloadCsv(filename: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+  // ★A BYTE-ORDER MARK, so Excel reads "₹" and every non-Latin search term as UTF-8 instead of mangling it.
+  const url = URL.createObjectURL(new Blob(["\uFEFF", text], { type: "text/csv;charset=utf-8" }));
   const a = document.createElement("a");
   a.href = url;
   a.download = filename;
   a.click();
-  URL.revokeObjectURL(url);
+  // ★NOT AT ONCE: some browsers start the download after the click returns, and a revoked URL is an empty file.
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }

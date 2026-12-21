@@ -148,4 +148,34 @@ describe("Your business", () => {
     expect(container.textContent).not.toContain("Which who pays");
     expect(container.textContent).not.toMatch(/Change to b2b/);
   });
+
+  it("review 2: the kind-of-business slot stays on the page while the read is loading and when it fails", async () => {
+    h.getProfile.mockReturnValue(new Promise(() => {}));
+    await mount();
+    expect(container.textContent).toContain("kind-of-business-slot");
+    act(() => root.unmount());
+    root = createRoot(container);
+    h.getProfile.mockReset().mockRejectedValue(new Error("down"));
+    await mount();
+    expect(container.textContent).toContain("We couldn't read your business.");
+    expect(container.textContent).toContain("kind-of-business-slot");
+  });
+
+  it("review 2: Add them opens the editor with the new people added; nothing is saved (a save would restamp the guesses as 'You told us')", async () => {
+    h.getProfile.mockResolvedValue({
+      ...RESPONSE,
+      profile: { ...PROFILE, personas: [{ label: "HR managers", sources: src("inferred") }], conflicts: [{ field: "personas", statedValue: "HR managers", observedValue: "Admin managers" }] },
+    });
+    await mount();
+    await act(async () => button("Add them")!.click());
+    expect(h.correctProfile).not.toHaveBeenCalled();
+    expect(container.querySelector('button[aria-label="Remove Admin managers"]')).toBeTruthy();
+    expect(container.querySelector('button[aria-label="Remove HR managers"]')).toBeTruthy();
+  });
+
+  it("review 2: each fact's own evidence detail is shown beside how we know it", async () => {
+    h.getProfile.mockResolvedValue({ ...RESPONSE, profile: { ...PROFILE, classification: { ...PROFILE.classification, industry: { value: "Food", confidence: 1, sources: [{ tier: "stated", kind: "k", detail: "Your About page" }] } } } });
+    await mount();
+    expect(container.textContent).toContain("Your About page");
+  });
 });

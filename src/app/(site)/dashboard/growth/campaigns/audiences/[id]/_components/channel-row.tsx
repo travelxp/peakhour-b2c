@@ -62,6 +62,8 @@ export function ChannelRow({ set, platform, canCheck }: { set: AudienceSet; plat
   const rematerialisable = resolution.data?.available ? resolution.data.rematerialisable : (known?.rematerialisable ?? (set.hypothesis?.attributes?.length ?? 0) > 0);
   const refreshable = !(resolution.data?.available && !refreshability(resolution.data.resolution, { rematerialisable }).canRefresh);
   const view = channelRowView({ platform, known, asking, canCheck: canCheck && rematerialisable && refreshable });
+  // ★WHEN A ROW CANNOT BE CHECKED AGAIN, SAY WHY rather than leave a missing button to be guessed at ("you built this one by hand", "read off a campaign").
+  const why = known || resolution.data?.available ? (resolution.data?.available ? refreshability(resolution.data.resolution, { rematerialisable }) : refreshability({}, { rematerialisable })).reason : undefined;
 
   return (
     <div className="flex flex-wrap items-center gap-3 border-t px-4 py-3 first:border-t-0" data-platform={platform} aria-busy={asking.state === "pending"}>
@@ -71,6 +73,7 @@ export function ChannelRow({ set, platform, canCheck }: { set: AudienceSet; plat
         <span className="block text-xs text-muted-foreground" role={asking.state === "pending" ? "status" : undefined}>
           {view.detail}
         </span>
+        {why ? <span className="block text-xs text-muted-foreground">{why}</span> : null}
       </span>
       {view.fit ? <StatusPill tone={view.fit.tone}>{view.fit.label}</StatusPill> : null}
       {view.action === "connect" || view.action === "reconnect" ? (
@@ -80,7 +83,7 @@ export function ChannelRow({ set, platform, canCheck }: { set: AudienceSet; plat
           </Button>
           {/* ★THE PERSON LEAVES TO CONNECT AND COMES BACK: nothing here would notice, so they say so. */}
           {canCheck ? (
-            <Button size="sm" variant="outline" onClick={() => void check()} disabled={refreshing}>
+            <Button size="sm" variant="outline" onClick={() => void resolution.refetch()} disabled={refreshing || resolution.isFetching}>
               I&apos;ve done that, check again
             </Button>
           ) : null}

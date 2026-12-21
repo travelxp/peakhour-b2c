@@ -792,7 +792,7 @@ export const audienceLibraryApi = {
    * a moment): the answer is the new one, with the correction recorded as the person's own. Editors and above.
    */
   reviseSet: (id: string, body: { attribute: string; values: string[]; name?: string }) =>
-    api.post<AudienceSetResponse>(`/v1/audiences/sets/${id}/revise`, body),
+    api.post<AudienceSetResponse & { rematched?: boolean; alreadySaved?: boolean }>(`/v1/audiences/sets/${id}/revise`, body),
 
   /** What the engine has learned about this business's audiences (H1). */
   getLearning: () => api.get<AudienceLearningResponse>("/v1/audiences/learning"),

@@ -34,9 +34,20 @@ export const channelName = (platform: string): string => CHANNEL_NAME[platform] 
 
 const joinWords = (words: string[]): string => (words.length <= 1 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} or ${words[words.length - 1]}`);
 
-/** "job or company size": the attributes a channel could not match, in the merchant's words, each once. */
-export function lostWords(gaps: ReadonlyArray<Pick<AudienceChannelGap, "attribute">>): string[] {
-  return [...new Set(gaps.map((g) => attributeLabel(g.attribute).toLowerCase()))];
+/**
+ * "job or company size": the attributes a channel has NO way to say, in the merchant's words, each once.
+ * ★ONLY `unsupported` GAPS, because only they widen the audience: the channel reaches people the description does not ask for. A value it could not bind
+ * (one job title it has no match for) is a different fact, described by `valueGapWords`, and does not make the fit "looser than asked".
+ */
+export function lostWords(gaps: ReadonlyArray<Pick<AudienceChannelGap, "attribute"> & { unsupported?: boolean }>): string[] {
+  return [...new Set(gaps.filter((g) => g.unsupported !== false).map((g) => attributeLabel(g.attribute).toLowerCase()))];
+}
+
+/** "job: “Head of travel” (no exact match)": the values a channel could not bind, each with its own reason, as the old card said. */
+export function valueGapWords(gaps: ReadonlyArray<AudienceChannelGap>): string[] {
+  return gaps
+    .filter((g) => !g.unsupported && g.values.length > 0)
+    .map((g) => `${attributeLabel(g.attribute).toLowerCase()}: ${g.values.map((v) => `“${v.value}”${v.reason ? ` (${v.reason})` : ""}`).join(", ")}`);
 }
 
 const day = (iso: string | undefined): string | undefined => {
@@ -134,6 +145,7 @@ export function channelRowView({ platform, known, asking, canCheck }: ChannelRow
     const parts: string[] = [];
     if (matched.length > 0) parts.push(`Matches on ${joinWords(matched)}`);
     if (lost.length > 0) parts.push(`${name} couldn't match ${joinWords(lost)}`);
+    for (const v of valueGapWords(a.gaps)) parts.push(`${name} couldn't find ${v}`);
     if (size.kind === "few") parts.push("under what it will count");
     const when = day(a.resolution.resolvedAt);
     if (when) parts.push(`checked ${when}`);

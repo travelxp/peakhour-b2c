@@ -5,8 +5,9 @@ import { useRouter } from "next/navigation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { toast } from "sonner";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ApiError } from "@/lib/api";
 import { audienceLibraryApi, type AudienceSet } from "@/lib/api/audiences";
@@ -23,11 +24,14 @@ export function reviseErrorMessage(err: unknown): string {
   return "We couldn't save that change. Nothing was changed.";
 }
 
-/** "HR, Admin managers" → ["HR", "Admin managers"]: commas or new lines, blanks dropped, repeats (any case) kept once. */
+/**
+ * One value per line: blanks dropped, a repeat (any case) kept once. ★NEVER SPLIT ON COMMAS: a value can hold one ("Director, Human Resources" is one
+ * job title), and splitting it would save two audiences' worth of people the person never named.
+ */
 export function splitValues(text: string): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
-  for (const raw of text.split(/[,\n]/)) {
+  for (const raw of text.split(/\r?\n/)) {
     const v = raw.trim();
     if (!v || seen.has(v.toLowerCase())) continue;
     seen.add(v.toLowerCase());
@@ -35,6 +39,16 @@ export function splitValues(text: string): string[] {
   }
   return out;
 }
+
+/** What is sent: the stored values exactly as they are while the box is untouched, the lines of what was typed once it is edited. */
+export function valuesToSend(stored: string[], typed: string | undefined): string[] {
+  return typed === undefined ? stored : splitValues(typed);
+}
+
+/** A captured audience's exact channel choices are not carried to the copy; it is matched again from the names. */
+export const REMATCH_NOTE = "Peakhour will match these people again from their names, so the exact choices from your campaign may shift.";
+/** Captured from a campaign: user_defined with no correction yet (a changed copy always carries its own correction). */
+export const fromCampaign = (set: Pick<AudienceSet, "source" | "userEdits">): boolean => set.source === "user_defined" && (set.userEdits ?? []).length === 0;
 
 /**
  * "Change…": correct one part of who they are. ★IT SAVES A NEW AUDIENCE, and says so: the one you are on stays as it was, the new one is
@@ -49,21 +63,30 @@ export function ChangeAudienceDialog({ set }: { set: AudienceSet }) {
   const [attribute, setAttribute] = useState<string>();
   const [text, setText] = useState<string>();
   const chosen = parts.find((p) => p.attribute === (attribute ?? parts[0]?.attribute));
-  const shown = text ?? chosen?.values.join(", ") ?? "";
-  const values = splitValues(shown);
+  const shown = text ?? chosen?.values.join("\n") ?? "";
+  const values = valuesToSend(chosen?.values ?? [], text);
 
   const save = useMutation({
     mutationFn: () => audienceLibraryApi.reviseSet(set.id, { attribute: chosen!.attribute, values }),
     onSuccess: (res) => {
       void queryClient.invalidateQueries({ queryKey: ["audience-sets"] });
-      setOpen(false);
+      if (res.rematched) toast.info(REMATCH_NOTE);
+      close();
       router.push(`/dashboard/growth/campaigns/audiences/${encodeURIComponent(res.set.id)}`);
     },
   });
 
+  /** ★ONE CLOSE, for the X, Escape, Cancel and a save alike: it also forgets what was typed, so the next open starts from the stored values. */
+  function close() {
+    setOpen(false);
+    save.reset();
+    setText(undefined);
+    setAttribute(undefined);
+  }
+
   if (parts.length === 0) return null;
   return (
-    <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) { save.reset(); setText(undefined); setAttribute(undefined); } }}>
+    <Dialog open={open} onOpenChange={(o) => (o ? setOpen(true) : close())}>
       <DialogTrigger asChild>
         <Button size="sm" variant="outline">Change…</Button>
       </DialogTrigger>
@@ -84,13 +107,14 @@ export function ChangeAudienceDialog({ set }: { set: AudienceSet }) {
           </div>
           <div className="grid gap-1.5">
             <Label htmlFor="change-audience-values">{chosen?.label ?? "Value"}</Label>
-            <Input id="change-audience-values" value={shown} onChange={(e) => setText(e.target.value)} aria-describedby="change-audience-hint" />
-            <p id="change-audience-hint" className="text-xs text-muted-foreground">Separate several with commas.</p>
+            <Textarea id="change-audience-values" value={shown} onChange={(e) => setText(e.target.value)} rows={Math.min(8, Math.max(3, values.length + 1))} aria-describedby="change-audience-hint" />
+            <p id="change-audience-hint" className="text-xs text-muted-foreground">One per line. A comma stays part of the value.</p>
           </div>
+          {fromCampaign(set) ? <p role="note" className="rounded-md border bg-muted/40 px-3 py-2 text-sm">{REMATCH_NOTE}</p> : null}
           {save.isError ? <p role="alert" className="text-sm text-destructive-on-tint">{reviseErrorMessage(save.error)}</p> : null}
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
+          <Button variant="outline" onClick={close}>Cancel</Button>
           <Button onClick={() => save.mutate()} disabled={save.isPending || values.length === 0}>{save.isPending ? "Saving…" : "Save as a new audience"}</Button>
         </DialogFooter>
       </DialogContent>

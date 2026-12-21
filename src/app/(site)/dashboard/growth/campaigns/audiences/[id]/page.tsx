@@ -124,9 +124,10 @@ export default function AudienceDetailPage({ params }: { params: Promise<{ id: s
         actions={
           <span className="flex flex-wrap items-center gap-2">
             <StatusPill tone={originIsOurs(row.source) ? "gold" : "info"}>{originLabel(row.source)}</StatusPill>
-            {row.status !== "discarded" ? (
+            {/* ★NOT "Use in a campaign": the new-campaign flow does not take an audience yet, so the button says what it does. Hidden for a discarded or replaced audience, and for a viewer. */}
+            {canEdit && row.status !== "discarded" && row.status !== "superseded" ? (
               <Button asChild>
-                <Link href="/dashboard/growth/campaigns/new">Use in a campaign</Link>
+                <Link href="/dashboard/growth/campaigns/new">New campaign</Link>
               </Button>
             ) : null}
           </span>

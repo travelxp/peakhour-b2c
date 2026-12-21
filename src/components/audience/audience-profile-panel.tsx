@@ -217,7 +217,7 @@ export function AudienceProfilePanel({ afterNeeds }: { afterNeeds?: React.ReactN
     onError: (err) => toastUnhandledApiError(err, "save that correction"),
   });
 
-  const startEdit = (field: string, current: string | string[], opener?: HTMLElement | null) => {
+  const startEdit = (field: string, current: string | string[], opener?: HTMLElement | null, draftList?: string[]) => {
     openerRef.current = opener ?? null;
     setClosedByRefresh(false);
     const spec = specFor(field);
@@ -227,7 +227,8 @@ export function AudienceProfilePanel({ afterNeeds }: { afterNeeds?: React.ReactN
       list: Array.isArray(current) ? current : [],
     };
     const choices = choicesFor(spec, data?.positioningOptions ?? null, profile.classification.subIndustry?.value) ?? undefined;
-    setEditing({ spec, ...original, ...(choices ? { choices } : {}), original, profileVersion: profile.profileVersion });
+    // `draftList` opens the editor on a list that already carries a suggested addition, while `original` stays what is stored (so Save is a real change)
+    setEditing({ spec, ...original, ...(draftList ? { list: draftList } : {}), ...(choices ? { choices } : {}), original, profileVersion: profile.profileVersion });
   };
 
   const submitEdit = () => {
@@ -291,15 +292,19 @@ export function AudienceProfilePanel({ afterNeeds }: { afterNeeds?: React.ReactN
     setClosedByRefresh(Boolean(profile));
   }
 
+  // ★THE SLOT IS ON EVERY PAGE STATE: "Your kind of business" is not a fact of the profile, so a slow or failed read must not take it away.
   if (isLoading) {
     return (
-      <div role="status" aria-busy="true" aria-label="Loading what we know">
-        <Card>
-          <CardContent className="space-y-2 py-4">
-            <Skeleton className="h-4 w-64" />
-            <Skeleton className="h-3 w-full max-w-md" />
-          </CardContent>
-        </Card>
+      <div className="space-y-4">
+        <div role="status" aria-busy="true" aria-label="Loading what we know">
+          <Card>
+            <CardContent className="space-y-2 py-4">
+              <Skeleton className="h-4 w-64" />
+              <Skeleton className="h-3 w-full max-w-md" />
+            </CardContent>
+          </Card>
+        </div>
+        {afterNeeds}
       </div>
     );
   }
@@ -311,12 +316,15 @@ export function AudienceProfilePanel({ afterNeeds }: { afterNeeds?: React.ReactN
   // the user's own data because a refresh blinked.
   if (isError && !data) {
     return (
-      <Card>
-        <CardContent role="alert" className="flex flex-wrap items-center gap-3 py-4 text-sm">
-          <span className="min-w-0 flex-1"><b className="font-medium">We couldn&apos;t read your business.</b> Nothing was changed.</span>
-          <Button size="sm" variant="outline" onClick={() => void refetch()}>Try again</Button>
-        </CardContent>
-      </Card>
+      <div className="space-y-4">
+        <Card>
+          <CardContent role="alert" className="flex flex-wrap items-center gap-3 py-4 text-sm">
+            <span className="min-w-0 flex-1"><b className="font-medium">We couldn&apos;t read your business.</b> Nothing was changed.</span>
+            <Button size="sm" variant="outline" onClick={() => void refetch()}>Try again</Button>
+          </CardContent>
+        </Card>
+        {afterNeeds}
+      </div>
     );
   }
 
@@ -357,9 +365,30 @@ export function AudienceProfilePanel({ afterNeeds }: { afterNeeds?: React.ReactN
     setKeptState({ id: business?._id, set: next });
     writeKept(business?._id, next);
   };
-  const act = (item: NeedItem, to: "change" | "add") => {
-    if (to === "change" && item.observed) correct.mutate([{ field: item.field, to: item.observed }]);
-    if (to === "add" && item.addList) correct.mutate([{ field: item.field, toList: dedupeLabels(item.addList) }]);
+  const act = (item: NeedItem, e: HTMLElement) => {
+    const row = rows.find((r) => r.field === item.field);
+    // ★"ADD THEM" OPENS THE EDITOR ON THE LIST WITH THE NEW ENTRIES ADDED, never saves it in one press: a list correction restamps every entry
+    // it names as "You told us", so an unreviewed one-press add would turn the guesses already listed into claims the person never made.
+    if (item.addList) {
+      startEdit(item.field, row?.current ?? [], e, dedupeLabels(item.addList));
+      return;
+    }
+    if (!item.observed) return;
+    // The same checks as the editor's Save, with the server's own limits, so a limit is never learned by being refused.
+    const spec = specFor(item.field);
+    const draft = { value: item.observed, list: [] as string[] };
+    if (spec) {
+      if (correctionIsNoop(spec, { value: typeof row?.current === "string" ? row.current : "", list: [] }, draft)) {
+        toast.info("That's what we already have — nothing to save.");
+        return;
+      }
+      const blocked = correctionBlockedReason(spec, draft);
+      if (blocked) {
+        toast.error(blocked);
+        return;
+      }
+    }
+    correct.mutate([{ field: item.field, to: item.observed }]);
   };
   const busy = refresh.isPending || correct.isPending;
   const sell = groupRows(rows, "sell");
@@ -409,7 +438,7 @@ export function AudienceProfilePanel({ afterNeeds }: { afterNeeds?: React.ReactN
               </span>
               {canEdit && n.kind === "clash" && !n.readOnly ? (
                 <span className="flex flex-wrap gap-2">
-                  <Button size="sm" disabled={busy} onClick={() => act(n, n.addList ? "add" : "change")}>{n.addList ? "Add them" : `Change to ${n.observedLabel ?? n.observed}`}</Button>
+                  <Button size="sm" disabled={busy} onClick={(e) => act(n, e.currentTarget)}>{n.addList ? "Add them" : `Change to ${n.observedLabel ?? n.observed}`}</Button>
                   <Button size="sm" variant="outline" disabled={busy} onClick={() => keep(n.key)}>{n.addList ? "Leave as is" : `Keep ${n.statedLabel ?? n.stated}`}</Button>
                 </span>
               ) : canEdit && n.kind === "gap" && correctable.has(n.field) ? (
@@ -460,6 +489,7 @@ function FactRow({ row, canEdit, correctable, onCorrect }: { row: BusinessRow; c
         <div className={row.text ? "text-sm" : "text-sm italic text-muted-foreground"}>{row.text || "Not known yet"}</div>
         {row.source ? <div className="text-xs text-muted-foreground">{row.source}</div> : null}
         {row.basis ? <div className="text-xs text-muted-foreground">{row.basis}</div> : null}
+        {row.evidence ? <div className="text-xs text-muted-foreground">{row.evidence}</div> : null}
       </div>
       {canEdit && correctable.has(row.field) ? (
         <Button variant="ghost" size="sm" className="h-7 shrink-0 px-2" onClick={(e) => onCorrect(row.field, row.current, e.currentTarget)} aria-label={`Correct ${row.label}`}>

@@ -112,3 +112,16 @@ describe("review: a failure always leaves the person a way forward", () => {
     expect(view("linkedin", known(), { state: "answer", data: answer({ refreshFailed: { code: "NEEDS_REAUTH", message: "x" } }) }).action).toBe("reconnect");
   });
 });
+
+describe("review round 2: value-level gaps are not 'looser than asked'", () => {
+  it("a value the channel could not bind is described by name and reason, and the fit stays Good", () => {
+    const v = view("linkedin", known(), { state: "answer", data: answer({ gaps: [{ attribute: "job_title", variant: "current", unsupported: false, values: [{ value: "Head of travel", reason: "no exact match" }] }] }) });
+    expect(v.fit).toEqual({ label: "Good fit", tone: "ok" });
+    expect(v.detail).toContain("“Head of travel” (no exact match)");
+    expect(v.lost).toEqual([]);
+  });
+  it("an attribute the channel cannot say at all still makes it looser than asked", () => {
+    const v = view("linkedin", known(), { state: "answer", data: answer({ gaps: [{ attribute: "seniority", variant: "current", unsupported: true, values: [] }] }) });
+    expect(v.fit).toEqual({ label: "Looser than asked", tone: "med" });
+  });
+});

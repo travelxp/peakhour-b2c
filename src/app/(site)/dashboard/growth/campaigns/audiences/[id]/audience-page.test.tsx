@@ -84,7 +84,7 @@ describe("the audience page", () => {
     expect(container.textContent).toContain("You changed company size from “any” to “50 people or more”");
     expect(container.textContent).toContain("No campaign has used it yet.");
     expect(container.textContent).toContain("Why these people:");
-    expect(container.querySelector('a[href="/dashboard/growth/campaigns/new"]')?.textContent).toBe("Use in a campaign");
+    expect(container.querySelector('a[href="/dashboard/growth/campaigns/new"]')?.textContent).toBe("New campaign");
   });
 
   it("an editor can Check and Change; a viewer can do neither and still reads everything", async () => {
