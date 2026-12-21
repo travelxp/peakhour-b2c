@@ -111,10 +111,16 @@ function stripCsrfHeader(headers: Record<string, string>): void {
 }
 
 /** A fetch that never reached the server (offline, DNS, CORS) is a failed request too: noted for "Report this", then rethrown unchanged. */
-async function fetchRecorded(path: string, doFetch: () => Promise<Response>): Promise<Response> {
+/** A request the caller itself cancelled (its signal aborted, or its own timeout fired) is a choice, not a failure: nothing is noted for "Report this". */
+function isCallerAbort(e: unknown, signal?: AbortSignal | null): boolean {
+  return !!signal?.aborted || (e instanceof DOMException && (e.name === "AbortError" || e.name === "TimeoutError"));
+}
+
+async function fetchRecorded(path: string, doFetch: () => Promise<Response>, signal?: AbortSignal | null): Promise<Response> {
   try {
     return await doFetch();
   } catch (e) {
+    if (isCallerAbort(e, signal)) throw e;
     recordFailedRequest({ path, status: 0, message: "Couldn't reach the server" });
     throw e;
   }
@@ -190,12 +196,15 @@ class ApiClient {
         ...(keepaliveDepth > 0 ? { keepalive: true } : {}),
         headers,
       }),
+      fetchOptions.signal,
     );
 
     let json: Record<string, unknown>;
     try {
       json = await res.json();
-    } catch {
+    } catch (e) {
+      // Cancelled while the body was still arriving: the caller's own doing, not a bad answer from the server.
+      if (isCallerAbort(e, fetchOptions.signal)) throw e;
       recordFailedRequest({ path, status: res.status, message: `Server returned non-JSON response (${res.status})` });
       throw new ApiError(
         "PARSE_ERROR",
