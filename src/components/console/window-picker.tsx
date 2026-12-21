@@ -82,10 +82,10 @@ export function WindowPicker({ className, compare = true, custom = true, noFutur
       {custom && w.window === "custom" && (
         <div className="flex items-center gap-1.5 text-sm">
           <label className="sr-only" htmlFor="window-from">From</label>
-          <input id="window-from" type="date" value={w.from} min={minDate} max={noFuture ? cap(w.to) : w.to} onChange={(e) => e.target.value && w.set({ window: "custom", ...fit(e.target.value, w.to, "from") })} className="rounded-lg border bg-card px-2 py-1" />
+          <input id="window-from" type="date" value={w.from} min={[minDate, maxDays !== undefined ? addDay(w.to, -(maxDays - 1)) : undefined].filter(Boolean).sort().pop()} max={noFuture ? cap(w.to) : w.to} onChange={(e) => e.target.value && w.set({ window: "custom", ...fit(e.target.value, w.to, "from") })} className="rounded-lg border bg-card px-2 py-1" />
           <span aria-hidden>to</span>
           <label className="sr-only" htmlFor="window-to">To</label>
-          <input id="window-to" type="date" value={w.to} min={w.from} max={noFuture ? today : undefined} onChange={(e) => e.target.value && w.set({ window: "custom", ...fit(w.from, e.target.value, "to") })} className="rounded-lg border bg-card px-2 py-1" />
+          <input id="window-to" type="date" value={w.to} min={w.from} max={[noFuture ? today : undefined, maxDays !== undefined ? addDay(w.from, maxDays - 1) : undefined].filter(Boolean).sort()[0]} onChange={(e) => e.target.value && w.set({ window: "custom", ...fit(w.from, e.target.value, "to") })} className="rounded-lg border bg-card px-2 py-1" />
         </div>
       )}
     </div>

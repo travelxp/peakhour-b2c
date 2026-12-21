@@ -188,6 +188,8 @@ export interface HomeKpi {
   change?: Figure;
   /** Eight weekly points ending at the window's close, oldest first. A week that could not be read is absent. */
   spark?: Figure[];
+  /** `outcomes` only, and only when asked (`series: "prior"`): the same eight weeks one window length earlier, to draw the dashed prior line by position. */
+  priorSpark?: Figure[];
 }
 
 /** One week of the lift chart. */
@@ -408,7 +410,9 @@ export interface DecisionView {
   needsPerson: boolean;
   status: DecisionStatus;
   expiresAt?: string;
-  decidedBy?: { via: "inapp" | "whatsapp"; at: string };
+  decidedBy?: { via: "inapp" | "whatsapp"; at: string; /** The person who answered, when they have a name on record. */ name?: string };
+  /** True on a `held` decision the engine sent back because it could not be applied; a person's Not now does not carry it. */
+  sentBack?: boolean;
   /** The end of the undo window; absent unless the decision is applied with an action still undoable. */
   undoUntil?: string;
   /** `whatsapp` is set only when a message went out. */
@@ -446,7 +450,11 @@ export interface GuardrailBlockView {
   lastAt: string;
 }
 
-export type DecisionQueue = "open" | "done" | "blocked";
+/**
+ * `waiting`, `approved`, `not_now` and `by_peakhour` are the four tabs of the Decisions screen (one queue model: every decision sits in exactly one);
+ * `open` and `done` are the older two-way split, kept for the readers that count them.
+ */
+export type DecisionQueue = "open" | "done" | "blocked" | "waiting" | "approved" | "not_now" | "by_peakhour";
 
 /** A change Peakhour Summit has not been able to review yet: it waits, is retried hourly for 48 hours, and has one action. */
 export interface WaitingReviewView {
@@ -473,7 +481,8 @@ export interface DecisionsResponse {
   blocks: GuardrailBlockView[];
   /** Changes waiting for Peakhour Summit; on the first page of `open` only. */
   waiting: WaitingReviewView[];
-  counts: Record<DecisionQueue, number>;
+  /** `open`, `done` and `blocked` always; the four tab counts only when a tab queue was read. */
+  counts: Record<"open" | "done" | "blocked", number> & Partial<Record<"waiting" | "approved" | "not_now" | "by_peakhour", number>>;
   /** Pass it back as `cursor` for the next page; absent on the last. */
   nextCursor?: string;
 }
@@ -586,6 +595,15 @@ export interface LearningResponse {
     liftHigh?: Figure;
     /** Why it stopped, for an abandoned holdout. */
     note?: string;
+    /** A test of two versions, once it was called: `a` is the version that won, `b` the one it beat. Absent on a holdout and on a bet that is not a test. */
+    test?: {
+      /** Set only when both versions ran on the same channel; a test across channels gives each version its own `channel`. */
+      channel?: AdPlatform;
+      days: number;
+      measure: "results" | "clicks";
+      a: { label: string; channel: AdPlatform; results: number; clicks: number };
+      b: { label: string; channel: AdPlatform; results: number; clicks: number };
+    };
   }>;
   /**
    * `source: "yours"` rows are this business's own angle and format groups: `liftPer1k` is OUTCOMES per 1,000 views (not lift) and `n` its
@@ -932,14 +950,16 @@ export function rangeQuery(window: HomeWindowKey, range?: WindowRange): string {
 
 export const growthV2Api = {
   homeRules: () => api.get<HomeRulesResponse>(`${BASE}/home/rules`),
-  home: (window: HomeWindowKey = "7d", compare: HomeCompare = "last_period", range?: WindowRange) =>
-    api.get<HomeResponse>(`${BASE}/home?window=${window}&compare=${compare}${rangeQuery(window, range)}`),
+  home: (window: HomeWindowKey = "7d", compare: HomeCompare = "last_period", range?: WindowRange, series?: "prior") =>
+    api.get<HomeResponse>(`${BASE}/home?window=${window}&compare=${compare}${rangeQuery(window, range)}${series ? `&series=${series}` : ""}`),
   decisions: (queue: DecisionQueue, opts: { cursor?: string; limit?: number } = {}) => {
     const q = new URLSearchParams({ status: queue });
     if (opts.cursor) q.set("cursor", opts.cursor);
     if (opts.limit) q.set("limit", String(opts.limit));
     return api.get<DecisionsResponse>(`${BASE}/decisions?${q.toString()}`);
   },
+  /** One decision by id, in any state: a linked `?item=` that is not on the page being read. */
+  decision: (id: string) => api.get<{ decision: DecisionView }>(`${BASE}/decisions/${encodeURIComponent(id)}`),
   decide: (id: string, action: DecisionAction, adAccountId?: string) => {
     const url = `${BASE}/decisions/${encodeURIComponent(id)}/${action}`;
     return adAccountId ? api.post<DecideResponse>(url, { adAccountId }) : api.post<DecideResponse>(url);
@@ -1051,10 +1071,10 @@ export function sameBusiness(businessId: string | undefined) {
     previousQuery?.queryKey[1] === (businessId ?? "none") ? previous : undefined;
 }
 
-export function growthV2HomeQuery(businessId: string | undefined, window: HomeWindowKey = "7d", compare: HomeCompare = "last_period", range?: WindowRange) {
+export function growthV2HomeQuery(businessId: string | undefined, window: HomeWindowKey = "7d", compare: HomeCompare = "last_period", range?: WindowRange, series?: "prior") {
   return queryOptions({
-    queryKey: window === "custom" && range ? key(businessId, "home", window, compare, range.from, range.to) : key(businessId, "home", window, compare),
-    queryFn: (): Promise<HomeScreenData | HomeRefusal> => loadHome(() => growthV2Api.home(window, compare, range)),
+    queryKey: [...(window === "custom" && range ? key(businessId, "home", window, compare, range.from, range.to) : key(businessId, "home", window, compare)), ...(series ? [series] : [])],
+    queryFn: (): Promise<HomeScreenData | HomeRefusal> => loadHome(() => growthV2Api.home(window, compare, range, series)),
     enabled: !!businessId,
     staleTime: 30_000,
     // Changing the window keeps the last one on screen until the next arrives, instead of collapsing to a skeleton.
@@ -1079,6 +1099,15 @@ export function useGrowthV2HomeRules() {
 export function useGrowthV2Home(window: HomeWindowKey = "7d", compare: HomeCompare = "last_period", range?: WindowRange) {
   const { business } = useAuth();
   return useQuery(growthV2HomeQuery(business?._id, window, compare, range));
+}
+
+/**
+ * Home, with the weekly outcomes one window earlier as well (`series=prior`) when `withPrior` is on, for What's working's dashed prior line: still ONE read,
+ * not a second one. With it off this is Home's own read (the same key). A compare-on read has its own key, so Home and the prefetch keep theirs.
+ */
+export function useGrowthV2HomeWithPrior(window: HomeWindowKey = "7d", compare: HomeCompare = "last_period", range?: WindowRange, withPrior = false) {
+  const { business } = useAuth();
+  return useQuery(growthV2HomeQuery(business?._id, window, compare, range, withPrior ? "prior" : undefined));
 }
 
 /** The decisions a screen reads: every page so far, merged, and whether there is another. */
@@ -1123,7 +1152,23 @@ export function useGrowthV2Decisions(queue: DecisionQueue = "open") {
   });
 }
 
-/** The three tabs' counts, from the cheapest page there is. They do not move when the person changes tab. */
+/** The decision a link names (`?item=`), by its own id; only for a well-formed id. */
+export function useGrowthV2Decision(id: string | null) {
+  const { business } = useAuth();
+  const valid = id !== null && /^[a-f0-9]{24}$/i.test(id);
+  return useQuery({
+    queryKey: key(business?._id, "decision", id),
+    queryFn: async () => (await growthV2Api.decision(id!)).decision,
+    enabled: !!business?._id && valid,
+    staleTime: 15_000,
+    retry: false,
+  });
+}
+
+/**
+ * ONE number for the readers that need one (the Do next line, What changed): the `open` queue's count, the same set the Do next rows are made from. The Decisions screen's four tab
+ * counts do NOT come from here: they are read with the tab's own page (`counts` of that read), so they are never a second request that can disagree with it.
+ */
 export function useGrowthV2DecisionCounts() {
   const { business } = useAuth();
   return useQuery<V2Result<DecisionsResponse["counts"]>>({

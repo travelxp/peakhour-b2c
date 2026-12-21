@@ -284,6 +284,14 @@ describe("Do next", () => {
     expect(out).toContain("Do next");
     h.decisions.data = undefined;
   });
+  it("★the Do next line counts the open queue, the set its rows are made from, whatever a tab count says", () => {
+    h.counts.data = { data: { open: 3, done: 1, blocked: 0, waiting: 1 } };
+    h.decisions.data = undefined;
+    const out = html(<GrowthDoNext doNext={[item("z")]} homeStatus="ok" />);
+    expect(out).toContain("3 decisions");
+    expect(out).not.toContain("1 decision ");
+    h.counts.data = undefined;
+  });
   it("a Growth fix (a reconnect, a customer list that did not refresh) is listed after the ranked items", () => {
     h.needs = { byPillar: { growth: [{ id: "fx", kind: "fix", title: "Customer list did not refresh", href: "/dashboard/growth/campaigns/audiences", verb: "Fix" }] } };
     const out = html(<GrowthDoNext doNext={[item("z")]} homeStatus="ok" />);
