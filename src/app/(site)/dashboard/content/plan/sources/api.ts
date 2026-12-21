@@ -43,18 +43,6 @@ export async function patchSource(
   return api.patch<{ _id: string; updated: number }>(`/v1/sources/trusted/${id}`, input);
 }
 
-/**
- * Soft-delete via the dedicated endpoint. The backend transitions
- * the row to status:"inactive" and stamps inactivatedAt — it does
- * NOT remove the document (cnt_source_usage rows reference the
- * trustedSourceId; hard-delete would orphan audit trails).
- */
-export async function deleteSource(
-  id: string,
-): Promise<{ _id: string; softDeleted: boolean }> {
-  return api.delete<{ _id: string; softDeleted: boolean }>(`/v1/sources/trusted/${id}`);
-}
-
 export interface CitationsResponse {
   count: number;
   windowDays: number;

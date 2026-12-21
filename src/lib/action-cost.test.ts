@@ -147,7 +147,7 @@ describe("the places that said 'Uses Peaks.'", () => {
   it("Generate pages, Find sources, the Strategist and the LinkedIn composer show a price", () => {
     expect(read("components/website/web-pages-view.tsx")).toContain('<ActionCostShort action="webPages"');
     expect(read("components/website/generate-pages-dialog.tsx")).toContain('<ActionCost action="webPages" unit="for each page"');
-    expect(read("app/(site)/dashboard/content/plan/sources/components/add-source-drawer.tsx")).toContain('<ActionCost action="findSources" />');
+    expect(read("app/(site)/dashboard/content/plan/sources/components/add-source-box.tsx")).toContain('useActionCost("findSources")');
     expect(read("app/(site)/dashboard/strategist/[id]/_components/brief-tab.tsx")).toContain('<ActionCost action="contentBrief"');
     expect(read("app/(site)/dashboard/strategist/[id]/_components/write-tab.tsx")).toContain('<ActionCost action="contentDraft"');
     expect(read("app/(site)/dashboard/content/linkedin/_components/composer-hook-score.tsx")).toContain('<ActionCost action="linkedinRewrite"');

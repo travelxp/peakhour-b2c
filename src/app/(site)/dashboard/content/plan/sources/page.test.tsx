@@ -4,33 +4,42 @@ import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const h = vi.hoisted(() => ({ source: "s2" as string | null, rows: [] as unknown[] }));
+const h = vi.hoisted(() => ({
+  source: null as string | null,
+  add: null as string | null,
+  rows: [] as unknown[],
+  fail: false,
+  canEdit: true,
+  patch: vi.fn(async () => ({ _id: "x", updated: 1 })),
+  fix: vi.fn(async () => ({})),
+  create: vi.fn(async () => ({ _id: "n" })),
+}));
 
 vi.mock("next/navigation", () => ({
-  useSearchParams: () => ({ get: (k: string) => (k === "source" ? h.source : null) }),
+  useSearchParams: () => ({ get: (k: string) => (k === "source" ? h.source : k === "add" ? h.add : null) }),
+  usePathname: () => "/dashboard/content/plan/sources",
+  useRouter: () => ({ replace: () => {}, push: () => {} }),
 }));
-// the tab lives in the URL in the app; here it is plain state so the test can follow it
+// the list's filter lives in the URL in the app; here it is plain state so the test can follow it
 vi.mock("@/hooks/use-url-param", async () => {
   const { useState } = await import("react");
-  return { useUrlParam: (_name: string, fallback: string) => useState(fallback) };
+  return { useUrlParam: (_n: string, fallback: string) => useState(fallback) };
 });
-// The Plan strip scrolls its tab into view, which jsdom cannot do; it is not what this test is about.
-vi.mock("./api", () => ({
-  listSources: async () => ({ rows: h.rows, total: h.rows.length }),
-  getCitations: async () => ({ count: 0, windowDays: 30, since: "", asOf: "" }),
-}));
-vi.mock("@/components/upgrade/feature-gate", () => ({
-  FeatureGate: ({ children }: { children: unknown }) => <>{children as never}</>,
-}));
+vi.mock("@/hooks/use-role-abilities", () => ({ useRoleAbilities: () => ({ canEdit: h.canEdit, canManage: h.canEdit }), useRoleNote: () => null }));
+vi.mock("../_components/plan-tabs", () => ({ PlanTabs: () => <nav aria-label="Plan sections" /> }));
+vi.mock("@/components/upgrade/feature-gate", () => ({ FeatureGate: ({ children }: { children: unknown }) => <>{children as never}</> }));
 vi.mock("@/components/upgrade/upgrade-button", () => ({ UpgradeButton: () => null }));
-vi.mock("./components/add-source-drawer", () => ({ AddSourceDrawer: () => null }));
-vi.mock("./components/insights-panel", () => ({ InsightsPanel: () => null }));
-vi.mock("@/components/dashboard/page-intro", () => ({ PageIntro: () => null }));
-vi.mock("@/components/dashboard/tab-panel-stubs", () => ({ TabPanelStubs: () => null }));
-vi.mock("./components/source-row", () => ({
-  SourceRow: ({ source, highlighted }: { source: { _id: string }; highlighted?: boolean }) => (
-    <div id={`source-${source._id}`} data-highlighted={highlighted ? "true" : undefined} />
-  ),
+vi.mock("@/components/dashboard/action-cost", () => ({ useActionCost: () => ({ state: "priced", peaks: 20, upTo: false }), ActionCost: () => null }));
+vi.mock("./api", () => ({
+  listSources: async () => {
+    if (h.fail) throw new Error("down");
+    return { rows: h.rows, total: h.rows.length };
+  },
+  getCitations: async () => ({ count: 14, windowDays: 30, since: "", asOf: "" }),
+  patchSource: (...a: unknown[]) => (h.patch as (...x: unknown[]) => unknown)(...a),
+  applySourceFix: (...a: unknown[]) => (h.fix as (...x: unknown[]) => unknown)(...a),
+  createSource: (...a: unknown[]) => (h.create as (...x: unknown[]) => unknown)(...a),
+  recommendSourcesFromCompetitor: async () => ({ recommendations: [], competitorSummary: "" }),
 }));
 
 const Page = (await import("./page")).default;
@@ -38,21 +47,28 @@ const Page = (await import("./page")).default;
 let root: Root;
 let container: HTMLDivElement;
 const scroll = vi.fn();
+const NOW = new Date().toISOString();
 
-const row = (id: string, status: string) => ({
-  _id: id,
-  type: "website",
-  identifier: id,
-  displayName: id,
-  status,
-  trustScore: 0.5,
-  fetchFrequency: "daily",
+const row = (id: string, over: Record<string, unknown> = {}) => ({
+  _id: id, orgId: "o", businessId: "b", type: "website", identifier: `https://${id}.example/`, displayName: `Source ${id}`, origin: "user_suggested",
+  status: "active", trustScore: 0.8, fetchFrequency: "daily", usageCount: 2, lastSuccessfulFetchAt: NOW, role: "own", readable: true, ...over,
+});
+const stopped = row("coorg", {
+  displayName: "Coorg Growers' Journal", status: "inactive", inactiveReason: "fetch_failing", role: "news",
+  fetchIssue: { kind: "not_found", message: "404", firstSeenAt: "2026-11-24T08:00:00Z", suggestedFix: { kind: "replace_url", value: "https://coorggrowers.example/news", reason: "moved" } },
 });
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   Element.prototype.scrollIntoView = scroll;
   scroll.mockClear();
+  h.patch.mockClear();
+  h.fix.mockClear();
+  h.create.mockClear();
+  h.source = null;
+  h.add = null;
+  h.fail = false;
+  h.canEdit = true;
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -71,25 +87,189 @@ async function mount() {
       </QueryClientProvider>,
     );
   });
-  await vi.waitFor(() => expect(container.querySelector("[id^=source-]")).not.toBeNull());
+  await vi.waitFor(() => expect(container.querySelector("[data-slot=loading-state]")).toBeNull());
   await act(async () => {});
 }
+const text = () => container.textContent ?? "";
+const button = (name: string) =>
+  Array.from(container.querySelectorAll("button")).find((b) => {
+    const label = (b.getAttribute("aria-label") ?? b.textContent ?? "").trim();
+    // a filter chip reads "Turned down1": its count is part of the text
+    return label === name || (b.getAttribute("aria-pressed") !== null && /^\D+\d+$/.test(label) && label.replace(/\d+$/, "") === name);
+  }) as HTMLButtonElement | undefined;
+const press = async (name: string) => {
+  const b = button(name);
+  expect(b, `button ${name}`).toBeTruthy();
+  await act(async () => b!.click());
+  await act(async () => {});
+};
 
-describe("?source= deep link", () => {
-  it("opens the source's tab, highlights and scrolls to it", async () => {
-    h.rows = [row("s1", "active"), row("s2", "inactive")];
+describe("Plan > Sources", () => {
+  it("★a failed load is an error with Try again, never 'no sources yet'", async () => {
+    h.fail = true;
     await mount();
-    expect(container.querySelector("#source-s2")?.getAttribute("data-highlighted")).toBe("true");
-    expect(container.querySelector("#source-s1")).toBeNull();
-    expect(scroll).toHaveBeenCalled();
+    expect(container.querySelector("[role=alert]")?.textContent).toContain("Couldn't load your sources. They are still being read.");
+    expect(text()).not.toContain("No sources of your own yet");
+    expect(button("Try again")).toBeTruthy();
   });
 
-  it("no param highlights nothing", async () => {
-    h.source = null;
-    h.rows = [row("s1", "active")];
+  it("no sources at all is the empty state with Add a source", async () => {
+    h.rows = [];
     await mount();
-    expect(container.querySelector("[data-highlighted]")).toBeNull();
-    expect(scroll).not.toHaveBeenCalled();
-    h.source = "s2";
+    expect(text()).toContain("No sources of your own yet");
+    expect(container.querySelector("#add-source-text")).not.toBeNull();
+  });
+
+  it("★a stopped source leads the page with its fix on the button, and the button applies it", async () => {
+    h.rows = [row("a"), stopped];
+    await mount();
+    const needs = container.querySelector("[aria-labelledby=needs-you-title]")!;
+    expect(needs.textContent).toContain("Coorg Growers' Journal has stopped working");
+    expect(needs.textContent).toContain("We couldn't reach it since 24 Nov, so we paused it. The site moved to a new address: coorggrowers.example/news");
+    await press("Use the new address for Coorg Growers' Journal");
+    expect(h.fix).toHaveBeenCalledWith("coorg");
+    await press("Try Coorg Growers' Journal again");
+    expect(h.patch).toHaveBeenCalledWith("coorg", { status: "active" });
+  });
+
+  it("★In use is grouped into News and Your own words; Pause is one button and pauses", async () => {
+    h.rows = [row("n1", { role: "news", type: "rss", displayName: "Spice Trade Weekly" }), row("o1", { displayName: "Table Story blog" })];
+    await mount();
+    const titles = Array.from(container.querySelectorAll("h2")).map((x) => x.textContent);
+    expect(titles).toContain("News");
+    expect(titles).toContain("Your own words and people you follow");
+    expect(button("Remove Spice Trade Weekly")).toBeUndefined();
+    await press("Pause Spice Trade Weekly");
+    expect(h.patch).toHaveBeenCalledWith("n1", { status: "inactive" });
+  });
+
+  it("★a kind of source Peakhour cannot read yet never shows Working or a read time", async () => {
+    h.rows = [row("ig", { type: "instagram_handle", identifier: "@kerala", displayName: "Kerala Kitchens", readable: false })];
+    await mount();
+    const rowEl = container.querySelector("#source-ig")!;
+    expect(rowEl.textContent).toContain("Not read yet");
+    expect(rowEl.textContent).toContain("Peakhour can't read Instagram accounts yet");
+    expect(rowEl.textContent).not.toContain("Working");
+    expect(rowEl.textContent).not.toMatch(/read \d|ago/);
+  });
+
+  it("★a suggestion asks why before it turns down, and saves the answer", async () => {
+    h.rows = [row("a"), row("s1", { status: "suggested", displayName: "Slow Cooking South", suggestedReason: "Recipes that use whole spices.", trustScore: 0.6 })];
+    await mount();
+    expect(container.querySelector("[aria-labelledby=needs-you-title]")!.textContent).toContain("Fair match");
+    await press("No thanks to Slow Cooking South");
+    expect(text()).toContain("Why not “Slow Cooking South”?");
+    await press("A competitor");
+    await press("Turn it down");
+    expect(h.patch).toHaveBeenCalledWith("s1", { status: "rejected", rejectionReason: "A competitor" });
+  });
+
+  it("Add it adds a suggestion", async () => {
+    h.rows = [row("s1", { status: "suggested", displayName: "Indian Spice Buyers' Blog" })];
+    await mount();
+    await press("Add Indian Spice Buyers' Blog");
+    expect(h.patch).toHaveBeenCalledWith("s1", { status: "active" });
+  });
+
+  it("★a turned-down source can be brought back, and shows what the person said", async () => {
+    h.rows = [row("a"), row("r1", { status: "rejected", displayName: "Old blog", rejectionReason: "Not about my trade" })];
+    await mount();
+    await press("Turned down");
+    expect(text()).toContain("You said: Not about my trade");
+    await press("Bring Old blog back");
+    expect(h.patch).toHaveBeenCalledWith("r1", { status: "active" });
+  });
+
+  it("search that matches nothing says so and how to clear it", async () => {
+    h.rows = [row("a"), row("b")];
+    await mount();
+    const input = container.querySelector("input[type=search]") as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")!.set!.call(input, "zzz");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(text()).toContain("No source in use has that name. Clear the search to see all 2.");
+  });
+
+  it("★a viewer sees the sources and the sentence, with no buttons that change anything and no add box", async () => {
+    h.canEdit = false;
+    h.rows = [row("a"), stopped];
+    await mount();
+    expect(text()).toContain("You can see sources, not change them. Ask an editor, admin or owner.");
+    expect(button("Pause Source a")).toBeUndefined();
+    expect(button("Use the new address for Coorg Growers' Journal")).toBeUndefined();
+    expect(container.querySelector("#add-source-text")).toBeNull();
+    expect(text()).toContain("Source a");
+  });
+
+  it("Edit opens the editor under the row; the address is read-only", async () => {
+    h.rows = [row("a", { displayName: "Spice Trade Weekly" })];
+    await mount();
+    await press("Edit Spice Trade Weekly");
+    const form = container.querySelector("form[aria-label='Edit Spice Trade Weekly']")!;
+    expect(form).not.toBeNull();
+    expect((form.querySelector("input[readonly]") as HTMLInputElement).value).toBe("https://a.example/");
+    expect(form.textContent).toContain("To change the address, add the new one and pause this one.");
+    expect(form.textContent).toContain("80 out of 100");
+    expect((form.querySelector("button[type=submit]") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("★?source= opens the list the source is in, marks it and scrolls to it", async () => {
+    h.source = "p1";
+    h.rows = [row("a"), row("p1", { status: "inactive", inactiveReason: "user", displayName: "Paused one" })];
+    await mount();
+    await act(async () => {});
+    expect(container.querySelector("#source-p1")?.getAttribute("data-highlighted")).toBe("true");
+    expect(scroll).toHaveBeenCalled();
+    expect(container.querySelector("#source-a")).toBeNull();
+  });
+
+  it("the usage card shows the busiest sources and the 30-day figure", async () => {
+    h.rows = [row("a", { usageCount: 9, displayName: "Spice Trade Weekly" }), row("b", { usageCount: 5 })];
+    await mount();
+    await vi.waitFor(() => expect(container.querySelector("[aria-labelledby=used-most-title]")?.textContent).toContain("14 were in the last 30 days"));
+    const card = container.querySelector("[aria-labelledby=used-most-title]")!;
+    expect(card.textContent).toContain("Spice Trade Weekly");
+    expect(card.textContent).toContain("Times used since you added them, 14 in all. 14 were in the last 30 days.");
+  });
+
+  it("★paste links and Peakhour works out each one, warns about a kind it cannot read yet, and adds them all free", async () => {
+    h.rows = [row("a")];
+    await mount();
+    const box = container.querySelector("#add-source-text") as HTMLTextAreaElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(box), "value")!.set!.call(box, "thespicepost.example/feed\n@keralakitchens\nnot a link");
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const list = container.querySelector("ul[aria-label='Sources ready to add']")!;
+    expect(list.textContent).toContain("News feed · every day");
+    expect(list.textContent).toContain("Instagram · Peakhour can't read these yet");
+    expect(text()).toContain("“not a link” isn't a link or an account name, so it will be skipped.");
+    expect(button("Add 2 sources· free")).toBeTruthy();
+    await press("Add 2 sources· free");
+    expect(h.create.mock.calls.map((c) => (c as unknown[])[0])).toEqual([
+      { type: "rss", identifier: "https://thespicepost.example/feed", displayName: "thespicepost.example", fetchFrequency: "daily" },
+      { type: "instagram_handle", identifier: "@keralakitchens", displayName: "@keralakitchens", fetchFrequency: "daily" },
+    ]);
+    expect(text()).toContain("2 added");
+  });
+
+  it("★a row that fails is named and can be tried again on its own", async () => {
+    h.rows = [row("a")];
+    h.create.mockImplementationOnce(async () => ({ _id: "1" })).mockImplementationOnce(async () => {
+      throw new Error("down");
+    });
+    await mount();
+    const box = container.querySelector("#add-source-text") as HTMLTextAreaElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(box), "value")!.set!.call(box, "a.example\nb.example/old");
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await press("Add 2 sources· free");
+    expect(text()).toContain("1 added, 1 failed:");
+    expect(text()).toContain("https://b.example/old could not be added.");
+    await press("Try that one again");
+    expect(h.create).toHaveBeenCalledTimes(3);
+    expect((h.create.mock.calls[2] as unknown[])[0]).toMatchObject({ identifier: "https://b.example/old" });
   });
 });
