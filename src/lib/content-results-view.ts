@@ -78,3 +78,32 @@ export function followerTile(s: FollowerSeries | undefined, platformName: string
   if (!s || s.latest === null) return { na: `Not available yet: ${platformName}'s follower count has not been read yet` };
   return { value: s.latest, change: s.change };
 }
+
+/** Why a figure has no number in a channel's row of the table: said in the cell, never as a 0. */
+export const NOT_COUNTED = "Not counted";
+
+export type ChannelCell = { kind: "number"; value: number } | { kind: "money"; sales: SalesCredit } | { kind: "none"; text: string } | { kind: "loading" } | { kind: "error" };
+
+/**
+ * One channel's Leads cell. A real 0 is said once the api counts leads for that app; an app that does not count them (a newsletter, TikTok, Threads) is "Not counted"; a read that failed
+ * is an error, not a 0.
+ */
+export function leadsCell(r: Pick<ContentResults, "leads"> | undefined, failed: boolean, channel: string): ChannelCell {
+  if (failed) return { kind: "error" };
+  if (!r) return { kind: "loading" };
+  const by = r.leads?.byChannel;
+  if (!r.leads || !by || !(channel in by)) return { kind: "none", text: NOT_COUNTED };
+  return { kind: "number", value: by[channel]! };
+}
+
+/**
+ * One channel's Sales cell: the orders credited to that channel's posts. A channel with none is a real 0 once any order has ever been credited to a post; before that the page
+ * says "None yet" (the Sales tile says why), not a 0 it could not know.
+ */
+export function salesCell(r: Pick<ContentResults, "sales" | "salesByChannel"> | undefined, failed: boolean, channel: string): ChannelCell {
+  if (failed) return { kind: "error" };
+  if (!r) return { kind: "loading" };
+  const mine = r.salesByChannel[channel];
+  if (mine) return { kind: "money", sales: mine };
+  return r.sales ? { kind: "number", value: 0 } : { kind: "none", text: "None yet" };
+}
