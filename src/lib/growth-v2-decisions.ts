@@ -56,8 +56,8 @@ export const DECISIONS_TABS: Array<{ id: DecisionsTab; label: string }> = [
 export const DECISIONS_TAB_QUEUE: Record<DecisionsTab, DecisionQueue> = { waiting: "waiting", approved: "approved", not_now: "not_now", by_peakhour: "by_peakhour", blocked: "blocked" };
 
 /**
- * The tab a decision sits in, the api's split (`tabFilter`): proposed is Waiting on you; approved, and applied / failed / reverted after a person answered, is
- * Approved; held and rejected is Not now; what Peakhour did or closed alone (applied with nobody's answer, expired, superseded) is Done by Peakhour.
+ * The tab a decision sits in, the api's split (`tabFilter`): proposed is Waiting on you; approved, applied, failed or reverted after a person answered (`decidedBy`) is
+ * Approved; held and rejected is Not now; what Peakhour did or closed alone (anything with nobody's answer, expired, superseded) is Done by Peakhour.
  * Every decision is in exactly one tab.
  */
 export function decisionTab(d: Pick<DecisionView, "status" | "decidedBy">): Exclude<DecisionsTab, "blocked"> {
@@ -65,14 +65,14 @@ export function decisionTab(d: Pick<DecisionView, "status" | "decidedBy">): Excl
     case "proposed":
       return "waiting";
     case "approved":
-      return "approved";
-    case "held":
-    case "rejected":
-      return "not_now";
     case "applied":
     case "failed":
     case "reverted":
+      // approved with no person's answer on it (claimed by the engine, a tripwire reversal) is Peakhour's own
       return d.decidedBy ? "approved" : "by_peakhour";
+    case "held":
+    case "rejected":
+      return "not_now";
     case "expired":
     case "superseded":
       return "by_peakhour";

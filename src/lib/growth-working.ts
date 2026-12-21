@@ -12,7 +12,10 @@ type Pattern = LearningResponse["creativePatterns"][number];
 
 /** The Channel cell of a test: the apps behind its channel, or a dash for a row that is not a test of two versions. */
 export function testChannel(e: Pick<Experiment, "test">): string {
-  return e.test ? PLATFORM_APPS[e.test.channel].label : "–";
+  const t = e.test;
+  if (!t) return "–";
+  // One channel when both versions ran on it; across channels, each version's own, so the cell never names a channel a version was not on.
+  return PLATFORM_APPS[t.channel ?? t.a.channel].label + (t.channel ? "" : ` and ${PLATFORM_APPS[t.b.channel].label}`);
 }
 
 /**

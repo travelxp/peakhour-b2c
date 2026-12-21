@@ -479,7 +479,8 @@ export interface DecisionsResponse {
   blocks: GuardrailBlockView[];
   /** Changes waiting for Peakhour Summit; on the first page of `open` only. */
   waiting: WaitingReviewView[];
-  counts: Record<DecisionQueue, number>;
+  /** `open`, `done` and `blocked` always; the four tab counts only when a tab queue was read. */
+  counts: Record<"open" | "done" | "blocked", number> & Partial<Record<"waiting" | "approved" | "not_now" | "by_peakhour", number>>;
   /** Pass it back as `cursor` for the next page; absent on the last. */
   nextCursor?: string;
 }
@@ -594,11 +595,12 @@ export interface LearningResponse {
     note?: string;
     /** A test of two versions, once it was called: `a` is the version that won, `b` the one it beat. Absent on a holdout and on a bet that is not a test. */
     test?: {
-      channel: AdPlatform;
+      /** Set only when both versions ran on the same channel; a test across channels gives each version its own `channel`. */
+      channel?: AdPlatform;
       days: number;
       measure: "results" | "clicks";
-      a: { label: string; results: number; clicks: number };
-      b: { label: string; results: number; clicks: number };
+      a: { label: string; channel: AdPlatform; results: number; clicks: number };
+      b: { label: string; channel: AdPlatform; results: number; clicks: number };
     };
   }>;
   /**
@@ -1152,7 +1154,8 @@ export function useGrowthV2DecisionCounts() {
   return useQuery<V2Result<DecisionsResponse["counts"]>>({
     queryKey: key(business?._id, "decision-counts"),
     queryFn: async () => {
-      const r = await loadOrPreview(() => growthV2Api.decisions("open", { limit: 1 }), async () => (await fixtures()).previewDecisions("open"));
+      // `not_now` is the cheapest of the four tab queues (no changes waiting for review ride it), and a tab queue is the one that carries every tab's count.
+      const r = await loadOrPreview(() => growthV2Api.decisions("not_now", { limit: 1 }), async () => (await fixtures()).previewDecisions("not_now"));
       return { data: r.data.counts, preview: r.preview, ...(r.row !== undefined ? { row: r.row } : {}) };
     },
     enabled: !!business?._id,

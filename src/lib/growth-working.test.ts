@@ -26,7 +26,7 @@ const home = (over: Record<string, unknown> = {}): HomeResponse =>
     ...over,
   }) as unknown as HomeResponse;
 
-const arm = (label: string, results: number, clicks = 900) => ({ label, results, clicks });
+const arm = (label: string, results: number, clicks = 900, channel = "meta") => ({ label, channel, results, clicks });
 const experiments = (): LearningResponse["experiments"] =>
   [
     { id: "e1", title: "Hamper video vs photo carousel", status: "ended", verdict: "winner", lift: { absent: "judged_by_its_tripwire_not_by_lift" }, kind: "council_bet", test: { channel: "meta", days: 14, measure: "results", a: arm("Video", 38), b: arm("Photo, carousel", 21) } },
@@ -65,6 +65,10 @@ describe("the Tests columns: Channel, Version A, Version B", () => {
     expect(testChannel(t!)).toBe("Instagram and Facebook");
     expect(testVersion(t!, "a", unit)).toEqual({ name: "Video", figure: "38 orders", won: true });
     expect(testVersion(t!, "b", unit)).toEqual({ name: "Photo, carousel", figure: "21 orders", won: false });
+  });
+  it("★a test across two channels names both, never a single one", () => {
+    const e = { test: { days: 9, measure: "results", a: arm("Video", 5, 1, "meta"), b: arm("Search", 4, 1, "google_ads") } } as never;
+    expect(testChannel(e)).toBe("Instagram and Facebook and Google");
   });
   it("a test read on clicks says clicks, and one result is singular", () => {
     const e = { test: { channel: "google_ads", days: 9, measure: "clicks", a: arm("With", 1, 1), b: arm("Without", 1, 40) } } as never;

@@ -262,6 +262,7 @@ describe("the four tabs (GROWTHW): each decision is in exactly one", () => {
   const cases: Array<[DecisionStatus, boolean, string]> = [
     ["proposed", false, "waiting"],
     ["approved", true, "approved"],
+    ["approved", false, "by_peakhour"],
     ["applied", true, "approved"],
     ["failed", true, "approved"],
     ["reverted", true, "approved"],

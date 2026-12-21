@@ -78,7 +78,7 @@ function serve() {
     if (path.includes("/rules")) throw new ApiError("NOT_FOUND", "no rules", 404);
     const q = (/status=(\w+)/.exec(path)?.[1] ?? "open") as DecisionQueue;
     // The four tabs read their own queues; these specs plan the older two-way split, so Waiting on you is the open route and Done by Peakhour the done one.
-    const r = routes[q] ?? routes[q === "waiting" ? "open" : q === "by_peakhour" ? "done" : q];
+    const r = routes[q] ?? routes[q === "waiting" || q === "not_now" ? "open" : q === "by_peakhour" ? "done" : q];
     if (r instanceof Error) throw r;
     if (!r) throw new Error(`unplanned GET ${path}`);
     return r;
@@ -142,7 +142,7 @@ describe("live data", () => {
     expect(text()).toContain("Waiting on you2");
     expect(text()).toContain("Done by Peakhour1");
     expect(text()).toContain("Blocked1");
-    expect(h.get.mock.calls.some((c) => c[0].includes("status=open"))).toBe(true);
+    expect(h.get.mock.calls.some((c) => c[0].includes("status=waiting"))).toBe(true);
   });
 
   it("★a preview is shown only on 501 NOT_BUILT: a 500 and a 403 are errors, not sample data", async () => {
@@ -303,7 +303,7 @@ describe("answering", () => {
     // Said as a toast too: the card may be gone by the time the queues are read again.
     expect(h.toast).toHaveBeenCalledWith(expect.stringContaining(sentence));
     // The queues are read again: a refused approve can have sent the decision back to held.
-    const opens = h.get.mock.calls.filter((c) => c[0].includes("status=open")).length;
+    const opens = h.get.mock.calls.filter((c) => c[0].includes("status=waiting")).length;
     expect(opens).toBeGreaterThanOrEqual(2);
   });
 
