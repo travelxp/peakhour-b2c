@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Upload } from "lucide-react";
@@ -9,11 +10,9 @@ import { Button } from "@/components/ui/button";
 import { PriceButton } from "@/components/console/price-button";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { TabsStrip } from "@/components/console/tabs-strip";
-import { BrandKitTab } from "@/components/brand-kit/brand-kit-tab";
+import { LoadingState } from "@/components/console";
 import { CleanupConfirm, CleanupView, useCleanup } from "@/components/drive/cleanup-view";
 import { FilesView, NewCollectionButton } from "@/components/drive/files-view";
-import { StorageView } from "@/components/drive/storage-view";
-import { TrashView } from "@/components/drive/trash-view";
 import { getDriveSummary } from "@/lib/api/media";
 import { askReadWebsite, useReadWebsiteReady } from "@/lib/drive/brand-events";
 import { invalidateDrive } from "@/lib/drive/invalidate";
@@ -34,6 +33,12 @@ import { cn } from "@/lib/utils";
  * (Read through useSearchParams, not the hash: the hash is not there on the first render.)
  */
 
+
+// Each tab other than Files is loaded when it is opened: the Drive page's first load carries only what Files needs.
+const tabLoading = (label: string) => function TabLoading() { return <LoadingState shape="split" label={label} />; };
+const BrandKitTab = dynamic(() => import("@/components/brand-kit/brand-kit-tab").then((m) => m.BrandKitTab), { loading: tabLoading("Loading your Brand Kit…") });
+const StorageView = dynamic(() => import("@/components/drive/storage-view").then((m) => m.StorageView), { loading: tabLoading("Loading your storage…") });
+const TrashView = dynamic(() => import("@/components/drive/trash-view").then((m) => m.TrashView), { loading: tabLoading("Loading Trash…") });
 
 /** True when a drag carries files (not text or a link dragged around the page). */
 const carriesFiles = (e: DragEvent) => !!e.dataTransfer && [...e.dataTransfer.types].includes("Files");
