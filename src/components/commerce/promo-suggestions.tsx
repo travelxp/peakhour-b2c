@@ -186,7 +186,8 @@ function HeadlineCard({ item, d, blocked, onOpenComposer, onScheduled }: { item:
       toast.error(`${refusalSentence(e, "We could not write that message.")} You were not charged. Nothing was sent.`);
       return;
     }
-    const when = suggestedFuture ? item.suggestedAt : null;
+    // the time the api worked out NOW (a suggestion a few days old never comes back as a time in the past)
+    const when = new Date(used.suggestedAt).getTime() > Date.now() ? used.suggestedAt : null;
     const draft: BroadcastDraft = {
       name: used.name,
       templateName: used.templateName,
