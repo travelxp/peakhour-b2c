@@ -22,7 +22,19 @@ export interface BadLine {
   line: string;
 }
 
-const DOMAIN = /^[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?(\/\S*)?$/i;
+const LABEL = /^[a-z0-9-]+$/i;
+
+/** "host.tld", "host.tld:8080" or "host.tld/path": checked label by label, with no nested repetition for a pattern to backtrack on. */
+function isBareDomain(line: string): boolean {
+  if (/\s/.test(line)) return false;
+  const slash = line.indexOf("/");
+  const authority = slash < 0 ? line : line.slice(0, slash);
+  const colon = authority.indexOf(":");
+  const host = colon < 0 ? authority : authority.slice(0, colon);
+  if (colon >= 0 && !/^\d{1,5}$/.test(authority.slice(colon + 1))) return false;
+  const labels = host.split(".");
+  return labels.length >= 2 && labels.every((l) => LABEL.test(l));
+}
 const HANDLE = /^@[A-Za-z0-9_.]{1,60}$/;
 
 /** No real link or name is longer; a longer line is refused before any pattern runs on it (pasted text is untrusted input). */
@@ -44,7 +56,7 @@ export function cleanLine(raw: string): string | null {
       return null;
     }
   }
-  if (DOMAIN.test(line)) return `https://${line}`;
+  if (isBareDomain(line)) return `https://${line}`;
   return null;
 }
 
