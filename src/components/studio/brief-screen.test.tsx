@@ -18,6 +18,8 @@ let quoteNotReleased = false;
 let quoteValue: Props | undefined;
 let pressError: unknown;
 let images: Props = {};
+let referenceCap = "on";
+let availLoading = false;
 
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(searchStr),
@@ -57,7 +59,7 @@ vi.mock("@/components/studio/brief-view", () => ({
 }));
 vi.mock("@/hooks/use-studio", () => ({
   usePostIdeas: () => ({ data: undefined, errorUpdatedAt: 0 }),
-  useStudioAvailability: () => ({ loading: false, capabilities: { previews: "on", textAds: "on" } }),
+  useStudioAvailability: () => ({ loading: availLoading, capabilities: { previews: "on", textAds: "on", reference: referenceCap } }),
   useStudioPrefs: () => ({ proTools: false }),
 }));
 vi.mock("@/hooks/use-studio-flow", () => ({
@@ -94,6 +96,8 @@ beforeEach(() => {
   last = {};
   pickerProps = {};
   drive = {};
+  referenceCap = "on";
+  availLoading = false;
   searchStr = "";
   savedCreative = undefined;
   memoryData = undefined;
@@ -303,6 +307,19 @@ describe("products and the picker", () => {
     expect(seen.at(-1)).toEqual(["p1", "p2"]);
     await act(async () => last.onRemoveProduct("p1"));
     expect(seen.at(-1)).toEqual(["p2"]);
+  });
+});
+
+describe("MAKE3: the reference picker follows capabilities.reference", () => {
+  it("on: the view is told so; off: coming soon; while the answer is still being read: unknown (never 'off')", async () => {
+    await render({ scratchFields: true });
+    expect(last.scratch.referenceState).toBe("on");
+    referenceCap = "coming_soon";
+    await render({ scratchFields: true });
+    expect(last.scratch.referenceState).toBe("coming_soon");
+    availLoading = true;
+    await render({ scratchFields: true });
+    expect(last.scratch.referenceState).toBe("unknown");
   });
 });
 

@@ -42,6 +42,8 @@ export interface BriefScratch {
   onClearReference: () => void;
   /** The api's plain words when it would not take the reference (a type, a size, or no model that takes a picture is on yet). The reference is left off the plan. */
   referenceNote?: string | null;
+  /** `capabilities.reference` from the api. The Drive picker is offered only while it is on; while it is off the screen says so, while it is still being read it says nothing yet. */
+  referenceState: "on" | "coming_soon" | "unknown";
 }
 
 export interface BriefViewProps {
@@ -150,15 +152,15 @@ function ScratchFields({ uid, s }: { uid: string; s: BriefScratch }) {
               {s.reference.url ? <MediaImage src={s.reference.url} alt="" width={56} height={56} className="size-full object-cover" /> : <ImageOff aria-hidden="true" className="size-5 text-muted-foreground" />}
             </span>
             <span className="min-w-0 flex-1 truncate text-sm">{s.reference.name ?? "Your reference photo"}</span>
-            {s.pickReference(C.referenceChange)}
+            {s.referenceState === "on" && s.pickReference(C.referenceChange)}
             <Button type="button" variant="ghost" size="sm" className="h-11 sm:h-8" onClick={s.onClearReference}>
               {C.referenceRemove}
             </Button>
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-3">
-            {s.pickReference(C.referenceChoose)}
-            <span className="text-sm text-muted-foreground">{C.referenceNone}</span>
+            {s.referenceState === "on" ? s.pickReference(C.referenceChoose) : null}
+            {s.referenceState !== "unknown" && <span className="text-sm text-muted-foreground">{s.referenceState === "on" ? C.referenceNone : C.referenceSoon}</span>}
           </div>
         )}
         {s.referenceNote && (

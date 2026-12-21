@@ -579,6 +579,7 @@ export function BriefScreen({
                   setForm((f) => ({ ...f, reference: null }));
                 },
                 referenceNote,
+                referenceState: availability.loading ? "unknown" : availability.capabilities.reference === "on" ? "on" : "coming_soon",
                 pickReference: (label) => (
                   <DrivePicker
                     destination={{ kind: "page", use: "photo" }}

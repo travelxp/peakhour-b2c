@@ -426,7 +426,21 @@ describe("the product picker (S4)", () => {
 });
 
 describe("MAKE3: start from scratch fields", () => {
-  const scratch = (over: Partial<NonNullable<BriefViewProps["scratch"]>> = {}) => ({ use: null, onUse: noop, reference: null, pickReference: (label: string) => <button data-pick>{label}</button>, onClearReference: noop, ...over });
+  const scratch = (over: Partial<NonNullable<BriefViewProps["scratch"]>> = {}) => ({ use: null, onUse: noop, reference: null, pickReference: (label: string) => <button data-pick>{label}</button>, onClearReference: noop, referenceState: "on" as const, ...over });
+  it("the picker is offered only while the reference capability is on; off says so; unknown says nothing yet", () => {
+    const off = render({ products: [], scratch: scratch({ referenceState: "coming_soon" }) });
+    expect(off).not.toContain("data-pick");
+    expect(off).toContain("Using a reference photo isn&#x27;t available yet");
+    const unknown = render({ products: [], scratch: scratch({ referenceState: "unknown" }) });
+    expect(unknown).not.toContain("data-pick");
+    expect(unknown).not.toContain("isn&#x27;t available yet");
+    expect(unknown).not.toContain("No reference chosen.");
+    // a plan that already holds one can still take it away, but not change it while the capability is off
+    const held = render({ products: [], scratch: scratch({ referenceState: "coming_soon", reference: { name: "Rasam.jpg" } }) });
+    expect(held).toContain("Rasam.jpg");
+    expect(held).not.toContain("data-pick");
+    expect(held).toContain("Remove");
+  });
   it("a picture with no product and the scratch prop offers 'Where will you use it?' (three choices) and 'Add a reference'", () => {
     const html = render({ products: [], scratch: scratch() });
     expect(html).toContain("Where will you use it?");
@@ -474,7 +488,7 @@ describe("MAKE3: Also using", () => {
 });
 
 describe("MAKE3: the reference note", () => {
-  const scratch = (over: Partial<NonNullable<BriefViewProps["scratch"]>> = {}) => ({ use: null, onUse: noop, reference: null, pickReference: (label: string) => <button data-pick>{label}</button>, onClearReference: noop, ...over });
+  const scratch = (over: Partial<NonNullable<BriefViewProps["scratch"]>> = {}) => ({ use: null, onUse: noop, reference: null, pickReference: (label: string) => <button data-pick>{label}</button>, onClearReference: noop, referenceState: "on" as const, ...over });
   it("shows the api's plain words beside the picker, and nothing without a note", () => {
     const html = render({ products: [], scratch: scratch({ referenceNote: "That reference photo is too big to use. Choose a smaller one." }) });
     expect(html).toContain("That reference photo is too big to use.");

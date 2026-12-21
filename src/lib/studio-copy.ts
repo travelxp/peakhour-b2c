@@ -293,6 +293,7 @@ export const STUDIO_COPY = {
       },
       referenceLabel: "Add a reference",
       referenceOptional: "Optional",
+      referenceSoon: "Using a reference photo isn't available yet. Describe the look in words for now.",
       referenceHint: "Studio keeps the look of the reference, not the label text.",
       referenceChoose: "Choose a photo from Drive",
       referenceChange: "Change reference",

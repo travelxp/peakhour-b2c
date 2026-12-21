@@ -81,7 +81,7 @@ export interface UndismissResponse {
 
 // ── Availability (NEW, read defensively) ─────────────────────
 
-export const STUDIO_CAPABILITIES = ["previews", "final", "extend", "wordOptions", "aiIdeas", "video", "textAds"] as const;
+export const STUDIO_CAPABILITIES = ["previews", "final", "extend", "wordOptions", "aiIdeas", "video", "textAds", "reference"] as const;
 export type StudioCapability = (typeof STUDIO_CAPABILITIES)[number];
 export type CapabilityState = "on" | "coming_soon";
 
