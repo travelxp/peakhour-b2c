@@ -6,7 +6,7 @@ import { useAuth } from "@/providers/auth-provider";
 import { useActiveStore } from "@/providers/active-store-provider";
 import { ACTIONS_KEY } from "@/hooks/use-commerce-actions";
 import type { ComposeAnswer, ComposeApproved, ComposeBlockers, ComposeRefineInput } from "@/lib/api/commerce-offers-compose";
-import { offerPaths, type AddCodeInput, type ApproveOfferInput, type CampaignIdeasAnswer, type OffersData } from "@/lib/api/commerce-offers";
+import { offerPaths, type AddCodeInput, type ApproveOfferInput, type CampaignIdeasAnswer, type IdeaCheck, type OffersData } from "@/lib/api/commerce-offers";
 
 /**
  * Commerce > Offers (GET /v1/commerce/offers and its writes). ★EVERY KEY NAMES THE ORG, THE BUSINESS AND THE STORE: a single-store business sends no
@@ -38,6 +38,23 @@ export function useOffers() {
   });
 }
 
+/**
+ * A waiting idea's check: the money at a depth and the store's other discounts. A read, free; `depth` is the one being tried (undefined: the idea's own). The key names the org, the business and the store, so
+ * a switch never shows another business's answer; every write refreshes it (it sits under the offers key).
+ */
+export function useOfferIdeaCheck(id: string, depth: number | undefined) {
+  const store = useActiveStore();
+  const { isAuthenticated, org, business } = useAuth();
+  return useQuery<IdeaCheck>({
+    queryKey: [OFFERS_KEY, org?._id ?? null, business?._id ?? null, store.merchantId ?? null, "idea-check", id, depth ?? null],
+    queryFn: () => api.get<IdeaCheck>(store.path(offerPaths.check(id, depth))),
+    enabled: isAuthenticated && !!org?._id && !!business?._id,
+    staleTime: 60_000,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+}
+
 /** What every write refreshes: the offers, the commerce queue and its counts, and the actions ledger. Awaited, so a write settles after the page is fresh. */
 function useRefreshAfterWrite() {
   const qc = useQueryClient();
@@ -58,8 +75,8 @@ export function useApproveOffer() {
   const store = useActiveStore();
   const refresh = useRefreshAfterWrite();
   return useMutation<unknown, Error, ApproveOfferInput>({
-    mutationFn: ({ id, reach, codeChannels }) =>
-      api.post(store.path(offerPaths.approve(id)), reach === "code" ? { reach, codeChannels } : { reach }),
+    mutationFn: ({ id, reach, codeChannels, editedDiscount }) =>
+      api.post(store.path(offerPaths.approve(id)), { reach, ...(reach === "code" ? { codeChannels } : {}), ...(editedDiscount !== undefined ? { editedDiscount } : {}) }),
     onSettled: refresh,
   });
 }

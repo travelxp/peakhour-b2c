@@ -8,10 +8,16 @@ const h = vi.hoisted(() => ({
   access: { known: true, canDecide: true, canAct: true },
   approve: { mutate: vi.fn(), isPending: false },
   dismiss: { mutate: vi.fn(), isPending: false, variables: undefined },
+  check: { data: undefined as unknown, isPending: false, isError: false, isFetching: false, refetch: vi.fn() },
+  checkArgs: [] as unknown[][],
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock("@/hooks/use-can-decide-prices", () => ({ useCommerceAccess: () => h.access }));
-vi.mock("@/hooks/use-commerce-offers", () => ({ useApproveOffer: () => h.approve, useDismissOfferIdea: () => h.dismiss }));
+vi.mock("@/hooks/use-commerce-offers", () => ({
+  useApproveOffer: () => h.approve,
+  useDismissOfferIdea: () => h.dismiss,
+  useOfferIdeaCheck: (...a: unknown[]) => { h.checkArgs.push(a); return h.check; },
+}));
 vi.mock("@/providers/active-store-provider", () => ({ useActiveStore: () => ({ store: { shopDomain: "shop.example" }, path: (p: string) => p }) }));
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatNumber: (n: number) => String(n), formatRelativeTime: () => "yesterday", formatDateTime: () => "8 Dec" }) }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(), useRouter: () => ({ replace: vi.fn() }), usePathname: () => "/dashboard/commerce/offers" }));
@@ -21,7 +27,8 @@ const { WaitingIdeas, NO_IDEAS_TITLE, ideaFacts } = await import("./offers-ideas
 
 const idea = (o: Partial<WaitingOfferIdea> = {}): WaitingOfferIdea => ({
   id: "r1", title: "15% off pepper", subtitle: null, archetype: "bundle", depthPercent: 15, durationHours: 168, reason: "Selling slowly", criticLine: null, withdrawn: null,
-  productCount: 1, canCode: true, peaksCharged: 10, peaksUnits: 1, createdAt: "2026-12-08T06:10:00Z", ...o,
+  productCount: 1, canCode: true, peaksCharged: 10, peaksUnits: 1, createdAt: "2026-12-08T06:10:00Z",
+  plan: { currency: "INR", price: { fullMinor: 42000, offerMinor: 35700 }, margin: { leftPct: 36, floorPct: 35 }, spendLimitMinor: 600000, maxDepthPercent: 20, beforePaymentFees: false }, ...o,
 });
 
 let container: HTMLDivElement;
@@ -34,6 +41,8 @@ beforeEach(() => {
   h.access = { known: true, canDecide: true, canAct: true };
   h.approve = { mutate: vi.fn(), isPending: false };
   h.dismiss = { mutate: vi.fn(), isPending: false, variables: undefined };
+  h.check = { data: undefined, isPending: true, isError: false, isFetching: false, refetch: vi.fn() };
+  h.checkArgs = [];
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -107,5 +116,106 @@ describe("waiting offer ideas", () => {
   it("facts leave out what is not known", () => {
     expect(ideaFacts({ depthPercent: null, durationHours: null, productCount: 0 })).toBe("Discount not set");
     expect(ideaFacts({ depthPercent: 10, durationHours: 24, productCount: 2 })).toBe("10% off for 1 day on 2 products");
+  });
+
+  it("does not call an idea free to look at: the detail shows the margin and the spend limit from the idea's plan", () => {
+    show([idea()]);
+    expect(container.textContent).toContain("Margin after the discount 36%, above your 35% floor");
+    expect(container.textContent).toContain("discounts stop at");
+    expect(container.textContent).toContain("→");
+  });
+});
+
+describe("the detail checks the discount against the store", () => {
+  const checkOf = (over: Record<string, unknown> = {}) => ({ depthPercent: 15, money: { currency: "INR", priceMinor: 42000, offerPriceMinor: 35700, marginPct: 36.2, floorPct: 35, belowFloor: false }, spendLimitMinor: 600000, conflicts: { state: "checked", items: [], more: 0 }, blocked: null, ...over });
+  const ready = (data: unknown) => { h.check = { ...h.check, data, isPending: false }; };
+
+  it("says No clash when nothing in the store covers the product", () => {
+    ready(checkOf());
+    show([idea()]);
+    expect(container.textContent).toContain("Other discounts");
+    expect(container.textContent).toContain("No clash");
+    expect(container.textContent).toContain("Approve would wait until you stop one");
+  });
+
+  it("names a discount that overlaps and says Shopify applies the better one", () => {
+    ready(checkOf({ conflicts: { state: "checked", items: [{ title: "Winter sale", method: "automatic", combines: false }], more: 0 } }));
+    show([idea()]);
+    expect(container.textContent).toContain("Winter sale");
+    expect(container.textContent).toContain("Shopify applies the better of the two");
+    expect(btn("Approve")!.disabled).toBe(false);
+  });
+
+  it("a clash holds Approve back and says why", () => {
+    ready(checkOf({ blocked: 'Your Shopify discount "Spring offer" combines with this offer, so shoppers would get about 35% off together. That leaves about 9% margin, under your 15% minimum. Nothing was saved.' }));
+    show([idea()]);
+    expect(container.textContent).toContain("Clash");
+    expect(container.textContent).toContain("Spring offer");
+    expect(container.textContent).toContain("Approve waits until you stop one of them");
+    expect(container.textContent).not.toContain("Nothing was saved");
+    expect(btn("Approve")!.disabled).toBe(true);
+  });
+
+  it("a margin under the floor at the discount holds Approve back", () => {
+    ready(checkOf({ money: { currency: "INR", priceMinor: 42000, offerPriceMinor: 35700, marginPct: 12, floorPct: 15, belowFloor: true } }));
+    show([idea()]);
+    expect(container.textContent).toContain("under your 15% floor. Approve would refuse it");
+    expect(btn("Approve")!.disabled).toBe(true);
+  });
+
+  it("a check that could not be read is not 'no clash': it says so and offers another try", () => {
+    h.check = { ...h.check, data: undefined, isPending: false, isError: true };
+    show([idea()]);
+    expect(container.textContent).toContain("could not check your store's discounts");
+    expect(container.textContent).not.toContain("No clash");
+    act(() => btn("Check again")!.click());
+    expect(h.check.refetch).toHaveBeenCalled();
+  });
+
+  it("Change the discount: the new percentage is checked, then approved as an edit", () => {
+    ready(checkOf());
+    show([idea()]);
+    act(() => btn("Change the discount")!.click());
+    const input = container.querySelector("input#depth-r1") as HTMLInputElement;
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    act(() => { set.call(input, "10"); input.dispatchEvent(new Event("input", { bubbles: true })); });
+    act(() => btn("Check this discount")!.click());
+    expect(h.checkArgs.at(-1)).toEqual(["r1", 10]);
+    expect(container.textContent).toContain("You changed the discount from 15% to 10%");
+    act(() => btn("Approve")!.click());
+    act(() => btn("Start offer")!.click());
+    expect(h.approve.mutate.mock.calls[0]![0]).toEqual({ id: "r1", reach: "automatic", codeChannels: undefined, editedDiscount: 10 });
+  });
+
+  it("only a whole number from 1 to 50 can be tried", () => {
+    ready(checkOf());
+    show([idea()]);
+    act(() => btn("Change the discount")!.click());
+    const input = container.querySelector("input#depth-r1") as HTMLInputElement;
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    for (const bad of ["0", "51", "12.5", "abc", ""]) {
+      act(() => { set.call(input, bad); input.dispatchEvent(new Event("input", { bubbles: true })); });
+      expect(btn("Check this discount")!.disabled).toBe(true);
+    }
+  });
+
+  it("going back to the idea's own discount sends no edit", () => {
+    ready(checkOf());
+    show([idea()]);
+    act(() => btn("Change the discount")!.click());
+    const input = container.querySelector("input#depth-r1") as HTMLInputElement;
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    act(() => { set.call(input, "10"); input.dispatchEvent(new Event("input", { bubbles: true })); });
+    act(() => btn("Check this discount")!.click());
+    act(() => btn("Go back to 15%")!.click());
+    act(() => btn("Approve")!.click());
+    act(() => btn("Start offer")!.click());
+    expect(h.approve.mutate.mock.calls[0]![0]).not.toHaveProperty("editedDiscount");
+  });
+
+  it("a viewer cannot change the discount", () => {
+    h.access = { known: true, canDecide: false, canAct: false };
+    show([idea()], "on", false);
+    expect(btn("Change the discount")!.disabled).toBe(true);
   });
 });

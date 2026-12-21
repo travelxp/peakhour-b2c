@@ -85,6 +85,8 @@ function PromosBody() {
   const list = useBroadcasts();
   const [composing, setComposing] = useUrlParam("new", "");
   const [draftId, setDraftId] = useUrlParam("draft", "");
+  // a name handed in by a link (Offers › Campaign ideas › Make a promo): it only names the new promo, the merchant picks everything else
+  const [startName] = useUrlParam("name", "");
   const drafts = usePromoDrafts();
   const [filter, setFilter] = useState<PromoFilter>("all");
   const [q, setQ] = useState("");
@@ -112,7 +114,7 @@ function PromosBody() {
       {composing && d.settings.broadcasts.enabled ? (
         <div className="flex flex-col gap-2">
           <div><Button variant="ghost" size="sm" onClick={() => setComposing("")}>‹ Back to promos</Button></div>
-          {draftId && drafts.isPending ? <LoadingState shape="list" label="Opening your draft" /> : <Composer key={draftId || "new"} ratesAsOf={d.ratesAsOf} blocked={blocked} initial={drafts.data?.find((x) => x.id === draftId) ?? null} />}
+          {draftId && drafts.isPending ? <LoadingState shape="list" label="Opening your draft" /> : <Composer key={draftId || "new"} ratesAsOf={d.ratesAsOf} blocked={blocked} initial={drafts.data?.find((x) => x.id === draftId) ?? null} startName={draftId ? "" : startName} />}
         </div>
       ) : (
         <>
@@ -271,10 +273,10 @@ function DraftsList({ drafts, failed, canOpen, onOpen }: { drafts: PromoDraft[] 
   );
 }
 
-function Composer({ ratesAsOf, blocked, initial }: { ratesAsOf: string; blocked: string | null; initial: PromoDraft | null }) {
+function Composer({ ratesAsOf, blocked, initial, startName = "" }: { ratesAsOf: string; blocked: string | null; initial: PromoDraft | null; startName?: string }) {
   const { formatNumber, formatDateTime } = useLocale();
   const templates = useWaTemplates(true);
-  const [name, setName] = useState(initial?.name ?? "");
+  const [name, setName] = useState(initial?.name ?? startName);
   const [tpl, setTpl] = useState(initial ? `${initial.templateName}|${initial.language}` : "");
   const [params, setParams] = useState<string[]>(initial?.bodyParams ?? []);
   const [kind, setKind] = useState<AudienceKind>((initial?.audience.kind as AudienceKind | undefined) ?? "all_opted_in");

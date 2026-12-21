@@ -11,7 +11,9 @@ import { EmptyState } from "@/components/console/page-states";
 import { PriceButton } from "@/components/console/price-button";
 import { QueueSplit } from "@/components/console/queue-split";
 import { StatusPill } from "@/components/console/status-pill";
-import { useApproveOffer, useDismissOfferIdea } from "@/hooks/use-commerce-offers";
+import { useApproveOffer, useDismissOfferIdea, useOfferIdeaCheck } from "@/hooks/use-commerce-offers";
+import { useCommerceMoney } from "@/hooks/use-commerce-money";
+import { Input } from "@/components/ui/input";
 import { useCommerceAccess } from "@/hooks/use-can-decide-prices";
 import { useLocale } from "@/hooks/use-locale";
 import { useActiveStore } from "@/providers/active-store-provider";
@@ -22,7 +24,10 @@ import {
   durationWords,
   ideaCostWords,
   listWords,
+  marginWords,
   offerApproveFailure,
+  otherDiscounts,
+  runDaysWords,
   type OfferReach,
   type WaitingOfferIdea,
 } from "@/lib/api/commerce-offers";
@@ -45,7 +50,7 @@ export function ideaFacts(idea: Pick<WaitingOfferIdea, "depthPercent" | "duratio
 }
 
 /** The offers waiting on a yes (T2): the list on the left, the decision on the right. */
-export function WaitingIdeas({ ideas, codeWriting, canDecide }: { ideas: WaitingOfferIdea[]; codeWriting: "on" | "stage"; canDecide: boolean }) {
+export function WaitingIdeas({ ideas, codeWriting, canDecide, timezone = null }: { ideas: WaitingOfferIdea[]; codeWriting: "on" | "stage"; canDecide: boolean; timezone?: string | null }) {
   const { formatNumber, formatRelativeTime } = useLocale();
   if (ideas.length === 0) return <EmptyState title={NO_IDEAS_TITLE} text={NO_IDEAS_TEXT} />;
   return (
@@ -66,13 +71,13 @@ export function WaitingIdeas({ ideas, codeWriting, canDecide }: { ideas: Waiting
           </span>
         )}
         // a fresh detail per idea: the picked reach, channels and any open confirm never carry to the next idea
-        renderDetail={(i) => <IdeaDetail key={i.id} idea={i} codeWriting={codeWriting} canDecide={canDecide} />}
+        renderDetail={(i) => <IdeaDetail key={i.id} idea={i} codeWriting={codeWriting} canDecide={canDecide} timezone={timezone} />}
       />
     </div>
   );
 }
 
-function IdeaDetail({ idea, codeWriting, canDecide }: { idea: WaitingOfferIdea; codeWriting: "on" | "stage"; canDecide: boolean }) {
+function IdeaDetail({ idea, codeWriting, canDecide, timezone }: { idea: WaitingOfferIdea; codeWriting: "on" | "stage"; canDecide: boolean; timezone: string | null }) {
   const { formatNumber, formatDateTime } = useLocale();
   const { canAct } = useCommerceAccess();
   const store = useActiveStore();
@@ -81,6 +86,15 @@ function IdeaDetail({ idea, codeWriting, canDecide }: { idea: WaitingOfferIdea; 
   const [reach, setReach] = useState<OfferReach>("automatic");
   const [channels, setChannels] = useState<string[]>(DEFAULT_CHANNELS);
   const [confirming, setConfirming] = useState(false);
+  // the discount being tried: the idea's own until the merchant applies another, which is checked again (margin, other discounts) before Approve is allowed
+  const [depth, setDepth] = useState<number | null>(idea.depthPercent);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [start] = useState(() => new Date());
+  const changed = depth !== null && depth !== idea.depthPercent;
+  const check = useOfferIdeaCheck(idea.id, changed ? depth : undefined);
+  const money = useCommerceMoney();
+  const others = otherDiscounts(check);
 
   const codeOff = codeOffReason(idea, codeWriting);
   const withdrawn = idea.withdrawn !== null;
@@ -89,11 +103,36 @@ function IdeaDetail({ idea, codeWriting, canDecide }: { idea: WaitingOfferIdea; 
   const duration = durationWords(idea.durationHours);
   const placeNames = listWords(CODE_CHANNELS.filter((c) => channels.includes(c.key)).map((c) => c.label));
   const where = store.store?.shopDomain ? `On ${store.store.shopDomain}` : "On your store";
-  const discount = idea.depthPercent === null ? "The discount" : `${idea.depthPercent}% off`;
+  const discount = depth === null ? "The discount" : `${depth}% off`;
+  const maxDepth = idea.plan?.maxDepthPercent ?? 50;
+  const draftNum = draft.trim() === "" ? null : Number(draft);
+  const draftBad = draftNum === null || !Number.isInteger(draftNum) || draftNum < 1 || draftNum > 50;
+  const days = runDaysWords(start, idea.durationHours, timezone);
+  // the money: the fresh check when it has one, else the idea as it was proposed (only while the discount is unchanged)
+  const fresh = check.data?.money ?? null;
+  const plan = idea.plan;
+  const priceLine = fresh
+    ? { full: fresh.priceMinor, offer: fresh.offerPriceMinor, currency: fresh.currency }
+    : !changed && plan?.price
+      ? { full: plan.price.fullMinor, offer: plan.price.offerMinor, currency: plan.currency }
+      : null;
+  const marginLine = fresh ? marginWords(fresh) : !changed && plan?.margin ? marginWords({ marginPct: plan.margin.leftPct, floorPct: plan.margin.floorPct }, plan.beforePaymentFees) : null;
+  const spend = check.data?.spendLimitMinor ?? plan?.spendLimitMinor ?? null;
+  const spendCurrency = fresh?.currency ?? plan?.currency ?? null;
+  const detailLine = [marginLine, spend !== null && spendCurrency ? `discounts stop at ${money(spend, spendCurrency)} in all` : null].filter(Boolean).join(" · ");
+  const headline = priceLine && priceLine.currency
+    ? `${money(priceLine.full, priceLine.currency)} → ${money(priceLine.offer, priceLine.currency)}${duration ? ` for ${duration}` : ""}${days ? `, ${days}` : ""}`
+    : ideaFacts({ ...idea, depthPercent: depth });
+  const wontPass = fresh?.belowFloor === true || check.data?.blocked != null;
+  const applyDepth = () => {
+    if (draftBad || draftNum === null) return;
+    setDepth(draftNum);
+    setEditing(false);
+  };
 
   const run = () =>
     approve.mutate(
-      { id: idea.id, reach, codeChannels: reach === "code" ? channels : undefined },
+      { id: idea.id, reach, codeChannels: reach === "code" ? channels : undefined, ...(changed && depth !== null ? { editedDiscount: depth } : {}) },
       {
         onSuccess: (answer) => {
           const t = approvalToast(answer);
@@ -112,8 +151,20 @@ function IdeaDetail({ idea, codeWriting, canDecide }: { idea: WaitingOfferIdea; 
         <h2 className="min-w-0 font-display text-base font-semibold">{idea.title}</h2>
         {withdrawn ? <StatusPill tone="med">Withdrawn</StatusPill> : <StatusPill tone="gold">Waiting on you</StatusPill>}
       </div>
-      <Row label={ideaFacts(idea)} text={idea.subtitle} />
+      <Row label={headline} text={[idea.subtitle, detailLine].filter(Boolean).join(" · ") || null} />
       {idea.reason && <Row label="Why" text={idea.reason} />}
+      {!withdrawn && (
+        <div data-slot="other-discounts" className="flex items-start justify-between gap-2 text-sm">
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <b>Other discounts</b>
+            <span className="text-micro text-muted-foreground" role={others.state === "checking" ? "status" : undefined}>{others.text}</span>
+            {(others.state === "failed" || others.state === "not_checked") && (
+              <span><Button size="sm" variant="outline" disabled={check.isFetching} onClick={() => void check.refetch()}>{check.isFetching ? "Checking…" : "Check again"}</Button></span>
+            )}
+          </div>
+          {others.pill && others.tone && <StatusPill tone={others.tone}>{others.pill}</StatusPill>}
+        </div>
+      )}
       {idea.criticLine && <Row label="A reviewer's note" text={idea.criticLine} />}
       {withdrawn && (
         <p role="status" className="rounded-md border bg-muted/40 px-3 py-2 text-sm">
@@ -168,13 +219,35 @@ function IdeaDetail({ idea, codeWriting, canDecide }: { idea: WaitingOfferIdea; 
           )}
 
           <div className="flex flex-wrap items-center gap-1.5">
-            <PriceButton size="sm" price={0} disabled={!canDecide || busy || needsChannel} title={canDecide ? undefined : DECIDER_REASON} onClick={() => setConfirming(true)}>
+            <PriceButton size="sm" price={0} disabled={!canDecide || busy || needsChannel || wontPass || depth === null} title={canDecide ? (wontPass ? "Change the discount or stop the other one first." : undefined) : DECIDER_REASON} onClick={() => setConfirming(true)}>
               {approve.isPending ? "Approving…" : "Approve"}
             </PriceButton>
             <Button size="sm" variant="outline" disabled={!canAct || busy} title={canAct ? undefined : SAFETY_REASON} onClick={() => dismiss.mutate({ id: idea.id }, { onSuccess: () => toast.success("Not now. It won't be suggested again."), onError: () => toast.error("Couldn't update that.", { description: "Nothing was changed. Try again." }) })}>
               Not now
             </Button>
+            <Button size="sm" variant="ghost" aria-expanded={editing} disabled={!canDecide || busy} title={canDecide ? undefined : DECIDER_REASON} onClick={() => { setDraft(depth === null ? "" : String(depth)); setEditing((v) => !v); }}>
+              Change the discount
+            </Button>
           </div>
+          {editing && (
+            <div data-slot="change-discount" className="flex flex-col gap-1.5 rounded-md border bg-muted/30 px-3 py-2.5">
+              <Label htmlFor={`depth-${idea.id}`} className="text-sm font-normal">Discount, percent off</Label>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Input id={`depth-${idea.id}`} className="w-24" inputMode="numeric" value={draft} aria-invalid={(draft !== "" && draftBad) || undefined} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); applyDepth(); } }} />
+                <Button size="sm" disabled={draftBad} onClick={applyDepth}>Check this discount</Button>
+                <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>Cancel</Button>
+              </div>
+              <span className={draft !== "" && draftBad ? "text-micro text-destructive-on-tint" : "text-micro text-muted-foreground"}>
+                A whole number from 1 to 50. Your margin allows up to {maxDepth}%. Peakhour works out the margin and checks your store&apos;s other discounts again before you can approve.
+              </span>
+            </div>
+          )}
+          {changed && !editing && (
+            <p role="status" data-slot="depth-changed" className="text-micro text-muted-foreground">
+              You changed the discount from {idea.depthPercent === null ? "the idea's own" : `${idea.depthPercent}%`} to {depth}%.{" "}
+              <button type="button" className="underline underline-offset-2" onClick={() => setDepth(idea.depthPercent)}>Go back to {idea.depthPercent === null ? "the idea's own" : `${idea.depthPercent}%`}</button>
+            </p>
+          )}
           {!canDecide && <p data-slot="role-notice" className="text-micro text-muted-foreground">{DECIDER_REASON}</p>}
         </>
       )}
@@ -192,8 +265,8 @@ function IdeaDetail({ idea, codeWriting, canDecide }: { idea: WaitingOfferIdea; 
         title={reach === "code" ? `Start this offer with ${channels.length} ${channels.length === 1 ? "code" : "codes"}?` : "Start this offer?"}
         what={
           reach === "code"
-            ? `${idea.title}: ${discount} for shoppers who use a code from ${placeNames}. Nobody gets the discount without a code.`
-            : `${idea.title}: ${discount} at checkout, automatically. Nobody types a code.`
+            ? `${idea.title}: ${discount} for shoppers who use a code from ${placeNames}${days ? `, ${days}` : ""}. Nobody gets the discount without a code.`
+            : `${idea.title}: ${discount} at checkout${days ? `, ${days}` : ""}, automatically. Nobody types a code.`
         }
         where={where}
         stops={duration ? `Runs for ${duration} from when it starts, or until you stop it from Running.` : "Runs until its end date, or until you stop it from Running."}
