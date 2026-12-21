@@ -5,6 +5,7 @@ import Link from "next/link";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
+import { AssignedTo } from "./_components/assigned-to";
 import { Button } from "@/components/ui/button";
 import { ChannelLogo } from "@/components/console/channel-logo";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
@@ -483,7 +484,7 @@ function Comments() {
 function Shell({ children, onSaved }: { children: React.ReactNode; onSaved?: () => void }) {
   return (
     <PageShell width="wide">
-      <PageHeader title="Comments" description="Public comments on your posts, from every app, most urgent first." actions={onSaved ? <Button size="sm" variant="outline" onClick={onSaved}>Saved replies</Button> : undefined} />
+      <PageHeader title="Comments" description="Public comments on your posts, from every app, most urgent first." actions={onSaved ? <><AssignedTo /><Button size="sm" variant="outline" onClick={onSaved}>Saved replies</Button></> : undefined} />
       {children}
     </PageShell>
   );
