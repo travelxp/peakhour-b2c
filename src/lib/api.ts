@@ -447,10 +447,11 @@ class ApiClient {
     });
   }
 
-  put<T>(path: string, body?: unknown) {
+  put<T>(path: string, body?: unknown, options?: { signal?: AbortSignal }) {
     return this.request<T>(path, {
       method: "PUT",
       body: body ? JSON.stringify(body) : undefined,
+      ...(options?.signal ? { signal: options.signal } : {}),
     });
   }
 
