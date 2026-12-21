@@ -4,10 +4,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const h = vi.hoisted(() => ({ save: null as null | ((v: string) => Promise<void>), puts: [] as string[], score: null as null | { resolve: (v: { qualityScore: number; qualityNotes: string }) => void } }));
+const h = vi.hoisted(() => ({ save: null as null | ((v: string) => Promise<void>), puts: [] as string[], putBodies: [] as Array<Record<string, unknown>>, putError: null as unknown, putResult: {} as unknown, postError: null as unknown, score: null as null | { resolve: (v: { qualityScore: number; qualityNotes: string }) => void } }));
 vi.mock("sonner", () => ({ toast: { error: () => undefined, success: () => undefined } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => undefined }) }));
-vi.mock("@/hooks/use-peaks-quote", () => ({ usePeaksQuote: () => ({ data: undefined }), quoteTokenFor: () => undefined }));
+vi.mock("@/hooks/use-peaks-quote", () => ({ usePeaksQuote: () => ({ data: undefined }), quoteTokenFor: () => ({}) }));
 vi.mock("@/hooks/use-audience-plan", () => ({ chargedTaskRefusal: () => null, toastChargedRefusal: () => undefined }));
 vi.mock("@/components/audience/discover-audiences-dialog", () => ({ PriceLine: () => null }));
 vi.mock("@/components/dashboard/action-cost", () => ({ ActionCost: () => null, ActionCostShort: () => null }));
@@ -29,7 +29,7 @@ vi.mock("@/lib/api/content", () => ({
 vi.mock("@/lib/api", async (orig) => ({
   ...((await orig()) as Record<string, unknown>),
   newActionKey: () => ({}),
-  api: { put: async (_p: string, b: { html: string }) => { h.puts.push(b.html); return {}; }, get: async () => ({}), post: async () => ({}), streamPost: async () => new Response("") },
+  api: { put: async (_p: string, b: { html: string }) => { h.puts.push(b.html); h.putBodies.push(b); if (h.putError) throw h.putError; return h.putResult; }, get: async () => ({}), post: async () => { if (h.postError) throw h.postError; return {}; }, streamPost: async () => new Response("") },
 }));
 
 const { WriteTab } = await import("./write-tab");
@@ -56,7 +56,7 @@ beforeEach(() => {
   document.body.appendChild(container);
   root = createRoot(container);
   qc = new QueryClient();
-  Object.assign(h, { save: null, puts: [], score: null });
+  Object.assign(h, { save: null, puts: [], putBodies: [], putError: null, putResult: {}, postError: null, score: null });
   refresh.mockClear();
 });
 afterEach(() => { act(() => root.unmount()); container.remove(); });
@@ -123,5 +123,60 @@ describe("the draft while the page reads the idea again", () => {
     await act(async () => { release(); await saving; });
     api.put = real;
     expect(textarea().value).toBe("ABC");
+  });
+
+  it("a save names the draft's version it read, and the next one names the one the last answered", async () => {
+    h.putResult = { version: 8 };
+    await render(idea("A", { version: 7 }));
+    await type("AB");
+    await act(async () => { await h.save!("AB"); });
+    await type("ABC");
+    await act(async () => { await h.save!("ABC"); });
+    expect(h.putBodies.map((b) => b.version)).toEqual([7, 8]);
+  });
+
+  it("someone else's draft arriving while words are typed here is held back with a banner; Open it takes it in and the next save names its version", async () => {
+    await render(idea("A", { version: 3 }));
+    await type("A, my words");
+    await render(idea("A, by someone else", { version: 4 }));
+    expect(container.textContent).toContain("Someone else saved changes while you were writing.");
+    expect(textarea().value).toBe("A, my words");
+    const open = [...container.querySelectorAll("button")].find((b) => b.textContent === "Open it")!;
+    await act(async () => { open.click(); });
+    expect(textarea().value).toBe("A, by someone else");
+    expect(container.textContent).not.toContain("Someone else saved changes");
+    h.putResult = { version: 5 };
+    await type("A, by someone else, plus mine");
+    await act(async () => { await h.save!("A, by someone else, plus mine"); });
+    expect(h.putBodies.at(-1)?.version).toBe(4);
+  });
+
+  it("a save the api refuses (409) shows the banner; Open it waits until the newest has been read", async () => {
+    const lib = await import("@/lib/api");
+    h.putError = new lib.ApiError("CHANGED", "Someone else saved changes while you were writing. Open the newest version before you go on.", 409);
+    await render(idea("A", { version: 3 }));
+    await type("AB");
+    await act(async () => { await h.save!("AB").catch(() => undefined); });
+    expect(refresh).toHaveBeenCalled();
+    const open = () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Open it") as HTMLButtonElement;
+    expect(open().disabled).toBe(true);
+    await render(idea("Theirs", { version: 4 }));
+    expect(open().disabled).toBe(false);
+    expect(textarea().value).toBe("AB");
+  });
+
+  it("the price of a picture changed: a banner says so and that nothing was charged; the next press clears it", async () => {
+    const lib = await import("@/lib/api");
+    h.postError = new lib.ApiError("QUOTE_NOT_HONOURED", "The price moved.", 409);
+    await render(idea("A", { version: 1, textFinalizedAt: "2026-12-01T00:00:00Z", imagePlaceholders: [{ description: "A jar", status: "pending" }] }));
+    const gen = () => [...container.querySelectorAll("button")].find((b) => b.textContent?.includes("Generate") && !b.textContent.includes("AI")) as HTMLButtonElement;
+    await act(async () => { gen().click(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    expect(container.textContent).toContain("The price of a picture changed.");
+    expect(container.textContent).toContain("You were not charged.");
+    h.postError = null;
+    await act(async () => { gen().click(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    expect(container.textContent).not.toContain("The price of a picture changed.");
   });
 });

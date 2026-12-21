@@ -59,12 +59,14 @@ afterEach(() => {
   container.remove();
 });
 let qc: QueryClient;
-async function mount(waitMs = 30) {
+async function mount(waitMs = 120) {
   qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await act(async () => { root.render(<QueryClientProvider client={qc}><Page /></QueryClientProvider>); });
   await act(async () => { await new Promise((r) => setTimeout(r, waitMs)); });
 }
 const button = (text: string) => [...container.querySelectorAll("button")].find((b) => b.textContent?.includes(text)) ?? null;
+// the delete dialog loads on demand: wait (up to 4 s) for text to show
+const until = async (text: string) => { for (let i = 0; i < 80 && !document.body.textContent?.includes(text); i++) await act(async () => { await new Promise((r) => setTimeout(r, 50)); }); };
 const press = async (el: Element | null) => { await act(async () => { (el as HTMLElement).click(); }); await act(async () => { await new Promise((r) => setTimeout(r, 400)); }); };
 
 describe("the one idea page", () => {
@@ -149,6 +151,7 @@ describe("the one idea page", () => {
   it("Delete asks first, and a kept idea cannot be deleted from here", async () => {
     await mount();
     await press(button("Delete"));
+    await until("Delete this idea?");
     expect(document.body.textContent).toContain("Delete this idea?");
     expect(document.body.textContent).toContain("choose Not now");
     expect(h.deletes).toEqual([]);
@@ -272,6 +275,7 @@ describe("the one idea page", () => {
     // Delete goes the same way
     h.idea.status = "planned";
     await press(button("Delete"));
+    await until("Delete this idea?");
     await press([...document.querySelectorAll("button")].filter((b) => b.textContent === "Delete").pop()!);
     expect(h.pushes).toEqual(["stale", "/dashboard/content/plan"]);
   });

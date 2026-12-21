@@ -43,7 +43,10 @@ function ImagePlaceholderRail({
   finalized,
   generatingIndex,
   resolvingIndex,
+  priceChanged,
 }: {
+  /** The last press was refused because the price moved: nothing ran and nothing was charged. Said above the pictures until the next press. */
+  priceChanged?: boolean;
   placeholders: ImagePlaceholder[];
   onDelete: (index: number) => void;
   /** `quoteToken` is the receipt for the price the merchant was shown beside the buttons (absent while none is held). */
@@ -75,6 +78,11 @@ function ImagePlaceholderRail({
         ) : null}
       </CardHeader>
       <CardContent>
+        {priceChanged ? (
+          <p role="alert" className="mb-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+            <b>The price of a picture changed.</b> Check the new price on the button and press it again. You were not charged.
+          </p>
+        ) : null}
         <ul className="grid gap-2 sm:grid-cols-2">
           {placeholders.map((p, i) => (
             <PlaceholderCard
@@ -266,6 +274,13 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
   const [lastUpstreamSubject, setLastUpstreamSubject] = useState(idea.content?.subject || "");
   // What this editor is saving right now, noted BEFORE the request goes out: a read of the idea that lands while the save is in flight (or just after) carries this very text back, and it is this editor's own, not someone else's edit.
   const pendingSave = useRef<{ html: string; subject: string } | null>(null);
+  // The draft's version this editor has read (what a save names): it moves on when this editor saves, or takes in a newer draft.
+  const [baseVersion, setBaseVersion] = useState(idea.content?.version ?? 0);
+  // Someone else saved the draft while this editor held words of its own: the newest is held back (it never replaces typed words) until "Open it".
+  const [stale, setStale] = useState(false);
+  const [priceChanged, setPriceChanged] = useState(false);
+  // a draft this person just asked Peakhour to (re)write is wanted in the box: it is not "someone else's"
+  const [adoptNext, setAdoptNext] = useState(false);
   // Phase 2 per-placeholder image generation index. Declared with the
   // other hooks at the top — MUST be unconditional (it previously sat
   // after this component's early returns, a react-hooks/rules-of-hooks
@@ -391,23 +406,25 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
   // composers. The manual Save button stays as an explicit affordance.
   const finalizedForSave = !!(idea.content as { textFinalizedAt?: string } | undefined)?.textFinalizedAt;
   // Only a body the person CHANGED is auto-saved: opening the draft, or a refresh that pulled in someone else's edit, saves nothing back under their name.
-  const autoSaveBody = autoSaveValue({ html, lastSyncedHtml, finalized: finalizedForSave });
+  // suspended while the newest draft waits to be opened: another save would only be refused again
+  const autoSaveBody = autoSaveValue({ html, lastSyncedHtml, finalized: finalizedForSave || stale });
   const saveBody = useCallback(
     async (value: string) => {
       pendingSave.current = { html: value, subject };
       try {
-        await api.put(`/v1/content/ideas/${ideaId}/content`, { html: value, subject });
+        const saved = await api.put<{ version?: number } | undefined>(`/v1/content/ideas/${ideaId}/content`, { html: value, subject, version: baseVersion });
+        if (typeof saved?.version === "number") setBaseVersion(saved.version);
         // what was just saved is now what the page already holds: a later read of the idea brings back this text, which is not "someone else's edit", and must not replace what has been typed since
         setLastSyncedHtml(value);
         setLastSyncedSubject(subject);
       } catch (e) {
         pendingSave.current = null;
-        // the draft changed under the editor (409): show what is there now; the pill carries the api's sentence
-        if (saveConflictMessage(e)) onRefresh();
+        // the draft changed under the editor (409): read what is there now and say so; the pill carries the api's sentence
+        if (saveConflictMessage(e)) { setStale(true); onRefresh(); }
         throw e;
       }
     },
-    [ideaId, subject, onRefresh],
+    [ideaId, subject, baseVersion, onRefresh],
   );
   const {
     status: draftStatus,
@@ -421,8 +438,16 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
   if (idea.content?.html && idea.content.html !== lastUpstreamHtml) {
     setLastUpstreamHtml(idea.content.html);
     if (idea.content.html !== lastSyncedHtml && idea.content.html !== pendingSave.current?.html) {
-      setLastSyncedHtml(idea.content.html);
-      setHtml(idea.content.html);
+      if (!adoptNext && (stale || html !== lastSyncedHtml)) {
+        // someone else's draft arrived while this editor holds words of its own: keep them, say so, and let the person open the newest
+        setStale(true);
+      } else {
+        setLastSyncedHtml(idea.content.html);
+        setHtml(idea.content.html);
+        setBaseVersion(idea.content.version ?? 0);
+        setStale(false);
+        setAdoptNext(false);
+      }
     }
   }
   // The subject follows the same rule as the body: a subject that is new to the page and is not what this editor saved is someone else's, and replaces the box; this editor's own comes back and changes nothing.
@@ -434,6 +459,16 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
     }
   }
 
+  // "Open it": take in the newest draft (and its version), replacing what was typed here.
+  const openNewest = () => {
+    const c = idea.content;
+    if (c?.html) { setHtml(c.html); setLastSyncedHtml(c.html); setLastUpstreamHtml(c.html); }
+    if (c?.subject) { setSubject(c.subject); setLastSyncedSubject(c.subject); setLastUpstreamSubject(c.subject); }
+    setBaseVersion(c?.version ?? 0);
+    pendingSave.current = null;
+    setStale(false);
+  };
+
   const generate = useCallback(async () => {
     setGenerating(true);
     setProgress(null);
@@ -442,6 +477,7 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
       const result = await consumeSSE(res, setProgress);
       if (result.event === "complete") {
         toast.success("Draft generated");
+        setAdoptNext(true);
         onRefresh();
       }
     } catch (err) {
@@ -486,7 +522,8 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
     setSaving(true);
     try {
       pendingSave.current = { html, subject };
-      await api.put(`/v1/content/ideas/${ideaId}/content`, { html, subject });
+      const saved = await api.put<{ version?: number } | undefined>(`/v1/content/ideas/${ideaId}/content`, { html, subject, version: baseVersion });
+      if (typeof saved?.version === "number") setBaseVersion(saved.version);
       setLastSyncedHtml(html);
       setLastSyncedSubject(subject);
       toast.success("Content saved");
@@ -495,7 +532,7 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
       pendingSave.current = null;
       const conflict = saveConflictMessage(e);
       toast.error(conflict ?? "Save failed");
-      if (conflict) onRefresh();
+      if (conflict) { setStale(true); onRefresh(); }
     }
     setSaving(false);
   }
@@ -537,6 +574,7 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
   // (state declared with the other hooks at the top — see note there.)
   async function handleGeneratePlaceholder(index: number, quoteToken?: string) {
     setGeneratingPlaceholderIdx(index);
+    setPriceChanged(false);
     try {
       // One key per click: a retry or a double click of this click is one charge (the api derives the charge id from it).
       await api.post(`/v1/content/ideas/${ideaId}/placeholders/${index}/generate`, {}, { ...newActionKey(), ...(quoteToken ? { "x-peaks-quote": quoteToken } : {}) });
@@ -549,7 +587,7 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
       else if (err instanceof ApiError && err.code === "QUOTE_NOT_HONOURED") {
         // The receipt for the price shown has lapsed: nothing ran. Drop it so the price is asked for again, then press again.
         queryClient.resetQueries({ queryKey: ["peaks-quote"] });
-        toast.error("That price has changed.", { description: err.message || "Ask for a fresh quote and confirm the new price." });
+        setPriceChanged(true);
       } else if (err instanceof ApiError) {
         // The api answered with a failure: a held charge is released only on success, so nothing was charged.
         toast.error(err.message || "Image generation failed.", { description: "You were not charged." });
@@ -596,6 +634,12 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
   // + horizontal scroll on the right.
   return (
     <div className={citations?.length ? "grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]" : ""}>
+      {stale ? (
+        <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-4 py-2.5 text-sm lg:col-span-2">
+          <span className="min-w-0 flex-1"><b>Someone else saved changes while you were writing.</b> Open the newest version before you go on.</span>
+          <Button size="sm" variant="outline" disabled={(idea.content?.version ?? 0) === baseVersion} onClick={openNewest}>Open it</Button>
+        </div>
+      ) : null}
       {/* Routed through the shared <ComposerShell> for cross-surface
           consistency with LinkedIn / X. Voice chip + AI toolbar mounted;
           the AI toolbar is gated to Edit mode (it operates on the HTML
@@ -737,6 +781,7 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
           finalized={finalized}
           generatingIndex={generatingPlaceholderIdx}
           resolvingIndex={resolvingPlaceholderIdx}
+          priceChanged={priceChanged}
         />
       </ComposerShell>
       {citations?.length ? <DataCitationsPanel citations={citations} /> : null}
