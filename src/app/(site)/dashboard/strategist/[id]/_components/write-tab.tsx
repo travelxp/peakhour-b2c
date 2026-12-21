@@ -499,6 +499,9 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
       const result = await consumeSSE(res, setProgress);
       if (result.event === "complete") {
         toast.success("Draft generated");
+        // the new draft's version, as the api made it: this page carries on from it (a save before the read lands names it and is not refused as stale)
+        const made = (result.data.content as { version?: unknown } | undefined)?.version;
+        if (typeof made === "number") baseVersion.current = Math.max(baseVersion.current, made);
         adoptNext.current = true;
         onRefresh();
       }
@@ -596,7 +599,9 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
     setPriceChanged(null);
     try {
       // One key per click: a retry or a double click of this click is one charge (the api derives the charge id from it).
-      await api.post(`/v1/content/ideas/${ideaId}/placeholders/${index}/generate`, {}, { ...newActionKey(), ...(quoteToken ? { "x-peaks-quote": quoteToken } : {}) });
+      const made = await api.post<{ version?: number } | undefined>(`/v1/content/ideas/${ideaId}/placeholders/${index}/generate`, {}, { ...newActionKey(), ...(quoteToken ? { "x-peaks-quote": quoteToken } : {}) });
+      // the picture moved the draft's version up and the api says which: carry on from it, so the next save is not refused as stale by this very write
+      if (typeof made?.version === "number") baseVersion.current = Math.max(baseVersion.current, made.version);
       toast.success(`Image ${index + 1} generated`);
       onRefresh();
     } catch (err) {

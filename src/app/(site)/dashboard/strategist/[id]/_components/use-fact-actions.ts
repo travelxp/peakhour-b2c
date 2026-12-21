@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
 import { useRoleNote } from "@/hooks/use-role-abilities";
@@ -15,10 +15,17 @@ export type FactAction = "confirm" | "remove";
  */
 export function useFactActions(idea: Pick<IdeaDetail, "_id" | "status" | "content"> | undefined, onChanged: () => Promise<unknown> | void) {
   const note = useRoleNote("edit", "change the facts");
+  const queryClient = useQueryClient();
   const m = useMutation({
     mutationFn: async ({ action, claim }: { action: FactAction; claim: string }) => {
       // names the draft's version it was read at: a draft that moved since is refused (409) before anything is written
-      await api.post(`/v1/content/ideas/${idea!._id}/facts/${action}`, { claim, version: idea!.content?.version ?? 0 });
+      const answer = await api.post<{ version?: number } | undefined>(`/v1/content/ideas/${idea!._id}/facts/${action}`, { claim, version: idea!.content?.version ?? 0 });
+      // The write moved the draft's version up and the api says which. Carry it forward AT ONCE (before the page reads the idea again), so the next save or fact action from this page names it and is not refused
+      // as stale by the very write this page just made.
+      const version = answer?.version;
+      if (typeof version === "number") {
+        queryClient.setQueryData<IdeaDetail>(["idea-detail", idea!._id], (old) => (old && old.content ? { ...old, content: { ...old.content, version: Math.max(old.content.version ?? 0, version) } } : old));
+      }
       await onChanged();
     },
     onSuccess: (_d, v) => toast.success(v.action === "confirm" ? "Marked as true. It shows as checked." : "The line is out of the draft."),

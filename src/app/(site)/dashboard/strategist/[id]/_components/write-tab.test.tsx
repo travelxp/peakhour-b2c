@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const h = vi.hoisted(() => ({ save: null as null | ((v: string) => Promise<void>), puts: [] as string[], resets: 0, streamFail: false, putGate: null as null | Promise<void>, putBodies: [] as Array<Record<string, unknown>>, putError: null as unknown, putResult: {} as unknown, postError: null as unknown, score: null as null | { resolve: (v: { qualityScore: number; qualityNotes: string }) => void } }));
+const h = vi.hoisted(() => ({ save: null as null | ((v: string) => Promise<void>), puts: [] as string[], resets: 0, streamFail: false, putGate: null as null | Promise<void>, putBodies: [] as Array<Record<string, unknown>>, putError: null as unknown, putResult: {} as unknown, postError: null as unknown, postResult: {} as unknown, streamData: { ok: true } as unknown, score: null as null | { resolve: (v: { qualityScore: number; qualityNotes: string }) => void } }));
 vi.mock("sonner", () => ({ toast: { error: () => undefined, success: () => undefined } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => undefined }) }));
 vi.mock("@/hooks/use-peaks-quote", () => ({ usePeaksQuote: () => ({ data: undefined }), quoteTokenFor: () => ({}) }));
@@ -29,7 +29,7 @@ vi.mock("@/lib/api/content", () => ({
 vi.mock("@/lib/api", async (orig) => ({
   ...((await orig()) as Record<string, unknown>),
   newActionKey: () => ({}),
-  api: { put: async (_p: string, b: { html: string }) => { if (h.putGate && !h.putError) await h.putGate; h.puts.push(b.html); h.putBodies.push(b); if (h.putError) throw h.putError; return h.putResult; }, get: async () => ({}), post: async () => { if (h.postError) throw h.postError; return {}; }, streamPost: async () => { if (h.streamFail) throw new Error("boom"); return new Response("event: complete\ndata: {\"ok\":true}\n\n", { headers: { "content-type": "text/event-stream" } }); } },
+  api: { put: async (_p: string, b: { html: string }) => { if (h.putGate && !h.putError) await h.putGate; h.puts.push(b.html); h.putBodies.push(b); if (h.putError) throw h.putError; return h.putResult; }, get: async () => ({}), post: async () => { if (h.postError) throw h.postError; return h.postResult; }, streamPost: async () => { if (h.streamFail) throw new Error("boom"); return new Response(`event: complete\ndata: ${JSON.stringify(h.streamData)}\n\n`, { headers: { "content-type": "text/event-stream" } }); } },
 }));
 
 const { WriteTab } = await import("./write-tab");
@@ -56,7 +56,7 @@ beforeEach(() => {
   document.body.appendChild(container);
   root = createRoot(container);
   qc = new QueryClient();
-  Object.assign(h, { save: null, resets: 0, streamFail: false, putGate: null, puts: [], putBodies: [], putError: null, putResult: {}, postError: null, score: null });
+  Object.assign(h, { save: null, resets: 0, streamFail: false, putGate: null, puts: [], putBodies: [], putError: null, putResult: {}, postError: null, postResult: {}, streamData: { ok: true }, score: null });
   refresh.mockClear();
 });
 afterEach(() => { act(() => root.unmount()); container.remove(); });
@@ -272,5 +272,27 @@ describe("the draft while the page reads the idea again", () => {
     await act(async () => { gen().click(); });
     await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
     expect(container.textContent).not.toContain("The price of a picture changed.");
+  });
+
+  it("a picture made by the api carries its version forward: the next save names it and is not refused by that very write", async () => {
+    h.postResult = { placeholder: { description: "A jar", status: "generated" }, index: 0, version: 9 };
+    await render(idea("A", { version: 1, textFinalizedAt: "2026-12-01T00:00:00Z", imagePlaceholders: [{ description: "A jar", status: "pending" }] }));
+    const gen = [...container.querySelectorAll("button")].find((b) => b.textContent?.includes("Generate") && !b.textContent.includes("AI")) as HTMLButtonElement;
+    await act(async () => { gen.click(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    // before the page has read the idea again
+    await type("A, mine");
+    await act(async () => { await h.save!("A, mine"); });
+    expect(h.putBodies.at(-1)).toMatchObject({ html: "A, mine", version: 9 });
+  });
+
+  it("a draft the api just wrote carries its version forward: a save before the read lands names it", async () => {
+    h.streamData = { content: { html: "Fresh", subject: "S", wordCount: 1, version: 12 } };
+    await render(idea("A", { version: 3 }));
+    const regen = [...container.querySelectorAll("button")].find((b) => b.textContent?.includes("Regenerate"))!;
+    await act(async () => { regen.click(); await new Promise((r) => setTimeout(r, 30)); });
+    await type("A, mine");
+    await act(async () => { await h.save!("A, mine"); });
+    expect(h.putBodies.at(-1)).toMatchObject({ version: 12 });
   });
 });

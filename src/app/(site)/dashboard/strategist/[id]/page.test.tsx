@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const h = vi.hoisted(() => ({ idea: {} as Record<string, unknown>, fail: null as null | { status: number }, pushes: [] as string[], stars: [] as boolean[], asides: [] as string[], deletes: [] as string[], posts: [] as string[], bodies: [] as unknown[], postError: null as unknown, postGate: null as null | Promise<void>, lock: null as string | null }));
+const h = vi.hoisted(() => ({ idea: {} as Record<string, unknown>, fail: null as null | { status: number }, pushes: [] as string[], stars: [] as boolean[], asides: [] as string[], deletes: [] as string[], posts: [] as string[], bodies: [] as unknown[], postError: null as unknown, postGate: null as null | Promise<void>, postResult: {} as unknown, lock: null as string | null }));
 vi.mock("sonner", () => ({ toast: { error: () => undefined, success: () => undefined, warning: () => undefined } }));
 vi.mock("next/navigation", () => ({
   useParams: () => ({ id: "idea1" }),
@@ -32,7 +32,7 @@ vi.mock("@/lib/api", async (orig) => {
         if (h.fail) throw new (real.ApiError as new (c: string, m: string, s: number) => Error)("X", "no", h.fail.status);
         return h.idea;
       },
-      post: async (p: string, body?: unknown) => { if (h.postGate) await h.postGate; h.posts.push(p); h.bodies.push(body); if (h.postError) throw h.postError; if (p.includes("set-aside")) h.asides.push(p); return {}; },
+      post: async (p: string, body?: unknown) => { if (h.postGate) await h.postGate; h.posts.push(p); h.bodies.push(body); if (h.postError) throw h.postError; if (p.includes("set-aside")) h.asides.push(p); return h.postResult; },
     },
   };
 });
@@ -47,7 +47,7 @@ beforeEach(() => {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
-  Object.assign(h, { fail: null, pushes: [], stars: [], asides: [], deletes: [], posts: [], bodies: [], postError: null, postGate: null, lock: null });
+  Object.assign(h, { fail: null, pushes: [], stars: [], asides: [], deletes: [], posts: [], bodies: [], postError: null, postGate: null, postResult: {}, lock: null });
   h.idea = {
     _id: "idea1", title: "Christmas hamper gift guide", description: "Newsletter to your readers.", status: "writing", starred: false, origin: "holiday", forEvent: { key: "Christmas|12", date: "2026-12-25" },
     targetAudience: "Past hamper buyers", angle: "Three boxes", contentFormat: "newsletter", aiScore: 8, priority: 4, channels: ["newsletter", "linkedin", "instagram"], tags: ["Hampers"], notes: "Mention free gift wrap.",
@@ -213,6 +213,17 @@ describe("the one idea page", () => {
     expect(h.posts).toContain("/v1/content/ideas/idea1/facts/confirm");
     expect(h.bodies.at(-1)).toEqual({ claim: "Cloves keep their scent for three years", version: 1 });
     expect(spy).toHaveBeenCalledWith({ queryKey: ["idea-detail", "idea1"] });
+  });
+
+  it("the version the api answers for a confirmed line is carried forward at once (the next action names it)", async () => {
+    h.postResult = { confirmed: true, version: 2 };
+    await mount();
+    const facts = container.querySelector("section[aria-labelledby='idea-facts']")!;
+    // the page does not read the idea again in this test: the carried version is what the cache holds right after the write
+    const spy = vi.spyOn(qc, "invalidateQueries").mockImplementation(async () => undefined);
+    await press([...facts.querySelectorAll("button")].find((b) => b.textContent?.includes("know it")) ?? null);
+    expect((qc.getQueryData(["idea-detail", "idea1"]) as { content: { version: number } }).content.version).toBe(2);
+    spy.mockRestore();
   });
 
   it("Take the line out sends the line, and a refusal says why and leaves the draft", async () => {
