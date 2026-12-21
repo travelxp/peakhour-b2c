@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useRef } from "react";
 import Link from "next/link";
 import { ImageOff, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -15,7 +15,7 @@ import { PriceButton } from "@/components/console/price-button";
 import { QuoteBlock, useStudioNoPlan, type QuoteBlockState } from "@/components/studio/studio-quote";
 import { RefusalNote } from "@/components/studio/refusal-note";
 import type { PostFormat } from "@/lib/api/creative";
-import type { PreviewCount } from "@/lib/api/creative-studio";
+import type { BriefUse, PreviewCount } from "@/lib/api/creative-studio";
 import { countChoices, LINE_MAX, SCENE_MAX, STUDIO_LANGUAGES, STUDIO_PATHS, type PlanBlock, type StudioRefusal } from "@/lib/studio-flow";
 import { STUDIO_ROUTES } from "@/lib/studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
@@ -32,7 +32,25 @@ export interface BriefProduct {
   smallPhoto?: boolean;
 }
 
+/** Start from scratch (a picture with no product): where it will be used, and the Drive photo it takes its look from. Absent: neither is offered. */
+export interface BriefScratch {
+  use: BriefUse | null;
+  onUse: (v: BriefUse) => void;
+  reference: { name?: string; url?: string } | null;
+  /** The Drive picker, drawn by the caller (one media picker). */
+  pickReference: (label: string) => React.ReactNode;
+  onClearReference: () => void;
+  /** The api's plain words when it would not take the reference (a type, a size, or no model that takes a picture is on yet). The reference is left off the plan. */
+  referenceNote?: string | null;
+  /** `capabilities.reference` from the api. The Drive picker is offered only while it is on; while it is off the screen says so, while it is still being read it says nothing yet. */
+  referenceState: "on" | "coming_soon" | "unknown";
+}
+
 export interface BriefViewProps {
+  /** What already shapes the pictures: the lines Studio learned and the Brand Kit's rules. A count that is unknown (still reading, or failed) or none is left out. */
+  alsoUsing?: { taste: number | null; rules: number | null };
+  /** Start from scratch: shown while the plan is a picture with no product. */
+  scratch?: BriefScratch;
   /** loading: the idea or the plan is still being read. */
   status: "loading" | "ready";
   /** The idea in the link has passed (it is not in today's list). */
@@ -96,6 +114,87 @@ export interface BriefViewProps {
 }
 
 const FORMATS: PostFormat[] = ["feed", "story", "reel"];
+const USES: BriefUse[] = ["drive", "post", "ad"];
+
+/** "Where will you use it?" (one choice, saved with the plan) and "Add a reference" (a Drive photo, optional). */
+function ScratchFields({ uid, s, hasProducts }: { uid: string; s: BriefScratch; hasProducts: boolean }) {
+  const C = B.scratch;
+  const refs = useRef<Array<HTMLButtonElement | null>>([]);
+  // The standard radio pattern (as Make's start choice): an arrow moves the focus AND picks; the tab stop is the picked one (the first while none is).
+  const move = (from: number, step: number) => {
+    const to = (from + step + USES.length) % USES.length;
+    refs.current[to]?.focus();
+    s.onUse(USES[to]!);
+  };
+  return (
+    <div className="space-y-4" data-slot="studio-brief-scratch">
+      <fieldset className="space-y-1.5">
+        <legend className="text-sm font-medium">{C.useLabel}</legend>
+        <div role="radiogroup" aria-label={C.useLabel} className="flex flex-wrap gap-2">
+          {USES.map((u, i) => (
+            <button
+              key={u}
+              ref={(el) => {
+                refs.current[i] = el;
+              }}
+              type="button"
+              role="radio"
+              aria-checked={s.use === u}
+              tabIndex={s.use === u || (s.use === null && i === 0) ? 0 : -1}
+              onClick={() => s.onUse(u)}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+                  e.preventDefault();
+                  move(i, 1);
+                } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+                  e.preventDefault();
+                  move(i, -1);
+                }
+              }}
+              className={cn("min-h-11 rounded-full border px-4 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring", s.use === u ? "border-primary bg-primary/10 font-medium" : "bg-background hover:bg-accent")}
+            >
+              {C.use[u]}
+            </button>
+          ))}
+        </div>
+        <p className="text-xs text-muted-foreground" aria-live="polite">
+          {s.use ? C.useHint[s.use] : null}
+        </p>
+      </fieldset>
+      {!hasProducts && (
+      <section aria-labelledby={`${uid}-reference-label`} className="space-y-1.5">
+        <h2 id={`${uid}-reference-label`} className="text-sm font-medium">
+          {C.referenceLabel}
+          <span className="ms-2 text-xs font-normal text-muted-foreground">{C.referenceOptional}</span>
+        </h2>
+        {s.reference ? (
+          <div className="flex items-center gap-3 rounded-lg border bg-card p-2">
+            <span className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-md bg-muted">
+              {s.reference.url ? <MediaImage src={s.reference.url} alt="" width={56} height={56} className="size-full object-cover" /> : <ImageOff aria-hidden="true" className="size-5 text-muted-foreground" />}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-sm">{s.reference.name ?? "Your reference photo"}</span>
+            {s.referenceState === "on" && s.pickReference(C.referenceChange)}
+            <Button type="button" variant="ghost" size="sm" className="h-11 sm:h-8" onClick={s.onClearReference}>
+              {C.referenceRemove}
+            </Button>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-3">
+            {s.referenceState === "on" ? s.pickReference(C.referenceChoose) : null}
+            {s.referenceState !== "unknown" && <span className="text-sm text-muted-foreground">{s.referenceState === "on" ? C.referenceNone : C.referenceSoon}</span>}
+          </div>
+        )}
+        {s.referenceNote && (
+          <p role="status" className="text-sm text-foreground" data-slot="studio-reference-note">
+            {s.referenceNote}
+          </p>
+        )}
+        <p className="text-xs text-muted-foreground">{C.referenceHint}</p>
+      </section>
+      )}
+    </div>
+  );
+}
 
 function LanguageField({ uid, value, onChange }: { uid: string; value: string; onChange: (v: string) => void }) {
   const known = STUDIO_LANGUAGES.some((l) => l.code === value);
@@ -319,6 +418,9 @@ export function BriefView(p: BriefViewProps) {
         </section>
       )}
 
+      {/* 2b. Start from scratch: where it will be used, and a reference photo */}
+      {!words && p.scratch && <ScratchFields uid={uid} s={p.scratch} hasProducts={p.products.length > 0} />}
+
       {/* 3. Products */}
       <section aria-labelledby={`${uid}-products-label`} className="space-y-2">
         <div className="flex items-center justify-between gap-2">
@@ -439,6 +541,22 @@ export function BriefView(p: BriefViewProps) {
             {B.brandNudgeLink}
           </Link>
         </p>
+      )}
+
+      {!words && p.alsoUsing && ((p.alsoUsing.taste ?? 0) > 0 || (p.alsoUsing.rules ?? 0) > 0) && (
+        <div data-slot="studio-brief-also-using" className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-muted-foreground">{B.alsoUsing.label}</span>
+          {(p.alsoUsing.taste ?? 0) > 0 && (
+            <Link href="/dashboard/studio/learned" className="rounded-full border bg-card px-3 py-1 hover:bg-accent">
+              {B.alsoUsing.taste(p.alsoUsing.taste!)}
+            </Link>
+          )}
+          {(p.alsoUsing.rules ?? 0) > 0 && (
+            <Link href={STUDIO_PATHS.brandKit} className="rounded-full border bg-card px-3 py-1 hover:bg-accent">
+              {B.alsoUsing.rules(p.alsoUsing.rules!)}
+            </Link>
+          )}
+        </div>
       )}
 
       {/* The price and the button: a sticky bar above the tab bar. Previews not available yet: the designed coming-soon card instead. */}

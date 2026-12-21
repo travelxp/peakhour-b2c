@@ -1,6 +1,7 @@
 import type { PlacementRow, ShortenedFor, VersionRow } from "@/lib/api/creative-studio";
 import { PLATFORM_LIMITS } from "@/components/composer/types";
-import { flattenMetaIntegration } from "@/lib/integrations-meta";
+import { postableChannels, type MetaPublishAnswer } from "@/lib/channel-connection";
+import type { ContentHubIntegration } from "@/lib/nav-queries";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 
 /**
@@ -44,7 +45,11 @@ type RawIntegration = { provider: string; connected?: boolean; account?: { extra
  * The connected channels from the raw integrations list. The api keeps ONE `facebook` row for Meta; Facebook Pages and Instagram are the
  * virtual rows the app expands it into (as the Content hub and Integrations do), so the list is flattened before it is read.
  */
-export const studioConnectedChannels = (raw: ReadonlyArray<RawIntegration>): string[] => connectedChannelKeys(flattenMetaIntegration([...raw]));
+export const studioConnectedChannels = (raw: ReadonlyArray<RawIntegration>, metaPublish?: MetaPublishAnswer): string[] => {
+  // The one shared answer (`lib/channel-connection.ts`): the same channels Connected accounts and Create call connected, minus any the api says cannot post.
+  const postable = new Set<string>(postableChannels({ integrations: [...raw] as ContentHubIntegration[], ...(metaPublish ? { metaPublish } : {}) }));
+  return STUDIO_CHANNELS.filter((c) => postable.has(c.key)).map((c) => c.key);
+};
 
 export interface ReadyVersion {
   id: string;

@@ -25,6 +25,7 @@ import { STUDIO_ACTIONS } from "@/lib/api/peaks";
 import { driveAbilities } from "@/lib/drive/files-state";
 import { derivePressQuote, groupProducts, isWorking, paletteFromKit, pollInterval, type PressQuoteState } from "@/lib/studio-flow";
 import { studioConnectedChannels } from "@/lib/studio-publish";
+import type { MetaPublishAnswer } from "@/lib/channel-connection";
 import { useAuth } from "@/providers/auth-provider";
 
 /** Query keys for the creative flow, in one place so a mutation can name the ones it changes. */
@@ -33,6 +34,7 @@ export const FLOW_KEYS = {
   pressQuote: "studio-press-quote",
   shortlist: "studio-shortlist",
   productImages: "studio-product-images",
+  storeProducts: "studio-store-products",
   placements: "studio-placements",
   /** The batch grid's read (S16): a heart, a skip or a final anywhere changes what it shows. */
   batch: "studio-batch",
@@ -43,6 +45,18 @@ export function useStudioAbilities(): { canMake: boolean } {
   const { org, orgs } = useAuth();
   const role = orgs?.find((o) => o._id === org?._id)?.role;
   return { canMake: driveAbilities(role).canEdit };
+}
+
+/** How many products the store has, for "142 in your store" on Make. A failed read says nothing (the card keeps its plain line), never "0". */
+export function useStoreProductCount() {
+  const s = useScope();
+  return useQuery({
+    queryKey: [FLOW_KEYS.storeProducts, s.org, s.business],
+    queryFn: () => studioApi.storeProducts(),
+    enabled: s.ready,
+    staleTime: 60_000,
+    retry: false,
+  });
 }
 
 function useScope() {
@@ -325,8 +339,8 @@ export function useConnectedChannels(enabled = true) {
   const s = useScope();
   return useQuery({
     queryKey: ["content-hub-integrations", s.org, s.business],
-    queryFn: () => api.get<{ integrations: Array<{ provider: string; connected?: boolean; account?: { extra?: Record<string, unknown> } }> }>("/v1/integrations"),
-    select: (r) => studioConnectedChannels(r.integrations),
+    queryFn: () => api.get<{ integrations: Array<{ provider: string; connected?: boolean; account?: { extra?: Record<string, unknown> } }>; metaPublish?: MetaPublishAnswer }>("/v1/integrations"),
+    select: (r) => studioConnectedChannels(r.integrations, r.metaPublish),
     enabled: enabled && s.ready,
     retry: false,
     staleTime: 30_000,

@@ -32,6 +32,7 @@ import { OverseasAckDialog } from "@/components/integrations/overseas-ack-dialog
 import { ACK_UNAVAILABLE_MESSAGE, ACK_REDIRECT_PARAMS, ackPromptFor, ackPromptForRedirect, isAckRequiredRedirect, withOverseasAck } from "@/lib/overseas-ack";
 import { IntegrationRow } from "./_components/integration-row";
 import { groupCount } from "@/lib/integrations-row";
+import type { MetaPublishAnswer } from "@/lib/channel-connection";
 import { ConnectTargetDialog } from "@/components/integrations/connect-target-dialog";
 import { formatProviderName } from "@/lib/provider-names";
 
@@ -164,6 +165,8 @@ export default function IntegrationsPage() {
   const returnFor = searchParams?.get("returnFor") ?? null;
   const queryClient = useQueryClient();
   const [integrations, setIntegrations] = useState<Integration[]>([]);
+  // The api's "can a post be sent" answer for Facebook and Instagram, read with the list: the rows' pills say why a working login cannot post.
+  const [metaPublish, setMetaPublish] = useState<MetaPublishAnswer | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   // The list itself could not be read: that is an error with Try again, never an empty list (rule E1).
@@ -272,12 +275,14 @@ export default function IntegrationsPage() {
         const warm = queryClient.getQueryData(listQuery.queryKey);
         if (warm) {
           setIntegrations(flattenMetaIntegration(warm.integrations));
+          setMetaPublish(warm.metaPublish);
           setLoading(false);
         }
       }
       const data = await queryClient.fetchQuery({ ...listQuery, staleTime: 0 });
       const fresh = flattenMetaIntegration(data.integrations);
       setIntegrations(fresh);
+      setMetaPublish(data.metaPublish);
       setLoadFailed(false);
       return fresh;
     } catch (err) {
@@ -681,6 +686,7 @@ export default function IntegrationsPage() {
                     // Keyed on the business too: an open Manage, a pending Reconnect or a picker's state never carries over a business switch.
                     key={`${businessId ?? "none"}:${item.provider}`}
                     integration={item}
+                    metaPublish={metaPublish}
                     onConnect={() => handleConnect(item.provider, item.authType)}
                     onConnectConfirmed={() => handleConnect(item.provider, item.authType, undefined, true)}
                     onDisconnect={() => handleDisconnect(item.provider)}
