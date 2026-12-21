@@ -19,9 +19,10 @@ import { useFinalQuote, usePress, usePressQuote, useRemoveFromShortlist, useShor
 import { useStudioAvailability } from "@/hooks/use-studio";
 import { useLibrary } from "@/hooks/use-studio-library";
 import type { LibraryItem } from "@/lib/api/creative";
-import { channelChips, ceilToFive, filterShortlist, isShortlistTab, keptLine, NO_FILTERS, postCount, postMeta, postsLabel, isForNoPost, type ShortlistFilters, type ShortlistTab } from "@/lib/studio-shortlist";
+import { channelChips, ceilToFive, filterShortlist, isShortlistTab, keptLine, NO_FILTERS, postCount, postMeta, postsLabel, isForNoPost, finalLands, heartDay, previewKicker, previewTag, rowNote, shapeLine, type ShortlistFilters, type ShortlistTab } from "@/lib/studio-shortlist";
 import { channelLabel } from "@/lib/studio-publish";
 import { useMemory } from "@/hooks/use-studio-memory";
+import { useTeamTimeZone } from "@/hooks/use-inbox-desk";
 import type { MemoryRead } from "@/lib/api/creative";
 import type { ShortlistItem, WhyLine } from "@/lib/api/creative-studio";
 import { ideasFeedStatus, STUDIO_ROUTES } from "@/lib/studio";
@@ -173,6 +174,7 @@ function Detail({ item, groupSize, memory }: { item: ShortlistItem; groupSize: n
   const quote = useFinalQuote(1, flow.final === "on" && canMake && eligible);
   const q = quote.quote;
   const title = item.headline || S.untitled;
+  const postTitle = item.post?.title ?? "";
   return (
     <>
       <section className="space-y-3 rounded-lg border bg-card p-4" aria-labelledby="shortlist-detail">
@@ -180,8 +182,12 @@ function Detail({ item, groupSize, memory }: { item: ShortlistItem; groupSize: n
           <h2 id="shortlist-detail" className="font-display text-base font-semibold">
             {title}
           </h2>
-          <span className="text-sm text-muted-foreground">{item.productTitle ?? ""}</span>
+          <span className="text-sm text-muted-foreground">{previewKicker(item, postTitle)}</span>
         </div>
+        <p className="text-sm text-muted-foreground">
+          {shapeLine(item)}
+          {[item.productTitle, item.note].filter(Boolean).map((t) => ` · ${t}`)}
+        </p>
         <div className="flex aspect-video items-center justify-center overflow-hidden rounded-lg bg-muted">
           {item.thumbUrl ? <MediaImage src={item.thumbUrl} alt={title} width={720} height={405} className="size-full object-contain" /> : <span className="text-sm text-muted-foreground">No picture to show</span>}
         </div>
@@ -215,7 +221,7 @@ function Detail({ item, groupSize, memory }: { item: ShortlistItem; groupSize: n
           <StatusPill tone={item.lapsed ? "med" : "ok"}>{item.lapsed ? S.chip.changed : S.chip[shortlistChip(item)]}</StatusPill>
         </div>
         <p className="text-sm text-muted-foreground">
-          Each final is made from the exact preview you picked. It is saved in Drive under Made in Studio and attached to the post.
+          Each final is made from the exact preview you picked. {finalLands(item)}
           {groupSize > 1 ? ` The other ${groupSize - 1} kept ${groupSize - 1 === 1 ? "preview stays" : "previews stay"} here until you remove ${groupSize - 1 === 1 ? "it" : "them"}.` : ""}
         </p>
         {!canMake && <p className="text-sm text-muted-foreground">{STUDIO_COPY.refusal.askAnEditorToMake}</p>}
@@ -284,6 +290,7 @@ function ShortlistBody() {
         return { ...r, first };
       });
   }, [items, filters, tab]);
+  const zone = useTeamTimeZone();
   const channels = useMemo(() => channelChips(waiting), [waiting]);
   const ready = status === "ready";
   const chips = [
@@ -386,10 +393,12 @@ function ShortlistBody() {
               </span>
               <span className="min-w-0">
                 <span className="block truncate font-medium">
+                  {previewTag(r.item) && <span className="me-1.5 text-micro font-normal text-muted-foreground">{previewTag(r.item)}</span>}
                   <Heart aria-hidden className="me-1 inline size-3.5" />
                   {r.item.headline || S.untitled}
+                  {heartDay(r.item.likedAt, zone) && <span className="ms-1.5 text-micro font-normal text-muted-foreground">{heartDay(r.item.likedAt, zone)}</span>}
                 </span>
-                <span className="block truncate text-micro text-muted-foreground">{r.item.productTitle ?? ""}</span>
+                <span className="block truncate text-micro text-muted-foreground">{rowNote(r.item)}</span>
               </span>
             </span>
           )}

@@ -68,3 +68,42 @@ export function postMeta(post: NonNullable<ShortlistItem["post"]>): string {
 
 /** The ceiling of a price that is "up to": rounded UP to the next 5, never below the real figure (owner rule), so the confirm never promises less than it may charge. */
 export const ceilToFive = (peaks: number): number => (peaks <= 0 ? 0 : Math.max(5, Math.ceil(peaks / 5) * 5));
+
+/** "P2": the preview's number in its plan. Nothing from an api that predates the position. */
+export const previewTag = (i: ShortlistItem): string | null => (i.position ? `P${i.position}` : null);
+
+/** The day a heart was given, as "28 Nov" in the business's own time zone (never the browser's). Empty when it has none. */
+export function heartDay(iso: string | null, zone: string): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  try {
+    return d.toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: zone });
+  } catch {
+    return d.toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" });
+  }
+}
+
+/** The picture's shape in plain words ("square post"). */
+export const SHAPE_WORDS: Record<string, string> = { feed: "square post", story: "portrait story", reel: "reel" };
+
+/** "Preview 2 of 4 · Christmas hamper teaser": where this preview stands in its plan, and the post it is for. The count is left out when the api did not say it. */
+export function previewKicker(i: ShortlistItem, postTitle: string): string {
+  const place = i.position && i.total ? `Preview ${i.position} of ${i.total}` : "Preview";
+  return postTitle ? `${place} · ${postTitle}` : place;
+}
+
+/** "Preview · square post": what the picture is. */
+export const shapeLine = (i: ShortlistItem): string => (i.format && SHAPE_WORDS[i.format] ? `Preview · ${SHAPE_WORDS[i.format]}` : "Preview");
+
+/** The second line of a list row: the preview's own note, else its product. */
+export const rowNote = (i: ShortlistItem): string => i.note || i.productTitle || "";
+
+/** Where the final goes, in the words of the plan: a post with a day names it. */
+export function finalLands(i: ShortlistItem): string {
+  const day = i.post?.day ? new Date(i.post.day).toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" }) : "";
+  if (i.use === "ad") return "It is saved in Drive under Made in Studio. From the final you can offer it as an ad.";
+  if (i.use === "drive") return "It is saved in Drive under Made in Studio.";
+  if (i.post?.planned) return `It is saved in Drive under Made in Studio and attached to the post${day ? ` planned for ${day}` : ""}.`;
+  return "It is saved in Drive under Made in Studio and attached to the post.";
+}

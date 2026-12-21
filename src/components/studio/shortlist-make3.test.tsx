@@ -35,6 +35,7 @@ vi.mock("@/hooks/use-studio-flow", () => ({
   usePress: () => ({ mutate: pressMutate, isPending: false }),
 }));
 vi.mock("@/hooks/use-studio", () => ({ useStudioAvailability: () => ({ capabilities: { previews, final: "on" }, loading: false }) }));
+vi.mock("@/hooks/use-inbox-desk", () => ({ useTeamTimeZone: () => "Asia/Kolkata" }));
 vi.mock("@/hooks/use-studio-library", () => ({ useLibrary: () => finals }));
 vi.mock("@/hooks/use-studio-memory", () => ({ useMemory: () => ({ data: { pages: [] }, isPending: false, isError: false, isFetching: false, refetch: vi.fn() }) }));
 vi.mock("@/lib/studio", async (orig) => ({ ...(await orig<typeof import("@/lib/studio")>()), ideasFeedStatus: (q: { isPending?: boolean }) => (q.isPending ? "loading" : "ready") }));
@@ -271,5 +272,47 @@ describe("MAKE3 round 2: groups, channel and finals", () => {
     expect(dialog.textContent).toContain("Studio makes 2 new previews with the same look.");
     expect(dialog.textContent).toContain("You are charged only for the previews that come through.");
     expect(dialog.textContent).not.toMatch(/Stops|Can't be undone|stops/i);
+  });
+});
+
+describe("SHORT: what a preview says about itself", () => {
+  const rich = (over: Partial<ShortlistItem> = {}) => it1({ position: 2, total: 4, format: "feed", note: "Warm morning light, lid half open", likedAt: "2026-11-28T10:00:00.000Z", ...over });
+
+  it("a list row carries its number, the day it was hearted in the business time zone, and its own note", async () => {
+    items = [rich()];
+    await mount(<ShortlistPage />);
+    const row = host.querySelector('[aria-label="Shortlisted previews, grouped by post"] li')!;
+    expect(row.textContent).toContain("P2");
+    expect(row.textContent).toContain("Hamper on banana leaf");
+    expect(row.textContent).toContain(new Date("2026-11-28T10:00:00.000Z").toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "Asia/Kolkata" }));
+    expect(row.textContent).toContain("Warm morning light, lid half open");
+  });
+
+  it("the detail says 'Preview 2 of 4' with the post, the shape, and where the final goes", async () => {
+    items = [rich()];
+    await mount(<ShortlistPage />);
+    const detail = host.querySelector('[aria-labelledby="shortlist-detail"]')!;
+    expect(detail.textContent).toContain("Preview 2 of 4 · Christmas hamper teaser");
+    expect(detail.textContent).toContain("Preview · square post");
+    expect(detail.textContent).toContain(`attached to the post planned for ${DAY}`);
+  });
+
+  it("a picture meant for Drive says the final is saved there and nowhere else", async () => {
+    search = "tab=scratch";
+    items = [rich({ post: null, use: "drive", format: "story" })];
+    await mount(<ShortlistPage />);
+    const detail = host.querySelector('[aria-labelledby="shortlist-detail"]')!;
+    expect(detail.textContent).toContain("Preview · portrait story");
+    expect(detail.textContent).toContain("It is saved in Drive under Made in Studio.");
+    expect(detail.textContent).not.toContain("attached to the post");
+  });
+
+  it("an api that predates these fields still shows a plain row and detail", async () => {
+    items = [it1({ productTitle: "Christmas hamper" })];
+    await mount(<ShortlistPage />);
+    const row = host.querySelector('[aria-label="Shortlisted previews, grouped by post"] li')!;
+    expect(row.textContent).not.toContain("P1");
+    expect(row.textContent).toContain("Christmas hamper");
+    expect(host.querySelector('[aria-labelledby="shortlist-detail"]')!.textContent).toContain("Preview · Christmas hamper teaser");
   });
 });
