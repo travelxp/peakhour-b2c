@@ -226,6 +226,15 @@ describe("the one idea page", () => {
     spy.mockRestore();
   });
 
+  it("a cut carries the api's new words WITH the version into the cache, so the editor never holds a version whose text it lacks", async () => {
+    h.postResult = { removed: true, version: 2, html: "<p>Words without the line.</p>" };
+    await mount();
+    const banner = container.querySelector("[role='status']")!;
+    vi.spyOn(qc, "invalidateQueries").mockImplementation(async () => undefined);
+    await press([...banner.querySelectorAll("button")].find((b) => b.textContent === "Take the line out") ?? null);
+    expect((qc.getQueryData(["idea-detail", "idea1"]) as { content: { version: number; html: string } }).content).toMatchObject({ version: 2, html: "<p>Words without the line.</p>" });
+  });
+
   it("Take the line out sends the line, and a refusal says why and leaves the draft", async () => {
     const lib = await import("@/lib/api");
     h.postError = new lib.ApiError("NOT_IN_DRAFT", "That line is not in the words as written. Take it out by hand in the writing step.", 422);

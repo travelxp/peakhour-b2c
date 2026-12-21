@@ -19,12 +19,13 @@ export function useFactActions(idea: Pick<IdeaDetail, "_id" | "status" | "conten
   const m = useMutation({
     mutationFn: async ({ action, claim }: { action: FactAction; claim: string }) => {
       // names the draft's version it was read at: a draft that moved since is refused (409) before anything is written
-      const answer = await api.post<{ version?: number } | undefined>(`/v1/content/ideas/${idea!._id}/facts/${action}`, { claim, version: idea!.content?.version ?? 0 });
-      // The write moved the draft's version up and the api says which. Carry it forward AT ONCE (before the page reads the idea again), so the next save or fact action from this page names it and is not refused
-      // as stale by the very write this page just made.
+      const answer = await api.post<{ version?: number; html?: string } | undefined>(`/v1/content/ideas/${idea!._id}/facts/${action}`, { claim, version: idea!.content?.version ?? 0 });
+      // The write moved the draft's version up and the api says which, with the words of that version (a cut changes them). Carry BOTH forward at once (before the page reads the idea again), so the next
+      // save or fact action names the version and the editor holds its text; the editor follows a version only once it has that version's text.
       const version = answer?.version;
       if (typeof version === "number") {
-        queryClient.setQueryData<IdeaDetail>(["idea-detail", idea!._id], (old) => (old && old.content ? { ...old, content: { ...old.content, version: Math.max(old.content.version ?? 0, version) } } : old));
+        const html = typeof answer?.html === "string" ? answer.html : undefined;
+        queryClient.setQueryData<IdeaDetail>(["idea-detail", idea!._id], (old) => (old && old.content ? { ...old, content: { ...old.content, version: Math.max(old.content.version ?? 0, version), ...(html !== undefined ? { html } : {}) } } : old));
       }
       await onChanged();
     },

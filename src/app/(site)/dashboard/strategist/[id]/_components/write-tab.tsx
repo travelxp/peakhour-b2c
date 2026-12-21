@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useMemo, useRef } from "react";
+import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -274,7 +274,16 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
   // What this editor is saving right now, noted BEFORE the request goes out: a read of the idea that lands while the save is in flight (or just after) carries this very text back, and it is this editor's own, not someone else's edit.
   const pendingSave = useRef<{ html: string; subject: string } | null>(null);
   // The draft's version this editor has read (what a save names). A ref, updated on every answer, so a save that starts right after another reads the version the last one gave.
-  const baseVersion = useRef(idea.content?.version ?? 0);
+  // Kept as state (the render reads it) and mirrored in a ref (an async save reads the freshest). Moves only up.
+  const [baseVersionS, setBaseVersionS] = useState(idea.content?.version ?? 0);
+  const baseVersion = useRef(baseVersionS);
+  useEffect(() => { baseVersion.current = Math.max(baseVersion.current, baseVersionS); }, [baseVersionS]);
+  const takeVersion = useCallback((v: number) => { baseVersion.current = Math.max(baseVersion.current, v); setBaseVersionS((p) => Math.max(p, v)); }, []);
+  // Counts the times a newer draft was taken into the box (Open it, a draft just written): an answer to a request sent before that is about a draft the box no longer holds, and changes nothing.
+  const epoch = useRef(0);
+  // What the page last read (signature and version), for a save that is refused: Open it waits for a read NEWER than the one the save was refused over.
+  const upRef = useRef({ sig: "", version: 0 });
+  const [refusedSig, setRefusedSig] = useState<string | null>(null);
   // Saves go one at a time: each waits for the one before it (two at once would name the same version, and the second would refuse the first's own change).
   const saveChain = useRef<Promise<unknown>>(Promise.resolve());
   // Someone else saved the draft while this editor held words of its own: the newest is held back (it never replaces typed words) until "Open it".
@@ -282,8 +291,6 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
   // The draft moved on (into review, approved...) while this person was writing: its own sentence from the api.
   const [moved, setMoved] = useState<string | null>(null);
   const [priceChanged, setPriceChanged] = useState<string | null>(null);
-  // a draft this person just asked Peakhour to (re)write is wanted in the box: it is not "someone else's". Tied to that one refetch.
-  const adoptNext = useRef(false);
   // Phase 2 per-placeholder image generation index. Declared with the
   // other hooks at the top — MUST be unconditional (it previously sat
   // after this component's early returns, a react-hooks/rules-of-hooks
@@ -411,33 +418,52 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
   // Only a body the person CHANGED is auto-saved: opening the draft, or a refresh that pulled in someone else's edit, saves nothing back under their name.
   // suspended while the newest draft waits to be opened: another save would only be refused again
   const autoSaveBody = autoSaveValue({ html, lastSyncedHtml, finalized: finalizedForSave || stale || moved !== null });
-  /** One save of the draft: waits for the save before it, names the version the last answer gave, and moves on with the one this answer gives. A refusal says why (stale, or the draft moved on). */
-  const putDraft = useCallback(
-    (value: string, subj: string): Promise<void> => {
+  /**
+   * One write of the draft's content (the text, or a part of it: placeholders, the finalize stamp): waits for the write before it, names the version the last answer gave, and moves on with the one this
+   * answer gives. A refusal says why (someone else saved, or the draft moved on). An answer to a write sent before a newer draft was taken in is ignored.
+   */
+  const putContent = useCallback(
+    (fields: Record<string, unknown>, opts: { signal?: AbortSignal; before?: () => void; landed?: () => void; failed?: () => void } = {}): Promise<void> => {
+      const epoch0 = epoch.current;
       const run = saveChain.current.catch(() => undefined).then(async () => {
-        pendingSave.current = { html: value, subject: subj };
+        opts.before?.();
+        const named = baseVersion.current;
         try {
-          const saved = await api.put<{ version?: number } | undefined>(`/v1/content/ideas/${ideaId}/content`, { html: value, subject: subj, version: baseVersion.current });
-          if (typeof saved?.version === "number") baseVersion.current = saved.version;
-          // what was just saved is now what the page already holds: a later read of the idea brings back this text, which is not "someone else's edit", and must not replace what has been typed since
-          setLastSyncedHtml(value);
-          setLastSyncedSubject(subj);
+          const saved = await api.put<{ version?: number } | undefined>(`/v1/content/ideas/${ideaId}/content`, { ...fields, version: named }, { signal: opts.signal });
+          if (epoch.current !== epoch0) return;
+          if (typeof saved?.version === "number") takeVersion(saved.version);
+          opts.landed?.();
           setStale(false);
           setMoved(null);
+          setRefusedSig(null);
         } catch (e) {
-          pendingSave.current = null;
-          // the draft moved on (its own code): say where it went. Changed under the editor (409): read what is there now and say so.
+          opts.failed?.();
+          if (epoch.current !== epoch0 || opts.signal?.aborted) throw e;
+          // the draft moved on (its own code): say where it went. Changed under the editor (409): read what is there now and say so; Open it waits for a read newer than the one this was refused over
+          // (unless the page already holds something newer than the version this named: that is what to open).
           if (e instanceof ApiError && e.status === 409 && e.code === "DRAFT_MOVED") { setMoved(e.message); onRefresh(); }
-          else if (saveConflictMessage(e)) { setStale(true); onRefresh(); }
+          else if (saveConflictMessage(e)) { setStale(true); setRefusedSig(upRef.current.version <= named ? upRef.current.sig : null); onRefresh(); }
           throw e;
         }
       });
       saveChain.current = run;
       return run;
     },
-    [ideaId, onRefresh],
+    [ideaId, onRefresh, takeVersion],
   );
-  const saveBody = useCallback((value: string) => putDraft(value, subject), [putDraft, subject]);
+  const putDraft = useCallback(
+    (value: string, subj: string, signal?: AbortSignal): Promise<void> =>
+      putContent({ html: value, subject: subj }, {
+        signal,
+        // noted BEFORE the request goes out
+        before: () => { pendingSave.current = { html: value, subject: subj }; },
+        // what was just saved is now what the page already holds: a later read of the idea brings back this text, which is not "someone else's edit", and must not replace what has been typed since
+        landed: () => { setLastSyncedHtml(value); setLastSyncedSubject(subj); },
+        failed: () => { pendingSave.current = null; },
+      }),
+    [putContent],
+  );
+  const saveBody = useCallback((value: string, signal?: AbortSignal) => putDraft(value, subject, signal), [putDraft, subject]);
   const {
     status: draftStatus,
     lastSavedAt,
@@ -452,66 +478,76 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
   const upSubject = idea.content?.subject ?? "";
   const upVersion = idea.content?.version ?? 0;
   const sig = `${upVersion}|${upHtml}|${upSubject}`;
+  useEffect(() => { upRef.current = { sig, version: upVersion }; }, [sig, upVersion]);
+  // Nothing in this block touches a ref: it only decides, and sets state (a replayed render decides the same).
   if (idea.content && sig !== lastUpstreamSig) {
     setLastUpstreamSig(sig);
-    if (upVersion >= baseVersion.current) {
+    if (upVersion >= baseVersionS) {
       const htmlIsNew = !!upHtml && upHtml !== lastSyncedHtml && upHtml !== pendingSave.current?.html;
       const subjectIsNew = !!upSubject && upSubject !== lastSyncedSubject && upSubject !== pendingSave.current?.subject;
       if (htmlIsNew || subjectIsNew) {
         const ownWords = html !== lastSyncedHtml || subject !== lastSyncedSubject;
-        if (!adoptNext.current && (ownWords || stale)) {
+        if (ownWords || stale) {
+          // the newest has text this box does not: held back (and its version NOT followed) until "Open it"
           setStale(true);
         } else {
           if (upHtml) { setLastSyncedHtml(upHtml); setHtml(upHtml); }
           if (upSubject) { setLastSyncedSubject(upSubject); setSubject(upSubject); }
-          baseVersion.current = upVersion;
-          adoptNext.current = false;
+          setBaseVersionS(upVersion);
           setStale(false);
         }
       } else {
         // nothing new for the box (this editor's own save coming back, or a change that is not the text): follow the version, and a banner that is about nothing any more goes
-        baseVersion.current = upVersion;
-        adoptNext.current = false;
+        setBaseVersionS(upVersion);
         if (stale) setStale(false);
       }
     }
   }
-  // Open it is on while the newest differs from what is in the box (text or subject) or has another version
-  const newerToOpen = upVersion !== baseVersion.current || (!!upHtml && upHtml !== html) || (!!upSubject && upSubject !== subject);
+  // Open it is on while the newest differs from what is in the box (text or subject) or has another version, and only for a read newer than the one a refused save was refused over
+  const newerToOpen = !(refusedSig !== null && sig === refusedSig) && (upVersion !== baseVersionS || (!!upHtml && upHtml !== html) || (!!upSubject && upSubject !== subject));
 
   // "Open it": take in the newest draft (text, subject and version), replacing what was typed here, and forget the failed save.
   const openNewest = () => {
+    epoch.current++;
     if (upHtml) { setHtml(upHtml); setLastSyncedHtml(upHtml); }
     if (upSubject) { setSubject(upSubject); setLastSyncedSubject(upSubject); }
-    baseVersion.current = upVersion;
+    takeVersion(upVersion);
     pendingSave.current = null;
-    adoptNext.current = false;
     setStale(false);
     setMoved(null);
+    setRefusedSig(null);
     resetSaver();
   };
 
   const generate = useCallback(async () => {
     setGenerating(true);
     setProgress(null);
+    // the person asked for a new draft: a save of the old text still waiting (the 2 s debounce) or on its way must not land after it
+    epoch.current++;
+    pendingSave.current = null;
+    resetSaver();
     try {
       const res = await api.streamPost(`/v1/content/ideas/${ideaId}/generate-content`, undefined, newActionKey());
       const result = await consumeSSE(res, setProgress);
       if (result.event === "complete") {
         toast.success("Draft generated");
-        // the new draft's version, as the api made it: this page carries on from it (a save before the read lands names it and is not refused as stale)
-        const made = (result.data.content as { version?: unknown } | undefined)?.version;
-        if (typeof made === "number") baseVersion.current = Math.max(baseVersion.current, made);
-        adoptNext.current = true;
+        // The draft is the person's own request: it goes into the box (text and subject) FIRST, and only then is its version carried (a save in between would name a version whose text is not in the box).
+        const made = result.data.content as { html?: unknown; subject?: unknown; version?: unknown } | undefined;
+        epoch.current++;
+        if (typeof made?.html === "string" && made.html) { setHtml(made.html); setLastSyncedHtml(made.html); }
+        if (typeof made?.subject === "string" && made.subject) { setSubject(made.subject); setLastSyncedSubject(made.subject); }
+        if (typeof made?.version === "number") takeVersion(made.version);
+        setStale(false);
+        setMoved(null);
+        setRefusedSig(null);
         onRefresh();
       }
     } catch (err) {
-      adoptNext.current = false;
       toast.error(err instanceof Error ? err.message : "Content generation failed");
     }
     setGenerating(false);
     setProgress(null);
-  }, [ideaId, onRefresh]);
+  }, [ideaId, onRefresh, resetSaver, takeVersion]);
 
   if (!idea.brief) return <Card><CardContent className="py-12 text-center text-muted-foreground">Generate a brief first.</CardContent></Card>;
 
@@ -569,22 +605,22 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
     setSaving(true);
     try {
       const next = placeholders.filter((_, i) => i !== index);
-      await api.put(`/v1/content/ideas/${ideaId}/content`, { imagePlaceholders: next });
+      await putContent({ imagePlaceholders: next });
       toast.success("Placeholder removed");
       onRefresh();
-    } catch {
-      toast.error("Failed to remove placeholder");
+    } catch (e) {
+      toast.error(saveConflictMessage(e) ?? "Failed to remove placeholder");
     }
     setSaving(false);
   }
   async function handleFinalize() {
     setSaving(true);
     try {
-      await api.put(`/v1/content/ideas/${ideaId}/content`, { textFinalizedAt: new Date().toISOString() });
+      await putContent({ textFinalizedAt: new Date().toISOString() });
       toast.success("Text finalized — Images stage unlocks next");
       onRefresh();
-    } catch {
-      toast.error("Failed to finalize");
+    } catch (e) {
+      toast.error(saveConflictMessage(e) ?? "Failed to finalize");
     }
     setSaving(false);
   }
@@ -601,7 +637,7 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
       // One key per click: a retry or a double click of this click is one charge (the api derives the charge id from it).
       const made = await api.post<{ version?: number } | undefined>(`/v1/content/ideas/${ideaId}/placeholders/${index}/generate`, {}, { ...newActionKey(), ...(quoteToken ? { "x-peaks-quote": quoteToken } : {}) });
       // the picture moved the draft's version up and the api says which: carry on from it, so the next save is not refused as stale by this very write
-      if (typeof made?.version === "number") baseVersion.current = Math.max(baseVersion.current, made.version);
+      if (typeof made?.version === "number") takeVersion(made.version);
       toast.success(`Image ${index + 1} generated`);
       onRefresh();
     } catch (err) {
@@ -638,11 +674,11 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
           ? { ...p, resolvedImageUrl, status, ...(mediaId ? { mediaId } : {}) }
           : p,
       );
-      await api.put(`/v1/content/ideas/${ideaId}/content`, { imagePlaceholders: next });
+      await putContent({ imagePlaceholders: next });
       toast.success(`Image ${index + 1} set`);
       onRefresh();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to set image");
+      toast.error(saveConflictMessage(err) ?? (err instanceof Error ? err.message : "Failed to set image"));
     }
     setResolvingPlaceholderIdx(null);
   }
