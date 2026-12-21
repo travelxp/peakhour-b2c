@@ -116,6 +116,18 @@ describe("OfferComposer", () => {
     expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining("Saved, but not started. The profit check moved."));
     opts.onSuccess({ approved: true, charged: true, peaks: 15, start: { approved: true } });
     expect(toast.success).toHaveBeenCalledWith("Offer approved. 15 Peaks used.");
+    // wording by status, the charge said once
+    vi.mocked(toast.warning).mockClear();
+    opts.onSuccess({ approved: false, charged: true, peaks: 15, start: { approved: false, status: "pending", message: "Moved." } });
+    expect(toast.warning).toHaveBeenLastCalledWith("Saved, but not started. Moved. 15 Peaks for writing it. Finishing it later costs nothing more.");
+    opts.onSuccess({ approved: false, charged: true, peaks: 15, start: { approved: false, status: "approved", message: "Check Promotions." } });
+    expect(toast.warning).toHaveBeenLastCalledWith(expect.stringContaining("Approved, but not set up. Check Promotions."));
+    opts.onSuccess({ approved: false, charged: true, peaks: 15, start: { approved: false, status: "rejected", message: "Declined." } });
+    expect(toast.warning).toHaveBeenLastCalledWith(expect.stringMatching(/^Not started\. Declined\. 15 Peaks for writing it\.$/));
+    opts.onSuccess({ approved: false, alreadySaved: true, start: { approved: false, status: "pending", message: "Moved." } });
+    expect(toast.warning).toHaveBeenLastCalledWith("Saved, but not started. Moved. This offer was saved earlier; nothing more was charged.");
+    opts.onSuccess({ approved: true, alreadySaved: true, start: { approved: true, codesPending: true } });
+    expect(toast.success).toHaveBeenLastCalledWith("Offer approved. This offer was saved earlier; nothing more was charged. The discount codes are still being created.");
   });
 
   it("an editor cannot approve", async () => {

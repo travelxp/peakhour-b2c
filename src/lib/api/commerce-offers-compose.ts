@@ -67,15 +67,17 @@ export interface ComposeBlockers {
   checkFailed?: boolean;
 }
 export interface ComposeApproved {
-  approved: true;
+  /** The start's own flag (never true when the start was refused). An older api sends `true` with no `start`. */
+  approved: boolean;
   charged?: boolean;
   peaks?: number | null;
   title?: string;
   /**
-   * SO1: what the one press did after the offer was written. Only `approved: true` means it was approved and started; otherwise `message` says why and where the offer waits (Waiting for
-   * your OK). `ship.pending` / `codesPending`: the discount is still being created. Absent on an older api.
+   * SO1: what the one press did after the offer was written. Only `start.approved === true` means it was approved and started; otherwise `message` says why and `status` says where the offer
+   * stands (`pending`: waiting for your OK; `approved`: approved but not set up, see Promotions; `rejected`, `expired`). `starting`: another press is starting it right now.
+   * `codesPending`: the discount is still being created, so its codes are not known yet. Absent on an older api.
    */
-  start?: { approved?: boolean; message?: string; codesPending?: boolean };
+  start?: { approved?: boolean; message?: string; status?: "pending" | "approved" | "rejected" | "expired"; starting?: boolean; codesPending?: boolean };
   /** A retry that finished an offer written earlier: nothing was charged by this press. */
   alreadySaved?: boolean;
 }
