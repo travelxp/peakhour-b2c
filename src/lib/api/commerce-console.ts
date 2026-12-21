@@ -158,8 +158,11 @@ export interface PromoDraft {
   templateName: string;
   language: string;
   bodyParams: string[];
-  audience: { kind: string; days?: number; sourceProductId?: string };
+  audience: { kind: string; days?: number; sourceProductId?: string; collectionId?: string };
   scheduledFor: string | null;
+  /** What suggested the draft, and the offer it is about: kept so a reopened draft still sends tagged and checked. */
+  promo?: { suggestionId?: string; kind: string; angle: string } | null;
+  offerCampaignId?: string | null;
   createdAt: string;
   updatedAt: string;
 }
