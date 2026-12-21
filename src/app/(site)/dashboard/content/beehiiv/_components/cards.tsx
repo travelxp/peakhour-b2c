@@ -3,11 +3,13 @@
 import { SENTIMENT_CONFIG, label } from "@/lib/content-labels";
 import { Badge } from "@/components/ui/badge";
 import { formatDate } from "@/lib/locale";
+import { channelName } from "@/lib/channel-catalogue";
 import { type Draft } from "../columns";
 import { adRatingText } from "./old-issues";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Share2, Info } from "lucide-react";
+import { KIND_LABEL, STAYS_USEFUL, cannotReadReason } from "@/lib/newsletter-view";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 export function ArticleCard({
@@ -48,9 +50,19 @@ export function ArticleCard({
 
         {/* Tags row */}
         <div className="flex flex-wrap gap-1">
+          {t?.contentFormat && (
+            <Badge variant="outline" className="text-xs">
+              {KIND_LABEL[t.contentFormat] ?? t.contentFormat}
+            </Badge>
+          )}
           {t?.contentType && (
             <Badge variant="outline" className="text-xs">
               {label(undefined,t.contentType)}
+            </Badge>
+          )}
+          {t?.shelfLife && (
+            <Badge variant="outline" className="text-xs">
+              {STAYS_USEFUL[t.shelfLife] ?? label(undefined, t.shelfLife)}
             </Badge>
           )}
           <SentimentBadge value={t?.sentiment} />
@@ -60,6 +72,12 @@ export function ArticleCard({
             </Badge>
           ))}
         </div>
+
+        {draft.unprocessable ? (
+          <p className="text-xs text-muted-foreground">{cannotReadReason(draft.unprocessable.code, draft.unprocessable.message)}</p>
+        ) : !t ? (
+          <p className="text-xs text-muted-foreground">Not read by Peakhour yet</p>
+        ) : null}
 
         {/* Ad score bar */}
         <div className="flex items-center justify-between">
@@ -94,12 +112,13 @@ export function ArticleCard({
             }}
             title={
               draft.repurposeFit
-                ? `Top fit: ${draft.repurposeFit.topChannel} (${draft.repurposeFit.topBand}) — ${draft.repurposeFit.topRationale}`
-                : "Score connected platforms and generate variants"
+                ? `Best fit: ${channelName(draft.repurposeFit.topChannel)}. ${draft.repurposeFit.topRationale}`
+                : "See which channels this issue fits"
             }
+            aria-label={`Reuse ${draft.title}`}
           >
             <Share2 className="mr-1 size-3" />
-            Repurpose
+            Reuse{draft.repurposeFit ? ` · ${channelName(draft.repurposeFit.topChannel)}` : ""}
           </Button>
         </div>
       </CardContent>
@@ -140,8 +159,8 @@ export function AdScoreBar({
               onClick={(e) => e.stopPropagation()}
               onPointerDown={(e) => e.stopPropagation()}
             >
-              Can&apos;t score
-              <Info className="size-3 text-warning" aria-label="Why not scored?" />
+              Not available
+              <Info className="size-3 text-warning" aria-label="Why there is no rating" />
             </span>
           </TooltipTrigger>
           <TooltipContent className="max-w-xs">
@@ -151,7 +170,7 @@ export function AdScoreBar({
       );
     }
     return (
-      <span className="text-xs text-muted-foreground">Not rated</span>
+      <span className="text-xs text-muted-foreground">{unprocessable ? "Not available" : "Not rated"}</span>
     );
   }
 
