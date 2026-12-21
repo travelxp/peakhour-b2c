@@ -104,9 +104,13 @@ describe("filtering and counts", () => {
     expect(chipCount({ items, needsAction: 7 }, "missing_info")).toBe(1);
     expect(chipCount({ items, needsAction: 7 }, "top_question")).toBe(1);
   });
-  it("the tab badge is needsAction, and nothing at zero or while unknown", () => {
-    expect(insightsBadge(response(items, { needsAction: 4 }))).toBe(4);
-    expect(insightsBadge(response(items, { needsAction: 0 }))).toBe(0);
+  it("the tab badge is the Needs chip's topics plus one for the Knowledge row, and nothing at zero or while unknown", () => {
+    const open = (key: string, type: Insight["type"], over: Partial<Insight> = {}) => item({ key, type, status: "open", ...over });
+    const data = response([open("a", "missing_product_info"), open("b", "missing_store_info", { knowledgeRequestId: "r1" }), open("c", "missing_store_info"), open("d", "top_question")], { knowledgeGaps: { count: 3, dismissible: false } });
+    // chip: a and b; the row stands for the 2 questions with no topic (3 - 1 listed)
+    expect(insightsBadge(data)).toBe(2 + 1);
+    expect(insightsBadge({ ...data, knowledgeGaps: { count: 1, dismissible: false } })).toBe(2);
+    expect(insightsBadge(response([], { needsAction: 9 }))).toBe(0);
     expect(insightsBadge(undefined)).toBe(0);
     expect(insightsBadge({ nonsense: true })).toBe(0);
   });

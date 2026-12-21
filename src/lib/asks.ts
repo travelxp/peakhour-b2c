@@ -1,4 +1,4 @@
-import { ACTIONABLE_TYPES, type Insight } from "@/lib/insights";
+import { ACTIONABLE_TYPES, needsAnswer, type Insight } from "@/lib/insights";
 
 /**
  * What customers ask about (Console redesign, Inbox › asks): the topic queue's chips, built from the api's insights. The api decides what
@@ -24,7 +24,7 @@ export function topicsForChip(items: readonly Insight[], chip: AskChip): Insight
   switch (chip) {
     case "needs":
       // the api's actionable types, and a store-information topic that still has an open Knowledge request (it is answered there)
-      return items.filter((i) => i.status === "open" && (ACTIONABLE_TYPES.includes(i.type) || (i.type === "missing_store_info" && Boolean(i.knowledgeRequestId))));
+      return items.filter(needsAnswer);
     case "rising":
       return items.filter((i) => i.status === "open" && (i.trend === "up" || i.trend === "new"));
     case "answered":

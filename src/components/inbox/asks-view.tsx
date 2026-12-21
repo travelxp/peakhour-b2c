@@ -30,6 +30,7 @@ import {
   impactLine,
   insightsState,
   knowledgeGapsRow,
+  leftoverGaps,
   secondActionFor,
   shopOf,
   surfacesLine,
@@ -78,8 +79,8 @@ export function AsksView() {
   const data = state.data;
   const topics = topicsForChip(data.items, chip).filter((i) => topicMatches(i, search));
   // the api lists a store-information topic with its own request; the Knowledge row then counts only the questions that have no topic yet
-  const openGapTopics = data.items.filter((i) => i.type === "missing_store_info" && i.status === "open" && Boolean(i.knowledgeRequestId)).length;
-  const gaps = chip === "needs" ? knowledgeGapsRow({ knowledgeGaps: { count: Math.max(0, (data.knowledgeGaps?.count ?? 0) - openGapTopics), dismissible: false } }, openGapTopics > 0) : null;
+  const left = leftoverGaps(data);
+  const gaps = chip === "needs" ? knowledgeGapsRow({ knowledgeGaps: { count: left, dismissible: false } }, left < (data.knowledgeGaps?.count ?? 0)) : null;
   const strip = chip === "answered" ? [] : answeredStrip(data.items);
   return (
     <div className="flex flex-col gap-3.5">

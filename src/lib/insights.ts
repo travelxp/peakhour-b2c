@@ -366,7 +366,21 @@ export function shopOf(stores: readonly { platform: string; shopDomain: string; 
   return (shopify.find((s) => s.primary) ?? shopify[0])?.shopDomain ?? null;
 }
 
-/** The number on the Insights tab: the api's own `needsAction`, once it is known. Zero, a failed read and a read in flight all show no badge. */
+/** ★ONE RULE for "needs an answer": an open topic of an actionable type, or an open store-information topic that has its Knowledge request (it is answered there). The Needs chip and the badge both use it. */
+export const needsAnswer = (i: Pick<Insight, "status" | "type" | "knowledgeRequestId">): boolean =>
+  i.status === "open" && (ACTIONABLE_TYPES.includes(i.type) || (i.type === "missing_store_info" && Boolean(i.knowledgeRequestId)));
+
+/** The Knowledge row's count once the topics listed for some of its questions are taken off (the same subtraction the page makes). */
+export function leftoverGaps(data: Pick<InsightsResponse, "items" | "knowledgeGaps">): number {
+  const listed = data.items.filter((i) => i.type === "missing_store_info" && i.status === "open" && Boolean(i.knowledgeRequestId)).length;
+  return Math.max(0, (data.knowledgeGaps?.count ?? 0) - listed);
+}
+
+/**
+ * The number on the Inbox tab: the topics the Needs chip lists, plus ONE for the Knowledge row when questions are left that have no topic. Computed from the same items the chip lists with
+ * {@link needsAnswer}, so the badge and the chip can never differ. Zero, a failed read and a read in flight all show no badge.
+ */
 export function insightsBadge(data: unknown): number {
-  return isInsightsResponse(data) && Number.isFinite(data.needsAction) && data.needsAction > 0 ? data.needsAction : 0;
+  if (!isInsightsResponse(data)) return 0;
+  return data.items.filter(needsAnswer).length + (leftoverGaps(data) > 0 ? 1 : 0);
 }

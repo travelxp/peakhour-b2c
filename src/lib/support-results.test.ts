@@ -307,6 +307,20 @@ describe("INBOXR: orders helped on every channel", () => {
     // an older api sends no DM keys at all
     expect(channelOrders(r, "instagram")).toBeNull();
   });
+  it("the tile counts only the orders the assistant handled when the api splits them, and says every channel only when the DM keys are there", async () => {
+    const { ordersHelpedTile } = await import("./support-results");
+    const split = { assistant: side(30), person: side(10), unsplit: side(7) };
+    const all = { ...rev({ whatsapp: side(29), storefront: side(7), instagram: side(9), messenger: side(0), x: null }, 47), byHandler: split };
+    const t = ordersHelpedTile(all);
+    expect(t.value).toBe("30");
+    expect(t.source).toContain("every channel");
+    expect(t.source).toContain("Estimated");
+    const older = { ...rev({ whatsapp: side(29), storefront: side(7) }, 36), byHandler: split };
+    expect(ordersHelpedTile(older).source).not.toContain("every channel");
+    expect(ordersHelpedTile(older).value).toBe("30");
+    // none handled by the assistant alone, though orders exist
+    expect(ordersHelpedTile({ ...all, byHandler: { assistant: side(0), person: side(40), unsplit: side(7) } }).value).toBe("0");
+  });
   it("no order at all says so", async () => {
     const { ordersHelpedTile } = await import("./support-results");
     expect(ordersHelpedTile(rev({}, 0)).source).toMatch(/No order/);

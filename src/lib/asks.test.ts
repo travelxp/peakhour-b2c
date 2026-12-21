@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Insight } from "@/lib/insights";
 import { answeredHeadline, answeredStrip, askChipCount, askChipFromParam, topicMatches, topicsForChip, trendPill, whereLine } from "./asks";
-import { knowledgeGapsRow } from "@/lib/insights";
+import { insightsBadge, knowledgeGapsRow } from "@/lib/insights";
 
 const t = (over: Partial<Insight>): Insight =>
   ({ key: "k", type: "product_demand", title: "Delivery before Christmas", count: 4, shopperDays: 3, trend: "flat", why: "", nextStep: { label: "Add an answer", kind: "knowledge" }, dismissible: true, status: "open", evidence: { available: 1, expired: 0 }, surfaces: [], lastAskedAt: "", ...over }) as Insight;
@@ -75,5 +75,15 @@ describe("params, search and pills", () => {
   });
   it("every trend has words as well as an arrow", () => {
     for (const tr of ["up", "down", "new", "flat"] as const) expect(trendPill(tr).text.length).toBeGreaterThan(2);
+  });
+});
+
+describe("the badge and the Needs chip are one rule", () => {
+  it("badge = chip count + one for the leftover Knowledge row, for any mix of topics", () => {
+    const items = [t({ key: "a", type: "missing_product_info", status: "open" }), t({ key: "b", type: "missing_store_info", status: "open", knowledgeRequestId: "r" }), t({ key: "c", type: "missing_store_info", status: "open" }), t({ key: "d", type: "product_demand", status: "closed" })];
+    for (const count of [0, 1, 2, 5]) {
+      const data = { windowDays: 28, since: "", needsAction: 99, counts: {}, knowledgeGaps: { count, dismissible: false }, quietCount: 0, items } as never;
+      expect(insightsBadge(data)).toBe(askChipCount(items, "needs") + (Math.max(0, count - 1) > 0 ? 1 : 0));
+    }
   });
 });

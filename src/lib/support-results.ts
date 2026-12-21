@@ -225,12 +225,17 @@ export function channelOrders(r: ChatRevenue, key: OrderChannelKey): number | nu
   return side ? side.orders : null;
 }
 
-/** The "Orders the assistant helped with" tile: ONE definition for every channel (the orders behind the sales card), and it says so. */
+/**
+ * The "Orders the assistant helped with" tile: the orders the assistant ITSELF handled (`byHandler.assistant.orders`) when the api sends the split, else every order behind the sales card.
+ * "On every channel" is said only when the Instagram, Messenger and X keys are present (an older api reads two channels, and the line then says nothing about the rest). Always Estimated.
+ */
 export function ordersHelpedTile(r: ChatRevenue): { value: string; source: string } {
-  return {
-    value: r.orders.toLocaleString(),
-    source: r.orders === 0 ? "No order with an item from the assistant's chats yet. Estimated." : "Orders with an item from the assistant's chats, on every channel. Estimated.",
-  };
+  const split = r.byHandler?.assistant;
+  const count = split ? split.orders : r.orders;
+  const everyChannel = (["instagram", "messenger", "x"] as const).every((k) => k in r.byChannel);
+  const where = everyChannel ? "on every channel" : "on WhatsApp and website chat";
+  if (count === 0) return { value: "0", source: split && r.orders > 0 ? `No order was handled by the assistant alone yet (${r.orders.toLocaleString()} had a person in the chat or could not be matched). Estimated.` : "No order with an item from the assistant's chats yet. Estimated." };
+  return { value: count.toLocaleString(), source: split ? `Orders the assistant handled without a person, ${where}. Estimated.` : `Orders with an item from the assistant's chats, ${where}. Estimated.` };
 }
 
 /** The "Sales from conversations" card: assistant alone against with a person, plus the orders that could not be split. Null on an older api, or with no order at all. */
