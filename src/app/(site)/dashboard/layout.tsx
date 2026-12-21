@@ -21,12 +21,14 @@ import { PeakhourMark, PeakhourWordmark } from "@/components/shared/peakhour-log
 import { TrialExpiryBanner } from "@/components/dashboard/trial-expiry-banner";
 import { CreditCapBanner } from "@/components/dashboard/credits-cap-banner";
 import { CommandMenu } from "@/components/molecules/command-menu";
-import { SidebarStorageMeter } from "@/components/dashboard/sidebar-storage-meter";
 import { SidebarNav } from "@/components/dashboard/sidebar-nav";
 import { ConsoleHeader } from "@/components/dashboard/console-header";
 import { AskContextProvider } from "@/providers/ask-context-provider";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { chunkOrNothing } from "@/lib/lazy-chunk";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { HOME_ROUTE } from "@/lib/nav-home";
 import { mandateStateOf } from "@/lib/growth-v2-nav";
 import { forgetPendingPlan } from "@/lib/growth-v2-pending";
@@ -60,6 +62,11 @@ const AddSpaceDialog = dynamic(
 );
 const UploadTrayHost = dynamic(
   () => import("@/components/drive/upload-tray").then((m) => m.UploadTrayHost),
+  { ssr: false },
+);
+// The sidebar's storage meter draws nothing until its query answers, so its code (storage copy, the meter) loads after first paint. The shell starts the same query below, so the request runs while the chunk downloads. A chunk that cannot load renders nothing (chunkOrNothing).
+const SidebarStorageMeter = dynamic(
+  chunkOrNothing(() => import("@/components/dashboard/sidebar-storage-meter").then((m) => m.SidebarStorageMeter)),
   { ssr: false },
 );
 // Studio's ready toast: the Studio hooks and copy are only fetched after first paint.
@@ -143,6 +150,18 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   const crumb = crumbFor(pathname ?? "", navGroups);
   // GM-2: once the api reports a plan, the remembered "plan sent, waiting for WhatsApp" is finished.
   const planBusinessId = business?._id;
+  // Same key and function as the sidebar storage meter's query, started now so it is not waiting on the meter's chunk.
+  const queryClient = useQueryClient();
+  const isMobile = useIsMobile();
+  useEffect(() => {
+    // The meter shows on desktop only (on a phone it sits inside the drawer), so a phone does not ask for it up front.
+    if (!isAuthenticated || isMobile || !planBusinessId) return;
+    void queryClient.prefetchQuery({
+      queryKey: ["storage-usage"],
+      queryFn: async () => (await import("@/lib/api/media")).getStorageUsage(),
+      staleTime: 60_000,
+    });
+  }, [isAuthenticated, isMobile, planBusinessId, queryClient]);
   useEffect(() => {
     if (mandateState === "present") forgetPendingPlan(planBusinessId);
   }, [mandateState, planBusinessId]);
