@@ -18,6 +18,16 @@ const FIT_URL = "/v1/content/newsletter/issues/d1/fit";
 const QUOTE = { totalPeaks: 160, channels: [{ channel: "instagram", kind: "post", pieces: 2, peaks: 40 }, { channel: "linkedin", kind: "post", pieces: 2, peaks: 40 }, { channel: "x", kind: "post", pieces: 3, peaks: 80 }] };
 let fitReply: () => Promise<unknown>;
 
+async function mountWith(reuseState: "loading" | "error" | "ready") {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  mounted.push({ host, root });
+  await act(async () => root.render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ReuseNext draftId="d1" reused={[]} reuseState={reuseState} onWrite={vi.fn()} /></QueryClientProvider>));
+  for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+  return { host };
+}
+
 const mounted: Array<{ host: HTMLDivElement; root: Root }> = [];
 async function mount(reused: Array<{ channel: string; state: "posted" | "scheduled" | "waiting"; at: string | null }> = [], onWrite = vi.fn()) {
   const host = document.createElement("div");
@@ -72,6 +82,30 @@ describe("Where to use it next", () => {
     const { host } = await mount([{ channel: "instagram", state: "waiting", at: null }]);
     expect(host.textContent).toContain("Used");
     expect(Array.from(host.querySelectorAll("button")).some((b) => b.textContent?.includes("Write 1 version"))).toBe(true);
+  });
+
+  it("★the button hands the sheet exactly the channels it priced", async () => {
+    const { host, onWrite } = await mount([{ channel: "linkedin", state: "posted", at: null }]);
+    const write = Array.from(host.querySelectorAll("button")).find((b) => b.textContent?.includes("Write 1 version"))!;
+    await act(async () => write.click());
+    expect(onWrite).toHaveBeenCalledWith(["instagram"]);
+  });
+
+  it("★a good-fit channel with no price is left out of the pick and the total, so button, sheet and charge agree", async () => {
+    get.mockImplementation((url: string) => (url === FIT_URL ? fitReply() : Promise.resolve({ ...QUOTE, channels: [QUOTE.channels[0], { channel: "linkedin", kind: "none", pieces: 0, peaks: 0 }, QUOTE.channels[2]] })));
+    const { host, onWrite } = await mount();
+    const write = Array.from(host.querySelectorAll("button")).find((b) => b.textContent?.includes("Write 1 version"))!;
+    expect(write.textContent).toContain("40 Peaks");
+    await act(async () => write.click());
+    expect(onWrite).toHaveBeenCalledWith(["instagram"]);
+  });
+
+  it("★nothing can be written until what the issue was already used for is known; an error says the state is unknown", async () => {
+    const host1 = (await mountWith("loading")).host;
+    expect((Array.from(host1.querySelectorAll("button")).find((b) => b.textContent?.includes("Write 2 versions")) as HTMLButtonElement).disabled).toBe(true);
+    const host2 = (await mountWith("error")).host;
+    expect(host2.textContent).toContain("Couldn't check what this issue was already used for");
+    expect((Array.from(host2.querySelectorAll("button")).find((b) => b.textContent?.includes("Write 2 versions")) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("★no price means nothing can be written yet, with Try again, never a free button", async () => {

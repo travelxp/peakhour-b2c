@@ -22,6 +22,7 @@ export function WhatYouCover() {
   }
   return (
     <div className="flex flex-col gap-3.5">
+      {c.capped ? <p role="status" className="text-micro text-muted-foreground">You have a lot of issues: these figures cover your newest ones only.</p> : null}
       <WriteNext items={c.writeNext} read={c.read} />
       <div className="grid gap-3.5 md:grid-cols-2">
         <Rows id="nl-topics" title="Topics" note="issues on each" rows={c.topics} foot="An issue can cover more than one topic." />

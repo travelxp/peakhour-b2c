@@ -21,7 +21,9 @@ export function ArticleCard({
   onClick: () => void;
   onRepurpose: () => void;
 }) {
-  const t = draft.tags;
+  // an issue still "ingested" has not been read: a placeholder tag row (made when Kind was chosen first) shows no rating, no tags and no paid reuse
+  const unread = draft.status === "ingested";
+  const t = unread ? undefined : draft.tags;
   return (
     <Card
       className="cursor-pointer transition-shadow hover:shadow-md"
@@ -94,7 +96,7 @@ export function ArticleCard({
             the card says nothing" confusion when the user toggles
             between views. stopPropagation prevents the card's onClick
             (router.push) firing on a Repurpose click. */}
-        <div className="flex justify-end pt-1">
+        {unread ? null : <div className="flex justify-end pt-1">
           <Button
             type="button"
             size="sm"
@@ -120,7 +122,7 @@ export function ArticleCard({
             <Share2 className="mr-1 size-3" />
             Reuse{draft.repurposeFit ? ` · ${channelName(draft.repurposeFit.topChannel)}` : ""}
           </Button>
-        </div>
+        </div>}
       </CardContent>
     </Card>
   );

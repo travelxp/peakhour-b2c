@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bucketCounts, bucketOf, cannotReadReason, countText, openRateText, percent, readTotal, STAYS_USEFUL } from "./newsletter-view";
+import { bucketCounts, bucketOf, cannotReadReason, countText, openRateText, percent, readTotal, shownPeaks, STAYS_USEFUL, unreadView } from "./newsletter-view";
 
 describe("newsletter view rules", () => {
   it("an issue is grouped by how long it stays useful; no reading is Not read", () => {
@@ -33,6 +33,10 @@ describe("newsletter view rules", () => {
     expect(readTotal(2, 5)).toBe(10);
     expect(readTotal(3, null)).toBeNull();
     expect(readTotal(0, 5)).toBe(0);
+    // an odd rate-card figure is rounded UP once, on the total, by the one shared helper
+    expect(readTotal(3, 4)).toBe(15);
+    expect(shownPeaks(12)).toBe(15);
+    expect(shownPeaks(0)).toBe(0);
   });
 
   it("an open rate not measured is null, never 0%", () => {
@@ -52,5 +56,16 @@ describe("newsletter view rules", () => {
     expect(cannotReadReason("image_only")).toBe("Can't be read: this issue is one picture with no words in it.");
     expect(cannotReadReason("content_too_short")).toContain("not enough words");
     expect(cannotReadReason("weird", "It was too odd")).toBe("Can't be read: It was too odd");
+  });
+});
+
+describe("unreadView", () => {
+  it("★an ingested issue keeps only its Kind choice: no rating, tags or fit from a placeholder tag row", () => {
+    const row = { status: "ingested", repurposeFit: { topBand: "green" }, tags: { contentFormat: "article", userOverriddenFormat: true, adPotentialScore: 9, sectors: [{ name: "x" }] } };
+    expect(unreadView(row)).toEqual({ status: "ingested", repurposeFit: undefined, tags: { contentFormat: "article", userOverriddenFormat: true } });
+  });
+  it("a read issue is untouched", () => {
+    const row = { status: "tagged", tags: { contentFormat: "newsletter", adPotentialScore: 9 } };
+    expect(unreadView(row)).toBe(row);
   });
 });

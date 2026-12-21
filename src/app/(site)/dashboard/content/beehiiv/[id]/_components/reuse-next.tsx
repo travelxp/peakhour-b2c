@@ -9,6 +9,7 @@ import { ErrorState } from "@/components/console/page-states";
 import { ChannelLogo } from "@/components/console/channel-logo";
 import { useRoleNote } from "@/hooks/use-role-abilities";
 import { channelName } from "@/lib/channel-catalogue";
+import { shownPeaks } from "@/lib/newsletter-view";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useIssueFit, type IssueFitBand, type ReusedPost } from "@/lib/api/newsletter-page";
 
@@ -19,15 +20,21 @@ interface Quote {
 
 const FIT: Record<IssueFitBand, string> = { green: "Good fit", amber: "Could work", grey: "Not a fit" };
 
-/** Peaks are shown to the nearest 5, rounded up (the writers' rows already are; this keeps a odd row from showing an off-5 figure). */
-const up5 = (n: number): number => (n <= 0 ? 0 : Math.ceil(n / 5) * 5);
 
 /**
  * "Where to use it next": every connected channel with how well the issue fits, why, and what writing for it costs, then one button that opens the writing sheet.
  * Checking the fit is free (a rules read: no model call, nothing saved). The channel an issue was already used on says "Used" instead of the fit, and is not offered again by the button.
  * Nothing is posted: the sheet shows each version first, and charges only when a person presses Write there.
  */
-export function ReuseNext({ draftId, reused, onWrite }: { draftId: string; reused: ReusedPost[]; onWrite: () => void }) {
+export function ReuseNext({ draftId, reused, reuseState = "ready", onRetryReuse, onWrite }: {
+  draftId: string;
+  reused: ReusedPost[];
+  /** Whether what the issue was already used for is known. Until it is, nothing can be written: a used channel would look unused. */
+  reuseState?: "loading" | "error" | "ready";
+  onRetryReuse?: () => void;
+  /** Opens the writing sheet with exactly these channels ticked (the ones priced here). */
+  onWrite: (channels: string[]) => void;
+}) {
   const note = useRoleNote("edit", "reuse an issue");
   const fit = useIssueFit(draftId);
   const channels = fit.data?.channels ?? [];
@@ -42,10 +49,14 @@ export function ReuseNext({ draftId, reused, onWrite }: { draftId: string; reuse
   const used = new Set(reused.map((r) => r.channel));
   const priceOf = (ch: string): number | null => {
     const p = quote.data?.channels.find((c) => c.channel === ch);
-    return p && p.kind !== "none" ? up5(p.peaks) : null;
+    return p && p.kind !== "none" ? shownPeaks(p.peaks) : null;
   };
-  const pick = channels.filter((c) => c.band === "green" && !used.has(c.channel));
+  // the good fits not used yet; once prices are in, a channel with no price is left out of the pick (and of the total) so the button, the sheet and the charge all name the same channels
+  const candidates = channels.filter((c) => c.band === "green" && !used.has(c.channel));
+  const pick = quote.data ? candidates.filter((c) => priceOf(c.channel) !== null) : candidates;
   const pickTotal = quote.data ? pick.reduce((t, c) => t + (priceOf(c.channel) ?? 0), 0) : null;
+  const reuseKnown = reuseState === "ready";
+  const pickNames = pick.map((c) => c.channel);
 
   return (
     <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5" aria-labelledby="nl-next-use">
@@ -79,15 +90,18 @@ export function ReuseNext({ draftId, reused, onWrite }: { draftId: string; reuse
               );
             })}
           </ul>
+          {reuseState === "error" ? (
+            <p role="alert" className="text-sm text-destructive">Couldn&apos;t check what this issue was already used for, so we can&apos;t tell which channels are used. Nothing can be written until it loads. {onRetryReuse ? <button type="button" className="underline" onClick={onRetryReuse}>Try again</button> : null}</p>
+          ) : null}
           {quote.isError ? <p role="alert" className="text-sm text-destructive">Couldn&apos;t get the price, so nothing can be written yet. <button type="button" className="underline" onClick={() => void quote.refetch()}>Try again</button></p> : null}
           <div className="flex flex-wrap items-center gap-3 pt-1">
-            <PriceButton onClick={onWrite} disabled={note !== null || pick.length === 0 || pickTotal === null} title={note ?? undefined} price={pickTotal ?? undefined}>
+            <PriceButton onClick={() => onWrite(pickNames)} disabled={note !== null || !reuseKnown || pick.length === 0 || pickTotal === null} title={note ?? (reuseKnown ? undefined : "Checking what this issue was already used for")} price={pickTotal ?? undefined}>
               {pick.length === 1 ? "Write 1 version" : `Write ${pick.length} versions`}
             </PriceButton>
             <p className="text-micro text-muted-foreground">Nothing is posted. You check each version first.{pick.length === 0 && channels.length > 0 ? " No channel is a good fit that you have not used; you can still pick any in the sheet." : ""}</p>
           </div>
           {pick.length === 0 ? (
-            <Button variant="outline" size="sm" className="self-start" onClick={onWrite} disabled={note !== null}>Choose channels</Button>
+            <Button variant="outline" size="sm" className="self-start" onClick={() => onWrite([])} disabled={note !== null || !reuseKnown}>Choose channels</Button>
           ) : null}
         </>
       )}

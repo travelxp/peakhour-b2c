@@ -33,12 +33,14 @@ export interface UseAgainIssue {
 }
 
 export interface NewsletterOverview {
-  issues: { total: number; read: number; halfRead: number; unread: number; noWords: number };
+  issues: { total: number; read: number; halfRead: number; unread: number; cannotRead: number; noWords: number };
   readPeaksEach: number | null;
   latest: LatestIssue | null;
   waiting: { ideaId: string; title: string; at: string } | null;
   useAgain: UseAgainIssue[];
   notAvailable: NotAvailable;
+  /** True when there are more issues than the figures read: they then cover the newest issues only. */
+  capped?: boolean;
 }
 
 export interface CoverageRow {
@@ -56,6 +58,7 @@ export interface NewsletterCoverage {
   words: Array<{ word: string; issues: number }>;
   bestAds: { count: number; issues: Array<{ id: string; title: string; adRating: number }> };
   writeNext: Array<{ title: string; reason: string }>;
+  capped?: boolean;
 }
 
 export interface ReusedPost {

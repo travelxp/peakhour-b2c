@@ -74,7 +74,24 @@ export function countText(n: number): string {
   return new Intl.NumberFormat("en-US").format(n);
 }
 
-/** The line under the Read button: what it costs for N issues, in Peaks only. null when there is no price (then nothing is offered). */
+/**
+ * Peaks as a person sees them: rounded UP to the nearest 5 (the rule everywhere). The ONE helper for a per-issue read price, a read total and a quoted writing price,
+ * so a price on a button, in its confirm and on a row is the same number. The rate card's rows are whole multiples of 5 today, so this never changes a charge; it only guards an odd row.
+ */
+export function shownPeaks(n: number): number {
+  return n <= 0 ? 0 : Math.ceil(n / 5) * 5;
+}
+
+/** What it costs to read N issues: the rate-card price per issue times N, shown to the nearest 5. null when there is no price (then nothing is offered). */
 export function readTotal(n: number, each: number | null): number | null {
-  return each === null ? null : n * each;
+  return each === null ? null : shownPeaks(n * each);
+}
+
+/**
+ * An issue still "ingested" has not been read. Choosing its Kind first writes a placeholder tag row (confidence 0, "unclassified"), which is not a reading:
+ * the row keeps only the Kind choice, so no rating, tags or channel fit show for it. Any other row is returned as it is.
+ */
+export function unreadView<T extends { status?: string; tags?: { contentFormat?: string; userOverriddenFormat?: boolean } | null; repurposeFit?: unknown }>(d: T): T {
+  if (d.status !== "ingested" || !d.tags) return d;
+  return { ...d, repurposeFit: undefined, tags: { contentFormat: d.tags.contentFormat, userOverriddenFormat: d.tags.userOverriddenFormat } };
 }

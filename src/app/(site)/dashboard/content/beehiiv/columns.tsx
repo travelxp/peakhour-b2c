@@ -1,11 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
-import { api } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -13,10 +9,8 @@ import { DataTableColumnHeader } from "@/components/molecules/data-table";
 import { SENTIMENT_CONFIG, label } from "@/lib/content-labels";
 import { formatDate } from "@/lib/locale";
 import type { UserPreferences } from "@/lib/auth";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { channelName } from "@/lib/channel-catalogue";
-import { BUCKET_LABEL, KIND_LABEL, STAYS_USEFUL, bucketOf, cannotReadReason } from "@/lib/newsletter-view";
+import { BUCKET_LABEL, STAYS_USEFUL, bucketOf, cannotReadReason } from "@/lib/newsletter-view";
 import { KindSelect, type ContentFormat } from "./_components/kind-select";
 import { adRatingText } from "./_components/old-issues";
 import { ReadAgain } from "./_components/read-again";
@@ -120,7 +114,7 @@ const FIT_WORD = { green: "Good fit", amber: "Could work", grey: "Not a fit" } a
  * Pressing the channel lists every channel with how well the issue fits. A row that cannot be read has nothing to reuse.
  */
 function UseItOn({ draft, onReuse }: { draft: Draft; onReuse: (draftId: string) => void }) {
-  if (!draft.tags) return <span className="text-xs text-muted-foreground">—</span>;
+  if (!draft.tags || draft.status === "ingested") return <span className="text-xs text-muted-foreground">—</span>;
   const fit = draft.repurposeFit;
   const bandClass = fit?.topBand === "green" ? "text-success-on-tint" : fit?.topBand === "amber" ? "text-warning-on-tint" : "";
   return (

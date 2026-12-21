@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
 import { toast } from "sonner";
@@ -25,7 +25,10 @@ import { ReuseNext } from "./_components/reuse-next";
 // the writing sheet is heavy and only opens on a press: its own chunk keeps this page light
 const KindSelect = dynamic(() => import("../_components/kind-select").then((m) => m.KindSelect), { ssr: false, loading: () => <Skeleton className="h-7 w-36" /> });
 const ReadAgain = dynamic(() => import("../_components/read-again").then((m) => m.ReadAgain), { ssr: false, loading: () => <Skeleton className="h-8 w-28" /> });
-const RepurposeSheet = dynamic(() => import("@/components/repurpose/repurpose-sheet").then((m) => m.RepurposeSheet), { ssr: false });
+const RepurposeSheet = dynamic(() => import("@/components/repurpose/repurpose-sheet").then((m) => m.RepurposeSheet), {
+  ssr: false,
+  loading: () => <div role="status" className="fixed bottom-4 right-4 z-50 rounded-md border bg-card px-3 py-2 text-sm shadow-md">Opening the writing sheet…</div>,
+});
 
 interface FullArticle {
   _id: string;
@@ -116,6 +119,10 @@ export default function IssuePage() {
   const { formatDate } = useLocale();
   const id = params.id as string;
   const [sheetOpen, setSheetOpen] = useState(false);
+  // the sheet is only built once it has been opened (its chunk loads then, with a visible "opening" note); the channels the page priced are what it ticks
+  const [sheetEver, setSheetEver] = useState(false);
+  const [sheetChannels, setSheetChannels] = useState<string[]>([]);
+  const sheetSource = useMemo(() => ({ type: "draft" as const, draftId: id }), [id]);
 
   const articleQuery = useQuery({
     queryKey: ["newsletter-issue", id],
@@ -165,7 +172,8 @@ export default function IssuePage() {
     );
   }
 
-  const t = article.tags;
+  // an issue still "ingested" has not been read: a placeholder tag row (made when Kind was chosen first) is not a reading, so no rating and no paid reuse
+  const t = article.status === "ingested" ? null : article.tags;
   const r = results.data;
   const rate = r ? openRateText(r.openRate) : null;
   const ad = t?.adPotential ?? null;
@@ -227,7 +235,13 @@ export default function IssuePage() {
 
         {t ? (
           <>
-            <ReuseNext draftId={article._id} reused={r?.reused ?? []} onWrite={() => setSheetOpen(true)} />
+            <ReuseNext
+              draftId={article._id}
+              reused={r?.reused ?? []}
+              reuseState={results.isError ? "error" : results.isPending ? "loading" : "ready"}
+              onRetryReuse={() => void results.refetch()}
+              onWrite={(channels) => { setSheetChannels(channels); setSheetEver(true); setSheetOpen(true); }}
+            />
 
             <div className="grid gap-3.5 md:grid-cols-2">
               {audience.length > 0 ? (
@@ -315,7 +329,7 @@ export default function IssuePage() {
           </>
         ) : null}
       </PageShell>
-      <RepurposeSheet open={sheetOpen} onOpenChange={setSheetOpen} source={{ type: "draft", draftId: article._id }} />
+      {sheetEver ? <RepurposeSheet open={sheetOpen} onOpenChange={setSheetOpen} source={sheetSource} initialChannels={sheetChannels} /> : null}
     </TooltipProvider>
   );
 }

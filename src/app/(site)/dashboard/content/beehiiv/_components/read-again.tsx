@@ -7,6 +7,7 @@ import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { ConfirmAction } from "@/components/console/confirm-action";
 import { priceLabel } from "@/components/console/price";
+import { shownPeaks } from "@/lib/newsletter-view";
 import { useRoleNote } from "@/hooks/use-role-abilities";
 import { useNewsletterOverview, NEWSLETTER_COVERAGE_KEY, NEWSLETTER_OVERVIEW_KEY } from "@/lib/api/newsletter-page";
 
@@ -34,7 +35,8 @@ export function ReadAgain({ draftId, title, label = "Read again", variant = "lin
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const note = useRoleNote("edit", "read issues");
-  const price = useNewsletterOverview().data?.readPeaksEach ?? null;
+  const raw = useNewsletterOverview().data?.readPeaksEach ?? null;
+  const price = raw === null ? null : shownPeaks(raw);
   const m = useMutation({
     mutationFn: () => api.post<RetagResponse>(`/v1/content/drafts/${draftId}/retag`),
     onSuccess: (data) => {

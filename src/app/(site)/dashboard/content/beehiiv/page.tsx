@@ -10,7 +10,8 @@ import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { ChannelPage } from "@/components/content/channel-page";
 import { useSyncProvider } from "@/hooks/use-sync-provider";
-import { useEnqueueJob } from "@/hooks/use-jobs";
+import { unreadView } from "@/lib/newsletter-view";
+import { useEnqueueJob, useJobs } from "@/hooks/use-jobs";
 import { useAuth } from "@/providers/auth-provider";
 import { SENTIMENT_CONFIG, label } from "@/lib/content-labels";
 import { useDataTable, FacetedFilter, DataTablePagination } from "@/components/molecules/data-table";
@@ -43,6 +44,8 @@ const SECTION_KEYS = { issues: "issues", cover: "cover" } as const;
 
 const TAB_ORDER: ReadonlyArray<IssueBucket | "all"> = ["all", "reuse", "could", "notfit", "unread"];
 
+const unreadRows = (rows: Draft[]): Draft[] => rows.map((d) => unreadView(d));
+
 export default function ContentPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -57,6 +60,9 @@ export default function ContentPage() {
   const contentColumns = useMemo(() => getContentColumns(prefs, (draftId) => setRepurposeSource({ type: "draft", draftId })), [prefs]);
 
   const enqueueJob = useEnqueueJob();
+  // a reading job already running: Read and Finish stay off until it ends (the server also dedupes by key, but a person should see why nothing starts)
+  const { data: activeJobs } = useJobs("active");
+  const activeRead = useMemo(() => activeJobs?.rows?.find((j) => j.kind === "content_analyse" && (j.status === "pending" || j.status === "running")), [activeJobs?.rows]);
   const writeNote = useRoleNote("edit", "write an issue");
 
   const { sync: syncBeehiiv, syncing } = useSyncProvider("beehiiv", {
@@ -94,6 +100,7 @@ export default function ContentPage() {
         sort: "publishedAt_desc",
         includeRepurposeFit: "true",
       }),
+    select: unreadRows,
   });
 
   const { data: orgData } = useQuery({
@@ -140,7 +147,7 @@ export default function ContentPage() {
       return;
     }
     enqueueJob.mutate(
-      { kind: "content_analyse", params: { mode }, idempotencyKey: `content_analyse:${business._id}` },
+      { kind: "content_analyse", params: { mode }, idempotencyKey: `content_analyse:${business._id}:${mode}` },
       {
         onSuccess: (data) => {
           for (const key of [["content-stats"], ["content-library-all"], NEWSLETTER_OVERVIEW_KEY, NEWSLETTER_COVERAGE_KEY]) void queryClient.invalidateQueries({ queryKey: key });
@@ -172,7 +179,7 @@ export default function ContentPage() {
     <TooltipProvider>
       <ChannelPage
         channel="beehiiv"
-        description="The Spice Letter: how the last issue did, and which old issues are worth using again. From Beehiiv."
+        description="How the last issue did, and which old issues are worth using again. From Beehiiv."
         headerActions={
           <>
             <PriceButton variant="outline" price={0} onClick={() => syncBeehiiv()} disabled={syncing || !businessReady} aria-busy={syncing}>
@@ -193,6 +200,7 @@ export default function ContentPage() {
             onRetryStats={() => void refetchStats()}
             onRead={startAnalysis}
             reading={enqueueJob.isPending}
+            activeJobId={activeRead?._id ?? null}
             onReuse={reuse}
           />
         }
