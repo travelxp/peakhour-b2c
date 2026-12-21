@@ -4,13 +4,13 @@ import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const h = vi.hoisted(() => ({ data: null as unknown, readError: false, posts: [] as Array<{ path: string; body: unknown }>, puts: [] as unknown[], postError: null as null | { code: string; message: string }, toasts: [] as string[], note: null as string | null, autoApprove: true }));
+const h = vi.hoisted(() => ({ data: null as unknown, readError: false, posts: [] as Array<{ path: string; body: unknown }>, puts: [] as unknown[], postError: null as null | { code: string; message: string }, toasts: [] as string[], note: null as string | null, manageNote: null as string | null, price: 38 as number | null, autoApprove: true }));
 vi.mock("sonner", () => ({ toast: { error: (m: string) => h.toasts.push(`error: ${m}`), success: (m: string) => h.toasts.push(`ok: ${m}`) } }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard/content/plan/news", useRouter: () => ({ replace: () => undefined }), useSearchParams: () => new URLSearchParams() }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...r }: { href: string; children: React.ReactNode }) => <a href={href} {...r}>{children}</a> }));
-vi.mock("@/hooks/use-role-abilities", () => ({ useRoleNote: (needs: string) => (needs === "edit" ? h.note : null), useRoleAbilities: () => ({}) }));
+vi.mock("@/hooks/use-role-abilities", () => ({ useRoleNote: (needs: string) => (needs === "edit" ? h.note : h.manageNote), useRoleAbilities: () => ({}) }));
 vi.mock("@/components/role-fence", () => ({ RoleFence: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
-vi.mock("@/components/dashboard/action-cost", () => ({ ActionCostShort: ({ prefix = "" }: { prefix?: string }) => <>{prefix}40 Peaks</> }));
+vi.mock("@/components/dashboard/action-cost", () => ({ ActionCostShort: ({ prefix = "" }: { prefix?: string }) => <>{prefix}40 Peaks</>, useActionCost: () => (h.price === null ? { state: "unknown" } : { state: "priced", peaks: h.price, upTo: false }) }));
 vi.mock("@/components/console/tabs-strip", () => ({ TabsStrip: () => <nav aria-label="Plan sections" /> }));
 vi.mock("@/components/scheduler/use-scheduler-entitlements", () => ({ useSchedulerEntitlements: () => ({ data: {} }), schedulerFeatureEnabled: () => h.autoApprove }));
 vi.mock("@/hooks/use-home-summary", () => ({ homeSummaryKey: ["home-summary"] }));
@@ -53,7 +53,7 @@ const story = (over: Record<string, unknown> = {}) => ({
   },
   ...over,
 });
-const feed = (over: Record<string, unknown> = {}) => ({ zone: "Asia/Kolkata", writeNewsForMe: true, mayPostBySelf: false, sourceCount: 3, ready: [story()], notWritten: [], waiting: { count: 0, shown: [], windowHours: 6 }, ...over });
+const feed = (over: Record<string, unknown> = {}) => ({ zone: "Asia/Kolkata", writeNewsForMe: true, skipLastLook: false, mayPostBySelf: false, sourceCount: 3, ready: [story()], notWritten: [], waiting: { count: 0, shown: [], windowHours: 6 }, ...over });
 
 let root: Root;
 let container: HTMLDivElement;
@@ -62,7 +62,7 @@ beforeEach(() => {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
-  Object.assign(h, { data: feed(), readError: false, posts: [], puts: [], postError: null, toasts: [], note: null, autoApprove: true });
+  Object.assign(h, { data: feed(), readError: false, posts: [], puts: [], postError: null, toasts: [], note: null, manageNote: null, price: 38, autoApprove: true });
 });
 afterEach(() => { act(() => root.unmount()); container.remove(); });
 async function mount() {
@@ -72,6 +72,7 @@ async function mount() {
 }
 const tick = () => act(async () => { await new Promise((r) => setTimeout(r, 30)); });
 const button = (text: string) => [...container.querySelectorAll("button")].find((b) => b.textContent?.includes(text)) ?? null;
+const inDialog = (text: string) => [...document.querySelectorAll("[role=alertdialog] button")].find((b) => b.textContent?.includes(text)) ?? null;
 const press = async (el: Element | null) => { await act(async () => { (el as HTMLElement).click(); }); await tick(); };
 
 describe("Plan > News", () => {
@@ -100,13 +101,37 @@ describe("Plan > News", () => {
     expect(h.toasts.some((m) => m.startsWith("ok: 1 post scheduled"))).toBe(true);
   });
 
-  it("sends the reminder and the last-look choices only when they were turned on", async () => {
+  it("sends the reminder, and the saved last-look choice only when it was changed", async () => {
     await mount();
     await press(button("Approve and schedule"));
     await press(container.querySelector("#news-remind"));
     await press(container.querySelector("#news-skip"));
     await press(button("· free"));
-    expect(h.posts[0]!.body).toMatchObject({ remindMe: true, autoApprove: true });
+    expect(h.posts[0]!.body).toMatchObject({ remindMe: true, skipLastLookNext: true });
+    expect(h.posts[0]!.body).not.toHaveProperty("autoApprove");
+  });
+
+  it("an unchanged last-look choice is not sent, and the box shows the saved one so it can be turned off", async () => {
+    h.data = feed({ skipLastLook: true });
+    await mount();
+    await press(button("Approve and schedule"));
+    expect((container.querySelector("#news-skip") as HTMLButtonElement).getAttribute("aria-checked")).toBe("true");
+    expect(container.textContent).toContain("This post still waits for your OK");
+    await press(button("· free"));
+    expect(h.posts[0]!.body).toEqual({ channels: [{ channel: "linkedin", at: FUTURE }] });
+    h.posts = [];
+    await press(button("Approve and schedule"));
+    await press(container.querySelector("#news-skip"));
+    await press(button("· free"));
+    expect(h.posts[0]!.body).toMatchObject({ skipLastLookNext: false });
+  });
+
+  it("an editor sees the saved choice but cannot change it", async () => {
+    h.manageNote = "Only an owner or admin can change this.";
+    await mount();
+    await press(button("Approve and schedule"));
+    expect((container.querySelector("#news-skip") as HTMLButtonElement).disabled).toBe(true);
+    expect(container.textContent).toContain("Only an owner or admin can change this.");
   });
 
   it("cannot skip the last look on a plan that does not include it", async () => {
@@ -186,6 +211,36 @@ describe("Plan > News", () => {
     expect(t).toContain("Checked, not written yet");
     expect(container.querySelector("a[href='/dashboard/strategist/i9']")?.textContent).toContain("Draft it · 40 Peaks");
     await press(container.querySelector("#write-news"));
-    expect(h.puts).toEqual([{ writeNewsForMe: false }]);
+    expect(h.puts).toEqual([{ writeNewsForMe: false }]); // off: no question, no confirm
+  });
+
+  it("turning Write news for me ON asks first with the price per article, to the next 5, and sends confirm only after Turn it on", async () => {
+    h.data = feed({ ready: [], writeNewsForMe: false });
+    await mount();
+    await press(container.querySelector("#write-news"));
+    expect(h.puts).toEqual([]);
+    const dialog = document.querySelector("[role=alertdialog]")!;
+    expect(dialog.textContent).toContain("Each article it writes uses 40 Peaks.");
+    await press(inDialog("Not now"));
+    expect(h.puts).toEqual([]);
+    await press(container.querySelector("#write-news"));
+    await press(inDialog("Turn it on"));
+    expect(h.puts).toEqual([{ writeNewsForMe: true, confirm: true }]);
+  });
+
+  it("with no price on the rate card the question says where the price is, not a number", async () => {
+    h.price = null;
+    h.data = feed({ ready: [], writeNewsForMe: false });
+    await mount();
+    await press(container.querySelector("#write-news"));
+    expect(document.querySelector("[role=alertdialog]")!.textContent).toContain("The price is on your Peaks page.");
+  });
+
+  it("the saved last-look choice shows on the page and can be turned off without a question", async () => {
+    h.data = feed({ skipLastLook: true });
+    await mount();
+    expect(container.textContent).toContain("goes out as soon as you approve it");
+    await press(container.querySelector("#skip-last-look"));
+    expect(h.puts).toEqual([{ skipLastLook: false }]);
   });
 });

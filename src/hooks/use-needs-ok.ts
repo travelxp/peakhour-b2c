@@ -131,9 +131,9 @@ export interface ScheduledOne {
 /** The writes, one function each (the contract's routes). Each throws the api's error; the screen words it. */
 export const needsOkApi = {
   patchChannel: (r: Ref, channel: string, body: { at?: string; chosen?: boolean }) => api.patch<NeedsOkRow>(path(r, `channels/${encodeURIComponent(channel)}`), body),
-  /** `options` are for news and ideas only (Plan > News "More choices"): `remindMe` makes each channel a reminder to post it yourself, `autoApprove` skips the last look. */
-  approve: (r: Ref, channels: Array<{ channel: string; at: string }>, options?: { remindMe?: boolean; autoApprove?: boolean }) =>
-    api.post<{ scheduled: ScheduledOne[]; undoUntil: string; notScheduled?: Array<{ channel: string; reason: string }> }>(path(r, "approve"), { channels, ...(options?.remindMe ? { remindMe: true } : {}), ...(options?.autoApprove ? { autoApprove: true } : {}) }),
+  /** `options` are for news and ideas only (Plan > News "More choices"): `remindMe` makes each channel a reminder to post it yourself. `skipLastLookNext` (news only, owners and admins) SAVES the business's choice for the news written from now on, true or false: it never changes this post, which still waits for the press of Approve. */
+  approve: (r: Ref, channels: Array<{ channel: string; at: string }>, options?: { remindMe?: boolean; skipLastLookNext?: boolean }) =>
+    api.post<{ scheduled: ScheduledOne[]; undoUntil: string; skipLastLookSaved?: boolean; notScheduled?: Array<{ channel: string; reason: string }> }>(path(r, "approve"), { channels, ...(options?.remindMe ? { remindMe: true } : {}), ...(options?.skipLastLookNext !== undefined ? { skipLastLookNext: options.skipLastLookNext } : {}) }),
   undoApprove: (r: Ref) => api.post<NeedsOkRow>(path(r, "undo-approve")),
   snooze: (r: Ref) => api.post<{ snoozedUntil: string }>(path(r, "snooze")),
   unsnooze: (r: Ref) => api.post<NeedsOkRow>(path(r, "unsnooze")),

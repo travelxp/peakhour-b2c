@@ -13,6 +13,7 @@ import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { ChannelIconCompact } from "@/components/brand/channel-icon";
 import { schedulerFeatureEnabled, useSchedulerEntitlements } from "@/components/scheduler/use-scheduler-entitlements";
+import { useRoleNote } from "@/hooks/use-role-abilities";
 import { homeSummaryKey } from "@/hooks/use-home-summary";
 import { needsOkApi, needsOkKeys, type NeedsOkChannel } from "@/hooks/use-needs-ok";
 import { approvedMessage, errorCode, errorWords, inputValue, maxInput, minInput, undoWindowOpen, whenLabel } from "@/lib/content-needs-ok";
@@ -26,21 +27,23 @@ import { approveWhen, planTimes, publicLine, timesProblem, type Spread } from ".
  * Remove), and under More choices how several channels go out, the reminder, and skipping the last look. Approving is Needs your OK's own approve, so a post approved here leaves that page too.
  * Free: the Peaks were spent when it was written.
  */
-export function ApproveBox({ story, zone, open, onClose, returnFocusTo, onDone }: { story: NewsStory; zone: string; open: boolean; onClose: () => void; returnFocusTo: React.RefObject<HTMLElement | null>; onDone: (words: { calendar?: boolean }) => void }) {
+export function ApproveBox({ story, zone, skipSaved, open, onClose, returnFocusTo, onDone }: { story: NewsStory; zone: string; skipSaved: boolean; open: boolean; onClose: () => void; returnFocusTo: React.RefObject<HTMLElement | null>; onDone: (words: { calendar?: boolean }) => void }) {
   return (
     <PressBox open={open} onClose={onClose} label={`Approve and schedule: ${story.row.title}`} returnFocusTo={returnFocusTo} className="border-primary shadow-lg">
       {/* mounted only while open, so its state starts fresh each time and nothing runs while it is closed */}
-      <Body story={story} zone={zone} onClose={onClose} onDone={onDone} />
+      <Body story={story} zone={zone} skipSaved={skipSaved} onClose={onClose} onDone={onDone} />
     </PressBox>
   );
 }
 
-function Body({ story, zone, onClose, onDone }: { story: NewsStory; zone: string; onClose: () => void; onDone: (w: { calendar?: boolean }) => void }) {
+function Body({ story, zone, skipSaved, onClose, onDone }: { story: NewsStory; zone: string; skipSaved: boolean; onClose: () => void; onDone: (w: { calendar?: boolean }) => void }) {
   const { row } = story;
   const qc = useQueryClient();
   const now = useMemo(() => new Date(), []);
   const ent = useSchedulerEntitlements();
-  const canSkipLook = schedulerFeatureEnabled(ent.data, "autoApprove");
+  // the saved choice is the business's, so only an owner or admin changes it; turning an already saved choice OFF is always allowed, turning it ON needs a plan that includes it
+  const skipNote = useRoleNote("manage", "change this");
+  const planAllowsSkip = schedulerFeatureEnabled(ent.data, "autoApprove");
   const [chosen, setChosen] = useState<string[]>(() => row.channels.filter((c) => c.chosen).map((c) => c.channel));
   const [mode, setMode] = useState<"best" | "pick">("best");
   const [pick, setPick] = useState(() => inputValue({ at: null, suggestedAt: row.channels.find((c) => c.chosen)?.suggestedAt ?? null }, zone, now));
@@ -48,19 +51,19 @@ function Body({ story, zone, onClose, onDone }: { story: NewsStory; zone: string
   const [editing, setEditing] = useState<string | null>(null);
   const [spread, setSpread] = useState<Spread>("best");
   const [remind, setRemind] = useState(false);
-  const [skipLook, setSkipLook] = useState(false);
+  const [skipLook, setSkipLook] = useState(skipSaved);
   const [error, setError] = useState<string | null>(null);
 
   const chosenRows = row.channels.filter((c) => chosen.includes(c.channel));
   const others = row.channels.filter((c) => !chosen.includes(c.channel));
   const input = { channels: chosenRows, now, zone, mode, pick, overrides, spread } as const;
-  const times = useMemo(() => planTimes(input), [chosenRows.length, chosen.join(","), mode, pick, JSON.stringify(overrides), spread, zone]); // eslint-disable-line react-hooks/exhaustive-deps
+  const times = planTimes(input); // cheap and pure: the React Compiler keeps it from running again when nothing it reads changed
   const problem = timesProblem(input, row.usefulUntil);
   const missing = chosen.length === 0 ? "Choose a channel to post on." : times.some((t) => !t.at) ? "Pick a time: there is no suggested time yet." : problem;
   const when = approveWhen(times, zone, now);
 
   const approve = useMutation({
-    mutationFn: () => needsOkApi.approve(row, times.map((t) => ({ channel: t.channel, at: t.at! })), { remindMe: remind, autoApprove: skipLook }),
+    mutationFn: () => needsOkApi.approve(row, times.map((t) => ({ channel: t.channel, at: t.at! })), { remindMe: remind, ...(skipLook !== skipSaved ? { skipLastLookNext: skipLook } : {}) }),
     onSuccess: (done) => {
       const n = done.scheduled.length;
       // the same rows are shown on Needs your OK, Plan, Calendar and Home
@@ -69,6 +72,7 @@ function Body({ story, zone, onClose, onDone }: { story: NewsStory; zone: string
         setError(approvedMessage(0, done.notScheduled));
         return;
       }
+      if (done.skipLastLookSaved === false) toast.error("Your post is scheduled, but the choice about the last look could not be saved. Set it again on the News page.");
       const undo = undoWindowOpen(done.undoUntil);
       toast.success(approvedMessage(n, done.notScheduled), undo ? { action: { label: "Undo", onClick: () => void needsOkApi.undoApprove(row).then(() => { for (const key of [needsOkKeys.all, ["pipeline-ideas"], ["needs-you"]]) void qc.invalidateQueries({ queryKey: key }); }).catch((e) => toast.error(errorWords(e, zone))) } } : undefined);
       onDone({});
@@ -139,8 +143,13 @@ function Body({ story, zone, onClose, onDone }: { story: NewsStory; zone: string
             <Switch id="news-remind" checked={remind} onCheckedChange={setRemind} />
           </div>
           <div className="flex items-center gap-2">
-            <span className="min-w-0 flex-1"><label htmlFor="news-skip" className="font-medium">Don&apos;t ask me again before it goes out</label><span className="block text-micro text-muted-foreground">{canSkipLook ? "Off: you get one last look" : "Not in your plan: you always get one last look"}</span></span>
-            <Switch id="news-skip" checked={skipLook} disabled={!canSkipLook} onCheckedChange={setSkipLook} />
+            <span className="min-w-0 flex-1">
+              <label htmlFor="news-skip" className="font-medium">Skip the last look on news from now on</label>
+              <span className="block text-micro text-muted-foreground">
+                {skipNote ?? (!planAllowsSkip && !skipSaved ? "Not in your plan: you always get one last look." : skipLook ? "Saved for your business. News written from now on goes out as soon as you approve it, with no extra look. This post still waits for your OK. Turn it off any time." : "Off: you get one last look.")}
+              </span>
+            </span>
+            <Switch id="news-skip" checked={skipLook} disabled={!!skipNote || (!planAllowsSkip && !skipSaved)} onCheckedChange={setSkipLook} />
           </div>
         </div>
       </details>

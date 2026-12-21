@@ -31,6 +31,8 @@ export interface NewsStory {
 export interface PlanNews {
   zone: string;
   writeNewsForMe: boolean;
+  /** The saved "skip the last look" choice: news written from now on is committed without an extra look when it is approved. */
+  skipLastLook: boolean;
   mayPostBySelf: boolean;
   sourceCount: number;
   ready: NewsStory[];
@@ -43,5 +45,7 @@ export const newsKeys = { read: ["pipeline-ideas", "plan", "news"] as const };
 
 export const planNewsApi = {
   read: () => api.get<PlanNews>("/v1/content/plan/news"),
-  setWriteNews: (on: boolean) => api.put<{ writeNewsForMe: boolean }>("/v1/content/plan/news/setting", { writeNewsForMe: on }),
+  /** Turning it on is sent with `confirm: true`: the person has been shown the price per article and agreed. Turning it off needs none. */
+  setWriteNews: (on: boolean) => api.put<{ writeNewsForMe: boolean }>("/v1/content/plan/news/setting", on ? { writeNewsForMe: true, confirm: true } : { writeNewsForMe: false }),
+  setSkipLastLook: (on: boolean) => api.put<{ skipLastLook: boolean }>("/v1/content/plan/news/setting", { skipLastLook: on }),
 };

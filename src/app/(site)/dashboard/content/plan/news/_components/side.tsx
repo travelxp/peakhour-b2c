@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ActionCostShort } from "@/components/dashboard/action-cost";
+import { useState } from "react";
+import { ActionCostShort, useActionCost } from "@/components/dashboard/action-cost";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { useRoleNote } from "@/hooks/use-role-abilities";
@@ -64,10 +66,18 @@ export function WaitingPanel({ waiting }: { waiting: PlanNews["waiting"] }) {
   );
 }
 
-/** "Write news for me": owners and admins. Off means no news is read or written for this business. */
+/** The price of one article in Peaks, to the next 5 (a ceiling, never a round-down). `null` when the rate card has no price for it: the page then says so instead of a number. */
+export function articlePeaks(cost: ReturnType<typeof useActionCost>): number | "free" | null {
+  if (cost.state === "free") return "free";
+  return cost.state === "priced" ? Math.ceil(cost.peaks / 5) * 5 : null;
+}
+
+/** "Write news for me": owners and admins. Off means no news is read or written for this business. Turning it ON asks first, and says what each article costs. */
 export function WriteNewsSwitch({ data }: { data: PlanNews }) {
   const qc = useQueryClient();
   const note = useRoleNote("manage", "change this");
+  const price = articlePeaks(useActionCost("newsWrite"));
+  const [asking, setAsking] = useState(false);
   const set = useMutation({
     mutationFn: (on: boolean) => planNewsApi.setWriteNews(on),
     onMutate: async (on) => {
@@ -79,15 +89,50 @@ export function WriteNewsSwitch({ data }: { data: PlanNews }) {
     onError: (_e, _on, ctx) => { if (ctx?.prior) qc.setQueryData(newsKeys.read, ctx.prior); toast.error("Couldn't change that. It is as it was."); },
     onSettled: () => void qc.invalidateQueries({ queryKey: newsKeys.read }),
   });
+  const skip = useMutation({
+    mutationFn: (on: boolean) => planNewsApi.setSkipLastLook(on),
+    onMutate: async (on) => {
+      await qc.cancelQueries({ queryKey: newsKeys.read });
+      const prior = qc.getQueryData<PlanNews>(newsKeys.read);
+      if (prior) qc.setQueryData<PlanNews>(newsKeys.read, { ...prior, skipLastLook: on });
+      return { prior };
+    },
+    onError: (_e, _on, ctx) => { if (ctx?.prior) qc.setQueryData(newsKeys.read, ctx.prior); toast.error("Couldn't change that. It is as it was."); },
+    onSettled: () => void qc.invalidateQueries({ queryKey: newsKeys.read }),
+  });
   return (
-    <section aria-label="Write news for me" className="flex items-center gap-2 rounded-lg border bg-card px-4 py-3 text-sm">
-      <span className="min-w-0 flex-1">
-        <label htmlFor="write-news" className="font-medium">Write news for me</label>
-        <span className="block text-micro text-muted-foreground">{data.mayPostBySelf ? "Stories the sources strongly agree on may be posted without you." : "Nothing is posted until you approve it."}</span>
-        {note ? <span className="block text-micro text-muted-foreground">{note}</span> : null}
-      </span>
-      <Switch id="write-news" checked={data.writeNewsForMe} disabled={!!note || set.isPending} onCheckedChange={(on) => set.mutate(on)} />
-    </section>
+    <>
+      <section aria-label="Write news for me" className="flex flex-col gap-3 rounded-lg border bg-card px-4 py-3 text-sm">
+        <div className="flex items-center gap-2">
+          <span className="min-w-0 flex-1">
+            <label htmlFor="write-news" className="font-medium">Write news for me</label>
+            <span className="block text-micro text-muted-foreground">{data.mayPostBySelf ? "Stories the sources strongly agree on may be posted without you." : "Nothing is posted until you approve it."}</span>
+            {note ? <span className="block text-micro text-muted-foreground">{note}</span> : null}
+          </span>
+          <Switch id="write-news" checked={data.writeNewsForMe} disabled={!!note || set.isPending} onCheckedChange={(on) => (on ? setAsking(true) : set.mutate(false))} />
+        </div>
+        <div className="flex items-center gap-2 border-t pt-3">
+          <span className="min-w-0 flex-1">
+            <label htmlFor="skip-last-look" className="font-medium">Skip the last look</label>
+            <span className="block text-micro text-muted-foreground">{data.skipLastLook ? "On: news written from now on goes out as soon as you approve it, with no extra look. Turn it off to get one last look again." : "Off: you get one last look before news goes out."}</span>
+          </span>
+          <Switch id="skip-last-look" checked={data.skipLastLook} disabled={!!note || skip.isPending} onCheckedChange={(on) => skip.mutate(on)} />
+        </div>
+      </section>
+      <AlertDialog open={asking} onOpenChange={setAsking}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Write news for you?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {price === null ? "Each article it writes uses Peaks. The price is on your Peaks page." : price === "free" ? "Each article it writes is free." : `Each article it writes uses ${price} Peaks.`} You only pay for an article that is written and saved. Nothing is posted until you approve it{data.mayPostBySelf ? ", except stories the sources strongly agree on" : ""}. You can turn this off any time.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Not now</AlertDialogCancel>
+            <AlertDialogAction onClick={() => set.mutate(true)}>Turn it on</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }
-

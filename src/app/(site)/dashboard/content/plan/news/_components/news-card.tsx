@@ -33,7 +33,7 @@ function Banner({ children, action }: { children: React.ReactNode; action?: Reac
  * One news draft: the post as it will go out, where it comes from (Main source, Says the same, Checked against), the checks it passed, and the decision.
  * The scheduling box opens only after Approve and schedule is pressed.
  */
-export function NewsCard({ story, zone, disconnected }: { story: NewsStory; zone: string; disconnected: string[] }) {
+export function NewsCard({ story, zone, disconnected, skipSaved }: { story: NewsStory; zone: string; disconnected: string[]; skipSaved: boolean }) {
   const { row, proof } = story;
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -128,7 +128,7 @@ export function NewsCard({ story, zone, disconnected }: { story: NewsStory; zone
         </RoleFence>
       </article>
 
-      <ApproveBox story={story} zone={zone} open={open} onClose={() => setOpen(false)} returnFocusTo={approveRef} onDone={(w) => { setOpen(false); if (w.calendar) setTaken(w); }} />
+      <ApproveBox story={story} zone={zone} skipSaved={skipSaved} open={open} onClose={() => setOpen(false)} returnFocusTo={approveRef} onDone={(w) => { setOpen(false); if (w.calendar) setTaken(w); }} />
     </div>
   );
 }
