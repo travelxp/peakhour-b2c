@@ -34,7 +34,7 @@ export function CartsList({ delayMinutes = 60, window: w }: { delayMinutes?: num
           { key: "phone", header: "Shopper", render: (r: CartRow) => r.phone ?? "—" },
           { key: "items", header: "Cart", render: (r: CartRow) => (r.items ? `${r.items} · ${moneyMinor(r.totalMinor, r.currency, formatNumber)}` : moneyMinor(r.totalMinor, r.currency, formatNumber)), sortValue: (r: CartRow) => r.totalMinor },
           { key: "leftAt", header: "Left", render: (r: CartRow) => formatDateTime(r.leftAt), sortValue: (r: CartRow) => r.leftAt },
-          { key: "reminders", header: "Reminders", render: (r: CartRow) => (r.reminders.length === 0 ? "None sent" : r.reminders.map((x) => reminderShort(x, delayMinutes)).join(", ")) },
+          { key: "reminders", header: "Reminders", render: (r: CartRow) => (r.reminders.length === 0 ? "None sent" : r.reminders.map((x) => reminderShort(x)).join(", ")) },
           {
             key: "outcome",
             header: "Now",

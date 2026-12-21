@@ -16,11 +16,11 @@ export interface WaSettings {
     delayMinutes: number;
     secondReminder: boolean;
     /** The hours a cart reminder may go out, store time (default 9 to 21: "no messages 9 pm to 9 am"). */
-    sendWindow: { startHour: number; endHour: number };
+    sendWindow?: { startHour: number; endHour: number };
     /** The store's own offer carried in the second reminder, or null. */
-    secondOfferCampaignId: string | null;
+    secondOfferCampaignId?: string | null;
     /** When reminders were last switched on (ISO), or null. */
-    enabledAt: string | null;
+    enabledAt?: string | null;
   };
   broadcasts: { enabled: boolean };
   frequencyCap: { max: number; perDays: number };
@@ -264,6 +264,9 @@ export interface WinBackForm {
  * The Win back form as a PATCH body holding ONLY what the merchant changed, or the sentence saying what to fix.
  * Unchanged fields are left out so a field edited meanwhile in another tab or the Shopify app is not overwritten.
  */
+/** The hours a reminder may go out, from settings an older api may not carry (then the default, 9 am to 9 pm). */
+export const cartHoursOf = (c: Pick<WaSettings["cartRecovery"], "sendWindow">): { startHour: number; endHour: number } => ({ startHour: c.sendWindow?.startHour ?? 9, endHour: c.sendWindow?.endHour ?? 21 });
+
 export function winBackPatch(current: WaSettings, form: WinBackForm): { ok: true; patch: Partial<WaSettings> } | { ok: false; error: string } {
   const max = Number(form.max);
   const perDays = Number(form.perDays);
@@ -276,7 +279,7 @@ export function winBackPatch(current: WaSettings, form: WinBackForm): { ok: true
   if (form.delayMinutes !== c.delayMinutes) cartRecovery.delayMinutes = form.delayMinutes;
   if (form.secondReminder !== c.secondReminder) cartRecovery.secondReminder = form.secondReminder;
   if (form.endHour - form.startHour < 2) return { ok: false, error: "Keep at least 2 hours open for cart reminders. Nothing was changed." };
-  if (form.startHour !== c.sendWindow.startHour || form.endHour !== c.sendWindow.endHour) cartRecovery.sendWindow = { startHour: form.startHour, endHour: form.endHour };
+  if (form.startHour !== cartHoursOf(c).startHour || form.endHour !== cartHoursOf(c).endHour) cartRecovery.sendWindow = { startHour: form.startHour, endHour: form.endHour };
   if (form.offerId !== (c.secondOfferCampaignId ?? "")) cartRecovery.secondOfferCampaignId = form.offerId === "" ? null : form.offerId;
   const frequencyCap: Partial<WaSettings["frequencyCap"]> = {};
   if (max !== f.max) frequencyCap.max = max;
@@ -388,13 +391,13 @@ export function hourWords(h: number): string {
 /** "No messages 9 pm – 9 am": the quiet hours are the rest of the day around the hours a reminder may go out. */
 export const quietHoursWords = (w: { startHour: number; endHour: number }): string => `No messages ${hourWords(w.endHour)} – ${hourWords(w.startHour)}`;
 
-/** The row label of a reminder in "By reminder": "1 hour after", "24 hours after". */
-export const reminderLabel = (step: 1 | 2, delayMinutes: number): string => (step === 1 ? `${delayLabel(delayMinutes)} after` : "24 hours after");
+/** The row label of a reminder in "By reminder": by step, never by today's delay setting (reminders in the period went out under the setting of their day). The second always follows 24 hours after the first. */
+export const reminderLabel = (step: 1 | 2): string => (step === 1 ? "First reminder" : "Second reminder, 24 hours after");
 
-/** A reminder in the Carts list: "1 hour: read", "24 hours: sent". */
-export function reminderShort(r: CartReminder, delayMinutes: number): string {
+/** A reminder already sent, in the Carts list: named by its step, never by today's delay setting (the delay may have changed since it went out). "First reminder: read". */
+export function reminderShort(r: CartReminder): string {
   const state = r.status === "read" ? "read" : r.status === "delivered" ? "delivered" : r.status === "failed" ? "not delivered" : r.status === "queued" ? "sending" : r.status === "skipped" ? "not sent" : "sent";
-  return `${r.step === 1 ? delayLabel(delayMinutes) : "24 hours"}: ${state}`;
+  return `${r.step === 1 ? "First" : "Second"} reminder: ${state}`;
 }
 
 /** "1-hour", "2-hour", "30-minute", "24-hour": the wait before a reminder, as an adjective. */
@@ -422,11 +425,20 @@ export function nowWords(r: Pick<CartRow, "outcome" | "outcomeLabel" | "next">, 
 /** The share of kept reminders that were read, as a whole percent, or a dash when none were kept (never 0%). */
 export const readRateWords = (rate: number | null): string => (rate === null ? "—" : `${Math.round(rate * 100)}%`);
 
-/** Message fees in the store's currency, to the whole unit and marked as an estimate Meta bills. No total = no rate for the currency. */
+/**
+ * Message fees in the store's currency, an estimate Meta bills: to the currency's own decimals ("about ₹12.40"), or "under 1 INR" when the whole is less than one unit. No total = no rate for the currency.
+ */
 export function feesLine(fees: { currency: string; totalMinor: number } | null, formatNumber?: (n: number, o?: Intl.NumberFormatOptions) => string): string {
+  const tail = "billed by Meta to your WhatsApp account. No Peaks are used.";
   if (!fees) return "Message fees are billed by Meta to your WhatsApp account. We cannot estimate them for your currency. No Peaks are used.";
-  const whole = (n: number, o?: Intl.NumberFormatOptions) => (formatNumber ?? ((x: number, op?: Intl.NumberFormatOptions) => new Intl.NumberFormat(undefined, op).format(x)))(n, { ...o, maximumFractionDigits: 0, minimumFractionDigits: 0 });
-  return `Message fees: about ${moneyMinor(fees.totalMinor, fees.currency, whole)}, billed by Meta to your WhatsApp account. No Peaks are used.`;
+  let digits = 2;
+  try {
+    digits = new Intl.NumberFormat(undefined, { style: "currency", currency: fees.currency }).resolvedOptions().maximumFractionDigits ?? 2;
+  } catch {
+    /* an unknown currency code: money below falls back to the minor-unit wording */
+  }
+  if (fees.totalMinor < 10 ** digits) return `Message fees: under 1 ${fees.currency}, ${tail}`;
+  return `Message fees: about ${moneyMinor(fees.totalMinor, fees.currency, formatNumber)}, ${tail}`;
 }
 
 /**
@@ -434,6 +446,16 @@ export function feesLine(fees: { currency: string; totalMinor: number } | null, 
  * With no zone the caller shows the date and time itself (a day word in the browser's zone could be the wrong day).
  */
 export function whenWord(atIso: string, now: Date, zone: string): string {
+  try {
+    return whenWordIn(atIso, now, zone);
+  } catch {
+    // an unreadable zone or date: the moment itself, in UTC, never a thrown page
+    const t = new Date(atIso);
+    return Number.isNaN(t.getTime()) ? "soon" : `${t.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+  }
+}
+
+function whenWordIn(atIso: string, now: Date, zone: string): string {
   const at = new Date(atIso);
   if (at.getTime() <= now.getTime()) return "due now";
   const n = Math.round((Date.parse(`${dayInZone(at, zone)}T00:00:00Z`) - Date.parse(`${dayInZone(now, zone)}T00:00:00Z`)) / 86_400_000);

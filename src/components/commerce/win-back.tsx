@@ -10,7 +10,7 @@ import { BreakdownTable } from "@/components/console/breakdown-table";
 import { TrendChart } from "@/components/console/trend-chart";
 import { useWindow } from "@/components/console/window-picker";
 import { useCartsDetail } from "@/hooks/use-commerce-console";
-import { cartWeekPoints, tileDeltaOf, weeksOfCurrency, windowWords, type CartsDetail, type ReminderRow } from "@/lib/api/commerce-console";
+import { cartsReadOf, cartWeekPoints, tileDeltaOf, weeksOfCurrency, windowWords, type CartsRead, type ReminderRow } from "@/lib/api/commerce-console";
 import { ConfirmAction } from "@/components/console/confirm-action";
 import { ErrorState, LoadingState } from "@/components/console/page-states";
 import { StatusPill } from "@/components/console/status-pill";
@@ -19,7 +19,7 @@ import { CartMessagePreview, CartsList } from "@/components/commerce/carts-list"
 import { CommerceGate } from "@/components/commerce/commerce-states";
 import { StoreRequired } from "@/components/commerce/store-required";
 import { useCartOptions, useSaveWaSettings, useWaOverview } from "@/hooks/use-wa-marketing";
-import { FEES_NOTE, delayLabel, feesLine, hourWords, moneyMinor, quietHoursWords, readRateWords, readinessCopy, reminderLabel, winBackPatch, type WaOverview } from "@/lib/wa-marketing";
+import { FEES_NOTE, cartHoursOf, delayLabel, feesLine, hourWords, moneyMinor, quietHoursWords, readRateWords, readinessCopy, reminderLabel, winBackPatch, type WaOverview } from "@/lib/wa-marketing";
 import { rateOf } from "@/lib/commerce-console";
 import { useLocale } from "@/hooks/use-locale";
 
@@ -53,6 +53,7 @@ function CartsBody() {
 export function WinBackView({ data }: { data: WaOverview }) {
   const save = useSaveWaSettings();
   const options = useCartOptions();
+  const { formatDate } = useLocale();
   const w = useWindow();
   const c = data.settings.cartRecovery;
   const f = data.settings.frequencyCap;
@@ -61,8 +62,8 @@ export function WinBackView({ data }: { data: WaOverview }) {
   const [second, setSecond] = useState(c.secondReminder);
   const [max, setMax] = useState(String(f.max));
   const [days, setDays] = useState(String(f.perDays));
-  const [startHour, setStartHour] = useState(c.sendWindow.startHour);
-  const [endHour, setEndHour] = useState(c.sendWindow.endHour);
+  const [startHour, setStartHour] = useState(cartHoursOf(c).startHour);
+  const [endHour, setEndHour] = useState(cartHoursOf(c).endHour);
   const [offerId, setOfferId] = useState(c.secondOfferCampaignId ?? "");
   const [problem, setProblem] = useState<string | null>(null);
   const [confirmOff, setConfirmOff] = useState(false);
@@ -85,8 +86,10 @@ export function WinBackView({ data }: { data: WaOverview }) {
   const offers = options.data?.offers ?? [];
   const chosen = offers.find((o) => o.campaignId === offerId);
   const selected = options.data?.selected ?? null;
-  // an offer saved earlier that is no longer in the running list stays in the select under its own name, marked as not running
-  const keptOffer = offerId !== "" && !chosen ? { campaignId: offerId, title: selected?.campaignId === offerId && selected.title ? selected.title : "Chosen offer", depthPercent: selected?.depthPercent ?? null } : null;
+  // A saved offer that is not in the list of up to 25 shown: once the offers have loaded, the api says whether it can still go out. Running (ok) it is an ordinary option under its own name; not running (ok false) it stays, marked, with the reason.
+  const extra = options.data && offerId !== "" && !chosen && selected?.campaignId === offerId ? { campaignId: offerId, title: selected.title ?? "Chosen offer", depthPercent: selected.depthPercent ?? null, running: selected.ok } : null;
+  const keptOffer = extra && !extra.running ? extra : null;
+  const runningExtra = extra && extra.running ? extra : null;
 
   return (
     <div className="flex flex-col gap-4" data-win-back="ready">
@@ -103,7 +106,7 @@ export function WinBackView({ data }: { data: WaOverview }) {
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5">
           <h2 className="font-display text-[0.9375rem] font-semibold">By reminder</h2>
-          <ByReminder delayMinutes={c.delayMinutes} />
+          <ByReminder />
         </section>
         <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5">
           <h2 className="font-display text-[0.9375rem] font-semibold">What changed</h2>
@@ -127,7 +130,7 @@ export function WinBackView({ data }: { data: WaOverview }) {
           <Label htmlFor="wb-enabled" className="flex flex-col items-start gap-px">
             <span className="font-semibold">Send cart reminders</span>
             <span className="text-micro font-normal text-muted-foreground">
-              {c.enabled && c.enabledAt ? `On since ${new Date(c.enabledAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}. ` : c.enabled ? "On. " : "Off until you turn them on. "}
+              {c.enabled && c.enabledAt ? `On since ${formatDate(c.enabledAt, { day: "numeric", month: "short", ...(options.data?.zone ? { timeZone: options.data.zone } : {}) })}. ` : c.enabled ? "On. " : "Off until you turn them on. "}
               Only to shoppers who agreed to WhatsApp messages at checkout.
             </span>
           </Label>
@@ -149,6 +152,8 @@ export function WinBackView({ data }: { data: WaOverview }) {
             <Label htmlFor="wb-offer">Offer in the second reminder</Label>
             <select id="wb-offer" className="block h-9 rounded-md border bg-background px-3 text-sm" value={offerId} disabled={save.isPending || !second || options.isPending || options.isError} onChange={(e) => { touch(); setOfferId(e.target.value); }}>
               <option value="">No offer</option>
+              {options.isPending && offerId !== "" && <option value={offerId}>Loading your offers…</option>}
+              {runningExtra && <option value={runningExtra.campaignId}>{runningExtra.title}{runningExtra.depthPercent !== null ? `, ${runningExtra.depthPercent}% off` : ""}</option>}
               {keptOffer && <option value={keptOffer.campaignId}>{keptOffer.title}{keptOffer.depthPercent !== null ? `, ${keptOffer.depthPercent}% off` : ""} (not running)</option>}
               {offers.map((o) => (
                 <option key={o.campaignId} value={o.campaignId} disabled={!o.allowed}>{o.title}, {o.depthPercent}% off{o.allowed ? "" : " (not available)"}</option>
@@ -244,17 +249,18 @@ function CartTiles({ second }: { second: boolean }) {
   const { formatNumber } = useLocale();
   if (q.isPending) return <LoadingState shape="tiles" label="Loading your cart reminders" />;
   if (q.isError || !q.data) return <ErrorState what="your cart numbers" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
-  const d = q.data;
+  const d = cartsReadOf(q.data);
+  if (!d.tiles) return <p role="note" className="text-sm text-muted-foreground">The cart figures for a period are not available from this version of the service yet. Nothing was changed.</p>;
   const cur = d.tiles.current;
   const prior = d.tiles.prior;
   const vs = d.coverage.prior && !d.partial ? w.compareLabel : "";
   const delta = (a: number, b: number): TileDelta | undefined => tileDeltaOf(a, b, vs);
-  const sale = (t: CartsDetail["tiles"]["current"]) => (t.recoveredByCurrency.length === 1 ? t.recoveredByCurrency[0]! : null);
+  const sale = (t: NonNullable<CartsRead["tiles"]>["current"]) => (t.recoveredByCurrency.length === 1 ? t.recoveredByCurrency[0]! : null);
   const salesNow = sale(cur);
   const salesBefore = sale(prior);
   const sameMoney = salesNow && salesBefore && salesNow.currency === salesBefore.currency;
   const recoveredDiff = cur.recovered - prior.recovered;
-  const recoveredDelta: TileDelta | undefined = vs ? { value: `${Math.abs(recoveredDiff)}`, tone: recoveredDiff > 0 ? "good" : recoveredDiff < 0 ? "bad" : "flat", vs, srWord: recoveredDiff > 0 ? "more" : recoveredDiff < 0 ? "fewer" : "no change" } : undefined;
+  const recoveredDelta: TileDelta | undefined = vs ? { value: recoveredDiff === 0 ? "no change" : formatNumber(Math.abs(recoveredDiff)), tone: recoveredDiff > 0 ? "good" : recoveredDiff < 0 ? "bad" : "flat", vs, srWord: recoveredDiff > 0 ? "more" : recoveredDiff < 0 ? "fewer" : "no change" } : undefined;
   return (
     <>
       <TileGrid>
@@ -284,7 +290,9 @@ function CartsCount() {
   const w = useWindow();
   const q = useCartsDetail(w);
   const { formatNumber } = useLocale();
-  return <span className="text-micro text-muted-foreground">{q.data ? `${formatNumber(q.data.tiles.current.watched)} in this window · newest first` : "newest first"}</span>;
+  const d = q.data ? cartsReadOf(q.data) : null;
+  const n = d?.tiles?.current.watched;
+  return <span className="text-micro text-muted-foreground">{n === undefined ? "newest first" : `${d!.partial ? "at least " : ""}${formatNumber(n)} in this window · newest first`}</span>;
 }
 
 /** Sales recovered per week in the chosen period, with the same weeks of the period before dashed. One currency is drawn; a second one is named, never added in. */
@@ -300,10 +308,12 @@ function WeeklyRecovered() {
   );
   if (q.isPending) return <>{head()}<LoadingState shape="list" label="Loading the weekly chart" /></>;
   if (q.isError || !q.data) return <>{head()}<ErrorState what="the weekly recovered sales" reason="Nothing was changed." onRetry={() => void q.refetch()} /></>;
-  const { currency, others } = weeksOfCurrency(q.data.weeks);
+  const d = cartsReadOf(q.data);
+  // a partial read has no honest prior (its older rows are the ones the cap cut), so no prior line; otherwise the currency is the one of either period, so a drop to nothing still draws against the prior
+  const withPrior = w.compare && d.coverage.prior && !d.partial;
+  const { currency, others } = weeksOfCurrency(withPrior ? [...d.weeks, ...d.priorWeeks] : d.weeks);
   if (!currency) return <>{head()}<p className="text-sm text-muted-foreground">No cart was recovered in {windowWords(w)}.</p></>;
-  const withPrior = w.compare && q.data.coverage.prior;
-  const points = cartWeekPoints(q.data, currency, withPrior);
+  const points = cartWeekPoints(d, currency, withPrior);
   const fmt = (v: number) => moneyMinor(v, currency, formatNumber);
   const total = points.reduce((n, r) => n + r.value, 0);
   return (
@@ -326,28 +336,29 @@ function WeeklyRecovered() {
 }
 
 /** First and second reminder side by side, with the Meta fee estimate. "Read" is a share of the reminders whose record is kept: a dash, never 0%, where none is. */
-function ByReminder({ delayMinutes }: { delayMinutes: number }) {
+function ByReminder() {
   const w = useWindow();
   const q = useCartsDetail(w);
   const { formatNumber } = useLocale();
   if (q.isPending) return <LoadingState shape="list" label="Loading the reminders" />;
   if (q.isError || !q.data) return <ErrorState what="the results by reminder" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
+  const d = cartsReadOf(q.data);
   return (
     <>
       <BreakdownTable
         caption={`Results by reminder, ${windowWords(w)}`}
         rowKey={(r: ReminderRow) => String(r.step)}
-        rows={q.data.byReminder}
+        rows={d.byReminder}
         empty={<p className="text-sm text-muted-foreground">No reminder was sent in {windowWords(w)}.</p>}
         columns={[
-          { key: "step", header: "Reminder", render: (r: ReminderRow) => reminderLabel(r.step, delayMinutes) },
+          { key: "step", header: "Reminder", render: (r: ReminderRow) => reminderLabel(r.step) },
           { key: "sent", header: "Sent", numeric: true, render: (r: ReminderRow) => formatNumber(r.sent), sortValue: (r: ReminderRow) => r.sent },
           { key: "read", header: "Read", numeric: true, render: (r: ReminderRow) => readRateWords(r.readRate), sortValue: (r: ReminderRow) => r.readRate ?? -1 },
           { key: "back", header: "Carts back", numeric: true, render: (r: ReminderRow) => formatNumber(r.cartsBack), sortValue: (r: ReminderRow) => r.cartsBack },
           { key: "sales", header: "Sales", numeric: true, render: (r: ReminderRow) => (r.salesByCurrency.length === 0 ? "None yet" : r.salesByCurrency.map((x) => moneyMinor(x.minor, x.currency, formatNumber)).join(" + ")) },
         ]}
       />
-      <span className="text-micro text-muted-foreground" data-fees>{feesLine(q.data.fees, formatNumber)}</span>
+      <span className="text-micro text-muted-foreground" data-fees>{feesLine(d.fees, formatNumber)}</span>
     </>
   );
 }
@@ -358,10 +369,11 @@ function WhatChanged() {
   const q = useCartsDetail(w);
   if (q.isPending) return <LoadingState shape="list" label="Loading what changed" />;
   if (q.isError || !q.data) return <ErrorState what="what changed" reason="Nothing was changed." onRetry={() => void q.refetch()} />;
-  if (q.data.insights.length === 0) return <p className="text-sm text-muted-foreground">Nothing stands out in {windowWords(w)} yet. This fills in as more carts are left and reminded.</p>;
+  const insights = cartsReadOf(q.data).insights;
+  if (insights.length === 0) return <p className="text-sm text-muted-foreground">Nothing stands out in {windowWords(w)} yet. This fills in as more carts are left and reminded.</p>;
   return (
     <ul className="flex flex-col gap-1.5 text-sm" data-insights>
-      {q.data.insights.map((i) => (
+      {insights.map((i) => (
         <li key={i.key}>{i.text}</li>
       ))}
     </ul>

@@ -25,7 +25,7 @@ describe("the carts list", () => {
     expect(out).toContain("+•••••••••210");
     expect(out).toContain("the Linen shirt and 2 more items");
     expect(out).toContain("1,499.00");
-    expect(out).toContain("1 hour: read");
+    expect(out).toContain("First reminder: read");
     expect(out).toContain("Ordered · recovered");
     expect(out).toContain("replies STOP");
     expect(out).not.toContain("Show more");

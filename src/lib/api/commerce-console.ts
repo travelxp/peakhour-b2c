@@ -263,6 +263,26 @@ export function cartWeekPoints(d: Pick<CartsDetail, "weeks" | "priorWeeks" | "we
   return d.weekStarts.map((date, i) => ({ date, value: cur.get(date) ?? 0, ...(withPrior ? { prior: prior.get(d.priorOfWeek[i] ?? "") ?? 0 } : {}) }));
 }
 
+/** A cart read with every field the page needs, whatever an older api left out. `tiles` stays null when the api sent none (the page then says the figures are not available, not zeros). */
+export type CartsRead = Omit<CartsDetail, "tiles"> & { tiles: CartsDetail["tiles"] | null };
+export function cartsReadOf(d: Partial<CartsDetail>): CartsRead {
+  return {
+    window: d.window as CartsDetail["window"],
+    weeks: d.weeks ?? [],
+    priorWeeks: d.priorWeeks ?? [],
+    weekStarts: d.weekStarts ?? [],
+    priorWeekStarts: d.priorWeekStarts ?? [],
+    priorOfWeek: d.priorOfWeek ?? [],
+    byReminder: d.byReminder ?? [],
+    tiles: d.tiles ?? null,
+    fees: d.fees ?? null,
+    insights: d.insights ?? [],
+    timeZone: d.timeZone ?? null,
+    coverage: d.coverage ?? { keptDays: 60, keptSince: "", current: true, prior: false },
+    partial: d.partial === true,
+  };
+}
+
 /** The weeks of one currency (the chart draws one money unit; a second currency is listed in the note, never added in). */
 export function weeksOfCurrency(weeks: CartWeek[]): { currency: string | null; rows: CartWeek[]; others: string[] } {
   const totals = new Map<string, number>();

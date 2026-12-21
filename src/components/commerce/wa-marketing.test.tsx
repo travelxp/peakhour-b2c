@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { Broadcast, WaOverview } from "@/lib/wa-marketing";
 
 // The views are pure given their data; the hook module is replaced so nothing here reaches the api or the auth provider.
+const optionsState: { value: unknown } = { value: { isPending: false, isError: false, data: { offers: [{ campaignId: "c1", title: "Winter 10", depthPercent: 10, endsAt: "2027-01-01", allowed: true, why: null }], zone: "Asia/Kolkata", selected: null } } };
 const detailState: { value: unknown } = { value: { isPending: true, isError: false, data: undefined } };
 const save = { mutate: vi.fn(), isPending: false, isError: false, isSuccess: false, error: null };
 vi.mock("@/hooks/use-wa-marketing", () => ({
@@ -10,7 +11,7 @@ vi.mock("@/hooks/use-wa-marketing", () => ({
   useWaOverview: () => ({}),
   useBroadcasts: () => ({}),
   useCartList: () => ({ isPending: true }),
-  useCartOptions: () => ({ isPending: false, isError: false, data: { offers: [{ campaignId: "c1", title: "Winter 10", depthPercent: 10, allowed: true, why: null }], zone: "Asia/Kolkata", selected: null } }),
+  useCartOptions: () => optionsState.value,
   useCartPreview: () => ({ isPending: true }),
   useCancelBroadcast: () => ({}),
   useCreateBroadcast: () => ({}),
@@ -28,13 +29,13 @@ vi.mock("@/hooks/use-commerce-console", () => ({
   useSendPromoTest: () => ({}),
 }));
 vi.mock("@/components/console/window-picker", () => ({
-  useWindow: () => ({ window: "28d", days: 28, from: "2026-11-07", to: "2026-12-04", compareLabel: "vs the 28 days before" }),
+  useWindow: () => ({ compare: true, window: "28d", days: 28, from: "2026-11-07", to: "2026-12-04", compareLabel: "vs the 28 days before" }),
 }));
 vi.mock("@/hooks/use-commerce-price", () => ({ useCommercePrice: () => undefined }));
 vi.mock("@/hooks/use-locale", () => ({
   useLocale: () => ({
     formatNumber: (n: number, o?: Intl.NumberFormatOptions) => new Intl.NumberFormat("en-US", o).format(n),
-    formatDate: (d: string) => d,
+    formatDate: (d: string, o?: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", ...o }).format(new Date(d)),
     formatDateTime: (d: string) => d,
   }),
 }));
@@ -82,13 +83,6 @@ describe("Win back carts", () => {
     expect(out).toContain("Turn on the second reminder to add an offer.");
   });
 
-  it("a saved offer that is no longer running stays visible, marked, instead of being dropped", () => {
-    const d = overview();
-    d.settings.cartRecovery = { ...d.settings.cartRecovery, secondReminder: true, secondOfferCampaignId: "gone" };
-    const out = renderToStaticMarkup(<WinBackView data={d} />);
-    expect(out).toContain("(not running)");
-  });
-
   it("shows On since from the stamped date", () => {
     const d = overview();
     d.settings.cartRecovery = { ...d.settings.cartRecovery, enabled: true, enabledAt: "2026-11-12T08:00:00.000Z" };
@@ -100,17 +94,80 @@ describe("Win back carts", () => {
     expect(out).not.toContain("Carts recovered");
   });
 
-  it("when the api's read hit its cap, the tiles say the figures are a floor and show no change", () => {
-    const t = (n: number) => ({ watched: n, reminded: n, recovered: 1, recoveredByCurrency: [{ currency: "INR", minor: 149900 }] });
-    detailState.value = {
-      isPending: false,
-      isError: false,
-      data: { weeks: [], priorWeeks: [], weekStarts: [], priorWeekStarts: [], priorOfWeek: [], byReminder: [], tiles: { current: t(40), prior: t(20) }, fees: null, insights: [], timeZone: "Asia/Kolkata", coverage: { current: true, prior: true, keptDays: 60, keptSince: "2026-10-23" }, partial: true },
-    };
-    const out = renderToStaticMarkup(<WinBackView data={overview()} />);
+  const tiles = (n: number) => ({ watched: n, reminded: n, recovered: 1, recoveredByCurrency: [{ currency: "INR", minor: 149900 }] });
+  const detail = (over: Record<string, unknown> = {}) => ({
+    isPending: false,
+    isError: false,
+    data: { weeks: [], priorWeeks: [], weekStarts: [], priorWeekStarts: [], priorOfWeek: [], byReminder: [], tiles: { current: tiles(40), prior: tiles(20) }, fees: null, insights: [], timeZone: "Asia/Kolkata", coverage: { current: true, prior: true, keptDays: 60, keptSince: "2026-10-23" }, partial: false, ...over },
+  });
+  const render = (d: unknown, data = overview()) => {
+    detailState.value = d;
+    const out = renderToStaticMarkup(<WinBackView data={data} />);
     detailState.value = { isPending: true, isError: false, data: undefined };
-    expect(out).toContain("newest carts");
-    expect(out).not.toContain("vs the 28 days before");
+    return out;
+  };
+
+  it("when the api's read hit its cap, the tiles say the figures are a floor, show no change and the count is a floor; a whole read shows the change against the real compare label", () => {
+    const whole = render(detail());
+    expect(whole).toContain("vs the 28 days before");
+    expect(whole).toContain("40 in this window");
+    expect(whole).not.toContain("at least 40");
+    const cut = render(detail({ partial: true }));
+    expect(cut).toContain("newest carts");
+    expect(cut).not.toContain("vs the 28 days before");
+    expect(cut).toContain("at least 40 in this window");
+  });
+
+  it("no prior line on a partial read, and a drop to nothing still draws against the prior", () => {
+    const weeks = [{ weekStart: "2026-11-30", currency: "INR", carts: 2, minor: 90000 }];
+    const base = { weekStarts: ["2026-11-30"], priorWeekStarts: ["2026-11-02"], priorOfWeek: ["2026-11-02"] };
+    const prior = render(detail({ ...base, weeks: [], priorWeeks: [{ ...weeks[0]!, weekStart: "2026-11-02" }] }));
+    expect(prior).toContain("dashed: prior 28 days");
+    expect(prior).not.toContain("No cart was recovered");
+    const cut = render(detail({ ...base, partial: true, weeks, priorWeeks: [] }));
+    expect(cut).not.toContain("dashed: prior");
+  });
+
+  it("recovered tile: no change at zero, through the number formatter", () => {
+    const same = render(detail({ tiles: { current: tiles(40), prior: tiles(20) } }));
+    expect(same).toContain("no change");
+    const more = render(detail({ tiles: { current: { ...tiles(40), recovered: 1234 }, prior: tiles(20) } }));
+    expect(more).toContain("1,233");
+  });
+
+  it("an older api (no hours, no offer, no tiles, no coverage) renders without throwing", () => {
+    const d = overview();
+    d.settings.cartRecovery = { enabled: true, delayMinutes: 60, secondReminder: false };
+    const out = render({ isPending: false, isError: false, data: { weeks: [], byReminder: [] } }, d);
+    expect(out).toContain("Reminder settings");
+    expect(out).toContain("not available from this version");
+    expect(out).toContain("9 pm");
+  });
+
+  it("On since is the date in the store's zone through the locale helper", () => {
+    const d = overview();
+    d.settings.cartRecovery = { ...d.settings.cartRecovery, enabled: true, enabledAt: "2026-11-11T20:00:00.000Z" };
+    // 20:00 UTC is already the 12th in India
+    expect(render(detail(), d)).toContain("On since 12 Nov");
+  });
+
+  it("a saved offer outside the shown list that is running is an ordinary option; one not running is marked with the reason; while offers load it is neither", () => {
+    const d = overview();
+    d.settings.cartRecovery = { ...d.settings.cartRecovery, secondReminder: true, secondOfferCampaignId: "far" };
+    const withSelected = (ok: boolean, why: string | null) => ({ isPending: false, isError: false, data: { offers: [], zone: "Asia/Kolkata", selected: { campaignId: "far", title: "Far offer", depthPercent: 12, ok, why } } });
+    optionsState.value = withSelected(true, null);
+    const running = renderToStaticMarkup(<WinBackView data={d} />);
+    optionsState.value = withSelected(false, "It ended on 2 Dec.");
+    const ended = renderToStaticMarkup(<WinBackView data={d} />);
+    optionsState.value = { isPending: true, isError: false, data: undefined };
+    const loading = renderToStaticMarkup(<WinBackView data={d} />);
+    optionsState.value = { isPending: false, isError: false, data: { offers: [{ campaignId: "c1", title: "Winter 10", depthPercent: 10, endsAt: "2027-01-01", allowed: true, why: null }], zone: "Asia/Kolkata", selected: null } };
+    expect(running).toContain("Far offer, 12% off");
+    expect(running).not.toContain("(not running)");
+    expect(ended).toContain("Far offer, 12% off (not running)");
+    expect(ended).toContain("It ended on 2 Dec.");
+    expect(loading).toContain("Loading your offers");
+    expect(loading).not.toContain("(not running)");
   });
 
   it("a failed detail read is an error with Try again, never None yet", () => {

@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  cartHoursOf,
   hourWords,
   quietHoursWords,
   readRateWords,
@@ -190,12 +191,19 @@ describe("cart page words", () => {
   });
   it("fees are an estimate billed by Meta, or say they cannot be estimated", () => {
     expect(feesLine({ currency: "INR", totalMinor: 120000 })).toContain("billed by Meta");
+    // to the currency's own decimals; under one unit is said so, never "₹0" or "about ₹0.79" rounded away
+    expect(feesLine({ currency: "INR", totalMinor: 124050 })).toContain("1,240.50");
+    expect(feesLine({ currency: "INR", totalMinor: 79 })).toContain("under 1 INR");
+    expect(feesLine({ currency: "JPY", totalMinor: 0 })).toContain("under 1 JPY");
+    expect(feesLine({ currency: "JPY", totalMinor: 440 })).toContain("440");
     expect(feesLine(null)).toContain("cannot estimate");
   });
   it("labels the reminders", () => {
-    expect(reminderLabel(1, 60)).toBe("1 hour after");
-    expect(reminderLabel(2, 60)).toBe("24 hours after");
-    expect(reminderShort({ step: 1, sentAt: "x", status: "read" }, 30)).toBe("30 minutes: read");
+    // by step: a delay changed since a reminder went out must not relabel it
+    expect(reminderLabel(1)).toBe("First reminder");
+    expect(reminderLabel(2)).toBe("Second reminder, 24 hours after");
+    expect(reminderShort({ step: 1, sentAt: "x", status: "read" })).toBe("First reminder: read");
+    expect(reminderShort({ step: 2, sentAt: "x", status: "failed" })).toBe("Second reminder: not delivered");
   });
   it("now words per outcome", () => {
     const base = { outcomeLabel: "Reminded" };
@@ -208,5 +216,14 @@ describe("cart page words", () => {
     expect(whenWord("2026-12-01T17:00:00Z", now, "Asia/Kolkata")).toBe("due now");
     expect(whenWord("2026-12-01T20:00:00Z", now, "Asia/Kolkata")).toBe("tomorrow");
     expect(whenWord("2026-12-01T20:00:00Z", now, "America/New_York")).toBe("today");
+  });
+  it("whenWord never throws: an unreadable zone or date falls back to the moment in UTC, or 'soon'", () => {
+    const now = new Date("2026-12-01T18:00:00Z");
+    expect(whenWord("2026-12-04T20:00:00Z", now, "Not/AZone")).toBe("2026-12-04 20:00 UTC");
+    expect(whenWord("garbage", now, "Asia/Kolkata")).toBe("soon");
+  });
+  it("cart hours read from settings an older api sent without them", () => {
+    expect(cartHoursOf({})).toEqual({ startHour: 9, endHour: 21 });
+    expect(cartHoursOf({ sendWindow: { startHour: 10, endHour: 20 } })).toEqual({ startHour: 10, endHour: 20 });
   });
 });
