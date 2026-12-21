@@ -60,7 +60,7 @@ export interface InsightsResponse {
   needsAction: number;
   counts: Record<Exclude<InsightType, "missing_store_info">, number>;
   /** Questions shoppers asked that the assistant could not answer: Knowledge's own count, drawn as ONE row that opens Knowledge. Never dismissed here. */
-  knowledgeGaps: { count: number; dismissible: false };
+  knowledgeGaps: { count: number; dismissible: false; leftover?: number };
   quietCount: number;
   items: Insight[];
   topPriorities?: string[];
@@ -372,6 +372,9 @@ export const needsAnswer = (i: Pick<Insight, "status" | "type" | "knowledgeReque
 
 /** The Knowledge row's count once the topics listed for some of its questions are taken off (the same subtraction the page makes). */
 export function leftoverGaps(data: Pick<InsightsResponse, "items" | "knowledgeGaps">): number {
+  // the api counts it (the chats and requests the listed topics already carry); the subtraction below is only for an older api that does not send it
+  const sent = data.knowledgeGaps?.leftover;
+  if (typeof sent === "number" && Number.isFinite(sent)) return Math.max(0, Math.trunc(sent));
   const listed = data.items.filter((i) => i.type === "missing_store_info" && i.status === "open" && Boolean(i.knowledgeRequestId)).length;
   return Math.max(0, (data.knowledgeGaps?.count ?? 0) - listed);
 }
