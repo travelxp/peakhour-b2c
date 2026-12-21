@@ -45,6 +45,9 @@ let setBox: (t: string) => void = () => {};
 let showCard: (on: boolean) => void = () => {};
 /** The session: alive while its page is open. A late rewrite reads the words through it, never from the card. */
 let sessionAlive = true;
+/** What the session says about the box: its words, or why there is none. */
+let boxState: "text" | "gone" | "locked" = "text";
+const running = vi.fn();
 function Host({ initial, platform = "linkedin", extra }: { initial: string; platform?: string; extra?: { checkText?: string; rewriteBlocked?: string } }) {
   const [text, setText] = useState(initial);
   const [on, setOn] = useState(true);
@@ -53,7 +56,7 @@ function Host({ initial, platform = "linkedin", extra }: { initial: string; plat
     setBox = setText;
     showCard = setOn;
   }, [text]);
-  return on ? <PostCheckCard platform={platform} name="LinkedIn" text={text} onApply={setText} liveText={() => (sessionAlive ? live : null)} {...extra} /> : null;
+  return on ? <PostCheckCard platform={platform} name="LinkedIn" text={text} onApply={setText} liveText={() => (!sessionAlive ? { kind: "left" as const } : boxState === "text" ? { kind: "text" as const, text: live } : { kind: boxState })} onRunning={running} {...extra} /> : null;
 }
 async function mount(initial = POST, platform = "linkedin", extra?: { checkText?: string; rewriteBlocked?: string }) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -78,6 +81,8 @@ beforeEach(() => {
   h.cost.mockReset().mockReturnValue({ state: "priced", peaks: 25, upTo: false });
   h.toast.mockReset(); h.toastSuccess.mockReset(); h.toastError.mockReset();
   sessionAlive = true;
+  boxState = "text";
+  running.mockReset();
 });
 afterEach(() => { act(() => root.unmount()); host.remove(); document.body.innerHTML = ""; });
 
@@ -286,11 +291,43 @@ describe("the post check on Create", () => {
       await finish("Six spices. Short.");
       const call = h.toast.mock.calls[0]!;
       expect(call[0]).toBe("Your shortened post is ready.");
-      expect(call[1].description).toMatch(/not placed/);
+      expect(call[1].description).toMatch(/not placed.*because you left the page/);
       expect(call[1].action.label).toBe("Copy");
       await act(async () => call[1].action.onClick());
       expect(write).toHaveBeenCalledWith("Six spices. Short.");
-      expect(h.toastSuccess).not.toHaveBeenCalled();
+    });
+
+    it("Copy that the browser refuses shows the words to copy by hand, never loses them", async () => {
+      await mount();
+      const finish = await startShorten();
+      sessionAlive = false;
+      await act(async () => root.unmount());
+      root = createRoot(host);
+      Object.defineProperty(navigator, "clipboard", { value: { writeText: vi.fn().mockRejectedValue(new Error("denied")) }, configurable: true });
+      const prompt = vi.spyOn(window, "prompt").mockReturnValue(null);
+      await finish("Six spices. Short.");
+      await act(async () => h.toast.mock.calls[0]![1].action.onClick());
+      expect(prompt).toHaveBeenCalledWith(expect.any(String), "Six spices. Short.");
+      prompt.mockRestore();
+    });
+
+    it("the version was removed, or scheduled meanwhile: never applied, and the toast says which, with Copy", async () => {
+      for (const [state, said] of [["gone", /that version was removed/], ["locked", /scheduled or published/]] as const) {
+        h.toast.mockReset();
+        h.toastSuccess.mockReset();
+        await mount();
+        const finish = await startShorten();
+        await act(async () => showCard(false));
+        boxState = state;
+        await finish("Six spices.");
+        expect(live).toBe(POST);
+        expect(h.toastSuccess).not.toHaveBeenCalled();
+        expect(h.toast.mock.calls[0]![1].description).toMatch(said);
+        expect(h.toast.mock.calls[0]![1].action.label).toBe("Copy");
+        act(() => root.unmount());
+        root = createRoot(host);
+        boxState = "text";
+      }
     });
 
     it("a rewrite equal to what was sent is 'same' in the toast too", async () => {
@@ -318,5 +355,23 @@ describe("the post check on Create", () => {
     expect(h.check).toHaveBeenCalledWith({ platform: "x", text: joined });
     expect(host.textContent).toMatch(/thread of several posts/);
     for (const label of ["Improve", "Shorten", "Expand", "Change tone"]) expect(button(new RegExp(`^${label}$`)) as HTMLButtonElement | undefined).toSatisfy((b: HTMLButtonElement | undefined) => !b || b.closest("[hidden]") !== null);
+  });
+
+  it("tells the page while a rewrite runs, so Schedule and Post wait, and when it ends", async () => {
+    await mount();
+    const finish = await startShorten();
+    expect(running).toHaveBeenLastCalledWith(true);
+    await finish("Six spices.");
+    expect(running).toHaveBeenLastCalledWith(false);
+  });
+
+  it("the price box closes when its action goes off, and its confirm is off whenever the trigger is", async () => {
+    await mount();
+    await click(button(/^Shorten$/));
+    expect(document.body.textContent).toMatch(/Shorten this post\?/);
+    // the rewrite is blocked meanwhile (e.g. another rewrite is running): the box must not stay open with a live confirm
+    await act(async () => { root.render(<QueryClientProvider client={new QueryClient()}><Host initial={POST} platform="linkedin" extra={{ rewriteBlocked: "Blocked." }} /></QueryClientProvider>); });
+    await settle();
+    expect(document.body.textContent).not.toMatch(/Shorten this post\?/);
   });
 });

@@ -157,3 +157,25 @@ describe("any refusal from the api is 'not postable', with the right words", () 
     expect(providerConnection(list([]), "tiktok")).toBe("not_connected");
   });
 });
+
+describe("one answer everywhere: Connected accounts' pill, the shared rule and the sidebar agree (round 2)", () => {
+  const cases: Array<[string, IntegrationsList]> = [
+    ["working", list([meta()], POSTABLE)],
+    ["no login (the api says so)", list([meta()], { facebook: { canPublish: false, why: "no_login" }, instagram: { canPublish: false, why: "no_login" } })],
+    ["choose a Page", list([meta()], { facebook: { canPublish: false, why: "no_page_chosen" }, instagram: { canPublish: false, why: "no_page_chosen" } })],
+    ["link Instagram", list([meta()], { facebook: { canPublish: true }, instagram: { canPublish: false, why: "no_instagram_linked" } })],
+    ["several logins", list([meta()], { facebook: { canPublish: false, why: "several_logins" }, instagram: { canPublish: false, why: "several_logins" } })],
+    ["needs reconnect", list([meta()], { facebook: { canPublish: false, why: "needs_reconnect" }, instagram: { canPublish: false, why: "needs_reconnect" } })],
+    ["older api, no answer", list([meta()])],
+  ];
+  it.each(cases)("%s: the pill's words are providerConnection's words, and the sidebar lists it unless it is 'Not connected'", (_n, l) => {
+    for (const provider of ["facebook_pages", "instagram"]) {
+      const state = providerConnection(l, provider);
+      const row = flattenMetaIntegration(l.integrations as never).find((r) => r.provider === provider)!;
+      const pill = rowStatus({ ...(row as object), name: provider, availability: "available" } as never, l.metaPublish);
+      expect(pill?.label, provider).toBe(CONNECTION_WORDS[state]);
+      expect(listedProviders(l).has(provider), provider).toBe(state !== "not_connected");
+      expect(channelConnection(l, provider === "facebook_pages" ? "facebook" : "instagram").state).toBe(state);
+    }
+  });
+});

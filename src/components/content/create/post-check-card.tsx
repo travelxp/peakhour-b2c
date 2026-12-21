@@ -11,6 +11,18 @@ import { actionCostSentence } from "@/lib/action-cost";
 import { checkPost, rewriteContent, type PostCheckPart, type PostCheckResult } from "@/lib/api/content";
 import { BAND_WORD, CHECK_DEBOUNCE_MS, CHECK_MIN_CHARS, REWRITE_ACTIONS, TONES, changeLine, checkChannelOf, fixesOf, outcomeOf, type RewriteActionKey, type ToneKey } from "@/lib/post-check";
 import { cn } from "@/lib/utils";
+import type { LiveText } from "./use-create-session";
+
+/** Puts the words on the clipboard, or - when the browser refuses - shows them to copy by hand. Never lets a result the merchant paid for be lost. */
+export async function copyOrShow(text: string): Promise<void> {
+  try {
+    if (!navigator.clipboard?.writeText) throw new Error("no clipboard");
+    await navigator.clipboard.writeText(text);
+    toast.success("Copied.");
+  } catch {
+    window.prompt("Copy your post from here:", text);
+  }
+}
 
 const BAND_TONE = { strong: "text-success-on-tint", fair: "text-state-info-on-tint", weak: "text-warning-on-tint" } as const;
 const BAR_TONE = { strong: "bg-success", fair: "bg-state-info", weak: "bg-warning" } as const;
@@ -75,6 +87,7 @@ export function PostCheckCard({
   checkText,
   onApply,
   liveText,
+  onRunning,
   disabled,
   rewriteBlocked,
 }: {
@@ -85,8 +98,10 @@ export function PostCheckCard({
   /** What is checked, when it is more than the box (an X thread is checked as a whole, parts joined). Defaults to `text`. */
   checkText?: string;
   onApply: (next: string) => void;
-  /** The words the box holds NOW, read from the session, or null when the session is gone. A rewrite that finishes after this card left the screen reads it. */
-  liveText: () => string | null;
+  /** What the box holds NOW, read from the session (its words, or why there is no box: the page was left, the version was removed, it was scheduled or published). A rewrite that finishes after this card left the screen reads it. */
+  liveText: () => LiveText;
+  /** Told when a rewrite starts and ends, so the page holds Schedule and Post while one runs. */
+  onRunning?: (on: boolean) => void;
   disabled?: boolean;
   /** Why the rewrites are off for this version (a thread of several posts: a rewrite would reshape the parts). The check still runs. */
   rewriteBlocked?: string;
@@ -143,6 +158,11 @@ export function PostCheckCard({
   const priced = cost.state === "priced" || cost.state === "free";
   const fixes = fixesOf(result);
   const busy = running !== null || !!disabled || !!rewriteBlocked;
+  // One `off` for a rewrite button: the trigger and the confirm inside its box read the same answer
+  const offFor = (a: (typeof REWRITE_ACTIONS)[number]) => busy || !enough || (a.needsFixes && (fixes.length === 0 || !fresh));
+  // the box of a rewrite that has just become unavailable closes (state set while rendering is allowed, and settles at once)
+  const openAction = open ? REWRITE_ACTIONS.find((a) => a.key === open) : undefined;
+  if (openAction && offFor(openAction)) setOpen(null);
 
   async function run(action: RewriteActionKey) {
     const def = REWRITE_ACTIONS.find((a) => a.key === action)!;
@@ -151,23 +171,26 @@ export function PostCheckCard({
     setFailed(null);
     setDone(null);
     setRunning(action);
+    onRunning?.(true);
     try {
       const extras = action === "improve" ? { fixes: fixesOf(result) } : action === "tone" ? { targetTone: tone } : undefined;
       const res = await rewriteContent({ op: def.op, text: sent, platform: channel!, ...(extras ? { extras } : {}) });
       if (!mounted.current) {
         // The merchant left this tab while it was written. The Peaks are spent, so the result is never lost and never silent.
-        const current = liveTextRef.current();
-        if (current === null) {
-          // The whole page was left: there is no post to place it in. Say so, and hand the words over.
+        const now = liveTextRef.current();
+        if (now.kind !== "text") {
+          // There is no box to put it in: the page was left, the version was removed, or it was scheduled or published meanwhile. Never applied; handed over to copy.
+          const why =
+            now.kind === "left" ? "because you left the page" : now.kind === "gone" ? "because that version was removed" : "because that version has been scheduled or published, so its words are fixed";
           toast.message(`Your ${READY_WORD[action]} post is ready.`, {
-            description: `It was not placed in your ${name} post, because you left the page. Copy it to keep it.`,
+            description: `It was not placed in your ${name} post, ${why}. Copy it to keep it.`,
             duration: 30_000,
-            action: { label: "Copy", onClick: () => void navigator.clipboard?.writeText(res.text) },
+            action: { label: "Copy", onClick: () => void copyOrShow(res.text) },
           });
           return;
         }
         // Same page, another tab: compare with what the box holds now (the session's own words, not a copy kept here).
-        const late = outcomeOf(sent, current, res.text);
+        const late = outcomeOf(sent, now.text, res.text);
         if (late === "apply") {
           onApply(res.text);
           toast.success(`${DONE_WORD[action]} your ${name} post. ${changeLine(sent, res.text)}.`, {
@@ -175,7 +198,8 @@ export function PostCheckCard({
               label: "Undo",
               onClick: () => {
                 // Undo only while the box still holds the rewrite: never over words typed since.
-                if (liveTextRef.current() === res.text) onApply(sent);
+                const again = liveTextRef.current();
+                if (again.kind === "text" && again.text === res.text) onApply(sent);
                 else toast.message(`Your ${name} post has changed since, so Undo was not applied.`);
               },
             },
@@ -203,6 +227,7 @@ export function PostCheckCard({
       }
       setFailed(e instanceof ApiError ? e.message : `${def.label} did not work. Nothing was changed.`);
     } finally {
+      onRunning?.(false);
       if (mounted.current) setRunning(null);
     }
   }
@@ -250,7 +275,7 @@ export function PostCheckCard({
       {rewriteBlocked && <p className="border-t pt-3 text-sm text-muted-foreground">{rewriteBlocked}</p>}
       <div className="flex flex-wrap items-center gap-2 border-t pt-3" role="group" aria-label="Rewrite this post" hidden={!!rewriteBlocked}>
         {REWRITE_ACTIONS.map((a) => {
-          const off = busy || !enough || (a.needsFixes && (fixes.length === 0 || !fresh));
+          const off = offFor(a);
           return (
             <Popover key={a.key} open={open === a.key} onOpenChange={(o) => setOpen(o ? a.key : null)}>
               <PopoverTrigger asChild>
@@ -278,7 +303,7 @@ export function PostCheckCard({
                 )}
                 <p className="text-xs" data-cost-state={cost.state}>{actionCostSentence(cost)} You can undo it.</p>
                 <div className="flex gap-2">
-                  <Button size="sm" disabled={!priced || busy} onClick={() => void run(a.key)}>{a.label}</Button>
+                  <Button size="sm" disabled={!priced || off} onClick={() => void run(a.key)}>{a.label}</Button>
                   <Button size="sm" variant="ghost" onClick={() => setOpen(null)}>Cancel</Button>
                 </div>
               </PopoverContent>

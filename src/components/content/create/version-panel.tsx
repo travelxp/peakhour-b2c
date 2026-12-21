@@ -244,6 +244,7 @@ function PostPanel({ s, v, bestTime }: { s: Session; v: PageVersion; bestTime: s
             checkText={threadParts.length > 0 ? [v.text, ...threadParts].join("\n\n") : undefined}
             rewriteBlocked={threadParts.length > 0 ? "This is a thread of several posts. Edit each part yourself; rewrites work on a single post." : undefined}
             liveText={() => s.liveTextOf(v.platform)}
+            onRunning={(on) => s.markRewriting(v.platform, on)}
             disabled={busy}
             onApply={(next) => (v.original ? s.setText(next) : s.setVersionText(v.platform, next))}
           />

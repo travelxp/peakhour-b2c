@@ -55,6 +55,8 @@ import type { CommitPlanRequest } from "@/lib/scheduler/types";
 /** `reload`: the versions were written (and charged) but could not be read back: the notice offers to read them again. `reconnect`: the fix is on Connected accounts. */
 export type Notice = { tone: "good" | "info" | "warn"; bold: string; rest: string; retry?: string[]; reload?: boolean; reconnect?: boolean } | null;
 
+export type LiveText = { kind: "text"; text: string } | { kind: "left" } | { kind: "gone" } | { kind: "locked" };
+
 export interface Session {
   text: string;
   versions: PageVersion[];
@@ -84,8 +86,14 @@ export interface Session {
   xPeaks: number | null | undefined;
   setText: (t: string) => void;
   setVersionText: (platform: string, t: string) => void;
-  /** The words the box for this channel holds right now, or null once the session is gone (the page was left). A rewrite that finishes late reads this, never a copy it kept. */
-  liveTextOf: (platform: string) => string | null;
+  /**
+   * What the box for this channel holds right now: its words, or why there is no box to put words in ("left": the page was left; "gone": the version was removed; "locked": it was scheduled
+   * or published meanwhile). A rewrite that finishes late reads this, never a copy it kept, and applies only to "text".
+   */
+  liveTextOf: (platform: string) => LiveText;
+  /** Channels with a rewrite running: Schedule and Post wait for them (a rewrite that lands after a send would be words that never went out). */
+  rewriting: string[];
+  markRewriting: (platform: string, on: boolean) => void;
   setVersionThread: (platform: string, parts: string[]) => void;
   setVersionTitle: (platform: string, title: string) => void;
   setVersionMedia: (platform: string, urls: string[]) => void;
@@ -378,12 +386,16 @@ export function useCreateSession({ seedText, batchParam, onBatch, channel }: { s
       alive.current = false;
     };
   }, []);
-  const liveTextOf = (platform: string): string | null => {
-    if (!alive.current) return null;
+  const liveTextOf = (platform: string): LiveText => {
+    if (!alive.current) return { kind: "left" };
     const { orig: o, versions: vs, text: t } = live.current;
-    if (o && o.platform === platform) return t;
-    return vs.find((v) => v.platform === platform)?.text ?? null;
+    if (o && o.platform === platform) return isLocked(o.state) ? { kind: "locked" } : { kind: "text", text: t };
+    const v = vs.find((x) => x.platform === platform);
+    if (!v) return { kind: "gone" };
+    return isLocked(v.state) ? { kind: "locked" } : { kind: "text", text: v.text };
   };
+  const [rewriting, setRewriting] = useState<string[]>([]);
+  const markRewriting = (platform: string, on: boolean) => setRewriting((p) => (on ? [...p.filter((x) => x !== platform), platform] : p.filter((x) => x !== platform)));
   const batchRef = useRef<string | null>(null);
   /** The time the draft was last written, as the api last said: every save is made against it. */
   const loadedAt = useRef<string | null>(null);
@@ -986,6 +998,8 @@ export function useCreateSession({ seedText, batchParam, onBatch, channel }: { s
     setText,
     setVersionText,
     liveTextOf,
+    rewriting,
+    markRewriting,
     setVersionThread,
     setVersionTitle,
     setVersionMedia,

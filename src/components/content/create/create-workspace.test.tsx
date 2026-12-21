@@ -22,7 +22,7 @@ const h = vi.hoisted(() => ({
   repurpose: vi.fn(), quote: vi.fn(), recommend: vi.fn(),
   commitPlan: vi.fn(), commitNow: vi.fn(), sendAllNow: vi.fn(), sendNow: vi.fn(),
   toastError: vi.fn(), toastSuccess: vi.fn(),
-  approve: vi.fn(), xQuote: vi.fn(), identity: vi.fn(), integrations: vi.fn(),
+  approve: vi.fn(), xQuote: vi.fn(), identity: vi.fn(), integrations: vi.fn(), metaPublish: vi.fn(),
   checkPost: vi.fn(), rewrite: vi.fn(),
 }));
 
@@ -94,13 +94,17 @@ vi.mock("@/app/(site)/dashboard/content/linkedin/_components/composer-identity",
 vi.mock("@/lib/nav-queries", () => ({
   contentHubIntegrationsQuery: () => ({
     queryKey: ["content-hub-integrations"],
-    queryFn: async () => ({
-      integrations: [
+    queryFn: async () => {
+      const given = h.integrations() as unknown;
+      // `{ only: [...] }` replaces the whole list; an array is added to the usual two connected channels
+      const list = given && !Array.isArray(given) ? (given as { only: unknown[] }).only : [
         { provider: "x", connected: true },
         { provider: "facebook_pages", connected: true, account: { extra: { pages: [{ pageId: "p1", pageName: "Acme Page" }] } } },
-        ...(h.integrations() ?? []),
-      ],
-    }),
+        ...((given as unknown[] | undefined) ?? []),
+      ];
+      const meta = h.metaPublish();
+      return { integrations: list, ...(meta ? { metaPublish: meta } : {}) };
+    },
   }),
 }));
 
@@ -178,6 +182,7 @@ beforeEach(() => {
   h.xQuote.mockResolvedValue({ total: 12 });
   h.identity.mockReturnValue({ data: undefined, isError: false, refetch: vi.fn() });
   h.integrations.mockReturnValue([]);
+  h.metaPublish.mockReset().mockReturnValue(undefined);
   h.checkPost.mockResolvedValue({ platform: "facebook", score: 60, band: "fair", parts: [{ key: "hook", label: "Hook", score: 60, band: "fair", reasons: [{ ok: false, text: "Put a number first." }] }], suggestions: ["Put a number first."], chars: 40, maxChars: 3000 });
   window.sessionStorage.clear();
   h.recommend.mockResolvedValue({ recommendations: [] });
@@ -971,6 +976,25 @@ describe("★connection status on Create is the same answer every page gives (te
   });
 });
 
+describe("★a channel that is connected but cannot post yet is a thing to fix, not 'Connect a channel' (round 2)", () => {
+  it("every channel in a fixable state: Create says what to fix, in the connection's words, and links to Connected accounts", async () => {
+    h.integrations.mockReturnValue({ only: [{ provider: "facebook", connected: true, status: "active", account: { extra: { pages: [{ pageId: "pa" }, { pageId: "pb", instagramAccountId: "igb" }] } } }] });
+    h.metaPublish.mockReturnValue({ facebook: { canPublish: false, why: "no_page_chosen" }, instagram: { canPublish: false, why: "no_page_chosen" } });
+    await mount();
+    const text = host.textContent ?? "";
+    expect(text).toContain("Finish setting up a channel to post");
+    expect(text).toContain("Choose a Page");
+    expect(text).not.toContain("Connect a channel to post");
+    expect([...document.querySelectorAll("a")].some((a) => /Open Connected accounts/.test(a.textContent ?? ""))).toBe(true);
+  });
+
+  it("nothing connected at all is still 'Connect a channel to post'", async () => {
+    h.integrations.mockReturnValue({ only: [] });
+    await mount();
+    expect(host.textContent).toContain("Connect a channel to post");
+  });
+});
+
 describe("★the post check is back on Create (team report 2026-12-21)", () => {
   it("every version has its own check under its box; a rewrite replaces that version's words with an Undo, after asking with the price", async () => {
     await mount();
@@ -987,5 +1011,17 @@ describe("★the post check is back on Create (team report 2026-12-21)", () => {
     expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your post"]')?.value).toBe("Fresh bread is out.");
     await click(button(/^Undo$/));
     expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your post"]')?.value).toBe(TEXT);
+  });
+
+  it("Schedule, Post and Save draft wait while a rewrite runs, and come back when it ends (words that land after a send would never have gone out)", async () => {
+    await mount();
+    let resolve!: (v: { text: string; insert: boolean }) => void;
+    h.rewrite.mockReturnValue(new Promise((r) => { resolve = r; }));
+    await click(button(/^Shorten$/));
+    await click(all("button").filter((b) => b.textContent === "Shorten").pop());
+    for (const re of [/^Save draft$/, /^Schedule/, /^Publish now$/]) expect((button(re) as HTMLButtonElement).disabled, String(re)).toBe(true);
+    await act(async () => { resolve({ text: "Fresh bread is out.", insert: false }); });
+    await settle();
+    for (const re of [/^Save draft$/, /^Schedule/, /^Publish now$/]) expect((button(re) as HTMLButtonElement).disabled, String(re)).toBe(false);
   });
 });

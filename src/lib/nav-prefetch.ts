@@ -58,7 +58,7 @@ export const INTENT_QUERIES: Record<string, (ctx: PrefetchContext, search: URLSe
       ? [waConversationsOptions(c.businessId, inboxViewFromParams(search)), storefrontChatsOptions(c.businessId, inboxViewFromParams(search)), deskTagsQuery(c.businessId)]
       : [],
   "/dashboard/inbox/asks": (c) => (c.orgId && c.businessId ? [insightsQuery(c.orgId, c.businessId)] : []),
-  "/dashboard/content/create": (c) => [contentHubIntegrationsQuery(c.orgId, c.businessId)],
+  "/dashboard/content/create": (c) => (c.orgId && c.businessId ? [contentHubIntegrationsQuery(c.orgId, c.businessId)] : []),
   "/dashboard/content/plan": () => [planIdeasQuery],
   [GROWTH_HOME]: (c) => (c.businessId ? [growthV2HomeQuery(c.businessId)] : []),
   // The store list gates the whole commerce subtree behind a loading screen.

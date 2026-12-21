@@ -57,7 +57,9 @@ export function rowStatus(row: RowInput, metaPublish?: MetaPublishAnswer): RowSt
     if (needsPageChoice(row)) return { tone: "high", label: CONNECTION_WORDS.needs_page };
     // The api's answer to "can a post be sent" (the shared rule, `lib/channel-connection.ts`): a Facebook or Instagram row whose login works but cannot post says why, in the words Create uses.
     const refused = metaRefusal(row.provider === "facebook_pages" ? metaPublish?.facebook : row.provider === "instagram" ? metaPublish?.instagram : undefined);
-    if (refused && refused !== "not_connected") return { tone: "high", label: CONNECTION_WORDS[refused] };
+    // The api says there is no login for it ("no_login"): the same "Not connected" every page says, even though the list row looks connected (one answer, `providerConnection`).
+    if (refused === "not_connected") return { tone: "med", label: CONNECTION_WORDS.not_connected };
+    if (refused) return { tone: "high", label: CONNECTION_WORDS[refused] };
     return { tone: "ok", label: "Connected" };
   }
   if (showsComingSoon(row.availability, row.status)) return { tone: "med", label: "Coming soon" };
