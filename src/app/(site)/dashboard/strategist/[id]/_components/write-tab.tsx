@@ -261,6 +261,7 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
   // Sync local edit state when the upstream idea.content changes
   // (e.g. after generation/save). Track last-seen values; reset on change.
   const [lastSyncedHtml, setLastSyncedHtml] = useState(idea.content?.html || "");
+  const [lastUpstreamHtml, setLastUpstreamHtml] = useState(idea.content?.html || "");
   const [lastSyncedSubject, setLastSyncedSubject] = useState(idea.content?.subject || "");
   // Phase 2 per-placeholder image generation index. Declared with the
   // other hooks at the top — MUST be unconditional (it previously sat
@@ -284,14 +285,14 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
     try {
       const r = await scoreIdea(ideaId);
       setQuality({ score: r.qualityScore, notes: r.qualityNotes });
-      // the page's Writing check card reads the saved score, so the page reads the idea again
-      onRefresh();
+      // the page's Writing check card reads the saved score: put just the score in the cache. The idea is NOT read again, so words typed during the check are never replaced.
+      queryClient.setQueryData<IdeaDetail>(["idea-detail", ideaId], (old) => (old?.content ? { ...old, content: { ...old.content, qualityScore: r.qualityScore, qualityNotes: r.qualityNotes } } : old));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Couldn't score the article");
     } finally {
       setScoring(false);
     }
-  }, [ideaId, scoring, onRefresh]);
+  }, [ideaId, scoring, queryClient]);
   const scoreTone = (s: number) =>
     s >= 9 ? "bg-success/15 text-success-on-tint"
       : s >= 7 ? "bg-warning/15 text-warning-on-tint"
@@ -392,6 +393,8 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
     async (value: string) => {
       try {
         await api.put(`/v1/content/ideas/${ideaId}/content`, { html: value, subject });
+        // what was just saved is now what the page already holds: a later read of the idea brings back this text, which is not "someone else's edit", and must not replace what has been typed since
+        setLastSyncedHtml(value);
       } catch (e) {
         // the draft changed under the editor (409): show what is there now; the pill carries the api's sentence
         if (saveConflictMessage(e)) onRefresh();
@@ -407,9 +410,14 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
     saveNow,
   } = useDraftSaver<string>({ value: autoSaveBody, save: saveBody });
 
-  if (idea.content?.html && idea.content.html !== lastSyncedHtml) {
-    setLastSyncedHtml(idea.content.html);
-    setHtml(idea.content.html);
+  // The text the page last HEARD from the server. An upstream text that is new to the page and is not what this editor just saved is someone else's (or a new draft's): it replaces the box.
+  // Compared with what was last heard, not with what was last saved here, so a save that lands before the page reads the idea again does not put the old text back.
+  if (idea.content?.html && idea.content.html !== lastUpstreamHtml) {
+    setLastUpstreamHtml(idea.content.html);
+    if (idea.content.html !== lastSyncedHtml) {
+      setLastSyncedHtml(idea.content.html);
+      setHtml(idea.content.html);
+    }
   }
   if (idea.content?.subject && idea.content.subject !== lastSyncedSubject) {
     setLastSyncedSubject(idea.content.subject);

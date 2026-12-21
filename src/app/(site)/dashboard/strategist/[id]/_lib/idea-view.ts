@@ -68,9 +68,12 @@ export const strengthWord = (score: number): string => (score >= 8 ? "Strong" : 
 
 /** "Holiday: Christmas, 25 Dec", or the plain origin ("News", "Your idea"). */
 export function cameFrom(idea: Pick<IdeaDetail, "origin" | "source" | "forEvent">): string {
-  const label = ORIGIN_LABEL[originOf({ origin: idea.origin as never, source: idea.source })];
+  // an origin the page does not know yet (the api may add one) reads as "Plan", never as "undefined"
+  const label = ORIGIN_LABEL[originOf({ origin: idea.origin as never, source: idea.source })] ?? "Plan";
   if (idea.forEvent) {
-    const name = idea.forEvent.key.split("|")[0];
+    // the key is "<name>|<month>" and the name may hold a "|" itself: the month is after the LAST one
+    const cut = idea.forEvent.key.lastIndexOf("|");
+    const name = cut > 0 ? idea.forEvent.key.slice(0, cut) : idea.forEvent.key;
     const m = idea.forEvent.date && /^\d{4}-(\d{2})-(\d{2})$/.exec(idea.forEvent.date);
     return `${label}: ${name}${m ? `, ${Number(m[2])} ${MONTH_SHORT[Number(m[1])]}` : ""}`;
   }

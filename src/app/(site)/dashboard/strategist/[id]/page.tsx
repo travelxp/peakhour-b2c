@@ -9,13 +9,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
 import { ErrorState, LoadingState } from "@/components/console";
-import { Button } from "@/components/ui/button";
 import { PlanBack } from "@/components/content/plan-back";
 import { ACTION_LABELS, IdeaDetail } from "./_components/shared";
 import { IdeaStepOne } from "./_components/idea-step-one";
 import { IdeaSteps, StepSection } from "./_components/idea-steps";
 import { IdeaHeaderActions } from "./_components/idea-header-actions";
-import { ElsewhereCard, FactsCard, VoiceCard, WritingCheckCard } from "./_components/idea-rail";
+import { ElsewhereCard, FactsCard, NoSourceBanner, VoiceCard, WritingCheckCard } from "./_components/idea-rail";
 import { STEPS, factsOf, stepOf, unsourced, type Panel, type Step } from "./_lib/idea-view";
 
 // Only an open step's panel is mounted, so each other panel loads on demand.
@@ -145,15 +144,7 @@ export default function IdeaDetailPage() {
       />
       <IdeaSteps status={idea.status} onOpen={showStep} />
 
-      {noSource.length > 0 ? (
-        <div role="status" className="flex flex-wrap items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-4 py-2.5 text-sm">
-          <span className="min-w-0 flex-1">
-            <b>{noSource.length === 1 ? "One line needs you before this goes out." : `${noSource.length} lines need you before this goes out.`}</b>{" "}
-            Peakhour found no source for “{noSource[0].claim}”{noSource.length > 1 ? " and others" : ""}.
-          </span>
-          <Button size="sm" variant="outline" onClick={() => { const h = document.getElementById("idea-facts"); h?.scrollIntoView({ block: "center" }); h?.focus(); }}>See the facts</Button>
-        </div>
-      ) : null}
+      <NoSourceBanner idea={idea} noSource={noSource} onChanged={refresh} />
 
       <div className="grid items-start gap-3.5 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-3">
@@ -169,7 +160,7 @@ export default function IdeaDetailPage() {
           ) : null}
         </div>
         <div className="flex min-w-0 flex-col gap-3.5">
-          <FactsCard idea={idea} />
+          <FactsCard idea={idea} onChanged={refresh} />
           <WritingCheckCard idea={idea} />
           <VoiceCard />
           <ElsewhereCard idea={idea} />

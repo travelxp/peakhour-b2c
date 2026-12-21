@@ -7,7 +7,7 @@ import { StatusPill } from "@/components/console/status-pill";
 import { Button } from "@/components/ui/button";
 import { GetIdeasBox } from "../../_components/get-ideas-box";
 import { ideaCountWord, openIdeaHref, type HolidayIdeas } from "../../_lib/holiday-ideas";
-import { MONTH_LONG, MONTH_SHORT, dayLabel, shortDate, statusWord, weekdayLong, type HolidayItem } from "../../_lib/holiday-view";
+import { MONTH_LONG, MONTH_SHORT, dayLabel, shipByNote, shortDate, statusWord, weekdayLong, type HolidayItem } from "../../_lib/holiday-view";
 
 /** The small date block on the left: "Jan" over "14". A month-only date shows a dash for the day. */
 function DateChip({ item }: { item: HolidayItem }) {
@@ -27,6 +27,8 @@ function metaLine(item: HolidayItem, ideaWord: string | null, bold: boolean): Re
   const parts: React.ReactNode[] = [];
   parts.push(ms !== null ? weekdayLong(ms) : `Some day in ${MONTH_LONG[item.event.month] ?? "the year"}`);
   if (ideaWord) parts.push(bold ? <span key="i" className="font-medium text-foreground">{ideaWord}</span> : ideaWord);
+  const ship = shipByNote(item.event);
+  if (ship) parts.push(ship);
   if (item.event.relevance) parts.push(item.event.relevance);
   return parts.map((p, n) => <span key={n}>{n ? " · " : null}{p}</span>);
 }
@@ -43,6 +45,8 @@ export interface HolidayRowProps {
   /** "The date is sure": saves the date as confirmed */
   onSure: () => void;
   sureBusy: boolean;
+  /** a save is running: every change button is off */
+  saving: boolean;
   ideasOpen: boolean;
   ideasBusy: boolean;
   onGetIdeas: (button: HTMLElement) => void;
@@ -107,14 +111,14 @@ export function HolidayRow(p: HolidayRowProps) {
             <Button asChild size="sm" variant="outline"><Link ref={openLink} href={openIdeaHref(ideas.ideaId)} aria-label={`Open idea for ${e.name}`}>Open idea</Link></Button>
           ) : null}
           {unsure ? (
-            <Button size="sm" variant="outline" disabled={!!lockNote || p.sureBusy} title={lockNote ?? undefined} onClick={p.onSure}>{p.sureBusy ? "Saving…" : "The date is sure"}</Button>
+            <Button size="sm" variant="outline" disabled={!!lockNote || p.saving} title={lockNote ?? undefined} onClick={p.onSure}>{p.sureBusy ? "Saving…" : "The date is sure"}</Button>
           ) : null}
           {canGet ? (
             <Button size="sm" variant={hasIdeas ? "ghost" : noIdea ? "default" : "outline"} disabled={!!p.ideasNote || p.ideasBusy} title={p.ideasNote ?? undefined} aria-expanded={p.ideasOpen} aria-label={liveTitle} onClick={(ev) => { setOpenTitle(liveTitle); p.onGetIdeas(ev.currentTarget); }}>
               {hasIdeas ? "Get more ideas" : "Get ideas"}<ActionCostShort action="contentIdeas" prefix=" · " />
             </Button>
           ) : null}
-          <Button ref={editBtn} size="sm" variant="ghost" disabled={!!lockNote || (p.ideasBusy && p.ideasOpen)} title={lockNote ?? undefined} aria-label={`Edit ${e.name}`} onClick={(ev) => p.onEdit(ev.currentTarget)}>Edit</Button>
+          <Button ref={editBtn} size="sm" variant="ghost" disabled={!!lockNote || p.saving || (p.ideasBusy && p.ideasOpen)} title={lockNote ?? undefined} aria-label={`Edit ${e.name}`} onClick={(ev) => p.onEdit(ev.currentTarget)}>Edit</Button>
         </div>
       </div>
       <GetIdeasBox
@@ -132,7 +136,7 @@ export function HolidayRow(p: HolidayRowProps) {
 }
 
 /** One date in the closed section: passed, postponed or cancelled. It offers Edit, and for a passed date with no next date saved, "Add the 2027 date". */
-export function ClosedRow({ item, lockNote, onEdit, onAddYear }: { item: HolidayItem; lockNote: string | null; onEdit: (button: HTMLElement) => void; onAddYear: (button: HTMLElement) => void }) {
+export function ClosedRow({ item, lockNote, saving, onEdit, onAddYear }: { item: HolidayItem; lockNote: string | null; saving: boolean; onEdit: (button: HTMLElement) => void; onAddYear: (button: HTMLElement) => void }) {
   const e = item.event;
   const word = statusWord(e.status);
   const closed = e.status === "postponed" || e.status === "cancelled";
@@ -151,9 +155,9 @@ export function ClosedRow({ item, lockNote, onEdit, onAddYear }: { item: Holiday
       </div>
       {word && closed ? <StatusPill tone="med">{word}</StatusPill> : null}
       {item.when.needsNextYearDate && !closed ? (
-        <Button size="sm" variant="outline" disabled={!!lockNote} title={lockNote ?? undefined} onClick={(ev) => onAddYear(ev.currentTarget)}>Add the {item.when.nextYear} date</Button>
+        <Button size="sm" variant="outline" disabled={!!lockNote || saving} title={lockNote ?? undefined} onClick={(ev) => onAddYear(ev.currentTarget)}>Add the {item.when.nextYear} date</Button>
       ) : null}
-      <Button size="sm" variant="ghost" disabled={!!lockNote} title={lockNote ?? undefined} aria-label={`Edit ${e.name}`} onClick={(ev) => onEdit(ev.currentTarget)}>Edit</Button>
+      <Button size="sm" variant="ghost" disabled={!!lockNote || saving} title={lockNote ?? undefined} aria-label={`Edit ${e.name}`} onClick={(ev) => onEdit(ev.currentTarget)}>Edit</Button>
     </div>
   );
 }

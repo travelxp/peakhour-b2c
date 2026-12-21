@@ -18,6 +18,8 @@ export interface SeasonalEvent {
   region?: string;
   closureLikely?: boolean;
   source?: string;
+  /** The last day an order can still ship for this date (YYYY-MM-DD), typed by the owner. */
+  shipBy?: string;
 }
 
 export const MONTH_SHORT = ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
@@ -103,7 +105,9 @@ export function groupHolidays(events: readonly SeasonalEvent[], now: Date = new 
     const when = holidayWhen(event, now);
     return { event, index, key: holidayKey(event), when, daysAway: when.targetMs === null ? null : Math.round((when.targetMs - todayMs) / DAY) };
   });
-  const closed = items.filter((i) => i.when.passedThisYear || isClosedStatus(i.event.status));
+  // A date goes to the closed section when it is postponed or cancelled, or when it has passed and NO later date is saved (only the month is known). A passed date that has a
+  // saved date still to come (this year's passed, next year's saved) is a live date: it sits in Next 60 days or Later by that date, and `passedMs` only feeds the "Passed on" note.
+  const closed = items.filter((i) => isClosedStatus(i.event.status) || (i.when.passedThisYear && !i.when.exact));
   const live = items.filter((i) => !closed.includes(i));
   return {
     next: live.filter((i) => i.daysAway !== null && i.daysAway <= NEXT_DAYS).sort(byTarget),
@@ -174,4 +178,11 @@ export function coverageBanner(groups: HolidayGroups, ideasOf: (key: string) => 
   if (gaps.length === 0) return null;
   const first = gaps[0];
   return { uncovered: gaps.length, of: upcoming.length, firstName: first.event.name, firstWhen: first.when.exact && first.when.targetMs !== null ? `on ${dayLabel(first.when.targetMs)}` : `in ${MONTH_LONG[first.event.month] ?? "the year"}` };
+}
+
+/** "orders must ship by 18 Dec" for a saved last-ship date that is still to come; nothing for no date, a bad one, or one that has passed (it was for an earlier occurrence). */
+export function shipByNote(e: Pick<SeasonalEvent, "shipBy">, now: Date = new Date()): string | null {
+  const ms = parseIso(e.shipBy);
+  if (ms === null || ms < Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())) return null;
+  return `orders must ship by ${shortDate(ms)}`;
 }

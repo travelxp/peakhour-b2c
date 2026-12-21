@@ -18,6 +18,8 @@ import { ClosedRow, HolidayRow } from "./_components/holiday-row";
 
 interface OrgDetails {
   _id: string;
+  /** What the list was read at: a save names it and is refused (409) if someone else saved since. */
+  taxonomyVersion?: string;
   taxonomy?: { seasonalEvents?: SeasonalEvent[] } | null;
 }
 
@@ -35,11 +37,16 @@ export default function SeasonalEventsPage() {
   const lockNote = useRoleNote("edit", "add or edit dates");
   const ideasNote = useRoleNote("edit", "get ideas");
 
+  const orgKey = ["plan-holidays-org", org?._id, business?._id] as const;
+  // The list changes only by this page's own saves or by Reload: a background read (focus, reconnect) would move the version under an open edit panel.
   const orgQ = useQuery({
-    queryKey: ["plan-holidays-org", org?._id, business?._id],
+    queryKey: orgKey,
     queryFn: () => api.get<OrgDetails>("/v1/dashboard/org"),
     enabled: !!org?._id,
     retry: false,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
   // how many ideas each date has and the best one to open: one read for the whole list. A failed read is shown as a failure, never as "No idea yet".
   const ideaStats = useQuery({ queryKey: planKeys.holidays, queryFn: planApi.holidays, enabled: !!org?._id, staleTime: 30_000, retry: false });
@@ -48,7 +55,7 @@ export default function SeasonalEventsPage() {
   const ideasBtn = useRef<HTMLElement | null>(null);
   // a paid run is going: no row can open another box (it would unmount the running form and lose its result)
   const [ideasBusy, setIdeasBusy] = useState(false);
-  const [editing, setEditing] = useState<(EditTarget & { index: number | null }) | null>(null);
+  const [editing, setEditing] = useState<EditTarget | null>(null);
   const editReturn = useRef<HTMLElement | null>(null);
   // focus goes back to the button that opened the panel; if that row moved or went (a new date, a remove), to the first list's heading
   const [editReturnTo] = useState<React.RefObject<HTMLElement | null>>(() => ({
@@ -61,61 +68,107 @@ export default function SeasonalEventsPage() {
   const [sureKey, setSureKey] = useState<string | null>(null);
 
   const events = orgQ.data?.taxonomy?.seasonalEvents ?? [];
+  // one save at a time: a second press while one is in flight is refused here (the ref answers before the next render), and every Save, Remove, "The date is sure" and Add is off meanwhile
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const [conflict, setConflict] = useState<string | null>(null);
 
-  async function persist(next: SeasonalEvent[], done: string, renames: Array<{ from: string; to: string }> = []) {
+  /**
+   * One save of the whole list. `build` gets the LATEST list (the cache, not what an earlier render closed over) and returns the new list, or a sentence when the date it is
+   * about is gone. The write names the version the list was read at, so the api refuses it (409) if someone else saved since: the page then says so and offers Reload.
+   */
+  async function commit(build: (list: SeasonalEvent[]) => { next: SeasonalEvent[]; done: string; renames?: Array<{ from: string; to: string }> } | string) {
+    if (savingRef.current) throw new Error("A save is already running.");
+    const cur = qc.getQueryData<OrgDetails>(orgKey);
+    if (!cur) throw new Error("Your dates have not loaded yet.");
+    const plan = build(cur.taxonomy?.seasonalEvents ?? []);
+    if (typeof plan === "string") {
+      setConflict(plan);
+      throw new Error(plan);
+    }
+    savingRef.current = true;
+    setSaving(true);
     try {
-      const saved = await api.put<{ ideasRelinked?: boolean } | undefined>("/v1/dashboard/org", {
+      const saved = await api.put<{ ideasRelinked?: boolean; version?: string } | undefined>("/v1/dashboard/org", {
         // an edited date keeps its ideas: the api re-keys them old to new (only when the saved list agrees)
-        taxonomy: { seasonalEvents: next, ...(renames.length ? { seasonalEventRenames: renames } : {}) },
+        taxonomy: { seasonalEvents: plan.next, ...(plan.renames?.length ? { seasonalEventRenames: plan.renames } : {}) },
+        taxonomyVersion: cur.taxonomyVersion ?? "none",
       });
+      setConflict(null);
       // the idea counts follow the list (an added, edited or removed date changes what they are counted for)
       void qc.invalidateQueries({ queryKey: planKeys.holidays });
-      // the list is saved either way: if reading it back fails, the page asks again on its own instead of calling a saved list a failed save
+      // the list is saved either way: if reading it back fails, the page holds what it just saved (and its new version) instead of calling a saved list a failed save
       try {
-        qc.setQueryData(["plan-holidays-org", org?._id, business?._id], await api.get<OrgDetails>("/v1/dashboard/org"));
+        qc.setQueryData(orgKey, await api.get<OrgDetails>("/v1/dashboard/org"));
       } catch {
-        void qc.invalidateQueries({ queryKey: ["plan-holidays-org", org?._id, business?._id] });
+        qc.setQueryData<OrgDetails>(orgKey, { ...cur, taxonomy: { ...cur.taxonomy, seasonalEvents: plan.next }, taxonomyVersion: saved?.version ?? cur.taxonomyVersion });
       }
       // if its ideas could not follow a renamed date, say so instead of a plain success
       if (saved?.ideasRelinked === false) toast.warning("Saved. Its ideas still sit under the old name. Try saving again.");
-      else toast.success(done);
+      else toast.success(plan.done);
     } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        const msg = "Someone else saved changes while you were editing. Open the newest version before you go on.";
+        setConflict(msg);
+        throw new Error(msg);
+      }
       const msg = err instanceof ApiError && err.message ? err.message : "Save failed. Please try again.";
       toast.error(msg);
       throw new Error(msg);
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   }
 
+  const GONE = "That date was changed or removed by someone else. Open the newest version before you go on.";
   async function saveEdited(updated: SeasonalEvent) {
-    const at = editing?.index ?? null;
-    const next = at === null ? [...events, updated] : events.map((e, i) => (i === at ? updated : e));
-    // the edit target is known here, so a changed name or month is a rename, not a remove and an add
-    const old = at !== null ? events[at] : undefined;
-    await persist(next, at === null ? `Added ${updated.name}` : `Updated ${updated.name}`, old && holidayKey(old) !== holidayKey(updated) ? [{ from: holidayKey(old), to: holidayKey(updated) }] : []);
+    const target = editing?.event ?? null;
+    await commit((list) => {
+      if (!target) return { next: [...list, updated], done: `Added ${updated.name}` };
+      // the date is found by its key, not by where it was in the list: the list may have moved since the panel opened
+      const at = list.findIndex((e) => holidayKey(e) === holidayKey(target));
+      if (at < 0) return GONE;
+      // the edit target is known here, so a changed name or month is a rename, not a remove and an add
+      return { next: list.map((e, i) => (i === at ? updated : e)), done: `Updated ${updated.name}`, renames: holidayKey(list[at]) !== holidayKey(updated) ? [{ from: holidayKey(list[at]), to: holidayKey(updated) }] : [] };
+    });
   }
 
   async function removeEdited() {
-    const at = editing?.index ?? null;
-    if (at === null || !events[at]) return;
-    await persist(events.filter((_, i) => i !== at), `Removed ${events[at].name}`);
+    const target = editing?.event ?? null;
+    if (!target) return;
+    await commit((list) => {
+      const at = list.findIndex((e) => holidayKey(e) === holidayKey(target));
+      return at < 0 ? GONE : { next: list.filter((_, i) => i !== at), done: `Removed ${list[at].name}` };
+    });
   }
 
   async function dateIsSure(item: HolidayItem) {
     setSureKey(item.key);
     try {
-      const sure: SeasonalEvent = { ...item.event };
-      delete sure.status;
-      await persist(events.map((e, i) => (i === item.index ? sure : e)), `${item.event.name} is on: ideas can be made for it`);
+      await commit((list) => {
+        const at = list.findIndex((e) => holidayKey(e) === item.key);
+        if (at < 0) return GONE;
+        const sure: SeasonalEvent = { ...list[at] };
+        delete sure.status;
+        return { next: list.map((e, i) => (i === at ? sure : e)), done: `${list[at].name} is on: ideas can be made for it` };
+      });
     } catch {
-      // the toast is already shown; the row keeps its button so it can be pressed again
+      // the toast or the banner is already shown; the row keeps its button so it can be pressed again
     } finally {
       setSureKey(null);
     }
   }
 
+  const reload = async () => {
+    setEditing(null);
+    setConflict(null);
+    await orgQ.refetch();
+  };
+
   const openEdit = (item: HolidayItem | null, btn: HTMLElement | null, addYear?: string) => {
     editReturn.current = btn;
-    setEditing({ event: item?.event ?? null, index: item?.index ?? null, addYear });
+    setEditing({ event: item?.event ?? null, addYear });
   };
   const closeEdit = () => setEditing(null);
 
@@ -124,7 +177,7 @@ export default function SeasonalEventsPage() {
     <PageHeader
       title="Plan"
       description="The days your customers care about, and whether you have a post ready for each one."
-      actions={<Button disabled={!canAdd || !!lockNote} title={lockNote ?? undefined} onClick={(e) => openEdit(null, e.currentTarget)}>Add a date <span className="font-normal opacity-75">· free</span></Button>}
+      actions={<Button disabled={!canAdd || !!lockNote || saving} title={lockNote ?? undefined} onClick={(e) => openEdit(null, e.currentTarget)}>Add a date <span className="font-normal opacity-75">· free</span></Button>}
     />
   );
 
@@ -170,6 +223,7 @@ export default function SeasonalEventsPage() {
       onEdit={(btn) => openEdit(item, btn)}
       onSure={() => void dateIsSure(item)}
       sureBusy={sureKey === item.key}
+      saving={saving}
       ideasOpen={ideasFor === item.key}
       ideasBusy={ideasBusy}
       onGetIdeas={(btn) => { ideasBtn.current = btn; setIdeasFor(item.key); }}
@@ -192,11 +246,20 @@ export default function SeasonalEventsPage() {
         </p>
       ) : null}
 
-      {events.length === 0 ? (
-        <EmptyState title="No dates yet" text="Add the holidays and days that matter to your customers, and ideas will follow them." action={<Button size="sm" disabled={!!lockNote} title={lockNote ?? undefined} onClick={(e) => openEdit(null, e.currentTarget)}>Add a date</Button>} />
-      ) : (
-        <div className="grid items-start gap-3.5 lg:grid-cols-[minmax(0,1fr)_340px]">
+      {conflict ? (
+        <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-4 py-2.5 text-sm">
+          <span className="min-w-0 flex-1"><b>{conflict.startsWith("Someone else saved") ? "Someone else saved changes while you were editing." : "This list has changed."}</b>{" "}{conflict.replace("Someone else saved changes while you were editing. ", "")}</span>
+          <Button size="sm" variant="outline" onClick={() => void reload()}>Reload</Button>
+        </div>
+      ) : null}
+
+      <div className="grid items-start gap-3.5 lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="flex min-w-0 flex-col gap-3.5">
+            {events.length === 0 ? (
+              <EmptyState title="No dates yet" text="Add the holidays and days that matter to your customers, and ideas will follow them." action={<Button size="sm" disabled={!!lockNote || saving} title={lockNote ?? undefined} onClick={(e) => openEdit(null, e.currentTarget)}>Add a date</Button>} />
+            ) : null}
+            {events.length > 0 ? (
+            <>
             <section aria-labelledby="hol-next" className="rounded-lg border bg-card px-4 py-1">
               <div className="flex items-baseline gap-2 pt-3">
                 <h2 id="hol-next" tabIndex={-1} className="font-display text-[0.9375rem] font-semibold outline-none">Next 60 days</h2>
@@ -231,24 +294,23 @@ export default function SeasonalEventsPage() {
                 <summary className="cursor-pointer text-sm font-medium">Past, postponed and cancelled · {groups.closed.length}</summary>
                 <div className="mt-1 divide-y">
                   {groups.closed.map((item) => (
-                    <ClosedRow key={item.key} item={item} lockNote={lockNote} onEdit={(btn) => openEdit(item, btn)} onAddYear={(btn) => openEdit(item, btn, String(item.when.nextYear))} />
+                    <ClosedRow key={item.key} item={item} lockNote={lockNote} saving={saving} onEdit={(btn) => openEdit(item, btn)} onAddYear={(btn) => openEdit(item, btn, String(item.when.nextYear))} />
                   ))}
                 </div>
               </details>
             ) : null}
+            </>
+            ) : null}
           </div>
 
           <div className="flex min-w-0 flex-col gap-3.5">
-            <HolidayEditPanel target={editing} onClose={closeEdit} onSave={saveEdited} onRemove={removeEdited} returnFocusTo={editReturnTo} />
+            <HolidayEditPanel target={editing} busy={saving} onClose={closeEdit} onSave={saveEdited} onRemove={removeEdited} returnFocusTo={editReturnTo} />
             <section className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3.5" aria-labelledby="hol-source">
               <h2 id="hol-source" className="font-display text-[0.9375rem] font-semibold">Where these dates come from</h2>
               <p className="text-sm text-muted-foreground">Your list started from Peakhour&apos;s own calendar for your country. Anything you add or change stays as you left it.</p>
             </section>
           </div>
-        </div>
-      )}
-      {/* An empty list has no rail, so Add a date opens its panel here */}
-      {events.length === 0 ? <HolidayEditPanel target={editing} onClose={closeEdit} onSave={saveEdited} onRemove={removeEdited} returnFocusTo={editReturnTo} /> : null}
+      </div>
     </PageShell>
   );
 }

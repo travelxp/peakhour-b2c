@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { coverageBanner, datesFromRows, duplicateYear, groupHolidays, holidayWhen, nextYearToAdd, type SeasonalEvent } from "./holiday-view";
+import { shipByNote, coverageBanner, datesFromRows, duplicateYear, groupHolidays, holidayWhen, nextYearToAdd, type SeasonalEvent } from "./holiday-view";
 
 const NOW = new Date("2026-12-21T10:00:00Z");
 const ev = (name: string, month: number, dates?: Record<string, string>, status?: SeasonalEvent["status"]): SeasonalEvent => ({ name, month, ...(dates ? { dates } : {}), ...(status ? { status } : {}) });
@@ -27,15 +27,27 @@ describe("groupHolidays", () => {
     ev("Republic Day", 1, { "2027": "2027-01-26" }),
     ev("Holi", 3, { "2027": "2027-03-04" }),
     ev("Diwali", 11, { "2026": "2026-11-08" }),
+    ev("New Year", 1, { "2026": "2026-01-01", "2027": "2027-01-01" }),
     ev("Founders", 5, undefined, "postponed"),
     ev("Gone", 6, undefined, "cancelled"),
     ev("Eid", 3, { "2027": "2027-03-21" }, "tentative"),
   ];
   const g = groupHolidays(events, NOW);
   it("splits next 60 days, later, and one closed section for past, postponed and cancelled", () => {
-    expect(g.next.map((i) => i.event.name)).toEqual(["Christmas", "Republic Day"]);
+    expect(g.next.map((i) => i.event.name)).toEqual(["Christmas", "New Year", "Republic Day"]);
     expect(g.later.map((i) => i.event.name)).toEqual(["Holi", "Eid"]);
     expect(g.closed.map((i) => i.event.name).sort()).toEqual(["Diwali", "Founders", "Gone"]);
+  });
+  it("a date that passed this year but has a later date saved lands by that date, not in the closed section (New Year on 21 Dec 2026)", () => {
+    const ny = [...g.next, ...g.later].find((i) => i.event.name === "New Year")!;
+    expect(ny.when.targetMs).toBe(Date.UTC(2027, 0, 1));
+    expect(ny.daysAway).toBe(11);
+    expect(ny.when.passedMs).toBe(Date.UTC(2026, 0, 1));
+    expect(g.closed.some((i) => i.event.name === "New Year")).toBe(false);
+  });
+  it("a date that passed with only its month known is closed", () => {
+    const only = groupHolidays([ev("Fair", 11, { "2026": "2026-11-14" })], NOW);
+    expect(only.closed.map((i) => i.event.name)).toEqual(["Fair"]);
   });
   it("a date that is not sure stays in the live lists", () => {
     expect([...g.next, ...g.later].some((i) => i.event.name === "Eid")).toBe(true);
@@ -57,6 +69,16 @@ describe("coverageBanner", () => {
   it("ignores a date that makes no ideas, and says nothing when every date is covered", () => {
     expect(coverageBanner(g, () => 0, () => false)).toBeNull();
     expect(coverageBanner(g, () => 2, () => true)).toBeNull();
+  });
+});
+
+describe("shipByNote", () => {
+  it("says the day, and nothing for no date or a bad one", () => {
+    expect(shipByNote({ shipBy: "2026-12-28" }, NOW)).toBe("orders must ship by 28 Dec");
+    expect(shipByNote({ shipBy: "2026-12-21" }, NOW)).toBe("orders must ship by 21 Dec");
+    expect(shipByNote({ shipBy: "2026-12-18" }, NOW)).toBeNull();
+    expect(shipByNote({})).toBeNull();
+    expect(shipByNote({ shipBy: "soon" })).toBeNull();
   });
 });
 

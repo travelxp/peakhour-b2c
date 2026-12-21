@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const h = vi.hoisted(() => ({ puts: [] as unknown[], putResult: undefined as unknown, holidayReads: 0, after: null as null | (() => unknown), holidays: (() => ({ events: [] })) as () => unknown, streamBodies: [] as unknown[], streamFail: null as string | null, toasts: [] as string[], lock: null as string | null, orgFail: false, failReadAfterPut: false }));
+const h = vi.hoisted(() => ({ puts: [] as unknown[], putResult: undefined as unknown, holidayReads: 0, after: null as null | (() => unknown), holidays: (() => ({ events: [] })) as () => unknown, streamBodies: [] as unknown[], streamFail: null as string | null, toasts: [] as string[], lock: null as string | null, orgFail: false, failReadAfterPut: false, list: null as null | unknown[], version: "v1", putGate: null as null | Promise<void>, putError: null as unknown }));
 vi.mock("sonner", () => ({ toast: { error: (m: string) => h.toasts.push(m), success: (m: string) => h.toasts.push(`ok: ${m}`), warning: (m: string) => h.toasts.push(`warn: ${m}`) } }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard/content/plan/holidays", useRouter: () => ({ replace: () => undefined }), useSearchParams: () => new URLSearchParams() }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...r }: { href: string; children: React.ReactNode }) => <a href={href} {...r}>{children}</a> }));
@@ -23,11 +23,20 @@ vi.mock("@/lib/api", async (orig) => {
         if (path.startsWith("/v1/content/plan/holidays")) { h.holidayReads++; return h.holidays(); }
         if (path.startsWith("/v1/dashboard/org")) {
           if (h.orgFail) throw new Error("down");
-          return { taxonomy: { seasonalEvents: [{ name: "Christmas", month: 12, relevance: "hamper orders must ship early", dates: { [year]: `${year}-12-25` } }, { name: "New Year", month: 1, dates: { [year]: `${year}-01-01` } }, { name: "Eid", month: 4, status: "tentative", dates: { [year]: `${year}-04-10` } }, { name: "Onam", month: 8, dates: { [year]: `${year}-08-26` } }, { name: "Boyne", month: 7, region: "IE-NI", dates: { [year]: `${year}-07-12` } }] } };
+          if (h.list) return { taxonomyVersion: h.version, taxonomy: { seasonalEvents: h.list } };
+          return { taxonomyVersion: h.version, taxonomy: { seasonalEvents: [{ name: "Christmas", month: 12, relevance: "hamper orders must ship early", dates: { [year]: `${year}-12-25` } }, { name: "New Year", month: 1, dates: { [year]: `${year}-01-01` } }, { name: "Eid", month: 4, status: "tentative", dates: { [year]: `${year}-04-10` } }, { name: "Onam", month: 8, dates: { [year]: `${year}-08-26` } }, { name: "Boyne", month: 7, region: "IE-NI", dates: { [year]: `${year}-07-12` } }] } };
         }
         throw new Error(`no route ${path}`);
       },
-      put: async (_p: string, body: unknown) => { h.puts.push(body); if (h.failReadAfterPut) h.orgFail = true; return h.putResult; },
+      put: async (_p: string, body: unknown) => {
+        if (h.putGate) await h.putGate;
+        if (h.putError) throw h.putError;
+        h.puts.push(body);
+        h.list = (body as { taxonomy: { seasonalEvents: unknown[] } }).taxonomy.seasonalEvents;
+        h.version = `v${h.puts.length + 1}`;
+        if (h.failReadAfterPut) h.orgFail = true;
+        return h.putResult === undefined ? { version: h.version } : h.putResult;
+      },
       streamPost: async (_p: string, body: unknown) => {
         h.streamBodies.push(body);
         if (h.streamFail) throw new Error(h.streamFail);
@@ -57,6 +66,10 @@ beforeEach(() => {
   h.lock = null;
   h.orgFail = false;
   h.failReadAfterPut = false;
+  h.list = null;
+  h.version = "v1";
+  h.putGate = null;
+  h.putError = null;
   h.holidays = () => ({ events: [{ key: "Christmas|12", date: "x", ideaCount: 2, firstIdeaId: "abc123" }, { key: "New Year|1", date: "x", ideaCount: 0, firstIdeaId: null }] });
 });
 afterEach(() => {
@@ -386,7 +399,7 @@ describe("Content > Plan > Holidays: the one question, is each day covered", () 
     await mount();
     await press(container.querySelector("button[aria-label='Edit Onam']"));
     await press([...panel()!.querySelectorAll("button")].find((b) => b.textContent === "Add another year") ?? null);
-    const dates = [...panel()!.querySelectorAll("input[type='date']")] as HTMLInputElement[];
+    const dates = [...panel()!.querySelectorAll("fieldset input[type='date']")] as HTMLInputElement[];
     const first = dates[0].value.slice(0, 4);
     await typeInto(dates[1], `${first}-09-01`);
     expect(panel()!.textContent).toContain(`${first} is in the list twice. Keep one date for each year, then save.`);
@@ -409,22 +422,102 @@ describe("Content > Plan > Holidays: the one question, is each day covered", () 
     expect(body.taxonomy.seasonalEvents).toHaveLength(4);
   });
 
-  it("a save the api refuses keeps the panel open with the words still in it", async () => {
+  it("a save names the version it read, and the next save names the one the last answered", async () => {
+    await mount();
+    await press(button("The date is sure"));
+    expect((h.puts[0] as { taxonomyVersion: string }).taxonomyVersion).toBe("v1");
+    await press(container.querySelector("button[aria-label='Edit Onam']"));
+    await press([...panel()!.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Save")) ?? null);
+    expect((h.puts[1] as { taxonomyVersion: string }).taxonomyVersion).toBe("v2");
+  });
+
+  it("two saves in a row are built from the LATEST list: the second keeps the first one's change", async () => {
+    await mount();
+    await press(button("The date is sure"));
+    await press(container.querySelector("button[aria-label='Edit Onam']"));
+    await press([...panel()!.querySelectorAll("button")].find((b) => b.textContent === "Remove") ?? null);
+    await press([...panel()!.querySelectorAll("button")].find((b) => b.textContent === "Remove") ?? null);
+    const second = (h.puts[1] as { taxonomy: { seasonalEvents: Array<{ name: string; status?: string }> } }).taxonomy.seasonalEvents;
+    expect(second.find((e) => e.name === "Eid")).not.toHaveProperty("status");
+    expect(second.map((e) => e.name)).not.toContain("Onam");
+  });
+
+  it("when someone else saved first (409), the page says so, offers Reload, keeps the typed words, and Reload brings the newest list", async () => {
     await mount();
     await press(container.querySelector("button[aria-label='Edit Onam']"));
-    await typeInto(panel()!.querySelector("input") as HTMLInputElement, "Onam day");
-    const real = h.putResult;
-    h.putResult = undefined;
     const lib = await import("@/lib/api");
-    const api = lib.api as unknown as { put: (p: string, b: unknown) => Promise<unknown> };
-    const orig = api.put;
-    api.put = async () => { throw new lib.ApiError("CONFLICT", "Saved by someone else. Open the list again.", 409); };
+    h.putError = new lib.ApiError("CONFLICT", "x", 409);
+    await typeInto(panel()!.querySelector("input") as HTMLInputElement, "Onam day");
     await press([...panel()!.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Save")) ?? null);
-    api.put = orig;
-    h.putResult = real;
+    expect(container.textContent).toContain("Someone else saved changes while you were editing.");
     expect(panel()).not.toBeNull();
     expect((panel()!.querySelector("input") as HTMLInputElement).value).toBe("Onam day");
-    expect(panel()!.textContent).toContain("Saved by someone else");
+    h.putError = null;
+    h.list = [{ name: "Holi", month: 3 }];
+    h.version = "v9";
+    await press(button("Reload"));
+    expect(panel()).toBeNull();
+    expect(container.textContent).not.toContain("Someone else saved changes");
+    expect(rowOf("Holi")).not.toBeNull();
+  });
+
+  it("a date someone else removed is found by its name, not its place: the save is refused with the banner and sends nothing", async () => {
+    await mount();
+    await press(container.querySelector("button[aria-label='Edit Onam']"));
+    qc.setQueryData(["plan-holidays-org", "o", "b"], { taxonomyVersion: "v1", taxonomy: { seasonalEvents: [{ name: "Holi", month: 3 }] } });
+    await press([...panel()!.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Save")) ?? null);
+    expect(h.puts).toHaveLength(0);
+    expect(container.textContent).toContain("changed or removed by someone else");
+  });
+
+  it("while a save is running every change button is off, and a second press sends nothing", async () => {
+    await mount();
+    let release!: () => void;
+    h.putGate = new Promise<void>((r) => { release = r; });
+    await act(async () => { button("The date is sure")!.click(); });
+    expect((button("Add a date") as HTMLButtonElement).disabled).toBe(true);
+    expect((container.querySelector("button[aria-label='Edit Onam']") as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => { button("The date is sure")?.click(); });
+    await act(async () => { release(); await new Promise((r) => setTimeout(r, 40)); });
+    expect(h.puts).toHaveLength(1);
+    expect((button("Add a date") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("the page does not read the list again on its own (focus, reconnect): an open edit keeps the version it started from", async () => {
+    await mount();
+    const q = qc.getQueryCache().find({ queryKey: ["plan-holidays-org", "o", "b"] })!;
+    expect(q.observers[0].options.refetchOnWindowFocus).toBe(false);
+    expect(q.observers[0].options.staleTime).toBe(Infinity);
+  });
+
+  it("Add a date opens the same panel in the same place whether the list is empty or not", async () => {
+    h.list = [];
+    await mount();
+    expect(container.textContent).toContain("No dates yet");
+    await press(button("Add a date"));
+    const empty = panel() ?? (container.querySelector("section[aria-label='Add a date']") as HTMLElement);
+    expect(empty).not.toBeNull();
+    const parentClass = empty.parentElement!.className;
+    act(() => root.unmount());
+    root = createRoot(container);
+    h.list = null;
+    await mount();
+    await press(button("Add a date"));
+    const full = container.querySelector("section[aria-label='Add a date']") as HTMLElement;
+    expect(full.parentElement!.className).toBe(parentClass);
+  });
+
+  it("the last day to ship is saved with the date and shown on it", async () => {
+    const y = new Date().getUTCFullYear() + 1;
+    h.list = [{ name: "Christmas", month: 12, shipBy: `${y}-12-18`, dates: { [y]: `${y}-12-25` } }];
+    await mount();
+    expect(rowOf("Christmas").textContent).toContain("orders must ship by 18 Dec");
+    await press(container.querySelector("button[aria-label='Edit Christmas']"));
+    const ship = panel()!.querySelector("input[type='date']") as HTMLInputElement;
+    expect(ship.value).toBe(`${y}-12-18`);
+    await typeInto(ship, `${y}-12-20`);
+    await press([...panel()!.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Save")) ?? null);
+    expect((h.puts[0] as { taxonomy: { seasonalEvents: Array<{ shipBy: string }> } }).taxonomy.seasonalEvents[0].shipBy).toBe(`${y}-12-20`);
   });
 
   it("a person who can look but not change sees why, and Add a date and Edit are off", async () => {

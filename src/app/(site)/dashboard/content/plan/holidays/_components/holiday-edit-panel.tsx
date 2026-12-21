@@ -26,12 +26,15 @@ export interface EditTarget {
  */
 export function HolidayEditPanel({
   target,
+  busy = false,
   onClose,
   onSave,
   onRemove,
   returnFocusTo,
 }: {
   target: EditTarget | null;
+  /** another save is running (the page's one flag): Save and Remove wait */
+  busy?: boolean;
   onClose: () => void;
   /** Resolves when saved; rejects when not (the panel stays open with the words still in it). */
   onSave: (event: SeasonalEvent) => Promise<void>;
@@ -43,6 +46,7 @@ export function HolidayEditPanel({
   const [name, setName] = useState("");
   const [month, setMonth] = useState(1);
   const [relevance, setRelevance] = useState("");
+  const [shipBy, setShipBy] = useState("");
   const [status, setStatus] = useState<SeasonalEventStatus>("confirmed");
   const [rows, setRows] = useState<DateRow[]>([]);
   const [saving, setSaving] = useState(false);
@@ -59,6 +63,7 @@ export function HolidayEditPanel({
     setMonth(e?.month ?? 1);
     setRelevance(e?.relevance ?? "");
     setStatus(e?.status ?? "confirmed");
+    setShipBy(e?.shipBy ?? "");
     const base: DateRow[] = e?.dates ? Object.entries(e.dates).sort(([a], [b]) => a.localeCompare(b)).map(([year, date]) => ({ rowId: clientId(), year, date })) : [];
     setRows(target.addYear ? [...base, { rowId: clientId(), year: target.addYear, date: "" }] : base);
     setSaving(false);
@@ -73,7 +78,7 @@ export function HolidayEditPanel({
   const trimmed = name.trim();
   // A row the person started but did not finish would be dropped on save without a word, so it blocks the save instead.
   const unfinished = rows.some((r) => !/^\d{4}$/.test(r.year) || !/^\d{4}-\d{2}-\d{2}$/.test(r.date));
-  const canSave = !!trimmed && !dup && !unfinished && !saving;
+  const canSave = !!trimmed && !dup && !unfinished && !saving && !busy;
 
   const setRow = (id: string, date: string) => {
     const ok = /^\d{4}-\d{2}-\d{2}$/.test(date);
@@ -93,6 +98,7 @@ export function HolidayEditPanel({
       const dates = datesFromRows(rows);
       if (Object.keys(dates).length) wire.dates = dates;
       if (status !== "confirmed") wire.status = status;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(shipBy)) wire.shipBy = shipBy;
       await onSave(wire);
       onClose();
     } catch (err) {
@@ -124,7 +130,7 @@ export function HolidayEditPanel({
           <h3 className="font-display text-[0.9375rem] font-semibold">Remove {initial.name}?</h3>
           <p className="text-sm text-muted-foreground">No more ideas will be made for this day. Ideas you already have stay. You can add it again later.</p>
           <div className="flex flex-wrap gap-1.5">
-            <Button variant="destructive" disabled={saving} onClick={() => void remove()}>{saving ? "Removing…" : "Remove"}</Button>
+            <Button variant="destructive" disabled={saving || busy} onClick={() => void remove()}>{saving ? "Removing…" : "Remove"}</Button>
             <Button variant="outline" disabled={saving} onClick={() => setAsking(false)}>Keep it</Button>
           </div>
         </div>
@@ -137,6 +143,11 @@ export function HolidayEditPanel({
         <Label htmlFor={`${uid}-why`}>Why it matters to your customers</Label>
         <Input id={`${uid}-why`} value={relevance} maxLength={256} onChange={(e) => setRelevance(e.target.value)} placeholder="For example: gift boxes for the festival" />
         <p className="text-micro text-muted-foreground">One line. Ideas for this day start from it.</p>
+      </div>
+      <div className="flex flex-col gap-1">
+        <Label htmlFor={`${uid}-ship`}>Last day to ship (optional)</Label>
+        <Input id={`${uid}-ship`} type="date" value={shipBy} onChange={(e) => setShipBy(e.target.value)} className="h-8" />
+        <p className="text-micro text-muted-foreground">Shown on the date, for example &ldquo;orders must ship by 18 Dec&rdquo;.</p>
       </div>
       <fieldset className="flex flex-col gap-1.5">
         <legend className="mb-1 text-sm font-medium">When</legend>
@@ -173,7 +184,7 @@ export function HolidayEditPanel({
       <div className="flex flex-wrap items-center gap-1.5">
         <Button size="sm" disabled={!canSave} onClick={() => void save()}>{saving && !asking ? "Saving…" : <>Save <span className="font-normal opacity-75">· free</span></>}</Button>
         <Button size="sm" variant="ghost" disabled={saving} onClick={onClose}>Cancel</Button>
-        {initial ? <Button size="sm" variant="outline" className="text-destructive" disabled={saving || asking} onClick={() => setAsking(true)}>Remove</Button> : null}
+        {initial ? <Button size="sm" variant="outline" className="text-destructive" disabled={saving || busy || asking} onClick={() => setAsking(true)}>Remove</Button> : null}
       </div>
     </PressBox>
   );

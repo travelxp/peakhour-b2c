@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -20,6 +20,9 @@ import type { IdeaDetail } from "./shared";
  */
 export function IdeaHeaderActions({ idea, onChanged, sendForOk }: { idea: IdeaDetail; onChanged: () => Promise<unknown> | void; sendForOk?: { run: () => void; busy: boolean } }) {
   const router = useRouter();
+  const qc = useQueryClient();
+  // Plan and the Ideas list read from "pipeline-ideas"; going back to them must not show the idea that was just set aside or deleted
+  const staleLists = () => qc.invalidateQueries({ queryKey: ["pipeline-ideas"] });
   const note = useRoleNote("edit", "change this idea");
   const sendNote = useRoleNote("edit", "send a draft for OK");
   // what the person just chose shows at once; the server's answer replaces it when the idea has been read again
@@ -38,16 +41,18 @@ export function IdeaHeaderActions({ idea, onChanged, sendForOk }: { idea: IdeaDe
   });
   const aside = useMutation({
     mutationFn: () => planApi.setAside(idea._id),
-    onSuccess: () => {
+    onSuccess: async () => {
       toast.success("Set aside. It won't be suggested again.");
+      await staleLists();
       router.push(CONTENT_PLAN);
     },
     onError: (e) => toast.error(e instanceof Error && e.message ? e.message : "Couldn't set it aside. Nothing was changed."),
   });
   const del = useMutation({
     mutationFn: () => deleteIdea(idea._id),
-    onSuccess: () => {
+    onSuccess: async () => {
       toast.success("Idea deleted");
+      await staleLists();
       router.push(CONTENT_PLAN);
     },
     onError: (e) => toast.error(e instanceof Error && e.message ? e.message : "Couldn't delete the idea. Nothing was changed."),

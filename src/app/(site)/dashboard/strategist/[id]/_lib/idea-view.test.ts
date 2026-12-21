@@ -48,5 +48,9 @@ describe("words", () => {
     expect(cameFrom({ origin: "holiday", forEvent: { key: "Christmas|12", date: "2026-12-25" } })).toBe("Holiday: Christmas, 25 Dec");
     expect(cameFrom({ origin: "news" })).toBe("News");
     expect(cameFrom({ origin: "holiday", forEvent: { key: "Christmas|12" } })).toBe("Holiday: Christmas");
+    // a name with a bar in it keeps it: the month is after the last bar
+    expect(cameFrom({ origin: "holiday", forEvent: { key: "Eid | Id|3", date: "2027-03-21" } })).toBe("Holiday: Eid | Id, 21 Mar");
+    // an origin the page does not know reads as Plan, never "undefined"
+    expect(cameFrom({ origin: "something_new" })).toBe("Plan");
   });
 });

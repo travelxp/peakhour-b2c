@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const h = vi.hoisted(() => ({ idea: {} as Record<string, unknown>, fail: null as null | { status: number }, pushes: [] as string[], stars: [] as boolean[], asides: [] as string[], deletes: [] as string[], posts: [] as string[], lock: null as string | null }));
+const h = vi.hoisted(() => ({ idea: {} as Record<string, unknown>, fail: null as null | { status: number }, pushes: [] as string[], stars: [] as boolean[], asides: [] as string[], deletes: [] as string[], posts: [] as string[], bodies: [] as unknown[], postError: null as unknown, lock: null as string | null }));
 vi.mock("sonner", () => ({ toast: { error: () => undefined, success: () => undefined, warning: () => undefined } }));
 vi.mock("next/navigation", () => ({
   useParams: () => ({ id: "idea1" }),
@@ -31,7 +31,7 @@ vi.mock("@/lib/api", async (orig) => {
         if (h.fail) throw new (real.ApiError as new (c: string, m: string, s: number) => Error)("X", "no", h.fail.status);
         return h.idea;
       },
-      post: async (p: string) => { h.posts.push(p); if (p.includes("set-aside")) h.asides.push(p); return {}; },
+      post: async (p: string, body?: unknown) => { h.posts.push(p); h.bodies.push(body); if (h.postError) throw h.postError; if (p.includes("set-aside")) h.asides.push(p); return {}; },
     },
   };
 });
@@ -46,7 +46,7 @@ beforeEach(() => {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
-  Object.assign(h, { fail: null, pushes: [], stars: [], asides: [], deletes: [], posts: [], lock: null });
+  Object.assign(h, { fail: null, pushes: [], stars: [], asides: [], deletes: [], posts: [], bodies: [], postError: null, lock: null });
   h.idea = {
     _id: "idea1", title: "Christmas hamper gift guide", description: "Newsletter to your readers.", status: "writing", starred: false, origin: "holiday", forEvent: { key: "Christmas|12", date: "2026-12-25" },
     targetAudience: "Past hamper buyers", angle: "Three boxes", contentFormat: "newsletter", aiScore: 8, priority: 4, channels: ["newsletter", "linkedin", "instagram"], tags: ["Hampers"], notes: "Mention free gift wrap.",
@@ -57,8 +57,9 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
 });
+let qc: QueryClient;
 async function mount(waitMs = 30) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await act(async () => { root.render(<QueryClientProvider client={qc}><Page /></QueryClientProvider>); });
   await act(async () => { await new Promise((r) => setTimeout(r, waitMs)); });
 }
@@ -198,5 +199,47 @@ describe("the one idea page", () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     await expect(mount()).rejects.toThrow("NEXT_NOT_FOUND");
     spy.mockRestore();
+  });
+
+  it("I know it's true marks that line checked, for that line only, and the page reads the idea again", async () => {
+    await mount();
+    const facts = container.querySelector("section[aria-labelledby='idea-facts']")!;
+    const spy = vi.spyOn(qc, "invalidateQueries");
+    await press([...facts.querySelectorAll("button")].find((b) => b.textContent?.includes("know it")) ?? null);
+    expect(h.posts).toContain("/v1/content/ideas/idea1/facts/confirm");
+    expect(h.bodies.at(-1)).toEqual({ claim: "Cloves keep their scent for three years" });
+    expect(spy).toHaveBeenCalledWith({ queryKey: ["idea-detail", "idea1"] });
+  });
+
+  it("Take the line out sends the line, and a refusal says why and leaves the draft", async () => {
+    const lib = await import("@/lib/api");
+    h.postError = new lib.ApiError("NOT_IN_DRAFT", "That line is not in the words as written. Take it out by hand in the writing step.", 422);
+    await mount();
+    const banner = container.querySelector("[role='status']")!;
+    await press([...banner.querySelectorAll("button")].find((b) => b.textContent === "Take the line out") ?? null);
+    expect(h.posts).toContain("/v1/content/ideas/idea1/facts/remove");
+    expect(h.bodies.at(-1)).toEqual({ claim: "Cloves keep their scent for three years" });
+  });
+
+  it("no fact buttons once the draft is going out, or for someone who can only look", async () => {
+    h.idea.status = "scheduled";
+    await mount();
+    expect([...container.querySelectorAll("button")].some((b) => b.textContent?.includes("know it"))).toBe(false);
+  });
+
+  it("Not now and Delete mark the Plan lists as stale before going back, so the idea does not show there", async () => {
+    h.idea.status = "planned";
+    h.idea.content = undefined;
+    await mount();
+    const real = qc.invalidateQueries.bind(qc);
+    vi.spyOn(qc, "invalidateQueries").mockImplementation(((f: { queryKey: unknown[] }) => { if (f.queryKey[0] === "pipeline-ideas" && f.queryKey.length === 1) h.pushes.push("stale"); return real(f as never); }) as never);
+    await press(button("Not now"));
+    expect(h.pushes).toEqual(["stale", "/dashboard/content/plan"]);
+    h.pushes.length = 0;
+    // Delete goes the same way
+    h.idea.status = "planned";
+    await press(button("Delete"));
+    await press([...document.querySelectorAll("button")].filter((b) => b.textContent === "Delete").pop()!);
+    expect(h.pushes).toEqual(["stale", "/dashboard/content/plan"]);
   });
 });
