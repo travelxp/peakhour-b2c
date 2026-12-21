@@ -1,7 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Suspense } from "react";
-import { WindowPicker } from "@/components/console/window-picker";
 import { AssistantPage } from "@/components/commerce/assistant-page";
 import { AssistantPageDescription } from "@/components/commerce/assistant-page-description";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
@@ -13,8 +11,8 @@ export const metadata: Metadata = {
 };
 
 /**
- * Commerce › Shopper assistant (T4). Try it as a shopper, review the Answers it uses, and add answers to what it couldn't answer.
- * The old Knowledge base route redirects to the Answers tab.
+ * Commerce › Shopper assistant. Five tabs kept in the address: Try it, Answers, Left to confirm, Knowledge base, Where it's on.
+ * The old Knowledge base route opens the Knowledge base tab. The reporting window is the last 30 days (no picker).
  */
 export default function Page() {
   return (
@@ -24,7 +22,6 @@ export default function Page() {
         description={<AssistantPageDescription />}
         actions={
           <WhenStore>
-            <Suspense fallback={null}><WindowPicker /></Suspense>
             <Button asChild variant="outline">
               <Link href="/dashboard/settings/autonomy">Pause in Settings › Autonomy</Link>
             </Button>

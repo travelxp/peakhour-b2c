@@ -15,6 +15,9 @@ vi.mock("sonner", () => ({ toast: { success: h.success, error: h.error } }));
 vi.mock("@/lib/api", async (orig) => ({ ...(await orig<typeof import("@/lib/api")>()), api: { get: h.get, post: h.post } }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "o1" }, orgs: [], business: { _id: "b1" } }) }));
 
+// the page description's "On for shoppers" pill reads the assistant's own status; this file is about WhatsApp wording, so that read is held back
+vi.mock("@/hooks/use-commerce-console", () => ({ useAssistantWhere: () => ({ data: undefined }) }));
+
 const { WhatsappRepliesControl } = await import("./whatsapp-replies");
 const { AssistantPageDescription } = await import("@/components/commerce/assistant-page-description");
 const { useChatAssistant } = await import("@/hooks/use-inbox-desk");
@@ -162,7 +165,7 @@ describe("while Order messages only is on, nothing says the assistant replies on
   it("the Shopper assistant page names WhatsApp only when the mode is off", async () => {
     server.on = true;
     await mount(<AssistantPageDescription />);
-    expect(text()).toContain("answers shoppers on your store");
+    expect(text()).toContain("Answers shoppers on your store");
     expect(text()).not.toContain("WhatsApp");
   });
   it.each([
@@ -171,7 +174,7 @@ describe("while Order messages only is on, nothing says the assistant replies on
   ])("and as before when %s", async (_n, body) => {
     h.get.mockImplementation(async () => body());
     await mount(<AssistantPageDescription />);
-    expect(text()).toContain("answers your customers on WhatsApp");
+    expect(text()).toContain("Answers shoppers on your store and on WhatsApp");
   });
   it("claims nothing about WhatsApp while the settings have not answered", async () => {
     h.get.mockImplementation(() => new Promise(() => {}));

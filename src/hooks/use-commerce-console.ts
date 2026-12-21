@@ -9,12 +9,14 @@ import {
   consolePaths,
   type AssistantOutcomes,
   type CartsDetail,
+  type LeftToConfirm,
   type PromoDraft,
   type ReviewsWindow,
   type SalesWindow,
   type VendorTerm,
 } from "@/lib/api/commerce-console";
 import type { AssistantWhere } from "@/lib/assistant-where";
+import { useRefreshKnowledge } from "@/hooks/use-knowledge-base";
 
 /**
  * Hooks over the Commerce Console's phase-3 endpoints (adapter: `@/lib/api/commerce-console`). Each read is keyed by org, business and the active store,
@@ -45,15 +47,42 @@ export function useCartsDetail(w: Pick<ConsoleWindow, "from" | "to">) {
   return useQuery<CartsDetail>({ queryKey: [CONSOLE_KEY, "carts", w.from, w.to, ...key], queryFn: () => api.get<CartsDetail>(store.path(consolePaths.cartsDetail(w))), enabled, ...READ });
 }
 
-export function useAssistantOutcomes(days: 7 | 28) {
+export function useAssistantOutcomes(days: 7 | 28 | 30) {
   const { store, enabled, key } = useScope();
   return useQuery<AssistantOutcomes>({ queryKey: [CONSOLE_KEY, "assistant", days, ...key], queryFn: () => api.get<AssistantOutcomes>(store.path(consolePaths.assistantOutcomes(days))), enabled, ...READ });
+}
+
+/** The chats behind the "Left to confirm" tile: ONE list for the tile and the tab (`GET /commerce/assistant/left-to-confirm`), a page of it from `offset`. */
+export function useLeftToConfirm(days: 7 | 28 | 30, offset = 0) {
+  const { store, enabled, key } = useScope();
+  return useQuery<LeftToConfirm>({ queryKey: [CONSOLE_KEY, "left-to-confirm", days, offset, ...key], queryFn: () => api.get<LeftToConfirm>(store.path(consolePaths.assistantLeftToConfirm(days, offset))), enabled, staleTime: 60_000, retry: false });
+}
+
+/** "Not now" on a chat: kept on the chat (the request it raised closes only when every chat linked to it is set aside). Refreshes what every other knowledge mutation refreshes. */
+export function useSetChatAside() {
+  const { store } = useScope();
+  const refresh = useRefreshKnowledge();
+  return useMutation({
+    mutationFn: (threadId: string) => api.post<{ state: string; requestClosed?: boolean }>(store.path(consolePaths.assistantChatSetAside), { threadId }),
+    onSuccess: refresh,
+  });
+}
+
+/** "Add an answer" on a chat: writes the entry and marks the chat answered. Refreshes what every other knowledge mutation refreshes (entries, requests, suggestions, findings, Insights, this list). */
+export function useAnswerChat() {
+  const { store } = useScope();
+  const refresh = useRefreshKnowledge();
+  return useMutation({
+    mutationFn: ({ threadId, content }: { threadId: string; content: string }) => api.post<{ entry: unknown }>(store.path(consolePaths.assistantChatAnswer), { threadId, content }),
+    onSuccess: refresh,
+  });
 }
 
 /** Where the assistant is on: the api's one status plus the theme links (`GET /commerce/assistant/where`). */
 export function useAssistantWhere() {
   const { store, enabled, key } = useScope();
-  return useQuery<AssistantWhere>({ queryKey: [CONSOLE_KEY, "assistant-where", ...key], queryFn: () => api.get<AssistantWhere>(store.path(consolePaths.assistantWhere)), enabled, staleTime: 60_000, retry: false });
+  // only for a business with a connected store: the api answers 400 "No active store" otherwise, and the page would read that as a failed read
+  return useQuery<AssistantWhere>({ queryKey: [CONSOLE_KEY, "assistant-where", ...key], queryFn: () => api.get<AssistantWhere>(store.path(consolePaths.assistantWhere)), enabled: enabled && store.store !== null, staleTime: 60_000, retry: false });
 }
 
 /**

@@ -8,6 +8,8 @@ export interface PreviewMessage {
   role: "user" | "assistant";
   content: string;
   timestamp: string;
+  /** The entries and products an answer was written from (the api's `used`), when it named any. */
+  used?: string[];
 }
 
 /**
@@ -37,13 +39,13 @@ export function useCommercePreview() {
       setIsLoading(true);
 
       try {
-        const res = await api.post<{ reply: string }>(store.path("/v1/commerce/assistant/preview"), {
+        const res = await api.post<{ reply: string; used?: string[] }>(store.path("/v1/commerce/assistant/preview"), {
           message: trimmed,
           history,
         });
         setMessages((prev) => [
           ...prev,
-          { role: "assistant", content: res.reply, timestamp: new Date().toISOString() },
+          { role: "assistant", content: res.reply, timestamp: new Date().toISOString(), ...(Array.isArray(res.used) && res.used.length > 0 ? { used: res.used } : {}) },
         ]);
       } catch {
         setMessages((prev) => [

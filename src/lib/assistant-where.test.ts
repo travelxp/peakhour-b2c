@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { addBlockedWhy, canChangeWhere, pressError, storeChatBadge, storeChatLine, whatsappBadge, WAITS_FOR_THEME, type AssistantStatusWire } from "./assistant-where";
+import { addBlockedWhy, canChangeWhere, pressError, storeChatBadge, storeChatLine, whatsappBadge, whatsappNumberLine, WAITS_FOR_THEME, type AssistantStatusWire } from "./assistant-where";
 import { channelFromParam, statusFromParam } from "./inbox-view";
 import { ASSISTANT_CHATS_HREF, OUTCOME_LABELS } from "./assistant-outcomes";
 
@@ -90,5 +90,20 @@ describe("the outcome tiles", () => {
     expect(statusFromParam("zzz")).toBe("needs_you")
     expect(channelFromParam("nonsense")).toBe("all");
     expect(channelFromParam(null)).toBe("all");
+  });
+});
+
+describe("whatsappNumberLine", () => {
+  it("names the masked number and the time of the last check, only what was sent", () => {
+    const line = whatsappNumberLine({ maskedNumber: "••••3210", checkedAt: "2026-12-21T10:50:00Z" }, "en-GB");
+    expect(line).toMatch(/^Answers from ••••3210 · health checked 21 Dec/);
+    expect(whatsappNumberLine({ maskedNumber: "••••3210", checkedAt: null })).toBe("Answers from ••••3210");
+    expect(whatsappNumberLine({ maskedNumber: null, checkedAt: "2026-12-21T10:50:00Z" }, "en-GB")).toMatch(/^health checked 21 Dec/);
+  });
+  it("says nothing when there is nothing to say", () => {
+    expect(whatsappNumberLine(null)).toBeNull();
+    expect(whatsappNumberLine(undefined)).toBeNull();
+    expect(whatsappNumberLine({ maskedNumber: null, checkedAt: null })).toBeNull();
+    expect(whatsappNumberLine({ maskedNumber: null, checkedAt: "not a date" })).toBeNull();
   });
 });
