@@ -138,3 +138,28 @@ describe("webPageHistoryLine", () => {
     expect(webPageHistoryLine("sent-back", { visits: null }, fmt)).toBe("");
   });
 });
+
+describe("Web pages tabs and expected gain", () => {
+  it("an unknown or missing tab opens Needs you; a known one is kept", async () => {
+    const m = await import("@/lib/website-console");
+    expect(m.parseWebPagesTab(null)).toBe("needs-you");
+    expect(m.parseWebPagesTab("junk")).toBe("needs-you");
+    expect(m.parseWebPagesTab("sent-back")).toBe("sent-back");
+    expect(m.parseWebPagesCheck("passed")).toBe("passed");
+    expect(m.parseWebPagesCheck("x")).toBe("");
+  });
+  it("a row's state comes from the api on All and from the tab otherwise", async () => {
+    const m = await import("@/lib/website-console");
+    expect(m.webPageRowState({ state: "published" }, "all")).toBe("published");
+    expect(m.webPageRowState({}, "sent-back")).toBe("sent-back");
+    expect(m.webPageRowState({}, "all")).toBeNull();
+  });
+  it("expected gain: a number only when the api sends one; null or 0 says not enough data", async () => {
+    const m = await import("@/lib/website-console");
+    const fmt = (n: number) => String(n);
+    expect(m.expectedGainLine(200, fmt)).toBe("about +200 clicks a month");
+    expect(m.expectedGainLine(null, fmt)).toBe("Expected gain: not enough data yet");
+    expect(m.expectedGainLine(undefined, fmt)).toBe("Expected gain: not enough data yet");
+    expect(m.expectedGainLine(0, fmt)).toBe("Expected gain: not enough data yet");
+  });
+});

@@ -1,0 +1,70 @@
+import { describe, it, expect, vi } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
+/**
+ * Website > Web pages: the tabs show their counts, the Published rollup counts live pages for real and says plainly that visits are not counted,
+ * and a page's expected gain reads "not enough data" while the api has no number (never a made-up one).
+ * WHAT THIS CANNOT PROVE: typing in the search box or pressing a tab (static markup, no effect runs); the filters are tested in the api.
+ */
+
+let search = "";
+vi.mock("sonner", () => ({ toast: { success: () => undefined, error: () => undefined, info: () => undefined } }));
+vi.mock("@/lib/api", () => ({ api: { get: async () => { throw new Error("no network in this test"); }, post: async () => undefined }, ApiError: class extends Error {}, newActionKey: () => "k" }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(search), useRouter: () => ({ replace: () => undefined }), usePathname: () => "/dashboard/website/pages" }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ business: { _id: "b1", name: "Shop" }, isLoading: false }), useOptionalAuth: () => ({ business: { _id: "b1", name: "Shop" } }) }));
+vi.mock("@/components/dashboard/action-cost", () => ({ ActionCostShort: () => null, ActionCost: () => null }));
+vi.mock("@/components/website/generate-pages-dialog", () => ({ GeneratePagesDialog: () => null }));
+vi.mock("@/components/website/template-gallery", () => ({ TemplateGallery: () => null }));
+
+const { WebPagesView } = await import("@/components/website/web-pages-view");
+
+const row = (id: string, extra: Record<string, unknown> = {}) => ({ _id: id, title: `Page ${id}`, webPage: { slug: `for/x/${id}`, locale: "en", kind: "sector", name: `Page ${id}`, ai: { groundingVerified: true } }, updatedAt: "2026-12-20T10:00:00Z", expectedClicks: null, ...extra });
+
+function render(tab: string, data: { counts?: unknown; list?: unknown[] | "error"; check?: string }) {
+  search = tab ? `tab=${tab}` : "";
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  const t = (tab || "needs-you") as "needs-you";
+  if (data.counts) qc.setQueryData(["web-pages", "counts"], data.counts);
+  if (Array.isArray(data.list)) qc.setQueryData(["web-pages", "list", t, "", data.check ?? ""], { rows: data.list, total: data.list.length, skip: 0, limit: 50 });
+  return renderToStaticMarkup(createElement(QueryClientProvider, { client: qc }, createElement(WebPagesView)));
+}
+
+describe("Web pages tabs and rollup", () => {
+  const counts = { needsYou: 4, published: 12, sentBack: 2, all: 18 };
+  it("draws the four tabs with their counts", () => {
+    const html = render("", { counts, list: [row("a")] });
+    for (const label of ["Needs you", "Published", "Sent back", "All"]) expect(html).toContain(label);
+    for (const n of ["4", "12", "2", "18"]) expect(html).toContain(`opacity-70">${n}<`);
+  });
+  it("counts live pages and does not invent visits, clicks or orders", () => {
+    const html = render("", { counts, list: [row("a")] });
+    expect(html).toContain("12 pages live");
+    expect(html).toContain("not counted yet");
+    expect(html).not.toMatch(/\d+ visits/);
+  });
+  it("a page's expected gain says there is not enough data", () => {
+    expect(render("", { counts, list: [row("a")] })).toContain("Expected gain: not enough data yet");
+  });
+  it("the Sent back tab with nothing in it says what happens next, not an error", () => {
+    const html = render("sent-back", { counts, list: [] });
+    expect(html).toContain("Nothing sent back");
+    expect(html).toContain("Peakhour rewrites it for free");
+  });
+  it("a published page has no Approve button", () => {
+    const html = render("published", { counts, list: [row("p", { publishedAt: "2026-12-21T10:00:00Z" })] });
+    expect(html).not.toContain(">Approve<");
+    expect(html).toContain("Published");
+  });
+  it("the Needs you tab keeps Approve and Send back", () => {
+    const html = render("", { counts, list: [row("a")] });
+    expect(html).toContain(">Approve<");
+    expect(html).toContain(">Send back<");
+  });
+  it("while counts are loading the tabs have no number and the rollup does not claim zero", () => {
+    const html = render("", { list: [row("a")] });
+    expect(html).not.toContain("0 pages live");
+    expect(html).toContain("Loading published pages");
+  });
+});

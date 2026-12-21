@@ -154,3 +154,46 @@ export function chooseGscSiteBody(current: ReadonlyArray<{ siteUrl?: string; cha
     .map((p) => ({ siteUrl: p.siteUrl, ...(p.channel ? { channel: p.channel } : {}), isDefault: false }));
   return { properties: [{ siteUrl, isDefault: true }, ...kept] };
 }
+
+// ── Web pages: tabs, row state, expected gain (WEBPAGES) ───────────────────────────────
+
+export type WebPagesTabKey = "needs-you" | "published" | "sent-back" | "all";
+export const WEB_PAGES_TABS: ReadonlyArray<{ key: WebPagesTabKey; label: string }> = [
+  { key: "needs-you", label: "Needs you" },
+  { key: "published", label: "Published" },
+  { key: "sent-back", label: "Sent back" },
+  { key: "all", label: "All" },
+];
+
+/** The tab from `?tab=`; anything unknown is the first tab (what the page opens on). */
+export function parseWebPagesTab(raw: string | null | undefined): WebPagesTabKey {
+  return WEB_PAGES_TABS.some((t) => t.key === raw) ? (raw as WebPagesTabKey) : "needs-you";
+}
+
+/** The "Checked before review" filter from `?check=`; anything else is no filter. */
+export function parseWebPagesCheck(raw: string | null | undefined): "passed" | "needs_look" | "" {
+  return raw === "passed" || raw === "needs_look" ? raw : "";
+}
+
+/** A row's own state: the api names it on the "all" list; on the other lists the tab is the state. */
+export function webPageRowState(row: { state?: WebPagesTabKey | null }, tab: WebPagesTabKey): Exclude<WebPagesTabKey, "all"> | null {
+  if (row.state) return row.state as Exclude<WebPagesTabKey, "all">;
+  return tab === "all" ? null : tab;
+}
+
+/**
+ * "about +200 clicks a month" when the api has a number; otherwise the plain "not enough data" line. The api sends null until a real source exists
+ * (Search Console data for the page, or a stated rule), so no number is ever made up here.
+ */
+export function expectedGainLine(clicks: number | null | undefined, formatNumber: (n: number) => string): string {
+  if (typeof clicks === "number" && Number.isFinite(clicks) && clicks > 0) return `about +${formatNumber(Math.round(clicks))} clicks a month`;
+  return "Expected gain: not enough data yet";
+}
+
+/** What the tab's list says when it is empty, with no search or filter on. Sent back reads as the design says. */
+export function webPagesEmptyCopy(tab: WebPagesTabKey): { title: string; text: string } {
+  if (tab === "sent-back") return { title: "Nothing sent back", text: "When you send a page back with a note, Peakhour rewrites it for free and it returns to Needs you." };
+  if (tab === "published") return { title: "No page is published yet", text: "Approve a page waiting on you and it goes live on pages.peakhour.ai." };
+  if (tab === "all") return { title: "No pages yet", text: "Pick a template below and your first page lands in Needs you for review." };
+  return { title: "Nothing is waiting on you", text: "Pick a template below and your first page lands here for review." };
+}

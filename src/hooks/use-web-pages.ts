@@ -50,6 +50,33 @@ export interface WebPageDraft {
   updatedAt?: string;
 }
 
+/** The tabs on Web pages. */
+export type WebPageTab = "needs-you" | "published" | "sent-back" | "all";
+export type WebPageCheck = "passed" | "needs_look";
+
+export interface WebPageCounts {
+  needsYou: number;
+  published: number;
+  sentBack: number;
+  all: number;
+}
+
+/** A row of the tabbed list. `state` is on the "all" answer; the single-state answers leave it out (the tab says it). `expectedClicks` is null while no source for it exists. */
+export interface WebPageListRow extends WebPageDraft {
+  state?: "needs-you" | "published" | "sent-back" | null;
+  publishedAt?: string;
+  visits?: number | null;
+  expectedClicks?: number | null;
+}
+
+export interface WebPageList {
+  rows: WebPageListRow[];
+  total: number;
+  skip: number;
+  limit: number;
+  expectedClicksUnavailable?: "not_enough_data";
+}
+
 export interface PendingWebPages {
   rows: WebPageDraft[];
   total: number;
@@ -130,6 +157,8 @@ export const webPagesKeys = {
   all: ["web-pages"] as const,
   pending: () => ["web-pages", "pending"] as const,
   history: (kind: WebPageHistoryKind) => ["web-pages", "history", kind] as const,
+  counts: () => ["web-pages", "counts"] as const,
+  list: (tab: WebPageTab, q: string, check: WebPageCheck | "") => ["web-pages", "list", tab, q, check] as const,
   detail: (id: string) => ["web-pages", "detail", id] as const,
 };
 
@@ -142,6 +171,25 @@ export function usePendingWebPages(limit = 50) {
   return useQuery({
     queryKey: webPagesKeys.pending(),
     queryFn: () => api.get<PendingWebPages>("/v1/content/web-pages/pending", { limit: String(limit) }),
+  });
+}
+
+/** The numbers on the tabs (`GET /v1/content/web-pages/counts`). */
+export function useWebPageCounts() {
+  return useQuery({
+    queryKey: webPagesKeys.counts(),
+    queryFn: () => api.get<WebPageCounts>("/v1/content/web-pages/counts"),
+  });
+}
+
+const TAB_PATH: Record<WebPageTab, string> = { "needs-you": "pending", published: "published", "sent-back": "sent-back", all: "all" };
+
+/** One tab's pages, filtered by the search box and the check filter, on the server (so the page count stays right past one page). */
+export function useWebPageList(tab: WebPageTab, q: string, check: WebPageCheck | "", limit = 50) {
+  return useQuery({
+    queryKey: webPagesKeys.list(tab, q, check),
+    queryFn: () => api.get<WebPageList>(`/v1/content/web-pages/${TAB_PATH[tab]}`, { limit: String(limit), ...(q ? { q } : {}), ...(check ? { check } : {}) }),
+    placeholderData: (prev) => prev,
   });
 }
 
