@@ -92,6 +92,7 @@ export function BriefScreen({
   planIdea,
   free,
   scratchFields,
+  scratchGone,
   pendingAction = null,
   onActionDone,
   onProductsChange,
@@ -102,6 +103,8 @@ export function BriefScreen({
   free?: boolean;
   /** Make's "Start from scratch": offer "Where will you use it?" and "Add a reference" while the plan has no product. */
   scratchFields?: boolean;
+  /** The page has really moved to Make's "A product" start: the plan lets its use and reference go (once, in that same update). Viewing "An idea" or the other kind is NOT this. */
+  scratchGone?: boolean;
   /**
    * One thing the page asked of this brief by a real press (never by a restored pick): "openPicker" opens the product picker when the plan has no product,
    * "changeProducts" opens it always, "focusScene" focuses the description box. Done once the plan is on screen, then `onActionDone` clears it.
@@ -202,7 +205,11 @@ export function BriefScreen({
       });
       setServerNoAi(v.brief.noAiPeople);
       setServerPlatform(v.brief.platform ?? null);
-      if (v.reference?.gone) setReferenceNote(STUDIO_COPY.brief.scratch.referenceGone);
+      if (v.reference?.gone) {
+        setReferenceNote(STUDIO_COPY.brief.scratch.referenceGone);
+        setGoneReference(true);
+      }
+      setScratchSeen(!!(v.brief.use || v.brief.referenceMediaId));
       setWarnings(v.warnings);
       setHydrated(true);
       setInitialised(true);
@@ -266,18 +273,23 @@ export function BriefScreen({
   const hasPhoto = (id: string) => !!photoOf(id);
   const words = form.kind === "words";
   // The scratch fields (where it will be used, a reference) exist only on Make's "Start from scratch": nothing of them is sent from any other start.
-  const scratchOn = !words && !!scratchFields;
+  // A plan opened on its own page (`?c=`) that holds a use or a reference shows them too: a saved reference is never invisible.
+  const [scratchSeen, setScratchSeen] = useState(false);
+  const [goneReference, setGoneReference] = useState(false);
+  const scratchOn = !words && (!!scratchFields || (!embedded && scratchSeen));
   const [scratchCleared, setScratchCleared] = useState(false);
-  const wasScratch = useRef(scratchOn);
-  useEffect(() => {
-    // Leaving "Start from scratch" lets both go (and the plan is told once); coming back starts from nothing.
-    if (wasScratch.current && !scratchOn) {
-      setForm((f) => ({ ...f, use: null, reference: null }));
-      setReferenceNote(null);
-      setScratchCleared(true);
-    } else if (!wasScratch.current && scratchOn) setScratchCleared(false);
-    wasScratch.current = scratchOn;
-  }, [scratchOn]);
+  // Only a real move to the product start lets the use and the reference go, in the SAME update (a state change made while rendering is applied before anything is drawn or
+  // saved), and the cleared fields are part of the autosave snapshot so the nulls really are sent. Looking at "An idea" or the other kind keeps them, and so does going back.
+  if (!words && scratchGone && !scratchFields && (form.use !== null || form.reference !== null)) {
+    setForm((f) => ({ ...f, use: null, reference: null }));
+    setReferenceNote(null);
+    setScratchCleared(true);
+  } else if (scratchOn && scratchCleared) setScratchCleared(false);
+  // A product on the plan takes the reference away (the api refuses both): the plan is told with null.
+  if (form.productIds.length > 0 && form.reference) {
+    setForm((f) => ({ ...f, reference: null }));
+    setReferenceNote(null);
+  }
   // The plan must say something: a picture needs a product or a scene, words a product or a line. Words only never needs a photo. While the Library's photos are
   // still being found, a plan with products waits (no block yet), as before.
   const block =
@@ -305,7 +317,7 @@ export function BriefScreen({
     ...(scratchOn && form.use ? { use: form.use } : {}),
     ...(scratchOn && form.reference && form.productIds.length === 0 ? { referenceMediaId: form.reference.mediaId } : {}),
   };
-  const snapshot = JSON.stringify(body);
+  const snapshot = JSON.stringify(scratchCleared ? { ...body, clearScratch: true } : body);
   // The platform goes to a saved plan only when it differs from what the api holds (so an unrelated edit never re-sends it); taking it back to "Not sure yet" is sent as
   // null. A new plan carries it in the body, or leaves it off.
   const scenePatch = words ? {} : { scene: form.scene.trim() };
@@ -319,6 +331,13 @@ export function BriefScreen({
       : scratchCleared
         ? { use: null, referenceMediaId: null }
         : {};
+  // A reference whose file has left the Drive: the plan says so (the note) and the api's copy is cleared ONCE, so a refused or stale id is never sent again.
+  const goneSent = useRef(false);
+  useEffect(() => {
+    if (!goneReference || !creativeId || goneSent.current) return;
+    goneSent.current = true;
+    void patch.mutateAsync({ referenceMediaId: null } as BriefPatch).catch(() => undefined);
+  }, [goneReference, creativeId, patch]);
   // The platforms the words can be written for: the channels the business has connected.
   const connected = useConnectedChannels(words);
   const platforms = {
@@ -375,7 +394,7 @@ export function BriefScreen({
           setSaveFailed(false);
           setFailedSnapshot(null);
         } catch (e) {
-          if (refusedReference(e, !words && form.productIds.length === 0 && !!form.reference)) {
+          if (refusedReference(e, scratchOn && form.productIds.length === 0 && !!form.reference)) {
             // The api's own plain words about the reference (not a photo, too big, gone, or not offered yet): the plan goes on without it and says so.
             setReferenceNote((e as ApiError).message);
             setForm((f) => ({ ...f, reference: null }));
@@ -569,7 +588,7 @@ export function BriefScreen({
         alsoUsing={alsoUsing}
         embedded={embedded}
         scratch={
-          scratchFields
+          scratchOn
             ? {
                 use: form.use,
                 onUse: (use) => setForm((f) => ({ ...f, use })),
@@ -585,6 +604,7 @@ export function BriefScreen({
                     destination={{ kind: "page", use: "photo" }}
                     tabs={["drive", "upload"]}
                     requirePublicUrl={false}
+                    single
                     addLabel={label}
                     trigger={
                       <Button type="button" variant="outline" size="sm" className="h-11 sm:h-8">

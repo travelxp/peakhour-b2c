@@ -381,18 +381,39 @@ describe("MAKE3 round 2: the scratch fields belong to Start from scratch", () =>
     await type("A bowl of rasam");
     await settle();
     expect(create.mock.calls[0]![0]).toMatchObject({ use: "post", referenceMediaId: "m1" });
-    await rerender({ scratchFields: false });
-    await act(async () => pickerProps.onChange?.(["p1"], [{ id: "p1", title: "Saree" }]));
+    await rerender({ scratchFields: false, scratchGone: true });
     await settle();
+    // the move itself sends the nulls (no product has to be added first), in the same update that cleared the fields
     const sent = patch.mock.calls.at(-1)![0];
     expect(sent.use).toBeNull();
     expect(sent.referenceMediaId).toBeNull();
+    expect(last.scratch).toBeUndefined();
+    await act(async () => pickerProps.onChange?.(["p1"], [{ id: "p1", title: "Saree" }]));
+    await settle();
+    expect(patch.mock.calls.at(-1)![0]).toMatchObject({ use: null, referenceMediaId: null });
+  });
+  it("viewing An idea (or any move that is not the product start) keeps the use and the reference, sends nothing about them, and going back shows them again", async () => {
+    await render({ scratchFields: true });
+    await act(async () => last.scratch.onUse("post"));
+    await act(async () => drive.onSelect?.([{ id: "m1", name: "Rasam.jpg", url: "" }]));
+    await type("A bowl of rasam");
+    await settle();
+    const calls = patch.mock.calls.length;
+    await rerender({ scratchFields: false, scratchGone: false });
+    await settle();
+    for (const c of patch.mock.calls.slice(calls)) {
+      expect(c[0]).not.toHaveProperty("use", null);
+      expect(c[0]).not.toHaveProperty("referenceMediaId", null);
+    }
+    await rerender({ scratchFields: true, scratchGone: false });
+    expect(last.scratch.use).toBe("post");
+    expect(last.scratch.reference).toMatchObject({ mediaId: "m1" });
   });
   it("before a plan is saved, the switch leaves them out of the new plan altogether", async () => {
     await render({ scratchFields: true });
     await act(async () => last.scratch.onUse("ad"));
     await act(async () => drive.onSelect?.([{ id: "m1", name: "Rasam.jpg", url: "" }]));
-    await rerender({ scratchFields: false });
+    await rerender({ scratchFields: false, scratchGone: true });
     await type("A bowl of rasam");
     await settle();
     const body = create.mock.calls[0]![0];
@@ -415,6 +436,56 @@ describe("MAKE3 round 2: the scratch fields belong to Start from scratch", () =>
     expect(last.scratch.referenceNote).toMatch(/too big/);
     expect(last.scratch.reference).toBeNull();
     expect(last.saveFailed).toBe(false);
+  });
+});
+
+describe("MAKE3 round 3: a plan opened on its own page shows its reference", () => {
+  const saved = (reference: Props, over: Props = {}) => ({ id: "c1", kind: "image", status: "brief", brief: { productIds: [], line: "", scene: "A bowl", language: "en", format: "feed", noAiPeople: false, photoMediaIds: [], count: 4, referenceMediaId: "m1", ...over }, languages: ["en"], warnings: [], reference });
+  const open = async () => {
+    searchStr = "c=c1";
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => root.render(<BriefScreen />));
+    await settle();
+  };
+  it("with no scratch prop, a saved reference is still handed to the view (name and picture) so it can be shown and removed", async () => {
+    savedCreative = saved({ mediaId: "m1", name: "Rasam bowl.jpg", thumbUrl: "https://x/t.jpg", gone: false });
+    await open();
+    expect(last.scratch.reference).toEqual({ mediaId: "m1", name: "Rasam bowl.jpg", url: "https://x/t.jpg" });
+    await act(async () => last.scratch.onClearReference());
+    expect(last.scratch.reference).toBeNull();
+  });
+  it("adding a product sends referenceMediaId null", async () => {
+    savedCreative = saved({ mediaId: "m1", name: "Rasam bowl.jpg", thumbUrl: null, gone: false });
+    await open();
+    await act(async () => pickerProps.onChange?.(["p1"], [{ id: "p1", title: "Saree" }]));
+    await settle();
+    expect(patch.mock.calls.at(-1)![0]).toMatchObject({ referenceMediaId: null });
+    expect(last.scratch.reference).toBeNull();
+  });
+  it("a gone reference is cleared at the api once, and not again on later edits' behalf of the same id", async () => {
+    savedCreative = saved({ mediaId: "m1", name: null, thumbUrl: null, gone: true });
+    await open();
+    const clears = patch.mock.calls.filter((c) => c[0] && c[0].referenceMediaId === null && Object.keys(c[0]).length === 1);
+    expect(clears).toHaveLength(1);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(5000)));
+    expect(patch.mock.calls.filter((c) => c[0] && c[0].referenceMediaId === null && Object.keys(c[0]).length === 1)).toHaveLength(1);
+  });
+  it("the autosave's refused-reference answer is read only while the scratch fields are on, and an identical refused patch is not sent again", async () => {
+    create.mockReset().mockRejectedValueOnce(new ApiError("VALIDATION_ERROR", "That reference photo is too big to use. Choose a smaller one.", 422)).mockResolvedValue(created);
+    await render({ scratchFields: true });
+    await act(async () => drive.onSelect?.([{ id: "m1", name: "Rasam.jpg", url: "" }]));
+    await type("A bowl");
+    await settle();
+    expect(last.scratch.referenceNote).toMatch(/too big/);
+    expect(last.scratch.reference).toBeNull();
+    await settle();
+    await settle();
+    // exactly one refused save, then one without the reference; the same refused body is never sent again
+    expect(create.mock.calls).toHaveLength(2);
+    expect(create.mock.calls[0]![0]).toMatchObject({ referenceMediaId: "m1" });
+    expect(create.mock.calls[1]![0]).not.toHaveProperty("referenceMediaId");
   });
 });
 

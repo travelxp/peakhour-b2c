@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useRef } from "react";
 import Link from "next/link";
 import { ImageOff, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -117,20 +117,40 @@ const FORMATS: PostFormat[] = ["feed", "story", "reel"];
 const USES: BriefUse[] = ["drive", "post", "ad"];
 
 /** "Where will you use it?" (one choice, saved with the plan) and "Add a reference" (a Drive photo, optional). */
-function ScratchFields({ uid, s }: { uid: string; s: BriefScratch }) {
+function ScratchFields({ uid, s, hasProducts }: { uid: string; s: BriefScratch; hasProducts: boolean }) {
   const C = B.scratch;
+  const refs = useRef<Array<HTMLButtonElement | null>>([]);
+  // The standard radio pattern (as Make's start choice): an arrow moves the focus AND picks; the tab stop is the picked one (the first while none is).
+  const move = (from: number, step: number) => {
+    const to = (from + step + USES.length) % USES.length;
+    refs.current[to]?.focus();
+    s.onUse(USES[to]!);
+  };
   return (
     <div className="space-y-4" data-slot="studio-brief-scratch">
       <fieldset className="space-y-1.5">
         <legend className="text-sm font-medium">{C.useLabel}</legend>
         <div role="radiogroup" aria-label={C.useLabel} className="flex flex-wrap gap-2">
-          {USES.map((u) => (
+          {USES.map((u, i) => (
             <button
               key={u}
+              ref={(el) => {
+                refs.current[i] = el;
+              }}
               type="button"
               role="radio"
               aria-checked={s.use === u}
+              tabIndex={s.use === u || (s.use === null && i === 0) ? 0 : -1}
               onClick={() => s.onUse(u)}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+                  e.preventDefault();
+                  move(i, 1);
+                } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+                  e.preventDefault();
+                  move(i, -1);
+                }
+              }}
               className={cn("min-h-11 rounded-full border px-4 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring", s.use === u ? "border-primary bg-primary/10 font-medium" : "bg-background hover:bg-accent")}
             >
               {C.use[u]}
@@ -141,6 +161,7 @@ function ScratchFields({ uid, s }: { uid: string; s: BriefScratch }) {
           {s.use ? C.useHint[s.use] : null}
         </p>
       </fieldset>
+      {!hasProducts && (
       <section aria-labelledby={`${uid}-reference-label`} className="space-y-1.5">
         <h2 id={`${uid}-reference-label`} className="text-sm font-medium">
           {C.referenceLabel}
@@ -170,6 +191,7 @@ function ScratchFields({ uid, s }: { uid: string; s: BriefScratch }) {
         )}
         <p className="text-xs text-muted-foreground">{C.referenceHint}</p>
       </section>
+      )}
     </div>
   );
 }
@@ -397,7 +419,7 @@ export function BriefView(p: BriefViewProps) {
       )}
 
       {/* 2b. Start from scratch: where it will be used, and a reference photo */}
-      {!words && p.scratch && p.products.length === 0 && <ScratchFields uid={uid} s={p.scratch} />}
+      {!words && p.scratch && <ScratchFields uid={uid} s={p.scratch} hasProducts={p.products.length > 0} />}
 
       {/* 3. Products */}
       <section aria-labelledby={`${uid}-products-label`} className="space-y-2">

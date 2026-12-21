@@ -78,3 +78,22 @@ describe("MAKE3 round 2: Open all counts every preview that was made", () => {
     expect(readFileSync("src/components/studio/make-heart-step.tsx", "utf8")).not.toContain("HeartStepNote");
   });
 });
+
+describe("MAKE3 round 3: final states and Open all", () => {
+  const states = ["finalizing", "final_ready", "final_blocked", "final_failed"] as const;
+  it("a preview that went on to a final is a kept tile marked Final, not 'Not kept'", () => {
+    query = { isPending: false, isError: false, data: { previews: [pv({ id: "1", liked: true }), ...states.map((state, i) => pv({ id: `f${i}`, state, liked: false }))] } };
+    show();
+    expect(host.querySelectorAll("li").length).toBe(5);
+    expect(host.textContent?.match(/Final/g)?.length).toBe(4);
+    expect(host.textContent).not.toContain("Not kept");
+    expect(host.textContent).toContain("5 of 5 kept");
+    expect(heartable(states.map((state) => pv({ state })))).toHaveLength(4);
+  });
+  it("Open all counts only the previews that produced a picture (rendering, ready, shortlisted, final*), never failed, skipped or dropped", () => {
+    const none = { thumbUrl: null, imageUrl: null };
+    query = { isPending: false, isError: false, data: { previews: [pv({ id: "1" }), pv({ id: "2", state: "shortlisted", liked: true }), pv({ id: "3", state: "rendering", ...none }), pv({ id: "4", state: "final_ready" }), pv({ id: "5", state: "failed", ...none }), pv({ id: "6", state: "skipped", ...none }), pv({ id: "7", state: "dropped", ...none })] } };
+    show();
+    expect([...host.querySelectorAll("a")].map((a) => a.textContent)).toContain("Open all 4");
+  });
+});

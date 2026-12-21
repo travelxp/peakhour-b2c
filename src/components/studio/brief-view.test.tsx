@@ -463,10 +463,23 @@ describe("MAKE3: start from scratch fields", () => {
     expect(html).toContain("Remove reference");
     expect(render({ products: [], scratch: scratch() })).not.toContain("Remove reference");
   });
-  it("nothing of it with a product on the plan, for words only, or without the scratch prop", () => {
-    expect(render({ scratch: scratch() })).not.toContain("Where will you use it?");
+  it("with a product on the plan 'Where will you use it?' stays and only the reference goes; nothing for words only or without the scratch prop", () => {
+    const withProduct = render({ scratch: scratch() });
+    expect(withProduct).toContain("Where will you use it?");
+    expect(withProduct).not.toContain("Add a reference");
+    expect(withProduct).not.toContain("data-pick");
     expect(render({ products: [], kind: "words", scratch: scratch() })).not.toContain("Where will you use it?");
     expect(render({ products: [] })).not.toContain("Where will you use it?");
+  });
+});
+
+describe("MAKE3 round 3: the use choices are a radio group with one tab stop and arrow keys", () => {
+  it("the picked one (the first while none is) is the tab stop; the others are -1", () => {
+    const tabs = (html: string) => [...html.matchAll(/role="radio"[^>]*tabindex="(-?\d)"/g)].map((m) => m[1]);
+    const none = render({ products: [], scratch: { use: null, onUse: () => {}, reference: null, pickReference: () => null, onClearReference: () => {}, referenceState: "on" } });
+    expect(none.match(/tabindex="0"/g)?.length).toBe(1);
+    const second = render({ products: [], scratch: { use: "post", onUse: () => {}, reference: null, pickReference: () => null, onClearReference: () => {}, referenceState: "on" } });
+    expect(tabs(second)).toEqual(["-1", "0", "-1"]);
   });
 });
 

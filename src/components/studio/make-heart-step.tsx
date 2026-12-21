@@ -9,12 +9,18 @@ import { useCreative } from "@/hooks/use-studio-flow";
 import type { PreviewView } from "@/lib/api/creative-studio";
 import { STUDIO_PATHS } from "@/lib/studio-flow";
 
-/** The previews a person can heart: finished ones (a heart on one moves it to the Shortlist). Still-rendering, dropped and skipped ones are not tiles. */
+/** A preview that went on to become a final: it is kept (a final was made from it), shown as a tile and marked Final, not as hearted or not. */
+export const isFinalState = (s: PreviewView["state"]): boolean => s === "finalizing" || s === "final_ready" || s === "final_blocked" || s === "final_failed";
+
+/** The previews shown as tiles: finished ones (a heart on one moves it to the Shortlist) and the ones a final was started from. Still-rendering, dropped, failed and skipped ones are not tiles. */
 export function heartable(previews: PreviewView[]): PreviewView[] {
-  return previews.filter((p) => (p.state === "ready" || p.state === "shortlisted") && (p.thumbUrl || p.imageUrl));
+  return previews.filter((p) => (p.state === "ready" || p.state === "shortlisted" || isFinalState(p.state)) && (p.thumbUrl || p.imageUrl));
 }
 
-/** "Open all 4": every preview of the plan that was made (not the ones the safety check dropped), finished or not. */
+/** The previews that produced a picture (being made now, finished, hearted, or a final): what "Open all N" opens. Dropped, failed and skipped ones made none. */
+export const pictureMade = (p: PreviewView): boolean => p.state === "rendering" || p.state === "ready" || p.state === "shortlisted" || isFinalState(p.state);
+
+/** "Open all 4": every preview of the plan that produced a picture, finished or still being made. */
 export const openAllLabel = (n: number): string => `Open all ${n}`;
 
 /**
@@ -36,7 +42,7 @@ export function HeartStepPreviews({ creativeId }: { creativeId: string }) {
       <EmptyState title="No finished previews yet" text="Make previews above and they show up here." />
     );
   }
-  const kept = tiles.filter((p) => p.liked).length;
+  const kept = tiles.filter((p) => p.liked || isFinalState(p.state)).length;
   return (
     <div className="space-y-3" data-slot="studio-heart-tiles">
       <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm text-muted-foreground">
@@ -44,7 +50,7 @@ export function HeartStepPreviews({ creativeId }: { creativeId: string }) {
           {kept} of {tiles.length} kept
         </span>
         <Link href={STUDIO_PATHS.creative(creativeId)} className="underline underline-offset-2">
-          {openAllLabel((q.data?.previews ?? []).filter((p) => p.state !== "dropped").length)}
+          {openAllLabel((q.data?.previews ?? []).filter(pictureMade).length)}
         </Link>
       </div>
       <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -55,10 +61,14 @@ export function HeartStepPreviews({ creativeId }: { creativeId: string }) {
             </span>
             <span className="flex items-center justify-between gap-1">
               <span className="truncate text-micro text-muted-foreground">{p.headline || `Preview ${p.index + 1}`}</span>
-              <StatusPill tone={p.liked ? "ok" : "med"}>
-                <Heart aria-hidden className={`size-3 ${p.liked ? "fill-current" : ""}`} />
-                {p.liked ? "Hearted" : "Not kept"}
-              </StatusPill>
+              {isFinalState(p.state) ? (
+                <StatusPill tone="ok">Final</StatusPill>
+              ) : (
+                <StatusPill tone={p.liked ? "ok" : "med"}>
+                  <Heart aria-hidden className={`size-3 ${p.liked ? "fill-current" : ""}`} />
+                  {p.liked ? "Hearted" : "Not kept"}
+                </StatusPill>
+              )}
             </span>
           </li>
         ))}

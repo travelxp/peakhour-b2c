@@ -505,7 +505,7 @@ export function MakePage() {
   // The free brief (product and scratch) stays mounted, hidden, while an idea is shown, so going back keeps the typed plan and its saved copy.
   const free = start !== null && (
     <div hidden={start === "idea"} data-slot="studio-free-brief">
-      <BriefScreen key="free" free scratchFields={start === "scratch"} pendingAction={pending} onActionDone={() => setPending(null)} onProductsChange={setProducts} />
+      <BriefScreen key="free" free scratchFields={start === "scratch"} scratchGone={start === "product"} pendingAction={pending} onActionDone={() => setPending(null)} onProductsChange={setProducts} />
     </div>
   );
   let describe: React.ReactNode;
