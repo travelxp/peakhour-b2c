@@ -45,7 +45,7 @@ function GroupItems({ id, count }: { id: string; count: number }) {
       <summary className="cursor-pointer font-medium">Show the {count.toLocaleString("en-US")}</summary>
       <div className="mt-2 grid gap-1.5">
         {q.isError ? (
-          <p role="alert" className="text-micro text-muted-foreground">We couldn't load these. <button type="button" className="underline" onClick={() => void q.refetch()}>Try again</button></p>
+          <p role="alert" className="text-micro text-muted-foreground">We couldn&apos;t load these. <button type="button" className="underline" onClick={() => void q.refetch()}>Try again</button></p>
         ) : q.isLoading ? (
           <p role="status" className="text-micro text-muted-foreground">Loading…</p>
         ) : (
