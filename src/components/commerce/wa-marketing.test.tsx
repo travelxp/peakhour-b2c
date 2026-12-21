@@ -100,6 +100,19 @@ describe("Win back carts", () => {
     expect(out).not.toContain("Carts recovered");
   });
 
+  it("when the api's read hit its cap, the tiles say the figures are a floor and show no change", () => {
+    const t = (n: number) => ({ watched: n, reminded: n, recovered: 1, recoveredByCurrency: [{ currency: "INR", minor: 149900 }] });
+    detailState.value = {
+      isPending: false,
+      isError: false,
+      data: { weeks: [], priorWeeks: [], weekStarts: [], priorWeekStarts: [], priorOfWeek: [], byReminder: [], tiles: { current: t(40), prior: t(20) }, fees: null, insights: [], timeZone: "Asia/Kolkata", coverage: { current: true, prior: true, keptDays: 60, keptSince: "2026-10-23" }, partial: true },
+    };
+    const out = renderToStaticMarkup(<WinBackView data={overview()} />);
+    detailState.value = { isPending: true, isError: false, data: undefined };
+    expect(out).toContain("newest carts");
+    expect(out).not.toContain("vs the 28 days before");
+  });
+
   it("a failed detail read is an error with Try again, never None yet", () => {
     detailState.value = { isPending: false, isError: true, data: undefined, refetch: vi.fn() };
     const out = renderToStaticMarkup(<WinBackView data={overview()} />);
@@ -118,12 +131,14 @@ describe("Win back carts", () => {
         priorWeeks: [],
         weekStarts: [],
         priorWeekStarts: [],
+        priorOfWeek: [],
         byReminder: [{ step: 1, sent: 10, read: 5, readRate: 0.5, cartsBack: 1, salesByCurrency: [{ currency: "INR", minor: 149900 }] }],
         tiles: { current: t(40), prior: t(20) },
         fees: { currency: "INR", totalMinor: 1200 },
         insights: [{ key: "evening", text: "Evening reminders are read more." }],
         timeZone: "Asia/Kolkata",
         coverage: { current: true, prior: true, keptDays: 60, keptSince: "2026-10-23" },
+        partial: false,
       },
     };
     const out = renderToStaticMarkup(<WinBackView data={overview()} />);

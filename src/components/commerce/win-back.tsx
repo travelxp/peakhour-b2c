@@ -247,7 +247,7 @@ function CartTiles({ second }: { second: boolean }) {
   const d = q.data;
   const cur = d.tiles.current;
   const prior = d.tiles.prior;
-  const vs = d.coverage.prior ? w.compareLabel : "";
+  const vs = d.coverage.prior && !d.partial ? w.compareLabel : "";
   const delta = (a: number, b: number): TileDelta | undefined => tileDeltaOf(a, b, vs);
   const sale = (t: CartsDetail["tiles"]["current"]) => (t.recoveredByCurrency.length === 1 ? t.recoveredByCurrency[0]! : null);
   const salesNow = sale(cur);
@@ -268,7 +268,9 @@ function CartTiles({ second }: { second: boolean }) {
           source="counted in store sales, not Growth"
         />
       </TileGrid>
-      {!d.coverage.current ? (
+      {d.partial ? (
+        <p role="note" className="text-micro text-muted-foreground">There are more carts than can be read at once, so these figures are for the newest carts only and are lower than the real totals. No change is shown. Choose a shorter period for whole figures.</p>
+      ) : !d.coverage.current ? (
         <p role="note" className="text-micro text-muted-foreground">Cart records are kept for {d.coverage.keptDays} days, so this period is only shown from {d.coverage.keptSince}. The numbers above are for the days kept.</p>
       ) : w.compare && !d.coverage.prior ? (
         <p role="note" className="text-micro text-muted-foreground">Cart records are kept for {d.coverage.keptDays} days, so the period before this one is not kept in full and no change is shown.</p>

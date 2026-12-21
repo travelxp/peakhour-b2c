@@ -117,6 +117,8 @@ export interface CartsDetail {
   /** Every Monday the window touches, and the Monday of the same week of the window before (the page lines the two up by position). */
   weekStarts: string[];
   priorWeekStarts: string[];
+  /** For each of `weekStarts` (same position), the Monday of the week of the window before it is drawn against. */
+  priorOfWeek: string[];
   byReminder: ReminderRow[];
   tiles: { current: CartTiles; prior: CartTiles };
   /** An estimate of Meta's message fees for the reminders sent, in the store's currency; null with no rate. */
@@ -126,6 +128,8 @@ export interface CartsDetail {
   timeZone: string | null;
   /** Cart records are kept 60 days: whether each window lies wholly inside them, and the first day that does. */
   coverage: { keptDays: number; keptSince: string; current: boolean; prior: boolean };
+  /** The api's read stopped at its row cap: the figures are floors, not totals. */
+  partial: boolean;
 }
 
 /** One figure of the assistant's outcomes: the api's `AreaFigure`, the parts a tile reads. */
@@ -253,10 +257,10 @@ export interface CartWeekPoint {
  * The chart's points: EVERY week of the window (a week with nothing back is a zero, not a gap that joins its neighbours), in the one currency drawn, each with the same week of the window before when
  * `withPrior`. Pure.
  */
-export function cartWeekPoints(d: Pick<CartsDetail, "weeks" | "priorWeeks" | "weekStarts" | "priorWeekStarts">, currency: string, withPrior: boolean): CartWeekPoint[] {
+export function cartWeekPoints(d: Pick<CartsDetail, "weeks" | "priorWeeks" | "weekStarts" | "priorOfWeek">, currency: string, withPrior: boolean): CartWeekPoint[] {
   const cur = new Map(d.weeks.filter((w) => w.currency === currency).map((w) => [w.weekStart, w.minor]));
   const prior = new Map(d.priorWeeks.filter((w) => w.currency === currency).map((w) => [w.weekStart, w.minor]));
-  return d.weekStarts.map((date, i) => ({ date, value: cur.get(date) ?? 0, ...(withPrior ? { prior: prior.get(d.priorWeekStarts[i] ?? "") ?? 0 } : {}) }));
+  return d.weekStarts.map((date, i) => ({ date, value: cur.get(date) ?? 0, ...(withPrior ? { prior: prior.get(d.priorOfWeek[i] ?? "") ?? 0 } : {}) }));
 }
 
 /** The weeks of one currency (the chart draws one money unit; a second currency is listed in the note, never added in). */
