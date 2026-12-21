@@ -51,6 +51,17 @@ describe("the Stop box", () => {
     expect(stopCopy({ status: "running", peaks: 122 }).cost).toContain("the 120 Peaks");
     expect(stopCopy({ status: "running", peaks: 120 }).what).toContain("already done is kept");
   });
+  it("a running job that cannot stop part-way says it finishes and is charged", () => {
+    const c = stopCopy({ status: "running", peaks: 120, stopCharges: 120, stopFinishes: true });
+    expect(c.what).toBe("This one cannot be stopped part-way, so it finishes.");
+    expect(c.cost).toBe("It finishes and is charged: the 120 Peaks for this job.");
+  });
+  it("a running job with nothing finished yet is not described as 'not started': it stops at the next safe point, free", () => {
+    const c = stopCopy({ status: "running", peaks: 120, stopCharges: 0 });
+    expect(c.what).toContain("next safe point");
+    expect(c.cost).toMatch(/Nothing has finished yet.*no Peaks are charged/);
+    expect(c.what + c.cost).not.toMatch(/not started|taken off the queue/);
+  });
   it("a queued job has not started: stopping it charges nothing, and the box says so", () => {
     expect(stopCopy({ status: "pending", peaks: 120 }).cost).toMatch(/costs nothing.*no Peaks are charged/);
     expect(stopCopy({ status: "pending", peaks: 120 }).cost).not.toMatch(/charged whether/);

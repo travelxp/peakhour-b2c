@@ -53,6 +53,8 @@ export interface Job {
   peaks?: number;
   /** What pressing Stop charges now (nearest 5): the full price once the job has started, 0 while it has not. Only for queued and running jobs. */
   stopCharges?: number;
+  /** A running job that cannot stop part-way (one atom of work): Stop does not interrupt it, it finishes and is charged. */
+  stopFinishes?: boolean;
 }
 
 export interface JobChild {

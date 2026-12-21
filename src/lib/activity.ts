@@ -160,10 +160,14 @@ export function canRetry(role: OrgRole): boolean {
  * The Stop box (owner, 18 Dec): a running job is charged its full price whether it is stopped or finishes, and what is done is kept. A job still queued never started: stopping it charges nothing.
  * `peaks` is the hold price and the api sends it only for queued and running jobs.
  */
-export function stopCopy(job: Pick<Job, "peaks" | "status" | "stopCharges">): { what: string; cost: string } {
+export function stopCopy(job: Pick<Job, "peaks" | "status" | "stopCharges" | "stopFinishes">): { what: string; cost: string } {
   const what = "What is already done is kept. The rest stops at the next safe point.";
   // `stopCharges` is the api's own answer to "what does Stop charge now". Without it: a queued job charges nothing, a running one its price.
   const charged = job.stopCharges ?? (job.status === "pending" ? 0 : job.peaks ?? 0);
+  // One atom of work: Stop cannot interrupt it, so it finishes and is charged in full.
+  if (job.stopFinishes && charged > 0) return { what: "This one cannot be stopped part-way, so it finishes.", cost: `It finishes and is charged: the ${peaksWord(charged)} for this job.` };
+  // Running, nothing finished yet: it stops at the next safe point and nothing is charged.
+  if (charged <= 0 && job.status === "running" && job.stopCharges === 0) return { what, cost: "Nothing has finished yet, so stopping it now costs nothing: no Peaks are charged." };
   if (charged <= 0 && (job.status === "pending" || job.stopCharges === 0)) return { what: "It has not started, so nothing is lost. It is taken off the queue.", cost: "Stopping it now costs nothing: it has not started, so no Peaks are charged." };
   return { what, cost: charged > 0 ? `Stopping costs nothing extra, but the ${peaksWord(charged)} for this job are charged whether you stop it or it finishes.` : "Stopping costs nothing extra." };
 }
