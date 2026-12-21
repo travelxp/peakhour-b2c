@@ -105,9 +105,10 @@ export function groupHolidays(events: readonly SeasonalEvent[], now: Date = new 
     const when = holidayWhen(event, now);
     return { event, index, key: holidayKey(event), when, daysAway: when.targetMs === null ? null : Math.round((when.targetMs - todayMs) / DAY) };
   });
-  // A date goes to the closed section when it is postponed or cancelled, or when it has passed and NO later date is saved (only the month is known). A passed date that has a
-  // saved date still to come (this year's passed, next year's saved) is a live date: it sits in Next 60 days or Later by that date, and `passedMs` only feeds the "Passed on" note.
-  const closed = items.filter((i) => isClosedStatus(i.event.status) || (i.when.passedThisYear && !i.when.exact));
+  // A date goes to the closed section when it is postponed or cancelled, or when this year's saved date has passed and next year's is not saved (needsNextYearDate: the owner has
+  // something to do). Everything else is live and sits by the date it next falls on: a month-only item whose month has passed lands on next year's month (New Year in December is
+  // soon, not past), and a passed date with a saved date still to come keeps `passedMs` only for the "Passed on" note.
+  const closed = items.filter((i) => isClosedStatus(i.event.status) || i.when.needsNextYearDate);
   const live = items.filter((i) => !closed.includes(i));
   return {
     next: live.filter((i) => i.daysAway !== null && i.daysAway <= NEXT_DAYS).sort(byTarget),
@@ -186,3 +187,13 @@ export function shipByNote(e: Pick<SeasonalEvent, "shipBy">, now: Date = new Dat
   if (ms === null || ms < Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())) return null;
   return `orders must ship by ${shortDate(ms)}`;
 }
+
+/** Two list entries are the same when every field is (key order aside). An edit, remove or "The date is sure" is applied only to the entry that was opened, found by its position and checked with this. */
+export function sameEvent(a: SeasonalEvent | undefined | null, b: SeasonalEvent | undefined | null): boolean {
+  if (!a || !b) return false;
+  const norm = (v: unknown): unknown => (Array.isArray(v) ? v.map(norm) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v as Record<string, unknown>).filter(([, x]) => x !== undefined).sort(([p], [q]) => p.localeCompare(q)).map(([k, x]) => [k, norm(x)])) : v);
+  return JSON.stringify(norm(a)) === JSON.stringify(norm(b));
+}
+
+/** The same date twice: the same name (any case), month and region. Two of them would share one set of ideas. */
+export const sameDateIdentity = (a: SeasonalEvent, b: SeasonalEvent): boolean => a.name.trim().toLowerCase() === b.name.trim().toLowerCase() && a.month === b.month && (a.region ?? "") === (b.region ?? "");

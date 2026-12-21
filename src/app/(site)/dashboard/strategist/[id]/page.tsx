@@ -13,6 +13,8 @@ import { PlanBack } from "@/components/content/plan-back";
 import { ACTION_LABELS, IdeaDetail } from "./_components/shared";
 import { IdeaStepOne } from "./_components/idea-step-one";
 import { IdeaSteps, StepSection } from "./_components/idea-steps";
+import { useFactActions } from "./_components/use-fact-actions";
+import { useAuth } from "@/providers/auth-provider";
 import { IdeaHeaderActions } from "./_components/idea-header-actions";
 import { ElsewhereCard, FactsCard, NoSourceBanner, VoiceCard, WritingCheckCard } from "./_components/idea-rail";
 import { STEPS, factsOf, stepOf, unsourced, type Panel, type Step } from "./_lib/idea-view";
@@ -53,6 +55,10 @@ export default function IdeaDetailPage() {
   const refresh = useCallback(async () => {
     await Promise.all([queryClient.invalidateQueries({ queryKey: ["idea-detail", ideaId] }), queryClient.invalidateQueries({ queryKey: ["pipeline-ideas"] })]);
   }, [queryClient, ideaId]);
+
+  // ONE set of fact actions for the whole page (the banner and the facts card share it): one runs at a time, one rule says when the buttons show
+  const factActions = useFactActions(idea, refresh);
+  const { user } = useAuth();
 
   /** True on success, false on a caught failure (the reject flow throws on false so its dialog stays open). */
   async function action(path: string, body?: Record<string, unknown>): Promise<boolean> {
@@ -97,7 +103,7 @@ export default function IdeaDetailPage() {
   }
 
   const current = stepOf(idea.status);
-  const facts = factsOf(idea);
+  const facts = factsOf(idea, user?._id);
   const noSource = unsourced(facts);
   const canSend = ["brief_ready", "writing", "in_progress"].includes(idea.status) && !!idea.content?.html;
   // the current step first (the page "opens on the writing"), then the rest in order
@@ -144,7 +150,7 @@ export default function IdeaDetailPage() {
       />
       <IdeaSteps status={idea.status} onOpen={showStep} />
 
-      <NoSourceBanner idea={idea} noSource={noSource} onChanged={refresh} />
+      <NoSourceBanner noSource={noSource} act={factActions} />
 
       <div className="grid items-start gap-3.5 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-3">
@@ -160,7 +166,7 @@ export default function IdeaDetailPage() {
           ) : null}
         </div>
         <div className="flex min-w-0 flex-col gap-3.5">
-          <FactsCard idea={idea} onChanged={refresh} />
+          <FactsCard idea={idea} act={factActions} />
           <WritingCheckCard idea={idea} />
           <VoiceCard />
           <ElsewhereCard idea={idea} />

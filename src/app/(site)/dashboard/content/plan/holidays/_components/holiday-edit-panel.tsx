@@ -12,11 +12,19 @@ import { IDEAS_CHOICES, MONTH_LONG, datesFromRows, duplicateYear, nextYearToAdd,
 
 const clientId = () => (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `e-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`);
 const MAX_DATES = 20;
+/** What the panel's fields say, as one string: the panel has unsaved words when this differs from what it opened with. */
+const sigOf = (name: string, month: number, relevance: string, status: string, shipBy: string, rows: readonly DateRow[]): string => JSON.stringify([name, month, relevance, status, shipBy, rows.map((r) => [r.year, r.date])]);
 
 /** What the panel opens on. `addYear` opens an existing date with one empty row for that year ("Add the 2027 date"). */
 export interface EditTarget {
   event: SeasonalEvent | null;
+  /** Where the event was in the saved list when the panel opened: a save applies to that position, and only if the entry there is still the one that was opened. */
+  index: number | null;
+  /** One number per opening. The panel seeds its fields once per opening, so a Reload that swaps in the newest list keeps what was typed. */
+  openId: number;
   addYear?: string;
+  /** The date was removed by someone else while the panel was open: what was typed is kept, and Save adds it again. */
+  gone?: boolean;
 }
 
 /**
@@ -30,6 +38,7 @@ export function HolidayEditPanel({
   onClose,
   onSave,
   onRemove,
+  onDirtyChange,
   returnFocusTo,
 }: {
   target: EditTarget | null;
@@ -39,6 +48,8 @@ export function HolidayEditPanel({
   /** Resolves when saved; rejects when not (the panel stays open with the words still in it). */
   onSave: (event: SeasonalEvent) => Promise<void>;
   onRemove: () => Promise<void>;
+  /** True while the panel holds words that are not saved: the page turns the other Edit and Add buttons off. */
+  onDirtyChange?: (dirty: boolean) => void;
   returnFocusTo: React.RefObject<HTMLElement | null>;
 }) {
   const initial = target?.event ?? null;
@@ -52,12 +63,13 @@ export function HolidayEditPanel({
   const [saving, setSaving] = useState(false);
   const [asking, setAsking] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
-  const seeded = useRef<EditTarget | null>(null);
+  const seeded = useRef<number | null>(null);
+  const [baseline, setBaseline] = useState("");
 
   // Seed once per opening: a refetch of the list while the panel is open must not wipe what was typed.
   useEffect(() => {
-    if (!target || seeded.current === target) return;
-    seeded.current = target;
+    if (!target || seeded.current === target.openId) return;
+    seeded.current = target.openId;
     const e = target.event;
     setName(e?.name ?? "");
     setMonth(e?.month ?? 1);
@@ -65,7 +77,9 @@ export function HolidayEditPanel({
     setStatus(e?.status ?? "confirmed");
     setShipBy(e?.shipBy ?? "");
     const base: DateRow[] = e?.dates ? Object.entries(e.dates).sort(([a], [b]) => a.localeCompare(b)).map(([year, date]) => ({ rowId: clientId(), year, date })) : [];
-    setRows(target.addYear ? [...base, { rowId: clientId(), year: target.addYear, date: "" }] : base);
+    const seededRows = target.addYear ? [...base, { rowId: clientId(), year: target.addYear, date: "" }] : base;
+    setRows(seededRows);
+    setBaseline(sigOf(e?.name ?? "", e?.month ?? 1, e?.relevance ?? "", e?.status ?? "confirmed", e?.shipBy ?? "", seededRows));
     setSaving(false);
     setAsking(false);
     setFailed(null);
@@ -73,6 +87,16 @@ export function HolidayEditPanel({
   useEffect(() => {
     if (!target) seeded.current = null;
   }, [target]);
+
+  // a message about the last save is about the list as it was: a Reload that swaps in the newest list clears it
+  useEffect(() => {
+    setFailed(null);
+  }, [target?.event, target?.gone]);
+  const dirty = !!target && seeded.current === target.openId && sigOf(name, month, relevance, status, shipBy, rows) !== baseline;
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
 
   const dup = duplicateYear(rows);
   const trimmed = name.trim();
@@ -125,6 +149,7 @@ export function HolidayEditPanel({
   return (
     <PressBox open={!!target} onClose={() => { if (!saving) onClose(); }} label={label} returnFocusTo={returnFocusTo}>
       <h2 className="font-display text-[0.9375rem] font-semibold">{initial ? <>Edit: {initial.name}</> : "Add a date"}</h2>
+      {target?.gone ? <p role="status" className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm">Someone else removed this date. What you typed is kept: Save adds it again.</p> : null}
       {asking && initial ? (
         <div role="group" aria-label={`Remove ${initial.name}?`} className="flex flex-col gap-2 rounded-lg border border-primary p-3">
           <h3 className="font-display text-[0.9375rem] font-semibold">Remove {initial.name}?</h3>

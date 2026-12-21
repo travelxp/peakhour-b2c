@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const h = vi.hoisted(() => ({ puts: [] as unknown[], putResult: undefined as unknown, holidayReads: 0, after: null as null | (() => unknown), holidays: (() => ({ events: [] })) as () => unknown, streamBodies: [] as unknown[], streamFail: null as string | null, toasts: [] as string[], lock: null as string | null, orgFail: false, failReadAfterPut: false, list: null as null | unknown[], version: "v1", putGate: null as null | Promise<void>, putError: null as unknown }));
+const h = vi.hoisted(() => ({ puts: [] as unknown[], putResult: undefined as unknown, holidayReads: 0, after: null as null | (() => unknown), holidays: (() => ({ events: [] })) as () => unknown, streamBodies: [] as unknown[], streamFail: null as string | null, toasts: [] as string[], lock: null as string | null, orgFail: false, failReadAfterPut: false, list: null as null | unknown[], version: 0, putGate: null as null | Promise<void>, putError: null as unknown }));
 vi.mock("sonner", () => ({ toast: { error: (m: string) => h.toasts.push(m), success: (m: string) => h.toasts.push(`ok: ${m}`), warning: (m: string) => h.toasts.push(`warn: ${m}`) } }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard/content/plan/holidays", useRouter: () => ({ replace: () => undefined }), useSearchParams: () => new URLSearchParams() }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...r }: { href: string; children: React.ReactNode }) => <a href={href} {...r}>{children}</a> }));
@@ -33,7 +33,7 @@ vi.mock("@/lib/api", async (orig) => {
         if (h.putError) throw h.putError;
         h.puts.push(body);
         h.list = (body as { taxonomy: { seasonalEvents: unknown[] } }).taxonomy.seasonalEvents;
-        h.version = `v${h.puts.length + 1}`;
+        h.version = h.puts.length;
         if (h.failReadAfterPut) h.orgFail = true;
         return h.putResult === undefined ? { version: h.version } : h.putResult;
       },
@@ -67,7 +67,7 @@ beforeEach(() => {
   h.orgFail = false;
   h.failReadAfterPut = false;
   h.list = null;
-  h.version = "v1";
+  h.version = 0;
   h.putGate = null;
   h.putError = null;
   h.holidays = () => ({ events: [{ key: "Christmas|12", date: "x", ideaCount: 2, firstIdeaId: "abc123" }, { key: "New Year|1", date: "x", ideaCount: 0, firstIdeaId: null }] });
@@ -425,10 +425,10 @@ describe("Content > Plan > Holidays: the one question, is each day covered", () 
   it("a save names the version it read, and the next save names the one the last answered", async () => {
     await mount();
     await press(button("The date is sure"));
-    expect((h.puts[0] as { taxonomyVersion: string }).taxonomyVersion).toBe("v1");
+    expect((h.puts[0] as { taxonomyVersion: number }).taxonomyVersion).toBe(0);
     await press(container.querySelector("button[aria-label='Edit Onam']"));
     await press([...panel()!.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Save")) ?? null);
-    expect((h.puts[1] as { taxonomyVersion: string }).taxonomyVersion).toBe("v2");
+    expect((h.puts[1] as { taxonomyVersion: number }).taxonomyVersion).toBe(1);
   });
 
   it("two saves in a row are built from the LATEST list: the second keeps the first one's change", async () => {
@@ -442,7 +442,7 @@ describe("Content > Plan > Holidays: the one question, is each day covered", () 
     expect(second.map((e) => e.name)).not.toContain("Onam");
   });
 
-  it("when someone else saved first (409), the page says so, offers Reload, keeps the typed words, and Reload brings the newest list", async () => {
+  it("when someone else saved first (409), the page says so and offers Reload; Reload keeps the panel and the typed words, pointed at the same date in the newest list, and Save then lands on that version", async () => {
     await mount();
     await press(container.querySelector("button[aria-label='Edit Onam']"));
     const lib = await import("@/lib/api");
@@ -452,19 +452,42 @@ describe("Content > Plan > Holidays: the one question, is each day covered", () 
     expect(container.textContent).toContain("Someone else saved changes while you were editing.");
     expect(panel()).not.toBeNull();
     expect((panel()!.querySelector("input") as HTMLInputElement).value).toBe("Onam day");
+    // the other person added Holi in front and renamed nothing: Onam is now at place 0
+    h.putError = null;
+    h.list = [{ name: "Onam", month: 8, relevance: "theirs" }, { name: "Holi", month: 3 }];
+    h.version = 9;
+    await press(button("Reload"));
+    expect(container.textContent).not.toContain("Someone else saved changes");
+    expect(panel()).not.toBeNull();
+    expect((panel()!.querySelector("input") as HTMLInputElement).value).toBe("Onam day");
+    await press([...panel()!.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Save")) ?? null);
+    const put = h.puts[0] as { taxonomyVersion: number; taxonomy: { seasonalEvents: Array<{ name: string }> } };
+    expect(put.taxonomyVersion).toBe(9);
+    expect(put.taxonomy.seasonalEvents.map((e) => e.name)).toEqual(["Onam day", "Holi"]);
+  });
+
+  it("Reload when the date was removed meanwhile keeps the words and says Save adds it again", async () => {
+    await mount();
+    await press(container.querySelector("button[aria-label='Edit Onam']"));
+    const lib = await import("@/lib/api");
+    h.putError = new lib.ApiError("CONFLICT", "x", 409);
+    await typeInto(panel()!.querySelector("input") as HTMLInputElement, "Onam day");
+    await press([...panel()!.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Save")) ?? null);
     h.putError = null;
     h.list = [{ name: "Holi", month: 3 }];
-    h.version = "v9";
+    h.version = 9;
     await press(button("Reload"));
-    expect(panel()).toBeNull();
-    expect(container.textContent).not.toContain("Someone else saved changes");
-    expect(rowOf("Holi")).not.toBeNull();
+    const addPanel = () => container.querySelector("section[aria-label='Add a date']") as HTMLElement;
+    expect(addPanel().textContent).toContain("Someone else removed this date");
+    expect((addPanel().querySelector("input") as HTMLInputElement).value).toBe("Onam day");
+    await press([...addPanel().querySelectorAll("button")].find((b) => b.textContent?.startsWith("Save")) ?? null);
+    expect((h.puts[0] as { taxonomy: { seasonalEvents: Array<{ name: string }> } }).taxonomy.seasonalEvents.map((e) => e.name)).toEqual(["Holi", "Onam day"]);
   });
 
   it("a date someone else removed is found by its name, not its place: the save is refused with the banner and sends nothing", async () => {
     await mount();
     await press(container.querySelector("button[aria-label='Edit Onam']"));
-    qc.setQueryData(["plan-holidays-org", "o", "b"], { taxonomyVersion: "v1", taxonomy: { seasonalEvents: [{ name: "Holi", month: 3 }] } });
+    qc.setQueryData(["plan-holidays-org", "o", "b"], { taxonomyVersion: 0, taxonomy: { seasonalEvents: [{ name: "Holi", month: 3 }] } });
     await press([...panel()!.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Save")) ?? null);
     expect(h.puts).toHaveLength(0);
     expect(container.textContent).toContain("changed or removed by someone else");
@@ -552,5 +575,64 @@ describe("Content > Plan > Holidays: the one question, is each day covered", () 
     (container.querySelector("button[aria-label='Edit Onam']") as HTMLElement).remove();
     await press([...panel()!.querySelectorAll("button")].find((b) => b.textContent === "Cancel") ?? null);
     expect(document.activeElement?.id).toBe("hol-next");
+  });
+
+  it("a date is applied to its place only if the entry there is still the one that was opened: the same name with other words is refused, and so is a moved entry", async () => {
+    await mount();
+    await press(container.querySelector("button[aria-label='Edit Onam']"));
+    const key = ["plan-holidays-org", "o", "b"];
+    const cur = qc.getQueryData<{ taxonomy: { seasonalEvents: Array<Record<string, unknown>> } }>(key)!;
+    // same name and month, other words (someone edited it)
+    qc.setQueryData(key, { taxonomyVersion: 0, taxonomy: { seasonalEvents: cur.taxonomy.seasonalEvents.map((e) => (e.name === "Onam" ? { ...e, relevance: "changed by someone" } : e)) } });
+    await press([...panel()!.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Save")) ?? null);
+    expect(h.puts).toHaveLength(0);
+    expect(container.textContent).toContain("changed or removed by someone else");
+    // the same entry at another place
+    qc.setQueryData(key, { taxonomyVersion: 0, taxonomy: { seasonalEvents: [...cur.taxonomy.seasonalEvents].reverse() } });
+    await press([...panel()!.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Save")) ?? null);
+    expect(h.puts).toHaveLength(0);
+  });
+
+  it("a name, month and region that is already in the list is refused in the panel, and nothing is sent", async () => {
+    await mount();
+    // Onam is saved for August: edit Eid into Onam's name and give it an August date
+    await press(container.querySelector("button[aria-label='Edit Eid']"));
+    await typeInto(panel()!.querySelector("input") as HTMLInputElement, "Onam");
+    const dateInputs = [...panel()!.querySelectorAll("input[type='date']")] as HTMLInputElement[];
+    const y = new Date().getUTCFullYear() + 1;
+    await typeInto(dateInputs[dateInputs.length - 1], `${y}-08-30`);
+    await press([...panel()!.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Save")) ?? null);
+    expect(h.puts).toHaveLength(0);
+    expect(panel()!.textContent).toContain("is already in your list");
+    expect(container.textContent).not.toContain("Someone else saved");
+  });
+
+  it("with unsaved words in the panel, every other Edit and Add button is off; a clean panel leaves them on", async () => {
+    await mount();
+    await press(container.querySelector("button[aria-label='Edit Onam']"));
+    expect((container.querySelector("button[aria-label='Edit Eid']") as HTMLButtonElement).disabled).toBe(false);
+    await typeInto(panel()!.querySelector("input") as HTMLInputElement, "Onam day");
+    expect((container.querySelector("button[aria-label='Edit Eid']") as HTMLButtonElement).disabled).toBe(true);
+    expect((button("Add a date") as HTMLButtonElement).disabled).toBe(true);
+    await typeInto(panel()!.querySelector("input") as HTMLInputElement, "Onam");
+    expect((container.querySelector("button[aria-label='Edit Eid']") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("two dates with the same name and month in different regions both show, each in its own row", async () => {
+    const y = new Date().getUTCFullYear() + 1;
+    h.list = [{ name: "Fair", month: 8, dates: { [y]: `${y}-08-01` } }, { name: "Fair", month: 8, region: "IE-NI", dates: { [y]: `${y}-08-02` } }];
+    const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await mount();
+    expect(container.querySelectorAll("[data-holiday-row]")).toHaveLength(2);
+    expect(err.mock.calls.some((c) => String(c[0]).includes("same key"))).toBe(false);
+    err.mockRestore();
+  });
+
+  it("a failed read of the newest version with a list in hand keeps the list and says so above it (not a full-page error)", async () => {
+    await mount();
+    h.orgFail = true;
+    await act(async () => { await qc.refetchQueries({ queryKey: ["plan-holidays-org", "o", "b"] }).catch(() => undefined); await new Promise((r) => setTimeout(r, 30)); });
+    expect(rowOf("Christmas")).not.toBeNull();
+    expect(container.textContent).toContain("the newest version of your dates");
   });
 });

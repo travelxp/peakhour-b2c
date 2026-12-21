@@ -272,7 +272,7 @@ export interface IdeaDetail {
   content?: {
     html: string; subject: string; previewText?: string;
     wordCount: number; version: number; lastEditedAt?: string;
-    dataCitations?: { claim: string; source?: string; sourceUrl?: string; confidence: "verified" | "inferred" | "ai_estimated" }[];
+    dataCitations?: { claim: string; source?: string; sourceUrl?: string; confidence: "verified" | "inferred" | "ai_estimated"; confirmedById?: string; confirmedByName?: string }[];
     // PR 11 — per-format extras + image placeholders.
     metaDescription?: string;
     slug?: string;

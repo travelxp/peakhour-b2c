@@ -11,7 +11,8 @@ import { CONTENT_CREATE } from "@/lib/content-nav";
 import { getVoiceCards } from "@/lib/api/content";
 import { cn } from "@/lib/utils";
 import { factsOf, type Fact } from "../_lib/idea-view";
-import { useFactActions } from "./use-fact-actions";
+import { useAuth } from "@/providers/auth-provider";
+import type { FactActions } from "./use-fact-actions";
 import { mapNewsletterVoiceCard, type IdeaDetail } from "./shared";
 
 function RailCard({ id, title, aside, children }: { id: string; title: string; aside?: React.ReactNode; children: React.ReactNode }) {
@@ -30,9 +31,9 @@ const MARK_CLASS: Record<Fact["tone"], string> = { warn: "bg-warning/15 text-war
 const MARK_WORD: Record<Fact["mark"], string> = { "?": "No source found", "✓": "Checked", "≈": "Worked out" };
 
 /** Facts in this draft: each claim with a mark (✓ checked, ≈ worked out, ? no source found). The word is in the row too, so the mark is never the only signal. */
-export function FactsCard({ idea, onChanged }: { idea: IdeaDetail; onChanged: () => Promise<unknown> | void }) {
-  const facts = factsOf(idea);
-  const act = useFactActions(idea._id, idea.status, onChanged);
+export function FactsCard({ idea, act }: { idea: IdeaDetail; act: FactActions }) {
+  const { user } = useAuth();
+  const facts = factsOf(idea, user?._id);
   return (
     <RailCard id="idea-facts" title="Facts in this draft" aside={facts.length || undefined}>
       {facts.length === 0 ? (
@@ -45,7 +46,7 @@ export function FactsCard({ idea, onChanged }: { idea: IdeaDetail; onChanged: ()
               <span className="min-w-0">
                 <b className="font-medium">{f.claim}</b>
                 <span className="block text-muted-foreground"><span className="sr-only">{MARK_WORD[f.mark]}. </span>{f.sourceUrl ? <a className="underline" href={f.sourceUrl} target="_blank" rel="noopener noreferrer">{f.note}</a> : f.note}</span>
-                {f.mark === "?" && act.offered && idea.content?.dataCitations?.length ? (
+                {f.mark === "?" && act.offered ? (
                   <span className="mt-1 flex flex-wrap gap-1.5">
                     <Button size="sm" variant="outline" disabled={act.busy || !!act.disabledNote} title={act.disabledNote ?? undefined} onClick={() => act.run("remove", f.claim)}>Take the line out</Button>
                     <Button size="sm" variant="ghost" disabled={act.busy || !!act.disabledNote} title={act.disabledNote ?? undefined} onClick={() => act.run("confirm", f.claim)}>I know it&apos;s true</Button>
@@ -111,8 +112,7 @@ export function ElsewhereCard({ idea }: { idea: IdeaDetail }) {
 }
 
 /** The line at the top of the page when a line has no source: what Peakhour found, and the two things to do about the first one. */
-export function NoSourceBanner({ idea, noSource, onChanged }: { idea: IdeaDetail; noSource: Fact[]; onChanged: () => Promise<unknown> | void }) {
-  const act = useFactActions(idea._id, idea.status, onChanged);
+export function NoSourceBanner({ noSource, act }: { noSource: Fact[]; act: FactActions }) {
   if (noSource.length === 0) return null;
   const first = noSource[0];
   return (

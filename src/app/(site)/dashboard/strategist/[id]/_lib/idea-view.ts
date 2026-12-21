@@ -64,18 +64,20 @@ export interface Fact {
 }
 
 /** A fact in plain words: checked, worked out, or no source found. The old "verified / inferred / AI estimated" words are gone. */
-export function factOf(c: Citation): Fact {
+export function factOf(c: Citation, meId?: string): Fact {
   const src = c.source?.trim();
+  // a person said it is true: "Confirmed by you" for the one looking, "Confirmed by <name>" for anyone else
+  if (c.confirmedById) return { claim: c.claim, mark: "✓", tone: "ok", note: c.confirmedById === meId ? "Confirmed by you" : `Confirmed by ${c.confirmedByName?.trim() || "a teammate"}`, sourceUrl: c.sourceUrl };
   if (c.confidence === "verified") return { claim: c.claim, mark: "✓", tone: "ok", note: src ? `Checked: ${src}` : "Checked", sourceUrl: c.sourceUrl };
   if (c.confidence === "inferred") return { claim: c.claim, mark: "≈", tone: "plain", note: src ? `Worked out from ${src}` : "Worked out from what Peakhour knows", sourceUrl: c.sourceUrl };
   return { claim: c.claim, mark: "?", tone: "warn", note: src ? `Not checked: ${src}` : "No source found", sourceUrl: c.sourceUrl };
 }
 
 /** The facts to show: the draft's own list, or (before a draft) the outline's key points that carry a claim. */
-export function factsOf(idea: IdeaDetail): Fact[] {
+export function factsOf(idea: IdeaDetail, meId?: string): Fact[] {
   const fromDraft = idea.content?.dataCitations;
-  if (fromDraft?.length) return fromDraft.map(factOf);
-  return (idea.brief?.keyDataPoints ?? []).filter((p): p is Exclude<typeof p, string> => typeof p !== "string").map(factOf);
+  if (fromDraft?.length) return fromDraft.map((c) => factOf(c, meId));
+  return (idea.brief?.keyDataPoints ?? []).filter((p): p is Exclude<typeof p, string> => typeof p !== "string").map((c) => factOf(c));
 }
 
 /** Lines that have no source: they need the owner before the draft goes out. */

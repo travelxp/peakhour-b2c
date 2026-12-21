@@ -263,6 +263,9 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
   const [lastSyncedHtml, setLastSyncedHtml] = useState(idea.content?.html || "");
   const [lastUpstreamHtml, setLastUpstreamHtml] = useState(idea.content?.html || "");
   const [lastSyncedSubject, setLastSyncedSubject] = useState(idea.content?.subject || "");
+  const [lastUpstreamSubject, setLastUpstreamSubject] = useState(idea.content?.subject || "");
+  // What this editor is saving right now, noted BEFORE the request goes out: a read of the idea that lands while the save is in flight (or just after) carries this very text back, and it is this editor's own, not someone else's edit.
+  const pendingSave = useRef<{ html: string; subject: string } | null>(null);
   // Phase 2 per-placeholder image generation index. Declared with the
   // other hooks at the top — MUST be unconditional (it previously sat
   // after this component's early returns, a react-hooks/rules-of-hooks
@@ -391,11 +394,14 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
   const autoSaveBody = autoSaveValue({ html, lastSyncedHtml, finalized: finalizedForSave });
   const saveBody = useCallback(
     async (value: string) => {
+      pendingSave.current = { html: value, subject };
       try {
         await api.put(`/v1/content/ideas/${ideaId}/content`, { html: value, subject });
         // what was just saved is now what the page already holds: a later read of the idea brings back this text, which is not "someone else's edit", and must not replace what has been typed since
         setLastSyncedHtml(value);
+        setLastSyncedSubject(subject);
       } catch (e) {
+        pendingSave.current = null;
         // the draft changed under the editor (409): show what is there now; the pill carries the api's sentence
         if (saveConflictMessage(e)) onRefresh();
         throw e;
@@ -414,14 +420,18 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
   // Compared with what was last heard, not with what was last saved here, so a save that lands before the page reads the idea again does not put the old text back.
   if (idea.content?.html && idea.content.html !== lastUpstreamHtml) {
     setLastUpstreamHtml(idea.content.html);
-    if (idea.content.html !== lastSyncedHtml) {
+    if (idea.content.html !== lastSyncedHtml && idea.content.html !== pendingSave.current?.html) {
       setLastSyncedHtml(idea.content.html);
       setHtml(idea.content.html);
     }
   }
-  if (idea.content?.subject && idea.content.subject !== lastSyncedSubject) {
-    setLastSyncedSubject(idea.content.subject);
-    setSubject(idea.content.subject);
+  // The subject follows the same rule as the body: a subject that is new to the page and is not what this editor saved is someone else's, and replaces the box; this editor's own comes back and changes nothing.
+  if (idea.content?.subject && idea.content.subject !== lastUpstreamSubject) {
+    setLastUpstreamSubject(idea.content.subject);
+    if (idea.content.subject !== lastSyncedSubject && idea.content.subject !== pendingSave.current?.subject) {
+      setLastSyncedSubject(idea.content.subject);
+      setSubject(idea.content.subject);
+    }
   }
 
   const generate = useCallback(async () => {
@@ -475,10 +485,14 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
   async function handleSave() {
     setSaving(true);
     try {
+      pendingSave.current = { html, subject };
       await api.put(`/v1/content/ideas/${ideaId}/content`, { html, subject });
+      setLastSyncedHtml(html);
+      setLastSyncedSubject(subject);
       toast.success("Content saved");
       onRefresh();
     } catch (e) {
+      pendingSave.current = null;
       const conflict = saveConflictMessage(e);
       toast.error(conflict ?? "Save failed");
       if (conflict) onRefresh();

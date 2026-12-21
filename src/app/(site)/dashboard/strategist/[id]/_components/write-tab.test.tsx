@@ -91,4 +91,37 @@ describe("the draft while the page reads the idea again", () => {
     const cached = qc.getQueryData(["idea-detail", "i"]) as { content: { html: string; qualityScore: number; qualityNotes: string } };
     expect(cached.content).toMatchObject({ html: "A", qualityScore: 8, qualityNotes: "Strong opening." });
   });
+
+  it("the subject follows the body's rule: typed after a save it survives the read that brings the saved subject back; someone else's subject still comes in", async () => {
+    await render(idea("A"));
+    const subj = () => container.querySelector("input[placeholder^='Email subject']") as HTMLInputElement;
+    const setSubject = async (v: string) => { await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(subj(), v); subj().dispatchEvent(new Event("input", { bubbles: true })); }); };
+    await setSubject("Subject two");
+    await type("AB");
+    await act(async () => { await h.save!("AB"); });
+    await setSubject("Subject three");
+    await render(idea("AB", { subject: "Subject two" }));
+    expect(subj().value).toBe("Subject three");
+    expect(textarea().value).toBe("AB");
+    await render(idea("AB", { subject: "Theirs" }));
+    expect(subj().value).toBe("Theirs");
+  });
+
+  it("a read that lands while a save is still in flight, carrying the text being saved, is this editor's own and replaces nothing", async () => {
+    await render(idea("A"));
+    await type("AB");
+    let release!: () => void;
+    const api = (await import("@/lib/api")).api as unknown as { put: (p: string, b: { html: string }) => Promise<unknown> };
+    const real = api.put;
+    api.put = async (p, b) => { await new Promise<void>((r) => { release = r; }); return real(p, b); };
+    let saving!: Promise<void>;
+    await act(async () => { saving = h.save!("AB"); });
+    await type("ABC");
+    // the page reads the idea while the save is on its way: it already holds "AB"
+    await render(idea("AB"));
+    expect(textarea().value).toBe("ABC");
+    await act(async () => { release(); await saving; });
+    api.put = real;
+    expect(textarea().value).toBe("ABC");
+  });
 });

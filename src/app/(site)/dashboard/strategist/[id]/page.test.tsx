@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const h = vi.hoisted(() => ({ idea: {} as Record<string, unknown>, fail: null as null | { status: number }, pushes: [] as string[], stars: [] as boolean[], asides: [] as string[], deletes: [] as string[], posts: [] as string[], bodies: [] as unknown[], postError: null as unknown, lock: null as string | null }));
+const h = vi.hoisted(() => ({ idea: {} as Record<string, unknown>, fail: null as null | { status: number }, pushes: [] as string[], stars: [] as boolean[], asides: [] as string[], deletes: [] as string[], posts: [] as string[], bodies: [] as unknown[], postError: null as unknown, postGate: null as null | Promise<void>, lock: null as string | null }));
 vi.mock("sonner", () => ({ toast: { error: () => undefined, success: () => undefined, warning: () => undefined } }));
 vi.mock("next/navigation", () => ({
   useParams: () => ({ id: "idea1" }),
@@ -15,6 +15,7 @@ vi.mock("next/link", () => ({ default: ({ href, children, ...r }: { href: string
 // the step panels are separate files that load on demand; this test is about the page around them
 vi.mock("next/dynamic", () => ({ default: () => () => <div data-testid="panel" /> }));
 vi.mock("@/hooks/use-locale", () => ({ useLocale: () => ({ formatDate: (d: string) => d.slice(0, 10), formatDateTime: (d: string) => d }) }));
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ user: { _id: "u1" } }) }));
 vi.mock("@/hooks/use-role-abilities", () => ({ useRoleNote: () => h.lock, useRoleAbilities: () => ({ canEdit: true }) }));
 vi.mock("@/components/role-fence", () => ({ RoleFence: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock("@/lib/api/content", () => ({
@@ -31,7 +32,7 @@ vi.mock("@/lib/api", async (orig) => {
         if (h.fail) throw new (real.ApiError as new (c: string, m: string, s: number) => Error)("X", "no", h.fail.status);
         return h.idea;
       },
-      post: async (p: string, body?: unknown) => { h.posts.push(p); h.bodies.push(body); if (h.postError) throw h.postError; if (p.includes("set-aside")) h.asides.push(p); return {}; },
+      post: async (p: string, body?: unknown) => { if (h.postGate) await h.postGate; h.posts.push(p); h.bodies.push(body); if (h.postError) throw h.postError; if (p.includes("set-aside")) h.asides.push(p); return {}; },
     },
   };
 });
@@ -46,7 +47,7 @@ beforeEach(() => {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
-  Object.assign(h, { fail: null, pushes: [], stars: [], asides: [], deletes: [], posts: [], bodies: [], postError: null, lock: null });
+  Object.assign(h, { fail: null, pushes: [], stars: [], asides: [], deletes: [], posts: [], bodies: [], postError: null, postGate: null, lock: null });
   h.idea = {
     _id: "idea1", title: "Christmas hamper gift guide", description: "Newsletter to your readers.", status: "writing", starred: false, origin: "holiday", forEvent: { key: "Christmas|12", date: "2026-12-25" },
     targetAudience: "Past hamper buyers", angle: "Three boxes", contentFormat: "newsletter", aiScore: 8, priority: 4, channels: ["newsletter", "linkedin", "instagram"], tags: ["Hampers"], notes: "Mention free gift wrap.",
@@ -207,7 +208,7 @@ describe("the one idea page", () => {
     const spy = vi.spyOn(qc, "invalidateQueries");
     await press([...facts.querySelectorAll("button")].find((b) => b.textContent?.includes("know it")) ?? null);
     expect(h.posts).toContain("/v1/content/ideas/idea1/facts/confirm");
-    expect(h.bodies.at(-1)).toEqual({ claim: "Cloves keep their scent for three years" });
+    expect(h.bodies.at(-1)).toEqual({ claim: "Cloves keep their scent for three years", version: 1 });
     expect(spy).toHaveBeenCalledWith({ queryKey: ["idea-detail", "idea1"] });
   });
 
@@ -218,7 +219,39 @@ describe("the one idea page", () => {
     const banner = container.querySelector("[role='status']")!;
     await press([...banner.querySelectorAll("button")].find((b) => b.textContent === "Take the line out") ?? null);
     expect(h.posts).toContain("/v1/content/ideas/idea1/facts/remove");
-    expect(h.bodies.at(-1)).toEqual({ claim: "Cloves keep their scent for three years" });
+    expect(h.bodies.at(-1)).toEqual({ claim: "Cloves keep their scent for three years", version: 1 });
+  });
+
+  it("the banner and the facts card share one set of actions: while one runs, every fact button is off", async () => {
+    let release!: () => void;
+    h.postGate = new Promise<void>((r) => { release = r; });
+    await mount();
+    const all = () => [...container.querySelectorAll("button")].filter((b) => b.textContent === "Take the line out" || b.textContent?.includes("know it"));
+    expect(all().length).toBe(4);
+    await act(async () => { all()[0].click(); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    expect(all().every((b) => (b as HTMLButtonElement).disabled)).toBe(true);
+    await act(async () => { release(); await new Promise((r) => setTimeout(r, 40)); });
+  });
+
+  it("the banner follows the same rule as the card: a line with no source in the OUTLINE only (the draft has no list of facts) offers no button", async () => {
+    h.idea.status = "writing";
+    (h.idea.content as { dataCitations?: unknown[] }).dataCitations = undefined;
+    h.idea.brief = { keyDataPoints: [{ claim: "Outline claim", confidence: "ai_estimated" }] };
+    await mount();
+    expect(container.textContent).toContain("Outline claim");
+    expect([...container.querySelectorAll("button")].some((b) => b.textContent?.includes("know it") || b.textContent === "Take the line out")).toBe(false);
+  });
+
+  it("a fact a person confirmed says who: Confirmed by you for me, Confirmed by <name> for anyone else", async () => {
+    (h.idea.content as { dataCitations: unknown[] }).dataCitations = [
+      { claim: "Mine", confidence: "verified", confirmedById: "u1" },
+      { claim: "Hers", confidence: "verified", confirmedById: "u2", confirmedByName: "Asha" },
+    ];
+    await mount();
+    const facts = container.querySelector("section[aria-labelledby='idea-facts']")!.textContent!;
+    expect(facts).toContain("Confirmed by you");
+    expect(facts).toContain("Confirmed by Asha");
   });
 
   it("no fact buttons once the draft is going out, or for someone who can only look", async () => {

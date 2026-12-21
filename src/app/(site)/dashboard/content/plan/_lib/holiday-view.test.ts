@@ -49,6 +49,13 @@ describe("groupHolidays", () => {
     const only = groupHolidays([ev("Fair", 11, { "2026": "2026-11-14" })], NOW);
     expect(only.closed.map((i) => i.event.name)).toEqual(["Fair"]);
   });
+  it("a pure month-only item whose month has passed is grouped by next year's month, not closed (New Year {month:1} on 21 Dec 2026 is in Next 60 days)", () => {
+    const m = groupHolidays([ev("New Year", 1), ev("Spring fair", 3), ev("Autumn fair", 10)], NOW);
+    expect(m.next.map((i) => i.event.name)).toEqual(["New Year"]);
+    expect(m.next[0].daysAway).toBe(11);
+    expect(m.later.map((i) => i.event.name)).toEqual(["Spring fair", "Autumn fair"]);
+    expect(m.closed).toEqual([]);
+  });
   it("a date that is not sure stays in the live lists", () => {
     expect([...g.next, ...g.later].some((i) => i.event.name === "Eid")).toBe(true);
   });
