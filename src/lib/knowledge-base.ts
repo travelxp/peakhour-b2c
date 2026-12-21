@@ -75,8 +75,8 @@ export interface KbPayload {
   content: string;
   tags: string[];
   channels: string[];
-  /** Always sent, so un-ticking the switch clears it. */
-  handOver: boolean;
+  /** The entry editor always sends it, so un-ticking the switch clears it; a caller that sets no hand-off leaves it out. */
+  handOver?: boolean;
 }
 
 export const EMPTY_FORM: KbForm = { title: "", content: "", tags: "", channels: [], handOver: false };
