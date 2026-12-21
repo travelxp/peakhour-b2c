@@ -7,7 +7,7 @@ import { GoogleReportsView } from "@/components/growth-campaign/google-reports-v
 export default function Page() {
   return (
     <PageShell width="standard">
-      <PageHeader title="Reports" description="Google Ads' own reports for your ad account: account, campaigns, ads, keywords, search terms and bidding strategies." actions={<WindowPicker compare={false} />} />
+      <PageHeader title="Reports" description="Google's own figures for your ads, down to the words people searched." actions={<WindowPicker compare={false} />} />
       <CampaignsTabs />
       <Suspense>
         <GoogleReportsView />

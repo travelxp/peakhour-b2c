@@ -190,7 +190,7 @@ describe("why Send to WhatsApp is off", () => {
 
 describe("the ceiling suggestions", () => {
   it("are the api's bands, named, and none when the playbook has no minimum in the currency", () => {
-    expect(ceilingChips(draft()).map((c) => [c.label, c.amount])).toEqual([["Starter", 30000], ["Steady", 60000], ["Growth", 120000]]);
+    expect(ceilingChips(draft()).map((c) => [c.label, c.amount])).toEqual([["Starter", 30000], ["Steady", 60000], ["Faster", 120000]]);
     expect(ceilingChips(draft({ ceilingBands: { absent: "no minimum" } }))).toEqual([]);
   });
 });
