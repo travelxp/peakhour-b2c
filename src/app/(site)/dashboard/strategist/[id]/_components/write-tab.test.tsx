@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const h = vi.hoisted(() => ({ save: null as null | ((v: string) => Promise<void>), puts: [] as string[], putBodies: [] as Array<Record<string, unknown>>, putError: null as unknown, putResult: {} as unknown, postError: null as unknown, score: null as null | { resolve: (v: { qualityScore: number; qualityNotes: string }) => void } }));
+const h = vi.hoisted(() => ({ save: null as null | ((v: string) => Promise<void>), puts: [] as string[], resets: 0, streamFail: false, putGate: null as null | Promise<void>, putBodies: [] as Array<Record<string, unknown>>, putError: null as unknown, putResult: {} as unknown, postError: null as unknown, score: null as null | { resolve: (v: { qualityScore: number; qualityNotes: string }) => void } }));
 vi.mock("sonner", () => ({ toast: { error: () => undefined, success: () => undefined } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => undefined }) }));
 vi.mock("@/hooks/use-peaks-quote", () => ({ usePeaksQuote: () => ({ data: undefined }), quoteTokenFor: () => ({}) }));
@@ -19,7 +19,7 @@ vi.mock("@/components/composer", () => ({
   EmojiPickerTrigger: () => null,
   DraftSaver: () => null,
   // the saver is driven by the test: it hands over the save the page gave it
-  useDraftSaver: ({ save }: { save: (v: string) => Promise<void> }) => { h.save = save; return { status: "idle", lastSavedAt: null, lastError: null, saveNow: async () => undefined }; },
+  useDraftSaver: ({ save }: { save: (v: string) => Promise<void> }) => { h.save = save; return { status: "idle", lastSavedAt: null, lastError: null, saveNow: async () => undefined, reset: () => { h.resets++; } }; },
 }));
 vi.mock("@/lib/api/content", () => ({
   getVoiceCards: async () => [],
@@ -29,7 +29,7 @@ vi.mock("@/lib/api/content", () => ({
 vi.mock("@/lib/api", async (orig) => ({
   ...((await orig()) as Record<string, unknown>),
   newActionKey: () => ({}),
-  api: { put: async (_p: string, b: { html: string }) => { h.puts.push(b.html); h.putBodies.push(b); if (h.putError) throw h.putError; return h.putResult; }, get: async () => ({}), post: async () => { if (h.postError) throw h.postError; return {}; }, streamPost: async () => new Response("") },
+  api: { put: async (_p: string, b: { html: string }) => { if (h.putGate && !h.putError) await h.putGate; h.puts.push(b.html); h.putBodies.push(b); if (h.putError) throw h.putError; return h.putResult; }, get: async () => ({}), post: async () => { if (h.postError) throw h.postError; return {}; }, streamPost: async () => { if (h.streamFail) throw new Error("boom"); return new Response("event: complete\ndata: {\"ok\":true}\n\n", { headers: { "content-type": "text/event-stream" } }); } },
 }));
 
 const { WriteTab } = await import("./write-tab");
@@ -56,7 +56,7 @@ beforeEach(() => {
   document.body.appendChild(container);
   root = createRoot(container);
   qc = new QueryClient();
-  Object.assign(h, { save: null, puts: [], putBodies: [], putError: null, putResult: {}, postError: null, score: null });
+  Object.assign(h, { save: null, resets: 0, streamFail: false, putGate: null, puts: [], putBodies: [], putError: null, putResult: {}, postError: null, score: null });
   refresh.mockClear();
 });
 afterEach(() => { act(() => root.unmount()); container.remove(); });
@@ -103,7 +103,10 @@ describe("the draft while the page reads the idea again", () => {
     await render(idea("AB", { subject: "Subject two" }));
     expect(subj().value).toBe("Subject three");
     expect(textarea().value).toBe("AB");
-    await render(idea("AB", { subject: "Theirs" }));
+    // someone else's subject while this person holds words of their own: held back, taken in only by Open it
+    await render(idea("AB", { subject: "Theirs", version: 9 }));
+    expect(subj().value).toBe("Subject three");
+    await act(async () => { ([...container.querySelectorAll("button")].find((b) => b.textContent === "Open it") as HTMLButtonElement).click(); });
     expect(subj().value).toBe("Theirs");
   });
 
@@ -151,18 +154,108 @@ describe("the draft while the page reads the idea again", () => {
     expect(h.putBodies.at(-1)?.version).toBe(4);
   });
 
-  it("a save the api refuses (409) shows the banner; Open it waits until the newest has been read", async () => {
+  it("a save the api refuses (409) shows the banner; Open it takes in the newest draft and its version, and forgets the failed save", async () => {
     const lib = await import("@/lib/api");
     h.putError = new lib.ApiError("CHANGED", "Someone else saved changes while you were writing. Open the newest version before you go on.", 409);
     await render(idea("A", { version: 3 }));
     await type("AB");
     await act(async () => { await h.save!("AB").catch(() => undefined); });
     expect(refresh).toHaveBeenCalled();
-    const open = () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Open it") as HTMLButtonElement;
-    expect(open().disabled).toBe(true);
     await render(idea("Theirs", { version: 4 }));
-    expect(open().disabled).toBe(false);
     expect(textarea().value).toBe("AB");
+    expect(container.textContent).toContain("Someone else saved changes while you were writing.");
+    const open = () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Open it") as HTMLButtonElement;
+    expect(open().disabled).toBe(false);
+    await act(async () => { open().click(); });
+    expect(textarea().value).toBe("Theirs");
+    expect(h.resets).toBe(1);
+    h.putError = null;
+    await type("Theirs plus");
+    await act(async () => { await h.save!("Theirs plus"); });
+    expect(h.putBodies.at(-1)?.version).toBe(4);
+  });
+
+  it("a banner about nothing any more goes: the newest read matches what the box last agreed with", async () => {
+    const lib = await import("@/lib/api");
+    h.putError = new lib.ApiError("CHANGED", "Someone else saved changes while you were writing. Open the newest version before you go on.", 409);
+    await render(idea("A", { version: 3 }));
+    await type("AB");
+    await act(async () => { await h.save!("AB").catch(() => undefined); });
+    expect(container.textContent).toContain("Someone else saved changes while you were writing.");
+    // the read comes back with the text this box last agreed with (only the version moved)
+    await render(idea("A", { version: 4 }));
+    expect(container.textContent).not.toContain("Someone else saved changes while you were writing.");
+    expect(textarea().value).toBe("AB");
+  });
+
+  it("when the draft moved on (the api's own code), the page says where it went, not that someone else saved", async () => {
+    const lib = await import("@/lib/api");
+    h.putError = new lib.ApiError("DRAFT_MOVED", "This draft moved to approved while you were writing. Reload to see where it is.", 409);
+    await render(idea("A", { version: 3 }));
+    await type("AB");
+    await act(async () => { await h.save!("AB").catch(() => undefined); });
+    expect(container.textContent).toContain("This draft moved to approved while you were writing.");
+    expect(container.textContent).not.toContain("Someone else saved changes");
+  });
+
+  it("saves go one at a time: the second waits for the first and names the version the first one gave", async () => {
+    h.putResult = { version: 4 };
+    let release!: () => void;
+    h.putGate = new Promise<void>((r) => { release = r; });
+    await render(idea("A", { version: 3 }));
+    await type("AB");
+    let first!: Promise<void>, second!: Promise<void>;
+    await act(async () => { first = h.save!("AB"); second = h.save!("ABC"); });
+    expect(h.putBodies).toHaveLength(0);
+    await act(async () => { release(); await first; await second; });
+    expect(h.putBodies.map((b) => b.version)).toEqual([3, 4]);
+  });
+
+  it("the subject is held back like the body: typed words keep the box, a newer subject waits for Open it", async () => {
+    await render(idea("A", { version: 3 }));
+    const subj = () => container.querySelector("input[placeholder^='Email subject']") as HTMLInputElement;
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(subj(), "My subject"); subj().dispatchEvent(new Event("input", { bubbles: true })); });
+    await render(idea("A", { version: 4, subject: "Their subject" }));
+    expect(subj().value).toBe("My subject");
+    expect(container.textContent).toContain("Someone else saved changes while you were writing.");
+    await act(async () => { ([...container.querySelectorAll("button")].find((b) => b.textContent === "Open it") as HTMLButtonElement).click(); });
+    expect(subj().value).toBe("Their subject");
+  });
+
+  it("a regenerated draft at a higher version while words are typed is held back; Open it takes it in at that version", async () => {
+    await render(idea("A", { version: 3 }));
+    await type("A, my words");
+    await render(idea("Regenerated", { version: 9 }));
+    expect(textarea().value).toBe("A, my words");
+    await act(async () => { ([...container.querySelectorAll("button")].find((b) => b.textContent === "Open it") as HTMLButtonElement).click(); });
+    expect(textarea().value).toBe("Regenerated");
+    await type("Regenerated plus");
+    await act(async () => { await h.save!("Regenerated plus"); });
+    expect(h.putBodies.at(-1)?.version).toBe(9);
+  });
+
+  it("a draft the person just asked Peakhour to write replaces the box once; the next newer one is held back again", async () => {
+    await render(idea("A", { version: 3 }));
+    await type("A, my words");
+    const regen = [...container.querySelectorAll("button")].find((b) => b.textContent?.includes("Regenerate"))!;
+    await act(async () => { regen.click(); await new Promise((r) => setTimeout(r, 30)); });
+    await render(idea("Fresh draft", { version: 4 }));
+    expect(textarea().value).toBe("Fresh draft");
+    expect(container.textContent).not.toContain("Someone else saved");
+    await type("Fresh draft, mine");
+    await render(idea("Another", { version: 5 }));
+    expect(textarea().value).toBe("Fresh draft, mine");
+    expect(container.textContent).toContain("Someone else saved");
+  });
+
+  it("a failed generation does not leave the box open to the next newer draft", async () => {
+    h.streamFail = true;
+    await render(idea("A", { version: 3 }));
+    const regen = [...container.querySelectorAll("button")].find((b) => b.textContent?.includes("Regenerate"))!;
+    await act(async () => { regen.click(); await new Promise((r) => setTimeout(r, 30)); });
+    await type("A, my words");
+    await render(idea("Theirs", { version: 4 }));
+    expect(textarea().value).toBe("A, my words");
   });
 
   it("the price of a picture changed: a banner says so and that nothing was charged; the next press clears it", async () => {
@@ -174,6 +267,7 @@ describe("the draft while the page reads the idea again", () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
     expect(container.textContent).toContain("The price of a picture changed.");
     expect(container.textContent).toContain("You were not charged.");
+    expect(container.textContent).toContain("The price moved.");
     h.postError = null;
     await act(async () => { gen().click(); });
     await act(async () => { await new Promise((r) => setTimeout(r, 30)); });

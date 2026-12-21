@@ -45,8 +45,8 @@ function ImagePlaceholderRail({
   resolvingIndex,
   priceChanged,
 }: {
-  /** The last press was refused because the price moved: nothing ran and nothing was charged. Said above the pictures until the next press. */
-  priceChanged?: boolean;
+  /** The last press was refused because the price moved (the api's sentence, or ours): nothing ran and nothing was charged. Said above the pictures until the next press. */
+  priceChanged?: string | null;
   placeholders: ImagePlaceholder[];
   onDelete: (index: number) => void;
   /** `quoteToken` is the receipt for the price the merchant was shown beside the buttons (absent while none is held). */
@@ -80,7 +80,7 @@ function ImagePlaceholderRail({
       <CardContent>
         {priceChanged ? (
           <p role="alert" className="mb-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
-            <b>The price of a picture changed.</b> Check the new price on the button and press it again. You were not charged.
+            <b>The price of a picture changed.</b> {priceChanged} You were not charged.
           </p>
         ) : null}
         <ul className="grid gap-2 sm:grid-cols-2">
@@ -266,21 +266,24 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
   const [progress, setProgress] = useState<StreamProgress | null>(null);
   const [preview, setPreview] = useState(false);
 
-  // Sync local edit state when the upstream idea.content changes
-  // (e.g. after generation/save). Track last-seen values; reset on change.
+  // Sync local edit state when the upstream idea.content changes (e.g. after generation/save). `lastSynced*` is what the box last agreed with the server (this editor's own save, or a draft taken in):
+  // the person has words of their own when the box differs from it. `lastUpstreamSig` marks the upstream state already looked at.
   const [lastSyncedHtml, setLastSyncedHtml] = useState(idea.content?.html || "");
-  const [lastUpstreamHtml, setLastUpstreamHtml] = useState(idea.content?.html || "");
   const [lastSyncedSubject, setLastSyncedSubject] = useState(idea.content?.subject || "");
-  const [lastUpstreamSubject, setLastUpstreamSubject] = useState(idea.content?.subject || "");
+  const [lastUpstreamSig, setLastUpstreamSig] = useState(`${idea.content?.version ?? 0}|${idea.content?.html ?? ""}|${idea.content?.subject ?? ""}`);
   // What this editor is saving right now, noted BEFORE the request goes out: a read of the idea that lands while the save is in flight (or just after) carries this very text back, and it is this editor's own, not someone else's edit.
   const pendingSave = useRef<{ html: string; subject: string } | null>(null);
-  // The draft's version this editor has read (what a save names): it moves on when this editor saves, or takes in a newer draft.
-  const [baseVersion, setBaseVersion] = useState(idea.content?.version ?? 0);
+  // The draft's version this editor has read (what a save names). A ref, updated on every answer, so a save that starts right after another reads the version the last one gave.
+  const baseVersion = useRef(idea.content?.version ?? 0);
+  // Saves go one at a time: each waits for the one before it (two at once would name the same version, and the second would refuse the first's own change).
+  const saveChain = useRef<Promise<unknown>>(Promise.resolve());
   // Someone else saved the draft while this editor held words of its own: the newest is held back (it never replaces typed words) until "Open it".
   const [stale, setStale] = useState(false);
-  const [priceChanged, setPriceChanged] = useState(false);
-  // a draft this person just asked Peakhour to (re)write is wanted in the box: it is not "someone else's"
-  const [adoptNext, setAdoptNext] = useState(false);
+  // The draft moved on (into review, approved...) while this person was writing: its own sentence from the api.
+  const [moved, setMoved] = useState<string | null>(null);
+  const [priceChanged, setPriceChanged] = useState<string | null>(null);
+  // a draft this person just asked Peakhour to (re)write is wanted in the box: it is not "someone else's". Tied to that one refetch.
+  const adoptNext = useRef(false);
   // Phase 2 per-placeholder image generation index. Declared with the
   // other hooks at the top — MUST be unconditional (it previously sat
   // after this component's early returns, a react-hooks/rules-of-hooks
@@ -407,66 +410,85 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
   const finalizedForSave = !!(idea.content as { textFinalizedAt?: string } | undefined)?.textFinalizedAt;
   // Only a body the person CHANGED is auto-saved: opening the draft, or a refresh that pulled in someone else's edit, saves nothing back under their name.
   // suspended while the newest draft waits to be opened: another save would only be refused again
-  const autoSaveBody = autoSaveValue({ html, lastSyncedHtml, finalized: finalizedForSave || stale });
-  const saveBody = useCallback(
-    async (value: string) => {
-      pendingSave.current = { html: value, subject };
-      try {
-        const saved = await api.put<{ version?: number } | undefined>(`/v1/content/ideas/${ideaId}/content`, { html: value, subject, version: baseVersion });
-        if (typeof saved?.version === "number") setBaseVersion(saved.version);
-        // what was just saved is now what the page already holds: a later read of the idea brings back this text, which is not "someone else's edit", and must not replace what has been typed since
-        setLastSyncedHtml(value);
-        setLastSyncedSubject(subject);
-      } catch (e) {
-        pendingSave.current = null;
-        // the draft changed under the editor (409): read what is there now and say so; the pill carries the api's sentence
-        if (saveConflictMessage(e)) { setStale(true); onRefresh(); }
-        throw e;
-      }
+  const autoSaveBody = autoSaveValue({ html, lastSyncedHtml, finalized: finalizedForSave || stale || moved !== null });
+  /** One save of the draft: waits for the save before it, names the version the last answer gave, and moves on with the one this answer gives. A refusal says why (stale, or the draft moved on). */
+  const putDraft = useCallback(
+    (value: string, subj: string): Promise<void> => {
+      const run = saveChain.current.catch(() => undefined).then(async () => {
+        pendingSave.current = { html: value, subject: subj };
+        try {
+          const saved = await api.put<{ version?: number } | undefined>(`/v1/content/ideas/${ideaId}/content`, { html: value, subject: subj, version: baseVersion.current });
+          if (typeof saved?.version === "number") baseVersion.current = saved.version;
+          // what was just saved is now what the page already holds: a later read of the idea brings back this text, which is not "someone else's edit", and must not replace what has been typed since
+          setLastSyncedHtml(value);
+          setLastSyncedSubject(subj);
+          setStale(false);
+          setMoved(null);
+        } catch (e) {
+          pendingSave.current = null;
+          // the draft moved on (its own code): say where it went. Changed under the editor (409): read what is there now and say so.
+          if (e instanceof ApiError && e.status === 409 && e.code === "DRAFT_MOVED") { setMoved(e.message); onRefresh(); }
+          else if (saveConflictMessage(e)) { setStale(true); onRefresh(); }
+          throw e;
+        }
+      });
+      saveChain.current = run;
+      return run;
     },
-    [ideaId, subject, baseVersion, onRefresh],
+    [ideaId, onRefresh],
   );
+  const saveBody = useCallback((value: string) => putDraft(value, subject), [putDraft, subject]);
   const {
     status: draftStatus,
     lastSavedAt,
     lastError: draftError,
     saveNow,
+    reset: resetSaver,
   } = useDraftSaver<string>({ value: autoSaveBody, save: saveBody });
 
-  // The text the page last HEARD from the server. An upstream text that is new to the page and is not what this editor just saved is someone else's (or a new draft's): it replaces the box.
-  // Compared with what was last heard, not with what was last saved here, so a save that lands before the page reads the idea again does not put the old text back.
-  if (idea.content?.html && idea.content.html !== lastUpstreamHtml) {
-    setLastUpstreamHtml(idea.content.html);
-    if (idea.content.html !== lastSyncedHtml && idea.content.html !== pendingSave.current?.html) {
-      if (!adoptNext && (stale || html !== lastSyncedHtml)) {
-        // someone else's draft arrived while this editor holds words of its own: keep them, say so, and let the person open the newest
-        setStale(true);
+  // What the page last HEARD from the server. When it changes: if the box holds no words of its own (or this person just asked for a new draft), the draft is taken in whole (text, subject, version);
+  // if it does, the newest is held back with the banner and is taken in only by "Open it". What this editor itself saved comes back and changes nothing. A read older than what this editor has is ignored.
+  const upHtml = idea.content?.html ?? "";
+  const upSubject = idea.content?.subject ?? "";
+  const upVersion = idea.content?.version ?? 0;
+  const sig = `${upVersion}|${upHtml}|${upSubject}`;
+  if (idea.content && sig !== lastUpstreamSig) {
+    setLastUpstreamSig(sig);
+    if (upVersion >= baseVersion.current) {
+      const htmlIsNew = !!upHtml && upHtml !== lastSyncedHtml && upHtml !== pendingSave.current?.html;
+      const subjectIsNew = !!upSubject && upSubject !== lastSyncedSubject && upSubject !== pendingSave.current?.subject;
+      if (htmlIsNew || subjectIsNew) {
+        const ownWords = html !== lastSyncedHtml || subject !== lastSyncedSubject;
+        if (!adoptNext.current && (ownWords || stale)) {
+          setStale(true);
+        } else {
+          if (upHtml) { setLastSyncedHtml(upHtml); setHtml(upHtml); }
+          if (upSubject) { setLastSyncedSubject(upSubject); setSubject(upSubject); }
+          baseVersion.current = upVersion;
+          adoptNext.current = false;
+          setStale(false);
+        }
       } else {
-        setLastSyncedHtml(idea.content.html);
-        setHtml(idea.content.html);
-        setBaseVersion(idea.content.version ?? 0);
-        setStale(false);
-        setAdoptNext(false);
+        // nothing new for the box (this editor's own save coming back, or a change that is not the text): follow the version, and a banner that is about nothing any more goes
+        baseVersion.current = upVersion;
+        adoptNext.current = false;
+        if (stale) setStale(false);
       }
     }
   }
-  // The subject follows the same rule as the body: a subject that is new to the page and is not what this editor saved is someone else's, and replaces the box; this editor's own comes back and changes nothing.
-  if (idea.content?.subject && idea.content.subject !== lastUpstreamSubject) {
-    setLastUpstreamSubject(idea.content.subject);
-    if (idea.content.subject !== lastSyncedSubject && idea.content.subject !== pendingSave.current?.subject) {
-      setLastSyncedSubject(idea.content.subject);
-      setSubject(idea.content.subject);
-    }
-  }
+  // Open it is on while the newest differs from what is in the box (text or subject) or has another version
+  const newerToOpen = upVersion !== baseVersion.current || (!!upHtml && upHtml !== html) || (!!upSubject && upSubject !== subject);
 
-  // "Open it": take in the newest draft (and its version), replacing what was typed here.
+  // "Open it": take in the newest draft (text, subject and version), replacing what was typed here, and forget the failed save.
   const openNewest = () => {
-    const c = idea.content;
-    if (c?.html) { setHtml(c.html); setLastSyncedHtml(c.html); setLastUpstreamHtml(c.html); }
-    if (c?.subject) { setSubject(c.subject); setLastSyncedSubject(c.subject); setLastUpstreamSubject(c.subject); }
-    setBaseVersion(c?.version ?? 0);
+    if (upHtml) { setHtml(upHtml); setLastSyncedHtml(upHtml); }
+    if (upSubject) { setSubject(upSubject); setLastSyncedSubject(upSubject); }
+    baseVersion.current = upVersion;
     pendingSave.current = null;
+    adoptNext.current = false;
     setStale(false);
+    setMoved(null);
+    resetSaver();
   };
 
   const generate = useCallback(async () => {
@@ -477,10 +499,11 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
       const result = await consumeSSE(res, setProgress);
       if (result.event === "complete") {
         toast.success("Draft generated");
-        setAdoptNext(true);
+        adoptNext.current = true;
         onRefresh();
       }
     } catch (err) {
+      adoptNext.current = false;
       toast.error(err instanceof Error ? err.message : "Content generation failed");
     }
     setGenerating(false);
@@ -521,18 +544,14 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
   async function handleSave() {
     setSaving(true);
     try {
-      pendingSave.current = { html, subject };
-      const saved = await api.put<{ version?: number } | undefined>(`/v1/content/ideas/${ideaId}/content`, { html, subject, version: baseVersion });
-      if (typeof saved?.version === "number") setBaseVersion(saved.version);
-      setLastSyncedHtml(html);
-      setLastSyncedSubject(subject);
+      // the same one-at-a-time save as the auto-save (it waits for one that is running and names the version the last answer gave)
+      await putDraft(html, subject);
       toast.success("Content saved");
       onRefresh();
     } catch (e) {
       pendingSave.current = null;
       const conflict = saveConflictMessage(e);
       toast.error(conflict ?? "Save failed");
-      if (conflict) { setStale(true); onRefresh(); }
     }
     setSaving(false);
   }
@@ -574,7 +593,7 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
   // (state declared with the other hooks at the top — see note there.)
   async function handleGeneratePlaceholder(index: number, quoteToken?: string) {
     setGeneratingPlaceholderIdx(index);
-    setPriceChanged(false);
+    setPriceChanged(null);
     try {
       // One key per click: a retry or a double click of this click is one charge (the api derives the charge id from it).
       await api.post(`/v1/content/ideas/${ideaId}/placeholders/${index}/generate`, {}, { ...newActionKey(), ...(quoteToken ? { "x-peaks-quote": quoteToken } : {}) });
@@ -587,7 +606,7 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
       else if (err instanceof ApiError && err.code === "QUOTE_NOT_HONOURED") {
         // The receipt for the price shown has lapsed: nothing ran. Drop it so the price is asked for again, then press again.
         queryClient.resetQueries({ queryKey: ["peaks-quote"] });
-        setPriceChanged(true);
+        setPriceChanged(err.message || "Check the new price on the button and press it again.");
       } else if (err instanceof ApiError) {
         // The api answered with a failure: a held charge is released only on success, so nothing was charged.
         toast.error(err.message || "Image generation failed.", { description: "You were not charged." });
@@ -637,7 +656,13 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
       {stale ? (
         <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-4 py-2.5 text-sm lg:col-span-2">
           <span className="min-w-0 flex-1"><b>Someone else saved changes while you were writing.</b> Open the newest version before you go on.</span>
-          <Button size="sm" variant="outline" disabled={(idea.content?.version ?? 0) === baseVersion} onClick={openNewest}>Open it</Button>
+          <Button size="sm" variant="outline" disabled={!newerToOpen} onClick={openNewest}>Open it</Button>
+        </div>
+      ) : null}
+      {moved ? (
+        <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-4 py-2.5 text-sm lg:col-span-2">
+          <span className="min-w-0 flex-1">{moved}</span>
+          <Button size="sm" variant="outline" disabled={!newerToOpen} onClick={openNewest}>Open it</Button>
         </div>
       ) : null}
       {/* Routed through the shared <ComposerShell> for cross-surface
