@@ -785,7 +785,7 @@ export const audienceLibraryApi = {
   },
 
   /** One audience, with the channels it is already known to work on. */
-  getSet: (id: string) => api.get<AudienceSetResponse>(`/v1/audiences/sets/${id}`),
+  getSet: (id: string, signal?: AbortSignal) => (signal ? api.request<AudienceSetResponse>(`/v1/audiences/sets/${id}`, { method: "GET", signal }) : api.get<AudienceSetResponse>(`/v1/audiences/sets/${id}`)),
 
   /**
    * Change what one audience targets (GR). ★IT MAKES A NEW AUDIENCE, the original is never rewritten (a set records what was resolved at

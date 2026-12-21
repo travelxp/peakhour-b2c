@@ -261,7 +261,11 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
   // Sync local edit state when the upstream idea.content changes
   // (e.g. after generation/save). Track last-seen values; reset on change.
   const [lastSyncedHtml, setLastSyncedHtml] = useState(idea.content?.html || "");
+  const [lastUpstreamHtml, setLastUpstreamHtml] = useState(idea.content?.html || "");
   const [lastSyncedSubject, setLastSyncedSubject] = useState(idea.content?.subject || "");
+  const [lastUpstreamSubject, setLastUpstreamSubject] = useState(idea.content?.subject || "");
+  // What this editor is saving right now, noted BEFORE the request goes out: a read of the idea that lands while the save is in flight (or just after) carries this very text back, and it is this editor's own, not someone else's edit.
+  const pendingSave = useRef<{ html: string; subject: string } | null>(null);
   // Phase 2 per-placeholder image generation index. Declared with the
   // other hooks at the top — MUST be unconditional (it previously sat
   // after this component's early returns, a react-hooks/rules-of-hooks
@@ -284,12 +288,14 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
     try {
       const r = await scoreIdea(ideaId);
       setQuality({ score: r.qualityScore, notes: r.qualityNotes });
+      // the page's Writing check card reads the saved score: put just the score in the cache. The idea is NOT read again, so words typed during the check are never replaced.
+      queryClient.setQueryData<IdeaDetail>(["idea-detail", ideaId], (old) => (old?.content ? { ...old, content: { ...old.content, qualityScore: r.qualityScore, qualityNotes: r.qualityNotes } } : old));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Couldn't score the article");
     } finally {
       setScoring(false);
     }
-  }, [ideaId, scoring]);
+  }, [ideaId, scoring, queryClient]);
   const scoreTone = (s: number) =>
     s >= 9 ? "bg-success/15 text-success-on-tint"
       : s >= 7 ? "bg-warning/15 text-warning-on-tint"
@@ -388,9 +394,14 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
   const autoSaveBody = autoSaveValue({ html, lastSyncedHtml, finalized: finalizedForSave });
   const saveBody = useCallback(
     async (value: string) => {
+      pendingSave.current = { html: value, subject };
       try {
         await api.put(`/v1/content/ideas/${ideaId}/content`, { html: value, subject });
+        // what was just saved is now what the page already holds: a later read of the idea brings back this text, which is not "someone else's edit", and must not replace what has been typed since
+        setLastSyncedHtml(value);
+        setLastSyncedSubject(subject);
       } catch (e) {
+        pendingSave.current = null;
         // the draft changed under the editor (409): show what is there now; the pill carries the api's sentence
         if (saveConflictMessage(e)) onRefresh();
         throw e;
@@ -405,13 +416,22 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
     saveNow,
   } = useDraftSaver<string>({ value: autoSaveBody, save: saveBody });
 
-  if (idea.content?.html && idea.content.html !== lastSyncedHtml) {
-    setLastSyncedHtml(idea.content.html);
-    setHtml(idea.content.html);
+  // The text the page last HEARD from the server. An upstream text that is new to the page and is not what this editor just saved is someone else's (or a new draft's): it replaces the box.
+  // Compared with what was last heard, not with what was last saved here, so a save that lands before the page reads the idea again does not put the old text back.
+  if (idea.content?.html && idea.content.html !== lastUpstreamHtml) {
+    setLastUpstreamHtml(idea.content.html);
+    if (idea.content.html !== lastSyncedHtml && idea.content.html !== pendingSave.current?.html) {
+      setLastSyncedHtml(idea.content.html);
+      setHtml(idea.content.html);
+    }
   }
-  if (idea.content?.subject && idea.content.subject !== lastSyncedSubject) {
-    setLastSyncedSubject(idea.content.subject);
-    setSubject(idea.content.subject);
+  // The subject follows the same rule as the body: a subject that is new to the page and is not what this editor saved is someone else's, and replaces the box; this editor's own comes back and changes nothing.
+  if (idea.content?.subject && idea.content.subject !== lastUpstreamSubject) {
+    setLastUpstreamSubject(idea.content.subject);
+    if (idea.content.subject !== lastSyncedSubject && idea.content.subject !== pendingSave.current?.subject) {
+      setLastSyncedSubject(idea.content.subject);
+      setSubject(idea.content.subject);
+    }
   }
 
   const generate = useCallback(async () => {
@@ -465,10 +485,14 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
   async function handleSave() {
     setSaving(true);
     try {
+      pendingSave.current = { html, subject };
       await api.put(`/v1/content/ideas/${ideaId}/content`, { html, subject });
+      setLastSyncedHtml(html);
+      setLastSyncedSubject(subject);
       toast.success("Content saved");
       onRefresh();
     } catch (e) {
+      pendingSave.current = null;
       const conflict = saveConflictMessage(e);
       toast.error(conflict ?? "Save failed");
       if (conflict) onRefresh();
@@ -615,14 +639,14 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
                 onClick={() => setPreview(false)}
                 className={`text-xs font-medium px-2 py-1 rounded transition-colors ${!preview ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:text-foreground"}`}
               >
-                <Pen className="mr-1 inline h-3 w-3" />Edit
+                <Pen className="mr-1 inline h-3 w-3" />Write
               </button>
               <button
                 type="button"
                 onClick={() => setPreview(true)}
                 className={`text-xs font-medium px-2 py-1 rounded transition-colors ${preview ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:text-foreground"}`}
               >
-                <Eye className="mr-1 inline h-3 w-3" />Preview
+                <Eye className="mr-1 inline h-3 w-3" />As readers see it
               </button>
             </div>
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -640,17 +664,17 @@ export function WriteTab({ idea, ideaId, onRefresh }: { idea: IdeaDetail; ideaId
                 type="button"
                 onClick={runScore}
                 disabled={scoring}
-                title={quality?.notes || "Score this article 0–10 against a 10-point quality rubric"}
+                title={quality?.notes || "Score the writing out of 10 and get a short note"}
                 className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
               >
                 {scoring ? <Loader2 className="size-3 animate-spin" /> : <Gauge className="size-3" />}
-                {quality ? "Re-check" : "Check quality"}
+                {quality ? "Check again" : "Check the writing"}
               </button>
             </div>
           </div>
           {quality?.notes && (
             <p className="mt-1.5 text-xs italic text-muted-foreground">
-              Editor note: {quality.notes}
+              Editor&apos;s note: {quality.notes}
             </p>
           )}
           {preview ? (
