@@ -87,6 +87,10 @@ export interface TrustedSource {
   updatedAt?: string;
   acceptedAt?: string;
   rejectedAt?: string;
+  /** Who turned it down: "user" (the merchant) or "ops" (a Peakhour takedown). Absent on a source that was never turned down. */
+  rejectedBy?: "user" | "ops" | null;
+  /** The api's answer to "may the merchant bring this back?" (set on a turned-down source, and on a paused one that still carries a turn-down). The page offers no button the api would refuse. */
+  canBringBack?: boolean;
   inactivatedAt?: string | null;
   /** "fetch_failing" = we paused it because we could not reach it. */
   inactiveReason?: "fetch_failing" | "user" | null;

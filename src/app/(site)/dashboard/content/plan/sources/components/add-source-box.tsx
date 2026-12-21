@@ -29,7 +29,7 @@ const FREQUENCIES: { value: FetchFrequency; label: string }[] = [
   { value: "manual", label: "Only when I ask" },
 ];
 
-type Banner = { kind: "progress"; done: number; total: number } | { kind: "outcome"; outcome: BulkOutcome; suggested: boolean } | { kind: "none_found" } | { kind: "error"; text: string } | { kind: "not_in_plan" } | null;
+type Banner = { kind: "progress"; done: number; total: number } | { kind: "outcome"; outcome: BulkOutcome; suggested: boolean } | { kind: "none_found" } | { kind: "error"; text: string } | { kind: "not_in_plan"; notAdded: string[] } | null;
 
 /**
  * "Add a source": one box. Paste links or account names, one a line; Peakhour works out what each is and shows it before anything is added. The two rarer ways (a list from a
@@ -51,6 +51,19 @@ export function AddSourceBox({ inputRef, onSeeSuggested }: { inputRef: RefObject
   }, [text]);
   const rows = useMemo(() => withEdits(pasted, imported, edits), [pasted, imported, edits]);
   const refresh = () => qc.invalidateQueries({ queryKey: ["trusted-sources"] });
+
+  /** Keep a person's changes only for addresses that are still in the box (pasted or imported): a line that leaves takes its changes with it, so pasting it again starts clean (a "Leave it out" is undone that way). */
+  function keepEditsFor(candidates: Candidate[]) {
+    const keys = new Set(candidates.map((c) => editKey(c.identifier)));
+    setEdits((prev) => {
+      const next = Object.fromEntries(Object.entries(prev).filter(([k]) => keys.has(k)));
+      return Object.keys(next).length === Object.keys(prev).length ? prev : next;
+    });
+  }
+  function changeText(next: string) {
+    setText(next);
+    keepEditsFor([...parseLines(next).candidates, ...imported]);
+  }
   const undecided = rows.filter((c) => c.ambiguous);
 
   function patchEdit(c: Candidate, e: Edit) {
@@ -63,7 +76,7 @@ export function AddSourceBox({ inputRef, onSeeSuggested }: { inputRef: RefObject
     try {
       const outcome = await bulkAdd(inputs, (done, total) => setBanner({ kind: "progress", done, total }));
       void refresh();
-      setBanner(outcome.notInPlan ? { kind: "not_in_plan" } : { kind: "outcome", outcome, suggested });
+      setBanner(outcome.notInPlan ? { kind: "not_in_plan", notAdded: outcome.failed.map((f) => f.input.displayName) } : { kind: "outcome", outcome, suggested });
       return outcome;
     } finally {
       setAdding(false);
@@ -73,6 +86,18 @@ export function AddSourceBox({ inputRef, onSeeSuggested }: { inputRef: RefObject
   async function addAll() {
     if (rows.length === 0 || adding) return;
     const outcome = await run(rows.map(toCreate), false);
+    if (outcome.notInPlan) {
+      // the plan changed part-way: what was added leaves the box, what was NOT added stays in it (and is named in the banner), so nothing the person pasted is lost
+      const left = new Set(outcome.failed.map((f) => editKey(f.input.identifier)));
+      const stays = (c: Candidate) => left.has(editKey(c.identifier));
+      const keptText = text.split("\n").filter((line) => parseLines(line).candidates.some(stays)).join("\n");
+      const keptImported = imported.filter(stays);
+      setText(keptText);
+      setImported(keptImported);
+      keepEditsFor([...parseLines(keptText).candidates, ...keptImported]);
+      setChanging(null);
+      return;
+    }
     // what was added leaves the box; what failed stays in the banner to be tried again
     if (outcome.added + outcome.already > 0) {
       setText("");
@@ -94,7 +119,9 @@ export function AddSourceBox({ inputRef, onSeeSuggested }: { inputRef: RefObject
         setBanner({ kind: "error", text: "No feeds found in that file. Check that it is an .opml export from your news reader." });
         return;
       }
-      setImported(parsed.map((r) => ({ identifier: r.identifier, type: r.type, name: r.displayName, frequency: "daily" as const, fromFile: true })));
+      const next = parsed.map((r) => ({ identifier: r.identifier, type: r.type, name: r.displayName, frequency: "daily" as const, fromFile: true }));
+      setImported(next);
+      keepEditsFor([...parseLines(text).candidates, ...next]);
       setBanner(null);
     } catch (err) {
       setBanner({ kind: "error", text: err instanceof OpmlParseError ? `${err.message}. Nothing was added.` : "Couldn't read that file. Nothing was added." });
@@ -106,7 +133,7 @@ export function AddSourceBox({ inputRef, onSeeSuggested }: { inputRef: RefObject
       <h2 id="add-source-title" className="font-display text-base font-semibold">Add a source</h2>
       <div className="grid gap-1.5">
         <Label htmlFor="add-source-text">Paste links or account names, one on each line</Label>
-        <Textarea id="add-source-text" ref={inputRef} rows={4} value={text} onChange={(e) => setText(e.target.value)} placeholder={"thespicepost.example/feed\n@keralakitchens"} className="font-mono text-sm" disabled={adding} aria-describedby="add-source-hint" />
+        <Textarea id="add-source-text" ref={inputRef} rows={4} value={text} onChange={(e) => changeText(e.target.value)} placeholder={"thespicepost.example/feed\n@keralakitchens"} className="font-mono text-sm" disabled={adding} aria-describedby="add-source-hint" />
         <p id="add-source-hint" className="text-xs text-muted-foreground">
           Websites, news feeds, newsletters, podcasts, X, Instagram and YouTube. Or{" "}
           <Link href="/dashboard/drive" className="underline underline-offset-2">pick a file from Drive</Link>.
@@ -147,7 +174,13 @@ export function AddSourceBox({ inputRef, onSeeSuggested }: { inputRef: RefObject
                   </div>
                   <div className="grid gap-1.5">
                     <span className="text-sm font-medium">What it is</span>
-                    <Segmented label="What it is" value={c.type} onChange={(v) => patchEdit(c, { type: v })} options={KINDS.map((k) => ({ value: k, label: kindWords(k) }))} />
+                    {/* an @name nobody has placed yet shows NO kind chosen, and only the two it can be */}
+                    <Segmented
+                      label="What it is"
+                      value={c.ambiguous ? ("" as SourceType) : c.type}
+                      onChange={(v) => patchEdit(c, { type: v })}
+                      options={(c.ambiguous ? (["x_handle", "instagram_handle"] as SourceType[]) : KINDS).map((k) => ({ value: k, label: kindWords(k) }))}
+                    />
                   </div>
                   <div className="grid gap-1.5">
                     <span className="text-sm font-medium">How often to read it</span>
@@ -210,12 +243,12 @@ function FindFromCompetitor({ disabled, run, setBanner }: { disabled: boolean; r
   /** The first press only opens the confirm; Confirm runs it (it spends Peaks). */
   function ask(e: React.FormEvent) {
     e.preventDefault();
-    if (url.trim() && !finding) setAsking(true);
+    if (url.trim() && !finding && !disabled) setAsking(true);
   }
 
   async function find() {
     const site = url.trim();
-    if (!site || finding) return;
+    if (!site || finding || disabled) return;
     setAsking(false);
     setFinding(true);
     setBanner(null);
@@ -231,7 +264,7 @@ function FindFromCompetitor({ disabled, run, setBanner }: { disabled: boolean; r
       );
       setUrl("");
     } catch (err) {
-      setBanner(err instanceof ApiError && err.status === 402 ? { kind: "not_in_plan" } : { kind: "error", text: `${err instanceof ApiError ? err.message : "Couldn't look at that website."} Nothing was added.` });
+      setBanner(err instanceof ApiError && err.status === 402 ? { kind: "not_in_plan", notAdded: [] } : { kind: "error", text: `${err instanceof ApiError ? err.message : "Couldn't look at that website."} Nothing was added.` });
     } finally {
       setFinding(false);
     }
@@ -265,7 +298,7 @@ function FindFromCompetitor({ disabled, run, setBanner }: { disabled: boolean; r
             </p>
             {price ? null : <p className="text-sm text-muted-foreground">The price is on your Peaks page.</p>}
             <div className="flex gap-2">
-              <Button size="sm" type="button" onClick={() => void find()}>Confirm</Button>
+              <Button size="sm" type="button" disabled={disabled || finding} onClick={() => void find()}>Confirm</Button>
               <Button size="sm" type="button" variant="ghost" onClick={() => setAsking(false)}>Cancel</Button>
             </div>
           </div>
@@ -303,6 +336,7 @@ function BannerView({ banner, onRetry, onSeeSuggested }: { banner: Banner; onRet
     return (
       <p role="alert" className="rounded-md border border-destructive bg-destructive/10 px-3 py-2 text-sm text-destructive-on-tint">
         Adding your own sources is no longer in your subscription. Reload the page to see your options. Anything added before this is kept.
+        {banner.notAdded.length > 0 ? ` Not added: ${banner.notAdded.slice(0, 3).join(", ")}${banner.notAdded.length > 3 ? ` and ${banner.notAdded.length - 3} more` : ""}.` : ""}
       </p>
     );
   }

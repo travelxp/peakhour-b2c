@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
   add: null as string | null,
   rows: [] as unknown[],
   fail: false,
+  hold: null as Promise<void> | null,
   status: 0,
   canEdit: true,
   cost: { state: "priced", peaks: 22, upTo: false } as { state: string; peaks?: number; upTo?: boolean },
@@ -36,6 +37,7 @@ vi.mock("@/components/upgrade/upgrade-button", () => ({ UpgradeButton: () => nul
 vi.mock("@/components/dashboard/action-cost", () => ({ useActionCost: () => h.cost, ActionCost: () => null }));
 vi.mock("./api", () => ({
   listSources: async () => {
+    if (h.hold) await h.hold;
     if (h.fail) throw h.status ? new (await import("@/lib/api")).ApiError("E", "no", h.status) : new Error("down");
     return { rows: h.rows, total: h.rows.length };
   },
@@ -72,6 +74,7 @@ beforeEach(() => {
   h.source = null;
   h.add = null;
   h.fail = false;
+  h.hold = null;
   h.canEdit = true;
   h.cost = { state: "priced", peaks: 22, upTo: false };
   h.recommend.mockClear();
@@ -180,7 +183,7 @@ describe("Plan > Sources", () => {
   });
 
   it("★a turned-down source can be brought back, and shows what the person said", async () => {
-    h.rows = [row("a"), row("r1", { status: "rejected", displayName: "Old blog", rejectionReason: "Not about my trade" })];
+    h.rows = [row("a"), row("r1", { status: "rejected", displayName: "Old blog", rejectionReason: "Not about my trade", rejectedBy: "user", canBringBack: true })];
     await mount();
     await press("Turned down");
     expect(text()).toContain("You said: Not about my trade");
@@ -268,6 +271,70 @@ describe("Plan > Sources", () => {
       { type: "instagram_handle", identifier: "@keralakitchens", displayName: "@keralakitchens", fetchFrequency: "daily" },
     ]);
     expect(text()).toContain("2 added");
+  });
+
+  it("★an undecided @name shows no kind chosen, in the row and in Change, and only X and Instagram to pick", async () => {
+    h.rows = [row("a")];
+    await mount();
+    await paste("@rossbaines");
+    await press("Change @rossbaines");
+    const group = container.querySelector("[role=group][aria-label='What it is']")!;
+    const options = Array.from(group.querySelectorAll("button"));
+    expect(options.map((b) => b.textContent)).toEqual(["X", "Instagram"]);
+    expect(options.every((b) => b.getAttribute("aria-pressed") === "false")).toBe(true);
+    await act(async () => options[1]!.click());
+    expect(container.querySelector("ul[aria-label='Sources ready to add']")!.textContent).toContain("Instagram");
+  });
+
+  it("★Leave it out is undone by pasting the address again (its edits go when its line leaves the box)", async () => {
+    h.rows = [row("a")];
+    await mount();
+    await paste("a.example/feed\nb.example/feed");
+    await press("Change a.example");
+    await press("Leave it out");
+    expect(container.querySelector("ul[aria-label='Sources ready to add']")!.textContent).not.toContain("a.example");
+    await paste("b.example/feed"); // the line is gone from the box
+    await paste("a.example/feed\nb.example/feed"); // and pasted again
+    expect(container.querySelector("ul[aria-label='Sources ready to add']")!.textContent).toContain("a.example");
+  });
+
+  it("★Confirm cannot run Find sources while sources are being added", async () => {
+    let finish!: () => void;
+    h.create.mockImplementationOnce(() => new Promise((r) => (finish = () => r({ _id: "1" }))));
+    h.rows = [row("a")];
+    await mount();
+    const site = container.querySelector("#competitor-site") as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(site), "value")!.set!.call(site, "rival.example");
+      site.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const find = Array.from(container.querySelectorAll("button")).find((b) => b.textContent?.startsWith("Find sources"))!;
+    await act(async () => find.click());
+    expect(button("Confirm")).toBeTruthy();
+    await paste("a.example/feed");
+    await act(async () => {
+      button("Add 1 source· free")!.click();
+    });
+    expect(button("Confirm")!.disabled).toBe(true);
+    await act(async () => button("Confirm")!.click());
+    expect(h.recommend).not.toHaveBeenCalled();
+    await act(async () => finish());
+  });
+
+  it("★a plan change part-way keeps the rows not added in the box and names them in the banner", async () => {
+    const { ApiError } = await import("@/lib/api");
+    h.rows = [row("a")];
+    h.create.mockImplementationOnce(async () => ({ _id: "1" })).mockImplementationOnce(async () => {
+      throw new ApiError("PLAN", "not in plan", 402);
+    });
+    await mount();
+    await paste("a.example/feed\nb.example/feed");
+    await press("Add 2 sources· free");
+    expect(text()).toContain("no longer in your subscription");
+    expect(text()).toContain("Not added: b.example");
+    expect((container.querySelector("#add-source-text") as HTMLTextAreaElement).value).toBe("b.example/feed");
+    expect(container.querySelector("ul[aria-label='Sources ready to add']")!.textContent).toContain("b.example");
+    expect(container.querySelector("ul[aria-label='Sources ready to add']")!.textContent).not.toContain("a.example");
   });
 
   it("choosing X makes it a readable account", async () => {
@@ -363,6 +430,68 @@ describe("Plan > Sources", () => {
     await mount();
     await act(async () => {});
     expect(document.activeElement?.id).toBe("add-source-text");
+  });
+
+  it("★?add=1 puts the cursor in the add box as soon as the box is there, even while the list is still loading", async () => {
+    h.add = "1";
+    let release!: () => void;
+    h.hold = new Promise<void>((r) => (release = r));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={qc}>
+          <Page />
+        </QueryClientProvider>,
+      );
+    });
+    expect(container.querySelector("[data-slot=loading-state]")).not.toBeNull(); // the list has not come back
+    expect(document.activeElement?.id).toBe("add-source-text");
+    h.rows = [row("a")];
+    release();
+    await act(async () => {});
+  });
+
+  it("★the 'read N ago' words keep moving while the page stays open (a clock ticking once a minute)", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-21T10:00:00Z"));
+      h.rows = [row("a", { lastSuccessfulFetchAt: "2026-12-21T09:55:00Z" })];
+      await mount();
+      expect(text()).toContain("read 5 minutes ago");
+      await act(async () => {
+        vi.advanceTimersByTime(3 * 60 * 60_000);
+      });
+      expect(text()).toContain("read 3 hours ago");
+      expect(text()).not.toContain("read 5 minutes ago");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("★a turned-down source offers Bring it back only when the api allows it; a Peakhour takedown says to contact support, and its reason is not 'You said'", async () => {
+    h.rows = [
+      row("a"),
+      row("mine", { status: "rejected", displayName: "Mine", rejectedBy: "user", canBringBack: true, rejectionReason: "Not my trade" }),
+      row("theirs", { status: "rejected", displayName: "Theirs", rejectedBy: "ops", canBringBack: false, rejectionReason: "Compliance" }),
+    ];
+    await mount();
+    await press("Turned down");
+    const mine = container.querySelector("#source-mine")!;
+    const theirs = container.querySelector("#source-theirs")!;
+    expect(mine.textContent).toContain("You said: Not my trade");
+    expect(mine.querySelector("button[aria-label='Bring Mine back']")).not.toBeNull();
+    expect(theirs.textContent).toContain("Peakhour removed it: Compliance");
+    expect(theirs.textContent).not.toContain("You said");
+    expect(theirs.querySelector("button[aria-label='Bring Theirs back']")).toBeNull();
+    expect(theirs.textContent).toContain("Peakhour took this down. Contact support to restore.");
+  });
+
+  it("★a paused source that still carries a Peakhour takedown has no Turn back on", async () => {
+    h.rows = [row("a"), row("p", { status: "inactive", inactiveReason: "user", displayName: "Paused", canBringBack: false })];
+    await mount();
+    await press("Paused");
+    expect(container.querySelector("button[aria-label='Turn Paused back on']")).toBeNull();
+    expect(container.querySelector("#source-p")!.textContent).toContain("Contact support to restore.");
   });
 
   it("★?source= on a stopped source scrolls to it in Needs you and marks it, without leaving In use", async () => {

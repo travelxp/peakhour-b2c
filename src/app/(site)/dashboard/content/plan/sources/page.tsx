@@ -48,7 +48,15 @@ export default function SourcesPage() {
 function Sources() {
   const q = useQuery({ queryKey: ["trusted-sources", { limit: LIST_LIMIT }], queryFn: () => listSources({ limit: LIST_LIMIT }), retry: false, staleTime: 30_000 });
   const rows = useMemo<TrustedSource[]>(() => q.data?.rows ?? [], [q.data]);
-  const now = useMemo(() => new Date(q.dataUpdatedAt || 0), [q.dataUpdatedAt]);
+  // "Read 5 minutes ago" and "stopped 2 days ago" must keep moving while the page stays open: the clock ticks once a minute, and a fresh load reads it again.
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(id);
+  }, []);
+  useEffect(() => {
+    if (q.dataUpdatedAt) setNow(new Date());
+  }, [q.dataUpdatedAt]);
   const abilities = useRoleAbilities();
   const canChange = abilities.canEdit !== false;
 
@@ -66,12 +74,13 @@ function Sources() {
   const params = useSearchParams();
   const wantsAdd = params.get("add") === "1";
   const addDone = useRef(false);
+  // the box is on the page from the first paint (it does not wait for the list), so the cursor goes there as soon as the box is mounted: not when the list finishes loading
   useEffect(() => {
-    if (wantsAdd && !addDone.current && q.isSuccess) {
+    if (wantsAdd && !addDone.current && addRef.current) {
       addDone.current = true;
       focusAdd();
     }
-  }, [wantsAdd, q.isSuccess]);
+  }, [wantsAdd, canChange]);
 
   // ?source=<id> (the emails link here): open the list the source is in, scroll to it and mark it. Once per link.
   const focusId = params.get("source");
