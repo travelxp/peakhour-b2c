@@ -15,7 +15,7 @@ import { PriceButton } from "@/components/console/price-button";
 import { QuoteBlock, useStudioNoPlan, type QuoteBlockState } from "@/components/studio/studio-quote";
 import { RefusalNote } from "@/components/studio/refusal-note";
 import type { PostFormat } from "@/lib/api/creative";
-import type { PreviewCount } from "@/lib/api/creative-studio";
+import type { BriefUse, PreviewCount } from "@/lib/api/creative-studio";
 import { countChoices, LINE_MAX, SCENE_MAX, STUDIO_LANGUAGES, STUDIO_PATHS, type PlanBlock, type StudioRefusal } from "@/lib/studio-flow";
 import { STUDIO_ROUTES } from "@/lib/studio";
 import { STUDIO_COPY } from "@/lib/studio-copy";
@@ -32,7 +32,19 @@ export interface BriefProduct {
   smallPhoto?: boolean;
 }
 
+/** Start from scratch (a picture with no product): where it will be used, and the Drive photo it takes its look from. Absent: neither is offered. */
+export interface BriefScratch {
+  use: BriefUse | null;
+  onUse: (v: BriefUse) => void;
+  reference: { name?: string; url?: string } | null;
+  /** The Drive picker, drawn by the caller (one media picker). */
+  pickReference: (label: string) => React.ReactNode;
+  onClearReference: () => void;
+}
+
 export interface BriefViewProps {
+  /** Start from scratch: shown while the plan is a picture with no product. */
+  scratch?: BriefScratch;
   /** loading: the idea or the plan is still being read. */
   status: "loading" | "ready";
   /** The idea in the link has passed (it is not in today's list). */
@@ -96,6 +108,60 @@ export interface BriefViewProps {
 }
 
 const FORMATS: PostFormat[] = ["feed", "story", "reel"];
+const USES: BriefUse[] = ["drive", "post", "ad"];
+
+/** "Where will you use it?" (one choice, saved with the plan) and "Add a reference" (a Drive photo, optional). */
+function ScratchFields({ uid, s }: { uid: string; s: BriefScratch }) {
+  const C = B.scratch;
+  return (
+    <div className="space-y-4" data-slot="studio-brief-scratch">
+      <fieldset className="space-y-1.5">
+        <legend className="text-sm font-medium">{C.useLabel}</legend>
+        <div role="radiogroup" aria-label={C.useLabel} className="flex flex-wrap gap-2">
+          {USES.map((u) => (
+            <button
+              key={u}
+              type="button"
+              role="radio"
+              aria-checked={s.use === u}
+              onClick={() => s.onUse(u)}
+              className={cn("min-h-11 rounded-full border px-4 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring", s.use === u ? "border-primary bg-primary/10 font-medium" : "bg-background hover:bg-accent")}
+            >
+              {C.use[u]}
+            </button>
+          ))}
+        </div>
+        <p className="text-xs text-muted-foreground" aria-live="polite">
+          {s.use ? C.useHint[s.use] : null}
+        </p>
+      </fieldset>
+      <section aria-labelledby={`${uid}-reference-label`} className="space-y-1.5">
+        <h2 id={`${uid}-reference-label`} className="text-sm font-medium">
+          {C.referenceLabel}
+          <span className="ms-2 text-xs font-normal text-muted-foreground">{C.referenceOptional}</span>
+        </h2>
+        {s.reference ? (
+          <div className="flex items-center gap-3 rounded-lg border bg-card p-2">
+            <span className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-md bg-muted">
+              {s.reference.url ? <MediaImage src={s.reference.url} alt="" width={56} height={56} className="size-full object-cover" /> : <ImageOff aria-hidden="true" className="size-5 text-muted-foreground" />}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-sm">{s.reference.name ?? "Your reference photo"}</span>
+            {s.pickReference(C.referenceChange)}
+            <Button type="button" variant="ghost" size="sm" className="h-11 sm:h-8" onClick={s.onClearReference}>
+              {C.referenceRemove}
+            </Button>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-3">
+            {s.pickReference(C.referenceChoose)}
+            <span className="text-sm text-muted-foreground">{C.referenceNone}</span>
+          </div>
+        )}
+        <p className="text-xs text-muted-foreground">{C.referenceHint}</p>
+      </section>
+    </div>
+  );
+}
 
 function LanguageField({ uid, value, onChange }: { uid: string; value: string; onChange: (v: string) => void }) {
   const known = STUDIO_LANGUAGES.some((l) => l.code === value);
@@ -318,6 +384,9 @@ export function BriefView(p: BriefViewProps) {
           </p>
         </section>
       )}
+
+      {/* 2b. Start from scratch: where it will be used, and a reference photo */}
+      {!words && p.scratch && p.products.length === 0 && <ScratchFields uid={uid} s={p.scratch} />}
 
       {/* 3. Products */}
       <section aria-labelledby={`${uid}-products-label`} className="space-y-2">

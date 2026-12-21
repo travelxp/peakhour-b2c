@@ -59,7 +59,7 @@ export interface PlanIdea {
   channels: string[];
   /** The day the idea is for (ISO), or null. */
   targetDate: string | null;
-  made: { plans: number; keptPreviews: number; hasFinal: boolean };
+  made: { plans: number; keptPreviews: number; hasFinal: boolean; /** The newest plan of this idea that made previews, or null. Absent from an api that predates it. */ latestCreativeId?: string | null };
 }
 
 export interface PlanIdeasResponse {

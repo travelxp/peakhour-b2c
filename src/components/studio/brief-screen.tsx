@@ -12,7 +12,7 @@ import { usePeaksLeft } from "@/components/studio/studio-quote";
 import { BRAND_KIT_QUERY_KEY, getBrandKit } from "@/lib/api/brand-kit";
 import { ApiError } from "@/lib/api";
 import type { PlanIdea, PostFormat, PostIdea } from "@/lib/api/creative";
-import type { BriefBody, BriefPatch, BriefWarning, PreviewCount } from "@/lib/api/creative-studio";
+import type { BriefBody, BriefPatch, BriefUse, BriefWarning, PreviewCount } from "@/lib/api/creative-studio";
 import {
   useCreateBrief,
   useConnectedChannels,
@@ -63,9 +63,13 @@ interface Form {
   noAiPeople: boolean | undefined;
   /** Words only: the platform the words are written for; null while none is chosen. */
   platform: string | null;
+  /** Picture only: where it will be used; null until chosen. */
+  use: BriefUse | null;
+  /** Picture with no product only: the Drive photo it takes its look from. */
+  reference: { mediaId: string; name?: string; url?: string } | null;
 }
 
-const emptyForm = (kind: Form["kind"] = "image"): Form => ({ kind, productIds: [], titles: {}, photos: {}, line: "", scene: "", language: "en", format: "feed", count: 4, noAiPeople: undefined, platform: null });
+const emptyForm = (kind: Form["kind"] = "image"): Form => ({ kind, productIds: [], titles: {}, photos: {}, line: "", scene: "", language: "en", format: "feed", count: 4, noAiPeople: undefined, platform: null, use: null, reference: null });
 
 /**
  * The plan screen (UX spec S3). Where the plan comes from: `?idea=` (an idea of today), `?products=a,b` (a catalog row) or nothing (from
@@ -79,6 +83,7 @@ export function BriefScreen({
   embeddedIdeaId,
   planIdea,
   free,
+  scratchFields,
   pendingAction = null,
   onActionDone,
   onProductsChange,
@@ -87,6 +92,8 @@ export function BriefScreen({
   planIdea?: PlanIdea;
   /** Make's "A product" and "Start from scratch": one blank plan the merchant fills in (products optional); switching between the two keeps it. */
   free?: boolean;
+  /** Make's "Start from scratch": offer "Where will you use it?" and "Add a reference" while the plan has no product. */
+  scratchFields?: boolean;
   /**
    * One thing the page asked of this brief by a real press (never by a restored pick): "openPicker" opens the product picker when the plan has no product,
    * "changeProducts" opens it always, "focusScene" focuses the description box. Done once the plan is on screen, then `onActionDone` clears it.
@@ -176,6 +183,8 @@ export function BriefScreen({
         count: v.brief.count >= 2 && v.brief.count <= 6 ? (v.brief.count as PreviewCount) : 4,
         noAiPeople: undefined,
         platform: v.brief.platform ?? null,
+        use: v.brief.use ?? null,
+        reference: v.brief.referenceMediaId ? { mediaId: v.brief.referenceMediaId } : null,
       });
       setServerNoAi(v.brief.noAiPeople);
       setServerPlatform(v.brief.platform ?? null);
@@ -263,12 +272,17 @@ export function BriefScreen({
     photoMediaIds: words ? [] : photoMediaIdsFor(form.productIds, photoOf),
     count: form.count,
     ...(words && form.platform ? { platform: form.platform } : {}),
+    // Picture only: where it will be used, and (with no product) the photo it takes its look from.
+    ...(!words && form.use ? { use: form.use } : {}),
+    ...(!words && form.reference && form.productIds.length === 0 ? { referenceMediaId: form.reference.mediaId } : {}),
   };
   const snapshot = JSON.stringify(body);
   // The platform goes to a saved plan only when it differs from what the api holds (so an unrelated edit never re-sends it); taking it back to "Not sure yet" is sent as
   // null. A new plan carries it in the body, or leaves it off.
   const scenePatch = words ? {} : { scene: form.scene.trim() };
   const platformPatch = words && form.platform !== serverPlatform ? { platform: form.platform } : {};
+  // A saved plan is told what it holds now: `use` and the reference are taken away with null (a product on the plan takes the reference away, as the api requires).
+  const scratchPatch: Pick<BriefPatch, "use" | "referenceMediaId"> = words ? {} : { use: form.use, referenceMediaId: form.reference && form.productIds.length === 0 ? form.reference.mediaId : null };
   // The platforms the words can be written for: the channels the business has connected.
   const connected = useConnectedChannels(words);
   const platforms = {
@@ -316,7 +330,7 @@ export function BriefScreen({
             const { kind: _kind, platform: _platform, ...rest } = body;
             void _kind;
             void _platform;
-            const r = await patch.mutateAsync({ ...rest, ...scenePatch, ...platformPatch } as BriefPatch);
+            const r = await patch.mutateAsync({ ...rest, ...scenePatch, ...scratchPatch, ...platformPatch } as BriefPatch);
             setWarnings(r.warnings);
             setServerNoAi(r.brief.noAiPeople);
             setServerPlatform(r.brief.platform ?? null);
@@ -368,7 +382,7 @@ export function BriefScreen({
         const { kind: _kind, platform: _platform, ...rest } = body;
         void _kind;
         void _platform;
-        const r = await patch.mutateAsync({ ...rest, ...scenePatch, ...platformPatch } as BriefPatch);
+        const r = await patch.mutateAsync({ ...rest, ...scenePatch, ...scratchPatch, ...platformPatch } as BriefPatch);
         setServerPlatform(r.brief.platform ?? null);
       } else {
         const r = await create.mutateAsync(body);
@@ -507,6 +521,34 @@ export function BriefScreen({
         makeInstead={makeInstead}
         brandNudge={brandEmpty}
         embedded={embedded}
+        scratch={
+          free && scratchFields
+            ? {
+                use: form.use,
+                onUse: (use) => setForm((f) => ({ ...f, use })),
+                reference: form.reference,
+                onClearReference: () => setForm((f) => ({ ...f, reference: null })),
+                pickReference: (label) => (
+                  <DrivePicker
+                    destination={{ kind: "page", use: "photo" }}
+                    tabs={["drive", "upload"]}
+                    requirePublicUrl={false}
+                    addLabel={label}
+                    trigger={
+                      <Button type="button" variant="outline" size="sm" className="h-11 sm:h-8">
+                        <Camera aria-hidden="true" className="size-4" />
+                        {label}
+                      </Button>
+                    }
+                    onSelect={(assets) => {
+                      const a = assets[0];
+                      if (a) setForm((f) => ({ ...f, reference: { mediaId: a.id, name: a.name || undefined, url: a.url || undefined } }));
+                    }}
+                  />
+                ),
+              }
+            : undefined
+        }
         onLine={(line) => setForm((f) => ({ ...f, line }))}
         onScene={(scene) => setForm((f) => ({ ...f, scene }))}
         onLanguage={(language) => setForm((f) => ({ ...f, language }))}

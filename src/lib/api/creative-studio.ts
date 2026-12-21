@@ -45,7 +45,14 @@ export interface StudioBrief {
   count: number;
   /** Words only: the channel the words are written for. Absent: no platform chosen (the writer's default, Facebook and Instagram). */
   platform?: string;
+  /** Picture only: where it will be used (Make, start from scratch). Absent: not said. */
+  use?: BriefUse;
+  /** Picture with no product only: a Drive photo it takes its look from. Absent: none. */
+  referenceMediaId?: string;
 }
+
+/** "Just save to Drive", "A new post", "An ad". */
+export type BriefUse = "drive" | "post" | "ad";
 
 export interface BriefWarning {
   code: "NO_PHOTO" | "SMALL_PHOTO";
@@ -69,10 +76,14 @@ export interface BriefBody {
   count?: PreviewCount;
   /** Words only. Left off when none is chosen. */
   platform?: string;
+  /** Picture only. */
+  use?: BriefUse;
+  /** Picture with no product only. */
+  referenceMediaId?: string;
 }
 
-/** `platform: null` puts the choice back to none chosen. */
-export type BriefPatch = Partial<Omit<BriefBody, "kind" | "platform">> & { platform?: string | null };
+/** `platform: null` puts the choice back to none chosen; `use: null` and `referenceMediaId: null` take theirs away. */
+export type BriefPatch = Partial<Omit<BriefBody, "kind" | "platform" | "use" | "referenceMediaId">> & { platform?: string | null; use?: BriefUse | null; referenceMediaId?: string | null };
 
 export interface CreatedBrief {
   creativeId: string;
@@ -300,6 +311,20 @@ export interface ShortlistItem {
   kind?: "image" | "words";
   /** Words only: where the option went once it was used (null while nowhere). */
   sent?: WordsSent | null;
+  /** The post this preview is for; null = for none yet ("Not for a post yet"). Absent from an api that predates it. */
+  post?: ShortlistPost | null;
+  /** Where the merchant said the picture will be used (Make, start from scratch). */
+  use?: BriefUse | null;
+}
+
+export interface ShortlistPost {
+  title: string;
+  /** Channel keys of the Content Plan idea (empty when no idea holds the post). */
+  channels: string[];
+  /** The idea's day (ISO), or null. */
+  day: string | null;
+  /** A Content Plan idea holds the post. */
+  planned: boolean;
 }
 
 export interface ShortlistResponse {

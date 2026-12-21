@@ -8,6 +8,7 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
 import { StudioSteps } from "@/components/studio/studio-steps";
+import { HeartStepNote } from "@/components/studio/make-heart-step";
 import type { BriefAction } from "@/components/studio/brief-screen";
 import { useIdeaNotNow } from "@/hooks/use-idea-not-now";
 import { useCancelJob, useJobs } from "@/hooks/use-jobs";
@@ -23,6 +24,8 @@ import { channelLabel } from "@/lib/studio-publish";
 import { jobLine, studioJobs, workHref } from "@/lib/studio-strip";
 
 // The brief (and its product picker) loads after the page paints.
+// The previews of the picked idea (step 3) load only once an idea with previews is picked.
+const HeartStepPreviews = dynamic(() => import("@/components/studio/make-heart-step").then((m) => m.HeartStepPreviews), { ssr: false });
 const BriefScreen = dynamic(() => import("@/components/studio/brief-screen").then((m) => m.BriefScreen), { ssr: false });
 
 const M = STUDIO_COPY.make;
@@ -58,6 +61,16 @@ export function ideaTitle(idea: PostIdea): string {
 export function madeForIdea(idea: PostIdea, items: LibraryItem[]): LibraryItem[] {
   const ids = new Set(idea.productIds);
   return items.filter((i) => i.productIds.some((p) => ids.has(p))).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+/**
+ * The line under the idea chips: which idea is picked, where and when it posts, and how many previews are already kept ("3 previews already kept"). Empty parts are left out;
+ * nothing is said about previews that were never made.
+ */
+export function pickedLine(idea: PlanIdea): { text: string; kept: string | null } {
+  const parts = [idea.title, planChannels(idea.channels), ideaDay(idea.targetDate) ? `post on ${ideaDay(idea.targetDate)}` : ""].filter(Boolean);
+  const n = idea.made.keptPreviews;
+  return { text: parts.join(" · "), kept: n > 0 ? `${n} ${n === 1 ? "preview" : "previews"} already kept` : null };
 }
 
 /** A day, as "12 Dec"; empty when the idea has none. */
@@ -227,6 +240,17 @@ function IdeaSourceChips({ source, onPick, products, plan }: { source: "products
   );
 }
 
+
+/** "Picked: Christmas hamper teaser · Instagram · post on 12 Dec · 3 previews already kept. Open in Content Plan". */
+function PickedLine({ idea }: { idea: PlanIdea }) {
+  const l = pickedLine(idea);
+  return (
+    <p className="text-sm text-muted-foreground" data-slot="studio-picked">
+      Picked: <b className="font-medium text-foreground">{l.text}</b>
+      {l.kept ? ` · ${l.kept}` : ""}. <Link href="/dashboard/content/plan" className="underline underline-offset-2">Open in Content Plan</Link>
+    </p>
+  );
+}
 
 /** One radio card of the start choice. */
 const CARD = "flex min-h-11 w-full flex-col items-start gap-0.5 rounded-lg border p-3 text-start outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring";
@@ -466,7 +490,7 @@ export function MakePage() {
   // The free brief (product and scratch) stays mounted, hidden, while an idea is shown, so going back keeps the typed plan and its saved copy.
   const free = start !== null && (
     <div hidden={start === "idea"} data-slot="studio-free-brief">
-      <BriefScreen key="free" free pendingAction={pending} onActionDone={() => setPending(null)} onProductsChange={setProducts} />
+      <BriefScreen key="free" free scratchFields={start === "scratch"} pendingAction={pending} onActionDone={() => setPending(null)} onProductsChange={setProducts} />
     </div>
   );
   let describe: React.ReactNode;
@@ -482,11 +506,14 @@ export function MakePage() {
   } else if (planIdea) {
     describe = (
       <>
+        <PickedLine idea={planIdea} />
         {planIdea.summary && <p className="text-sm text-muted-foreground">“{planIdea.summary}”</p>}
         <BriefScreen key={planIdea.id} planIdea={planIdea} />
       </>
     );
   } else describe = <p className="text-sm text-muted-foreground">{M.start.pickIdea}</p>;
+  // Step 3 shows the previews already made for the picked Content Plan idea (its newest plan with previews); any other start says where hearts happen.
+  const heartCreativeId = planIdea?.made.latestCreativeId ?? null;
   // Step 2 is "on" once something is chosen: scratch, a product in the brief, or an idea picked.
   const chosen = start === "scratch" || (start === "product" && products.length > 0) || (start === "idea" && !!(productIdea || planIdea));
 
@@ -534,7 +561,7 @@ export function MakePage() {
         <h2 id="studio-step-3" className="font-display text-base font-semibold text-muted-foreground">
           {M.heart.title}
         </h2>
-        <p className="text-sm text-muted-foreground">{M.heart.text}</p>
+        {heartCreativeId ? <HeartStepPreviews creativeId={heartCreativeId} /> : <HeartStepNote />}
       </section>
 
       <section aria-labelledby="studio-step-4" className="space-y-2 rounded-lg border border-dashed p-4" data-slot="studio-step-4">

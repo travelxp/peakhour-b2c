@@ -424,3 +424,34 @@ describe("the product picker (S4)", () => {
     expect(pick({ importStopped: "Shopify stopped sharing photos." })).toContain("Shopify stopped sharing photos.");
   });
 });
+
+describe("MAKE3: start from scratch fields", () => {
+  const scratch = (over: Partial<NonNullable<BriefViewProps["scratch"]>> = {}) => ({ use: null, onUse: noop, reference: null, pickReference: (label: string) => <button data-pick>{label}</button>, onClearReference: noop, ...over });
+  it("a picture with no product and the scratch prop offers 'Where will you use it?' (three choices) and 'Add a reference'", () => {
+    const html = render({ products: [], scratch: scratch() });
+    expect(html).toContain("Where will you use it?");
+    for (const t of ["Just save to Drive", "A new post", "An ad"]) expect(html).toContain(t);
+    expect(html).toContain("Add a reference");
+    expect(html).toContain("Choose a photo from Drive");
+    expect(html).toContain("No reference chosen.");
+    expect(html).toContain("Studio keeps the look of the reference, not the label text.");
+  });
+  it("the chosen place is the one radio that is checked, and says what happens", () => {
+    const html = render({ products: [], scratch: scratch({ use: "post" }) });
+    expect(/aria-checked="true"[^>]*>A new post</.test(html)).toBe(true);
+    expect(/aria-checked="false"[^>]*>An ad</.test(html)).toBe(true);
+    expect(html).toContain("kept for a new post");
+  });
+  it("a chosen reference shows its name with Change and Remove; no reference shows neither", () => {
+    const html = render({ products: [], scratch: scratch({ reference: { name: "Rasam bowl.jpg" } }) });
+    expect(html).toContain("Rasam bowl.jpg");
+    expect(html).toContain("Change reference");
+    expect(html).toContain("Remove reference");
+    expect(render({ products: [], scratch: scratch() })).not.toContain("Remove reference");
+  });
+  it("nothing of it with a product on the plan, for words only, or without the scratch prop", () => {
+    expect(render({ scratch: scratch() })).not.toContain("Where will you use it?");
+    expect(render({ products: [], kind: "words", scratch: scratch() })).not.toContain("Where will you use it?");
+    expect(render({ products: [] })).not.toContain("Where will you use it?");
+  });
+});
