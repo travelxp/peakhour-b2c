@@ -9,12 +9,12 @@ export type StudioStep = 1 | 2 | 3 | 4;
 /**
  * The four steps of Studio as one compact strip: Choose what to make, Describe it and make previews, Heart the ones you like, Make the final.
  * The earlier steps are ticked, the current one is marked for screen readers (aria-current="step"), `allDone` ticks all four (a creative that has
- * its final). `words`: a words post has no final, so three steps (the third is choosing the option). It only says where the merchant is; nothing in it is pressed.
+ * its final). `labels` replaces the four names (the creative page names them Brief, Previews, Final, Post and adds a count to each). `words`: a words post has no final, so three steps (the third is choosing the option). It only says where the merchant is; nothing in it is pressed.
  */
-export function StudioSteps({ current, allDone = false, words = false }: { current: StudioStep; allDone?: boolean; words?: boolean }) {
+export function StudioSteps({ current, allDone = false, words = false, labels }: { current: StudioStep; allDone?: boolean; words?: boolean; labels?: readonly string[] }) {
   return (
     <ol aria-label={S.label} data-slot="studio-steps" className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
-      {(words ? S.wordsItems : S.items).map((label, i) => {
+      {(labels ?? (words ? S.wordsItems : S.items)).map((label, i) => {
         const n = i + 1;
         const done = allDone || n < current;
         const isCurrent = !allDone && n === current;
