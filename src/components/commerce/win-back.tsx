@@ -19,7 +19,7 @@ import { CartMessagePreview, CartsList } from "@/components/commerce/carts-list"
 import { CommerceGate } from "@/components/commerce/commerce-states";
 import { StoreRequired } from "@/components/commerce/store-required";
 import { useCartOptions, useSaveWaSettings, useWaOverview } from "@/hooks/use-wa-marketing";
-import { FEES_NOTE, cartHoursOf, delayLabel, feesLine, hourWords, moneyMinor, quietHoursWords, readRateWords, readinessCopy, reminderLabel, winBackPatch, type WaOverview } from "@/lib/wa-marketing";
+import { DEFAULT_CART_HOURS, FEES_NOTE, cartHoursOf, delayLabel, feesLine, hourWords, moneyMinor, quietHoursWords, readRateWords, readinessCopy, reminderLabel, winBackPatch, type WaOverview } from "@/lib/wa-marketing";
 import { rateOf } from "@/lib/commerce-console";
 import { useLocale } from "@/hooks/use-locale";
 
@@ -62,8 +62,8 @@ export function WinBackView({ data }: { data: WaOverview }) {
   const [second, setSecond] = useState(c.secondReminder);
   const [max, setMax] = useState(String(f.max));
   const [days, setDays] = useState(String(f.perDays));
-  const [startHour, setStartHour] = useState(cartHoursOf(c).startHour);
-  const [endHour, setEndHour] = useState(cartHoursOf(c).endHour);
+  // null = no quiet hours set (reminders go out at any hour); nothing about them is sent until the merchant sets some
+  const [hours, setHours] = useState<{ startHour: number; endHour: number } | null>(cartHoursOf(c));
   const [offerId, setOfferId] = useState(c.secondOfferCampaignId ?? "");
   const [problem, setProblem] = useState<string | null>(null);
   const [confirmOff, setConfirmOff] = useState(false);
@@ -72,7 +72,7 @@ export function WinBackView({ data }: { data: WaOverview }) {
   const delays = withCurrent(DELAYS, delay);
 
   function commit() {
-    const built = winBackPatch(data.settings, { enabled, delayMinutes: delay, secondReminder: second, max, perDays: days, startHour, endHour, offerId });
+    const built = winBackPatch(data.settings, { enabled, delayMinutes: delay, secondReminder: second, max, perDays: days, hours, offerId });
     if (!built.ok) return setProblem(built.error);
     setProblem(null);
     save.mutate(built.patch);
@@ -177,25 +177,34 @@ export function WinBackView({ data }: { data: WaOverview }) {
           </div>
           <div className="flex flex-col gap-1">
             <Label htmlFor="wb-quiet-from">Quiet hours</Label>
-            <div className="flex flex-wrap items-center gap-1.5 text-sm">
-              <span>No messages</span>
-              <select id="wb-quiet-from" aria-label="Quiet hours start" className="block h-9 rounded-md border bg-background px-2 text-sm" value={endHour} disabled={save.isPending} onChange={(e) => { touch(); setEndHour(Number(e.target.value)); }}>
-                {withCurrent(STOP_HOURS, endHour).map((h) => (
-                  <option key={h} value={h}>{hourWords(h)}</option>
-                ))}
-              </select>
-              <span aria-hidden>–</span>
-              <select aria-label="Quiet hours end" className="block h-9 rounded-md border bg-background px-2 text-sm" value={startHour} disabled={save.isPending} onChange={(e) => { touch(); setStartHour(Number(e.target.value)); }}>
-                {withCurrent(START_HOURS, startHour).map((h) => (
-                  <option key={h} value={h}>{hourWords(h)}</option>
-                ))}
-              </select>
-            </div>
+            {hours ? (
+              <div className="flex flex-wrap items-center gap-1.5 text-sm">
+                <span>No messages</span>
+                <select id="wb-quiet-from" aria-label="Quiet hours start" className="block h-9 rounded-md border bg-background px-2 text-sm" value={hours.endHour} disabled={save.isPending} onChange={(e) => { touch(); setHours({ ...hours, endHour: Number(e.target.value) }); }}>
+                  {withCurrent(STOP_HOURS, hours.endHour).map((h) => (
+                    <option key={h} value={h}>{hourWords(h)}</option>
+                  ))}
+                </select>
+                <span aria-hidden>–</span>
+                <select aria-label="Quiet hours end" className="block h-9 rounded-md border bg-background px-2 text-sm" value={hours.startHour} disabled={save.isPending} onChange={(e) => { touch(); setHours({ ...hours, startHour: Number(e.target.value) }); }}>
+                  {withCurrent(START_HOURS, hours.startHour).map((h) => (
+                    <option key={h} value={h}>{hourWords(h)}</option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span data-quiet-none>No quiet hours set</span>
+                <Button type="button" variant="outline" size="sm" disabled={save.isPending} onClick={() => { touch(); setHours({ ...DEFAULT_CART_HOURS }); }}>Set quiet hours</Button>
+              </div>
+            )}
             <span className="text-micro text-muted-foreground" data-quiet-note>
-              {options.data && options.data.zone === null ? (
+              {!hours ? (
+                "Reminders go out at any hour. Set quiet hours to hold them until the morning."
+              ) : options.data && options.data.zone === null ? (
                 "Peakhour does not know your store's time zone, so quiet hours cannot be applied and a reminder may go out at any hour. Set it in your store settings."
               ) : (
-                <>{quietHoursWords({ startHour, endHour })}{options.data ? `, ${options.data.zone}` : ""}. A reminder that comes due then goes out when they end.</>
+                <>{quietHoursWords(hours)}{options.data ? `, ${options.data.zone}` : ""}. A reminder that comes due then goes out when they end.</>
               )}
             </span>
           </div>

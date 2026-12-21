@@ -141,7 +141,20 @@ describe("Win back carts", () => {
     const out = render({ isPending: false, isError: false, data: { weeks: [], byReminder: [] } }, d);
     expect(out).toContain("Reminder settings");
     expect(out).toContain("not available from this version");
-    expect(out).toContain("9 pm");
+    expect(out).toContain("No quiet hours set");
+  });
+
+  it("a store with no quiet hours says so and offers to set them; one with hours shows the two selects", () => {
+    const none = overview();
+    none.settings.cartRecovery = { enabled: true, delayMinutes: 60, secondReminder: false, sendWindow: null };
+    const noneOut = render(detail(), none);
+    expect(noneOut).toContain("No quiet hours set");
+    expect(noneOut).toContain("Set quiet hours");
+    expect(noneOut).toContain("Reminders go out at any hour");
+    expect(noneOut).not.toContain('aria-label="Quiet hours start"');
+    const set = render(detail());
+    expect(set).toContain('aria-label="Quiet hours start"');
+    expect(set).not.toContain("No quiet hours set");
   });
 
   it("On since is the date in the store's zone through the locale helper", () => {

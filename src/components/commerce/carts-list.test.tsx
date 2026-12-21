@@ -14,7 +14,7 @@ const { reminderPhrase } = await import("@/lib/wa-marketing");
 
 const row = (over: Record<string, unknown> = {}) => ({
   id: "c1", phone: "+•••••••••210", items: "the Linen shirt and 2 more items", totalMinor: 149900, currency: "INR", leftAt: "2026-12-18T09:00:00.000Z",
-  reminders: [{ step: 1, sentAt: "2026-12-18T10:00:00.000Z", status: "read" }], outcome: "ordered_after_reminder", outcomeLabel: "Ordered after a reminder", reason: null, recoveredAt: null, ...over,
+  reminders: [{ step: 1, sentAt: "2026-12-18T10:00:00.000Z", status: "read", delayMinutes: 60 }], outcome: "ordered_after_reminder", outcomeLabel: "Ordered after a reminder", reason: null, recoveredAt: null, ...over,
 });
 const pages = (...p: CartPage[]) => ({ isPending: false, isError: false, data: { pages: p }, hasNextPage: !!p[p.length - 1]!.nextCursor, fetchNextPage: vi.fn(), isFetchingNextPage: false, isFetchNextPageError: false });
 
@@ -25,7 +25,7 @@ describe("the carts list", () => {
     expect(out).toContain("+•••••••••210");
     expect(out).toContain("the Linen shirt and 2 more items");
     expect(out).toContain("1,499.00");
-    expect(out).toContain("First reminder: read");
+    expect(out).toContain("1 hour: read");
     expect(out).toContain("Ordered · recovered");
     expect(out).toContain("replies STOP");
     expect(out).not.toContain("Show more");

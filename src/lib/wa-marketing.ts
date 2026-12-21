@@ -16,7 +16,7 @@ export interface WaSettings {
     delayMinutes: number;
     secondReminder: boolean;
     /** The hours a cart reminder may go out, store time (default 9 to 21: "no messages 9 pm to 9 am"). */
-    sendWindow?: { startHour: number; endHour: number };
+    sendWindow?: { startHour: number; endHour: number } | null;
     /** The store's own offer carried in the second reminder, or null. */
     secondOfferCampaignId?: string | null;
     /** When reminders were last switched on (ISO), or null. */
@@ -253,9 +253,8 @@ export interface WinBackForm {
   secondReminder: boolean;
   max: string;
   perDays: string;
-  /** The first and last hour a reminder may go out (the quiet hours are the rest of the day). */
-  startHour: number;
-  endHour: number;
+  /** The first and last hour a reminder may go out (the quiet hours are the rest of the day), or null while no quiet hours are set and the merchant has not chosen any (nothing is sent for them). */
+  hours: { startHour: number; endHour: number } | null;
   /** The offer in the second reminder: an offer id, or "" for none. */
   offerId: string;
 }
@@ -264,8 +263,11 @@ export interface WinBackForm {
  * The Win back form as a PATCH body holding ONLY what the merchant changed, or the sentence saying what to fix.
  * Unchanged fields are left out so a field edited meanwhile in another tab or the Shopify app is not overwritten.
  */
-/** The hours a reminder may go out, from settings an older api may not carry (then the default, 9 am to 9 pm). */
-export const cartHoursOf = (c: Pick<WaSettings["cartRecovery"], "sendWindow">): { startHour: number; endHour: number } => ({ startHour: c.sendWindow?.startHour ?? 9, endHour: c.sendWindow?.endHour ?? 21 });
+/** The quiet hours as saved, or null when none were ever set (a store that had reminders on before quiet hours: they go out at any hour) or an older api sent none. */
+export const cartHoursOf = (c: Pick<WaSettings["cartRecovery"], "sendWindow">): { startHour: number; endHour: number } | null => (c.sendWindow && typeof c.sendWindow.startHour === "number" && typeof c.sendWindow.endHour === "number" ? { startHour: c.sendWindow.startHour, endHour: c.sendWindow.endHour } : null);
+
+/** The hours offered when the merchant sets quiet hours for the first time: the drawn "No messages 9 pm – 9 am". */
+export const DEFAULT_CART_HOURS = { startHour: 9, endHour: 21 } as const;
 
 export function winBackPatch(current: WaSettings, form: WinBackForm): { ok: true; patch: Partial<WaSettings> } | { ok: false; error: string } {
   const max = Number(form.max);
@@ -278,8 +280,11 @@ export function winBackPatch(current: WaSettings, form: WinBackForm): { ok: true
   if (form.enabled !== c.enabled) cartRecovery.enabled = form.enabled;
   if (form.delayMinutes !== c.delayMinutes) cartRecovery.delayMinutes = form.delayMinutes;
   if (form.secondReminder !== c.secondReminder) cartRecovery.secondReminder = form.secondReminder;
-  if (form.endHour - form.startHour < 2) return { ok: false, error: "Keep at least 2 hours open for cart reminders. Nothing was changed." };
-  if (form.startHour !== cartHoursOf(c).startHour || form.endHour !== cartHoursOf(c).endHour) cartRecovery.sendWindow = { startHour: form.startHour, endHour: form.endHour };
+  if (form.hours) {
+    if (form.hours.endHour - form.hours.startHour < 2) return { ok: false, error: "Keep at least 2 hours open for cart reminders. Nothing was changed." };
+    const saved = cartHoursOf(c);
+    if (!saved || form.hours.startHour !== saved.startHour || form.hours.endHour !== saved.endHour) cartRecovery.sendWindow = { startHour: form.hours.startHour, endHour: form.hours.endHour };
+  }
   if (form.offerId !== (c.secondOfferCampaignId ?? "")) cartRecovery.secondOfferCampaignId = form.offerId === "" ? null : form.offerId;
   const frequencyCap: Partial<WaSettings["frequencyCap"]> = {};
   if (max !== f.max) frequencyCap.max = max;
@@ -298,6 +303,8 @@ export type CartOutcome = "waiting" | "reminded" | "ordered_after_reminder" | "o
 export interface CartReminder {
   step: 1 | 2;
   sentAt: string;
+  /** The wait this reminder was sent after, in minutes (60 = "1 hour"), or null/absent on a reminder sent before the wait was kept: it is then named by its step. */
+  delayMinutes?: number | null;
   /** sent | delivered | read | failed, or null when the message record has expired. */
   status: string | null;
 }
@@ -394,9 +401,11 @@ export const quietHoursWords = (w: { startHour: number; endHour: number }): stri
 /** The row label of a reminder in "By reminder": by step, never by today's delay setting (reminders in the period went out under the setting of their day). The second always follows 24 hours after the first. */
 export const reminderLabel = (step: 1 | 2): string => (step === 1 ? "First reminder" : "Second reminder, 24 hours after");
 
-/** A reminder already sent, in the Carts list: named by its step, never by today's delay setting (the delay may have changed since it went out). "First reminder: read". */
+/** A reminder already sent, in the Carts list: "1 hour: read" from the wait recorded when it went out, or "First reminder: read" for one sent before that was kept. Never from today's delay setting. */
 export function reminderShort(r: CartReminder): string {
   const state = r.status === "read" ? "read" : r.status === "delivered" ? "delivered" : r.status === "failed" ? "not delivered" : r.status === "queued" ? "sending" : r.status === "skipped" ? "not sent" : "sent";
+  // the delay recorded when it went out ("1 hour: read", as drawn); an older reminder has none, so it is named by its step, never by today's setting
+  if (typeof r.delayMinutes === "number") return `${delayLabel(r.delayMinutes)}: ${state}`;
   return `${r.step === 1 ? "First" : "Second"} reminder: ${state}`;
 }
 

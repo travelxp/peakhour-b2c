@@ -137,7 +137,7 @@ describe("results", () => {
 
 describe("winBackPatch sends only what changed", () => {
   const current: WaSettings = { cartRecovery: { enabled: false, delayMinutes: 60, secondReminder: false, sendWindow: { startHour: 9, endHour: 21 }, secondOfferCampaignId: null, enabledAt: null }, broadcasts: { enabled: true }, frequencyCap: { max: 1, perDays: 3 } };
-  const same = { enabled: false, delayMinutes: 60, secondReminder: false, max: "1", perDays: "3", startHour: 9, endHour: 21, offerId: "" };
+  const same = { enabled: false, delayMinutes: 60, secondReminder: false, max: "1", perDays: "3", hours: { startHour: 9, endHour: 21 }, offerId: "" };
   it("one changed field is one leaf; the rest is left to whoever else edited it", () => {
     expect(winBackPatch(current, { ...same, enabled: true })).toEqual({ ok: true, patch: { cartRecovery: { enabled: true } } });
     expect(winBackPatch(current, { ...same, max: "2", delayMinutes: 120 })).toEqual({ ok: true, patch: { cartRecovery: { delayMinutes: 120 }, frequencyCap: { max: 2 } } });
@@ -151,10 +151,15 @@ describe("winBackPatch sends only what changed", () => {
     expect(winBackPatch(current, { ...same, max: "1.5" })).toMatchObject({ ok: false });
   });
   it("hours and the offer are leaves too; a window under 2 hours is refused", () => {
-    expect(winBackPatch(current, { ...same, endHour: 22 })).toEqual({ ok: true, patch: { cartRecovery: { sendWindow: { startHour: 9, endHour: 22 } } } });
+    expect(winBackPatch(current, { ...same, hours: { startHour: 9, endHour: 22 } })).toEqual({ ok: true, patch: { cartRecovery: { sendWindow: { startHour: 9, endHour: 22 } } } });
     expect(winBackPatch(current, { ...same, offerId: "abc" })).toEqual({ ok: true, patch: { cartRecovery: { secondOfferCampaignId: "abc" } } });
     expect(winBackPatch({ ...current, cartRecovery: { ...current.cartRecovery, secondOfferCampaignId: "abc" } }, same)).toEqual({ ok: true, patch: { cartRecovery: { secondOfferCampaignId: null } } });
-    expect(winBackPatch(current, { ...same, startHour: 12, endHour: 13 })).toMatchObject({ ok: false });
+    expect(winBackPatch(current, { ...same, hours: { startHour: 12, endHour: 13 } })).toMatchObject({ ok: false });
+  });
+  it("a store with no quiet hours sends none until the merchant sets some, then sends them whole", () => {
+    const old = { ...current, cartRecovery: { enabled: false, delayMinutes: 60, secondReminder: false } };
+    expect(winBackPatch(old, { ...same, enabled: true, hours: null })).toEqual({ ok: true, patch: { cartRecovery: { enabled: true } } });
+    expect(winBackPatch(old, { ...same, hours: { startHour: 9, endHour: 21 } })).toEqual({ ok: true, patch: { cartRecovery: { sendWindow: { startHour: 9, endHour: 21 } } } });
   });
   it("never touches the broadcasts switch", () => {
     const r = winBackPatch(current, { ...same, enabled: true });
@@ -202,6 +207,11 @@ describe("cart page words", () => {
     // by step: a delay changed since a reminder went out must not relabel it
     expect(reminderLabel(1)).toBe("First reminder");
     expect(reminderLabel(2)).toBe("Second reminder, 24 hours after");
+    // the wait recorded when it went out wins; one sent before it was kept is named by its step
+    expect(reminderShort({ step: 1, sentAt: "x", status: "read", delayMinutes: 60 })).toBe("1 hour: read");
+    expect(reminderShort({ step: 1, sentAt: "x", status: "read", delayMinutes: 30 })).toBe("30 minutes: read");
+    expect(reminderShort({ step: 2, sentAt: "x", status: "delivered", delayMinutes: 1440 })).toBe("24 hours: delivered");
+    expect(reminderShort({ step: 1, sentAt: "x", status: "read", delayMinutes: null })).toBe("First reminder: read");
     expect(reminderShort({ step: 1, sentAt: "x", status: "read" })).toBe("First reminder: read");
     expect(reminderShort({ step: 2, sentAt: "x", status: "failed" })).toBe("Second reminder: not delivered");
   });
@@ -223,7 +233,8 @@ describe("cart page words", () => {
     expect(whenWord("garbage", now, "Asia/Kolkata")).toBe("soon");
   });
   it("cart hours read from settings an older api sent without them", () => {
-    expect(cartHoursOf({})).toEqual({ startHour: 9, endHour: 21 });
+    expect(cartHoursOf({})).toBeNull();
+    expect(cartHoursOf({ sendWindow: null })).toBeNull();
     expect(cartHoursOf({ sendWindow: { startHour: 10, endHour: 20 } })).toEqual({ startHour: 10, endHour: 20 });
   });
 });
