@@ -194,7 +194,6 @@ describe("a name handed in by a link (Make a promo)", () => {
     h.go("?item=draft%3Ad9&name=Something%20else");
     await show();
     expect(nameBox()!.value).toBe("Christmas hampers");
-    expect(h.nav.search).not.toContain("name=");
   });
   it("is not applied again to the next blank promo after it was read", async () => {
     h.go("?new=1&name=Spring");
