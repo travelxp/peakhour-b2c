@@ -78,7 +78,12 @@ export function CreativeList({ previews, waiting, total, finals, earlier, select
                 <Thumb src={p.thumbUrl} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium">
-                    {p.liked && <span aria-label={P.list.kept}>♥ </span>}
+                    {p.liked && (
+                      <>
+                        <span aria-hidden="true">♥ </span>
+                        <span className="sr-only">{P.list.kept}</span>
+                      </>
+                    )}
                     {open ? previewName(p, n) : p.state === "failed" ? P.list.failedTitle : P.list.makingTitle}
                   </span>
                   <span className="block truncate text-xs text-muted-foreground">{open ? P.list.sub(n, p.productTitle) : p.state === "failed" ? P.list.failed : P.list.making}</span>

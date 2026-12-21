@@ -17,7 +17,7 @@ import { PreviewSkeletonTile } from "@/components/studio/preview-card";
 import { NotForMeDialog } from "@/components/studio/creative-sections";
 import { MakeFinalSheet } from "@/components/studio/make-final";
 import { BatchStartFlow, MakeForSeveralButton } from "@/components/studio/batch-start";
-import { QuoteBlock, usePeaksLeft } from "@/components/studio/studio-quote";
+import { QuoteBlock, usePeaksLeft, type QuoteBlockState } from "@/components/studio/studio-quote";
 import { MediaImage } from "@/components/shared/media-image";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useBatch, useBatchAction, useRecentBatches } from "@/hooks/use-studio-pro";
@@ -45,7 +45,7 @@ import {
   type BatchFilter,
   type GridKey,
 } from "@/lib/studio-batch";
-import { shownPeaks } from "@/lib/studio-peaks";
+import { shownPeaks, shownPeaksUp } from "@/lib/studio-peaks";
 import { MAX_FINALS_PER_PRESS, receiptsOf, studioRefusal } from "@/lib/studio-flow";
 import { STUDIO_ROUTES } from "@/lib/studio";
 import { exportBatchApprovals } from "@/lib/studio-export";
@@ -57,7 +57,10 @@ const B = BATCH_COPY;
 
 const tileName = (p: BatchPreview) => p.productTitle ?? p.headline ?? `Preview ${p.index + 1}`;
 const creativeHref = (creativeId: string) => `${STUDIO_ROUTES.home}/c/${encodeURIComponent(creativeId)}`;
-const dateLabel = (iso: string | undefined) => (iso ? new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" }).format(new Date(iso)) : "");
+const dateLabel = (iso: string | undefined) => {
+  const d = iso ? new Date(iso) : null;
+  return d && !Number.isNaN(d.getTime()) ? new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" }).format(d) : "";
+};
 
 export interface BatchTileProps {
   preview: BatchPreview;
@@ -164,7 +167,7 @@ export interface BatchGridViewProps {
   onSkip: (ids: string[]) => void;
   onMakeFinal: () => void;
   onRetryQuote: () => void;
-  lastBulk: { op: BatchOp; ids: string[] } | null;
+  lastBulk: { op: BatchOp; ids: string[]; likedBefore?: string[] } | null;
   onUndo: () => void;
   /** Some of the last press could not change: they were left as they were; Try again repeats it. */
   partialFail?: { count: number; onRetry: () => void } | null;
@@ -433,7 +436,7 @@ export function BatchGridView(p: BatchGridViewProps) {
             {finalPrice && <span className="opacity-80"> · {finalPrice}</span>}
           </Button>
         </div>
-        {p.final === "on" && approved.length > 0 && (
+        {p.final === "on" && p.canMake && approved.length > 0 && (
           <QuoteBlock
             state={p.finalQuote.state}
             peaks={p.finalQuote.peaks}
@@ -481,9 +484,11 @@ export function FailedProductRow({ creativeId, name, count, canMake }: { creativ
   const qc = useQueryClient();
   // The quote and the press carry the same count (the plan's own), so the receipt that was shown is the one that is honoured.
   const quote = usePressQuote(creativeId, "previews", count, canMake);
+  const left = usePeaksLeft();
   const [started, setStarted] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const peaks = quote.quote?.totalPeaks;
+  const qState: QuoteBlockState = quote.quote ? "quote" : quote.unavailable ? "unavailable" : "loading";
   const retry = () => {
     setError(undefined);
     press.mutate(
@@ -499,28 +504,33 @@ export function FailedProductRow({ creativeId, name, count, canMake }: { creativ
     );
   };
   return (
-    <div role={error ? "alert" : "status"} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm" data-slot="studio-batch-failed-row">
-      <span className="min-w-0">
-        <b>{B.failedRow(name)}</b> {error ?? (started ? B.failedStart : B.failedHelp)}
-      </span>
-      <Button type="button" size="sm" variant="outline" className="h-11 sm:h-8" disabled={!canMake || started || press.isPending || !quote.quote} aria-busy={press.isPending} onClick={retry}>
-        {B.failedTry}
-        {peaks !== undefined && <span className="opacity-80"> · up to {shownPeaks(peaks)} Peaks</span>}
-      </Button>
+    <div role={error ? "alert" : "status"} className="space-y-2 rounded-lg border p-3 text-sm" data-slot="studio-batch-failed-row">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="min-w-0">
+          <b>{B.failedRow(name)}</b> {error ?? (started ? B.failedStart : quote.notReleased ? B.failedSoon : B.failedHelp)}
+        </span>
+        <Button type="button" size="sm" variant="outline" className="h-11 sm:h-8" disabled={!canMake || started || quote.notReleased || press.isPending || !quote.quote} aria-busy={press.isPending} onClick={retry}>
+          {B.failedTry}
+          {peaks !== undefined && <span className="opacity-80"> · up to {shownPeaksUp(peaks)} Peaks</span>}
+        </Button>
+      </div>
+      {canMake && !started && !quote.notReleased && <QuoteBlock state={qState} peaks={quote.quote?.totalPeaks} kind="previews" units={count} left={left} onRetry={() => void quote.refetch()} />}
     </div>
   );
 }
 
 /** "Earlier batches": the business's newest batches, each a link. A failed read says so, never "none yet". */
 function EarlierBatches({ currentId }: { currentId: string }) {
-  const q = useRecentBatches();
+  const [open, setOpen] = useState(false);
+  // Fetched when the details are opened, not on every visit to the page.
+  const q = useRecentBatches(open);
   const E = B.earlier;
   const others = (q.data?.batches ?? []).filter((b) => b.id !== currentId);
   return (
-    <details className="rounded-lg border px-3" data-slot="studio-batch-earlier">
+    <details className="rounded-lg border px-3" data-slot="studio-batch-earlier" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">{E.summary}</summary>
       <div className="pb-3">
-        {q.isPending && !q.data && <Skeleton className="h-10 rounded-md" aria-busy="true" />}
+        {open && q.isPending && !q.data && <Skeleton className="h-10 rounded-md" aria-busy="true" />}
         {q.isError && (
           <p role="alert" className="text-sm">
             {E.error}{" "}
@@ -555,8 +565,8 @@ export function BatchScreen({ id }: { id: string }) {
   const availability = useStudioAvailability();
   const left = usePeaksLeft();
   const [skipIds, setSkipIds] = useState<string[] | null>(null);
-  const [lastBulk, setLastBulk] = useState<{ op: BatchOp; ids: string[] } | null>(null);
-  const [partial, setPartial] = useState<{ op: BatchOp; ids: string[]; count: number; reasons?: string[]; isUndo: boolean } | null>(null);
+  const [lastBulk, setLastBulk] = useState<{ op: BatchOp; ids: string[]; likedBefore?: string[] } | null>(null);
+  const [partial, setPartial] = useState<{ op: BatchOp; ids: string[]; count: number; reasons?: string[]; isUndo: boolean; reapprove?: string[] } | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [offNow, setOffNow] = useState(false);
@@ -612,26 +622,31 @@ export function BatchScreen({ id }: { id: string }) {
     }
   };
 
-  const run = (op: BatchOp, ids: string[], reasons?: string[], isUndo = false) => {
+  const run = (op: BatchOp, ids: string[], reasons?: string[], isUndo = false, reapprove?: string[]) => {
     setPartial(null);
     bulk.mutate(
       { op, previewIds: ids, ...(reasons ? { reasons } : {}) },
       {
         onSuccess: (r) => {
           // Try again repeats only what did not change (the api names them), with the same reasons and the same meaning (an undo stays an undo).
-          if (r.skipped > 0) setPartial({ op, ids: r.unchanged && r.unchanged.length > 0 ? r.unchanged : ids, count: r.skipped, ...(reasons ? { reasons } : {}), isUndo });
+          if (r.skipped > 0) setPartial({ op, ids: r.unchanged && r.unchanged.length > 0 ? r.unchanged : ids, count: r.skipped, ...(reasons ? { reasons } : {}), isUndo, ...(reapprove ? { reapprove } : {}) });
           if (isUndo) {
             setLastBulk(null);
             toast(B.undone);
+            // A preview that was approved before "Not for me" gets its heart back, not just its place.
+            const back = reapprove?.filter((pid) => !r.unchanged?.includes(pid)) ?? [];
+            if (back.length > 0) bulk.mutate({ op: "approve", previewIds: back });
             return;
           }
           // Only the previews this press actually changed can be taken back: one that was already hearted before an approve keeps its heart when the press is undone.
           const changed = ids.filter((pid) => {
+            if (r.unchanged?.includes(pid)) return false;
             const t = batch.previews.find((x) => x.id === pid);
             if (!t) return false;
             return op === "approve" ? !t.liked : op === "clear" ? t.liked : true;
           });
-          setLastBulk(undoOf(op) && changed.length > 0 ? { op, ids: changed } : null);
+          const likedBefore = op === "reject" ? changed.filter((pid) => batch.previews.find((x) => x.id === pid)?.liked) : [];
+          setLastBulk(undoOf(op) && changed.length > 0 ? { op, ids: changed, ...(likedBefore.length > 0 ? { likedBefore } : {}) } : null);
           // A toast is a live region: the answer is heard once it is true, not before.
           toast(op === "reject" ? B.rejectedDone(r.updated) : op === "approve" ? B.approvedDone(r.updated) : B.clearedDone(r.updated));
         },
@@ -652,6 +667,8 @@ export function BatchScreen({ id }: { id: string }) {
     waitingLong: false,
   }));
 
+  // After a reload the page still offers to put the previews set aside back: the api names them.
+  const shownBulk = lastBulk ?? ((batch.skipped?.length ?? 0) > 0 ? { op: "reject" as const, ids: (batch.skipped ?? []).map((x) => x.id) } : null);
   const failed = batch.failed ?? [];
   const retryable = failed.filter((f) => f.canRetry);
   const stuck = failed.filter((f) => !f.canRetry);
@@ -681,15 +698,15 @@ export function BatchScreen({ id }: { id: string }) {
         finalQuote={{ state: quote.quote ? "quote" : quote.unavailable ? "unavailable" : "loading", peaks: quote.quote?.peaks, free: quote.quote?.free }}
         left={left}
         pending={bulk.isPending}
-        lastBulk={lastBulk}
-        partialFail={partial ? { count: partial.count, onRetry: () => run(partial.op, partial.ids, partial.reasons, partial.isUndo) } : null}
+        lastBulk={shownBulk}
+        partialFail={partial ? { count: partial.count, onRetry: () => run(partial.op, partial.ids, partial.reasons, partial.isUndo, partial.reapprove) } : null}
         onAction={(op, ids) => run(op, ids)}
         onSkip={(ids) => setSkipIds(ids)}
         onExport={() => void exportNow()}
         exporting={exporting}
         onUndo={() => {
-          const inverse = lastBulk ? undoOf(lastBulk.op) : null;
-          if (lastBulk && inverse) run(inverse, lastBulk.ids, undefined, true);
+          const inverse = shownBulk ? undoOf(shownBulk.op) : null;
+          if (shownBulk && inverse) run(inverse, shownBulk.ids, undefined, true, shownBulk.likedBefore);
         }}
         onMakeFinal={() => setSheetOpen(true)}
         onRetryQuote={() => void qc.invalidateQueries({ queryKey: ["peaks-quote"] })}

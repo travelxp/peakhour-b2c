@@ -58,6 +58,7 @@ export const BATCH_COPY = {
   tryAgain: "Try again",
   failedTitle: (n: number) => `${n} ${n === 1 ? "product" : "products"} didn't work.`,
   failedHelp: "You weren't charged.",
+  failedSoon: "Trying again is not switched on yet. You weren't charged.",
   failedRow: (name: string) => `${name} didn't work.`,
   failedTry: "Try it again",
   failedStart: "Making it again. You can leave; we tell you when it is ready.",

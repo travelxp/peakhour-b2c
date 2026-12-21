@@ -103,6 +103,10 @@ describe("the creative page's parts (studio-creative)", () => {
     expect(html).toMatch(/disabled[^>]*>Make this final/);
     expect(html).toContain(">Kept");
     expect(html).toContain('aria-pressed="true"');
+    // the list's heart is decoration; the word is for a screen reader
+    const list = renderToStaticMarkup(<CreativeList previews={[preview("a", { liked: true })]} waiting={0} total={1} finals={[]} earlier={[]} selectedId="a" onSelect={() => {}} />);
+    expect(list).toContain('<span aria-hidden="true">♥ </span>');
+    expect(list).toContain('<span class="sr-only">Kept</span>');
     expect(html).toMatch(/<button[^>]*>(?:(?!<\/button>).)*Look closely/);
   });
 

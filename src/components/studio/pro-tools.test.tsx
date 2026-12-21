@@ -121,6 +121,11 @@ describe("the batch grid (S16)", () => {
     expect(html).not.toContain("880");
   });
 
+  it("a viewer is never shown a price block that cannot finish loading", () => {
+    const html = grid(batch([tile("a", { liked: true, state: "shortlisted" })]), { canMake: false });
+    expect(html).not.toContain("Working out what this costs");
+  });
+
   it("a viewer cannot approve: the buttons are off, and the page says what they can do", () => {
     const html = grid(batch([tile("a")]), { canMake: false });
     expect(html).toContain("You can look and download, not approve.");

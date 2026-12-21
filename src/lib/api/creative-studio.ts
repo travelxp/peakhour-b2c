@@ -439,6 +439,8 @@ export interface BatchView {
   createdAt?: string;
   /** The products that did not work, each with the plan that can be tried again. Absent from an api that predates it. */
   failed?: Array<{ creativeId: string; productTitle: string | null; canRetry: boolean; count?: number }>;
+  /** Previews put aside with "Not for me" (their ids), so the page can offer to put them back after a reload. */
+  skipped?: Array<{ id: string; creativeId: string }>;
   creatives: string[];
   previews: BatchPreview[];
 }
@@ -449,6 +451,8 @@ export interface BatchListItem {
   status: BatchView["status"];
   products: number;
   createdAt: string;
+  /** How many of its posts are still in Studio (absent from an api that predates it). */
+  creatives?: number;
 }
 
 /** "restore" takes a "Not for me" back (the preview comes back unhearted). */
@@ -459,7 +463,7 @@ export interface BatchActionResult {
   skipped: number;
   /** The ids this press did not change, so Try again repeats only those. Absent from an api that predates it. */
   unchanged?: string[];
-  shortlistCount: number;
+  shortlistCount?: number;
 }
 
 /** One line of a creative's look history (S17). Versions are per preview: `version` counts that preview's looks. */

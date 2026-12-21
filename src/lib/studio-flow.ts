@@ -1,6 +1,7 @@
 import { ApiError } from "@/lib/api";
 import { NO_PLAN_COPY } from "@/lib/no-plan";
 import { formatPeaks } from "@/lib/pricing";
+import { shownPeaksUp } from "@/lib/studio-peaks";
 import { STUDIO_COPY } from "@/lib/studio-copy";
 import type { KitColor } from "@/lib/api/brand-kit";
 import type {
@@ -77,7 +78,7 @@ export function studioRefusal(error: unknown, what = "That", words = false): Stu
       return {
         code: error.code,
         tone: "error",
-        text: need !== undefined && left !== undefined ? C.creditsShort(formatPeaks(Math.round(need / 5) * 5), formatPeaks(Math.max(0, left))) : error.message,
+        text: need !== undefined && left !== undefined ? C.creditsShort(shownPeaksUp(need), formatPeaks(Math.max(0, left))) : error.message,
         action: "add_peaks",
         ...(need !== undefined ? { need } : {}),
         ...(left !== undefined ? { left } : {}),

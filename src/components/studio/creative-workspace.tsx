@@ -234,6 +234,8 @@ export function CreativeWorkspace({ id }: { id: string }) {
   const [announcement, setAnnouncement] = useState("");
   const [viewerId, setViewerId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [changeNote, setChangeNote] = useState<string | null>(null);
+  const [focusTick, setFocusTick] = useState(0);
   const [finalOpen, setFinalOpen] = useState(false);
   const [finalOff, setFinalOff] = useState(false);
   const [skipId, setSkipId] = useState<string | null>(null);
@@ -264,6 +266,13 @@ export function CreativeWorkspace({ id }: { id: string }) {
     if (fresh.length > 0) setAnnouncement(C.previewReady(landed.indexOf(fresh[fresh.length - 1]!) + 1));
   }, [view]);
 
+  useEffect(() => {
+    if (focusTick === 0) return;
+    const el = document.getElementById("studio-change-preview");
+    el?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    el?.querySelector<HTMLElement>("summary")?.focus();
+  }, [focusTick]);
+
   // A plan with no previews yet belongs on the plan screen.
   useEffect(() => {
     if (phase === "brief") router.replace(planHref(id));
@@ -276,6 +285,17 @@ export function CreativeWorkspace({ id }: { id: string }) {
   const byId = (pid: string | null) => (pid ? view?.previews.find((p) => p.id === pid) : undefined);
   // The open picture: the one chosen in the list, else the first that has come through. Its Make final price is the api's quote for one final.
   const selectedPreview = landed.find((p) => p.id === selectedId) ?? landed[0];
+  // "Change this preview": pick that exact preview (any of the post's, not just the open list), then bring its change panel into view. If it cannot be opened, say so; never open another.
+  const openChange = (pid: string) => {
+    const target = view?.previews.find((p) => p.id === pid);
+    if (!target || !landed.some((p) => p.id === pid)) {
+      setChangeNote(P.change.missing);
+      return;
+    }
+    setChangeNote(null);
+    setSelectedId(pid);
+    setFocusTick((n) => n + 1);
+  };
   const finalQuote = useFinalQuote(1, !!selectedPreview && isActionable(selectedPreview) && canMake && availability.capabilities.final === "on" && !finalOff);
 
   if (status === "loading" || phase === "brief") {
@@ -467,7 +487,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
                   onLook={() => setViewerId(selected.id)}
                 />
                 {isActionable(selected) && canMake && (
-                  <details open className="rounded-lg border px-3" data-slot="studio-change-preview">
+                  <details open id="studio-change-preview" className="scroll-mt-20 rounded-lg border px-3" data-slot="studio-change-preview">
                     <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">{P.change.summary}</summary>
                     <div className="pb-3">
                       <TweakContainer
@@ -492,7 +512,7 @@ export function CreativeWorkspace({ id }: { id: string }) {
             <DroppedLine
               count={view.safetySummary.dropped}
               notes={view.safetySummary.notes}
-              onChangeWording={firstActionable && canMake ? () => setSelectedId(firstActionable.id) : undefined}
+              onChangeWording={firstActionable && canMake ? () => openChange(firstActionable.id) : undefined}
             />
             {phase === "ready" && landed.some(isActionable) && canMake && (
               <section className="space-y-2 rounded-lg border bg-card p-3 sm:p-4" aria-labelledby="studio-more-choices">
@@ -542,13 +562,19 @@ export function CreativeWorkspace({ id }: { id: string }) {
                     if (p) onHeart(p, true);
                     router.push(STUDIO_PATHS.shortlist);
                   }}
-                  onTweakPreview={() => setSelectedId(f.previewId)}
+                  onTweakPreview={() => openChange(f.previewId)}
                 />
               </li>
             ))}
           </ul>
           {summary && <p className="text-sm text-muted-foreground">{summary}</p>}
         </section>
+      )}
+
+      {changeNote && (
+        <p role="alert" className="rounded-lg border p-3 text-sm">
+          {changeNote}
+        </p>
       )}
 
       <BriefSummary view={view} productNames={productNames} editHref={planHref(id)} />

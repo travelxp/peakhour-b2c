@@ -40,7 +40,7 @@ export const CREATIVE_PAGE_COPY = {
     lookClosely: "Look closely",
     promise: "The final looks the same, only sharper. If it doesn't match this preview we don't show it and you pay nothing. Made with AI, with your real product photo placed on top.",
   },
-  change: { summary: "Change this preview · most changes are free" },
+  change: { summary: "Change this preview · most changes are free", missing: "We can't open that preview to change it. It may have been put aside. Nothing was changed." },
   moreChoices: {
     title: "Want more to choose from?",
     help: "You pay only for previews that come through. You can leave this page; we tell you when they are ready.",

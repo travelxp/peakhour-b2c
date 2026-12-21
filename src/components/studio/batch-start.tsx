@@ -273,7 +273,7 @@ export function BatchStartEntry() {
 export function LatestBatchLink() {
   const { proTools } = useStudioPrefs();
   const q = useRecentBatches(proTools);
-  const latest = q.data?.batches[0];
+  const latest = q.data?.batches?.[0];
   if (!proTools || !latest) return null;
   return (
     <Button asChild variant="outline" className="h-11">
