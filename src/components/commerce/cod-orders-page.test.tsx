@@ -5,8 +5,7 @@ import { act } from "react";
 import type { CodOrderRow, CodOrdersPage } from "@/lib/api/commerce-cod-orders";
 
 const h = vi.hoisted(() => ({
-  days: 30,
-  window: "30d" as string,
+  params: new URLSearchParams(),
   askedDays: [] as unknown[],
   access: { known: true, canDecide: true, canAct: true },
   page: {} as { data?: unknown; isPending?: boolean; isError?: boolean; error?: unknown; refetch: () => void },
@@ -22,7 +21,7 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/hooks/use-can-decide-prices", () => ({ useCommerceAccess: () => h.access }));
 vi.mock("@/components/commerce/commerce-states", () => ({ CommerceGate: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock("@/components/commerce/store-required", () => ({ StoreRequired: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
-vi.mock("@/components/console/window-picker", () => ({ useWindow: () => ({ days: h.days, window: h.window, from: "2026-12-01", to: "2026-12-10" }) }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => h.params }));
 vi.mock("@/hooks/use-commerce-cod-orders", () => ({
   useCodOrdersPage: (win: unknown) => { h.askedDays.push(win); return h.page; },
   useCodOnHold: () => h.onHold,
@@ -57,6 +56,7 @@ beforeEach(() => {
   h.tables = { all: { data: pages([row({ id: "o2", label: "#1043", status: { kind: "confirmed", how: "whatsapp" }, actions: { releaseHold: true, cancel: false, sendPayOnlineLink: false } }), row({ id: "o4", label: "#1045", status: { kind: "waiting", worthChecking: null }, actions: { releaseHold: false, cancel: false, sendPayOnlineLink: true } })]), refetch: vi.fn() } };
   h.writes = { data: { state: "on", message: null, rtoCostPerParcel: 90, currency: "INR", askToConfirm: true, holdRisky: true, offerPayOnline: false, payOnlinePct: 10 }, refetch: vi.fn() };
   h.askedDays = [];
+  h.params = new URLSearchParams();
   h.action.mutate = vi.fn();
   h.link.mutate = vi.fn();
   h.save.mutate = vi.fn();
@@ -91,13 +91,14 @@ describe("Commerce > Orders (cash on delivery)", () => {
     expect(container.querySelector('[aria-label="On hold"]')).toBeNull();
   });
 
-  it("Recent is a table (Order, Amount, Placed, Status) and offers only the pay-online link; holds are decided under On hold", () => {
+  it("Recent is a table (Order, Amount, Placed, Status); each row offers the buttons the api flags for it, so nothing held is out of reach", () => {
     show();
     const recent = container.querySelector('[aria-label="Recent cash-on-delivery orders"]')!;
     expect([...recent.querySelectorAll("th")].map((c) => c.textContent)).toEqual(["Order", "Amount", "Placed", "Status"]);
     const names = [...recent.querySelectorAll("button")].map((b) => b.textContent);
     expect(names).toContain("Send pay-online link");
-    expect(names).not.toContain("Release hold");
+    expect(names).toContain("Release hold");
+    // row #1043 carries releaseHold only, so the one Cancel in Recent is not drawn
     expect(names).not.toContain("Cancel order…");
     expect(recent.textContent).toContain("Confirmed");
     expect(recent.textContent).toContain("Waiting for a reply");
@@ -180,17 +181,55 @@ describe("Commerce > Orders (cash on delivery)", () => {
     show();
     expect(container.textContent).toContain("Try again");
   });
-  it("the report's window is the picker's: the page asks the api for those days", () => {
-    h.days = 90;
+  it("no window in the URL asks for the 30-day Commerce window; a preset asks for its days", () => {
+    show();
+    expect(h.askedDays).toContain(30);
+    h.params = new URLSearchParams("window=90d");
     show();
     expect(h.askedDays).toContain(90);
-    h.days = 30;
   });
-  it("a custom window asks the api for the two dates, not a number of days", () => {
-    h.window = "custom";
+  it("a custom window asks the api for the two dates, not a number of days, and the tiles say the dates", () => {
+    h.params = new URLSearchParams("window=custom&from=2026-12-01&to=2026-12-10");
     show();
     expect(h.askedDays).toContainEqual({ from: "2026-12-01", to: "2026-12-10" });
-    h.window = "30d";
+    expect(container.textContent).toContain("2026-12-01 to 2026-12-10");
+    expect(container.textContent).not.toContain("last 30 days");
+  });
+  it("the tile captions say what the api read (report.days), not what was asked", () => {
+    h.page = { data: page({ report: { days: 28, received: 40, allOrders: 100, confirmed: 25, cancelled: { total: 4, afterDecline: 3 }, prepaid: { orders: 6 } } }), refetch: vi.fn() };
+    show();
+    expect(container.textContent).toContain("last 28 days");
+  });
+  it("an older api whose status carries neither new switch: the switches are not drawn, and nothing about them is sent", () => {
+    h.writes = { data: { state: "on", message: null, rtoCostPerParcel: 90, currency: "INR", askToConfirm: true }, refetch: vi.fn() };
+    show();
+    expect(container.querySelector("#cod-ask")).toBeTruthy();
+    expect(container.querySelector("#cod-hold")).toBeNull();
+    expect(container.querySelector("#cod-pay")).toBeNull();
+  });
+  it("after a save the form shows what the api answered (the cost it rounded), and the next press compares with that", () => {
+    show();
+    const input = container.querySelector("#cod-cost") as HTMLInputElement;
+    act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "120.456"); input.dispatchEvent(new Event("input", { bubbles: true })); });
+    act(() => btn("Save")!.click());
+    const opts = h.save.mutate.mock.calls[0]![1] as { onSuccess: (s: unknown) => void };
+    act(() => opts.onSuccess({ state: "on", message: null, rtoCostPerParcel: 120.46, currency: "INR", askToConfirm: true, holdRisky: false, offerPayOnline: true, payOnlinePct: 10 }));
+    expect((container.querySelector("#cod-cost") as HTMLInputElement).value).toBe("120.46");
+    expect(container.querySelector("#cod-hold")!.getAttribute("aria-checked")).toBe("false");
+    expect(container.querySelector("#cod-pay")!.getAttribute("aria-checked")).toBe("true");
+    // nothing differs from what was saved now
+    act(() => btn("Save")!.click());
+    expect(h.save.mutate).toHaveBeenCalledTimes(1);
+  });
+  it("Recent rows: Open in your store whenever there is an address, and the Release hold and Cancel buttons the api flags", () => {
+    h.onHold = { data: { connected: true, rows: [], atLeast: false }, refetch: vi.fn() };
+    h.tables = { all: { data: pages([row({ id: "o9", label: "#1099", adminUrl: "https://admin.example/orders/9", status: { kind: "waiting", worthChecking: null }, actions: { releaseHold: true, cancel: true, sendPayOnlineLink: false } }), row({ id: "o8", label: "#1098", adminUrl: "https://admin.example/orders/8", status: { kind: "shipped" }, actions: { releaseHold: false, cancel: false, sendPayOnlineLink: false } })]), refetch: vi.fn() } };
+    show();
+    const links = [...container.querySelectorAll("a")].map((a) => a.getAttribute("href"));
+    expect(links).toContain("https://admin.example/orders/9");
+    expect(links).toContain("https://admin.example/orders/8");
+    expect(btn("Release hold")).toBeTruthy();
+    expect(btn("Cancel order…")).toBeTruthy();
   });
   it("product names show on a held order and in the recent table", () => {
     h.onHold = { data: { connected: true, rows: [row({ items: "Linen shirt +2 more" })], atLeast: false }, refetch: vi.fn() };
@@ -273,10 +312,10 @@ describe("Commerce > Orders (cash on delivery)", () => {
     expect(h.save.mutate).toHaveBeenCalledWith({ holdRisky: false, offerPayOnline: true }, expect.anything());
   });
 
-  it("an older api that does not send the new switches reads hold-risky as on and pay-online as off", () => {
+  it("an older api that does not send the new switches: they are not drawn (nothing to read, nothing to send)", () => {
     h.writes = { data: { state: "on", message: null, rtoCostPerParcel: null, currency: "INR", askToConfirm: true }, refetch: vi.fn() };
     show();
-    expect(container.querySelector("#cod-hold")!.getAttribute("aria-checked")).toBe("true");
-    expect(container.querySelector("#cod-pay")!.getAttribute("aria-checked")).toBe("false");
+    expect(container.querySelector("#cod-hold")).toBeNull();
+    expect(container.querySelector("#cod-pay")).toBeNull();
   });
 });

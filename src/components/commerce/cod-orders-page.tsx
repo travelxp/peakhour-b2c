@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { createContext, useContext, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,7 +12,7 @@ import { ConfirmAction } from "@/components/console/confirm-action";
 import { EmptyState, ErrorState, LoadingState } from "@/components/console/page-states";
 import { StatusPill } from "@/components/console/status-pill";
 import { Tile, TileGrid } from "@/components/console/tile";
-import { useWindow } from "@/components/console/window-picker";
+import { ordersWindowOf, type OrdersWindow } from "@/lib/orders-window";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CommerceGate } from "@/components/commerce/commerce-states";
 import { StoreRequired } from "@/components/commerce/store-required";
@@ -46,10 +47,10 @@ function StaleNotice({ what, onRetry }: { what: string; onRetry: () => void }) {
 
 function Body() {
   // the report's window is the page's picker (30 days on a Commerce page); the list below it is "recent" and keeps its own
-  const w = useWindow();
-  const days = w.days;
-  const page = useCodOrdersPage(w.window === "custom" ? { from: w.from, to: w.to } : days);
-  if (page.data) return <Loaded data={page.data} days={days} stale={page.isError ? () => void page.refetch() : null} />;
+  const params = useSearchParams();
+  const win = ordersWindowOf(params ?? new URLSearchParams());
+  const page = useCodOrdersPage(win.kind === "range" ? { from: win.from, to: win.to } : win.days);
+  if (page.data) return <Loaded data={page.data} win={win} stale={page.isError ? () => void page.refetch() : null} />;
   if (page.isPending) return <LoadingState shape="tiles" label="Loading your orders" />;
   const refusal = pageRefusal(page.error);
   if (refusal) {
@@ -61,7 +62,7 @@ function Body() {
 /** The pay-online links made this visit, by order. ★HELD HERE, not in the row: a press refreshes the lists and the row may unmount, and the link is shown once and never stored. */
 const LinksContext = createContext<{ links: Record<string, NonNullable<CodWriteAnswer["link"]>>; keep: (id: string, l: NonNullable<CodWriteAnswer["link"]>) => void }>({ links: {}, keep: () => {} });
 
-function Loaded({ data, days, stale }: { data: PageData; days: number; stale: (() => void) | null }) {
+function Loaded({ data, win, stale }: { data: PageData; win: OrdersWindow; stale: (() => void) | null }) {
   const [links, setLinks] = useState<Record<string, NonNullable<CodWriteAnswer["link"]>>>({});
   if (!data.connected) {
     return <EmptyState title="Your store isn't connected" text="Connect a Shopify store to this business to see its cash-on-delivery orders." action={<Button asChild size="sm"><Link href="/dashboard/integrations">Connect a store</Link></Button>} />;
@@ -78,7 +79,7 @@ function Loaded({ data, days, stale }: { data: PageData; days: number; stale: ((
             action={<Button asChild size="sm"><Link href="/dashboard/integrations">Connect WhatsApp</Link></Button>}
           />
         )}
-        <Tiles report={data.report} days={days} />
+        <Tiles report={data.report} win={win} />
         {data.whatsapp?.state !== "not_connected" && <OnHold />}
         {recent && <Recent filter={recent} />}
         <Settings />
@@ -87,9 +88,10 @@ function Loaded({ data, days, stale }: { data: PageData; days: number; stale: ((
   );
 }
 
-function Tiles({ report, days }: { report: PageData["report"]; days: number }) {
+function Tiles({ report, win }: { report: PageData["report"]; win: OrdersWindow }) {
   const na = "Couldn't be read just now";
-  const last = `last ${days} days`;
+  // the caption is what the api READ (`report.days`); a custom range says its dates
+  const last = win.kind === "range" ? `${win.from} to ${win.to}` : `last ${report?.days ?? win.days} days`;
   const share = report ? percentOf(report.received, report.allOrders) : null;
   const confirmedShare = report ? percentOf(report.confirmed, report.received) : null;
   const money = report?.prepaid?.collected;
@@ -191,13 +193,13 @@ function RowActions({ row, show, chat }: { row: CodOrderRow; show: ReadonlyArray
 
   return (
     <>
-      {(hasButtons || chat) && (
+      {(hasButtons || chat || row.adminUrl) && (
         <div className="flex flex-wrap items-center gap-2">
           {canRelease && <Button size="sm" disabled={releaseLocked || busy} title={releaseLocked ? noEditor : undefined} onClick={() => setConfirming("release")}>Release hold</Button>}
           {chat && <Button asChild size="sm" variant="outline"><Link href={chat}>Open chat</Link></Button>}
           {canLink && <Button size="sm" variant="outline" disabled={moneyLocked || busy} title={moneyLocked ? noAdmin : undefined} onClick={() => setConfirming("link")}>Send pay-online link</Button>}
           {canCancel && <Button size="sm" variant="ghost" disabled={moneyLocked || busy} title={moneyLocked ? noAdmin : undefined} onClick={() => setConfirming("cancel")}>Cancel order…</Button>}
-          {hasButtons && row.adminUrl && <Button asChild size="sm" variant="ghost"><a href={row.adminUrl} target="_blank" rel="noreferrer">Open in your store</a></Button>}
+          {row.adminUrl && <Button asChild size="sm" variant="ghost"><a href={row.adminUrl} target="_blank" rel="noreferrer">Open in your store</a></Button>}
         </div>
       )}
       {hasButtons && (moneyLocked || releaseLocked) && <p className="text-micro text-muted-foreground">{releaseLocked ? noEditor : noAdmin}</p>}
@@ -285,7 +287,7 @@ function Recent({ filter }: { filter: NonNullable<ReturnType<typeof recentFilter
                       <TableCell>
                         {r.label}{r.customerName ? <span className="text-muted-foreground"> · {r.customerName}</span> : null}
                         {r.items && <span className="block text-sm text-muted-foreground">{r.items}</span>}
-                        <RowActions row={r} show={["link"]} />
+                        <RowActions row={r} show={["release", "link", "cancel"]} />
                       </TableCell>
                       <TableCell className="text-right tabular-nums">{orderMoney(r.total)}</TableCell>
                       <TableCell>{placedWords(r.placedAt)}</TableCell>
@@ -338,6 +340,10 @@ function SwitchRow({ id, label, text, checked, onChange, disabled }: { id: strin
 export function SettingsForm({ status }: { status: CodWritesStatus }) {
   const access = useCommerceAccess();
   const save = useSaveCodSettings();
+  // what a save answered with: the baseline of the next press until the refreshed status arrives
+  const [saved, setSaved] = useState<{ after: CodWritesStatus; value: CodWritesStatus } | null>(null);
+  // it holds only while the status it was saved against is the one on screen: a refreshed status is the baseline again
+  const base = saved && saved.after === status ? saved.value : status;
   const [ask, setAsk] = useState(status.askToConfirm);
   const [hold, setHold] = useState(status.holdRisky ?? true);
   const [pay, setPay] = useState(status.offerPayOnline ?? false);
@@ -350,13 +356,25 @@ export function SettingsForm({ status }: { status: CodWritesStatus }) {
     if (!parsed.ok) return setProblem(parsed.error);
     // ★ONLY WHAT CHANGED is sent: saving one setting never rewrites the others from a stale copy
     const body: { askToConfirm?: boolean; holdRisky?: boolean; offerPayOnline?: boolean; rtoCostPerParcel?: number | null } = {};
-    if (ask !== status.askToConfirm) body.askToConfirm = ask;
-    if (hold !== (status.holdRisky ?? true)) body.holdRisky = hold;
-    if (pay !== (status.offerPayOnline ?? false)) body.offerPayOnline = pay;
-    if (parsed.value !== status.rtoCostPerParcel) body.rtoCostPerParcel = parsed.value;
+    if (ask !== base.askToConfirm) body.askToConfirm = ask;
+    // a switch the api's status does not carry (an older api) is not drawn and not sent
+    if (base.holdRisky !== undefined && hold !== base.holdRisky) body.holdRisky = hold;
+    if (base.offerPayOnline !== undefined && pay !== base.offerPayOnline) body.offerPayOnline = pay;
+    if (parsed.value !== base.rtoCostPerParcel) body.rtoCostPerParcel = parsed.value;
     if (Object.keys(body).length === 0) return setProblem("Nothing has changed.");
     setProblem(null);
-    save.mutate(body, { onSuccess: () => toast.success("Saved."), onError: (e) => setProblem(e.message || "We couldn't save that. Nothing was changed.") });
+    save.mutate(body, {
+      onSuccess: (fresh) => {
+        toast.success("Saved.");
+        // ★THE FORM SHOWS WHAT WAS SAVED, as the api answered it (it may have rounded the cost): not what was typed
+        if (fresh && typeof fresh.askToConfirm === "boolean") {
+          setSaved({ after: status, value: fresh });
+          setAsk(fresh.askToConfirm);
+          if (fresh.holdRisky !== undefined) setHold(fresh.holdRisky);
+          if (fresh.offerPayOnline !== undefined) setPay(fresh.offerPayOnline);
+          setCost(fresh.rtoCostPerParcel == null ? "" : String(fresh.rtoCostPerParcel));
+        }
+      }, onError: (e) => setProblem(e.message || "We couldn't save that. Nothing was changed.") });
   };
 
   return (
@@ -368,15 +386,19 @@ export function SettingsForm({ status }: { status: CodWritesStatus }) {
       {status.message && <p className="text-sm text-muted-foreground">{status.message}</p>}
       <div className="flex flex-col divide-y">
         <SwitchRow id="cod-ask" label="Confirm cash-on-delivery orders on WhatsApp" text="Sent within minutes of the order. One reminder if there's no reply." checked={ask} onChange={setAsk} disabled={locked} />
-        <SwitchRow id="cod-hold" label="Hold risky orders until confirmed" text="New numbers, earlier non-replies or unusually large carts. Other orders ship unless the shopper cancels." checked={hold} onChange={setHold} disabled={locked} />
-        <SwitchRow
-          id="cod-pay"
-          label="Offer to pay online instead"
-          text={status.payOnlinePct ? `The shopper gets ${status.payOnlinePct}% off if they pay online.` : "The shopper gets a discount if they pay online."}
-          checked={pay}
-          onChange={setPay}
-          disabled={locked}
-        />
+        {status.holdRisky !== undefined && (
+          <SwitchRow id="cod-hold" label="Hold risky orders until confirmed" text="New numbers, earlier non-replies or unusually large carts. Other orders ship unless the shopper cancels." checked={hold} onChange={setHold} disabled={locked} />
+        )}
+        {status.offerPayOnline !== undefined && (
+          <SwitchRow
+            id="cod-pay"
+            label="Offer to pay online instead"
+            text={status.payOnlinePct ? `The shopper gets ${status.payOnlinePct}% off if they pay online.` : status.payOnlinePct === 0 ? "Your Deepest discount leaves no room, so no discount is offered." : "The shopper gets a discount if they pay online."}
+            checked={pay}
+            onChange={setPay}
+            disabled={locked}
+          />
+        )}
       </div>
       <div className="flex max-w-xs flex-col gap-1 pt-2">
         <Label htmlFor="cod-cost">Cost of a returned parcel{status.currency ? ` (${status.currency})` : ""}</Label>

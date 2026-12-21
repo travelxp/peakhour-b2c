@@ -18,7 +18,7 @@ export default function Page() {
       <PageHeader
         title="Orders"
         description="Cash-on-delivery orders Peakhour confirms with the shopper on WhatsApp before you ship. The same orders and settings as the Shopify app."
-        actions={<WhenStore><Suspense fallback={null}><WindowPicker compare={false} /></Suspense></WhenStore>}
+        actions={<WhenStore><Suspense fallback={null}><WindowPicker compare={false} noFuture /></Suspense></WhenStore>}
       />
       <Suspense fallback={null}>
         <CodOrdersPage />
