@@ -21,7 +21,7 @@ const DASH = "app/(site)/dashboard";
 describe("prefetched queries keep their keys", () => {
   it("pins every key array", () => {
     expect({
-      contentHubIntegrations: contentHubIntegrationsQuery.queryKey,
+      contentHubIntegrations: contentHubIntegrationsQuery("org1", "biz1").queryKey,
       contentHubCatalog: contentHubCatalogQuery.queryKey,
       pipelineIdeas: pipelineIdeasQuery.queryKey,
       planIdeas: planIdeasQuery.queryKey,
@@ -43,6 +43,8 @@ describe("prefetched queries keep their keys", () => {
         ],
         "contentHubIntegrations": [
           "content-hub-integrations",
+          "org1",
+          "biz1",
         ],
         "growthHome": [
           "growth-v2",
@@ -91,7 +93,8 @@ describe("prefetched queries keep their keys", () => {
 
 describe("pages read the same objects the prefetch warms", () => {
   const cases: Array<[string, string]> = [
-    ["components/content/create/use-create-session.ts", "useQuery(contentHubIntegrationsQuery)"],
+    ["components/content/create/use-create-session.ts", "useContentHubIntegrations()"],
+    ["hooks/use-content-hub-integrations.ts", "contentHubIntegrationsQuery(org?._id, business?._id)"],
     [`${DASH}/content/plan/page.tsx`, "queryKey: planKeys.ideas"],
     // the Conversations lane: its first-render state is INBOX_FIRST_VIEW (nav-prefetch.ts)
     // (an address with no ?status= opens on DEFAULT_STATUS_FILTER: pinned below, so the warmed view is still the first one)

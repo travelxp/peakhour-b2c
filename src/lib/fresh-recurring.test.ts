@@ -104,3 +104,12 @@ describe("the words", () => {
     expect(FRESH_COPY.intro).toMatch(/If you do not approve it, nothing is posted/);
   });
 });
+
+describe("freshChannelOptions reads the shared connection rule (round 2)", () => {
+  it("a channel the api refuses is not offered, a working one is, Instagram never is", () => {
+    const meta = { provider: "facebook", connected: true, status: "active", account: { extra: { pages: [{ pageId: "p1", instagramAccountId: "ig1" }], instagramAccountId: "ig1" } } };
+    const rows = [meta, { provider: "x", connected: true }, { provider: "linkedin_content", connected: true }] as never;
+    expect(freshChannelOptions(rows, { facebook: { canPublish: true }, instagram: { canPublish: true } }).map((o) => o.value)).toEqual(["linkedin", "x", "facebook"]);
+    expect(freshChannelOptions(rows, { facebook: { canPublish: false, why: "several_logins" }, instagram: { canPublish: true } }).map((o) => o.value)).toEqual(["linkedin", "x"]);
+  });
+});

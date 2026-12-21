@@ -3,7 +3,6 @@
 import { Suspense, useEffect } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Clock, Plus } from "lucide-react";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
 import { ChannelLogo } from "@/components/console/channel-logo";
@@ -13,10 +12,10 @@ import { Button } from "@/components/ui/button";
 import { OAuthConnectResult } from "@/components/integrations/oauth-connect-result";
 import { useTikTokAvailable, useTikTokItems } from "@/hooks/use-tiktok-content";
 import { GAP_NOTE, newPostHref, tiktokFinishHref } from "@/lib/channel-page-view";
-import { channelHealth } from "@/lib/channels-nav";
+import { providerConnection } from "@/lib/channel-connection";
 import { CONNECT_A_CHANNEL, CONTENT_HOME } from "@/lib/content-nav";
 import { reconnectHref } from "@/lib/integrations-connect";
-import { contentHubIntegrationsQuery } from "@/lib/nav-queries";
+import { useContentHubIntegrations } from "@/hooks/use-content-hub-integrations";
 import type { ScheduledItemDto } from "@/lib/scheduler/types";
 import { TIKTOK_PATH, TIKTOK_PROVIDER, isSupersededCopy, isVideoItem, tiktokStatusView, type TikTokStatusView } from "@/lib/tiktok-content-view";
 
@@ -45,8 +44,10 @@ export default function TikTokPage() {
 
 function Body() {
   const avail = useTikTokAvailable();
-  const hub = useQuery(contentHubIntegrationsQuery);
-  const health = hub.data ? channelHealth(hub.data.integrations, TIKTOK_PROVIDER) : null;
+  const hub = useContentHubIntegrations();
+  // The shared connection rule (`lib/channel-connection.ts`), the same one every channel page reads.
+  const state = hub.data ? providerConnection(hub.data, TIKTOK_PROVIDER) : null;
+  const health = state === null ? null : state === "not_connected" ? "none" : state === "needs_reconnect" ? "broken" : "ok";
   return (
     <>
       <Link href={CONTENT_HOME} className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground">

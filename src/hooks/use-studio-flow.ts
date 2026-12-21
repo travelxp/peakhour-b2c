@@ -25,6 +25,7 @@ import { STUDIO_ACTIONS } from "@/lib/api/peaks";
 import { driveAbilities } from "@/lib/drive/files-state";
 import { derivePressQuote, groupProducts, isWorking, paletteFromKit, pollInterval, type PressQuoteState } from "@/lib/studio-flow";
 import { studioConnectedChannels } from "@/lib/studio-publish";
+import type { MetaPublishAnswer } from "@/lib/channel-connection";
 import { useAuth } from "@/providers/auth-provider";
 
 /** Query keys for the creative flow, in one place so a mutation can name the ones it changes. */
@@ -338,8 +339,8 @@ export function useConnectedChannels(enabled = true) {
   const s = useScope();
   return useQuery({
     queryKey: ["content-hub-integrations", s.org, s.business],
-    queryFn: () => api.get<{ integrations: Array<{ provider: string; connected?: boolean; account?: { extra?: Record<string, unknown> } }> }>("/v1/integrations"),
-    select: (r) => studioConnectedChannels(r.integrations),
+    queryFn: () => api.get<{ integrations: Array<{ provider: string; connected?: boolean; account?: { extra?: Record<string, unknown> } }>; metaPublish?: MetaPublishAnswer }>("/v1/integrations"),
+    select: (r) => studioConnectedChannels(r.integrations, r.metaPublish),
     enabled: enabled && s.ready,
     retry: false,
     staleTime: 30_000,

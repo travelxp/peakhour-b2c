@@ -22,9 +22,11 @@ const h = vi.hoisted(() => ({
   repurpose: vi.fn(), quote: vi.fn(), recommend: vi.fn(),
   commitPlan: vi.fn(), commitNow: vi.fn(), sendAllNow: vi.fn(), sendNow: vi.fn(),
   toastError: vi.fn(), toastSuccess: vi.fn(),
-  approve: vi.fn(), xQuote: vi.fn(), identity: vi.fn(), integrations: vi.fn(),
+  approve: vi.fn(), xQuote: vi.fn(), identity: vi.fn(), integrations: vi.fn(), metaPublish: vi.fn(),
+  checkPost: vi.fn(), rewrite: vi.fn(),
 }));
 
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "org-1" }, business: { _id: "biz-1" }, isAuthenticated: true }) }));
 vi.mock("sonner", () => ({ toast: { success: h.toastSuccess, info: vi.fn(), error: h.toastError, warning: vi.fn() } }));
 // the api keeps what was recorded: a read after a record shows it (the page reads the draft again after recording)
 const srv = vi.hoisted(() => ({ states: {} as Record<string, { state: string; itemId: string; reason?: string }>, viewer: false }));
@@ -82,23 +84,28 @@ vi.mock("@/lib/api/content-create", () => ({
 }));
 vi.mock("@/lib/api/repurpose", () => ({ repurpose: h.repurpose, repurposeQuote: h.quote, recommendPlatforms: h.recommend }));
 vi.mock("@/lib/api/x", () => ({ xApi: { quote: h.xQuote } }));
-vi.mock("@/lib/api/content", () => ({ createDraft: vi.fn() }));
+vi.mock("@/lib/api/content", () => ({ createDraft: vi.fn(), checkPost: h.checkPost, rewriteContent: h.rewrite }));
+vi.mock("@/components/dashboard/action-cost", () => ({ useActionCost: () => ({ state: "priced", peaks: 25, upTo: false }) }));
 vi.mock("@/lib/scheduler/client", () => ({ scheduler: { commitPlan: h.commitPlan } }));
 vi.mock("@/lib/scheduler/publish-now", async (orig) => ({ ...(await orig<typeof import("@/lib/scheduler/publish-now")>()), commitNow: h.commitNow, sendAllNow: h.sendAllNow, sendNow: h.sendNow, refreshQueued: h.refresh }));
 vi.mock("@/components/scheduler/use-best-times", () => ({ useBestTimes: () => ({}) }));
 vi.mock("@/components/composer", () => ({ DrivePicker: () => null }));
 vi.mock("@/app/(site)/dashboard/content/linkedin/_components/composer-identity", () => ({ useLinkedInIdentity: () => h.identity() }));
 vi.mock("@/lib/nav-queries", () => ({
-  contentHubIntegrationsQuery: {
+  contentHubIntegrationsQuery: () => ({
     queryKey: ["content-hub-integrations"],
-    queryFn: async () => ({
-      integrations: [
+    queryFn: async () => {
+      const given = h.integrations() as unknown;
+      // `{ only: [...] }` replaces the whole list; an array is added to the usual two connected channels
+      const list = given && !Array.isArray(given) ? (given as { only: unknown[] }).only : [
         { provider: "x", connected: true },
         { provider: "facebook_pages", connected: true, account: { extra: { pages: [{ pageId: "p1", pageName: "Acme Page" }] } } },
-        ...(h.integrations() ?? []),
-      ],
-    }),
-  },
+        ...((given as unknown[] | undefined) ?? []),
+      ];
+      const meta = h.metaPublish();
+      return { integrations: list, ...(meta ? { metaPublish: meta } : {}) };
+    },
+  }),
 }));
 
 const { CreateWorkspace } = await import("./create-workspace");
@@ -175,6 +182,8 @@ beforeEach(() => {
   h.xQuote.mockResolvedValue({ total: 12 });
   h.identity.mockReturnValue({ data: undefined, isError: false, refetch: vi.fn() });
   h.integrations.mockReturnValue([]);
+  h.metaPublish.mockReset().mockReturnValue(undefined);
+  h.checkPost.mockResolvedValue({ platform: "facebook", score: 60, band: "fair", parts: [{ key: "hook", label: "Hook", score: 60, band: "fair", reasons: [{ ok: false, text: "Put a number first." }] }], suggestions: ["Put a number first."], chars: 40, maxChars: 3000 });
   window.sessionStorage.clear();
   h.recommend.mockResolvedValue({ recommendations: [] });
   h.quote.mockImplementation(async (channels: string[]) => quoteFor(channels));
@@ -936,5 +945,83 @@ describe("?channel= from a channel page", () => {
     root = createRoot(host);
     await mount(null, "tiktok");
     expect(tab(/\(original\)/)?.textContent).toContain("Facebook (original)");
+  });
+});
+
+describe("★connection status on Create is the same answer every page gives (team report 2026-12-21)", () => {
+  // One Meta login carries Facebook Pages and Instagram. Create showed both "Not added" while Connected accounts showed both connected: "Not added" was a word about
+  // the POST (no version for that channel yet), read as a word about the connection.
+  const META = { provider: "facebook", connected: true, status: "active", account: { extra: { pages: [{ pageId: "p1", pageName: "Table Story", instagramAccountId: "ig1", instagramUsername: "tablestory" }] } } };
+
+  it("Instagram and Facebook connected through one Meta login are connected channels with no version yet: said as that, never 'Not added'", async () => {
+    h.integrations.mockReturnValue([META]);
+    await mount();
+    const card = host.querySelector('aside[aria-label="Where and when"]');
+    const text = card?.textContent ?? "";
+    expect(text).not.toContain("Not added");
+    expect(text).toContain("Connected, not in this post");
+    // Instagram is the first connected channel, so the post starts on it; Facebook is connected and not in this post yet
+    expect(tab(/\(original\)/)?.textContent).toContain("Instagram (original)");
+    expect(card?.querySelector('button[aria-label="Add Facebook"]')).toBeTruthy();
+  });
+
+  it("a channel that cannot be posted to is listed apart, in the connection's own words, with the way to fix it", async () => {
+    h.integrations.mockReturnValue([META, { provider: "threads", connected: false, status: "needs_reauth" }]);
+    await mount();
+    const text = host.querySelector('aside[aria-label="Where and when"]')?.textContent ?? "";
+    expect(text).toContain("Cannot post here yet");
+    expect(text).toContain("Needs reconnecting");
+    expect(text).toContain("Not connected");
+    expect([...document.querySelectorAll("a")].some((a) => /Open Connected accounts/.test(a.textContent ?? ""))).toBe(true);
+  });
+});
+
+describe("★a channel that is connected but cannot post yet is a thing to fix, not 'Connect a channel' (round 2)", () => {
+  it("every channel in a fixable state: Create says what to fix, in the connection's words, and links to Connected accounts", async () => {
+    h.integrations.mockReturnValue({ only: [{ provider: "facebook", connected: true, status: "active", account: { extra: { pages: [{ pageId: "pa" }, { pageId: "pb", instagramAccountId: "igb" }] } } }] });
+    h.metaPublish.mockReturnValue({ facebook: { canPublish: false, why: "no_page_chosen" }, instagram: { canPublish: false, why: "no_page_chosen" } });
+    await mount();
+    const text = host.textContent ?? "";
+    expect(text).toContain("Finish setting up a channel to post");
+    expect(text).toContain("Choose a Page");
+    expect(text).not.toContain("Connect a channel to post");
+    expect([...document.querySelectorAll("a")].some((a) => /Open Connected accounts/.test(a.textContent ?? ""))).toBe(true);
+  });
+
+  it("nothing connected at all is still 'Connect a channel to post'", async () => {
+    h.integrations.mockReturnValue({ only: [] });
+    await mount();
+    expect(host.textContent).toContain("Connect a channel to post");
+  });
+});
+
+describe("★the post check is back on Create (team report 2026-12-21)", () => {
+  it("every version has its own check under its box; a rewrite replaces that version's words with an Undo, after asking with the price", async () => {
+    await mount();
+    const card = () => host.querySelector('section[aria-label$="post check"]');
+    expect(card()?.textContent).toContain("60");
+    expect(card()?.textContent).toContain("Put a number first.");
+    expect(h.checkPost).toHaveBeenCalledWith({ platform: "facebook", text: TEXT });
+    // asks first: the price is on the box and nothing has run
+    await click(button(/^Shorten$/));
+    expect(document.body.textContent).toContain("Costs 25 Peaks");
+    expect(h.rewrite).not.toHaveBeenCalled();
+    h.rewrite.mockResolvedValue({ text: "Fresh bread is out.", insert: false });
+    await click(all("button").filter((b) => b.textContent === "Shorten").pop());
+    expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your post"]')?.value).toBe("Fresh bread is out.");
+    await click(button(/^Undo$/));
+    expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your post"]')?.value).toBe(TEXT);
+  });
+
+  it("Schedule, Post and Save draft wait while a rewrite runs, and come back when it ends (words that land after a send would never have gone out)", async () => {
+    await mount();
+    let resolve!: (v: { text: string; insert: boolean }) => void;
+    h.rewrite.mockReturnValue(new Promise((r) => { resolve = r; }));
+    await click(button(/^Shorten$/));
+    await click(all("button").filter((b) => b.textContent === "Shorten").pop());
+    for (const re of [/^Save draft$/, /^Schedule/, /^Publish now$/]) expect((button(re) as HTMLButtonElement).disabled, String(re)).toBe(true);
+    await act(async () => { resolve({ text: "Fresh bread is out.", insert: false }); });
+    await settle();
+    for (const re of [/^Save draft$/, /^Schedule/, /^Publish now$/]) expect((button(re) as HTMLButtonElement).disabled, String(re)).toBe(false);
   });
 });

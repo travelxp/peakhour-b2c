@@ -46,6 +46,10 @@ export interface WaTemplate {
 
 export interface Preview {
   audienceSize: number;
+  /** Shoppers in this group who said no to offers and are left out. An older api does not send it: the page then says nothing about it rather than "0". */
+  leftOut?: number | null;
+  /** The group was refused for its size (the api's flag; never read from the wording of `problems`). */
+  tooLarge?: boolean;
   estimate: { currency: string; perMessageMinor: number; totalMinor: number } | null;
   estimateLine: string;
   message: string;
@@ -85,12 +89,30 @@ export interface Broadcast {
 }
 
 export const AUDIENCE_OPTIONS: ReadonlyArray<{ kind: AudienceKind; label: string; help: string }> = [
-  { kind: "all_opted_in", label: "All opted in", help: "Every shopper who has messaged your store on WhatsApp and agreed to receive offers." },
-  { kind: "purchased_recent", label: "Bought in last N days", help: "Opted-in shoppers with a paid order in the last number of days you choose." },
+  { kind: "all_opted_in", label: "Everyone who agreed", help: "Every shopper who has messaged your store on WhatsApp and agreed to receive offers." },
+  { kind: "purchased_recent", label: "Bought in the last N days", help: "Opted-in shoppers with a paid order in the last number of days you choose." },
   { kind: "bought_product", label: "Bought a product", help: "Opted-in shoppers with a paid order that included the product you choose." },
-  { kind: "cod_buyers", label: "Ordered cash on delivery", help: "Opted-in shoppers with a cash on delivery order that was not cancelled." },
+  { kind: "cod_buyers", label: "Paid cash on delivery", help: "Opted-in shoppers with a cash on delivery order that was not cancelled." },
   { kind: "never_purchased", label: "Never bought", help: "Opted-in shoppers with no order at all." },
 ];
+
+/** The chip's words: the days the merchant chose replace N ("Bought in the last 180 days"). */
+export function audienceChipLabel(o: { kind: AudienceKind; label: string }, chosen: number | string): string {
+  const n = String(chosen).trim();
+  const days = /^\d+$/.test(n) ? Number(n) : NaN;
+  return o.kind === "purchased_recent" && days >= 1 && days <= 365 ? `Bought in the last ${days} days` : o.label;
+}
+
+/** The left-out line for a preview: nothing when the group was refused for its size (the figure would describe a group that is not being sent to). */
+export function previewLeftOutLine(p: Pick<Preview, "leftOut" | "tooLarge">): string {
+  return p.tooLarge ? "" : leftOutLine(p.leftOut);
+}
+
+/** "86 shoppers who said no to offers are left out." Nothing when the api did not say (an older api), never a made-up 0. */
+export function leftOutLine(n: number | null | undefined): string {
+  if (typeof n !== "number" || n <= 0) return "";
+  return `${n} ${n === 1 ? "shopper who said no to offers is" : "shoppers who said no to offers are"} left out.`;
+}
 
 /** Under the audience chips: who is in every group, whichever chip is chosen. */
 export const AUDIENCE_CONSENT_LINE = "Only shoppers who agreed to hear about offers on WhatsApp are included. Anyone who replies STOP is left out.";
@@ -113,13 +135,13 @@ export function countOrDash(n: number | null | undefined, format: (n: number) =>
 export function audienceSentence(a: Audience, productTitle?: string): string {
   switch (a.kind) {
     case "all_opted_in":
-      return "All opted in";
+      return "Everyone who agreed";
     case "purchased_recent":
-      return `Bought in last ${a.days ?? 0} days`;
+      return `Bought in the last ${a.days ?? 0} days`;
     case "bought_product":
       return `Bought ${productTitle ?? "a product you chose"}`;
     case "cod_buyers":
-      return "Ordered cash on delivery";
+      return "Paid cash on delivery";
     case "never_purchased":
       return "Never bought";
   }
