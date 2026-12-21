@@ -26,6 +26,7 @@ import {
   validOwnCode,
   WHY_CODE_OFF_STAGE,
   type OfferCode,
+  type OfferCodes,
   type RunningOffer,
 } from "@/lib/api/commerce-offers";
 
@@ -138,6 +139,7 @@ function OfferCard({ offer, canDecide, codeWriting, timezone }: { offer: Running
         </div>
       )}
       {adding && isCode && <AddCode offer={offer} onDone={() => setAdding(false)} />}
+      {!over && isCode && canDecide && codeWriting === "on" && !adding && offer.codes.suggestion && <QuickAddCode offer={offer} suggestion={offer.codes.suggestion} />}
 
       <ConfirmAction
         open={confirmStop}
@@ -280,6 +282,51 @@ function AddCode({ offer, onDone }: { offer: RunningOffer; onDone: () => void })
         onOpenChange={setConfirming}
         title="Add this code?"
         what={`${cleanCode || "A new code"} for ${place} is added to ${offer.title}. Shoppers who use it get the offer's discount.`}
+        where={where}
+        stops="It ends with the offer, or when you stop the offer."
+        cost="No Peaks are used"
+        confirmLabel="Add code"
+        onConfirm={go}
+        pending={add.isPending}
+      />
+    </div>
+  );
+}
+
+/** The one-press add: the next place with no code, its plain code and the most orders it could take, from the room left in the offer's spend limit. Free; it asks first. */
+function QuickAddCode({ offer, suggestion }: { offer: RunningOffer; suggestion: NonNullable<OfferCodes["suggestion"]> }) {
+  const add = useAddOfferCode();
+  const store = useActiveStore();
+  const money = useCommerceMoney();
+  const [confirming, setConfirming] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const place = channelLabel(suggestion.channel);
+  const room = offer.spendLimitMinor !== null && offer.currency ? ` from the room left in this offer's ${money(offer.spendLimitMinor, offer.currency)}` : "";
+  const where = store.store?.shopDomain ? `On ${store.store.shopDomain}` : "On your store";
+
+  const go = () => {
+    setError(null);
+    add.mutate(
+      { campaignId: offer.campaignId, channel: suggestion.channel },
+      { onSuccess: (answer) => toast.success(addCodeMessage(answer)), onError: (e) => setError(offerActionFailure(e, "add")) },
+    );
+  };
+
+  return (
+    <div data-slot="quick-add-code" className="flex flex-col gap-1.5 border-t pt-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="flex min-w-0 flex-col gap-0.5 text-sm">
+          <b>Add a code for {place}</b>
+          <span className="text-micro text-muted-foreground">{suggestion.code} · up to {suggestion.upToOrders} {suggestion.upToOrders === 1 ? "order" : "orders"}{room}</span>
+        </span>
+        <PriceButton size="sm" price={0} disabled={add.isPending} aria-label={`Add code for ${place}`} onClick={() => setConfirming(true)}>{add.isPending ? "Adding…" : "Add code"}</PriceButton>
+      </div>
+      {error && <p role="alert" className="text-sm text-destructive-on-tint">{error}</p>}
+      <ConfirmAction
+        open={confirming}
+        onOpenChange={setConfirming}
+        title={`Add a code for ${place}?`}
+        what={`${suggestion.code} for ${place} is added to ${offer.title}. Shoppers who use it get the offer's discount.`}
         where={where}
         stops="It ends with the offer, or when you stop the offer."
         cost="No Peaks are used"
