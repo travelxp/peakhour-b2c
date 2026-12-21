@@ -59,7 +59,19 @@ export function useKbEntries(filter: EntryFilter) {
   });
 }
 
-function useRefresh() {
+/** GET /v1/kb/entries/:id: one entry by id (a policy's active words are read this way, never from the list's first page). Not asked while `id` is null. */
+export function useKbEntry(id: string | null) {
+  const { isAuthenticated, org, business } = useAuth();
+  return useQuery<{ entry: KbEntry }>({
+    queryKey: [ENTRIES_KEY, "one", org?._id ?? null, business?._id ?? null, id],
+    queryFn: () => api.get(`/v1/kb/entries/${id}`),
+    enabled: isAuthenticated && !!org?._id && !!id,
+    retry: false,
+  });
+}
+
+/** Everything a knowledge change makes stale: entries, requests, suggestions, findings, Insights and the Shopper assistant's Left to confirm list. Every knowledge mutation (and the chat ones) refreshes this. */
+export function useRefreshKnowledge() {
   const qc = useQueryClient();
   return () => {
     void qc.invalidateQueries({ queryKey: [ENTRIES_KEY] });
@@ -69,11 +81,13 @@ function useRefresh() {
     void qc.invalidateQueries({ queryKey: [FINDINGS_KEY] });
     // an answered question changes what Insights says is still open
     void qc.invalidateQueries({ queryKey: [INSIGHTS_KEY] });
+    // the Shopper assistant's "Left to confirm" list is made of the chats behind these requests
+    void qc.invalidateQueries({ queryKey: ["commerce-console", "left-to-confirm"] });
   };
 }
 
 export function useCreateKbEntry() {
-  const refresh = useRefresh();
+  const refresh = useRefreshKnowledge();
   return useMutation({
     mutationFn: (p: KbPayload) => api.post<{ entry: KbEntry }>("/v1/kb/entries", p),
     onSuccess: refresh,
@@ -81,7 +95,7 @@ export function useCreateKbEntry() {
 }
 
 export function useUpdateKbEntry() {
-  const refresh = useRefresh();
+  const refresh = useRefreshKnowledge();
   return useMutation({
     mutationFn: ({ id, payload }: { id: string; payload: KbPayload }) => api.patch<{ entry: KbEntry }>(`/v1/kb/entries/${id}`, payload),
     onSuccess: refresh,
@@ -89,7 +103,7 @@ export function useUpdateKbEntry() {
 }
 
 export function useKbEntryAction() {
-  const refresh = useRefresh();
+  const refresh = useRefreshKnowledge();
   return useMutation({
     mutationFn: ({ id, action }: { id: string; action: "archive" | "restore" | "take-over" }) => api.post<{ entry: KbEntry }>(`/v1/kb/entries/${id}/${action}`),
     onSuccess: refresh,
@@ -97,7 +111,7 @@ export function useKbEntryAction() {
 }
 
 export function useAnswerKbRequest() {
-  const refresh = useRefresh();
+  const refresh = useRefreshKnowledge();
   return useMutation({
     mutationFn: ({ id, content }: { id: string; content: string }) => api.post<{ entry: KbEntry; request: KbRequest }>(`/v1/kb/requests/${id}/answer`, { content }),
     onSuccess: refresh,
@@ -105,7 +119,7 @@ export function useAnswerKbRequest() {
 }
 
 export function useDismissKbRequest() {
-  const refresh = useRefresh();
+  const refresh = useRefreshKnowledge();
   return useMutation({
     mutationFn: (id: string) => api.post<{ request: KbRequest }>(`/v1/kb/requests/${id}/dismiss`),
     onSuccess: refresh,
@@ -114,7 +128,7 @@ export function useDismissKbRequest() {
 
 /** The edited words are sent as they are; the api refuses (409/400, with its own sentence) while a [placeholder] remains or the entry limit is reached. */
 export function useApproveSuggestion() {
-  const refresh = useRefresh();
+  const refresh = useRefreshKnowledge();
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, title, content }: { id: string; title: string; content: string }) =>
@@ -130,7 +144,7 @@ export function useApproveSuggestion() {
 }
 
 export function useDismissSuggestion() {
-  const refresh = useRefresh();
+  const refresh = useRefreshKnowledge();
   return useMutation({
     mutationFn: (id: string) => api.post<{ dismissed: number }>(`/v1/kb/suggestions/${id}/dismiss`),
     onSuccess: refresh,
@@ -139,7 +153,7 @@ export function useDismissSuggestion() {
 
 /** Save the edited words on the suggestion without approving it (the entry update). */
 export function useSaveSuggestion() {
-  const refresh = useRefresh();
+  const refresh = useRefreshKnowledge();
   return useMutation({
     mutationFn: ({ id, title, content }: { id: string; title: string; content: string }) => api.patch<{ entry: KbEntry }>(`/v1/kb/entries/${id}`, { title, content }),
     onSuccess: refresh,
@@ -168,7 +182,7 @@ export function useKbFindings(state: "open" | "dismissed") {
 }
 
 export function useFindingAction() {
-  const refresh = useRefresh();
+  const refresh = useRefreshKnowledge();
   return useMutation({
     mutationFn: ({ id, action }: { id: string; action: "dismiss" | "reopen" }) => api.post<{ finding: { id: string; state: string } }>(`/v1/kb/findings/${id}/${action}`),
     onSuccess: refresh,
@@ -276,7 +290,7 @@ export function usePolicyFindings(type: PolicyType, markets: readonly string[], 
 
 /** Approve the written draft (the existing suggestions route). Also refreshes the policy rows: a generated approval makes its policy row live. */
 export function useApprovePolicyDraft() {
-  const refresh = useRefresh();
+  const refresh = useRefreshKnowledge();
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, title, content }: { id: string; title: string; content: string }) => api.post<ApproveResponse>(`/v1/kb/suggestions/${id}/approve`, { title, content }),
@@ -303,7 +317,7 @@ export function useUploadPrice() {
 
 /** POST /v1/kb/upload: one Drive file or one page address, charged only when something is delivered. One click, one `Idempotency-Key`. */
 export function useUploadKnowledge() {
-  const refresh = useRefresh();
+  const refresh = useRefreshKnowledge();
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ body, quoteToken }: { body: { driveFileId: string } | { url: string }; quoteToken?: string }) =>

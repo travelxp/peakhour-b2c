@@ -14,7 +14,28 @@ import { ideaCostWords } from "@/lib/api/commerce-offers";
 export const NO_CAMPAIGN_TITLE = "No campaign ideas waiting";
 export const NO_CAMPAIGN_TEXT = "Peakhour writes a set of campaign ideas every night when it finds something worth promoting. Nothing is charged when it finds none.";
 
-/** Campaign ideas: written by Peakhour, planned in Growth. Not now is a safety action, so an editor may press it. */
+/** The first `max` characters as a person counts them: whole graphemes (a flag, a family emoji or an accented letter is never split). */
+export function cutGraphemes(text: string, max: number): string {
+  if (typeof Intl !== "undefined" && "Segmenter" in Intl) {
+    const seg = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+    let out = "";
+    let n = 0;
+    for (const { segment } of seg.segment(text)) {
+      if (n === max) break;
+      out += segment;
+      n += 1;
+    }
+    return out;
+  }
+  return Array.from(text).slice(0, max).join("");
+}
+
+/** The promo composer, opened with the idea's title as the promo's name (the composer reads `name`; the merchant still picks the message and the shoppers). */
+export function makePromoHref(title: string): string {
+  return `/dashboard/commerce/promos?new=1&name=${encodeURIComponent(cutGraphemes(title, 80))}`;
+}
+
+/** Campaign ideas: written by Peakhour. "Make a promo" opens a WhatsApp promo message in Promo messages with the idea as its name; "Plan a campaign" opens Growth for ads. Not now is a safety action, so an editor may press it. */
 export function CampaignIdeas({ ideas }: { ideas: Recommendation[] }) {
   const { canAct } = useCommerceAccess();
   const dismiss = useDismissOfferIdea();
@@ -31,6 +52,7 @@ export function CampaignIdeas({ ideas }: { ideas: Recommendation[] }) {
               {(i.reasonSummary || i.subtitle) && <span className="text-micro text-muted-foreground">{i.reasonSummary || i.subtitle}</span>}
               <span className="text-micro text-muted-foreground">Written by Peakhour · {ideaCostWords({ peaksCharged: i.peaksCharged ?? null, peaksUnits: i.peaksUnits ?? null }, (n) => formatNumber(n, { maximumFractionDigits: 2 }))}</span>
             </span>
+            <Button asChild size="sm" variant="outline"><Link href={makePromoHref(i.title)}>Make a promo</Link></Button>
             <Button asChild size="sm" variant="outline"><Link href="/dashboard/growth/campaigns/new">Plan a campaign</Link></Button>
             <Button
               size="sm"

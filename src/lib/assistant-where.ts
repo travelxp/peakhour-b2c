@@ -40,6 +40,25 @@ export interface AssistantWhere {
   themeEditorUrl?: string | null;
   themeEditorAddBlockUrl?: string | null;
   assistantMembersOnly?: boolean;
+  /** An Instagram account is connected for this business; null when the api could not read it. The Instagram row is drawn only on true. */
+  instagramConnected?: boolean | null;
+  /** WhatsApp's number (last four digits only) and when Peakhour last checked its health; null when there is no number to name. */
+  whatsappNumber?: { maskedNumber: string | null; checkedAt: string | null } | null;
+}
+
+/**
+ * The line under WhatsApp: "Answers from ••••3210 · health checked 21 Dec, 4:20 pm". Only what the api sent: a number it did not name and a check it
+ * never made are left out, never guessed; null when there is nothing to say.
+ */
+export function whatsappNumberLine(n: AssistantWhere["whatsappNumber"], locale = "en-IN"): string | null {
+  if (!n) return null;
+  const parts: string[] = [];
+  if (n.maskedNumber) parts.push(`Answers from ${n.maskedNumber}`);
+  if (n.checkedAt) {
+    const d = new Date(n.checkedAt);
+    if (!Number.isNaN(d.getTime())) parts.push(`health checked ${d.toLocaleString(locale, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}`);
+  }
+  return parts.length ? parts.join(" · ") : null;
 }
 
 export const BLOCK_BADGE: Record<string, Badge> = {

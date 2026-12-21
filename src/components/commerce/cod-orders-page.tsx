@@ -43,7 +43,7 @@ function StaleNotice({ what, onRetry }: { what: string; onRetry: () => void }) {
 }
 
 function Body() {
-  const page = useCodOrdersPage(28);
+  const page = useCodOrdersPage(30);
   if (page.data) return <Loaded data={page.data} stale={page.isError ? () => void page.refetch() : null} />;
   if (page.isPending) return <LoadingState shape="tiles" label="Loading your orders" />;
   const refusal = pageRefusal(page.error);
