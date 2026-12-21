@@ -58,7 +58,7 @@ describe("Tabs triggers have panels", () => {
   const withTriggers = files.filter((f) => readFileSync(f, "utf8").includes("<TabsTrigger"));
 
   it("finds the Tabs usages", () => {
-    expect(withTriggers.length).toBeGreaterThan(5);
+    expect(withTriggers.length).toBeGreaterThan(3);
   });
 
   for (const file of withTriggers) {

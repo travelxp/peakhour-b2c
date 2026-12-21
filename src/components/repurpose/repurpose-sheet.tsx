@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useRef, useState, useMemo } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
@@ -62,6 +62,11 @@ interface Props {
    *  recommend on every parent re-render (re-fetch storm). Memoise
    *  with useMemo or hoist to a stable ref. */
   source: RepurposeSource | null;
+  /**
+   * The channels to tick when the pick step opens (a page that already priced a set of channels passes them, so the sheet's total equals that price).
+   * When given, ONLY these are ticked: nothing else is pre-checked, a channel already used stays off. Omitted: the usual green and amber ticks.
+   */
+  initialChannels?: readonly string[];
 }
 
 /** Local state machine for the post-generation "what next?" step.
@@ -191,7 +196,9 @@ function sourceTextHashFor(response: RepurposeResponse): string {
  * re-firing the recommend, so no stale data leaks into the next
  * session.
  */
-export function RepurposeSheet({ open, onOpenChange, source }: Props) {
+export function RepurposeSheet({ open, onOpenChange, source, initialChannels }: Props) {
+  const initialRef = useRef(initialChannels);
+  initialRef.current = initialChannels;
   const recommendMutation = useMutation({
     mutationFn: (s: RepurposeSource) => recommendPlatforms(s),
     onError: (err: Error) => {
@@ -287,8 +294,9 @@ export function RepurposeSheet({ open, onOpenChange, source }: Props) {
         if (isHardBlocked) {
           seeded[r.channel] = false; // disabled in UI
         } else {
-          // green + amber pre-checked, grey unchecked (user opt-in)
-          seeded[r.channel] = r.band === "green" || r.band === "amber";
+          // green + amber pre-checked, grey unchecked (user opt-in); a caller's own list replaces that rule
+          const only = initialRef.current;
+          seeded[r.channel] = only ? only.includes(r.channel) : r.band === "green" || r.band === "amber";
         }
       }
       return seeded;
