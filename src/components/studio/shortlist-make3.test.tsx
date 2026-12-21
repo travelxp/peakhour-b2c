@@ -293,7 +293,7 @@ describe("SHORT: what a preview says about itself", () => {
     await mount(<ShortlistPage />);
     const detail = host.querySelector('[aria-labelledby="shortlist-detail"]')!;
     expect(detail.textContent).toContain("Preview 2 of 4 · Christmas hamper teaser");
-    expect(detail.textContent).toContain("Preview · square post");
+    expect(detail.textContent).toContain("Preview · Square post");
     expect(detail.textContent).toContain(`attached to the post planned for ${DAY}`);
   });
 
@@ -302,7 +302,7 @@ describe("SHORT: what a preview says about itself", () => {
     items = [rich({ post: null, use: "drive", format: "story" })];
     await mount(<ShortlistPage />);
     const detail = host.querySelector('[aria-labelledby="shortlist-detail"]')!;
-    expect(detail.textContent).toContain("Preview · portrait story");
+    expect(detail.textContent).toContain("Preview · Portrait story");
     expect(detail.textContent).toContain("It is saved in Drive under Made in Studio.");
     expect(detail.textContent).not.toContain("attached to the post");
   });
@@ -314,5 +314,38 @@ describe("SHORT: what a preview says about itself", () => {
     expect(row.textContent).not.toContain("P1");
     expect(row.textContent).toContain("Christmas hamper");
     expect(host.querySelector('[aria-labelledby="shortlist-detail"]')!.textContent).toContain("Preview · Christmas hamper teaser");
+  });
+
+  it("a preview for no post never says it is attached to a post, even when the plan said 'a new post'", async () => {
+    search = "tab=scratch";
+    items = [rich({ post: null, use: "post" })];
+    await mount(<ShortlistPage />);
+    const detail = host.querySelector('[aria-labelledby="shortlist-detail"]')!;
+    expect(detail.textContent).toContain("It is saved in Drive under Made in Studio.");
+    expect(detail.textContent).not.toContain("attached");
+  });
+
+  it("search finds a preview by its note", async () => {
+    items = [rich({ note: "Soft candle glow" }), rich({ previewId: "p2", note: "Bright noon", headline: "Other" })];
+    search = "";
+    await mount(<ShortlistPage />);
+    const box = host.querySelector('input[type="search"], input[placeholder]') as HTMLInputElement;
+    await act(async () => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      set.call(box, "candle");
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const rowsText = host.querySelector('[aria-label="Shortlisted previews, grouped by post"]')!.textContent!;
+    expect(rowsText).toContain("Soft candle glow");
+    expect(rowsText).not.toContain("Bright noon");
+  });
+
+  it("a words card shows no final sentence and no shape", async () => {
+    items = [rich({ kind: "words" })];
+    await mount(<ShortlistPage />);
+    const detail = host.querySelector('[aria-labelledby="shortlist-detail"]')!;
+    expect(detail.textContent).not.toContain("Each final is made");
+    expect(detail.textContent).not.toContain("Square post");
+    expect(detail.textContent).toContain("Preview ·");
   });
 });

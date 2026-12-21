@@ -1,5 +1,6 @@
 import type { ShortlistItem } from "@/lib/api/creative-studio";
 import { channelLabel } from "@/lib/studio-publish";
+import { CREATIVE_PAGE_COPY } from "@/lib/studio-creative-copy";
 
 /** The tabs of the Shortlist: previews waiting on a post, the finals already made, and previews that are for no post yet. */
 export type ShortlistTab = "waiting" | "finals" | "scratch";
@@ -23,9 +24,9 @@ export const NO_FILTERS: Omit<ShortlistFilters, "tab"> = { channel: null, query:
 
 const norm = (s: string): string => s.toLocaleLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").trim();
 
-/** The text a search looks in: the preview's name, its product, its post and the post's channels. */
+/** The text a search looks in: the preview's name, its product, its note, its post and the post's channels. */
 function haystack(i: ShortlistItem): string {
-  return norm([i.headline, i.productTitle ?? "", i.post?.title ?? "", ...(i.post?.channels ?? []).map(channelLabel)].join(" "));
+  return norm([i.headline, i.productTitle ?? "", i.note ?? "", i.post?.title ?? "", ...(i.post?.channels ?? []).map(channelLabel)].join(" "));
 }
 
 /** The rows of one tab, narrowed by channel, search and More filters. The api's order (newest heart first) is kept. */
@@ -84,9 +85,6 @@ export function heartDay(iso: string | null, zone: string): string {
   }
 }
 
-/** The picture's shape in plain words ("square post"). */
-export const SHAPE_WORDS: Record<string, string> = { feed: "square post", story: "portrait story", reel: "reel" };
-
 /** "Preview 2 of 4 · Christmas hamper teaser": where this preview stands in its plan, and the post it is for. The count is left out when the api did not say it. */
 export function previewKicker(i: ShortlistItem, postTitle: string): string {
   const place = i.position && i.total ? `Preview ${i.position} of ${i.total}` : "Preview";
@@ -94,13 +92,18 @@ export function previewKicker(i: ShortlistItem, postTitle: string): string {
 }
 
 /** "Preview · square post": what the picture is. */
-export const shapeLine = (i: ShortlistItem): string => (i.format && SHAPE_WORDS[i.format] ? `Preview · ${SHAPE_WORDS[i.format]}` : "Preview");
+export const shapeLine = (i: ShortlistItem): string => {
+  const shape = i.kind === "words" || !i.format ? undefined : CREATIVE_PAGE_COPY.brief.formats[i.format];
+  return shape ? `Preview · ${shape}` : "Preview";
+};
 
 /** The second line of a list row: the preview's own note, else its product. */
 export const rowNote = (i: ShortlistItem): string => i.note || i.productTitle || "";
 
 /** Where the final goes, in the words of the plan: a post with a day names it. */
 export function finalLands(i: ShortlistItem): string {
+  // no post to attach to (a preview for none yet): only the Drive sentence, whatever the use says
+  if (i.post === null) return i.use === "ad" ? "It is saved in Drive under Made in Studio. From the final you can offer it as an ad." : "It is saved in Drive under Made in Studio.";
   const day = i.post?.day ? new Date(i.post.day).toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" }) : "";
   if (i.use === "ad") return "It is saved in Drive under Made in Studio. From the final you can offer it as an ad.";
   if (i.use === "drive") return "It is saved in Drive under Made in Studio.";

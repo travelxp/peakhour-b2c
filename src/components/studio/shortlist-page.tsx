@@ -220,10 +220,12 @@ function Detail({ item, groupSize, memory }: { item: ShortlistItem; groupSize: n
           )}
           <StatusPill tone={item.lapsed ? "med" : "ok"}>{item.lapsed ? S.chip.changed : S.chip[shortlistChip(item)]}</StatusPill>
         </div>
-        <p className="text-sm text-muted-foreground">
-          Each final is made from the exact preview you picked. {finalLands(item)}
-          {groupSize > 1 ? ` The other ${groupSize - 1} kept ${groupSize - 1 === 1 ? "preview stays" : "previews stay"} here until you remove ${groupSize - 1 === 1 ? "it" : "them"}.` : ""}
-        </p>
+        {item.kind !== "words" && (
+          <p className="text-sm text-muted-foreground">
+            Each final is made from the exact preview you picked. {finalLands(item)}
+            {groupSize > 1 ? ` The other ${groupSize - 1} kept ${groupSize - 1 === 1 ? "preview stays" : "previews stay"} here until you remove ${groupSize - 1 === 1 ? "it" : "them"}.` : ""}
+          </p>
+        )}
         {!canMake && <p className="text-sm text-muted-foreground">{STUDIO_COPY.refusal.askAnEditorToMake}</p>}
       </section>
       <MakeFinalSheet open={open} onOpenChange={setOpen} items={[item]} onNotReleased={() => flow.setOffNow(true)} />

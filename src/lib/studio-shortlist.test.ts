@@ -87,10 +87,12 @@ describe("MAKE3 round 2: the channel filter belongs to the waiting tab", () => {
 });
 
 describe("the numbering list is pinned (api shortlist.ts LANDED)", () => {
-  it("numbers exactly the states the api counts, and only those", async () => {
+  it("every state is placed: the six the api counts are numbered, all others are not", async () => {
     const { LANDED_PREVIEW_STATES, isLandedTile } = await import("@/lib/studio-flow");
+    const { PREVIEW_STATES } = await import("@/lib/api/creative-studio");
     expect([...LANDED_PREVIEW_STATES].sort()).toEqual(["final_blocked", "final_failed", "final_ready", "finalizing", "ready", "shortlisted"]);
-    const all = ["rendering", "ready", "dropped", "failed", "skipped", "shortlisted", "finalizing", "final_ready", "final_blocked", "final_failed"] as const;
-    expect(all.filter((state) => isLandedTile({ state } as never))).toEqual([...all].filter((s) => (LANDED_PREVIEW_STATES as string[]).includes(s)));
+    // a state added to the type's list must be placed here or this fails
+    expect([...PREVIEW_STATES].sort()).toEqual(["dropped", "failed", "final_blocked", "final_failed", "final_ready", "finalizing", "ready", "rendering", "shortlisted", "skipped"]);
+    for (const state of PREVIEW_STATES) expect(isLandedTile({ state } as never), state).toBe((LANDED_PREVIEW_STATES as string[]).includes(state));
   });
 });

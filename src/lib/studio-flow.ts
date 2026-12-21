@@ -271,7 +271,7 @@ export const isShownTile = (p: PreviewView): boolean => p.state !== "skipped" &&
  * list (`LANDED` in api `shortlist.ts`); a test on each side pins these states so the two cannot drift.
  */
 export const LANDED_PREVIEW_STATES: PreviewView["state"][] = ["ready", "shortlisted", "finalizing", "final_ready", "final_blocked", "final_failed"];
-export const isLandedTile = (p: PreviewView): boolean => isShownTile(p) && p.state !== "rendering" && p.state !== "failed";
+export const isLandedTile = (p: PreviewView): boolean => LANDED_PREVIEW_STATES.includes(p.state);
 
 // ── Finals ───────────────────────────────────────────────────────────────────────────────────────────────────
 
