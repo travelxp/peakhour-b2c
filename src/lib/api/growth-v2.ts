@@ -1090,9 +1090,18 @@ export function useGrowthV2HomeRules() {
   });
 }
 
-export function useGrowthV2Home(window: HomeWindowKey = "7d", compare: HomeCompare = "last_period", range?: WindowRange, series?: "prior") {
+export function useGrowthV2Home(window: HomeWindowKey = "7d", compare: HomeCompare = "last_period", range?: WindowRange) {
   const { business } = useAuth();
-  return useQuery(growthV2HomeQuery(business?._id, window, compare, range, series));
+  return useQuery(growthV2HomeQuery(business?._id, window, compare, range));
+}
+
+/**
+ * Home, with the weekly outcomes one window earlier as well (`series=prior`) when `withPrior` is on, for What's working's dashed prior line: still ONE read,
+ * not a second one. With it off this is Home's own read (the same key). A compare-on read has its own key, so Home and the prefetch keep theirs.
+ */
+export function useGrowthV2HomeWithPrior(window: HomeWindowKey = "7d", compare: HomeCompare = "last_period", range?: WindowRange, withPrior = false) {
+  const { business } = useAuth();
+  return useQuery(growthV2HomeQuery(business?._id, window, compare, range, withPrior ? "prior" : undefined));
 }
 
 /** The decisions a screen reads: every page so far, merged, and whether there is another. */

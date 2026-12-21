@@ -739,7 +739,8 @@ export const STUDIO_COPY = {
     trendSource: { liked_first_try: "posts where you hearted a preview from the first batch", changes_per_post: "\u201cmake more like this\u201d and edits before the final", peaks_per_post: "previews plus the final" } as const,
     trendWindowEvidence: (now: number, before: number) => `${now.toLocaleString()} ${now === 1 ? "post" : "posts"} in this window, ${before.toLocaleString()} in the one before`,
     trendWindowSummary: (title: string, now: string, before: string) => `${title}: ${now} in this window, ${before} in the window before`,
-    trendPoints: (n: number) => `${n.toLocaleString(undefined, { maximumFractionDigits: 1 })} ${n === 1 ? "point" : "points"}`,
+    // "14 more in every 100": the share rose by 14 of every 100 posts (the Bible has no "points").
+    trendPoints: (n: number) => `${Math.abs(n).toLocaleString(undefined, { maximumFractionDigits: 1 })} ${n < 0 ? "fewer" : "more"} in every 100`,
     trendFrom: (from: string) => `from ${from}`,
     trendFewerBetter: ", fewer is better",
     trendSummary: (title: string, now: string, first: string) => `${title}: ${now} now, ${first} in your first month`,

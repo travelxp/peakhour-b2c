@@ -200,7 +200,7 @@ describe("trend and privacy", () => {
       const html = render({ data: data({ trends: windowTrends() }), trendWindow: win });
       expect(html).toContain("last 28 days vs the 28 before");
       expect(html).not.toContain("your first month");
-      expect(html).toContain("14 points");
+      expect(html).toContain("14 more in every 100");
       expect(html).toContain("from 2.1, fewer is better");
       expect(html).toContain("from 560, fewer is better");
       expect(html).toContain("410 Peaks");
@@ -220,7 +220,7 @@ describe("trend and privacy", () => {
         data: data({ trends: windowTrends({ lines: [{ key: "liked_first_try", now: 10, first: 30, unit: "percent", direction: "worse", evidence: { now: 5, first: 5 } }, { key: "peaks_per_post", now: 100, first: 100, unit: "peaks", direction: "same", evidence: { now: 5, first: 5 } }] }) }),
         trendWindow: win,
       });
-      expect(html).toContain("20 points");
+      expect(html).toContain("20 fewer in every 100");
       expect(html).toContain('data-tone="bad"');
       expect(html).toContain("no change");
     });

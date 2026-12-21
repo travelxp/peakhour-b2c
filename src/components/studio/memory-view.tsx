@@ -187,7 +187,7 @@ export function TrendsSection({ trends, trendWindow }: { trends: MemoryTrends; t
                 // "▲ 14 points" for a share; "▼ from 2.1, fewer is better" for a count or Peaks. The arrow follows the number, the colour follows better or worse.
                 const delta: TileDelta =
                   t.unit === "percent"
-                    ? { value: moved === "same" ? "no change" : C.trendPoints(Math.abs(t.now - t.first)), tone, arrow: moved === "up" ? "▲" : moved === "down" ? "▼" : "–" }
+                    ? { value: moved === "same" ? "no change" : C.trendPoints(t.now - t.first), tone, arrow: moved === "up" ? "▲" : moved === "down" ? "▼" : "–" }
                     : { value: moved === "same" ? "no change" : `${C.trendFrom(t.unit === "peaks" ? String(Math.round(t.first / 5) * 5) : first)}${lowerIsBetter ? C.trendFewerBetter : ""}`, tone, arrow: moved === "up" ? "▲" : moved === "down" ? "▼" : "–" };
                 return (
                   <div key={t.key} data-trend={t.key} data-direction={t.direction} className="min-w-0">

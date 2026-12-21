@@ -14,7 +14,7 @@ import { WindowPicker, useWindow } from "@/components/console/window-picker";
 import {
   mandateFor,
   useGrowthV2DecisionCounts,
-  useGrowthV2Home,
+  useGrowthV2HomeWithPrior,
   useGrowthV2Learning,
   useGrowthV2Rules,
   type HomeScreenData,
@@ -41,8 +41,8 @@ export function WorkingScreen() {
   const w = useWindow();
   const gw = growthWindow(w);
   const rules = useGrowthV2Rules();
-  // One read: with compare on it also carries the weekly line one window earlier (`series=prior`), so the dashed line is not a second request.
-  const home = useGrowthV2Home(gw.key, "last_period", gw.range, w.compare ? "prior" : undefined);
+  // One read either way: with compare on it also carries the weekly line one window earlier (`series=prior`), so the dashed line is not a second request.
+  const home = useGrowthV2HomeWithPrior(gw.key, "last_period", gw.range, w.compare);
   const learning = useGrowthV2Learning();
   const counts = useGrowthV2DecisionCounts();
   if (isNotSetUp(mandateStateOf(rules.data)) || (home.data && "refusal" in home.data && home.data.refusal === "NO_MANDATE")) return <GetStarted />;
