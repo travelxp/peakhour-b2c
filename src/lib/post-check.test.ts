@@ -52,3 +52,12 @@ describe("changeLine", () => {
     expect(changeLine("", "abc")).toBe("3 characters");
   });
 });
+
+describe("outcomeOf: a rewrite equal to what was sent", () => {
+  it("is 'same' even when the box moved on, so it is never offered as a change", () => {
+    expect(outcomeOf("old words", "old words and more typing", "old words")).toBe("same");
+    expect(outcomeOf("old words", "old words", "old words ")).toBe("same");
+    expect(outcomeOf("old words", "old words and more typing", "new words")).toBe("stale");
+    expect(outcomeOf("old words", "old words", "new words")).toBe("apply");
+  });
+});

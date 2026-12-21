@@ -4,6 +4,7 @@
  */
 import { isRecoverableStatus, showsComingSoon } from "@/lib/integration-card-state";
 import { resolveProvider, savedMetaPageId } from "@/lib/integrations-meta";
+import { CONNECTION_WORDS, metaRefusal, type MetaPublishAnswer } from "@/lib/channel-connection";
 
 export interface RowInput {
   provider: string;
@@ -50,9 +51,15 @@ export interface RowStatus {
 }
 
 /** The pill: a word, never colour alone. A row that is simply not connected has no pill (its action says Connect). */
-export function rowStatus(row: RowInput): RowStatus | null {
-  if (isRecoverableStatus(row.status)) return { tone: "high", label: "Needs reconnecting" };
-  if (row.connected) return needsPageChoice(row) ? { tone: "high", label: "Choose a Page" } : { tone: "ok", label: "Connected" };
+export function rowStatus(row: RowInput, metaPublish?: MetaPublishAnswer): RowStatus | null {
+  if (isRecoverableStatus(row.status)) return { tone: "high", label: CONNECTION_WORDS.needs_reconnect };
+  if (row.connected) {
+    if (needsPageChoice(row)) return { tone: "high", label: CONNECTION_WORDS.needs_page };
+    // The api's answer to "can a post be sent" (the shared rule, `lib/channel-connection.ts`): a Facebook or Instagram row whose login works but cannot post says why, in the words Create uses.
+    const refused = metaRefusal(row.provider === "facebook_pages" ? metaPublish?.facebook : row.provider === "instagram" ? metaPublish?.instagram : undefined);
+    if (refused && refused !== "not_connected") return { tone: "high", label: CONNECTION_WORDS[refused] };
+    return { tone: "ok", label: "Connected" };
+  }
   if (showsComingSoon(row.availability, row.status)) return { tone: "med", label: "Coming soon" };
   return null;
 }

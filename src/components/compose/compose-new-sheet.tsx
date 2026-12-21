@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import {
   Sheet,
   SheetContent,
@@ -19,7 +18,7 @@ import {
   useLinkedInIdentity,
 } from "@/app/(site)/dashboard/content/linkedin/_components/composer-identity";
 import { TweetComposer } from "@/app/(site)/dashboard/content/x/_components/tweet-composer";
-import { contentHubIntegrationsQuery } from "@/lib/nav-queries";
+import { useContentHubIntegrations } from "@/hooks/use-content-hub-integrations";
 import {
   CONNECTED_ACCOUNTS_LABEL,
   META_COMPOSE_RULES,
@@ -90,7 +89,7 @@ export function ComposeNewSheet({ open, onOpenChange, channel, brief }: ComposeN
 
   // Facebook, Instagram and Threads are offered only when connected. While the list is loading (or failed) none is offered:
   // a channel that is not known to be connected is not shown, rather than shown and then refused.
-  const integrations = useQuery({ ...contentHubIntegrationsQuery, enabled: open });
+  const integrations = useContentHubIntegrations({ enabled: open });
   const platforms = useMemo<PlatformOption[]>(
     () => [
       ...BASE_PLATFORMS,

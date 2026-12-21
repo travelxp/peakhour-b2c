@@ -154,6 +154,12 @@ describe("metaComposeTargets: only what is connected", () => {
     expect(metaComposeTargets([facebookRow({ pages, capabilities: { pages: { activeResourceId: "p2" } }, instagramAccountId: "ig1" })])[1]).toEqual({ channel: "instagram", postingTo: null });
   });
 
+  it("does not offer a channel the api refuses, whatever the reason (a chosen Page with no Instagram while another Page has one)", () => {
+    const row = facebookRow({ pages, capabilities: { pages: { activeResourceId: "p2" } }, instagramAccountId: "ig1" });
+    expect(metaComposeTargets([row], { facebook: { canPublish: true }, instagram: { canPublish: false, why: "no_instagram_linked" } }).map((t) => t.channel)).toEqual(["facebook"]);
+    expect(metaComposeTargets([row], { facebook: { canPublish: false, why: "no_pages_login" }, instagram: { canPublish: false } }).map((t) => t.channel)).toEqual([]);
+  });
+
   it("does not offer Instagram when no Page has an account linked", () => {
     expect(metaComposeTargets([facebookRow({ pages: [pages[1]], capabilities: { pages: { activeResourceId: "p2" } } })])).toEqual([{ channel: "facebook", postingTo: "Posting to Acme Cafe" }]);
   });

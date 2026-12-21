@@ -46,12 +46,12 @@ export function fixesOf(check: PostCheckResult | undefined): string[] {
 
 /**
  * What a rewrite that has come back does to the box. The merchant may type while it runs, so:
- *  - `same`: the rewrite is the text already there: nothing to replace, and the merchant is told so.
+ *  - `same`: the rewrite is the text already there, or the very text that was sent: nothing to replace, and the merchant is told so.
  *  - `stale`: the box is no longer the text that was sent: it is NOT overwritten (their typing is theirs); the rewrite is offered, never applied silently.
  *  - `apply`: the box still holds what was sent: the rewrite replaces it, with Undo.
  */
 export function outcomeOf(sent: string, current: string, rewritten: string): "apply" | "stale" | "same" {
-  if (rewritten.trim() === current.trim()) return "same";
+  if (rewritten.trim() === current.trim() || rewritten.trim() === sent.trim()) return "same";
   return current === sent ? "apply" : "stale";
 }
 

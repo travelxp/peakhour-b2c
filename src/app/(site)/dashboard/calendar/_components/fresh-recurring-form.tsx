@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -15,7 +15,7 @@ import { ChannelIconCompact } from "@/components/brand/channel-icon";
 import { RecurringScheduleEditor, type RecurringRuleInput } from "@/components/scheduler/recurring-schedule-editor";
 import { ApiError } from "@/lib/api";
 import { scheduler } from "@/lib/scheduler/client";
-import { contentHubIntegrationsQuery } from "@/lib/nav-queries";
+import { useContentHubIntegrations } from "@/hooks/use-content-hub-integrations";
 import { browserZone } from "@/lib/time-zones";
 import { useAutoWrite } from "@/components/content/auto-write-card";
 import {
@@ -151,7 +151,7 @@ function startingRule(): RecurringRuleInput {
 /** The container: reads the connections and the automatic-writing status, and creates the rule. */
 export function FreshRecurringForm({ onDone }: { onDone: () => void }) {
   const queryClient = useQueryClient();
-  const integrations = useQuery(contentHubIntegrationsQuery);
+  const integrations = useContentHubIntegrations();
   const autoWrite = useAutoWrite();
   const [picked, setPicked] = useState<FreshRuleDraft>(() => ({ name: "", topic: "", channels: [], rule: startingRule() }));
   const options = freshChannelOptions(integrations.data?.integrations, integrations.data?.metaPublish);

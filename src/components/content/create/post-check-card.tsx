@@ -15,12 +15,6 @@ import { cn } from "@/lib/utils";
 const BAND_TONE = { strong: "text-success-on-tint", fair: "text-state-info-on-tint", weak: "text-warning-on-tint" } as const;
 const BAR_TONE = { strong: "bg-success", fair: "bg-state-info", weak: "bg-warning" } as const;
 
-/**
- * The words each version's box holds now, by channel, written on every render of its card. A rewrite the merchant started and then walked away from (to another tab)
- * finishes with its card gone; this is what it compares against, so it still never overwrites words typed since.
- */
-const latestText = new Map<string, string>();
-
 /** The text, held back until the merchant pauses (the check is free, but a request on every key is not a kindness to anyone). */
 function useSettled(text: string): string {
   const [settled, setSettled] = useState(text);
@@ -64,6 +58,8 @@ interface Done {
 
 /** Said after a rewrite, so the change is never silent. */
 const DONE_WORD: Record<RewriteActionKey, string> = { improve: "Improved", shorten: "Shortened", expand: "Expanded", tone: "Tone changed" };
+/** "Your shortened post is ready": the same, as an adjective, for a result that has nowhere to land. */
+const READY_WORD: Record<RewriteActionKey, string> = { improve: "improved", shorten: "shortened", expand: "expanded", tone: "re-toned" };
 
 /**
  * The post check for one version on Content > Create: a score for the hook, the body and the call to action (free, as the merchant types), the fixes worth making, and
@@ -72,9 +68,31 @@ const DONE_WORD: Record<RewriteActionKey, string> = { improve: "Improved", short
  *
  * ONE ENGINE: the check is `/v1/content/check` and the rewrites are `/v1/content/rewrite`, for every channel; this card carries no per-channel rule.
  */
-export function PostCheckCard({ platform, name, text, onApply, disabled }: { platform: string; name: string; text: string; onApply: (next: string) => void; disabled?: boolean }) {
+export function PostCheckCard({
+  platform,
+  name,
+  text,
+  checkText,
+  onApply,
+  liveText,
+  disabled,
+  rewriteBlocked,
+}: {
+  platform: string;
+  name: string;
+  /** The words in the box this card rewrites. */
+  text: string;
+  /** What is checked, when it is more than the box (an X thread is checked as a whole, parts joined). Defaults to `text`. */
+  checkText?: string;
+  onApply: (next: string) => void;
+  /** The words the box holds NOW, read from the session, or null when the session is gone. A rewrite that finishes after this card left the screen reads it. */
+  liveText: () => string | null;
+  disabled?: boolean;
+  /** Why the rewrites are off for this version (a thread of several posts: a rewrite would reshape the parts). The check still runs. */
+  rewriteBlocked?: string;
+}) {
   const channel = checkChannelOf(platform);
-  const settled = useSettled(text);
+  const settled = useSettled(checkText ?? text);
   const trimmed = settled.trim();
   const enough = trimmed.length >= CHECK_MIN_CHARS;
   const check = useQuery({
@@ -93,19 +111,38 @@ export function PostCheckCard({ platform, name, text, onApply, disabled }: { pla
   const [failed, setFailed] = useState<string | null>(null);
   const [done, setDone] = useState<Done | null>(null);
   const live = useRef(text);
-  live.current = text;
-  latestText.set(platform, text);
+  const liveTextRef = useRef(liveText);
+  const arrived = useRef(false);
+  useEffect(() => {
+    live.current = text;
+    liveTextRef.current = liveText;
+  });
   const mounted = useRef(true);
-  useEffect(() => () => { mounted.current = false; }, []);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  // Undo is for the words the rewrite wrote: once the box moves away from them (typed over, another Undo, a reset) the result bar goes, so Undo can never put back an older text over newer words.
+  useEffect(() => {
+    if (!done || done.offered) {
+      arrived.current = false;
+      return;
+    }
+    if (text === done.after) arrived.current = true;
+    else if (arrived.current) {
+      arrived.current = false;
+      setDone(null);
+    }
+  }, [text, done]);
 
   if (!channel) return null;
 
   const result: PostCheckResult | undefined = enough ? check.data : undefined;
   // the check on screen is for the words that were checked: while the merchant is mid-edit it is the last answer, dimmed
-  const fresh = enough && check.data !== undefined && !check.isPlaceholderData && trimmed === text.trim();
+  const fresh = enough && check.data !== undefined && !check.isPlaceholderData && trimmed === (checkText ?? text).trim();
   const priced = cost.state === "priced" || cost.state === "free";
   const fixes = fixesOf(result);
-  const busy = running !== null || !!disabled;
+  const busy = running !== null || !!disabled || !!rewriteBlocked;
 
   async function run(action: RewriteActionKey) {
     const def = REWRITE_ACTIONS.find((a) => a.key === action)!;
@@ -117,17 +154,40 @@ export function PostCheckCard({ platform, name, text, onApply, disabled }: { pla
     try {
       const extras = action === "improve" ? { fixes: fixesOf(result) } : action === "tone" ? { targetTone: tone } : undefined;
       const res = await rewriteContent({ op: def.op, text: sent, platform: channel!, ...(extras ? { extras } : {}) });
-      const outcome = outcomeOf(sent, latestText.get(platform) ?? sent, res.text);
       if (!mounted.current) {
-        // The merchant left this tab while it was written. The result is never lost and never silent: applied with an Undo, or said to be waiting.
-        if (outcome === "apply") {
+        // The merchant left this tab while it was written. The Peaks are spent, so the result is never lost and never silent.
+        const current = liveTextRef.current();
+        if (current === null) {
+          // The whole page was left: there is no post to place it in. Say so, and hand the words over.
+          toast.message(`Your ${READY_WORD[action]} post is ready.`, {
+            description: `It was not placed in your ${name} post, because you left the page. Copy it to keep it.`,
+            duration: 30_000,
+            action: { label: "Copy", onClick: () => void navigator.clipboard?.writeText(res.text) },
+          });
+          return;
+        }
+        // Same page, another tab: compare with what the box holds now (the session's own words, not a copy kept here).
+        const late = outcomeOf(sent, current, res.text);
+        if (late === "apply") {
           onApply(res.text);
-          toast.success(`${DONE_WORD[action]} your ${name} post. ${changeLine(sent, res.text)}.`, { action: { label: "Undo", onClick: () => onApply(sent) } });
-        } else if (outcome === "stale") {
+          toast.success(`${DONE_WORD[action]} your ${name} post. ${changeLine(sent, res.text)}.`, {
+            action: {
+              label: "Undo",
+              onClick: () => {
+                // Undo only while the box still holds the rewrite: never over words typed since.
+                if (liveTextRef.current() === res.text) onApply(sent);
+                else toast.message(`Your ${name} post has changed since, so Undo was not applied.`);
+              },
+            },
+          });
+        } else if (late === "same") {
+          toast.message(`${def.label} gave back the same words for your ${name} post, so nothing changed.`);
+        } else {
           toast.message(`The ${def.label.toLowerCase()} for your ${name} post finished, but the words had changed, so it was not applied.`);
         }
         return;
       }
+      const outcome = outcomeOf(sent, live.current, res.text);
       if (outcome === "same") {
         setFailed(`${def.label} gave back the same words, so nothing changed. Try again, or edit it yourself.`);
       } else if (outcome === "apply") {
@@ -186,7 +246,8 @@ export function PostCheckCard({ platform, name, text, onApply, disabled }: { pla
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-2 border-t pt-3" role="group" aria-label="Rewrite this post">
+      {rewriteBlocked && <p className="border-t pt-3 text-sm text-muted-foreground">{rewriteBlocked}</p>}
+      <div className="flex flex-wrap items-center gap-2 border-t pt-3" role="group" aria-label="Rewrite this post" hidden={!!rewriteBlocked}>
         {REWRITE_ACTIONS.map((a) => {
           const off = busy || !enough || (a.needsFixes && (fixes.length === 0 || !fresh));
           return (
@@ -233,7 +294,7 @@ export function PostCheckCard({ platform, name, text, onApply, disabled }: { pla
         </p>
       )}
 
-      {done && !done.offered && (
+      {done && !done.offered && text === done.after && (
         <p role="status" className="flex flex-wrap items-center gap-2 rounded-md border border-success bg-success/10 px-3 py-2 text-sm">
           <span className="min-w-0 flex-1"><strong className="font-semibold">{DONE_WORD[done.action]}.</strong> {changeLine(done.before, done.after)}.</span>
           <Button size="sm" variant="outline" onClick={() => { onApply(done.before); setDone(null); }}>Undo</Button>

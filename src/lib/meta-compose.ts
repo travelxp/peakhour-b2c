@@ -15,7 +15,7 @@
 import { PLATFORM_LIMITS } from "@/components/composer/types";
 import { flattenMetaIntegration, savedMetaPageId } from "@/lib/integrations-meta";
 import { navLabel } from "@/lib/nav-copy";
-import type { MetaPublishAnswer } from "@/lib/channel-connection";
+import { metaRefusal, type MetaPublishAnswer } from "@/lib/channel-connection";
 
 export type MetaComposeChannel = "facebook" | "instagram" | "threads";
 
@@ -276,9 +276,9 @@ export function savedInstagramOf(extra: Record<string, unknown> | undefined): St
  */
 export function metaComposeTargets(integrations: readonly MetaIntegrationRow[] | undefined, metaPublish?: MetaPublishAnswer): MetaComposeTarget[] {
   const flat = flattenMetaIntegration([...(integrations ?? [])]);
-  // ★The api's own answer to "can a post be sent" (the scheduler's predicate) outranks what the login lists: a login with several Pages and none chosen lists Pages
-  // and still cannot post, so it is not offered as a place to write a post (`channelConnection` says "Choose a Page" for it).
-  const refused = (channel: "facebook" | "instagram") => metaPublish?.[channel]?.canPublish === false && metaPublish[channel]?.why === "no_page_chosen";
+  // ★The api's own answer to "can a post be sent" (the scheduler's predicate) outranks what the login lists, whatever the reason: a login with several Pages and none chosen,
+  // or a chosen Page with no Instagram linked, lists the channel and still cannot post, so it is not offered as a place to write a post (`channelConnection` gives the words).
+  const refused = (channel: "facebook" | "instagram") => metaRefusal(metaPublish?.[channel]) !== null;
   const row = (provider: string) => flat.find((i) => i.provider === provider && i.connected === true);
   const out: MetaComposeTarget[] = [];
 

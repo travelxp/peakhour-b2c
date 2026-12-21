@@ -17,7 +17,7 @@ import { sourceTextHash } from "@/lib/scheduler/source-hash";
 import { useRoleNote } from "@/hooks/use-role-abilities";
 import { buildAuthorOptions } from "@/lib/linkedin-composer";
 import { channelConnections, postableChannels, type ChannelConnection, type ChannelKey } from "@/lib/channel-connection";
-import { contentHubIntegrationsQuery } from "@/lib/nav-queries";
+import { useContentHubIntegrations } from "@/hooks/use-content-hub-integrations";
 import { postTitle, fitRows, type FitRow } from "@/lib/content-create";
 import {
   asComposeChannel,
@@ -84,6 +84,8 @@ export interface Session {
   xPeaks: number | null | undefined;
   setText: (t: string) => void;
   setVersionText: (platform: string, t: string) => void;
+  /** The words the box for this channel holds right now, or null once the session is gone (the page was left). A rewrite that finishes late reads this, never a copy it kept. */
+  liveTextOf: (platform: string) => string | null;
   setVersionThread: (platform: string, parts: string[]) => void;
   setVersionTitle: (platform: string, title: string) => void;
   setVersionMedia: (platform: string, urls: string[]) => void;
@@ -196,7 +198,7 @@ export function useCreateSession({ seedText, batchParam, onBatch, channel }: { s
   }, [seedText, batchParam]);
 
   // ── connections, who LinkedIn posts as ──
-  const integrations = useQuery(contentHubIntegrationsQuery);
+  const integrations = useContentHubIntegrations();
   const identity = useLinkedInIdentity();
   // ★ONE ANSWER TO "CONNECTED", shared with Connected accounts and every other page (`lib/channel-connection.ts`): a channel is offered when a post can be sent to it.
   // LinkedIn's own identity read counts too: it is the proof the account answers.
@@ -368,6 +370,20 @@ export function useCreateSession({ seedText, batchParam, onBatch, channel }: { s
   useEffect(() => {
     live.current = { orig, versions, text };
   });
+  /** False once the session's page is left: late results then have nowhere to land. */
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const liveTextOf = (platform: string): string | null => {
+    if (!alive.current) return null;
+    const { orig: o, versions: vs, text: t } = live.current;
+    if (o && o.platform === platform) return t;
+    return vs.find((v) => v.platform === platform)?.text ?? null;
+  };
   const batchRef = useRef<string | null>(null);
   /** The time the draft was last written, as the api last said: every save is made against it. */
   const loadedAt = useRef<string | null>(null);
@@ -969,6 +985,7 @@ export function useCreateSession({ seedText, batchParam, onBatch, channel }: { s
     blogConnected,
     setText,
     setVersionText,
+    liveTextOf,
     setVersionThread,
     setVersionTitle,
     setVersionMedia,

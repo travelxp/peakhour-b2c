@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHANNEL_KEYS, CONNECTION_WORDS, channelConnection, channelConnections, postableChannels, type IntegrationsList } from "./channel-connection";
+import { CHANNEL_KEYS, CONNECTION_WORDS, channelConnection, channelConnections, listedProviders, metaRefusal, postableChannels, providerConnection, type IntegrationsList } from "./channel-connection";
 import { metaComposeTargets } from "./meta-compose";
 import { studioConnectedChannels } from "./studio-publish";
 import { freshChannelOptions } from "./fresh-recurring";
@@ -40,7 +40,9 @@ describe("Instagram and Facebook through one Meta login", () => {
     // Studio's "use in a post"
     expect(studioConnectedChannels(l.integrations as never, l.metaPublish).sort()).toEqual(["facebook", "instagram"]);
     // the sidebar and the channel pages
-    expect([...connectedProviders(l.integrations)].sort()).toEqual(["facebook_pages", "instagram"]);
+    expect([...listedProviders(l)].sort()).toEqual(["facebook_pages", "instagram"]);
+    expect([...listedProviders(l)].sort()).toEqual([...connectedProviders(l.integrations)].sort());
+    expect(providerConnection(l, "facebook_pages")).toBe("connected");
     // Connected accounts
     const cards = flattenMetaIntegration(l.integrations as never);
     expect(cards.filter((c) => c.connected).map((c) => c.provider).sort()).toEqual(["facebook_pages", "instagram"]);
@@ -93,7 +95,54 @@ describe("the other channels, and the states", () => {
   });
 
   it("one set of words", () => {
-    expect(CONNECTION_WORDS).toEqual({ connected: "Connected", needs_reconnect: "Needs reconnecting", needs_page: "Choose a Page", not_connected: "Not connected" });
+    expect(CONNECTION_WORDS).toEqual({ connected: "Connected", needs_reconnect: "Needs reconnecting", needs_page: "Choose a Page", needs_instagram: "Link Instagram to your Page", not_connected: "Not connected" });
     expect(CHANNEL_KEYS).toEqual(["linkedin", "instagram", "facebook", "x", "threads"]);
+  });
+});
+
+describe("any refusal from the api is 'not postable', with the right words", () => {
+  // Page A is chosen and has no Instagram; Page B (not chosen) has one: Instagram lists as connected, and the scheduler cannot post to it.
+  const twoPages = meta({ pages: [{ pageId: "pa", pageName: "Page A" }, { pageId: "pb", pageName: "Page B", instagramAccountId: "igb" }], selectedPageId: "pa" });
+  const l = list([twoPages], { facebook: { canPublish: true }, instagram: { canPublish: false, why: "no_instagram_linked" } });
+
+  it("Page A (no Instagram) chosen, Page B has one: Facebook is postable, Instagram says 'Link Instagram to your Page'", () => {
+    expect(channelConnection(l, "facebook")).toMatchObject({ state: "connected", canPost: true });
+    expect(channelConnection(l, "instagram")).toMatchObject({ state: "needs_instagram", words: "Link Instagram to your Page", canPost: false });
+    expect(postableChannels(l)).toEqual(["facebook"]);
+  });
+
+  it("the Calendar's New post, Studio and a recurring rule do not offer the refused Instagram either", () => {
+    expect(metaComposeTargets(l.integrations as never, l.metaPublish).map((t) => t.channel)).toEqual(["facebook"]);
+    expect(studioConnectedChannels(l.integrations as never, l.metaPublish)).toEqual(["facebook"]);
+    // the sidebar still lists it: the connection exists and its page says what to fix
+    expect(listedProviders(l).has("instagram")).toBe(true);
+  });
+
+  it("each reason has its words; an unknown reason still refuses", () => {
+    expect(metaRefusal({ canPublish: false, why: "no_page_chosen" })).toBe("needs_page");
+    expect(metaRefusal({ canPublish: false, why: "no_instagram_linked" })).toBe("needs_instagram");
+    expect(metaRefusal({ canPublish: false, why: "no_pages_login" })).toBe("needs_reconnect");
+    expect(metaRefusal({ canPublish: false, why: "no_login" })).toBe("not_connected");
+    expect(metaRefusal({ canPublish: false, why: "something_new" })).toBe("needs_reconnect");
+    expect(metaRefusal({ canPublish: false })).toBe("needs_reconnect");
+    expect(metaRefusal({ canPublish: true })).toBeNull();
+    expect(metaRefusal(undefined)).toBeNull();
+    for (const why of ["no_pages_login", "something_new"]) {
+      const ll = list([meta()], { facebook: { canPublish: false, why }, instagram: { canPublish: true } });
+      expect(channelConnection(ll, "facebook")).toMatchObject({ state: "needs_reconnect", canPost: false });
+      expect(postableChannels(ll)).not.toContain("facebook");
+    }
+  });
+
+  it("Connected accounts' pill says the same words", () => {
+    const row = { provider: "instagram", name: "Instagram", availability: "available", connected: true, status: "active", account: { name: "x", extra: {} } };
+    expect(rowStatus(row, l.metaPublish)).toEqual({ tone: "high", label: "Link Instagram to your Page" });
+    expect(rowStatus(row, { instagram: { canPublish: true } })).toEqual({ tone: "ok", label: "Connected" });
+    expect(rowStatus(row)).toEqual({ tone: "ok", label: "Connected" });
+  });
+
+  it("other providers are judged by their own login", () => {
+    expect(providerConnection(list([{ provider: "tiktok", connected: true, status: "active" }]), "tiktok")).toBe("connected");
+    expect(providerConnection(list([]), "tiktok")).toBe("not_connected");
   });
 });

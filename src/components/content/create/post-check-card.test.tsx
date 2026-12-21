@@ -7,7 +7,7 @@ import { ApiError } from "@/lib/api";
 import type { PostCheckResult } from "@/lib/api/content";
 
 const h = vi.hoisted(() => ({ check: vi.fn(), rewrite: vi.fn(), cost: vi.fn(), toast: vi.fn(), toastSuccess: vi.fn(), toastError: vi.fn() }));
-vi.mock("sonner", () => ({ toast: Object.assign(h.toast, { success: h.toastSuccess, error: h.toastError }) }));
+vi.mock("sonner", () => ({ toast: Object.assign(h.toast, { success: h.toastSuccess, error: h.toastError, message: h.toast }) }));
 vi.mock("@/lib/api/content", () => ({ checkPost: h.check, rewriteContent: h.rewrite }));
 vi.mock("@/components/dashboard/action-cost", () => ({ useActionCost: () => h.cost() }));
 
@@ -42,18 +42,31 @@ async function click(el: HTMLElement | undefined) {
   await settle();
 }
 let setBox: (t: string) => void = () => {};
-function Host({ initial, platform = "linkedin" }: { initial: string; platform?: string }) {
+let showCard: (on: boolean) => void = () => {};
+/** The session: alive while its page is open. A late rewrite reads the words through it, never from the card. */
+let sessionAlive = true;
+function Host({ initial, platform = "linkedin", extra }: { initial: string; platform?: string; extra?: { checkText?: string; rewriteBlocked?: string } }) {
   const [text, setText] = useState(initial);
+  const [on, setOn] = useState(true);
   useEffect(() => {
     live = text;
     setBox = setText;
+    showCard = setOn;
   }, [text]);
-  return <PostCheckCard platform={platform} name="LinkedIn" text={text} onApply={setText} />;
+  return on ? <PostCheckCard platform={platform} name="LinkedIn" text={text} onApply={setText} liveText={() => (sessionAlive ? live : null)} {...extra} /> : null;
 }
-async function mount(initial = POST, platform = "linkedin") {
+async function mount(initial = POST, platform = "linkedin", extra?: { checkText?: string; rewriteBlocked?: string }) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  await act(async () => { root.render(<QueryClientProvider client={qc}><Host initial={initial} platform={platform} /></QueryClientProvider>); });
+  await act(async () => { root.render(<QueryClientProvider client={qc}><Host initial={initial} platform={platform} extra={extra} /></QueryClientProvider>); });
   await settle();
+}
+/** Starts a Shorten and returns the function that finishes it. */
+async function startShorten() {
+  let resolve!: (v: { text: string; insert: boolean }) => void;
+  h.rewrite.mockReturnValue(new Promise((r) => { resolve = r; }));
+  await click(button(/^Shorten$/));
+  await click(all("button").filter((b) => b.textContent === "Shorten").pop());
+  return async (text: string) => { await act(async () => { resolve({ text, insert: false }); }); await settle(); };
 }
 
 beforeEach(() => {
@@ -64,6 +77,7 @@ beforeEach(() => {
   h.rewrite.mockReset();
   h.cost.mockReset().mockReturnValue({ state: "priced", peaks: 25, upTo: false });
   h.toast.mockReset(); h.toastSuccess.mockReset(); h.toastError.mockReset();
+  sessionAlive = true;
 });
 afterEach(() => { act(() => root.unmount()); host.remove(); document.body.innerHTML = ""; });
 
@@ -209,5 +223,94 @@ describe("the post check on Create", () => {
     await mount(POST, "wordpress");
     expect(host.textContent).toBe("");
     expect(h.check).not.toHaveBeenCalled();
+  });
+
+  it("Undo is offered only while the box still holds the rewrite: typing over it clears the bar, so Undo can never put old words over new ones", async () => {
+    await mount();
+    h.rewrite.mockResolvedValue({ text: "Six spices. We measured them.", insert: false });
+    await click(button(/^Shorten$/));
+    await click(all("button").filter((b) => b.textContent === "Shorten").pop());
+    expect(button(/^Undo$/)).toBeTruthy();
+    await act(async () => setBox("Six spices. We measured them. And then I typed more."));
+    await settle();
+    expect(button(/^Undo$/)).toBeFalsy();
+    expect(all('[role="status"]').some((n) => /Shortened/.test(n.textContent ?? ""))).toBe(false);
+    expect(live).toBe("Six spices. We measured them. And then I typed more.");
+  });
+
+  describe("a rewrite that finishes after the card was left", () => {
+    it("the same page, words unchanged: applied from the session's live words, with an Undo that only works while the words are still the rewrite's", async () => {
+      await mount();
+      const finish = await startShorten();
+      await act(async () => showCard(false));
+      await finish("Six spices.");
+      expect(live).toBe("Six spices.");
+      const call = h.toastSuccess.mock.calls[0]!;
+      expect(call[0]).toMatch(/Shortened your LinkedIn post/);
+      // typed since: Undo does nothing
+      await act(async () => setBox("Six spices. Typed since."));
+      await act(async () => call[1].action.onClick());
+      expect(live).toBe("Six spices. Typed since.");
+      expect(h.toast).toHaveBeenCalledWith(expect.stringMatching(/has changed since, so Undo was not applied/));
+      // untouched: Undo puts the old words back
+      await act(async () => setBox("Six spices."));
+      await act(async () => call[1].action.onClick());
+      expect(live).toBe(POST);
+    });
+
+    it("the same page, words typed meanwhile: not applied, and said so (read from the session, not a copy)", async () => {
+      await mount();
+      const finish = await startShorten();
+      await act(async () => showCard(false));
+      await act(async () => setBox(`${POST} Typed while away.`));
+      await finish("Six spices.");
+      expect(live).toBe(`${POST} Typed while away.`);
+      expect(h.toastSuccess).not.toHaveBeenCalled();
+      expect(h.toast).toHaveBeenCalledWith(expect.stringMatching(/the words had changed, so it was not applied/));
+    });
+
+    it("the page was left: the text is not lost; a Copy action hands it over and the toast says it was not placed", async () => {
+      await mount();
+      const finish = await startShorten();
+      sessionAlive = false;
+      await act(async () => root.unmount());
+      root = createRoot(host);
+      const write = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, "clipboard", { value: { writeText: write }, configurable: true });
+      await finish("Six spices. Short.");
+      const call = h.toast.mock.calls[0]!;
+      expect(call[0]).toBe("Your shortened post is ready.");
+      expect(call[1].description).toMatch(/not placed/);
+      expect(call[1].action.label).toBe("Copy");
+      await act(async () => call[1].action.onClick());
+      expect(write).toHaveBeenCalledWith("Six spices. Short.");
+      expect(h.toastSuccess).not.toHaveBeenCalled();
+    });
+
+    it("a rewrite equal to what was sent is 'same' in the toast too", async () => {
+      await mount();
+      const finish = await startShorten();
+      await act(async () => showCard(false));
+      await finish(POST);
+      expect(h.toast).toHaveBeenCalledWith(expect.stringMatching(/gave back the same words/));
+      expect(h.toastSuccess).not.toHaveBeenCalled();
+    });
+  });
+
+  it("a rewrite equal to what was sent is 'same' even when the box was typed in meanwhile", async () => {
+    await mount();
+    const finish = await startShorten();
+    await act(async () => setBox(`${POST} More.`));
+    await finish(POST);
+    expect(all('[role="alert"]')[0]?.textContent).toMatch(/same words, so nothing changed/);
+    expect(live).toBe(`${POST} More.`);
+  });
+
+  it("an X thread is checked as a whole, and its rewrites are off with the reason said", async () => {
+    const joined = `${POST}\n\nPart two of the thread, with words.`;
+    await mount(POST, "x", { checkText: joined, rewriteBlocked: "This is a thread of several posts. Edit each part yourself; rewrites work on a single post." });
+    expect(h.check).toHaveBeenCalledWith({ platform: "x", text: joined });
+    expect(host.textContent).toMatch(/thread of several posts/);
+    for (const label of ["Improve", "Shorten", "Expand", "Change tone"]) expect(button(new RegExp(`^${label}$`)) as HTMLButtonElement | undefined).toSatisfy((b: HTMLButtonElement | undefined) => !b || b.closest("[hidden]") !== null);
   });
 });

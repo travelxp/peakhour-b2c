@@ -1,16 +1,22 @@
 import { channelHealth } from "@/lib/channels-nav";
+import { flattenMetaIntegration } from "@/lib/integrations-meta";
 import type { ContentHubIntegration } from "@/lib/nav-queries";
 
 /**
- * ONE ANSWER TO "IS THIS CHANNEL CONNECTED?" for every page that asks: Create, Connected accounts, the channel pages, Home, the Calendar's New post, the Repurpose
- * picker, Studio's "use in a post" and Growth. A page that decides it for itself will, sooner or later, say something the others do not (the report that started this:
- * Instagram and Facebook "Not added" on Create while Connected accounts showed both connected). So the rule lives here and nowhere else.
+ * ONE ANSWER TO "IS THIS CHANNEL CONNECTED?" for every page that asks about a channel's connection, and nowhere else: Create (and its Where card), Connected accounts (the row's
+ * pill), the channel pages (Instagram, Facebook, LinkedIn, X, Threads, TikTok ...), the sidebar's Channels group, the Calendar's New post and the recurring-post form, and
+ * Studio's "use in a post". A page that decides it for itself will, sooner or later, say something the others do not (the report that started this: Instagram and Facebook
+ * "Not added" on Create while Connected accounts showed both connected). So the rule lives here.
+ *
+ * NOT here, on purpose: Growth's Meta ADS connection. Ads run on a separate Meta login with its own permissions, judged by `campaign-connections` and `ads-channels`; it is
+ * not the login a post is sent through, so "Instagram is connected for posts" says nothing about it and the two are never merged.
  *
  * The answer is three things, each from a source the api already owns:
  *  1. the login's own state: `channelHealth` (the integrations list, Facebook Pages and Instagram expanded out of the one Meta login by `flattenMetaIntegration`,
  *     exactly as Connected accounts shows them): connected, broken (needs reconnecting) or none;
- *  2. for Facebook and Instagram, whether a post can really be SENT: `metaPublish`, which the api serves beside the list from the scheduler's own predicate. A login
- *     that lists several Pages with none chosen is connected on Connected accounts and still cannot post: that is "Choose a Page", not "Connected";
+ *  2. for Facebook and Instagram, whether a post can really be SENT: `metaPublish`, which the api serves beside the list from the scheduler's own predicate. ANY refusal
+ *     there ("canPublish: false") means the channel is not postable, and its reason picks the words (Choose a Page, Link Instagram to your Page ...), so a login that works
+ *     but cannot post is never shown as "Connected";
  *  3. the words, one set, so no page invents its own ("Not added" was a word about a post, read as a word about a connection).
  *
  * Nothing here reads a Page id or a token. A page that wants to know "may I offer this channel?" asks `canPost`; one that wants to say why not reads `words`.
@@ -28,13 +34,14 @@ export const CHANNEL_PROVIDER: Record<ChannelKey, string> = {
   threads: "threads",
 };
 
-export type ConnectionState = "connected" | "needs_reconnect" | "needs_page" | "not_connected";
+export type ConnectionState = "connected" | "needs_reconnect" | "needs_page" | "needs_instagram" | "not_connected";
 
 /** The words for each state: the only ones a page may use for a channel's connection. */
 export const CONNECTION_WORDS: Record<ConnectionState, string> = {
   connected: "Connected",
   needs_reconnect: "Needs reconnecting",
   needs_page: "Choose a Page",
+  needs_instagram: "Link Instagram to your Page",
   not_connected: "Not connected",
 };
 
@@ -61,19 +68,51 @@ export interface IntegrationsList {
 
 const make = (channel: ChannelKey, state: ConnectionState): ChannelConnection => ({ channel, state, words: CONNECTION_WORDS[state], canPost: state === "connected" });
 
+/**
+ * What a refusal from the api's `metaPublish` answer means in the words above, or null when the answer does not refuse (absent, or `canPublish: true`).
+ * An older api sends no answer and the login's own state decides alone. An unknown reason still refuses: the api said no, so the channel is not postable, and "Needs reconnecting"
+ * sends the merchant to the one place that can fix it.
+ */
+export function metaRefusal(answer: { canPublish: boolean; why?: string } | undefined): ConnectionState | null {
+  if (!answer || answer.canPublish !== false) return null;
+  switch (answer.why) {
+    case "no_page_chosen":
+      return "needs_page";
+    case "no_instagram_linked":
+      return "needs_instagram";
+    case "no_login":
+      return "not_connected";
+    default:
+      // no_pages_login (the login has no Pages permission) and any reason this build does not know
+      return "needs_reconnect";
+  }
+}
+
+/** One provider's connection state, from the integrations list (facebook_pages and instagram also read the api's `metaPublish` answer). Any provider, not only the five channels. */
+export function providerConnection(list: IntegrationsList | undefined, provider: string): ConnectionState {
+  const health = channelHealth(list?.integrations, provider);
+  if (health === "broken") return "needs_reconnect";
+  if (health === "none") return "not_connected";
+  const key = provider === "facebook_pages" ? "facebook" : provider === "instagram" ? "instagram" : null;
+  return (key ? metaRefusal(list?.metaPublish?.[key]) : null) ?? "connected";
+}
+
 /** One channel's connection, from the integrations list (undefined while it loads: then nothing is claimed, see `channelConnections`). */
 export function channelConnection(list: IntegrationsList | undefined, channel: ChannelKey): ChannelConnection {
-  const rows = list?.integrations;
-  const health = channelHealth(rows, CHANNEL_PROVIDER[channel]);
-  if (health === "broken") return make(channel, "needs_reconnect");
-  if (health === "none") return make(channel, "not_connected");
-  // The login works. For the two Pages-backed channels the api says whether a post can actually be sent (the scheduler's own predicate): a login that lists several
-  // Pages with none chosen is "Choose a Page", the same words Connected accounts' row shows for it. An older api that sends no answer leaves the login's state to decide.
-  if (channel === "facebook" || channel === "instagram") {
-    const answer = list?.metaPublish?.[channel];
-    if (answer && !answer.canPublish && answer.why === "no_page_chosen") return make(channel, "needs_page");
+  return make(channel, providerConnection(list, CHANNEL_PROVIDER[channel]));
+}
+
+/**
+ * The providers the sidebar lists under Channels: every one this business holds a connection for, working or not (a login that needs reconnecting or a Page chosen stays listed:
+ * its page says what to fix). Same flatten and same states as everywhere else; only a provider that is "Not connected" is left out, and one the api offers only as `coming_soon`.
+ */
+export function listedProviders(list: IntegrationsList | undefined): Set<string> {
+  const out = new Set<string>();
+  for (const row of flattenMetaIntegration(Array.isArray(list?.integrations) ? list!.integrations! : [])) {
+    if (row.availability === "coming_soon") continue;
+    if (providerConnection(list, row.provider) !== "not_connected") out.add(row.provider);
   }
-  return make(channel, "connected");
+  return out;
 }
 
 /** Every channel's connection, or undefined while the list has not arrived: a page must not say "Not connected" about a list it has not read. */

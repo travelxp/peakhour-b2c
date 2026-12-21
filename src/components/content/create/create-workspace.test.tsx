@@ -26,6 +26,7 @@ const h = vi.hoisted(() => ({
   checkPost: vi.fn(), rewrite: vi.fn(),
 }));
 
+vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ org: { _id: "org-1" }, business: { _id: "biz-1" }, isAuthenticated: true }) }));
 vi.mock("sonner", () => ({ toast: { success: h.toastSuccess, info: vi.fn(), error: h.toastError, warning: vi.fn() } }));
 // the api keeps what was recorded: a read after a record shows it (the page reads the draft again after recording)
 const srv = vi.hoisted(() => ({ states: {} as Record<string, { state: string; itemId: string; reason?: string }>, viewer: false }));
@@ -91,7 +92,7 @@ vi.mock("@/components/scheduler/use-best-times", () => ({ useBestTimes: () => ({
 vi.mock("@/components/composer", () => ({ DrivePicker: () => null }));
 vi.mock("@/app/(site)/dashboard/content/linkedin/_components/composer-identity", () => ({ useLinkedInIdentity: () => h.identity() }));
 vi.mock("@/lib/nav-queries", () => ({
-  contentHubIntegrationsQuery: {
+  contentHubIntegrationsQuery: () => ({
     queryKey: ["content-hub-integrations"],
     queryFn: async () => ({
       integrations: [
@@ -100,7 +101,7 @@ vi.mock("@/lib/nav-queries", () => ({
         ...(h.integrations() ?? []),
       ],
     }),
-  },
+  }),
 }));
 
 const { CreateWorkspace } = await import("./create-workspace");
