@@ -424,3 +424,88 @@ describe("the product picker (S4)", () => {
     expect(pick({ importStopped: "Shopify stopped sharing photos." })).toContain("Shopify stopped sharing photos.");
   });
 });
+
+describe("MAKE3: start from scratch fields", () => {
+  const scratch = (over: Partial<NonNullable<BriefViewProps["scratch"]>> = {}) => ({ use: null, onUse: noop, reference: null, pickReference: (label: string) => <button data-pick>{label}</button>, onClearReference: noop, referenceState: "on" as const, ...over });
+  it("the picker is offered only while the reference capability is on; off says so; unknown says nothing yet", () => {
+    const off = render({ products: [], scratch: scratch({ referenceState: "coming_soon" }) });
+    expect(off).not.toContain("data-pick");
+    expect(off).toContain("Using a reference photo isn&#x27;t available yet");
+    const unknown = render({ products: [], scratch: scratch({ referenceState: "unknown" }) });
+    expect(unknown).not.toContain("data-pick");
+    expect(unknown).not.toContain("isn&#x27;t available yet");
+    expect(unknown).not.toContain("No reference chosen.");
+    // a plan that already holds one can still take it away, but not change it while the capability is off
+    const held = render({ products: [], scratch: scratch({ referenceState: "coming_soon", reference: { name: "Rasam.jpg" } }) });
+    expect(held).toContain("Rasam.jpg");
+    expect(held).not.toContain("data-pick");
+    expect(held).toContain("Remove");
+  });
+  it("a picture with no product and the scratch prop offers 'Where will you use it?' (three choices) and 'Add a reference'", () => {
+    const html = render({ products: [], scratch: scratch() });
+    expect(html).toContain("Where will you use it?");
+    for (const t of ["Just save to Drive", "A new post", "An ad"]) expect(html).toContain(t);
+    expect(html).toContain("Add a reference");
+    expect(html).toContain("Choose a photo from Drive");
+    expect(html).toContain("No reference chosen.");
+    expect(html).toContain("Studio keeps the look of the reference, not the label text.");
+  });
+  it("the chosen place is the one radio that is checked, and says what happens", () => {
+    const html = render({ products: [], scratch: scratch({ use: "post" }) });
+    expect(/aria-checked="true"[^>]*>A new post</.test(html)).toBe(true);
+    expect(/aria-checked="false"[^>]*>An ad</.test(html)).toBe(true);
+    expect(html).toContain("kept for a new post");
+  });
+  it("a chosen reference shows its name with Change and Remove; no reference shows neither", () => {
+    const html = render({ products: [], scratch: scratch({ reference: { name: "Rasam bowl.jpg" } }) });
+    expect(html).toContain("Rasam bowl.jpg");
+    expect(html).toContain("Change reference");
+    expect(html).toContain("Remove reference");
+    expect(render({ products: [], scratch: scratch() })).not.toContain("Remove reference");
+  });
+  it("with a product on the plan 'Where will you use it?' stays and only the reference goes; nothing for words only or without the scratch prop", () => {
+    const withProduct = render({ scratch: scratch() });
+    expect(withProduct).toContain("Where will you use it?");
+    expect(withProduct).not.toContain("Add a reference");
+    expect(withProduct).not.toContain("data-pick");
+    expect(render({ products: [], kind: "words", scratch: scratch() })).not.toContain("Where will you use it?");
+    expect(render({ products: [] })).not.toContain("Where will you use it?");
+  });
+});
+
+describe("MAKE3 round 3: the use choices are a radio group with one tab stop and arrow keys", () => {
+  it("the picked one (the first while none is) is the tab stop; the others are -1", () => {
+    const tabs = (html: string) => [...html.matchAll(/role="radio"[^>]*tabindex="(-?\d)"/g)].map((m) => m[1]);
+    const none = render({ products: [], scratch: { use: null, onUse: () => {}, reference: null, pickReference: () => null, onClearReference: () => {}, referenceState: "on" } });
+    expect(none.match(/tabindex="0"/g)?.length).toBe(1);
+    const second = render({ products: [], scratch: { use: "post", onUse: () => {}, reference: null, pickReference: () => null, onClearReference: () => {}, referenceState: "on" } });
+    expect(tabs(second)).toEqual(["-1", "0", "-1"]);
+  });
+});
+
+describe("MAKE3: Also using", () => {
+  it("names what shapes the pictures, each linking to where it is changed", () => {
+    const html = render({ alsoUsing: { taste: 6, rules: 4 } });
+    expect(html).toContain("Also using:");
+    expect(/<a href="\/dashboard\/studio\/learned"[^>]*>Your taste · 6 lines<\/a>/.test(html)).toBe(true);
+    expect(/<a href="\/dashboard\/drive\?tab=brand"[^>]*>Brand Kit rules · 4<\/a>/.test(html)).toBe(true);
+    expect(render({ alsoUsing: { taste: 1, rules: null } })).toContain("Your taste · 1 line<");
+  });
+  it("leaves out a count that is unknown or none, and the whole line when neither is shown; words has none", () => {
+    expect(render({ alsoUsing: { taste: null, rules: 4 } })).not.toContain("Your taste");
+    expect(render({ alsoUsing: { taste: 0, rules: 0 } })).not.toContain("Also using");
+    expect(render({ alsoUsing: { taste: null, rules: null } })).not.toContain("Also using");
+    expect(render({})).not.toContain("Also using");
+    expect(render({ kind: "words", alsoUsing: { taste: 6, rules: 4 } })).not.toContain("Also using");
+  });
+});
+
+describe("MAKE3: the reference note", () => {
+  const scratch = (over: Partial<NonNullable<BriefViewProps["scratch"]>> = {}) => ({ use: null, onUse: noop, reference: null, pickReference: (label: string) => <button data-pick>{label}</button>, onClearReference: noop, referenceState: "on" as const, ...over });
+  it("shows the api's plain words beside the picker, and nothing without a note", () => {
+    const html = render({ products: [], scratch: scratch({ referenceNote: "That reference photo is too big to use. Choose a smaller one." }) });
+    expect(html).toContain("That reference photo is too big to use.");
+    expect(html).toContain('data-slot="studio-reference-note"');
+    expect(render({ products: [], scratch: scratch() })).not.toContain("studio-reference-note");
+  });
+});

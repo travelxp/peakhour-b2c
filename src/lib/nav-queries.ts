@@ -8,6 +8,7 @@ import type { ResolvedCatalog } from "@/lib/catalog";
 import type { PipelineIdea } from "@/app/(site)/dashboard/strategist/components/kanban-card";
 import type { Integration } from "@/app/(site)/dashboard/integrations/_components/shared";
 import { readNotStartedIdeas } from "@/lib/plan-not-started";
+import type { MetaPublishAnswer } from "@/lib/channel-connection";
 
 /**
  * The first, above-the-fold query of a primary destination, as `queryOptions`.
@@ -20,12 +21,13 @@ import { readNotStartedIdeas } from "@/lib/plan-not-started";
  * A Next page file may export nothing but its default, so these live here.
  */
 
-/** Content hub: the connected channels. */
-export const contentHubIntegrationsQuery = queryOptions({
-  queryKey: ["content-hub-integrations"],
-  queryFn: () => api.get<{ integrations: ContentHubIntegration[] }>("/v1/integrations"),
-  staleTime: 30_000,
-});
+/** Content hub: the connected channels, for one org and business (the key says which, so a switch never shows the other business's list). The invalidations by `["content-hub-integrations"]` still match it by prefix. */
+export const contentHubIntegrationsQuery = (orgId: string | undefined, businessId: string | undefined) =>
+  queryOptions({
+    queryKey: ["content-hub-integrations", orgId ?? null, businessId ?? null],
+    queryFn: () => api.get<{ integrations: ContentHubIntegration[]; metaPublish?: MetaPublishAnswer }>("/v1/integrations"),
+    staleTime: 30_000,
+  });
 
 export interface ContentHubIntegration {
   provider: string;
@@ -78,7 +80,7 @@ export const inboxReviewsQuery = queryOptions({
 export const integrationsListQuery = (orgId: string | undefined, businessId: string | undefined) =>
   queryOptions({
     queryKey: ["integrations-list", orgId ?? null, businessId ?? null],
-    queryFn: () => api.get<{ integrations: Integration[] }>("/v1/integrations"),
+    queryFn: () => api.get<{ integrations: Integration[]; metaPublish?: MetaPublishAnswer }>("/v1/integrations"),
     staleTime: 30_000,
   });
 
