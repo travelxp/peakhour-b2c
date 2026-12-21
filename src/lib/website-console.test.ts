@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chooseGscSiteBody, clickRatePct, compareValue, countedIn, ordersTile, SEARCH_WINDOWS, searchFigures, webPageHistoryLine, searchWindow, snapApiWindow, TRAFFIC_WINDOWS, sourceLabel, syncedWords, webPageAddress, WEB_PAGES_BANNER, WEB_PAGES_HOST } from "@/lib/website-console";
+import { chooseGscSiteBody, clickRatePct, compareValue, countedIn, ordersTile, SEARCH_WINDOWS, searchFigures, searchWindow, snapApiWindow, TRAFFIC_WINDOWS, sourceLabel, syncedWords, webPageAddress, WEB_PAGES_BANNER, WEB_PAGES_HOST } from "@/lib/website-console";
 
 describe("choosing a Search Console site", () => {
   it("with nothing chosen, the site becomes the one default property", () => {
@@ -126,15 +126,80 @@ describe("searchWindow", () => {
   });
 });
 
-describe("webPageHistoryLine", () => {
-  const fmt = (n: number) => String(n);
-  it("a published page with no visit count says so; it never shows 0 visits", () => {
-    expect(webPageHistoryLine("published", { visits: null }, fmt)).toBe("Visits are not counted yet");
-    expect(webPageHistoryLine("published", { visits: 1 }, fmt)).toBe("1 visit");
-    expect(webPageHistoryLine("published", { visits: 12 }, fmt)).toBe("12 visits");
+describe("Web pages tabs and expected gain", () => {
+  it("an unknown or missing tab opens Needs you; a known one is kept", async () => {
+    const m = await import("@/lib/website-console");
+    expect(m.parseWebPagesTab(null)).toBe("needs-you");
+    expect(m.parseWebPagesTab("junk")).toBe("needs-you");
+    expect(m.parseWebPagesTab("sent-back")).toBe("sent-back");
+    expect(m.parseWebPagesCheck("passed")).toBe("passed");
+    expect(m.parseWebPagesCheck("x")).toBe("");
   });
-  it("a sent-back page shows the reason only when one was given", () => {
-    expect(webPageHistoryLine("sent-back", { visits: null, sourceMetadata: { rejectedReason: " Wrong tone " } }, fmt)).toBe("Why: Wrong tone");
-    expect(webPageHistoryLine("sent-back", { visits: null }, fmt)).toBe("");
+  it("a row's state comes from the api on All and from the tab otherwise", async () => {
+    const m = await import("@/lib/website-console");
+    expect(m.webPageRowState({ state: "published" }, "all")).toBe("published");
+    expect(m.webPageRowState({}, "sent-back")).toBe("sent-back");
+    expect(m.webPageRowState({}, "all")).toBeNull();
+  });
+  it("expected gain: a number only when the api sends one; null or 0 says not enough data", async () => {
+    const m = await import("@/lib/website-console");
+    const fmt = (n: number) => String(n);
+    expect(m.expectedGainLine(200, fmt)).toBe("about +200 clicks a month");
+    expect(m.expectedGainLine(null, fmt)).toBe("Expected gain: not enough data yet");
+    expect(m.expectedGainLine(undefined, fmt)).toBe("Expected gain: not enough data yet");
+    expect(m.expectedGainLine(0, fmt)).toBe("Expected gain: not enough data yet");
+  });
+});
+
+describe("Web pages search text", () => {
+  it("is cut to 100 characters and trimmed; under 2 characters it is no search", async () => {
+    const m = await import("@/lib/website-console");
+    expect(m.clampSearch("x".repeat(150))).toHaveLength(100);
+    expect(m.effectiveSearch("  ab ")).toBe("ab");
+    expect(m.effectiveSearch("a")).toBe("");
+    expect(m.effectiveSearch("  a ")).toBe("");
+    expect(m.effectiveSearch("")).toBe("");
+  });
+});
+
+describe("Web pages read-only line, send back message and paging", () => {
+  const fmt = (n: number) => String(n);
+  it("a published page: not counted yet, one visit, many visits", async () => {
+    const m = await import("@/lib/website-console");
+    expect(m.webPageDetailLine("published", { visits: null }, fmt)).toBe("Visits are not counted yet.");
+    expect(m.webPageDetailLine("published", {}, fmt)).toBe("Visits are not counted yet.");
+    expect(m.webPageDetailLine("published", { visits: 1 }, fmt)).toBe("1 visit");
+    expect(m.webPageDetailLine("published", { visits: 12 }, fmt)).toBe("12 visits");
+    expect(m.webPageDetailLine("published", { visits: 0 }, fmt)).toBe("0 visits");
+  });
+  it("a sent-back page shows the reason only when one was given; an unknown state shows nothing", async () => {
+    const m = await import("@/lib/website-console");
+    expect(m.webPageDetailLine("sent-back", { sourceMetadata: { rejectedReason: " Wrong tone " } }, fmt)).toBe("Why: Wrong tone");
+    expect(m.webPageDetailLine("sent-back", {}, fmt)).toBe("");
+    expect(m.webPageDetailLine("sent-back", { sourceMetadata: { rejectedReason: "  " } }, fmt)).toBe("");
+    expect(m.webPageDetailLine(null, { visits: 3 }, fmt)).toBe("");
+  });
+  it("the Send back message promises the free rewrite only when it was queued", async () => {
+    const m = await import("@/lib/website-console");
+    expect(m.sendBackMessage("queued")).toContain("rewriting it for free");
+    expect(m.sendBackMessage("limit_reached")).not.toContain("is rewriting");
+    expect(m.sendBackMessage("no_note")).toContain("Add a note");
+    expect(m.sendBackMessage(undefined)).toBe("Sent back. This page won't be published.");
+  });
+  it("a sent-back page says where the free rewrite stands, and a failure always says why", async () => {
+    const m = await import("@/lib/website-console");
+    expect(m.freeRewriteLine({ status: "failed", reason: "A newer version is already waiting." })).toBe("We couldn't rewrite it: A newer version is already waiting.");
+    expect(m.freeRewriteLine({ status: "failed" })).toContain("We couldn't rewrite it:");
+    expect(m.freeRewriteLine({ status: "queued" })).toContain("rewriting it for free");
+    expect(m.freeRewriteLine({ status: "done" })).toContain("Rewritten for free");
+    expect(m.freeRewriteLine(undefined)).toBe("");
+    expect(m.webPageDetailLine("sent-back", { sourceMetadata: { rejectedReason: "thin", freeRewrite: { status: "failed", reason: "no data" } } }, fmt)).toBe("Why: thin We couldn't rewrite it: no data");
+    expect(m.sendBackMessage("error")).toContain("could not start");
+  });
+  it("loaded pages are flattened with each row once", async () => {
+    const m = await import("@/lib/website-console");
+    const rows = m.flattenPages([{ rows: [{ _id: "a" }, { _id: "b" }] }, { rows: [{ _id: "b" }, { _id: "c" }] }]);
+    expect(rows.map((r) => r._id)).toEqual(["a", "b", "c"]);
+    expect(m.flattenPages(undefined)).toEqual([]);
   });
 });
