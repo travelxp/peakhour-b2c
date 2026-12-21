@@ -8,30 +8,29 @@ import { PriceButton } from "@/components/console/price-button";
 import { ErrorState } from "@/components/console/page-states";
 import { ChannelLogo } from "@/components/console/channel-logo";
 import { useRoleNote } from "@/hooks/use-role-abilities";
-import { recommendPlatforms, type PlatformFitBand } from "@/lib/api/repurpose";
 import { channelName } from "@/lib/channel-catalogue";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { ReusedPost } from "@/lib/api/newsletter-page";
+import { useIssueFit, type IssueFitBand, type ReusedPost } from "@/lib/api/newsletter-page";
 
 interface Quote {
   channels: Array<{ channel: string; kind: "post" | "article" | "none"; pieces: number; peaks: number }>;
   totalPeaks: number;
 }
 
-const FIT: Record<PlatformFitBand, string> = { green: "Good fit", amber: "Could work", grey: "Not a fit" };
+const FIT: Record<IssueFitBand, string> = { green: "Good fit", amber: "Could work", grey: "Not a fit" };
 
 /** Peaks are shown to the nearest 5, rounded up (the writers' rows already are; this keeps a odd row from showing an off-5 figure). */
 const up5 = (n: number): number => (n <= 0 ? 0 : Math.ceil(n / 5) * 5);
 
 /**
  * "Where to use it next": every connected channel with how well the issue fits, why, and what writing for it costs, then one button that opens the writing sheet.
- * Checking the fit is free (a rules read, no model). The channel an issue was already used on says "Used" instead of the fit, and is not offered again by the button.
+ * Checking the fit is free (a rules read: no model call, nothing saved). The channel an issue was already used on says "Used" instead of the fit, and is not offered again by the button.
  * Nothing is posted: the sheet shows each version first, and charges only when a person presses Write there.
  */
 export function ReuseNext({ draftId, reused, onWrite }: { draftId: string; reused: ReusedPost[]; onWrite: () => void }) {
   const note = useRoleNote("edit", "reuse an issue");
-  const fit = useQuery({ queryKey: ["newsletter-fit", draftId], queryFn: () => recommendPlatforms({ type: "draft", draftId }), staleTime: 10 * 60_000, retry: false });
-  const channels = fit.data?.recommendations ?? [];
+  const fit = useIssueFit(draftId);
+  const channels = fit.data?.channels ?? [];
   const keys = channels.map((c) => c.channel).join(",");
   const quote = useQuery({
     queryKey: ["newsletter-fit-quote", keys],
@@ -40,7 +39,7 @@ export function ReuseNext({ draftId, reused, onWrite }: { draftId: string; reuse
     staleTime: 60_000,
     retry: false,
   });
-  const used = new Set(reused.filter((r) => r.state !== "waiting").map((r) => r.channel));
+  const used = new Set(reused.map((r) => r.channel));
   const priceOf = (ch: string): number | null => {
     const p = quote.data?.channels.find((c) => c.channel === ch);
     return p && p.kind !== "none" ? up5(p.peaks) : null;

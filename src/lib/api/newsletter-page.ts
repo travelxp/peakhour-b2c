@@ -86,3 +86,11 @@ export function useNewsletterCoverage(enabled: boolean) {
 export function useIssueResults(id: string) {
   return useQuery({ queryKey: ["newsletter-issue-results", id], queryFn: () => api.get<IssueResults>(`/v1/content/newsletter/issues/${encodeURIComponent(id)}`), enabled: !!id, staleTime: 60_000 });
 }
+
+export type IssueFitBand = "green" | "amber" | "grey";
+export interface IssueFit { channel: string; band: IssueFitBand; rationale: string }
+
+/** How well one issue fits each connected channel: a free rules read (no model, nothing written). Never POST /recommend-platforms from this page. */
+export function useIssueFit(id: string) {
+  return useQuery({ queryKey: ["newsletter-issue-fit", id], queryFn: () => api.get<{ channels: IssueFit[] }>(`/v1/content/newsletter/issues/${encodeURIComponent(id)}/fit`), enabled: !!id, staleTime: 10 * 60_000, retry: false });
+}
