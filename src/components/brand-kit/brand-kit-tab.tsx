@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ConfirmAction } from "@/components/console";
 import { listMedia } from "@/lib/api/media";
-import { READ_WEBSITE_EVENT } from "@/lib/drive/brand-events";
+import { READ_WEBSITE_EVENT, setReadWebsiteReady } from "@/lib/drive/brand-events";
 import { useAuth } from "@/providers/auth-provider";
 import {
   BRAND_KIT_QUERY_KEY,
@@ -97,7 +97,7 @@ export function BrandKitTab({ onUpload }: { onUpload?: () => void }) {
   // "What it looks like": the last picture Studio made for this business. Secondary: the tab does not wait for it, and when it cannot be read the card says there is none.
   const lastMade = useQuery({
     queryKey: ["drive", "files", "last-made", businessId],
-    queryFn: async () => (await listMedia({ madeIn: "studio", sort: "newest", limit: 1, status: "active" })).items[0] ?? null,
+    queryFn: async () => (await listMedia({ madeIn: "studio", kind: "image", sort: "newest", limit: 5, status: "active" })).items.find((i) => !!i.publicUrl) ?? null,
     enabled: !!businessId,
     staleTime: 5 * 60_000,
   });
@@ -116,6 +116,13 @@ export function BrandKitTab({ onUpload }: { onUpload?: () => void }) {
     window.addEventListener(READ_WEBSITE_EVENT, onAsk);
     return () => window.removeEventListener(READ_WEBSITE_EVENT, onAsk);
   }, [canRead, scope, startPrefill]);
+  // The header button is on only when the kit is loaded and the website can be read now: not while it is being read, and not while its review is open.
+  const prefillStatus = prefill.state.status;
+  const askable = !!data && canRead && (prefillStatus === "idle" || prefillStatus === "error");
+  useEffect(() => {
+    setReadWebsiteReady(askable);
+    return () => setReadWebsiteReady(false);
+  }, [askable]);
 
   const save = useMutation({
     mutationFn: async () => {

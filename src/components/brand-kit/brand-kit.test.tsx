@@ -15,7 +15,7 @@ const view = (over: Partial<KitView> = {}): KitView => ({
   colors: [],
   fonts: [],
   guidelines: [],
-  from: { logos: "none", colors: "none", fonts: "none", guidelineMediaIds: "none" },
+  from: { logos: "none", colors: "none", fonts: "none", guidelineMediaIds: "none", rules: "none" },
   ...over,
 });
 
@@ -54,7 +54,7 @@ const props = (over: Partial<Props> = {}): Props => ({
   onAddGuideline: noop,
   onRemoveGuideline: noop,
   onColorName: noop,
-  onAddRule: noop,
+  onAddRule: () => null,
   onRemoveRule: noop,
   onOpenGuideline: noop,
   ...over,
@@ -75,7 +75,7 @@ const FILLED = view({
     { mediaId: "g1", name: "Brand book 2026.pdf", mimeType: "application/pdf", visibility: "private" },
     { mediaId: "g2", name: "Packaging rules.pdf", mimeType: "application/pdf", visibility: "published", url: "https://media.example/p.pdf" },
   ],
-  from: { logos: "org", colors: "org", fonts: "org", guidelineMediaIds: "org" },
+  from: { logos: "org", colors: "org", fonts: "org", guidelineMediaIds: "org", rules: "org" },
 });
 
 describe("Brand Kit tab: the page's own words", () => {
@@ -209,7 +209,7 @@ describe("Brand Kit tab: the two scopes", () => {
   });
 
   it("a business section left empty says it follows the organisation, and only for the sections that do", () => {
-    const effective = view({ from: { logos: "org", colors: "none", fonts: "none", guidelineMediaIds: "none" } });
+    const effective = view({ from: { logos: "org", colors: "none", fonts: "none", guidelineMediaIds: "none", rules: "none" } });
     const out = render({ scope: "business", scopes: ["business"], effective });
     expect(out.match(/Following the organisation&#x27;s kit/g)).toHaveLength(1);
   });

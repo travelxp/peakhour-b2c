@@ -10,7 +10,7 @@ import { ConfirmAction, EmptyState, ErrorState, LoadingState } from "@/component
 import { getCleanup, getStorageUsage, trashCleanup, type CleanupGroup, type CleanupKind, type StorageUsage } from "@/lib/api/media";
 import { cleanupTotals } from "@/lib/drive/copy";
 import { invalidateDrive } from "@/lib/drive/invalidate";
-import { afterCleanup, bigFilesTip, cleanupRow, fileCountText, gbShort, movedLine } from "@/lib/drive/tab-copy";
+import { CLEANUP_PER_CALL, afterCleanup, bigFilesTip, cleanupRow, fileCountText, gbShort, moveButtonText, movedLine } from "@/lib/drive/tab-copy";
 
 /**
  * Clean up (Drive tabs). Peakhour suggests, the person decides, and nothing moves without one confirm.
@@ -43,9 +43,8 @@ export function useCleanup() {
     mutationFn: () => trashCleanup([...chosen].filter((k) => groups.find((g) => g.kind === k)?.trashable)),
     onMutate: () => setResult(null),
     onSuccess: (r) => {
-      const line = movedLine({ deletedCount: r.deletedCount, freedBytes: r.freedBytes, blocked: r.blocked ?? 0, asked: totals.count });
-      const more = r.remaining > 0 ? ` There is more to move: look again.` : "";
-      setResult({ kind: line.kind, text: line.text + more });
+      const line = movedLine({ deletedCount: r.deletedCount, freedBytes: r.freedBytes, blocked: r.blocked ?? 0, remaining: r.remaining ?? 0 });
+      setResult({ kind: line.kind, text: line.text });
       invalidateDrive(qc);
     },
     onError: () => setResult({ kind: "error", text: "Nothing was moved. Something went wrong on our side." }),
@@ -209,8 +208,8 @@ export function CleanupConfirm({ c }: { c: CleanupController }) {
     <ConfirmAction
       open={c.confirmOpen}
       onOpenChange={c.setConfirmOpen}
-      title={`Move ${fileCountText(c.totals.count)} to Trash?`}
-      what={`Frees ${gbShort(c.totals.bytes)} now. You can bring any of them back for 30 days, then they are gone for good. Files that came into use since we last looked are left alone.`}
+      title={`${moveButtonText(c.totals.count)}?`}
+      what={`${c.totals.count > CLEANUP_PER_CALL ? `One press moves up to ${CLEANUP_PER_CALL.toLocaleString("en-US")} files; press again for the rest. Together they free ${gbShort(c.totals.bytes)}.` : `Frees ${gbShort(c.totals.bytes)} now.`} You can bring any of them back for 30 days, then they are gone for good. Files that came into use since we last looked are left alone.`}
       cost={0}
       confirmLabel="Move to Trash"
       pending={c.move.isPending}

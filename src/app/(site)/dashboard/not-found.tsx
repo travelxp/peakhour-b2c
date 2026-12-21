@@ -86,7 +86,7 @@ export default function DashboardNotFound() {
             className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-md border bg-card px-3 text-left text-sm text-muted-foreground hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
           >
             <Search aria-hidden className="size-4 shrink-0" />
-            <span className="truncate">Search pages, products, posts…</span>
+            <span className="truncate">Search pages, products, postsâ€¦</span>
           </button>
           <Button type="button" variant="outline" onClick={openCommandMenu}>
             Search

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterCleanup, almostFullLine, cleanupRow, gbShort, movedLine, peaksNear5, restoreFailure, roomLeft, roomLine, roundCount, trashLeft, trashSummaryLine } from "./tab-copy";
+import { afterCleanup, almostFullLine, cleanupRow, gbShort, moveButtonText, movedLine, peaksNear5, restoreFailure, roomLeft, roomLine, roundCount, trashLeft, trashSummaryLine } from "./tab-copy";
 
 const GB = 1024 ** 3;
 const now = new Date("2026-12-20T00:00:00Z");
@@ -18,10 +18,23 @@ describe("Drive tab words", () => {
     expect(cleanupRow("unused_90d", 2).title).toBe("Not used for 90 days");
   });
 
-  it("the move result tells done, partial and none apart", () => {
-    expect(movedLine({ deletedCount: 3, freedBytes: GB, blocked: 0, asked: 3 }).kind).toBe("done");
-    expect(movedLine({ deletedCount: 2, freedBytes: GB, blocked: 1, asked: 3 }).kind).toBe("partial");
-    expect(movedLine({ deletedCount: 0, freedBytes: 0, blocked: 3, asked: 3 }).kind).toBe("none");
+  it("the move result tells done, partial and none apart, and never calls an unmoved file 'in use'", () => {
+    expect(movedLine({ deletedCount: 3, freedBytes: GB, blocked: 0, remaining: 0 }).kind).toBe("done");
+    const inUse = movedLine({ deletedCount: 2, freedBytes: GB, blocked: 1, remaining: 1 });
+    expect(inUse.kind).toBe("partial");
+    expect(inUse.text).toContain("1 file was left because it is in use now");
+    expect(inUse.text).not.toContain("still to move");
+    expect(movedLine({ deletedCount: 0, freedBytes: 0, blocked: 3, remaining: 3 }).kind).toBe("none");
+    const big = movedLine({ deletedCount: 1000, freedBytes: GB, blocked: 0, remaining: 1400 });
+    expect(big.text).toContain("1,400 files are still to move");
+    expect(big.text).toContain("Press the button again");
+    expect(big.text).not.toContain("in use");
+  });
+
+  it("one press moves at most 1,000, and the button says so", () => {
+    expect(moveButtonText(40)).toBe("Move 40 files to Trash");
+    expect(moveButtonText(1)).toBe("Move 1 file to Trash");
+    expect(moveButtonText(2400)).toBe("Move 1,000 of 2,400 files now");
   });
 
   it("after a clean up, a full account still says to add space and a roomy one does not", () => {
@@ -38,9 +51,9 @@ describe("Drive tab words", () => {
     expect(trashLeft({ hardDeleteAfter: undefined }, now).text).toBe("");
   });
 
-  it("the Trash summary says over when the sum was capped", () => {
-    expect(trashSummaryLine(0, 0, false)).toMatch(/^0 files\./);
-    expect(trashSummaryLine(5, GB, true)).toContain("over 1.0 GB");
+  it("the Trash summary names the count and the size", () => {
+    expect(trashSummaryLine(0, 0)).toMatch(/^0 files\./);
+    expect(trashSummaryLine(5, GB)).toContain("5 files, 1.0 GB");
   });
 
   it("each restore refusal has its own words, and space names how much more", () => {

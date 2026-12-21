@@ -35,10 +35,10 @@ export interface Guess {
 
 /** Pages that moved or were folded into another, where a stale link still lands in the 404. Each target is a real route. */
 const MOVED: ReadonlyArray<{ from: RegExp; to: Guess }> = [
-  { from: /^\/dashboard\/studio\/(library|files)(\/|$)/, to: { href: "/dashboard/drive?filter=studio", where: "Drive › Made in Studio", why: "The Studio Library moved here" } },
+  { from: /^\/dashboard\/studio\/(library|files)(\/|$)/, to: { href: "/dashboard/drive?filter=studio", where: "Drive â€º Made in Studio", why: "The Studio Library moved here" } },
   { from: /^\/dashboard\/media(\/|$)/, to: { href: "/dashboard/drive", where: "Drive", why: "Media is Drive now" } },
-  { from: /^\/dashboard\/content\/x-ads(\/|$)/, to: { href: "/dashboard/growth/campaigns", where: "Growth › Ad campaigns", why: "Ads of every channel live here now" } },
-  { from: /^\/dashboard\/commerce\/demand(\/|$)/, to: { href: "/dashboard/inbox/asks", where: "Inbox › What customers ask about", why: "What shoppers asked for moved here" } },
+  { from: /^\/dashboard\/content\/x-ads(\/|$)/, to: { href: "/dashboard/growth/campaigns", where: "Growth â€º Ad campaigns", why: "Ads of every channel live here now" } },
+  { from: /^\/dashboard\/commerce\/demand(\/|$)/, to: { href: "/dashboard/inbox/asks", where: "Inbox â€º What customers ask about", why: "What shoppers asked for moved here" } },
 ];
 
 const clean = (path: string): string => (path.split(/[?#]/)[0] ?? "").toLowerCase().replace(/\/+$/, "") || "/";

@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { infiniteQueryOptions, keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -118,6 +118,20 @@ export function TrashList({
   );
 }
 
+/**
+ * The Trash list for one search. `keepPreviousData` keeps the last answer on screen while a new search loads, so the page never drops back to its loading
+ * state: the search box stays mounted and keeps the focus while someone types.
+ */
+export function trashQueryOptions(search: string) {
+  return infiniteQueryOptions({
+    queryKey: ["drive", "trash", search],
+    queryFn: ({ pageParam }) => listMedia({ status: "deleted", sort: "expiring", page: pageParam, limit: 40, ...(search ? { q: search } : {}) }),
+    initialPageParam: 1,
+    getNextPageParam: (last) => (last.meta.hasMore ? last.meta.page + 1 : undefined),
+    placeholderData: keepPreviousData,
+  });
+}
+
 export function TrashView({ abilities }: { abilities: { canEdit: boolean; isAdmin: boolean } }) {
   const qc = useQueryClient();
   const [typed, setTyped] = useState("");
@@ -125,12 +139,7 @@ export function TrashView({ abilities }: { abilities: { canEdit: boolean; isAdmi
   const [restoringId, setRestoringId] = useState<string | null>(null);
   const [failures, setFailures] = useState<Record<string, RestoreFailure>>({});
   const summary = useQuery({ queryKey: ["drive", "summary"], queryFn: getDriveSummary, staleTime: 30_000 });
-  const q = useInfiniteQuery({
-    queryKey: ["drive", "trash", search],
-    queryFn: ({ pageParam }) => listMedia({ status: "deleted", sort: "expiring", page: pageParam, limit: 40, ...(search ? { q: search } : {}) }),
-    initialPageParam: 1,
-    getNextPageParam: (last) => (last.meta.hasMore ? last.meta.page + 1 : undefined),
-  });
+  const q = useInfiniteQuery(trashQueryOptions(search));
   const restore = useMutation({
     mutationFn: (item: MediaItem) => {
       setRestoringId(item.id);
@@ -158,7 +167,7 @@ export function TrashView({ abilities }: { abilities: { canEdit: boolean; isAdmi
     <div className="flex max-w-4xl flex-col gap-3.5">
       {!abilities.canEdit && <p className="rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">You can look, not bring files back. Ask an editor.</p>}
       {summary.data ? (
-        <p className="text-sm text-muted-foreground">{trashSummaryLine(summary.data.trashCount, summary.data.trashBytes, summary.data.trashBytesCapped)}</p>
+        <p className="text-sm text-muted-foreground">{trashSummaryLine(summary.data.trashCount, summary.data.trashBytes)}</p>
       ) : (
         <p className="text-sm text-muted-foreground">They don&apos;t count towards your storage. Each one is removed for good 30 days after it was moved here.</p>
       )}

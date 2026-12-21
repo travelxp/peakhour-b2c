@@ -40,7 +40,7 @@ const view = (over: Partial<KitView> = {}): KitView => ({
   colors: [],
   fonts: [],
   guidelines: [],
-  from: { logos: "none", colors: "none", fonts: "none", guidelineMediaIds: "none" },
+  from: { logos: "none", colors: "none", fonts: "none", guidelineMediaIds: "none", rules: "none" },
   ...over,
 });
 
@@ -173,7 +173,7 @@ describe("logos, fonts and guidelines", () => {
 });
 
 describe("a business section left empty", () => {
-  const effective = view({ from: { logos: "org", colors: "business", fonts: "none", guidelineMediaIds: "none" } });
+  const effective = view({ from: { logos: "org", colors: "business", fonts: "none", guidelineMediaIds: "none", rules: "none" } });
 
   it("says it follows the organisation's kit, only where it does", () => {
     expect(inheritNote("business", "logos", empty(), effective)).toBe("Following the organisation's kit. Add your own to replace it.");

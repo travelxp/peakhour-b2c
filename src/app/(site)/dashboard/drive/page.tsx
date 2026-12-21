@@ -15,9 +15,9 @@ import { FilesView, NewCollectionButton } from "@/components/drive/files-view";
 import { StorageView } from "@/components/drive/storage-view";
 import { TrashView } from "@/components/drive/trash-view";
 import { getDriveSummary } from "@/lib/api/media";
-import { askReadWebsite } from "@/lib/drive/brand-events";
+import { askReadWebsite, useReadWebsiteReady } from "@/lib/drive/brand-events";
 import { invalidateDrive } from "@/lib/drive/invalidate";
-import { fileCountText } from "@/lib/drive/tab-copy";
+import { moveButtonText } from "@/lib/drive/tab-copy";
 import { driveAbilities } from "@/lib/drive/files-state";
 import { DRIVE_TABS, tabFromParam } from "@/lib/drive/tabs";
 import { uploadQueue } from "@/lib/drive/upload-engine";
@@ -51,6 +51,7 @@ function DriveHome() {
   // The tab counts and the header's Move button read what the tabs read ("drive", "summary" and "drive", "cleanup"), so each is asked once.
   const summary = useQuery({ queryKey: ["drive", "summary"], queryFn: getDriveSummary, staleTime: 30_000 });
   const cleanup = useCleanup();
+  const readReady = useReadWebsiteReady();
 
   const addFiles = useCallback(
     (list: FileList | File[] | null | undefined) => {
@@ -118,13 +119,13 @@ function DriveHome() {
             <>
             {tab === "files" && <NewCollectionButton />}
             {tab === "brand" && (
-              <PriceButton type="button" variant="outline" price={0} onClick={askReadWebsite}>
+              <PriceButton type="button" variant="outline" price={0} disabled={!readReady} onClick={askReadWebsite}>
                 Read my website
               </PriceButton>
             )}
             {tab === "cleanup" && cleanup.totals.count > 0 && (
               <PriceButton type="button" price={0} disabled={cleanup.move.isPending} onClick={() => cleanup.setConfirmOpen(true)}>
-                Move {fileCountText(cleanup.totals.count)} to Trash
+                {moveButtonText(cleanup.totals.count)}
               </PriceButton>
             )}
             <Button type="button" onClick={() => input.current?.click()}>

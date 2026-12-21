@@ -603,3 +603,13 @@ describe("what the list query is doing (react-query v5)", () => {
     expect(listState({ isPending: false, isError: false, fetchStatus: "idle" })).toBe("ready");
   });
 });
+
+describe("Trash search keeps the page mounted", () => {
+  it("keeps the last answer while a new search loads, so the search box is never swapped for a loading state", async () => {
+    const { keepPreviousData } = await import("@tanstack/react-query");
+    const { trashQueryOptions } = await import("./trash-view");
+    expect(trashQueryOptions("lamp").placeholderData).toBe(keepPreviousData);
+    expect(trashQueryOptions("lamp").queryKey).toEqual(["drive", "trash", "lamp"]);
+    expect(trashQueryOptions("").queryKey).not.toEqual(trashQueryOptions("lamp").queryKey);
+  });
+});

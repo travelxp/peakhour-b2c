@@ -232,7 +232,6 @@ export interface DriveSummary {
   trashCount: number;
   trashBytes: number;
   /** The Trash size is a floor: the business has more files in Trash than are summed. */
-  trashBytesCapped: boolean;
 }
 
 export function getDriveSummary(): Promise<DriveSummary> {

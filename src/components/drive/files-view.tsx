@@ -1,5 +1,6 @@
 "use client";
 
+import { invalidateDrive } from "@/lib/drive/invalidate";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
@@ -188,9 +189,7 @@ export function FilesView({ abilities }: { abilities: { canEdit: boolean; isAdmi
   const refresh = (): Promise<void> => {
     const files = qc.invalidateQueries({ queryKey: FILES_KEY });
     void qc.invalidateQueries({ queryKey: COLLECTIONS_KEY });
-    void qc.invalidateQueries({ queryKey: ["storage-usage"] });
-    void qc.invalidateQueries({ queryKey: ["drive", "cleanup"] });
-    void qc.invalidateQueries({ queryKey: ["drive", "trash"] });
+    invalidateDrive(qc); // storage, Clean up, Trash and the summary the tab counts read
     return files;
   };
 

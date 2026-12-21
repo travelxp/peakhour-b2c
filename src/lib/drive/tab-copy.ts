@@ -47,12 +47,28 @@ export function bigFilesTip(g: Pick<CleanupGroup, "count" | "reclaimableBytes">)
   };
 }
 
-/** The result line that stays after a move: how many went, and what was left because it came into use since the list was made. */
-export function movedLine(r: { deletedCount: number; freedBytes: number; blocked: number; asked: number }): { text: string; kind: "done" | "partial" | "none" } {
-  if (r.deletedCount === 0) return { kind: "none", text: "Nothing was moved. The files you chose are in use now, so they were left alone." };
-  const left = Math.max(r.blocked, r.asked - r.deletedCount);
-  if (left > 0) return { kind: "partial", text: `${r.deletedCount} ${r.deletedCount === 1 ? "file" : "files"} moved. ${left} ${left === 1 ? "was" : "were"} left because ${left === 1 ? "it is" : "they are"} in use now.` };
-  return { kind: "done", text: `${fileCountText(r.deletedCount)} moved to Trash. ${gbShort(r.freedBytes)} freed.` };
+/** Files one press moves at most (the api's per-call limit); a bigger backlog takes more than one press. */
+export const CLEANUP_PER_CALL = 1000;
+
+/** "5 files", or "1,000 of 2,400 files" when one press cannot take them all. */
+export function moveCountText(count: number): string {
+  return count > CLEANUP_PER_CALL ? `${CLEANUP_PER_CALL.toLocaleString("en-US")} of ${fileCountText(count)}` : fileCountText(count);
+}
+
+/** The button: "Move 5 files to Trash", or "Move 1,000 of 2,400 files now" when it takes more than one press. */
+export const moveButtonText = (count: number): string => (count > CLEANUP_PER_CALL ? `Move ${moveCountText(count)} now` : `Move ${moveCountText(count)} to Trash`);
+
+/**
+ * The result line that stays after a move. Files "in use" are only the ones the api refused (`blocked`); the rest of a big backlog is simply not moved yet
+ * (`remaining` counts what still matches, the refused ones included), and is said as that.
+ */
+export function movedLine(r: { deletedCount: number; freedBytes: number; blocked: number; remaining: number }): { text: string; kind: "done" | "partial" | "none" } {
+  const more = Math.max(0, r.remaining - r.blocked);
+  const inUse = r.blocked > 0 ? `${fileCountText(r.blocked)} ${r.blocked === 1 ? "was" : "were"} left because ${r.blocked === 1 ? "it is" : "they are"} in use now.` : "";
+  const next = more > 0 ? `${fileCountText(more)} ${more === 1 ? "is" : "are"} still to move. Press the button again to move the next ones.` : "";
+  if (r.deletedCount === 0) return { kind: "none", text: ["Nothing was moved.", r.blocked > 0 ? "The files you chose are in use now, so they were left alone." : "", next].filter(Boolean).join(" ") };
+  const done = `${fileCountText(r.deletedCount)} moved to Trash. ${gbShort(r.freedBytes)} freed.`;
+  return { kind: inUse || next ? "partial" : "done", text: [done, inUse, next].filter(Boolean).join(" ") };
 }
 
 /** "After this clean up": what the storage bar reads once the chosen files are in Trash, and the one sentence under it. */
@@ -83,8 +99,8 @@ export function trashMeta(item: Pick<MediaItem, "kind" | "sizeBytes" | "shared">
   return [KIND_WORD[item.kind], formatBytes(item.sizeBytes), item.shared ? "shared with your other businesses" : ""].filter(Boolean).join(" · ");
 }
 
-export function trashSummaryLine(count: number, bytes: number, capped: boolean): string {
-  return `${fileCountText(count)}${count > 0 ? `, ${capped ? "over " : ""}${gbShort(bytes)}` : ""}. They don't count towards your storage. Each one is removed for good 30 days after it was moved here.`;
+export function trashSummaryLine(count: number, bytes: number): string {
+  return `${fileCountText(count)}${count > 0 ? `, ${gbShort(bytes)}` : ""}. They don't count towards your storage. Each one is removed for good 30 days after it was moved here.`;
 }
 
 export type RestoreFailure =

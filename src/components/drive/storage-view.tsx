@@ -56,7 +56,7 @@ export function StoragePanel({ usage, cleanup, balance, noPlan, canEdit, picked,
   const choice = choices.find((c) => c.gb === picked) ?? null;
   const full = almostFullLine(usage);
   const pausedPack = usage.packs.some((p) => p.paused && !p.cancelAtPeriodEnd);
-  const canAdd = canEdit && !noPlan && usage.canBuyPacks && choices.length > 0 && limit !== null;
+  const canAdd = canEdit && !noPlan && usage.canBuyPacks && choices.length > 0 && limit !== null && !usage.paused;
 
   return (
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
