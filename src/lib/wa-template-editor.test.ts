@@ -66,3 +66,21 @@ describe("language names", () => {
     expect(languageNameOf("pt-br")).toBe("Portuguese (Brazil)");
   });
 });
+
+import { nameFor, localChecks as lc, variablesFromStored as vfs } from "./wa-template-editor";
+describe("round 2", () => {
+  it("a title with no Latin letters gets a generated ASCII name; an empty one gets none", () => {
+    expect(nameFor("ഓണം", "ab12cd34")).toBe("message_ab12cd34");
+    expect(nameFor("Order delayed!", "ab12cd34")).toBe("order_delayed");
+    expect(nameFor("  ", "ab12cd34")).toBe("");
+  });
+  it("blanks of an older message without names are rebuilt from its text", () => {
+    expect(vfs("Hi {{1}}, order {{2}}", undefined)).toEqual([{ label: "detail 1", example: "" }, { label: "detail 2", example: "" }]);
+    expect(vfs("Hi {{1}}", [{ label: "customer name", example: "Lakshmi" }])).toEqual([{ label: "customer name", example: "Lakshmi" }]);
+  });
+  it("a half-filled button is something to fix", () => {
+    const base = { name: "x", kind: "service" as const, body: "Hello there friend", header: "", footer: "", variables: [] };
+    expect(lc({ ...base, buttonText: "Track" }).some((c) => c.tone === "fix" && c.title === "Finish the button")).toBe(true);
+    expect(lc({ ...base, buttonText: "Track", buttonUrl: "https://a.example" }).some((c) => c.title === "Finish the button")).toBe(false);
+  });
+});

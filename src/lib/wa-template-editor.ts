@@ -43,6 +43,23 @@ export function fromStored(text: string, variables: ReadonlyArray<Blank> | undef
   return text.replace(STORED, (_w, n: string) => `{${variables?.[Number(n) - 1]?.label?.trim() || `detail ${n}`}}`);
 }
 
+/**
+ * The blanks the editor holds for a stored message, in the order `blanksOf` finds them in the friendly text. Each takes its stored name and example
+ * by its number; a row saved without names (an older message) gets "detail n" and no example rather than losing the blank.
+ */
+export function variablesFromStored(text: string, variables: ReadonlyArray<Blank> | undefined): Blank[] {
+  const out: Blank[] = [];
+  const seen = new Set<string>();
+  for (const m of text.matchAll(STORED)) {
+    const n = Number(m[1]);
+    const label = variables?.[n - 1]?.label?.trim().replace(/\s+/g, " ") || `detail ${n}`;
+    if (seen.has(norm(label))) continue;
+    seen.add(norm(label));
+    out.push({ label, example: variables?.[n - 1]?.example ?? "" });
+  }
+  return out;
+}
+
 /** The message as the shopper reads it: each blank shows its example, or its name while it has none. */
 export function renderPreview(friendly: string, variables: ReadonlyArray<Blank>): string {
   return friendly.replace(TOKEN, (whole, raw: string) => {
@@ -69,6 +86,9 @@ export interface EditorState {
   header: string;
   footer: string;
   variables: Blank[];
+  /** The button's words and where it opens: one without the other is half a button. */
+  buttonText?: string;
+  buttonUrl?: string;
 }
 
 export const LIMITS = { body: 1024, header: 60, footer: 60 } as const;
@@ -83,6 +103,9 @@ export function localChecks(s: EditorState): CheckLine[] {
   if (s.header.length > LIMITS.header) out.push({ tone: "fix", title: "The heading is too long", detail: `Meta allows ${LIMITS.header} letters.` });
   if (/[{}]/.test(s.header)) out.push({ tone: "fix", title: "The heading can't have gold words", detail: "Keep the heading plain, or move the word into the message." });
   if (s.footer.length > LIMITS.footer) out.push({ tone: "fix", title: "The small print is too long", detail: `Meta allows ${LIMITS.footer} letters.` });
+  if (Boolean((s.buttonText ?? "").trim()) !== Boolean((s.buttonUrl ?? "").trim())) {
+    out.push({ tone: "fix", title: "Finish the button", detail: "A button needs both its words and where it opens. Fill in both, or clear both." });
+  }
   const labels = blanksOf(s.body);
   if (labels.length && (/^\s*\{[^{}\n]+\}/.test(body) || /\{[^{}\n]+\}[\s.!?,]*$/.test(body))) {
     out.push({ tone: "fix", title: "Don't start or end the message with a gold word", detail: "Meta won't take it. Add a few words before or after." });
@@ -108,6 +131,16 @@ export function nameFromTitle(title: string): string {
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "")
     .slice(0, 60);
+}
+
+/**
+ * The api's name for a message from its title. A title with no Latin letters or digits (Hindi, Malayalam, an emoji) has no name of its own, so it
+ * gets a short generated one: `message_<seed>`. `seed` is fixed per editor, so the name does not change as the merchant types.
+ */
+export function nameFor(title: string, seed: string): string {
+  const own = nameFromTitle(title);
+  if (own) return own;
+  return title.trim() ? `message_${seed}` : "";
 }
 
 /** "order_delayed" -> "Order delayed". */

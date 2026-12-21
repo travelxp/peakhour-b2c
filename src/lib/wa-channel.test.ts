@@ -77,3 +77,16 @@ describe("Peakhour's own messages in Needs you", () => {
     expect(needsRows([mk({ kind: "support", label: "Contact support" }, "stuck")])[0]).toMatchObject({ title: "Peakhour could not send “Cart reminder” to Meta", verb: "Contact support", href: "/dashboard/support" });
   });
 });
+
+describe("round 2", () => {
+  it("the window is read in UTC, so a viewer's time zone cannot move a day or a month", () => {
+    expect(windowText({ from: "2026-11-30T23:30:00Z", to: "2026-12-01T00:30:00Z" })).toBe("30 Nov to 1 Dec");
+    expect(windowText({ from: "2026-11-03T00:00:00Z", to: "2026-11-30T23:59:00Z" })).toBe("3 to 30 Nov");
+  });
+  it("a new language starts from the version changed most recently", async () => {
+    const { seedVersionId } = await import("@/components/whatsapp/add-language-dialog");
+    const r = { next: { id: "a" }, languages: [{ id: "a", updatedAt: "2026-12-01T00:00:00Z" }, { id: "b", updatedAt: "2026-12-05T00:00:00Z" }, { id: "c", updatedAt: null }] } as never;
+    expect(seedVersionId(r)).toBe("b");
+    expect(seedVersionId({ next: { id: "z" }, languages: [] } as never)).toBe("z");
+  });
+});

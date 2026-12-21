@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader, PageShell } from "@/components/dashboard/page-shell";
@@ -41,10 +41,11 @@ import {
   fromStored,
   languageNameOf,
   localChecks,
-  nameFromTitle,
+  nameFor,
   renderPreview,
   titleFromName,
   toStored,
+  variablesFromStored,
   type Blank,
   type CheckLine,
 } from "@/lib/wa-template-editor";
@@ -99,7 +100,7 @@ export function fieldsOf(c: Components | null | undefined): Pick<Draft, "body" |
     footer: c?.footer?.text ?? "",
     buttonText: btn?.text ?? "",
     buttonUrl: btn?.url ?? "",
-    variables: c?.variables ?? [],
+    variables: variablesFromStored(c?.body?.text ?? "", c?.variables),
   };
 }
 
@@ -220,6 +221,10 @@ function EditorBody({ initial, startScreen, lockedName }: { initial: Draft; star
   const [adding, setAdding] = useState(false);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const savedId = useRef<string | undefined>(initial.id);
+  // a title in a script with no Latin letters gets a generated name; the seed is fixed so it does not change as the merchant types
+  const replaceConfirmed = useRef(false);
+  const [nameSeed] = useState(() => crypto.randomUUID().replace(/-/g, "").slice(0, 8));
+  const effName = d.name ?? nameFor(d.title, nameSeed);
 
   const readOnly = d.status === "submitted" || d.status === "approved" || d.status === "paused" || d.status === "disabled";
   const change = (patch: Partial<Draft>) => { setD((x) => ({ ...x, ...patch })); setLint(null); setFailure(null); };
@@ -231,17 +236,17 @@ function EditorBody({ initial, startScreen, lockedName }: { initial: Draft; star
 
   const labels = blanksOf(d.body);
   const checks: CheckLine[] = useMemo(() => {
-    const base = localChecks({ name: d.name ?? nameFromTitle(d.title), kind: d.kind, body: d.body, header: d.header, footer: d.footer, variables: d.variables });
+    const base = localChecks({ name: effName, kind: d.kind, body: d.body, header: d.header, footer: d.footer, variables: d.variables, buttonText: d.buttonText, buttonUrl: d.buttonUrl });
     if (!lint) return base;
     const extra: CheckLine[] = lint.map((i) => ({ tone: i.severity === "error" ? "fix" : "warn", title: i.message, detail: i.field }));
     const withoutOk = base.filter((c) => c.tone !== "ok");
     const ok = base.filter((c) => c.tone === "ok");
     return lint.length === 0 ? [...withoutOk, ...ok, { tone: "ok", title: "Meta's rules look fine" }] : [...withoutOk, ...extra];
-  }, [d, lint]);
+  }, [d, lint, effName]);
   const toFix = checks.filter((c) => c.tone === "fix");
   const connected = conn.data?.connected === true;
 
-  const payload = () => ({ id: savedId.current, name: d.name ?? nameFromTitle(d.title), language: d.language, category: CATEGORY_OF_KIND[d.kind], components: componentsOf(d) });
+  const payload = () => ({ id: savedId.current, name: effName, language: d.language, category: CATEGORY_OF_KIND[d.kind], components: componentsOf(d) });
   const refreshLists = () => void qc.invalidateQueries({ queryKey: ["wa-channel"] });
 
   const explain = (e: unknown, doing: string): { text: string; peaks?: boolean } => {
@@ -322,12 +327,23 @@ function EditorBody({ initial, startScreen, lockedName }: { initial: Draft; star
     },
   });
 
-  const peersOf = list.data?.rows.find((r) => r.source === "yours" && r.name === (d.name ?? nameFromTitle(d.title)));
+  const peersOf = list.data?.rows.find((r) => r.source === "yours" && r.name === effName);
   const duplicateOf = useMemo(() => {
     const row = peersOf;
     const mine = d.language.replace(/-/g, "_").toLowerCase();
     return row?.languages.find((l) => l.language.replace(/-/g, "_").toLowerCase() === mine && l.id !== d.id) ?? null;
   }, [peersOf, d.language, d.id]);
+  // the list holds only the newest messages: past its cap, ask the api whether this name and language exist
+  const truncated = list.data?.truncated === true;
+  const remote = useQuery({
+    queryKey: ["wa-channel", "exists", effName, d.language],
+    queryFn: () => api.get<{ exists: boolean }>(`${STUDIO}/templates/check-existing`, { name: effName, language: d.language }),
+    enabled: truncated && !d.id && Boolean(effName) && !duplicateOf,
+  });
+  const remoteClash = remote.data?.exists === true && !duplicateOf;
+  const clash = Boolean(duplicateOf) || remoteClash;
+  // a new message whose title is the name of one you already have: the other languages of it are in the list
+  const sameName = !d.id && d.name === null && !clash ? peersOf : undefined;
 
   if (!started) {
     return (
@@ -400,6 +416,18 @@ function EditorBody({ initial, startScreen, lockedName }: { initial: Draft; star
       {duplicateOf ? (
         <p role="alert" className="rounded-lg border border-warning bg-warning/10 px-3.5 py-2.5 text-sm">
           You already have “{d.title}” in {languageNameOf(d.language)}. <Link className="underline underline-offset-2" href={waMessageHref(duplicateOf.id!)}>Open that one</Link>, or give this message another name.
+        </p>
+      ) : null}
+      {remoteClash ? (
+        <p role="alert" className="rounded-lg border border-warning bg-warning/10 px-3.5 py-2.5 text-sm">
+          You already have “{d.title}” in {languageNameOf(d.language)}. <Link className="underline underline-offset-2" href={WA_TEMPLATES}>Find it in the list</Link>, or give this message another name.
+        </p>
+      ) : null}
+      {sameName ? (
+        <p role="status" className="flex flex-wrap items-center gap-2 rounded-lg border border-warning bg-warning/10 px-3.5 py-2.5 text-sm">
+          <span className="min-w-0 flex-1">You already have a message called “{sameName.title}” ({sameName.languages.map((l) => l.languageName).join(", ")}). Open it, or add a language to it, instead of starting another.</span>
+          <Button asChild size="sm" variant="outline"><Link href={waMessageHref(sameName.next.id ?? sameName.languages[0]?.id ?? "")}>Open it</Link></Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => setAdding(true)}>Add a language</Button>
         </p>
       ) : null}
       {failure ? <FailureLine failure={failure} /> : null}
@@ -501,12 +529,12 @@ function EditorBody({ initial, startScreen, lockedName }: { initial: Draft; star
                 <Button
                   variant="outline"
                   size="sm"
-                  disabled={!d.body.trim() || !d.title.trim() || save.isPending || Boolean(duplicateOf)}
+                  disabled={!d.body.trim() || !effName || save.isPending || clash}
                   onClick={() => save.mutate(undefined, { onSuccess: (r) => { toast.success("Draft saved."); if (!d.id) router.replace(waMessageHref(r.template._id)); }, onError: (e) => setFailure(explain(e, "Saving")) })}
                 >
                   {save.isPending ? "Saving…" : "Save draft · free"}
                 </Button>
-                <Button size="sm" disabled={toFix.length > 0 || !connected || send.isPending || Boolean(duplicateOf)} onClick={() => setSendOpen(true)}>{send.isPending ? "Sending to Meta…" : "Send to Meta…"}</Button>
+                <Button size="sm" disabled={toFix.length > 0 || !connected || send.isPending || clash} onClick={() => setSendOpen(true)}>{send.isPending ? "Sending to Meta…" : "Send to Meta…"}</Button>
               </div>
               <p className="text-micro text-muted-foreground">
                 {!connected ? "Connect WhatsApp first: Meta can only approve this once your number is connected." : "Send to Meta opens when nothing is left to fix."}
@@ -523,7 +551,7 @@ function EditorBody({ initial, startScreen, lockedName }: { initial: Draft; star
               {d.header.trim() ? <p className="font-semibold">{d.header}</p> : null}
               <p className="whitespace-pre-wrap">{preview || <span className="text-muted-foreground">Your message shows here as you write it.</span>}</p>
               {d.footer.trim() ? <p className="mt-1 text-micro text-muted-foreground">{d.footer}</p> : null}
-              {d.buttonText.trim() ? <p className="mt-2 border-t pt-1.5 text-center text-sm font-medium text-info-on-tint">{d.buttonText}</p> : null}
+              {d.buttonText.trim() && d.buttonUrl.trim() ? <p className="mt-2 border-t pt-1.5 text-center text-sm font-medium text-info-on-tint">{d.buttonText}</p> : null}
             </div>
           </section>
           <section className="flex flex-col gap-1.5 rounded-lg border bg-card px-4 py-3" aria-labelledby="wa-after">
@@ -550,17 +578,24 @@ function EditorBody({ initial, startScreen, lockedName }: { initial: Draft; star
       />
       <ConfirmAction
         open={replace !== null}
-        onOpenChange={(o) => { if (!o) setReplace(null); }}
+        onOpenChange={(o) => {
+          if (o) return;
+          // pressing the button also closes the dialog; only a dismissal says nothing was sent
+          if (replaceConfirmed.current) { replaceConfirmed.current = false; return; }
+          setReplace(null);
+          setFailure({ text: "Nothing was sent. The approved version is still live." });
+        }}
         title={`Replacing “${d.title.trim()}” takes a live message off the air`}
         what={replace?.message ?? ""}
         cost={0}
         confirmLabel="Replace it and send to Meta"
         cancelLabel="Keep the approved one"
         pending={send.isPending}
-        onConfirm={() => send.mutate(true)}
+        onConfirm={() => { replaceConfirmed.current = true; send.mutate(true); }}
       />
       <AddLanguageDialog
-        row={adding && peersOf ? { ...peersOf, next: { ...peersOf.next, id: d.id ?? peersOf.next.id } } : null}
+        // from this page, a new language starts from the version being looked at
+        row={adding && peersOf ? { ...peersOf, languages: peersOf.languages.map((l) => ({ ...l, updatedAt: null })), next: { ...peersOf.next, id: d.id ?? peersOf.next.id } } : null}
         onClose={() => setAdding(false)}
       />
     </>

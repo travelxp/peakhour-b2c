@@ -9,8 +9,16 @@ import { WA_NEW_MESSAGE, type MessageRow } from "@/lib/wa-channel";
 import { addableLanguages } from "@/lib/wa-template-editor";
 
 /** The new-version link: the editor opens on the message, in the language picked, starting from the words it already has. */
-export const addLanguageHref = (row: MessageRow, language: string): string =>
-  `${WA_NEW_MESSAGE}?name=${encodeURIComponent(row.name)}&language=${encodeURIComponent(language)}${row.next.id ? `&from=${encodeURIComponent(row.next.id)}` : ""}`;
+/** The version a new language starts from: the one changed most recently (the api names it in `next.id`, and each language carries when it changed). */
+export function seedVersionId(row: MessageRow): string | undefined {
+  const dated = row.languages.filter((l) => l.id && l.updatedAt).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+  return dated[0]?.id ?? row.next.id;
+}
+
+export const addLanguageHref = (row: MessageRow, language: string): string => {
+  const from = seedVersionId(row);
+  return `${WA_NEW_MESSAGE}?name=${encodeURIComponent(row.name)}&language=${encodeURIComponent(language)}${from ? `&from=${encodeURIComponent(from)}` : ""}`;
+};
 
 
 export function AddLanguageDialog({ row, onClose }: { row: MessageRow | null; onClose: () => void }) {

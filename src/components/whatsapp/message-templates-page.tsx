@@ -87,7 +87,7 @@ function Row({ row, onAdd }: { row: MessageRow; onAdd: () => void }) {
     <li className="grid items-start gap-x-4 gap-y-1.5 border-t px-4 py-3 text-sm first:border-t-0 md:grid-cols-[minmax(0,2fr)_6rem_minmax(0,1.4fr)_minmax(0,1fr)_auto]">
       <div className="min-w-0">
         {open ? <Link href={open} className="font-semibold hover:underline">{row.title}</Link> : <span className="font-semibold">{row.title}</span>}
-        {row.problem ? <p className="mt-0.5 text-micro text-destructive-on-tint">{row.problem}</p> : row.snippet ? <p className="mt-0.5 truncate text-micro text-muted-foreground">{row.snippet}</p> : null}
+        {row.problem ? <p className={`mt-0.5 text-micro ${row.bucket === "needs" ? "text-destructive-on-tint" : "text-muted-foreground"}`}>{row.problem}</p> : row.snippet ? <p className="mt-0.5 truncate text-micro text-muted-foreground">{row.snippet}</p> : null}
         {row.source === "peakhour" ? <p className="mt-0.5 text-micro text-muted-foreground">Sent by Peakhour</p> : null}
       </div>
       <div><StatusPill tone="med">{KIND_LABEL[row.kind]}</StatusPill></div>

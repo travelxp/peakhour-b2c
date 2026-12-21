@@ -12,7 +12,7 @@ vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(h
 vi.mock("@/lib/api", async (orig) => ({ ...(await orig<typeof import("@/lib/api")>()), api: { get: h.get, post: h.post } }));
 vi.mock("@/providers/auth-provider", () => ({ useAuth: () => ({ isAuthenticated: true, user: { _id: "u1" }, org: { _id: "o1" }, orgs: [{ _id: "o1", role: "owner" }], business: { _id: "b1", name: "Table Story" } }), useOptionalAuth: () => null }));
 vi.mock("@/components/dashboard/action-cost", () => ({ useActionCost: () => ({ state: "priced", peaks: 45, upTo: false }) }));
-vi.mock("@/components/integrations/whatsapp-embedded-signup", () => ({ WhatsAppEmbeddedSignup: (p: { onDisconnected?: () => void }) => <button data-testid="signup" onClick={() => p.onDisconnected?.()}>signup</button> }));
+vi.mock("@/components/integrations/whatsapp-embedded-signup", () => ({ WhatsAppEmbeddedSignup: (p: { shop?: string; onDisconnected?: () => void; onConnected?: (r: unknown) => void }) => <><button data-testid="signup" data-shop={p.shop ?? ""} onClick={() => p.onDisconnected?.()}>signup</button><button data-testid="connect" onClick={() => p.onConnected?.({ registrationMessage: "Your number still has to be registered with Meta.", movedFromOtherBusiness: 1, movedFromBusinesses: [{ businessId: "b9", name: "Table Story Kochi" }] })}>connect</button></> }));
 vi.mock("@/components/inbox/whatsapp-replies", () => ({ WhatsappRepliesControl: () => <div data-testid="replies">replies</div> }));
 vi.mock("@/hooks/use-inbox-desk", () => ({ useDeskSettings: () => ({ isError: false, isPending: false, data: {}, refetch: vi.fn() }) }));
 vi.mock("@/hooks/use-autonomy-page", () => ({ useOrgRole: () => "owner" }));
@@ -88,7 +88,7 @@ describe("WhatsApp page", () => {
     expect(text()).toContain("512");
     expect(text()).toContain("29 carts came back");
     expect(text()).toContain("₹3,970");
-    expect(text()).toContain("billed by Meta, not by Peakhour");
+    expect(text()).toContain("billed by Meta for each message delivered, not by Peakhour");
     expect(text()).toContain("Not available");
     expect(text()).toContain("1 of 1 ready");
     expect(host.querySelector('[data-testid="replies"]')).not.toBeNull();
@@ -380,3 +380,93 @@ describe("the page around the connection", () => {
   });
 });
 
+
+describe("round 2", () => {
+  it("with ?shop= only the store's own signup card shows, never this session's Connected view", async () => {
+    serve();
+    await mount(<WhatsAppOverview shop="table-story.myshopify.com" source="shopify" />);
+    expect((host.querySelector('[data-testid="signup"]') as HTMLElement).dataset.shop).toBe("table-story.myshopify.com");
+    expect(text()).not.toContain("Needs you");
+    expect(text()).not.toContain("Connected");
+    expect(h.get.mock.calls.some(([p]) => String(p).endsWith("/message-list"))).toBe(false);
+  });
+  it("what the connect said stays on the Connected view as a banner", async () => {
+    serve({ "/connection": { connected: false } });
+    await mount(<WhatsAppOverview source="peakhour" />);
+    serve();
+    await click(host.querySelector('[data-testid="connect"]') ?? undefined);
+    await flush();
+    expect(text()).toContain("WhatsApp is connected.");
+    expect(text()).toContain("Your number still has to be registered with Meta.");
+    expect(text()).toContain("Table Story Kochi");
+    await click(btn("Got it"));
+    expect(text()).not.toContain("WhatsApp is connected.");
+  });
+  it("an older message saved without names still has its blank and its example box", async () => {
+    serve({ "/studio/templates/t2": STORED({ status: "draft", components: { body: { text: "Hi {{1}}, order {{2}} is late." } } }) });
+    await mount(<MessageEditorPage id="t2" />);
+    await click(host.querySelector("details summary") ?? undefined);
+    expect(host.querySelector('input[id="wa-sample-detail 1"]')).not.toBeNull();
+    expect(host.querySelector('input[id="wa-sample-detail 2"]')).not.toBeNull();
+  });
+  it("a title with no Latin letters is saved under a generated ASCII name", async () => {
+    serve();
+    h.post.mockResolvedValue({ template: { _id: "t9" } });
+    await mount(<MessageEditorPage />);
+    await click(btn("Write it myself · free"));
+    await click(host.querySelector("details summary") ?? undefined);
+    await type(host.querySelector("#wa-name") as HTMLInputElement, "ഓണം");
+    await type(host.querySelector("#wa-body") as HTMLTextAreaElement, "Onam wishes from all of us");
+    expect(btn(/^Save draft/)!.disabled).toBe(false);
+    await click(btn(/^Save draft/));
+    expect((h.post.mock.calls[0]![1] as { name: string }).name).toMatch(/^message_[a-z0-9]{8}$/);
+  });
+  it("a new message titled like one you have warns, and offers to open it or add a language", async () => {
+    serve({ "/message-list": { ...LIST, rows: [row({ key: "yours:hampers", name: "hampers", title: "Christmas hampers", languages: [{ language: "ml", languageName: "Malayalam", state: "approved", reason: null, id: "t1" }] })] } });
+    await mount(<MessageEditorPage />);
+    await click(btn("Write it myself · free"));
+    await click(host.querySelector("details summary") ?? undefined);
+    await type(host.querySelector("#wa-name") as HTMLInputElement, "hampers");
+    expect(text()).toContain("You already have a message called “Christmas hampers”");
+    expect(host.querySelector('a[href="/dashboard/content/whatsapp/templates/t1"]')).not.toBeNull();
+    await click(btn("Add a language"));
+    expect(document.body.textContent).toContain("Add a language to “Christmas hampers”");
+  });
+  it("past the list's cap, a name already taken is found by asking the api", async () => {
+    serve({ "/message-list": { ...LIST, truncated: true }, "/templates/check-existing": { exists: true } });
+    await mount(<MessageEditorPage />);
+    await click(btn("Write it myself · free"));
+    await click(host.querySelector("details summary") ?? undefined);
+    await type(host.querySelector("#wa-name") as HTMLInputElement, "Old one");
+    await type(host.querySelector("#wa-body") as HTMLTextAreaElement, "Hello there friend");
+    await flush();
+    expect(text()).toContain("You already have “Old one” in English");
+    expect(btn(/^Save draft/)!.disabled).toBe(true);
+  });
+  it("a half-filled button is a thing to fix and is not drawn in the preview", async () => {
+    serve({ "/studio/templates/t2": STORED({ status: "draft", components: { body: { text: "Your order is late, sorry for the wait." } } }) });
+    await mount(<MessageEditorPage id="t2" />);
+    await click(host.querySelector("details summary") ?? undefined);
+    await type(host.querySelector("#wa-btn-text") as HTMLInputElement, "Track my order");
+    expect(text()).toContain("Finish the button");
+    expect(host.querySelector('[data-testid="wa-preview"]')!.textContent).not.toContain("Track my order");
+    await type(host.querySelector("#wa-btn-url") as HTMLInputElement, "https://a.example");
+    expect(text()).not.toContain("Finish the button");
+    expect(host.querySelector('[data-testid="wa-preview"]')!.textContent).toContain("Track my order");
+  });
+  it("dismissing the replace question says nothing was sent and the approved one is live", async () => {
+    serve({ "/studio/templates/t2": STORED({ components: { body: { text: "Your order is late, sorry for the wait." } }, status: "draft" }) });
+    h.post.mockImplementation((path: string) => (String(path).endsWith("/draft") ? Promise.resolve({ template: { _id: "t2" } }) : Promise.reject(new ApiError("SUBMIT_WOULD_UNPUBLISH", "Meta has this APPROVED and it can be sent right now.", 409))));
+    await mount(<MessageEditorPage id="t2" />);
+    await click(btn("Send to Meta…"));
+    await click(btn("Send to Meta"));
+    await click(btn("Keep the approved one"));
+    expect(text()).toContain("Nothing was sent. The approved version is still live.");
+  });
+  it("Peakhour's own not-sent messages are in their own filter, not Needs you", async () => {
+    serve({ "/message-list": { ...LIST, counts: { needs: 0, meta: 0, ready: 0, draft: 0, working: 1 }, rows: [row({ key: "peakhour:w", source: "peakhour", title: "Cart reminder", editable: false, bucket: "working", flags: { needs: false, meta: false, ready: false, draft: false, working: true }, languages: [{ language: "en", languageName: "English", state: "not_sent", reason: null }], next: { kind: "peakhour", label: "Peakhour will send it" } })] } });
+    await mount(<MessageTemplatesPage />);
+    expect(text()).toContain("Peakhour is sending");
+    expect(text()).toContain("Peakhour will send it");
+  });
+});

@@ -13,6 +13,8 @@ export interface LanguageVersion {
   state: LanguageState;
   reason: string | null;
   id?: string;
+  /** When this version last changed; a new language starts from the newest. */
+  updatedAt?: string | null;
 }
 
 export interface MessageRow {
@@ -24,8 +26,8 @@ export interface MessageRow {
   snippet: string | null;
   languages: LanguageVersion[];
   usedIn: string | null;
-  flags: { needs: boolean; meta: boolean; ready: boolean; draft: boolean };
-  bucket: "needs" | "meta" | "ready" | "draft";
+  flags: { needs: boolean; meta: boolean; ready: boolean; draft: boolean; /** Peakhour has not sent it yet, or is having trouble reaching Meta: nothing for the merchant to do */ working?: boolean };
+  bucket: "needs" | "meta" | "working" | "ready" | "draft";
   next: { kind: NextKind; label: string; id?: string };
   editable: boolean;
   problem: string | null;
@@ -38,7 +40,7 @@ export interface MessageList {
   rows: MessageRow[];
   total: number;
   languageVersions: number;
-  counts: { needs: number; meta: number; ready: number; draft: number };
+  counts: { needs: number; meta: number; ready: number; draft: number; working?: number };
   peakhour: { ready: number; total: number };
   hold?: "needs_reauth" | null;
   truncated: boolean;
@@ -89,13 +91,15 @@ export function languageLine(l: LanguageVersion): string {
   return `${l.languageName} · ${word}`;
 }
 
-export type FilterKey = "all" | "needs" | "meta" | "ready" | "draft";
+export type FilterKey = "all" | "needs" | "meta" | "working" | "ready" | "draft";
 
 export function filterChips(list: MessageList): Array<{ key: FilterKey; label: string; count: number }> {
+  const working = list.counts.working ?? 0;
   return [
     { key: "all", label: "All", count: list.total },
     { key: "needs", label: "Needs you", count: list.counts.needs },
     { key: "meta", label: "With Meta", count: list.counts.meta },
+    ...(working > 0 ? [{ key: "working" as const, label: "Peakhour is sending", count: working }] : []),
     { key: "ready", label: "Ready to send", count: list.counts.ready },
     { key: "draft", label: "Drafts", count: list.counts.draft },
   ];
@@ -161,9 +165,11 @@ export function needsRows(rows: MessageRow[]): Array<{ id: string; title: string
 
 /** The line in an empty "Needs you": all ready only when they all are; otherwise what is still waiting, by name. */
 export function nothingBlockedText(list: MessageList): string {
-  if (list.total > 0 && list.counts.ready === list.total && list.counts.meta === 0 && list.counts.draft === 0) return `All ${list.total} messages are ready to send.`;
+  const working = list.counts.working ?? 0;
+  if (list.total > 0 && list.counts.ready === list.total && list.counts.meta === 0 && list.counts.draft === 0 && working === 0) return `All ${list.total} messages are ready to send.`;
   const rest: string[] = [];
   if (list.counts.meta > 0) rest.push(`${list.counts.meta} ${list.counts.meta === 1 ? "is" : "are"} with Meta`);
+  if (working > 0) rest.push(`${working} ${working === 1 ? "is" : "are"} not sent to Meta yet, which Peakhour does for you`);
   if (list.counts.draft > 0) rest.push(`${list.counts.draft} ${list.counts.draft === 1 ? "is a draft" : "are drafts"}`);
   const ready = `${list.counts.ready} of ${list.total} messages ${list.counts.ready === 1 ? "is" : "are"} ready to send`;
   return rest.length ? `Nothing is blocked. ${ready}: ${rest.join(", ")}.` : list.total === 0 ? "You have no messages yet." : `Nothing is blocked. ${ready}.`;
@@ -178,12 +184,12 @@ export function feeText(minor: number, currency: string): string {
   }
 }
 
-/** "3 to 30 Nov" for the window the figures cover. */
+/** "3 to 30 Nov" for the window the figures cover. UTC, like the api's window, so a viewer's time zone cannot move a day or a month. */
 export function windowText(w: { from: string; to: string }): string {
   const f = new Date(w.from);
   const t = new Date(w.to);
-  const d = (x: Date, month: boolean) => x.toLocaleDateString("en-GB", month ? { day: "numeric", month: "short" } : { day: "numeric" });
-  const sameMonth = f.getMonth() === t.getMonth() && f.getFullYear() === t.getFullYear();
+  const d = (x: Date, month: boolean) => x.toLocaleDateString("en-GB", month ? { day: "numeric", month: "short", timeZone: "UTC" } : { day: "numeric", timeZone: "UTC" });
+  const sameMonth = f.getUTCMonth() === t.getUTCMonth() && f.getUTCFullYear() === t.getUTCFullYear();
   return `${d(f, !sameMonth)} to ${d(t, true)}`;
 }
 

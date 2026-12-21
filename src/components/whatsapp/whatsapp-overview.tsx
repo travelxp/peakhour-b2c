@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, MessageCircle } from "lucide-react";
@@ -13,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { RoleFence } from "@/components/role-fence";
 import { WhatsappRepliesControl } from "@/components/inbox/whatsapp-replies";
 import { WhatsAppEmbeddedSignup } from "@/components/integrations/whatsapp-embedded-signup";
+import { movedFromNotice, type MovedFields } from "@/components/integrations/whatsapp-connect-outcome";
 import { WhatsAppTabs } from "@/components/whatsapp/whatsapp-tabs";
 import { useDeskSettings } from "@/hooks/use-inbox-desk";
 import { useOrgRole } from "@/hooks/use-autonomy-page";
@@ -32,7 +34,14 @@ export function WhatsAppOverview({ shop, source }: { shop?: string; source: Sour
   const conn = useWaConnection();
   const qc = useQueryClient();
   const refresh = () => void qc.invalidateQueries({ queryKey: ["wa-channel"] });
-  const connected = conn.data?.connected === true;
+  // with ?shop= the page is for that store's business, which may not be the signed-in one: only its own signup card is shown, never this session's Connected view
+  const connected = !shop && conn.data?.connected === true;
+  // what the connect said (a number still to register, a number moved here) is kept past the card, which gives way to the Connected view
+  const [note, setNote] = useState<{ registration: string | null; moved: string | null } | null>(null);
+  const onConnected = (r: MovedFields & { registrationMessage?: string }) => {
+    setNote({ registration: r.registrationMessage ?? null, moved: movedFromNotice(r) });
+    refresh();
+  };
 
   return (
     <PageShell width="wide">
@@ -55,22 +64,26 @@ export function WhatsAppOverview({ shop, source }: { shop?: string; source: Sour
           ) : null
         }
       />
-      {conn.isPending ? (
+      {shop ? (
+        <RoleFence needs="manage" what="connect WhatsApp">
+          <WhatsAppEmbeddedSignup shop={shop} source={source} onConnected={onConnected} onDisconnected={refresh} />
+        </RoleFence>
+      ) : conn.isPending ? (
         <LoadingState shape="tiles" label="Checking your WhatsApp number…" />
       ) : conn.isError ? (
         <ErrorState what="your WhatsApp number" reason="Peakhour could not check it just now. Nothing has changed." onRetry={() => void conn.refetch()} />
       ) : !connected ? (
         <RoleFence needs="manage" what="connect WhatsApp">
-          <WhatsAppEmbeddedSignup shop={shop} source={source} onConnected={refresh} onDisconnected={refresh} />
+          <WhatsAppEmbeddedSignup source={source} onConnected={onConnected} onDisconnected={refresh} />
         </RoleFence>
       ) : (
-        <Connected shop={shop} source={source} onChanged={refresh} />
+        <Connected shop={shop} source={source} onChanged={refresh} note={note} onDismissNote={() => setNote(null)} />
       )}
     </PageShell>
   );
 }
 
-function Connected({ shop, source, onChanged }: { shop?: string; source: Source; onChanged: () => void }) {
+function Connected({ shop, source, onChanged, note, onDismissNote }: { shop?: string; source: Source; onChanged: () => void; note: { registration: string | null; moved: string | null } | null; onDismissNote: () => void }) {
   const conn = useWaConnection();
   const list = useMessageList();
   const results = useWaResults(28);
@@ -82,6 +95,15 @@ function Connected({ shop, source, onChanged }: { shop?: string; source: Source;
           <span className="min-w-0 flex-1">
             <strong className="font-semibold">Waiting for Meta.</strong> Peakhour has lost access to your WhatsApp account, so it can&apos;t see Meta&apos;s answers or send. Reconnect it under Connection settings below.
           </span>
+        </div>
+      ) : null}
+      {note && (note.registration || note.moved) ? (
+        <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border border-warning bg-warning/10 px-3.5 py-2.5 text-sm">
+          <span className="min-w-0 flex-1">
+            <strong className="font-semibold">WhatsApp is connected.</strong>{" "}
+            {[note.registration, note.moved].filter(Boolean).join(" ")}
+          </span>
+          <Button size="sm" variant="outline" onClick={onDismissNote}>Got it</Button>
         </div>
       ) : null}
       {conn.data?.notice ? <p role="status" className="rounded-lg border bg-card px-3.5 py-2.5 text-sm">{conn.data.notice}</p> : null}
@@ -118,7 +140,7 @@ function Figures({ results }: { results: ReturnType<typeof useWaResults> }) {
       <Tile label="Cart reminders sent" value={countText(r.carts.sent)} source={`${countText(r.carts.cameBack)} carts came back · Abandoned carts · ${when}`} href="/dashboard/commerce/carts" />
       <Tile label="Promo messages sent" value={countText(r.promos.sent)} source={`${countText(r.promos.orders)} orders within 7 days · ${r.promos.count} ${r.promos.count === 1 ? "promo" : "promos"} · ${when}`} href="/dashboard/commerce/broadcasts" />
       {r.fee.state === "ok" || r.fee.state === "partial" ? (
-        <Tile label="Meta's fee for promos" value={feeText(r.fee.minor, r.fee.currency)} source={`${r.fee.state === "partial" ? `Not counting ${r.fee.unpriced} ${r.fee.unpriced === 1 ? "promo" : "promos"} with no quoted rate. ` : ""}${r.fee.perMessageMinor !== null ? `${feeText(r.fee.perMessageMinor, r.fee.currency)} a message, ` : ""}billed by Meta, not by Peakhour`} />
+        <Tile label="Meta's fee for promos" value={feeText(r.fee.minor, r.fee.currency)} source={`${r.fee.state === "partial" ? `Not counting ${r.fee.unpriced} ${r.fee.unpriced === 1 ? "promo" : "promos"} with no quoted rate. ` : ""}${r.fee.perMessageMinor !== null ? `${feeText(r.fee.perMessageMinor, r.fee.currency)} a message, ` : ""}billed by Meta for each message delivered, not by Peakhour`} />
       ) : (
         <Tile label="Meta's fee for promos" na={r.fee.state === "mixed_currency" ? "Promos went out in more than one currency, so there is no single total." : "No promo messages sent in this period."} />
       )}
