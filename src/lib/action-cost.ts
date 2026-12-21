@@ -66,6 +66,8 @@ export const ACTION_USE_CASES = {
   waTemplateStudio: ["whatsapp.template_studio"],
   /** X: suggest a reply to a mention. */
   xReply: ["skill_execution"],
+  /** Plan > News: one article written by the wire desk (`news.compose`), charged when the draft is saved. */
+  newsWrite: ["news.compose"],
   /** The composer's AI rewrite (tone, length, angle). */
   composerRewrite: ["content_editor"],
 } as const satisfies Record<string, readonly string[]>;

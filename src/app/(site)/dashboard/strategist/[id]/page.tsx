@@ -4,39 +4,38 @@ import { RoleFence } from "@/components/role-fence";
 import { PageShell, PageHeader } from "@/components/dashboard/page-shell";
 import { useState, useCallback } from "react";
 import dynamic from "next/dynamic";
-import { notFound, useParams, useRouter } from "next/navigation";
+import { notFound, useParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
-import { ErrorState } from "@/components/console";
-import { Badge } from "@/components/ui/badge";
-import { PipelineStatusBadge } from "../components/status-badge";
-import { PipelineStepper, STAGE_PANEL_MAP } from "../components/pipeline-stepper";
-import { IdeaCardActions } from "../components/idea-card-actions";
-import { ArrowLeft, Loader2, GitCompare } from "lucide-react";
-import { ACTION_LABELS, IdeaDetail, Panel } from "./_components/shared";
-import { OverviewTab } from "./_components/overview-tab";
+import { ErrorState, LoadingState } from "@/components/console/page-states";
+import { PlanBack } from "@/components/content/plan-back";
+import { ACTION_LABELS, IdeaDetail } from "./_components/shared";
+import { IdeaStepOne } from "./_components/idea-step-one";
+import { IdeaSteps, StepSection } from "./_components/idea-steps";
+import { useFactActions } from "./_components/use-fact-actions";
+import { useAuth } from "@/providers/auth-provider";
+import { IdeaHeaderActions } from "./_components/idea-header-actions";
+import { ElsewhereCard, FactsCard, NoSourceBanner, VoiceCard, WritingCheckCard } from "./_components/idea-rail";
+import { STEPS, factsOf, stepOf, unsourced, type Panel, type Step } from "./_lib/idea-view";
 
-// Only the open step's panel is mounted, so each other panel loads on demand.
-const panelLoading = () => (
-  <div className="flex justify-center py-12" aria-busy="true">
-    <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-  </div>
-);
+// Only an open step's panel is mounted, so each other panel loads on demand.
+const panelLoading = () => <LoadingState shape="form" label="Loading" />;
 const BriefTab = dynamic(() => import("./_components/brief-tab").then((m) => m.BriefTab), { loading: panelLoading });
 const WriteTab = dynamic(() => import("./_components/write-tab").then((m) => m.WriteTab), { loading: panelLoading });
 const ReviewTab = dynamic(() => import("./_components/review-tab").then((m) => m.ReviewTab), { loading: panelLoading });
 const PublishTab = dynamic(() => import("./_components/publish-tab").then((m) => m.PublishTab), { loading: panelLoading });
 const VersionsTab = dynamic(() => import("./_components/versions-tab").then((m) => m.VersionsTab), { loading: panelLoading });
 
-/* ── SSE stream reader (reusable for any streaming action) ── */
-
+/**
+ * The one idea page: five steps (Idea, Outline, Writing, Your OK, Going out). It opens on the current step; the others are one line each and open when
+ * pressed. Anything wrong (a line with no source) is at the top; the facts, the writing check, the voice and where else the idea suits sit beside it.
+ */
 export default function IdeaDetailPage() {
   const params = useParams();
-  const router = useRouter();
   const queryClient = useQueryClient();
   const ideaId = params.id as string;
-  const [activePanel, setActivePanel] = useState<Panel>("overview");
+  const [open, setOpen] = useState<ReadonlySet<Panel>>(new Set());
   const [loading, setLoading] = useState<string | null>(null);
 
   const { data: idea, isLoading, error, refetch } = useQuery({
@@ -46,32 +45,27 @@ export default function IdeaDetailPage() {
     retry: (count, err) => !(err instanceof ApiError && err.status === 404) && count < 2,
   });
 
-  // Sync activePanel with idea.status when status changes (without setState-in-effect).
-  // Track the last seen status; when it changes, derive the new panel during render.
+  // When the idea moves on (or first loads), its current step opens. Derived during render, not in an effect.
   const [lastSyncedStatus, setLastSyncedStatus] = useState<string | undefined>(undefined);
   if (idea?.status && idea.status !== lastSyncedStatus) {
     setLastSyncedStatus(idea.status);
-    setActivePanel((STAGE_PANEL_MAP[idea.status] || "overview") as Panel);
+    setOpen((prev) => new Set(prev).add(stepOf(idea.status)));
   }
 
-  const refresh = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: ["idea-detail", ideaId] });
-    queryClient.invalidateQueries({ queryKey: ["pipeline-ideas"] });
+  const refresh = useCallback(async () => {
+    await Promise.all([queryClient.invalidateQueries({ queryKey: ["idea-detail", ideaId] }), queryClient.invalidateQueries({ queryKey: ["pipeline-ideas"] })]);
   }, [queryClient, ideaId]);
 
-  /**
-   * Returns true on success, false on caught failure. Existing callers
-   * (approve / submit-review / schedule / publish) ignore the return
-   * — fire-and-forget. The reject flow uses the boolean to bridge
-   * into RejectReasonDialog's "throw to stay open" contract: the
-   * dialog auto-closes on resolve, so a swallowed-error void return
-   * would close the dialog after a failed reject.
-   */
+  // ONE set of fact actions for the whole page (the banner and the facts card share it): one runs at a time, one rule says when the buttons show
+  const factActions = useFactActions(idea, refresh);
+  const { user } = useAuth();
+
+  /** True on success, false on a caught failure (the reject flow throws on false so its dialog stays open). */
   async function action(path: string, body?: Record<string, unknown>): Promise<boolean> {
     setLoading(path);
     try {
       await api.post(`/v1/content/ideas/${ideaId}/${path}`, body || {});
-      refresh();
+      await refresh();
       toast.success(ACTION_LABELS[path] || "Done");
       setLoading(null);
       return true;
@@ -82,130 +76,101 @@ export default function IdeaDetailPage() {
     }
   }
 
+  const setStep = (key: Panel, on: boolean) => setOpen((prev) => { const n = new Set(prev); if (on) n.add(key); else n.delete(key); return n; });
+  const showStep = (key: Step) => {
+    setStep(key, true);
+    // the section is mounted already (its summary), so it can be scrolled to at once
+    requestAnimationFrame(() => document.getElementById(`step-${key}`)?.scrollIntoView({ block: "start", behavior: "smooth" }));
+  };
+
   // The idea is not in this business: the Console's 404, whose "it belongs to another business" card looks the link up. Never an endless spinner.
   if (error instanceof ApiError && error.status === 404) notFound();
   if (error && !idea) {
     return (
       <PageShell width="wide">
-        <ErrorState what="This idea" reason="Nothing was changed." onRetry={() => void refetch()} />
+        <PlanBack />
+        <ErrorState what="this idea" reason="Nothing was changed. It may have been deleted." onRetry={() => void refetch()} />
       </PageShell>
     );
   }
   if (isLoading || !idea) {
     return (
       <PageShell width="wide">
-        <div className="flex items-center justify-center py-32">
-          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-        </div>
+        <PlanBack />
+        <LoadingState shape="form" label="Loading this idea" />
       </PageShell>
     );
   }
 
-  return (
-    <PageShell width="wide">
-      {/* Back + Header */}
-      <div>
-        <button
-          onClick={() => router.push("/dashboard/content/plan")}
-          className="mb-4 flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Back to Plan
-        </button>
+  const current = stepOf(idea.status);
+  const facts = factsOf(idea, user?._id);
+  const noSource = unsourced(facts);
+  const canSend = ["brief_ready", "writing", "in_progress"].includes(idea.status) && !!idea.content?.html;
+  // the current step first (the page "opens on the writing"), then the rest in order
+  const order = [STEPS.find((s) => s.key === current)!, ...STEPS.filter((s) => s.key !== current)];
+  const showVersions = idea.content?.finalAcceptanceRate !== undefined || idea.content?.aiAcceptanceRate !== undefined || idea.status === "published";
 
-        <div className="mb-2 flex items-center gap-2">
-          <PipelineStatusBadge status={idea.status} />
-          {idea.aiScore != null && (
-            <Badge variant="secondary" className="text-xs">Score: {idea.aiScore}</Badge>
-          )}
-        </div>
-        <PageHeader
-          title={idea.title}
-          description={idea.description || undefined}
-          actions={
-            <div className="flex flex-col items-end gap-2">
-            <IdeaCardActions
-              ideaId={idea._id}
-              title={idea.title}
-              starred={!!idea.starred}
-              size="md"
-              onChanged={(change) => {
-                if (change.deleted) {
-                  router.push("/dashboard/content/plan");
-                } else {
-                  queryClient.invalidateQueries({ queryKey: ["idea-detail", ideaId] });
-                }
+  const panelFor = (key: Step) => {
+    switch (key) {
+      case "overview": return <IdeaStepOne idea={idea} />;
+      case "brief": return <BriefTab idea={idea} ideaId={ideaId} onRefresh={() => void refresh()} />;
+      case "write": return <WriteTab idea={idea} ideaId={ideaId} onRefresh={() => void refresh()} />;
+      case "review":
+        return (
+          <RoleFence needs="edit" what="approve or reject content">
+            <ReviewTab
+              idea={idea}
+              loading={loading}
+              onSubmitReview={() => action("submit-review")}
+              onApprove={() => action("approve")}
+              onReject={async (notes: string) => {
+                // Throw on failure so RejectReasonDialog stays open; resolve on success so it auto-closes.
+                const ok = await action("reject-review", { notes });
+                if (!ok) throw new Error("reject-review failed");
               }}
             />
-            <div className="flex flex-wrap justify-end gap-2">
-              {idea.sector && <Badge variant="outline">{idea.sector}</Badge>}
-              {idea.contentType && <Badge variant="secondary">{idea.contentType}</Badge>}
-            </div>
-            </div>
-          }
-        />
-      </div>
-
-      {/* Pipeline Stepper — clickable, replaces tabs */}
-      <PipelineStepper
-        currentStatus={idea.status}
-        activePanel={activePanel === "versions" ? "publish" : activePanel}
-        onStepClick={(panel) => setActivePanel(panel as Panel)}
-      />
-
-      {/* Versions tab is shown as a secondary link when content has
-          ever been sent (any acceptanceRate present, or status reached
-          published). Keeps the main stepper visually clean — the
-          Versions view is for post-publish credibility surfacing
-          (locked decision L7), not part of the editorial flow. */}
-      {(idea.content?.finalAcceptanceRate !== undefined ||
-        idea.content?.aiAcceptanceRate !== undefined ||
-        idea.status === "published") && (
-        <div className="flex justify-end">
-          <button
-            type="button"
-            onClick={() => setActivePanel(activePanel === "versions" ? "publish" : "versions")}
-            className={`text-xs font-medium px-3 py-1.5 rounded-md transition-colors flex items-center gap-1.5 ${
-              activePanel === "versions"
-                ? "bg-primary text-primary-foreground"
-                : "border bg-background hover:bg-accent"
-            }`}
-          >
-            <GitCompare className="h-3.5 w-3.5" />
-            Versions {typeof idea.content?.finalAcceptanceRate === "number"
-              ? `· AI contribution ${Math.round(idea.content.finalAcceptanceRate * 100)}%`
-              : ""}
-          </button>
-        </div>
-      )}
-
-      {/* Content panel for active step */}
-      <div>
-        {activePanel === "overview" && <OverviewTab idea={idea} />}
-        {activePanel === "brief" && <BriefTab idea={idea} ideaId={ideaId} onRefresh={refresh} />}
-        {activePanel === "write" && <WriteTab idea={idea} ideaId={ideaId} onRefresh={refresh} />}
-        {activePanel === "review" && (
-          <RoleFence needs="edit" what="approve or reject content">
-          <ReviewTab
-            idea={idea}
-            loading={loading}
-            onSubmitReview={() => action("submit-review")}
-            onApprove={() => action("approve")}
-            onReject={async (notes: string) => {
-              // Throw on failure so RejectReasonDialog stays open;
-              // resolve on success so it auto-closes.
-              const ok = await action("reject-review", { notes });
-              if (!ok) throw new Error("reject-review failed");
-            }}
-          />
           </RoleFence>
-        )}
-        {activePanel === "publish" && (
+        );
+      case "publish":
+        return (
           <RoleFence needs="edit" what="publish content">
-            <PublishTab idea={idea} loading={loading} onPublish={() => action("publish")} onScheduled={refresh} />
+            <PublishTab idea={idea} loading={loading} onPublish={() => action("publish")} onScheduled={() => void refresh()} />
           </RoleFence>
-        )}
-        {activePanel === "versions" && <VersionsTab ideaId={ideaId} />}
+        );
+    }
+  };
+
+  return (
+    <PageShell width="wide">
+      <PlanBack />
+      <PageHeader
+        title={idea.title}
+        description={idea.description || idea.brief?.whyNow || undefined}
+        actions={<IdeaHeaderActions idea={idea} onChanged={refresh} sendForOk={canSend ? { run: () => void action("submit-review"), busy: loading === "submit-review" } : undefined} />}
+      />
+      <IdeaSteps status={idea.status} onOpen={showStep} />
+
+      <NoSourceBanner noSource={noSource} act={factActions} />
+
+      <div className="grid items-start gap-3.5 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="flex min-w-0 flex-col gap-3">
+          {order.map((s) => (
+            <StepSection key={s.key} id={`step-${s.key}`} n={s.n} title={s.title} open={open.has(s.key)} here={s.key === current} onToggle={(on) => setStep(s.key, on)}>
+              {panelFor(s.key)}
+            </StepSection>
+          ))}
+          {showVersions ? (
+            <StepSection id="step-versions" n={0} title="Versions" open={open.has("versions")} here={false} onToggle={(on) => setStep("versions", on)}>
+              <VersionsTab ideaId={ideaId} />
+            </StepSection>
+          ) : null}
+        </div>
+        <div className="flex min-w-0 flex-col gap-3.5">
+          <FactsCard idea={idea} act={factActions} />
+          <WritingCheckCard idea={idea} />
+          <VoiceCard />
+          <ElsewhereCard idea={idea} />
+        </div>
       </div>
     </PageShell>
   );
