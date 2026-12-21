@@ -96,7 +96,7 @@ describe("a store under another business", () => {
 describe("a store that cannot be used", () => {
   it("not linked to this account: one sentence on what to do, no retry", async () => {
     h.get.mockImplementation(async (path: string) => {
-      if (path.includes("target-business")) throw new ApiError("STORE_NOT_LINKED");
+      if (path.includes("target-business")) throw new ApiError("STORE_NOT_LINKED", "x", 403);
       return { connected: false };
     });
     await mount("tablestory.in");
@@ -109,7 +109,7 @@ describe("a store that cannot be used", () => {
     h.get.mockImplementation(async (path: string) => {
       if (path.includes("target-business")) {
         n += 1;
-        if (n === 1) throw new ApiError("BOOM");
+        if (n === 1) throw new ApiError("BOOM", "x", 500);
         return { shop: "tablestory.in", businessId: "b1", businessName: "Table Story · Delhi", matchesActive: true };
       }
       return { connected: false };
