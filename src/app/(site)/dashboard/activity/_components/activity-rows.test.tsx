@@ -21,9 +21,10 @@ vi.mock("@/hooks/use-jobs", async (orig) => ({
 }));
 let groupState: { isError?: boolean; isLoading?: boolean; data?: { items: Array<{ id: string; title: string; at: string; href: string }>; total: number } } = {};
 const groupAsked: boolean[] = [];
+const groupDays: number[] = [];
 vi.mock("@/hooks/use-activity", async (orig) => ({
   ...(await orig<typeof import("@/hooks/use-activity")>()),
-  useGroupDetail: (_id: string, enabled: boolean) => (groupAsked.push(enabled), { ...groupState, refetch: vi.fn() }),
+  useGroupDetail: (_id: string, days: number, enabled: boolean) => (groupAsked.push(enabled), groupDays.push(days), { ...groupState, refetch: vi.fn() }),
 }));
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -40,6 +41,7 @@ beforeEach(() => {
   retrySuccess = false;
   groupState = {};
   groupAsked.length = 0;
+  groupDays.length = 0;
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -97,6 +99,10 @@ describe("a grouped row", () => {
     const d = host.querySelector("details") as HTMLDetailsElement;
     act(() => { d.open = true; d.dispatchEvent(new Event("toggle")); });
     expect(groupAsked.at(-1)).toBe(true);
+  });
+  it("asks for the group in the same window the list is read in", () => {
+    render(<HappenedRow entry={grouped()} role="viewer" focused={false} days={7} />);
+    expect(groupDays.every((d) => d === 7)).toBe(true);
   });
   it("lists each conversation with its own Open to Inbox, and says how many more there are", () => {
     groupState = { data: { items: [{ id: "a", title: "Lakshmi R. · delivery date", at: "x", href: "/dashboard/inbox" }, { id: "b", title: "Arun K. · is it eggless?", at: "x", href: "/dashboard/inbox" }], total: 14 } };

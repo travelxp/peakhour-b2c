@@ -80,9 +80,10 @@ export function useActivityCounts(days: number) {
 }
 
 /** What is inside a grouped row, read only when it is opened. */
-export function useGroupDetail(id: string, enabled: boolean) {
+export function useGroupDetail(id: string, days: number, enabled: boolean) {
   const { business } = useAuth();
-  return useQuery({ queryKey: ["activity", business?._id ?? "none", "group", id], queryFn: () => getGroupDetail(id), enabled: enabled && Boolean(business?._id), staleTime: 60_000 });
+  const d = Math.min(Math.max(Math.floor(days), 1), 90);
+  return useQuery({ queryKey: ["activity", business?._id ?? "none", "group", id, d], queryFn: () => getGroupDetail(id, d), enabled: enabled && Boolean(business?._id), staleTime: 60_000 });
 }
 
 /** When a job that was running is no longer running, What happened reloads by itself (the finished item shows at the top without a refresh). */

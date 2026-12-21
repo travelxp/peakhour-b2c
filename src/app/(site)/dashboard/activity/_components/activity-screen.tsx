@@ -120,7 +120,7 @@ export function ActivityScreen() {
           dayGroups.map((d) => (
             <div key={d.label}>
               <h3 className="mt-2 border-b pb-1 text-sm font-semibold text-muted-foreground">{d.label}</h3>
-              <ul>{d.items.map((e) => <HappenedRow key={e.id} entry={e} role={role} focused={focusJobId !== null && e.jobId === focusJobId} />)}</ul>
+              <ul>{d.items.map((e) => <HappenedRow key={e.id} entry={e} role={role} days={days} focused={focusJobId !== null && e.jobId === focusJobId} />)}</ul>
             </div>
           ))
         )}

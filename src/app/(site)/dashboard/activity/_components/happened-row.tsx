@@ -17,7 +17,7 @@ const FIX_LABEL = { reconnect: "Reconnect", add_peaks: "Add Peaks", open: "Open 
 const timeOf = (iso: string): string => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 
 /** One item of What happened: who, what, status and what it cost, with its result one press away. A failure explains itself and offers the fix that matches. */
-export function HappenedRow({ entry, role, focused }: { entry: ActivityEntryWire; role: OrgRole; focused: boolean }) {
+export function HappenedRow({ entry, role, focused, days = 28 }: { entry: ActivityEntryWire; role: OrgRole; focused: boolean; days?: number }) {
   return (
     <li className={cn("grid gap-2 border-t py-3 first:border-t-0", focused && "rounded-md bg-primary/5 ring-1 ring-primary")} data-outcome={entry.outcome}>
       <div className="flex flex-wrap items-center gap-2.5">
@@ -31,15 +31,15 @@ export function HappenedRow({ entry, role, focused }: { entry: ActivityEntryWire
         ) : null}
       </div>
       {entry.failure ? <FailureCard entry={entry} role={role} /> : null}
-      {groupItemCount(entry) ? <GroupItems id={entry.id} count={groupItemCount(entry)!} /> : null}
+      {groupItemCount(entry) ? <GroupItems id={entry.id} days={days} count={groupItemCount(entry)!} /> : null}
     </li>
   );
 }
 
 /** "Show the 14": the conversations behind a grouped row, read only when it is opened. Each opens Inbox. */
-function GroupItems({ id, count }: { id: string; count: number }) {
+function GroupItems({ id, days, count }: { id: string; days: number; count: number }) {
   const [open, setOpen] = useState(false);
-  const q = useGroupDetail(id, open);
+  const q = useGroupDetail(id, days, open);
   return (
     <details className="rounded-md border bg-muted/40 px-3 py-2 text-sm" onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
       <summary className="cursor-pointer font-medium">Show the {count.toLocaleString("en-US")}</summary>
